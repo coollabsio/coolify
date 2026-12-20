@@ -18,6 +18,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
+use Spatie\Activitylog\Models\Activity;
 
 uses(RefreshDatabase::class);
 
@@ -64,7 +65,7 @@ test('a tag redeploy from an open page is audited in the team of the resources a
         'destination_type' => $this->destination->getMorphClass(),
     ]);
     $service->tags()->attach($tag->id);
-    StartService::shouldRun()->once();
+    StartService::shouldRun()->once()->andReturn(new Activity);
 
     $component = Livewire::test(Show::class, ['tagName' => 'hello']);
     AuditEvent::query()->delete();

@@ -3,6 +3,7 @@
 namespace App\Actions\EnvironmentVariable;
 
 use App\Models\EnvironmentVariable;
+use App\Models\Service;
 use App\Support\ValidationPatterns;
 use App\Traits\EnvironmentVariableProtection;
 use Illuminate\Database\Eloquent\Model;
@@ -135,6 +136,8 @@ class SyncDevViewEnvironmentVariables
         // replacement even when they are omitted from the pasted environment file.
         $variablesToDelete = $variablesToDelete->reject(
             fn (EnvironmentVariable $environmentVariable): bool => $this->isProtectedEnvironmentVariable($environmentVariable->key)
+                // Endpoint URLs are edited on the Domains page, which overwrites these variables.
+                || ($resource instanceof Service && in_array($environmentVariable->key, $resource->endpointVariableKeys(), true))
         );
 
         if ($variablesToDelete->isEmpty()) {

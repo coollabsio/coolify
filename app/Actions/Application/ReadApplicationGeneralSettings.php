@@ -6,7 +6,7 @@ use App\Enums\HttpBasicAuthHashAlgorithm;
 use App\Jobs\ApplicationDeploymentJob;
 use App\Models\Application;
 use App\Models\User;
-use Illuminate\Support\Facades\Gate;
+use App\Services\ProjectConfig\ManagedResources;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
@@ -19,12 +19,13 @@ class ReadApplicationGeneralSettings
 
     /**
      * Commands, configuration, and secrets can embed credentials, so only users who can update the application get them.
+     * The coolify.json read-only lock does not hide them.
      *
      * @return array<string, mixed>
      */
     public function handle(Application $application, ?User $user): array
     {
-        $canViewSecrets = $user !== null && Gate::forUser($user)->allows('update', $application);
+        $canViewSecrets = ManagedResources::canUpdateIgnoringFile($user, $application);
         $buildPack = $application->build_pack;
         $isStatic = $application->settings->is_static;
         $isSpa = $application->settings->is_spa;
@@ -58,6 +59,7 @@ class ReadApplicationGeneralSettings
             'dockerComposeCustomBuildCommand' => $canViewSecrets ? $application->docker_compose_custom_build_command : null,
             'customLabels' => $canViewSecrets ? $application->parseContainerLabels() : null,
             'customDockerRunOptions' => $canViewSecrets ? $application->custom_docker_run_options : null,
+            'customDockerBuildOptions' => $canViewSecrets ? $application->custom_docker_build_options : null,
             'preDeploymentCommand' => $canViewSecrets ? $application->pre_deployment_command : null,
             'preDeploymentCommandContainer' => $application->pre_deployment_command_container,
             'postDeploymentCommand' => $canViewSecrets ? $application->post_deployment_command : null,
@@ -70,6 +72,7 @@ class ReadApplicationGeneralSettings
             'httpBasicAuthBcryptCost' => $application->http_basic_auth_bcrypt_cost,
             'httpBasicAuthArgon2idMemoryCost' => $application->http_basic_auth_argon2id_memory_cost,
             'httpBasicAuthArgon2idTimeCost' => $application->http_basic_auth_argon2id_time_cost,
+            'ipAllowlist' => $application->ip_allowlist,
             'watchPaths' => $application->watch_paths,
             'redirect' => $application->redirect,
             'isStatic' => $isStatic,

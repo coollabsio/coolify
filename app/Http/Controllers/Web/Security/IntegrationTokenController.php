@@ -8,7 +8,7 @@ use App\Actions\IntegrationToken\UpdateIntegrationToken;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Security\Concerns\AnswersWithSecurityPage;
 use App\Models\IntegrationToken;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\IntegrationTokenValidator;
 use App\Support\SecurityLayout;
 use Carbon\Carbon;
@@ -197,14 +197,14 @@ class IntegrationTokenController extends Controller
     /**
      * Livewire IntegrationTokenEditor::refreshZones().
      */
-    public function refreshZones(Request $request, string $token_uuid, CloudflareDnsProvider $cloudflare): Response
+    public function refreshZones(Request $request, string $token_uuid, DnsRecordManager $dnsRecords): Response
     {
         $token = $this->token($token_uuid);
         $this->authorize('update', $token);
         $this->keepPageUrl($request, 'security.integration-tokens');
 
         try {
-            $cloudflare->syncZones($token);
+            $dnsRecords->syncZones($token);
             $zoneCount = $token->refresh()->dnsZones()->count();
             $this->flashToast('success', e("Cloudflare zones refreshed. {$zoneCount} accessible zones found."));
         } catch (\Throwable $e) {

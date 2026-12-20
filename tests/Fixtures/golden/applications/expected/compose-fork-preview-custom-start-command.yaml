@@ -11,6 +11,9 @@ calls:
     script: "docker buildx version >/dev/null 2>&1 && echo 'available' || echo 'not-available'"
   - via: batch
     host: golden-server
+    script: "docker build --help 2>&1 | grep -q 'secret' && echo 'supported' || echo 'not-supported'"
+  - via: batch
+    host: golden-server
     script: 'echo $HOME'
   - via: batch
     host: golden-server
@@ -41,10 +44,37 @@ calls:
     script: "docker exec goldendeploy000000000001 bash -c 'cat /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts'"
   - via: batch
     host: golden-server
+    script: 'echo $HOME'
+  - via: batch
+    host: golden-server
+    script: 'mkdir -p /root/.docker/buildx'
+  - via: batch
+    host: golden-server
+    script: "test -f /root/.docker/config.json && echo 'OK' || echo 'NOK'"
+  - via: batch
+    host: golden-server
+    script: 'for f in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem /etc/pki/tls/cacert.pem /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/ssl/cert.pem; do if [ -f "$f" ]; then echo "$f"; break; fi; done'
+  - via: batch
+    host: golden-server
+    script: "bash -c 'if command -v timeout >/dev/null 2>&1; then output=$(timeout -k 10s 60s docker rm -f '\\''goldendeploy000000000001'\\'' 2>&1); exit_code=$?; else output='\\'''\\''; exit_code=124; fi; if [ \"$exit_code\" -eq 124 ]; then echo '\\''__COOLIFY_CONTAINER_REMOVE_TIMEOUT__'\\''; elif [ \"$exit_code\" -ne 0 ] && printf '\\''%s'\\'' \"$output\" | grep -q '\\''No such container:'\\''; then exit 0; elif [ \"$exit_code\" -ne 0 ]; then printf '\\''%s\\n'\\'' \"$output\" >&2; else printf '\\''%s\\n'\\'' \"$output\"; fi; exit $exit_code'"
+  - via: batch
+    host: golden-server
+    script: "docker run -d --network 'coolify' --name goldendeploy000000000001  --rm -v /root/.docker/buildx:/root/.docker/buildx -v /var/run/docker.sock:/var/run/docker.sock  docker.io/coollabsio/coolify-helper:1.0.0-golden"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /artifacts/goldendeploy000000000001'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /root/.ssh && echo '\\''<file /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts>'\\'' | base64 -d | tee /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts > /dev/null && echo '\\''<file /root/.ssh/coolify_git_goldendeploy000000000001.config>'\\'' | base64 -d | tee /root/.ssh/coolify_git_goldendeploy000000000001.config > /dev/null'"
+  - via: batch
+    host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c 'git clone --depth=1 -b '\\''main'\\'' -- '\\''https://github.com/coollabsio/coolify-examples'\\'' '\\''/artifacts/goldendeploy000000000001'\\'' && cd '\\''/artifacts/goldendeploy000000000001'\\'' && echo '\\''Fetching the commit.'\\'' && GIT_SSH_COMMAND=\"ssh -F /root/.ssh/coolify_git_goldendeploy000000000001.config -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o LogLevel=ERROR\" git fetch --depth=1 origin '\\''89abcdef0123456789abcdef0123456789abcdef'\\'' && GIT_SSH_COMMAND=\"ssh -F /root/.ssh/coolify_git_goldendeploy000000000001.config -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o LogLevel=ERROR -o IdentityFile=none -o IdentitiesOnly=yes\" git -c advice.detachedHead=false checkout '\\''89abcdef0123456789abcdef0123456789abcdef'\\'' >/dev/null 2>&1 && cd '\\''/artifacts/goldendeploy000000000001'\\'' && if git lfs ls-files -n | grep -q .; then echo '\\''Downloading Git LFS objects.'\\'' && GIT_SSH_COMMAND=\"ssh -F /root/.ssh/coolify_git_goldendeploy000000000001.config -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o LogLevel=ERROR -o IdentityFile=none -o IdentitiesOnly=yes\" git lfs pull; fi'"
   - via: batch
     host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c 'cat /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'git -C '\\''/artifacts/goldendeploy000000000001'\\'' rev-parse HEAD'"
   - via: batch
     host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /artifacts/goldendeploy000000000001'"
@@ -59,12 +89,13 @@ calls:
     script: "docker exec goldendeploy000000000001 bash -c 'cd /artifacts/goldendeploy000000000001 && git log -1 '\\''89abcdef0123456789abcdef0123456789abcdef'\\'' --pretty=%B'"
   - via: batch
     host: golden-server
-    script: "git ls-remote -- 'https://github.com/coollabsio/coolify-examples' 'refs/heads/main'"
+    script: "git ls-remote -- 'https://github.com/coollabsio/coolify-examples'"
   - via: batch
     host: golden-server
     script: |-
       mkdir -m 700 /tmp/<checkout>
-      sh -c 'cd /tmp/<checkout> || exit 1; exec 3>&1; exec >&2 && export GIT_LFS_SKIP_SMUDGE=1 && git clone --quiet --filter=blob:none --depth=1 --recurse-submodules --shallow-submodules --no-checkout -b '\''main'\'' -- '\''https://github.com/coollabsio/coolify-examples'\'' '\''/tmp/<checkout>/checkout'\'' && cd '\''/tmp/<checkout>/checkout'\'' && git read-tree HEAD && git ls-files -s | while read -r mode object stage path; do if [ "$mode" = 160000 ]; then case '\''docker-compose.yaml'\'' in "$path"/*) git submodule update --init --recursive --depth=1 -- "$path" >/dev/null || exit 1 ;; esac; fi; done && cd /tmp/<checkout>/checkout && exec >&3 3>&- && { file='\''docker-compose.yaml'\''; while sub=$(git ls-tree -r HEAD | while read -r mode type object path; do if [ "$mode" = 160000 ]; then case "$file" in "$path"/*) echo "$path"; break ;; esac; fi; done) && [ -n "$sub" ]; do { cd "$sub" && [ -e .git ]; } || { echo "The Git submodule $sub is not checked out." >&2; exit 1; }; file="${file#"$sub"/}"; done; git ls-tree HEAD -- "$file" | { read -r mode type object path; case "$mode" in 100644|100755) ;; 120000) echo '\''The Docker Compose file is a symbolic link.'\'' >&2; exit 1 ;; *) echo '\''No such file'\'' >&2; exit 1 ;; esac; if [ "$(git cat-file -s "$object" </dev/null)" -gt 5242880 ]; then echo '\''__COOLIFY_COMPOSE_TOO_LARGE__'\''; else git cat-file blob "$object" </dev/null; fi; }; }'
+      sh -c 'cd /tmp/<checkout> || exit 1; exec >&2 && export GIT_LFS_SKIP_SMUDGE=1 && git clone --quiet --depth=1 --recurse-submodules --shallow-submodules --no-checkout -b '\''main'\'' -- '\''https://github.com/coollabsio/coolify-examples'\'' '\''/tmp/<checkout>/checkout'\'' && cd '\''/tmp/<checkout>/checkout'\'' && git read-tree HEAD && git ls-files -s | while read -r mode object stage path; do if [ "$mode" = 160000 ]; then case '\''docker-compose.yaml'\'' in "$path"/*) git submodule update --init --recursive --depth=1 -- "$path" >/dev/null || exit 1 ;; esac; fi; done'
+      sh -c 'cd /tmp/<checkout>/checkout || exit 1; file='\''docker-compose.yaml'\''; while sub=$(git ls-tree -r HEAD | while read -r mode type object path; do if [ "$mode" = 160000 ]; then case "$file" in "$path"/*) echo "$path"; break ;; esac; fi; done) && [ -n "$sub" ]; do { cd "$sub" && [ -e .git ]; } || { echo "The Git submodule $sub is not checked out." >&2; exit 1; }; file="${file#"$sub"/}"; done; git ls-tree HEAD -- "$file" | { read -r mode type object path; case "$mode" in 100644|100755) ;; 120000) echo '\''The Docker Compose file is a symbolic link.'\'' >&2; exit 1 ;; *) echo '\''No such file'\'' >&2; exit 1 ;; esac; if [ "$(git cat-file -s "$object")" -gt 5242880 ]; then echo '\''__COOLIFY_COMPOSE_TOO_LARGE__'\''; else git cat-file blob "$object"; fi; }'
   - via: batch
     host: golden-server
     script: 'rm -rf /tmp/<checkout>'
@@ -93,6 +124,15 @@ calls:
   - via: batch
     host: golden-server
     script: "echo '<file /data/coolify/applications/goldencompose00000000001-pr-7/.env>' | base64 -d | tee /data/coolify/applications/goldencompose00000000001-pr-7/.env > /dev/null"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'rm -f /artifacts/goldendeploy000000000001/.coolify.web.env && echo '\\''<file /artifacts/goldendeploy000000000001/.coolify.web.env>'\\'' | base64 -d | tee /artifacts/goldendeploy000000000001/.coolify.web.env > /dev/null'"
+  - via: batch
+    host: golden-server
+    script: 'rm -f /data/coolify/applications/goldencompose00000000001-pr-7/.coolify.web.env'
+  - via: batch
+    host: golden-server
+    script: "echo '<file /data/coolify/applications/goldencompose00000000001-pr-7/.coolify.web.env>' | base64 -d | tee /data/coolify/applications/goldencompose00000000001-pr-7/.coolify.web.env > /dev/null"
   - via: batch
     host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c 'COOLIFY_BRANCH='\\''pull/7/head'\\'' COOLIFY_RESOURCE_UUID='\\''goldencompose00000000001'\\''  docker compose --env-file /artifacts/goldendeploy000000000001/.env --project-name goldencompose00000000001-pr-7 --project-directory /artifacts/goldendeploy000000000001 -f /artifacts/goldendeploy000000000001/docker-compose.yaml pull --ignore-buildable '\\''web'\\'''"
@@ -144,6 +184,16 @@ calls:
     host: golden-server
     script: "docker stop --time=30 'goldendeploy000000000001'"
 files:
+  'golden-server:/data/coolify/applications/goldencompose00000000001-pr-7/.coolify.web.env': |-
+    SOURCE_COMMIT="89abcdef0123456789abcdef0123456789abcdef"
+    COOLIFY_URL=""
+    COOLIFY_FQDN=""
+    COOLIFY_RESOURCE_UUID="goldencompose00000000001"
+    COOLIFY_APP_NAME="golden-compose"
+    COOLIFY_PROJECT_NAME="Golden Project"
+    COOLIFY_ENVIRONMENT_NAME="production"
+    COOLIFY_SERVER_IP="10.0.0.1"
+    SERVICE_NAME_WEB=web
   'golden-server:/data/coolify/applications/goldencompose00000000001-pr-7/.env': |-
     SOURCE_COMMIT="89abcdef0123456789abcdef0123456789abcdef"
     COOLIFY_URL=""
@@ -154,7 +204,6 @@ files:
     COOLIFY_ENVIRONMENT_NAME="production"
     COOLIFY_SERVER_IP="10.0.0.1"
     SERVICE_NAME_WEB=web
-    HOST=0.0.0.0
   'golden-server:/data/coolify/applications/goldencompose00000000001-pr-7/README.md': |
     Resource name: golden-compose
     Latest Deployment Date: 2026-01-01 00:00:00
@@ -189,7 +238,7 @@ files:
                 COOLIFY_SERVER_IP: 10.0.0.1
                 SERVICE_NAME_WEB: web
             env_file:
-                - .env
+                - .coolify.web.env
     networks:
         goldencompose00000000001-7:
             name: goldencompose00000000001-7
@@ -198,6 +247,16 @@ files:
     COOLIFY_URL=''
     COOLIFY_FQDN=''
     SERVICE_NAME_WEB='web'
+  'helper:/artifacts/goldendeploy000000000001/.coolify.web.env': |-
+    SOURCE_COMMIT="89abcdef0123456789abcdef0123456789abcdef"
+    COOLIFY_URL=""
+    COOLIFY_FQDN=""
+    COOLIFY_RESOURCE_UUID="goldencompose00000000001"
+    COOLIFY_APP_NAME="golden-compose"
+    COOLIFY_PROJECT_NAME="Golden Project"
+    COOLIFY_ENVIRONMENT_NAME="production"
+    COOLIFY_SERVER_IP="10.0.0.1"
+    SERVICE_NAME_WEB=web
   'helper:/artifacts/goldendeploy000000000001/.env': |-
     SOURCE_COMMIT="89abcdef0123456789abcdef0123456789abcdef"
     COOLIFY_URL=""
@@ -208,7 +267,6 @@ files:
     COOLIFY_ENVIRONMENT_NAME="production"
     COOLIFY_SERVER_IP="10.0.0.1"
     SERVICE_NAME_WEB=web
-    HOST=0.0.0.0
   'helper:/artifacts/goldendeploy000000000001/docker-compose.yaml': |
     services:
         web:
@@ -240,7 +298,7 @@ files:
                 COOLIFY_SERVER_IP: 10.0.0.1
                 SERVICE_NAME_WEB: web
             env_file:
-                - .env
+                - .coolify.web.env
     networks:
         goldencompose00000000001-7:
             name: goldencompose00000000001-7

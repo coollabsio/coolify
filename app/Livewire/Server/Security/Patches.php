@@ -43,6 +43,10 @@ class Patches extends Component
 
     public string $autoSecurityUpdatesTime = '03:00';
 
+    /** Output of ConfigureAutomaticSecurityUpdates::logCommand(), loaded on request. */
+    #[Locked]
+    public ?string $automaticUpdatesLog = null;
+
     /** Package names are short, so a longer search can match nothing. */
     private const SEARCH_MAX_LENGTH = 100;
 
@@ -209,6 +213,20 @@ class Patches extends Component
             $this->server->settings->refresh();
             $this->syncSettings();
 
+            return handleError($e, $this);
+        }
+    }
+
+    /**
+     * Reads the timers, the journal, and the log of the automatic updates from the server.
+     */
+    public function loadAutomaticUpdatesLog()
+    {
+        try {
+            $this->authorize('viewSecurity', $this->server);
+            $this->ensureManagedHere();
+            $this->automaticUpdatesLog = SaveServerPatchSettings::automaticUpdatesLog($this->server);
+        } catch (\Throwable $e) {
             return handleError($e, $this);
         }
     }

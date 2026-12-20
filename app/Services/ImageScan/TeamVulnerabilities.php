@@ -189,6 +189,20 @@ final class TeamVulnerabilities
      */
     public static function updateNowResources(int $teamId): array
     {
+        return self::updateNowResourceModels($teamId)
+            ->map(fn (Model $resource): string => (string) $resource->getAttribute('uuid'))
+            ->sort()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * The resources of `updateNowResources()`, with their environment and project.
+     *
+     * @return Collection<int, Model>
+     */
+    public static function updateNowResourceModels(int $teamId): Collection
+    {
         $owners = ImageScan::query()
             // Whether a resource is scanned is decided by the shared rule, not by the server of its scans.
             ->whereIn('server_id', Server::query()->where('team_id', $teamId)->select('id'))
@@ -201,7 +215,7 @@ final class TeamVulnerabilities
             ->map(fn (Collection $rows): array => $rows->pluck('resource_id')->unique()->values()->all())
             ->all());
         if ($currentIds === []) {
-            return [];
+            return collect();
         }
 
         // A resource is update_now only when one of its images has a fixed finding with an exploit signal.
@@ -226,6 +240,7 @@ final class TeamVulnerabilities
         $resources = collect($resourceIds)->flatMap(fn (array $ids, string $class): Collection => $class::query()
             ->whereIn('id', array_values(array_unique($ids)))
             ->whereRelation('environment.project', 'team_id', $teamId)
+            ->with('environment.project')
             ->get())
             ->values();
 
@@ -233,10 +248,7 @@ final class TeamVulnerabilities
 
         return $resources
             ->filter(fn (Model $resource): bool => $statuses[ResourceScans::key($resource)]->status === SecurityStatusType::UpdateNow)
-            ->map(fn (Model $resource): string => (string) $resource->getAttribute('uuid'))
-            ->sort()
-            ->values()
-            ->all();
+            ->values();
     }
 
     /**
@@ -248,8 +260,17 @@ final class TeamVulnerabilities
             ->where('team_id', $teamId)
             ->with('settings')
             ->get()
-            ->filter(fn (Server $server): bool => ! $server->isTransferredAway() && $server->settings?->is_image_scan_enabled !== true)
+            ->filter(fn (Server $server): bool => ! self::scansImages($server))
             ->count();
+    }
+
+    /**
+     * Whether the server scans images. A transferred server is an archive: it counts as scanning, so it is never
+     * reported.
+     */
+    public static function scansImages(Server $server): bool
+    {
+        return $server->isTransferredAway() || $server->settings?->is_image_scan_enabled === true;
     }
 
     /**

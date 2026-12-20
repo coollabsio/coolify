@@ -35,7 +35,8 @@ class ApiTokenController extends Controller
         $teamId = currentTeam()->id;
         $scopeOptions = ListApiTokenScopes::run($user, $teamId);
         $scopeLabels = ListApiTokenScopes::labels($scopeOptions);
-        $tokens = $user->tokens()->where('team_id', $teamId)->latest()->get();
+        // Tokens of trusted publishers live for minutes; Livewire lists them only as a count on their publisher.
+        $tokens = $user->tokens()->where('team_id', $teamId)->whereNull('trusted_publisher_id')->latest()->get();
         $search = collect(ListApiTokenScopes::searchIndex($tokens, $scopeLabels))->pluck('search', 'id');
         $settings = instanceSettings();
 

@@ -5,7 +5,7 @@ namespace App\Jobs;
 use App\Events\DnsRecordConfigurationFinished;
 use App\Exceptions\DnsRecordConflictException;
 use App\Models\DnsProviderZone;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Support\DnsRecordHints;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -42,7 +42,7 @@ class ConfigureDnsRecordJob implements ShouldQueue
      * A record with another value blocks the create. Coolify replaces it only when it is a record that Coolify created
      * and that no other resource uses. Otherwise the conflict goes to the UI, where the user can replace it.
      */
-    public function handle(CloudflareDnsProvider $provider): void
+    public function handle(DnsRecordManager $provider): void
     {
         $zone = DnsProviderZone::query()
             ->with('integrationToken')

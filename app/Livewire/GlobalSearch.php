@@ -197,6 +197,8 @@ class GlobalSearch extends Component
             'new mongodb' => 'mongodb',
             'new mongo' => 'mongodb',
             'new clickhouse' => 'clickhouse',
+            'new influxdb' => 'influxdb',
+            'new influx' => 'influxdb',
         ];
 
         foreach ($resourceMap as $command => $type) {
@@ -236,7 +238,7 @@ class GlobalSearch extends Component
             'dockerfile', 'docker-compose-empty', 'docker-image',
             // Databases
             'postgresql', 'mysql', 'mariadb', 'redis', 'keydb',
-            'dragonfly', 'mongodb', 'clickhouse', 'sqlite',
+            'dragonfly', 'mongodb', 'clickhouse', 'influxdb', 'sqlite',
         ]) || str_starts_with($type, 'one-click-service-')) {
             return $user->can('createAnyResource');
         }

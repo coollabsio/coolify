@@ -19,7 +19,7 @@
 </script>
 
 {#snippet status(server: ServerRow)}
-    <StatusBadge status={server.functional ? 'Ready' : 'Validation required'} type={server.functional ? 'success' : 'warning'} />
+    <StatusBadge status={server.functional ? 'Operational' : 'Validation required'} type={server.functional ? 'success' : 'warning'} />
 {/snippet}
 
 <SharedVariablesLayout {searchItems}>

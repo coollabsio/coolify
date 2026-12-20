@@ -259,6 +259,16 @@ class BuildCreatableItems
             ]);
 
             $items->push([
+                'name' => 'InfluxDB',
+                'description' => 'Time series database for metrics and events',
+                'quickcommand' => '(type: new influxdb)',
+                'type' => 'influxdb',
+                'category' => 'Databases',
+                'logo' => 'svgs/resources/influxdb.svg',
+                'resourceType' => 'database',
+            ]);
+
+            $items->push([
                 'name' => 'SQLite',
                 'description' => 'Lightweight file-based relational database',
                 'quickcommand' => '(type: new sqlite)',

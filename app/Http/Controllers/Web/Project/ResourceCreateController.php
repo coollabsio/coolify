@@ -847,6 +847,11 @@ class ResourceCreateController extends Controller
             ->map(fn (array $service): array => collect($service)->except(['compose', 'envs'])->all())
             ->values()
             ->all();
+        // The Svelte UI has no upload flow for static archives yet.
+        $catalog['dockerBasedApplications'] = collect($catalog['dockerBasedApplications'])
+            ->reject(fn (array $item): bool => $item['id'] === 'static-archive')
+            ->values()
+            ->all();
 
         return $catalog;
     }

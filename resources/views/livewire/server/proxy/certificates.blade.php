@@ -6,6 +6,13 @@
             Restart the proxy to apply TLS certificate changes.
         </x-callout>
     @endif
+    @if ($server->proxyType() === ProxyTypes::TRAEFIK->value && $server->proxyRequestsP384Certificates() === false)
+        <x-callout type="warning" title="Request P-384 certificates">
+            To renew certificates as P-384, first change the configuration on the
+            <a class="font-medium underline" href="{{ route('server.proxy', ['server_uuid' => $server->uuid]) }}" {{ wireNavigate() }}>Proxy</a>
+            page.
+        </x-callout>
+    @endif
     @if ($server->proxyType() === ProxyTypes::TRAEFIK->value)
         <x-application.settings-section id="server-proxy-certificates-section" title="TLS certificates"
             x-init="$wire.loadTraefikCertificates()"
@@ -52,6 +59,7 @@
                                         <th>Domain</th>
                                         <th>Resolver</th>
                                         <th>Alternative names</th>
+                                        <th>Key</th>
                                         <th>Expires</th>
                                         <th class="text-right">Actions</th>
                                     </tr>
@@ -89,6 +97,31 @@
                                                 @else
                                                     <span class="text-neutral-500 dark:text-fg-dim">None</span>
                                                 @endif
+                                            </td>
+                                            <td>
+                                                <div class="flex flex-col items-start gap-1">
+                                                    <span class="font-mono text-xs">{{ $certificate['key_type'] ?? 'Unknown' }}</span>
+                                                    @if ($this->canRenewAsP384($certificate))
+                                                        @can('manageProxy', $server)
+                                                            <x-modal-confirmation title="Renew as P-384?"
+                                                                submitAction="renewAsP384('{{ $certificate['id'] }}')"
+                                                                :actions="[
+                                                                    'Delete the certificate for '.$certificate['main_domain'].' and restart the proxy, so that Traefik requests a P-384 certificate.',
+                                                                    'Restore the old certificate when Let\'s Encrypt does not issue a new one within 5 minutes, for example because of a rate limit.',
+                                                                ]"
+                                                                warningMessage="Sites on this server are unavailable for a few seconds while the proxy restarts. Until the new certificate arrives, usually within seconds, visitors of this domain get an invalid certificate."
+                                                                step2ButtonText="Renew Certificate"
+                                                                :confirmWithPassword="false"
+                                                                :confirmWithText="false">
+                                                                <x-slot:trigger>
+                                                                    <button type="button" class="text-xs text-neutral-500 underline hover:text-neutral-950 dark:text-fg-dim dark:hover:text-fg">
+                                                                        Renew as P-384
+                                                                    </button>
+                                                                </x-slot:trigger>
+                                                            </x-modal-confirmation>
+                                                        @endcan
+                                                    @endif
+                                                </div>
                                             </td>
                                             <td>
                                                 {{ $certificate['expires_at'] ?? 'Unknown' }}

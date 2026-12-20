@@ -5,6 +5,7 @@ namespace App\Livewire\Project\Shared;
 use App\Actions\Shared\SaveManualWebhookSecrets;
 use App\Models\Application;
 use App\Models\GitlabApp;
+use App\Services\ProjectConfig\ManagedResources;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
@@ -80,7 +81,7 @@ class Webhooks extends Component
 
     public function canViewSecrets(): bool
     {
-        return auth()->user()->can('update', $this->resource);
+        return ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->resource);
     }
 
     public function submit()

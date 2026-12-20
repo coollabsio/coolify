@@ -8,6 +8,7 @@ use App\Models\TeamInvitation;
 use App\Services\AvatarStorageService;
 use App\Services\TeamAvatarStorageService;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 
@@ -27,11 +28,23 @@ class Index extends Component
 
     public bool $is_mcp_server_enabled = true;
 
+    public bool $is_terminal_api_enabled = false;
+
     public bool $is_build_server_fallback_enabled = true;
 
     public bool $is_two_factor_required = false;
 
     public $avatar;
+
+    /**
+     * Toggle values as loaded on this page. A save writes only the toggles
+     * that changed from these values, so a stale page cannot revert a toggle
+     * that another administrator changed in the meantime.
+     *
+     * @var array<string, bool>
+     */
+    #[Locked]
+    public array $loadedToggles = [];
 
     protected function rules(): array
     {
@@ -57,6 +70,8 @@ class Index extends Component
         $this->is_mcp_server_enabled = (bool) ($this->team->is_mcp_server_enabled ?? true);
         $this->is_build_server_fallback_enabled = (bool) ($this->team->is_build_server_fallback_enabled ?? true);
         $this->is_two_factor_required = (bool) $this->team->is_two_factor_required;
+        $this->is_terminal_api_enabled = (bool) ($this->team->is_terminal_api_enabled ?? false);
+        $this->loadedToggles = collect(UpdateTeamSettings::TOGGLES)->mapWithKeys(fn (string $toggle) => [$toggle => $this->{$toggle}])->all();
     }
 
     public function mount()
@@ -119,13 +134,15 @@ class Index extends Component
                 'is_mcp_server_enabled' => $this->is_mcp_server_enabled,
                 'is_build_server_fallback_enabled' => $this->is_build_server_fallback_enabled,
                 'is_two_factor_required' => $this->is_two_factor_required,
-            ]);
+                'is_terminal_api_enabled' => $this->is_terminal_api_enabled,
+            ], $this->loadedToggles);
             if ($error !== null) {
                 $this->is_two_factor_required = false;
                 $this->dispatch('error', $error);
 
                 return;
             }
+            $this->syncData();
             $this->dispatch('team-updated');
             $this->dispatch('success', 'Team updated.');
         } catch (\Throwable $e) {

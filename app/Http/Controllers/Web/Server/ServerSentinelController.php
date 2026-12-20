@@ -86,9 +86,9 @@ class ServerSentinelController extends Controller
         try {
             $this->authorize('update', $server);
             $restarting = true;
-            UpdateSentinelSettings::run($server, $values);
+            $changedFields = UpdateSentinelSettings::run($server, $values);
             auditLog('ui.server.sentinel.updated', $this->auditContext($server, [
-                'changed_fields' => ['is_metrics_enabled', 'sentinel_token', 'sentinel_custom_url', 'is_sentinel_debug_enabled'],
+                'changed_fields' => $changedFields,
             ]));
 
             return $this->answer([['success', null, 'Sentinel settings updated. Restarting Sentinel.']], $restarting, $this->form($server->refresh()));

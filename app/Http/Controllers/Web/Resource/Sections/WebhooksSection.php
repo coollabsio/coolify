@@ -8,6 +8,7 @@ use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Resource\SectionResponse;
 use App\Models\Application;
 use App\Models\GitlabApp;
+use App\Services\ProjectConfig\ManagedResources;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -54,6 +55,8 @@ class WebhooksSection extends Controller implements ResourceSection, SectionRout
         }
 
         $canUpdate = Gate::allows('update', $resource);
+        // The coolify.json read-only lock does not hide the secrets (Livewire Webhooks::canViewSecrets()).
+        $canViewSecrets = ManagedResources::canUpdateIgnoringFile($request->user(), $resource);
         $parameters = $request->route()->parameters();
         $urls = collect(array_keys(SaveManualWebhookSecrets::SECRET_FIELDS))
             ->mapWithKeys(fn (string $provider) => [$provider => generateGitManualWebhook($resource, $provider)]);
@@ -74,7 +77,7 @@ class WebhooksSection extends Controller implements ResourceSection, SectionRout
                 'description' => self::DESCRIPTIONS[$provider][1],
                 'url' => $urls[$provider],
                 'property' => $field['property'],
-                'secret' => $canUpdate ? $stored[$field['property']] : null,
+                'secret' => $canViewSecrets ? $stored[$field['property']] : null,
             ])->values()->all(),
             'gitlabAppWebhook' => $gitlabAppWebhook,
             'gitWebhook' => filled($resource->gitWebhook) ? $resource->gitWebhook : null,

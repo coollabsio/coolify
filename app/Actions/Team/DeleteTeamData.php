@@ -17,11 +17,13 @@ use App\Models\EnvironmentVariable;
 use App\Models\GithubApp;
 use App\Models\GithubRunnerConfig;
 use App\Models\GithubRunnerExecution;
+use App\Models\GotifyNotificationSettings;
 use App\Models\IntegrationToken;
 use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
 use App\Models\ManagedDnsRecord;
 use App\Models\ManagedDnsRecordReference;
+use App\Models\NtfyNotificationSettings;
 use App\Models\Project;
 use App\Models\PushoverNotificationSettings;
 use App\Models\ScheduledDatabaseBackup;
@@ -68,7 +70,9 @@ class DeleteTeamData
         SlackNotificationSettings::class,
         TelegramNotificationSettings::class,
         PushoverNotificationSettings::class,
+        GotifyNotificationSettings::class,
         WebhookNotificationSettings::class,
+        NtfyNotificationSettings::class,
     ];
 
     /**
@@ -117,7 +121,7 @@ class DeleteTeamData
             $serviceIds = $resources->whereInstanceOf(Service::class)->modelKeys();
             $owners = $resources
                 ->concat(ServiceApplication::withTrashed()->whereIn('service_id', $serviceIds)->get())
-                ->concat(ServiceDatabase::withTrashed()->whereIn('service_id', $serviceIds)->get())
+                ->concat(ServiceDatabase::withTrashed()->whereIn('service_id', $serviceIds)->orWhereIn('application_id', $applicationIds)->get())
                 ->concat(ApplicationPreview::withTrashed()->whereIn('application_id', $applicationIds)->get());
 
             $this->forgetGithubRunners($team, $servers->modelKeys());
@@ -156,7 +160,7 @@ class DeleteTeamData
                     : $resource->forceDelete();
             }
             ServiceApplication::withTrashed()->whereIn('service_id', $serviceIds)->forceDelete();
-            ServiceDatabase::withTrashed()->whereIn('service_id', $serviceIds)->forceDelete();
+            ServiceDatabase::withTrashed()->whereIn('service_id', $serviceIds)->orWhereIn('application_id', $applicationIds)->forceDelete();
 
             EnvironmentVariable::query()->where(fn (QueryBuilder $query) => $this->whereOwnedBy($query, $owners, 'resourceable'))->delete();
             SecretManagerLink::query()->where(fn (QueryBuilder $query) => $this->whereOwnedBy($query, $owners, 'resourceable'))->delete();

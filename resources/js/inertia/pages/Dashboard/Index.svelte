@@ -1,11 +1,10 @@
 <script lang="ts">
-    // livewire/dashboard.blade.php (Livewire\Dashboard): invitations, the security callout, starred resources,
+    // livewire/dashboard.blade.php (Livewire\Dashboard): invitations, starred resources,
     // deployments, traffic analytics, and the first projects and servers of the team.
     import { page, router } from '@inertiajs/svelte';
     import { onMount } from 'svelte';
     import { flip } from 'svelte/animate';
     import { cubicOut } from 'svelte/easing';
-    import { dismissSecurityCallout, securityCallout } from '../../../security-callout.js';
     import ActiveDeployments, { type DashboardDeployments } from '@/components/dashboard/ActiveDeployments.svelte';
     import TrafficAnalytics from '@/components/dashboard/TrafficAnalytics.svelte';
     import { listenTeamEvent } from '@/components/server/api';
@@ -47,7 +46,6 @@
 
     let {
         invitations,
-        security,
         starred,
         showsTeamSections,
         canCreate,
@@ -65,7 +63,6 @@
         urls,
     }: {
         invitations: { uuid: string; teamName: string; role: string; url: string }[];
-        security: { resources: string[]; storageKey: string; reviewUrl: string };
         starred: Starred[];
         showsTeamSections: boolean;
         canCreate: boolean;
@@ -118,22 +115,6 @@
             listen: (refresh) => [listenTeamEvent(teamId, 'DeploymentQueueChanged', refresh)],
         });
     });
-
-    // ---- Security callout: resources/js/security-callout.js, as the Alpine x-init of the Blade view.
-    // svelte-ignore state_referenced_locally (the state of the page load, like Alpine x-init)
-    const initialSecurity = securityCallout(security.resources, localStorage.getItem(security.storageKey));
-    if (initialSecurity.reset) {
-        // svelte-ignore state_referenced_locally
-        localStorage.removeItem(security.storageKey);
-    }
-    let securityVisible = $state(initialSecurity.visible);
-    function dismissSecurity(): void {
-        localStorage.setItem(security.storageKey, dismissSecurityCallout(security.resources, localStorage.getItem(security.storageKey)));
-        securityVisible = false;
-    }
-    const securityTitle = $derived(security.resources.length === 1
-        ? '1 resource needs a security update now.'
-        : `${security.resources.length} resources need a security update now.`);
 
     // ---- Starred: drag and drop with pointer events, so the same code works for mouse, touch, and pen.
     // svelte-ignore state_referenced_locally
@@ -273,15 +254,6 @@
                         </div>
                     </Callout>
                 {/each}
-            </div>
-        {/if}
-
-        <!-- Dismissed until a resource that was not dismissed needs an update now (resources/js/security-callout.js). -->
-        {#if securityVisible && security.resources.length > 0}
-            <div>
-                <Callout type="danger" dismissible title={securityTitle} onDismiss={dismissSecurity}>
-                    <AppLink href={security.reviewUrl} class="font-medium underline-offset-2 hover:underline">Review</AppLink>
-                </Callout>
             </div>
         {/if}
 

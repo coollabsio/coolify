@@ -33,6 +33,8 @@ class Advanced extends Component
 
     public ?string $allowed_ips = null;
 
+    public ?string $trusted_proxies = null;
+
     #[Validate('boolean')]
     public bool $is_sponsorship_popup_enabled;
 
@@ -48,6 +50,9 @@ class Advanced extends Component
     #[Validate('boolean')]
     public bool $is_mcp_server_enabled;
 
+    #[Validate('boolean')]
+    public bool $is_terminal_api_enabled;
+
     public ?string $webhook_allowed_internal_hosts = null;
 
     #[Validate('boolean')]
@@ -62,6 +67,8 @@ class Advanced extends Component
     public array $avatar_storage_options = [];
 
     public string $file_download_storage = 'stream';
+
+    public string $upload_storage = 'local';
 
     public int $server_validation_rate_limit_seconds = 600;
 
@@ -82,6 +89,7 @@ class Advanced extends Component
         $this->settings = instanceSettings();
         $this->custom_dns_servers = $this->settings->custom_dns_servers;
         $this->allowed_ips = $this->settings->allowed_ips;
+        $this->trusted_proxies = $this->settings->trusted_proxies;
         $this->do_not_track = $this->settings->do_not_track;
         $this->is_registration_enabled = $this->settings->is_registration_enabled;
         $this->disable_registration_when_oauth_enabled = $this->settings->disable_registration_when_oauth_enabled;
@@ -92,6 +100,7 @@ class Advanced extends Component
         $this->is_sponsorship_popup_enabled = $this->settings->is_sponsorship_popup_enabled;
         $this->is_wire_navigate_enabled = $this->settings->is_wire_navigate_enabled ?? true;
         $this->is_mcp_server_enabled = $this->settings->is_mcp_server_enabled ?? false;
+        $this->is_terminal_api_enabled = $this->settings->is_terminal_api_enabled ?? false;
         $this->webhook_allowed_internal_hosts = collect($this->settings->webhook_allowed_internal_hosts ?? [])->implode(',');
         $this->webhook_allow_localhost = $this->settings->webhook_allow_localhost ?? false;
         // Do not prefill the secret into the form; only update when the admin pastes a new value.
@@ -103,6 +112,7 @@ class Advanced extends Component
         $this->server_validation_max_failures_per_team = $this->settings->server_validation_max_failures_per_team;
         $this->avatar_storage_options = UpdateAdvancedSettings::storageOptions();
         $this->file_download_storage = UpdateAdvancedSettings::fileDownloadStorageValue($this->settings);
+        $this->upload_storage = UpdateAdvancedSettings::uploadStorageValue($this->settings);
     }
 
     public function submit()
@@ -151,6 +161,14 @@ class Advanced extends Component
 
                 return;
             }
+            // Listboxes save without submit, so an unchecked typed value must never be stored.
+            try {
+                $this->trusted_proxies = UpdateAdvancedSettings::normalizeTrustedProxies($this->trusted_proxies);
+            } catch (\InvalidArgumentException $e) {
+                $this->dispatch('error', $e->getMessage());
+
+                return;
+            }
             UpdateAdvancedSettings::fill($this->settings, [
                 'is_registration_enabled' => $this->is_registration_enabled,
                 'disable_registration_when_oauth_enabled' => $this->disable_registration_when_oauth_enabled,
@@ -159,18 +177,24 @@ class Advanced extends Component
                 'custom_dns_servers' => $this->custom_dns_servers,
                 'is_api_enabled' => $this->is_api_enabled,
                 'allowed_ips' => $this->allowed_ips,
+                'trusted_proxies' => $this->trusted_proxies,
                 'is_sponsorship_popup_enabled' => $this->is_sponsorship_popup_enabled,
                 'disable_two_step_confirmation' => $this->disable_two_step_confirmation,
                 'is_passkey_enabled' => $this->is_passkey_enabled,
                 'is_wire_navigate_enabled' => $this->is_wire_navigate_enabled,
                 'is_mcp_server_enabled' => $this->is_mcp_server_enabled,
+                'is_terminal_api_enabled' => $this->is_terminal_api_enabled,
                 'webhook_allow_localhost' => $this->webhook_allow_localhost,
                 'image_cdn_url' => $this->image_cdn_url,
             ], $webhookAllowedInternalHosts);
             $this->saveAvatarStorageSetting();
             $this->saveFileDownloadStorageSetting();
+            $bucketProblems = $this->saveUploadStorageSetting();
             $this->saveAndAudit();
             $this->dispatch('success', 'Settings updated!');
+            foreach ($bucketProblems as $problem) {
+                $this->dispatch('warning', $problem);
+            }
         } catch (\Exception $e) {
             return handleError($e, $this);
         }
@@ -193,6 +217,23 @@ class Advanced extends Component
             throw $e;
         } catch (\RuntimeException $e) {
             $this->file_download_storage = UpdateAdvancedSettings::fileDownloadStorageValue($this->settings);
+            throw $e;
+        }
+    }
+
+    /**
+     * Selecting a storage adds the CORS rule for browser uploads and an auto-delete lifecycle rule to its bucket.
+     * The setting is refused when the bucket is listable by anonymous users, because it holds uploaded files such as database backups.
+     *
+     * @return list<string> Bucket rules that Coolify could not add; the admin must add them.
+     */
+    private function saveUploadStorageSetting(): array
+    {
+        $previous = UpdateAdvancedSettings::uploadStorageValue($this->settings);
+        try {
+            return UpdateAdvancedSettings::applyUploadStorage($this->settings, $this->upload_storage);
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            $this->upload_storage = $previous;
             throw $e;
         }
     }

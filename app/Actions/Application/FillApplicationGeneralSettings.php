@@ -44,7 +44,10 @@ class FillApplicationGeneralSettings
         $application->fqdn = $data['fqdn'];
         $application->git_repository = $data['gitRepository'];
         $application->git_branch = $data['gitBranch'];
-        $application->git_commit_sha = $data['gitCommitSha'];
+        // The site version of an archive site changes with each upload, also outside this form.
+        if (! $application->is_archive_source) {
+            $application->git_commit_sha = $data['gitCommitSha'];
+        }
         $application->install_command = $data['installCommand'];
         $application->build_command = $data['buildCommand'];
         $application->start_command = $data['startCommand'];
@@ -69,6 +72,7 @@ class FillApplicationGeneralSettings
             ? null
             : base64_encode((string) $data['customLabels']);
         $application->custom_docker_run_options = $data['customDockerRunOptions'];
+        $application->custom_docker_build_options = filled($data['customDockerBuildOptions'] ?? null) ? trim($data['customDockerBuildOptions']) : null;
         $application->pre_deployment_command = $data['preDeploymentCommand'];
         $application->pre_deployment_command_container = $data['preDeploymentCommandContainer'];
         $application->post_deployment_command = $data['postDeploymentCommand'];
@@ -81,6 +85,7 @@ class FillApplicationGeneralSettings
         $application->http_basic_auth_bcrypt_cost = $data['httpBasicAuthBcryptCost'];
         $application->http_basic_auth_argon2id_memory_cost = $data['httpBasicAuthArgon2idMemoryCost'];
         $application->http_basic_auth_argon2id_time_cost = $data['httpBasicAuthArgon2idTimeCost'];
+        $application->ip_allowlist = $data['ipAllowlist'] ?? null;
         $application->watch_paths = $data['watchPaths'];
         $application->redirect = $data['redirect'];
 

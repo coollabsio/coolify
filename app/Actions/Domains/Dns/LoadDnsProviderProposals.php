@@ -5,7 +5,7 @@ namespace App\Actions\Domains\Dns;
 use App\Actions\Domains\DomainDnsTarget;
 use App\Models\DnsProviderZone;
 use App\Models\ManagedDnsRecord;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
@@ -22,7 +22,7 @@ class LoadDnsProviderProposals
      */
     public function handle(DomainDnsTarget $target, ?array $hostnames = null): array
     {
-        $provider = app(CloudflareDnsProvider::class);
+        $provider = app(DnsRecordManager::class);
         $hostnames ??= DomainHostnames::all($target);
         $teamId = $target->dnsTeamId();
         $content = $target->serverDnsAddresses()->recordContent();
@@ -42,7 +42,7 @@ class LoadDnsProviderProposals
     public static function findTeamZone(DomainDnsTarget $target, int $zoneId, ?string $hostname = null): ?DnsProviderZone
     {
         if ($hostname !== null) {
-            return app(CloudflareDnsProvider::class)->findZones($target->dnsTeamId(), $hostname)->firstWhere('id', $zoneId);
+            return app(DnsRecordManager::class)->findZones($target->dnsTeamId(), $hostname)->firstWhere('id', $zoneId);
         }
 
         return DnsProviderZone::query()->whereKey($zoneId)

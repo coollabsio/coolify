@@ -257,7 +257,7 @@ class VolumeBackupController extends Controller
     private function serviceSchedule(ConfigurationResource $resolved, string $backupUuid): ?array
     {
         $service = $resolved->resource;
-        $this->authorize('update', $service);
+        $this->authorize('manageBackups', $service);
         if (self::serviceDatabaseBackup($service, $backupUuid)) {
             return null;
         }
@@ -281,7 +281,7 @@ class VolumeBackupController extends Controller
     private function serviceDatabaseSchedule(ConfigurationResource $resolved, string $backupUuid): ?array
     {
         $service = $resolved->resource;
-        $this->authorize('update', $service);
+        $this->authorize('manageBackups', $service);
         $databaseBackup = self::serviceDatabaseBackup($service, $backupUuid);
         if (! $databaseBackup) {
             return null;
@@ -624,7 +624,7 @@ class VolumeBackupController extends Controller
                 DatabaseBackupJob::dispatch($databaseBackup);
             } else {
                 $backup = $this->findBackup($resolved, $uuid);
-                $this->authorize('update', $backup->targetResource());
+                $this->authorize('manageBackups', $service);
                 QueueVolumeBackup::run($backup, $service, audit: false);
             }
         } catch (Throwable $e) {

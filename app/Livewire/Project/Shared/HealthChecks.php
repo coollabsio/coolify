@@ -3,6 +3,7 @@
 namespace App\Livewire\Project\Shared;
 
 use App\Actions\Shared\SaveResourceHealthCheck;
+use App\Services\ProjectConfig\ManagedResources;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
@@ -75,7 +76,8 @@ class HealthChecks extends Component
 
     private function syncData(): void
     {
-        $canViewSecrets = auth()->user()?->can('update', $this->resource) ?? false;
+        // The command and response text can embed credentials. The coolify.json read-only lock does not hide them.
+        $canViewSecrets = ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->resource);
         foreach (SaveResourceHealthCheck::fields($this->resource, $canViewSecrets) as $property => $value) {
             $this->{$property} = $value;
         }

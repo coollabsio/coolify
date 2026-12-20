@@ -503,7 +503,7 @@
                         {#if server.isTransferredAway}
                             <StatusBadge label="Transferred away" type="warning" />
                         {:else}
-                            <StatusBadge label={server.isFunctional ? 'Ready' : 'Validation required'} type={server.isFunctional ? 'success' : 'warning'} />
+                            <StatusBadge label={server.isFunctional ? 'Operational' : 'Validation required'} type={server.isFunctional ? 'success' : 'warning'} />
                         {/if}
                     {/snippet}
                     {#snippet actions()}

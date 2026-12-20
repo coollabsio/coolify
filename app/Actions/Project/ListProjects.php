@@ -23,6 +23,7 @@ class ListProjects
         'keydbs',
         'dragonflies',
         'clickhouses',
+        'influxdbs',
         'mongodbs',
         'mysqls',
         'mariadbs',

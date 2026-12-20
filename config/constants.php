@@ -86,13 +86,15 @@ return [
         'stop_timeout_flag_since' => '28.0.0',
     ],
 
-    // Scanner images run on managed servers, pinned by digest. Change them only with a Coolify release.
+    // Scanner images run on managed servers, pinned by digest. Change them only with a Coolify release, and run
+    // scripts/verify-scanner-images.sh after a change: `digest` must be what the vendor's `tag` gives on each registry.
+    // `ghcr`: the image is on ghcr.io with the same repo and digest, so it follows the Docker registry setting.
     'image_scan' => [
         'images' => [
-            'syft' => ['repo' => 'anchore/syft', 'version' => '1.55.0', 'digest' => 'sha256:4cc92b64ca74ffca4c94d4c8fcc01f217731375300be14d0b6eeb2e82eaa110a'],
-            'grype' => ['repo' => 'anchore/grype', 'version' => '0.121.0', 'digest' => 'sha256:621d56d1d68106b787022c81546f7e0a36202a25d1239f0c20195fab8c16f7ea'],
-            'regctl' => ['repo' => 'regclient/regctl', 'version' => '0.11.7', 'digest' => 'sha256:45b57933c2b67bb1e280b4baaa220ef1ab212c81268ab19589fa1e83719c7c82'],
-            'init' => ['repo' => 'alpine', 'version' => '3.22.7', 'digest' => 'sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f'],
+            'syft' => ['repo' => 'anchore/syft', 'version' => '1.58.0', 'tag' => 'v1.58.0', 'digest' => 'sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03', 'ghcr' => true],
+            'grype' => ['repo' => 'anchore/grype', 'version' => '0.124.0', 'tag' => 'v0.124.0', 'digest' => 'sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77', 'ghcr' => true],
+            // The Alpine variant (`v0.12.0-alpine`) has a shell, so it also sets up the database volume.
+            'regctl' => ['repo' => 'regclient/regctl', 'version' => '0.12.0', 'tag' => 'v0.12.0-alpine', 'digest' => 'sha256:9e642a78893563b4c1d067b7bd2b633a49159811558028ac96218519eb211a24', 'ghcr' => true],
         ],
     ],
 

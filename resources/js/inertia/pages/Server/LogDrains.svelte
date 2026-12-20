@@ -1,5 +1,5 @@
 <script lang="ts" module>
-    /** SaveServerLogDrains::COLUMNS fields (the Livewire properties of Livewire\Server\LogDrains). */
+    /** SaveServerLogDrains::LEGACY_FIELDS (the flat log drain fields; the server stores them as logdrain_type and logdrain_config). */
     export type LogDrainsForm = {
         isLogDrainNewRelicEnabled: boolean;
         logDrainNewRelicLicenseKey: string | null;

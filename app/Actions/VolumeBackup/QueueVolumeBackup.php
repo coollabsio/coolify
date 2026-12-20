@@ -10,7 +10,7 @@ use Lorisleiva\Actions\Concerns\AsAction;
 /**
  * "Back up now" of a storage backup schedule: queues one run and writes the audit log. Livewire
  * Project\Shared\Storages\VolumeBackups, Project\Service\VolumeBackup\Index, and the Svelte backup pages use it.
- * The caller authorizes `update` on the resource.
+ * The caller authorizes `manageBackups` on the resource.
  */
 class QueueVolumeBackup
 {

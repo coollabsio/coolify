@@ -12,8 +12,11 @@ use App\Livewire\Project\Shared\EnvironmentVariable\All;
 use App\Models\Application;
 use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Services\Dns\ResourceDnsRecords;
+use App\Services\ProjectConfig\ManagedResources;
+use App\Support\StaticSiteArchive;
 use App\Support\ValidationPatterns;
 use App\Traits\AuditsApplicationSettings;
+use Exception;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
@@ -86,6 +89,8 @@ class General extends Component
 
     public ?string $customDockerRunOptions = null;
 
+    public ?string $customDockerBuildOptions = null;
+
     // Security: pre/post deployment commands are intentionally arbitrary shell — users need full
     // flexibility (e.g. "php artisan migrate"). Access is gated by team authentication/authorization.
     // Commands execute inside the application's own container, not on the host.
@@ -136,6 +141,8 @@ class General extends Component
     public int $httpBasicAuthArgon2idMemoryCost = 65536;
 
     public int $httpBasicAuthArgon2idTimeCost = 4;
+
+    public ?string $ipAllowlist = null;
 
     public ?string $watchPaths = null;
 
@@ -205,7 +212,7 @@ class General extends Component
             // Still sync data even on error, so form fields are populated
             $this->syncData();
         }
-        if (isset($this->parsedServices) && ! auth()->user()?->can('update', $this->application)) {
+        if (isset($this->parsedServices) && ! ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->application)) {
             $this->parsedServices = collect([
                 'services' => collect(data_get($this->parsedServices, 'services', []))->map(fn () => []),
             ]);
@@ -303,6 +310,7 @@ class General extends Component
             'dockerComposeCustomBuildCommand' => $this->dockerComposeCustomBuildCommand,
             'customLabels' => is_null($this->customLabels) ? null : (string) $this->customLabels,
             'customDockerRunOptions' => $this->customDockerRunOptions,
+            'customDockerBuildOptions' => $this->customDockerBuildOptions,
             'preDeploymentCommand' => $this->preDeploymentCommand,
             'preDeploymentCommandContainer' => $this->preDeploymentCommandContainer,
             'postDeploymentCommand' => $this->postDeploymentCommand,
@@ -315,6 +323,7 @@ class General extends Component
             'httpBasicAuthBcryptCost' => $this->httpBasicAuthBcryptCost,
             'httpBasicAuthArgon2idMemoryCost' => $this->httpBasicAuthArgon2idMemoryCost,
             'httpBasicAuthArgon2idTimeCost' => $this->httpBasicAuthArgon2idTimeCost,
+            'ipAllowlist' => $this->ipAllowlist,
             'watchPaths' => $this->watchPaths,
             'redirect' => $this->redirect,
             'isStatic' => $this->isStatic,
@@ -521,6 +530,57 @@ class General extends Component
                 $this->resetDefaultLabels();
                 $this->dispatch('success', 'Wildcard domain generated.');
             }
+        } catch (\Throwable $e) {
+            return handleError($e, $this);
+        }
+    }
+
+    /**
+     * Returns a presigned URL that uploads a new version of this archive site straight to the upload storage of the instance.
+     *
+     * @return array{upload_id: string, url: string, headers: array<string, string>, expires_at: string}|null
+     */
+    public function prepareS3ArchiveUpload(): ?array
+    {
+        try {
+            $this->authorize('update', $this->application);
+            $this->authorize('deploy', $this->application);
+            if (! $this->application->is_archive_source) {
+                throw new Exception('This application is not deployed from an uploaded archive.');
+            }
+
+            return StaticSiteArchive::prepareS3Upload((int) $this->application->team()->id);
+        } catch (\Throwable $e) {
+            handleError($e, $this);
+
+            return null;
+        }
+    }
+
+    /**
+     * Deploys an archive that the dropzone staged as a new version of this archive site.
+     */
+    public function deployUpload(string $uploadId)
+    {
+        try {
+            $this->authorize('update', $this->application);
+            $this->authorize('deploy', $this->application);
+            if (! $this->application->is_archive_source) {
+                throw new Exception('This application is not deployed from an uploaded archive.');
+            }
+            $result = StaticSiteArchive::publish($this->application, (int) $this->application->team()->id, $uploadId);
+            if (blank($result['deployment_uuid'])) {
+                $this->dispatch('error', $result['message'] ?? 'The deployment could not be queued.');
+
+                return;
+            }
+
+            return redirectRoute($this, 'project.application.deployment.show', [
+                'project_uuid' => $this->application->environment->project->uuid,
+                'environment_uuid' => $this->application->environment->uuid,
+                'application_uuid' => $this->application->uuid,
+                'deployment_uuid' => $result['deployment_uuid'],
+            ]);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }

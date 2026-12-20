@@ -29,7 +29,7 @@ class Rotate extends Component
 
     public function rotate(): void
     {
-        $this->validate(['keyType' => 'required|in:ed25519,rsa']);
+        $this->validate(['keyType' => 'required|in:'.implode(',', PrivateKey::GENERATABLE_TYPES)]);
         try {
             $this->authorize('update', $this->privateKey);
             $error = RotatePrivateKey::run($this->privateKey, $this->keyType, auth()->id());

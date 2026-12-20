@@ -7,14 +7,14 @@ use App\Models\Server;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
- * Generates a new ED25519 or RSA key pair for the team of a server ("Add" > "Generate ..." on the private key
+ * Generates a new ED25519, RSA, or ML-DSA key pair for the team of a server ("Add" > "Generate ..." on the private key
  * page of a server). The caller authorizes `create` on PrivateKey and `update` on the server.
  */
 class GenerateServerPrivateKey
 {
     use AsAction;
 
-    public const TYPES = ['ed25519', 'rsa'];
+    public const TYPES = PrivateKey::GENERATABLE_TYPES;
 
     /**
      * @throws \InvalidArgumentException with "Invalid private key type." for another type

@@ -15,6 +15,7 @@ use App\Models\Service;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDocker;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -36,7 +37,7 @@ class MigrateResourceToDestination
      * @return array{async: bool, volume_jobs: int, message: string}
      */
     public function handle(
-        Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneSqlite $resource,
+        Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneInfluxdb|StandaloneSqlite $resource,
         StandaloneDocker|SwarmDocker $destination,
         bool $migrateVolumes = true,
     ): array {
@@ -108,6 +109,14 @@ class MigrateResourceToDestination
             }
         }
 
+        try {
+            foreach ($this->collectPersistentVolumes($resource) as $volume) {
+                $volume->ensureCloneTargetIsAvailable($sourceServer, $targetServer);
+            }
+        } catch (\RuntimeException $e) {
+            throw ValidationException::withMessages(['destination_id' => $e->getMessage()]);
+        }
+
         $this->stopResource($resource);
 
         $jobs = [];
@@ -140,7 +149,7 @@ class MigrateResourceToDestination
     }
 
     public function applyDestination(
-        Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneSqlite $resource,
+        Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneInfluxdb|StandaloneSqlite $resource,
         StandaloneDocker|SwarmDocker $destination,
     ): void {
         $payload = [
@@ -164,10 +173,10 @@ class MigrateResourceToDestination
         }
 
         if ($resource instanceof Service) {
-            foreach ($resource->applications() as $application) {
+            foreach ($resource->applications()->get() as $application) {
                 $application->fill(['status' => 'exited'])->save();
             }
-            foreach ($resource->databases() as $database) {
+            foreach ($resource->databases()->get() as $database) {
                 $database->fill(['status' => 'exited'])->save();
             }
         }
@@ -176,7 +185,7 @@ class MigrateResourceToDestination
     }
 
     protected function hasDomains(
-        Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneSqlite $resource,
+        Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneInfluxdb|StandaloneSqlite $resource,
     ): bool {
         if ($resource instanceof Application) {
             return $resource->maintenanceDomains()->isNotEmpty();
@@ -190,7 +199,7 @@ class MigrateResourceToDestination
     }
 
     protected function stopResource(
-        Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneSqlite $resource,
+        Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneInfluxdb|StandaloneSqlite $resource,
     ): void {
         try {
             if ($resource instanceof Application) {
@@ -212,7 +221,7 @@ class MigrateResourceToDestination
      * @return array<int, VolumeCloneJob|HostPathCloneJob>
      */
     protected function buildVolumeJobs(
-        Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneSqlite $resource,
+        Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneInfluxdb|StandaloneSqlite $resource,
         $sourceServer,
         $targetServer,
     ): array {
@@ -221,7 +230,7 @@ class MigrateResourceToDestination
         $seenHostPaths = [];
 
         foreach ($this->collectPersistentVolumes($resource) as $volume) {
-            if (! $volume instanceof LocalPersistentVolume) {
+            if (! $volume instanceof LocalPersistentVolume || $volume->is_external) {
                 continue;
             }
 
@@ -252,14 +261,14 @@ class MigrateResourceToDestination
      * @return Collection<int, LocalPersistentVolume>
      */
     protected function collectPersistentVolumes(
-        Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneSqlite $resource,
+        Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneInfluxdb|StandaloneSqlite $resource,
     ) {
         if ($resource instanceof Service) {
             $volumes = collect();
-            foreach ($resource->applications() as $application) {
+            foreach ($resource->applications()->get() as $application) {
                 $volumes = $volumes->merge($application->persistentStorages()->get());
             }
-            foreach ($resource->databases() as $database) {
+            foreach ($resource->databases()->get() as $database) {
                 $volumes = $volumes->merge($database->persistentStorages()->get());
             }
 
@@ -286,15 +295,15 @@ class MigrateResourceToDestination
     }
 
     protected function resaveFileStorages(
-        Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneSqlite $resource,
+        Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneInfluxdb|StandaloneSqlite $resource,
     ): void {
         $fileStorages = collect();
 
         if ($resource instanceof Service) {
-            foreach ($resource->applications() as $application) {
+            foreach ($resource->applications()->get() as $application) {
                 $fileStorages = $fileStorages->merge($application->fileStorages()->get());
             }
-            foreach ($resource->databases() as $database) {
+            foreach ($resource->databases()->get() as $database) {
                 $fileStorages = $fileStorages->merge($database->fileStorages()->get());
             }
         } elseif (method_exists($resource, 'fileStorages')) {
@@ -303,6 +312,13 @@ class MigrateResourceToDestination
 
         foreach ($fileStorages as $storage) {
             if ($storage->is_host_file) {
+                continue;
+            }
+            /** Compose bind sources resolve on the new server only after its next start or deployment. */
+            if ($storage->usesComposeBindSource()) {
+                $storage->pending_initialization = true;
+                $storage->saveQuietly();
+
                 continue;
             }
             ServerStorageSaveJob::dispatch($storage);

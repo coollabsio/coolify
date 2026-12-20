@@ -152,6 +152,7 @@ class Select extends Component
             case 'keydb':
             case 'dragonfly':
             case 'clickhouse':
+            case 'influxdb':
             case 'mongodb':
             case 'sqlite':
                 $this->isDatabase = true;

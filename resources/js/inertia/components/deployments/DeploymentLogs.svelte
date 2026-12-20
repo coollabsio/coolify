@@ -543,7 +543,7 @@
                                         <button type="button" role="menuitem" class="listbox-option" onclick={() => { downloadLogs(); close(); }}>
                                             <span class="flex-1 text-left">Download visible logs</span>
                                         </button>
-                                        {#if view.canUpdate}
+                                        {#if view.canDownloadAllLogs}
                                             <button type="button" role="menuitem" onclick={() => downloadAllLogs(close)} disabled={downloadingAllLogs}
                                                 class={['listbox-option', downloadingAllLogs && 'opacity-50 cursor-not-allowed']}>
                                                 {#if !downloadingAllLogs}

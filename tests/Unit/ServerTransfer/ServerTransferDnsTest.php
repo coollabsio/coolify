@@ -262,3 +262,60 @@ test('the DNS record of the Cloudflare tunnel moves with the server', function (
     expect($imported->uuid)->toBe($record->uuid)
         ->and($imported->references()->where('resource_type', $server->getMorphClass())->where('resource_id', $server->id)->exists())->toBeTrue();
 });
+
+/**
+ * Moves the token and zone of the test to $provider and adds an owned record `app.example.com` for the application.
+ */
+function dnsTransferProviderRecord(object $test, string $provider): ManagedDnsRecord
+{
+    $test->cloudflareToken->update(['provider' => $provider, 'capabilities' => ['dns']]);
+    $test->zone->update(['provider_zone_id' => $provider === 'digitalocean' ? 'example.com' : '4711']);
+    $record = ManagedDnsRecord::factory()->owned()->create([
+        'dns_provider_zone_id' => $test->zone->id, 'provider_record_id' => dnsProviderAppRecordId($provider, '10.66.0.10'),
+        'type' => 'A', 'name' => 'app.example.com', 'content' => '10.66.0.10',
+    ]);
+    $record->addReference($test->application);
+
+    return $record;
+}
+
+test('the target takes ownership of a Hetzner or DigitalOcean record and keeps its provider record id', function (string $provider, string $expectedMark) {
+    $record = dnsTransferProviderRecord($this, $provider);
+    $sourceComment = $record->ownershipComment();
+    $bundle = $this->exporter->export($this->server->fresh());
+    removeDnsTransferSource($this);
+
+    $state = fakeDnsProviderAppRecord($provider, '10.66.0.10', $sourceComment);
+    config(['app.id' => 'target-instance']);
+    $result = $this->importer->import($bundle, teamId: $this->team->id);
+
+    $imported = ManagedDnsRecord::where('name', 'app.example.com')->sole();
+    expect(dnsProviderAppOwnershipMark($provider, $state))->toBe(str_replace('{uuid}', $record->uuid, $expectedMark))
+        ->and($imported->provider_record_id)->toBe(dnsProviderAppRecordId($provider, '10.66.0.10'))
+        ->and($imported->owned)->toBeTrue()
+        ->and(implode(' ', $result['warnings']))->not->toContain('could not take ownership');
+})->with([
+    'Hetzner value comment' => ['hetzner', 'managed-by: coolify target-instance/{uuid}'],
+    'DigitalOcean TXT mark bound to the record id' => ['digitalocean', 'managed-by: coolify target-instance/{uuid} id=1001'],
+]);
+
+test('the target does not own a Hetzner or DigitalOcean record whose ownership mark changed', function (string $provider, Closure $mark) {
+    $record = dnsTransferProviderRecord($this, $provider);
+    $bundle = $this->exporter->export($this->server->fresh());
+    removeDnsTransferSource($this);
+
+    $state = fakeDnsProviderAppRecord($provider, '10.66.0.10', ...$mark($record));
+    $markBefore = dnsProviderAppOwnershipMark($provider, $state);
+    config(['app.id' => 'target-instance']);
+    $result = $this->importer->import($bundle, teamId: $this->team->id);
+
+    expect(sentDnsProviderWrites())->toBe(0)
+        ->and(dnsProviderAppOwnershipMark($provider, $state))->toBe($markBefore)
+        ->and(ManagedDnsRecord::where('name', 'app.example.com')->sole()->owned)->toBeFalse()
+        ->and($result['warnings'])->toContain('DNS record app.example.com: this instance could not take ownership; it will not change or delete it.');
+})->with([
+    'Hetzner comment edited by hand' => ['hetzner', fn (ManagedDnsRecord $record) => ['edited by hand']],
+    'Hetzner comment removed' => ['hetzner', fn (ManagedDnsRecord $record) => [null]],
+    'DigitalOcean TXT mark bound to another record' => ['digitalocean', fn (ManagedDnsRecord $record) => [$record->ownershipComment(), '999']],
+    'DigitalOcean TXT mark removed' => ['digitalocean', fn (ManagedDnsRecord $record) => [null]],
+]);

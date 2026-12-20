@@ -6,6 +6,7 @@ use App\Actions\Shared\SaveResourceHealthCheck;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Resource\SectionResponse;
+use App\Services\ProjectConfig\ManagedResources;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -36,7 +37,7 @@ class HealthCheckSection extends Controller implements ResourceSection, SectionR
 
         return [
             'canUpdate' => $canUpdate,
-            'form' => SaveResourceHealthCheck::fields($resource, $canUpdate),
+            'form' => SaveResourceHealthCheck::fields($resource, ManagedResources::canUpdateIgnoringFile($request->user(), $resource)),
             'urls' => [
                 'save' => route('project.application.healthcheck.save', $parameters, absolute: false),
                 'toggle' => route('project.application.healthcheck.toggle', $parameters, absolute: false),

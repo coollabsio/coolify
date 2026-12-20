@@ -566,11 +566,12 @@ export function initializeRuntimeLogsComponent() {
             },
 
             // The browser holds unredacted lines, so fetch the redacted copy from the server
-            // and apply the same level and search filters before downloading it.
-            async downloadLogs() {
+            // (or the raw copy when the user turns off "Hide secrets") and apply the same
+            // level and search filters before downloading it.
+            async downloadLogs(hideSecrets = true) {
                 let logs;
                 try {
-                    logs = await this.$wire.copyLogs();
+                    logs = await this.$wire.copyLogs(hideSecrets);
                 } catch {
                     window.Livewire.dispatch('error', ['Failed to prepare logs for download.']);
                     return;

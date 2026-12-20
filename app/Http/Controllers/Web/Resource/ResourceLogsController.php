@@ -11,6 +11,7 @@ use App\Models\Application;
 use App\Models\EnvironmentVariable;
 use App\Models\Server;
 use App\Models\Service;
+use App\Services\ProjectConfig\ManagedResources;
 use App\Support\RuntimeLogTargets;
 use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Model;
@@ -274,12 +275,13 @@ class ResourceLogsController extends Controller
     }
 
     /**
-     * The resource of a read. GetLogs::canReadLogs(): logs can hold secrets, so every read needs `update`.
+     * The resource of a read. GetLogs::canReadLogs(): logs can hold secrets, so every read needs `update`. The
+     * coolify.json read-only lock does not hide logs.
      */
     private function resource(Request $request, string $type, string $uuid): Model
     {
         $resource = ConfigurationResource::fromUuid($type, $uuid, $request->user())->resource;
-        $this->authorize('update', $resource);
+        abort_unless(ManagedResources::canUpdateIgnoringFile($request->user(), $resource), 403);
 
         return $resource;
     }

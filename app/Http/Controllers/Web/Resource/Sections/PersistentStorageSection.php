@@ -200,7 +200,8 @@ class PersistentStorageSection extends Controller implements ResourceSection, Se
             'isBinary' => $fileStorage->is_binary,
             'isBasedOnGit' => (bool) $fileStorage->is_based_on_git,
             'isPreviewSuffixEnabled' => (bool) ($fileStorage->is_preview_suffix_enabled ?? true),
-            'isReadOnly' => $fileStorage->shouldBeReadOnlyInUI() || $fileStorage->is_too_large,
+            'isReadOnly' => $fileStorage->shouldBeReadOnlyInUI() || $fileStorage->is_too_large || $fileStorage->is_detached_from_compose,
+            'isDetachedFromCompose' => (bool) $fileStorage->is_detached_from_compose,
             'isPreserveRepository' => (bool) data_get($resource, 'settings.is_preserve_repository_enabled'),
             'content' => $canUpdate ? $fileStorage->content : null,
             'variableFsPath' => $fileStorage->variable_fs_path,
@@ -431,7 +432,7 @@ class PersistentStorageSection extends Controller implements ResourceSection, Se
             return response()->json(['toast' => ['type' => 'error', 'title' => 'Error', 'description' => e($error)]]);
         }
 
-        return response()->json(['toast' => ['type' => 'success', 'title' => 'Success', 'description' => 'The storage uses the path of its variable from the next deployment.']]);
+        return response()->json(['toast' => ['type' => 'success', 'title' => 'Success', 'description' => 'The storage uses the new path from the next deployment.']]);
     }
 
     /**

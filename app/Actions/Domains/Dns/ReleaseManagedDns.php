@@ -59,7 +59,7 @@ class ReleaseManagedDns
         if ($deletion === ManagedDnsDeletionResult::ChangedExternally) {
             $result->toast('warning', "The domain was {$change}, but its DNS record changed externally and was left untouched.");
         } elseif ($deletion === ManagedDnsDeletionResult::Failed) {
-            $result->toast('warning', "The domain was {$change}, but its DNS record could not be deleted because Cloudflare did not respond. It was left untouched.");
+            $result->toast('warning', "The domain was {$change}, but the deletion of its DNS record could not be confirmed because the DNS provider did not respond. Coolify still tracks the record; check it at the DNS provider.");
         } elseif ($deletion === ManagedDnsDeletionResult::Busy) {
             $result->toast('warning', "The domain was {$change}, but another DNS change for the same hostname was in progress. Its DNS record was left untouched.");
         }

@@ -178,7 +178,7 @@ class PrepareImageScannerJob implements ShouldBeEncrypted, ShouldBeUnique, Shoul
 
             return;
         }
-        foreach (['pull-syft', 'pull-grype', 'pull-regctl', 'pull-init'] as $step) {
+        foreach (['pull-syft', 'pull-grype', 'pull-regctl'] as $step) {
             if (($pulled['exit_codes'][$step] ?? null) !== 0) {
                 $this->setState($server, self::STATE_FAILED, self::FAILED_PULLING);
 

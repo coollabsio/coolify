@@ -10,7 +10,8 @@ use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
  * Livewire Project\Shared\Storages\All::delete() and its Svelte endpoint, after the password confirmation: deletes a
- * volume entry and, on request, the Docker volume. The caller authorizes `delete`.
+ * volume entry and, on request, the Docker volume. An external volume keeps its Docker volume. The caller authorizes
+ * `delete`.
  */
 class DeletePersistentVolume
 {
@@ -33,6 +34,8 @@ class DeletePersistentVolume
         if ($storage->scheduledBackups()->exists()) {
             return 'Delete this volume backup schedule and its archives before deleting the volume.';
         }
+
+        $deleteDockerVolume = $deleteDockerVolume && ! $storage->is_external;
 
         if ($deleteDockerVolume) {
             $server = $resource instanceof Application

@@ -7,6 +7,8 @@ use App\Models\Environment;
 use App\Models\Service;
 use App\Services\ImageScan\ResourceScans;
 use App\Services\ImageScan\VulnerabilityMarkers;
+use App\Services\ProjectConfig\ConfigSyncStatus;
+use App\Services\TemplateUpdateChecker;
 use Illuminate\Support\Collection;
 use Lorisleiva\Actions\Concerns\AsAction;
 
@@ -19,7 +21,7 @@ class ListEnvironmentResources
     use AsAction;
 
     /** The database relations of Environment, in the order of the list. */
-    public const DATABASE_TYPES = ['postgresqls', 'redis', 'mongodbs', 'mysqls', 'mariadbs', 'keydbs', 'dragonflies', 'clickhouses', 'sqlites'];
+    public const DATABASE_TYPES = ['postgresqls', 'redis', 'mongodbs', 'mysqls', 'mariadbs', 'keydbs', 'dragonflies', 'clickhouses', 'influxdbs', 'sqlites'];
 
     /**
      * The resources of the environment per relation (applications, the database types, services), each sorted by name,
@@ -58,9 +60,10 @@ class ListEnvironmentResources
      *
      * @param  array<string, Collection<int, mixed>>  $resources  the result of handle()
      * @param  (callable(mixed): array<string, mixed>)|null  $extra  more fields per row (the logo)
+     * @param  bool  $configLinked  the result of configLinked() for the environment
      * @return list<array<string, mixed>>
      */
-    public static function rows(array $resources, ?callable $extra = null): array
+    public static function rows(array $resources, ?callable $extra = null, bool $configLinked = false): array
     {
         $markers = VulnerabilityMarkers::for(collect($resources)->flatten(1));
         $rows = [];
@@ -71,7 +74,7 @@ class ListEnvironmentResources
                 default => ['database', 'Database'],
             };
             foreach ($items as $item) {
-                $rows[] = [...self::row($item, $type, $typeLabel, $markers), ...($extra ? $extra($item) : [])];
+                $rows[] = [...self::row($item, $type, $typeLabel, $markers, $configLinked), ...($extra ? $extra($item) : [])];
             }
         }
 
@@ -82,9 +85,10 @@ class ListEnvironmentResources
      * One row of the list (the Alpine `resources` of livewire/project/resource/index.blade.php without logoHtml).
      *
      * @param  array<string, array{status: string, text: string, label: string, tooltip: ?string}>  $markers
+     * @param  bool  $configLinked  the result of configLinked() for the environment: `managed` marks the resources of its coolify.json
      * @return array<string, mixed>
      */
-    public static function row(mixed $item, string $type, string $typeLabel, array $markers): array
+    public static function row(mixed $item, string $type, string $typeLabel, array $markers, bool $configLinked = false): array
     {
         $restartLimitReached = method_exists($item, 'stoppedAfterRestartLimit') && $item->stoppedAfterRestartLimit();
 
@@ -93,6 +97,7 @@ class ListEnvironmentResources
             'name' => $item->name,
             'type' => $type,
             'typeLabel' => $typeLabel,
+            'updateAvailable' => $type === 'service' ? TemplateUpdateChecker::showBadge($item) : false,
             'fqdn' => $item instanceof Application ? (implode(',', $item->publicUrls()) ?: null) : ($item->fqdn ?? null),
             'description' => $item->description ?? null,
             'status' => $item->status ?? '',
@@ -113,7 +118,26 @@ class ListEnvironmentResources
                 'name' => $tag->name,
             ])->values()->toArray(),
             'security' => $markers[ResourceScans::key($item)] ?? null,
+            'managed' => $configLinked && filled($item->config_key ?? null),
         ];
+    }
+
+    /**
+     * Whether a coolify.json manages the environment: it has a config link that is not paused.
+     *
+     * @param  array<string, mixed>|null  $configStatus  ConfigSyncStatus::forEnvironment() of the environment
+     */
+    public static function configLinked(?array $configStatus): bool
+    {
+        return $configStatus !== null && $configStatus['state'] !== 'paused';
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public static function configStatus(Environment $environment): ?array
+    {
+        return ConfigSyncStatus::forEnvironment($environment);
     }
 
     /**

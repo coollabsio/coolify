@@ -5,9 +5,11 @@ namespace App\Livewire\Server;
 use App\Actions\Proxy\GetProxyConfiguration;
 use App\Actions\Proxy\GetProxyVersionWarnings;
 use App\Actions\Proxy\UpdateProxySettings;
+use App\Models\ProxyConfigurationVersion;
 use App\Models\Server;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Support\Collection;
 use Livewire\Component;
 
 class Proxy extends Component
@@ -24,6 +26,8 @@ class Proxy extends Component
     public bool $redirectEnabled = true;
 
     public ?string $redirectUrl = null;
+
+    public int $unknownHostStatus = Server::LEGACY_UNKNOWN_HOST_STATUS;
 
     public ?string $customErrorPage = null;
 
@@ -56,6 +60,7 @@ class Proxy extends Component
         $this->selectedProxy = $this->server->proxyType();
         $this->redirectEnabled = data_get($this->server, 'proxy.redirect_enabled', true);
         $this->redirectUrl = data_get($this->server, 'proxy.redirect_url');
+        $this->unknownHostStatus = $this->server->unknownHostStatus();
         $this->customErrorPage = $this->server->proxy_error_page;
         $this->syncData();
         $this->clearAppliedTraefikBranchWarning();
@@ -123,6 +128,18 @@ class Proxy extends Component
         }
     }
 
+    public function instantSaveUnknownHostStatus(): void
+    {
+        try {
+            $this->authorize('update', $this->server);
+            $this->validate(['unknownHostStatus' => 'required|integer|in:404,503']);
+            UpdateProxySettings::saveUnknownHostStatus($this->server, $this->unknownHostStatus);
+            $this->dispatch('success', 'Proxy configuration saved.');
+        } catch (\Throwable $e) {
+            handleError($e, $this);
+        }
+    }
+
     public function resetCustomErrorPage(): void
     {
         try {
@@ -181,17 +198,54 @@ class Proxy extends Component
         }
     }
 
-    public function getTraefikVersionForWarningProperty(): ?string
+    /**
+     * Saved versions of the proxy file, without their content. Only editors see them, as with the file itself.
+     *
+     * @return Collection<int, ProxyConfigurationVersion>
+     */
+    public function getConfigurationVersionsProperty(): Collection
     {
-        return $this->versionWarnings()->traefikVersionForWarning($this->server);
+        return UpdateProxySettings::configurationVersions($this->server, auth()->user());
     }
 
     /**
-     * The saved caddy-docker-proxy image when it is older than 2.9 (Caddy 2.7), else null.
+     * @return array{original: string, modified: string, label: string}
      */
-    public function getOutdatedCaddyImageProperty(): ?string
+    public function showConfigurationVersionDiff(string $uuid): array
     {
-        return $this->server->outdatedCaddyProxyImage();
+        $this->authorize('update', $this->server);
+        $version = $this->findConfigurationVersion($uuid);
+
+        return [
+            'original' => $version->configuration,
+            'modified' => (string) $this->server->proxy->get('last_saved_proxy_configuration'),
+            'label' => $version->created_at->format('Y-m-d H:i:s').' · '.substr($version->hash, 0, 8),
+        ];
+    }
+
+    public function restoreConfigurationVersion(string $uuid)
+    {
+        $this->authorize('update', $this->server);
+        $version = $this->findConfigurationVersion($uuid);
+
+        try {
+            UpdateProxySettings::restoreConfigurationVersion($this->server, $version);
+            $this->proxySettings = $version->configuration;
+            $this->dispatch('refreshServerShow');
+            $this->dispatch('success', 'Proxy configuration restored. Restart the proxy to apply it.');
+        } catch (\Throwable $e) {
+            return handleError($e, $this);
+        }
+    }
+
+    private function findConfigurationVersion(string $uuid): ProxyConfigurationVersion
+    {
+        return UpdateProxySettings::findConfigurationVersion($this->server, $uuid);
+    }
+
+    public function getTraefikVersionForWarningProperty(): ?string
+    {
+        return $this->versionWarnings()->traefikVersionForWarning($this->server);
     }
 
     /**

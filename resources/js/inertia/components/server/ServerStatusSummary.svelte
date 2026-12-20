@@ -30,7 +30,7 @@
         status.sentinelStatus === 'waiting' ? 'Waiting for first report' : status.sentinelStatus === 'in_sync' ? 'In sync' : 'Out of sync',
     );
     const summary = $derived<[string, 'success' | 'warning' | 'error']>(
-        !serverReady ? ['Unavailable', 'error'] : proxyNeedsAttention || sentinelNeedsAttention ? ['Attention required', 'warning'] : ['Ready', 'success'],
+        !serverReady ? ['Unavailable', 'error'] : proxyNeedsAttention || sentinelNeedsAttention ? ['Attention required', 'warning'] : ['Operational', 'success'],
     );
 
     /** Str::headline(). */
@@ -75,7 +75,7 @@
             <a href={layout.urls.show} use:visit class="listbox-option gap-2.5!" onclick={() => (open = false)} role="menuitem">
                 <span class={['size-1.5 shrink-0 rounded-full', serverReady ? 'bg-success' : 'bg-error']}></span>
                 <span class="flex-1">Server</span>
-                <span>{serverReady ? 'Ready' : 'Unavailable'}</span>
+                <span>{serverReady ? 'Operational' : 'Unavailable'}</span>
             </a>
             {#if status.proxySet}
                 <a href={layout.urls.proxy} use:visit class="listbox-option gap-2.5!" onclick={() => (open = false)} role="menuitem">

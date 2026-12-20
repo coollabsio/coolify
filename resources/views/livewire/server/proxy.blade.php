@@ -1,4 +1,4 @@
-@php use App\Enums\ProxyTypes; @endphp
+@php use App\Enums\ProxyTypes; use App\Models\Server; @endphp
 
 <div class="application-settings-form flex w-full flex-col gap-6">
     @if ($server->proxyType())
@@ -62,23 +62,25 @@
                 <x-application.settings-section id="server-proxy-routing-section" title="Routing behavior"
                     helper="Control generated labels and requests that do not match a running resource.">
                     <div class="grid gap-4 lg:grid-cols-2">
-                        <x-forms.listbox id="generateExactLabels" label="Generated labels"
+                        <x-forms.listbox canGate="update" :canResource="$server" id="generateExactLabels"
+                            label="Generated labels"
                             helper="<ul class='list-disc space-y-1 pl-4'><li><span class='font-semibold'>All supported proxies:</span> Traefik and Caddy labels are both generated, so switching the proxy keeps routing working.</li><li><span class='font-semibold'>Active proxy only:</span> generates fewer labels, but all resources must be redeployed to become accessible again after each proxy switch.</li></ul>"
                             onChange="instantSave" :options="[
                                 ['value' => false, 'label' => 'Labels for all supported proxies'],
                                 ['value' => true, 'label' => 'Labels for the active proxy only'],
                             ]" />
-                        <x-forms.listbox id="redirectEnabled" label="Unknown requests"
-                            helper="Control the 503 response for unknown hosts and stopped services. Custom request handling shows an error page or redirects to a URL."
+                        <x-forms.listbox canGate="update" :canResource="$server" id="redirectEnabled"
+                            label="Unknown requests"
+                            helper="Custom request handling shows an error page or redirects to a URL. The default proxy response is 404 for all requests."
                             onChange="instantSaveRedirect" :options="[
-                                ['value' => false, 'label' => 'Return the default 503 response'],
+                                ['value' => false, 'label' => 'Return the default proxy response'],
                                 ['value' => true, 'label' => 'Use custom request handling'],
                             ]" />
                         @if ($redirectEnabled)
                             <x-forms.input canGate="update" :canResource="$server"
                                 placeholder="https://app.coolify.io" id="redirectUrl"
                                 label="Redirect URL"
-                                helper="Leave empty to return a 503 response instead of redirecting." />
+                                helper="Leave empty to show the error page instead of redirecting." />
                         @endif
                         @if ($server->proxyType() === ProxyTypes::TRAEFIK->value)
                             <x-forms.input canGate="update" :canResource="$server" placeholder="letsencrypt"
@@ -86,12 +88,31 @@
                                 helper="Traefik certificate resolver for generated HTTPS routes. Leave empty if Traefik uses your own certificates (for example Cloudflare Origin CA certificates in a dynamic configuration). Redeploy resources to apply the change." />
                         @endif
                     </div>
+                    @if ($redirectEnabled)
+                        <div class="mt-4 grid items-start gap-4 lg:grid-cols-2">
+                            <x-forms.listbox canGate="update" :canResource="$server" id="unknownHostStatus"
+                                label="Status for unknown hosts"
+                                helper="The status for domains that no resource on this server uses, when the Redirect URL is empty. With 404, search engines remove the URLs of deleted resources. The domains of resources on this server always get 503 while the resource is stopped, deploying or unhealthy, so they keep their search ranking."
+                                onChange="instantSaveUnknownHostStatus" :options="[
+                                    ['value' => 404, 'label' => '404 Not Found (recommended)'],
+                                    ['value' => 503, 'label' => '503 Service Unavailable'],
+                                ]" />
+                            @if (blank($redirectUrl) && $unknownHostStatus === 503)
+                                <x-callout type="info" title="New: 404 for unknown hosts">
+                                    Set <span class="font-semibold">Status for unknown hosts</span> to 404 so that
+                                    search engines remove the domains of deleted resources. The domains of resources on
+                                    this server keep the 503 response while the resource is stopped, deploying or
+                                    unhealthy.
+                                </x-callout>
+                            @endif
+                        </div>
+                    @endif
                     @if ($redirectEnabled && ! $server->isSwarm())
                         <div class="mt-4 flex flex-col gap-2">
                             <x-forms.textarea canGate="update" :canResource="$server" id="customErrorPage" rows="10"
                                 monospace label="Custom error page (HTML)"
                                 placeholder="Leave empty to use the Coolify default error page."
-                                helper="One self-contained HTML file (max {{ \App\Models\Server::PROXY_ERROR_PAGE_MAX_BYTES / 1024 }} KB) with inline CSS and images. Visitors see it with a 503 status for unknown domains and for stopped, deploying or unhealthy resources. A Redirect URL takes priority over this page." />
+                                helper="One self-contained HTML file (max {{ \App\Models\Server::PROXY_ERROR_PAGE_MAX_BYTES / 1024 }} KB) with inline CSS and images. Visitors see it for unknown domains with the status above, and with a 503 status for stopped, deploying or unhealthy resources. A Redirect URL takes priority over this page." />
                             @can('update', $server)
                                 <div class="flex gap-2">
                                     <x-forms.button type="button" wire:click="resetCustomErrorPage">Reset to
@@ -130,6 +151,22 @@
                             @endcan
                         </x-slot:actions>
 
+                        @if ($server->proxyRequestsP384Certificates() === false)
+                            <x-callout type="warning" title="Request P-384 certificates">
+                                Coolify now requests P-384 certificates, the recommended interim until post quantum
+                                certificates arrive. Reset the configuration, or add
+                                @if ($server->proxyType() === ProxyTypes::TRAEFIK->value)
+                                    <span class="font-mono whitespace-nowrap">--certificatesresolvers.letsencrypt.acme.keytype=EC384</span>
+                                    to the command. Then restart the proxy, and renew the existing certificates on the
+                                    <a class="font-medium underline" href="{{ route('server.proxy.certificates', ['server_uuid' => $server->uuid]) }}" {{ wireNavigate() }}>TLS Certificates</a>
+                                    page.
+                                @else
+                                    the label <span class="font-mono whitespace-nowrap">caddy.key_type=p384</span>. Then restart
+                                    the proxy. Caddy replaces each certificate at its next renewal.
+                                @endif
+                            </x-callout>
+                        @endif
+
                         @if ($server->proxyType() === ProxyTypes::TRAEFIK->value)
                             @if ($this->traefikVersionForWarning === 'latest')
                                 <x-callout type="warning" title="Unpinned Traefik version">
@@ -138,6 +175,11 @@
                                     for predictable updates.
                                 </x-callout>
                             @endif
+                            @php
+                                $needsPostQuantumTls = Server::traefikSupportsPostQuantumTls($this->traefikVersionForWarning) === false;
+                                $patchAddsPostQuantumTls = $needsPostQuantumTls && $this->isTraefikOutdated
+                                    && Server::traefikSupportsPostQuantumTls($this->latestTraefikVersion);
+                            @endphp
                             @if ($this->isTraefikOutdated)
                                 <x-callout type="warning" title="Traefik patch update available">
                                     {{ $server->detected_traefik_version ? 'Running version' : 'Configured image' }}
@@ -147,6 +189,9 @@
                                     <a class="font-medium underline"
                                         href="https://coolify.io/docs/core/networking/proxy/traefik/update"
                                         target="_blank">Learn how to update Traefik.</a>
+                                    @if ($patchAddsPostQuantumTls)
+                                        <x-server.post-quantum-upgrade-note :version="$this->latestTraefikVersion" />
+                                    @endif
                                 </x-callout>
                             @endif
                             @if ($this->newerTraefikBranchAvailable)
@@ -157,10 +202,16 @@
                                     <a class="font-medium underline"
                                         href="https://coolify.io/docs/core/networking/proxy/traefik/update"
                                         target="_blank">Learn how to update Traefik.</a>
+                                    @if ($needsPostQuantumTls && ! $patchAddsPostQuantumTls && Server::traefikSupportsPostQuantumTls($this->latestNewerTraefikVersion))
+                                        <x-server.post-quantum-upgrade-note :version="$this->latestNewerTraefikVersion" />
+                                    @endif
                                 </x-callout>
                             @endif
-                        @elseif ($this->outdatedCaddyImage)
-                            <x-server.caddy-image-outdated-callout :image="$this->outdatedCaddyImage" />
+                        @elseif ($server->proxySupportsPostQuantumTls() === false)
+                            <x-server.caddy-image-outdated-callout :image="$server->configuredCaddyProxyImage()">
+                                The post quantum key exchange <span class="font-mono">X25519MLKEM768</span> needs version 2.10
+                                or newer.
+                            </x-server.caddy-image-outdated-callout>
                         @endif
 
                         <div wire:loading.flex wire:target="loadProxyConfiguration" role="status"
@@ -188,6 +239,12 @@
                             </div>
                         @endif
                     </x-application.settings-section>
+
+                    @if ($proxySettings && $this->configurationVersions->isNotEmpty())
+                        @include('livewire.server.proxy-configuration-history', [
+                            'versions' => $this->configurationVersions,
+                        ])
+                    @endif
                 @endif
                 </fieldset>
             </form>

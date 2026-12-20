@@ -15,7 +15,6 @@ use App\Models\Server;
 use App\Models\Service;
 use App\Models\TeamInvitation;
 use App\Services\Access\AccessResolver;
-use App\Services\ImageScan\TeamVulnerabilities;
 use App\Support\RemembersCanvasView;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -66,11 +65,6 @@ class DashboardController extends Controller
                 'role' => ucfirst($invitation->role),
                 'url' => route('team.invitation.show', $invitation->uuid, absolute: false),
             ])->values(),
-            'security' => [
-                'resources' => TeamVulnerabilities::updateNowResources($team->id),
-                'storageKey' => 'coolify.image-scan.dashboard-update-now-dismissed.'.$team->id,
-                'reviewUrl' => route('vulnerabilities', ['statuses' => ['update_now']], absolute: false),
-            ],
             'starred' => $dashboard->starredResources($user, $team->id, $showsTeamSections)->map(fn (array $starred): array => [
                 'starId' => $starred['star_id'],
                 'name' => $starred['name'],

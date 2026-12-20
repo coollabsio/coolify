@@ -11,6 +11,9 @@ calls:
     script: "docker buildx version >/dev/null 2>&1 && echo 'available' || echo 'not-available'"
   - via: batch
     host: golden-server
+    script: "docker build --help 2>&1 | grep -q 'secret' && echo 'supported' || echo 'not-supported'"
+  - via: batch
+    host: golden-server
     script: 'echo $HOME'
   - via: batch
     host: golden-server
@@ -26,7 +29,7 @@ calls:
     script: "bash -c 'if command -v timeout >/dev/null 2>&1; then output=$(timeout -k 10s 60s docker rm -f '\\''goldendeploy000000000001'\\'' 2>&1); exit_code=$?; else output='\\'''\\''; exit_code=124; fi; if [ \"$exit_code\" -eq 124 ]; then echo '\\''__COOLIFY_CONTAINER_REMOVE_TIMEOUT__'\\''; elif [ \"$exit_code\" -ne 0 ] && printf '\\''%s'\\'' \"$output\" | grep -q '\\''No such container:'\\''; then exit 0; elif [ \"$exit_code\" -ne 0 ]; then printf '\\''%s\\n'\\'' \"$output\" >&2; else printf '\\''%s\\n'\\'' \"$output\"; fi; exit $exit_code'"
   - via: batch
     host: golden-server
-    script: "docker run -d --network 'coolify' --name goldendeploy000000000001  --rm -v /root/.docker/buildx:/root/.docker/buildx -v /var/run/docker.sock:/var/run/docker.sock  docker.io/coollabsio/coolify-helper:1.0.0-golden"
+    script: "docker run -d --network 'coolify' --name goldendeploy000000000001 -e 'COOLIFY_URL=https://railpack.example.com' -e 'COOLIFY_FQDN=railpack.example.com' -e 'COOLIFY_BRANCH=main' -e 'COOLIFY_RESOURCE_UUID=goldenrailpack0000000001' -e DOCKER_CONFIG=/root/.docker --rm -v /root/.docker/buildx:/root/.docker/buildx -v /var/run/docker.sock:/var/run/docker.sock  docker.io/coollabsio/coolify-helper:1.0.0-golden"
   - via: batch
     host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /artifacts/goldendeploy000000000001'"
@@ -39,6 +42,30 @@ calls:
   - via: batch
     host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c 'cat /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts'"
+  - via: batch
+    host: golden-server
+    script: 'echo $HOME'
+  - via: batch
+    host: golden-server
+    script: 'mkdir -p /root/.docker/buildx'
+  - via: batch
+    host: golden-server
+    script: "test -f /root/.docker/config.json && echo 'OK' || echo 'NOK'"
+  - via: batch
+    host: golden-server
+    script: 'for f in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem /etc/pki/tls/cacert.pem /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/ssl/cert.pem; do if [ -f "$f" ]; then echo "$f"; break; fi; done'
+  - via: batch
+    host: golden-server
+    script: "bash -c 'if command -v timeout >/dev/null 2>&1; then output=$(timeout -k 10s 60s docker rm -f '\\''goldendeploy000000000001'\\'' 2>&1); exit_code=$?; else output='\\'''\\''; exit_code=124; fi; if [ \"$exit_code\" -eq 124 ]; then echo '\\''__COOLIFY_CONTAINER_REMOVE_TIMEOUT__'\\''; elif [ \"$exit_code\" -ne 0 ] && printf '\\''%s'\\'' \"$output\" | grep -q '\\''No such container:'\\''; then exit 0; elif [ \"$exit_code\" -ne 0 ]; then printf '\\''%s\\n'\\'' \"$output\" >&2; else printf '\\''%s\\n'\\'' \"$output\"; fi; exit $exit_code'"
+  - via: batch
+    host: golden-server
+    script: "docker run -d --network 'coolify' --name goldendeploy000000000001 -e 'COOLIFY_URL=https://railpack.example.com' -e 'COOLIFY_FQDN=railpack.example.com' -e 'COOLIFY_BRANCH=main' -e 'COOLIFY_RESOURCE_UUID=goldenrailpack0000000001' -e DOCKER_CONFIG=/root/.docker --rm -v /root/.docker/buildx:/root/.docker/buildx -v /var/run/docker.sock:/var/run/docker.sock  docker.io/coollabsio/coolify-helper:1.0.0-golden"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /artifacts/goldendeploy000000000001'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'mkdir -p /root/.ssh && echo '\\''<file /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts>'\\'' | base64 -d | tee /root/.ssh/coolify_git_goldendeploy000000000001.known_hosts > /dev/null && echo '\\''<file /root/.ssh/coolify_git_goldendeploy000000000001.config>'\\'' | base64 -d | tee /root/.ssh/coolify_git_goldendeploy000000000001.config > /dev/null'"
   - via: batch
     host: golden-server
     script: 'docker images -q goldenrailpack0000000001:0123456789abcdef0123456789abcdef01234567 2>/dev/null'
@@ -63,6 +90,9 @@ calls:
   - via: batch
     host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c 'cd /artifacts/goldendeploy000000000001 && git log -1 '\\''0123456789abcdef0123456789abcdef01234567'\\'' --pretty=%B'"
+  - via: batch
+    host: golden-server
+    script: "docker exec goldendeploy000000000001 bash -c 'test -f '\\''/artifacts/goldendeploy000000000001/coolify.json'\\'' && echo '\\''exists'\\'' || echo '\\''missing'\\'''"
   - via: batch
     host: golden-server
     script: "docker exec goldendeploy000000000001 bash -c 'rm -fr /artifacts/goldendeploy000000000001/.git'"
@@ -199,12 +229,13 @@ files:
                 - traefik.enable=true
                 - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'
                 - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https
+                - traefik.http.middlewares.retry-goldenrailpack0000000001.retry.attempts=5
                 - traefik.http.routers.http-0-goldenrailpack0000000001.entryPoints=http
                 - traefik.http.routers.http-0-goldenrailpack0000000001.middlewares=redirect-to-https
                 - 'traefik.http.routers.http-0-goldenrailpack0000000001.rule=Host(`railpack.example.com`) && PathPrefix(`/`)'
                 - traefik.http.routers.http-0-goldenrailpack0000000001.service=http-0-goldenrailpack0000000001
                 - traefik.http.routers.https-0-goldenrailpack0000000001.entryPoints=https
-                - traefik.http.routers.https-0-goldenrailpack0000000001.middlewares=gzip-no-media
+                - 'traefik.http.routers.https-0-goldenrailpack0000000001.middlewares=gzip-no-media,retry-goldenrailpack0000000001'
                 - 'traefik.http.routers.https-0-goldenrailpack0000000001.rule=Host(`railpack.example.com`) && PathPrefix(`/`)'
                 - traefik.http.routers.https-0-goldenrailpack0000000001.service=https-0-goldenrailpack0000000001
                 - traefik.http.routers.https-0-goldenrailpack0000000001.tls.certresolver=letsencrypt
@@ -212,6 +243,7 @@ files:
                 - traefik.http.services.http-0-goldenrailpack0000000001.loadbalancer.server.port=3000
                 - traefik.http.services.https-0-goldenrailpack0000000001.loadbalancer.server.port=3000
                 - 'caddy_0.encode=zstd gzip'
+                - caddy_0.handle_path.0_reverse_proxy.lb_try_duration=5s
                 - caddy_0.handle_path.0_reverse_proxy.stream_close_delay=24h
                 - 'caddy_0.handle_path.0_reverse_proxy={{upstreams 3000}}'
                 - 'caddy_0.handle_path=/*'
@@ -279,12 +311,13 @@ files:
                 - traefik.enable=true
                 - 'traefik.http.middlewares.gzip-no-media.compress.excludedcontenttypes=text/event-stream,video/mp4,video/webm,video/ogg,video/quicktime,video/x-matroska,video/x-msvideo,video/mpeg,video/mp2t,video/3gpp,video/x-m4v,video/x-flv,audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/opus,audio/webm,audio/wav,audio/x-wav,audio/flac,audio/x-m4a,image/jpeg,image/png,image/gif,image/webp,image/avif,application/pdf,application/octet-stream,application/zip,application/gzip,application/x-gzip,application/zstd,application/x-7z-compressed,application/x-rar-compressed,application/x-bzip2,application/x-xz,application/x-tar'
                 - traefik.http.middlewares.redirect-to-https.redirectscheme.scheme=https
+                - traefik.http.middlewares.retry-goldenrailpack0000000001.retry.attempts=5
                 - traefik.http.routers.http-0-goldenrailpack0000000001.entryPoints=http
                 - traefik.http.routers.http-0-goldenrailpack0000000001.middlewares=redirect-to-https
                 - 'traefik.http.routers.http-0-goldenrailpack0000000001.rule=Host(`railpack.example.com`) && PathPrefix(`/`)'
                 - traefik.http.routers.http-0-goldenrailpack0000000001.service=http-0-goldenrailpack0000000001
                 - traefik.http.routers.https-0-goldenrailpack0000000001.entryPoints=https
-                - traefik.http.routers.https-0-goldenrailpack0000000001.middlewares=gzip-no-media
+                - 'traefik.http.routers.https-0-goldenrailpack0000000001.middlewares=gzip-no-media,retry-goldenrailpack0000000001'
                 - 'traefik.http.routers.https-0-goldenrailpack0000000001.rule=Host(`railpack.example.com`) && PathPrefix(`/`)'
                 - traefik.http.routers.https-0-goldenrailpack0000000001.service=https-0-goldenrailpack0000000001
                 - traefik.http.routers.https-0-goldenrailpack0000000001.tls.certresolver=letsencrypt
@@ -292,6 +325,7 @@ files:
                 - traefik.http.services.http-0-goldenrailpack0000000001.loadbalancer.server.port=3000
                 - traefik.http.services.https-0-goldenrailpack0000000001.loadbalancer.server.port=3000
                 - 'caddy_0.encode=zstd gzip'
+                - caddy_0.handle_path.0_reverse_proxy.lb_try_duration=5s
                 - caddy_0.handle_path.0_reverse_proxy.stream_close_delay=24h
                 - 'caddy_0.handle_path.0_reverse_proxy={{upstreams 3000}}'
                 - 'caddy_0.handle_path=/*'

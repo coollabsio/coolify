@@ -5,6 +5,7 @@ namespace App\Actions\Project;
 use App\Models\Environment;
 use App\Models\Project;
 use App\Models\User;
+use App\Services\ProjectConfig\ConfigSyncStatus;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Lorisleiva\Actions\Concerns\AsAction;
 
@@ -35,12 +36,14 @@ class ListProjectEnvironments
                         'keydbs',
                         'dragonflies',
                         'clickhouses',
+                        'influxdbs',
                         'mongodbs',
                         'mysqls',
                         'mariadbs',
                         'sqlites',
                     ])
                     ->orderBy('created_at'),
+                'environments.configLink',
             ])
             ->firstOrFail();
     }
@@ -48,7 +51,7 @@ class ListProjectEnvironments
     /**
      * The rows of the list, sorted by Environment::compareNames(). The links that the user may not use are null.
      *
-     * @return list<array{uuid: string, name: string, description: string|null, resourceCount: int, href: string, settingsHref: string|null, addResourceHref: string|null}>
+     * @return list<array{uuid: string, name: string, description: string|null, resourceCount: int, config: array{label: string, title: string, dotClass: string, href: string}|null, href: string, settingsHref: string|null, addResourceHref: string|null}>
      */
     public static function rows(Project $project, User $user, bool $absolute = true): array
     {
@@ -70,11 +73,13 @@ class ListProjectEnvironments
                         $environment->keydbs_count,
                         $environment->dragonflies_count,
                         $environment->clickhouses_count,
+                        $environment->influxdbs_count,
                         $environment->mongodbs_count,
                         $environment->mysqls_count,
                         $environment->mariadbs_count,
                         $environment->sqlites_count,
                     ])->sum(),
+                    'config' => self::configSyncSummary($project, $environment, $absolute),
                     'href' => route('project.resource.index', $parameters, $absolute),
                     'settingsHref' => $user->can('update', $environment)
                         ? route('project.environment.edit', $parameters, $absolute)
@@ -86,5 +91,41 @@ class ListProjectEnvironments
             })
             ->values()
             ->all();
+    }
+
+    /**
+     * The coolify.json sync badge of an environment, or null when the environment has no config link.
+     *
+     * @return array{label: string, title: string, dotClass: string, href: string}|null
+     */
+    public static function configSyncSummary(Project $project, Environment $environment, bool $absolute = true): ?array
+    {
+        $status = ConfigSyncStatus::forEnvironment($environment);
+        if ($status === null) {
+            return null;
+        }
+
+        return [
+            'label' => match ($status['state']) {
+                'synced' => 'Synced',
+                'applying' => 'Applying',
+                'waiting' => 'Needs approval',
+                'failed' => 'Sync failed',
+                'paused' => 'Sync paused',
+                default => 'Not synced yet',
+            },
+            'title' => "coolify.json: {$status['label']}",
+            'href' => route('project.environment.configuration', [
+                'project_uuid' => $project->uuid,
+                'environment_uuid' => $environment->uuid,
+            ], $absolute),
+            'dotClass' => match ($status['tone']) {
+                'success' => 'bg-emerald-500',
+                'warning' => 'bg-warning',
+                'error' => 'bg-red-500',
+                'progress' => 'bg-coollabs dark:bg-brand-light animate-pulse',
+                default => 'bg-neutral-400 dark:bg-neutral-500',
+            },
+        ];
     }
 }

@@ -235,8 +235,9 @@ test('write and deploy token adds file content through a service Compose file', 
         ->assertOk();
 
     $storage = LocalFileVolume::query()->where('mount_path', '/unused')->sole();
-    expect($storage->content)->toBe('changed');
-    Queue::assertPushed(ServerStorageSaveJob::class, fn (ServerStorageSaveJob $job) => $job->localFileVolume->is($storage));
+    // A new mount is written on the server by the next start of the service.
+    expect($storage->content)->toBe('changed')
+        ->and($storage->pending_initialization)->toBeTrue();
 });
 
 test('write-only token saves a service Compose file whose file content is unchanged', function () {

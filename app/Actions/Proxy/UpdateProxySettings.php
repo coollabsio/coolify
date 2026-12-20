@@ -2,9 +2,13 @@
 
 namespace App\Actions\Proxy;
 
+use App\Enums\ProxyTypes;
+use App\Models\ProxyConfigurationVersion;
 use App\Models\Server;
 use App\Models\ServerSetting;
+use App\Models\User;
 use App\Rules\SafeExternalUrl;
+use Illuminate\Support\Collection;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
@@ -62,6 +66,19 @@ class UpdateProxySettings
     }
 
     /**
+     * Livewire instantSaveUnknownHostStatus(): the status of "Unknown requests" without a redirect (404 or 503).
+     * The caller validates it first.
+     */
+    public static function saveUnknownHostStatus(Server $server, int $unknownHostStatus): void
+    {
+        $statusChanged = $server->unknownHostStatus() !== $unknownHostStatus;
+        $server->proxy->set('unknown_host_status', $unknownHostStatus);
+        $server->save();
+        self::auditUpdate($server, $statusChanged ? ['unknown_host_status'] : []);
+        $server->setupDefaultRedirect();
+    }
+
+    /**
      * Livewire resetCustomErrorPage().
      */
     public static function resetCustomErrorPage(Server $server): void
@@ -76,7 +93,7 @@ class UpdateProxySettings
      */
     public static function saveConfiguration(Server $server, mixed $proxySettings, ?string $redirectUrl, ?string $customErrorPage, bool $generateExactLabels, ?string $certificateResolver): void
     {
-        SaveProxyConfiguration::run($server, $proxySettings);
+        SaveProxyConfiguration::run($server, $proxySettings, 'ui');
         $server->proxy->redirect_url = $redirectUrl;
         $server->proxy_error_page = filled($customErrorPage) ? $customErrorPage : null;
         $server->save();
@@ -91,9 +108,48 @@ class UpdateProxySettings
      */
     public static function saveDefaultConfiguration(Server $server, string $proxySettings): void
     {
-        SaveProxyConfiguration::run($server, $proxySettings);
+        SaveProxyConfiguration::run($server, $proxySettings, 'reset');
         $server->save();
         auditLog('ui.server.proxy.configuration_reset', self::auditContext($server));
+    }
+
+    /**
+     * Saved versions of the proxy file, without their content. Only editors see them, as with the file itself.
+     *
+     * @return Collection<int, ProxyConfigurationVersion>
+     */
+    public static function configurationVersions(Server $server, ?User $user): Collection
+    {
+        if (! in_array($server->proxyType(), [ProxyTypes::TRAEFIK->value, ProxyTypes::CADDY->value], true)
+            || ! $user?->can('update', $server)) {
+            return collect();
+        }
+
+        return $server->proxyConfigurationVersions()
+            ->select(['id', 'uuid', 'server_id', 'hash', 'source', 'user_id', 'applied_at', 'created_at'])
+            ->with('user:id,name')
+            ->get();
+    }
+
+    public static function findConfigurationVersion(Server $server, string $uuid): ProxyConfigurationVersion
+    {
+        return ProxyConfigurationVersion::query()
+            ->where('server_id', $server->id)
+            ->where('uuid', $uuid)
+            ->firstOrFail();
+    }
+
+    /**
+     * Livewire restoreConfigurationVersion(): saves a saved version as the proxy file. The proxy uses it after a
+     * restart.
+     */
+    public static function restoreConfigurationVersion(Server $server, ProxyConfigurationVersion $version): void
+    {
+        SaveProxyConfiguration::run($server, $version->configuration, 'restore');
+        auditLog('ui.server.proxy.configuration_restored', self::auditContext($server, [
+            'version_uuid' => $version->uuid,
+            'version_hash' => $version->hash,
+        ]));
     }
 
     /**

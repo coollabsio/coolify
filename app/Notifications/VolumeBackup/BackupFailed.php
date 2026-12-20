@@ -7,6 +7,8 @@ use App\Models\NotificationThrottle;
 use App\Models\ScheduledVolumeBackup;
 use App\Notifications\CustomEmailNotification;
 use App\Notifications\Dto\DiscordMessage;
+use App\Notifications\Dto\GotifyMessage;
+use App\Notifications\Dto\NtfyMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
 use Illuminate\Database\Eloquent\Model;
@@ -126,6 +128,26 @@ class BackupFailed extends CustomEmailNotification implements ThrottledNotificat
             title: 'Storage backup failed',
             level: 'error',
             message: "{$this->summary()}<br/><br/><b>Frequency:</b> {$this->frequency}.<br/><b>Reason:</b> {$this->output}",
+            buttons: $this->url ? [['text' => 'Open resource in Coolify', 'url' => $this->url]] : [],
+        );
+    }
+
+    public function toNtfy(): NtfyMessage
+    {
+        return new NtfyMessage(
+            title: 'Storage backup failed',
+            level: 'error',
+            message: "{$this->summary()}\n\nFrequency: {$this->frequency}.\nReason: {$this->output}",
+            buttons: $this->url ? [['text' => 'Open resource in Coolify', 'url' => $this->url]] : [],
+        );
+    }
+
+    public function toGotify(): GotifyMessage
+    {
+        return new GotifyMessage(
+            title: 'Storage backup failed',
+            level: 'error',
+            message: "{$this->summary()}\n\nFrequency: {$this->frequency}.\nReason: {$this->output}",
             buttons: $this->url ? [['text' => 'Open resource in Coolify', 'url' => $this->url]] : [],
         );
     }

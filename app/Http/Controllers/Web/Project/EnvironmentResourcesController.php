@@ -100,6 +100,7 @@ class EnvironmentResourcesController extends Controller
         return ListEnvironmentResources::rows(
             ListEnvironmentResources::run($environment, $project->uuid, absolute: false),
             fn ($item): array => ['logo' => resource_logo($item), 'icon' => ListEnvironmentResources::icon($item)],
+            ListEnvironmentResources::configLinked(ListEnvironmentResources::configStatus($environment)),
         );
     }
 }

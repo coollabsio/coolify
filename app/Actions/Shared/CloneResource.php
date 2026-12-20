@@ -8,6 +8,7 @@ use App\Models\Environment;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDocker;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -60,13 +61,19 @@ class CloneResource
             $resource->getMorphClass() === StandaloneKeydb::class ||
             $resource->getMorphClass() === StandaloneDragonfly::class ||
             $resource->getMorphClass() === StandaloneClickhouse::class ||
+            $resource->getMorphClass() === StandaloneInfluxdb::class ||
             $resource->getMorphClass() === StandaloneSqlite::class
         ) {
+            foreach ($resource->persistentStorages()->get() as $volume) {
+                $volume->ensureCloneTargetIsAvailable($resource->destination->server, $destination->server);
+            }
             $uuid = new_public_id();
+            // A clone is not managed by coolify.json: config_key is unique per environment.
             $new_resource = $resource->replicate([
                 'id',
                 'created_at',
                 'updated_at',
+                'config_key',
             ])->fill([
                 'uuid' => $uuid,
                 'name' => clone_resource_name($resource->name, $uuid),
@@ -90,7 +97,9 @@ class CloneResource
                 $originalName = $volume->name;
                 $newName = '';
 
-                if (str_starts_with($originalName, 'postgres-data-')) {
+                if ($volume->is_external) {
+                    $newName = $originalName;
+                } elseif (str_starts_with($originalName, 'postgres-data-')) {
                     $newName = 'postgres-data-'.$new_resource->uuid;
                 } elseif (str_starts_with($originalName, 'mysql-data-')) {
                     $newName = 'mysql-data-'.$new_resource->uuid;
@@ -98,6 +107,10 @@ class CloneResource
                     $newName = 'redis-data-'.$new_resource->uuid;
                 } elseif (str_starts_with($originalName, 'clickhouse-data-')) {
                     $newName = 'clickhouse-data-'.$new_resource->uuid;
+                } elseif (str_starts_with($originalName, 'influxdb-data-')) {
+                    $newName = 'influxdb-data-'.$new_resource->uuid;
+                } elseif (str_starts_with($originalName, 'influxdb-config-')) {
+                    $newName = 'influxdb-config-'.$new_resource->uuid;
                 } elseif (str_starts_with($originalName, 'mariadb-data-')) {
                     $newName = 'mariadb-data-'.$new_resource->uuid;
                 } elseif (str_starts_with($originalName, 'mongodb-data-')) {
@@ -127,7 +140,7 @@ class CloneResource
                 ]);
                 $newPersistentVolume->save();
 
-                if ($cloneVolumeData) {
+                if ($volume->shouldCopyDataWhenCloning($cloneVolumeData)) {
                     $pendingVolumeClones[] = new VolumeCloneJob(
                         $volume->name,
                         $newPersistentVolume->name,
@@ -179,6 +192,7 @@ class CloneResource
                     'id',
                     'created_at',
                     'updated_at',
+                    'config_meta',
                 ])->fill($payload);
                 $newEnvironmentVariable->save();
             }

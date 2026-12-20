@@ -21,6 +21,10 @@ class FileStorageMount
     use AsAction;
     use AuditsStorageChanges;
 
+    public const DETACHED_EDIT_MESSAGE = 'This storage is not in the Docker Compose file anymore and cannot be edited.';
+
+    public const DETACHED_CHANGE_MESSAGE = 'This storage is not in the Docker Compose file anymore. Coolify does not change its files on the server.';
+
     /**
      * The mount, with the backup badge and the texts of the delete confirmation.
      *
@@ -82,11 +86,11 @@ class FileStorageMount
     public function deletionTexts(LocalFileVolume $fileStorage): array
     {
         $kind = $fileStorage->is_directory ? 'directory' : 'file';
-        $deletionActions = [
-            $fileStorage->is_host_file
-                ? 'The mount will be removed from the container.'
-                : "The selected {$kind} will be permanently deleted from the container.",
-        ];
+        $deletionActions = match (true) {
+            $fileStorage->is_detached_from_compose => [],
+            $fileStorage->is_host_file => ['The mount will be removed from the container.'],
+            default => ["The selected {$kind} will be permanently deleted from the container."],
+        };
         $deletionCheckboxes = [];
 
         if (self::canDeleteFromServer($fileStorage)) {
@@ -104,11 +108,27 @@ class FileStorageMount
     }
 
     /**
-     * Only mounts inside the resource directory are ever deleted on the server.
+     * Only mounts inside the resource directory are ever deleted on the server, and never a mount that is not in the
+     * Docker Compose file anymore.
      */
     public static function canDeleteFromServer(LocalFileVolume $fileStorage): bool
     {
-        return ! $fileStorage->is_host_file && ! $fileStorage->isOutsideResourceDirectory();
+        return ! $fileStorage->is_detached_from_compose
+            && ! $fileStorage->is_host_file
+            && ! $fileStorage->isOutsideResourceDirectory();
+    }
+
+    /**
+     * Version of the saved fields that a form shows. A form that keeps it can stop a save when the record changed
+     * after the load (Livewire FileStorage::reloadIfChangedElsewhere()).
+     */
+    public static function savedVersion(LocalFileVolume $fileStorage): string
+    {
+        return hash('xxh128', json_encode([
+            $fileStorage->content,
+            (bool) $fileStorage->is_based_on_git,
+            (bool) $fileStorage->is_preview_suffix_enabled,
+        ]));
     }
 
     /**
@@ -119,6 +139,10 @@ class FileStorageMount
      */
     public function save(Model $resource, LocalFileVolume $fileStorage, ?string $content, bool $isBasedOnGit, bool $isPreviewSuffixEnabled): ?string
     {
+        if ($fileStorage->is_detached_from_compose) {
+            return self::DETACHED_EDIT_MESSAGE;
+        }
+
         if ($fileStorage->is_host_file) {
             return 'Host file mounts are bind-only and cannot be edited from the UI.';
         }
@@ -176,21 +200,35 @@ class FileStorageMount
     }
 
     /**
-     * Livewire FileStorage::useVariablePath(): the next deployment mounts the path of the Compose variable.
+     * Livewire FileStorage::useVariablePath(): switches a storage that kept its host path to its new Compose source.
+     * The next deployment mounts the path that Docker Compose resolves and writes the storage there; the data at the
+     * old path stays where it is. On a failure, the model is refreshed and the error is thrown.
      *
      * @return string|null The error message, or null when switched.
      */
     public function useVariablePath(Model $resource, LocalFileVolume $fileStorage): ?string
     {
+        if ($fileStorage->is_detached_from_compose) {
+            return self::DETACHED_CHANGE_MESSAGE;
+        }
+
         $variablePath = $fileStorage->variable_fs_path;
         if (blank($variablePath)) {
-            return 'This storage already uses the path of its variable.';
+            return 'This storage already uses its Compose source.';
         }
-        $fileStorage->fs_path = $variablePath;
-        $fileStorage->variable_fs_path = null;
-        $changedFields = auditChangedFields($fileStorage);
-        $fileStorage->save();
-        $this->auditUpdate($resource, $fileStorage, $changedFields, 'switched_to_variable_path');
+
+        try {
+            $fileStorage->fs_path = $variablePath;
+            $fileStorage->variable_fs_path = null;
+            $fileStorage->pending_initialization = true;
+            $changedFields = auditChangedFields($fileStorage);
+            $fileStorage->save();
+            $this->auditUpdate($resource, $fileStorage, $changedFields, 'switched_to_variable_path');
+        } catch (\Throwable $e) {
+            $fileStorage->refresh();
+
+            throw $e;
+        }
 
         return null;
     }
@@ -202,6 +240,14 @@ class FileStorageMount
     public function convert(Model $resource, LocalFileVolume $fileStorage, bool $toDirectory): void
     {
         try {
+            if ($fileStorage->is_detached_from_compose) {
+                throw new \RuntimeException(self::DETACHED_CHANGE_MESSAGE);
+            }
+
+            if ($fileStorage->shouldBeReadOnlyInUI()) {
+                throw new \RuntimeException('Read-only storage cannot be converted. Its files stay on the server.');
+            }
+
             if (! $toDirectory && $fileStorage->scheduledBackups()->exists()) {
                 throw new \RuntimeException('Delete this directory backup schedule and its archives before converting it to a file.');
             }
@@ -258,6 +304,9 @@ class FileStorageMount
             $message = 'Directory deleted.';
         } elseif ($fileStorage->is_host_file) {
             $message = 'Host file mount removed.';
+        }
+        if ($fileStorage->is_detached_from_compose) {
+            $message = 'Storage record deleted. The files on the server stay.';
         }
         $deletedFromServer = self::canDeleteFromServer($fileStorage) && in_array('permanently_delete', $selectedActions, true);
         if ($deletedFromServer) {

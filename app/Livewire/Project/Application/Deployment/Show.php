@@ -8,6 +8,7 @@ use App\Actions\Application\ToggleApplicationDebugLogs;
 use App\Enums\ApplicationDeploymentStatus;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
+use App\Services\ProjectConfig\ManagedResources;
 use Illuminate\Support\Collection;
 use Livewire\Component;
 use Throwable;
@@ -232,7 +233,9 @@ class Show extends Component
      */
     public function downloadAllLogs(): string
     {
-        $this->authorize('update', $this->application);
+        if (! $this->canDownloadAllLogs()) {
+            abort(403);
+        }
 
         return $this->logReader()->allLogs();
     }
@@ -248,6 +251,15 @@ class Show extends Component
         }
 
         return $this->logReader;
+    }
+
+    /**
+     * Debug lines can contain secrets, so only users who can edit the application may download them.
+     * The coolify.json read-only lock does not hide them.
+     */
+    public function canDownloadAllLogs(): bool
+    {
+        return ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->application);
     }
 
     public function render()

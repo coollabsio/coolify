@@ -9,6 +9,7 @@ use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -17,6 +18,7 @@ use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
@@ -27,7 +29,7 @@ class FileStorage extends Component
 
     public LocalFileVolume $fileStorage;
 
-    public ServiceApplication|StandaloneRedis|StandalonePostgresql|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneSqlite|ServiceDatabase|Application $resource;
+    public ServiceApplication|StandaloneRedis|StandalonePostgresql|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneInfluxdb|StandaloneSqlite|ServiceDatabase|Application $resource;
 
     public string $fs_path;
 
@@ -35,7 +37,11 @@ class FileStorage extends Component
 
     public bool $permanently_delete = true;
 
+    #[Locked]
     public bool $isReadOnly = false;
+
+    #[Locked]
+    public bool $isDetachedFromCompose = false;
 
     public bool $hasEnabledBackup = false;
 
@@ -49,6 +55,13 @@ class FileStorage extends Component
 
     #[Validate(['required', 'boolean'])]
     public bool $isPreviewSuffixEnabled = true;
+
+    /**
+     * Version of the saved fields that the form shows (see FileStorageMount::savedVersion()). A save stops when the
+     * record changed after the load.
+     */
+    #[Locked]
+    public ?string $loadedVersion = null;
 
     protected $rules = [
         'fileStorage.is_directory' => 'required',
@@ -70,7 +83,9 @@ class FileStorage extends Component
             $this->fs_path = $this->fileStorage->fs_path;
         }
 
-        $this->isReadOnly = $this->fileStorage->shouldBeReadOnlyInUI() || $this->fileStorage->is_too_large;
+        // Display only. Actions read the saved status of the record, because a parse can detach it after mount.
+        $this->isDetachedFromCompose = $this->fileStorage->is_detached_from_compose;
+        $this->isReadOnly = $this->fileStorage->shouldBeReadOnlyInUI() || $this->fileStorage->is_too_large || $this->isDetachedFromCompose;
         $this->syncData();
         $this->refreshBackupStatus();
     }
@@ -88,24 +103,46 @@ class FileStorage extends Component
         $this->content = auth()->user()?->can('update', $this->resource) ? $this->fileStorage->content : null;
         $this->isBasedOnGit = $this->fileStorage->is_based_on_git;
         $this->isPreviewSuffixEnabled = $this->fileStorage->is_preview_suffix_enabled ?? true;
+        $this->loadedVersion = FileStorageMount::savedVersion($this->fileStorage);
     }
 
     /**
-     * Switches a storage that kept its saved host path to the path that its Compose variable gives. The next
-     * deployment mounts the new path; the data at the saved path stays where it is.
+     * Loads the saved fields again when the record changed after this component loaded them, for example through the API.
      */
-    public function useVariablePath(): void
+    private function reloadIfChangedElsewhere(): bool
+    {
+        if ($this->loadedVersion === FileStorageMount::savedVersion($this->fileStorage)) {
+            return false;
+        }
+
+        $this->syncData();
+        $this->dispatch('error', 'This file mount changed somewhere else. Coolify loaded the saved version. Make your change again.');
+
+        return true;
+    }
+
+    /**
+     * Switches a storage that kept its host path to its new Compose source. The next deployment mounts the path that
+     * Docker Compose resolves and writes the storage there; the data at the old path stays where it is.
+     */
+    public function useVariablePath(): mixed
     {
         $this->authorize('update', $this->resource);
 
-        $variablePath = $this->fileStorage->variable_fs_path;
-        if ($error = FileStorageMount::make()->useVariablePath($this->resource, $this->fileStorage)) {
-            $this->dispatch('error', $error);
+        try {
+            $variablePath = $this->fileStorage->variable_fs_path;
+            if ($error = FileStorageMount::make()->useVariablePath($this->resource, $this->fileStorage)) {
+                $this->dispatch('error', $error);
 
-            return;
+                return null;
+            }
+            $this->fs_path = $variablePath;
+            $this->dispatch('success', 'The storage uses the new path from the next deployment.');
+        } catch (\Throwable $e) {
+            return handleError($e, $this);
         }
-        $this->fs_path = $variablePath;
-        $this->dispatch('success', 'The storage uses the path of its variable from the next deployment.');
+
+        return null;
     }
 
     public function convertToDirectory()
@@ -180,6 +217,12 @@ class FileStorage extends Component
     {
         $this->authorize('update', $this->resource);
 
+        if ($this->fileStorage->is_detached_from_compose) {
+            $this->dispatch('error', FileStorageMount::DETACHED_EDIT_MESSAGE);
+
+            return;
+        }
+
         if ($this->fileStorage->is_host_file) {
             $this->dispatch('error', 'Host file mounts are bind-only and cannot be edited from the UI.');
 
@@ -192,12 +235,17 @@ class FileStorage extends Component
             return;
         }
 
+        if ($this->reloadIfChangedElsewhere()) {
+            return;
+        }
+
         try {
             $this->validate();
             if ($this->fileStorage->is_directory) {
                 $this->content = null;
             }
             FileStorageMount::make()->save($this->resource, $this->fileStorage, $this->content, $this->isBasedOnGit, $this->isPreviewSuffixEnabled);
+            $this->loadedVersion = FileStorageMount::savedVersion($this->fileStorage);
             $this->dispatch('success', 'File updated.');
         } catch (\Throwable $e) {
             $this->syncData();
@@ -220,8 +268,13 @@ class FileStorage extends Component
 
             return;
         }
+
+        if ($this->reloadIfChangedElsewhere()) {
+            return;
+        }
         $this->validate();
         FileStorageMount::make()->saveSettings($this->resource, $this->fileStorage, $this->content, $this->isBasedOnGit, $this->isPreviewSuffixEnabled);
+        $this->loadedVersion = FileStorageMount::savedVersion($this->fileStorage);
         $this->dispatch('success', 'File updated.');
     }
 

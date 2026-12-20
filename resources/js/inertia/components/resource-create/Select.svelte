@@ -70,7 +70,7 @@
 
     let { select, catalog, urls }: { select: SelectProps; catalog: Catalog | undefined; urls: Record<string, string> } = $props();
 
-    const DATABASE_TYPES = ['postgresql', 'mysql', 'mariadb', 'redis', 'keydb', 'dragonfly', 'clickhouse', 'mongodb', 'sqlite'];
+    const DATABASE_TYPES = ['postgresql', 'mysql', 'mariadb', 'redis', 'keydb', 'dragonfly', 'clickhouse', 'influxdb', 'mongodb', 'sqlite'];
     const IMAGE_STEPS: Record<string, string> = { postgresql: 'select-postgresql-type', redis: 'select-redis-type' };
 
     // svelte-ignore state_referenced_locally (the step of the global search link when the page opened)

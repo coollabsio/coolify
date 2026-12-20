@@ -43,6 +43,7 @@
                 <div class="runtime-log-toolbar logs-viewer-toolbar">
                     <div class="logs-viewer-toolbar-controls">
                         <div class="logs-viewer-actions">
+                            @if ($archiveFile === null)
                             <button wire:click="toggleStreamLogs"
                                 title="{{ $streamLogs ? 'Stop Streaming' : 'Stream Logs' }}"
                                 class="runtime-log-icon-button {{ $streamLogs ? 'runtime-log-icon-button-active' : '' }}">
@@ -60,6 +61,7 @@
                                     </svg>
                                 @endif
                             </button>
+                            @endif
                             <button x-on:click="refresh()" title="Refresh Logs" {{ $streamLogs ? 'disabled' : '' }}
                                 class="runtime-log-icon-button">
                                 <x-reicon name="refresh" class="size-3.5" />
@@ -194,8 +196,16 @@
                                     <span>Export</span>
                                     <x-reicon name="chevron-down" class="size-3 transition-transform" ::class="open ? 'rotate-180' : ''" />
                                 </button></x-slot:trigger>
-                                <div x-data="{ downloadingAllLogs: false }">
-                                    <p class="px-2 py-1.5 text-xs text-neutral-500 dark:text-fg-dim">Copied and downloaded logs hide secrets. The live view shows the raw output.</p>
+                                <div x-data="{ downloadingAllLogs: false, hideSecrets: true }">
+                                    @if ($canExportRawLogs)
+                                        <button type="button" class="listbox-option" role="menuitemcheckbox"
+                                            :aria-checked="hideSecrets" x-on:click="hideSecrets = !hideSecrets">
+                                            <span class="flex-1 text-left">Hide secrets</span>
+                                            <span x-show="hideSecrets">✓</span>
+                                        </button>
+                                    @endif
+                                    <p x-show="hideSecrets" class="px-2 py-1.5 text-xs text-neutral-500 dark:text-fg-dim">Hides environment variable values, credentials, and email addresses. The live view shows the raw output.</p>
+                                    <p x-show="!hideSecrets" x-cloak class="px-2 py-1.5 text-xs text-neutral-500 dark:text-fg-dim">Exports the raw output, as the live view shows it.</p>
                                     <button type="button" role="menuitem" class="listbox-option"
                                         x-on:click="
                                             open = false;
@@ -203,7 +213,7 @@
                                                 Livewire.dispatch('error', ['Clipboard is not available. Please use HTTPS or localhost.']);
                                                 return;
                                             }
-                                            const logs = $wire.copyLogs().then(logs => logs.replace(/^([^\t\n]+)\t/gm, '$1 | '));
+                                            const logs = $wire.copyLogs(hideSecrets).then(logs => logs.replace(/^([^\t\n]+)\t/gm, '$1 | '));
                                             window.copyTextToClipboard(logs).then(() => {
                                                 Livewire.dispatch('success', ['Logs copied to clipboard.']);
                                             }).catch(() => {
@@ -213,12 +223,12 @@
                                         <span class="flex-1 text-left">Copy logs</span>
                                     </button>
                                     <button type="button" role="menuitem" class="listbox-option"
-                                        x-on:click="downloadLogs(); open = false">
+                                        x-on:click="downloadLogs(hideSecrets); open = false">
                                         <span class="flex-1 text-left">Download logs</span>
                                     </button>
                                     <button type="button" role="menuitem" x-on:click="
                                         downloadingAllLogs = true;
-                                        $wire.downloadAllLogs().then(logs => {
+                                        $wire.downloadAllLogs(hideSecrets).then(logs => {
                                             if (!logs) return;
                                             const blob = new Blob([logs], { type: 'text/plain' });
                                             const url = URL.createObjectURL(blob);

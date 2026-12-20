@@ -104,7 +104,7 @@ class FleetVulnerabilitiesController extends Controller
             'serversNotScanning' => $data['serversNotScanning'],
             'serverOptions' => self::options($data['serverOptions']),
             'projectOptions' => self::options($data['projectOptions']),
-            'statusOptions' => self::options($data['statusOptions']),
+            'statusOptions' => self::options(array_map(fn (array $option): string => $option['label'].' ('.number_format($option['count']).')', $data['statusOptions'])),
             'hasFilters' => $data['hasFilters'],
             'hasResources' => $data['hasResources'],
             'pagination' => [

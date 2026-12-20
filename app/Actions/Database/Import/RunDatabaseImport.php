@@ -39,7 +39,11 @@ class RunDatabaseImport
             'team_id' => $team?->id,
             'database_uuid' => $resource->uuid,
             'database_name' => $resource->name,
-            'source' => $source->type === 's3' ? 's3' : 'file',
+            'source' => match ($source->type) {
+                's3' => 's3',
+                's3-upload' => 's3_upload',
+                default => 'file',
+            },
             'replace_existing' => $source->replaceExisting,
             ...($source->type === 's3' ? ['storage_id' => (int) $source->s3StorageUuid] : []),
         ]);

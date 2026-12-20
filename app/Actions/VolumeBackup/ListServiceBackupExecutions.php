@@ -2,6 +2,7 @@
 
 namespace App\Actions\VolumeBackup;
 
+use App\Models\Application;
 use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
 use App\Models\ScheduledDatabaseBackup;
@@ -15,9 +16,10 @@ use Illuminate\Support\Collection;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
- * The executions list of the service backups page: the runs of every database and storage schedule of a service in
- * one sorted query, and the rows of a page. Livewire Project\Service\BackupExecutions and the Svelte service backups
- * page (Web\Resource\VolumeBackups\ServiceBackupExecutions) use it. The caller authorizes `view` on the service and
+ * The executions list of the service backups page: the runs of every database and storage schedule of a service, or
+ * of a Docker Compose application (which has the same kinds of targets), in one sorted query, and the rows of a page.
+ * Livewire Project\Service\BackupExecutions and the Svelte service backups page
+ * (Web\Resource\VolumeBackups\ServiceBackupExecutions) use it. The caller authorizes `view` on the resource and
  * passes whether the user may read the output (`viewSensitive`).
  */
 class ListServiceBackupExecutions
@@ -44,14 +46,16 @@ class ListServiceBackupExecutions
         return array_key_exists($column, self::SORT_COLUMNS) && in_array($direction, ['asc', 'desc'], true);
     }
 
-    public function handle(Service $service, string $sortBy, ?string $uuid = null): Builder
+    public function handle(Service|Application $resource, string $sortBy, ?string $uuid = null): Builder
     {
         $databaseScheduleIds = ScheduledDatabaseBackup::query()
             ->where('database_type', (new ServiceDatabase)->getMorphClass())
-            ->whereHasMorph('database', [ServiceDatabase::class], fn ($query) => $query->where('service_id', $service->id))
+            ->whereHasMorph('database', [ServiceDatabase::class], fn ($query) => $resource instanceof Service
+                ? $query->where('service_id', $resource->id)
+                : $query->where('application_id', $resource->id))
             ->select('id');
         $volumeScheduleIds = ScheduledVolumeBackup::query()
-            ->forService($service)
+            ->when($resource instanceof Service, fn ($query) => $query->forService($resource), fn ($query) => $query->forApplication($resource))
             ->select('id');
 
         $fileVolumeType = (new LocalFileVolume)->getMorphClass();
@@ -86,7 +90,7 @@ class ListServiceBackupExecutions
             ->orderBy('type');
     }
 
-    public static function format(Service $service, Collection $rows, bool $canReadOutput): Collection
+    public static function format(Service|Application $resource, Collection $rows, bool $canReadOutput): Collection
     {
         $databaseExecutions = ScheduledDatabaseBackupExecution::query()
             ->with(['scheduledDatabaseBackup.database', 's3Replicas.s3'])
@@ -97,10 +101,10 @@ class ListServiceBackupExecutions
             ->whereIn('id', $rows->where('type', 'storage')->pluck('id'))
             ->get()->keyBy('id');
 
-        $serviceTeamId = $service->team()?->id;
+        $serviceTeamId = $resource->team()?->id;
         $messageSecrets = null;
 
-        return $rows->map(function (object $row) use ($service, $databaseExecutions, $volumeExecutions, $serviceTeamId, $canReadOutput, &$messageSecrets): array {
+        return $rows->map(function (object $row) use ($resource, $databaseExecutions, $volumeExecutions, $serviceTeamId, $canReadOutput, &$messageSecrets): array {
             $isDatabase = $row->type === 'database';
             $execution = $isDatabase ? $databaseExecutions->get($row->id) : $volumeExecutions->get($row->id);
             $schedule = $isDatabase ? $execution->scheduledDatabaseBackup : $execution->scheduledVolumeBackup;
@@ -123,7 +127,7 @@ class ListServiceBackupExecutions
                 'size' => $execution->size,
                 'message' => match (true) {
                     ! $canReadOutput => null,
-                    $isDatabase => $execution->redactedMessage($messageSecrets ??= ScheduledDatabaseBackupExecution::messageRedactionSecretsFor($service)),
+                    $isDatabase => $execution->redactedMessage($messageSecrets ??= ScheduledDatabaseBackupExecution::messageRedactionSecretsFor($resource)),
                     default => $execution->message,
                 },
                 'filename' => $execution->filename,

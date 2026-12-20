@@ -20,6 +20,7 @@ use App\Models\StandaloneKeydb;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
+use App\Services\ProjectConfig\ManagedResources;
 use App\Support\DatabaseGeneralSettings;
 use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Model;
@@ -57,10 +58,12 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
     {
         $database = $resource;
         $canUpdate = Gate::allows('update', $database);
+        // Like Livewire: a coolify.json lock makes the form read-only but must not hide the credentials.
+        $canSeeCredentials = ManagedResources::canUpdateIgnoringFile($request->user(), $database);
         $server = data_get($database, 'destination.server');
         $parameters = $request->route()->parameters();
         $url = fn (string $name): string => route("project.database.general.{$name}", $parameters, absolute: false);
-        $values = DatabaseGeneralSettings::read($database, $canUpdate);
+        $values = DatabaseGeneralSettings::read($database, $canSeeCredentials);
         unset($values['initScripts']);
 
         return [
@@ -68,7 +71,7 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
             'canUpdate' => $canUpdate,
             // Redis and KeyDB save with the `manageEnvironment` ability (Livewire submit()).
             'canSave' => Gate::allows(self::saveAbility($database), $database),
-            'hidden' => ! $canUpdate,
+            'hidden' => ! $canSeeCredentials,
             'startedAt' => (bool) $database->started_at,
             'serverMissing' => ! $server,
             'values' => $values,
@@ -79,7 +82,7 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
                 'usernameShared' => self::isSharedVariable($database, 'REDIS_USERNAME'),
                 'passwordShared' => self::isSharedVariable($database, 'REDIS_PASSWORD'),
             ] : null,
-            'connection' => $database instanceof StandaloneSqlite ? null : self::connection($database, $canUpdate),
+            'connection' => $database instanceof StandaloneSqlite ? null : self::connection($database, $canSeeCredentials),
             'initScripts' => $database instanceof StandalonePostgresql && $canUpdate
                 ? collect($database->init_scripts ?? [])->map(fn (array $script): array => [
                     'index' => (int) data_get($script, 'index'),

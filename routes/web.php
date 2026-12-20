@@ -20,6 +20,7 @@ use App\Http\Controllers\ImageScanSbomController;
 use App\Http\Controllers\OauthController;
 use App\Http\Controllers\ProfileAvatarController;
 use App\Http\Controllers\ProjectIconController;
+use App\Http\Controllers\StarredMenuItemsController;
 use App\Http\Controllers\TeamAvatarController;
 use App\Http\Controllers\UploadController;
 use App\Http\Controllers\Web\Account\ForcePasswordResetController;
@@ -135,11 +136,15 @@ use App\Livewire\Boarding\Index as BoardingIndex;
 use App\Livewire\Dashboard;
 use App\Livewire\Dashboard\Canvas as DashboardCanvas;
 use App\Livewire\DeployCanvas;
+use App\Livewire\Deployments\Index as DeploymentsIndex;
 use App\Livewire\Destination\Index as DestinationIndex;
 use App\Livewire\Destination\Resources as DestinationResources;
 use App\Livewire\Destination\Show as DestinationShow;
 use App\Livewire\Dev\LivewireRequestFailurePreview;
+use App\Livewire\Fleet\Backups as FleetBackups;
 use App\Livewire\Fleet\Metrics as FleetMetrics;
+use App\Livewire\Fleet\Security as FleetSecurity;
+use App\Livewire\Fleet\Usage as FleetUsage;
 use App\Livewire\ForcePasswordReset;
 use App\Livewire\ImageScan\FleetVulnerabilities;
 use App\Livewire\ImageScan\InstanceImageScanning;
@@ -147,6 +152,8 @@ use App\Livewire\ImageScan\ServerImageScanning;
 use App\Livewire\ImageScan\TeamImageScanning;
 use App\Livewire\Notifications\Discord as NotificationDiscord;
 use App\Livewire\Notifications\Email as NotificationEmail;
+use App\Livewire\Notifications\Gotify as NotificationGotify;
+use App\Livewire\Notifications\Ntfy as NotificationNtfy;
 use App\Livewire\Notifications\Pushover as NotificationPushover;
 use App\Livewire\Notifications\Slack as NotificationSlack;
 use App\Livewire\Notifications\Telegram as NotificationTelegram;
@@ -163,6 +170,7 @@ use App\Livewire\Project\Database\Backup\Index as DatabaseBackupIndex;
 use App\Livewire\Project\Database\Configuration as DatabaseConfiguration;
 use App\Livewire\Project\Edit as ProjectEdit;
 use App\Livewire\Project\EnvironmentCanvas;
+use App\Livewire\Project\EnvironmentConfiguration;
 use App\Livewire\Project\EnvironmentEdit;
 use App\Livewire\Project\Index as ProjectIndex;
 use App\Livewire\Project\ProjectCanvas;
@@ -372,7 +380,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('/remove-ignore', 'removeIgnore')->name('remove-ignore');
         });
     // Members limited to some projects see the resources they have access to.
-    Route::ui('/vulnerabilities', FleetVulnerabilities::class, [FleetVulnerabilitiesController::class, 'show'])->name('vulnerabilities');
+    // The tabs of the dashboard (App\Services\Dashboard\CheckProviders).
+    Route::ui('/dashboard/vulnerabilities', FleetVulnerabilities::class, [FleetVulnerabilitiesController::class, 'show'])->name('vulnerabilities');
+    Route::get('/dashboard/backups', FleetBackups::class)->name('backups');
+    // The tabs were top-level pages before. Route::redirect() drops the query string, which holds the filters.
+    foreach (['security', 'vulnerabilities', 'backups'] as $dashboardTab) {
+        Route::get("/{$dashboardTab}", fn (Request $request) => redirect()->to(
+            '/dashboard/'.$dashboardTab.($request->getQueryString() ? '?'.$request->getQueryString() : ''),
+            301,
+        ));
+    }
     Route::get('/vulnerabilities/data', [FleetVulnerabilitiesController::class, 'data'])->name('vulnerabilities.data');
     Route::get('/vulnerabilities/export', [FleetVulnerabilitiesController::class, 'export'])->name('vulnerabilities.export');
     Route::middleware('access.team-wide')->group(function () {
@@ -380,9 +397,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/dashboard/traffic', [DashboardController::class, 'traffic'])->name('dashboard.traffic');
         Route::ui('/analytics', Analytics::class, [FleetAnalyticsController::class, 'show'])->name('analytics');
         Route::get('/analytics/data', [FleetAnalyticsController::class, 'data'])->name('analytics.data');
+        Route::get('/deployments', DeploymentsIndex::class)->name('deployments.index');
         Route::ui('/metrics', FleetMetrics::class, [FleetMetricsController::class, 'show'])->name('metrics');
         Route::get('/metrics/data', [FleetMetricsController::class, 'data'])->name('metrics.data');
         Route::post('/metrics/enable', [FleetMetricsController::class, 'enable'])->name('metrics.enable');
+        Route::get('/dashboard/usage', FleetUsage::class)->name('usage');
+        // Admins and owners only; the page checks the role.
+        Route::get('/dashboard/security', FleetSecurity::class)->name('security');
         Route::ui('/canvas', DeployCanvas::class, [WebCanvasController::class, 'deploy'])->name('deploy-canvas');
         Route::ui('/canvas/tags', TagsCanvas::class, [WebCanvasController::class, 'tags'])->name('tags.canvas');
         Route::post('/canvas/tags', [WebCanvasController::class, 'storeTag'])->name('tags.canvas.store');
@@ -439,6 +460,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/databases/mongodb', [DatabasesController::class, 'create_database_mongodb'])->middleware(['api.ability:write']);
         Route::post('/databases/redis', [DatabasesController::class, 'create_database_redis'])->middleware(['api.ability:write']);
         Route::post('/databases/clickhouse', [DatabasesController::class, 'create_database_clickhouse'])->middleware(['api.ability:write']);
+        Route::post('/databases/influxdb', [DatabasesController::class, 'create_database_influxdb'])->middleware(['api.ability:write']);
         Route::post('/databases/dragonfly', [DatabasesController::class, 'create_database_dragonfly'])->middleware(['api.ability:write']);
         Route::post('/databases/keydb', [DatabasesController::class, 'create_database_keydb'])->middleware(['api.ability:write']);
         Route::post('/deploy', [DeployController::class, 'deploy'])->middleware(['api.ability:deploy']);
@@ -534,6 +556,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
     Route::get('/profile/avatar', ProfileAvatarController::class)->name('profile.avatar');
     Route::ui('/profile/appearance', ProfileAppearance::class, [AppearanceController::class, 'show'])->name('profile.appearance');
+    Route::put('/profile/starred-menu-items', StarredMenuItemsController::class)->name('profile.starred-menu-items');
     Route::post('/profile/appearance/interface', [AppearanceController::class, 'updateInterface'])->name('profile.appearance.interface');
     // ?ui= keeps the stack of the page that sent the user here (the Svelte profile page sends ?ui=svelte).
     Route::get('/profile/passkeys/confirm', fn (Request $request) => redirect()->route('profile', in_array($request->query('ui'), ['livewire', 'svelte'], true) ? ['ui' => $request->query('ui')] : [])->with('status', 'passkey-add'))
@@ -557,6 +580,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::ui('/slack', NotificationSlack::class, [NotificationChannelController::class, 'slack'])->name('notifications.slack');
         Route::ui('/pushover', NotificationPushover::class, [NotificationChannelController::class, 'pushover'])->name('notifications.pushover');
         Route::ui('/webhook', NotificationWebhook::class, [NotificationChannelController::class, 'webhook'])->name('notifications.webhook');
+        Route::get('/ntfy', NotificationNtfy::class)->name('notifications.ntfy');
+        Route::get('/gotify', NotificationGotify::class)->name('notifications.gotify');
         Route::controller(NotificationEmailController::class)->prefix('/email')->name('notifications.email.')->group(function () {
             Route::post('/', 'save')->name('save');
             Route::post('/instant-save', 'instantSave')->name('instant-save');
@@ -742,6 +767,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::ui('/edit', EnvironmentEdit::class, [EnvironmentEditController::class, 'show'])->name('project.environment.edit')->middleware('can.update.resource');
         Route::post('/edit', [EnvironmentEditController::class, 'update'])->name('project.environment.update');
         Route::delete('/', [EnvironmentEditController::class, 'destroy'])->name('project.environment.destroy');
+        Route::get('/configuration', EnvironmentConfiguration::class)->name('project.environment.configuration');
         Route::ui('/canvas', EnvironmentCanvas::class, [WebCanvasController::class, 'environment'])->name('project.environment.canvas');
     });
     Route::prefix('project/{project_uuid}/environment/{environment_uuid}/application/{application_uuid}')->group(function () {
@@ -762,7 +788,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Mutation routes of the Svelte backup pages (w4b-volume-backups).
         VolumeBackupController::routes('application');
         Route::ui('/source', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.source');
-        Route::ui('/servers', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.servers');
+        Route::ui('/scaling', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.scaling');
+        Route::redirect('/servers', '/project/{project_uuid}/environment/{environment_uuid}/application/{application_uuid}/scaling');
         Route::ui('/scheduled-tasks', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.scheduled-tasks.show');
         Route::ui('/webhooks', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.webhooks');
         Route::ui('/preview-deployments', ApplicationConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.application.preview-deployments');
@@ -845,6 +872,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::ui('/resource-operations', ServiceConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.service.resource-operations');
         Route::ui('/tags', ServiceConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.service.tags');
         Route::ui('/danger', ServiceConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.service.danger');
+        Route::ui('/template', ServiceConfiguration::class, [ResourceConfigurationController::class, 'show'])->name('project.service.template');
         Route::ui('/terminal', ExecuteContainerCommand::class, [ContainerTerminalController::class, 'resource'])->name('project.service.command')->middleware('can.access.terminal');
         Route::ui('/files', FileBrowser::class, [ResourceFileBrowserController::class, 'show'])->name('project.service.files')->middleware('can.access.terminal');
         ResourceFileBrowserController::routes('service');
@@ -1232,6 +1260,7 @@ Route::middleware(['auth', 'access.team-wide'])->group(function () {
 
 Route::middleware(['auth'])->group(function () {
     Route::post('/upload/backup/{databaseUuid}', [UploadController::class, 'upload'])->name('upload.backup');
+    Route::post('/upload/static-archive', [UploadController::class, 'uploadStaticArchive'])->name('upload.static-archive');
     Route::get('/download/backup/{executionId}', function () {
         try {
             $exeuctionId = request()->route('executionId');

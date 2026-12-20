@@ -3,6 +3,7 @@
 namespace App\Actions\ApiToken;
 
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\NewAccessToken;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -26,7 +27,7 @@ class SaveApiToken
     public function handle(User $user, int $teamId, ?PersonalAccessToken $token, string $description, array $permissions, ?array $scopes, int|string|null $expiresInDays): ?NewAccessToken
     {
         if ($token === null) {
-            $expiresAt = filled($expiresInDays) ? now()->addDays((int) $expiresInDays) : null;
+            $expiresAt = self::limitTerminalTokenExpiry($permissions, filled($expiresInDays) ? now()->addDays((int) $expiresInDays) : null);
             // One transaction, so a token never exists team-wide when saving its scopes fails.
             $newToken = DB::transaction(function () use ($user, $description, $permissions, $expiresAt, $teamId, $scopes) {
                 $newToken = $user->createToken($description, $permissions, $expiresAt, $teamId);
@@ -58,6 +59,10 @@ class SaveApiToken
                 'api_token_expiration_warning_sent_at' => null,
             ]);
         }
+        $limitedExpiry = self::limitTerminalTokenExpiry($permissions, $token->expires_at);
+        if ($limitedExpiry != $token->expires_at) {
+            $token->forceFill(['expires_at' => $limitedExpiry, 'api_token_expiration_warning_sent_at' => null]);
+        }
         $token->save();
 
         auditLog('ui.api_token.updated', [
@@ -68,5 +73,21 @@ class SaveApiToken
         ]);
 
         return null;
+    }
+
+    /**
+     * Terminal tokens can run commands on servers, so they always expire after at most 90 days.
+     *
+     * @param  list<string>  $permissions
+     */
+    public static function limitTerminalTokenExpiry(array $permissions, ?CarbonInterface $expiresAt): ?CarbonInterface
+    {
+        if (! in_array('terminal', $permissions, true)) {
+            return $expiresAt;
+        }
+
+        $maxExpiry = now()->addDays(90);
+
+        return $expiresAt === null || $expiresAt->greaterThan($maxExpiry) ? $maxExpiry : $expiresAt;
     }
 }

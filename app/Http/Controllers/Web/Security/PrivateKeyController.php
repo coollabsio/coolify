@@ -310,7 +310,7 @@ class PrivateKeyController extends Controller
     public function rotate(Request $request, string $key_uuid): JsonResponse
     {
         $privateKey = $this->privateKey($key_uuid);
-        Validator::make($request->only('keyType'), ['keyType' => 'required|in:ed25519,rsa'])->validate();
+        Validator::make($request->only('keyType'), ['keyType' => 'required|in:'.implode(',', PrivateKey::GENERATABLE_TYPES)])->validate();
         $this->authorize('update', $privateKey);
 
         $error = RotatePrivateKey::run($privateKey, $request->input('keyType'), auth()->id());

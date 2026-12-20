@@ -133,11 +133,16 @@ class CloneEnvironment
         }
 
         foreach ($databases as $database) {
+            foreach ($database->persistentStorages()->get() as $volume) {
+                $volume->ensureCloneTargetIsAvailable($database->destination->server, $selectedDestination->server);
+            }
             $uuid = new_public_id();
+            // A clone is not managed by coolify.json.
             $newDatabase = $database->replicate([
                 'id',
                 'created_at',
                 'updated_at',
+                'config_key',
             ])->fill([
                 'uuid' => $uuid,
                 'status' => 'exited',
@@ -160,7 +165,9 @@ class CloneEnvironment
                 $originalName = $volume->name;
                 $newName = '';
 
-                if (str_starts_with($originalName, 'postgres-data-')) {
+                if ($volume->is_external) {
+                    $newName = $originalName;
+                } elseif (str_starts_with($originalName, 'postgres-data-')) {
                     $newName = 'postgres-data-'.$newDatabase->uuid;
                 } elseif (str_starts_with($originalName, 'mysql-data-')) {
                     $newName = 'mysql-data-'.$newDatabase->uuid;
@@ -168,6 +175,10 @@ class CloneEnvironment
                     $newName = 'redis-data-'.$newDatabase->uuid;
                 } elseif (str_starts_with($originalName, 'clickhouse-data-')) {
                     $newName = 'clickhouse-data-'.$newDatabase->uuid;
+                } elseif (str_starts_with($originalName, 'influxdb-data-')) {
+                    $newName = 'influxdb-data-'.$newDatabase->uuid;
+                } elseif (str_starts_with($originalName, 'influxdb-config-')) {
+                    $newName = 'influxdb-config-'.$newDatabase->uuid;
                 } elseif (str_starts_with($originalName, 'mariadb-data-')) {
                     $newName = 'mariadb-data-'.$newDatabase->uuid;
                 } elseif (str_starts_with($originalName, 'mongodb-data-')) {
@@ -197,7 +208,7 @@ class CloneEnvironment
                 ]);
                 $newPersistentVolume->save();
 
-                if ($cloneVolumeData) {
+                if ($volume->shouldCopyDataWhenCloning($cloneVolumeData)) {
                     $pendingVolumeClones[] = new VolumeCloneJob(
                         $volume->name,
                         $newPersistentVolume->name,
@@ -248,6 +259,7 @@ class CloneEnvironment
                     'id',
                     'created_at',
                     'updated_at',
+                    'config_meta',
                 ])->fill($payload);
                 $newEnvironmentVariable->save();
             }

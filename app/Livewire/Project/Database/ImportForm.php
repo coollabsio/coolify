@@ -11,8 +11,10 @@ use App\Actions\Database\Import\ResolveDatabaseImportTarget;
 use App\Actions\Database\Import\RunDatabaseImport;
 use App\Models\Server;
 use App\Models\StandaloneSqlite;
+use App\Services\UploadStorageService;
 use App\Support\DatabaseImport\DatabaseImportCommandBuilder;
 use App\Support\DatabaseImport\DatabaseImportException;
+use App\Support\DatabaseImport\DatabaseImportS3Upload;
 use App\Support\DatabaseImport\DatabaseImportSource;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -55,10 +57,6 @@ class ImportForm extends Component
 
     public ?string $filesize = null;
 
-    public bool $isUploading = false;
-
-    public int $progress = 0;
-
     public bool $error = false;
 
     #[Locked]
@@ -90,13 +88,20 @@ class ImportForm extends Component
     public string $customLocation = '';
 
     /**
-     * The file source the user selected: 'upload' after a completed upload, 'server' after a checked server path.
+     * The file source the user selected: 'upload' after a completed upload, 's3-upload' after a completed upload to an
+     * S3 storage, 'server' after a checked server path.
      * Only the server sets it, so an import never falls back to an older upload.
      */
     #[Locked]
     public ?string $fileSource = null;
 
     public ?int $activityId = null;
+
+    /**
+     * The upload to an S3 storage that this form started. Only the server sets it.
+     */
+    #[Locked]
+    public ?string $s3UploadId = null;
 
     // S3 Restore properties
     public array $availableS3Storages = [];
@@ -115,6 +120,16 @@ class ImportForm extends Component
         }
 
         return $this->resourceType::find($this->resourceId);
+    }
+
+    /**
+     * True when the instance admin selected an S3 storage for uploads, so the browser uploads there instead of to
+     * the Coolify instance.
+     */
+    #[Computed]
+    public function uploadsToS3(): bool
+    {
+        return UploadStorageService::configuredStorage() !== null;
     }
 
     /**
@@ -218,9 +233,9 @@ class ImportForm extends Component
     /**
      * The import source of the form with the restore options.
      */
-    private function restoreOptions(string $type, ?string $path = null, ?string $s3StorageUuid = null): DatabaseImportSource
+    private function restoreOptions(string $type, ?string $path = null, ?string $s3StorageUuid = null, ?string $uploadId = null): DatabaseImportSource
     {
-        return new DatabaseImportSource($type, path: $path, s3StorageUuid: $s3StorageUuid, dumpAll: $this->dumpAll, replaceExisting: $this->replaceExisting, keepOwners: $this->keepOwners, sqliteDatabase: $this->sqliteDatabase, restoreMysqlUsers: $this->restoreMysqlUsers);
+        return new DatabaseImportSource($type, uploadId: $uploadId, path: $path, s3StorageUuid: $s3StorageUuid, dumpAll: $this->dumpAll, replaceExisting: $this->replaceExisting, keepOwners: $this->keepOwners, sqliteDatabase: $this->sqliteDatabase, restoreMysqlUsers: $this->restoreMysqlUsers);
     }
 
     private function loadResource(Model $resource): void
@@ -258,6 +273,7 @@ class ImportForm extends Component
                 CheckDatabaseImportServerFile::run($this->resource, $this->customLocation, $this->server, fn (string $path): bool => $this->serverFileExists($path));
                 $this->filename = $this->customLocation;
                 $this->fileSource = 'server';
+                $this->discardS3Upload();
                 $this->selectSqliteDatabaseFor($this->customLocation);
                 $this->dispatch('success', 'The file exists.');
             } catch (DatabaseImportException $e) {
@@ -293,7 +309,102 @@ class ImportForm extends Component
 
         $this->fileSource = 'upload';
         $this->customLocation = '';
+        $this->discardS3Upload();
         $this->selectSqliteDatabaseFor($name);
+    }
+
+    /**
+     * Starts an upload from the browser to the instance's import storage and returns the presigned URLs of its
+     * parts. The browser PUTs the parts, then calls completeS3Upload().
+     *
+     * @return array{partSize: int, parts: list<array{number: int, url: string}>}|false
+     */
+    public function startS3Upload(string $filename, int $size): array|false
+    {
+        $this->authorizeS3Upload();
+        $this->discardS3Upload();
+        $this->fileSource = null;
+
+        try {
+            $started = DatabaseImportS3Upload::start($this->resource, (int) $this->resourceTeamId(), $filename, $size);
+            $this->s3UploadId = $started['upload']->marker['upload_id'];
+
+            return ['partSize' => $started['partSize'], 'parts' => $started['parts']];
+        } catch (DatabaseImportException $e) {
+            $this->dispatch('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            handleError($e, $this);
+        }
+
+        return false;
+    }
+
+    /**
+     * Completes the upload to the import storage after the browser uploaded all parts, and selects it for the import.
+     */
+    public function completeS3Upload(): bool
+    {
+        $this->authorizeS3Upload();
+
+        $upload = $this->currentS3Upload();
+        if (! $upload) {
+            $this->dispatch('error', 'The upload was not found. Please upload the file again.');
+
+            return false;
+        }
+
+        try {
+            $upload->complete();
+        } catch (\Throwable $e) {
+            $this->discardS3Upload();
+            $e instanceof DatabaseImportException ? $this->dispatch('error', $e->getMessage()) : handleError($e, $this);
+
+            return false;
+        }
+
+        $this->fileSource = 's3-upload';
+        $this->filename = $upload->marker['name'];
+        $this->filesize = formatBytes($upload->marker['size']);
+        $this->error = false;
+        $this->customLocation = '';
+        DatabaseImportUpload::discard($this->resource);
+        $this->selectSqliteDatabaseFor($upload->marker['name']);
+
+        return true;
+    }
+
+    /**
+     * Called by the browser when an upload to an S3 storage fails or the user cancels it.
+     */
+    public function abortS3Upload(): void
+    {
+        $this->authorizeS3Upload();
+        $this->discardS3Upload();
+        if ($this->fileSource === 's3-upload') {
+            $this->fileSource = null;
+        }
+    }
+
+    private function authorizeS3Upload(): void
+    {
+        $this->authorize('uploadBackup', $this->resource);
+        $this->authorize('update', $this->resource);
+    }
+
+    private function currentS3Upload(): ?DatabaseImportS3Upload
+    {
+        $upload = DatabaseImportS3Upload::find((int) $this->resourceTeamId(), $this->s3UploadId);
+
+        return $upload?->belongsTo($this->resource) ? $upload : null;
+    }
+
+    /**
+     * Delete the upload to an S3 storage that was not imported, when the user selects another source or file.
+     */
+    private function discardS3Upload(): void
+    {
+        $this->currentS3Upload()?->discard();
+        $this->s3UploadId = null;
     }
 
     protected function serverFileExists(string $path): bool
@@ -311,7 +422,7 @@ class ImportForm extends Component
 
         try {
             RunDatabaseImport::assertContainer($this->container);
-            if (! in_array($this->fileSource, ['upload', 'server'], true)) {
+            if (! in_array($this->fileSource, ['upload', 's3-upload', 'server'], true)) {
                 throw new DatabaseImportException('Please select a file to import.');
             }
             RunDatabaseImport::assertServer($this->server);
@@ -323,10 +434,19 @@ class ImportForm extends Component
 
         try {
             $this->importRunning = true;
-            $source = $this->fileSource === 'upload'
-                ? $this->restoreOptions('upload')
-                : $this->restoreOptions('server', path: $this->customLocation);
+            if ($this->fileSource !== 's3-upload') {
+                $this->discardS3Upload();
+            }
+            $source = match ($this->fileSource) {
+                'upload' => $this->restoreOptions('upload'),
+                's3-upload' => $this->restoreOptions('s3-upload', uploadId: $this->s3UploadId),
+                default => $this->restoreOptions('server', path: $this->customLocation),
+            };
             $activity = RunDatabaseImport::run($this->resource, $source);
+            if ($this->fileSource === 's3-upload') {
+                // The import cleanup deletes the file now.
+                $this->s3UploadId = null;
+            }
             $this->activityId = $activity->id;
             $this->dispatch('activityMonitor', $activity->id);
             $this->dispatch('databaserestore');
@@ -420,6 +540,7 @@ class ImportForm extends Component
 
         try {
             $this->importRunning = true;
+            $this->discardS3Upload();
             $activity = RunDatabaseImport::run($this->resource, $this->restoreOptions('s3', path: $this->s3Path, s3StorageUuid: (string) $this->s3StorageId));
             $this->activityId = $activity->id;
             $this->dispatch('activityMonitor', $activity->id);

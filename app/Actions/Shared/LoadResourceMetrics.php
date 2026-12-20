@@ -14,15 +14,16 @@ class LoadResourceMetrics
     use AsAction;
 
     /**
+     * @param  ?string  $container  The Sentinel container name of one service of a Docker Compose application.
      * @return array{cpu: array<int, mixed>|null, memory: array<int, mixed>|null}
      */
-    public function handle(Model $resource, int $minutes): array
+    public function handle(Model $resource, int $minutes, ?string $container = null): array
     {
-        $resource->prefetchMetrics(['cpu', 'memory'], $minutes);
+        $resource->prefetchMetrics(['cpu', 'memory'], $minutes, $container);
 
         return [
-            'cpu' => $resource->getCpuMetrics($minutes),
-            'memory' => $resource->getMemoryMetrics($minutes),
+            'cpu' => $resource->getCpuMetrics($minutes, container: $container),
+            'memory' => $resource->getMemoryMetrics($minutes, container: $container),
         ];
     }
 }

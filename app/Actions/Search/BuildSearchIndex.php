@@ -12,6 +12,7 @@ use App\Models\Server;
 use App\Models\Service;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -324,6 +325,27 @@ class BuildSearchIndex
                 })
         );
 
+        // InfluxDB
+        $databases = $databases->merge(
+            StandaloneInfluxdb::ownedByCurrentTeam()
+                ->with(['environment.project'])
+                ->get()
+                ->map(function ($db) {
+                    return [
+                        'id' => $db->id,
+                        'name' => $db->name,
+                        'type' => 'database',
+                        'subtype' => 'influxdb',
+                        'uuid' => $db->uuid,
+                        'description' => $db->description,
+                        'link' => $db->link(),
+                        'project' => $db->environment->project->name ?? null,
+                        'environment' => $db->environment->name ?? null,
+                        'search_text' => strtolower($db->name.' '.$db->uuid.' influxdb '.$db->description.' database databases db'),
+                    ];
+                })
+        );
+
         // SQLite
         $databases = $databases->merge(
             StandaloneSqlite::ownedByCurrentTeam()
@@ -559,7 +581,7 @@ class BuildSearchIndex
                 'type' => 'navigation',
                 'description' => 'Configure email, Discord, Telegram notifications',
                 'link' => route('notifications.email'),
-                'search_text' => 'notifications alerts email discord telegram slack pushover',
+                'search_text' => 'notifications alerts email discord telegram slack pushover ntfy gotify',
             ],
             [
                 'name' => 'Analytics',
@@ -597,7 +619,7 @@ class BuildSearchIndex
                 'search_text' => 'team audit log activity history events',
             ] : null,
             [
-                'name' => 'Security',
+                'name' => 'Vulnerabilities',
                 'type' => 'navigation',
                 'description' => 'What each resource of your team needs, from its last image scan',
                 'link' => route('vulnerabilities'),
@@ -672,6 +694,20 @@ class BuildSearchIndex
                 'description' => 'Configure Pushover notifications',
                 'link' => route('notifications.pushover'),
                 'search_text' => 'notifications alerts pushover',
+            ],
+            [
+                'name' => 'Ntfy Notifications',
+                'type' => 'navigation',
+                'description' => 'Configure Ntfy notifications',
+                'link' => route('notifications.ntfy'),
+                'search_text' => 'notifications alerts ntfy push',
+            ],
+            [
+                'name' => 'Gotify Notifications',
+                'type' => 'navigation',
+                'description' => 'Configure Gotify notifications',
+                'link' => route('notifications.gotify'),
+                'search_text' => 'notifications alerts gotify push',
             ],
             [
                 'name' => 'Webhook Notifications',

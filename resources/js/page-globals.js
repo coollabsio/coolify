@@ -1,6 +1,8 @@
 // The page helpers that Livewire pages (as window globals from app.js) and Svelte pages (imports) both use.
 // No Alpine or Livewire.
 
+import { starredMenuCommands } from './starred-menu.js';
+
 // Used by the command palette for vulnerability IDs.
 export { vulnerabilitySearchItem } from './vulnerability-search.js';
 
@@ -114,9 +116,10 @@ export function scrollToSettingsSection(target) {
 /**
  * Items for the "This page" scope of the command palette: the pages of the
  * settings sidebar (rendered by the server), then the visible sections of the
- * current page. Sections that the sidebar already lists are skipped.
+ * current page. Sections that the sidebar already lists are skipped. Last come the
+ * starred-page commands of the resource menu (none without the Alpine starred-menu store).
  *
- * @returns {Array<{label: string, breadcrumb: string, search_text: string, href: string, navigate?: boolean, element?: HTMLElement}>}
+ * @returns {Array<{key?: string, label: string, breadcrumb: string, search_text: string, href: string, navigate?: boolean, element?: HTMLElement, action?: Function}>}
  */
 export function currentPageSearchItems() {
     let items = [];
@@ -149,7 +152,7 @@ export function currentPageSearchItems() {
         items.push({ label, breadcrumb: 'Section', search_text: label + ' section', href: 'section-' + index, element: section });
     });
 
-    return items;
+    return [...items, ...starredMenuCommands()];
 }
 
 // When a settings sub-section link navigates across pages (href="route#section-id"),

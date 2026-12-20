@@ -66,9 +66,13 @@ check_repository() {
 	read -r behind ahead <<< "$counts"
 	[ "$behind$ahead" = 00 ] || die "$branch is $ahead commit(s) ahead of and $behind behind origin/$branch, expected it in sync"
 	ok "$branch is clean and in sync with origin/$branch"
-	entries="$(git ls-files "$CHANGE_DIRECTORY" | wc -l | tr -d ' ')"
+	entries="$(note_files | wc -l | tr -d ' ')"
+	if [ "$entries" = 0 ] && [ "$channel" = preview ] && [ -n "$(git ls-files "$CHANGE_DIRECTORY")" ]; then
+		die "every change file names the prerelease that published it, describe the changes since then first with scripts/change.sh"
+	fi
 	[ "$entries" != 0 ] || die "$CHANGE_DIRECTORY has no change files, describe the changes first with scripts/change.sh"
 	ok "$CHANGE_DIRECTORY lists $BOLD$entries$RESET change(s), the notes of this release"
+	check_notes
 }
 
 read_versions() {
@@ -171,25 +175,77 @@ update_changelog() {
 	ok "CHANGELOG.md lists the changes under $BOLD${heading:-## [Unreleased]}$RESET"
 }
 
+# Stops a release whose notes repeat a released version bump or bump one item twice, and a release on next or
+# release/v* whose CHANGELOG.md has other released sections than main, which a merge of main can cause.
+check_notes() {
+	local released
+	released="$(sed -n '/^## \[v/,$p' CHANGELOG.md)"
+	if [ "$channel" = preview ] && [ "$released" != "$(git show origin/main:CHANGELOG.md | awk -v first="$(head -n 1 <<< "$released")" '$0 == first { found = 1 } found')" ]; then
+		die "CHANGELOG.md has other released sections than main, take them from main: git checkout origin/main -- CHANGELOG.md"
+	fi
+	{ print_notes | grep -E ' from `[^`]+` to `[^`]+`' || true; } | sed -E 's/^ *- //' > "$WORK_DIR/bumps"
+	{ sed -E 's/^ *- //' <<< "$released" | grep -Fxf "$WORK_DIR/bumps" || true; } | sed 's/^/a released version lists: /' > "$WORK_DIR/problems"
+	sed -E 's/,? from `.*//' "$WORK_DIR/bumps" | sort | uniq -d | sed 's/^/the notes bump this twice: /' >> "$WORK_DIR/problems"
+	[ ! -s "$WORK_DIR/problems" ] || die "$(cat "$WORK_DIR/problems")"
+	ok "the notes repeat no released version bump and bump each item once"
+}
+
+# Prints the change files of this release. A prerelease lists only those without a version, so its notes
+# hold the changes since the last prerelease. A stable release lists all of them except the files with
+# `prerelease: true`, which describe a change only for the prereleases, because the entry that a prerelease
+# published already holds the final state.
+note_files() {
+	local file
+	for file in "$CHANGE_DIRECTORY"/*.md; do
+		[ -e "$file" ] || continue
+		if [ "$channel" = stable ]; then
+			! grep -qx 'prerelease: true' "$file" || continue
+		else
+			! grep -q '^version: ' "$file" || continue
+		fi
+		printf '%s\n' "$file"
+	done
+}
+
 print_notes() {
-	local section entries
+	local section entries files=() file
+	while IFS= read -r file; do
+		files+=("$file")
+	done < <(note_files)
+	[ "${#files[@]}" != 0 ] || die "$CHANGE_DIRECTORY has no change files for this release"
 	for section in "${SECTIONS[@]}"; do
 		entries="$(awk -v section="$section" '
-			FNR == 1 { fences = 0; type = ""; breaking = 0; summary = "" }
+			function add(i) {
+				if (entry == "") return
+				if (order != "") {
+					for (i = count++; i > 0 && orders[i - 1] > order + 0; i--) {
+						orders[i] = orders[i - 1]
+						ordered[i] = ordered[i - 1]
+					}
+					orders[i] = order + 0
+					ordered[i] = entry
+				} else if (summary ~ / from [^ ]*[0-9][^ ]* to [^ ]*[0-9][^ ]*$/) bumps = bumps entry
+				else entries = entries entry
+				entry = ""
+			}
+			FNR == 1 { add(); fences = 0; type = ""; breaking = 0; order = ""; summary = "" }
 			fences < 2 {
 				if ($0 == "---") fences++
 				else if ($1 == "type:") type = $2
+				else if ($1 == "order:") order = $2
 				else if ($0 == "breaking: true") breaking = 1
 				next
 			}
 			NF && tolower(section) == (breaking ? "breaking changes" : type) {
 				if (summary == "") summary = $0
-				entry = (/^- / ? "  " : "- ") $0 "\n"
-				if (summary ~ / from [^ ]*[0-9][^ ]* to [^ ]*[0-9][^ ]*$/) bumps = bumps entry
-				else entries = entries entry
+				entry = entry (/^- / ? "  " : "- ") $0 "\n"
 			}
-			END { printf "%s%s", entries, bumps }
-		' "$CHANGE_DIRECTORY"/*.md)"
+			END {
+				add()
+				for (i = 0; i < count; i++) printf "%s", ordered[i]
+				printf "%s%s", entries, bumps
+			}
+		' "${files[@]}")"
 		[ -z "$entries" ] || printf '### %s\n\n%s\n\n' "$section" "$entries"
 	done
 }

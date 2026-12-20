@@ -20,7 +20,7 @@ class RotatePrivateKey
 {
     use AsAction;
 
-    public const KEY_TYPES = ['ed25519', 'rsa'];
+    public const KEY_TYPES = PrivateKey::GENERATABLE_TYPES;
 
     /**
      * Starts a rotation.
@@ -106,7 +106,7 @@ class RotatePrivateKey
     {
         $keyPair = $keyType === 'rsa'
             ? PrivateKey::generateNewKeyPair('rsa', 4096)
-            : PrivateKey::generateNewKeyPair('ed25519');
+            : PrivateKey::generateNewKeyPair($keyType);
         $baseName = preg_replace('/( \(rotated \d{4}-\d{2}-\d{2}\))+$/', '', $privateKey->name);
 
         return PrivateKey::createAndStore([

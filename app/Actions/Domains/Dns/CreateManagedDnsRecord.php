@@ -5,7 +5,7 @@ namespace App\Actions\Domains\Dns;
 use App\Actions\Domains\DomainDnsTarget;
 use App\Actions\Domains\DomainResult;
 use App\Exceptions\DnsRecordConflictException;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\Dns\ResourceDnsRecords;
 use App\Support\DnsRecordHints;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -24,7 +24,7 @@ class CreateManagedDnsRecord
     {
         Gate::authorize('update', $target->dnsResource());
         $hostname = strtolower($hostname);
-        $cloudflare = app(CloudflareDnsProvider::class);
+        $dnsRecords = app(DnsRecordManager::class);
         $addresses = $target->serverDnsAddresses();
         if ($addresses->publicAddresses() === []) {
             $result->toast('error', DnsRecordHints::NO_PUBLIC_ADDRESS_MESSAGE);
@@ -40,12 +40,12 @@ class CreateManagedDnsRecord
         }
         $dns = app(ResourceDnsRecords::class);
         if (! $dns->mayClaimHostname($target->dnsResource(), $hostname)) {
-            $result->toast('error', CloudflareDnsProvider::TEAM_WIDE_ACCESS_MESSAGE);
+            $result->toast('error', DnsRecordManager::TEAM_WIDE_ACCESS_MESSAGE);
 
             return;
         }
         try {
-            $cloudflare->createRecord(
+            $dnsRecords->createRecord(
                 $zone,
                 $hostname,
                 $content,

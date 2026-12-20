@@ -5,6 +5,7 @@ namespace App\Actions\ApiToken;
 use App\Enums\AccessLevel;
 use App\Models\Environment;
 use App\Models\Project;
+use App\Models\Server;
 use App\Models\User;
 use App\Services\Access\AccessResolver;
 use App\Services\Access\Grant;
@@ -15,7 +16,7 @@ use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
  * The scope picker of the API token forms (Livewire\Security\ApiTokens and Web\Security\ApiTokenController):
- * projects, environments, and resources of the team that the user can see.
+ * projects, environments, resources, and servers of the team that the user can see.
  */
 class ListApiTokenScopes
 {
@@ -57,6 +58,12 @@ class ListApiTokenScopes
             ->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)
             ->values();
 
+        // Server grants cover team-level server endpoints, so only users with access to the whole team can pick them.
+        $servers = $resolver->coversWholeTeam($user, $teamId)
+            ? Server::query()->where('team_id', $teamId)->orderBy('name')->get(['id', 'uuid', 'name', 'server_metadata'])
+                ->reject(fn (Server $server) => $server->isTransferredAway())
+            : collect();
+
         return [
             ...($selectableProjects->isEmpty() ? [] : [['value' => '__projects', 'label' => 'Projects', 'header' => true]]),
             ...$selectableProjects->map(fn (Project $project) => ['value' => "project:{$project->uuid}", 'label' => $project->name])->values()->all(),
@@ -69,6 +76,8 @@ class ListApiTokenScopes
                 ->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)->values()->all(),
             ...($resources->isEmpty() ? [] : [['value' => '__resources', 'label' => 'Resources', 'header' => true]]),
             ...$resources->all(),
+            ...($servers->isEmpty() ? [] : [['value' => '__servers', 'label' => 'Servers', 'header' => true]]),
+            ...$servers->map(fn (Server $server) => ['value' => "server:{$server->uuid}", 'label' => $server->name])->values()->all(),
         ];
     }
 

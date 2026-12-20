@@ -11,7 +11,7 @@ class ManageDns extends RestActionTool
 {
     protected string $name = 'manage_dns';
 
-    protected string $description = 'Show, create, replace, or release Cloudflare DNS records for the domains of an application or a service. Records point only to the public addresses of the resource server, and only zones of the team are used. Requires read ability for status, write ability for create/replace, delete ability for release. Same validation and permissions as the REST API.';
+    protected string $description = 'Show, create, replace, or release DNS records at a DNS provider for the domains of an application or a service. Records point only to the public addresses of the resource server, and only zones of the team are used. Requires read ability for status, write ability for create/replace, delete ability for release. Same validation and permissions as the REST API.';
 
     protected function actions(): array
     {
@@ -31,7 +31,7 @@ class ManageDns extends RestActionTool
             'release' => ['method' => 'DELETE', 'paths' => [
                 'application' => 'applications/{uuid}/dns/{hostname}',
                 'service' => 'services/{uuid}/dns/{hostname}',
-            ], 'ability' => 'delete', 'confirm' => true, 'description' => 'release the record of a hostname the resource no longer uses; Coolify deletes it at Cloudflare only when it created it and nothing else uses it (data: delete_record=false keeps it)'],
+            ], 'ability' => 'delete', 'confirm' => true, 'description' => 'release the record of a hostname the resource no longer uses; Coolify deletes it at the DNS provider only when it created it and nothing else uses it (data: delete_record=false keeps it)'],
         ];
     }
 

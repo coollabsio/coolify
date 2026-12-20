@@ -61,7 +61,8 @@ class ListResourceVolumes
     {
         return $resource instanceof Application
             && $resource->git_based()
-            && filled($resource->git_repository);
+            && filled($resource->git_repository)
+            && ! ($resource->build_pack === 'dockercompose' && (int) $resource->compose_parsing_version < 3);
     }
 
     /**
@@ -76,9 +77,12 @@ class ListResourceVolumes
             $forms[$storage->id] = [
                 'name' => $storage->name,
                 'mountPath' => $storage->mount_path,
+                'savedName' => $storage->name,
+                'savedMountPath' => $storage->mount_path,
                 'isPreviewSuffixEnabled' => (bool) ($storage->is_preview_suffix_enabled ?? true),
                 'isReadOnly' => $storage->shouldBeReadOnlyInUI() || ! $canUpdate,
                 'isShared' => $storage->isSharedWithAnotherResource(),
+                'isExternal' => (bool) $storage->is_external,
                 'canDeleteStale' => $canUpdate
                     && ($storage->isServiceResource() || $storage->isDockerComposeResource())
                     && ! $ignoresDriverOptions

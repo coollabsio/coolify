@@ -4,11 +4,9 @@ namespace App\Livewire;
 
 use App\Actions\Dashboard\LoadDashboard;
 use App\Models\PrivateKey;
-use App\Models\Project;
 use App\Models\Server;
 use App\Models\TeamInvitation;
 use App\Services\Access\AccessResolver;
-use App\Services\ImageScan\TeamVulnerabilities;
 use App\Support\RemembersCanvasView;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -21,17 +19,12 @@ class Dashboard extends Component
     use AuthorizesRequests;
     use RemembersCanvasView;
 
-    /** The dashboard shows only the first projects and servers of the sorted lists. */
+    /** The dashboard shows only the first servers of the sorted list. */
     public const ITEM_LIMIT = LoadDashboard::ITEM_LIMIT;
-
-    public Collection $projects;
 
     public Collection $servers;
 
     public Collection $privateKeys;
-
-    #[Locked]
-    public string $projectSort = 'name-asc';
 
     #[Locked]
     public string $serverSort = 'name-asc';
@@ -41,14 +34,6 @@ class Dashboard extends Component
      */
     #[Locked]
     public bool $showsTeamSections = true;
-
-    /**
-     * UUIDs of the resources the user can see that need a security update now (update_now).
-     *
-     * @var list<string>
-     */
-    #[Locked]
-    public array $securityUpdateNow = [];
 
     public function mount()
     {
@@ -60,10 +45,8 @@ class Dashboard extends Component
             return;
         }
 
-        $this->securityUpdateNow = TeamVulnerabilities::updateNowResources(currentTeam()->id);
         $this->privateKeys = $this->showsTeamSections ? PrivateKey::ownedByCurrentTeamCached() : collect();
         $this->servers = $this->showsTeamSections ? Server::ownedByCurrentTeamCached() : collect();
-        $this->projects = LoadDashboard::make()->projects();
     }
 
     /**
@@ -75,32 +58,18 @@ class Dashboard extends Component
         foreach ($this->servers as $server) {
             $this->authorize('view', $server);
         }
-
-        foreach ($this->projects as $project) {
-            $this->authorize('view', $project);
-        }
     }
 
     public function render()
     {
-        $dashboardProjects = $this->sortedProjects()->take(self::ITEM_LIMIT);
         $dashboardServers = $this->sortedServers()->take(self::ITEM_LIMIT);
 
         return view('livewire.dashboard', [
             'pendingInvitations' => $this->pendingInvitations(),
             'starredResources' => $this->starredResources(),
-            'dashboardProjects' => $dashboardProjects,
             'dashboardServers' => $dashboardServers,
-            'projectResourceCounts' => $dashboardProjects->mapWithKeys(fn (Project $project) => [$project->id => $this->projectResourceCount($project)]),
             'serverStatuses' => $dashboardServers->mapWithKeys(fn (Server $server) => [$server->id => $this->serverStatus($server)]),
         ]);
-    }
-
-    public function setProjectSort(string $sort): void
-    {
-        if (LoadDashboard::isValidSort($sort, LoadDashboard::PROJECT_SORT_COLUMNS)) {
-            $this->projectSort = $sort;
-        }
     }
 
     public function setServerSort(string $sort): void
@@ -135,11 +104,6 @@ class Dashboard extends Component
         return LoadDashboard::make()->starredResources(auth()->user(), currentTeam()->id, $this->showsTeamSections);
     }
 
-    private function projectResourceCount(Project $project): int
-    {
-        return LoadDashboard::projectResourceCount($project);
-    }
-
     /**
      * @return array{0: string, 1: 'success'|'warning'|'error'} label and badge type
      */
@@ -149,29 +113,11 @@ class Dashboard extends Component
     }
 
     /**
-     * @return Collection<int, Project>
-     */
-    private function sortedProjects(): Collection
-    {
-        return LoadDashboard::sortProjects($this->projects, $this->projectSort);
-    }
-
-    /**
      * @return Collection<int, Server>
      */
     private function sortedServers(): Collection
     {
         return LoadDashboard::sortServers($this->servers, $this->serverSort);
-    }
-
-    /**
-     * "1 resource needs a security update now." / "3 resources need a security update now."
-     */
-    public static function securityCalloutTitle(int $count): string
-    {
-        return $count === 1
-            ? '1 resource needs a security update now.'
-            : "{$count} resources need a security update now.";
     }
 
     /**

@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Server\ConfigureCloudflared;
 use App\Jobs\CoolifyTask;
 use App\Livewire\Server\CloudflareTunnel;
 use App\Models\InstanceSettings;
@@ -53,8 +54,17 @@ test('update pulls and recreates cloudflared from the compose file that older ve
     Queue::assertPushed(CoolifyTask::class);
     $command = RemoteProcessCommand::read(Activity::query()->latest('id')->firstOrFail());
     expect($command)->toContain('cd /tmp/cloudflared')
+        ->toContain("sed -i \"s#^    image: .*#    image: '".ConfigureCloudflared::IMAGE."'#\" docker-compose.yml")
         ->toContain('docker compose pull')
         ->toContain('nohup setsid sh -c');
+});
+
+test('setup writes a pinned image on the line that update rewrites', function () {
+    $command = RemoteProcessCommand::read(ConfigureCloudflared::run($this->server, 'tunnel-secret', 'ssh.example.com'));
+    preg_match("/^echo '([A-Za-z0-9+\\/=]+)' \\|/m", $command, $compose);
+
+    expect(ConfigureCloudflared::IMAGE)->toMatch('/^peakimages\/cloudflared:\d{4}\.\d+\.\d+-v\d+\.\d+\.\d+$/')
+        ->and(base64_decode($compose[1]))->toContain("\n    image: '".ConfigureCloudflared::IMAGE."'\n");
 });
 
 test('update stops with an error when the cloudflared compose file is missing', function () {

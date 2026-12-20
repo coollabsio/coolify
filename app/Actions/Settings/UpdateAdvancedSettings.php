@@ -7,6 +7,7 @@ use App\Models\S3Storage;
 use App\Rules\ValidDnsServers;
 use App\Rules\ValidIpOrCidr;
 use App\Services\FileDownloadStorageService;
+use App\Services\UploadStorageService;
 use Illuminate\Support\Facades\Validator;
 use Lorisleiva\Actions\Concerns\AsAction;
 
@@ -23,6 +24,8 @@ class UpdateAdvancedSettings
 
     /**
      * The form fields that both pages send. Booleans and integers are typed properties of the Livewire component.
+     * `is_terminal_api_enabled`, `trusted_proxies`, and `upload_storage` are only on the Livewire page so far: fill()
+     * keeps their saved values when the caller does not send them.
      */
     public const BOOLEAN_FIELDS = [
         'is_registration_enabled',
@@ -51,11 +54,13 @@ class UpdateAdvancedSettings
             'custom_dns_servers' => ['nullable', 'string', new ValidDnsServers],
             'is_api_enabled' => 'boolean',
             'allowed_ips' => ['nullable', 'string', new ValidIpOrCidr],
+            'trusted_proxies' => 'nullable|string|max:2000',
             'is_sponsorship_popup_enabled' => 'boolean',
             'disable_two_step_confirmation' => 'boolean',
             'is_passkey_enabled' => 'boolean',
             'is_wire_navigate_enabled' => 'boolean',
             'is_mcp_server_enabled' => 'boolean',
+            'is_terminal_api_enabled' => 'boolean',
             'webhook_allowed_internal_hosts' => 'nullable|string',
             'webhook_allow_localhost' => 'boolean',
             'domain_connect_private_key' => 'nullable|string',
@@ -168,6 +173,28 @@ class UpdateAdvancedSettings
         return $entries->all();
     }
 
+    /**
+     * Trusted proxies are IPs, CIDR ranges with a prefix (never all addresses), or host names such as a container
+     * name. Returns the normalized comma-separated list.
+     *
+     * @throws \InvalidArgumentException
+     */
+    public static function normalizeTrustedProxies(?string $trustedProxies): string
+    {
+        $entries = collect(preg_split('/[,\r\n]+/', $trustedProxies ?? '') ?: [])
+            ->map(fn (string $entry): string => rtrim(strtolower(trim($entry)), '.'))
+            ->filter()
+            ->unique()
+            ->values();
+
+        $invalidEntries = $entries->reject(fn (string $entry): bool => self::isValidTrustedProxyEntry($entry));
+        if ($invalidEntries->isNotEmpty()) {
+            throw new \InvalidArgumentException('Invalid trusted proxies: '.$invalidEntries->implode(', '));
+        }
+
+        return $entries->implode(',');
+    }
+
     public static function normalizeDomainConnectPrivateKey(string $key): string
     {
         $key = str_replace(["\r\n", "\r"], "\n", trim($key));
@@ -194,11 +221,17 @@ class UpdateAdvancedSettings
         $settings->custom_dns_servers = $values['custom_dns_servers'];
         $settings->is_api_enabled = $values['is_api_enabled'];
         $settings->allowed_ips = $values['allowed_ips'];
+        if (array_key_exists('trusted_proxies', $values)) {
+            $settings->trusted_proxies = filled($values['trusted_proxies']) ? $values['trusted_proxies'] : null;
+        }
         $settings->is_sponsorship_popup_enabled = $values['is_sponsorship_popup_enabled'];
         $settings->disable_two_step_confirmation = $values['disable_two_step_confirmation'];
         $settings->is_passkey_enabled = $values['is_passkey_enabled'];
         $settings->is_wire_navigate_enabled = $values['is_wire_navigate_enabled'];
         $settings->is_mcp_server_enabled = $values['is_mcp_server_enabled'];
+        if (array_key_exists('is_terminal_api_enabled', $values)) {
+            $settings->is_terminal_api_enabled = $values['is_terminal_api_enabled'];
+        }
         $settings->webhook_allowed_internal_hosts = $webhookAllowedInternalHosts ?? $settings->webhook_allowed_internal_hosts ?? [];
         $settings->webhook_allow_localhost = $values['webhook_allow_localhost'];
         $settings->image_cdn_url = filled($values['image_cdn_url']) ? rtrim($values['image_cdn_url'], '/') : null;
@@ -258,6 +291,49 @@ class UpdateAdvancedSettings
         $downloads->ensureLifecycleRule($storage);
 
         $settings->file_download_s3_storage_id = $storage->id;
+    }
+
+    /**
+     * Selecting a storage adds the CORS rule for browser uploads and an auto-delete lifecycle rule to its bucket.
+     * The setting is refused when the bucket is listable by anonymous users, because it holds uploaded files such
+     * as database backups.
+     *
+     * @return list<string> Bucket rules that Coolify could not add; the admin must add them.
+     *
+     * @throws \InvalidArgumentException when the storage is not a usable S3 storage of the root team
+     * @throws \RuntimeException when the bucket is public
+     */
+    public static function applyUploadStorage(InstanceSettings $settings, string $uploadStorage): array
+    {
+        if ($uploadStorage === 'local') {
+            $settings->upload_s3_storage_id = null;
+
+            return [];
+        }
+
+        $storageId = (int) str($uploadStorage)->after('s3:')->value();
+        if ($storageId === $settings->upload_s3_storage_id) {
+            return [];
+        }
+
+        $storage = self::usableRootS3Storage($storageId);
+
+        if (! $storage || $uploadStorage !== 's3:'.$storage->id) {
+            throw new \InvalidArgumentException('The selected upload storage is not available.');
+        }
+
+        app(FileDownloadStorageService::class)->ensureBucketIsPrivate($storage);
+
+        $settings->upload_s3_storage_id = $storage->id;
+
+        return app(UploadStorageService::class)->prepareBucket($storage);
+    }
+
+    public static function uploadStorageValue(InstanceSettings $settings): string
+    {
+        return $settings->upload_s3_storage_id
+            ? 's3:'.$settings->upload_s3_storage_id
+            : 'local';
     }
 
     /**
@@ -323,6 +399,25 @@ class UpdateAdvancedSettings
             ->whereTeamId(0)
             ->where('is_usable', true)
             ->find($storageId);
+    }
+
+    private static function isValidTrustedProxyEntry(string $entry): bool
+    {
+        if (filter_var($entry, FILTER_VALIDATE_IP) !== false) {
+            return true;
+        }
+
+        if (str_contains($entry, '/')) {
+            [$ip, $mask] = array_pad(explode('/', $entry, 2), 2, null);
+            $maxMask = filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false ? 128 : 32;
+
+            return filter_var($ip, FILTER_VALIDATE_IP) !== false
+                && ctype_digit((string) $mask)
+                && (int) $mask >= 1
+                && (int) $mask <= $maxMask;
+        }
+
+        return ! str_contains($entry, ':') && filter_var($entry, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false;
     }
 
     private static function isValidWebhookAllowlistEntry(string $entry): bool

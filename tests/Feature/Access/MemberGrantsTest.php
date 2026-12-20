@@ -234,8 +234,8 @@ it('shows no servers on the dashboard for a scoped member', function () {
 
     $dashboard = Livewire::test(Dashboard::class);
 
-    expect($dashboard->get('servers')->all())->toBe([])
-        ->and($dashboard->get('projects')->pluck('uuid')->all())->toBe([$this->shop->uuid]);
+    expect($dashboard->get('servers')->all())->toBe([]);
+    $dashboard->assertSee('Open projects')->assertSee(route('project.index'), false);
 
     expect(fn () => $dashboard->set('showsTeamSections', true))->toThrow(CannotUpdateLockedPropertyException::class);
 });

@@ -31,7 +31,20 @@ class Sentinel extends Component
 
     public bool $isSentinelDebugEnabled;
 
+    public bool $isContainerLogArchiveEnabled = true;
+
+    public bool $isSentinelPullEnabled = false;
+
     public ?string $sentinelCustomDockerImage = null;
+
+    #[Validate(['required', 'integer', 'min:1', 'max:1024'])]
+    public int|string $logArchiveMaxFileMb;
+
+    #[Validate(['required', 'integer', 'min:1', 'max:102400'])]
+    public int|string $logArchiveMaxTotalMb;
+
+    #[Validate(['required', 'integer', 'min:1', 'max:365'])]
+    public int|string $logArchiveRetentionDays;
 
     public function getListeners()
     {
@@ -62,12 +75,22 @@ class Sentinel extends Component
                 'sentinelToken' => $this->sentinelToken,
                 'sentinelCustomUrl' => $this->sentinelCustomUrl,
                 'isSentinelDebugEnabled' => $this->isSentinelDebugEnabled,
+                'isContainerLogArchiveEnabled' => $this->isContainerLogArchiveEnabled,
+                'logArchiveMaxFileMb' => $this->logArchiveMaxFileMb,
+                'logArchiveMaxTotalMb' => $this->logArchiveMaxTotalMb,
+                'logArchiveRetentionDays' => $this->logArchiveRetentionDays,
+                'isSentinelPullEnabled' => $this->isSentinelPullEnabled,
             ]);
         } else {
             $this->isMetricsEnabled = $this->server->settings->is_metrics_enabled;
             $this->sentinelToken = $this->server->settings->sentinel_token;
             $this->sentinelCustomUrl = $this->server->settings->sentinel_custom_url;
             $this->isSentinelDebugEnabled = $this->server->settings->is_sentinel_debug_enabled;
+            $this->isContainerLogArchiveEnabled = $this->server->settings->is_container_log_archive_enabled;
+            $this->logArchiveMaxFileMb = $this->server->settings->log_archive_max_file_mb;
+            $this->logArchiveMaxTotalMb = $this->server->settings->log_archive_max_total_mb;
+            $this->logArchiveRetentionDays = $this->server->settings->log_archive_retention_days;
+            $this->isSentinelPullEnabled = $this->server->settings->is_sentinel_pull_enabled;
             $this->sentinelUpdatedAt = $this->server->sentinel_updated_at;
             $this->sentinelStatus = $this->server->sentinelStatus();
         }
@@ -169,9 +192,9 @@ class Sentinel extends Component
         try {
             $this->authorize('update', $this->server);
             $this->setSentinelRestarting();
-            $this->syncData(true);
+            $changedFields = $this->syncData(true);
             auditLog('ui.server.sentinel.updated', $this->auditContext([
-                'changed_fields' => ['is_metrics_enabled', 'sentinel_token', 'sentinel_custom_url', 'is_sentinel_debug_enabled'],
+                'changed_fields' => $changedFields,
             ]));
             $this->dispatch('success', 'Sentinel settings updated. Restarting Sentinel.');
         } catch (\Throwable $e) {
@@ -201,10 +224,11 @@ class Sentinel extends Component
     /**
      * Sentinel sends its token in the Authorization header of every push. Over plain HTTP the token
      * is readable on the network. Only the known local internal endpoint stays on the coolify Docker network.
+     * In pull mode Sentinel does not push, so the URL is not used.
      */
     public function isPushUrlInsecure(): bool
     {
-        if (($this->server->isLocalhost() && $this->sentinelCustomUrl === 'http://coolify:8080') || ! str_starts_with(strtolower((string) $this->sentinelCustomUrl), 'http://')) {
+        if ($this->isSentinelPullEnabled || ($this->server->isLocalhost() && $this->sentinelCustomUrl === 'http://coolify:8080') || ! str_starts_with(strtolower((string) $this->sentinelCustomUrl), 'http://')) {
             return false;
         }
 

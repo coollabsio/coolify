@@ -14,6 +14,7 @@ use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
 use App\Models\Project;
+use App\Services\ProjectConfig\ManagedResources;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -247,7 +248,8 @@ class DeploymentController extends Controller
     {
         $application = $this->application($request, $uuid);
         $deployment = $this->deployment($application, $deploymentUuid);
-        $this->authorize('update', $application);
+        // Show::canDownloadAllLogs(): the coolify.json read-only lock does not hide the debug lines.
+        abort_unless(ManagedResources::canUpdateIgnoringFile($request->user(), $application), 403);
 
         return response()->json(['logs' => $this->reader($application, $deployment)->allLogs()]);
     }
@@ -450,6 +452,7 @@ class DeploymentController extends Controller
             // The debug lines show only to users who can change the application (Show::mount()).
             'debugEnabled' => $canUpdate && (bool) $application->settings->is_debug_enabled,
             'canUpdate' => $canUpdate,
+            'canDownloadAllLogs' => ManagedResources::canUpdateIgnoringFile(auth()->user(), $application),
             'lines' => $this->reader($application, $deployment)->lines()
                 ->map(fn (array $line): array => [
                     'timestamp' => (string) $line['timestamp'],

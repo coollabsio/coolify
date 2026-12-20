@@ -10,6 +10,7 @@ use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Services\Dns\ServerDnsAddresses;
 use App\Support\DomainPortOverrides;
 use App\Support\DomainUrlParts;
+use App\Support\ServiceEndpoint;
 use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -25,7 +26,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class ServiceDomains implements DomainDnsTarget
 {
-    /** @var array<int, array{id: int, name: string, image: ?string, required_port: ?int}> */
+    /** @var array<int, array{id: int, name: string, image: ?string, required_port: ?int, endpoints: list<array{value: string, label: string}>}> */
     public array $serviceApps = [];
 
     /** @var array<int|string, string> Per service-application www/non-www redirect direction. */
@@ -107,6 +108,10 @@ final class ServiceDomains implements DomainDnsTarget
                 'name' => $app->human_name ?: $app->name,
                 'image' => $app->image,
                 'required_port' => $app->getRequiredPort(),
+                'endpoints' => array_map(fn (ServiceEndpoint $endpoint): array => [
+                    'value' => $endpoint->key,
+                    'label' => "{$endpoint->label} (port {$endpoint->port})",
+                ], $app->serviceEndpoints()),
             ])
             ->all();
 
@@ -178,6 +183,7 @@ final class ServiceDomains implements DomainDnsTarget
     {
         $entry = $stored[$url] ?? null;
         $port = $this->effectiveDomainInternalPort($url, $app);
+        $endpoint = $app->endpointForUrl($url);
 
         $row = [
             'service_application_id' => $app->id,
@@ -186,6 +192,8 @@ final class ServiceDomains implements DomainDnsTarget
             'url' => $url,
             'internal_port' => $port['internal_port'],
             'has_port_override' => $port['has_port_override'],
+            'endpoint_key' => $endpoint?->key,
+            'endpoint_label' => $endpoint?->label,
             'dns_status' => 'pending',
             'dns_message' => 'Not checked yet.',
             'expected_ip' => $this->serverIp,
@@ -426,7 +434,7 @@ final class ServiceDomains implements DomainDnsTarget
             }
         }
 
-        if ($checkPorts && ! $this->forceRemovePort) {
+        if ($checkPorts && ! $this->forceRemovePort && $app->serviceEndpoints() === []) {
             $requiredPort = $app->getRequiredPort();
             if ($requiredPort !== null && $domainString) {
                 foreach (DomainUrls::split($domainString) as $fqdn) {
@@ -543,6 +551,25 @@ final class ServiceDomains implements DomainDnsTarget
             'service_application_name' => $application->name,
             'changed_fields' => $changedFields,
         ]);
+    }
+
+    /**
+     * The endpoint of a service application with several endpoints (Garage, MinIO, Logto) that a new or edited domain
+     * routes to: the selected one, or the first. Null for a service application without endpoints.
+     */
+    public function selectedEndpoint(ServiceApplication $app, ?string $key): ?ServiceEndpoint
+    {
+        $endpoints = collect($app->serviceEndpoints());
+
+        return $endpoints->firstWhere('key', $key) ?? $endpoints->first();
+    }
+
+    /**
+     * The key of the first endpoint of a service application in $serviceApps, the default of the endpoint select.
+     */
+    public function defaultEndpointKey(?int $serviceApplicationId): ?string
+    {
+        return collect($this->serviceApps)->firstWhere('id', $serviceApplicationId)['endpoints'][0]['value'] ?? null;
     }
 
     public function findServiceApp(?int $id): ?ServiceApplication

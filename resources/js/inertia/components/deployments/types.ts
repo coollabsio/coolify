@@ -59,6 +59,7 @@ export type DeploymentState = {
     running: boolean;
     debugEnabled: boolean;
     canUpdate: boolean;
+    canDownloadAllLogs: boolean;
     lines: LogLine[];
     hostKeyChangedSourceUrl: string | null;
     imageScanGate: { result: Record<string, unknown>; blocked: boolean; action: string | null } | null;

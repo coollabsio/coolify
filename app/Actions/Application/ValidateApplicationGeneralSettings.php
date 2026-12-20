@@ -5,8 +5,10 @@ namespace App\Actions\Application;
 use App\Enums\HttpBasicAuthHashAlgorithm;
 use App\Enums\StaticImageTypes;
 use App\Models\Application;
+use App\Rules\ValidDockerBuildOptions;
 use App\Rules\ValidGitBranch;
 use App\Rules\ValidGitRepositoryUrl;
+use App\Rules\ValidIpAllowlist;
 use App\Support\ValidationPatterns;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -69,6 +71,7 @@ class ValidateApplicationGeneralSettings
             'dockerComposeCustomBuildCommand' => ValidationPatterns::shellSafeCommandRules(),
             'customLabels' => 'nullable',
             'customDockerRunOptions' => ValidationPatterns::shellSafeCommandRules(2000),
+            'customDockerBuildOptions' => ['nullable', 'string', new ValidDockerBuildOptions],
             'preDeploymentCommand' => 'nullable',
             'preDeploymentCommandContainer' => ['nullable', ...ValidationPatterns::containerNameRules()],
             'postDeploymentCommand' => 'nullable',
@@ -89,6 +92,7 @@ class ValidateApplicationGeneralSettings
             'httpBasicAuthBcryptCost' => 'required|integer|min:4|max:14',
             'httpBasicAuthArgon2idMemoryCost' => 'required|integer|min:8192|max:262144',
             'httpBasicAuthArgon2idTimeCost' => 'required|integer|min:1|max:12',
+            'ipAllowlist' => ['nullable', 'string', new ValidIpAllowlist],
             'watchPaths' => 'nullable',
             'redirect' => 'string|required',
         ];
@@ -187,6 +191,7 @@ class ValidateApplicationGeneralSettings
             'customLabels' => 'Custom labels',
             'dockerfileTargetBuild' => 'Dockerfile target build',
             'customDockerRunOptions' => 'Custom docker run commands',
+            'customDockerBuildOptions' => 'Custom Docker build options',
             'customNetworkAliases' => 'Custom docker network aliases',
             'dockerComposeCustomStartCommand' => 'Docker compose custom start command',
             'dockerComposeCustomBuildCommand' => 'Docker compose custom build command',

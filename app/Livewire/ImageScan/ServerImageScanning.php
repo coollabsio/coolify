@@ -26,6 +26,8 @@ class ServerImageScanning extends Component
 
     public string $scannerCpus = '';
 
+    public string $rescanDays = '';
+
     public function getListeners()
     {
         return $this->teamChannelListeners([
@@ -70,6 +72,11 @@ class ServerImageScanning extends Component
     public function updatedScannerCpus()
     {
         return $this->saveScannerLimit('scannerCpus');
+    }
+
+    public function updatedRescanDays()
+    {
+        return $this->saveScannerLimit('rescanDays');
     }
 
     private function saveScannerLimit(string $property)

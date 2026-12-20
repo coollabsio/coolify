@@ -3,6 +3,7 @@
 namespace App\Livewire\Project\Service;
 
 use App\Actions\VolumeBackup\ListServiceBackupExecutions;
+use App\Models\Application;
 use App\Models\ScheduledDatabaseBackupExecution;
 use App\Models\ScheduledVolumeBackupExecution;
 use App\Models\Service;
@@ -23,7 +24,12 @@ class BackupExecutions extends Component
     use PreparesBackupDownloads;
     use WithPagination;
 
-    public Service $service;
+    /**
+     * The backup runs of a service stack, or of a Docker Compose application, which has the same kinds of targets.
+     */
+    public ?Service $service = null;
+
+    public ?Application $application = null;
 
     public int $perPage = 10;
 
@@ -44,11 +50,15 @@ class BackupExecutions extends Component
         ];
     }
 
-    public function mount(Service $service): void
+    public function mount(): void
     {
-        abort_unless($service->environment?->project?->team_id === currentTeam()->id, 404);
-        $this->service = $service;
-        $this->authorize('view', $this->service);
+        abort_unless($this->resource()?->environment?->project?->team_id === currentTeam()->id, 404);
+        $this->authorize('view', $this->resource());
+    }
+
+    private function resource(): Service|Application|null
+    {
+        return $this->service ?? $this->application;
     }
 
     public function updatedPerPage(): void
@@ -68,7 +78,7 @@ class BackupExecutions extends Component
 
     public function openExecution(string $executionUuid): void
     {
-        $this->authorize('view', $this->service);
+        $this->authorize('view', $this->resource());
         $execution = $this->executionQuery($executionUuid)->first();
         abort_unless($execution, 404);
         $this->selectedExecution = $this->formatExecutions(collect([$execution]))->first();
@@ -77,7 +87,7 @@ class BackupExecutions extends Component
 
     protected function authorizeBackupDownload(): void
     {
-        $this->authorize('update', $this->service);
+        $this->authorize('manageBackups', $this->resource());
     }
 
     public function downloadExecution(string $executionUuid): void
@@ -114,12 +124,12 @@ class BackupExecutions extends Component
      */
     public function canReadOutput(): bool
     {
-        return auth()->user()?->can('viewSensitive', $this->service) ?? false;
+        return auth()->user()?->can('viewSensitive', $this->resource()) ?? false;
     }
 
     public function render(): View
     {
-        $this->authorize('view', $this->service);
+        $this->authorize('view', $this->resource());
         $executions = $this->executionQuery()->paginate($this->perPage, pageName: 'executionsPage');
         if ($executions->currentPage() > $executions->lastPage()) {
             $this->setPage($executions->lastPage(), 'executionsPage');
@@ -129,17 +139,19 @@ class BackupExecutions extends Component
 
         return view('livewire.project.service.backup-executions', [
             'executions' => $executions,
+            'server' => $this->resource()->destination?->server,
+            'resourceKind' => $this->service ? 'service' : 'application',
             's3Downloads' => $this->s3BackupDownloadsEnabled(),
         ]);
     }
 
     private function executionQuery(?string $uuid = null): Builder
     {
-        return ListServiceBackupExecutions::run($this->service, $this->sortBy, $uuid);
+        return ListServiceBackupExecutions::run($this->resource(), $this->sortBy, $uuid);
     }
 
     private function formatExecutions(Collection $rows): Collection
     {
-        return ListServiceBackupExecutions::format($this->service, $rows, $this->canReadOutput());
+        return ListServiceBackupExecutions::format($this->resource(), $rows, $this->canReadOutput());
     }
 }

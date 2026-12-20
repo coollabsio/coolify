@@ -3,6 +3,7 @@
 namespace App\Actions\Server\Patching;
 
 use App\Actions\Server\ConfigureAutomaticSecurityUpdates;
+use App\Jobs\ServerAutoSecurityUpdatesCheckJob;
 use App\Models\Server;
 use Cron\CronExpression;
 use Lorisleiva\Actions\Concerns\AsAction;
@@ -65,9 +66,28 @@ class SaveServerPatchSettings
         self::applyAutomaticSecurityUpdates($server, $enabled, $time);
         $settings->is_auto_security_updates_enabled = $enabled;
         $settings->auto_security_updates_time = $time;
+        $settings->auto_security_updates_last_run = null;
         $settings->save();
+        if ($enabled) {
+            ServerAutoSecurityUpdatesCheckJob::dispatch($server);
+        }
 
         return $enabled;
+    }
+
+    /**
+     * Reads the timers, the journal, and the log of the automatic updates from the server ("Show log" of the
+     * Patching page). The caller authorizes `viewSecurity` and checks that this instance manages the server.
+     */
+    public static function automaticUpdatesLog(Server $server): string
+    {
+        $packageManager = data_get($server->settings->patch_check_result, 'package_manager');
+        if (! ConfigureAutomaticSecurityUpdates::supportFor($packageManager)) {
+            throw new \Exception('The update log is available only on Debian, Ubuntu, and RHEL-family servers. Run "Check for updates" first, so Coolify knows the package manager.');
+        }
+        $output = trim((string) instant_remote_process([ConfigureAutomaticSecurityUpdates::logCommand($packageManager)], $server));
+
+        return $output === '' ? 'The server returned no log output.' : $output;
     }
 
     /**

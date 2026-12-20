@@ -4,7 +4,7 @@ namespace App\Actions\Domains\Dns;
 
 use App\Actions\Domains\DomainDnsTarget;
 use App\Actions\Domains\DomainResult;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\Dns\ResourceDnsRecords;
 use App\Support\DnsRecordHints;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -42,12 +42,12 @@ class ReplaceManagedDnsRecord
         }
         $dns = app(ResourceDnsRecords::class);
         if (! $dns->mayClaimHostname($target->dnsResource(), $hostname)) {
-            $result->toast('error', CloudflareDnsProvider::TEAM_WIDE_ACCESS_MESSAGE);
+            $result->toast('error', DnsRecordManager::TEAM_WIDE_ACCESS_MESSAGE);
 
             return;
         }
         try {
-            app(CloudflareDnsProvider::class)->replaceRecord(
+            app(DnsRecordManager::class)->replaceRecord(
                 $zone,
                 (string) ($conflict['record_id'] ?? ''),
                 $hostname,

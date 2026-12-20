@@ -49,10 +49,10 @@ class ResolveApiTokenAccess
             'description' => 'required|min:3|max:255',
             'expiresInDays' => ['nullable', Rule::in($expiryChoices)],
             'permissions' => 'required|array|min:1',
-            'permissions.*' => ['required', 'string', Rule::in(['read', 'read:sensitive', 'write', 'write:sensitive', 'deploy', 'delete', 'root'])],
+            'permissions.*' => ['required', 'string', Rule::in(['read', 'read:sensitive', 'write', 'write:sensitive', 'deploy', 'delete', 'root', 'terminal'])],
             'scopeMode' => ['required', Rule::in(['team', 'selected'])],
             'selectedScopes' => ['exclude_unless:scopeMode,selected', 'required', 'array', 'min:1'],
-            'selectedScopes.*' => ['string', 'regex:/^(project|environment|resource):[A-Za-z0-9_-]+$/'],
+            'selectedScopes.*' => ['string', 'regex:/^(project|environment|resource|server):[A-Za-z0-9_-]+$/'],
         ];
     }
 
@@ -62,7 +62,7 @@ class ResolveApiTokenAccess
     public static function messages(): array
     {
         return [
-            'selectedScopes.required' => 'Select at least one project, environment, or resource.',
+            'selectedScopes.required' => 'Select at least one project, environment, resource, or server.',
         ];
     }
 
@@ -77,17 +77,25 @@ class ResolveApiTokenAccess
     {
         $permissions = array_values($permissions);
         sort($permissions);
-        $scopes = $scopeMode === 'selected' ? $this->parseSelectedScopes($selectedScopes, $teamId) : null;
+        $scopes = $scopeMode === 'selected' ? $this->parseSelectedScopes($user, $selectedScopes, $teamId) : null;
 
         if (in_array('write:sensitive', $permissions, true) && ! $user->isAdminOfTeam($teamId)) {
             throw new \Exception('You do not have permission to give tokens write:sensitive permissions.');
+        }
+        if (in_array('terminal', $permissions, true)) {
+            if (! $user->isAdminOfTeam($teamId)) {
+                throw new \Exception('You do not have permission to give tokens terminal permissions.');
+            }
+            if ($permissions !== ['terminal']) {
+                throw new \Exception('A terminal token must have only the terminal permission.');
+            }
         }
         $levels = AccessLevel::parseMany($permissions);
         $grants = $scopes === null
             ? [Grant::team($levels)]
             : array_map(fn (Grant $scope) => new Grant($scope->scope, $scope->uuid, $levels), $scopes);
         if (! app(AccessResolver::class)->userHolds($user, $teamId, $grants)) {
-            throw new \Exception('A token cannot have more access than you have. Choose fewer permissions or narrower projects, environments, or resources.');
+            throw new \Exception('A token cannot have more access than you have. Choose fewer permissions or narrower projects, environments, resources, or servers.');
         }
 
         return [
@@ -100,21 +108,26 @@ class ResolveApiTokenAccess
      * @param  list<string>  $selectedScopes
      * @return list<Grant> scopes without levels; a token's levels are its abilities
      */
-    private function parseSelectedScopes(array $selectedScopes, int $teamId): array
+    private function parseSelectedScopes(User $user, array $selectedScopes, int $teamId): array
     {
         $resolver = app(AccessResolver::class);
         $scopes = [];
         foreach (array_unique($selectedScopes) as $selected) {
             [$scope, $uuid] = explode(':', $selected, 2);
             $grant = new Grant(AccessScope::from($scope), $uuid, []);
+            if ($grant->scope === AccessScope::Server && ! $resolver->coversWholeTeam($user, $teamId)) {
+                throw new \Exception('Only users with access to the whole team can limit a token to servers.');
+            }
             $layer = $resolver->resolve($teamId, [new Grant($grant->scope, $uuid, [AccessLevel::Read])]);
             $existsInTeam = match ($grant->scope) {
                 AccessScope::Project => $layer->visibleProjectIds() !== [],
                 AccessScope::Environment => $layer->fullEnvironmentIds() !== [],
-                default => $layer->resourceUuids() !== [],
+                AccessScope::Resource => $layer->resourceUuids() !== [],
+                AccessScope::Server => $layer->serverUuids() !== [],
+                AccessScope::Team => false,
             };
             if (! $existsInTeam) {
-                throw new \Exception('A selected project, environment, or resource does not exist in this team.');
+                throw new \Exception('A selected project, environment, resource, or server does not exist in this team.');
             }
             $scopes[] = $grant;
         }

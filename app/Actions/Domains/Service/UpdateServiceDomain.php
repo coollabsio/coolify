@@ -16,7 +16,8 @@ use Lorisleiva\Actions\Concerns\AsAction;
 /**
  * "Save" of the Domain settings dialog of a service (Livewire Project\Service\Domains::updateDomain() and
  * Sections\ServiceDomainsSection::update()): changes one domain, its search indexing, and the www redirect of its
- * service application. Needs the user like AddServiceDomain.
+ * service application. For a service application with several endpoints, the port of the selected endpoint is set on
+ * the domain. Needs the user like AddServiceDomain.
  */
 class UpdateServiceDomain
 {
@@ -24,7 +25,7 @@ class UpdateServiceDomain
 
     /**
      * @param  int|null  $index  the edited row of $domains->domainRows
-     * @param  array{domain: string, parts: array<string, mixed>, partsChanged: bool, serviceApplicationId: ?int, indexing: string, redirect: string, originalRedirect: string, wasRegenerated: bool, generatedHost: ?string}  $edit
+     * @param  array{domain: string, parts: array<string, mixed>, partsChanged: bool, serviceApplicationId: ?int, indexing: string, redirect: string, originalRedirect: string, wasRegenerated: bool, generatedHost: ?string, endpoint?: ?string}  $edit
      */
     public function handle(ServiceDomains $domains, ?int $index, array $edit, DomainResult $result): void
     {
@@ -43,13 +44,17 @@ class UpdateServiceDomain
             ) {
                 $editingDomainParts['port'] = '';
             }
+            $app = $domains->findServiceApp($edit['serviceApplicationId']);
+            $selectedEndpoint = $app ? $domains->selectedEndpoint($app, $edit['endpoint'] ?? null) : null;
+            if ($selectedEndpoint) {
+                $editingDomainParts['port'] = (string) $selectedEndpoint->port;
+            }
             $editingDomain = DomainUrls::formValue($edit['domain'], $editingDomainParts, $edit['partsChanged']);
             $result->data['editingDomain'] = $editingDomain;
             DomainUrls::validate('editingDomain', $editingDomain, $result);
             DomainUrls::validate('editingIndexing', $edit['indexing'], $result);
             DomainUrls::validate('editingRedirect', $edit['redirect'], $result);
 
-            $app = $domains->findServiceApp($edit['serviceApplicationId']);
             if (! $app) {
                 return;
             }

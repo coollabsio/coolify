@@ -20,7 +20,7 @@ class All extends Component
     /**
      * Editable form state keyed by storage id.
      *
-     * @var array<int|string, array{name: string, mountPath: string, isPreviewSuffixEnabled: bool, isReadOnly: bool, isShared: bool, canDeleteStale: bool, replacedExternalVolume: ?string, replacedHostPath: ?string, ignoresDriverOptions: bool, canDeleteToApplyDriverOptions: bool, usedByContainers: list<string>}>
+     * @var array<int|string, array{name: string, mountPath: string, savedName: string, savedMountPath: string, isPreviewSuffixEnabled: bool, isReadOnly: bool, isShared: bool, isExternal: bool, canDeleteStale: bool, replacedExternalVolume: ?string, replacedHostPath: ?string, ignoresDriverOptions: bool, canDeleteToApplyDriverOptions: bool, usedByContainers: list<string>}>
      */
     public array $forms = [];
 
@@ -73,9 +73,45 @@ class All extends Component
         $this->volumeBackupMeta = $list['volumeBackupMeta'];
     }
 
-    public function submit(int $storageId, bool $renameConfirmed = false): void
+    /**
+     * Saves the name and mount path of one storage, or of every storage with unsaved changes when
+     * no storage is given (the unsaved changes bar). A rename stops the save until the user confirms it.
+     */
+    public function submit(?int $storageId = null, bool $renameConfirmed = false): void
     {
         $this->authorize('update', $this->resource);
+
+        $storageIds = $storageId !== null ? [$storageId] : $this->changedStorageIds();
+        foreach ($storageIds as $id) {
+            if (! $this->saveStorage($id, $renameConfirmed)) {
+                return;
+            }
+        }
+
+        if ($storageIds !== []) {
+            $this->dispatch('success', 'Storage updated successfully');
+        }
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function changedStorageIds(): array
+    {
+        return $this->resource->persistentStorages
+            ->filter(fn (LocalPersistentVolume $storage): bool => isset($this->forms[$storage->id])
+                && ! $this->forms[$storage->id]['isReadOnly']
+                && ($this->forms[$storage->id]['name'] !== $storage->name
+                    || $this->forms[$storage->id]['mountPath'] !== $storage->mount_path))
+            ->pluck('id')
+            ->all();
+    }
+
+    /**
+     * Returns false when the storage is not saved: it is read-only, or a rename waits for confirmation.
+     */
+    private function saveStorage(int $storageId, bool $renameConfirmed): bool
+    {
         $this->validateStorage($storageId);
 
         $storage = $this->findStorageOrFail($storageId);
@@ -85,22 +121,25 @@ class All extends Component
             $storage,
             $form['name'],
             $form['mountPath'],
-            (bool) $form['isPreviewSuffixEnabled'],
+            null,
             $renameConfirmed ? $this->pendingRename : null,
         );
         if ($result['status'] === UpdatePersistentVolume::READ_ONLY) {
             $this->dispatch('error', 'This volume is read-only.');
 
-            return;
+            return false;
         }
         if ($result['status'] === UpdatePersistentVolume::CONFIRM_RENAME) {
             $this->pendingRename = $result['rename'];
 
-            return;
+            return false;
         }
         $this->pendingRename = null;
+        $this->forms[$storageId]['name'] = $storage->name;
+        $this->forms[$storageId]['savedName'] = $storage->name;
+        $this->forms[$storageId]['savedMountPath'] = $storage->mount_path;
 
-        $this->dispatch('success', 'Storage updated successfully');
+        return true;
     }
 
     public function cancelRename(int $storageId): void
@@ -111,9 +150,20 @@ class All extends Component
         $this->pendingRename = null;
     }
 
+    /**
+     * Saves only the PR suffix setting, so that unsaved name or mount path edits stay unsaved.
+     */
     public function instantSave(int $storageId): void
     {
-        $this->submit($storageId);
+        $this->authorize('update', $this->resource);
+        $this->validate([
+            "forms.{$storageId}.isPreviewSuffixEnabled" => 'required|boolean',
+        ]);
+
+        $storage = $this->findStorageOrFail($storageId);
+        UpdatePersistentVolume::savePreviewSuffix($this->resource, $storage, (bool) $this->forms[$storageId]['isPreviewSuffixEnabled']);
+
+        $this->dispatch('success', 'Storage updated successfully');
     }
 
     /**
@@ -126,7 +176,7 @@ class All extends Component
         }
 
         $storageId = (int) explode('.', $key)[0];
-        if ($storageId > 0 && isset($this->forms[$storageId]) && ! $this->forms[$storageId]['isReadOnly']) {
+        if ($storageId > 0 && isset($this->forms[$storageId]) && $this->canUpdate) {
             $this->instantSave($storageId);
         }
     }
@@ -141,7 +191,7 @@ class All extends Component
 
         $storage = $this->findStorageOrFail($storageId);
 
-        $this->deleteDockerVolume = in_array('deleteDockerVolume', $selectedActions, true);
+        $this->deleteDockerVolume = ! $storage->is_external && in_array('deleteDockerVolume', $selectedActions, true);
         if ($error = DeletePersistentVolume::run($this->resource, $storage, $this->deleteDockerVolume)) {
             $this->dispatch('error', $error);
 

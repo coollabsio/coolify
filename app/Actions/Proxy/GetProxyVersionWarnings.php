@@ -58,20 +58,7 @@ class GetProxyVersionWarnings
 
     public function traefikVersionForWarning(Server $server): ?string
     {
-        if ($server->detected_traefik_version) {
-            return $server->detected_traefik_version;
-        }
-
-        if ($server->proxy->get('status') !== 'running' || $server->hasPendingProxyConfiguration()) {
-            return null;
-        }
-
-        $configuration = $server->proxy->get('last_saved_proxy_configuration');
-        if (! is_string($configuration) || ! preg_match('/^\s*image:\s*[\'\"]?traefik:(v?\d+\.\d+(?:\.\d+)?|latest)[\'\"]?\s*$/mi', $configuration, $matches)) {
-            return null;
-        }
-
-        return $matches[1];
+        return $server->traefikVersion();
     }
 
     /**

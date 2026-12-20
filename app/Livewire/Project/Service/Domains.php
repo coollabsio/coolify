@@ -37,7 +37,7 @@ class Domains extends Component
 
     public Service $service;
 
-    /** @var array<int, array{id: int, name: string, image: ?string, required_port: ?int}> */
+    /** @var array<int, array{id: int, name: string, image: ?string, required_port: ?int, endpoints: list<array{value: string, label: string}>}> */
     public array $serviceApps = [];
 
     /**
@@ -61,6 +61,10 @@ class Domains extends Component
     public array $domainRows = [];
 
     public ?int $newServiceApplicationId = null;
+
+    public ?string $newEndpoint = null;
+
+    public ?string $editingEndpoint = null;
 
     public string $newDomain = '';
 
@@ -262,6 +266,11 @@ class Domains extends Component
         $this->domainState()->persistDomainDnsStatuses($startingCheckKeys);
     }
 
+    public function updatedNewServiceApplicationId(): void
+    {
+        $this->newEndpoint = $this->domainState()->defaultEndpointKey($this->newServiceApplicationId);
+    }
+
     public function updatedNewDomainParts(): void
     {
         $this->newDomainPartsChanged = true;
@@ -348,10 +357,11 @@ class Domains extends Component
     {
         $domains = $this->domainState();
         $result = new DomainResult;
-        AddServiceDomain::run($domains, $this->newDomain, $this->newDomainParts, $this->newDomainPartsChanged, $this->newServiceApplicationId, $result);
+        AddServiceDomain::run($domains, $this->newDomain, $this->newDomainParts, $this->newDomainPartsChanged, $this->newServiceApplicationId, $result, $this->newEndpoint);
         if ($result->data['saved'] ?? false) {
             $this->newDomainParts = DomainUrlParts::empty();
             $this->newDomainPartsChanged = false;
+            $this->newEndpoint = null;
             $result->data['newDomain'] = '';
         }
         $this->finishDomainAction($domains, $result);
@@ -372,6 +382,7 @@ class Domains extends Component
         }
         $this->editingDomainPartsChanged = false;
         $this->editingServiceApplicationId = (int) $this->domainRows[$index]['service_application_id'];
+        $this->editingEndpoint = $this->domainRows[$index]['endpoint_key'] ?? null;
         $domains = $this->domainState();
         $app = $domains->findServiceApp($this->editingServiceApplicationId);
         $this->editingIndexing = $app?->isDomainNoindexed($this->editingDomain) ? 'noindex' : 'index';
@@ -392,6 +403,7 @@ class Domains extends Component
         $this->editingDomainParts = DomainUrlParts::empty();
         $this->editingDomainPartsChanged = false;
         $this->editingServiceApplicationId = null;
+        $this->editingEndpoint = null;
         $this->editingIndexing = 'index';
         $this->editingRedirect = 'both';
         $this->editingOriginalRedirect = 'both';
@@ -414,6 +426,7 @@ class Domains extends Component
             'originalRedirect' => $this->editingOriginalRedirect,
             'wasRegenerated' => $this->editingDomainWasRegenerated,
             'generatedHost' => $this->editingGeneratedHost,
+            'endpoint' => $this->editingEndpoint,
         ], $result);
         if ($result->data['saved'] ?? false) {
             unset($result->data['editingDomain']);
@@ -533,6 +546,7 @@ class Domains extends Component
         if ($this->newServiceApplicationId === null && count($this->serviceApps) > 0) {
             $this->newServiceApplicationId = $this->serviceApps[0]['id'];
         }
+        $this->newEndpoint ??= $domains->defaultEndpointKey($this->newServiceApplicationId);
         $this->domainRows = $domains->domainRows;
 
         if ($editingRow !== null) {
