@@ -3754,7 +3754,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                         $healthCheckStatus = $this->trimmedSavedOutput('health_check')->replace('"', '')->value();
                         if ($healthCheckStatus === 'healthy') {
                             $this->markNewVersionHealthy(true);
-                            $this->application->update(['status' => 'running']);
+                            $this->application->update(['status' => 'running:healthy']);
                             $this->application_deployment_queue->addLogEntry('New container is healthy.');
                             break;
                         } elseif ($healthCheckStatus === 'unhealthy') {
