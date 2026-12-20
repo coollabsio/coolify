@@ -69,7 +69,8 @@ it('proposes keys of at most 63 characters, also with a prefix and a suffix', fu
 
 it('keeps two additional destinations on one server, reads them in canonical order, and stops removed servers', function () {
     Queue::fake();
-    $other = Server::factory()->create(['team_id' => $this->fx['team']->id, 'name' => 'prod-2']);
+    $other = Server::factory()->create(['team_id' => $this->fx['team']->id, 'name' => 'prod-2', 'ip' => '10.0.0.2']);
+    $other->settings->update(['is_reachable' => true, 'is_usable' => true, 'force_disabled' => false]);
     $first = StandaloneDocker::where('server_id', $other->id)->first();
     $first->update(['network' => 'net-a']);
     StandaloneDocker::forceCreate(['name' => 'b', 'network' => 'net-b', 'server_id' => $other->id, 'uuid' => new_public_id()]);

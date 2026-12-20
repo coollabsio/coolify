@@ -87,8 +87,8 @@ class StopApplication
                 $errors[$server->id][] = $e->getMessage();
             }
         }
-        $errors = array_map(fn (array $serverErrors): string => implode(' ', $serverErrors), $errors);
         StopProgress::finish($application);
+        $errors = array_map(fn (array $serverErrors): string => implode(' ', $serverErrors), $errors);
         $teamId = $application->environment->project->team->id;
         if ($errors !== []) {
             $message = implode(' ', $errors);
