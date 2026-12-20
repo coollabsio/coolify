@@ -112,11 +112,11 @@
                     </div>
 
                     <div class="mt-4 grid gap-3 lg:grid-cols-2">
+                        <x-forms.checkbox canGate="update" :canResource="$settings"
+                            id="oauth_settings_map.{{ $provider }}.allow_registration"
+                            label="Allow user creation"
+                            helper="Allow a successful login with this provider to create a user when registration is disabled in Advanced settings." />
                         @if ($provider === 'oidc')
-                            <x-forms.checkbox canGate="update" :canResource="$settings"
-                                id="oauth_settings_map.{{ $provider }}.allow_registration"
-                                label="Allow OIDC user creation"
-                                helper="Allow a successful OIDC login to create a user when password registration is disabled." />
                             <x-forms.checkbox canGate="update" :canResource="$settings"
                                 id="oauth_settings_map.{{ $provider }}.use_pkce" label="Use PKCE" />
                         @endif
