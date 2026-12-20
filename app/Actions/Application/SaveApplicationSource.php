@@ -81,7 +81,8 @@ class SaveApplicationSource
     }
 
     /**
-     * Writes the validated values. A changed repository URL is checked first. The host keys are written only when
+     * Writes the validated values. A changed repository URL is checked first, and for a Git App source it is read
+     * from the source as owner/name with its repository ID. The host keys are written only when
      * the user changed them (compared with the keys when the form was loaded), so keys that a deployment saved after
      * the page opened stay. A blank password keeps the saved password.
      *
@@ -91,14 +92,21 @@ class SaveApplicationSource
      */
     public function handle(Application $application, array $values, ?string $loadedKnownHosts, bool $hasHttpsPassword): void
     {
-        if ($values['gitRepository'] !== $application->getOriginal('git_repository')) {
-            Validator::make(['gitRepository' => $values['gitRepository']], ['gitRepository' => ['required', 'string', new ValidGitRepositoryUrl(allowRepositoryPath: true)]])->validate();
-        }
         $attributes = [
             'git_repository' => $values['gitRepository'],
             'git_branch' => $values['gitBranch'],
             'git_commit_sha' => $values['gitCommitSha'],
         ];
+        if ($values['gitRepository'] !== $application->getOriginal('git_repository')) {
+            Validator::make(['gitRepository' => $values['gitRepository']], ['gitRepository' => ['required', 'string', new ValidGitRepositoryUrl(allowRepositoryPath: true)]])->validate();
+            // Clones and webhooks of a Git App need owner/name and the repository ID at the source.
+            $source = $application->source;
+            if ($source && ! $source->is_public && $application->deploymentType() === 'source') {
+                $repository = resolveGitSourceRepository($source, $values['gitRepository']);
+                $attributes['git_repository'] = $repository['repository'];
+                $attributes['repository_project_id'] = $repository['repository_project_id'];
+            }
+        }
         if (gitKnownHostsLines($values['gitSshKnownHosts']) !== gitKnownHostsLines($loadedKnownHosts)) {
             $attributes['git_ssh_known_hosts'] = implode("\n", gitKnownHostsLines($values['gitSshKnownHosts'])) ?: null;
         }

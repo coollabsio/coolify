@@ -307,8 +307,11 @@ class Source extends Component
         try {
             $this->authorize('update', $this->application);
             $this->authorize('useTeamCredentials', $this->application);
-            ChangeApplicationSource::run($this->application, $sourceId, $sourceType, fn () => $this->dispatch('configurationChanged'));
-            $this->getSources();
+            // The list shows the new source also when the repository lookup at the new source fails.
+            ChangeApplicationSource::run($this->application, $sourceId, $sourceType, function (): void {
+                $this->dispatch('configurationChanged');
+                $this->getSources();
+            });
             $this->dispatch('success', 'Source updated!');
         } catch (\Throwable $e) {
             return handleError($e, $this);

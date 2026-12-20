@@ -88,7 +88,7 @@ class UpdatePackage
             'apt' => [
                 'env DEBIAN_FRONTEND=noninteractive apt-get update -qq',
                 $escapedPackage === null
-                    ? "env DEBIAN_FRONTEND=noninteractive apt-get {$aptOptions} upgrade"
+                    ? "env DEBIAN_FRONTEND=noninteractive apt-get {$aptOptions} --with-new-pkgs upgrade"
                     : "env DEBIAN_FRONTEND=noninteractive apt-get {$aptOptions} install --only-upgrade {$escapedPackage}",
             ],
             'dnf' => [$escapedPackage === null ? 'dnf upgrade -y' : "dnf upgrade -y {$escapedPackage}"],

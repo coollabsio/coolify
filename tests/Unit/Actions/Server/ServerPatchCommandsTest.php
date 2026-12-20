@@ -21,7 +21,7 @@ afterEach(function () {
 it('updates apt packages without prompts and keeps changed configuration files', function () {
     expect(UpdatePackage::commands('apt'))->toBe([
         'env DEBIAN_FRONTEND=noninteractive apt-get update -qq',
-        'env DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade',
+        'env DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold --with-new-pkgs upgrade',
     ])->and(UpdatePackage::commands('apt', "'openssl'"))->toBe([
         'env DEBIAN_FRONTEND=noninteractive apt-get update -qq',
         "env DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install --only-upgrade 'openssl'",
@@ -211,8 +211,8 @@ it('runs the held package checks with sudo for a non-root user', function () {
 
     expect(parseCommandsByLineForSudo(collect($commands), patchCommandsNonRootServer()))->toBe([
         'sudo apt-mark showhold 2>/dev/null',
-        'sudo LANG=C apt-get -s upgrade 2>/dev/null',
-        'sudo LANG=C apt-get -s -o APT::Get::Always-Include-Phased-Updates=true upgrade 2>/dev/null',
+        'sudo LANG=C apt-get -s --with-new-pkgs upgrade 2>/dev/null',
+        'sudo LANG=C apt-get -s --with-new-pkgs -o APT::Get::Always-Include-Phased-Updates=true upgrade 2>/dev/null',
         'sudo LANG=C apk upgrade -s 2>/dev/null',
     ]);
 });

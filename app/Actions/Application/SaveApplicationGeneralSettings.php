@@ -327,8 +327,15 @@ class SaveApplicationGeneralSettings
             $this->data['customLabels'] = GenerateApplicationLabels::run($this->application);
             $this->application->refresh();
             $this->syncFromModel();
-            if ($this->data['buildPack'] === 'dockercompose') {
-                $this->loadComposeFile(showToast: false);
+            // The labels come from the saved Compose file, so parse it again. Reading it from the repository
+            // again would clone the repository on each save; `Reload Compose` reads new content.
+            if ($this->data['buildPack'] === 'dockercompose' && filled($this->application->docker_compose_raw)) {
+                $this->parsedServices = $this->application->parse();
+                $this->application->refresh();
+                $this->syncFromModel();
+                $this->parsedServiceDomains = ReadApplicationGeneralSettings::composeDomainsForForm(
+                    $this->application->docker_compose_domains ? (json_decode($this->application->docker_compose_domains, true) ?? []) : []
+                );
             }
         } catch (Throwable $e) {
             $this->toasts[] = $this->errorToast($e);

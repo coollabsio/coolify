@@ -143,7 +143,8 @@ class PublicGitRepository extends Component
             return handleError($error, $this);
         }
         if ($this->branchFound) {
-            $this->detectRepository();
+            // The scan runs in its own request, so the branch shows at once and the scan shows its loading state.
+            $this->js('$wire.detectRepository()');
         }
     }
 

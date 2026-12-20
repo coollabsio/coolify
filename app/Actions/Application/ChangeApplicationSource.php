@@ -11,7 +11,7 @@ use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
  * Moves a git-based application to another Git source (GitHub, GitLab, or Gitea App) of its team or a system-wide
- * source, and reads the id of the repository at the new source. Used by Livewire Project\Application\Source and the
+ * source, and reads the id of the repository at the new source (resolveGitSourceRepository()); a failed lookup throws after the source is saved. Used by Livewire Project\Application\Source and the
  * Svelte section (Sections\SourceSection). The caller authorizes `update` and `useTeamCredentials`.
  */
 class ChangeApplicationSource
@@ -52,40 +52,19 @@ class ChangeApplicationSource
         $source = $sourceType::query()
             ->where(fn ($query) => $query->where('team_id', $teamId)->orWhere('is_system_wide', true))
             ->findOrFail($sourceId);
+        // The repository ID of the old source is wrong at the new source; it is read again below.
         $application->update([
             'source_id' => $source->id,
             'source_type' => $sourceType,
+            'repository_project_id' => null,
         ]);
+        $application->refresh();
         if ($afterSourceSaved !== null) {
             $afterSourceSaved();
         }
 
-        ['repository' => $customRepository] = $application->customRepository();
-        $repositorySlug = gitRepositorySlug($customRepository);
-        $repository_project_id = null;
-
-        if ($sourceType === GithubApp::class) {
-            $repository = githubApi($source, "repos/{$repositorySlug}");
-            $repository_project_id = data_get($repository, 'data.id');
-        } elseif ($sourceType === GitlabApp::class) {
-            if ($source->isConnected()) {
-                $encoded = urlencode($repositorySlug);
-                $project = gitlabApi($source, "/projects/{$encoded}");
-                $repository_project_id = data_get($project, 'data.id');
-            }
-        } elseif ($sourceType === GiteaApp::class) {
-            if ($source->isConnected()) {
-                $repositoryPath = collect(explode('/', $repositorySlug, 2))->map(fn ($part) => rawurlencode($part))->implode('/');
-                $repository = giteaApi($source, "/repos/{$repositoryPath}");
-                $repository_project_id = data_get($repository, 'data.id');
-            }
-        }
-
-        if (isset($repository_project_id) && $application->repository_project_id !== $repository_project_id) {
-            $application->repository_project_id = $repository_project_id;
-            $application->save();
-        }
-
+        $repository = resolveGitSourceRepository($source, (string) $application->git_repository);
+        $application->update(['repository_project_id' => $repository['repository_project_id']]);
         $application->refresh();
     }
 }

@@ -21,13 +21,18 @@ class UpdateServerGeneralSettings
     /**
      * The fields of the form. The field names are the properties of the Livewire page.
      *
+     * A saved description is checked only when it changes, because older descriptions can contain characters that
+     * the current rules reject.
+     *
      * @return array<string, mixed>
      */
-    public static function rules(): array
+    public static function rules(?Server $server = null, mixed $description = null): array
     {
         return [
             'name' => ValidationPatterns::nameRules(),
-            'description' => ValidationPatterns::descriptionRules(),
+            'description' => $server !== null && $description === $server->getRawOriginal('description')
+                ? ['nullable']
+                : ValidationPatterns::descriptionRules(),
             'ip' => ['required', new ValidServerIp],
             'user' => ValidationPatterns::serverUsernameRules(),
             'port' => 'required|integer|between:1,65535',
@@ -97,7 +102,7 @@ class UpdateServerGeneralSettings
      */
     public function handle(Server $server, array $values, array $extra = []): string
     {
-        $validated = Validator::make($values, self::rules(), self::messages())->validate();
+        $validated = Validator::make($values, self::rules($server, $values['description'] ?? null), self::messages())->validate();
         $ip = Server::normalizeIp((string) $validated['ip']);
         $user = (string) $validated['user'];
         $port = $validated['port'];
