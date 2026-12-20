@@ -407,6 +407,12 @@
                 "destination": {
                     "type": "string"
                 },
+                "docker_build_options": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
                 "docker_run_options": {
                     "type": [
                         "string",

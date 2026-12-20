@@ -45,6 +45,7 @@ function hostDockerPullJob(Server $server, string $buildPack = 'dockerfile'): ar
     $application->docker_registry_image_name = 'ghcr.io/org/app';
     $application->setRelation('settings', new ApplicationSetting(['is_raw_compose_deployment_enabled' => false]));
     $application->setRelation('fileStorages', new Collection);
+    $application->shouldReceive('fileStorages->get')->andReturn(new Collection);
     $application->shouldReceive('workdir')->andReturn('/data/coolify/applications/application-uuid');
 
     $queue = Mockery::mock(ApplicationDeploymentQueue::class)->makePartial();
