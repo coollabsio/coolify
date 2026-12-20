@@ -441,11 +441,6 @@
             if (url.origin !== window.location.origin) {
                 return;
             }
-            if (window.__coolifyInertiaVisit) {
-                event.preventDefault();
-                window.__coolifyInertiaVisit(url.href);
-                return;
-            }
             const isSveltePage = window.__coolifySvelteUris.some((uri) =>
                 new RegExp('^' + uri.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\/\{[^/}]+\\\?\}/g, '(?:/[^/]+)?').replace(/\{[^/}]+\}/g, '[^/]+') + '/?$').test(url.pathname));
             if (isSveltePage) {

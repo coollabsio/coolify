@@ -8,7 +8,7 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import { trapFocus } from '@/lib/focusTrap';
     import { portal } from '@/lib/portal';
-    import { visit, keepSvelteUi } from '@/lib/shell.svelte';
+    import { visit } from '@/lib/shell.svelte';
     import { toast } from '@/lib/toast';
     import PrivateKeyCreateForm, { type PrivateKeyCreateProps } from '@/components/security/PrivateKeyCreateForm.svelte';
     import CreateSourceForm, { type CreateSourceFormProps } from '@/components/source/CreateSourceForm.svelte';
@@ -158,10 +158,8 @@
         if (url.pathname === window.location.pathname && url.hash) {
             history.replaceState(null, '', url.hash);
             scrollToSettingsSection(url.hash.slice(1));
-        } else if (item.navigate) {
-            openUrl(url.href);
         } else {
-            window.location.assign(keepSvelteUi(url.href));
+            openUrl(url.href);
         }
     }
 

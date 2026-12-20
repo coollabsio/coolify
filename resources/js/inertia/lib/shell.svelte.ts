@@ -107,6 +107,19 @@ export function svelteIsPreferred(): boolean {
 }
 
 /**
+ * Opens a page from the Svelte UI: a page with a Svelte version with an Inertia visit, any other URL (a download,
+ * another site, a page without a Svelte version) with a full page load that keeps the Svelte UI.
+ */
+export function openPage(href: string): void {
+    const url = new URL(href, window.location.href);
+    if (url.origin === window.location.origin && isSveltePath(url.pathname)) {
+        router.visit(url.href);
+    } else {
+        window.location.href = keepSvelteUi(href);
+    }
+}
+
+/**
  * The URL for a full page load from the Svelte UI. The server picks the stack for each request (App\Support\UiStack):
  * an Inertia visit keeps Svelte, a full load uses the default (Livewire). So a full load to a page that has a Svelte
  * version carries `?ui=svelte`. Other URLs (downloads, Livewire-only pages, other sites) stay as they are.

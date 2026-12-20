@@ -40,7 +40,7 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import StatusSummary from '@/components/ui/StatusSummary.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
-    import { isSveltePath, visit, keepSvelteUi } from '@/lib/shell.svelte';
+    import { visit, openPage } from '@/lib/shell.svelte';
     import { toast } from '@/lib/toast';
     import ConfigurationChecker from './ConfigurationChecker.svelte';
     import ImageScanGate from './ImageScanGate.svelte';
@@ -121,11 +121,7 @@
             liveOverride = body.live;
         }
         if (body.redirect) {
-            if (isSveltePath(new URL(body.redirect, window.location.href).pathname)) {
-                router.visit(body.redirect);
-            } else {
-                window.location.href = keepSvelteUi(body.redirect);
-            }
+            openPage(body.redirect);
         }
         if (body.activityId) {
             openActivity(body.activityId);

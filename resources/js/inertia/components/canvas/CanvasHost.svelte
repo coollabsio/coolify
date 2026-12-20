@@ -10,7 +10,7 @@
     import DeployCanvas from '../../../canvas/deploy/DeployCanvas.svelte';
     import { init as initDeployCanvas } from '../../../canvas/deploy/state.svelte.js';
     import { injectStyles as injectDeployCanvasStyles } from '../../../canvas/deploy/styles.js';
-    import { isSveltePath, keepSvelteUi } from '@/lib/shell.svelte';
+    import { isSveltePath, openPage } from '@/lib/shell.svelte';
 
     let { kind = 'environment', dataset, class: className = '', children }: {
         kind?: 'environment' | 'deploy';
@@ -28,15 +28,7 @@
         Object.entries(dataset).map(([key, value]) => [`data-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`, value]),
     );
 
-    /** An Inertia visit for a Svelte page, else a full load (the Livewire page). */
-    function navigate(href: string): void {
-        const url = new URL(href, window.location.href);
-        if (url.origin === window.location.origin && isSveltePath(url.pathname)) {
-            router.visit(url.href);
-        } else {
-            window.location.assign(keepSvelteUi(href));
-        }
-    }
+    const navigate = openPage;
 
     // A plain click on a link in the canvas (cards, side panel, zones, deployments): Svelte pages open with an
     // Inertia visit, like the `visit` action of the shell links. Capture phase, so it runs before the canvas handlers;

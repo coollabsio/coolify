@@ -453,7 +453,7 @@ class OnboardingController extends Controller
             'server' => $server->id,
         ]);
 
-        return $request->header('X-Inertia') ? Inertia::location($url) : redirect()->to($url);
+        return redirect()->to($url);
     }
 
     /**

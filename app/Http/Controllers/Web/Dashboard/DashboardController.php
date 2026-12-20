@@ -43,10 +43,9 @@ class DashboardController extends Controller
         $team = currentTeam();
         $showsTeamSections = app(AccessResolver::class)->coversWholeTeam($user, $team->id);
 
-        // Like Livewire\Dashboard::mount(). An Inertia visit gets a 409 with the location, so the browser loads
-        // the Livewire canvas in full.
+        // Like Livewire\Dashboard::mount(). The canvas has a Svelte version, so an Inertia visit follows the redirect.
         if ($showsTeamSections && $this->prefersCanvasView('dashboard')) {
-            return Inertia::location(route('dashboard.canvas'));
+            return redirect()->route('dashboard.canvas');
         }
 
         if (session('error')) {

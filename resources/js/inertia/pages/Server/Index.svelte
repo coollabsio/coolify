@@ -1,12 +1,11 @@
 <script lang="ts">
     // livewire/server/index.blade.php: the servers of the current team, as a table or a grid of cards.
-    import { router } from '@inertiajs/svelte';
     import ServerMetricsChart from '@/components/servers/ServerMetricsChart.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
-    import { isSveltePath, keepSvelteUi } from '@/lib/shell.svelte';
+    import { openPage } from '@/lib/shell.svelte';
 
     type PatchBadge = { label: string; type: StatusBadgeType };
     type ServerRow = {
@@ -74,13 +73,7 @@
     }
 
     // Blade: Livewire.navigate(url). The patches page is Livewire unless this session shows it with Svelte.
-    function openPatches(url: string): void {
-        if (isSveltePath(new URL(url, window.location.href).pathname)) {
-            router.visit(url);
-        } else {
-            window.location.assign(keepSvelteUi(url));
-        }
-    }
+    const openPatches = openPage;
     function onPatchesClick(event: MouseEvent, url: string): void {
         event.preventDefault();
         event.stopPropagation();

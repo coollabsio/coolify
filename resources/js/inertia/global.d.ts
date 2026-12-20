@@ -11,8 +11,6 @@ declare global {
         toast?: (message: string, options?: { type?: TemplateToastType; description?: string; html?: string; persistent?: boolean }) => void;
         /** layouts/base.blade.php (Reverb) on Livewire pages; a getter of lib/echo.ts on Svelte pages (app.ts). */
         Echo?: { private(channel: string): EchoChannel };
-        /** Set by app.ts; layouts/base.blade.php sends wire:navigate visits to it. */
-        __coolifyInertiaVisit?: (url: string) => void;
     }
 }
 

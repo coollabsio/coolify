@@ -5,7 +5,7 @@ import Toaster from '@/components/ui/Toaster.svelte';
 import AppLayout from '@/layouts/AppLayout.svelte';
 import { scrollToHashSettingsSection } from '../page-globals.js';
 import { getEcho } from '@/lib/echo';
-import { isSveltePath, keepSvelteUi, keepSvelteUiInHistory, keepSvelteUiOnForms, keepSvelteUiOnLinks } from '@/lib/shell.svelte';
+import { keepSvelteUiInHistory, keepSvelteUiOnForms, keepSvelteUiOnLinks } from '@/lib/shell.svelte';
 import { showFlashToast } from '@/lib/toast';
 
 // A full load of a URL with #section-id scrolls to that settings section.
@@ -51,15 +51,6 @@ createInertiaApp({
     // for the dark and custom themes (#nprogress).
     progress: { delay: 150, color: '#6b16ed', showSpinner: false },
 }).then(() => {
-    // Livewire islands (global search, popups) use wire:navigate. See layouts/base.blade.php.
-    // A Livewire page loads in full: an Inertia visit to it renders it twice (409). Same rule as AppLink.
-    window.__coolifyInertiaVisit = (url: string) => {
-        if (isSveltePath(new URL(url, window.location.href).pathname)) {
-            router.visit(url);
-        } else {
-            window.location.href = keepSvelteUi(url);
-        }
-    };
     keepSvelteUiOnLinks();
     keepSvelteUiOnForms();
 });

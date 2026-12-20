@@ -1,16 +1,10 @@
-import { keepSvelteUi } from '@/lib/shell.svelte';
 import { router } from '@inertiajs/svelte';
+import { openPage } from '@/lib/shell.svelte';
 import { toast } from '@/lib/toast';
 import { postJson } from './search';
 
 /** Opens a URL as the shell does: a Svelte page with an Inertia visit, any other page in full. */
-export function openUrl(url: string): void {
-    if (window.__coolifyInertiaVisit) {
-        window.__coolifyInertiaVisit(url);
-    } else {
-        window.location.href = keepSvelteUi(url);
-    }
-}
+export const openUrl = openPage;
 
 /**
  * Sends a create dialog of the palette (wire:submit). Opens the page of the new record; a refused form shows

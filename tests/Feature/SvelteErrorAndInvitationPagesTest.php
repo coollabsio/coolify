@@ -86,6 +86,27 @@ it('keeps the Blade error page on a full page load', function () {
         ->assertSee('How did you get here?');
 });
 
+it('shows the Svelte error page on a full page load in the new interface', function (array $cookies, string $query) {
+    $this->actingAs($this->user)
+        ->withCookies($cookies)
+        ->get('/__test-fail/404'.$query)
+        ->assertNotFound()
+        ->assertSee('"component":"Error"', false)
+        ->assertDontSee('How did you get here?');
+})->with([
+    'chosen in Appearance' => [['coolify_ui_stack' => 'svelte'], ''],
+    'chosen for this page' => [[], '?ui=svelte'],
+]);
+
+it('keeps the Blade error page of a Livewire update in the new interface', function () {
+    $this->actingAs($this->user)
+        ->withCookie('coolify_ui_stack', 'svelte')
+        ->withHeaders(['X-Livewire' => 'true'])
+        ->get('/__test-fail/404')
+        ->assertNotFound()
+        ->assertSee('How did you get here?');
+});
+
 it('keeps the JSON error of a JSON request', function () {
     $this->actingAs($this->user)
         ->getJson('/__test-fail/404')

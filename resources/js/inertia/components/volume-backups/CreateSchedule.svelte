@@ -2,7 +2,6 @@
     // livewire/project/application/backup/create.blade.php (Livewire Project\Application\Backup\Create and
     // Project\Service\VolumeBackup\Create): the body of the "New scheduled backup" dialog. Picking a target that has a
     // schedule loads its frequency and links to it; saving creates or updates it and opens the schedule.
-    import { router } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
@@ -11,7 +10,7 @@
     import Input from '@/components/ui/Input.svelte';
     import Listbox from '@/components/ui/Listbox.svelte';
     import { sectionRequest } from '@/components/resource/section';
-    import { isSveltePath, keepSvelteUi } from '@/lib/shell.svelte';
+    import { openPage } from '@/lib/shell.svelte';
     import type { CreateProps } from './types';
 
     let { create, lockedTarget = null }: { create: CreateProps; lockedTarget?: string | null } = $props();
@@ -42,11 +41,7 @@
             errors = result.errors;
             const redirect = result.body?.redirect;
             if (result.ok && redirect) {
-                if (isSveltePath(new URL(redirect, window.location.href).pathname)) {
-                    router.visit(redirect);
-                } else {
-                    window.location.href = keepSvelteUi(redirect);
-                }
+                openPage(redirect);
             }
         } finally {
             saving = false;

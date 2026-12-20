@@ -1,4 +1,3 @@
-import { keepSvelteUi } from '@/lib/shell.svelte';
 // The JSON endpoints of Web\Project\ResourceCreateController: {redirect}, a 422 {toast} (the error toast of the
 // Livewire form), or a 422 {errors} (the field errors of the Livewire form).
 import { toast, type FlashToast } from '@/lib/toast';
@@ -47,14 +46,8 @@ export function showToast(answer: FlashToast | undefined): void {
     }
 }
 
-/** Opens the page of the new resource (a Livewire page loads in full, as AppLink does). */
-export function openPage(url: string): void {
-    if (window.__coolifyInertiaVisit) {
-        window.__coolifyInertiaVisit(url);
-    } else {
-        window.location.href = keepSvelteUi(url);
-    }
-}
+/** Opens the page of the new resource. */
+export { openPage } from '@/lib/shell.svelte';
 
 /** The first message of each field, for the `error` prop of the inputs. */
 export function firstErrors(errors: FieldErrors | undefined): Record<string, string> {

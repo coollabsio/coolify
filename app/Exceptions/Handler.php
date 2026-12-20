@@ -3,6 +3,7 @@
 namespace App\Exceptions;
 
 use App\Providers\RouteServiceProvider;
+use App\Support\UiStack;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
@@ -111,14 +112,18 @@ class Handler extends ExceptionHandler
     private const ERROR_PAGE_STATUSES = [400, 401, 402, 403, 404, 419, 429, 500, 503];
 
     /**
-     * An Inertia visit of the Svelte UI that fails gets pages/Error.svelte, the Svelte version of the Blade error
-     * page, which Inertia would otherwise show in a modal over the old page. A full page load keeps the Blade page.
+     * The Svelte UI shows its errors with pages/Error.svelte, the Svelte version of the Blade error page: after an
+     * Inertia visit, where Inertia would otherwise show the Blade page in a modal over the old page, and on a full
+     * page load that uses the Svelte UI (UiStack: ?ui=svelte, or the new interface in Appearance). A Livewire update
+     * of a classic page keeps the Blade page.
      * In debug mode a server error (500) keeps the HTML of the exception page, which shows the stack trace.
      */
     private function svelteErrorPage(Request $request, Throwable $e, Response $response): Response
     {
         $status = $response->getStatusCode();
-        if (! $request->header('X-Inertia')
+        if (UiStack::forRequest($request) !== UiStack::SVELTE
+            || $request->is('api/*')
+            || $request->hasHeader('X-Livewire')
             || $response->headers->has('X-Inertia')
             || $response instanceof JsonResponse
             || ! in_array($status, self::ERROR_PAGE_STATUSES, true)
@@ -128,6 +133,9 @@ class Handler extends ExceptionHandler
 
         // The message that errors/400.blade.php and errors/500.blade.php show.
         $message = in_array($status, [400, 500], true) && $e->getMessage() !== '' ? $e->getMessage() : null;
+
+        // The error can come before HandleInertiaRequests, which sets the root view of a full page load.
+        Inertia::setRootView('inertia');
 
         return Inertia::render('Error', [
             'title' => 'Coolify',
