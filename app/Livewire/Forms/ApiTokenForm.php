@@ -99,7 +99,7 @@ class ApiTokenForm extends Form
 
         if ($permissionToUpdate == 'terminal' && ! auth()->user()->can('useTerminalPermissions', PersonalAccessToken::class)) {
             $this->getComponent()->dispatch('error', 'You do not have permission to use terminal permissions.');
-            $this->permissions = array_diff($this->permissions, ['terminal']);
+            $this->permissions = array_values(array_diff($this->permissions, ['terminal']));
 
             return;
         }

@@ -3,6 +3,7 @@
     // menus, the Stop and Delete confirmations, the domains (PreviewDomains), and the Docker tag of Docker Image apps.
     import { openPage } from '@/lib/shell.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
+    import CopyButton from '@/components/ui/CopyButton.svelte';
     import Input from '@/components/ui/Input.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
@@ -31,6 +32,11 @@
     function confirm(url: string, payload: ConfirmationPayload) {
         // Previews::stop() and delete() dispatch containerStatusUpdated / update_links: the heading (layout) reloads too.
         return submitConfirmation(url, payload, { only: configurationChangedReload, data: { pullRequestId: preview.pullRequestId } });
+    }
+
+    /** Previews::approveForkCommit(): redirects to the deployment, or answers a toast. */
+    function approve(commit: string, payload: ConfirmationPayload) {
+        return submitConfirmation(sectionProps.urls.approve, payload, { only: configurationChangedReload, data: { previewId: preview.id, commit } });
     }
 
     async function saveDockerTag(event?: Event): Promise<void> {
@@ -166,6 +172,53 @@
             {/if}
         </div>
     </div>
+
+    {#if preview.approval?.state === 'waiting'}
+        {@const approval = preview.approval}
+        {#key approval.commit}
+            <div class="mt-4 flex flex-col gap-3 rounded-lg border border-neutral-200 p-3 sm:flex-row sm:items-center sm:justify-between dark:border-white/[0.07]">
+                <div class="flex min-w-0 flex-col gap-1.5">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <StatusBadge type="warning" status="Waiting for approval" />
+                        {#if approval.commitUrl}
+                            <a target="_blank" title={`Open commit ${approval.commit} in a new tab`}
+                                class="font-mono text-xs text-neutral-600 hover:text-coollabs dark:text-fg-dim dark:hover:text-brand-light"
+                                href={approval.commitUrl}>{approval.commit.slice(0, 7)}</a>
+                        {:else}
+                            <span class="font-mono text-xs text-neutral-600 dark:text-fg-dim">{approval.commit.slice(0, 7)}</span>
+                        {/if}
+                        <CopyButton value={approval.commit} label="Copy full commit SHA" />
+                    </div>
+                    <p class="text-xs text-neutral-500 dark:text-fg-dim">
+                        {#if approval.isForkPullRequest === false}
+                            An admin must review and approve this commit before Coolify deploys it.
+                        {:else if approval.isForkPullRequest}
+                            This pull request comes from a fork. An admin must review and approve this commit before Coolify deploys it.
+                        {:else}
+                            Coolify does not know yet if this pull request comes from a fork, so it handles it as a fork. An admin must review and approve this commit before Coolify deploys it.
+                        {/if}
+                    </p>
+                </div>
+                {#if approval.canApprove}
+                    <ModalConfirmation title="Approve and deploy this commit?" buttonTitle="Approve and deploy" isHighlightedButton
+                        actions={[
+                            `Commit ${approval.commit} of this fork pull request will be deployed. Make sure that this is the commit that you reviewed.`,
+                            'The code of the fork runs on your server and can read the environment variables of this preview.',
+                        ]}
+                        confirmWithText={false} confirmWithPassword={false} step2ButtonText="Approve and deploy"
+                        onsubmit={(payload) => approve(approval.commit, payload)} />
+                {/if}
+            </div>
+        {/key}
+    {:else if preview.approval?.state === 'waited'}
+        <p class="mt-3 text-xs text-neutral-500 dark:text-fg-dim">
+            Commit <span class="font-mono">{preview.approval.commit.slice(0, 7)}</span> waited for approval. Approval is now off, so redeploy the preview to deploy it.
+        </p>
+    {:else if preview.approval?.state === 'approved'}
+        <p class="mt-3 text-xs text-neutral-500 dark:text-fg-dim">
+            Approved commit <span class="font-mono">{preview.approval.commit.slice(0, 7)}</span>
+        </p>
+    {/if}
 
     <div class="mt-4 border-t border-neutral-200 pt-4 dark:border-white/[0.07]">
         <PreviewDomains {preview} {sectionProps} />

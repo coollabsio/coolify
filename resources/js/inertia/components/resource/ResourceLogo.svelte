@@ -6,7 +6,7 @@
 <script lang="ts">
     // components/resource-logo.blade.php: the logo of a resource (resource_logo()), replaced by its favicon once
     // that loads, and the resource type icon when there is no logo or it fails to load (resourceLogoLoaded /
-    // resourceLogoError of resources/js/app.js).
+    // resourceLogoError of layouts/base.blade.php).
     import Reicon from '@/components/ui/Reicon.svelte';
 
     let { logo, icon, iconClass = 'size-4' }: {

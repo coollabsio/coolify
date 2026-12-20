@@ -5,7 +5,9 @@
     import { router } from '@inertiajs/svelte';
     import { onMount, untrack } from 'svelte';
     import ManagedLabelsDialog from '@/components/application-general/ManagedLabelsDialog.svelte';
+    import Recommendations, { type RecommendationsProps } from '@/components/application-general/Recommendations.svelte';
     import RepositoryPaths from '@/components/application-general/RepositoryPaths.svelte';
+    import SiteArchiveUpload, { type SiteArchiveUploadProps } from '@/components/static-archive/SiteArchiveUpload.svelte';
     import DomainConflictModal, { type DomainConflict } from '@/components/shared/DomainConflictModal.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
@@ -51,6 +53,7 @@
         dockerComposeCustomBuildCommand: string | null;
         customLabels: string | null;
         customDockerRunOptions: string | null;
+        customDockerBuildOptions: string | null;
         preDeploymentCommand: string | null;
         preDeploymentCommandContainer: string | null;
         postDeploymentCommand: string | null;
@@ -59,6 +62,7 @@
         httpBasicAuthUsername: string | null;
         httpBasicAuthPassword: string | null;
         httpBasicAuthHashAlgorithm: string;
+        ipAllowlist: string | null;
         watchPaths: string | null;
         isHttpBasicAuthEnabled: boolean;
         isStatic: boolean;
@@ -95,7 +99,13 @@
             supportsWatchPaths: boolean;
             hasAdditionalServers: boolean;
             network: string;
+            isArchiveSource: boolean;
+            archiveVersion: string | null;
         };
+        archiveUpload: SiteArchiveUploadProps | null;
+        configFile: { readonly: boolean; readonlyBranch: string | null; configUrl: string | null; unlinkedHint: boolean };
+        recommendations: RecommendationsProps;
+        dockerBuildOptions: { options: string; placeholders: string };
         server: { isSwarm: boolean; canBuildApplications: boolean; supportsArgon2id: boolean; argon2idDescription: string };
         usesArgon2id: boolean;
         hasBuildServers: boolean;
@@ -104,7 +114,7 @@
         detectedPortInfo: { port: string | number; matches: boolean; isEmpty: boolean } | null;
         composeBuildCommandPreview: string;
         composeStartCommandPreview: string;
-        urls: { domains: string; save: string; instantSave: string; buildPack: string; nginx: string; resetLabels: string; loadCompose: string; internalHostname: string };
+        urls: { domains: string; save: string; instantSave: string; buildPack: string; nginx: string; resetLabels: string; loadCompose: string; internalHostname: string; recommendationApply: string; recommendationDismiss: string; recommendationRestore: string };
     };
 
     type Answer = {
@@ -122,8 +132,8 @@
         'name', 'description', 'buildPack', 'staticImage', 'baseDirectory', 'dockerComposeLocation', 'dockerComposeCustomBuildCommand',
         'dockerComposeCustomStartCommand', 'watchPaths', 'dockerfileLocation', 'dockerfileTargetBuild', 'publishDirectory', 'installCommand',
         'buildCommand', 'startCommand', 'customNginxConfiguration', 'dockerfile', 'dockerRegistryImageName', 'dockerRegistryImageTag',
-        'portsExposes', 'portsMappings', 'customNetworkAliases', 'customDockerRunOptions', 'httpBasicAuthUsername', 'httpBasicAuthPassword',
-        'preDeploymentCommand', 'preDeploymentCommandContainer', 'postDeploymentCommand', 'postDeploymentCommandContainer',
+        'portsExposes', 'portsMappings', 'customNetworkAliases', 'customDockerRunOptions', 'customDockerBuildOptions', 'httpBasicAuthUsername', 'httpBasicAuthPassword',
+        'ipAllowlist', 'preDeploymentCommand', 'preDeploymentCommandContainer', 'postDeploymentCommand', 'postDeploymentCommandContainer',
         'isContainerLabelReadonlyEnabled', 'isContainerLabelEscapeEnabled', 'customLabels',
     ];
 
@@ -330,9 +340,23 @@
 </script>
 
 <div>
+    <Recommendations recommendations={p.recommendations} {canUpdate}
+        urls={{ apply: p.urls.recommendationApply, dismiss: p.urls.recommendationDismiss, restore: p.urls.recommendationRestore }} />
     <form class="application-settings-form flex flex-col" onsubmit={(event) => { event.preventDefault(); submit(); }}>
         <UnsavedBar dirty={dirty && canUpdate} {saving} onsave={() => submit()} />
         <div class="application-settings-grid flex flex-col gap-6">
+            {#if p.configFile.readonly}
+                <p class="flex items-center gap-1.5 text-[12px] text-neutral-500 dark:text-fg-dim">
+                    <Reicon name="file-content" class="size-3.5 shrink-0" />
+                    Read-only: these settings come from coolify.json{p.configFile.readonlyBranch ? ` on ${p.configFile.readonlyBranch}` : ''}.
+                    <AppLink href={p.configFile.configUrl ?? ''} class="font-medium text-neutral-700 underline-offset-2 hover:underline dark:text-fg">Open Config as code</AppLink>
+                </p>
+            {/if}
+            {#if p.configFile.unlinkedHint}
+                <Callout type="info" title="coolify.json found, not linked">
+                    The repository has a coolify.json file, but no link uses it. Export this environment and link it to manage these settings from the file.
+                </Callout>
+            {/if}
             <SettingsSection id="application-details-section" title="Application details" helper="Name the application and choose the build strategy Coolify should use to deploy it." class="application-details-card"
                 actions={isCompose && form.dockerComposeRaw && canUpdate ? reloadComposeAction : undefined}>
                 <div class="grid gap-4">
@@ -379,8 +403,8 @@
                 {#if !isCompose}
                     <SettingsSubsection id="security-section" title="Authentication" first class="border-b border-neutral-200 py-5 dark:border-white/[0.07]">
                         {#if !p.application.isContainerLabelReadonlyEnabled}
-                            <Empty size="sm" title="Authentication is managed through labels"
-                                description="Authentication is managed via manual proxy labels. Switch label management back to Coolify to configure it here."
+                            <Empty size="sm" title="Access control is managed through labels"
+                                description="Authentication and IP allowlists are managed via manual proxy labels. Switch label management back to Coolify to configure them here."
                                 iconName="admin">
                                 <button type="button" class="button" onclick={scrollToLabels}>Go to Container labels</button>
                             </Empty>
@@ -426,6 +450,14 @@
                                     </div>
                                 </div>
                             {/if}
+                            <div class="mt-5 border-t border-neutral-200 pt-5 dark:border-white/[0.07]">
+                                <Input id="ipAllowlist" label="IP allowlist" placeholder="203.0.113.5, 10.0.0.0/8, 2001:db8::/32"
+                                    bind:value={form.ipAllowlist} disabled={!canUpdate} error={errors.ipAllowlist}>
+                                    {#snippet helper()}
+                                        Only these IP addresses or CIDR ranges (IPv4 or IPv6, separated by commas or spaces) can reach the application. Other clients get HTTP 403. Leave empty to allow everyone. Redeploy to apply.<br><br>The proxy checks the IP that connects to it. If a CDN or another proxy (for example Cloudflare) is in front of Coolify, restrict access there instead.
+                                    {/snippet}
+                                </Input>
+                            </div>
                         {/if}
                     </SettingsSubsection>
 
@@ -460,7 +492,7 @@
             </SettingsSection>
 
             <SettingsSection id="build-pipeline-section" title="Build & deploy" helper="How Coolify builds the application, where it pushes the image, and the commands it runs around each deployment.">
-                {#if !p.application.hasDockerfile && p.application.buildPack !== 'dockerimage'}
+                {#if !p.application.hasDockerfile && p.application.buildPack !== 'dockerimage' && !p.application.isArchiveSource}
                     <div class="application-build-pack-options mb-5 border-b border-neutral-200 pb-5 dark:border-white/[0.07]">
                         <div class="grid gap-4 sm:grid-cols-2">
                             <Listbox id="buildPack" label="Build strategy" bind:value={form.buildPack} onchange={changeBuildPack} options={[
@@ -495,6 +527,29 @@
                 <div class="flex flex-col gap-5">
                     {#if p.application.buildPack === 'dockerimage'}
                         <p class="text-sm text-neutral-500 dark:text-fg-dim">Nothing to build. This application deploys a prebuilt Docker image.</p>
+                    {:else if p.application.isArchiveSource}
+                        <div id="site-archive-section" class="flex flex-col gap-4">
+                            <div>
+                                <h3 class="text-sm font-semibold text-black dark:text-fg">Site archive</h3>
+                                <p class="mt-0.5 text-xs text-neutral-500 dark:text-fg-dim">
+                                    {#if p.application.archiveVersion}
+                                        Current version <span class="font-mono text-black dark:text-fg">{p.application.archiveVersion}</span>.
+                                    {:else}
+                                        No version yet. Upload an archive.
+                                    {/if}
+                                    Coolify serves the files of the archive with nginx. A redeploy runs the current version again without a build.
+                                </p>
+                            </div>
+                            {#if p.archiveUpload}
+                                <SiteArchiveUpload upload={p.archiveUpload} />
+                            {/if}
+                            <div class="flex w-full flex-col gap-1 sm:w-96">
+                                <Checkbox id="isSpa" label="Single-page application"
+                                    helper="Serve index.html for paths that do not match a file, for client-side routing."
+                                    bind:checked={form.isSpa} onchange={instantSave} inputDisabled={!canUpdate} />
+                                <p class="text-xs text-neutral-500 dark:text-fg-dim">Applies at the next upload.</p>
+                            </div>
+                        </div>
                     {:else}
                         <div class="flex flex-col gap-5">
                             {#if isCompose}
@@ -562,6 +617,15 @@
                                         <Input id="dockerfileTargetBuild" label="Docker build stage target" helper="Useful if you have multi-staged dockerfile."
                                             bind:value={form.dockerfileTargetBuild} disabled={!canUpdate} error={errors.dockerfileTargetBuild} />
                                     {/if}
+                                    {#if ['dockerfile', 'nixpacks', 'railpack'].includes(form.buildPack)}
+                                        <Input id="customDockerBuildOptions" label="Custom Docker build options"
+                                            placeholder="--cache-from type=registry,ref=registry.example.com/app:cache --cache-to type=inline"
+                                            bind:value={form.customDockerBuildOptions} disabled={!canUpdate} error={errors.customDockerBuildOptions}>
+                                            {#snippet helper()}
+                                                Options that Coolify adds to the <code>docker build</code> command of the application.<br><br>Supported options: {p.dockerBuildOptions.options}.<br><br>Placeholders: {p.dockerBuildOptions.placeholders}. They get the values of the Coolify variables with the same name.
+                                            {/snippet}
+                                        </Input>
+                                    {/if}
                                     <Listbox id="isBuildServerEnabled" label="Builder selection" value={buildServer.value} onchange={buildServer.set}
                                         options={[
                                             { value: 'false', label: 'Deployment server' },
@@ -596,6 +660,9 @@
                         </div>
                         <Textarea id="customNginxConfiguration" placeholder="Empty means default configuration will be used." rows={10}
                             monacoEditorLanguage="nginx" useMonacoEditor bind:value={form.customNginxConfiguration} disabled={!canUpdate} />
+                        {#if p.application.isArchiveSource}
+                            <p class="mt-1.5 text-xs text-neutral-500 dark:text-fg-dim">Applies at the next upload.</p>
+                        {/if}
                     </div>
                 {/if}
                 {#if isCompose}
@@ -676,6 +743,7 @@
                         </div>
                     </SettingsSubsection>
                 {/if}
+                {#if !p.application.isArchiveSource}
                 <SettingsSubsection id="deployment-lifecycle-section" title="Deployment commands">
                     <div class="grid gap-4 sm:grid-cols-2">
                         <div class="flex flex-col gap-4">
@@ -704,10 +772,12 @@
                         </div>
                     </div>
                 </SettingsSubsection>
+                {/if}
             </SettingsSection>
 
             {#if !isCompose}
                 <SettingsSection id="container-section" title="Container" helper="Options and labels applied to the container when it starts.">
+                    {#if !p.application.isArchiveSource}
                     <Input
                         placeholder="--cap-add SYS_ADMIN --device=/dev/fuse --security-opt apparmor:unconfined --ulimit nofile=1024:1024 --tmpfs /run:rw,noexec,nosuid,size=65536k --hostname=myapp"
                         id="customDockerRunOptions" label="Custom Docker options" bind:value={form.customDockerRunOptions} disabled={!canUpdate} error={errors.customDockerRunOptions}>
@@ -715,6 +785,7 @@
                             You can add custom docker run options that will be used when your container is started.<br>Note: Not all options are supported, as they could mess up Coolify's automation and could cause bad experience for users.<br><br>Check the <a class="underline dark:text-white" href="https://coolify.io/docs/knowledge-base/docker/custom-commands">docs.</a>
                         {/snippet}
                     </Input>
+                    {/if}
                     <SettingsSubsection id="container-labels-section" title="Labels">
                         <div class="grid w-full gap-4 sm:grid-cols-2">
                             <Listbox id="isContainerLabelReadonlyEnabled" label="Label management" value={labelReadonly.value} onchange={labelReadonly.set}

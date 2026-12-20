@@ -98,7 +98,7 @@ class ServerSentinelController extends Controller
     }
 
     /**
-     * Livewire Sentinel::instantSave(): the debug logging listbox. Like Livewire, it saves the whole form.
+     * Livewire Sentinel::instantSave(): the report mode, container log archive, and debug logging listboxes. Like Livewire, it saves the whole form.
      */
     public function instantSave(Request $request, string $server_uuid): JsonResponse
     {
@@ -167,6 +167,7 @@ class ServerSentinelController extends Controller
             'status' => $enabled ? ['label' => $statusLabel, 'type' => $statusType] : null,
             // Livewire GetLogs::canReadLogs(): container output can contain secrets.
             'canReadLogs' => Gate::allows('update', $server),
+            'canExportRawLogs' => ReadContainerLogs::canExportRaw($request->user(), $server),
             'container' => self::CONTAINER,
             'timezone' => getServerTimezone($server),
             'maxLines' => ReadContainerLogs::MAX_LOG_LINES,
@@ -206,10 +207,11 @@ class ServerSentinelController extends Controller
     }
 
     /**
-     * GetLogs::copyLogs(): the shown line count, redacted for export.
+     * GetLogs::copyLogs(): the shown line count, redacted unless a team admin turns off "Hide secrets" (`hide_secrets` false).
      */
     public function copyLogs(Request $request, string $uuid): JsonResponse
     {
+        $request->validate(['hide_secrets' => ['nullable', 'boolean']]);
         $server = $this->logServer($uuid);
         if (! $server instanceof Server || ! $server->isFunctional()) {
             return response()->json(['logs' => '']);
@@ -218,14 +220,15 @@ class ServerSentinelController extends Controller
         $options = '-n '.ReadContainerLogs::tail($this->logLines($request)).($timestamps ? ' -t' : '');
         $logs = ReadContainerLogs::run($server, ReadContainerLogs::command($server, self::CONTAINER, $options), ReadContainerLogs::MAX_DISPLAY_SIZE_BYTES, '5MB', $timestamps);
 
-        return response()->json(['logs' => sanitizeLogsForExport($logs, EnvironmentVariable::logRedactionSecretsFor(null, includePreview: false))]);
+        return response()->json(['logs' => ReadContainerLogs::exportText($request->user(), $server, $logs, $request->boolean('hide_secrets', true), EnvironmentVariable::logRedactionSecretsFor(null, includePreview: false))]);
     }
 
     /**
-     * GetLogs::downloadAllLogs(): every line, redacted for export.
+     * GetLogs::downloadAllLogs(): every line, redacted unless a team admin turns off "Hide secrets" (`hide_secrets` false).
      */
     public function downloadLogs(Request $request, string $uuid): JsonResponse
     {
+        $request->validate(['hide_secrets' => ['nullable', 'boolean']]);
         $server = $this->logServer($uuid);
         if (! $server instanceof Server || ! $server->isFunctional()) {
             return response()->json(['logs' => '']);
@@ -233,7 +236,7 @@ class ServerSentinelController extends Controller
         $timestamps = $request->boolean('timestamps', true);
         $logs = ReadContainerLogs::run($server, ReadContainerLogs::command($server, self::CONTAINER, $timestamps ? '-t' : ''), ReadContainerLogs::MAX_DOWNLOAD_SIZE_BYTES, '50MB', $timestamps);
 
-        return response()->json(['logs' => sanitizeLogsForExport($logs, EnvironmentVariable::logRedactionSecretsFor(null, includePreview: false))]);
+        return response()->json(['logs' => ReadContainerLogs::exportText($request->user(), $server, $logs, $request->boolean('hide_secrets', true), EnvironmentVariable::logRedactionSecretsFor(null, includePreview: false))]);
     }
 
     /**
@@ -276,25 +279,40 @@ class ServerSentinelController extends Controller
     }
 
     /**
-     * @return array{isMetricsEnabled: bool, sentinelToken: mixed, sentinelCustomUrl: mixed, isSentinelDebugEnabled: bool}
+     * The form fields. The container log archive and pull mode fields are optional (UpdateSentinelSettings keeps the
+     * saved value of a missing one).
+     *
+     * @return array{isMetricsEnabled: bool, sentinelToken: mixed, sentinelCustomUrl: mixed, isSentinelDebugEnabled: bool, isContainerLogArchiveEnabled?: bool, logArchiveMaxFileMb?: mixed, logArchiveMaxTotalMb?: mixed, logArchiveRetentionDays?: mixed, isSentinelPullEnabled?: bool}
      */
     private function values(Request $request, Server $server): array
     {
         $scalar = fn (string $key): mixed => is_scalar($request->input($key)) ? $request->input($key) : null;
 
-        return [
+        $values = [
             // Not a field of this page: the saved value (Livewire: the value it mounted).
             'isMetricsEnabled' => (bool) $server->settings->is_metrics_enabled,
             'sentinelToken' => $scalar('sentinelToken'),
             'sentinelCustomUrl' => $scalar('sentinelCustomUrl') === '' ? null : $scalar('sentinelCustomUrl'),
             'isSentinelDebugEnabled' => $request->boolean('isSentinelDebugEnabled'),
         ];
+        foreach (['isContainerLogArchiveEnabled', 'isSentinelPullEnabled'] as $field) {
+            if ($request->has($field)) {
+                $values[$field] = $request->boolean($field);
+            }
+        }
+        foreach (['logArchiveMaxFileMb', 'logArchiveMaxTotalMb', 'logArchiveRetentionDays'] as $field) {
+            if ($request->has($field)) {
+                $values[$field] = $scalar($field);
+            }
+        }
+
+        return $values;
     }
 
     /**
      * The Livewire properties after syncData().
      *
-     * @return array{sentinelCustomUrl: ?string, sentinelToken: ?string, isSentinelDebugEnabled: bool}
+     * @return array{sentinelCustomUrl: ?string, sentinelToken: ?string, isSentinelDebugEnabled: bool, isContainerLogArchiveEnabled: bool, logArchiveMaxFileMb: int, logArchiveMaxTotalMb: int, logArchiveRetentionDays: int, isSentinelPullEnabled: bool}
      */
     private function form(Server $server): array
     {
@@ -302,6 +320,11 @@ class ServerSentinelController extends Controller
             'sentinelCustomUrl' => $server->settings->sentinel_custom_url,
             'sentinelToken' => $server->settings->sentinel_token,
             'isSentinelDebugEnabled' => (bool) $server->settings->is_sentinel_debug_enabled,
+            'isContainerLogArchiveEnabled' => (bool) $server->settings->is_container_log_archive_enabled,
+            'logArchiveMaxFileMb' => (int) $server->settings->log_archive_max_file_mb,
+            'logArchiveMaxTotalMb' => (int) $server->settings->log_archive_max_total_mb,
+            'logArchiveRetentionDays' => (int) $server->settings->log_archive_retention_days,
+            'isSentinelPullEnabled' => (bool) $server->settings->is_sentinel_pull_enabled,
         ];
     }
 

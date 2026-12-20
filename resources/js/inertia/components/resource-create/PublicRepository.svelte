@@ -9,12 +9,19 @@
     import BaseDirectory from './BaseDirectory.svelte';
     import BuildGrid from './BuildGrid.svelte';
     import FileSelectors from './FileSelectors.svelte';
-    import { RepositoryForm, type Detection } from './repositoryForm.svelte';
+    import BuildSubmitButton from './BuildSubmitButton.svelte';
+    import { RepositoryForm } from './repositoryForm.svelte';
     import SmartScan from './SmartScan.svelte';
 
     let { flow, urls, texts }: { flow: { repositoryUrl: string }; urls: Record<string, string>; texts: { repositoryUrlHelper: RepositoryUrlHelperProps; nixpacksDeprecated: string } } = $props();
 
-    const form = new RepositoryForm();
+    // svelte-ignore state_referenced_locally (the endpoints do not change)
+    const form = new RepositoryForm({
+        scan: urls.scan,
+        configPlan: urls.configPlan,
+        configCreate: urls.configCreate,
+        fields: () => ({ flow: 'public', repository_url: repositoryUrl, git_branch: gitBranch }),
+    });
     // svelte-ignore state_referenced_locally (the dev default of mount())
     let repositoryUrl = $state(flow.repositoryUrl);
     let branchFound = $state(false);
@@ -75,21 +82,15 @@
     }
 
     async function scan(): Promise<void> {
-        form.scanning = true;
-        form.errors = {};
-        const answer = await post<{ detection?: Detection }>(urls.scan, {
-            flow: 'public',
-            repository_url: repositoryUrl,
-            git_branch: gitBranch,
-            base_directory: form.base_directory,
-            destination: pageDestination(),
-        });
-        form.scanning = false;
-        form.applyDetection(answer.detection);
+        await form.scan();
     }
 
     async function submit(event: SubmitEvent): Promise<void> {
         event.preventDefault();
+        if (form.usesConfigFile) {
+            await form.previewConfigFile();
+            return;
+        }
         if (submitting) return;
         submitting = true;
         const answer = await post(urls.storeApplication, {
@@ -155,7 +156,7 @@
                         <h2>Build configuration</h2>
                         <p>Choose how Coolify builds and runs this repository.</p>
                     </div>
-                    <Button type="submit" isHighlighted loading={submitting}>Continue</Button>
+                    <BuildSubmitButton {form} {submitting} />
                 </div>
                 <div class="application-settings-section-body space-y-5">
                     {#if rateLimitRemaining && rateLimitReset}
@@ -167,7 +168,7 @@
 
                     <SmartScan {form} onscan={scan} />
 
-                    <BuildGrid {form} nixpacksDeprecated={texts.nixpacksDeprecated}>
+                    <BuildGrid {form} nixpacksDeprecated={texts.nixpacksDeprecated} branchOnly={form.usesConfigFile}>
                         {#snippet branch()}
                             <Input id="git_branch" label="Branch" bind:value={gitBranch}
                                 disabled={gitSource !== 'other'}
@@ -175,8 +176,10 @@
                         {/snippet}
                     </BuildGrid>
 
-                    <FileSelectors {form} />
-                    <BaseDirectory {form} />
+                    {#if !form.usesConfigFile}
+                        <FileSelectors {form} />
+                        <BaseDirectory {form} />
+                    {/if}
                 </div>
             </section>
         </form>

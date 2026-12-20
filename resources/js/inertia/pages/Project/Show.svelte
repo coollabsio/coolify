@@ -15,6 +15,8 @@
         name: string;
         description: string | null;
         resourceCount: number;
+        /** ListProjectEnvironments::configSyncSummary(): the coolify.json sync badge, null without a link. */
+        config: { label: string; title: string; dotClass: string; href: string } | null;
         href: string;
         settingsHref: string | null;
         addResourceHref: string | null;
@@ -216,7 +218,7 @@
                             {/each}
                         </span>
                         <AppLink href={project.canvasUrl}
-                            class="relative flex h-7.5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12px] font-medium transition-colors text-neutral-400 hover:bg-neutral-100 hover:text-black dark:hover:text-white" title="Canvas view (beta): see everything and how it connects">
+                            class="relative flex h-7.5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12px] font-medium transition-colors text-neutral-400 hover:bg-neutral-100 hover:text-black dark:hover:text-white" title="Canvas view (experimental): see everything and how it connects">
                             <Reicon name="deploy-canvas" class="size-3.5" />
                             Canvas
                             <span
@@ -249,7 +251,17 @@
                             </div>
 
                             <div class="mt-auto flex items-center justify-between gap-3 pt-4">
-                                <p class="min-w-0 truncate text-[11px] text-neutral-500 dark:text-fg-dim">{`${environment.resourceCount} ${environment.resourceCount === 1 ? 'resource' : 'resources'}`}</p>
+                                <div class="flex min-w-0 items-center gap-2.5">
+                                    <p class="min-w-0 truncate text-[11px] text-neutral-500 dark:text-fg-dim">{`${environment.resourceCount} ${environment.resourceCount === 1 ? 'resource' : 'resources'}`}</p>
+                                    {#if environment.config}
+                                        <AppLink href={environment.config.href} title={environment.config.title}
+                                            class="relative z-10 inline-flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.07] dark:hover:text-fg">
+                                            <Reicon name="file-content" class="size-3.5" />
+                                            <span class="size-1.5 rounded-full {environment.config.dotClass}"></span>
+                                            <span class="sr-only">{environment.config.title}</span>
+                                        </AppLink>
+                                    {/if}
+                                </div>
 
                                 <div class="relative z-10 flex shrink-0 items-center gap-0.5">
                                     <AppLink style={hidden(environment.addResourceHref)} href={environment.addResourceHref as string}
@@ -298,6 +310,13 @@
                             </div>
                             <AppLink href={environment.href}
                                 class="relative truncate text-[13px] font-semibold text-black hover:underline dark:text-fg">{environment.name}</AppLink>
+                            {#if environment.config}
+                                <span title={environment.config.title}
+                                    class="inline-flex min-w-0 items-center gap-1.5 text-[11px] text-neutral-500 dark:text-fg-dim shrink">
+                                    <span class="size-1.5 shrink-0 rounded-full {environment.config.dotClass}"></span>
+                                    <span class="truncate">{environment.config.label}</span>
+                                </span>
+                            {/if}
                         </div>
 
                         <div class="environment-resource-count text-[12px] text-neutral-600 dark:text-fg-dim">{environment.resourceCount}</div>

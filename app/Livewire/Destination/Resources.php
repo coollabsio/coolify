@@ -63,6 +63,7 @@ class Resources extends Component
             $this->destination->keydbs,
             $this->destination->dragonflies,
             $this->destination->clickhouses,
+            $this->destination->influxdbs,
             $this->destination->sqlites,
         ]);
     }

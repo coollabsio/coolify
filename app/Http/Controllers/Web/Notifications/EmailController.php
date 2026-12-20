@@ -55,6 +55,7 @@ class EmailController extends Controller
             'serverReachable' => 'Server reachable',
             'serverUnreachable' => 'Server unreachable',
             'serverPatch' => 'Server patching',
+            'serverAutoUpdate' => 'Automatic security updates',
             'traefikOutdated' => 'Traefik proxy outdated',
         ]],
     ];

@@ -20,7 +20,7 @@ class ListActiveDeployments
      */
     public function handle(int $teamId): Collection
     {
-        return ApplicationDeploymentQueue::with(['application.environment.project'])
+        return ApplicationDeploymentQueue::with('application')
             ->ownedByTeam($teamId)
             ->whereIn('status', ['in_progress', 'queued'])
             ->visibleToCurrentActor()

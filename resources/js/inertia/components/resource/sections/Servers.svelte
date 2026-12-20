@@ -19,6 +19,7 @@
 
     type Primary = {
         serverName: string;
+        serverAddress: string;
         serverUrl: string;
         network: string;
         status: string;
@@ -26,8 +27,8 @@
         networkId?: number;
         serverId?: number;
     };
-    type Additional = { id: number; serverId: number; serverName: string; serverUrl: string; network: string; status: string };
-    type AvailableNetwork = { id: number; serverId: number; serverName: string; name: string };
+    type Additional = { id: number; serverId: number; serverName: string; serverAddress: string; serverUrl: string; network: string; status: string };
+    type AvailableNetwork = { id: number; serverId: number; serverName: string; serverAddress: string; name: string };
 
     let { sectionProps }: {
         resource: SectionResource;
@@ -37,7 +38,7 @@
             canUpdate?: boolean;
             canDeploy?: boolean;
             isCompose?: boolean;
-            hasPersistentStorages?: boolean;
+            additionalServersUnavailableReason?: string | null;
             additional?: Additional[];
             networks?: AvailableNetwork[];
             urls?: { stop: string; redeploy: string; promote: string; add: string; remove: string };
@@ -149,8 +150,12 @@
     </div>
 {/snippet}
 
-{#snippet networkLine(network: string)}
+{#snippet networkLine(network: string, address: string | null = null)}
     <p class="mt-1 flex flex-wrap items-center gap-1.5 text-[13px] text-neutral-500 dark:text-fg-dim">
+        {#if address !== null}
+            <span>Address</span>
+            <code class="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-xs text-neutral-700 dark:bg-white/[0.05] dark:text-fg-dim">{address}</code>
+        {/if}
         <span>Network</span>
         <code class="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-xs text-neutral-700 dark:bg-white/[0.05] dark:text-fg-dim">{network}</code>
     </p>
@@ -201,9 +206,8 @@
                                     {primary.serverName}
                                 </h4>
                                 {@render primaryBadge()}
-                                <StatusSummary status={primary.status} />
                             </div>
-                            {@render networkLine(primary.network)}
+                            {@render networkLine(primary.network, primary.serverAddress)}
                         </div>
                     </div>
 
@@ -246,7 +250,7 @@
                                             </h4>
                                             <StatusSummary status={destination.status} />
                                         </div>
-                                        {@render networkLine(destination.network)}
+                                        {@render networkLine(destination.network, destination.serverAddress)}
                                     </div>
                                 </div>
 
@@ -306,11 +310,10 @@
 
             {#if !sectionProps.isCompose}
                 <SettingsSection id="available-servers-section" title="Add another server"
-                    helper="Attach another available server and network as a deployment destination." flush={!sectionProps.hasPersistentStorages}>
-                    {#if sectionProps.hasPersistentStorages}
-                        <Callout type="warning" title="Additional servers are unavailable">
-                            This application has persistent storage volumes. Applications with persistent storage
-                            cannot use multiple servers because those volumes are not shared between hosts.
+                    helper="Attach another available server and network as a deployment destination. Put your own load balancer in front of the servers." flush={!sectionProps.additionalServersUnavailableReason}>
+                    {#if sectionProps.additionalServersUnavailableReason}
+                        <Callout type="info" title="Additional servers are unavailable">
+                            {sectionProps.additionalServersUnavailableReason}
                         </Callout>
                     {:else if networks.length > 0}
                         <div class="divide-y divide-neutral-200 dark:divide-white/[0.07]">
@@ -322,10 +325,7 @@
                                             <h4 class="truncate text-sm font-semibold text-black dark:text-fg">
                                                 {network.serverName}
                                             </h4>
-                                            <p class="mt-1 text-[13px] text-neutral-500 dark:text-fg-dim">
-                                                Network
-                                                <code class="ml-1 rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-xs text-neutral-700 dark:bg-white/[0.05] dark:text-fg-dim">{network.name}</code>
-                                            </p>
+                                            {@render networkLine(network.name, network.serverAddress)}
                                         </div>
                                     </div>
                                     <Button authDisabled={!sectionProps.canUpdate} disabled={!sectionProps.canUpdate}

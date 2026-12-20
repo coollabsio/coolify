@@ -19,6 +19,7 @@
         pathHelper = 'Optional path, query, or fragment appended after the domain and port.',
         inheritsPort = false,
         inheritedPort = null,
+        hidePort = false,
         onchange,
     }: {
         id: string;
@@ -36,12 +37,14 @@
          */
         inheritsPort?: boolean;
         inheritedPort?: number | null;
+        /** Blade hidePortExpression: the port comes from somewhere else (a service endpoint), so no Port field. */
+        hidePort?: boolean;
         /** Called after any part changes. */
         onchange?: () => void;
     } = $props();
 </script>
 
-<div class="grid gap-4 sm:grid-cols-[8rem_minmax(0,1fr)_8rem]">
+<div class="grid gap-4 {hidePort ? 'sm:grid-cols-[8rem_minmax(0,1fr)]' : 'sm:grid-cols-[8rem_minmax(0,1fr)_8rem]'}">
     <div class="min-w-0">
         <Listbox id="{id}-protocol" label="Protocol" portal bind:value={parts.scheme} {onchange} options={[
             { value: 'https', label: 'https' },
@@ -62,7 +65,7 @@
         {/if}
     </div>
 
-    <div class="min-w-0">
+    <div class="min-w-0" hidden={hidePort}>
         <div class="mb-1.5 flex h-4 w-full items-center gap-1.5">
             <label for="{id}-port" class="mb-0! flex items-center gap-1.5 leading-4">Port</label>
         </div>
@@ -71,14 +74,14 @@
     </div>
 
     {#if inheritsPort && !inheritedPort && !parts.port}
-        <div class="min-w-0 sm:col-span-3">
+        <div class="min-w-0 sm:col-span-full">
             <Callout type="danger" title="Port is required">
                 The proxy cannot route this domain. Enter the port your container listens on in the Port field.
             </Callout>
         </div>
     {/if}
 
-    <div class="min-w-0 sm:col-span-3">
+    <div class="min-w-0 sm:col-span-full">
         <div class="mb-1.5 flex h-4 w-full items-center gap-1.5">
             <label for="{id}-path" class="mb-0! flex items-center gap-1.5 leading-4">Path</label>
         </div>

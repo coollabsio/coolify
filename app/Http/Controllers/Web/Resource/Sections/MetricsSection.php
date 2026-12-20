@@ -7,7 +7,7 @@ use App\Actions\Shared\LoadResourceMetrics;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Server\Concerns\ToastsHandledErrors;
-use App\Models\Application;
+use App\Support\ResourceMetricsContainers;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -41,9 +41,8 @@ class MetricsSection extends Controller implements ResourceSection
         return [
             // The @if branches of metrics.blade.php.
             'state' => match (true) {
-                $resource instanceof Application && $resource->build_pack === 'dockercompose' => 'compose',
                 ! $server->isMetricsEnabled() => 'disabled',
-                ! str($resource->status)->contains('running') => 'stopped',
+                ! ResourceMetricsContainers::isRunning($resource) => 'stopped',
                 default => 'running',
             },
             'urls' => [
@@ -63,9 +62,11 @@ class MetricsSection extends Controller implements ResourceSection
         $this->authorize('view', $resource);
         $validated = $request->validate([
             'interval' => ['required', 'integer', Rule::in(LoadServerMetrics::INTERVALS)],
+            'container' => ['nullable', 'string', 'max:255'],
         ]);
 
         $interval = (int) $validated['interval'];
+        $requested = $validated['container'] ?? null;
         // Livewire pollData(): one read per refresh period (5 s up to one hour, else 60 s) with one second of slack, per
         // user, target, and range. A throttled read answers without data, so the charts keep the data that they show.
         $seconds = $interval <= 60 ? 5 : 60;
@@ -75,7 +76,22 @@ class MetricsSection extends Controller implements ResourceSection
         }
 
         try {
-            return response()->json(LoadResourceMetrics::run($resource, $interval));
+            if (! ResourceMetricsContainers::isDockerCompose($resource)) {
+                return response()->json(LoadResourceMetrics::run($resource, $interval));
+            }
+            // Livewire loadData() of a Compose application: only a running container of the application, else no
+            // series (the charts keep what they show until the containers are back).
+            if (! ResourceMetricsContainers::isRunning($resource)) {
+                return response()->json(['containers' => [], 'container' => null]);
+            }
+            $containers = ResourceMetricsContainers::running($resource);
+            $container = ResourceMetricsContainers::choose($containers, $requested);
+            $options = collect($containers)->map(fn (string $service, string $name): array => ['value' => $name, 'label' => $service])->values()->all();
+            if ($container === null) {
+                return response()->json(['containers' => $options, 'container' => null]);
+            }
+
+            return response()->json([...LoadResourceMetrics::run($resource, $interval, $container), 'containers' => $options, 'container' => $container]);
         } catch (\Throwable $e) {
             // Livewire handleError(): an error toast; the charts keep their data.
             return response()->json(['message' => $this->handledErrorMessage($e)], 422);

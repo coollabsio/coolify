@@ -6,14 +6,18 @@
     import { untrack } from 'svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Input from '@/components/ui/Input.svelte';
+    import ExperimentalIcon from '@/components/ui/ExperimentalIcon.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
+    import SettingsSection from '@/components/ui/SettingsSection.svelte';
+    import StatusBadge from '@/components/ui/StatusBadge.svelte';
+    import SyncBadge, { type ConfigSyncStatus } from '@/components/project-config/SyncBadge.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { submitConfirmation } from '@/lib/confirmation';
 
     type Fields = { name: string; description: string | null };
 
-    let { project, environment, values, canUpdate, canDelete, cloneUrl, urls }: {
+    let { project, environment, values, canUpdate, canDelete, cloneUrl, urls, configStatus, configUrl }: {
         project: { uuid: string; name: string };
         environment: Fields & { uuid: string };
         /** The submitted values after a failed save (the Livewire properties keep them). */
@@ -22,6 +26,9 @@
         canDelete: boolean;
         cloneUrl: string | null;
         urls: { update: string; destroy: string };
+        /** ConfigSyncStatus::forEnvironment(): null when no coolify.json is connected. */
+        configStatus: ConfigSyncStatus | null;
+        configUrl: string;
     } = $props();
 
     const fieldsOf = (source: Fields): Fields => ({ name: source.name, description: source.description });
@@ -101,6 +108,23 @@
                 </div>
             </section>
         </form>
+
+        <SettingsSection title="Config as code"
+            helper="Manage the resources of this environment with a coolify.json file in a git repository.">
+            {#snippet actions()}
+                <ExperimentalIcon label="Beta" />
+                <AppLink href={configUrl} class="button">{configStatus ? 'Open' : 'Set Up'}</AppLink>
+            {/snippet}
+            <div class="flex items-center gap-3 text-[13px]">
+                {#if configStatus}
+                    <SyncBadge status={configStatus} />
+                    <span class="text-neutral-500 dark:text-fg-dim">Settings managed by the file are read-only in Coolify.</span>
+                {:else}
+                    <StatusBadge label="Not connected" />
+                    <span class="text-neutral-500 dark:text-fg-dim">Every setting is edited in Coolify.</span>
+                {/if}
+            </div>
+        </SettingsSection>
 
         {#if canDelete}
             <section

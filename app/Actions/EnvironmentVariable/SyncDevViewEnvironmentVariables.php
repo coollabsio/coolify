@@ -20,14 +20,41 @@ class SyncDevViewEnvironmentVariables
     use AsAction, EnvironmentVariableProtection;
 
     /**
-     * Parses the text of one textarea (parseEnvDevView) and normalizes the keys. Throws \InvalidArgumentException
-     * for an invalid "# coolify:" line or a duplicate key, so that nothing is saved.
+     * Parses the text of one textarea (parseEnvDevView) and normalizes the keys. With the resource, a "containers="
+     * flag may name the services of its Compose file. Throws \InvalidArgumentException for an invalid "# coolify:"
+     * line, a duplicate key, or an unknown container, so that nothing is saved.
      *
      * @return array<string, array{value: string, comment: ?string, settings: array<string, bool>}>
      */
-    public static function parse(?string $text): array
+    public static function parse(?string $text, ?Model $resource = null, bool $isPreview = false): array
     {
-        return self::normalize(parseEnvDevView($text, EnvironmentVariable::DEV_VIEW_FLAG_DEFAULTS));
+        $composeServiceNames = $resource === null ? [] : composeServiceNamesForEnvironmentScope($resource);
+        $variables = self::normalize(parseEnvDevView($text, EnvironmentVariable::DEV_VIEW_FLAG_DEFAULTS, $composeServiceNames !== []));
+        if ($resource !== null && $composeServiceNames !== []) {
+            self::ensureKnownComposeServices($resource, $variables, $isPreview, $composeServiceNames);
+        }
+
+        return $variables;
+    }
+
+    /**
+     * A "containers=" flag may name the services of the Compose file, and the names that the variable
+     * already has, so that a service removed from the Compose file does not block the save.
+     *
+     * @param  array<string, array{settings: array<string, mixed>}>  $variables
+     * @param  list<string>  $composeServiceNames
+     */
+    private static function ensureKnownComposeServices(Model $resource, array $variables, bool $isPreview, array $composeServiceNames): void
+    {
+        $method = $isPreview ? 'environment_variables_preview' : 'environment_variables';
+        $storedScopes = $resource->$method()->whereNotNull('compose_services')->pluck('compose_services', 'key');
+
+        foreach ($variables as $key => $data) {
+            $unknown = array_diff($data['settings']['compose_services'] ?? [], $composeServiceNames, $storedScopes[$key] ?? []);
+            if ($unknown !== []) {
+                throw new \InvalidArgumentException("{$key}: unknown container \"".implode('", "', $unknown).'". Containers in the Compose file: '.implode(', ', $composeServiceNames).'.');
+            }
+        }
     }
 
     /**

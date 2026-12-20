@@ -2,16 +2,23 @@
 
 namespace App\Http\Controllers\Web\Resource\Sections;
 
+use App\Actions\Application\ApplyApplicationRecommendation;
 use App\Actions\Application\GenerateApplicationLabels;
 use App\Actions\Application\ReadApplicationGeneralSettings;
 use App\Actions\Application\SaveApplicationGeneralSettings;
+use App\Enums\ApplicationRecommendation;
 use App\Enums\HttpBasicAuthHashAlgorithm;
 use App\Enums\ProxyTypes;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Resource\SectionResponse;
+use App\Http\Controllers\Web\Resource\StaticArchiveVersionController;
 use App\Models\Application;
 use App\Models\Server;
+use App\Services\ProjectConfig\ManagedResources;
+use App\Services\ProjectConfig\UnlinkedConfigFileHint;
+use App\Services\UploadStorageService;
+use App\Support\DockerBuildOptions;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -36,9 +43,9 @@ class ApplicationGeneralSection extends Controller implements ResourceSection, S
         'baseDirectory', 'publishDirectory', 'portsExposes', 'portsMappings', 'customNetworkAliases', 'dockerfile',
         'dockerfileLocation', 'dockerfileTargetBuild', 'dockerRegistryImageName', 'dockerRegistryImageTag',
         'dockerComposeLocation', 'dockerComposeCustomStartCommand', 'dockerComposeCustomBuildCommand', 'customLabels',
-        'customDockerRunOptions', 'preDeploymentCommand', 'preDeploymentCommandContainer', 'postDeploymentCommand',
+        'customDockerRunOptions', 'customDockerBuildOptions', 'preDeploymentCommand', 'preDeploymentCommandContainer', 'postDeploymentCommand',
         'postDeploymentCommandContainer', 'customNginxConfiguration', 'httpBasicAuthUsername', 'httpBasicAuthPassword',
-        'httpBasicAuthHashAlgorithm', 'watchPaths',
+        'httpBasicAuthHashAlgorithm', 'ipAllowlist', 'watchPaths',
     ];
 
     private const BOOLEAN_FIELDS = [
@@ -118,6 +125,23 @@ class ApplicationGeneralSection extends Controller implements ResourceSection, S
                 'supportsWatchPaths' => $application->supportsWatchPaths(),
                 'hasAdditionalServers' => $application->additional_servers->count() > 0,
                 'network' => $application->destination->network,
+                'isArchiveSource' => (bool) $application->is_archive_source,
+                // The version of an archive site: the sha1 of its archive (Livewire shows the first 7 characters).
+                'archiveVersion' => preg_match('/^[0-9a-f]{40}$/', (string) $application->git_commit_sha) ? substr((string) $application->git_commit_sha, 0, 7) : null,
+            ],
+            'configFile' => self::configFile($application),
+            // The "Site archive" upload (x-static-archive-dropzone): only for users who can update and deploy.
+            'archiveUpload' => $application->is_archive_source && $canUpdate && Gate::allows('deploy', $application) ? [
+                'applicationUuid' => $application->uuid,
+                'toS3' => UploadStorageService::configuredStorage() !== null,
+                'uploadUrl' => route('upload.static-archive', absolute: false),
+                'prepareS3Url' => $url('archive.prepare-s3'),
+                'deployUrl' => $url('archive.deploy'),
+            ] : null,
+            'recommendations' => self::recommendations($application),
+            'dockerBuildOptions' => [
+                'options' => implode(', ', array_keys(DockerBuildOptions::OPTIONS)),
+                'placeholders' => DockerBuildOptions::placeholderList(),
             ],
             'server' => [
                 'isSwarm' => (bool) $server->isSwarm(),
@@ -147,6 +171,9 @@ class ApplicationGeneralSection extends Controller implements ResourceSection, S
                 'resetLabels' => $url('reset-labels'),
                 'loadCompose' => $url('load-compose'),
                 'internalHostname' => $url('internal-hostname'),
+                'recommendationApply' => $url('recommendations.apply'),
+                'recommendationDismiss' => $url('recommendations.dismiss'),
+                'recommendationRestore' => $url('recommendations.restore'),
             ],
         ];
     }
@@ -163,6 +190,10 @@ class ApplicationGeneralSection extends Controller implements ResourceSection, S
         Route::post('/general/reset-labels', [self::class, 'resetLabels'])->name('project.application.general.reset-labels');
         Route::post('/general/load-compose', [self::class, 'loadCompose'])->name('project.application.general.load-compose');
         Route::post('/general/internal-hostname', [self::class, 'internalHostname'])->name('project.application.general.internal-hostname');
+        Route::post('/general/recommendations/apply', [self::class, 'applyRecommendation'])->name('project.application.general.recommendations.apply');
+        Route::post('/general/recommendations/dismiss', [self::class, 'dismissRecommendation'])->name('project.application.general.recommendations.dismiss');
+        Route::post('/general/recommendations/restore', [self::class, 'restoreRecommendation'])->name('project.application.general.recommendations.restore');
+        StaticArchiveVersionController::routes();
     }
 
     /**
@@ -251,6 +282,95 @@ class ApplicationGeneralSection extends Controller implements ResourceSection, S
         }
 
         return response()->json(['hostname' => is_string($hostname) ? $hostname : null]);
+    }
+
+    /**
+     * Recommendations::applyFix(): the client reloads the page, so the form gets the changed values (build pack).
+     */
+    public function applyRecommendation(Request $request): JsonResponse
+    {
+        [$application, $recommendation] = $this->recommendation($request);
+        try {
+            ApplyApplicationRecommendation::run($application, $recommendation);
+        } catch (Throwable $e) {
+            return SectionResponse::error($e->getMessage());
+        }
+
+        return SectionResponse::success('Settings saved. Redeploy the application to apply them.');
+    }
+
+    /**
+     * Recommendations::dismiss().
+     */
+    public function dismissRecommendation(Request $request): JsonResponse
+    {
+        [$application, $recommendation] = $this->recommendation($request);
+        ApplyApplicationRecommendation::make()->setDismissed($application, $recommendation, true);
+
+        return SectionResponse::toasts([]);
+    }
+
+    /**
+     * Recommendations::restore().
+     */
+    public function restoreRecommendation(Request $request): JsonResponse
+    {
+        [$application, $recommendation] = $this->recommendation($request);
+        ApplyApplicationRecommendation::make()->setDismissed($application, $recommendation, false);
+
+        return SectionResponse::toasts([]);
+    }
+
+    /**
+     * @return array{0: Application, 1: ApplicationRecommendation}
+     */
+    private function recommendation(Request $request): array
+    {
+        $application = $this->application($request);
+        $this->authorize('update', $application);
+        $request->validate(['recommendation' => ['required', 'string', Rule::enum(ApplicationRecommendation::class)]]);
+
+        return [$application, ApplicationRecommendation::from($request->string('recommendation')->value())];
+    }
+
+    /**
+     * livewire/project/application/recommendations.blade.php: the open and the dismissed recommendations.
+     *
+     * @return array{open: list<array{value: string, title: string, why: string, severity: string, fixLabel: string, fixNeedsConfirmation: bool}>, dismissed: list<array{value: string, title: string}>}
+     */
+    private static function recommendations(Application $application): array
+    {
+        return [
+            'open' => ApplicationRecommendation::openFor($application)->map(fn (ApplicationRecommendation $recommendation): array => [
+                'value' => $recommendation->value,
+                'title' => $recommendation->title(),
+                'why' => $recommendation->why($application),
+                'severity' => $recommendation->severity($application),
+                'fixLabel' => $recommendation->fixLabel(),
+                'fixNeedsConfirmation' => $recommendation->fixNeedsConfirmation(),
+            ])->values()->all(),
+            'dismissed' => ApplicationRecommendation::dismissedFor($application)->map(fn (ApplicationRecommendation $recommendation): array => [
+                'value' => $recommendation->value,
+                'title' => $recommendation->title(),
+            ])->values()->all(),
+        ];
+    }
+
+    /**
+     * components/project-config/readonly-notice.blade.php and the coolify.json hint of general.blade.php.
+     *
+     * @return array{readonlyBranch: string|null, readonly: bool, configUrl: string|null, unlinkedHint: bool}
+     */
+    private static function configFile(Application $application): array
+    {
+        $link = ManagedResources::link($application);
+
+        return [
+            'readonly' => $link !== null,
+            'readonlyBranch' => $link?->isGit() ? $link->branch : null,
+            'configUrl' => $link ? route('project.environment.configuration', ['project_uuid' => $link->environment->project->uuid, 'environment_uuid' => $link->environment->uuid], absolute: false) : null,
+            'unlinkedHint' => app(UnlinkedConfigFileHint::class)->shows($application),
+        ];
     }
 
     private function application(Request $request): Application

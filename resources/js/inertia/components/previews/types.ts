@@ -31,6 +31,11 @@ export type Preview = {
     isCompose: boolean;
     composeServices: string[];
     domains: PreviewDomainRow[];
+    /** The approval of a fork pull request (Sections\PreviewDeploymentsSection::approvalProps()). */
+    approval:
+        | { state: 'waiting'; commit: string; commitUrl: string | null; isForkPullRequest: boolean | null; canApprove: boolean }
+        | { state: 'waited' | 'approved'; commit: string }
+        | null;
 };
 
 /** The sectionProps of components/resource/sections/PreviewDeployments.svelte. */
@@ -43,12 +48,16 @@ export type PreviewDeploymentsProps = {
     buildPack: string;
     isPreviewDeploymentsEnabled: boolean;
     isPrDeploymentsPublicEnabled: boolean;
+    isPrDeploymentsPublicApprovalRequired: boolean;
+    useProductionValuesInPreviews: boolean;
     previewUrlTemplate: string;
     previewServerName: string | null;
     forceHttps: boolean;
     previews: Preview[];
     urls: {
         settings: string;
+        forkApproval: string;
+        approve: string;
         template: string;
         pullRequests: string;
         add: string;

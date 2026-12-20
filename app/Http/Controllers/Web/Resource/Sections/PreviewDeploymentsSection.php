@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Web\Resource\Sections;
 
+use App\Actions\Application\ApproveForkPreviewCommit;
 use App\Actions\Application\Preview\AddApplicationPreview;
 use App\Actions\Application\Preview\DeleteApplicationPreview;
 use App\Actions\Application\Preview\DeployApplicationPreview;
@@ -59,12 +60,16 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
             'buildPack' => $resource->build_pack,
             'isPreviewDeploymentsEnabled' => (bool) $resource->settings->is_preview_deployments_enabled,
             'isPrDeploymentsPublicEnabled' => (bool) ($resource->settings->is_pr_deployments_public_enabled ?? false),
+            'isPrDeploymentsPublicApprovalRequired' => (bool) ($resource->settings->is_pr_deployments_public_approval_required ?? true),
+            'useProductionValuesInPreviews' => (bool) ($resource->settings->use_production_values_in_previews ?? true),
             'previewUrlTemplate' => UpdatePreviewUrlTemplate::generatedPattern($resource),
             'previewServerName' => count($resource->additional_servers) > 0 ? $resource->destination->server->name : null,
             'forceHttps' => $resource->isForceHttpsEnabled(),
             'previews' => $resource->previews->map(fn (ApplicationPreview $preview): array => self::previewProps($preview, $parameters))->values()->all(),
             'urls' => [
                 'settings' => $url('settings'),
+                'forkApproval' => $url('fork-approval'),
+                'approve' => $url('approve'),
                 'template' => $url('template'),
                 'pullRequests' => $url('pull-requests'),
                 'add' => $url('add'),
@@ -108,7 +113,34 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
             // PreviewDomains::mount(): parsed once per page load (each parse queues a file sync job).
             'composeServices' => $isCompose ? $editor->composeServices() : [],
             'domains' => array_map(fn (array $row): array => self::rowProps($editor, $row), $editor->rows()),
+            'approval' => self::approvalProps($preview),
         ];
+    }
+
+    /**
+     * The approval box of a fork pull request (previews.blade.php): waiting, waited (approval turned off), or approved.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function approvalProps(ApplicationPreview $preview): ?array
+    {
+        if ($preview->isWaitingForApproval()) {
+            return [
+                'state' => 'waiting',
+                'commit' => (string) $preview->pending_approval_commit,
+                'commitUrl' => $preview->pendingApprovalCommitUrl(),
+                'isForkPullRequest' => $preview->is_fork_pull_request,
+                'canApprove' => Gate::allows('approve', $preview),
+            ];
+        }
+        if (filled($preview->pending_approval_commit)) {
+            return ['state' => 'waited', 'commit' => (string) $preview->pending_approval_commit];
+        }
+        if (filled($preview->approved_commit)) {
+            return ['state' => 'approved', 'commit' => (string) $preview->approved_commit];
+        }
+
+        return null;
     }
 
     /**
@@ -143,6 +175,8 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
         }
         Route::prefix('/preview-deployments')->name('project.application.preview-deployments.')->group(function (): void {
             Route::post('/settings', [self::class, 'settings'])->name('settings');
+            Route::post('/fork-approval', [self::class, 'forkApproval'])->name('fork-approval');
+            Route::post('/approve', [self::class, 'approve'])->name('approve');
             Route::post('/template', [self::class, 'template'])->name('template');
             Route::post('/pull-requests', [self::class, 'pullRequests'])->name('pull-requests');
             Route::post('/add', [self::class, 'add'])->name('add');
@@ -165,11 +199,57 @@ class PreviewDeploymentsSection extends Controller implements ResourceSection, S
         $request->validate([
             'isPreviewDeploymentsEnabled' => ['required', 'boolean'],
             'isPrDeploymentsPublicEnabled' => ['required', 'boolean'],
+            'useProductionValuesInPreviews' => ['required', 'boolean'],
         ]);
 
-        SavePreviewSettings::run($application, $request->boolean('isPreviewDeploymentsEnabled'), $request->boolean('isPrDeploymentsPublicEnabled'));
+        SavePreviewSettings::run($application, $request->boolean('isPreviewDeploymentsEnabled'), $request->boolean('isPrDeploymentsPublicEnabled'), $request->boolean('useProductionValuesInPreviews'));
 
         return SectionResponse::success('Settings saved.');
+    }
+
+    /**
+     * Previews::saveForkApprovalSetting(): only the fork approval policy, so that a stale value in another save cannot
+     * turn approval off.
+     */
+    public function forkApproval(Request $request): JsonResponse
+    {
+        $application = $this->application($request);
+        $this->authorize('update', $application);
+        $request->validate(['isPrDeploymentsPublicApprovalRequired' => ['required', 'boolean']]);
+
+        SavePreviewSettings::make()->saveForkApproval($application, $request->boolean('isPrDeploymentsPublicApprovalRequired'));
+
+        return SectionResponse::success('Settings saved.');
+    }
+
+    /**
+     * Previews::approveForkCommit(): the ModalConfirmation contract (lib/confirmation.ts). An admin approves the
+     * reviewed commit of a fork pull request and deploys it.
+     */
+    public function approve(Request $request): JsonResponse
+    {
+        $application = $this->application($request);
+        // The preview of this application first (404), then the approve ability, then the input.
+        $preview = $application->previews()->whereKey($request->integer('previewId'))->firstOrFail();
+        $this->authorize('approve', $preview);
+        $request->validate(['commit' => ['required', 'string']]);
+
+        try {
+            $result = ApproveForkPreviewCommit::run($preview, $request->string('commit')->value());
+        } catch (\Throwable $e) {
+            return response()->json(['toast' => ['type' => 'error', 'title' => 'Error', 'description' => e($this->errorMessage($e))]]);
+        }
+        if ($result['status'] === 'queue_full') {
+            return response()->json(['toast' => ['type' => 'error', 'title' => 'Deployment queue full', 'description' => e($result['message'])]]);
+        }
+        if ($result['status'] === 'skipped') {
+            return response()->json(['toast' => ['type' => 'success', 'title' => 'Deployment skipped', 'description' => e($result['message'])]]);
+        }
+
+        return response()->json(['redirect' => route('project.application.deployment.show', [
+            ...$request->route()->parameters(),
+            'deployment_uuid' => $result['deployment_uuid'],
+        ], absolute: false)]);
     }
 
     /**

@@ -26,12 +26,26 @@
 
     // Preview settings
     let publicAccess = $state<string | number | null>(sectionProps.isPrDeploymentsPublicEnabled ? 'true' : 'false');
+    let productionValues = $state<string | number | null>(sectionProps.useProductionValuesInPreviews ? 'true' : 'false');
+    let approvalRequired = $state<string | number | null>(sectionProps.isPrDeploymentsPublicApprovalRequired ? 'true' : 'false');
     $effect.pre(() => {
         publicAccess = sectionProps.isPrDeploymentsPublicEnabled ? 'true' : 'false';
+        productionValues = sectionProps.useProductionValuesInPreviews ? 'true' : 'false';
+        approvalRequired = sectionProps.isPrDeploymentsPublicApprovalRequired ? 'true' : 'false';
     });
 
-    function saveSettings(enabled: boolean, isPublic: boolean): Promise<unknown> {
-        return sectionRequest(sectionProps.urls.settings, { isPreviewDeploymentsEnabled: enabled, isPrDeploymentsPublicEnabled: isPublic }, { reload: ['sectionProps', 'layout'] });
+    /** Previews::savePreviewSettings(): the toggle, PR deployment access, and New preview variables. */
+    function saveSettings(enabled: boolean, isPublic: boolean, useProductionValues = productionValues === 'true'): Promise<unknown> {
+        return sectionRequest(sectionProps.urls.settings, {
+            isPreviewDeploymentsEnabled: enabled,
+            isPrDeploymentsPublicEnabled: isPublic,
+            useProductionValuesInPreviews: useProductionValues,
+        }, { reload: ['sectionProps', 'layout'] });
+    }
+
+    /** Previews::saveForkApprovalSetting(). */
+    function saveForkApproval(value: string | number | null): Promise<unknown> {
+        return sectionRequest(sectionProps.urls.forkApproval, { isPrDeploymentsPublicApprovalRequired: value === 'true' }, { reload: ['sectionProps', 'layout'] });
     }
 
     async function toggle(): Promise<void> {
@@ -116,14 +130,18 @@
 </script>
 
 {#snippet prAccessHelper()}
-    When public, anyone can trigger PR deployments. Otherwise only PRs from branches in the same repository are deployed and fork PRs are blocked. This setting applies only while preview deployments are enabled. When they are disabled, previews that you deploy by hand are deployed as repository members only.<br><br><span class="font-bold">Docker Compose:</span> with repository members only, a preview of a branch in the same repository deploys the compose file of its PR. Public previews, and previews added by PR number or through the API, deploy the compose file of the base branch.<br><br><span class="font-bold">Secrets:</span> the code of a fork PR can read all environment variables of its preview. When public, previews do not get preview variables that have the same value as in production (after shared variables are resolved), and shared variables are resolved only in preview variables, not in the compose file. This is not full isolation: the preview runs on the same server as production. Give previews their own values, and do not use production secrets in them.
+    When public, anyone can trigger PR deployments. Otherwise only PRs from branches in the same repository are deployed and fork PRs are blocked. This setting applies only while preview deployments are enabled. When they are disabled, previews that you deploy by hand are deployed as repository members only.<br><br><span class="font-bold">Docker Compose:</span> with repository members only, a preview of a branch in the same repository deploys the compose file of its PR. Public previews, and previews added by PR number or through the API, deploy the compose file of the base branch.<br><br><span class="font-bold">Secrets:</span> the code of a fork PR can read all environment variables of its preview. When public, previews do not get preview variables that have the production value (marked 'Production value', after shared variables are resolved), also after the production value changes, and shared variables are resolved only in preview variables, not in the compose file. This is not full isolation: the preview runs on the same server as production. Give previews their own values, and do not use production secrets in them.
 {/snippet}
 
-<div class="flex flex-col gap-6">
-    {#if sectionProps.gitBased}
-        <SettingsSection id="preview-settings-section" title="Preview settings"
-            helper="Automatic pull request deployments and who can trigger them.">
-            {#snippet actions()}
+{#snippet productionValuesHelper()}
+    Coolify adds a preview copy of each new production variable.<br><br><span class="font-bold">Copy production value:</span> the copy gets the production value.<br><span class="font-bold">Leave empty:</span> the copy gets only the name, and previews do not get preview variables that have the production value (marked 'Production value'). Use this when untrusted code can run in previews (for example, branches that cannot be merged, or bot PRs), or when production secrets must not reach previews.<br><br>Existing preview values do not change.
+{/snippet}
+
+{#snippet forkApprovalHelper()}
+    When on, each new commit of a fork pull request waits until an admin approves it.<br><br><span class="font-bold">Warning:</span> when off, Coolify deploys every fork commit automatically, and the code of a fork can take control of the server.
+{/snippet}
+
+{#snippet settingsActions()}
                 {#if sectionProps.canUpdate}
                     {#if sectionProps.isGithubAppSource}
                         <ModalInput title="Pull requests" subtitle="Load open pull requests from GitHub, then configure or deploy a preview." isLarge>
@@ -131,7 +149,7 @@
                                 <Button onclick={loadPullRequests} loading={loadingPrs}>
                                     Load pull requests
                                 </Button>
-                            {/snippet}
+                {/snippet}
                             {#snippet headerActions()}
                                 {#if rateLimitRemaining !== null}
                                     <span class="text-xs text-neutral-500 dark:text-fg-dim">
@@ -141,7 +159,7 @@
                                 <Button onclick={loadPullRequests} loading={loadingPrs}>
                                     Refresh
                                 </Button>
-                            {/snippet}
+                {/snippet}
 
                             {#if loadingPrs}
                                 <div class="-m-4">
@@ -199,17 +217,41 @@
                         </Button>
                     {/if}
                 {/if}
-            {/snippet}
+{/snippet}
 
-            <div class="w-full">
-                <Listbox id="isPrDeploymentsPublicEnabled" label="PR deployment access" helper={prAccessHelper}
-                    bind:value={publicAccess}
-                    onchange={(value) => saveSettings(sectionProps.isPreviewDeploymentsEnabled, value === 'true')}
+<div class="flex flex-col gap-6">
+    {#if sectionProps.gitBased || sectionProps.buildPack === 'dockerimage'}
+        <SettingsSection id="preview-settings-section" title="Preview settings"
+            helper={sectionProps.gitBased ? 'Automatic pull request deployments, who can trigger them, and preview variables.' : 'Values of new preview variables.'}
+            actions={sectionProps.gitBased ? settingsActions : undefined}>
+            <div class="grid w-full gap-4 md:grid-cols-2">
+                {#if sectionProps.gitBased}
+                    <Listbox id="isPrDeploymentsPublicEnabled" label="PR deployment access" helper={prAccessHelper}
+                        bind:value={publicAccess}
+                        onchange={(value) => saveSettings(sectionProps.isPreviewDeploymentsEnabled, value === 'true')}
+                        options={[
+                            { value: 'false', label: 'Repository members only' },
+                            { value: 'true', label: 'Public (fork PRs allowed)' },
+                        ]} disabled={!sectionProps.canUpdate || !sectionProps.isPreviewDeploymentsEnabled} />
+                {/if}
+                <Listbox id="useProductionValuesInPreviews" label="New preview variables" helper={productionValuesHelper}
+                    bind:value={productionValues}
+                    onchange={(value) => saveSettings(sectionProps.isPreviewDeploymentsEnabled, publicAccess === 'true', value === 'true')}
                     options={[
-                        { value: 'false', label: 'Repository members only' },
-                        { value: 'true', label: 'Public (fork PRs allowed)' },
-                    ]} disabled={!sectionProps.canUpdate || !sectionProps.isPreviewDeploymentsEnabled} />
+                        { value: 'true', label: 'Copy production value' },
+                        { value: 'false', label: 'Leave empty' },
+                    ]} disabled={!sectionProps.canUpdate} />
             </div>
+            {#if publicAccess === 'true'}
+                <div class="w-full">
+                    <Listbox id="isPrDeploymentsPublicApprovalRequired" label="Require approval for fork pull requests" helper={forkApprovalHelper}
+                        bind:value={approvalRequired} onchange={saveForkApproval}
+                        options={[
+                            { value: 'true', label: 'Required for each commit' },
+                            { value: 'false', label: 'Not required (deploy automatically)' },
+                        ]} disabled={!sectionProps.canUpdate || !sectionProps.isPreviewDeploymentsEnabled} />
+                </div>
+            {/if}
         </SettingsSection>
     {/if}
 

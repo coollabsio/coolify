@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Web\Project;
 
+use App\Actions\Application\CreateStaticArchiveApplication;
 use App\Actions\Project\NewResource\BrowseGitApp;
 use App\Actions\Project\NewResource\CreateComposeService;
 use App\Actions\Project\NewResource\CreateDockerfileApplication;
@@ -9,6 +10,7 @@ use App\Actions\Project\NewResource\CreateDockerImageApplication;
 use App\Actions\Project\NewResource\CreatePendingResource;
 use App\Actions\Project\NewResource\LoadResourceCatalog;
 use App\Actions\Project\NewResource\PersistNewApplication;
+use App\Actions\Project\NewResource\RepositoryConfigFile;
 use App\Actions\Project\NewResource\ResolveGitRepository;
 use App\Actions\Project\NewResource\ScanRepository;
 use App\Data\RepositoryDetectionResult;
@@ -29,6 +31,8 @@ use App\Models\SwarmDocker;
 use App\Rules\DockerImageFormat;
 use App\Rules\ValidGitBranch;
 use App\Rules\ValidGitRepositoryUrl;
+use App\Services\ProjectConfig\ConfigPlanView;
+use App\Services\UploadStorageService;
 use App\Support\InertiaPrefetch;
 use App\Support\ProjectBreadcrumbs;
 use App\Support\ValidationPatterns;
@@ -61,7 +65,7 @@ use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 class ResourceCreateController extends Controller
 {
     /** The application forms that Livewire\Project\Resource\Create embeds for ?type=. */
-    private const FLOWS = ['public', 'private-gh-app', 'private-gitlab-app', 'private-gitea-app', 'private-deploy-key', 'dockerfile', 'docker-compose-empty', 'docker-image'];
+    private const FLOWS = ['public', 'private-gh-app', 'private-gitlab-app', 'private-gitea-app', 'private-deploy-key', 'dockerfile', 'docker-compose-empty', 'docker-image', 'static-archive'];
 
     /** Livewire\Project\New\Select::DATABASE_IMAGE_STEPS. */
     private const DATABASE_IMAGE_STEPS = [
@@ -266,6 +270,84 @@ class ResourceCreateController extends Controller
      */
     public function scan(Request $request, string $project_uuid, string $environment_uuid): JsonResponse
     {
+        [$validated, $application] = $this->scanTarget($request, $project_uuid, $environment_uuid);
+
+        return response()->json(['detection' => $this->detect($request, $project_uuid, $environment_uuid, $application, $validated['base_directory'] ?? '/')]);
+    }
+
+    /**
+     * The plan of coolify.json that Smart Scan found (HasRepositoryDetection::previewConfigFile()), with the rights of
+     * the user for the main button and the plan values. Nothing is saved.
+     */
+    public function configPlan(Request $request, string $project_uuid, string $environment_uuid): JsonResponse
+    {
+        [$validated, $application, $environment] = $this->scanTarget($request, $project_uuid, $environment_uuid, [
+            'config_file' => ['required', 'string', 'max:2048'],
+            'config_source' => ['required', 'string', 'in:template,file'],
+        ]);
+        $this->authorize('create', [Application::class, $environment]);
+        $user = $request->user();
+        $canLink = RepositoryConfigFile::canLink($user, $environment);
+        try {
+            $data = RepositoryConfigFile::linkData($application(), $validated['base_directory'] ?? '/', $validated['config_file']);
+            ['plan' => $plan, 'error' => $error] = RepositoryConfigFile::plan($user, $environment, $this->stringInput($request, 'destination'), $data, $validated['config_source']);
+        } catch (\Throwable $e) {
+            [$plan, $error] = [null, RepositoryConfigFile::planErrorMessage($e)];
+        }
+
+        return response()->json([
+            'plan' => $plan === null ? null : [
+                'commit' => $plan['commit'] ?? null,
+                'link' => $plan['link'],
+                'errors' => array_values($plan['errors'] ?? []),
+                // ConfigPlanView::withoutValues(): only a team admin sees the values (x-project-config.plan-groups).
+                'groups' => ConfigPlanView::groups($canLink ? ($plan['changes'] ?? []) : ConfigPlanView::withoutValues(['changes' => $plan['changes'] ?? []])['changes']),
+            ],
+            'error' => $error,
+            'canCreate' => RepositoryConfigFile::canCreate($user, $environment, $validated['config_source']),
+            'canLink' => $canLink,
+        ]);
+    }
+
+    /**
+     * "Create resources" with coolify.json (HasRepositoryDetection::useConfigTemplate() and useConfigFile()).
+     */
+    public function configCreate(Request $request, string $project_uuid, string $environment_uuid): JsonResponse
+    {
+        [$validated, $application, $environment] = $this->scanTarget($request, $project_uuid, $environment_uuid, [
+            'config_file' => ['required', 'string', 'max:2048'],
+            'config_source' => ['required', 'string', 'in:template,file'],
+            'commit' => ['nullable', 'string', 'regex:/^[0-9a-f]{40,64}$/'],
+        ]);
+        $user = $request->user();
+        $destination = $this->stringInput($request, 'destination');
+        try {
+            $data = RepositoryConfigFile::linkData($application(), $validated['base_directory'] ?? '/', $validated['config_file']);
+            if ($validated['config_source'] === 'template') {
+                [$route, $parameters] = RepositoryConfigFile::createdRoute($environment, RepositoryConfigFile::createFromTemplate($user, $environment, $destination, $data, $validated['commit'] ?? null));
+
+                return response()->json(['redirect' => route($route, $parameters)]);
+            }
+            RepositoryConfigFile::link($user, $environment, $destination, $data);
+        } catch (\Throwable $e) {
+            return $this->errorToast($e);
+        }
+
+        return response()->json(['redirect' => route('project.environment.configuration', [
+            'project_uuid' => $environment->project->uuid,
+            'environment_uuid' => $environment->uuid,
+        ])]);
+    }
+
+    /**
+     * The repository of a Smart Scan request: the validated input and the unsaved application to scan, in the
+     * environment of the session team after createAnyResource. A deploy key needs the same access as submit().
+     *
+     * @param  array<string, mixed>  $rules
+     * @return array{0: array<string, mixed>, 1: \Closure(): Application, 2: Environment}
+     */
+    private function scanTarget(Request $request, string $project_uuid, string $environment_uuid, array $rules = []): array
+    {
         [, $environment] = $this->projectAndEnvironment($project_uuid, $environment_uuid);
         $this->authorize('createAnyResource', [$environment]);
         $validated = $request->validate([
@@ -277,6 +359,7 @@ class ResourceCreateController extends Controller
             'owner' => ['nullable', 'string', 'max:255'],
             'repository' => ['nullable', 'string', 'max:255'],
             'private_key_id' => ['nullable', 'integer'],
+            ...$rules,
         ]);
         $branch = (string) ($validated['git_branch'] ?? '');
         if ($validated['flow'] === 'private-deploy-key') {
@@ -312,7 +395,7 @@ class ResourceCreateController extends Controller
             },
         };
 
-        return response()->json(['detection' => $this->detect($request, $project_uuid, $environment_uuid, $application, $validated['base_directory'] ?? '/')]);
+        return [$validated, $application, $environment];
     }
 
     /**
@@ -404,6 +487,7 @@ class ResourceCreateController extends Controller
             'dockerfile' => $this->storeDockerfile($request, $project_uuid, $environment_uuid),
             'docker-image' => $this->storeDockerImage($request, $project_uuid, $environment_uuid),
             'docker-compose-empty' => $this->storeCompose($request, $project_uuid, $environment_uuid),
+            'static-archive' => $this->storeStaticArchive($request, $project_uuid, $environment_uuid),
         };
     }
 
@@ -723,6 +807,40 @@ class ResourceCreateController extends Controller
     }
 
     /**
+     * StaticArchive::createFromUpload(): the archive that the upload zone staged, then the site and its deployment.
+     */
+    private function storeStaticArchive(Request $request, string $project_uuid, string $environment_uuid): JsonResponse
+    {
+        [, $environment] = $this->projectAndEnvironment($project_uuid, $environment_uuid);
+        $this->authorize('create', [Application::class, $environment]);
+        try {
+            $uploadId = $request->validate(['uploadId' => ['required', 'string', 'max:255']])['uploadId'];
+            $destination = find_resource_destination_for_current_team($this->stringInput($request, 'destination'));
+            if (! $destination) {
+                throw new \Exception('Destination not found.');
+            }
+
+            return response()->json(['redirect' => CreateStaticArchiveApplication::run($request->user(), $environment, $destination, $uploadId)]);
+        } catch (\Throwable $e) {
+            return $this->errorToast($e);
+        }
+    }
+
+    /**
+     * StaticArchive::prepareS3Upload(): a presigned URL for the archive of a new site.
+     */
+    public function prepareStaticArchiveUpload(Request $request, string $project_uuid, string $environment_uuid): JsonResponse
+    {
+        [, $environment] = $this->projectAndEnvironment($project_uuid, $environment_uuid);
+        $this->authorize('create', [Application::class, $environment]);
+        try {
+            return response()->json(CreateStaticArchiveApplication::prepareS3Upload($request->user(), $environment));
+        } catch (\Throwable $e) {
+            return $this->errorToast($e);
+        }
+    }
+
+    /**
      * DockerCompose::submit(). Like Livewire, every failure (also a validation error) is an error toast.
      */
     private function storeCompose(Request $request, string $project_uuid, string $environment_uuid): JsonResponse
@@ -847,11 +965,6 @@ class ResourceCreateController extends Controller
             ->map(fn (array $service): array => collect($service)->except(['compose', 'envs'])->all())
             ->values()
             ->all();
-        // The Svelte UI has no upload flow for static archives yet.
-        $catalog['dockerBasedApplications'] = collect($catalog['dockerBasedApplications'])
-            ->reject(fn (array $item): bool => $item['id'] === 'static-archive')
-            ->values()
-            ->all();
 
         return $catalog;
     }
@@ -909,6 +1022,7 @@ class ResourceCreateController extends Controller
                 'privateKeysUrl' => route('security.private-key.index', absolute: false),
             ],
             'dockerfile' => ['dockerfile' => isDev() ? "FROM nginx\nEXPOSE 80\nCMD [\"nginx\", \"-g\", \"daemon off;\"]\n" : ''],
+            'static-archive' => ['toS3' => UploadStorageService::configuredStorage() !== null],
             'docker-compose-empty' => ['dockerComposeRaw' => isDev() ? (string) @file_get_contents(base_path('templates/test-database-detection.yaml')) : ''],
             default => [],
         };
@@ -927,9 +1041,13 @@ class ResourceCreateController extends Controller
             'choose' => route('project.resource.create.choose', $parameters, absolute: false),
             'checkPublic' => route('project.resource.create.public', $parameters, absolute: false),
             'scan' => route('project.resource.create.scan', $parameters, absolute: false),
+            'configPlan' => route('project.resource.create.config-plan', $parameters, absolute: false),
+            'configCreate' => route('project.resource.create.config-create', $parameters, absolute: false),
             'repositories' => route('project.resource.create.repositories', $parameters, absolute: false),
             'branches' => route('project.resource.create.branches', $parameters, absolute: false),
             'storeApplication' => route('project.resource.create.application', $parameters, absolute: false),
+            'staticArchiveUpload' => route('upload.static-archive', absolute: false),
+            'staticArchivePrepareS3' => route('project.resource.create.static-archive.prepare-s3', $parameters, absolute: false),
             'canvas' => route('deploy-canvas', ['project' => $project->uuid, 'environment' => $environment->uuid], absolute: false),
             'servers' => route('server.index', absolute: false),
         ];
@@ -1014,6 +1132,7 @@ class ResourceCreateController extends Controller
             'dockerfilePorts' => (object) $result->dockerfilePorts,
             'suggestedBuildPack' => $result->getSuggestedBuildPack()?->value,
             'envFiles' => (object) collect(ScanRepository::parsedEnvFiles($result))->map(fn (array $variables) => (object) $variables)->all(),
+            'configFile' => $result->configFile,
         ];
     }
 

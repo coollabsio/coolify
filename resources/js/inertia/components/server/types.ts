@@ -4,6 +4,8 @@ export type ServerLayoutStatus = {
     proxySet: boolean;
     proxyStatus: string;
     proxyConfigurationPending: boolean;
+    /** The proxy does not request P-384 certificates yet (the certificates must be reset). */
+    proxyCertificatesNeedReset: boolean;
     traefikOutdated: boolean;
     showSentinelStatus: boolean;
     sentinelEnabled: boolean;
@@ -17,13 +19,16 @@ export type ServerMenuChild = { key: string; label: string; href: string; icon: 
 
 export type ServerMenuItem = {
     key: string;
+    /** The route name: the key of a star (components/starred-menu). */
+    route: string;
     label: string;
     href: string;
     icon: string;
     group: string;
     disabled: boolean;
-    warning: boolean;
-    beta: boolean;
+    /** The label of the attention mark; null without one. */
+    warning: string | null;
+    experimental: boolean;
     navigate: boolean;
     /** The warning icon follows the live proxy or Sentinel state. */
     tracks: 'proxy' | 'sentinel' | null;

@@ -7,6 +7,7 @@
     //   scopeLabel           'Production' | 'Preview' (the type cell)
     //   showEnvironmentType  render the type cell
     //   onfocusreference(key) a click on a referenced variable of a derived value (focus-compose-environment-variable)
+    //   selectable           the table has the selection column: an empty cell (these rows cannot be selected)
     import Callout from '@/components/ui/Callout.svelte';
     import CopyButton from '@/components/ui/CopyButton.svelte';
     import Helper from '@/components/ui/Helper.svelte';
@@ -17,11 +18,12 @@
     import FlagCell from './FlagCell.svelte';
     import type { EnvVarHardcodedRowData } from './types';
 
-    let { env, scopeLabel, showEnvironmentType = true, onfocusreference }: {
+    let { env, scopeLabel, showEnvironmentType = true, onfocusreference, selectable = false }: {
         env: EnvVarHardcodedRowData;
         scopeLabel: string;
         showEnvironmentType?: boolean;
         onfocusreference?: (key: string) => void;
+        selectable?: boolean;
     } = $props();
 
     let open = $state(false);
@@ -35,7 +37,10 @@
 </script>
 
 <div class="env-table-item" data-env-key={env.key}>
-    <div class={['data-table-row env-table-grid', !showEnvironmentType && 'env-table-grid-no-type']}>
+    <div class={['data-table-row env-table-grid', !showEnvironmentType && 'env-table-grid-no-type', selectable && 'env-table-grid-selectable']}>
+        {#if selectable}
+            <span></span>
+        {/if}
         <div class="flex min-w-0 items-center gap-2">
             <button type="button" data-env-name-trigger title={env.key} onclick={() => (open = true)}
                 class="env-key-label min-w-0 truncate text-left font-mono text-[13px] text-black dark:text-fg">
@@ -45,9 +50,8 @@
                 <Helper helper={env.comment} />
             {/if}
             {#if env.serviceName}
-                <span class="table-badge shrink-0">{env.serviceName}</span>
+                <span class="table-badge shrink-0" title="{composeLabel} for {env.serviceName}">{env.serviceName}</span>
             {/if}
-            <span class="table-badge shrink-0">{composeLabel}</span>
         </div>
         <FlagCell on class="env-managed-desktop" />
         {#if showEnvironmentType}

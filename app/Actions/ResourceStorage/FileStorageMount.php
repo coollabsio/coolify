@@ -23,6 +23,8 @@ class FileStorageMount
 
     public const DETACHED_EDIT_MESSAGE = 'This storage is not in the Docker Compose file anymore and cannot be edited.';
 
+    public const CHANGED_ELSEWHERE_MESSAGE = 'This file mount changed somewhere else. Coolify loaded the saved version. Make your change again.';
+
     public const DETACHED_CHANGE_MESSAGE = 'This storage is not in the Docker Compose file anymore. Coolify does not change its files on the server.';
 
     /**

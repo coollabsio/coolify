@@ -20,10 +20,12 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import { postAction } from './api';
 
-    let { rotation, rotateUrl, canDelete, onstarted, ondeleteoldkey }: {
+    let { rotation, rotateUrl, canDelete, keyType: initialKeyType = 'ed25519', onstarted, ondeleteoldkey }: {
         rotation: PrivateKeyRotation;
         rotateUrl: string;
         canDelete: boolean;
+        /** The key type chosen when the dialog opens (the post quantum readiness section chooses ML-DSA). */
+        keyType?: string;
         /** After a started rotation: the editor fetches the state again. */
         onstarted: () => void;
         /** "Delete old key": opens the delete confirmation of the editor. */
@@ -31,7 +33,8 @@
     } = $props();
 
     let open = $state(false);
-    let keyType = $state('ed25519');
+    // svelte-ignore state_referenced_locally
+    let keyType = $state(initialKeyType);
     let starting = $state(false);
 
     async function rotate(): Promise<void> {
@@ -68,6 +71,8 @@
                                         <StatusBadge size="sm" label="Old key not found" type="error" />
                                     {:else if row.status === 'unreachable'}
                                         <StatusBadge size="sm" label="Unreachable" type="error" />
+                                    {:else if row.status === 'unsupported'}
+                                        <StatusBadge size="sm" label="OpenSSH too old" type="warning" />
                                     {:else if row.status === 'skipped'}
                                         <StatusBadge size="sm" label="Transferred" type="warning" />
                                     {:else if row.transferred}
@@ -93,8 +98,9 @@
                 {/if}
                 {#if rotation.hasServers && !rotation.isRunning && !rotation.newKeyName}
                     <Listbox id="keyType" label="New key type" bind:value={keyType} options={[
-                        { value: 'ed25519', label: 'Ed25519', description: 'Recommended.' },
-                        { value: 'rsa', label: 'RSA 4096', description: 'For hosts that do not accept Ed25519, for example FIPS hosts.' },
+                        { value: 'ed25519', label: 'Ed25519', description: 'Works on every server. Classical.' },
+                        { value: 'rsa', label: 'RSA 4096', description: 'For hosts that do not accept Ed25519, for example FIPS hosts. Classical.' },
+                        { value: 'mldsa44-ed25519', label: 'ML-DSA-44 + Ed25519', description: 'Post quantum hybrid. Servers need OpenSSH 10.6 or newer, other servers stay on the old key. macOS ssh, Termius, PuTTY, and GitHub cannot use it yet.' },
                     ]} />
                 {/if}
                 {#if rotation.failed}

@@ -283,7 +283,7 @@
                             <ProcessDialog title="Proxy Logs" closeWithX size="xl" bind:open={proxyLogsOpen}>
                                 {#snippet content()}
                                     {#if proxyLogsOpen}
-                                        <LogViewer container={proxyLogs.container} timezone={proxyLogs.timezone} maxLines={proxyLogs.maxLines} urls={proxyLogs.urls} />
+                                        <LogViewer container={proxyLogs.container} timezone={proxyLogs.timezone} maxLines={proxyLogs.maxLines} urls={proxyLogs.urls} canExportRawLogs={proxyLogs.canExportRawLogs} />
                                     {/if}
                                 {/snippet}
                                 <Button onclick={() => (proxyLogsOpen = true)}>Logs</Button>

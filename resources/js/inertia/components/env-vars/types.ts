@@ -71,6 +71,14 @@ export type EnvVarRowData = {
     /** Gate::allows('manageEnvironment', resource of the variable): the value input of env-var-input (canGate). */
     canManageEnvironment: boolean;
     composeInfo: ComposeInfo | null;
+    /** A preview variable that still has the production value (the "Production value" badge). */
+    sameAsProduction?: boolean;
+    /** How coolify.json sets the variable (value, required, generate, ref), or null. */
+    configForm?: string | null;
+    /** coolify.json requires the value and it is empty: the "Needs a value" badge. */
+    configValueMissing?: boolean;
+    /** The Containers picker of a variable of a Docker Compose resource; null hides it. */
+    containers?: { names: string[]; saved: string[]; stale: string[] } | null;
     /** Shared variables only: the "Connect to resources" canvas link. */
     connectLink: string | null;
     urls: EnvVarRowUrls;
@@ -99,6 +107,8 @@ export type EnvVarAddPayload = {
     is_literal: boolean;
     is_runtime: boolean;
     is_buildtime: boolean;
+    /** Add::$copy_value_to_preview: sent only when the resource lets a new variable leave its preview value empty. */
+    copy_value_to_preview?: boolean;
 };
 
 /** The result of an add/update callback: ok, or the 422 errors by field. */

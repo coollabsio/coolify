@@ -73,6 +73,7 @@ class ServiceDomainsSection extends Controller implements ResourceSection, Secti
                     'label' => str($app['name'])->headline()->value(),
                     'image' => $app['image'],
                     'requiredPort' => $app['required_port'],
+                    'endpoints' => $app['endpoints'] ?? [],
                     'forceHttps' => (bool) ($domains->forceHttpsRedirects[$app['id']] ?? true),
                     'permanentRedirect' => (bool) ($domains->permanentRedirects[$app['id']] ?? false),
                     'direction' => $domains->serviceRedirectFor($app['id']),
@@ -146,6 +147,8 @@ class ServiceDomainsSection extends Controller implements ResourceSection, Secti
                 'dnsMessage' => $row['dns_message'] ?? '',
                 'internalPort' => $row['internal_port'] ?? null,
                 'hasPortOverride' => (bool) ($row['has_port_override'] ?? false),
+                'endpointKey' => $row['endpoint_key'] ?? null,
+                'endpointLabel' => $row['endpoint_label'] ?? null,
                 'isNoindexed' => (bool) $application?->isDomainNoindexed($row['url']),
                 'domainKey' => ServiceDomains::rowKey($row),
                 'editingParts' => $editingParts,
@@ -156,14 +159,14 @@ class ServiceDomainsSection extends Controller implements ResourceSection, Secti
     }
 
     /**
-     * Livewire addDomain(), and confirmDomainUsage() / confirmRemovePort() with `force` / `forcePort`.
+     * Livewire addDomain() (with the selected `endpoint` of a Garage, MinIO, or Logto application), and confirmDomainUsage() / confirmRemovePort() with `force` / `forcePort`.
      */
     public function add(Request $request): JsonResponse
     {
-        $data = $request->validate([...self::PARTS_RULES, 'serviceApplicationId' => ['nullable', 'integer']]);
+        $data = $request->validate([...self::PARTS_RULES, 'serviceApplicationId' => ['nullable', 'integer'], 'endpoint' => ['nullable', 'string', 'max:64']]);
         $domains = $this->domains($request, $data);
         $result = new DomainResult;
-        AddServiceDomain::run($domains, '', $data['parts'] ?? [], (bool) ($data['partsChanged'] ?? false), $data['serviceApplicationId'] ?? null, $result);
+        AddServiceDomain::run($domains, '', $data['parts'] ?? [], (bool) ($data['partsChanged'] ?? false), $data['serviceApplicationId'] ?? null, $result, $data['endpoint'] ?? null);
 
         return $this->answer($result, $domains, $request, ['portRequirement' => $result->portRequirement]);
     }
@@ -196,6 +199,7 @@ class ServiceDomainsSection extends Controller implements ResourceSection, Secti
             'originalRedirect' => ['required', 'string', 'max:16'],
             'wasRegenerated' => ['boolean'],
             'generatedHost' => ['nullable', 'string', 'max:255'],
+            'endpoint' => ['nullable', 'string', 'max:64'],
         ]);
         $domains = $this->domains($request, $data);
         $index = $domains->rowIndexByKey($data['domainKey']);
@@ -211,6 +215,7 @@ class ServiceDomainsSection extends Controller implements ResourceSection, Secti
             'originalRedirect' => $data['originalRedirect'],
             'wasRegenerated' => (bool) ($data['wasRegenerated'] ?? false),
             'generatedHost' => $data['generatedHost'] ?? null,
+            'endpoint' => $data['endpoint'] ?? null,
         ], $result);
 
         return $this->answer($result, $domains, $request, ['portRequirement' => $result->portRequirement]);

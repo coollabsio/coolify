@@ -7,14 +7,17 @@ use App\Actions\Dashboard\LoadDashboardDeployments;
 use App\Actions\Dashboard\LoadDashboardTraffic;
 use App\Http\Controllers\Controller;
 use App\Livewire\Dashboard;
+use App\Livewire\Dashboard\NeedsAttention;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\PrivateKey;
-use App\Models\Project;
 use App\Models\Server;
 use App\Models\Service;
 use App\Models\TeamInvitation;
 use App\Services\Access\AccessResolver;
+use App\Services\Dashboard\AttentionItem;
+use App\Services\Dashboard\CheckProviders;
+use App\Services\Dashboard\DashboardTabs;
 use App\Support\RemembersCanvasView;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,14 +28,13 @@ use Inertia\Response;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 /**
- * The Svelte (Inertia) version of the dashboard (Livewire\Dashboard) with its deployments
- * (Livewire\Dashboard\ActiveDeployments) and traffic analytics (Livewire\Dashboard\TrafficAnalytics).
+ * The Svelte (Inertia) version of the Overview tab of the dashboard (Livewire\Dashboard) with its tabs
+ * (Livewire\Dashboard\Tabs), "Needs attention" list (Livewire\Dashboard\NeedsAttention), deployments
+ * (Livewire\Dashboard\ActiveDeployments), and traffic analytics (Livewire\Dashboard\TrafficAnalytics).
  */
 class DashboardController extends Controller
 {
     use RemembersCanvasView;
-
-    private const PROJECT_SORTS = ['name-asc', 'name-desc', 'resources-asc', 'resources-desc', 'description-asc', 'description-desc'];
 
     private const SERVER_SORTS = ['name-asc', 'name-desc', 'description-asc', 'description-desc', 'status-asc', 'status-desc'];
 
@@ -52,13 +54,16 @@ class DashboardController extends Controller
         }
 
         $dashboard = LoadDashboard::make();
-        $projects = $dashboard->projects();
         $servers = $showsTeamSections ? Server::ownedByCurrentTeamCached() : collect();
         $statuses = $servers->mapWithKeys(fn (Server $server): array => [$server->id => LoadDashboard::serverStatus($server)]);
         $canCreate = Gate::allows('createAnyResource');
 
         return Inertia::render('Dashboard/Index', [
             'title' => 'Dashboard | Coolify',
+            'dashboardTabs' => DashboardTabs::for($user, $team),
+            'attention' => app(CheckProviders::class)->urgent($user, $team, NeedsAttention::ITEM_LIMIT)
+                ->map(fn (AttentionItem $item): array => self::attentionItem($item))
+                ->values(),
             'invitations' => $dashboard->pendingInvitations($user)->map(fn (TeamInvitation $invitation): array => [
                 'uuid' => $invitation->uuid,
                 'teamName' => $invitation->team->name,
@@ -82,9 +87,6 @@ class DashboardController extends Controller
             'showsTeamSections' => $showsTeamSections,
             'canCreate' => $canCreate,
             'canCreatePrivateKey' => Gate::allows('create', PrivateKey::class),
-            'projects' => $projects->map(fn (Project $project): array => $this->projectItem($project, $canCreate))->values(),
-            'projectOrders' => $this->orders(self::PROJECT_SORTS, fn (string $sort): Collection => LoadDashboard::sortProjects($projects, $sort)),
-            'projectViewMode' => $this->listView('dashboard_projects', 'table'),
             'servers' => $servers->map(fn (Server $server): array => [
                 'uuid' => $server->uuid,
                 'name' => $server->name,
@@ -104,16 +106,13 @@ class DashboardController extends Controller
             'urls' => [
                 'projects' => route('project.index', absolute: false),
                 'servers' => route('server.index', absolute: false),
-                'dashboard' => route('dashboard', absolute: false),
                 'canvas' => route('dashboard.canvas', absolute: false),
-                'createProject' => route('project.index.store', absolute: false),
                 'createServer' => route('server.create', absolute: false),
                 'privateKeys' => route('security.private-key.index', absolute: false),
                 'analytics' => route('analytics', absolute: false),
                 'traffic' => route('dashboard.traffic', absolute: false),
                 'unstar' => route('dashboard.stars.destroy', ['star' => '__star__'], absolute: false),
                 'reorderStars' => route('dashboard.stars.reorder', absolute: false),
-                'saveProjectView' => route('shell.list-view', ['page' => 'dashboard_projects'], absolute: false),
                 'saveServerView' => route('shell.list-view', ['page' => 'dashboard_servers'], absolute: false),
             ],
         ]);
@@ -226,33 +225,52 @@ class DashboardController extends Controller
     }
 
     /**
+     * One row of livewire/dashboard/needs-attention.blade.php. The resource logo is resource_logo() and the resource
+     * type icon of components/resource-logo.blade.php, like the starred cards.
+     *
      * @return array<string, mixed>
      */
-    private function projectItem(Project $project, bool $canCreate): array
+    private static function attentionItem(AttentionItem $item): array
     {
-        $firstEnvironment = $project->environments->first();
+        $resource = $item->resource;
 
         return [
-            'uuid' => $project->uuid,
-            'name' => $project->name,
-            'description' => $project->description,
-            'iconUrl' => $project->icon_path ? project_icon_url($project) : null,
-            'href' => $project->navigateTo(false),
-            'environmentCount' => $project->environments->count(),
-            'resourceCount' => LoadDashboard::projectResourceCount($project),
-            'addResourceHref' => $firstEnvironment && $canCreate ? route('project.resource.create', [
-                'project_uuid' => $project->uuid,
-                'environment_uuid' => $firstEnvironment->uuid,
-            ], absolute: false) : null,
-            'settingsHref' => Gate::allows('update', $project) ? route('project.edit', ['project_uuid' => $project->uuid], absolute: false) : null,
+            'key' => $item->key,
+            'badgeType' => $item->badgeType,
+            'badgeLabel' => $item->badgeLabel,
+            'title' => $item->title,
+            'subtitle' => filled($item->subtitle) ? $item->subtitle : null,
+            'url' => self::relative($item->url),
+            'actionLabel' => $item->actionLabel ?? 'Open',
+            'icon' => $item->icon,
+            'resource' => $resource === null ? null : [
+                'logo' => resource_logo($resource),
+                'icon' => match (true) {
+                    $resource instanceof Application => 'browser-code',
+                    $resource instanceof Service => 'layers',
+                    default => 'database',
+                },
+            ],
         ];
+    }
+
+    private static function relative(?string $url): ?string
+    {
+        if ($url === null || $url === '') {
+            return null;
+        }
+        $path = parse_url($url, PHP_URL_PATH) ?: '/';
+        $query = parse_url($url, PHP_URL_QUERY);
+        $fragment = parse_url($url, PHP_URL_FRAGMENT);
+
+        return $path.($query ? '?'.$query : '').($fragment ? '#'.$fragment : '');
     }
 
     /**
      * The UUIDs of the first ITEM_LIMIT items for each sort, sorted on the server like Livewire (natural, case-insensitive).
      *
      * @param  list<string>  $sorts
-     * @param  callable(string): Collection<int, Project|Server>  $sort
+     * @param  callable(string): Collection<int, Server>  $sort
      * @return array<string, list<string>>
      */
     private function orders(array $sorts, callable $sort): array

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Web\Resource\Sections;
 
 use App\Actions\Shared\CloneResource;
 use App\Actions\Shared\CloneVolumeDataWithSourceStopped;
+use App\Actions\Shared\ExportResourceConfig;
 use App\Actions\Shared\MigrateResourceToDestination;
 use App\Actions\Shared\MoveResourceToEnvironment;
 use App\Actions\Shared\ResourceOperationTargets;
@@ -45,7 +46,13 @@ class ResourceOperationsSection extends Controller implements ResourceSection, S
         $canUpdate = Gate::allows('update', $resource);
         $type = str($request->route()->getName())->after('project.')->before('.')->value();
         $parameters = $request->route()->parameters();
-        $props = ['canUpdate' => $canUpdate];
+        $props = [
+            'canUpdate' => $canUpdate,
+            // ResourceOperations::render() $isTeamAdmin: the "Export as coolify.json" section.
+            'exportUrl' => ExportResourceConfig::allows($request->user(), $resource)
+                ? route("project.{$type}.resource-operations.export", $parameters, absolute: false)
+                : null,
+        ];
         if (! $canUpdate) {
             return $props;
         }
@@ -102,6 +109,18 @@ class ResourceOperationsSection extends Controller implements ResourceSection, S
         Route::post('/resource-operations/clone', [self::class, 'clone'])->name("project.{$type}.resource-operations.clone");
         Route::post('/resource-operations/migrate', [self::class, 'migrate'])->name("project.{$type}.resource-operations.migrate");
         Route::post('/resource-operations/move', [self::class, 'move'])->name("project.{$type}.resource-operations.move");
+        Route::post('/resource-operations/export', [self::class, 'export'])->name("project.{$type}.resource-operations.export");
+    }
+
+    /**
+     * Livewire ResourceOperations::downloadExport(): the coolify.json file of the resource, for team admins.
+     */
+    public function export(Request $request): JsonResponse
+    {
+        $resource = ConfigurationResource::fromRequest($request)->resource;
+        $this->authorize('view', $resource);
+
+        return response()->json(['file' => ExportResourceConfig::run($request->user(), $resource)]);
     }
 
     /**

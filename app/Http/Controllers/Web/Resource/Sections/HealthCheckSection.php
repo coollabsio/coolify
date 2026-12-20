@@ -37,6 +37,8 @@ class HealthCheckSection extends Controller implements ResourceSection, SectionR
 
         return [
             'canUpdate' => $canUpdate,
+            // health-checks.blade.php: an image of a Docker Image application, otherwise a Dockerfile, has the HEALTHCHECK.
+            'healthcheckSource' => data_get($resource, 'build_pack') === 'dockerimage' ? 'image' : 'Dockerfile',
             'form' => SaveResourceHealthCheck::fields($resource, ManagedResources::canUpdateIgnoringFile($request->user(), $resource)),
             'urls' => [
                 'save' => route('project.application.healthcheck.save', $parameters, absolute: false),

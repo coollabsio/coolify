@@ -7,6 +7,8 @@ export type ScheduleRow = {
     uuid: string;
     kind: 'storage' | 'database';
     name: string;
+    /** A database that is no longer in the Compose file (its backups are disabled). */
+    removedFromCompose?: boolean;
     type: string;
     frequency: string;
     enabled: boolean;

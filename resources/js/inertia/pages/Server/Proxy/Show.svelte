@@ -4,6 +4,8 @@
         generateExactLabels: boolean;
         redirectEnabled: boolean;
         redirectUrl: string | null;
+        /** Server::unknownHostStatus(): 404 or 503 (saved on its own, not by the form). */
+        unknownHostStatus: number;
         certificateResolver: string | null;
         customErrorPage: string | null;
     };
@@ -16,6 +18,13 @@
         newerTraefikBranchAvailable: string | null;
         latestNewerTraefikVersion: string | null;
         outdatedCaddyImage: string | null;
+        /** ServerProxyController::warnings(): the Traefik version that adds X25519MLKEM768, in the patch callout. */
+        patchPostQuantumVersion: string | null;
+        /** ... or in the minor version callout. */
+        minorPostQuantumVersion: string | null;
+        /** The Caddy image when the proxy cannot use X25519MLKEM768 (Server::proxySupportsPostQuantumTls() === false). */
+        caddyPostQuantumImage: string | null;
+        caddyImageBelowCurrent: boolean;
     };
 </script>
 
@@ -26,8 +35,10 @@
     import { router } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
     import { postAction, succeeded } from '@/components/server-proxy/action';
+    import ConfigurationHistory, { type ProxyHistory } from '@/components/server-proxy/ConfigurationHistory.svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import type { ServerLayoutData } from '@/components/server/types';
+    import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Empty from '@/components/ui/Empty.svelte';
@@ -58,17 +69,21 @@
         recommendedCaddyImage: string;
         /** Server::$detected_traefik_version is set. */
         hasDetectedVersion: boolean;
+        /** Server::proxyRequestsP384Certificates(): false shows the "Request P-384 certificates" callout. */
+        requestsP384: boolean | null;
+        certificatesUrl: string;
     };
 
-    let { serverLayout, isFunctional, canUpdate, proxy, form: serverForm, errorPageMaxKb, serverName, urls }: {
+    let { serverLayout, isFunctional, canUpdate, proxy, history, form: serverForm, errorPageMaxKb, serverName, urls }: {
         serverLayout: ServerLayoutData;
         isFunctional: boolean;
         canUpdate: boolean;
         proxy: Proxy;
+        history: ProxyHistory;
         form: ProxyForm;
         errorPageMaxKb: number;
         serverName: string;
-        urls: Record<'select' | 'switch' | 'settings' | 'redirect' | 'resetErrorPage' | 'save' | 'configuration' | 'resetConfiguration', string>;
+        urls: Record<'select' | 'switch' | 'settings' | 'redirect' | 'unknownHostStatus' | 'resetErrorPage' | 'save' | 'configuration' | 'resetConfiguration', string>;
     } = $props();
 
     // svelte-ignore state_referenced_locally
@@ -94,6 +109,8 @@
     const hasConfigurationFile = $derived(proxy.isTraefik || proxy.isCaddy);
     const isDirty = (field: keyof ProxyForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
     const formDirty = $derived((Object.keys(form) as (keyof ProxyForm)[]).some(isDirty) || proxySettings !== savedProxySettings);
+    // The history renders after the file loads, like @if ($proxySettings && $this->configurationVersions->isNotEmpty()).
+    const showHistory = $derived(Boolean(proxySettings) && history.versions.length > 0);
 
     // Livewire: ProxyStatusChangedUI => $refresh.
     onTeamEvent('ProxyStatusChangedUI', ['proxy']);
@@ -149,6 +166,13 @@
         snapshot = { ...snapshot, redirectEnabled: sent };
     }
 
+    /** onChange="instantSaveUnknownHostStatus". */
+    async function instantSaveUnknownHostStatus(): Promise<void> {
+        const sent = form.unknownHostStatus;
+        await postAction(urls.unknownHostStatus, { unknownHostStatus: sent });
+        snapshot = { ...snapshot, unknownHostStatus: sent };
+    }
+
     async function resetCustomErrorPage(): Promise<void> {
         const answer = await postAction(urls.resetErrorPage);
         if (succeeded(answer)) {
@@ -173,7 +197,7 @@
             // Livewire recomputes the version callouts on each render.
             loadedWarnings = answer?.warnings ?? loadedWarnings;
             // dispatch('refreshServerShow'): the navbar shows the changed configuration.
-            router.reload({ only: ['proxy', 'serverLayout'] });
+            router.reload({ only: ['proxy', 'serverLayout', 'history'] });
         }
     }
 
@@ -185,9 +209,17 @@
             proxySettings = answer.configuration;
             savedProxySettings = answer.configuration;
             loadedWarnings = answer.warnings ?? null;
-            router.reload({ only: ['proxy', 'serverLayout'] });
+            router.reload({ only: ['proxy', 'serverLayout', 'history'] });
         }
         return true;
+    }
+
+    /** Livewire restoreConfigurationVersion(): the restored version becomes the saved file. */
+    function restored(configuration: string, next: ProxyWarnings): void {
+        proxySettings = configuration;
+        savedProxySettings = configuration;
+        loadedWarnings = next;
+        router.reload({ only: ['proxy', 'serverLayout', 'history'] });
     }
 
     /** selectProxy() and changeProxy() end with reloadWindow. */
@@ -205,6 +237,15 @@
         { value: 'CADDY', title: 'Caddy', description: 'Use the Coolify Caddy integration.' },
     ];
 </script>
+
+<!-- components/server/post-quantum-upgrade-note.blade.php -->
+{#snippet postQuantumNote(version: string)}
+    <p class="mt-2 border-t border-current/15 pt-2">
+        <span class="font-semibold">Post quantum ready:</span> {version} adds the key exchange
+        <span class="font-mono">X25519MLKEM768</span>, so HTTPS traffic recorded today cannot be decrypted later with a
+        quantum computer.
+    </p>
+{/snippet}
 
 {#snippet proxyChoice()}
     <SettingsSection title="Proxy configuration" helper="Choose the reverse proxy implementation for this server.">
@@ -295,7 +336,7 @@
                             <SettingsSection id="server-proxy-routing-section" title="Routing behavior"
                                 helper="Control generated labels and requests that do not match a running resource.">
                                 <div class="grid gap-4 lg:grid-cols-2">
-                                    <Listbox id="generateExactLabels" label="Generated labels"
+                                    <Listbox id="generateExactLabels" label="Generated labels" disabled={!canUpdate}
                                         options={booleanOptions('Labels for all supported proxies', 'Labels for the active proxy only')}
                                         bind:value={() => String(form.generateExactLabels), (value) => (form.generateExactLabels = value === 'true')}
                                         onchange={instantSave}>
@@ -303,14 +344,14 @@
                                             <ul class="list-disc space-y-1 pl-4"><li><span class="font-semibold">All supported proxies:</span> Traefik and Caddy labels are both generated, so switching the proxy keeps routing working.</li><li><span class="font-semibold">Active proxy only:</span> generates fewer labels, but all resources must be redeployed to become accessible again after each proxy switch.</li></ul>
                                         {/snippet}
                                     </Listbox>
-                                    <Listbox id="redirectEnabled" label="Unknown requests"
-                                        helper="Control the 503 response for unknown hosts and stopped services. Custom request handling shows an error page or redirects to a URL."
-                                        options={booleanOptions('Return the default 503 response', 'Use custom request handling')}
+                                    <Listbox id="redirectEnabled" label="Unknown requests" disabled={!canUpdate}
+                                        helper="Custom request handling shows an error page or redirects to a URL. The default proxy response is 404 for all requests."
+                                        options={booleanOptions('Return the default proxy response', 'Use custom request handling')}
                                         bind:value={() => String(form.redirectEnabled), (value) => (form.redirectEnabled = value === 'true')}
                                         onchange={instantSaveRedirect} />
                                     {#if form.redirectEnabled}
                                         <Input id="redirectUrl" label="Redirect URL" placeholder="https://app.coolify.io" disabled={!canUpdate}
-                                            helper="Leave empty to return a 503 response instead of redirecting."
+                                            helper="Leave empty to show the error page instead of redirecting."
                                             bind:value={form.redirectUrl} dirty={isDirty('redirectUrl')} />
                                     {/if}
                                     {#if proxy.isTraefik}
@@ -319,11 +360,31 @@
                                             bind:value={form.certificateResolver} dirty={isDirty('certificateResolver')} />
                                     {/if}
                                 </div>
+                                {#if form.redirectEnabled}
+                                    <div class="mt-4 grid items-start gap-4 lg:grid-cols-2">
+                                        <Listbox id="unknownHostStatus" label="Status for unknown hosts" disabled={!canUpdate}
+                                            helper="The status for domains that no resource on this server uses, when the Redirect URL is empty. With 404, search engines remove the URLs of deleted resources. The domains of resources on this server always get 503 while the resource is stopped, deploying or unhealthy, so they keep their search ranking."
+                                            options={[
+                                                { value: '404', label: '404 Not Found (recommended)' },
+                                                { value: '503', label: '503 Service Unavailable' },
+                                            ]}
+                                            bind:value={() => String(form.unknownHostStatus), (value) => (form.unknownHostStatus = Number(value))}
+                                            onchange={instantSaveUnknownHostStatus} />
+                                        {#if !form.redirectUrl && form.unknownHostStatus === 503}
+                                            <Callout type="info" title="New: 404 for unknown hosts">
+                                                Set <span class="font-semibold">Status for unknown hosts</span> to 404 so that
+                                                search engines remove the domains of deleted resources. The domains of resources on
+                                                this server keep the 503 response while the resource is stopped, deploying or
+                                                unhealthy.
+                                            </Callout>
+                                        {/if}
+                                    </div>
+                                {/if}
                                 {#if form.redirectEnabled && !proxy.isSwarm}
                                     <div class="mt-4 flex flex-col gap-2">
                                         <Textarea id="customErrorPage" rows={10} monospace label="Custom error page (HTML)" disabled={!canUpdate}
                                             placeholder="Leave empty to use the Coolify default error page."
-                                            helper="One self-contained HTML file (max {errorPageMaxKb} KB) with inline CSS and images. Visitors see it with a 503 status for unknown domains and for stopped, deploying or unhealthy resources. A Redirect URL takes priority over this page."
+                                            helper="One self-contained HTML file (max {errorPageMaxKb} KB) with inline CSS and images. Visitors see it for unknown domains with the status above, and with a 503 status for stopped, deploying or unhealthy resources. A Redirect URL takes priority over this page."
                                             bind:value={form.customErrorPage} dirty={isDirty('customErrorPage')} />
                                         {#if canUpdate}
                                             <div class="flex gap-2">
@@ -348,6 +409,22 @@
                                         {/if}
                                     {/snippet}
 
+                                    {#if proxy.requestsP384 === false}
+                                        <Callout type="warning" title="Request P-384 certificates">
+                                            Coolify now requests P-384 certificates, the recommended interim until post quantum
+                                            certificates arrive. Reset the configuration, or add
+                                            {#if proxy.isTraefik}
+                                                <span class="font-mono whitespace-nowrap">--certificatesresolvers.letsencrypt.acme.keytype=EC384</span>
+                                                to the command. Then restart the proxy, and renew the existing certificates on the
+                                                <AppLink class="font-medium underline" href={proxy.certificatesUrl}>TLS Certificates</AppLink>
+                                                page.
+                                            {:else}
+                                                the label <span class="font-mono whitespace-nowrap">caddy.key_type=p384</span>. Then restart
+                                                the proxy. Caddy replaces each certificate at its next renewal.
+                                            {/if}
+                                        </Callout>
+                                    {/if}
+
                                     {#if proxy.isTraefik}
                                         {#if warnings.traefikVersionForWarning === 'latest'}
                                             <Callout type="warning" title="Unpinned Traefik version">
@@ -364,6 +441,9 @@
                                                 to production servers.
                                                 <a class="font-medium underline" href="https://coolify.io/docs/core/networking/proxy/traefik/update"
                                                     target="_blank">Learn how to update Traefik.</a>
+                                                {#if warnings.patchPostQuantumVersion}
+                                                    {@render postQuantumNote(warnings.patchPostQuantumVersion)}
+                                                {/if}
                                             </Callout>
                                         {/if}
                                         {#if warnings.newerTraefikBranchAvailable}
@@ -373,12 +453,21 @@
                                                 changes before upgrading.
                                                 <a class="font-medium underline" href="https://coolify.io/docs/core/networking/proxy/traefik/update"
                                                     target="_blank">Learn how to update Traefik.</a>
+                                                {#if warnings.minorPostQuantumVersion}
+                                                    {@render postQuantumNote(warnings.minorPostQuantumVersion)}
+                                                {/if}
                                             </Callout>
                                         {/if}
-                                    {:else if warnings.outdatedCaddyImage}
+                                    {:else if warnings.caddyPostQuantumImage}
+                                        <!-- components/server/caddy-image-outdated-callout.blade.php with the post quantum slot. -->
                                         <Callout type="warning" title="Caddy proxy image is outdated">
-                                            The proxy configuration uses <span class="font-mono">{warnings.outdatedCaddyImage}</span>. Per-resource traffic analytics and
-                                            current Caddy features need version 2.9 or newer. To fix this, change the image in the proxy configuration to
+                                            The proxy configuration uses <span class="font-mono">{warnings.caddyPostQuantumImage}</span>.
+                                            {#if warnings.caddyImageBelowCurrent}
+                                                Per-resource traffic analytics and current Caddy features need version 2.9 or newer.
+                                            {/if}
+                                            The post quantum key exchange <span class="font-mono">X25519MLKEM768</span> needs version 2.10
+                                            or newer.
+                                            To fix this, change the image in the proxy configuration to
                                             <span class="font-mono">{proxy.recommendedCaddyImage}</span>, then restart the proxy.
                                         </Callout>
                                     {/if}
@@ -408,6 +497,10 @@
                                         </div>
                                     {/if}
                                 </SettingsSection>
+
+                                {#if showHistory}
+                                    <ConfigurationHistory {history} onrestored={restored} />
+                                {/if}
                             {/if}
                         </fieldset>
                     </form>

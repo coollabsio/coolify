@@ -454,6 +454,34 @@
         })();
     </script>
 @endunless
+@unless ($inertia)
+    <script data-navigate-once>
+        // The handlers of x-resource-logo (components/resource-logo.blade.php). They are here and not in app.js,
+        // because a module script runs after the page is parsed, and a logo can fail to load before that.
+        /** A resource favicon loaded: show it in place of the logo. */
+        window.resourceLogoLoaded = function resourceLogoLoaded(img) {
+          img.closest('[data-resource-logo]')?.querySelector('[data-resource-logo-image]')?.setAttribute('hidden', '');
+          img.removeAttribute('hidden');
+        };
+        
+        /** A resource logo failed to load: drop a favicon, try the fallback URL of a logo, then show the resource type icon instead. */
+        window.resourceLogoError = function resourceLogoError(img) {
+          if (img.hasAttribute('data-resource-logo-favicon')) {
+            img.remove();
+            return;
+          }
+          if (img.dataset.fallback && img.src !== img.dataset.fallback) {
+            img.src = img.dataset.fallback;
+            return;
+          }
+          const wrapper = img.closest('[data-resource-logo]');
+          wrapper?.querySelector('[data-resource-logo-image]')?.setAttribute('hidden', '');
+          if (!wrapper?.querySelector('[data-resource-logo-favicon]:not([hidden])')) {
+            wrapper?.querySelector('[data-resource-logo-icon]')?.removeAttribute('hidden');
+          }
+        };
+    </script>
+@endunless
     @vite([...($inertia ? [] : ['resources/js/app.js']), 'resources/css/app.css'])
     @yield('head')
     <script>
@@ -481,9 +509,9 @@
         <script type="text/javascript" src="{{ URL::asset('js/pusher.js') }}"></script>
         <script type="text/javascript" src="{{ URL::asset('js/apexcharts.js') }}"></script>
         <script type="text/javascript" src="{{ URL::asset('js/purify.min.js') }}"></script>
-        {{-- The saved stars of the resource sidebar menus (resources/js/starred-menu.js). --}}
-        <script type="application/json" id="starred-menu-items">@json((object) (auth()->user()->starred_menu_items ?? []))</script>
 @endif
+        {{-- The saved stars of the resource sidebar menus (resources/js/starred-menu.js; Svelte: lib/starredMenu.svelte.ts). --}}
+        <script type="application/json" id="starred-menu-items">@json((object) (auth()->user()->starred_menu_items ?? []))</script>
     @endauth
     </head>
 @section('body')

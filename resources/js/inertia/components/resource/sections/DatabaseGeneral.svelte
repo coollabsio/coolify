@@ -1,5 +1,5 @@
 <script lang="ts">
-    // livewire/project/database/{postgresql,mysql,mariadb,mongodb,redis,keydb,dragonfly,clickhouse,sqlite}/general.blade.php
+    // livewire/project/database/{postgresql,mysql,mariadb,mongodb,redis,keydb,dragonfly,clickhouse,influxdb,sqlite}/general.blade.php
     // (Sections\DatabaseGeneralSection): the General page of a standalone database. Like Livewire, the public access
     // and the log drain switches save the whole form.
     import { page, router } from '@inertiajs/svelte';
@@ -19,7 +19,7 @@
     import ProcessDialog from '@/components/ui/ProcessDialog.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import SettingsSubsection from '@/components/ui/SettingsSubsection.svelte';
-    import StatusBadge from '@/components/ui/StatusBadge.svelte';
+    import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
     import TableLoading from '@/components/ui/table/Loading.svelte';
     import Textarea from '@/components/ui/Textarea.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
@@ -27,8 +27,11 @@
     import { toast } from '@/lib/toast';
     import { sectionRequest, type SectionResource } from '../section';
 
-    type Kind = 'postgresql' | 'mysql' | 'mariadb' | 'mongodb' | 'redis' | 'keydb' | 'dragonfly' | 'clickhouse' | 'sqlite';
+    type Kind = 'postgresql' | 'mysql' | 'mariadb' | 'mongodb' | 'redis' | 'keydb' | 'dragonfly' | 'clickhouse' | 'influxdb' | 'sqlite';
     type Values = Record<string, string | number | boolean | null>;
+
+    import ReadonlyNotice from '@/components/project-config/ReadonlyNotice.svelte';
+    import type { ConfigLink } from '@/components/resource/types';
 
     let { resource, sectionProps }: {
         resource: SectionResource;
@@ -46,7 +49,9 @@
             anonymousDataVolume: string | null;
             sqlite: SqliteConnectData | null;
             details: ResourceDetailsData;
-            proxyLogs: { container: string; timezone: string | null; maxLines: number; urls: Record<'logs' | 'copy' | 'download', string> } | null;
+            proxyLogs: { container: string; timezone: string | null; maxLines: number; canExportRawLogs: boolean; urls: Record<'logs' | 'copy' | 'download', string> } | null;
+            /** ConfigLinkProps::of(): the read-only notice of a resource that coolify.json manages. */
+            configLink?: ConfigLink | null;
             urls: Record<'save' | 'public' | 'logDrain' | 'ssl' | 'regenerateSsl' | 'initScriptAdd' | 'initScriptSave' | 'initScriptDelete' | 'sqliteConnect' | 'sqliteUnlink' | 'keepDataVolume', string>;
         };
     } = $props();
@@ -54,7 +59,7 @@
     const HIDDEN = 'Hidden (only admins can view)';
     const names: Record<Kind, string> = {
         postgresql: 'PostgreSQL', mysql: 'MySQL', mariadb: 'MariaDB', mongodb: 'MongoDB', redis: 'Redis / Valkey',
-        keydb: 'KeyDB', dragonfly: 'Dragonfly', clickhouse: 'ClickHouse', sqlite: 'SQLite',
+        keydb: 'KeyDB', dragonfly: 'Dragonfly', clickhouse: 'ClickHouse', influxdb: 'InfluxDB', sqlite: 'SQLite',
     };
     const imageHelpers: Partial<Record<Kind, string>> = {
         postgresql: 'Use a published PostgreSQL image from Docker Hub.',
@@ -64,11 +69,12 @@
         redis: 'Use a published Redis or Valkey image from Docker Hub, for example valkey/valkey:9-alpine or redis:8.',
         keydb: 'Use a published eqalpha/keydb image from Docker Hub.',
         clickhouse: 'Use a published clickhouse/clickhouse-server image from Docker Hub.',
+        influxdb: 'Use a published InfluxDB 2.x image from Docker Hub, for example influxdb:2.10-alpine. InfluxDB 3 is not supported.',
         sqlite: 'Use a published peakimages/sqlite image from Docker Hub.',
     };
     const ports: Record<Kind, string> = {
         postgresql: '5432', mysql: '3306', mariadb: '3306', mongodb: '27017', redis: '6379', keydb: '6379',
-        dragonfly: '6379', clickhouse: '8123', sqlite: '',
+        dragonfly: '6379', clickhouse: '8123', influxdb: '8086', sqlite: '',
     };
     /** The custom configuration field of the types that have one. */
     const configFields: Partial<Record<Kind, { field: string; helper: string; label: string; textareaHelper?: string | Snippet; placeholder?: string }>> = {
@@ -260,7 +266,7 @@
 
 {#snippet detailsActions()}
     {#if kind === 'sqlite'}
-        <StatusBadge status="Experimental" type="warning" />
+        <ExperimentalBadge />
     {/if}
     <ModalInput title="Resource details" buttonTitle="Details">
         <ResourceDetails details={sectionProps.details} />
@@ -273,7 +279,7 @@
         <ProcessDialog title="Proxy logs" closeWithX size="xl" bind:open={proxyLogsOpen}>
             {#snippet content()}
                 {#if proxyLogsOpen}
-                    <LogViewer container={proxyLogs.container} timezone={proxyLogs.timezone} maxLines={proxyLogs.maxLines} urls={proxyLogs.urls} />
+                    <LogViewer container={proxyLogs.container} timezone={proxyLogs.timezone} maxLines={proxyLogs.maxLines} urls={proxyLogs.urls} canExportRawLogs={proxyLogs.canExportRawLogs} />
                 {/if}
             {/snippet}
             <Button onclick={() => (proxyLogsOpen = true)}>View logs</Button>
@@ -440,6 +446,41 @@
                 {/if}
             </div>
         </SettingsSubsection>
+    {:else if kind === 'influxdb'}
+        <SettingsSubsection id="credentials-section" title="Credentials" helper="InfluxDB creates the user, organization, bucket, and admin token from these values on the first start.">
+            {#if !startedAt}
+                <Callout type="warning" title="Verify the initial credentials">
+                    You can only change these values here before the first start. Later changes must be made inside
+                    InfluxDB. Backups and restores use the admin token and bucket from the first start.
+                </Callout>
+            {/if}
+            <div class="{!startedAt ? 'mt-4 ' : ''}grid gap-4 lg:grid-cols-2">
+                {@render field('influxdbAdminUser', startedAt ? 'Initial username' : 'Username', { readonly: startedAt, required: true })}
+                {#if hidden}
+                    {@render hiddenField('Password')}
+                    {@render hiddenField('Admin token')}
+                {:else}
+                    {@render field('influxdbAdminPassword', startedAt ? 'Initial password' : 'Password', {
+                        type: 'password',
+                        required: true,
+                        readonly: startedAt,
+                        helper: startedAt ? 'You can only change this in InfluxDB.' : null,
+                    })}
+                    {@render field('influxdbAdminToken', startedAt ? 'Initial admin token' : 'Admin token', {
+                        type: 'password',
+                        required: true,
+                        readonly: startedAt,
+                        helper: 'The operator token for the HTTP API. Backups and restores use it.',
+                    })}
+                {/if}
+                {@render field('influxdbOrg', startedAt ? 'Initial organization' : 'Organization', { readonly: startedAt, required: true })}
+                {@render field('influxdbBucket', startedAt ? 'Initial bucket' : 'Bucket', {
+                    readonly: startedAt,
+                    required: true,
+                    helper: 'Scheduled backups and restores use this bucket.',
+                })}
+            </div>
+        </SettingsSubsection>
     {:else if kind === 'sqlite'}
         <SettingsSubsection id="database-files-section" title="Database files" helper="Applications use these databases by mounting the data volume.">
             <div class="grid gap-4 lg:grid-cols-2">
@@ -474,6 +515,7 @@
 
 <div class="application-settings-form{kind === 'postgresql' ? ' flex flex-col gap-6' : ''}">
     <form onsubmit={(event) => { event.preventDefault(); save(); }} class="flex flex-col gap-6">
+        <ReadonlyNotice configLink={sectionProps.configLink} />
         <UnsavedBar {dirty} {saving} onsave={save} />
 
         {#if kind === 'clickhouse' && sectionProps.anonymousDataVolume}

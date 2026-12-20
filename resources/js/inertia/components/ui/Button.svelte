@@ -66,6 +66,10 @@
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     function showTooltip(delay = 0): void {
+        // Only explain why a button is unavailable: an enabled button shows no tooltip.
+        if (!isDisabled) {
+            return;
+        }
         clearTimeout(timer);
         timer = setTimeout(async () => {
             visible = true;

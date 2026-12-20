@@ -22,12 +22,12 @@
     import { router } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
     import ActivityLog from '@/components/server/ActivityLog.svelte';
-    import GithubRunnerExecutions, { type GithubRunnerExecutionRow } from '@/components/server/maintenance/GithubRunnerExecutions.svelte';
+    import GithubRunnerExecutions, { type GithubRunnerExecutionPage } from '@/components/server/maintenance/GithubRunnerExecutions.svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import { requestJson } from '@/components/server/api';
     import type { ServerLayoutData } from '@/components/server/types';
     import AppLink from '@/components/ui/AppLink.svelte';
-    import BetaBadge from '@/components/ui/BetaBadge.svelte';
+    import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Empty from '@/components/ui/Empty.svelte';
@@ -56,7 +56,7 @@
         form: GithubRunnerForm;
         runnerImagePlaceholder: string;
         sysboxVersion: string;
-        executions: GithubRunnerExecutionRow[];
+        executions: GithubRunnerExecutionPage | null;
         urls: { general: string; save: string; toggle: string; executions: string; cancel: string; sysbox: string; sysboxInstall: string };
         errors?: Partial<Record<keyof GithubRunnerForm, string>>;
     } = $props();
@@ -148,7 +148,7 @@
             <SettingsSection id="github-runners-section" title="GitHub Actions runners"
                 helper="Each workflow job runs in a new container that is deleted after the job.">
                 {#snippet actions()}
-                    <BetaBadge />
+                    <ExperimentalBadge />
                     <AppLink class="button" href={urls.general}>
                         General settings
                         <ExternalLink />
@@ -167,7 +167,7 @@
             <SettingsSection id="github-runners-section" title="GitHub Actions runners"
                 helper="Each workflow job runs in a new container that is deleted after the job.">
                 {#snippet actions()}
-                    <BetaBadge />
+                    <ExperimentalBadge />
                 {/snippet}
                 <Empty size="sm" title="Runners are disabled" description="Enable runners to take GitHub Actions workflow jobs on this server."
                     iconName="play-circle">
@@ -196,7 +196,7 @@
                 <SettingsSection id="github-runners-section" title="GitHub Actions runners"
                     helper="Each workflow job runs in a new container that is deleted after the job. Use runs-on: [self-hosted, <your label>] in the workflow.">
                     {#snippet actions()}
-                        <BetaBadge />
+                        <ExperimentalBadge />
                         {#if canUpdate}
                             <Button onclick={toggleEnabled} loading={toggling}>
                                 Disable runners
@@ -356,9 +356,9 @@
             {/if}
         {/if}
 
-        {#if canBuild && enabled}
-            <SettingsSection id="github-runners-executions-section" title="Recent runners"
-                helper="Queued jobs, active runners, and their results. The list updates every 10 seconds." flush>
+        {#if canBuild && enabled && executions}
+            <SettingsSection id="github-runners-executions-section" title="Runner history"
+                helper="Queued jobs, active runners, and their results. The first page updates every 10 seconds." flush>
                 <GithubRunnerExecutions {executions} {canUpdate} urls={{ executions: urls.executions, cancel: urls.cancel }} />
             </SettingsSection>
         {/if}

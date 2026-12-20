@@ -6,6 +6,7 @@ use App\Enums\SecurityStatusType;
 use App\Http\Controllers\Controller;
 use App\Models\Application;
 use App\Models\Service;
+use App\Services\Dashboard\DashboardTabs;
 use App\Services\ImageScan\FleetListing;
 use App\Services\ImageScan\TeamVulnerabilities;
 use Illuminate\Http\JsonResponse;
@@ -15,7 +16,7 @@ use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * The Svelte (Inertia) version of the team Security page (Livewire\ImageScan\FleetVulnerabilities): the resources of
+ * The Svelte (Inertia) version of the Vulnerabilities tab of the dashboard (Livewire\ImageScan\FleetVulnerabilities): the resources of
  * the session team that the user can see (TeamVulnerabilities applies the access grants), with their stored security
  * status. Like the Livewire component, it reads only and has no route parameter; the list state (search, filters,
  * page) is in the query, like the #[Url] properties of the component.
@@ -25,7 +26,8 @@ class FleetVulnerabilitiesController extends Controller
     public function show(Request $request): Response
     {
         return Inertia::render('Fleet/Vulnerabilities', [
-            'title' => 'Security | Coolify',
+            'title' => 'Vulnerabilities | Coolify',
+            'dashboardTabs' => DashboardTabs::for($request->user(), currentTeam()),
             'fleet' => $this->state($request),
             'teamId' => currentTeam()->id,
             'urls' => [
@@ -104,7 +106,7 @@ class FleetVulnerabilitiesController extends Controller
             'serversNotScanning' => $data['serversNotScanning'],
             'serverOptions' => self::options($data['serverOptions']),
             'projectOptions' => self::options($data['projectOptions']),
-            'statusOptions' => self::options(array_map(fn (array $option): string => $option['label'].' ('.number_format($option['count']).')', $data['statusOptions'])),
+            'statusOptions' => collect($data['statusOptions'])->map(fn (array $option, string $value): array => ['value' => $value, 'label' => $option['label'], 'count' => $option['count']])->values()->all(),
             'hasFilters' => $data['hasFilters'],
             'hasResources' => $data['hasResources'],
             'pagination' => [

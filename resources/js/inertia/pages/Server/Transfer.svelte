@@ -34,6 +34,7 @@
     import Input from '@/components/ui/Input.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
+    import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
 
     type TransferForm = { targetUrl: string; managerUrl: string; thisInstanceUrl: string };
@@ -147,6 +148,7 @@
             <SettingsSection id="server-transfer-section" title="Transfer server"
                 helper="Move this server’s control-plane config to another Coolify instance (same physical host).">
                 {#snippet actions()}
+                    <ExperimentalBadge />
                     <StatusBadge label={badge.label} type={badge.type} tooltip={transferState?.exportId ? `Export ID: ${transferState.exportId}` : null} />
                 {/snippet}
 

@@ -28,7 +28,10 @@
     import ProcessDialog from '@/components/ui/ProcessDialog.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import SplitAction from '@/components/ui/SplitAction.svelte';
-    import BetaBadge from '@/components/ui/BetaBadge.svelte';
+    import StarredMenuGroup from '@/components/starred-menu/StarredMenuGroup.svelte';
+    import StarredMenuToggle from '@/components/starred-menu/StarredMenuToggle.svelte';
+    import AttentionMark from '@/components/ui/AttentionMark.svelte';
+    import ExperimentalIcon from '@/components/ui/ExperimentalIcon.svelte';
     import { clickOutside, visit } from '@/lib/shell.svelte';
     import { toast } from '@/lib/toast';
     import { alpineFade } from '@/lib/transitions';
@@ -58,7 +61,10 @@
     const status = $derived(liveStatus ?? layout.status);
     const live = $derived({ ...layout, status });
     const proxyCanBeStopped = $derived(['running', 'starting', 'restarting'].includes(status.proxyStatus));
-    const proxyNeedsWarning = $derived(status.proxyConfigurationPending || status.traefikOutdated || (status.proxySet && status.proxyStatus !== 'running'));
+    const proxyNeedsWarning = $derived(status.proxyConfigurationPending || status.traefikOutdated || (status.proxySet && status.proxyStatus !== 'running') || status.proxyCertificatesNeedReset);
+    // components/starred-menu: a disabled page cannot be opened, so it is not starrable.
+    const starrable = $derived(layout.menu.flatMap((group) => group.items).filter((item) => !item.disabled)
+        .map((item) => ({ key: item.route, label: item.label, icon: item.icon, href: item.href, active: activeMenu === item.key, navigate: item.navigate })));
     const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
     const filteredServers = $derived(layout.switcher.filter((item) => item.name.toLowerCase().includes(switcherSearch.toLowerCase())));
     const showDesktopActions = $derived(layout.showProxyActions && status.proxySet && (layout.canManageProxy || status.traefikDashboardUrl !== null));
@@ -317,6 +323,7 @@
 
 {#snippet menu(placement: string)}
     <nav aria-label="Server configuration sections" class="grid grid-cols-1 gap-0.5" data-placement={placement}>
+        <StarredMenuGroup menu="server" items={starrable} />
         {#each layout.menu as group, groupIndex (group.group)}
             {#if groupIndex > 0}
                 <div class="my-2 border-t border-neutral-200 dark:border-white/[0.06]" aria-hidden="true"></div>
@@ -328,23 +335,26 @@
                         <span class="menu-item-label">{item.label}</span>
                     </span>
                 {:else}
-                    <a href={item.href} use:visit={item.navigate} class={['menu-item', activeMenu === item.key && 'menu-item-active']}>
-                        <Reicon name={item.icon} class="menu-item-icon" />
-                        <span class="menu-item-label">{item.label}</span>
-                        {#if item.tracks === 'proxy'}
-                            {#if proxyNeedsWarning}
-                                <Reicon name="alert-triangle" class="ml-auto size-3.5 shrink-0 text-orange-500 dark:text-warning" />
+                    <div class="starred-menu-row">
+                        <a href={item.href} use:visit={item.navigate} class={['menu-item', activeMenu === item.key && 'menu-item-active']}>
+                            <Reicon name={item.icon} class="menu-item-icon" />
+                            <span class="menu-item-label">{item.label}</span>
+                            {#if item.tracks === 'proxy'}
+                                {#if proxyNeedsWarning}
+                                    <AttentionMark label="Proxy needs attention" />
+                                {/if}
+                            {:else if item.tracks === 'sentinel'}
+                                {#if sentinelOutOfSync}
+                                    <AttentionMark label="Sentinel is out of sync" />
+                                {/if}
+                            {:else if item.warning}
+                                <AttentionMark label={item.warning} />
+                            {:else if item.experimental}
+                                <ExperimentalIcon class="ml-auto shrink-0" />
                             {/if}
-                        {:else if item.tracks === 'sentinel'}
-                            {#if sentinelOutOfSync}
-                                <Reicon name="alert-triangle" class="ml-auto size-3.5 shrink-0 text-orange-500 dark:text-warning" />
-                            {/if}
-                        {:else if item.warning}
-                            <Reicon name="alert-triangle" class="ml-auto size-3.5 shrink-0 text-orange-500 dark:text-warning" />
-                        {:else if item.beta}
-                            <BetaBadge class="ml-auto shrink-0" />
-                        {/if}
-                    </a>
+                        </a>
+                        <StarredMenuToggle menu="server" page={item.route} label={item.label} />
+                    </div>
                     {#if activeMenu === item.key && item.children.length}
                         <div class="col-span-full grid grid-cols-1 gap-0.5 border-l border-neutral-200 pl-2 dark:border-white/[0.08]">
                             {#each item.children as child (child.key)}

@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Web\Resource;
 
+use App\Enums\ApplicationRecommendation;
 use App\Models\Application;
 use App\Models\Service;
 use App\Services\ImageScan\SecurityStatus;
+use App\Services\TemplateUpdateChecker;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
@@ -37,6 +39,14 @@ final class ResourceLayout
             'canUpdate' => Gate::allows('update', $resource),
             'canStop' => $resource instanceof Service ? Gate::allows('stop', $resource) : Gate::allows('deploy', $resource),
             'live' => ResourceLive::props($resolved, $request),
+            // components/project-config/hud-chip.blade.php of the headings: the resource is managed by coolify.json.
+            'configLink' => ConfigLinkProps::of($resource),
+            // livewire:project.service.template-update-banner of service/configuration.blade.php (not on the Template page).
+            'templateUpdate' => $resource instanceof Service && $routeName !== 'project.service.template' && TemplateUpdateChecker::showBadge($resource) ? [
+                'label' => str($resource->service_type)->headline()->value(),
+                'href' => route('project.service.template', $parameters, absolute: false),
+                'dismiss' => route('project.service.template.dismiss', $parameters, absolute: false),
+            ] : null,
             // The confirmation texts of the headings (lang/en.json).
             'texts' => [
                 'dockerCleanup' => __('resource.docker_cleanup'),
@@ -147,7 +157,10 @@ final class ResourceLayout
             'service' => self::serviceMenu($resource, $routeName, $canAccessTerminal, $security),
         };
 
-        $items = collect($items)->filter(fn (array $item): bool => $item['visible'] ?? true)->keyBy('label');
+        // configuration-sidebar.blade.php: an archive site hides the pages that do not apply to it.
+        $items = collect($items)
+            ->filter(fn (array $item): bool => ($item['visible'] ?? true) && (! $resource instanceof Application || $resource->hasConfigurationPage($item['route'])))
+            ->keyBy('label');
 
         return collect($groups)
             ->map(fn (array $labels, string $group): array => [
@@ -162,9 +175,10 @@ final class ResourceLayout
                         'icon' => $item['icon'],
                         'active' => $item['active'] ?? $routeName === $item['route'],
                         'navigate' => $item['navigate'] ?? true,
-                        'beta' => $item['label'] === 'Files',
+                        'experimental' => $item['label'] === 'Files',
                         'security' => $item['security'] ?? null,
                         'badge' => $item['badge'] ?? null,
+                        'attention' => $item['attention'] ?? null,
                         'sections' => array_values($pageSections[$item['route']] ?? []),
                     ])
                     ->values()
@@ -184,7 +198,7 @@ final class ResourceLayout
     {
         $isSwarm = (bool) $application->destination?->server?->isSwarm();
         $items = [
-            ['label' => 'General', 'route' => 'project.application.configuration', 'icon' => 'settings'],
+            ['label' => 'General', 'route' => 'project.application.configuration', 'icon' => 'settings', 'attention' => self::recommendationsAttention($application)],
             ['label' => 'Domains', 'route' => 'project.application.domains', 'icon' => 'globe'],
             ['label' => 'Advanced', 'route' => 'project.application.advanced', 'icon' => 'grid'],
             ['label' => 'Swarm', 'route' => 'project.application.swarm', 'icon' => 'destinations', 'visible' => $isSwarm],
@@ -196,7 +210,7 @@ final class ResourceLayout
             ['label' => 'Deployment Logs', 'route' => 'project.application.deployment.index', 'icon' => 'time-back', 'active' => str_starts_with($routeName, 'project.application.deployment'), 'badge' => 'deployment'],
             ['label' => 'Runtime Logs', 'route' => 'project.application.logs', 'icon' => 'unordered-list'],
             ['label' => 'Git Source', 'route' => 'project.application.source', 'icon' => 'sources', 'visible' => $application->git_based()],
-            ['label' => 'Servers', 'route' => 'project.application.servers', 'icon' => 'servers', 'badge' => 'servers'],
+            ['label' => 'Scaling', 'route' => 'project.application.scaling', 'icon' => 'servers', 'badge' => 'servers'],
             ['label' => 'Scheduled Tasks', 'route' => 'project.application.scheduled-tasks.show', 'icon' => 'calendar', 'active' => str_starts_with($routeName, 'project.application.scheduled-tasks')],
             ['label' => 'Webhooks', 'route' => 'project.application.webhooks', 'icon' => 'webhook'],
             ['label' => 'Preview Deployments', 'route' => 'project.application.preview-deployments', 'icon' => 'eye', 'visible' => $application->git_based() || $application->build_pack === 'dockerimage'],
@@ -214,7 +228,7 @@ final class ResourceLayout
         $groups = [
             'Settings' => ['General', 'Domains', 'Environment Variables', 'Persistent Storage', 'Advanced', 'Swarm', 'Healthcheck'],
             'Observe & troubleshoot' => ['Runtime Logs', 'Deployment Logs', 'Terminal', 'Files', 'Metrics', 'Analytics', 'Security'],
-            'Deploy' => ['Git Source', 'Servers', 'Preview Deployments'],
+            'Deploy' => ['Git Source', 'Scaling', 'Preview Deployments'],
             'Automation' => ['Scheduled Tasks', 'Webhooks', 'Backups'],
             'Operations' => ['Resource Operations', 'Maintenance Mode', 'Resource Limits', 'Rollback', 'Tags'],
             'Danger Zone' => ['Danger Zone'],
@@ -222,6 +236,8 @@ final class ResourceLayout
         $isComposeApp = $application->build_pack === 'dockercompose';
         $pageSections = [
             'project.application.configuration' => array_values(array_filter([
+                ApplicationRecommendation::openFor($application)->isNotEmpty() || ApplicationRecommendation::dismissedFor($application)->isNotEmpty()
+                    ? ['id' => 'recommendations-section', 'label' => 'Recommendations'] : null,
                 ['id' => 'application-details-section', 'label' => 'Application details'],
                 ['id' => 'access-section', 'label' => 'Access'],
                 ['id' => 'build-pipeline-section', 'label' => 'Build & deploy'],
@@ -248,6 +264,16 @@ final class ResourceLayout
         ];
 
         return [$items, $groups, $pageSections];
+    }
+
+    /**
+     * The attention mark of the General item of components/application/configuration-sidebar.blade.php.
+     */
+    private static function recommendationsAttention(Application $application): ?string
+    {
+        $count = ApplicationRecommendation::openFor($application)->count();
+
+        return $count > 0 ? $count.' '.str('recommendation')->plural($count) : null;
     }
 
     /**
@@ -304,6 +330,8 @@ final class ResourceLayout
     {
         $items = [
             ['label' => 'General', 'route' => 'project.service.configuration', 'icon' => 'settings'],
+            ['label' => 'Template', 'route' => 'project.service.template', 'icon' => 'server-update', 'visible' => filled($service->service_type),
+                'attention' => TemplateUpdateChecker::showBadge($service) ? 'Template update available' : null],
             ['label' => 'Domains', 'route' => 'project.service.domains', 'icon' => 'globe'],
             ['label' => 'Environment Variables', 'route' => 'project.service.environment-variables', 'icon' => 'variables', 'badge' => $service->isDeployable ? null : 'missing-env'],
             ['label' => 'Persistent Storage', 'route' => 'project.service.storages', 'icon' => 'storages'],
@@ -321,7 +349,7 @@ final class ResourceLayout
             ['label' => 'Danger Zone', 'route' => 'project.service.danger', 'icon' => 'danger'],
         ];
         $groups = [
-            'Settings' => ['General', 'Domains', 'Environment Variables', 'Persistent Storage'],
+            'Settings' => ['General', 'Template', 'Domains', 'Environment Variables', 'Persistent Storage'],
             'Observe & troubleshoot' => ['Runtime Logs', 'Terminal', 'Files', 'Analytics', 'Security'],
             'Automation' => ['Scheduled Tasks', 'Webhooks', 'Backups'],
             'Operations' => ['Resource Operations', 'Maintenance Mode', 'Tags'],

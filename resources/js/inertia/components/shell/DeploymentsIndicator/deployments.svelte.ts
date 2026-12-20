@@ -13,7 +13,6 @@ export type ActiveDeployment = {
     applicationUuid: string | null;
     url: string | null;
     status: 'in_progress' | 'queued';
-    environmentPath: string;
     serverName: string | null;
     pullRequestId: number | null;
 };

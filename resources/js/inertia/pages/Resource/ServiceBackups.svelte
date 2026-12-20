@@ -14,12 +14,12 @@
     import { sectionRequest } from '@/components/resource/section';
     import Button from '@/components/ui/Button.svelte';
     import Empty from '@/components/ui/Empty.svelte';
-    import Input from '@/components/ui/Input.svelte';
     import Listbox from '@/components/ui/Listbox.svelte';
     import type { ListboxOption } from '@/components/ui/Listbox.svelte';
     import ModalInput from '@/components/ui/ModalInput.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
+    import CreateDatabaseSchedule from '@/components/volume-backups/CreateDatabaseSchedule.svelte';
     import CreateSchedule from '@/components/volume-backups/CreateSchedule.svelte';
     import ScheduleDanger from '@/components/volume-backups/ScheduleDanger.svelte';
     import ScheduleSettings from '@/components/volume-backups/ScheduleSettings.svelte';
@@ -102,34 +102,8 @@
     // svelte-ignore state_referenced_locally
     let importDatabaseUuid = $state<string | null>(importProps?.options.length === 1 ? (importProps.options[0].value as string) : null);
 
-    // Project\Database\CreateScheduledBackup of the service: the first database is selected (mount()).
+    // Project\Database\CreateScheduledBackup of the service.
     let databaseCreateOpen = $state(false);
-    // svelte-ignore state_referenced_locally
-    let selectedDatabaseUuid = $state<string | null>((databaseCreate?.options[0]?.value as string | undefined) ?? null);
-    let databaseFrequency = $state('');
-    let databaseErrors = $state<Record<string, string>>({});
-
-    async function createDatabaseSchedule(event: SubmitEvent): Promise<void> {
-        event.preventDefault();
-        if (!databaseCreate) {
-            return;
-        }
-        const sent = databaseFrequency;
-        // @click="modalOpen=false" on the submit button, and `finally { $this->frequency = '' }`.
-        databaseCreateOpen = false;
-        databaseFrequency = '';
-        if (!selectedDatabaseUuid) {
-            databaseErrors = { selectedDatabaseUuid: 'Select a database owned by this service.' };
-            return;
-        }
-        const result = await sectionRequest<{ redirect?: string }>(
-            databaseCreate.url.replace('__database__', encodeURIComponent(selectedDatabaseUuid)), { frequency: sent }, { reload: [] },
-        );
-        databaseErrors = result.errors;
-        if (result.ok && result.body?.redirect) {
-            router.visit(result.body.redirect);
-        }
-    }
 </script>
 
 {#snippet stat(label: string, value: number)}
@@ -184,48 +158,37 @@
     {#if databaseCreate}
         <ModalInput title="New database backup" bind:open={databaseCreateOpen}>
             {#snippet content()}<span></span>{/snippet}
-            <form class="application-settings-form flex w-full flex-col gap-4" onsubmit={createDatabaseSchedule}>
-                <Listbox id="selectedDatabaseUuid" label="Database" options={databaseCreate.options} bind:value={selectedDatabaseUuid}
-                    emptyText="No databases in this service support scheduled backups." required />
-                {#if databaseErrors.selectedDatabaseUuid}
-                    <p class="text-xs text-error">{databaseErrors.selectedDatabaseUuid}</p>
-                {/if}
-                <Input placeholder="0 0 * * * or daily" id="frequency" bind:value={databaseFrequency}
-                    helper="You can use every_minute, hourly, daily, weekly, monthly, yearly or a cron expression." label="Frequency"
-                    required />
-                <div class="flex justify-end border-t border-neutral-200 pt-4 dark:border-white/[0.08]">
-                    <Button type="submit" isHighlighted>
-                        Add schedule
-                    </Button>
-                </div>
-            </form>
+            <CreateDatabaseSchedule options={databaseCreate.options} url={databaseCreate.url} resourceKind="service"
+                onsubmit={() => (databaseCreateOpen = false)} />
         </ModalInput>
     {/if}
     </div>
 
     <div class="application-settings-form flex min-w-0 flex-col gap-6">
         {#snippet backupActions()}
-            <ModalInput title="Import backup" buttonTitle="Import backup">
-                <div class="flex flex-col gap-6">
-                    {#if !importProps || importProps.options.length === 0}
-                        <Empty title="No compatible databases"
-                            description="This service does not contain a database that supports backup imports."
-                            iconName="database" size="sm" />
-                    {:else}
-                        {#if importProps.options.length > 1}
-                            <div class="max-w-sm">
-                                <Listbox id="selectedDatabaseUuid" label="Database" required placeholder="Select a database"
-                                    options={importProps.options} bind:value={importDatabaseUuid} />
-                            </div>
+            {#if importProps}
+                <ModalInput title="Import backup" buttonTitle="Import backup">
+                    <div class="flex flex-col gap-6">
+                        {#if importProps.options.length === 0}
+                            <Empty title="No compatible databases"
+                                description="This service does not contain a database that supports backup imports."
+                                iconName="database" size="sm" />
+                        {:else}
+                            {#if importProps.options.length > 1}
+                                <div class="max-w-sm">
+                                    <Listbox id="selectedDatabaseUuid" label="Database" required placeholder="Select a database"
+                                        options={importProps.options} bind:value={importDatabaseUuid} />
+                                </div>
+                            {/if}
+                            {#if importDatabaseUuid}
+                                {#key importDatabaseUuid}
+                                    <DatabaseImport url={importProps.url.replace('__database__', encodeURIComponent(importDatabaseUuid))} />
+                                {/key}
+                            {/if}
                         {/if}
-                        {#if importDatabaseUuid}
-                            {#key importDatabaseUuid}
-                                <DatabaseImport url={importProps.url.replace('__database__', encodeURIComponent(importDatabaseUuid))} />
-                            {/key}
-                        {/if}
-                    {/if}
-                </div>
-            </ModalInput>
+                    </div>
+                </ModalInput>
+            {/if}
             <div class="relative">
                 <Button class="button-highlighted" onclick={() => (dropdownOpen = !dropdownOpen)} aria-haspopup="menu" aria-expanded={dropdownOpen}>
                     <Reicon name="plus" class="size-3.5" />

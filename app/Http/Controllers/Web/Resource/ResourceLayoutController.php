@@ -15,6 +15,7 @@ use App\Enums\ProcessStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Application;
 use App\Models\Service;
+use App\Support\StopProgress;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -244,6 +245,7 @@ class ResourceLayoutController extends Controller
     {
         $this->authorize('deploy', $application);
 
+        StopProgress::start($application, $application->settings->stopGracePeriodSeconds());
         StopApplication::dispatch($application, false, $dockerCleanup);
         auditLog('ui.application.stopped', [
             'team_id' => $application->team()?->id,
@@ -345,6 +347,7 @@ class ResourceLayoutController extends Controller
     {
         $this->authorize('deploy', $database);
 
+        StopProgress::start($database, StopDatabase::STOP_TIMEOUT_SECONDS);
         StopDatabase::dispatch($database, false, $dockerCleanup);
         $this->auditDatabase($database, 'ui.database.stopped');
 
@@ -473,6 +476,7 @@ class ResourceLayoutController extends Controller
     {
         $this->authorize('stop', $service);
 
+        StopProgress::start($service, StopService::stopTimeoutSeconds($service->applications()->count() + $service->databases()->count()));
         StopService::dispatch($service, false, $dockerCleanup);
         $this->auditService($service, 'ui.service.stopped');
 

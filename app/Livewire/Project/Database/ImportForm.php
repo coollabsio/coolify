@@ -393,9 +393,7 @@ class ImportForm extends Component
 
     private function currentS3Upload(): ?DatabaseImportS3Upload
     {
-        $upload = DatabaseImportS3Upload::find((int) $this->resourceTeamId(), $this->s3UploadId);
-
-        return $upload?->belongsTo($this->resource) ? $upload : null;
+        return $this->resource ? DatabaseImportS3Upload::findFor($this->resource, $this->s3UploadId) : null;
     }
 
     /**

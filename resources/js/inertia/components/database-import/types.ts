@@ -14,6 +14,8 @@ export type DatabaseImportForm = {
     sqliteFiles: string[];
     sqliteDatabase: string | null;
     storages: DatabaseImportStorage[];
+    /** True when the instance has an upload storage: the browser uploads there instead of to Coolify. */
+    uploadsToS3: boolean;
     /** The restore script with the default options. */
     command: string;
     urls: {
@@ -22,6 +24,9 @@ export type DatabaseImportForm = {
         checkFile: string;
         selectUpload: string;
         checkS3: string;
+        s3UploadStart: string;
+        s3UploadComplete: string;
+        s3UploadAbort: string;
         run: string;
         /** Ends with /0: the client replaces it with the activity id. */
         activity: string;

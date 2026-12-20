@@ -9,6 +9,7 @@ use App\Actions\Database\StartDatabaseProxy;
 use App\Actions\Database\StopDatabaseProxy;
 use App\Actions\Docker\ReadContainerLogs;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Web\Resource\ConfigLinkProps;
 use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Resource\SectionResponse;
 use App\Models\Application;
@@ -16,6 +17,7 @@ use App\Models\EnvironmentVariable;
 use App\Models\Scopes\VisibleThroughAccessGrants;
 use App\Models\Server;
 use App\Models\StandaloneClickhouse;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
@@ -33,7 +35,7 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * The General section of a standalone database (the `project.database.configuration` route): Livewire
- * Project\Database\{Postgresql,Mysql,Mariadb,Mongodb,Redis,Keydb,Dragonfly,Clickhouse,Sqlite}\General with their
+ * Project\Database\{Postgresql,Mysql,Mariadb,Mongodb,Redis,Keydb,Dragonfly,Clickhouse,Influxdb,Sqlite}\General with their
  * StatusInfo (connection URLs and SSL), InitScript (PostgreSQL), Sqlite\ConnectApplication, Shared\ResourceDetails,
  * and the proxy logs (Shared\GetLogs of the `{uuid}-proxy` container): components/resource/sections/DatabaseGeneral.svelte.
  *
@@ -69,6 +71,7 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
         return [
             'kind' => str($database->type())->after('standalone-')->value(),
             'canUpdate' => $canUpdate,
+            'configLink' => ConfigLinkProps::of($database),
             // Redis and KeyDB save with the `manageEnvironment` ability (Livewire submit()).
             'canSave' => Gate::allows(self::saveAbility($database), $database),
             'hidden' => ! $canSeeCredentials,
@@ -83,7 +86,7 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
                 'passwordShared' => self::isSharedVariable($database, 'REDIS_PASSWORD'),
             ] : null,
             'connection' => $database instanceof StandaloneSqlite ? null : self::connection($database, $canSeeCredentials),
-            'initScripts' => $database instanceof StandalonePostgresql && $canUpdate
+            'initScripts' => $database instanceof StandalonePostgresql && $canSeeCredentials
                 ? collect($database->init_scripts ?? [])->map(fn (array $script): array => [
                     'index' => (int) data_get($script, 'index'),
                     'filename' => (string) data_get($script, 'filename'),
@@ -97,6 +100,7 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
                 'container' => $database->uuid.'-proxy',
                 'timezone' => getServerTimezone($server),
                 'maxLines' => ReadContainerLogs::MAX_LOG_LINES,
+                'canExportRawLogs' => ReadContainerLogs::canExportRaw($request->user(), $database),
                 'urls' => ['logs' => $url('proxy-logs'), 'copy' => $url('proxy-logs.copy'), 'download' => $url('proxy-logs.download')],
             ] : null,
             'urls' => [
@@ -264,7 +268,7 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
     {
         $database = $this->database($request);
         $this->authorize('update', $database);
-        abort_if($database instanceof StandaloneSqlite || $database instanceof StandaloneClickhouse, 404);
+        abort_if(! self::supportsSsl($database), 404);
         $modes = DatabaseGeneralSettings::sslModeOptions($database);
         $request->validate([
             'enableSsl' => ['required', 'boolean'],
@@ -287,6 +291,7 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
     {
         $database = $this->database($request);
         $this->authorize('update', $database);
+        abort_if(! self::supportsSsl($database), 404);
 
         try {
             $error = RegenerateDatabaseSslCertificate::run($database);
@@ -483,10 +488,11 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
     }
 
     /**
-     * GetLogs::copyLogs(): the shown line count, redacted for export.
+     * GetLogs::copyLogs(): the shown line count, redacted unless a team admin turns off "Hide secrets" (`hide_secrets` false).
      */
     public function copyProxyLogs(Request $request): JsonResponse
     {
+        $request->validate(['hide_secrets' => ['nullable', 'boolean']]);
         [$database, $server] = $this->proxyLogSource($request);
         if (! $server) {
             return response()->json(['logs' => '']);
@@ -495,14 +501,15 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
         $options = '-n '.ReadContainerLogs::tail($this->logLines($request)).($timestamps ? ' -t' : '');
         $logs = ReadContainerLogs::run($server, ReadContainerLogs::command($server, $database->uuid.'-proxy', $options), ReadContainerLogs::MAX_DISPLAY_SIZE_BYTES, '5MB', $timestamps);
 
-        return response()->json(['logs' => sanitizeLogsForExport($logs, EnvironmentVariable::logRedactionSecretsFor($database, includePreview: false))]);
+        return response()->json(['logs' => ReadContainerLogs::exportText($request->user(), $database, $logs, $request->boolean('hide_secrets', true), EnvironmentVariable::logRedactionSecretsFor($database, includePreview: false))]);
     }
 
     /**
-     * GetLogs::downloadAllLogs(): every line, redacted for export.
+     * GetLogs::downloadAllLogs(): every line, redacted unless a team admin turns off "Hide secrets" (`hide_secrets` false).
      */
     public function downloadProxyLogs(Request $request): JsonResponse
     {
+        $request->validate(['hide_secrets' => ['nullable', 'boolean']]);
         [$database, $server] = $this->proxyLogSource($request);
         if (! $server) {
             return response()->json(['logs' => '']);
@@ -510,7 +517,7 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
         $timestamps = $request->boolean('timestamps', true);
         $logs = ReadContainerLogs::run($server, ReadContainerLogs::command($server, $database->uuid.'-proxy', $timestamps ? '-t' : ''), ReadContainerLogs::MAX_DOWNLOAD_SIZE_BYTES, '50MB', $timestamps);
 
-        return response()->json(['logs' => sanitizeLogsForExport($logs, EnvironmentVariable::logRedactionSecretsFor($database, includePreview: false))]);
+        return response()->json(['logs' => ReadContainerLogs::exportText($request->user(), $database, $logs, $request->boolean('hide_secrets', true), EnvironmentVariable::logRedactionSecretsFor($database, includePreview: false))]);
     }
 
     private function database(Request $request): Model
@@ -601,7 +608,7 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
     private static function connection(Model $database, bool $canUpdate): array
     {
         $urlsHidden = ! $canUpdate || databaseConnectionUrlsHiddenFromUser($database);
-        $supportsSsl = ! $database instanceof StandaloneClickhouse;
+        $supportsSsl = self::supportsSsl($database);
         $validUntil = $supportsSsl ? $database->sslCertificates()->first()?->valid_until : null;
 
         return [
@@ -614,12 +621,13 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
                 'standalone-keydb' => 'KeyDB',
                 'standalone-dragonfly' => 'Dragonfly',
                 'standalone-clickhouse' => 'Clickhouse',
+                'standalone-influxdb' => 'InfluxDB',
                 default => '',
             },
             'credentialLocked' => $canUpdate && method_exists($database, 'isCredentialLocked') && $database->isCredentialLocked(),
             'internalUrl' => $urlsHidden ? null : $database->internal_db_url,
             'publicUrl' => $urlsHidden ? null : $database->external_db_url,
-            'showPublicUrlPlaceholder' => in_array($database->type(), ['standalone-clickhouse', 'standalone-keydb', 'standalone-dragonfly'], true),
+            'showPublicUrlPlaceholder' => in_array($database->type(), ['standalone-clickhouse', 'standalone-influxdb', 'standalone-keydb', 'standalone-dragonfly'], true),
             'isExited' => str($database->status)->contains('exited'),
             'ssl' => $supportsSsl ? [
                 'enabled' => (bool) $database->enable_ssl,
@@ -637,6 +645,14 @@ class DatabaseGeneralSection extends Controller implements ResourceSection, Sect
                 },
             ] : null,
         ];
+    }
+
+    /**
+     * HasDatabaseStatusInfo::supportsSsl(): SQLite, ClickHouse, and InfluxDB have no SSL settings.
+     */
+    private static function supportsSsl(Model $database): bool
+    {
+        return ! $database instanceof StandaloneSqlite && ! $database instanceof StandaloneClickhouse && ! $database instanceof StandaloneInfluxdb;
     }
 
     /**

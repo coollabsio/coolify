@@ -58,6 +58,7 @@
             canUpdate: boolean;
             uuid: string;
             isGitBased: boolean;
+            isArchiveSource: boolean;
             isCompose: boolean;
             labelsManagedByCoolify: boolean;
             isTraefikProxy: boolean;
@@ -141,6 +142,7 @@
 
 <div>
     <div class="flex flex-col gap-6">
+        {#if !sectionProps.isArchiveSource}
         <SettingsSection id="advanced-build-section" title="Build & deploy"
             helper="How images are built, how deployments start, and how the repository is cloned.">
             <div class="grid w-full gap-4 sm:grid-cols-2">
@@ -187,6 +189,7 @@
                 </SettingsSubsection>
             {/if}
         </SettingsSection>
+        {/if}
 
         <SettingsSection id="advanced-container-section" title="Container"
             helper="Naming, shutdown, logs, and GPU access for the deployed container.">

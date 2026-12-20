@@ -3,12 +3,16 @@
 namespace App\Http\Controllers\Web\Settings;
 
 use App\Actions\Settings\UpdateAdvancedSettings;
+use App\Actions\Settings\UpdateInstanceCustomTheme;
 use App\Http\Controllers\Controller;
 use App\Models\InstanceSettings;
+use App\Rules\ValidCustomTheme;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -23,7 +27,7 @@ class AdvancedController extends Controller
     /**
      * The text fields that both forms send.
      */
-    private const STRING_FIELDS = ['custom_dns_servers', 'allowed_ips', 'webhook_allowed_internal_hosts', 'domain_connect_private_key', 'image_cdn_url'];
+    private const STRING_FIELDS = ['custom_dns_servers', 'allowed_ips', 'trusted_proxies', 'webhook_allowed_internal_hosts', 'domain_connect_private_key', 'image_cdn_url'];
 
     private const INTEGER_FIELDS = ['server_validation_rate_limit_seconds', 'server_validation_max_failures_per_ip', 'server_validation_max_failures_per_team'];
 
@@ -124,6 +128,31 @@ class AdvancedController extends Controller
     }
 
     /**
+     * Default theme > Save theme (Livewire Settings\CustomTheme::saveCustomTheme()). A null code removes the theme.
+     * Answers with the saved code, or 422 with the field error.
+     */
+    public function saveCustomTheme(Request $request): JsonResponse
+    {
+        $settings = instanceSettings();
+        $this->authorize('update', $settings);
+        $code = $request->input('code');
+        if ($code !== null && ! is_string($code)) {
+            return response()->json(['errors' => ['custom_theme' => 'The custom theme must be four hex colors, separated by commas.']], 422);
+        }
+
+        try {
+            $customTheme = UpdateInstanceCustomTheme::run($settings, $code);
+        } catch (ValidationException $e) {
+            return response()->json(['errors' => ['custom_theme' => $e->validator->errors()->first('custom_theme')]], 422);
+        }
+
+        return response()->json([
+            'customTheme' => $customTheme,
+            'toast' => ['type' => 'success', 'title' => 'Success', 'description' => UpdateInstanceCustomTheme::successMessage($customTheme)],
+        ]);
+    }
+
+    /**
      * Livewire instantSave() after its authorization.
      *
      * @param  array<string, mixed>  $form
@@ -134,6 +163,12 @@ class AdvancedController extends Controller
         $message = UpdateAdvancedSettings::allowedIpsError($form['allowed_ips']);
         if ($message !== null) {
             return $this->failed($request, $form, $message, ['allowed_ips' => $message]);
+        }
+        // Listboxes save without submit, so an unchecked typed value must never be stored.
+        try {
+            $form['trusted_proxies'] = UpdateAdvancedSettings::normalizeTrustedProxies($form['trusted_proxies']);
+        } catch (\InvalidArgumentException $e) {
+            return $this->failed($request, $form, $e->getMessage());
         }
 
         try {
@@ -148,12 +183,22 @@ class AdvancedController extends Controller
                 $form['file_download_storage'] = UpdateAdvancedSettings::fileDownloadStorageValue($settings);
                 throw $e;
             }
+            $previousUploadStorage = UpdateAdvancedSettings::uploadStorageValue($settings);
+            try {
+                $bucketProblems = UpdateAdvancedSettings::applyUploadStorage($settings, $form['upload_storage']);
+            } catch (\InvalidArgumentException|\RuntimeException $e) {
+                $form['upload_storage'] = $previousUploadStorage;
+                throw $e;
+            }
             UpdateAdvancedSettings::saveAndAudit($settings);
         } catch (\Exception $e) {
             return $this->failed($request, $form, $e->getMessage());
         }
 
         Inertia::flash('toast', ['type' => 'success', 'title' => 'Success', 'description' => e('Settings updated!')]);
+        if ($bucketProblems !== []) {
+            Inertia::flash('toasts', array_map(fn (string $problem): array => ['type' => 'warning', 'title' => 'Warning', 'description' => e($problem)], $bucketProblems));
+        }
 
         return $this->render($form, $request);
     }
@@ -168,10 +213,12 @@ class AdvancedController extends Controller
     {
         $rules = [
             ...array_fill_keys(UpdateAdvancedSettings::BOOLEAN_FIELDS, ['required', 'boolean']),
+            'is_terminal_api_enabled' => ['required', 'boolean'],
             ...array_fill_keys(self::STRING_FIELDS, ['nullable', 'string']),
             ...array_fill_keys(self::INTEGER_FIELDS, ['nullable']),
             'avatar_storage' => ['required', 'string'],
             'file_download_storage' => ['required', 'string'],
+            'upload_storage' => ['required', 'string'],
         ];
         $validator = Validator::make($request->only(array_keys($rules)), $rules);
         if ($validator->fails()) {
@@ -179,7 +226,7 @@ class AdvancedController extends Controller
         }
 
         $form = $validator->validated();
-        foreach (UpdateAdvancedSettings::BOOLEAN_FIELDS as $field) {
+        foreach ([...UpdateAdvancedSettings::BOOLEAN_FIELDS, 'is_terminal_api_enabled'] as $field) {
             $form[$field] = filter_var($form[$field], FILTER_VALIDATE_BOOLEAN);
         }
         foreach (self::STRING_FIELDS as $field) {
@@ -209,17 +256,20 @@ class AdvancedController extends Controller
             'custom_dns_servers' => $settings->custom_dns_servers,
             'is_api_enabled' => (bool) $settings->is_api_enabled,
             'allowed_ips' => $settings->allowed_ips,
+            'trusted_proxies' => $settings->trusted_proxies,
             'is_sponsorship_popup_enabled' => (bool) $settings->is_sponsorship_popup_enabled,
             'disable_two_step_confirmation' => (bool) $settings->disable_two_step_confirmation,
             'is_passkey_enabled' => (bool) ($settings->is_passkey_enabled ?? true),
             'is_wire_navigate_enabled' => (bool) ($settings->is_wire_navigate_enabled ?? true),
             'is_mcp_server_enabled' => (bool) ($settings->is_mcp_server_enabled ?? false),
+            'is_terminal_api_enabled' => (bool) ($settings->is_terminal_api_enabled ?? false),
             'webhook_allowed_internal_hosts' => collect($settings->webhook_allowed_internal_hosts ?? [])->implode(','),
             'webhook_allow_localhost' => (bool) ($settings->webhook_allow_localhost ?? false),
             'domain_connect_private_key' => null,
             'avatar_storage' => UpdateAdvancedSettings::avatarStorageValue($settings),
             'image_cdn_url' => $settings->image_cdn_url,
             'file_download_storage' => UpdateAdvancedSettings::fileDownloadStorageValue($settings),
+            'upload_storage' => UpdateAdvancedSettings::uploadStorageValue($settings),
             'server_validation_rate_limit_seconds' => (string) $settings->server_validation_rate_limit_seconds,
             'server_validation_max_failures_per_ip' => (string) $settings->server_validation_max_failures_per_ip,
             'server_validation_max_failures_per_team' => (string) $settings->server_validation_max_failures_per_team,
@@ -263,11 +313,17 @@ class AdvancedController extends Controller
             'isCloud' => $isCloud,
             'isDev' => isDev(),
             'mcpUrl' => url('/mcp'),
+            'baseUrl' => rtrim(base_url(), '/'),
             'apiTokensUrl' => route('security.api-tokens', absolute: false),
             'domainConnect' => $isCloud ? [
                 'keyConfigured' => filled($settings->domain_connect_private_key),
                 'envKeyConfigured' => filled(config('services.domain_connect.private_key')),
             ] : null,
+            'customTheme' => [
+                'code' => ValidCustomTheme::normalize($settings->custom_theme),
+                'canUpdate' => Gate::allows('update', $settings),
+                'url' => route('settings.advanced.custom-theme', absolute: false),
+            ],
             'urls' => [
                 'submit' => route('settings.advanced.submit', absolute: false),
                 'instantSave' => route('settings.advanced.instant-save', absolute: false),

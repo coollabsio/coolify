@@ -6,6 +6,8 @@ use App\Models\CloudInitScript;
 use App\Models\CloudProviderToken;
 use App\Models\DockerCleanupExecution;
 use App\Models\Environment;
+use App\Models\EnvironmentConfigLink;
+use App\Models\EnvironmentConfigRevision;
 use App\Models\EnvironmentVariable;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
@@ -15,6 +17,7 @@ use App\Models\IntegrationToken;
 use App\Models\LocalPersistentVolume;
 use App\Models\PrivateKey;
 use App\Models\Project;
+use App\Models\ProxyConfigurationVersion;
 use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledDatabaseBackupExecution;
@@ -33,6 +36,7 @@ use App\Models\Star;
 use App\Models\Tag;
 use App\Models\Team;
 use App\Models\TeamInvitation;
+use App\Models\TrustedPublisher;
 use App\Models\User;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\Eloquent\Model;
@@ -86,17 +90,17 @@ function sweepAllowed(): array
         'profile.email.cancel', 'profile.password.update', 'profile.two-factor', 'profile.passkeys.registered', 'profile.destroy', 'profile.appearance.interface',
         'dashboard.stars.destroy', 'dashboard.stars.reorder', 'resource.layout.star', 'server.layout.star', 'shell.list-view', 'shell.feedback',
         'shell.whats-new.index', 'shell.whats-new.read', 'shell.whats-new.read-all', 'shell.whats-new.fetch', 'shell.search.index', 'shell.search.team',
-        'shell.team.switch', 'team.select.store', 'security.api-tokens.store',
+        'shell.team.switch', 'team.select.store', 'security.api-tokens.store', 'security.api-tokens.publishers.store',
     ]);
     $allow('member', 'read: a member has team-wide read (the view policy), like the Livewire page; secrets stay hidden', [
-        'analytics.data', 'dashboard.traffic', 'metrics.data', 'vulnerabilities.data', 'shell.deployments', 'project.resource.index.rows',
+        'analytics.data', 'backups.data', 'dashboard.traffic', 'metrics.data', 'usage.live', 'vulnerabilities.data', 'shell.deployments', 'project.resource.index.rows',
         'database.backups.executions', 'database.import.state', 'database.import.command', 'image-scan.vulnerabilities.show', 'image-scan.vulnerabilities.packages', 'image-scan.settings.show',
-        'project.application.general.internal-hostname', 'project.application.rollback.images', 'project.application.scheduled-tasks.executions',
-        'project.service.scheduled-tasks.executions', 'resource.deployments.history', 'resource.deployments.state', 'resource.deployments.export',
+        'project.application.general.internal-hostname', 'project.application.vulnerabilities.post-quantum', 'project.application.rollback.images', 'project.application.scheduled-tasks.executions',
+        'project.service.scheduled-tasks.executions', 'project.service.template.seed', 'resource.deployments.history', 'resource.deployments.state', 'resource.deployments.export',
         'resource.domains.poll', 'resource.insights.analytics', 'resource.insights.metrics', 'resource.layout.status', 'resource.layout.check',
         'resource.layout.action[action=checked]', 'resource.layout.action[action=reopen]', 'resource.layout.action[action=restart-plan]',
         'resource.logs.targets', 'resource.logs.timestamps', 'resource.volume-backups.executions', 'resource.volume-backups.service-executions',
-        'security.private-key.editor', 'server.dashboard-metrics', 'server.metrics.data', 'server.layout.status', 'server.docker-cleanup.executions',
+        'security.private-key.editor', 'server.address', 'server.dashboard-metrics', 'server.metrics.data', 'server.layout.status', 'server.docker-cleanup.executions',
         'server.docker-cleanup.download', 'server.docker-images.list', 'server.github-runners.executions', 'server.github-runners.sysbox',
         'server.proxy.configuration', 'server.proxy.certificates.load', 'server.proxy.dynamic-confs.list', 'server.resources.unmanaged',
         'server.show.provider-status', 'server.transfer-finish.refresh', 'shared-variables.variable.values', 'shared-variables.variable.copy',
@@ -128,6 +132,7 @@ function sweepAllowedWrites(): array
 {
     return [
         'security.api-tokens.store' => ['member' => 'a member creates own API tokens in the team, capped at the member role (Livewire ApiTokens::addNewToken)'],
+        'security.api-tokens.publishers.store' => ['member' => 'a member creates own trusted publishers in the team, capped at the member role (Livewire ApiTokens::addTrustedPublisher)'],
         'resource.layout.action[action=checked]' => ['member' => 'Livewire Service\Heading::serviceChecked() needs view and stores the first configuration hash'],
     ];
 }
@@ -183,7 +188,7 @@ function sweepBodies(array $world, string $actorName, array $fixed): array
         'shared-variables.project.canvas.store' => $variable,
         'shared-variables.environment.canvas.store' => $variable,
         'shared-variables.server.canvas.store' => $variable,
-        'team.update' => [...$team, 'name' => 'Sweep renamed team', 'is_mcp_server_enabled' => false, 'is_build_server_fallback_enabled' => false, 'is_two_factor_required' => false],
+        'team.update' => [...$team, 'name' => 'Sweep renamed team', 'is_mcp_server_enabled' => false, 'is_build_server_fallback_enabled' => false, 'is_two_factor_required' => false, 'is_terminal_api_enabled' => false],
         'team.avatar.store' => $team,
         'team.avatar.destroy' => $team,
         'team.member.role' => [...$team, 'memberId' => $world['owner']->id, 'role' => 'member'],
@@ -215,6 +220,7 @@ function sweepBodies(array $world, string $actorName, array $fixed): array
         'security.private-key.store' => ['name' => 'Sweep new key', 'value' => $world['private_key']->private_key],
         'security.private-key.rotate' => ['keyType' => 'ed25519'],
         'security.api-tokens.store' => [...$team, 'description' => 'Sweep new token', 'permissions' => ['read'], 'scopeMode' => 'team'],
+        'security.api-tokens.publishers.store' => ['description' => 'Sweep new publisher', 'permissions' => ['read'], 'scopeMode' => 'team', 'issuerPreset' => 'github', 'audience' => 'https://coolify.example.com', 'subject' => 'repo:acme/shop:ref:refs/heads/main', 'tokenTtlMinutes' => 15],
         'project.application.advanced.save' => ['action' => 'instantSave'],
         'project.application.source.save' => ['action' => 'submit'],
         'project.application.preview-deployments.domains' => ['previewId' => 1, 'action' => 'add'],
@@ -224,7 +230,7 @@ function sweepBodies(array $world, string $actorName, array $fixed): array
         'project.service.volume-backups.run-schedule' => ['type' => 'storage', 'uuid' => $world['service_volume_backup']->uuid],
     ];
     // A storage of a service belongs to one of its applications or databases (PersistentStorageSection::target()).
-    foreach (['add-directory', 'add-file', 'add-host-file', 'add-volume', 'file-convert', 'file-delete', 'file-load', 'file-save', 'file-settings', 'file-variable-path', 'volume-delete', 'volume-update'] as $action) {
+    foreach (['add-directory', 'add-file', 'add-host-file', 'add-volume', 'existing-volumes', 'file-convert', 'file-delete', 'file-load', 'file-save', 'file-settings', 'file-variable-path', 'volume-delete', 'volume-preview-suffix', 'volume-update'] as $action) {
         $bodies["project.service.persistent-storage.{$action}"] = ['target' => "application:{$world['service_application']->id}"];
     }
     foreach (['application', 'database', 'service'] as $type) {
@@ -578,6 +584,8 @@ function sweepPath(string $uri, array $fixed, array $world): string
             'gitea_app_uuid' => $world['gitea_app']->uuid,
             'tagName' => $world['tag']->name,
             'stack_service_uuid' => $world['service_database']->uuid,
+            'revision_uuid' => $world['config_revision']->uuid,
+            'version_uuid' => $world['proxy_version']->uuid,
             'deployment_uuid' => $world['deployment']->deployment_uuid,
             'execution_uuid' => $world['docker_cleanup_execution']->uuid,
             'execution_id' => (string) $world[str_contains($uri, '/service/') ? 'service_task_execution' : 'application_task_execution']->id,
@@ -595,6 +603,7 @@ function sweepPath(string $uri, array $fixed, array $world): string
             },
             'token_uuid' => str_starts_with($uri, 'security/integration-tokens/') ? $world['integration_token']->uuid : $world['cloud_token']->uuid,
             'token_id' => (string) $world['api_token_id'],
+            'publisher_id' => (string) $world['trusted_publisher']->id,
             'script_uuid' => $world['cloud_init_script']->uuid,
             'id' => (string) $world['cloud_init_script']->id,
             'star' => (string) $world['star']->id,
@@ -636,8 +645,14 @@ function sweepBuildFixture(): array
         $w['server'] = Server::factory()->create(['team_id' => $main->id, 'name' => 'Sweep main server', 'private_key_id' => $w['private_key']->id]);
         $w['server']->settings->forceFill(['is_reachable' => true, 'is_usable' => true])->saveQuietly();
         $w['destination'] = $w['server']->standaloneDockers()->firstOrFail();
+        $w['proxy_version'] = ProxyConfigurationVersion::create(['server_id' => $w['server']->id, 'configuration' => 'services: {}', 'hash' => 'sweep', 'source' => 'ui']);
         $w['project'] = Project::factory()->create(['team_id' => $main->id, 'name' => 'Sweep main project']);
         $w['environment'] = Environment::query()->firstOrCreate(['project_id' => $w['project']->id, 'name' => 'production']);
+        $w['config_link'] = EnvironmentConfigLink::create(['environment_id' => $w['environment']->id, 'mode' => EnvironmentConfigLink::MODE_API, 'file_path' => 'coolify.json', 'auto_apply' => true]);
+        $w['config_revision'] = EnvironmentConfigRevision::create([
+            'link_id' => $w['config_link']->id, 'trigger' => 'api', 'status' => 'waiting_approval', 'file_hash' => 'sweep', 'state_hash' => 'sweep',
+            'format_version' => 1, 'file_contents' => '{"version":1,"resources":{}}', 'plan' => ['changes' => [['key' => 'old', 'kind' => 'remove']]],
+        ]);
         $destination = ['destination_id' => $w['destination']->id, 'destination_type' => $w['destination']->getMorphClass()];
 
         $w['application'] = Application::factory()->create(['name' => 'Sweep main application', 'environment_id' => $w['environment']->id, 'status' => 'running:healthy', ...$destination]);
@@ -698,6 +713,7 @@ function sweepBuildFixture(): array
         $w['integration_token'] = IntegrationToken::factory()->create(['team_id' => $main->id, 'name' => 'Sweep main integration token']);
         $w['cloud_init_script'] = CloudInitScript::create(['team_id' => $main->id, 'name' => 'Sweep main init script', 'script' => '#!/bin/sh']);
         $w['api_token_id'] = $owner->createToken('Sweep main api token', ['read'], null, $main->id)->accessToken->id;
+        $w['trusted_publisher'] = TrustedPublisher::create(['user_id' => $owner->id, 'team_id' => $main->id, 'name' => 'Sweep main publisher', 'issuer' => TrustedPublisher::GITHUB_ISSUER, 'audience' => 'https://coolify.example.com', 'subject' => 'repo:acme/shop:*', 'abilities' => ['deploy'], 'scopes' => null, 'token_ttl_minutes' => 15]);
         $w['star'] = Star::create(['user_id' => $owner->id, 'starrable_type' => $w['application']->getMorphClass(), 'starrable_id' => $w['application']->id, 'position' => 0]);
         $w['activity'] = activity()->performedOn($w['server'])->withProperties(['type_uuid' => 'sweep', 'status' => 'finished'])->log('sweep');
         $w['passkey_id'] = DB::table('passkeys')->insertGetId(['user_id' => $owner->id, 'name' => 'Sweep main passkey', 'credential_id' => 'sweep-credential', 'credential' => '{}', 'created_at' => now(), 'updated_at' => now()]);

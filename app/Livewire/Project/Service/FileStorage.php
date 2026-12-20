@@ -116,7 +116,7 @@ class FileStorage extends Component
         }
 
         $this->syncData();
-        $this->dispatch('error', 'This file mount changed somewhere else. Coolify loaded the saved version. Make your change again.');
+        $this->dispatch('error', FileStorageMount::CHANGED_ELSEWHERE_MESSAGE);
 
         return true;
     }

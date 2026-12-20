@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
- * The "Send test" button of the Discord, Telegram, Slack, Pushover, and Webhook notification pages
+ * The "Send test" button of the Discord, Telegram, Slack, Pushover, Ntfy, Gotify, and Webhook notification pages
  * (Livewire\Notifications\* and Web\Notifications\ChannelController). The caller authorizes the user
  * (NotificationPolicy::sendTest).
  */
@@ -24,7 +24,7 @@ class SendTestNotification
      * Sends at most one test notification in 10 seconds for each team and channel. Each send can hold a queue
      * worker or this web worker until the receiving endpoint answers.
      *
-     * @param  'discord'|'telegram'|'slack'|'pushover'|'webhook'  $channel
+     * @param  'discord'|'telegram'|'slack'|'pushover'|'ntfy'|'gotify'|'webhook'  $channel
      * @return array{event: 'success'|'error', messages: list<string>} the arguments of the Livewire toast event
      *
      * @throws Exception when the last test of the channel was less than 10 seconds ago

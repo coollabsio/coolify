@@ -1,4 +1,5 @@
 import { uploadInChunks } from './chunked-upload.js';
+import { uploadPartsToS3 } from './s3-part-upload.js';
 import { copyTextToClipboard } from './clipboard.js';
 import { initializeCopyButtonComponent } from './copy-button.js';
 import { initializeNumberStepperComponent } from './number-stepper.js';
@@ -50,6 +51,8 @@ window.currentPageSearchItems = currentPageSearchItems;
 
 // Used by the upload drop zones (database import, static archive) for chunked uploads to Coolify.
 window.uploadInChunks = uploadInChunks;
+// Used by the database import form for uploads to the upload storage of the instance.
+window.uploadPartsToS3 = uploadPartsToS3;
 
 // Used by the modal-confirmation Blade component to call its submitAction.
 window.parseModalSubmitAction = parseSubmitAction;
@@ -80,29 +83,6 @@ document.addEventListener('alpine:init', initializeCopyButtonComponent);
 document.addEventListener('alpine:init', initializeNumberStepperComponent);
 document.addEventListener('alpine:init', initializeRuntimeLogsComponent);
 document.addEventListener('alpine:init', initializeStarredMenu);
-
-/** A resource favicon loaded: show it in place of the logo. */
-window.resourceLogoLoaded = function resourceLogoLoaded(img) {
-  img.closest('[data-resource-logo]')?.querySelector('[data-resource-logo-image]')?.setAttribute('hidden', '');
-  img.removeAttribute('hidden');
-};
-
-/** A resource logo failed to load: drop a favicon, try the fallback URL of a logo, then show the resource type icon instead. */
-window.resourceLogoError = function resourceLogoError(img) {
-  if (img.hasAttribute('data-resource-logo-favicon')) {
-    img.remove();
-    return;
-  }
-  if (img.dataset.fallback && img.src !== img.dataset.fallback) {
-    img.src = img.dataset.fallback;
-    return;
-  }
-  const wrapper = img.closest('[data-resource-logo]');
-  wrapper?.querySelector('[data-resource-logo-image]')?.setAttribute('hidden', '');
-  if (!wrapper?.querySelector('[data-resource-logo-favicon]:not([hidden])')) {
-    wrapper?.querySelector('[data-resource-logo-icon]')?.removeAttribute('hidden');
-  }
-};
 
 document.addEventListener('DOMContentLoaded', scrollToHashSettingsSection);
 document.addEventListener('livewire:navigated', scrollToHashSettingsSection);

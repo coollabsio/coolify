@@ -2,6 +2,7 @@
     // livewire/server/index.blade.php: the servers of the current team, as a table or a grid of cards.
     import ServerMetricsChart from '@/components/servers/ServerMetricsChart.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
+    import CopyButton from '@/components/ui/CopyButton.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
@@ -19,6 +20,7 @@
         resourceCount: number;
         patchBadges: PatchBadge[];
         patchCheckedAt: string | null;
+        addressUrl: string;
         metricsUrl: string | null;
     };
     type ViewMode = 'table' | 'grid';
@@ -72,6 +74,40 @@
         }).catch(() => {});
     }
 
+    // Blade: revealedAddresses + $wire.loadServerAddress(uuid). An address is loaded only on reveal or copy, so the
+    // page props never hold the addresses.
+    let revealedAddresses = $state<Record<string, string | null>>({});
+    const isAddressRevealed = (uuid: string): boolean => uuid in revealedAddresses;
+    async function loadServerAddress(server: ServerRow): Promise<string | null> {
+        try {
+            const response = await fetch(server.addressUrl, { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
+            return response.ok ? ((await response.json()).address ?? null) : null;
+        } catch {
+            return null;
+        }
+    }
+    async function serverAddress(server: ServerRow): Promise<string | null> {
+        return isAddressRevealed(server.uuid) ? revealedAddresses[server.uuid] : await loadServerAddress(server);
+    }
+    async function toggleAddress(server: ServerRow): Promise<void> {
+        if (isAddressRevealed(server.uuid)) {
+            const { [server.uuid]: _hidden, ...revealed } = revealedAddresses;
+            revealedAddresses = revealed;
+            return;
+        }
+        revealedAddresses = { ...revealedAddresses, [server.uuid]: await loadServerAddress(server) };
+    }
+    // The address cell sits inside the row link: its clicks must not open the server. The link listens natively
+    // (use:visit), before the delegated handlers of Svelte, so the cell cancels the click in the capture phase.
+    function cancelRowLink(event: Event): void {
+        event.preventDefault();
+    }
+    function stopRowLinkEnter(event: KeyboardEvent): void {
+        if (event.key === 'Enter') {
+            event.stopPropagation();
+        }
+    }
+
     // Blade: Livewire.navigate(url). The patches page is Livewire unless this session shows it with Svelte.
     const openPatches = openPage;
     function onPatchesClick(event: MouseEvent, url: string): void {
@@ -96,6 +132,22 @@
     const dotClass = (type: string): string => (type === 'success' ? 'bg-emerald-500' : type === 'warning' ? 'bg-warning' : 'bg-red-500');
     const hidden = (shown: boolean): string | null => (shown ? null : 'none');
 </script>
+
+<!-- livewire/server/partials/address-cell.blade.php: click the value to show or hide it, or copy it. -->
+{#snippet addressCell(server: ServerRow)}
+    {@const revealed = isAddressRevealed(server.uuid)}
+    <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+    <div class="relative z-10 flex min-w-0 items-center gap-1" onclickcapture={cancelRowLink}
+        onclick={(event) => event.stopPropagation()}
+        onmousedown={(event) => event.stopPropagation()} onkeydown={stopRowLinkEnter}>
+        <button type="button" onclick={() => toggleAddress(server)}
+            class={['min-w-0 cursor-pointer truncate rounded text-[12px] leading-6 text-neutral-500 transition-colors hover:text-black dark:text-fg-dim dark:hover:text-fg', !revealed && 'tracking-[0.15em]']}
+            aria-pressed={revealed ? 'true' : 'false'}
+            title={revealed ? 'Hide ' + (revealedAddresses[server.uuid] ?? 'address') : 'Show address'}
+            aria-label={revealed ? 'Hide address' : 'Show address'}>{revealed ? (revealedAddresses[server.uuid] ?? '-') : '••••••••••'}</button>
+        <CopyButton value={() => serverAddress(server)} label="Copy address" class="size-6" />
+    </div>
+{/snippet}
 
 <div class="application-settings-form w-full">
     <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -143,7 +195,7 @@
                             {/each}
                         </span>
                         <AppLink href={urls.canvas}
-                            class={viewItem} title="Canvas view (beta): see everything and how it connects">
+                            class={viewItem} title="Canvas view (experimental): see everything and how it connects">
                             <Reicon name="deploy-canvas" class="size-3.5" />
                             Canvas
                             <span
@@ -194,8 +246,13 @@
                             {/if}
                         </div>
 
+                        <div class="relative z-10 mt-auto flex items-center gap-1.5 pt-3">
+                            <span class="shrink-0 text-[11px] text-neutral-400 dark:text-fg-faint">Address</span>
+                            {@render addressCell(server)}
+                        </div>
+
                         {#if cardPatchBadges.length > 0}
-                            <div class="relative z-10 mt-auto flex cursor-pointer flex-wrap gap-1.5 pt-3"
+                            <div class="relative z-10 flex cursor-pointer flex-wrap gap-1.5 pt-2"
                                 role="link" tabindex="0" aria-label="Open patches"
                                 onclick={(event) => onPatchesClick(event, server.patchesHref)}
                                 onkeydown={(event) => onPatchesKeydown(event, server.patchesHref)}
@@ -212,10 +269,11 @@
             <div style:display={hidden(viewMode === 'table')}
                 class="overflow-x-auto rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]">
                 <div class={[
-                    'grid min-w-[480px] grid-cols-[minmax(0,1fr)_9.5rem] border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 md:min-w-[560px] md:grid-cols-[minmax(0,1fr)_6rem_9.5rem] dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint',
-                    showPatches && 'lg:min-w-[760px] lg:grid-cols-[minmax(0,1fr)_6rem_12rem_9.5rem]',
+                    'grid min-w-[480px] grid-cols-[minmax(0,1fr)_9.5rem] border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 md:min-w-[756px] md:grid-cols-[minmax(0,1fr)_12rem_6rem_9.5rem] dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint',
+                    showPatches && 'lg:min-w-[956px] lg:grid-cols-[minmax(0,1fr)_12rem_6rem_12rem_9.5rem]',
                 ]}>
                     <div>Server</div>
+                    <div class="hidden md:block">Address</div>
                     <div class="hidden md:block">Resources</div>
                     {#if showPatches}
                         <div class="hidden lg:block">Patches</div>
@@ -225,8 +283,8 @@
                 {#each filteredServers as server (server.uuid)}
                     <AppLink href={server.href}
                         class={[
-                            'grid min-h-14 min-w-[480px] grid-cols-[minmax(0,1fr)_9.5rem] items-center border-b border-neutral-200 px-4 py-2.5 text-[12px] transition-colors last:border-b-0 hover:bg-neutral-50 hover:no-underline md:min-w-[560px] md:grid-cols-[minmax(0,1fr)_6rem_9.5rem] dark:border-white/[0.07] dark:hover:bg-white/[0.025]',
-                            showPatches && 'lg:min-w-[760px] lg:grid-cols-[minmax(0,1fr)_6rem_12rem_9.5rem]',
+                            'grid min-h-14 min-w-[480px] grid-cols-[minmax(0,1fr)_9.5rem] items-center border-b border-neutral-200 px-4 py-2.5 text-[12px] transition-colors last:border-b-0 hover:bg-neutral-50 hover:no-underline md:min-w-[756px] md:grid-cols-[minmax(0,1fr)_12rem_6rem_9.5rem] dark:border-white/[0.07] dark:hover:bg-white/[0.025]',
+                            showPatches && 'lg:min-w-[956px] lg:grid-cols-[minmax(0,1fr)_12rem_6rem_12rem_9.5rem]',
                         ]}>
                         <div class="flex min-w-0 items-center gap-3">
                             <div
@@ -243,7 +301,10 @@
                                 <Reicon name="alert-triangle" />
                             </span>
                         </div>
-                        <div class="hidden text-[12px] font-medium text-neutral-600 md:block dark:text-fg-dim">
+                        <div class="hidden min-w-0 md:block">
+                            {@render addressCell(server)}
+                        </div>
+                        <div class="hidden items-center text-[12px] font-medium text-neutral-600 md:flex dark:text-fg-dim">
                             <span class="inline-flex items-center gap-1" title="{server.resourceCount} {server.resourceCount === 1 ? 'resource' : 'resources'}">
                                 <Reicon name="grid" class="size-3.5 text-neutral-400 dark:text-fg-faint" />
                                 <span>{server.resourceCount}</span>

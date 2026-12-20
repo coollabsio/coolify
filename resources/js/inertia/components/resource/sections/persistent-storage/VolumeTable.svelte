@@ -1,7 +1,7 @@
 <script lang="ts">
     // livewire/project/shared/storages/all.blade.php (Livewire Project\Shared\Storages\All): the volumes of one storage
-    // block. Editable rows save on Enter, "Update", and a change of the PR suffix; a rename waits for the confirmation
-    // dialog. The row actions open the backup dialogs and the delete confirmations (dialogs outside the menu, like the
+    // block. An editable row saves on Enter, every row with unsaved changes saves from the unsaved changes bar, and the
+    // PR suffix saves on its own when it changes; a rename waits for the confirmation dialog. The row actions open the backup dialogs and the delete confirmations (dialogs outside the menu, like the
     // teleported Livewire dialogs).
     import { untrack } from 'svelte';
     import { router } from '@inertiajs/svelte';
@@ -15,6 +15,7 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import RowAction from '@/components/ui/table/RowAction.svelte';
     import RowActions from '@/components/ui/table/RowActions.svelte';
+    import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import CreateSchedule from '@/components/volume-backups/CreateSchedule.svelte';
     import { submitConfirmation, type ConfirmationPayload } from '@/lib/confirmation';
     import { portal } from '@/lib/portal';
@@ -33,6 +34,7 @@
     let forms = $state<Record<number, RowForm>>(untrack(() => formsFrom(block.volumes.rows)));
     let errors = $state<Record<number, Record<string, string>>>({});
     let pendingRename = $state<{ storageId: number; from: string; to: string } | null>(null);
+    let saving = $state(false);
     let backupRow = $state<VolumeRow | null>(null);
     let backupOpen = $state(false);
     let databaseBackupOpen = $state(false);
@@ -44,10 +46,22 @@
     let driverRow = $state<VolumeRow | null>(null);
     let driverOpen = $state(false);
 
+    // The saved rows that `forms` started from: a reload keeps the unsaved name and mount path edits of the other rows.
+    let savedRows = untrack(() => block.volumes.rows);
     $effect(() => {
         const rows = block.volumes.rows;
         untrack(() => {
-            forms = formsFrom(rows);
+            const previous = forms;
+            const next = formsFrom(rows);
+            for (const row of rows) {
+                const before = savedRows.find((item) => item.id === row.id);
+                const form = previous[row.id];
+                if (before && form && (form.name !== before.name || form.mountPath !== before.mountPath)) {
+                    next[row.id] = { ...next[row.id], name: form.name, mountPath: form.mountPath };
+                }
+            }
+            savedRows = rows;
+            forms = next;
         });
     });
 
@@ -55,26 +69,63 @@
         return Object.fromEntries(rows.map((row) => [row.id, { name: row.name, mountPath: row.mountPath, isPreviewSuffixEnabled: row.isPreviewSuffixEnabled }]));
     }
 
+    function isChanged(row: VolumeRow): boolean {
+        const form = forms[row.id];
+
+        return !row.isReadOnly && form !== undefined && (form.name !== row.name || form.mountPath !== row.mountPath);
+    }
+
+    // The dirty expression of the x-unsaved-bar of all.blade.php.
+    const dirty = $derived(table.rows.some((row) => isChanged(row)));
+
     function hasBackupAction(row: VolumeRow): boolean {
         return block.canUpdate && ((table.showBackupAction && !row.isShared) || table.isBackupSolutionAvailable);
     }
 
-    async function submit(row: VolumeRow, confirmedRename: { from: string; to: string } | null = null): Promise<void> {
-        const form = forms[row.id];
-        const result = await sectionRequest<{ pendingRename?: { storageId: number; from: string; to: string } }>(urls.updateVolume, {
-            target: block.target,
-            id: row.id,
-            name: form.name,
-            mountPath: form.mountPath,
-            isPreviewSuffixEnabled: form.isPreviewSuffixEnabled,
-            confirmedRename,
-        }, { reload: [] });
-        errors = { ...errors, [row.id]: result.errors };
-        if (result.body?.pendingRename) {
-            pendingRename = result.body.pendingRename;
+    /**
+     * All::submit(): the rows in order; a rename stops the save until it is confirmed. One row on Enter, or every row
+     * with unsaved changes (the unsaved changes bar).
+     */
+    async function submit(rows: VolumeRow[], confirmedRename: { storageId: number; from: string; to: string } | null = null): Promise<void> {
+        if (rows.length === 0) {
             return;
         }
-        pendingRename = null;
+        saving = true;
+        try {
+            const result = await sectionRequest<{ pendingRename?: { storageId: number; from: string; to: string } }>(urls.updateVolume, {
+                target: block.target,
+                forms: rows.map((row) => ({
+                    id: row.id,
+                    name: forms[row.id].name,
+                    mountPath: forms[row.id].mountPath,
+                    isPreviewSuffixEnabled: forms[row.id].isPreviewSuffixEnabled,
+                })),
+                confirmedRename,
+            }, { reload: [] });
+            // The errors of `forms.<index>.<field>` belong to the row at that index.
+            errors = Object.fromEntries(rows.map((row, index) => [row.id, Object.fromEntries(Object.entries(result.errors)
+                .filter(([key]) => key.startsWith(`forms.${index}.`))
+                .map(([key, message]) => [key.slice(`forms.${index}.`.length), message]))]));
+            if (result.body?.pendingRename) {
+                pendingRename = result.body.pendingRename;
+                // The rows before the rename are saved.
+                router.reload({ only: configurationChangedReload });
+                return;
+            }
+            pendingRename = null;
+            if (result.ok) {
+                router.reload({ only: configurationChangedReload });
+            }
+        } finally {
+            saving = false;
+        }
+    }
+
+    const saveChanged = (): Promise<void> => submit(table.rows.filter((row) => isChanged(row)));
+
+    // All::instantSave(): only the PR suffix, so unsaved name or mount path edits stay unsaved.
+    async function savePreviewSuffix(row: VolumeRow, enabled: boolean): Promise<void> {
+        const result = await sectionRequest(urls.previewSuffix, { target: block.target, id: row.id, isPreviewSuffixEnabled: enabled }, { reload: [] });
         if (result.ok) {
             router.reload({ only: configurationChangedReload });
         }
@@ -153,6 +204,14 @@
     {/if}
 {/snippet}
 
+{#snippet prSuffixListbox(row: VolumeRow)}
+    {@const form = forms[row.id]}
+    <Listbox id={`forms.${row.id}.isPreviewSuffixEnabled`} portal disabled={!block.canUpdate}
+        value={form.isPreviewSuffixEnabled ? 'true' : 'false'}
+        options={[{ value: 'true', label: 'Add suffix' }, { value: 'false', label: 'Share volume' }]}
+        onchange={(value) => { form.isPreviewSuffixEnabled = value === 'true'; return savePreviewSuffix(row, value === 'true'); }} />
+{/snippet}
+
 {#snippet prLabel()}
     <div class="volumes-mobile-label volumes-field-label flex items-center gap-1.5">
         <span>PR suffix</span>
@@ -225,7 +284,11 @@
                                 {#if table.supportsPreviewSuffix}
                                     <div class="volumes-col-pr min-w-0">
                                         {@render prLabel()}
-                                        <span>{row.isPreviewSuffixEnabled ? 'Add suffix' : 'Share volume'}</span>
+                                        {#if block.canUpdate}
+                                            {@render prSuffixListbox(row)}
+                                        {:else}
+                                            <span>{row.isPreviewSuffixEnabled ? 'Add suffix' : 'Share volume'}</span>
+                                        {/if}
                                     </div>
                                 {/if}
 
@@ -267,15 +330,20 @@
                             </div>
                         </div>
                     {:else}
-                        <form class="env-table-item" onsubmit={(event) => { event.preventDefault(); void submit(row); }}>
+                        <form class="env-table-item" onsubmit={(event) => { event.preventDefault(); void submit([row]); }}>
                             <div class={['data-table-row', gridClass, table.hasSourcePaths && 'has-source']}>
                                 <div class="volumes-cell-name min-w-0">
                                     <span class="volumes-mobile-label volumes-field-label">Storage Name</span>
                                     <div class="flex min-w-0 items-center gap-2">
-                                        <div class="min-w-0 flex-1">
-                                            <Input id={`forms.${row.id}.name`} required readonly={row.isShared} bind:value={form.name}
-                                                error={errors[row.id]?.name} />
-                                        </div>
+                                        {#if row.isExternal}
+                                            <span class="min-w-0 truncate text-[13px] font-medium text-neutral-950 dark:text-fg" title={row.name}>{row.name}</span>
+                                            <Helper helper="Existing Docker volume. Coolify does not delete, rename, or copy it." />
+                                        {:else}
+                                            <div class="min-w-0 flex-1">
+                                                <Input id={`forms.${row.id}.name`} required readonly={row.isShared} bind:value={form.name}
+                                                    error={errors[row.id]?.name} />
+                                            </div>
+                                        {/if}
                                     </div>
                                     {#if row.sqlite}
                                         <a href={row.sqlite.href}
@@ -295,25 +363,18 @@
                                 {#if table.supportsPreviewSuffix}
                                     <div class="volumes-col-pr min-w-0">
                                         {@render prLabel()}
-                                        <Listbox id={`forms.${row.id}.isPreviewSuffixEnabled`} portal disabled={!block.canUpdate}
-                                            value={form.isPreviewSuffixEnabled ? 'true' : 'false'}
-                                            options={[{ value: 'true', label: 'Add suffix' }, { value: 'false', label: 'Share volume' }]}
-                                            onchange={(value) => { form.isPreviewSuffixEnabled = value === 'true'; return submit(row); }} />
+                                        {@render prSuffixListbox(row)}
                                     </div>
                                 {/if}
 
                                 {@render backupBadge(row)}
 
                                 <div class="volumes-col-actions volumes-cell-actions flex flex-nowrap items-center justify-end gap-1.5">
-                                    <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Update</button>
+                                    <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>
                                     {#if row.isShared && !hasBackupAction(row)}
-                                        <button type="button" onclick={() => submit(row)} class="icon-button shrink-0"
-                                            title="Update storage" aria-label={`Update ${form.name}`}>
-                                            <Reicon name="check" class="size-3.5" />
-                                        </button>
+                                        <span class="data-table-cell-dash">-</span>
                                     {:else}
                                         <RowActions label="Storage actions">
-                                            <RowAction onclick={() => submit(row)}>Update</RowAction>
                                             {#if block.canUpdate}
                                                 {#if table.showBackupAction && !row.isShared}
                                                     <RowAction onclick={() => { backupRow = row; backupOpen = true; }}>Backup</RowAction>
@@ -335,6 +396,10 @@
                 {/if}
             {/each}
         </div>
+    {/if}
+
+    {#if block.canUpdate}
+        <UnsavedBar {dirty} {saving} onsave={saveChanged} onreset={() => (forms = formsFrom(table.rows))} />
     {/if}
 </div>
 
@@ -363,7 +428,13 @@
 {/if}
 
 <ModalConfirmation title="Confirm persistent storage deletion?" buttonFullWidth trigger={empty} bind:open={deleteOpen}
-    actions={['The selected persistent storage/volume will be permanently deleted.', 'If the persistent storage/volume is actvily used by a resource data will be lost.']}
+    actions={[
+        'The volume mount will be removed from this resource.',
+        deleteRow?.isExternal
+            ? 'The existing Docker volume and its data stay on the server.'
+            : 'The Docker volume and its data stay on the server. Delete the volume on the server if you no longer need it.',
+    ]}
+    warningMessage="The resource no longer has access to this volume after the next deployment."
     confirmationText={deleteRow?.name ?? ''}
     confirmationLabel="Please confirm the execution of the actions by entering the Storage Name below"
     shortConfirmationLabel="Storage Name" onsubmit={(payload) => remove(deleteRow, payload)} />
@@ -426,7 +497,7 @@
                         const row = table.rows.find((item) => item.id === rename.storageId);
                         pendingRename = null;
                         if (row) {
-                            void submit(row, { from: rename.from, to: rename.to });
+                            void submit([row], rename);
                         }
                     }}>
                         Change Volume Name

@@ -18,6 +18,10 @@
         destination: { server: { name: string } };
         tags: { id: number; name: string }[];
         security: ImageScanMarkerData | null;
+        /** A service whose one-click template has a newer version (TemplateUpdateChecker::showBadge()). */
+        updateAvailable: boolean;
+        /** A resource of the coolify.json that manages the environment. */
+        managed: boolean;
         logo: ResourceLogoData | null;
         icon: string;
     };
@@ -30,6 +34,8 @@
     // status events of the team (applications, services) and of the user (databases).
     import { page } from '@inertiajs/svelte';
     import CanvasViewToggle from '@/components/projects/CanvasViewToggle.svelte';
+    import ConfigAttention from '@/components/project-config/Attention.svelte';
+    import SyncBadge, { type ConfigSyncStatus } from '@/components/project-config/SyncBadge.svelte';
     import ResourceLogo from '@/components/resource/ResourceLogo.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import ClientPagination from '@/components/ui/ClientPagination.svelte';
@@ -53,6 +59,9 @@
             createResourceUrl: string | null;
             listUrl: string;
             canvasUrl: string;
+            /** ConfigSyncStatus::forEnvironment(), null without a coolify.json link. */
+            configStatus: ConfigSyncStatus | null;
+            configUrl: string;
         };
         resources: EnvironmentResource[];
         viewMode: ViewMode;
@@ -303,6 +312,12 @@
     {/if}
 {/snippet}
 
+{#snippet managedMarker(managed: boolean)}
+    {#if managed}
+        <span title="Managed by coolify.json" class="relative inline-flex shrink-0 text-neutral-400 dark:text-fg-faint"><Reicon name="file-content" class="size-3.5" /></span>
+    {/if}
+{/snippet}
+
 {#snippet noMatches(card: boolean)}
     <div style={hidden(filteredResources.length === 0)}
         class={card
@@ -339,11 +354,14 @@
                 </p>
             </div>
             <div class="flex flex-wrap items-center gap-2 sm:shrink-0">
+                {#if environment.configStatus}
+                    <SyncBadge status={environment.configStatus} href={environment.configUrl} class="mr-2" />
+                {/if}
                 {#if isEmpty}
                     <!-- The list toolbar (with its canvas switch) is hidden when there are no resources. -->
                     <div class="view-toggle">
                         <AppLink href={environment.canvasUrl}
-                            class="{canvasItem} {idle}" title="Canvas view (beta): see everything and how it connects">
+                            class="{canvasItem} {idle}" title="Canvas view (experimental): see everything and how it connects">
                             <Reicon name="deploy-canvas" class="size-3.5" />
                             Canvas
                             <span
@@ -370,16 +388,28 @@
             </div>
         </header>
 
+        {#if environment.configStatus?.needs_attention}
+            <ConfigAttention status={environment.configStatus} href={environment.configUrl} class="mb-4" />
+        {/if}
+
         {#if isEmpty}
             <Empty title="No resources yet"
                 description="Add an application, database, or service to this environment."
                 iconName="layers">
                 {#snippet children()}
                     {#if environment.createResourceUrl}
-                        <AppLink href={environment.createResourceUrl} class="button">
-                            <Reicon name="plus" class="size-3.5" />
-                            Add resource
-                        </AppLink>
+                        <div class="flex flex-wrap items-center justify-center gap-2">
+                            <AppLink href={environment.createResourceUrl} class="button">
+                                <Reicon name="plus" class="size-3.5" />
+                                Add resource
+                            </AppLink>
+                            {#if !environment.configStatus}
+                                <AppLink href={environment.configUrl} class="button" title="Create the resources from a coolify.json file">
+                                    <Reicon name="file-content" class="size-3.5" />
+                                    Use a config file
+                                </AppLink>
+                            {/if}
+                        </div>
                     {/if}
                 {/snippet}
             </Empty>
@@ -505,7 +535,11 @@
                                 <div class="flex min-w-0 items-center gap-1.5">
                                     <AppLink href={item.hrefLink}
                                         class="relative block truncate text-[13px] font-semibold text-black hover:underline dark:text-fg">{item.name}</AppLink>
+                                    {@render managedMarker(item.managed)}
                                     {@render marker(item.security)}
+                                    {#if item.type === 'service' && item.updateAvailable}
+                                        <span class="size-2 shrink-0 rounded-full bg-coollabs dark:bg-warning" title="Template update available"></span>
+                                    {/if}
                                 </div>
                                 <p class="truncate text-[11px] text-neutral-500 dark:text-fg-faint"
                                     style={hidden(item.description?.trim())}>{item.description ?? ''}</p>
@@ -585,7 +619,11 @@
                                     <div class="flex min-w-0 items-center gap-1.5">
                                         <h2
                                             class="truncate text-[13px]! leading-4! font-semibold! text-black dark:text-fg">{item.name}</h2>
+                                        {@render managedMarker(item.managed)}
                                         {@render marker(item.security)}
+                                        {#if item.type === 'service' && item.updateAvailable}
+                                            <span class="size-2 shrink-0 rounded-full bg-coollabs dark:bg-warning" title="Template update available"></span>
+                                        {/if}
                                     </div>
                                     <p class="mt-0.5 text-[11px] text-neutral-500 dark:text-fg-faint">{item.typeLabel}</p>
                                 </div>

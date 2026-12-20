@@ -1,6 +1,7 @@
 <script lang="ts">
     // livewire/project/database/import-form.blade.php (Livewire Project\Database\ImportForm): the restore options, the
-    // command preview, the sources (a server path, an upload, a file in a backup storage), the password-confirmed
+    // command preview, the sources (a server path, an upload to Coolify or to the upload storage of the instance, a file
+    // in a backup storage), the password-confirmed
     // restore, and the output of the running restore. The server (DatabaseImportController) validates every input
     // again; the checked file is client state here, like the entangled Alpine state of the Livewire form.
     import { untrack } from 'svelte';
@@ -19,7 +20,8 @@
     import type { ConfirmationPayload, ConfirmationResult } from '@/lib/confirmation';
     import { toast } from '@/lib/toast';
     import type { DatabaseImportForm, DatabaseImportOptions } from './types';
-    import { uploadBackup, UploadError } from './upload';
+    import { uploadInChunks } from '../../../chunked-upload.js';
+    import { uploadPartsToS3 } from '../../../s3-part-upload.js';
 
     let { form }: { form: DatabaseImportForm } = $props();
 
@@ -37,17 +39,20 @@
 
     let restoreType = $state<'file' | 's3' | null>(null);
 
-    // File: a server path or an upload. fileSource is set only after a check or a completed upload.
+    // File: a server path, an upload to Coolify, or an upload to the upload storage of the instance (s3-upload).
+    // fileSource is set only after a check or a completed upload.
     let customLocation = $state('');
-    let fileSource = $state<'upload' | 'server' | null>(null);
+    let fileSource = $state<'upload' | 's3-upload' | 'server' | null>(null);
     let filename = $state<string | null>(null);
     let filesize = $state<string | null>(null);
-    let isUploading = $state(false);
-    let progress = $state(0);
+    let uploading = $state(false);
+    let uploadProgress = $state(0);
+    let uploadController: AbortController | null = null;
+    // ImportForm::$s3UploadId: the upload to the upload storage that this form started.
+    let s3UploadId: string | null = null;
     let error = $state(false);
     let checkingFile = $state(false);
     let dragging = $state(false);
-    let fileInput = $state<HTMLInputElement>();
 
     // Storage.
     let s3StorageId = $state<number | null>(null);
@@ -107,7 +112,17 @@
         if (result.ok && result.body?.ok) {
             filename = path;
             fileSource = 'server';
+            void discardS3Upload();
             setSqliteDatabase(result.body.sqliteDatabase);
+        }
+    }
+
+    // ImportForm::discardS3Upload(): the upload to the upload storage that was not imported.
+    async function discardS3Upload(): Promise<void> {
+        const uploadId = s3UploadId;
+        s3UploadId = null;
+        if (uploadId) {
+            await sectionRequest(form.urls.s3UploadAbort, { uploadId }, { reload: [] });
         }
     }
 
@@ -118,41 +133,101 @@
         }
     }
 
-    // The Dropzone events of the Livewire form: addedfile, uploadprogress, complete (selectUploadedFile), error.
-    async function upload(file: File): Promise<void> {
-        isUploading = true;
-        customLocation = '';
-        progress = 0;
-        let succeeded = false;
-        try {
-            await uploadBackup(form.urls.upload, file, { onprogress: (percent) => (progress = percent) });
-            succeeded = true;
-        } catch (exception) {
-            error = true;
-            toast('error', 'Error', exception instanceof UploadError ? exception.message : 'Upload failed.');
+    // The upload drop zone of the Livewire form: upload() picks the target like its Alpine upload().
+    function upload(file: File | undefined): void {
+        if (!file || uploading) {
+            return;
         }
-        filename = file.name;
-        if (succeeded) {
+        void (form.uploadsToS3 ? uploadToS3(file) : uploadToServer(file));
+    }
+
+    // uploadToServer(): window.uploadInChunks to the route upload.backup, then selectUploadedFile().
+    async function uploadToServer(file: File): Promise<void> {
+        const controller = new AbortController();
+        uploadController = controller;
+        uploading = true;
+        uploadProgress = 0;
+        error = false;
+        filename = null;
+        filesize = null;
+        customLocation = '';
+        try {
+            await uploadInChunks(form.urls.upload, file, {
+                onProgress: (value: number) => (uploadProgress = value),
+                signal: controller.signal,
+            });
+            filename = file.name;
+            filesize = (file.size / 1024 / 1024).toFixed(2) + ' MB';
             const result = await sectionRequest<{ ok?: boolean; sqliteDatabase?: string | null }>(form.urls.selectUpload, { name: file.name }, { reload: [] });
             if (result.ok && result.body?.ok) {
                 fileSource = 'upload';
                 customLocation = '';
+                void discardS3Upload();
                 setSqliteDatabase(result.body.sqliteDatabase);
             } else {
                 fileSource = null;
             }
+        } catch (exception) {
+            error = true;
+            toast('error', 'Error', exception instanceof Error ? exception.message : 'Upload failed.');
+        } finally {
+            uploading = false;
+            uploadController = null;
         }
-        filesize = (file.size / 1024 / 1024).toFixed(2) + ' MB';
-        isUploading = false;
     }
 
-    function onFiles(files: FileList | null | undefined): void {
-        const file = files?.[0];
-        if (file) {
-            void upload(file);
-        }
-        if (fileInput) {
-            fileInput.value = '';
+    // uploadToS3(): startS3Upload(), the parts to the presigned URLs, then completeS3Upload(), or abortS3Upload().
+    async function uploadToS3(file: File): Promise<void> {
+        const controller = new AbortController();
+        uploadController = controller;
+        uploading = true;
+        uploadProgress = 0;
+        error = false;
+        filename = null;
+        filesize = null;
+        // startS3Upload() discards the previous upload and clears the selected file.
+        const previousUploadId = s3UploadId;
+        s3UploadId = null;
+        fileSource = null;
+        let started = false;
+        try {
+            const start = await sectionRequest<{ ok?: boolean; uploadId?: string; partSize?: number; parts?: { number: number; url: string }[] }>(
+                form.urls.s3UploadStart, { filename: file.name, size: file.size, previousUploadId }, { reload: [] },
+            );
+            if (!start.ok || !start.body?.ok || !start.body.uploadId || !start.body.parts || !start.body.partSize) {
+                if (Object.keys(start.errors).length) {
+                    toast('error', 'Error', Object.values(start.errors)[0]);
+                }
+                return;
+            }
+            started = true;
+            s3UploadId = start.body.uploadId;
+            await uploadPartsToS3(file, { partSize: start.body.partSize, parts: start.body.parts }, {
+                onProgress: (value: number) => (uploadProgress = value),
+                signal: controller.signal,
+            });
+            const result = await sectionRequest<{ ok?: boolean; name?: string; sizeText?: string; sqliteDatabase?: string | null }>(
+                form.urls.s3UploadComplete, { uploadId: s3UploadId }, { reload: [] },
+            );
+            if (result.ok && result.body?.ok) {
+                fileSource = 's3-upload';
+                filename = result.body.name ?? file.name;
+                filesize = result.body.sizeText ?? null;
+                customLocation = '';
+                setSqliteDatabase(result.body.sqliteDatabase);
+            } else {
+                // completeS3Upload() discarded the upload.
+                s3UploadId = null;
+            }
+        } catch (exception) {
+            controller.abort();
+            if (started) {
+                await discardS3Upload();
+            }
+            toast('error', 'Error', exception instanceof Error ? exception.message : 'Upload failed.');
+        } finally {
+            uploading = false;
+            uploadController = null;
         }
     }
 
@@ -190,8 +265,12 @@
             toast('error', 'Error', 'Please check the file first by clicking "Check File".');
             return true;
         }
+        // runImport() and restoreFromS3() discard an upload to the upload storage that is not imported.
+        if (fileSource !== 's3-upload' || source === 's3') {
+            void discardS3Upload();
+        }
         const data = source === 'file'
-            ? { source: fileSource, path: fileSource === 'server' ? customLocation : null }
+            ? { source: fileSource, path: fileSource === 'server' ? customLocation : null, uploadId: fileSource === 's3-upload' ? s3UploadId : null }
             : { source: 's3', path: s3Path, storageId: s3StorageId };
         const result = await sectionRequest<{ ok?: boolean; activityId?: number; keepFile?: boolean }>(
             form.urls.run, { ...data, ...options(), password: payload.password }, { reload: [] },
@@ -202,6 +281,10 @@
         // A failed pre-check (container, server, file path) keeps the selected file, like ImportForm::runImport().
         if (source === 'file' && !result.body?.keepFile) {
             filename = null;
+            if (fileSource === 's3-upload' && result.ok) {
+                // The import cleanup deletes the file now.
+                s3UploadId = null;
+            }
             fileSource = null;
         }
         if (result.ok && result.body?.ok && result.body.activityId) {
@@ -238,7 +321,12 @@
                         <span class="mt-1 block">The backup also replaces PostgreSQL administrator role passwords, including the destination administrator password. If the administrator password changes, update it in Coolify's database configuration after the restore.</span>
                     </Callout>
                 {/if}
-                {#if dbType !== 'standalone-sqlite'}
+                {#if dbType === 'standalone-influxdb'}
+                    <Callout type="warning" title="The restore replaces the bucket">
+                        Coolify restores the backup into a temporary bucket first. When that succeeds, it deletes the configured bucket and renames the temporary bucket to its name. If the restore fails, the current bucket stays unchanged.
+                    </Callout>
+                {/if}
+                {#if !['standalone-sqlite', 'standalone-influxdb'].includes(dbType)}
                     <div class="max-w-sm">
                         <Listbox id="dumpAll" label="Backup contents" value={dumpAll ? 1 : 0} disabled={!canUpdate}
                             options={[
@@ -349,22 +437,27 @@
                         <span class="h-px flex-1 bg-neutral-200 dark:bg-white/[0.08]"></span>
                     </div>
 
-                    <!-- Dropzone's markup: a click or a drop selects the file. -->
-                    <div role="presentation"
-                        class={['dropzone dz-clickable rounded-lg! border! border-dashed! border-neutral-300! bg-white! dark:border-white/[0.12]! dark:bg-white/[0.05]!', dragging && 'dz-drag-hover']}
-                        ondragover={(event) => { event.preventDefault(); dragging = true; }}
-                        ondragleave={() => (dragging = false)}
-                        ondrop={(event) => { event.preventDefault(); dragging = false; onFiles(event.dataTransfer?.files); }}>
-                        <div class="dz-default dz-message">
-                            <button class="dz-button" type="button" onclick={() => fileInput?.click()}>Select or drop a backup file here.</button>
-                        </div>
-                        <input bind:this={fileInput} type="file" class="hidden" aria-label="Backup file" onchange={(event) => onFiles(event.currentTarget.files)} />
+                    <div>
+                        <!-- x-upload-drop-zone: a click or a drop selects the file. -->
+                        <label class={['relative flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-neutral-300 bg-white p-4 text-center text-sm transition-colors has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-accent dark:border-white/[0.12] dark:bg-white/[0.05]', uploading && 'pointer-events-none opacity-60', dragging && 'border-coollabs! dark:border-brand!']}
+                            ondragover={(event) => { event.preventDefault(); dragging = true; }}
+                            ondragleave={(event) => { event.preventDefault(); dragging = false; }}
+                            ondrop={(event) => { event.preventDefault(); dragging = false; upload(event.dataTransfer?.files[0]); }}>
+                            <span>Select or drop a backup file here.</span>
+                            <span class="text-[11px] text-neutral-500 dark:text-fg-faint">{form.uploadsToS3 ? 'Maximum 10 GiB. Coolify deletes the uploaded file after the import, or after one day when it is not imported.' : 'Maximum 10 GiB.'}</span>
+                            <input type="file" class="sr-only" aria-label="Backup file" disabled={uploading}
+                                onchange={(event) => { upload(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} />
+                        </label>
+                        {#if uploading}
+                            <div class="mt-3 flex items-center gap-3">
+                                <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-neutral-200 dark:bg-white/[0.08]">
+                                    <div class="h-full rounded-full bg-coollabs dark:bg-brand" style:width={`${uploadProgress}%`}></div>
+                                </div>
+                                <span class="text-[11px] tabular-nums text-neutral-500 dark:text-fg-faint">{uploadProgress}%</span>
+                                <Button onclick={() => uploadController?.abort()}>Cancel</Button>
+                            </div>
+                        {/if}
                     </div>
-                    {#if isUploading}
-                        <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-neutral-200 dark:bg-white/[0.08]">
-                            <div class="h-full rounded-full bg-coollabs dark:bg-brand" style:width={`${progress}%`}></div>
-                        </div>
-                    {/if}
 
                     {#if filename && !error}
                         <div class="mt-4 flex flex-col gap-3 rounded-lg border border-neutral-200 bg-white p-3 dark:border-white/[0.08] dark:bg-white/[0.03] sm:flex-row sm:items-center sm:justify-between">

@@ -12,6 +12,7 @@ use App\Models\EnvironmentVariable;
 use App\Models\Server;
 use App\Models\Service;
 use App\Services\ProjectConfig\ManagedResources;
+use App\Support\ContainerLogArchive;
 use App\Support\RuntimeLogTargets;
 use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Model;
@@ -51,7 +52,9 @@ class ResourceLogsController extends Controller
             'layout' => fn () => ResourceLayout::props($resolved, $request, $routeName),
             'navContext' => [['depth' => 0, 'label' => 'Dashboard', 'backTitle' => 'Back to the main menu', 'name' => $resource->name]],
             'breadcrumbs' => fn () => ResourceLayout::breadcrumbs($resolved),
-            'canReadLogs' => Gate::allows('update', $resource),
+            // GetLogs::canReadLogs(): the coolify.json read-only lock does not hide logs.
+            'canReadLogs' => ManagedResources::canUpdateIgnoringFile($request->user(), $resource),
+            'canExportRawLogs' => ReadContainerLogs::canExportRaw($request->user(), $resource),
             // GetLogs::mount(): the page passes no service application or database, so a service reads its own column.
             'timestamps' => (bool) ($resource instanceof Application ? $resource->settings?->is_include_timestamps : data_get($resource, 'is_include_timestamps')),
             'maxLines' => ReadContainerLogs::MAX_LOG_LINES,
@@ -59,6 +62,7 @@ class ResourceLogsController extends Controller
             'selection' => [
                 'deployment' => (string) $request->query('pull_request_id', '0'),
                 'service' => (string) $request->query('service', ''),
+                'archive' => (string) $request->query('archive', ''),
             ],
             'urls' => [
                 'targets' => route('resource.logs.targets', $layoutParameters, absolute: false),
@@ -82,18 +86,22 @@ class ResourceLogsController extends Controller
         $request->validate([
             'deployment' => ['nullable', 'string', 'max:255'],
             'service' => ['nullable', 'string', 'max:255'],
+            'archive' => ['nullable', 'string', 'max:512'],
         ]);
 
         $servers = $this->servers($resource);
         $serverContainers = [];
         $serverErrors = [];
+        $archives = [];
         foreach ($servers as $server) {
             $result = ListLogContainers::run($server, $resource);
             $serverContainers[$server->id] = $result['containers'];
             if ($result['error'] !== null) {
                 $serverErrors[$server->id] = $result['error'];
             }
+            $archives = [...$archives, ...ContainerLogArchive::listForServer($server, (string) $resource->uuid, $result['containers'])];
         }
+        usort($archives, fn (array $left, array $right): int => $right['modifiedAt'] <=> $left['modifiedAt']);
 
         $payload = $servers
             ->filter(fn (Server $server): bool => count($serverContainers[$server->id] ?? []) > 0)
@@ -112,6 +120,10 @@ class ResourceLogsController extends Controller
         );
         $primary = $targets['sources'][0] ?? null;
         $selectedServer = is_array($primary) ? $servers->firstWhere('uuid', $primary['server']) : null;
+        // Logs::loadAllContainers() and render(): the Sentinel archives of removed containers.
+        $hasContainers = $targets['sources'] !== [];
+        $selectedArchive = ContainerLogArchive::select($archives, (string) $request->input('archive', ''), $hasContainers);
+        $archiveServer = $selectedArchive ? $servers->firstWhere('uuid', $selectedArchive['server']) : null;
 
         return response()->json([
             'hasServers' => $servers->isNotEmpty(),
@@ -132,6 +144,20 @@ class ResourceLogsController extends Controller
                 'uuid' => (string) $selectedServer->uuid,
                 'timezone' => getServerTimezone($selectedServer),
             ] : null,
+            'hasArchives' => $archives !== [],
+            'archiveOptions' => ContainerLogArchive::options($archives, $hasContainers),
+            'archive' => $selectedArchive && $archiveServer instanceof Server ? [
+                'value' => $selectedArchive['server'].'/'.$selectedArchive['file'],
+                'container' => $selectedArchive['container'],
+                'serverName' => (string) $archiveServer->name,
+                'timezone' => getServerTimezone($archiveServer),
+            ] : null,
+            'archiveOffServers' => ContainerLogArchive::offServers($servers, $request->user())
+                ->map(fn (Server $server): array => [
+                    'name' => (string) $server->name,
+                    'url' => route('server.sentinel', ['server_uuid' => $server->uuid], absolute: false),
+                ])
+                ->all(),
         ]);
     }
 
@@ -143,6 +169,19 @@ class ResourceLogsController extends Controller
         $resource = $this->resource($request, $type, $uuid);
         $lines = $this->lines($request);
         $since = $request->input('since');
+        if ($this->wantsArchive($request)) {
+            $archive = $this->archive($request, $resource);
+            if (is_string($archive)) {
+                return response()->json(['logs' => $archive, 'lines' => $lines]);
+            }
+            [$server, $file] = $archive;
+            $options = is_string($since) || is_array($since) ? '--since' : '-n '.ReadContainerLogs::tail($lines).' -t';
+
+            return response()->json([
+                'logs' => ReadContainerLogs::run($server, ContainerLogArchive::serverReadCommand($server, (string) $resource->uuid, $file, $options), ReadContainerLogs::MAX_DISPLAY_SIZE_BYTES, '5MB'),
+                'lines' => $lines,
+            ]);
+        }
         $sources = $this->sources($request);
         if ($sources !== []) {
             $authorized = $this->listedSources($resource, ReadMergedContainerLogs::authorizedSources($resource, $sources));
@@ -179,6 +218,17 @@ class ResourceLogsController extends Controller
         $resource = $this->resource($request, $type, $uuid);
         $timestamps = $request->boolean('timestamps', true);
         $tail = ReadContainerLogs::tail($this->lines($request));
+        if ($this->wantsArchive($request)) {
+            $archive = $this->archive($request, $resource);
+            if (is_string($archive)) {
+                return response()->json(['logs' => '']);
+            }
+            [$server, $file] = $archive;
+            $options = "-n {$tail}".($timestamps ? ' -t' : '');
+            $logs = ReadContainerLogs::run($server, ContainerLogArchive::serverReadCommand($server, (string) $resource->uuid, $file, $options), ReadContainerLogs::MAX_DISPLAY_SIZE_BYTES, '5MB', $timestamps);
+
+            return response()->json(['logs' => $this->exportText($request, $resource, $logs, [$file])]);
+        }
         $sources = $this->sources($request);
         if ($sources !== []) {
             $authorized = $this->listedSources($resource, ReadMergedContainerLogs::authorizedSources($resource, $sources));
@@ -186,7 +236,7 @@ class ResourceLogsController extends Controller
                 ? ''
                 : ReadMergedContainerLogs::run($authorized, null, $tail, ReadContainerLogs::MAX_DISPLAY_SIZE_BYTES, '5MB', export: false, all: false, stripTimestamps: ! $timestamps);
 
-            return response()->json(['logs' => $authorized === null ? '' : sanitizeLogsForExport($logs, $this->redactionSecrets($resource, $this->mergedContainerNames($request, $authorized)))]);
+            return response()->json(['logs' => $authorized === null ? '' : $this->exportText($request, $resource, $logs, $this->mergedContainerNames($request, $authorized))]);
         }
 
         $target = $this->singleContainer($request, $resource);
@@ -197,7 +247,7 @@ class ResourceLogsController extends Controller
         $options = "-n {$tail}".($timestamps ? ' -t' : '');
         $logs = ReadContainerLogs::run($server, ReadContainerLogs::command($server, $container, $options), ReadContainerLogs::MAX_DISPLAY_SIZE_BYTES, '5MB', $timestamps);
 
-        return response()->json(['logs' => sanitizeLogsForExport($logs, $this->redactionSecrets($resource, [$container]))]);
+        return response()->json(['logs' => $this->exportText($request, $resource, $logs, [$container])]);
     }
 
     /**
@@ -207,6 +257,16 @@ class ResourceLogsController extends Controller
     {
         $resource = $this->resource($request, $type, $uuid);
         $timestamps = $request->boolean('timestamps', true);
+        if ($this->wantsArchive($request)) {
+            $archive = $this->archive($request, $resource);
+            if (is_string($archive)) {
+                return response()->json(['logs' => '']);
+            }
+            [$server, $file] = $archive;
+            $logs = ReadContainerLogs::run($server, ContainerLogArchive::serverReadCommand($server, (string) $resource->uuid, $file, $timestamps ? '-t' : ''), ReadContainerLogs::MAX_DOWNLOAD_SIZE_BYTES, '50MB', $timestamps);
+
+            return response()->json(['logs' => $this->exportText($request, $resource, $logs, [$file])]);
+        }
         $sources = $this->sources($request);
         if ($sources !== []) {
             $authorized = $this->listedSources($resource, ReadMergedContainerLogs::authorizedSources($resource, $sources));
@@ -215,7 +275,7 @@ class ResourceLogsController extends Controller
             }
             $logs = ReadMergedContainerLogs::run($authorized, null, ReadContainerLogs::tail($this->lines($request)), ReadContainerLogs::MAX_DOWNLOAD_SIZE_BYTES, '50MB', export: true, all: true, stripTimestamps: ! $timestamps);
 
-            return response()->json(['logs' => sanitizeLogsForExport($logs, $this->redactionSecrets($resource, $this->mergedContainerNames($request, $authorized)))]);
+            return response()->json(['logs' => $this->exportText($request, $resource, $logs, $this->mergedContainerNames($request, $authorized))]);
         }
 
         $target = $this->singleContainer($request, $resource);
@@ -225,7 +285,7 @@ class ResourceLogsController extends Controller
         [$server, $container] = $target;
         $logs = ReadContainerLogs::run($server, ReadContainerLogs::command($server, $container, $timestamps ? '-t' : ''), ReadContainerLogs::MAX_DOWNLOAD_SIZE_BYTES, '50MB', $timestamps);
 
-        return response()->json(['logs' => sanitizeLogsForExport($logs, $this->redactionSecrets($resource, [$container]))]);
+        return response()->json(['logs' => $this->exportText($request, $resource, $logs, [$container])]);
     }
 
     /**
@@ -314,6 +374,47 @@ class ResourceLogsController extends Controller
         }
 
         return [$server, $container];
+    }
+
+    /**
+     * GetLogs::exportText(): redacted, unless a team admin turns off "Hide secrets" (`hide_secrets` false).
+     *
+     * @param  list<string|null>  $containers
+     */
+    private function exportText(Request $request, Model $resource, string $logs, array $containers): string
+    {
+        $request->validate(['hide_secrets' => ['nullable', 'boolean']]);
+        if (! $request->boolean('hide_secrets', true) && ReadContainerLogs::canExportRaw($request->user(), $resource)) {
+            return $logs;
+        }
+
+        return sanitizeLogsForExport($logs, $this->redactionSecrets($resource, $containers));
+    }
+
+    private function wantsArchive(Request $request): bool
+    {
+        return filled($request->input('archive'));
+    }
+
+    /**
+     * GetLogs with $archiveFile: `<server uuid>/<file>` must name a server of the resource in its team and a file
+     * that the Sentinel archive of the resource on that server lists. Answers the denial text of the viewer instead.
+     *
+     * @return array{0: Server, 1: string}|string
+     */
+    private function archive(Request $request, Model $resource): array|string
+    {
+        $request->validate(['archive' => ['nullable', 'string', 'max:512']]);
+        [$serverUuid, $file] = array_pad(explode('/', (string) $request->input('archive'), 2), 2, '');
+        $teamId = $resource->team()?->id;
+        $server = $this->servers($resource)
+            ->first(fn (Server $server): bool => (string) $server->uuid === $serverUuid && (int) $server->team_id === (int) $teamId);
+        if (! $server instanceof Server || ! ContainerLogArchive::isValidFile($file)) {
+            return 'Unauthorized.';
+        }
+        $listed = collect(ContainerLogArchive::listForServer($server, (string) $resource->uuid, []))->contains('file', $file);
+
+        return $listed ? [$server, $file] : 'Unauthorized.';
     }
 
     /**

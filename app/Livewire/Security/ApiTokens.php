@@ -3,12 +3,12 @@
 namespace App\Livewire\Security;
 
 use App\Actions\ApiToken\ChangeApiToken;
+use App\Actions\ApiToken\CreateTrustedPublisher;
 use App\Actions\ApiToken\ListApiTokenScopes;
 use App\Actions\ApiToken\ResolveApiTokenAccess;
 use App\Actions\ApiToken\SaveApiToken;
 use App\Livewire\Forms\ApiTokenForm;
 use App\Livewire\Forms\TrustedPublisherForm;
-use App\Models\TrustedPublisher;
 use App\Services\Access\AccessResolver;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
@@ -120,12 +120,7 @@ class ApiTokens extends Component
             ->whereNull('trusted_publisher_id')
             ->latest()
             ->get();
-        $this->trustedPublishers = TrustedPublisher::query()
-            ->where('user_id', auth()->id())
-            ->where('team_id', currentTeam()->id)
-            ->withCount(['tokens as active_tokens_count' => fn ($query) => $query->where('expires_at', '>', now())])
-            ->latest()
-            ->get();
+        $this->trustedPublishers = CreateTrustedPublisher::ownPublishers(auth()->user(), currentTeam()->id)->get();
 
         $this->tokenSearchIndex = ListApiTokenScopes::searchIndex($this->tokens, $this->scopeLabels());
     }
@@ -158,29 +153,8 @@ class ApiTokens extends Component
 
             $teamId = currentTeam()->id;
             ['permissions' => $permissions, 'scopes' => $storedScopes] = $this->validateTokenForm($this->publisherForm, $teamId);
-            if (array_diff($permissions, TrustedPublisher::ABILITIES) !== []) {
-                throw new \Exception('A trusted publisher cannot issue tokens with root or terminal permissions.');
-            }
             $attributes = $this->publisherForm->publisherAttributes();
-
-            $publisher = TrustedPublisher::create([
-                ...$attributes,
-                'user_id' => auth()->id(),
-                'team_id' => $teamId,
-                'name' => $this->publisherForm->description,
-                'abilities' => $permissions,
-                'scopes' => $storedScopes,
-            ]);
-            auditLog('ui.trusted_publisher.created', [
-                'team_id' => $teamId,
-                'trusted_publisher_uuid' => $publisher->uuid,
-                'trusted_publisher_name' => $publisher->name,
-                'issuer' => $publisher->issuer,
-                'subject' => $publisher->subject,
-                'claims' => $publisher->claims,
-                'abilities' => $permissions,
-                'scopes' => $storedScopes,
-            ]);
+            CreateTrustedPublisher::run(auth()->user(), $teamId, (string) $this->publisherForm->description, $attributes, $permissions, $storedScopes);
             $this->resetPublisherForm();
             $this->getTokens();
             $this->dispatch('trusted-publisher-created');
@@ -196,17 +170,7 @@ class ApiTokens extends Component
     public function deleteTrustedPublisher(int $id)
     {
         try {
-            $publisher = TrustedPublisher::query()
-                ->where('user_id', auth()->id())
-                ->where('team_id', currentTeam()->id)
-                ->findOrFail($id);
-            $publisher->tokens()->delete();
-            $publisher->delete();
-            auditLog('ui.trusted_publisher.deleted', [
-                'team_id' => currentTeam()->id,
-                'trusted_publisher_uuid' => $publisher->uuid,
-                'trusted_publisher_name' => $publisher->name,
-            ]);
+            CreateTrustedPublisher::delete(auth()->user(), currentTeam()->id, $id);
             $this->getTokens();
         } catch (\Exception $e) {
             return handleError($e, $this);

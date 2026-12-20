@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web\Notifications;
 use App\Actions\Notifications\SaveNotificationSettings;
 use App\Actions\Notifications\SendTestNotification;
 use App\Http\Controllers\Controller;
+use App\Models\NtfyNotificationSettings;
 use App\Models\Team;
 use App\Rules\SafeWebhookUrl;
 use Illuminate\Database\Eloquent\Model;
@@ -15,7 +16,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * The Svelte (Inertia) versions of the Discord, Telegram, Slack, Pushover, and Webhook notification pages
+ * The Svelte (Inertia) versions of the Discord, Telegram, Slack, Pushover, Ntfy, Gotify, and Webhook notification pages
  * (Livewire\Notifications\*). Every mutation authorizes `update` (the test: `sendTest`) on the settings of the
  * current team, like the Livewire actions, and answers with the page: its `form` prop is the form after the
  * request, as the Livewire properties would be. Like handleError(), a failed action is only an error toast.
@@ -27,7 +28,12 @@ class ChannelController extends Controller
 {
     /**
      * The fields of each channel besides the enabled switch and the events, in the names of the Livewire properties.
-     * Each saves to the snake-case column of its name. `required` is the message of instantSave<Channel>Enabled().
+     * Each saves to the snake-case column of its name. `required` is the message of instantSave<Channel>Enabled(); a
+     * field without it is optional. `rules` are added to the format rule (`url`: SafeWebhookUrl, else string);
+     * `requiredIfEnabled` false drops required_if; `validateOnEnable` also checks the format when the channel is
+     * switched; `alwaysRequired` marks the input required in the browser also while the channel is off.
+     * `extras` are the other properties of the page (Livewire #[Validate] rules), each saved to its snake-case column;
+     * a `secret` one reaches only users who may update the settings, an `int` one is a number.
      */
     private const CHANNELS = [
         'discord' => [
@@ -35,6 +41,10 @@ class ChannelController extends Controller
             'description' => 'Send team notifications to a Discord channel through an incoming webhook.',
             'fields' => [
                 'discordWebhookUrl' => ['label' => 'Webhook URL', 'helper' => 'Create an incoming webhook in your Discord server settings.', 'wide' => true, 'url' => true, 'required' => 'Discord Webhook URL is required.'],
+            ],
+            'extras' => [
+                'discordPingEnabled' => ['rules' => ['boolean'], 'bool' => true],
+                'discordPingText' => ['rules' => ['nullable', 'string', 'max:500']],
             ],
         ],
         'telegram' => [
@@ -60,11 +70,38 @@ class ChannelController extends Controller
                 'pushoverApiToken' => ['label' => 'API token', 'helper' => 'Create an application in Pushover to generate this token.', 'required' => 'Pushover API Token is required.'],
             ],
         ],
+        'ntfy' => [
+            'name' => 'Ntfy',
+            'description' => 'Publish team alerts to a topic on ntfy.sh or your own ntfy server.',
+            'fields' => [
+                'ntfyUrl' => ['label' => 'Server URL', 'helper' => 'Use https://ntfy.sh or the URL of your own ntfy server. A server on a private network must be allowed in Settings → Advanced.', 'type' => 'text', 'placeholder' => 'https://ntfy.sh', 'url' => true, 'requiredIfEnabled' => false, 'validateOnEnable' => true, 'alwaysRequired' => true, 'required' => 'Ntfy Server URL is required.'],
+                'ntfyTopic' => ['label' => 'Topic', 'helper' => 'Letters, numbers, hyphens, and underscores. On a public server, anyone who knows the topic can read it, so pick one that is hard to guess.', 'autocomplete' => 'new-password', 'placeholder' => 'coolify-alerts', 'rules' => ['max:64', 'regex:/\A[a-zA-Z0-9_-]+\z/'], 'requiredIfEnabled' => false, 'validateOnEnable' => true, 'alwaysRequired' => true, 'required' => 'Ntfy Topic is required.', 'messages' => ['regex' => 'Ntfy Topic may only contain letters, numbers, hyphens, and underscores.']],
+            ],
+            'extras' => [
+                'ntfyAuthMethod' => ['rules' => ['string', 'in:none,token,basic']],
+                'ntfyToken' => ['rules' => ['nullable', 'string', 'max:255', 'not_regex:/[\x00-\x1F\x7F]/'], 'secret' => true],
+                'ntfyUsername' => ['rules' => ['nullable', 'string', 'max:255', 'not_regex:/[\x00-\x1F\x7F]/'], 'secret' => true],
+                'ntfyPassword' => ['rules' => ['nullable', 'string', 'max:255', 'not_regex:/[\x00-\x1F\x7F]/'], 'secret' => true],
+                'ntfyPrioritySuccessEvents' => ['rules' => ['integer', 'min:1', 'max:5'], 'int' => true],
+                'ntfyPriorityInfoEvents' => ['rules' => ['integer', 'min:1', 'max:5'], 'int' => true],
+                'ntfyPriorityWarningEvents' => ['rules' => ['integer', 'min:1', 'max:5'], 'int' => true],
+                'ntfyPriorityErrorEvents' => ['rules' => ['integer', 'min:1', 'max:5'], 'int' => true],
+            ],
+        ],
+        'gotify' => [
+            'name' => 'Gotify',
+            'description' => 'Deliver team alerts through your self-hosted Gotify server.',
+            'fields' => [
+                'gotifyUrl' => ['label' => 'Server URL', 'helper' => 'e.g. https://gotify.example.com', 'type' => 'text', 'url' => true, 'required' => 'Gotify Server URL is required.'],
+                'gotifyToken' => ['label' => 'Application token', 'helper' => 'Create an application in your Gotify server to generate this token.', 'required' => 'Gotify Application Token is required.'],
+            ],
+        ],
         'webhook' => [
             'name' => 'Webhook',
             'description' => 'Send JSON event payloads to your own HTTP endpoint.',
             'fields' => [
                 'webhookUrl' => ['label' => 'Webhook URL', 'helper' => 'Coolify sends POST requests to this HTTP or HTTPS endpoint.', 'wide' => true, 'url' => true, 'required' => 'Webhook URL is required.'],
+                'webhookAuthorizationHeader' => ['label' => 'Authorization Header', 'helper' => 'Optional. Coolify sends this value in the Authorization header of each request, for example: Bearer your-token.', 'wide' => true, 'placeholder' => 'Bearer your-token', 'requiredIfEnabled' => false, 'rules' => ['max:4096', 'not_regex:/[\r\n]/']],
             ],
         ],
     ];
@@ -90,6 +127,16 @@ class ChannelController extends Controller
     public function pushover(): Response
     {
         return $this->render('pushover');
+    }
+
+    public function ntfy(): Response
+    {
+        return $this->render('ntfy');
+    }
+
+    public function gotify(): Response
+    {
+        return $this->render('gotify');
     }
 
     public function webhook(): Response
@@ -125,12 +172,19 @@ class ChannelController extends Controller
         $form = $this->submittedForm($request, $channel);
 
         try {
-            $fields = self::CHANNELS[$channel]['fields'];
-            Validator::make(
-                $form,
-                array_map(fn (): string => 'required', $fields),
-                collect($fields)->mapWithKeys(fn (array $field, string $key): array => ["{$key}.required" => $field['required']])->all(),
-            )->validate();
+            $rules = [];
+            $messages = [];
+            foreach (self::CHANNELS[$channel]['fields'] as $property => $field) {
+                if (! isset($field['required'])) {
+                    continue;
+                }
+                $rules[$property] = ['required', ...(($field['validateOnEnable'] ?? false) ? $this->formatRules($field) : [])];
+                $messages["{$property}.required"] = $field['required'];
+                foreach ($field['messages'] ?? [] as $rule => $message) {
+                    $messages["{$property}.{$rule}"] = $message;
+                }
+            }
+            Validator::make($form, $rules, $messages)->validate();
             $this->saveForm($team, $settings, $channel, $form);
         } catch (\Throwable $e) {
             $form[$this->enabledProperty($channel)] = (bool) $settings->refresh()->{$channel.'_enabled'};
@@ -216,6 +270,9 @@ class ChannelController extends Controller
         foreach (array_keys($this->rules($channel)) as $property) {
             $settings->setAttribute(Str::snake($property), $form[$property]);
         }
+        if ($settings instanceof NtfyNotificationSettings) {
+            $settings->clearUnusedCredentials();
+        }
         SaveNotificationSettings::run($settings, $team, $channel);
         refreshSession();
     }
@@ -227,19 +284,31 @@ class ChannelController extends Controller
     {
         $rules = [$this->enabledProperty($channel) => ['boolean']];
         foreach (self::CHANNELS[$channel]['fields'] as $property => $field) {
-            $rules[$property] = ["required_if:{$this->enabledProperty($channel)},true", 'nullable', ($field['url'] ?? false) ? new SafeWebhookUrl : 'string'];
+            $requiredIf = ($field['requiredIfEnabled'] ?? true) ? ["required_if:{$this->enabledProperty($channel)},true"] : [];
+            $rules[$property] = [...$requiredIf, 'nullable', ...$this->formatRules($field)];
+        }
+        foreach (self::CHANNELS[$channel]['extras'] ?? [] as $property => $extra) {
+            $rules[$property] = $extra['rules'];
         }
         foreach (NotificationPage::eventProperties($channel) as $property) {
             $rules[$property] = ['boolean'];
-        }
-        if ($channel === 'discord') {
-            $rules['discordPingEnabled'] = ['boolean'];
         }
         foreach ($this->threadProperties($channel) as $event => $property) {
             $rules[$property] = in_array($event, self::LIMITED_THREAD_EVENTS, true) ? ['nullable', 'string', 'max:255'] : ['nullable', 'string'];
         }
 
         return $rules;
+    }
+
+    /**
+     * The rules of the value of a field (without required).
+     *
+     * @param  array<string, mixed>  $field
+     * @return list<mixed>
+     */
+    private function formatRules(array $field): array
+    {
+        return [($field['url'] ?? false) ? new SafeWebhookUrl : 'string', ...($field['rules'] ?? [])];
     }
 
     /**
@@ -296,8 +365,17 @@ class ChannelController extends Controller
         foreach (array_keys(self::CHANNELS[$channel]['fields']) as $property) {
             $form[$property] = $canUpdate ? $settings->getAttribute(Str::snake($property)) : null;
         }
-        if ($channel === 'discord') {
-            $form['discordPingEnabled'] = (bool) $settings->discord_ping_enabled;
+        foreach (self::CHANNELS[$channel]['extras'] ?? [] as $property => $extra) {
+            $value = $settings->getAttribute(Str::snake($property));
+            $form[$property] = match (true) {
+                ($extra['secret'] ?? false) && ! $canUpdate => null,
+                $extra['bool'] ?? false => (bool) $value,
+                $extra['int'] ?? false => (int) $value,
+                default => $value,
+            };
+        }
+        if ($channel === 'ntfy') {
+            $form['ntfyAuthMethod'] ??= 'basic';
         }
         foreach ($this->threadProperties($channel) as $property) {
             $form[$property] = $canUpdate ? $settings->getAttribute(Str::snake($property)) : null;
@@ -378,6 +456,10 @@ class ChannelController extends Controller
                 'helper' => $field['helper'],
                 'wide' => $field['wide'] ?? false,
                 'autocomplete' => $field['autocomplete'] ?? null,
+                'type' => $field['type'] ?? 'password',
+                'placeholder' => $field['placeholder'] ?? null,
+                'required' => isset($field['required']),
+                'alwaysRequired' => $field['alwaysRequired'] ?? false,
             ])->values()->all(),
             'form' => $form,
             'eventGroups' => NotificationPage::eventGroups($settings, $channel),

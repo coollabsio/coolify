@@ -36,7 +36,7 @@
     {/if}
     {#if canvasUrl}
         <AppLink href={canvasUrl}
-            class="{canvasItem} {idle}" title="Canvas view (beta): see everything and how it connects">
+            class="{canvasItem} {idle}" title="Canvas view (experimental): see everything and how it connects">
             <Reicon name="deploy-canvas" class="size-3.5" />
             Canvas
             <span

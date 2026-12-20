@@ -107,7 +107,8 @@ class ServiceStackResourceController extends Controller
                     default => 'error',
                 };
                 $restartLimit = null;
-                if ($resource->stoppedAfterRestartLimit()) {
+                // Databases have no restart limit (only ServiceApplication uses HasRestartLimit).
+                if ($isApplication && $resource->stoppedAfterRestartLimit()) {
                     $restartLimit = max($resource->restart_count ?? 0, $resource->restartLimitMaximum());
                 }
                 $stackParameters = [...$parameters, 'stack_service_uuid' => $resource->uuid];
@@ -469,7 +470,7 @@ class ServiceStackResourceController extends Controller
             'canDelete' => Gate::allows('delete', $resource),
             'imageRequired' => filled($resource->image),
             // Application: the domain summary, unless the image is one of the SPECIFIC_SERVICES.
-            'showDomainSummary' => $isApplication && ! $resource->serviceType()?->contains(str($resource->image)->before(':')),
+            'showDomainSummary' => $isApplication && ! $resource->hasLegacyServiceSpecificRouting(),
             'domainCount' => $isApplication ? countDomains($state['fqdn']) : 0,
             // Livewire Index builds it from its parameters, which include stack_service_uuid (a query parameter here).
             'domainsUrl' => route('project.service.domains', $stackParameters, absolute: false),
@@ -484,6 +485,8 @@ class ServiceStackResourceController extends Controller
                 'container' => $resource->uuid.'-proxy',
                 'timezone' => getServerTimezone($service->server),
                 'maxLines' => ReadContainerLogs::MAX_LOG_LINES,
+                // GetLogs::canExportRawLogs() with servicesubtype: the team admins of the service.
+                'canExportRawLogs' => ReadContainerLogs::canExportRaw(auth()->user(), $service),
                 'urls' => [
                     'logs' => route('project.service.stack.proxy-logs', $stackParameters, absolute: false),
                     'copy' => route('project.service.stack.proxy-logs.copy', $stackParameters, absolute: false),
@@ -516,10 +519,11 @@ class ServiceStackResourceController extends Controller
     }
 
     /**
-     * GetLogs::copyLogs(): the shown line count, redacted for export with the secrets of the service.
+     * GetLogs::copyLogs(): the shown line count, redacted with the secrets of the service unless a team admin turns off "Hide secrets" (`hide_secrets` false).
      */
     public function copyProxyLogs(Request $request): JsonResponse
     {
+        $request->validate(['hide_secrets' => ['nullable', 'boolean']]);
         [$database, $server] = $this->proxyLogSource($request);
         if (! $server) {
             return response()->json(['logs' => '']);
@@ -528,14 +532,15 @@ class ServiceStackResourceController extends Controller
         $options = '-n '.ReadContainerLogs::tail($this->logLines($request)).($timestamps ? ' -t' : '');
         $logs = ReadContainerLogs::run($server, ReadContainerLogs::command($server, $database->uuid.'-proxy', $options), ReadContainerLogs::MAX_DISPLAY_SIZE_BYTES, '5MB', $timestamps);
 
-        return response()->json(['logs' => sanitizeLogsForExport($logs, EnvironmentVariable::logRedactionSecretsFor($database->service, includePreview: false))]);
+        return response()->json(['logs' => ReadContainerLogs::exportText($request->user(), $database->service, $logs, $request->boolean('hide_secrets', true), EnvironmentVariable::logRedactionSecretsFor($database->service, includePreview: false))]);
     }
 
     /**
-     * GetLogs::downloadAllLogs(): every line, redacted for export with the secrets of the service.
+     * GetLogs::downloadAllLogs(): every line, redacted with the secrets of the service unless a team admin turns off "Hide secrets" (`hide_secrets` false).
      */
     public function downloadProxyLogs(Request $request): JsonResponse
     {
+        $request->validate(['hide_secrets' => ['nullable', 'boolean']]);
         [$database, $server] = $this->proxyLogSource($request);
         if (! $server) {
             return response()->json(['logs' => '']);
@@ -543,7 +548,7 @@ class ServiceStackResourceController extends Controller
         $timestamps = $request->boolean('timestamps', true);
         $logs = ReadContainerLogs::run($server, ReadContainerLogs::command($server, $database->uuid.'-proxy', $timestamps ? '-t' : ''), ReadContainerLogs::MAX_DOWNLOAD_SIZE_BYTES, '50MB', $timestamps);
 
-        return response()->json(['logs' => sanitizeLogsForExport($logs, EnvironmentVariable::logRedactionSecretsFor($database->service, includePreview: false))]);
+        return response()->json(['logs' => ReadContainerLogs::exportText($request->user(), $database->service, $logs, $request->boolean('hide_secrets', true), EnvironmentVariable::logRedactionSecretsFor($database->service, includePreview: false))]);
     }
 
     /**

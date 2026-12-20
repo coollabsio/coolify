@@ -3,7 +3,7 @@
 namespace App\Livewire\Server;
 
 use App\Actions\Server\GithubRunners\CancelGithubRunnerExecution;
-use App\Enums\GithubRunnerStatus;
+use App\Actions\Server\GithubRunners\ListGithubRunnerExecutions;
 use App\Models\Server;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -18,14 +18,6 @@ class GithubRunnerExecutions extends Component
     use WithPagination;
 
     public const PAGE_NAME = 'runnersPage';
-
-    /** @var array<string, array<int, GithubRunnerStatus>> */
-    private const STATUS_FILTERS = [
-        'active' => [GithubRunnerStatus::Queued, GithubRunnerStatus::Provisioning, GithubRunnerStatus::Idle, GithubRunnerStatus::Running],
-        'completed' => [GithubRunnerStatus::Completed],
-        'failed' => [GithubRunnerStatus::Failed, GithubRunnerStatus::TimedOut],
-        'cancelled' => [GithubRunnerStatus::Cancelled],
-    ];
 
     public Server $server;
 
@@ -50,9 +42,7 @@ class GithubRunnerExecutions extends Component
 
     public function updatedStatus(): void
     {
-        if ($this->status !== 'all' && ! array_key_exists($this->status, self::STATUS_FILTERS)) {
-            $this->status = 'all';
-        }
+        $this->status = ListGithubRunnerExecutions::status($this->status);
         $this->resetPage(self::PAGE_NAME);
     }
 
@@ -83,14 +73,14 @@ class GithubRunnerExecutions extends Component
 
     public function render(): View
     {
-        $this->perPage = max(1, min(100, $this->perPage));
+        $this->perPage = ListGithubRunnerExecutions::perPage($this->perPage);
         $executions = $this->filteredQuery()->paginate($this->perPage, pageName: self::PAGE_NAME);
         if ($executions->currentPage() > $executions->lastPage()) {
             $this->setPage($executions->lastPage(), self::PAGE_NAME);
             $executions = $this->filteredQuery()->paginate($this->perPage, pageName: self::PAGE_NAME);
         }
 
-        $isFiltered = trim($this->search) !== '' || $this->status !== 'all';
+        $isFiltered = ListGithubRunnerExecutions::isFiltered($this->search, $this->status);
 
         return view('livewire.server.github-runner-executions', [
             'executions' => $executions,
@@ -108,16 +98,6 @@ class GithubRunnerExecutions extends Component
 
     private function filteredQuery(): Builder
     {
-        $search = trim($this->search);
-        $pattern = '%'.addcslashes(mb_strtolower($search), '%_\\').'%';
-        $statuses = self::STATUS_FILTERS[$this->status] ?? null;
-
-        return $this->query()
-            ->when($statuses, fn (Builder $query) => $query->whereIn('status', $statuses))
-            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
-                ->whereRaw("LOWER(repository_full_name) LIKE ? ESCAPE '\\'", [$pattern])
-                ->orWhereRaw("LOWER(workflow_name) LIKE ? ESCAPE '\\'", [$pattern])
-                ->orWhereRaw("LOWER(job_name) LIKE ? ESCAPE '\\'", [$pattern])))
-            ->latest('id');
+        return ListGithubRunnerExecutions::query($this->server, $this->search, $this->status);
     }
 }

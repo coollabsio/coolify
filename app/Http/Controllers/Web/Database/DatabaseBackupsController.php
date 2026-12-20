@@ -15,12 +15,14 @@ use App\Http\Controllers\Web\Resource\ResourceLayout;
 use App\Http\Controllers\Web\Resource\SectionResponse;
 use App\Http\Controllers\Web\Resource\VolumeBackups\VolumeBackupController;
 use App\Jobs\PrepareFileDownloadJob;
+use App\Models\Application;
 use App\Models\Environment;
 use App\Models\Project;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledDatabaseBackupExecution;
 use App\Models\ServiceDatabase;
 use App\Models\StandaloneClickhouse;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
 use App\Models\StandaloneMysql;
@@ -228,9 +230,12 @@ class DatabaseBackupsController extends Controller
     public function create(Request $request, string $uuid): JsonResponse
     {
         $database = $this->database($uuid, 'manageBackups');
-        if ($database instanceof ServiceDatabase && ! $database->isBackupSolutionAvailable()) {
-            // CreateScheduledBackup of a service offers only the databases with a backup solution.
-            return response()->json(['message' => 'Select a database owned by this service.', 'errors' => ['selectedDatabaseUuid' => ['Select a database owned by this service.']]], 422);
+        if ($database instanceof ServiceDatabase && (! $database->isBackupSolutionAvailable() || $database->is_removed_from_compose)) {
+            // CreateScheduledBackup of a service or Compose application offers only the databases with a backup
+            // solution that are still in the Compose file.
+            $message = 'Select a database of this resource that supports scheduled backups.';
+
+            return response()->json(['message' => $message, 'errors' => ['selectedDatabaseUuid' => [$message]]], 422);
         }
         if (! $database->isBackupSolutionAvailable()) {
             return SectionResponse::error('Scheduled backups are not supported for this database type.');
@@ -250,6 +255,12 @@ class DatabaseBackupsController extends Controller
             return SectionResponse::error($e->getMessage());
         }
 
+        if ($database instanceof ServiceDatabase && $database->isOfApplication()) {
+            return response()->json(['redirect' => route('project.application.backup.index', [
+                ...self::applicationParameters($database->application),
+                'backup_uuid' => $backup->uuid,
+            ], absolute: false)]);
+        }
         if ($database instanceof ServiceDatabase) {
             $service = $database->service;
 
@@ -349,10 +360,10 @@ class DatabaseBackupsController extends Controller
         if (! $request->header('X-Inertia')) {
             return SectionResponse::toasts([[$type, ucfirst($type), e($message)]]);
         }
-        if ($error === null && $resolved->type === 'service') {
+        if ($error === null && $resolved->type !== 'database') {
             Inertia::flash('toast', ['type' => $type, 'title' => ucfirst($type), 'description' => e($message)]);
 
-            return redirect()->route('project.service.volume-backups.index', $resolved->routeParameters());
+            return redirect()->route($this->pageRoute($resolved), $resolved->routeParameters());
         }
 
         return $this->respond($request, $resolved, $backup, $type, $message);
@@ -373,7 +384,7 @@ class DatabaseBackupsController extends Controller
         try {
             DeleteScheduledDatabaseBackup::run(
                 $backup,
-                $database instanceof ServiceDatabase ? $database->service?->destination?->server : $database->destination?->server,
+                $database instanceof ServiceDatabase ? $database->server() : $database->destination?->server,
                 deleteLocalBackups: in_array('delete_associated_backups_locally', $selectedActions, true),
                 deleteS3Backups: in_array('delete_associated_backups_s3', $selectedActions, true),
             );
@@ -388,15 +399,35 @@ class DatabaseBackupsController extends Controller
         ]);
 
         // A service database: BackupEdit redirects to its backups route, which redirects to the page of the service.
+        // A database of a Compose application: the backups page of the application.
         return response()->json(['redirect' => route($this->pageRoute($resolved), $resolved->routeParameters(), absolute: false)]);
     }
 
     /**
-     * The backups page of the database of an endpoint: its own page, or the backups page of its service.
+     * The backups page of the database of an endpoint: its own page, or the backups page of its service or Compose
+     * application.
      */
     private function pageRoute(ConfigurationResource $resolved): string
     {
-        return $resolved->type === 'service' ? 'project.service.volume-backups.index' : 'project.database.backup.index';
+        return match ($resolved->type) {
+            'service' => 'project.service.volume-backups.index',
+            'application' => 'project.application.backup.index',
+            default => 'project.database.backup.index',
+        };
+    }
+
+    /**
+     * The route parameters of the backups page of a Compose application (ManagesDatabaseBackup).
+     *
+     * @return array{project_uuid: string, environment_uuid: string, application_uuid: string}
+     */
+    private static function applicationParameters(Application $application): array
+    {
+        return [
+            'project_uuid' => $application->project()->uuid,
+            'environment_uuid' => $application->environment->uuid,
+            'application_uuid' => $application->uuid,
+        ];
     }
 
     /**
@@ -445,6 +476,9 @@ class DatabaseBackupsController extends Controller
 
         if ($resolved->type === 'service') {
             return app(VolumeBackupController::class)->renderServiceIndex($resolved, $request, $backup->uuid, $errors);
+        }
+        if ($resolved->type === 'application') {
+            return app(VolumeBackupController::class)->renderApplicationIndex($resolved, $request, $backup->uuid, $errors);
         }
 
         return $this->render($resolved, $request, $backup->uuid, $errors);
@@ -602,6 +636,8 @@ class DatabaseBackupsController extends Controller
                 'helper' => 'Use database:collection1,collection2|database2 to exclude selected collections. Leave empty to include all databases and collections.'],
             $backup->database_type === StandaloneClickhouse::class => ['kind' => 'input', 'label' => 'Databases to back up',
                 'helper' => 'Comma-separated database names. Leave empty to include the default database.'],
+            $backup->database_type === StandaloneInfluxdb::class => ['kind' => 'input', 'label' => 'Bucket to back up',
+                'helper' => 'The InfluxDB bucket name. Leave empty to back up the default bucket.'],
             $backup->database_type === StandaloneSqlite::class => ['kind' => 'input', 'label' => 'Database files to back up',
                 'helper' => 'Comma-separated file names inside the data volume. Leave empty to back up every configured file.'],
             default => null,
@@ -626,7 +662,7 @@ class DatabaseBackupsController extends Controller
             $paginator = $this->executionQuery($database, $sort)->paginate($perPage, page: $paginator->lastPage());
         }
 
-        $server = $database->destination?->server;
+        $server = $database instanceof ServiceDatabase ? $database->server() : $database->destination?->server;
         $canReadOutput = auth()->user()?->can('viewSensitive', $database) ?? false;
         $secrets = null;
         $teamId = $database->team()?->id;
@@ -661,7 +697,7 @@ class DatabaseBackupsController extends Controller
                 'runningFor' => $status === 'running' ? calculateDuration($startedAt, now()) : null,
                 'size' => $execution->size ? formatBytes((int) $execution->size) : '-',
                 'message' => $canReadOutput
-                    ? $execution->redactedMessage($secrets ??= ScheduledDatabaseBackupExecution::messageRedactionSecretsFor($database))
+                    ? $execution->redactedMessage($secrets ??= ScheduledDatabaseBackupExecution::messageRedactionSecretsFor($database instanceof ServiceDatabase ? $database->owner() : $database))
                     : null,
                 'filename' => filled($execution->filename) ? $execution->filename : null,
                 'localStorageDeleted' => (bool) $execution->local_storage_deleted,
@@ -718,8 +754,9 @@ class DatabaseBackupsController extends Controller
     }
 
     /**
-     * The page of the database (the standalone database, or the service of a service database) and the database. A
-     * service database is found only in a service of a team of the user, like ConfigurationResource::fromUuid().
+     * The page of the database (the standalone database, or the service or Compose application of a service
+     * database) and the database. A service database is found only in a service or application of a team of the
+     * user, like ConfigurationResource::fromUuid().
      *
      * @return array{0: ConfigurationResource, 1: Model}
      */
@@ -736,11 +773,15 @@ class DatabaseBackupsController extends Controller
         $teamIds = $user->teams()->pluck('teams.id');
         $database = ServiceDatabase::query()
             ->where('uuid', $uuid)
-            ->whereHas('service.environment.project', fn ($project) => $project->whereIn('team_id', $teamIds))
+            ->where(fn ($query) => $query
+                ->whereHas('service.environment.project', fn ($project) => $project->whereIn('team_id', $teamIds))
+                ->orWhereHas('application.environment.project', fn ($project) => $project->whereIn('team_id', $teamIds)))
             ->first();
         abort_unless($database !== null, 404);
         try {
-            return [ConfigurationResource::fromUuid('service', $database->service->uuid, $user), $database];
+            return $database->isOfApplication()
+                ? [ConfigurationResource::fromUuid('application', $database->application->uuid, $user), $database]
+                : [ConfigurationResource::fromUuid('service', $database->service->uuid, $user), $database];
         } catch (ModelNotFoundException) {
             abort(404);
         }

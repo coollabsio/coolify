@@ -7,6 +7,7 @@
     import { postAction, succeeded, type ActionAnswer } from '@/components/server-proxy/action';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import type { ServerLayoutData } from '@/components/server/types';
+    import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Empty from '@/components/ui/Empty.svelte';
@@ -19,19 +20,31 @@
     import RowActions from '@/components/ui/table/RowActions.svelte';
     import type { ConfirmationPayload } from '@/lib/confirmation';
 
-    type Certificate = { id: string; resolver: string; main_domain: string; sans: string[]; store: string | null; expires_at: string | null; in_use: boolean | null };
+    type Certificate = {
+        id: string;
+        resolver: string;
+        main_domain: string;
+        sans: string[];
+        store: string | null;
+        expires_at: string | null;
+        in_use: boolean | null;
+        key_type: string | null;
+        canRenewAsP384: boolean;
+    };
     type Backup = { name: string; created_at: string; size: number; sizeLabel: string };
     type Answer = ActionAnswer<{ certificates?: Certificate[]; backups?: Backup[] }>;
 
-    let { serverLayout, isFunctional, isTraefik, pending, canUpdate, canManageProxy, keepBackups, urls }: {
+    let { serverLayout, isFunctional, isTraefik, pending, requestsP384, canUpdate, canManageProxy, keepBackups, urls }: {
         serverLayout: ServerLayoutData;
         isFunctional: boolean;
         isTraefik: boolean;
         pending: boolean;
+        /** Server::proxyRequestsP384Certificates(): false shows the "Request P-384 certificates" callout. */
+        requestsP384: boolean | null;
         canUpdate: boolean;
         canManageProxy: boolean;
         keepBackups: number;
-        urls: Record<'load' | 'delete' | 'deleteUnused' | 'restoreBackup' | 'deleteBackup', string>;
+        urls: Record<'load' | 'delete' | 'deleteUnused' | 'restoreBackup' | 'deleteBackup' | 'renew' | 'proxy', string>;
     } = $props();
 
     let certificates = $state<Certificate[]>([]);
@@ -70,7 +83,7 @@
         const answer = await postAction<{ certificates?: Certificate[]; backups?: Backup[] }>(url, data);
         apply(answer);
         // A changed acme.json needs a proxy restart: show the callout and the navbar warning (refreshServerShow).
-        if (succeeded(answer) && url !== urls.deleteBackup) {
+        if (succeeded(answer) && url !== urls.deleteBackup && url !== urls.renew) {
             router.reload({ only: ['pending', 'serverLayout'] });
         }
         return true;
@@ -84,6 +97,13 @@
                 {#if pending}
                     <Callout type="warning" title="Restart required">
                         Restart the proxy to apply TLS certificate changes.
+                    </Callout>
+                {/if}
+                {#if requestsP384 === false}
+                    <Callout type="warning" title="Request P-384 certificates">
+                        To renew certificates as P-384, first change the configuration on the
+                        <AppLink class="font-medium underline" href={urls.proxy}>Proxy</AppLink>
+                        page.
                     </Callout>
                 {/if}
                 <SettingsSection id="server-proxy-certificates-section" title="TLS certificates"
@@ -121,6 +141,7 @@
                                                     <th>Domain</th>
                                                     <th>Resolver</th>
                                                     <th>Alternative names</th>
+                                                    <th>Key</th>
                                                     <th>Expires</th>
                                                     <th class="text-right">Actions</th>
                                                 </tr>
@@ -158,6 +179,27 @@
                                                             {:else}
                                                                 <span class="text-neutral-500 dark:text-fg-dim">None</span>
                                                             {/if}
+                                                        </td>
+                                                        <td>
+                                                            <div class="flex flex-col items-start gap-1">
+                                                                <span class="font-mono text-xs">{certificate.key_type ?? 'Unknown'}</span>
+                                                                {#if certificate.canRenewAsP384 && canManageProxy}
+                                                                    <ModalConfirmation title="Renew as P-384?"
+                                                                        actions={[
+                                                                            `Delete the certificate for ${certificate.main_domain} and restart the proxy, so that Traefik requests a P-384 certificate.`,
+                                                                            "Restore the old certificate when Let's Encrypt does not issue a new one within 5 minutes, for example because of a rate limit.",
+                                                                        ]}
+                                                                        warningMessage="Sites on this server are unavailable for a few seconds while the proxy restarts. Until the new certificate arrives, usually within seconds, visitors of this domain get an invalid certificate."
+                                                                        step2ButtonText="Renew Certificate" confirmWithPassword={false} confirmWithText={false}
+                                                                        onsubmit={() => act(urls.renew, { certificateId: certificate.id })}>
+                                                                        {#snippet trigger()}
+                                                                            <button type="button" class="text-xs text-neutral-500 underline hover:text-neutral-950 dark:text-fg-dim dark:hover:text-fg">
+                                                                                Renew as P-384
+                                                                            </button>
+                                                                        {/snippet}
+                                                                    </ModalConfirmation>
+                                                                {/if}
+                                                            </div>
                                                         </td>
                                                         <td>
                                                             {certificate.expires_at ?? 'Unknown'}

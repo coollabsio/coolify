@@ -1,38 +1,39 @@
 <script lang="ts">
-    // livewire/dashboard.blade.php (Livewire\Dashboard): invitations, starred resources,
-    // deployments, traffic analytics, and the first projects and servers of the team.
+    // livewire/dashboard.blade.php (Livewire\Dashboard), the Overview tab: the dashboard tabs, invitations, the
+    // "Needs attention" list (livewire/dashboard/needs-attention.blade.php), starred resources, deployments, traffic
+    // analytics, and the first servers of the team.
     import { page, router } from '@inertiajs/svelte';
     import { onMount } from 'svelte';
     import { flip } from 'svelte/animate';
     import { cubicOut } from 'svelte/easing';
     import ActiveDeployments, { type DashboardDeployments } from '@/components/dashboard/ActiveDeployments.svelte';
+    import DashboardTabs, { type DashboardTab } from '@/components/dashboard/DashboardTabs.svelte';
     import TrafficAnalytics from '@/components/dashboard/TrafficAnalytics.svelte';
     import { listenTeamEvent } from '@/components/server/api';
     import { livePoll } from '@/lib/livePoll';
     import CanvasViewToggle from '@/components/projects/CanvasViewToggle.svelte';
-    import CreateProjectForm from '@/components/projects/CreateProjectForm.svelte';
     import ResourceLogo, { type ResourceLogoData } from '@/components/resource/ResourceLogo.svelte';
     import ServerMetricsChart, { type DashboardMetrics } from '@/components/servers/ServerMetricsChart.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Empty from '@/components/ui/Empty.svelte';
-    import Modal from '@/components/ui/Modal.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import SectionHeading from '@/components/ui/SectionHeading.svelte';
+    import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
 
     type ViewMode = 'table' | 'grid';
     type Starred = { starId: number; name: string; context: string; href: string; isServer: boolean; logo: ResourceLogoData | null; icon: string };
-    type ProjectItem = {
-        uuid: string;
-        name: string;
-        description: string | null;
-        iconUrl: string | null;
-        href: string;
-        environmentCount: number;
-        resourceCount: number;
-        addResourceHref: string | null;
-        settingsHref: string | null;
+    type AttentionItem = {
+        key: string;
+        badgeType: StatusBadgeType;
+        badgeLabel: string;
+        title: string;
+        subtitle: string | null;
+        url: string | null;
+        actionLabel: string;
+        icon: string | null;
+        resource: { logo: ResourceLogoData | null; icon: string } | null;
     };
     type ServerItem = {
         uuid: string;
@@ -45,14 +46,13 @@
     };
 
     let {
+        dashboardTabs,
+        attention,
         invitations,
         starred,
         showsTeamSections,
         canCreate,
         canCreatePrivateKey,
-        projects,
-        projectOrders,
-        projectViewMode,
         servers,
         serverOrders,
         serverViewMode,
@@ -62,26 +62,25 @@
         deployments,
         urls,
     }: {
+        dashboardTabs: DashboardTab[];
+        /** The most urgent items of all dashboard tabs (CheckProviders::urgent()). */
+        attention: AttentionItem[];
         invitations: { uuid: string; teamName: string; role: string; url: string }[];
         starred: Starred[];
         showsTeamSections: boolean;
         canCreate: boolean;
         canCreatePrivateKey: boolean;
-        projects: ProjectItem[];
-        /** The UUIDs of the shown projects for each sort, sorted on the server. */
-        projectOrders: Record<string, string[]>;
-        projectViewMode: ViewMode;
         servers: ServerItem[];
+        /** The UUIDs of the shown servers for each sort, sorted on the server. */
         serverOrders: Record<string, string[]>;
         serverViewMode: ViewMode;
         hasPrivateKeys: boolean;
         hasTrafficAnalytics: boolean;
         itemLimit: number;
         deployments: DashboardDeployments;
-        urls: Record<'projects' | 'servers' | 'dashboard' | 'canvas' | 'createProject' | 'createServer' | 'privateKeys' | 'analytics' | 'traffic' | 'unstar' | 'reorderStars' | 'saveProjectView' | 'saveServerView', string>;
+        urls: Record<'projects' | 'servers' | 'canvas' | 'createServer' | 'privateKeys' | 'analytics' | 'traffic' | 'unstar' | 'reorderStars' | 'saveServerView', string>;
     } = $props();
 
-    const iconButton = 'card-icon-button flex size-6.5 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black';
     // Same look as iconButton, sized to the 20px section title it sits next to.
     const titleIconButton = 'flex size-5 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg';
     const tableShell = 'overflow-x-auto rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]';
@@ -175,20 +174,15 @@
         router.reload({ only: ['starred'] });
     }
 
-    // ---- Projects and servers: table or grid (RemembersCanvasView::saveListView), sorted on the server.
+    // ---- Servers: table or grid (RemembersCanvasView::saveListView), sorted on the server.
     function saveView(url: string, mode: ViewMode): void {
         postJson(url, 'POST', { view: mode }).catch(() => {});
     }
 
     // svelte-ignore state_referenced_locally
-    let projectView = $state<ViewMode>(projectViewMode);
-    // svelte-ignore state_referenced_locally
     let serverView = $state<ViewMode>(serverViewMode);
-    let projectSort = $state('name-asc');
     let serverSort = $state('name-asc');
 
-    const projectsByUuid = $derived(new Map(projects.map((project) => [project.uuid, project])));
-    const dashboardProjects = $derived((projectOrders[projectSort] ?? []).map((uuid) => projectsByUuid.get(uuid)).filter((project): project is ProjectItem => !!project));
     const serversByUuid = $derived(new Map(servers.map((server) => [server.uuid, server])));
     const dashboardServers = $derived((serverOrders[serverSort] ?? []).map((uuid) => serversByUuid.get(uuid)).filter((server): server is ServerItem => !!server));
 
@@ -207,40 +201,14 @@
         ['cpu', 'CPU', 'bg-[rgb(30,144,255)]'],
         ['memory', 'Mem', 'bg-[rgb(168,85,247)]'],
     ];
-
-    const plural = (count: number, word: string): string => (count === 1 ? word : `${word}s`);
 </script>
 
 <svelte:window onpointermove={moveDrag} onpointerup={endDrag} onpointercancel={endDrag} />
 
-{#snippet projectGlyph(project: ProjectItem)}
-    <div
-        class="resource-glyph flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500">
-        {#if project.iconUrl}
-            <img src={project.iconUrl} alt={`${project.name} icon`} class="h-full w-full rounded-lg object-cover">
-        {:else}
-            <Reicon name="projects" />
-        {/if}
-    </div>
-{/snippet}
-
-{#snippet projectActions(project: ProjectItem)}
-    {#if project.addResourceHref}
-        <AppLink href={project.addResourceHref} class={iconButton} title="Add resource"
-            aria-label={`Add resource to ${project.name}`}>
-            <Reicon name="plus" class="size-3" />
-        </AppLink>
-    {/if}
-    {#if project.settingsHref}
-        <AppLink href={project.settingsHref} class={iconButton} title="Project settings"
-            aria-label={`Open settings for ${project.name}`}>
-            <Reicon name="settings" class="size-3" />
-        </AppLink>
-    {/if}
-{/snippet}
-
 <div class="application-settings-form w-full">
     <div class="flex min-w-0 flex-col gap-8">
+        <DashboardTabs tabs={dashboardTabs} active="overview" />
+
         {#if invitations.length > 0}
             <div class="flex min-w-0 flex-col gap-2">
                 {#each invitations as invitation (invitation.uuid)}
@@ -255,6 +223,41 @@
                     </Callout>
                 {/each}
             </div>
+        {/if}
+
+        {#if attention.length > 0}
+            <section class="mb-0! min-w-0">
+                <SectionHeading title="Needs attention" subtitle="The most urgent items of all dashboard tabs" />
+                <div class="overflow-x-auto rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]">
+                    {#each attention as item (item.key)}
+                        <div
+                            class="flex min-h-14 items-center gap-3 border-t border-neutral-200 px-4 py-2.5 text-[12px] transition-colors first:border-t-0 hover:bg-neutral-50 dark:border-white/[0.07] dark:hover:bg-white/[0.025]">
+                            <span class="flex size-5 shrink-0 items-center justify-center overflow-hidden rounded text-neutral-500 dark:text-fg-dim">
+                                {#if item.resource}
+                                    <ResourceLogo logo={item.resource.logo} icon={item.resource.icon} iconClass="size-3.5" />
+                                {:else if item.icon}
+                                    <Reicon name={item.icon} class="size-3.5" />
+                                {/if}
+                            </span>
+                            <div class="min-w-0 flex-1">
+                                <span class="block truncate font-medium text-neutral-950 dark:text-fg" title={item.title}>{item.title}</span>
+                                {#if item.subtitle}
+                                    <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint">{item.subtitle}</span>
+                                {/if}
+                            </div>
+                            <span class="w-32 shrink-0">
+                                <StatusBadge type={item.badgeType} label={item.badgeLabel} />
+                            </span>
+                            {#if item.url}
+                                <AppLink href={item.url}
+                                    class="w-28 shrink-0 truncate font-medium underline-offset-2 hover:underline">{item.actionLabel}</AppLink>
+                            {:else}
+                                <span class="w-28 shrink-0"></span>
+                            {/if}
+                        </div>
+                    {/each}
+                </div>
+            </section>
         {/if}
 
         <!-- First on every screen size, so starred resources are one tap away on phones too. -->
@@ -300,7 +303,7 @@
             </section>
         {/if}
 
-        <!-- Wide screens: projects and servers fill the left, activity is a fixed-width column on the right.
+        <!-- Wide screens: servers fill the left, activity is a fixed-width column on the right.
              It stays one column while the activity side has no section (no deployments, no traffic). -->
         <div class="grid min-w-0 gap-8 xl:items-start xl:has-[.dashboard-activity_section]:grid-cols-[minmax(0,1fr)_22rem] 2xl:has-[.dashboard-activity_section]:grid-cols-[minmax(0,1fr)_26rem]">
             <div class="dashboard-activity hidden min-w-0 has-[section]:flex flex-col gap-8 xl:order-last">
@@ -312,119 +315,11 @@
             </div>
 
             <div class="flex min-w-0 flex-col gap-8">
-                <section class="@container mb-0! min-w-0">
-                    <SectionHeading title="Projects" href={projects.length > itemLimit ? urls.projects : null}>
-                        {#snippet titleAction()}
-                            <!-- Projects has no sidebar entry, so the dashboard is where new projects start. -->
-                            {#if canCreate}
-                                <Modal title="New Project">
-                                    {#snippet trigger()}
-                                        <button type="button" class={titleIconButton} title="New project"
-                                            aria-label="New project">
-                                            <Reicon name="plus" class="size-3" />
-                                        </button>
-                                    {/snippet}
-                                    <CreateProjectForm url={urls.createProject} />
-                                </Modal>
-                            {/if}
-                        {/snippet}
-                        <!-- The dashboard canvas link lives here, so it never adds a row above the page. -->
-                        {#snippet actions()}
-                            <CanvasViewToggle viewMode={projectView} canvasUrl={urls.canvas} showViews={dashboardProjects.length > 0}
-                                onchange={(mode) => { projectView = mode; saveView(urls.saveProjectView, mode); }} />
-                        {/snippet}
-                    </SectionHeading>
-
-                    {#if dashboardProjects.length === 0}
-                        <Empty title="No projects yet" description="Create your first deployment workspace."
-                            iconName="projects" size="sm" />
-                    {:else}
-                        <div style:display={projectView === 'grid' ? null : 'none'}
-                            class="grid min-w-0 grid-cols-1 gap-3 @lg:grid-cols-2 @4xl:grid-cols-4">
-                            {#each dashboardProjects as project (project.uuid)}
-                                <article
-                                    class="group relative flex min-h-28 min-w-0 flex-col rounded-xl border border-neutral-200 bg-white p-3 shadow-sm transition-all hover:-translate-y-px hover:border-neutral-300 hover:shadow-md dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]">
-                                    <AppLink href={project.href} class="absolute inset-0 rounded-xl"
-                                        aria-label={`Open ${project.name}`}></AppLink>
-
-                                    <div class="flex min-w-0 items-start gap-3">
-                                        {@render projectGlyph(project)}
-                                        <div class="min-w-0 flex-1 self-center">
-                                            <h3 class="truncate text-[13px]! leading-4! font-semibold! text-black dark:text-fg">
-                                                {project.name}
-                                            </h3>
-                                            {#if project.description?.trim()}
-                                                <p class="mt-0.5 truncate text-[11px] text-neutral-500 dark:text-fg-faint">
-                                                    {project.description}
-                                                </p>
-                                            {/if}
-                                        </div>
-                                    </div>
-
-                                    <div class="mt-auto flex items-center justify-between gap-3 border-t border-neutral-100 pt-2.5 dark:border-white/[0.06]">
-                                        <p class="project-card-stats relative z-10 min-w-0">
-                                            <b>{project.environmentCount}</b>
-                                            {plural(project.environmentCount, 'environment')}
-                                            <span class="project-card-stats-dot" aria-hidden="true">&middot;</span>
-                                            <b>{project.resourceCount}</b>
-                                            {plural(project.resourceCount, 'resource')}
-                                        </p>
-
-                                        <div class="relative z-10 flex shrink-0 items-center gap-0.5">
-                                            {@render projectActions(project)}
-                                        </div>
-                                    </div>
-                                </article>
-                            {/each}
-                        </div>
-
-                        <div style:display={projectView === 'table' ? null : 'none'} class="{tableShell} transition-opacity">
-                            <div class="grid grid-cols-[minmax(0,1fr)_7rem_4.5rem] gap-4 @2xl:min-w-[560px] @2xl:grid-cols-[minmax(0,1.2fr)_7rem_minmax(0,1.5fr)_4.5rem] {tableHead}">
-                                <SortHeader label="Project" asc="name-asc" desc="name-desc" bind:sortBy={projectSort} />
-                                <SortHeader label="Contents" asc="resources-asc" desc="resources-desc" first="desc" bind:sortBy={projectSort} />
-                                <div class="hidden @2xl:block">
-                                    <SortHeader label="Description" asc="description-asc" desc="description-desc" bind:sortBy={projectSort} />
-                                </div>
-                                <span class="text-right">Actions</span>
-                            </div>
-                            {#each dashboardProjects as project (project.uuid)}
-                                <div
-                                    class="relative grid grid-cols-[minmax(0,1fr)_7rem_4.5rem] gap-4 @2xl:min-w-[560px] @2xl:grid-cols-[minmax(0,1.2fr)_7rem_minmax(0,1.5fr)_4.5rem] {tableRow}">
-                                    <AppLink href={project.href} class="absolute inset-0" aria-label={`Open ${project.name}`}></AppLink>
-                                    <div class="flex min-w-0 items-center gap-3">
-                                        {@render projectGlyph(project)}
-                                        <p class="truncate text-[13px] font-semibold text-black dark:text-fg">
-                                            {project.name}
-                                        </p>
-                                    </div>
-                                    <div class="relative z-10 flex w-fit items-center gap-3 font-medium text-neutral-600 dark:text-fg-dim">
-                                        <span class="inline-flex items-center gap-1" data-tooltip="Environments"
-                                            aria-label="Environments">
-                                            <Reicon name="layers" class="size-3.5 text-neutral-400 dark:text-fg-faint" />
-                                            {project.environmentCount}
-                                        </span>
-                                        <span class="inline-flex items-center gap-1" data-tooltip="Resources"
-                                            aria-label="Resources">
-                                            <Reicon name="grid" class="size-3.5 text-neutral-400 dark:text-fg-faint" />
-                                            {project.resourceCount}
-                                        </span>
-                                    </div>
-                                    <p class="hidden truncate text-neutral-500 @2xl:block dark:text-fg-dim">
-                                        {project.description?.trim() ? project.description : '-'}
-                                    </p>
-                                    <div class="relative z-10 flex items-center justify-end gap-0.5">
-                                        {@render projectActions(project)}
-                                    </div>
-                                </div>
-                            {/each}
-                        </div>
-                    {/if}
-                </section>
-
                 {#if showsTeamSections}
                     <section class="@container mb-0! min-w-0">
+                        <!-- The dashboard canvas link lives here, so it never adds a row above the page. -->
                         <SectionHeading title="Servers" href={servers.length > itemLimit ? urls.servers : null}
-                            actions={dashboardServers.length > 0 ? serverActions : undefined}>
+                            actions={serverActions}>
                             {#snippet titleAction()}
                                 {#if canCreate}
                                     <AppLink href={urls.createServer} class={titleIconButton}
@@ -556,6 +451,12 @@
                             </div>
                         {/if}
                     </section>
+                {:else if orderedStars.length === 0}
+                    <!-- Members limited to some projects have no servers section; their resources live under Projects. -->
+                    <Empty title="Nothing starred yet" description="Open a project and star the resources you use most."
+                        iconName="projects" size="sm">
+                        <AppLink href={urls.projects} class="button">Open projects</AppLink>
+                    </Empty>
                 {/if}
             </div>
         </div>
@@ -563,5 +464,5 @@
 </div>
 
 {#snippet serverActions()}
-    <CanvasViewToggle viewMode={serverView} onchange={(mode) => { serverView = mode; saveView(urls.saveServerView, mode); }} />
+    <CanvasViewToggle viewMode={serverView} canvasUrl={urls.canvas} showViews={dashboardServers.length > 0} onchange={(mode) => { serverView = mode; saveView(urls.saveServerView, mode); }} />
 {/snippet}

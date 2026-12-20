@@ -10,7 +10,8 @@
     import BaseDirectory from './BaseDirectory.svelte';
     import BuildGrid from './BuildGrid.svelte';
     import FileSelectors from './FileSelectors.svelte';
-    import { RepositoryForm, type Detection } from './repositoryForm.svelte';
+    import BuildSubmitButton from './BuildSubmitButton.svelte';
+    import { RepositoryForm } from './repositoryForm.svelte';
     import SmartScan from './SmartScan.svelte';
 
     type KeyOption = { id: number; name: string; description: string | null };
@@ -21,7 +22,13 @@
         texts: { nixpacksDeprecated: string };
     } = $props();
 
-    const form = new RepositoryForm();
+    // svelte-ignore state_referenced_locally (the endpoints do not change)
+    const form = new RepositoryForm({
+        scan: urls.scan,
+        configPlan: urls.configPlan,
+        configCreate: urls.configCreate,
+        fields: () => ({ flow: 'private-deploy-key', private_key_id: privateKeyId, repository_url: repositoryUrl, git_branch: gitBranch }),
+    });
     let step = $state<'private_keys' | 'repository'>('private_keys');
     let privateKeyId = $state<number | null>(null);
     // svelte-ignore state_referenced_locally (the dev default of mount())
@@ -37,22 +44,15 @@
     }
 
     async function scan(): Promise<void> {
-        form.scanning = true;
-        form.errors = {};
-        const answer = await post<{ detection?: Detection }>(urls.scan, {
-            flow: 'private-deploy-key',
-            private_key_id: privateKeyId,
-            repository_url: repositoryUrl,
-            git_branch: gitBranch,
-            base_directory: form.base_directory,
-            destination: pageDestination(),
-        });
-        form.scanning = false;
-        form.applyDetection(answer.detection);
+        await form.scan();
     }
 
     async function submit(event: SubmitEvent): Promise<void> {
         event.preventDefault();
+        if (form.usesConfigFile) {
+            await form.previewConfigFile();
+            return;
+        }
         if (submitting) return;
         submitting = true;
         const answer = await post(urls.storeApplication, {
@@ -116,22 +116,26 @@
                         <h2>Repository configuration</h2>
                         <p>Enter the repository location and choose how Coolify should build it.</p>
                     </div>
-                    <Button type="submit" isHighlighted loading={submitting}>Continue</Button>
+                    <BuildSubmitButton {form} {submitting} />
                 </div>
                 <div class="application-settings-section-body space-y-5">
                     <Input id="repository_url" required label="Repository URL" bind:value={repositoryUrl} error={errors.repository_url}
                         placeholder="git@github.com:owner/repository.git" />
-                    <BuildGrid {form} nixpacksDeprecated={texts.nixpacksDeprecated} deployKey instantSaveToast={false}>
+                    <BuildGrid {form} nixpacksDeprecated={texts.nixpacksDeprecated} deployKey instantSaveToast={false} branchOnly={form.usesConfigFile}>
                         {#snippet branch()}
                             <Input id="branch" required label="Branch" bind:value={gitBranch} error={errors.branch} />
                         {/snippet}
                     </BuildGrid>
 
-                    <BaseDirectory {form} />
+                    {#if !form.usesConfigFile}
+                        <BaseDirectory {form} />
+                    {/if}
 
                     <SmartScan {form} onscan={scan} />
 
-                    <FileSelectors {form} />
+                    {#if !form.usesConfigFile}
+                        <FileSelectors {form} />
+                    {/if}
                 </div>
             </section>
         </form>

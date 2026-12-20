@@ -221,10 +221,7 @@ class GetLogs extends Component
 
     private function canExportRawLogs(): bool
     {
-        $resource = $this->resource ?? $this->servicesubtype?->service;
-        $teamId = $resource ? $resource->team()?->id : $this->server->team_id;
-
-        return $teamId !== null && (auth()->user()?->isAdminOfTeam($teamId) ?? false);
+        return ReadContainerLogs::canExportRaw(auth()->user(), $this->resource ?? $this->servicesubtype?->service ?? $this->server);
     }
 
     /**
@@ -327,25 +324,7 @@ class GetLogs extends Component
             return ReadContainerLogs::command($server, $container ?? (string) $this->container, $options);
         }
 
-        $command = $this->archiveLogCommand(trim($options));
-        if ($server->isNonRoot()) {
-            $command = parseCommandsByLineForSudo(collect($command), $server)[0];
-        }
-
-        return $command;
-    }
-
-    /**
-     * Translates the `docker logs` options to a read of the archive. A removed container gets no new lines, so `--since` reads nothing.
-     */
-    private function archiveLogCommand(string $options): string
-    {
-        if (str_contains($options, '--since')) {
-            return 'true';
-        }
-        $tail = preg_match('/-n (\d+)/', $options, $matches) === 1 ? (int) $matches[1] : null;
-
-        return ContainerLogArchive::readCommand((string) $this->resource?->uuid, (string) $this->archiveFile, $tail, str_contains($options, '-t')) ?? 'true';
+        return ContainerLogArchive::serverReadCommand($server, (string) $this->resource?->uuid, $this->archiveFile, $options);
     }
 
     private function runLogCommand(string $command, int $maxBytes, string $limitLabel, bool $timestamped = true): string

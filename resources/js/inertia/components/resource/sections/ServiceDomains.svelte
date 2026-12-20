@@ -44,6 +44,11 @@
     // svelte-ignore state_referenced_locally
     let addAppId = $state<number | null>(sectionProps.view.serviceApps[0]?.id ?? null);
     let addError = $state<string | undefined>();
+    // Livewire newEndpoint: the first endpoint of the selected application until the user picks another.
+    let addEndpoint = $state<string | null>(null);
+
+    const endpointsOf = (appId: number | null): { value: string; label: string }[] =>
+        view.serviceApps.find((app) => app.id === appId)?.endpoints ?? [];
 
     // Domain settings dialog (Alpine openEditDomain()).
     let editOpen = $state(false);
@@ -57,6 +62,8 @@
         originalRedirect: 'both',
         wasRegenerated: false,
         generatedHost: null as string | null,
+        serviceApplicationId: null as number | null,
+        endpoint: null as string | null,
     });
     let editError = $state<string | undefined>();
 
@@ -111,6 +118,7 @@
             addOpen = false;
             addParts = emptyParts();
             addPartsChanged = false;
+            addEndpoint = null;
         }
         if (answer.events.includes('edit-domain-saved')) {
             editOpen = false;
@@ -125,6 +133,7 @@
             parts: partsForServer(addParts),
             partsChanged: addPartsChanged,
             serviceApplicationId: addAppId,
+            endpoint: endpointsOf(addAppId).length > 0 ? (addEndpoint ?? endpointsOf(addAppId)[0].value) : null,
         }));
     }
 
@@ -146,6 +155,7 @@
             originalRedirect: edit.originalRedirect,
             wasRegenerated: edit.wasRegenerated,
             generatedHost: edit.generatedHost,
+            endpoint: edit.endpoint,
         }));
     }
 
@@ -174,6 +184,8 @@
             originalRedirect: row.direction,
             wasRegenerated: false,
             generatedHost: null,
+            serviceApplicationId: row.serviceApplicationId,
+            endpoint: row.endpointKey ?? null,
         };
         editError = undefined;
         editOpen = true;
@@ -287,10 +299,19 @@
                         onsubmit={(event) => { event.preventDefault(); void addDomain(); }}>
                         <Listbox id="newServiceApplicationId" label="Service application" required portal
                             helper="Domain will be assigned to this compose service application."
-                            bind:value={addAppId}
+                            bind:value={addAppId} onchange={() => { addEndpoint = endpointsOf(addAppId)[0]?.value ?? null; }}
                             options={view.serviceApps.map((app) => ({ value: app.id, label: app.image ? `${app.name} (${app.image})` : app.name }))} />
 
-                        <DomainInput id="newDomainParts" bind:parts={addParts} error={addError} onchange={() => (addPartsChanged = true)} />
+                        {#if endpointsOf(addAppId).length > 0}
+                            <Listbox id="new-endpoint-{addAppId}" label="Endpoint" portal disabled={!canUpdate}
+                                helper="The proxy routes this domain to the port of the endpoint."
+                                value={addEndpoint ?? endpointsOf(addAppId)[0].value}
+                                onchange={(value) => { addEndpoint = String(value); }}
+                                options={endpointsOf(addAppId)} />
+                        {/if}
+
+                        <DomainInput id="newDomainParts" bind:parts={addParts} error={addError} onchange={() => (addPartsChanged = true)}
+                            hidePort={endpointsOf(addAppId).length > 0} />
 
                         <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
                             <Button loading={busy === 'generateDomain'} onclick={generateDomain}>Generate domain</Button>
@@ -388,7 +409,16 @@
                     </div>
                 {/if}
 
-                <DomainInput id="editingDomainParts" bind:parts={edit.parts} error={editError} onchange={() => (edit.partsChanged = true)} />
+                {#if endpointsOf(edit.serviceApplicationId).length > 0}
+                    <Listbox id="editing-endpoint-{edit.serviceApplicationId}" label="Endpoint" portal
+                        helper="The proxy routes this domain to the port of the endpoint."
+                        value={edit.endpoint ?? endpointsOf(edit.serviceApplicationId)[0].value}
+                        onchange={(value) => { edit.endpoint = String(value); }}
+                        options={endpointsOf(edit.serviceApplicationId)} />
+                {/if}
+
+                <DomainInput id="editingDomainParts" bind:parts={edit.parts} error={editError} onchange={() => (edit.partsChanged = true)}
+                    hidePort={endpointsOf(edit.serviceApplicationId).length > 0} />
             </form>
             {#if canUpdate}
                 <div class="mt-4 grid grid-cols-1 gap-4 border-t border-neutral-200 pt-4 sm:grid-cols-2 dark:border-white/10">

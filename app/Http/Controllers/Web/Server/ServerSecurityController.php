@@ -6,13 +6,16 @@ use App\Actions\Server\ChangeServerHostKey;
 use App\Actions\Server\ToggleServerTerminalAccess;
 use App\Helpers\SshMultiplexingHelper;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Web\Security\PrivateKeyController;
 use App\Models\Server;
 use App\Models\ServerSetting;
+use App\Support\PostQuantum;
 use App\Support\ServerLayout;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -41,10 +44,12 @@ class ServerSecurityController extends Controller
             ...ServerLayout::props($server, $request),
             'hostKey' => $this->hostKey($server),
             'terminalEnabled' => (bool) $server->settings->is_terminal_enabled,
+            'postQuantum' => $this->postQuantum($server),
             'urls' => [
                 'hostKey' => route('server.security.host-key.change', $parameters, absolute: false),
                 'terminal' => route('server.security.terminal.toggle', $parameters, absolute: false),
                 'connection' => route('server.security.connection', $parameters, absolute: false),
+                'postQuantumCheck' => route('server.security.post-quantum.check', $parameters, absolute: false),
                 'patches' => route('server.security.patches', $parameters, absolute: false),
             ],
         ]);
@@ -115,6 +120,70 @@ class ServerSecurityController extends Controller
         $server->settings->refresh();
 
         return response()->json(['functional' => (bool) $server->isFunctional()]);
+    }
+
+    /**
+     * Livewire PostQuantumReadiness::check() ("Check"), and checkWhenUnknown() (wire:init, `onlyWhenUnknown`): reads
+     * the SSH software and the key exchange of the server again.
+     *
+     * @return JsonResponse {postQuantum, toast?}
+     */
+    public function checkPostQuantum(Request $request, string $server_uuid): JsonResponse
+    {
+        $server = Server::ownedByCurrentTeam()->whereUuid($server_uuid)->firstOrFail();
+        $this->authorize('update', $server);
+        $toast = null;
+        if ($request->boolean('onlyWhenUnknown')) {
+            if (! array_key_exists('ssh_server_software', $server->server_metadata ?? []) && $server->isFunctional()) {
+                $server->gatherServerMetadata();
+            }
+        } else {
+            try {
+                Server::throttleValidation($server->team_id, $server->ip);
+                $toast = $server->gatherServerMetadata()
+                    ? ['type' => 'success', 'title' => 'Success', 'description' => 'SSH checked.']
+                    : ['type' => 'error', 'title' => 'Error', 'description' => 'Could not connect to the server.'];
+            } catch (\Throwable $e) {
+                $toast = ['type' => 'error', 'title' => 'Error', 'description' => e($this->errorMessage($e))];
+            }
+        }
+
+        return response()->json(['postQuantum' => $this->postQuantum($server->refresh()), 'toast' => $toast]);
+    }
+
+    /**
+     * Livewire PostQuantumReadiness::render(): the algorithms with the badges of components/post-quantum-algorithm.
+     *
+     * @return array<string, mixed>
+     */
+    private function postQuantum(Server $server): array
+    {
+        $algorithm = fn (?string $name, string $type): array => ['name' => $name, 'badge' => PostQuantum::badge($name, $type)];
+        $keyExchange = data_get($server->server_metadata, 'ssh_key_exchange');
+        $privateKey = $server->privateKey;
+        $privateKeyIsPostQuantum = $privateKey?->isPostQuantum() ?? false;
+        $canRotate = $privateKey && ! $privateKeyIsPostQuantum && $server->acceptsPostQuantumSshKeys() && Gate::allows('update', $privateKey);
+
+        return [
+            'software' => data_get($server->server_metadata, 'ssh_server_software'),
+            'keyExchange' => $algorithm($keyExchange, 'key-exchange'),
+            'hostKey' => $algorithm(strtok((string) $server->settings->ssh_host_key, ' ') ?: null, 'key'),
+            'privateKey' => $privateKey ? [
+                ...$algorithm(strtok((string) $privateKey->public_key, ' ') ?: null, 'key'),
+                'label' => $privateKey->name,
+                'url' => route('server.private-key', ['server_uuid' => $server->uuid], absolute: false),
+                'isPostQuantum' => $privateKeyIsPostQuantum,
+            ] : null,
+            'isPostQuantumKeyExchange' => PostQuantum::isPostQuantum($keyExchange),
+            // Livewire: the Rotate dialog of the key, with the post quantum key type chosen.
+            'rotate' => $canRotate ? [
+                'rotation' => PrivateKeyController::rotation($privateKey),
+                'urls' => [
+                    'rotate' => route('security.private-key.rotate', ['key_uuid' => $privateKey->uuid], absolute: false),
+                    'editor' => route('security.private-key.editor', ['key_uuid' => $privateKey->uuid], absolute: false),
+                ],
+            ] : null,
+        ];
     }
 
     /**

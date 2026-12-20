@@ -17,6 +17,7 @@
         is_mcp_server_enabled: boolean;
         is_build_server_fallback_enabled: boolean;
         is_two_factor_required: boolean;
+        is_terminal_api_enabled: boolean;
     };
     type Team = Settings & { id: number; avatarUrl: string | null; initial: string };
 
@@ -35,7 +36,17 @@
         is_mcp_server_enabled: source.is_mcp_server_enabled,
         is_build_server_fallback_enabled: source.is_build_server_fallback_enabled,
         is_two_factor_required: source.is_two_factor_required,
+        is_terminal_api_enabled: source.is_terminal_api_enabled,
     });
+    // The switch values as loaded (Livewire $loadedToggles): a save writes only the switches that changed from them.
+    const togglesOf = (source: Settings) => ({
+        is_mcp_server_enabled: source.is_mcp_server_enabled,
+        is_build_server_fallback_enabled: source.is_build_server_fallback_enabled,
+        is_two_factor_required: source.is_two_factor_required,
+        is_terminal_api_enabled: source.is_terminal_api_enabled,
+    });
+    // svelte-ignore state_referenced_locally
+    let loadedToggles = togglesOf(team);
     // The form, and the values that the server has (the Livewire snapshot that wire:dirty compares with). Like
     // Livewire, every request takes over the form values, also a save that fails.
     // svelte-ignore state_referenced_locally
@@ -58,6 +69,9 @@
         if (team === lastTeam && values === lastValues) {
             return;
         }
+        if (team !== lastTeam) {
+            loadedToggles = togglesOf(team);
+        }
         lastTeam = team;
         lastValues = values;
         const next = untrack(() => (values ? { ...form, ...normalize(values) } : settingsOf(team)));
@@ -73,7 +87,7 @@
         if (input.description === null || typeof input.description === 'string') {
             result.description = input.description;
         }
-        for (const key of ['is_mcp_server_enabled', 'is_build_server_fallback_enabled', 'is_two_factor_required'] as const) {
+        for (const key of ['is_mcp_server_enabled', 'is_build_server_fallback_enabled', 'is_two_factor_required', 'is_terminal_api_enabled'] as const) {
             if (typeof input[key] === 'boolean') {
                 result[key] = input[key];
             }
@@ -93,17 +107,18 @@
     }
 
     function submit(): void {
-        send('post', '/team', { teamId: team.id, ...form });
+        send('post', '/team', { teamId: team.id, ...form, loadedToggles });
     }
 
     // The boolean listboxes (x-forms.listbox with `value => false|true`).
     const bool = (value: boolean): string => (value ? 'true' : 'false');
-    const setBool = (field: 'is_mcp_server_enabled' | 'is_build_server_fallback_enabled' | 'is_two_factor_required') => (value: ListboxValue): void => {
+    const setBool = (field: 'is_mcp_server_enabled' | 'is_build_server_fallback_enabled' | 'is_two_factor_required' | 'is_terminal_api_enabled') => (value: ListboxValue): void => {
         form[field] = value === 'true';
     };
     let mcp = $derived(bool(form.is_mcp_server_enabled));
     let fallback = $derived(bool(form.is_build_server_fallback_enabled));
     let twoFactor = $derived(bool(form.is_two_factor_required));
+    let terminalApi = $derived(bool(form.is_terminal_api_enabled));
 
     // Avatar
     let avatarInput = $state<HTMLInputElement>();
@@ -183,6 +198,15 @@
                         <Listbox id="is_mcp_server_enabled" label="MCP server"
                             helper="Controls whether this team's API tokens can use the instance MCP endpoint."
                             disabled={!canUpdate} bind:value={mcp} onchange={setBool('is_mcp_server_enabled')} error={errors.is_mcp_server_enabled}
+                            options={[
+                                { value: 'false', label: 'Disabled for this team' },
+                                { value: 'true', label: 'Enabled for this team' },
+                            ]} />
+                    </div>
+                    <div class="lg:col-span-2">
+                        <Listbox id="is_terminal_api_enabled" label="Terminal API"
+                            helper="Controls whether this team's terminal API tokens can run commands on servers and application containers. The Terminal API setting in Settings > Advanced must also be enabled on the instance."
+                            disabled={!canUpdate} bind:value={terminalApi} onchange={setBool('is_terminal_api_enabled')} error={errors.is_terminal_api_enabled}
                             options={[
                                 { value: 'false', label: 'Disabled for this team' },
                                 { value: 'true', label: 'Enabled for this team' },

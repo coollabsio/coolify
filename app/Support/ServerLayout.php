@@ -62,7 +62,7 @@ final class ServerLayout
     /**
      * The state that changes without a page load (Livewire Navbar: poll, ProxyStatusChangedUI, Sentinel events).
      *
-     * @return array{functional: bool, proxySet: bool, proxyStatus: string, proxyConfigurationPending: bool, traefikOutdated: bool, showSentinelStatus: bool, sentinelEnabled: bool, sentinelStatus: string, sentinelExpiresInMilliseconds: int, traefikDashboardUrl: string|null, hostKeyPending: bool}
+     * @return array{functional: bool, proxySet: bool, proxyStatus: string, proxyConfigurationPending: bool, proxyCertificatesNeedReset: bool, traefikOutdated: bool, showSentinelStatus: bool, sentinelEnabled: bool, sentinelStatus: string, sentinelExpiresInMilliseconds: int, traefikDashboardUrl: string|null, hostKeyPending: bool}
      */
     public static function status(Server $server, Request $request): array
     {
@@ -89,6 +89,7 @@ final class ServerLayout
             'proxySet' => $proxySet,
             'proxyStatus' => $proxyStatus,
             'proxyConfigurationPending' => $proxySet && $server->hasPendingProxyConfiguration(),
+            'proxyCertificatesNeedReset' => $server->proxyRequestsP384Certificates() === false,
             'traefikOutdated' => $server->proxyType() === ProxyTypes::TRAEFIK->value && $server->hasCurrentTraefikOutdatedInfo(),
             'showSentinelStatus' => $functional && $server->isSentinelEnabled() && ($user?->can('viewSentinel', $server) ?? false),
             'sentinelEnabled' => $server->isSentinelEnabled(),
@@ -138,22 +139,23 @@ final class ServerLayout
         $link = fn (string $route): string => route($route, $parameters, absolute: false);
 
         $items = [
-            ['key' => 'general', 'label' => 'General', 'href' => $link('server.show'), 'icon' => 'settings', 'group' => 'Settings'],
-            ['key' => 'advanced', 'label' => 'Advanced', 'href' => $link('server.advanced'), 'icon' => 'grid', 'group' => 'Settings', 'disabled' => ! $functional],
-            ['key' => 'private-key', 'label' => 'Private Key', 'href' => $link('server.private-key'), 'icon' => 'keys', 'group' => 'Settings', 'warning' => (bool) $server->privateKey?->isWeak()],
-            ['key' => 'cloud-provider-token', 'label' => 'Cloud Token', 'href' => $link('server.cloud-provider-token'), 'icon' => 'subscription', 'group' => 'Settings',
+            ['key' => 'general', 'label' => 'General', 'route' => 'server.show', 'icon' => 'settings', 'group' => 'Settings'],
+            ['key' => 'advanced', 'label' => 'Advanced', 'route' => 'server.advanced', 'icon' => 'grid', 'group' => 'Settings', 'disabled' => ! $functional],
+            ['key' => 'private-key', 'label' => 'Private Key', 'route' => 'server.private-key', 'icon' => 'keys', 'group' => 'Settings', 'warning' => (bool) $server->privateKey?->isWeak()],
+            ['key' => 'cloud-provider-token', 'label' => 'Cloud Token', 'route' => 'server.cloud-provider-token', 'icon' => 'subscription', 'group' => 'Settings',
                 'visible' => (bool) ($server->hetzner_server_id || $server->vultr_instance_id || $server->digitalocean_droplet_id || $server->hostinger_virtual_machine_id)],
-            ['key' => 'ca-certificate', 'label' => 'CA Certificate', 'href' => $link('server.ca-certificate'), 'icon' => 'file', 'group' => 'Settings', 'disabled' => ! $functional],
-            ['key' => 'security', 'label' => 'Security', 'href' => $link('server.security'), 'icon' => 'shield-alert', 'group' => 'Security',
+            ['key' => 'ca-certificate', 'label' => 'CA Certificate', 'route' => 'server.ca-certificate', 'icon' => 'file', 'group' => 'Settings', 'disabled' => ! $functional],
+            ['key' => 'security', 'label' => 'Security', 'route' => 'server.security', 'icon' => 'shield-alert', 'group' => 'Security',
                 'visible' => $user?->can('update', $server) ?? false,
                 'warning' => filled($server->settings->ssh_host_key_pending),
+                'warning_label' => 'SSH host key change pending',
                 'children' => [
                     ['key' => 'overview', 'label' => 'General', 'href' => $link('server.security'), 'icon' => 'settings'],
                     ['key' => 'patches', 'label' => 'Patching', 'href' => $link('server.security.patches'), 'icon' => 'refresh', 'visible' => $functional],
                     ['key' => 'vulnerabilities', 'label' => 'Vulnerabilities', 'href' => $link('server.security.vulnerabilities'), 'icon' => 'shield-alert', 'visible' => $functional],
                 ]],
-            ['key' => 'cloudflare-tunnel', 'label' => 'Cloudflare Tunnel', 'href' => $link('server.cloudflare-tunnel'), 'icon' => 'cloudflare', 'group' => 'Networking', 'visible' => ! $server->isLocalhost()],
-            ['key' => 'proxy', 'label' => 'Proxy', 'href' => $link('server.proxy'), 'icon' => 'network', 'group' => 'Platform',
+            ['key' => 'cloudflare-tunnel', 'label' => 'Cloudflare Tunnel', 'route' => 'server.cloudflare-tunnel', 'icon' => 'cloudflare', 'group' => 'Networking', 'visible' => ! $server->isLocalhost()],
+            ['key' => 'proxy', 'label' => 'Proxy', 'route' => 'server.proxy', 'icon' => 'network', 'group' => 'Platform',
                 'visible' => ! $server->isSwarmWorker() && $server->canHostResources(),
                 'warning' => $server->hasCurrentTraefikOutdatedInfo(),
                 'disabled' => ! $functional,
@@ -164,7 +166,7 @@ final class ServerLayout
                     ['key' => 'certificates', 'label' => 'TLS Certificates', 'href' => $link('server.proxy.certificates'), 'icon' => 'shield-star', 'visible' => $server->proxyType() === ProxyTypes::TRAEFIK->value],
                     ['key' => 'logs', 'label' => 'Logs', 'href' => $link('server.proxy.logs'), 'icon' => 'file-content', 'visible' => $server->proxySet()],
                 ]],
-            ['key' => 'sentinel', 'label' => 'Sentinel', 'href' => $link('server.sentinel'), 'icon' => 'shield-star', 'group' => 'Platform',
+            ['key' => 'sentinel', 'label' => 'Sentinel', 'route' => 'server.sentinel', 'icon' => 'shield-star', 'group' => 'Platform',
                 'visible' => ! $server->isSwarm() && $server->canHostResources() && ($user?->can('viewSentinel', $server) ?? false),
                 'disabled' => ! $functional,
                 'tracks' => 'sentinel',
@@ -172,39 +174,42 @@ final class ServerLayout
                     ['key' => 'configuration', 'label' => 'Configuration', 'href' => $link('server.sentinel'), 'icon' => 'settings'],
                     ['key' => 'logs', 'label' => 'Logs', 'href' => $link('server.sentinel.logs'), 'icon' => 'file-content'],
                 ]],
-            ['key' => 'resources', 'label' => 'Resources', 'href' => $link('server.resources'), 'icon' => 'projects', 'group' => 'Platform', 'disabled' => ! $functional],
-            ['key' => 'terminal', 'label' => 'Terminal', 'href' => $link('server.command'), 'icon' => 'browser-terminal', 'group' => 'Operations',
+            ['key' => 'resources', 'label' => 'Resources', 'route' => 'server.resources', 'icon' => 'projects', 'group' => 'Platform', 'disabled' => ! $functional],
+            ['key' => 'terminal', 'label' => 'Terminal', 'route' => 'server.command', 'icon' => 'browser-terminal', 'group' => 'Operations',
                 'visible' => $user?->can('canAccessTerminal') ?? false, 'disabled' => ! $functional],
-            ['key' => 'destinations', 'label' => 'Destinations', 'href' => $link('server.destinations'), 'icon' => 'destinations', 'group' => 'Networking', 'disabled' => ! $functional],
-            ['key' => 'swarm', 'label' => 'Swarm', 'href' => $link('server.swarm'), 'icon' => 'layers', 'group' => 'Networking',
+            ['key' => 'destinations', 'label' => 'Destinations', 'route' => 'server.destinations', 'icon' => 'destinations', 'group' => 'Networking', 'disabled' => ! $functional],
+            ['key' => 'swarm', 'label' => 'Swarm', 'route' => 'server.swarm', 'icon' => 'layers', 'group' => 'Networking',
                 'visible' => $server->isSwarm() || ($server->team->usesSwarm() && ! $server->isBuildServer() && ! $server->settings->is_cloudflare_tunnel)],
-            ['key' => 'docker-images', 'label' => 'Images', 'href' => $link('server.docker-images'), 'icon' => 'layers', 'group' => 'Operations', 'disabled' => ! $functional],
-            ['key' => 'docker-cleanup', 'label' => 'Docker Cleanup', 'href' => $link('server.docker-cleanup'), 'icon' => 'broom', 'group' => 'Operations', 'disabled' => ! $functional],
-            ['key' => 'github-runners', 'label' => 'GitHub Runners', 'href' => $link('server.github-runners'), 'icon' => 'play-circle', 'group' => 'Operations',
-                'visible' => ! $server->isLocalhost(), 'beta' => true, 'disabled' => ! $functional],
-            ['key' => 'registries', 'label' => 'Registries', 'href' => $link('server.registries'), 'icon' => 'layers', 'group' => 'Operations',
+            ['key' => 'docker-images', 'label' => 'Images', 'route' => 'server.docker-images', 'icon' => 'layers', 'group' => 'Operations', 'disabled' => ! $functional],
+            ['key' => 'docker-cleanup', 'label' => 'Docker Cleanup', 'route' => 'server.docker-cleanup', 'icon' => 'broom', 'group' => 'Operations', 'disabled' => ! $functional],
+            ['key' => 'github-runners', 'label' => 'GitHub Runners', 'route' => 'server.github-runners', 'icon' => 'play-circle', 'group' => 'Operations',
+                'visible' => ! $server->isLocalhost(), 'experimental' => true, 'disabled' => ! $functional],
+            ['key' => 'registries', 'label' => 'Registries', 'route' => 'server.registries', 'icon' => 'layers', 'group' => 'Operations',
                 'visible' => $user?->can('update', $server) ?? false, 'disabled' => ! $functional],
-            ['key' => 'log-drains', 'label' => 'Log Drains', 'href' => $link('server.log-drains'), 'icon' => 'notifications', 'group' => 'Operations', 'disabled' => ! $functional],
-            ['key' => 'metrics', 'label' => 'Metrics', 'href' => $link('server.metrics'), 'icon' => 'graph', 'group' => 'Operations', 'disabled' => ! $functional],
-            ['key' => 'analytics', 'label' => 'Analytics', 'href' => $link('server.analytics'), 'icon' => 'analytics', 'group' => 'Operations',
+            ['key' => 'log-drains', 'label' => 'Log Drains', 'route' => 'server.log-drains', 'icon' => 'notifications', 'group' => 'Operations', 'disabled' => ! $functional],
+            ['key' => 'metrics', 'label' => 'Metrics', 'route' => 'server.metrics', 'icon' => 'graph', 'group' => 'Operations', 'disabled' => ! $functional],
+            ['key' => 'analytics', 'label' => 'Analytics', 'route' => 'server.analytics', 'icon' => 'analytics', 'group' => 'Operations',
                 'visible' => ! $server->isSwarm() && ! $server->isBuildServer(), 'disabled' => ! $functional],
-            ['key' => 'transfer', 'label' => 'Transfer', 'href' => $link('server.transfer'), 'icon' => 'arrow-right', 'group' => 'Operations', 'beta' => true,
+            ['key' => 'transfer', 'label' => 'Transfer', 'route' => 'server.transfer', 'icon' => 'arrow-right', 'group' => 'Operations', 'experimental' => true,
                 'visible' => ! $server->isLocalhost() && ($user?->can('update', $server) ?? false), 'disabled' => ! $functional],
             // The Coolify host (id 0) cannot be deleted.
-            ['key' => 'danger', 'label' => 'Danger Zone', 'href' => $link('server.delete'), 'icon' => 'danger', 'group' => 'Danger Zone', 'visible' => ! $server->is_coolify_host],
+            ['key' => 'danger', 'label' => 'Danger Zone', 'route' => 'server.delete', 'icon' => 'danger', 'group' => 'Danger Zone', 'visible' => ! $server->is_coolify_host],
         ];
 
         return collect($items)
             ->filter(fn (array $item): bool => $item['visible'] ?? true)
             ->map(fn (array $item): array => [
                 'key' => $item['key'],
+                // The route name: the key of a star (components/starred-menu).
+                'route' => $item['route'],
                 'label' => $item['label'],
-                'href' => $item['href'],
+                'href' => $link($item['route']),
                 'icon' => $item['icon'],
                 'group' => $item['group'],
                 'disabled' => $item['disabled'] ?? false,
-                'warning' => $item['warning'] ?? false,
-                'beta' => $item['beta'] ?? false,
+                // The attention mark (its label) of components/server/sidebar.blade.php.
+                'warning' => ($item['warning'] ?? false) ? ($item['warning_label'] ?? 'Needs attention') : null,
+                'experimental' => $item['experimental'] ?? false,
                 'navigate' => $item['navigate'] ?? true,
                 'tracks' => $item['tracks'] ?? null,
                 'children' => collect($item['children'] ?? [])

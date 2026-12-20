@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Web\Resource\Sections;
 
 use App\Actions\Service\SaveServiceStack;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Web\Resource\ConfigLinkProps;
 use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Resource\SectionResponse;
 use App\Http\Controllers\Web\Resource\ServiceStackResourceController;
 use App\Models\Service;
+use App\Services\ProjectConfig\ManagedResources;
 use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
@@ -58,6 +60,7 @@ class ServiceConfigurationSection extends Controller implements ResourceSection,
 
         return [
             'canUpdate' => $canUpdate,
+            'configLink' => ConfigLinkProps::of($resource),
             'isPasswordHiddenForMember' => $isPasswordHiddenForMember,
             'parserVersion' => isDev() ? (string) $resource->compose_parsing_version : null,
             'form' => [
@@ -66,8 +69,9 @@ class ServiceConfigurationSection extends Controller implements ResourceSection,
                 'connectToDockerNetwork' => (bool) $resource->connect_to_docker_network,
             ],
             'fields' => $fields,
-            // EditCompose: only users who may update see the Compose file (with the locked values redacted).
-            'compose' => $canUpdate ? [
+            // EditCompose: only users who may update (also when coolify.json manages the service) see the Compose
+            // file, with the locked values redacted.
+            'compose' => ManagedResources::canUpdateIgnoringFile($request->user(), $resource) ? [
                 'raw' => $resource->docker_compose_raw,
                 'generated' => redactLockedValuesInGeneratedCompose($resource->docker_compose, $resource),
                 'isContainerLabelEscapeEnabled' => (bool) ($resource->is_container_label_escape_enabled ?? false),

@@ -67,6 +67,7 @@ class AdvancedSection extends Controller implements ResourceSection, SectionRout
             'canUpdate' => Gate::allows('update', $resource),
             'uuid' => $resource->uuid,
             'isGitBased' => $resource->git_based(),
+            'isArchiveSource' => (bool) $resource->is_archive_source,
             'isCompose' => $resource->build_pack === 'dockercompose',
             'labelsManagedByCoolify' => (bool) $resource->settings->is_container_label_readonly_enabled,
             'isTraefikProxy' => $server?->proxyType() === ProxyTypes::TRAEFIK->value,

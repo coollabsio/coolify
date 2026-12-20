@@ -1,6 +1,7 @@
 <script lang="ts">
     // The search, the target filter, and the "Schedules" table of livewire/project/application/backup/index.blade.php
-    // (variant `application`: rows link to the schedule page, an Executions column) and of
+    // (variant `application`: storage rows link to the schedule page, database rows open the schedule dialog, an
+    // Executions column) and of
     // livewire/project/service/volume-backup/index.blade.php (variant `service`: rows open the schedule dialog,
     // database rows, an Actions column). Search, filter, and sort run in the browser, like the Alpine x-data.
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
@@ -32,11 +33,11 @@
         helper: string;
         emptyDescription: string;
         canUpdate?: boolean;
-        /** Service rows: open the schedule dialog. */
+        /** Service rows and application database rows: open the schedule dialog. */
         onopen?: (row: ScheduleRow) => void;
         /** Service rows: "Back up now". */
         onbackup?: (row: ScheduleRow) => void;
-        /** Service rows: the schedule dialog is loading (wire:target="openSchedule"). */
+        /** The schedule dialog is loading (wire:target="openSchedule"). */
         opening?: boolean;
     } = $props();
 
@@ -48,7 +49,7 @@
     const filterOptions = $derived.by(() => {
         const options = [{ value: 'all', label: 'All targets' }];
         const storageTypes = rows.filter((row) => row.kind === 'storage').map((row) => ({ value: row.type.toLowerCase(), label: row.type }));
-        if (variant === 'service') {
+        if (variant === 'service' || rows.some((row) => row.kind === 'database')) {
             storageTypes.push({ value: 'database', label: 'Database' });
         }
         for (const option of storageTypes) {
@@ -97,6 +98,17 @@
     const rowClass = 'data-table-row backup-table-grid text-[13px] text-neutral-700 dark:text-fg-dim';
     const serviceRowClass = 'data-table-row backup-table-grid cursor-pointer text-left text-[13px] text-neutral-700 service-backup-table-grid dark:text-fg-dim';
 </script>
+
+{#snippet nameCell(row: ScheduleRow)}
+    <!-- The target cell of components/database-backup-row.blade.php. -->
+    <span class="min-w-0 truncate">
+        <span class="font-medium text-neutral-950 dark:text-fg">{row.name}</span>
+        {#if row.removedFromCompose}
+            <span class="block truncate text-xs text-warning"
+                title="This database is no longer in the Compose file, so its backups are disabled.">Removed from Compose file</span>
+        {/if}
+    </span>
+{/snippet}
 
 {#snippet s3Cell(row: ScheduleRow)}
     <!-- components/backup-s3-storage.blade.php -->
@@ -157,7 +169,7 @@
 </div>
 
 <SettingsSection title="Schedules" {helper} flush={rows.length > 0}>
-    {#if variant === 'service'}
+    {#if variant === 'service' || rows.some((row) => row.kind === 'database')}
         <TableLoading loading={opening} text="Loading schedule..." />
     {/if}
     <!-- Always in the DOM like the x-cloak div, so the children of the section body stay the same. -->
@@ -179,19 +191,37 @@
                 <SortHeader label="Executions" asc="executions_asc" desc="executions_desc" first="desc" bind:sortBy class="justify-self-end" />
             </div>
             {#each filtered as row (row.key)}
-                <a href={row.href} use:visit class={rowClass}>
-                    <span class="min-w-0 truncate font-medium text-neutral-950 dark:text-fg" title={row.name}>{row.name}</span>
-                    <span class="min-w-0">
-                        <span role="button" tabindex="0" class="table-filter-value" title="Filter by {row.type}"
-                            onclick={(event) => { event.preventDefault(); event.stopPropagation(); toggleType(row.type); }}
-                            onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); toggleType(row.type); } }}>{row.type}</span>
-                    </span>
-                    <span>{row.frequency}</span>
-                    <span><StatusBadge status={row.statusLabel} type={row.statusType} /></span>
-                    <span class="min-w-0">{@render s3Cell(row)}</span>
-                    <span>{row.lastRun}</span>
-                    <span class="text-right tabular-nums text-neutral-950 dark:text-fg">{row.executions}</span>
-                </a>
+                {#if row.kind === 'database'}
+                    <!-- components/database-backup-row.blade.php: opens the schedule dialog. -->
+                    <div role="button" tabindex="0" class="{rowClass} cursor-pointer text-left"
+                        onclick={() => onopen?.(row)} onkeydown={(event) => { if (event.key === 'Enter') { onopen?.(row); } }}>
+                        {@render nameCell(row)}
+                        <span class="min-w-0">
+                            <button type="button" class="table-filter-value" title="Filter by {row.type}"
+                                onclick={(event) => { event.stopPropagation(); toggleType(row.type); }}
+                                onkeydown={(event) => { if (event.key === 'Enter') { event.stopPropagation(); } }}>{row.type}</button>
+                        </span>
+                        <span>{row.frequency}</span>
+                        <span><StatusBadge status={row.statusLabel} type={row.statusType} /></span>
+                        <span class="min-w-0">{@render s3Cell(row)}</span>
+                        <span>{row.lastRun}</span>
+                        <span class="text-right tabular-nums text-neutral-950 dark:text-fg">{row.executions}</span>
+                    </div>
+                {:else}
+                    <a href={row.href} use:visit class={rowClass}>
+                        <span class="min-w-0 truncate font-medium text-neutral-950 dark:text-fg" title={row.name}>{row.name}</span>
+                        <span class="min-w-0">
+                            <span role="button" tabindex="0" class="table-filter-value" title="Filter by {row.type}"
+                                onclick={(event) => { event.preventDefault(); event.stopPropagation(); toggleType(row.type); }}
+                                onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); toggleType(row.type); } }}>{row.type}</span>
+                        </span>
+                        <span>{row.frequency}</span>
+                        <span><StatusBadge status={row.statusLabel} type={row.statusType} /></span>
+                        <span class="min-w-0">{@render s3Cell(row)}</span>
+                        <span>{row.lastRun}</span>
+                        <span class="text-right tabular-nums text-neutral-950 dark:text-fg">{row.executions}</span>
+                    </a>
+                {/if}
             {/each}
         </div>
     {:else}
@@ -209,7 +239,11 @@
                 {#each filtered as row (row.key)}
                     <div role="button" tabindex="0" class={serviceRowClass}
                         onclick={() => onopen?.(row)} onkeydown={(event) => { if (event.key === 'Enter') { onopen?.(row); } }}>
-                        <span class="min-w-0 truncate font-medium text-neutral-950 dark:text-fg" title={row.kind === 'storage' ? row.name : undefined}>{row.name}</span>
+                        {#if row.kind === 'database'}
+                            {@render nameCell(row)}
+                        {:else}
+                            <span class="min-w-0 truncate font-medium text-neutral-950 dark:text-fg" title={row.name}>{row.name}</span>
+                        {/if}
                         <span class="min-w-0">
                             <button type="button" class="table-filter-value" title="Filter by {row.type}"
                                 onclick={(event) => { event.stopPropagation(); toggleType(row.type); }}

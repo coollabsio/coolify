@@ -7,6 +7,8 @@
         layout: ResourceLayoutData;
         /** The section (the grid cell next to the in-page sidebar). */
         children: Snippet;
+        /** Above the sidebar and the section (the service template update banner). */
+        banner?: Snippet;
         /** Classes of the root, the section, and the grid, for pages with another frame (the deployment logs). */
         rootClass?: string;
         sectionClass?: string;
@@ -39,6 +41,7 @@
     import SplitAction from '@/components/ui/SplitAction.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import StatusSummary from '@/components/ui/StatusSummary.svelte';
+    import HudChip from '@/components/project-config/HudChip.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import { visit, openPage } from '@/lib/shell.svelte';
     import { toast } from '@/lib/toast';
@@ -52,6 +55,7 @@
     let {
         layout,
         children,
+        banner,
         rootClass = undefined,
         sectionClass = 'application-settings-workspace mt-4 w-full max-w-none lg:mt-0',
         gridClass = 'grid min-w-0 gap-8 xl:grid-cols-[210px_minmax(0,1fr)] xl:gap-8',
@@ -119,6 +123,10 @@
         }
         if (body.live) {
             liveOverride = body.live;
+        }
+        if (action === 'stop') {
+            // The Livewire headings dispatch resourceStopStarted: the status shows the stop countdown at once.
+            await refreshLive();
         }
         if (body.redirect) {
             openPage(body.redirect);
@@ -291,7 +299,8 @@
 
 {#snippet exitedApplicationMenu(close: () => void)}
     {#if !live.isSwarm}
-        <button type="button" class="listbox-option justify-start! gap-2.5!" role="menuitem" onclick={() => { close(); deploy(true); }}>
+        <button type="button" class={['listbox-option justify-start! gap-2.5!', live.isArchiveSource && 'listbox-option-disabled']} role="menuitem"
+            disabled={live.isArchiveSource} title={live.isArchiveSource ? 'Archive sites build only from a new upload.' : undefined} onclick={() => { close(); deploy(true); }}>
             <Reicon name="refresh" class="size-3.5 opacity-70" />
             {live.stoppedAfterRestartLimit ? 'Retry deployment (without cache)' : 'Deploy (without cache)'}
         </button>
@@ -352,7 +361,8 @@
                     Redeploy
                 {/snippet}
                 {#snippet children(close)}
-                    <button type="button" class="listbox-option justify-start! gap-2.5!" role="menuitem"
+                    <button type="button" class={['listbox-option justify-start! gap-2.5!', live.isArchiveSource && 'listbox-option-disabled']} role="menuitem"
+                        disabled={live.isArchiveSource} title={live.isArchiveSource ? 'Archive sites build only from a new upload.' : undefined}
                         onclick={() => { close(); runAction(status.startsWith('running') ? 'force-deploy-without-cache' : 'deploy', { force_rebuild: true }); }}>
                         <Reicon name="refresh" class="size-3.5 opacity-70" />
                         Redeploy (without cache)
@@ -477,12 +487,17 @@
 
     <nav class="w-full max-w-none">
         <div use:teleport={'resource-star-slot-mobile'}>{@render star('mobile')}</div>
+        {#if layout.configLink}
+            <!-- The headings teleport components/project-config/hud-chip.blade.php into the top bar. -->
+            <div use:teleport={'configuration-warning-hud-slot'}><div><HudChip configLink={layout.configLink} /></div></div>
+            <div use:teleport={'configuration-warning-hud-slot-mobile'}><div><HudChip configLink={layout.configLink} /></div></div>
+        {/if}
 
         <!-- The resource meta of the top breadcrumb (Livewire status component and star). -->
         <div use:teleport={'resource-breadcrumb-meta'} class="contents">
             <div class="hidden xl:flex">
                 <div class="flex items-center gap-1">
-                    <StatusSummary {status} title={statusTitle} {containerName} healthcheckUrl={layout.urls.healthcheck} />
+                    <StatusSummary {status} title={statusTitle} {containerName} healthcheckUrl={layout.urls.healthcheck} stopProgress={live.stopProgress} />
                     {#if type !== 'service'}
                         {@render restartLimit()}
                     {/if}
@@ -518,7 +533,7 @@
                             {layout.name}
                         </h1>
                         <div class="relative flex w-full min-w-0 items-center gap-2">
-                            <StatusSummary {status} title={statusTitle} {containerName} healthcheckUrl={layout.urls.healthcheck} />
+                            <StatusSummary {status} title={statusTitle} {containerName} healthcheckUrl={layout.urls.healthcheck} stopProgress={live.stopProgress} />
                             {#if type === 'application'}
                                 <LinksMenu kind="application" links={live.links} compact />
                             {:else if type === 'service'}
@@ -563,7 +578,7 @@
             <div use:teleport={'resource-action-hud-slot'}>
                 <div class="hidden w-full items-center xl:flex xl:w-auto">
                     <div class={['resource-heading-navbar application-heading-actions flex min-w-0 items-center gap-1 overflow-visible', type === 'application' ? 'w-full justify-start xl:w-auto xl:justify-end' : 'w-auto justify-end']}>
-                        <div class="resource-heading-actions flex shrink-0 items-center gap-0.5">
+                        <div class={['resource-heading-actions flex shrink-0 items-center', type === 'application' ? 'gap-0.5' : 'gap-1']}>
                             {#if type === 'application'}
                                 {#if !live.needsComposeFile}
                                     <div class="resource-heading-menus shrink-0">
@@ -649,6 +664,7 @@
     </nav>
 
     <section class={sectionClass}>
+        {@render banner?.()}
         <div class={gridClass}>
             <!-- Rendered twice like the Blade sidebar: in the page (CSS hides it; it keeps the command palette items),
                  and teleported into the main sidebar. -->

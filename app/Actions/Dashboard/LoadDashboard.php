@@ -2,7 +2,6 @@
 
 namespace App\Actions\Dashboard;
 
-use App\Models\Project;
 use App\Models\Server;
 use App\Models\Star;
 use App\Models\TeamInvitation;
@@ -13,46 +12,18 @@ use Illuminate\Support\Collection;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
- * The lists of the dashboard: projects, starred resources, pending invitations, the status of a server, and the
- * sorting of the project and server tables. The Livewire dashboard (Livewire\Dashboard) and its Svelte version
+ * The lists of the dashboard: starred resources, pending invitations, the status of a server, and the sorting of the
+ * server table. The Livewire dashboard (Livewire\Dashboard) and its Svelte version
  * (Web\Dashboard\DashboardController) use this action.
  */
 class LoadDashboard
 {
     use AsAction;
 
-    /** The dashboard shows only the first projects and servers of the sorted lists. */
+    /** The dashboard shows only the first servers of the sorted list. */
     public const ITEM_LIMIT = 8;
 
-    public const PROJECT_SORT_COLUMNS = ['name', 'resources', 'description'];
-
     public const SERVER_SORT_COLUMNS = ['name', 'description', 'status'];
-
-    /**
-     * The projects of the current team with their environments and resource counts.
-     *
-     * @return Collection<int, Project>
-     */
-    public function projects(): Collection
-    {
-        return Project::ownedByCurrentTeam()
-            ->with(['environments:id,uuid,name,project_id'])
-            ->withCount([
-                'applications',
-                'services',
-                'postgresqls',
-                'redis',
-                'keydbs',
-                'dragonflies',
-                'clickhouses',
-                'influxdbs',
-                'mongodbs',
-                'mysqls',
-                'mariadbs',
-                'sqlites',
-            ])
-            ->get();
-    }
 
     /**
      * Resources the user starred, in the team, that the user can still see, in the order the user chose.
@@ -140,14 +111,6 @@ class LoadDashboard
             ->values();
     }
 
-    public static function projectResourceCount(Project $project): int
-    {
-        return $project->applications_count + $project->services_count + $project->postgresqls_count
-            + $project->redis_count + $project->keydbs_count + $project->dragonflies_count
-            + $project->clickhouses_count + $project->influxdbs_count + $project->mongodbs_count + $project->mysqls_count
-            + $project->mariadbs_count + $project->sqlites_count;
-    }
-
     /**
      * @return array{0: string, 1: 'success'|'warning'|'error'} label and badge type
      */
@@ -164,19 +127,6 @@ class LoadDashboard
             $proxyNeedsAttention || $sentinelNeedsAttention => ['Attention required', 'warning'],
             default => ['Operational', 'success'],
         };
-    }
-
-    /**
-     * @param  Collection<int, Project>  $projects
-     * @return Collection<int, Project>
-     */
-    public static function sortProjects(Collection $projects, string $sort): Collection
-    {
-        return self::sortItems($projects, $sort, fn (Project $project, string $column): int|string => match ($column) {
-            'resources' => self::projectResourceCount($project),
-            'description' => (string) $project->description,
-            default => $project->name,
-        });
     }
 
     /**

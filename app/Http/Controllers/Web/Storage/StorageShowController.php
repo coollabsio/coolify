@@ -399,7 +399,18 @@ class StorageShowController extends Controller
             $databaseName = $database?->name ?? 'Deleted database';
             $resourceLink = null;
             $backupParams = null;
-            if ($database instanceof ServiceDatabase) {
+            if ($database instanceof ServiceDatabase && $database->isOfApplication()) {
+                $application = $database->application;
+                $environment = $application?->environment;
+                $project = $environment?->project;
+                if ($project && $environment) {
+                    $resourceLink = route('project.application.backup.index', [
+                        'project_uuid' => $project->uuid,
+                        'environment_uuid' => $environment->uuid,
+                        'application_uuid' => $application->uuid,
+                    ]);
+                }
+            } elseif ($database instanceof ServiceDatabase) {
                 $service = $database->service;
                 $environment = $service?->environment;
                 $project = $environment?->project;

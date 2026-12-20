@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web\Server;
 
 use App\Actions\Server\SaveServerLogDrains;
+use App\Enums\LogDrainType;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Server\Concerns\AnswersWithServerPage;
 use App\Models\Server;
@@ -16,22 +17,25 @@ use Inertia\Response;
 
 /**
  * The Svelte (Inertia) version of the "Log Drains" page of a server (Livewire\Server\LogDrains). Save posts the
- * form (submit()), a status listbox posts it at once (instantSave(), which also starts or stops the log drain
- * service). Both answer with the page, whose `form` prop is the form after the request, like the Livewire properties.
+ * fields of every destination (submit()); "Enable" and "Disable" post them with the destination (toggleLogDrain(),
+ * which also starts or stops the log drain service). Both answer with the page, whose `form` prop is the form after
+ * the request, like the Livewire properties.
  */
 class ServerLogDrainsController extends Controller
 {
     use AnswersWithServerPage;
 
     /**
-     * @param  array<string, mixed>|null  $form  the form after a request; null: the saved values
+     * @param  array{selectedLogDrainType: string, logDrainConfig: array<string, array<string, string|null>>}|null  $form  the form after a refused request; null: the saved values
      * @param  array<string, string>  $errors
      */
-    public function show(Request $request, string $server_uuid, ?array $form = null, array $errors = []): Response
+    public function show(Request $request, string $server_uuid, ?array $form = null, array $errors = [], ?string $selectedLogDrainType = null): Response
     {
         // Livewire mount(): firstOrFail() through handleError() answers 404.
         $server = Server::ownedByCurrentTeam()->whereUuid($server_uuid)->firstOrFail();
         $canUpdate = Gate::allows('update', $server);
+        // Livewire syncData(): the active type, else the destination that the form showed.
+        $logDrainType = $server->settings->logdrain_type?->value;
 
         $props = [
             'title' => Str::limit($server->name, 10).' > Log Drains | Coolify',
@@ -39,10 +43,15 @@ class ServerLogDrainsController extends Controller
             'isFunctional' => $server->isFunctional(),
             'canUpdate' => $canUpdate,
             'drainActive' => (bool) $server->isLogDrainEnabled(),
-            'form' => $form ?? SaveServerLogDrains::legacyValues($server, $canUpdate),
+            'logDrainTypes' => LogDrainType::options(),
+            'logDrainType' => $logDrainType,
+            'form' => $form ?? [
+                'selectedLogDrainType' => $logDrainType ?? $selectedLogDrainType ?? LogDrainType::NewRelic->value,
+                'logDrainConfig' => SaveServerLogDrains::config($server, $canUpdate),
+            ],
             'urls' => [
                 'submit' => route('server.log-drains.submit', ['server_uuid' => $server->uuid], absolute: false),
-                'instant' => route('server.log-drains.instant', ['server_uuid' => $server->uuid], absolute: false),
+                'toggle' => route('server.log-drains.instant', ['server_uuid' => $server->uuid], absolute: false),
             ],
         ];
         if ($errors !== []) {
@@ -53,88 +62,80 @@ class ServerLogDrainsController extends Controller
     }
 
     /**
-     * Livewire LogDrains::submit(): saves every field ("Settings saved.").
+     * Livewire LogDrains::submit(): saves the fields of every destination ("Settings saved.").
      */
     public function submit(Request $request, string $server_uuid): Response
     {
         $server = Server::ownedByCurrentTeam()->whereUuid($server_uuid)->firstOrFail();
         $form = $this->input($request);
+        $errors = [];
         try {
             $this->authorize('update', $server);
-            ['config' => $config] = SaveServerLogDrains::fromLegacy($form);
-            SaveServerLogDrains::validateLegacy($config);
-            SaveServerLogDrains::run($server, $config);
+            SaveServerLogDrains::validateConfig($form['logDrainConfig']);
+            SaveServerLogDrains::run($server, $form['logDrainConfig']);
             SaveServerLogDrains::audit($server, 'updated');
             $form = null;
             $this->flashToast('success', 'Settings saved.');
+        } catch (ValidationException $e) {
+            // handleValidationError(): the messages under the fields and the error toast.
+            $errors = $this->messages($e);
+            $this->flashToast('error', e($e->getMessage()));
         } catch (\Throwable $e) {
-            // handleError(): only the toast, no messages under the fields.
             $this->flashToast('error', e($e->getMessage()));
         }
 
-        return $this->show($this->pageRequest($request, 'server.log-drains'), $server_uuid, $form);
+        return $this->show($this->pageRequest($request, 'server.log-drains'), $server_uuid, $form, $errors, $this->selectedType($request));
     }
 
     /**
-     * Livewire LogDrains::toggleLogDrain() (a status listbox): enables the chosen log drain with the fields and
-     * starts the log drain service, or disables the active one and stops the service.
+     * Livewire LogDrains::toggleLogDrain(): disables the `type` when it is the active one, otherwise enables it with
+     * the fields and starts the log drain service.
      */
     public function instant(Request $request, string $server_uuid): Response
     {
         $server = Server::ownedByCurrentTeam()->whereUuid($server_uuid)->firstOrFail();
         $form = $this->input($request);
         $errors = [];
-        $previousType = $server->settings->logdrain_type;
         try {
             $this->authorize('update', $server);
-            ['type' => $type, 'config' => $config] = SaveServerLogDrains::fromLegacy($form);
-            if ($type === null) {
-                SaveServerLogDrains::validateLegacy($config);
-                SaveServerLogDrains::run($server, $config);
-                if ($previousType !== null) {
-                    SaveServerLogDrains::disable($server, $previousType);
-                }
-                $this->flashToast('success', 'Log drain service stopped.');
-            } else {
-                // The fields of every log drain are saved, so the fields of the other log drains must be valid too.
-                SaveServerLogDrains::validateLegacy($config, $type);
-                SaveServerLogDrains::enable($server, $type, $config);
-                $this->flashToast('success', 'Log drain service started.');
-            }
+            $type = $request->input('type');
+            $message = SaveServerLogDrains::toggle($server, LogDrainType::tryFrom(is_string($type) ? $type : $form['selectedLogDrainType']), $form['logDrainConfig']);
             $form = null;
+            $this->flashToast('success', $message);
         } catch (ValidationException $e) {
-            // Validation runs before anything is saved: the messages under the fields and the error toast.
+            // Validation runs before anything is saved: keep the typed values, with the messages under the fields.
             $errors = $this->messages($e);
             $this->flashToast('error', e($e->getMessage()));
         } catch (\Throwable $e) {
-            // Restore the saved type, so the page never claims a state that Start/StopLogDrain failed to apply.
-            $server->settings->logdrain_type = $previousType;
-            $server->settings->save();
+            // toggle() restored the saved type; the page shows the saved state (Livewire syncData()).
             $form = null;
             $this->flashToast('error', e($e->getMessage()));
         }
 
-        return $this->show($this->pageRequest($request, 'server.log-drains'), $server_uuid, $form, $errors);
+        return $this->show($this->pageRequest($request, 'server.log-drains'), $server_uuid, $form, $errors, $this->selectedType($request));
     }
 
     /**
-     * The submitted fields, typed like the Livewire properties.
+     * The submitted form, typed like the Livewire properties: only the fields of the known destinations.
      *
-     * @return array<string, mixed>
+     * @return array{selectedLogDrainType: string, logDrainConfig: array<string, array<string, string|null>>}
      */
     private function input(Request $request): array
     {
-        $form = [];
-        foreach (array_keys(SaveServerLogDrains::LEGACY_FIELDS) as $field) {
-            $value = $request->input($field);
-            if (in_array($field, SaveServerLogDrains::LEGACY_ENABLED, true)) {
-                $form[$field] = filter_var($value, FILTER_VALIDATE_BOOLEAN);
-            } else {
-                $form[$field] = is_scalar($value) && (string) $value !== '' ? (string) $value : null;
+        $config = [];
+        foreach (LogDrainType::cases() as $type) {
+            foreach (array_keys($type->driver()->fields()) as $key) {
+                $value = $request->input("logDrainConfig.{$type->value}.{$key}");
+                $config[$type->value][$key] = is_scalar($value) && (string) $value !== '' ? (string) $value : null;
             }
         }
 
-        return $form;
+        return ['selectedLogDrainType' => $this->selectedType($request), 'logDrainConfig' => $config];
+    }
+
+    private function selectedType(Request $request): string
+    {
+        return LogDrainType::tryFrom((string) $request->input('selectedLogDrainType'))?->value ?? LogDrainType::NewRelic->value;
     }
 
     /**

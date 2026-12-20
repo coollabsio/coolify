@@ -8,6 +8,9 @@
         language?: string;
         readonly?: boolean;
         autofocus?: boolean;
+        /** Blade `diff` + `original`: a side-by-side diff editor; the read-only left side shows this text, the right
+         *  side is the (editable) value. */
+        original?: string | null;
         /** Runs after each edit with the new value (wire:model.live). */
         onchange?: (value: string) => void;
     };
@@ -109,12 +112,15 @@
         language = '',
         readonly = false,
         autofocus = false,
+        original = null,
         onchange,
     }: MonacoEditorProps = $props();
+    let loadingEditor = $state(true);
 
     const uid = $props.id();
     let element = $state<HTMLDivElement>();
     let editor: any = null;
+    let diffEditor: any = null;
 
     $effect(() => {
         const target = element;
@@ -132,8 +138,7 @@
             if (language === 'nginx') {
                 registerNginx(monaco);
             }
-            editor = monaco.editor.create(target, {
-                value: value ?? '',
+            const sharedOptions = {
                 theme: document.documentElement.classList.contains('dark') ? 'coolify-dark' : 'vs',
                 wordWrap: 'on',
                 readOnly: readonly,
@@ -155,7 +160,24 @@
                 overviewRulerBorder: false,
                 hideCursorInOverviewRuler: true,
                 scrollbar: { vertical: 'auto', horizontal: 'auto', verticalScrollbarSize: 8, horizontalScrollbarSize: 8, useShadows: false },
-            });
+            };
+            if (original !== null) {
+                diffEditor = monaco.editor.createDiffEditor(target, {
+                    ...sharedOptions,
+                    originalEditable: false,
+                    renderSideBySide: true,
+                    renderOverviewRuler: false,
+                    ignoreTrimWhitespace: false,
+                });
+                diffEditor.setModel({
+                    original: monaco.editor.createModel(original, language),
+                    modified: monaco.editor.createModel(value ?? '', language),
+                });
+                editor = diffEditor.getModifiedEditor();
+            } else {
+                editor = monaco.editor.create(target, { ...sharedOptions, value: value ?? '' });
+            }
+            loadingEditor = false;
             editor.onDidChangeModelContent(() => {
                 const next = editor.getValue();
                 if (next !== value) {
@@ -186,7 +208,15 @@
         return () => {
             disposed = true;
             observer?.disconnect();
-            editor?.dispose();
+            if (diffEditor) {
+                const model = diffEditor.getModel();
+                diffEditor.dispose();
+                model?.original?.dispose();
+                model?.modified?.dispose();
+                diffEditor = null;
+            } else {
+                editor?.dispose();
+            }
             editor = null;
             target.replaceChildren();
         };
@@ -209,6 +239,12 @@
     <div>
         <div id="monaco-editor-{uid}" data-name={name ?? id ?? undefined}></div>
         <div class="relative z-10 w-full h-full">
+            {#if loadingEditor}
+                <div class="absolute inset-0 z-50 flex items-center justify-center gap-2 bg-white/70 text-[13px] text-neutral-500 backdrop-blur-[1px] dark:bg-[#0b0b0c]/70 dark:text-fg-dim">
+                    <span class="size-4 animate-spin rounded-full border-2 border-neutral-300 border-t-transparent dark:border-white/25 dark:border-t-transparent"></span>
+                    Loading editor
+                </div>
+            {/if}
             <div bind:this={element} class={['w-full text-md', readonly && 'opacity-65']}
                 style="height: var(--editor-height, calc(100vh - 20rem)); min-height: 150px;"></div>
         </div>

@@ -14,8 +14,11 @@
     //   problematicVariables ProblematicVariables for the caution callout (resource variant)
     //   onchanged()          after a saved update, lock, delete, or "Use Compose default": reload the list
     //   style                optional inline style of the row wrapper (the shared pages order rows with CSS `order`)
+    //   selectable           the table has the selection column (All $canBulkEdit): a checkbox, or an empty cell
+    //   selected, ontoggleselect  the selection of this row for the "Mass update" of All
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
+    import Checkbox from '@/components/ui/Checkbox.svelte';
     import CopyButton from '@/components/ui/CopyButton.svelte';
     import Helper from '@/components/ui/Helper.svelte';
     import Highlighted from '@/components/ui/Highlighted.svelte';
@@ -26,6 +29,7 @@
     import ModalInput from '@/components/ui/ModalInput.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import Textarea from '@/components/ui/Textarea.svelte';
+    import TableCheckbox from '@/components/ui/table/Checkbox.svelte';
     import { postJson } from './api';
     import EnvVarInput from './EnvVarInput.svelte';
     import EnvVarWarning from './EnvVarWarning.svelte';
@@ -42,6 +46,9 @@
         problematicVariables = {},
         onchanged,
         style = undefined,
+        selectable = false,
+        selected = false,
+        ontoggleselect,
     }: {
         env: EnvVarRowData;
         variant?: 'resource' | 'shared';
@@ -51,14 +58,40 @@
         problematicVariables?: ProblematicVariables;
         onchanged?: () => void;
         style?: string;
+        selectable?: boolean;
+        selected?: boolean;
+        ontoggleselect?: (id: number) => void;
     } = $props();
 
-    type Form = { key: string; comment: string; value: string; newLockedValue: string; isMultiline: string; isLiteral: string; isBuildtime: string; isRuntime: string };
+    type Form = {
+        key: string;
+        comment: string;
+        value: string;
+        newLockedValue: string;
+        isMultiline: string;
+        isLiteral: string;
+        isBuildtime: string;
+        isRuntime: string;
+        allContainers: boolean;
+        composeServices: string[];
+    };
 
     const isShared = $derived(variant === 'shared');
     const canEditValue = $derived(env.canUpdate && !env.isLocked && !env.isMagic && !env.isValueHidden);
     const showValueType = $derived(!env.isRedisCredential && !env.isMagic);
     const showResourceFlags = $derived(!env.isRedisCredential && !env.isMagic && !isShared);
+    // Show: $isSelectable, the Containers fieldset, and the "Missing container" warning.
+    const isSelectable = $derived(selectable && env.canUpdate && showResourceFlags);
+    const containers = $derived(isShared ? null : (env.containers ?? null));
+    const staleContainersWarning = $derived.by(() => {
+        const stale = containers?.stale ?? [];
+        if (stale.length === 0) {
+            return null;
+        }
+        return stale.length === (containers?.saved.length ?? 0)
+            ? `No container gets this variable: ${stale.join(', ')} ${stale.length === 1 ? 'is' : 'are'} not in the Compose file.`
+            : `Not used by: ${stale.join(', ')} (not in the Compose file).`;
+    });
 
     let open = $state(false);
     let valuesLoaded = $state(false);
@@ -81,7 +114,15 @@
             isLiteral: String(env.isLiteral),
             isBuildtime: String(env.isBuildtime),
             isRuntime: String(env.isRuntime),
+            allContainers: (env.containers?.saved ?? []).length === 0,
+            composeServices: [...(env.containers?.saved ?? [])],
         };
+    }
+
+    function toggleContainer(name: string, checked: boolean): void {
+        form.composeServices = checked
+            ? [...form.composeServices.filter((service) => service !== name), name]
+            : form.composeServices.filter((service) => service !== name);
     }
 
     function reset(value: string | null): void {
@@ -128,6 +169,7 @@
             is_literal: form.isLiteral === 'true',
             is_buildtime: form.isBuildtime === 'true',
             is_runtime: form.isRuntime === 'true',
+            ...(containers ? { allContainers: form.allContainers, compose_services: form.allContainers ? [] : form.composeServices } : {}),
         });
         busy = null;
         errors = result.errors;
@@ -163,7 +205,14 @@
 </script>
 
 <div class="env-table-item" data-env-key={env.key} {style}>
-    <div class={['data-table-row', isShared ? 'env-table-grid-shared' : 'env-table-grid', !isShared && !showEnvironmentType && 'env-table-grid-no-type']}>
+    <div class={['data-table-row', isShared ? 'env-table-grid-shared' : 'env-table-grid', !isShared && !showEnvironmentType && 'env-table-grid-no-type', selectable && 'env-table-grid-selectable']}>
+        {#if selectable}
+            {#if isSelectable}
+                <TableCheckbox label="Select {env.key}" data-env-select-id={env.id} checked={selected} onchange={() => ontoggleselect?.(env.id)} />
+            {:else}
+                <span></span>
+            {/if}
+        {/if}
         <div class="flex min-w-0 items-center gap-2">
             {#if env.isLocked}
                 <svg class="size-3.5 shrink-0 text-neutral-400 dark:text-fg-faint" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -183,8 +232,22 @@
             {#if env.isReallyRequired}
                 <span class="table-badge table-badge-danger shrink-0">Required</span>
             {/if}
+            {#if env.configValueMissing}
+                <span class="table-badge table-badge-danger shrink-0" title="coolify.json requires this value. Set it here, then deploy.">Needs a value</span>
+            {:else if env.configForm}
+                <span class="table-badge shrink-0" title="Set by coolify.json">coolify.json</span>
+            {/if}
+            {#if env.sameAsProduction}
+                <span class="table-badge shrink-0"
+                    title="This preview variable has the production value: an unchanged copy of the production variable, or the same value. Change the value to give previews their own value.">Production value</span>
+            {/if}
             {#if env.composeInfo}
                 <span class="table-badge shrink-0" title="Used by Compose services: {env.composeInfo.services.join(', ')}">Used by Compose</span>
+            {/if}
+            {#if staleContainersWarning}
+                <span class="table-badge table-badge-warning shrink-0" title={staleContainersWarning}>Missing container</span>
+            {:else if containers && containers.saved.length > 0}
+                <span class="table-badge min-w-0 truncate" title="Only these containers get this variable: {containers.saved.join(', ')}">{containers.saved.join(', ')}</span>
             {/if}
         </div>
         {#if !isShared}
@@ -317,6 +380,37 @@
                     Compose requires this variable to have a value.
                 {/if}
             </Callout>
+        {/if}
+
+        {#if containers}
+            <fieldset class="flex flex-col gap-2">
+                <legend class="mb-2 flex items-center gap-1.5 text-sm text-black dark:text-fg">
+                    Containers
+                    <Helper helper={'The containers that get this variable, at runtime and during the build. A ${VARIABLE} reference in the Compose file works in every container.'} />
+                </legend>
+                <div class="rounded-lg border border-neutral-200 p-1 dark:border-white/[0.08]">
+                    <Checkbox id="allContainers" label="All containers" fullWidth bind:checked={form.allContainers} disabled={!env.canUpdate} />
+                    {#if !form.allContainers}
+                        <div class="ml-4 border-l border-neutral-200 pl-1 dark:border-white/[0.08]">
+                            {#each [...containers.names, ...containers.stale] as containerName, index (containerName)}
+                                {#snippet staleLabel()}{containerName} <span class="text-warning">(not in the Compose file)</span>{/snippet}
+                                <Checkbox id="compose_services_{index}" fullWidth domValue={containerName} disabled={!env.canUpdate}
+                                    label={containers.stale.includes(containerName) ? staleLabel : containerName}
+                                    checked={form.composeServices.includes(containerName)}
+                                    onchange={(checked) => toggleContainer(containerName, checked)} />
+                            {/each}
+                        </div>
+                    {/if}
+                </div>
+                {#if errors.compose_services || errors['compose_services.0']}
+                    <p class="text-xs text-error">{errors.compose_services ?? errors['compose_services.0']}</p>
+                {/if}
+                {#if staleContainersWarning}
+                    <Callout type="warning" title="Missing container">
+                        {staleContainersWarning} Remove {containers.stale.length === 1 ? 'it' : 'them'} from Containers, or add the service to the Compose file again.
+                    </Callout>
+                {/if}
+            </fieldset>
         {/if}
 
         {#if showValueType || showResourceFlags}

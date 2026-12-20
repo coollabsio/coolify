@@ -39,6 +39,7 @@ class ServerProxyLogsController extends Controller
             'status' => str($status)->headline()->value(),
             'running' => str($status)->contains('running'),
             'canReadLogs' => Gate::allows('update', $server),
+            'canExportRawLogs' => ReadContainerLogs::canExportRaw($request->user(), $server),
             'container' => self::CONTAINER,
             'timezone' => getServerTimezone($server),
             'maxLines' => ReadContainerLogs::MAX_LOG_LINES,
@@ -77,10 +78,11 @@ class ServerProxyLogsController extends Controller
     }
 
     /**
-     * GetLogs::copyLogs(): the shown line count, redacted for export.
+     * GetLogs::copyLogs(): the shown line count, redacted unless a team admin turns off "Hide secrets" (`hide_secrets` false).
      */
     public function copy(Request $request, string $uuid): JsonResponse
     {
+        $request->validate(['hide_secrets' => ['nullable', 'boolean']]);
         $server = $this->server($uuid);
         if (! $server instanceof Server || ! $server->isFunctional()) {
             return response()->json(['logs' => '']);
@@ -89,14 +91,15 @@ class ServerProxyLogsController extends Controller
         $options = '-n '.ReadContainerLogs::tail($this->lines($request)).($timestamps ? ' -t' : '');
         $logs = ReadContainerLogs::run($server, ReadContainerLogs::command($server, self::CONTAINER, $options), ReadContainerLogs::MAX_DISPLAY_SIZE_BYTES, '5MB', $timestamps);
 
-        return response()->json(['logs' => sanitizeLogsForExport($logs, $this->redactionSecrets())]);
+        return response()->json(['logs' => ReadContainerLogs::exportText($request->user(), $server, $logs, $request->boolean('hide_secrets', true), $this->redactionSecrets())]);
     }
 
     /**
-     * GetLogs::downloadAllLogs(): every line, redacted for export.
+     * GetLogs::downloadAllLogs(): every line, redacted unless a team admin turns off "Hide secrets" (`hide_secrets` false).
      */
     public function download(Request $request, string $uuid): JsonResponse
     {
+        $request->validate(['hide_secrets' => ['nullable', 'boolean']]);
         $server = $this->server($uuid);
         if (! $server instanceof Server || ! $server->isFunctional()) {
             return response()->json(['logs' => '']);
@@ -104,7 +107,7 @@ class ServerProxyLogsController extends Controller
         $timestamps = $request->boolean('timestamps', true);
         $logs = ReadContainerLogs::run($server, ReadContainerLogs::command($server, self::CONTAINER, $timestamps ? '-t' : ''), ReadContainerLogs::MAX_DOWNLOAD_SIZE_BYTES, '50MB', $timestamps);
 
-        return response()->json(['logs' => sanitizeLogsForExport($logs, $this->redactionSecrets())]);
+        return response()->json(['logs' => ReadContainerLogs::exportText($request->user(), $server, $logs, $request->boolean('hide_secrets', true), $this->redactionSecrets())]);
     }
 
     /**

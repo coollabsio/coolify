@@ -10,11 +10,14 @@ export type ResourceMenuItem = {
     active: boolean;
     /** false: a full page load (Blade: no wire:navigate). */
     navigate: boolean;
-    beta: boolean;
+    /** The experimental icon (ExperimentalIcon). */
+    experimental: boolean;
     /** SecurityStatusType value: update_now (red dot) or update_available (yellow dot). */
     security: string | null;
     /** deployment: the deployment dot; servers: the server warning; missing-env: the red dot of missing variables. */
     badge: 'deployment' | 'servers' | 'missing-env' | null;
+    /** The yellow "!" of x-attention-mark (its label), for example a template update of a service. */
+    attention: string | null;
     /** The in-page sections (cards) of the page, for the command palette. */
     sections: { id: string; label: string }[];
 };
@@ -38,6 +41,8 @@ export type ConfigurationDiff = {
 
 export type ResourceLive = {
     status: string;
+    /** StopProgress::of() with the seconds left at render time: the "Stopping" countdown of the status. */
+    stopProgress: { timeout: number; secondsLeft: number; startedAt: number } | null;
     starred: boolean;
     restartLimit: { count: number } | null;
     checker: {
@@ -53,6 +58,7 @@ export type ResourceLive = {
     needsComposeFile?: boolean;
     containerPresent?: boolean;
     stoppedAfterRestartLimit?: boolean;
+    isArchiveSource?: boolean;
     links?: ResourceLink[] | null | string[];
     deploying?: boolean;
     serverWarning?: string | null;
@@ -66,6 +72,9 @@ export type ResourceLive = {
     isDeployable?: boolean;
 };
 
+/** ConfigLinkProps::of(): where the settings of a resource that coolify.json manages come from. */
+export type ConfigLink = { isGit: boolean; filePath: string | null; repository: string | null; branch: string | null; commit: string | null; url: string };
+
 export type ResourceLayoutData = {
     type: ResourceType;
     uuid: string;
@@ -76,6 +85,10 @@ export type ResourceLayoutData = {
     canUpdate: boolean;
     canStop: boolean;
     live: ResourceLive;
+    /** The coolify.json link of a managed resource (the "coolify.json" chip of the top bar); null when not managed. */
+    configLink?: ConfigLink | null;
+    /** The template update banner of the service pages (TemplateUpdateBanner); null when hidden. */
+    templateUpdate?: { label: string; href: string; dismiss: string } | null;
     texts: { dockerCleanup: string; nonPersistent: string; serviceStop: string; nixpacksDeprecated: string };
     urls: {
         status: string;

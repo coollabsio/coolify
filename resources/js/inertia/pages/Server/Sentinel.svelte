@@ -1,6 +1,15 @@
 <script lang="ts" module>
     /** The Livewire properties of Livewire\Server\Sentinel that the Connection form saves. */
-    export type SentinelForm = { sentinelCustomUrl: string | null; sentinelToken: string | null; isSentinelDebugEnabled: boolean };
+    export type SentinelForm = {
+        sentinelCustomUrl: string | null;
+        sentinelToken: string | null;
+        isSentinelDebugEnabled: boolean;
+        isContainerLogArchiveEnabled: boolean;
+        logArchiveMaxFileMb: number | string;
+        logArchiveMaxTotalMb: number | string;
+        logArchiveRetentionDays: number | string;
+        isSentinelPullEnabled: boolean;
+    };
     export type SentinelState = { status: string; pushProblem: string | null };
     export type SentinelProps = {
         enabled: boolean;
@@ -48,9 +57,19 @@
 
     const imageKey = $derived(`sentinel_custom_docker_image_${serverLayout.uuid}`);
 
-    let form = $state<SentinelForm>({ sentinelCustomUrl: null, sentinelToken: null, isSentinelDebugEnabled: false });
+    const emptyForm: SentinelForm = {
+        sentinelCustomUrl: null,
+        sentinelToken: null,
+        isSentinelDebugEnabled: false,
+        isContainerLogArchiveEnabled: true,
+        logArchiveMaxFileMb: '',
+        logArchiveMaxTotalMb: '',
+        logArchiveRetentionDays: '',
+        isSentinelPullEnabled: false,
+    };
+    let form = $state<SentinelForm>({ ...emptyForm });
     // The values the server last saw (the Livewire snapshot that wire:dirty compares with).
-    let snapshot = $state<SentinelForm>({ sentinelCustomUrl: null, sentinelToken: null, isSentinelDebugEnabled: false });
+    let snapshot = $state<SentinelForm>({ ...emptyForm });
     let status = $state('out_of_sync');
     let pushProblem = $state<string | null>(null);
     let restartRequestedAt: number | null = null;
@@ -76,16 +95,19 @@
         customImage = localStorage.getItem(imageKey) || '';
     });
 
-    const isDirty = (field: 'sentinelCustomUrl' | 'sentinelToken'): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
-    const formDirty = $derived(isDirty('sentinelCustomUrl') || isDirty('sentinelToken'));
+    /** The x-unsaved-bar targets. */
+    type TextField = 'sentinelCustomUrl' | 'sentinelToken' | 'logArchiveMaxFileMb' | 'logArchiveMaxTotalMb' | 'logArchiveRetentionDays';
+    const textFields: TextField[] = ['sentinelCustomUrl', 'sentinelToken', 'logArchiveMaxFileMb', 'logArchiveMaxTotalMb', 'logArchiveRetentionDays'];
+    const isDirty = (field: TextField): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');
+    const formDirty = $derived(textFields.some((field) => isDirty(field)));
 
     const statusLabel = $derived(({ restarting: 'Restarting', waiting: 'Waiting for first report', in_sync: 'In sync' } as Record<string, string>)[status] ?? 'Out of sync');
     const statusType = $derived<StatusBadgeType>(status === 'in_sync' ? 'success' : status === 'out_of_sync' ? 'warning' : 'neutral');
 
-    /** Livewire Sentinel::isPushUrlInsecure(), from the saved Coolify URL. */
+    /** Livewire Sentinel::isPushUrlInsecure(), from the saved Coolify URL. In pull mode Sentinel does not push. */
     const pushUrlInsecure = $derived.by(() => {
         const url = snapshot.sentinelCustomUrl ?? '';
-        if ((sentinel?.isLocalhost && url === 'http://coolify:8080') || !url.toLowerCase().startsWith('http://')) {
+        if (snapshot.isSentinelPullEnabled || (sentinel?.isLocalhost && url === 'http://coolify:8080') || !url.toLowerCase().startsWith('http://')) {
             return false;
         }
         return true;
@@ -125,7 +147,7 @@
             return;
         }
         const sent = { ...form };
-        snapshot = { ...snapshot, sentinelCustomUrl: sent.sentinelCustomUrl, sentinelToken: sent.sentinelToken };
+        snapshot = { ...sent };
         saving = true;
         try {
             apply(await requestJson<ActionAnswer>(sentinel.urls.save, { method: 'POST', data: sent }));
@@ -249,7 +271,9 @@
                                         <li>Confirm that the Coolify URL and Sentinel token match this configuration.</li>
                                     </ul>
 
-                                    {#if sentinel.isLocalhost}
+                                    {#if snapshot.isSentinelPullEnabled}
+                                        <p>Coolify reads Sentinel reports over SSH. Confirm that the SSH connection works and that Sentinel is up to date.</p>
+                                    {:else if sentinel.isLocalhost}
                                         <p>Sync Sentinel to recreate it on the Coolify Docker network.</p>
                                     {:else}
                                         <div class="space-y-2">
@@ -314,13 +338,60 @@
                                     </Callout>
                                 {/if}
                                 <div class="grid gap-4 lg:grid-cols-2">
-                                    <Input id="sentinelCustomUrl" required label="Coolify URL" disabled={!sentinel.canUpdate}
-                                        helper="Public URL used by Sentinel to reach this Coolify instance."
-                                        bind:value={form.sentinelCustomUrl} dirty={isDirty('sentinelCustomUrl')} />
+                                    <Listbox id="isSentinelPullEnabled" label="Report mode" disabled={!sentinel.canUpdate}
+                                        helper="Pull: Coolify reads Sentinel data over SSH. Use this when the server cannot reach Coolify (for example, Coolify is on a private network)."
+                                        value={form.isSentinelPullEnabled ? 'true' : 'false'}
+                                        onchange={(value) => {
+                                            form.isSentinelPullEnabled = value === 'true';
+                                            return instantSave();
+                                        }}
+                                        options={[
+                                            { value: 'false', label: 'Push: Sentinel sends reports to Coolify' },
+                                            { value: 'true', label: 'Pull: Coolify reads reports over SSH' },
+                                        ]} />
+                                    {#if !form.isSentinelPullEnabled}
+                                        <Input id="sentinelCustomUrl" required label="Coolify URL" disabled={!sentinel.canUpdate}
+                                            helper="Public URL used by Sentinel to reach this Coolify instance."
+                                            bind:value={form.sentinelCustomUrl} dirty={isDirty('sentinelCustomUrl')} />
+                                    {/if}
                                     <Input id="sentinelToken" type="password" label="Sentinel token" required disabled={!sentinel.canUpdate}
                                         helper="Authentication token used by Sentinel."
                                         bind:value={form.sentinelToken} dirty={isDirty('sentinelToken')} />
                                 </div>
+                            </div>
+                        </SettingsSection>
+
+                        <SettingsSection id="server-sentinel-container-logs-section" title="Container logs"
+                            helper="Sentinel saves the logs of each Coolify container on the server, so you can read them on the Logs page after the container is removed. When you turn this off, the saved logs are deleted. The size and retention limits need Sentinel 1.1.8 or later.">
+                            <div class="flex flex-col gap-4">
+                                <div class="max-w-xs">
+                                    <Listbox id="isContainerLogArchiveEnabled" label="Keep logs of removed containers" disabled={!sentinel.canUpdate}
+                                        value={form.isContainerLogArchiveEnabled ? 'true' : 'false'}
+                                        onchange={(value) => {
+                                            form.isContainerLogArchiveEnabled = value === 'true';
+                                            return instantSave();
+                                        }}
+                                        options={[
+                                            { value: 'true', label: 'Enabled' },
+                                            { value: 'false', label: 'Disabled' },
+                                        ]} />
+                                </div>
+                                {#if form.isContainerLogArchiveEnabled}
+                                    <div class="grid gap-4 lg:grid-cols-3">
+                                        <Input id="logArchiveMaxFileMb" type="number" min="1" max="1024" label="File size limit (MB)" required
+                                            disabled={!sentinel.canUpdate}
+                                            helper="Size at which the log file of a container is rotated. One rotated file is kept."
+                                            bind:value={form.logArchiveMaxFileMb} dirty={isDirty('logArchiveMaxFileMb')} />
+                                        <Input id="logArchiveMaxTotalMb" type="number" min="1" max="102400" label="Total size limit (MB)" required
+                                            disabled={!sentinel.canUpdate}
+                                            helper="Total size of all log files. Sentinel deletes the oldest files above it."
+                                            bind:value={form.logArchiveMaxTotalMb} dirty={isDirty('logArchiveMaxTotalMb')} />
+                                        <Input id="logArchiveRetentionDays" type="number" min="1" max="365" label="Retention (days)" required
+                                            disabled={!sentinel.canUpdate}
+                                            helper="Sentinel deletes log files that were not written for this many days."
+                                            bind:value={form.logArchiveRetentionDays} dirty={isDirty('logArchiveRetentionDays')} />
+                                    </div>
+                                {/if}
                             </div>
                         </SettingsSection>
 

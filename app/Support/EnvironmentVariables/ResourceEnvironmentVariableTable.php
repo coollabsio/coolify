@@ -6,6 +6,7 @@ use App\Models\Application;
 use App\Models\EnvironmentVariable;
 use App\Models\Service;
 use App\Models\User;
+use App\Services\ProjectConfig\ManagedResources;
 use App\Traits\EnvironmentVariableProtection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -31,7 +32,8 @@ final class ResourceEnvironmentVariableTable
     /** All::LIST_COLUMNS: the row columns without the encrypted value. */
     private const LIST_COLUMNS = [
         'id', 'uuid', 'key', 'comment', 'order', 'is_preview', 'is_multiline', 'is_literal', 'is_runtime', 'is_buildtime',
-        'is_required', 'is_shown_once', 'is_shared', 'resourceable_type', 'resourceable_id', 'created_at', 'updated_at', 'version',
+        'is_required', 'is_shown_once', 'is_shared', 'config_meta', 'compose_services', 'resourceable_type', 'resourceable_id',
+        'created_at', 'updated_at', 'version',
     ];
 
     private ?Collection $hardcodedCache = null;
@@ -41,6 +43,9 @@ final class ResourceEnvironmentVariableTable
     private ?bool $canViewValues = null;
 
     private ?bool $canUpdateResource = null;
+
+    /** @var list<string>|null */
+    private ?array $serviceEndpointVariableKeys = null;
 
     /**
      * @param  list<string>  $variableFilters
@@ -75,9 +80,26 @@ final class ResourceEnvironmentVariableTable
         return $this->canViewValues ??= $this->user !== null && Gate::forUser($this->user)->allows('viewSensitive', $this->resource);
     }
 
+    /**
+     * All::canViewComposeContent(): the coolify.json read-only lock does not hide the Compose defaults.
+     */
     private function canUpdateResource(): bool
     {
-        return $this->canUpdateResource ??= $this->user !== null && Gate::forUser($this->user)->allows('update', $this->resource);
+        return $this->canUpdateResource ??= ManagedResources::canUpdateIgnoringFile($this->user, $this->resource);
+    }
+
+    /**
+     * All::serviceEndpointVariableKeys(): the Domains page edits the endpoint URLs of a service and overwrites these.
+     *
+     * @return list<string>
+     */
+    public function serviceEndpointVariableKeys(): array
+    {
+        if (! $this->resource instanceof Service) {
+            return [];
+        }
+
+        return $this->serviceEndpointVariableKeys ??= $this->resource->endpointVariableKeys();
     }
 
     private function searchTerm(): string
@@ -103,7 +125,7 @@ final class ResourceEnvironmentVariableTable
     /**
      * All::getEnvironmentVariablePageRowsProperty().
      *
-     * @return list<array{kind: 'managed', scope: string, variable: EnvironmentVariable, composeInfo: ?array}|array{kind: 'hardcoded', scope: string, variable: array<string, mixed>, index: int}>
+     * @return list<array{kind: 'managed', scope: string, variable: EnvironmentVariable, composeInfo: ?array, sameAsProduction: bool}|array{kind: 'hardcoded', scope: string, variable: array<string, mixed>, index: int}>
      */
     public function pageRows(): array
     {
@@ -127,9 +149,16 @@ final class ResourceEnvironmentVariableTable
 
             if ($segment['kind'] === 'managed') {
                 $variables = $this->managedQuery($segment['is_preview'])->select(self::LIST_COLUMNS)->skip($offset)->take($take)->get();
+                $sameAsProductionIds = $this->previewVariableIdsWithProductionValues($variables);
                 foreach ($variables as $variable) {
                     $variable->setAppends([]);
-                    $rows[] = ['kind' => 'managed', 'scope' => $scope, 'variable' => $variable, 'composeInfo' => $this->composeInfoFor($variable->key)];
+                    $rows[] = [
+                        'kind' => 'managed',
+                        'scope' => $scope,
+                        'variable' => $variable,
+                        'composeInfo' => $this->composeInfoFor($variable->key),
+                        'sameAsProduction' => (bool) $variable->is_preview && in_array((int) $variable->id, $sameAsProductionIds, true),
+                    ];
                 }
             } else {
                 $hardcoded = $this->hardcodedVariables($segment['is_preview']);
@@ -152,6 +181,27 @@ final class ResourceEnvironmentVariableTable
         }
 
         return $rows;
+    }
+
+    /**
+     * All::previewVariableIdsWithProductionValues(): compared on the server, so the "Production value" badge sends no
+     * values to the browser. Only the given (visible) preview variables are compared.
+     *
+     * @param  Collection<int, EnvironmentVariable>  $variables
+     * @return array<int, int>
+     */
+    private function previewVariableIdsWithProductionValues(Collection $variables): array
+    {
+        if (! $this->showPreview()) {
+            return [];
+        }
+        $previewIds = $variables
+            ->filter(fn (EnvironmentVariable $variable): bool => (bool) $variable->is_preview)
+            ->map(fn (EnvironmentVariable $variable): int => (int) $variable->id)
+            ->values()
+            ->all();
+
+        return $previewIds === [] ? [] : array_map('intval', $this->resource->previewEnvironmentVariableIdsWithProductionValues($previewIds));
     }
 
     /**
@@ -198,6 +248,8 @@ final class ResourceEnvironmentVariableTable
         }
 
         $canViewValues = $this->canViewValues();
+        $withContainers = composeServiceNamesForEnvironmentScope($this->resource) !== [];
+        $endpointKeys = $this->serviceEndpointVariableKeys();
         $protection = new class
         {
             use EnvironmentVariableProtection {
@@ -213,8 +265,8 @@ final class ResourceEnvironmentVariableTable
                     $variable->real_value = null;
                 }
             })
-            ->reject(fn (EnvironmentVariable $variable): bool => $protection->isProtectedEnvironmentVariable($variable->key))
-            ->map(fn (EnvironmentVariable $variable): string => $this->composeDefaultHint($variable).formatEnvVariableForDevView($variable, $canViewValues))
+            ->reject(fn (EnvironmentVariable $variable): bool => $protection->isProtectedEnvironmentVariable($variable->key) || in_array($variable->key, $endpointKeys, true))
+            ->map(fn (EnvironmentVariable $variable): string => $this->composeDefaultHint($variable).formatEnvVariableForDevView($variable, $canViewValues, $withContainers))
             ->join("\n");
     }
 
@@ -272,6 +324,10 @@ final class ResourceEnvironmentVariableTable
         $hardcodedKeys = $this->hardcodedKeys();
         if ($hardcodedKeys !== []) {
             $query->whereNotIn('key', $hardcodedKeys);
+        }
+        $endpointKeys = $this->serviceEndpointVariableKeys();
+        if ($endpointKeys !== []) {
+            $query->whereNotIn('key', $endpointKeys);
         }
         if ($this->serviceFilters !== []) {
             $query->whereRaw('1 = 0');
@@ -371,7 +427,8 @@ final class ResourceEnvironmentVariableTable
         if (filled($compose)) {
             $variables = extractHardcodedEnvironmentVariables($compose)
                 ->reject(fn (array $variable): bool => $this->isSelfReferencingComposeVariable($variable))
-                ->filter(fn (array $variable): bool => ! str($variable['key'])->startsWith(['SERVICE_FQDN_', 'SERVICE_URL_', 'SERVICE_NAME_']));
+                ->filter(fn (array $variable): bool => ! str($variable['key'])->startsWith(['SERVICE_FQDN_', 'SERVICE_URL_', 'SERVICE_NAME_'])
+                    && ! in_array($variable['key'], $this->serviceEndpointVariableKeys(), true));
 
             if ($applyFilters && $this->searchTerm() !== '') {
                 $variables = $variables->filter(fn (array $variable): bool => str($variable['key'])->contains($this->searchTerm(), true));
@@ -419,7 +476,8 @@ final class ResourceEnvironmentVariableTable
         return $assignments
             ->reject(fn (array $variable): bool => $editableKeys->contains($variable['key']))
             ->pluck('key')
-            ->reject(fn (string $key): bool => str($key)->startsWith(['SERVICE_FQDN_', 'SERVICE_URL_', 'SERVICE_NAME_']))
+            ->reject(fn (string $key): bool => str($key)->startsWith(['SERVICE_FQDN_', 'SERVICE_URL_', 'SERVICE_NAME_'])
+                || in_array($key, $this->serviceEndpointVariableKeys(), true))
             ->unique()
             ->values()
             ->all();

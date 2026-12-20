@@ -148,6 +148,11 @@
 
     function openPageItem(item: PageItem): void {
         closeModal();
+        // A command of the page (star or unstar the current page, resources/js/starred-menu.js).
+        if (item.action) {
+            item.action();
+            return;
+        }
         if (item.element) {
             if (item.element.id) history.replaceState(null, '', '#' + item.element.id);
             scrollToSettingsSection(item.element);
@@ -790,7 +795,7 @@
                     {#if pageResults.length > 0 && !isSelectingResource}
                         <div class="command-palette-section">
                             <div class="command-palette-group-label">This page</div>
-                            {#each pageResults as item (item.href)}
+                            {#each pageResults as item (item.key ?? item.href)}
                                 <a href={item.element ? (item.element.id ? '#' + item.element.id : '#') : item.href}
                                     onclick={(event) => { event.preventDefault(); openPageItem(item); }}
                                     class="search-result-item command-palette-item">

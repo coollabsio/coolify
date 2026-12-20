@@ -45,7 +45,7 @@ class LogDrains extends Component
     {
         try {
             $this->authorize('update', $this->server);
-            $this->validate(SaveServerLogDrains::rules(LogDrainType::cases(), requireFields: false), [], SaveServerLogDrains::attributes(LogDrainType::cases()));
+            SaveServerLogDrains::validateConfig($this->logDrainConfig);
             SaveServerLogDrains::run($this->server, $this->logDrainConfig);
             SaveServerLogDrains::audit($this->server, 'updated');
             $this->dispatch('success', 'Settings saved.');
@@ -58,39 +58,17 @@ class LogDrains extends Component
 
     public function toggleLogDrain(?string $type = null): void
     {
-        $previousType = $this->server->settings->logdrain_type;
-        $type = LogDrainType::tryFrom($type ?? $this->selectedLogDrainType);
-
         try {
             $this->authorize('update', $this->server);
             $this->resetErrorBag();
-            if (! $type) {
-                throw new \InvalidArgumentException('Unknown log drain type.');
-            }
-
-            if ($previousType === $type) {
-                SaveServerLogDrains::disable($this->server, $type);
-                $this->dispatch('success', 'Log drain service stopped.');
-            } else {
-                // Only one drain can be active, so enabling a type replaces the active one.
-                // The fields of every log drain are saved, so the fields of the other log drains must be valid too.
-                $this->validate(
-                    [...SaveServerLogDrains::rules(LogDrainType::cases(), requireFields: false), ...SaveServerLogDrains::rules([$type], requireFields: true)],
-                    [],
-                    SaveServerLogDrains::attributes(LogDrainType::cases()),
-                );
-                SaveServerLogDrains::enable($this->server, $type, $this->logDrainConfig);
-                $this->dispatch('success', 'Log drain service started.');
-            }
+            $message = SaveServerLogDrains::toggle($this->server, LogDrainType::tryFrom($type ?? $this->selectedLogDrainType), $this->logDrainConfig);
+            $this->dispatch('success', $message);
             $this->syncData();
         } catch (ValidationException $e) {
             // Validation runs before anything is saved, so keep the typed values and show the errors under the fields.
             $this->handleValidationError($e);
         } catch (\Throwable $e) {
-            // Restore the saved type so the UI and the database never claim a state that
-            // StartLogDrain or StopLogDrain failed to apply.
-            $this->server->settings->logdrain_type = $previousType;
-            $this->server->settings->save();
+            // toggle() restored the saved type.
             $this->syncData();
 
             handleError($e, $this);

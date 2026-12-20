@@ -237,7 +237,7 @@
                 </Button>
                 <!-- components/canvas-view-toggle.blade.php with one list view: only the canvas link. -->
                 <div class="view-toggle">
-                    <AppLink href={urls.canvas} class="{canvasItem} {idle}" title="Canvas view (beta): see everything and how it connects">
+                    <AppLink href={urls.canvas} class="{canvasItem} {idle}" title="Canvas view (experimental): see everything and how it connects">
                         <Reicon name="deploy-canvas" class="size-3.5" />
                         Canvas
                         <span class="ml-0.5 inline-flex items-center rounded-full bg-coollabs px-1.5 py-px text-[10px] leading-4 font-semibold text-white">

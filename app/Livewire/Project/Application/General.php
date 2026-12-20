@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project\Application;
 
+use App\Actions\Application\DeployStaticArchiveVersion;
 use App\Actions\Application\FillApplicationGeneralSettings;
 use App\Actions\Application\GenerateApplicationLabels;
 use App\Actions\Application\ReadApplicationGeneralSettings;
@@ -13,10 +14,8 @@ use App\Models\Application;
 use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Services\Dns\ResourceDnsRecords;
 use App\Services\ProjectConfig\ManagedResources;
-use App\Support\StaticSiteArchive;
 use App\Support\ValidationPatterns;
 use App\Traits\AuditsApplicationSettings;
-use Exception;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
@@ -543,13 +542,7 @@ class General extends Component
     public function prepareS3ArchiveUpload(): ?array
     {
         try {
-            $this->authorize('update', $this->application);
-            $this->authorize('deploy', $this->application);
-            if (! $this->application->is_archive_source) {
-                throw new Exception('This application is not deployed from an uploaded archive.');
-            }
-
-            return StaticSiteArchive::prepareS3Upload((int) $this->application->team()->id);
+            return DeployStaticArchiveVersion::prepareS3Upload(auth()->user(), $this->application);
         } catch (\Throwable $e) {
             handleError($e, $this);
 
@@ -563,12 +556,7 @@ class General extends Component
     public function deployUpload(string $uploadId)
     {
         try {
-            $this->authorize('update', $this->application);
-            $this->authorize('deploy', $this->application);
-            if (! $this->application->is_archive_source) {
-                throw new Exception('This application is not deployed from an uploaded archive.');
-            }
-            $result = StaticSiteArchive::publish($this->application, (int) $this->application->team()->id, $uploadId);
+            $result = DeployStaticArchiveVersion::run(auth()->user(), $this->application, $uploadId);
             if (blank($result['deployment_uuid'])) {
                 $this->dispatch('error', $result['message'] ?? 'The deployment could not be queued.');
 

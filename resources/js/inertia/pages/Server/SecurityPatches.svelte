@@ -10,7 +10,7 @@
     import { livePoll } from '@/lib/livePoll';
     import type { ServerLayoutData } from '@/components/server/types';
     import AppLink from '@/components/ui/AppLink.svelte';
-    import BetaBadge from '@/components/ui/BetaBadge.svelte';
+    import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Empty from '@/components/ui/Empty.svelte';
@@ -46,6 +46,8 @@
         autoUpdatesSupported: boolean;
         removeUnusedSupported: boolean;
         autoSecurityUpdates: boolean;
+        /** The last automatic update run, while automatic updates are on. */
+        lastAutoRun: { startedAt: string; failed: boolean; packages: number } | null;
     };
     type PatchForm = { patchCheckFrequency: string; autoSecurityUpdatesTime: string };
     type JsonToast = { type: ToastType; title: string; description?: string };
@@ -61,7 +63,7 @@
         riskLabels: Record<string, string>;
         heldReasonLabels: Record<string, string>;
         urls: {
-            save: string; state: string; check: string; autoUpdates: string; update: string;
+            save: string; state: string; check: string; autoUpdates: string; autoUpdatesLog: string; update: string;
             removeUnused: string; reboot: string; testEmail: string; notifications: string;
         };
     } = $props();
@@ -199,6 +201,24 @@
         return false;
     }
 
+    /** Livewire loadAutomaticUpdatesLog() ("Show update log"). */
+    let automaticUpdatesLog = $state<string | null>(null);
+    let loadingLog = $state(false);
+    async function loadAutomaticUpdatesLog(): Promise<void> {
+        loadingLog = true;
+        try {
+            const body = await requestJson<{ log?: string; toast?: JsonToast }>(urls.autoUpdatesLog, { method: 'POST' });
+            if (body?.toast) {
+                toast(body.toast.type, body.toast.title, body.toast.description ?? '');
+            }
+            if (body?.log !== undefined) {
+                automaticUpdatesLog = body.log;
+            }
+        } finally {
+            loadingLog = false;
+        }
+    }
+
     async function postWithToast(url: string, data: Record<string, unknown> = {}): Promise<void> {
         const body = await requestJson<{ toast?: JsonToast }>(url, { method: 'POST', data });
         if (body?.toast) {
@@ -260,7 +280,7 @@
                         {/if}
                     {/snippet}
                     {#snippet actions()}
-                        <BetaBadge />
+                        <ExperimentalBadge />
                         {#if canUpdate}
                             <SplitAction id="server-patching-actions" bind:open={menuOpen}
                                 mainProps={{ onclick: () => (menuOpen = !menuOpen), 'aria-haspopup': 'menu' }}>
@@ -412,12 +432,38 @@
                                             {/key}
                                         {/if}
                                     </div>
+                                    {#if patch.lastAutoRun}
+                                        <p class="mt-1.5 text-[12px] text-neutral-500 dark:text-fg-dim">
+                                            Last run {patch.lastAutoRun.startedAt} (server time):
+                                            {#if patch.lastAutoRun.failed}
+                                                <span class="text-red-600 dark:text-red-400">failed</span>
+                                            {:else if patch.lastAutoRun.packages > 0}
+                                                {patch.lastAutoRun.packages} {plural('package', patch.lastAutoRun.packages)} updated
+                                            {:else}
+                                                no updates needed
+                                            {/if}
+                                        </p>
+                                    {/if}
                                 </div>
                                 <Input id="autoSecurityUpdatesTime" label="Maintenance window" placeholder="03:00" disabled={!canUpdate}
                                     helper="Daily start time (24-hour HH:MM) in the time zone of the server. Updates that need a reboot are installed, but the server is not rebooted."
                                     bind:value={form.autoSecurityUpdatesTime} dirty={form.autoSecurityUpdatesTime !== snapshot.autoSecurityUpdatesTime} />
                             {/if}
                         </div>
+
+                        {#if patch.autoUpdatesSupported}
+                            <div class="flex flex-col gap-2">
+                                <div class="flex items-center gap-2">
+                                    <Button type="button" loading={loadingLog} onclick={loadAutomaticUpdatesLog}>
+                                        {automaticUpdatesLog === null ? 'Show update log' : 'Reload update log'}
+                                    </Button>
+                                    <Helper helper="Shows the last and the next run of the automatic updates, and the log of the last runs on the server. Use it to check that security updates are installed." />
+                                </div>
+                                {#if automaticUpdatesLog !== null}
+                                    <pre class="max-h-96 overflow-auto rounded-lg bg-white p-4 font-mono text-xs leading-5 text-neutral-700 ring-1 ring-neutral-200 dark:bg-neutral-950 dark:text-neutral-300 dark:ring-white/[0.08]">{automaticUpdatesLog}</pre>
+                                {/if}
+                            </div>
+                        {/if}
 
                         <Callout type="info" title="Supported package managers">
                             Automated package discovery currently supports apk, apt, dnf, pacman, and zypper. Automatic

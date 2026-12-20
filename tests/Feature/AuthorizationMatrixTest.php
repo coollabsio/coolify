@@ -7,6 +7,8 @@ use App\Livewire\Upgrade;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
+use App\Models\EnvironmentConfigLink;
+use App\Models\EnvironmentConfigRevision;
 use App\Models\GiteaApp;
 use App\Models\GitlabApp;
 use App\Models\InstanceSettings;
@@ -282,6 +284,26 @@ function authzMatrixBuildRecord(string $name, array $record, array $world): mixe
             ]);
         case 'route_value':
             return $record['value'];
+        case 'config_link':
+            return EnvironmentConfigLink::forceCreate([
+                'uuid' => $record['uuid'],
+                'environment_id' => $world[$record['environment']]->id,
+                'mode' => EnvironmentConfigLink::MODE_API,
+                'file_path' => 'coolify.json',
+                'auto_apply' => true,
+            ]);
+        case 'config_revision':
+            return EnvironmentConfigRevision::forceCreate([
+                'uuid' => $record['uuid'],
+                'link_id' => $world[$record['link']]->id,
+                'trigger' => 'api',
+                'status' => $record['status'],
+                'file_hash' => 'matrix',
+                'state_hash' => 'matrix',
+                'format_version' => 1,
+                'file_contents' => '{"version":1,"resources":{}}',
+                'plan' => ['changes' => [['key' => 'old', 'kind' => 'remove']]],
+            ]);
     }
 
     throw new InvalidArgumentException("Unknown fixture type {$record['type']}");

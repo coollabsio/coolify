@@ -17,7 +17,9 @@ use App\Http\Controllers\Web\Resource\SectionResponse;
 use App\Models\Server;
 use App\Models\ServiceDatabase;
 use App\Models\StandaloneSqlite;
+use App\Services\UploadStorageService;
 use App\Support\DatabaseImport\DatabaseImportException;
+use App\Support\DatabaseImport\DatabaseImportS3Upload;
 use App\Support\DatabaseImport\DatabaseImportSource;
 use App\Support\DatabaseImport\DatabaseImportTarget;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
@@ -35,7 +37,10 @@ use Spatie\Activitylog\Models\Activity;
  *
  * The form state that ImportForm keeps on the server (the checked file, the checked storage file) lives in the client
  * here: each endpoint validates its input again, and StartDatabaseImport validates the source again before a restore.
- * The upload goes to the route `upload.backup` (UploadController), like the Livewire Dropzone.
+ * The upload goes to the route `upload.backup` (UploadController) in chunks, like the Livewire form. When the instance
+ * has an upload storage (`uploadsToS3`), the browser PUTs the parts to presigned URLs instead (s3-upload/start,
+ * complete, abort), and the run uses the source `s3-upload` with the id of that upload. The client keeps the id; each
+ * endpoint finds the upload only in the team of the database and for this database (DatabaseImportS3Upload::findFor).
  *
  * The routes are not under the project route: SwitchToResourceTeam must not switch the session team, and like a
  * mounted Livewire component they keep working on the database after a team switch in another tab (the database in
@@ -58,6 +63,9 @@ class DatabaseImportController extends Controller
                 Route::post('/check-file', 'checkFile')->name('check-file');
                 Route::post('/select-upload', 'selectUpload')->name('select-upload');
                 Route::post('/check-s3', 'checkS3')->name('check-s3');
+                Route::post('/s3-upload/start', 'startS3Upload')->name('s3-upload.start');
+                Route::post('/s3-upload/complete', 'completeS3Upload')->name('s3-upload.complete');
+                Route::post('/s3-upload/abort', 'abortS3Upload')->name('s3-upload.abort');
                 Route::post('/run', 'run')->name('run');
             });
     }
@@ -88,6 +96,7 @@ class DatabaseImportController extends Controller
                 'sqliteFiles' => $sqliteFiles,
                 'sqliteDatabase' => $sqliteDatabase,
                 'storages' => ListDatabaseImportS3Storages::run($resource),
+                'uploadsToS3' => UploadStorageService::configuredStorage() !== null,
                 'command' => BuildDatabaseImportCommandPreview::run($resource, new DatabaseImportSource('upload', sqliteDatabase: $sqliteDatabase)),
                 'urls' => [
                     'upload' => route('upload.backup', ['databaseUuid' => $resource->uuid], absolute: false),
@@ -95,6 +104,9 @@ class DatabaseImportController extends Controller
                     'checkFile' => route('database.import.check-file', $parameters, absolute: false),
                     'selectUpload' => route('database.import.select-upload', $parameters, absolute: false),
                     'checkS3' => route('database.import.check-s3', $parameters, absolute: false),
+                    's3UploadStart' => route('database.import.s3-upload.start', $parameters, absolute: false),
+                    's3UploadComplete' => route('database.import.s3-upload.complete', $parameters, absolute: false),
+                    's3UploadAbort' => route('database.import.s3-upload.abort', $parameters, absolute: false),
                     'run' => route('database.import.run', $parameters, absolute: false),
                     'activity' => route('database.import.activity', [...$parameters, 'activity' => 0], absolute: false),
                 ],
@@ -165,6 +177,78 @@ class DatabaseImportController extends Controller
     }
 
     /**
+     * ImportForm::startS3Upload(): creates the upload in the upload storage of the instance and answers the presigned
+     * URLs of its parts. A previous upload of this form (previousUploadId) is discarded first.
+     */
+    public function startS3Upload(Request $request, string $kind, string $uuid): JsonResponse
+    {
+        $resource = $this->s3UploadDatabase($request, $kind, $uuid);
+        $request->validate([
+            'filename' => ['required', 'string', 'max:1024'],
+            'size' => ['required', 'integer', 'min:0'],
+            'previousUploadId' => ['nullable', 'string'],
+        ]);
+        DatabaseImportS3Upload::findFor($resource, $request->input('previousUploadId'))?->discard();
+
+        try {
+            $started = DatabaseImportS3Upload::start($resource, (int) $resource->team()?->id, (string) $request->input('filename'), $request->integer('size'));
+        } catch (DatabaseImportException $e) {
+            return SectionResponse::error(e($e->getMessage()));
+        } catch (\Throwable $e) {
+            return $this->failed($e);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'uploadId' => $started['upload']->marker['upload_id'],
+            'partSize' => $started['partSize'],
+            'parts' => $started['parts'],
+        ]);
+    }
+
+    /**
+     * ImportForm::completeS3Upload(): completes the upload after the browser sent all parts, and selects it.
+     */
+    public function completeS3Upload(Request $request, string $kind, string $uuid): JsonResponse
+    {
+        $resource = $this->s3UploadDatabase($request, $kind, $uuid);
+        $request->validate(['uploadId' => ['nullable', 'string']]);
+        $upload = DatabaseImportS3Upload::findFor($resource, $request->input('uploadId'));
+        if (! $upload) {
+            return SectionResponse::error('The upload was not found. Please upload the file again.');
+        }
+
+        try {
+            $upload->complete();
+        } catch (\Throwable $e) {
+            $upload->discard();
+
+            return $e instanceof DatabaseImportException ? SectionResponse::error(e($e->getMessage())) : $this->failed($e);
+        }
+        DatabaseImportUpload::discard($resource);
+
+        return response()->json([
+            'ok' => true,
+            'toasts' => [],
+            'name' => $upload->marker['name'],
+            'sizeText' => formatBytes($upload->marker['size']),
+            'sqliteDatabase' => $this->sqliteDatabaseFor($resource, $upload->marker['name']),
+        ]);
+    }
+
+    /**
+     * ImportForm::abortS3Upload(): the upload failed, the user cancelled it, or the user selected another source.
+     */
+    public function abortS3Upload(Request $request, string $kind, string $uuid): JsonResponse
+    {
+        $resource = $this->s3UploadDatabase($request, $kind, $uuid);
+        $request->validate(['uploadId' => ['nullable', 'string']]);
+        DatabaseImportS3Upload::findFor($resource, $request->input('uploadId'))?->discard();
+
+        return response()->json(['ok' => true, 'toasts' => []]);
+    }
+
+    /**
      * ImportForm::checkS3File(): a file in a storage of the team of the database.
      */
     public function checkS3(Request $request, string $kind, string $uuid): JsonResponse
@@ -201,9 +285,10 @@ class DatabaseImportController extends Controller
     {
         $resource = $this->database($request, $kind, $uuid, 'update');
         $request->validate([
-            'source' => ['required', 'string', 'in:upload,server,s3'],
+            'source' => ['required', 'string', 'in:upload,s3-upload,server,s3'],
             'path' => ['nullable', 'string', 'max:4096'],
             'storageId' => ['nullable', 'integer'],
+            'uploadId' => ['nullable', 'string'],
         ]);
         ensurePasswordConfirmation($request->input('password'));
 
@@ -216,6 +301,9 @@ class DatabaseImportController extends Controller
             }
             if ($type === 's3' && (! $request->integer('storageId') || blank($request->input('path')))) {
                 throw new DatabaseImportException('Please select a storage and provide a path first.');
+            }
+            if ($type === 's3-upload' && blank($request->input('uploadId'))) {
+                throw new DatabaseImportException('Please select a file to import.');
             }
             RunDatabaseImport::assertServer($this->server($resource, $target));
         } catch (DatabaseImportException $e) {
@@ -230,7 +318,7 @@ class DatabaseImportController extends Controller
                 'server' => (string) $request->input('path'),
                 's3' => $this->s3Path($request->input('path')),
                 default => null,
-            }, $type === 's3' ? (string) $request->integer('storageId') : null);
+            }, $type === 's3' ? (string) $request->integer('storageId') : null, $type === 's3-upload' ? (string) $request->input('uploadId') : null);
             $activity = RunDatabaseImport::run($resource, $source);
         } catch (DatabaseImportException $e) {
             return SectionResponse::error(e($e->getMessage()));
@@ -266,7 +354,7 @@ class DatabaseImportController extends Controller
     /**
      * The restore options of the request. The SQLite file must be one of the database files, else it is the first.
      */
-    private function options(Request $request, Model $resource, string $type, ?string $path = null, ?string $storageId = null): DatabaseImportSource
+    private function options(Request $request, Model $resource, string $type, ?string $path = null, ?string $storageId = null, ?string $uploadId = null): DatabaseImportSource
     {
         $request->validate([
             'dumpAll' => ['nullable', 'boolean'],
@@ -284,6 +372,7 @@ class DatabaseImportController extends Controller
 
         return new DatabaseImportSource(
             $type,
+            uploadId: $uploadId,
             path: $path,
             s3StorageUuid: $storageId,
             dumpAll: $request->boolean('dumpAll'),
@@ -332,6 +421,17 @@ class DatabaseImportController extends Controller
         return SectionResponse::error(e($e instanceof TooManyRequestsException
             ? "Too many requests. Please try again in {$e->secondsUntilAvailable} seconds."
             : $e->getMessage()));
+    }
+
+    /**
+     * ImportForm::authorizeS3Upload(): the database, after `uploadBackup` and `update` on it.
+     */
+    private function s3UploadDatabase(Request $request, string $kind, string $uuid): Model
+    {
+        $resource = $this->database($request, $kind, $uuid, 'update');
+        $this->authorize('uploadBackup', $resource);
+
+        return $resource;
     }
 
     /**

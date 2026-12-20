@@ -16,7 +16,7 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import SettingsSubsection from '@/components/ui/SettingsSubsection.svelte';
 
-    type Limits = { scannerMemoryMb: string; scannerSyftTimeout: string; scannerGrypeTimeout: string; scannerCpus: string };
+    type Limits = { scannerMemoryMb: string; scannerSyftTimeout: string; scannerGrypeTimeout: string; scannerCpus: string; rescanDays: string };
     type Scanning = {
         enabled: boolean;
         canUpdate: boolean;
@@ -24,6 +24,7 @@
         memoryOptions: ListboxOption[];
         timeoutOptions: ListboxOption[];
         cpuOptions: ListboxOption[];
+        rescanOptions: ListboxOption[];
         prepareState: string | null;
         failedStep: string | null;
         registries: string;
@@ -141,9 +142,9 @@
         }
     });
     const sectionHelperLines = $derived([
-        'Scan the images on this server for known vulnerabilities before and after deployments. Coolify also scans the operating system packages of the server every day.',
+        'Scan the images on this server for known vulnerabilities before and after deployments, and again at each rescan. Coolify also scans the operating system packages of the server at each rescan.',
         `Scanner tools: ${scanning.toolVersions}.`,
-        'Coolify downloads the latest vulnerability database every day, between 02:00 and 05:00 server time.'
+        'Coolify downloads the latest vulnerability database at each rescan, between 02:00 and 05:00 server time, and before a scan when the database is older than 3 days.'
             + (scanning.builtAtHuman ? ` Database built ${scanning.builtAtHuman}.` : ''),
         scanning.diskUsed ? `Disk used by scanner data: ${scanning.diskUsed}.` : null,
         costText,
@@ -222,9 +223,18 @@
                 </div>
             {/if}
             <div class={[(!scanning.enabled || scanning.prepareState !== 'ready') && 'mt-5 border-t border-neutral-200 pt-5 dark:border-white/[0.07]']}>
-                <SettingsSubsection id="image-scan-limits-section" title="Scanner limits"
-                    helper="Limits of each scanner step on this server. Raise one when a scan stops because it took too long or ran out of memory. A new limit applies to the next scan."
+                <SettingsSubsection id="image-rescan-section" title="Rescans"
+                    helper="A rescan checks the images that run on this server again with the newest vulnerability database, between 02:00 and 05:00 server time. It finds vulnerabilities that became known after the deployment. Coolify does not run the scanner again for an image when the image and the database did not change. A failed rescan runs again the next day."
                     first>
+                    <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                        <Listbox id="rescanDays" label="Rescan frequency" bind:value={limits.rescanDays} onchange={saveLimit('rescanDays')}
+                            disabled={!scanning.canUpdate} error={limitErrors.rescanDays}
+                            helper="With Never, Coolify scans images only at deployments and when you start a scan. Results get old, and you get no alerts for new vulnerabilities in images that run. The operating system packages are scanned only after a package update."
+                            options={scanning.rescanOptions} />
+                    </div>
+                </SettingsSubsection>
+                <SettingsSubsection id="image-scan-limits-section" title="Scanner limits"
+                    helper="Limits of each scanner step on this server. Raise one when a scan stops because it took too long or ran out of memory. A new limit applies to the next scan.">
                     <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                         <Listbox id="scannerSyftTimeout" label="Syft time limit" bind:value={limits.scannerSyftTimeout} onchange={saveLimit('scannerSyftTimeout')}
                             disabled={!scanning.canUpdate} error={limitErrors.scannerSyftTimeout}

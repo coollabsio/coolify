@@ -3,6 +3,7 @@
     // configuration checker, sidebar) and the section of the route (App\Http\Controllers\Web\Resource\Sections).
     import type { Component } from 'svelte';
     import ResourceLayout from '@/components/resource/ResourceLayout.svelte';
+    import TemplateUpdateBanner from '@/components/resource/TemplateUpdateBanner.svelte';
     import type { SectionResource } from '@/components/resource/section';
     import type { ResourceLayoutData } from '@/components/resource/types';
 
@@ -45,7 +46,7 @@
     });
 </script>
 
-<ResourceLayout {layout}>
+<ResourceLayout {layout} banner={layout.templateUpdate ? templateBanner : undefined}>
     <div class="min-w-0">
         {#if loaded && loaded.routeName === section.routeName}
             {#key loaded.routeName}
@@ -54,3 +55,9 @@
         {/if}
     </div>
 </ResourceLayout>
+
+{#snippet templateBanner()}
+    {#if layout.templateUpdate}
+        <TemplateUpdateBanner banner={layout.templateUpdate} />
+    {/if}
+{/snippet}

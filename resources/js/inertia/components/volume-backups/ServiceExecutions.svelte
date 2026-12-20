@@ -20,9 +20,11 @@
     import { download as startDownload } from './download';
     import type { ServiceExecutionRow, ServiceExecutionsPage } from './types';
 
-    let { executions, urls }: {
+    let { executions, urls, resourceKind = 'service' }: {
         executions: ServiceExecutionsPage;
         urls: { list: string; download: string; downloadStatus: string };
+        /** The service stack or the Docker Compose application of the runs (helper text). */
+        resourceKind?: 'service' | 'application';
     } = $props();
 
     // svelte-ignore state_referenced_locally (the first page of render())
@@ -130,7 +132,7 @@
         <PageSizeSelect selected={data.perPage} onapply={(size) => go(1, size)} />
     {/snippet}
     <!-- The actions slot only with more than 10 runs, like the Blade view (an empty slot adds a row on mobile). -->
-    <SettingsSection title="Executions" helper="Review backup runs across every database and storage target in this service." flush
+    <SettingsSection title="Executions" helper="Review backup runs across every database and storage target in this {resourceKind}." flush
         actions={data.total > 10 ? pageSize : undefined}>
 
         {#if data.total === 0}

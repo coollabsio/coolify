@@ -8,6 +8,8 @@ export type VolumeRow = {
     isPreviewSuffixEnabled: boolean;
     isReadOnly: boolean;
     isShared: boolean;
+    /** An existing Docker volume (or an external Compose volume): its name never changes. */
+    isExternal: boolean;
     canDeleteStale: boolean;
     canDeleteToApplyDriverOptions: boolean;
     replacedExternalVolume: string | null;
@@ -45,10 +47,19 @@ export type FileMount = {
     isBasedOnGit: boolean;
     isPreviewSuffixEnabled: boolean;
     isReadOnly: boolean;
+    /** The Docker Compose file does not mount it anymore: only its record can be deleted. */
+    isDetachedFromCompose: boolean;
     isPreserveRepository: boolean;
     /** Null for users who may not update the resource (the content can contain secrets). */
     content: string | null;
     variableFsPath: string | null;
+    /** The source path as the table shows it: `./…` inside a content directory of the resource. */
+    displaySourcePath: string;
+    /** It keeps its host path while its Compose source gives another one ("Kept path"). */
+    keepsHostPath: boolean;
+    newHostPath: string | null;
+    /** FileStorageMount::savedVersion() of the shown values; a save stops when the record changed after it. */
+    loadedVersion: string;
     hasEnabledBackup: boolean;
     backupUrl: string | null;
     deletionActions: string[];
@@ -70,6 +81,8 @@ export type StorageBlock = {
     isApplication: boolean;
     isGitBased: boolean;
     isCompose: boolean;
+    /** The PR suffix column of the file and directory tables. */
+    filePreviewSuffix: boolean;
     canUpdate: boolean;
     canAdd: boolean;
     volumeUnavailableReason: string | null;
@@ -94,7 +107,9 @@ export type StorageUrls = {
     addHostFile: string;
     addDirectory: string;
     updateVolume: string;
+    previewSuffix: string;
     deleteVolume: string;
+    existingVolumes: string;
     saveFile: string;
     fileSettings: string;
     convertFile: string;

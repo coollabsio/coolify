@@ -54,5 +54,5 @@ export type StackResourceSettingsData = {
     serverCertificateResolver: string;
     publicUrl: string | null;
     /** Databases: the "Proxy Logs" dialog of the {uuid}-proxy container while public. */
-    proxyLogs: { container: string; timezone: string | null; maxLines: number; urls: Record<'logs' | 'copy' | 'download', string> } | null;
+    proxyLogs: { container: string; timezone: string | null; maxLines: number; canExportRawLogs: boolean; urls: Record<'logs' | 'copy' | 'download', string> } | null;
 };

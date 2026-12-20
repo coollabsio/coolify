@@ -25,6 +25,7 @@ use App\Models\Service;
 use App\Models\ServiceDatabase;
 use App\Services\FileDownloadStorageService;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -94,32 +95,114 @@ class VolumeBackupController extends Controller
     }
 
     /**
-     * Livewire Project\Application\Backup\Index.
+     * Livewire Project\Application\Backup\Index: the storage schedules of the application, and for a Docker Compose
+     * application also the schedules of its database containers, their dialog (?backup_uuid=, the #[Url] of the
+     * Livewire component), and the executions of every schedule (Project\Service\BackupExecutions).
      */
-    public function applicationIndex(Request $request): Response
+    public function applicationIndex(Request $request): Response|RedirectResponse
     {
         $resolved = ConfigurationResource::fromRequest($request);
+        $this->authorize('view', $resolved->resource);
+        // Application\Backup\Index::mount(): an archive site has no backups page.
+        if (! $resolved->resource->hasConfigurationPage('project.application.backup.index')) {
+            return redirect()->route('project.application.configuration', $resolved->routeParameters());
+        }
+
+        return $this->renderApplicationIndex($resolved, $request, $request->string('backup_uuid')->toString());
+    }
+
+    /**
+     * The backups page of the application with the dialog of the database schedule $backupUuid ('' for none). The
+     * form endpoints of a database schedule (Web\Database\DatabaseBackupsController) answer with it too, with the
+     * field errors of the save in `errors`.
+     *
+     * @param  array<string, string>  $errors
+     */
+    public function renderApplicationIndex(ConfigurationResource $resolved, Request $request, string $backupUuid, array $errors = []): Response
+    {
         $application = $resolved->resource;
-        $this->authorize('view', $application);
+        $teamId = $application->team()?->id;
+        $canManageBackups = Gate::allows('manageBackups', $application);
+        $databaseTargets = $application->databases()->get()->filter(
+            fn (ServiceDatabase $database): bool => $database->isBackupSolutionAvailable() && ! $database->is_removed_from_compose,
+        );
+        $readParameters = ['type' => 'application', 'uuid' => $application->uuid];
 
         return Inertia::render('Resource/ApplicationBackups', [
             ...$this->frame($resolved, $request, 'project.application.backup.index'),
             'title' => Str::limit((string) $application->name, 10).' > Backups | Coolify',
             'search' => $request->string('search')->toString(),
-            'backups' => fn (): array => ScheduledVolumeBackup::query()
-                ->with(['backupable', 'latestExecution', 's3', 's3Storages'])
-                ->withCount('executions')
-                ->forApplication($application)
-                ->latest()
-                ->get()
-                ->map(fn (ScheduledVolumeBackup $backup): array => [
-                    ...VolumeBackupRows::scheduleRow($backup),
-                    'href' => route('project.application.backup.show', [...$resolved->routeParameters(), 'backup_uuid' => $backup->uuid], absolute: false),
-                ])
-                ->values()
-                ->all(),
-            'create' => Gate::allows('update', $application) ? $this->createProps($resolved) : null,
+            'isCompose' => $application->build_pack === 'dockercompose',
+            'backups' => fn (): array => [
+                ...self::applicationDatabaseBackups($application)
+                    ->with(['database', 'latest_log', 's3', 's3Storages'])
+                    ->withCount('executions')
+                    ->latest()
+                    ->get()
+                    ->map(fn (ScheduledDatabaseBackup $backup): array => VolumeBackupRows::databaseScheduleRow($backup, $teamId))
+                    ->all(),
+                ...ScheduledVolumeBackup::query()
+                    ->with(['backupable', 'latestExecution', 's3', 's3Storages'])
+                    ->withCount('executions')
+                    ->forApplication($application)
+                    ->latest()
+                    ->get()
+                    ->map(fn (ScheduledVolumeBackup $backup): array => [
+                        ...VolumeBackupRows::scheduleRow($backup),
+                        'href' => route('project.application.backup.show', [...$resolved->routeParameters(), 'backup_uuid' => $backup->uuid], absolute: false),
+                    ])
+                    ->all(),
+            ],
+            'create' => $canManageBackups ? $this->createProps($resolved) : null,
+            // Livewire Project\Database\CreateScheduledBackup of the application: the databases with a backup solution.
+            'databaseCreate' => $canManageBackups && $databaseTargets->isNotEmpty() ? [
+                'options' => $databaseTargets->map(fn (ServiceDatabase $database): array => [
+                    'value' => $database->uuid,
+                    'label' => $database->human_name ?: $database->name,
+                ])->values()->all(),
+                'url' => route('database.backups.schedules.create', ['uuid' => '__database__'], absolute: false),
+            ] : null,
+            'executions' => fn (): array => ServiceBackupExecutions::page($application, 1, 10, 'started_desc'),
+            'executionUrls' => [
+                'list' => route('resource.volume-backups.service-executions', $readParameters, absolute: false),
+                'download' => route('resource.volume-backups.service-executions.download', $readParameters, absolute: false),
+                'downloadStatus' => route('resource.volume-backups.download-status', $readParameters, absolute: false),
+            ],
+            'backup' => fn (): ?array => $backupUuid === '' ? null : $this->applicationDatabaseSchedule($application, $backupUuid),
+            'errors' => (object) $errors,
         ]);
+    }
+
+    /**
+     * Backup schedules of the database containers in the Compose file of an application.
+     *
+     * @return Builder<ScheduledDatabaseBackup>
+     */
+    private static function applicationDatabaseBackups(Application $application): Builder
+    {
+        return ScheduledDatabaseBackup::query()
+            ->where('database_type', (new ServiceDatabase)->getMorphClass())
+            ->whereHasMorph('database', [ServiceDatabase::class], fn ($query) => $query->where('application_id', $application->id));
+    }
+
+    /**
+     * Application Backup\Index::openSchedule(): the props of the dialog of a database schedule of the application
+     * (BackupEdit), or a 404.
+     *
+     * @return array<string, mixed>
+     */
+    private function applicationDatabaseSchedule(Application $application, string $backupUuid): array
+    {
+        $this->authorize('manageBackups', $application);
+        $databaseBackup = self::applicationDatabaseBackups($application)->with('database')->where('uuid', $backupUuid)->first();
+        abort_unless($databaseBackup !== null, 404);
+        $database = $databaseBackup->database;
+        $this->authorize('view', $database);
+
+        return [
+            ...DatabaseBackupsController::scheduleDialog($database, $databaseBackup->uuid),
+            'databaseName' => (string) ($database->human_name ?: $database->name),
+        ];
     }
 
     /**
@@ -187,7 +270,10 @@ class VolumeBackupController extends Controller
         $service = $resolved->resource;
         $teamId = $service->team()?->id;
         $canUpdate = Gate::allows('update', $service);
-        $databaseTargets = $service->databases->filter(fn (ServiceDatabase $database): bool => $database->isBackupSolutionAvailable());
+        // Livewire VolumeBackup\Index: creating and running schedules needs `manageBackups` (allowed on resources that
+        // coolify.json manages); the backup import needs `update`.
+        $canManageBackups = Gate::allows('manageBackups', $service);
+        $databaseTargets = $service->databases->filter(fn (ServiceDatabase $database): bool => $database->isBackupSolutionAvailable() && ! $database->is_removed_from_compose);
 
         return Inertia::render('Resource/ServiceBackups', [
             ...$this->frame($resolved, $request, 'project.service.volume-backups.index'),
@@ -213,16 +299,16 @@ class VolumeBackupController extends Controller
                     ...$backups->map(fn (ScheduledVolumeBackup $backup): array => VolumeBackupRows::scheduleRow($backup, $teamId))->all(),
                 ];
             },
-            'canUpdate' => $canUpdate,
+            'canUpdate' => $canManageBackups,
             // Livewire Project\Database\CreateScheduledBackup of the service: the databases with a backup solution.
-            'databaseCreate' => $canUpdate && $databaseTargets->isNotEmpty() ? [
+            'databaseCreate' => $canManageBackups && $databaseTargets->isNotEmpty() ? [
                 'options' => $databaseTargets->map(fn (ServiceDatabase $database): array => [
                     'value' => $database->uuid,
                     'label' => $database->human_name ?: $database->name,
                 ])->values()->all(),
                 'url' => route('database.backups.schedules.create', ['uuid' => '__database__'], absolute: false),
             ] : null,
-            'create' => $canUpdate ? $this->createProps($resolved) : null,
+            'create' => $canManageBackups ? $this->createProps($resolved) : null,
             // Livewire Project\Service\ImportBackup (mount() authorizes `update`): the databases that can restore a
             // backup, and the state endpoint of components/database-import/DatabaseImport.svelte for each.
             'import' => $canUpdate ? [
@@ -323,7 +409,7 @@ class VolumeBackupController extends Controller
 
         return [
             ...VolumeBackupRows::settings($backup->backupable, $resource, $backup),
-            'canUpdate' => Gate::allows('update', $resource),
+            'canUpdate' => Gate::allows('manageBackups', $resource),
             'canDelete' => Gate::allows('delete', $resource),
             's3Downloads' => FileDownloadStorageService::configuredStorage() !== null,
             'executions' => $section === 'executions'
@@ -354,7 +440,7 @@ class VolumeBackupController extends Controller
     {
         $resolved = ConfigurationResource::fromRequest($request);
         $resource = $resolved->resource;
-        $this->authorize('update', $resource);
+        $this->authorize('manageBackups', $resource);
         $request->validate([
             'targetKey' => ['required', 'string', 'regex:/^(volume|directory):[1-9][0-9]*$/'],
             'frequency' => ['required', 'string'],
@@ -388,7 +474,7 @@ class VolumeBackupController extends Controller
      */
     public function save(Request $request): JsonResponse
     {
-        [$resolved, $backup] = $this->resolve($request, 'update');
+        [$resolved, $backup] = $this->resolve($request, 'manageBackups');
         $settings = $this->validatedSettings($request, $resolved, $backup);
         if ($settings instanceof JsonResponse) {
             return $settings;
@@ -403,7 +489,7 @@ class VolumeBackupController extends Controller
      */
     public function toggle(Request $request): JsonResponse
     {
-        [$resolved, $backup] = $this->resolve($request, 'update');
+        [$resolved, $backup] = $this->resolve($request, 'manageBackups');
         $enabled = ! $backup->enabled;
         SaveVolumeBackupSchedule::setEnabled($backup, $backup->backupable, $resolved->resource, $enabled);
 
@@ -415,7 +501,7 @@ class VolumeBackupController extends Controller
      */
     public function toggleS3(Request $request): JsonResponse
     {
-        [$resolved, $backup] = $this->resolve($request, 'update');
+        [$resolved, $backup] = $this->resolve($request, 'manageBackups');
         $storage = $backup->backupable;
         $saveToS3 = $request->boolean('saveToS3');
         if (! $saveToS3 && SaveVolumeBackupSchedule::selectedS3StorageIds($storage, $resolved->resource, (array) $request->input('s3StorageIds', []))->isEmpty()) {
@@ -440,7 +526,7 @@ class VolumeBackupController extends Controller
      */
     public function backupNow(Request $request): JsonResponse
     {
-        [$resolved, $backup] = $this->resolve($request, 'update');
+        [$resolved, $backup] = $this->resolve($request, 'manageBackups');
         QueueVolumeBackup::run($backup, $resolved->resource);
         $name = $resolved->type === 'application' ? 'project.application.backup.executions' : 'project.service.volume-backups.executions';
 
@@ -512,7 +598,7 @@ class VolumeBackupController extends Controller
      */
     public function retryRecovery(Request $request): JsonResponse
     {
-        [$resolved, $backup] = $this->resolve($request, 'update');
+        [$resolved, $backup] = $this->resolve($request, 'manageBackups');
         $request->validate(['executionId' => ['required', 'integer']]);
         $execution = $backup->executions()->whereKey($request->integer('executionId'))->first();
 
@@ -552,7 +638,7 @@ class VolumeBackupController extends Controller
      */
     public function download(Request $request): JsonResponse
     {
-        [, $backup] = $this->resolve($request, 'update');
+        [, $backup] = $this->resolve($request, 'manageBackups');
         $execution = $backup->executions()->whereKey($request->integer('executionId'))->first();
         if (! $execution) {
             return response()->json(['message' => 'Backup execution not found.'], 404);
@@ -568,7 +654,7 @@ class VolumeBackupController extends Controller
     public function downloadStatus(Request $request, string $type, string $uuid): JsonResponse
     {
         $resolved = ConfigurationResource::fromUuid($type, $uuid, $request->user());
-        $this->authorize('update', $resolved->resource);
+        $this->authorize('manageBackups', $resolved->resource);
         $downloadId = (string) $request->query('id', '');
         if (! Str::isUuid($downloadId)) {
             return response()->json(['status' => 'pending']);

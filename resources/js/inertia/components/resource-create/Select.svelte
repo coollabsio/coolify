@@ -53,7 +53,7 @@
     import { router } from '@inertiajs/svelte';
     import { tick } from 'svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
-    import BetaBadge from '@/components/ui/BetaBadge.svelte';
+    import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import DeprecatedBadge from '@/components/ui/DeprecatedBadge.svelte';
     import Empty from '@/components/ui/Empty.svelte';
@@ -114,6 +114,7 @@
         dragonfly: { docs: 'https://www.dragonflydb.io/docs', website: 'https://www.dragonflydb.io/?ref=coolify.io' },
         mongodb: { docs: 'https://www.mongodb.com/docs/', website: 'https://www.mongodb.com/?ref=coolify.io' },
         clickhouse: { docs: 'https://clickhouse.com/docs', website: 'https://clickhouse.com/?ref=coolify.io' },
+        influxdb: { docs: 'https://docs.influxdata.com/influxdb/v2/', website: 'https://www.influxdata.com/?ref=coolify.io' },
         sqlite: { docs: 'https://sqlite.org/docs.html', website: 'https://sqlite.org/?ref=coolify.io' },
     };
 
@@ -364,7 +365,7 @@
                 chooseType(typeId);
             }
         }}
-        class={['group flex cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent', viewClasses.item]}>
+        class={['group flex cursor-pointer transition-colors', viewClasses.item]}>
         {@render header()}
         {@render description()}
         <div class={['flex items-center gap-1.5', viewClasses.footer]}>
@@ -500,7 +501,7 @@
                 <div class="min-w-0 flex-1">
                     <div class="flex items-center gap-2">
                         <h2 class="text-[14px]! leading-5! font-semibold! text-black! dark:text-fg!">Deploy canvas</h2>
-                        <BetaBadge />
+                        <ExperimentalBadge />
                     </div>
                     <p class="mt-0.5 text-[12px] leading-5 text-neutral-600 dark:text-fg-dim">
                         Connect a server, a source, and its settings step by step, then deploy every resource at once.
@@ -601,7 +602,7 @@
                                         <div class="flex min-w-0 flex-1 items-center gap-2">
                                             <h3 class="truncate text-[13px] font-semibold text-black dark:text-fg">{database.name}</h3>
                                             {#if database.experimental}
-                                                <BetaBadge class="shrink-0" />
+                                                <ExperimentalBadge class="shrink-0" />
                                             {/if}
                                         </div>
                                     </div>

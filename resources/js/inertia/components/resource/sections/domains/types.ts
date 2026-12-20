@@ -28,6 +28,9 @@ export type ServiceDomainRow = BaseDomainRow & {
     serviceApplicationId: number;
     serviceName: string | null;
     serviceLabel: string;
+    /** The endpoint (Garage, MinIO, Logto) that the domain routes to. */
+    endpointKey: string | null;
+    endpointLabel: string | null;
 };
 
 export type DnsHint = { type: string; name: string; value: string; isPublic: boolean };
@@ -96,6 +99,8 @@ export type ServiceApp = {
     label: string;
     image: string | null;
     requiredPort: number | null;
+    /** The endpoints of a Garage, MinIO, or Logto application; empty for any other. */
+    endpoints: { value: string; label: string }[];
     forceHttps: boolean;
     permanentRedirect: boolean;
     direction: string;

@@ -1,20 +1,24 @@
 <script lang="ts">
     // One Livewire Project\Service\Storage (livewire/project/service/storage.blade.php): the "Add mount" menu and its
     // dialogs (applications and databases), the tabs with the counts, the volumes (VolumeTable), the file and
-    // directory mounts (FileMountCard), and the external Compose volumes.
+    // directory mounts (FileMountRow in the tables of partials/storage-tab-panes.blade.php), and the external Compose
+    // volumes.
     import type { TransitionConfig } from 'svelte/transition';
     import { untrack } from 'svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import Input from '@/components/ui/Input.svelte';
+    import Listbox from '@/components/ui/Listbox.svelte';
+    import Loading from '@/components/ui/Loading.svelte';
+    import Helper from '@/components/ui/Helper.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import Textarea from '@/components/ui/Textarea.svelte';
     import { clickOutside } from '@/lib/shell.svelte';
     import { easeDefault } from '@/lib/transitions';
     import { configurationChangedReload, sectionRequest } from '../../section';
-    import FileMountCard from './FileMountCard.svelte';
+    import FileMountRow from './FileMountRow.svelte';
     import MountDialog from './MountDialog.svelte';
     import VolumeTable from './VolumeTable.svelte';
     import type { StorageBlock, StorageTab, StorageUrls } from './types';
@@ -32,6 +36,9 @@
 
     // The form of the dialogs (clearForm()).
     let name = $state(untrack(() => block.defaultVolumeName));
+    // Storage::$existing_volume and loadExistingVolumes(): null while the volumes of the server load.
+    let existingVolume = $state('');
+    let existingVolumes = $state<string[] | null>(null);
     let mountPath = $state('');
     let fileStoragePath = $state('');
     let fileStorageSource = $state('');
@@ -74,8 +81,15 @@
         menuOpen = false;
     }
 
+    async function loadExistingVolumes(): Promise<void> {
+        existingVolumes = null;
+        const result = await sectionRequest<{ volumes?: string[] }>(urls.existingVolumes, { target: block.target }, { reload: [] });
+        existingVolumes = result.body?.volumes ?? [];
+    }
+
     function clearForm(): void {
         name = block.defaultVolumeName;
+        existingVolume = '';
         mountPath = '';
         fileStoragePath = '';
         fileStorageSource = '';
@@ -131,7 +145,8 @@
                 {#if menuOpen}
                     <div in:menuTransition={{ duration: 150 }} out:menuTransition={{ duration: 75 }} role="menu"
                         class="listbox-panel left-0! right-auto! z-[90]! w-52! min-w-52! sm:left-auto! sm:right-0!">
-                        <button type="button" class="listbox-option justify-start! gap-2.5!" role="menuitem" onclick={() => openDialog('volume')}>
+                        <button type="button" class="listbox-option justify-start! gap-2.5!" role="menuitem"
+                            onclick={() => { openDialog('volume'); void loadExistingVolumes(); }}>
                             <Reicon name="storages" class="size-3.5 shrink-0 opacity-70" />
                             Volume mount
                         </button>
@@ -167,7 +182,7 @@
             {/if}
         {:else if activeTab === 'volumes'}
             {#if hasVolumes}
-                <VolumeTable {block} {urls} />
+                <div><VolumeTable {block} {urls} /></div>
             {:else}
                 <Empty size="sm" title="No volumes configured"
                     description={block.isApplicationOrDatabase ? 'Switch tabs or add a volume mount.' : 'This service has no volume mounts.'}
@@ -175,21 +190,36 @@
             {/if}
         {:else}
             {@const mounts = activeTab === 'files' ? block.files : block.directories}
-            <div class="flex flex-col gap-4 p-4">
-                {#each mounts as mount (mount.id)}
-                    <FileMountCard {mount} {block} {urls} />
-                {:else}
-                    {#if activeTab === 'files'}
-                        <Empty size="sm" title="No file mounts configured"
-                            description={block.isApplicationOrDatabase ? 'Switch tabs or add a file mount.' : 'This service has no file mounts.'}
-                            iconName="file" />
-                    {:else}
-                        <Empty size="sm" title="No directory mounts configured"
-                            description={block.isApplicationOrDatabase ? 'Switch tabs or add a directory mount.' : 'This service has no directory mounts.'}
-                            iconName="folder" />
-                    {/if}
-                {/each}
-            </div>
+            {#if mounts.length > 0}
+                {#if block.volumes.isComposeOrService}
+                    <div class="border-b border-neutral-200 px-4 py-3 text-[13px] leading-5 text-amber-800 dark:border-white/[0.08] dark:text-amber-300/90">
+                        {activeTab === 'files'
+                            ? 'Docker Compose file mounts are read-only here, but you can edit their content. Edit the compose file and reload it to change mounts.'
+                            : 'Docker Compose directory mounts are read-only here. Edit the compose file and reload it to change directories.'}
+                    </div>
+                {/if}
+                <div class="data-table w-full">
+                    <div class={['data-table-header', block.filePreviewSuffix ? 'file-mounts-table-grid-with-pr' : 'file-mounts-table-grid']}>
+                        <span>Source Path</span>
+                        <span>Destination Path</span>
+                        {#if block.filePreviewSuffix}
+                            <div class="flex items-center gap-1.5">
+                                <span>PR suffix</span>
+                                <Helper helper="Adds -pr-N to the path so each preview uses isolated files. Disabling it shares the production files with previews." />
+                            </div>
+                        {/if}
+                        <span>Status</span>
+                        <span class="text-right">Actions</span>
+                    </div>
+                    {#each mounts as mount (mount.id)}
+                        <FileMountRow {mount} {block} {urls} />
+                    {/each}
+                </div>
+            {:else}
+                <Empty size="sm" title={activeTab === 'files' ? 'No file mounts configured' : 'No directory mounts configured'}
+                    description={block.isApplicationOrDatabase ? 'Switch tabs or add a mount.' : 'This service has no mounts of this type.'}
+                    iconName={activeTab === 'files' ? 'file' : 'folder'} />
+            {/if}
         {/if}
     </SettingsSection>
 
@@ -245,14 +275,35 @@
                 {block.volumeUnavailableReason}
             </Callout>
         {:else}
-            <form class="flex w-full flex-col gap-4" onsubmit={(event) => submit(event, urls.addVolume, { name, mount_path: mountPath })}>
+            <form class="flex w-full flex-col gap-4" onsubmit={(event) => submit(event, urls.addVolume, { name, mount_path: mountPath, existing_volume: existingVolume || null })}>
                 <p class="text-[13px] leading-5 text-neutral-500 dark:text-fg-dim">
                     Mount a Docker volume inside the container. Coolify adds the
                     prefix <code class="break-all">{block.uuid}-</code> to the
-                    name, so that the volume name is unique on the server.
+                    name of a new volume, so that the volume name is unique on the server.
+                    An existing volume keeps its name.
                 </p>
                 <div class="flex flex-col gap-4">
-                    <Input placeholder="pv-name" id="name" label="Name" required helper="Volume name." bind:value={name} error={errors.name} />
+                    {#if existingVolumes === null}
+                        <div class="relative">
+                            <Listbox id="existing_volume_loading" disabled options={[]} label="Existing Volume"
+                                placeholder="Loading volumes from the server…" helper="Select an existing Docker volume, or create a new one." />
+                            <Loading compact class="pointer-events-none absolute right-8 bottom-0 h-8" />
+                        </div>
+                    {:else}
+                        <Listbox id="existing_volume" searchable portal label="Existing Volume" placeholder="Create a new volume"
+                            searchPlaceholder="Search volumes on this server" searchEmptyText="No matching volume"
+                            helper="Select an existing Docker volume, or create a new one." error={errors.existing_volume}
+                            bind:value={() => existingVolume, (value) => (existingVolume = value === null ? '' : String(value))}
+                            options={[{ value: '', label: 'Create a new volume' }, ...existingVolumes.map((volume) => ({ value: volume, label: volume }))]} />
+                    {/if}
+                    {#if existingVolume !== ''}
+                        <Callout type="warning" title="Data corruption risk" class="p-3">
+                            If another container writes to this volume at the same time, data can become corrupted.
+                            Coolify does not delete or copy an existing volume.
+                        </Callout>
+                    {:else}
+                        <Input placeholder="pv-name" id="name" label="Name" required helper="Name for the new volume." bind:value={name} error={errors.name} />
+                    {/if}
                     <Input placeholder="/tmp/root" id="mount_path" label="Destination Path" required helper="Directory inside the container."
                         bind:value={mountPath} error={errors.mount_path} />
                     <div class="flex justify-end pt-2">

@@ -73,6 +73,14 @@ class SecretManagerController extends Controller
                 'summary' => $link->sourceSummary(),
                 'settings' => $canUpdate ? (object) ($link->settings ?? []) : (object) [],
             ] : null,
+            // SecretManagerLinks::otherSources(): the named sources, read-only.
+            'otherSources' => $manager->otherSources($resource)->map(fn (SecretManagerLink $source): array => [
+                'uuid' => (string) $source->uuid,
+                'name' => $source->sourceName(),
+                'providerName' => $source->integrationToken->providerName(),
+                'tokenName' => (string) $source->integrationToken->name,
+                'reference' => $source->referenceFor('KEY'),
+            ])->values()->all(),
             'urls' => collect(['token', 'settings', 'remove', 'keys', 'reference', 'import'])
                 ->mapWithKeys(fn (string $action): array => [$action => route("project.{$type}.secret-manager.{$action}", $parameters, absolute: false)])
                 ->all(),

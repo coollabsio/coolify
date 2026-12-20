@@ -6,6 +6,7 @@ use App\Actions\Proxy\DeleteTraefikAcmeBackup;
 use App\Actions\Proxy\DeleteTraefikCertificate;
 use App\Actions\Proxy\GetTraefikCertificates;
 use App\Actions\Proxy\ListTraefikAcmeBackups;
+use App\Actions\Proxy\RenewTraefikCertificateAsP384;
 use App\Actions\Proxy\RestoreTraefikAcmeBackup;
 use App\Enums\ProxyTypes;
 use App\Http\Controllers\Controller;
@@ -41,6 +42,8 @@ class ServerProxyCertificatesController extends Controller
             'isFunctional' => $server->isFunctional(),
             'isTraefik' => $server->proxyType() === ProxyTypes::TRAEFIK->value,
             'pending' => $server->hasPendingProxyConfiguration(),
+            // livewire/server/proxy/certificates.blade.php: the "Request P-384 certificates" callout.
+            'requestsP384' => $server->proxyRequestsP384Certificates(),
             'canUpdate' => Gate::allows('update', $server),
             'canManageProxy' => Gate::allows('manageProxy', $server),
             'keepBackups' => ListTraefikAcmeBackups::KEEP,
@@ -50,6 +53,8 @@ class ServerProxyCertificatesController extends Controller
                 'deleteUnused' => route('server.proxy.certificates.delete-unused', $parameters, absolute: false),
                 'restoreBackup' => route('server.proxy.certificates.backups.restore', $parameters, absolute: false),
                 'deleteBackup' => route('server.proxy.certificates.backups.delete', $parameters, absolute: false),
+                'renew' => route('server.proxy.certificates.renew', $parameters, absolute: false),
+                'proxy' => route('server.proxy', $parameters, absolute: false),
             ],
         ]);
     }
@@ -114,6 +119,23 @@ class ServerProxyCertificatesController extends Controller
         }
 
         return $this->answer($server, [['success', null, count($deleted).' unused TLS certificates deleted. Restart Traefik to remove them from the running proxy.']], $certificates);
+    }
+
+    /**
+     * Livewire Certificates::renewAsP384() ("Renew as P-384", confirmed in the dialog).
+     */
+    public function renew(Request $request, string $server_uuid): JsonResponse
+    {
+        $server = $this->server($server_uuid);
+        $this->authorize('manageProxy', $server);
+        try {
+            $request->validate(['certificateId' => ['required', 'string']]);
+            $message = RenewTraefikCertificateAsP384::run($server, (string) $request->input('certificateId'));
+        } catch (\Throwable $e) {
+            return $this->errorToast($e);
+        }
+
+        return $this->toasts([$message === null ? ['error', null, RenewTraefikCertificateAsP384::CANNOT_RENEW] : ['success', null, e($message)]]);
     }
 
     /**
@@ -214,7 +236,10 @@ class ServerProxyCertificatesController extends Controller
     {
         $data = [];
         if ($certificates !== null) {
-            $data['certificates'] = array_values($certificates);
+            // Livewire canRenewAsP384(): the "Renew as P-384" action of a row.
+            $data['certificates'] = collect($certificates)
+                ->map(fn (array $certificate): array => [...$certificate, 'canRenewAsP384' => RenewTraefikCertificateAsP384::canRenew($server, $certificate)])
+                ->values()->all();
         }
         if ($withBackups) {
             $backups = [];

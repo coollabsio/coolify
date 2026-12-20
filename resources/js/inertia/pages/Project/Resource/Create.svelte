@@ -12,6 +12,7 @@
     import type { RepositoryUrlHelperProps } from '@/components/resource-create/RepositoryUrlHelper.svelte';
     import Select, { type Catalog, type SelectProps } from '@/components/resource-create/Select.svelte';
     import SimpleDockerfile from '@/components/resource-create/SimpleDockerfile.svelte';
+    import StaticArchive from '@/components/resource-create/StaticArchive.svelte';
 
     let props: {
         mode: string;
@@ -44,6 +45,8 @@
         <DockerCompose flow={props.flow} urls={props.urls} />
     {:else if props.mode === 'docker-image'}
         <DockerImage urls={props.urls} />
+    {:else if props.mode === 'static-archive'}
+        <StaticArchive flow={props.flow} urls={props.urls} />
     {:else if props.select}
         <Select select={props.select} catalog={props.catalog} urls={props.urls} />
     {/if}

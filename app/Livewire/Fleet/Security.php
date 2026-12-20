@@ -4,6 +4,7 @@ namespace App\Livewire\Fleet;
 
 use App\Enums\SecurityFindingSeverity;
 use App\Services\Dashboard\TeamData;
+use App\Services\Security\SecurityListing;
 use App\Services\Security\TeamSecurity;
 use Illuminate\Contracts\View\View;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -58,10 +59,7 @@ class Security extends Component
 
     private function normalizeFilters(): void
     {
-        $strings = fn (mixed $values): array => array_values(array_unique(array_filter(is_array($values) ? $values : [], 'is_string')));
-
-        $this->severities = array_values(array_intersect($strings($this->severities), array_column(SecurityFindingSeverity::cases(), 'value')));
-        $this->categories = array_values(array_intersect($strings($this->categories), array_keys(TeamSecurity::CATEGORIES)));
+        ['severities' => $this->severities, 'categories' => $this->categories] = SecurityListing::normalize($this->severities, $this->categories);
     }
 
     public function toggleSeverity(string $severity): void
@@ -101,22 +99,13 @@ class Security extends Component
     public function render(): View
     {
         $this->normalizeFilters();
-        $findings = app(TeamData::class)->security(currentTeam())->findings;
-
-        // The chips count the findings of the category and search filters, so they say what a click shows.
-        $search = mb_strtolower(trim($this->search));
-        $inScope = $findings->filter(fn (array $finding): bool => ($this->categories === [] || in_array($finding['category'], $this->categories, true))
-            && ($search === '' || str_contains(mb_strtolower($finding['title'].' '.$finding['detail'].' '.$finding['subject']), $search)))
-            ->values();
-        $shown = $this->severities === []
-            ? $inScope
-            : $inScope->filter(fn (array $finding): bool => in_array($finding['severity']->value, $this->severities, true))->values();
+        $listing = new SecurityListing(app(TeamData::class)->security(currentTeam()), $this->search, $this->severities, $this->categories);
 
         return view('livewire.fleet.security', [
-            'items' => $this->paginate($shown),
-            'severityCounts' => $inScope->countBy(fn (array $finding): string => $finding['severity']->value),
-            'hasFilters' => $this->severities !== [] || $this->categories !== [] || $search !== '',
-            'hasFindings' => $findings->isNotEmpty(),
+            'items' => $this->paginate($listing->shown),
+            'severityCounts' => $listing->severityCounts(),
+            'hasFilters' => $listing->hasFilters(),
+            'hasFindings' => $listing->hasFindings(),
         ]);
     }
 

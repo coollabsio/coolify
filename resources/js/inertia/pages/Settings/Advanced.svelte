@@ -7,17 +7,20 @@
         custom_dns_servers: string | null;
         is_api_enabled: boolean;
         allowed_ips: string | null;
+        trusted_proxies: string | null;
         is_sponsorship_popup_enabled: boolean;
         disable_two_step_confirmation: boolean;
         is_passkey_enabled: boolean;
         is_wire_navigate_enabled: boolean;
         is_mcp_server_enabled: boolean;
+        is_terminal_api_enabled: boolean;
         webhook_allowed_internal_hosts: string | null;
         webhook_allow_localhost: boolean;
         domain_connect_private_key: string | null;
         avatar_storage: string;
         image_cdn_url: string | null;
         file_download_storage: string;
+        upload_storage: string;
         server_validation_rate_limit_seconds: string | null;
         server_validation_max_failures_per_ip: string | null;
         server_validation_max_failures_per_team: string | null;
@@ -26,7 +29,7 @@
     type BooleanField = { [K in keyof AdvancedSettingsForm]: AdvancedSettingsForm[K] extends boolean ? K : never }[keyof AdvancedSettingsForm];
 
     /** The fields that only the Save button saves (the `targets` of the Blade <x-unsaved-bar>). */
-    const unsavedBarFields = ['custom_dns_servers', 'allowed_ips', 'webhook_allowed_internal_hosts', 'webhook_allow_localhost', 'domain_connect_private_key', 'image_cdn_url'] as const;
+    const unsavedBarFields = ['custom_dns_servers', 'allowed_ips', 'trusted_proxies', 'webhook_allowed_internal_hosts', 'webhook_allow_localhost', 'domain_connect_private_key', 'image_cdn_url'] as const;
 </script>
 
 <script lang="ts">
@@ -47,8 +50,9 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import Textarea from '@/components/ui/Textarea.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
+    import InstanceCustomTheme, { type InstanceCustomThemeProps } from '@/components/settings/InstanceCustomTheme.svelte';
 
-    let { form: serverForm, fieldErrors, canUpdate, storageOptions, isCloud, isDev, mcpUrl, apiTokensUrl, domainConnect, urls }: {
+    let { form: serverForm, fieldErrors, canUpdate, storageOptions, isCloud, isDev, mcpUrl, baseUrl, apiTokensUrl, domainConnect, urls, customTheme }: {
         form: Partial<AdvancedSettingsForm>;
         fieldErrors: Partial<Record<keyof AdvancedSettingsForm, string>>;
         canUpdate: boolean;
@@ -56,9 +60,11 @@
         isCloud: boolean;
         isDev: boolean;
         mcpUrl: string;
+        baseUrl: string;
         apiTokensUrl: string;
         domainConnect: { keyConfigured: boolean; envKeyConfigured: boolean } | null;
         urls: { submit: string; instantSave: string; clearDomainConnectPrivateKey: string };
+        customTheme: InstanceCustomThemeProps;
     } = $props();
 
     // svelte-ignore state_referenced_locally
@@ -87,6 +93,10 @@
     );
     const fileDownloadOptions = $derived<ListboxOption[]>([
         { value: 'stream', label: 'Stream through Coolify' },
+        ...storageOptions.filter((option) => option.value !== 'local'),
+    ]);
+    const uploadStorageOptions = $derived<ListboxOption[]>([
+        { value: 'local', label: 'Upload to Coolify' },
         ...storageOptions.filter((option) => option.value !== 'local'),
     ]);
 
@@ -148,10 +158,16 @@
                 <div class="grid gap-4 lg:grid-cols-2">
                     {@render booleanListbox('is_api_enabled', 'API access', 'Allow authenticated requests to the Coolify REST API. This setting does not control the MCP server.', enabledOptions)}
                     {@render booleanListbox('is_mcp_server_enabled', 'MCP server', 'Expose the authenticated Streamable HTTP endpoint at /mcp. MCP can read and change resources while API access is disabled. Disable this to remove MCP access.', enabledOptions)}
+                    {@render booleanListbox('is_terminal_api_enabled', 'Terminal API', 'Allows API tokens with the terminal permission to run commands on servers and in application containers. Each team must also enable it.', enabledOptions)}
                     <div class="lg:col-span-2">
                         <Input id="allowed_ips" label="Allowed IPs" bind:value={form.allowed_ips} dirty={isDirty('allowed_ips')} error={fieldErrors.allowed_ips}
                             helper="Applies to the REST API and the MCP endpoint. Comma-separated IPs or CIDR ranges. Empty or 0.0.0.0 allows all sources."
                             placeholder="192.168.1.100, 10.0.0.0/8" />
+                    </div>
+                    <div class="lg:col-span-2">
+                        <Input id="trusted_proxies" label="Trusted proxies" bind:value={form.trusted_proxies} dirty={isDirty('trusted_proxies')} error={fieldErrors.trusted_proxies}
+                            helper="Reverse proxies whose X-Forwarded-For header gives the client IP for Allowed IPs, login rate limits, and audit logs. Comma-separated IPs, CIDR ranges, or container names. Empty trusts every proxy on the Docker networks of Coolify and on this host. Set it to coolify-proxy (and your other proxies) so that other containers cannot set their client IP."
+                            placeholder="coolify-proxy, 172.18.0.1" />
                     </div>
                 </div>
                 {#if isOpenToEverySource}
@@ -270,6 +286,22 @@
                     storage must be reachable from your servers, and the S3 provider must support lifecycle rules.
                 </Callout>
             </SettingsSubsection>
+            <SettingsSubsection id="upload-storage-section" title="Uploads"
+                helper="Choose where files go that users upload in the browser (database imports and static site archives). With S3, the browser uploads each file straight to the bucket, so it does not use disk space on this instance, and the servers download it from S3. Coolify deletes each file when it no longer needs it. Database imports through the API still go to this instance. Static site archives through the API use POST /api/v1/applications/archive/uploads/s3.">
+                <div class="flex max-w-md flex-col gap-4">
+                    <Listbox id="upload_storage" label="Upload storage" options={uploadStorageOptions} bind:value={form.upload_storage} onchange={instantSave} />
+                </div>
+                <Callout type="info" title="Bucket rules" class="mt-4">
+                    When you select an S3 storage, Coolify adds a CORS rule that allows <span class="font-mono">PUT</span>
+                    from <span class="font-mono">{baseUrl}</span>, and a lifecycle rule that deletes objects under
+                    <span class="font-mono">coolify-uploads/</span> after 1 day, as a safety net. If your S3 provider does not
+                    accept these API calls, add the CORS rule yourself. The bucket must be reachable from the browsers of your users
+                    and from your servers.
+                </Callout>
+            </SettingsSubsection>
         </SettingsSection>
     </form>
+    <div class="mt-6">
+        <InstanceCustomTheme {...customTheme} />
+    </div>
 </SettingsLayout>

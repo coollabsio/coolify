@@ -67,7 +67,8 @@ class PersistentStorageSection extends Controller implements ResourceSection, Se
 
         $urls = collect([
             'addVolume' => 'add-volume', 'addFile' => 'add-file', 'addHostFile' => 'add-host-file', 'addDirectory' => 'add-directory',
-            'updateVolume' => 'volume-update', 'deleteVolume' => 'volume-delete',
+            'updateVolume' => 'volume-update', 'previewSuffix' => 'volume-preview-suffix', 'deleteVolume' => 'volume-delete',
+            'existingVolumes' => 'existing-volumes',
             'saveFile' => 'file-save', 'fileSettings' => 'file-settings', 'convertFile' => 'file-convert',
             'loadFile' => 'file-load', 'deleteFile' => 'file-delete', 'useVariablePath' => 'file-variable-path',
         ])->map(fn (string $name) => route("project.{$type}.persistent-storage.{$name}", $parameters, absolute: false))->all();
@@ -131,6 +132,8 @@ class PersistentStorageSection extends Controller implements ResourceSection, Se
             'isApplication' => $resource instanceof Application,
             'isGitBased' => $resource instanceof Application && $resource->git_based(),
             'isCompose' => data_get($resource, 'build_pack') === 'dockercompose',
+            // partials/storage-tab-panes.blade.php: the PR suffix column of the file and directory tables.
+            'filePreviewSuffix' => $resource instanceof Application && $resource->git_based() && filled($resource->git_repository),
             'canUpdate' => $canUpdate,
             'canAdd' => $isApplicationOrDatabase && data_get($resource, 'build_pack') !== 'dockercompose' && $canUpdate,
             'volumeUnavailableReason' => $resource instanceof Application ? $resource->persistentStorageUnavailableReason() : null,
@@ -181,6 +184,18 @@ class PersistentStorageSection extends Controller implements ResourceSection, Se
      */
     private static function fileMount(Model $resource, LocalFileVolume $fileStorage, bool $canUpdate, bool $withContent): array
     {
+        // Before the content is replaced below: FileStorage::$loadedVersion of the saved fields.
+        $loadedVersion = FileStorageMount::savedVersion($fileStorage);
+        $isDetachedFromCompose = (bool) $fileStorage->is_detached_from_compose;
+        // file-storage.blade.php $displaySourcePath: a path in a content directory of the resource starts with `.`.
+        $displaySourcePath = $fileStorage->fs_path;
+        foreach (rescue(fn () => $fileStorage->contentBaseDirectories(), [], false) as $directory) {
+            if (str_starts_with($fileStorage->fs_path, rtrim($directory, '/').'/')) {
+                $displaySourcePath = '.'.substr($fileStorage->fs_path, strlen(rtrim($directory, '/')));
+                break;
+            }
+        }
+        $keepsHostPath = ! $isDetachedFromCompose && filled($fileStorage->variable_fs_path);
         if ($withContent && strlen((string) $fileStorage->content) > LocalFileVolume::MAX_CONTENT_SIZE) {
             $fileStorage->content = LocalFileVolume::TOO_LARGE_PLACEHOLDER;
         }
@@ -205,6 +220,10 @@ class PersistentStorageSection extends Controller implements ResourceSection, Se
             'isPreserveRepository' => (bool) data_get($resource, 'settings.is_preserve_repository_enabled'),
             'content' => $canUpdate ? $fileStorage->content : null,
             'variableFsPath' => $fileStorage->variable_fs_path,
+            'displaySourcePath' => $displaySourcePath,
+            'keepsHostPath' => $keepsHostPath,
+            'newHostPath' => $keepsHostPath ? $fileStorage->variableHostPath() : null,
+            'loadedVersion' => $loadedVersion,
             ...FileStorageMount::make()->handle($resource, $fileStorage),
         ];
     }
@@ -213,7 +232,8 @@ class PersistentStorageSection extends Controller implements ResourceSection, Se
     {
         foreach ([
             'add-volume' => 'addVolume', 'add-file' => 'addFile', 'add-host-file' => 'addHostFile', 'add-directory' => 'addDirectory',
-            'volume-update' => 'updateVolume', 'volume-delete' => 'deleteVolume',
+            'volume-update' => 'updateVolume', 'volume-preview-suffix' => 'savePreviewSuffix', 'volume-delete' => 'deleteVolume',
+            'existing-volumes' => 'existingVolumes',
             'file-save' => 'saveFile', 'file-settings' => 'fileSettings', 'file-convert' => 'convertFile',
             'file-load' => 'loadFile', 'file-delete' => 'deleteFile', 'file-variable-path' => 'useVariablePath',
         ] as $uri => $method) {
@@ -227,17 +247,38 @@ class PersistentStorageSection extends Controller implements ResourceSection, Se
     public function addVolume(Request $request): JsonResponse
     {
         $resource = $this->target($request, 'update');
-        if ($error = $this->validationToast($request, AddVolumeMount::rules(), AddVolumeMount::messages())) {
+        $existingVolume = $request->filled('existing_volume') ? (string) $request->input('existing_volume') : null;
+        try {
+            // Rule::in() of the volumes that the server offers now, like Storage::submitPersistentVolume().
+            $existingVolumes = $existingVolume !== null ? ResourceStorageMounts::existingVolumesOnServer($resource) : [];
+        } catch (\Throwable $e) {
+            return SectionResponse::error(e($e->getMessage()));
+        }
+        if ($error = $this->validationToast($request, AddVolumeMount::rules($existingVolume, $existingVolumes), AddVolumeMount::messages())) {
             return $error;
         }
         if ($reason = $resource instanceof Application ? $resource->persistentStorageUnavailableReason() : null) {
             return SectionResponse::toasts([['error', 'Failed to add volume.', e($reason)]]);
         }
-        if (! AddVolumeMount::run($resource, (string) $request->input('name'), (string) $request->input('mount_path'))) {
-            throw ValidationException::withMessages(['name' => AddVolumeMount::DUPLICATE_NAME]);
+        if (! AddVolumeMount::run($resource, (string) $request->input('name'), (string) $request->input('mount_path'), $existingVolume)) {
+            throw ValidationException::withMessages([$existingVolume !== null ? 'existing_volume' : 'name' => AddVolumeMount::DUPLICATE_NAME]);
         }
 
         return $this->added('Volume added successfully', 'volumes');
+    }
+
+    /**
+     * Storage::loadExistingVolumes(): the Docker volumes of the server that the volume dialog offers.
+     */
+    public function existingVolumes(Request $request): JsonResponse
+    {
+        $resource = $this->target($request, 'update');
+
+        try {
+            return response()->json(['volumes' => ResourceStorageMounts::existingVolumesOnServer($resource)]);
+        } catch (\Throwable $e) {
+            return SectionResponse::toasts([['error', 'Error', e($e->getMessage())]], ['volumes' => []]);
+        }
     }
 
     /**
@@ -292,26 +333,50 @@ class PersistentStorageSection extends Controller implements ResourceSection, Se
     }
 
     /**
-     * All::submit(): a rename answers `pendingRename` until the client sends the same rename as `confirmedRename`.
+     * All::submit(): saves the name and mount path of each storage in `forms` (one row on Enter, or every row with
+     * unsaved changes from the unsaved changes bar), in order. A rename stops the save with `pendingRename` until the
+     * client sends the same rename as `confirmedRename`. The PR suffix is saved on its own (savePreviewSuffix()).
      */
     public function updateVolume(Request $request): JsonResponse
     {
         $resource = $this->target($request, 'update');
-        [$rules, $messages, $attributes] = UpdatePersistentVolume::rules('');
-        $request->validate(['id' => ['required', 'integer'], ...$rules], $messages, $attributes);
-        $storage = $this->volume($resource, $request->integer('id'));
+        [$rules, $messages, $attributes] = UpdatePersistentVolume::rules('forms.*.');
+        $request->validate([
+            'forms' => ['required', 'array', 'min:1'],
+            'forms.*.id' => ['required', 'integer'],
+            ...$rules,
+        ], $messages, $attributes);
         $confirmed = $request->input('confirmedRename');
-        $confirmed = is_array($confirmed) && is_string($confirmed['from'] ?? null) && is_string($confirmed['to'] ?? null)
-            ? ['storageId' => $storage->id, 'from' => $confirmed['from'], 'to' => $confirmed['to']]
-            : null;
 
-        $result = UpdatePersistentVolume::run($resource, $storage, (string) $request->input('name'), (string) $request->input('mountPath'), $request->boolean('isPreviewSuffixEnabled'), $confirmed);
+        foreach ($request->input('forms') as $form) {
+            $storage = $this->volume($resource, (int) $form['id']);
+            $confirmedRename = is_array($confirmed) && (int) ($confirmed['storageId'] ?? 0) === $storage->id
+                && is_string($confirmed['from'] ?? null) && is_string($confirmed['to'] ?? null)
+                ? ['storageId' => $storage->id, 'from' => $confirmed['from'], 'to' => $confirmed['to']]
+                : null;
 
-        return match ($result['status']) {
-            UpdatePersistentVolume::READ_ONLY => SectionResponse::error('This volume is read-only.'),
-            UpdatePersistentVolume::CONFIRM_RENAME => response()->json(['pendingRename' => $result['rename']]),
-            default => SectionResponse::success('Storage updated successfully'),
-        };
+            $result = UpdatePersistentVolume::run($resource, $storage, (string) $form['name'], (string) $form['mountPath'], null, $confirmedRename);
+            if ($result['status'] === UpdatePersistentVolume::READ_ONLY) {
+                return SectionResponse::error('This volume is read-only.');
+            }
+            if ($result['status'] === UpdatePersistentVolume::CONFIRM_RENAME) {
+                return response()->json(['pendingRename' => $result['rename']]);
+            }
+        }
+
+        return SectionResponse::success('Storage updated successfully');
+    }
+
+    /**
+     * All::instantSave(): saves only the PR suffix of one storage, so unsaved name or mount path edits stay unsaved.
+     */
+    public function savePreviewSuffix(Request $request): JsonResponse
+    {
+        $resource = $this->target($request, 'update');
+        $request->validate(['id' => ['required', 'integer'], 'isPreviewSuffixEnabled' => ['required', 'boolean']]);
+        UpdatePersistentVolume::savePreviewSuffix($resource, $this->volume($resource, $request->integer('id')), $request->boolean('isPreviewSuffixEnabled'));
+
+        return SectionResponse::success('Storage updated successfully');
     }
 
     /**
@@ -338,6 +403,10 @@ class PersistentStorageSection extends Controller implements ResourceSection, Se
     {
         [$resource, $fileStorage] = $this->fileStorage($request);
         $this->validateFileFields($request);
+        if (! $fileStorage->is_detached_from_compose && ! $fileStorage->is_host_file && ! $fileStorage->is_too_large
+            && $this->changedElsewhere($request, $fileStorage)) {
+            return SectionResponse::error(FileStorageMount::CHANGED_ELSEWHERE_MESSAGE);
+        }
 
         try {
             if ($error = FileStorageMount::make()->save($resource, $fileStorage, $request->input('content'), $request->boolean('isBasedOnGit'), $request->boolean('isPreviewSuffixEnabled'))) {
@@ -357,6 +426,9 @@ class PersistentStorageSection extends Controller implements ResourceSection, Se
     {
         [$resource, $fileStorage] = $this->fileStorage($request);
         $this->validateFileFields($request);
+        if (! $fileStorage->is_host_file && ! $fileStorage->is_too_large && $this->changedElsewhere($request, $fileStorage)) {
+            return SectionResponse::error(FileStorageMount::CHANGED_ELSEWHERE_MESSAGE);
+        }
         // The content of the form, like syncData(true). A user without update never reaches this, so it is always sent.
         if ($error = FileStorageMount::make()->saveSettings($resource, $fileStorage, $request->input('content'), $request->boolean('isBasedOnGit'), $request->boolean('isPreviewSuffixEnabled'))) {
             return SectionResponse::error($error);
@@ -487,11 +559,21 @@ class PersistentStorageSection extends Controller implements ResourceSection, Se
     }
 
     /**
-     * The $rules of FileStorage (content nullable, the flags required booleans).
+     * FileStorage::reloadIfChangedElsewhere(): the record changed after the form loaded `loadedVersion`. The answer
+     * reloads the section props, so the form shows the saved version.
+     */
+    private function changedElsewhere(Request $request, LocalFileVolume $fileStorage): bool
+    {
+        return $request->input('loadedVersion') !== FileStorageMount::savedVersion($fileStorage);
+    }
+
+    /**
+     * The $rules of FileStorage (content nullable, the flags required booleans, the version that the form loaded).
      */
     private function validateFileFields(Request $request): void
     {
         $request->validate([
+            'loadedVersion' => ['required', 'string', 'max:64'],
             'content' => ['nullable', 'string'],
             'isBasedOnGit' => ['required', 'boolean'],
             'isPreviewSuffixEnabled' => ['required', 'boolean'],

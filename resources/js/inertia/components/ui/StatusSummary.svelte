@@ -1,6 +1,9 @@
 <script lang="ts" module>
     type DotType = 'success' | 'warning' | 'error';
 
+    /** StopProgress::of(): a stop that runs replaces the label with a countdown. */
+    export type StopProgress = { timeout: number; secondsLeft: number; startedAt: number };
+
     export type StatusSummaryParts = {
         containerLabel: string;
         containerType: DotType;
@@ -97,13 +100,27 @@
         containerName = 'Container',
         align = 'left',
         healthcheckUrl = null,
+        stopProgress = null,
     }: {
         status: string | null;
         title?: string;
         containerName?: string;
         align?: 'left' | 'right';
         healthcheckUrl?: string | null;
+        stopProgress?: StopProgress | null;
     } = $props();
+
+    // The Alpine countdown of the stop: counts from the seconds left at render time with the clock of this page.
+    let stopSecondsLeft = $state(0);
+    $effect(() => {
+        if (!stopProgress) {
+            return;
+        }
+        const endsAt = Date.now() + stopProgress.secondsLeft * 1000;
+        stopSecondsLeft = stopProgress.secondsLeft;
+        const timer = setInterval(() => (stopSecondsLeft = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000))), 1000);
+        return () => clearInterval(timer);
+    });
 
     const parts = $derived(statusSummaryParts(status));
     const healthHelper = 'No healthcheck is configured, so Coolify can only report the container state. Traffic can still be routed to the container, but Coolify cannot verify that the application inside it is ready to receive requests.';
@@ -126,8 +143,18 @@
 <div class="relative shrink-0 not-first:ml-1.5" use:clickOutside={() => (open = false)}>
     <button type="button" onclick={() => (open = !open)} aria-expanded={open} aria-haspopup="menu"
         class="inline-flex max-w-full items-center whitespace-nowrap text-neutral-700 dark:text-fg gap-1.5 text-[13px] relative isolate before:absolute before:-inset-x-1.5 before:-inset-y-1 before:-z-10 before:rounded-md before:transition-colors hover:before:bg-neutral-100 dark:hover:before:bg-white/[0.07] cursor-pointer">
-        <span class={['size-1.5 shrink-0 rounded-full', dotClasses[parts.summaryType]]}></span>
-        <span>{parts.summaryLabel}</span>
+        {#if stopProgress}
+            <span class="relative flex size-1.5 shrink-0">
+                <span class="absolute inline-flex size-full rounded-full bg-warning opacity-75 motion-safe:animate-ping"></span>
+                <span class="relative inline-flex size-1.5 rounded-full bg-warning"></span>
+            </span>
+            <span title="Docker waits up to {stopProgress.timeout} seconds for the containers to shut down, then kills them.">
+                {stopSecondsLeft > 0 ? `Stopping ${stopProgress.timeout - stopSecondsLeft}/${stopProgress.timeout}s` : 'Stopping'}
+            </span>
+        {:else}
+            <span class={['size-1.5 shrink-0 rounded-full', dotClasses[parts.summaryType]]}></span>
+            <span>{parts.summaryLabel}</span>
+        {/if}
         <span class={['inline-flex transition-transform', open && 'rotate-180']}>
             <Reicon name="chevron-down" class="size-3 opacity-55" />
         </span>

@@ -3,6 +3,7 @@
 namespace App\Livewire\Fleet;
 
 use App\Enums\BackupCoverageStatus;
+use App\Services\Backups\BackupsListing;
 use App\Services\Dashboard\TeamData;
 use Illuminate\Contracts\View\View;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -54,11 +55,7 @@ class Backups extends Component
      */
     private function normalizeFilters(): void
     {
-        $strings = fn (mixed $values): array => array_values(array_unique(array_filter(is_array($values) ? $values : [], 'is_string')));
-
-        $this->servers = $strings($this->servers);
-        $this->projects = $strings($this->projects);
-        $this->statuses = array_values(array_intersect($strings($this->statuses), array_column(BackupCoverageStatus::cases(), 'value')));
+        ['servers' => $this->servers, 'projects' => $this->projects, 'statuses' => $this->statuses] = BackupsListing::normalize($this->servers, $this->projects, $this->statuses);
     }
 
     public function toggleServer(string $uuid): void
@@ -104,34 +101,17 @@ class Backups extends Component
         $team = currentTeam();
         abort_if($team === null, 403);
         $this->normalizeFilters();
-        $backups = app(TeamData::class)->backups($team->id);
-        $rows = $backups->rows;
-
-        $serverOptions = $rows->pluck('server')->filter()->unique('id')
-            ->mapWithKeys(fn ($server) => [$server->uuid => $server->name])->sort(SORT_NATURAL | SORT_FLAG_CASE)->all();
-        $projectOptions = $rows->pluck('project')->filter()->unique('id')
-            ->mapWithKeys(fn ($project) => [$project->uuid => $project->name])->sort(SORT_NATURAL | SORT_FLAG_CASE)->all();
-        $this->servers = array_values(array_intersect($this->servers, array_keys($serverOptions)));
-        $this->projects = array_values(array_intersect($this->projects, array_keys($projectOptions)));
-
-        // The chips count the rows of the server, project, and search filters, so they say what a click shows.
-        $search = mb_strtolower(trim($this->search));
-        $inScope = $rows->filter(fn (array $row): bool => ($this->servers === [] || in_array($row['server']?->uuid, $this->servers, true))
-            && ($this->projects === [] || in_array($row['project']?->uuid, $this->projects, true))
-            && ($search === '' || str_contains(mb_strtolower($row['name'].' '.$row['typeLabel'].' '.$row['project']?->name.' '.$row['server']?->name), $search)))
-            ->values();
-        $shown = $this->statuses === []
-            ? $inScope
-            : $inScope->filter(fn (array $row): bool => in_array($row['status']->value, $this->statuses, true))->values();
-        $statusCounts = $inScope->countBy(fn (array $row): string => $row['status']->value);
+        $listing = new BackupsListing(app(TeamData::class)->backups($team->id), $this->search, $this->servers, $this->projects, $this->statuses);
+        $this->servers = $listing->servers;
+        $this->projects = $listing->projects;
 
         return view('livewire.fleet.backups', [
-            'items' => $this->paginate($shown),
-            'statusCounts' => $statusCounts,
-            'serverOptions' => $serverOptions,
-            'projectOptions' => $projectOptions,
-            'hasFilters' => $this->servers !== [] || $this->projects !== [] || $this->statuses !== [] || $search !== '',
-            'hasResources' => $rows->isNotEmpty(),
+            'items' => $this->paginate($listing->shown),
+            'statusCounts' => $listing->statusCounts(),
+            'serverOptions' => $listing->serverOptions,
+            'projectOptions' => $listing->projectOptions,
+            'hasFilters' => $listing->hasFilters(),
+            'hasResources' => $listing->hasResources(),
         ]);
     }
 

@@ -1,7 +1,8 @@
 <script lang="ts">
-    // livewire/image-scan/fleet-vulnerabilities.blade.php (Web\ImageScan\FleetVulnerabilitiesController): the team
-    // Security page. The resources of the team with their stored security status, or the matches of a search by
+    // livewire/image-scan/fleet-vulnerabilities.blade.php (Web\ImageScan\FleetVulnerabilitiesController): the
+    // Vulnerabilities tab of the dashboard. The resources of the team with their stored security status, or the matches of a search by
     // vulnerability ID or package, with the status, server, and project filters, the export, and the pages.
+    import DashboardTabs, { type DashboardTab } from '@/components/dashboard/DashboardTabs.svelte';
     import ExportMenu from '@/components/image-scan/ExportMenu.svelte';
     import SeverityBadge from '@/components/image-scan/SeverityBadge.svelte';
     import ResourceLogo, { type ResourceLogoData } from '@/components/resource/ResourceLogo.svelte';
@@ -46,15 +47,16 @@
         serversNotScanning: number;
         serverOptions: Option[];
         projectOptions: Option[];
-        statusOptions: Option[];
+        statusOptions: (Option & { count: number })[];
         hasFilters: boolean;
         hasResources: boolean;
         pagination: { from: number; to: number; total: number; currentPage: number; lastPage: number };
         rows: Row[];
     };
 
-    let { fleet: initialFleet, teamId, urls }: {
+    let { fleet: initialFleet, teamId, urls, dashboardTabs }: {
         fleet: Fleet;
+        dashboardTabs: DashboardTab[];
         teamId: number;
         urls: { data: string; export: string; servers: string };
     } = $props();
@@ -194,8 +196,10 @@
 {/snippet}
 
 <div class="flex w-full min-w-0 flex-col gap-6">
+    <DashboardTabs tabs={dashboardTabs} active="vulnerabilities" />
+
     <div class="min-w-0">
-        <h1 class="min-w-0 text-[24px]! leading-7! font-semibold! tracking-tight!">Security</h1>
+        <h1 class="min-w-0 text-[24px]! leading-7! font-semibold! tracking-tight!">Vulnerabilities</h1>
         <p class="mt-1 text-[13px] text-neutral-500 dark:text-fg-dim">
             What each resource of your team needs, from its last image scan.
         </p>
@@ -224,8 +228,11 @@
                         {@const selected = list.statuses.includes(option.value)}
                         <button type="button" class="listbox-option" role="option" aria-selected={selected ? 'true' : 'false'}
                             onclick={() => toggle('statuses', option.value)}>
-                            <span>{option.label}</span>
-                            {@render checkbox(selected)}
+                            <span class="truncate">{option.label}</span>
+                            <span class="flex shrink-0 items-center gap-2">
+                                <span class="text-[11px] tabular-nums text-neutral-500 dark:text-fg-faint">{option.count.toLocaleString('en-US')}</span>
+                                {@render checkbox(selected)}
+                            </span>
                         </button>
                     {/each}
                     {#if data.serverOptions.length > 0}

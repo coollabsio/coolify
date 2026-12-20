@@ -37,6 +37,7 @@ class EnvironmentResourcesController extends Controller
         }
 
         $parameters = ['project_uuid' => $project->uuid, 'environment_uuid' => $environment->uuid];
+        $configStatus = ListEnvironmentResources::configStatus($environment);
 
         return Inertia::render('Project/Resources', [
             'title' => str($environment->name)->limit(10).' > Resources | Coolify',
@@ -53,8 +54,10 @@ class EnvironmentResourcesController extends Controller
                 'createResourceUrl' => Gate::allows('createAnyResource', [$environment]) ? route('project.resource.create', $parameters, absolute: false) : null,
                 'listUrl' => route('project.resource.index', $parameters, absolute: false),
                 'canvasUrl' => route('project.environment.canvas', $parameters, absolute: false),
+                'configStatus' => $configStatus,
+                'configUrl' => route('project.environment.configuration', $parameters, absolute: false),
             ],
-            'resources' => $this->rows($project, $environment),
+            'resources' => $this->rows($project, $environment, $configStatus),
             'viewMode' => $this->listView('environment', 'table'),
             'listViewUrl' => route('shell.list-view', ['page' => 'environment'], absolute: false),
             'resourcesUrl' => route('project.resource.index.rows', ['environment_uuid' => $environment->uuid], absolute: false),
@@ -76,7 +79,7 @@ class EnvironmentResourcesController extends Controller
             ->whereRelation('project', 'team_id', currentTeam()->id)
             ->firstOrFail();
 
-        return response()->json(['resources' => $this->rows($environment->project, $environment)]);
+        return response()->json(['resources' => $this->rows($environment->project, $environment, ListEnvironmentResources::configStatus($environment))]);
     }
 
     /**
@@ -93,14 +96,15 @@ class EnvironmentResourcesController extends Controller
     /**
      * ListEnvironmentResources::rows() with the logo of each resource (components/resource-logo.blade.php).
      *
+     * @param  array<string, mixed>|null  $configStatus  ListEnvironmentResources::configStatus() of the environment
      * @return list<array<string, mixed>>
      */
-    private function rows(Project $project, Environment $environment): array
+    private function rows(Project $project, Environment $environment, ?array $configStatus): array
     {
         return ListEnvironmentResources::rows(
             ListEnvironmentResources::run($environment, $project->uuid, absolute: false),
             fn ($item): array => ['logo' => resource_logo($item), 'icon' => ListEnvironmentResources::icon($item)],
-            ListEnvironmentResources::configLinked(ListEnvironmentResources::configStatus($environment)),
+            ListEnvironmentResources::configLinked($configStatus),
         );
     }
 }

@@ -88,6 +88,7 @@ class DestinationShowController extends Controller
             $destination->keydbs,
             $destination->dragonflies,
             $destination->clickhouses,
+            $destination->influxdbs,
             $destination->sqlites,
         ] as $group) {
             foreach ($group as $resource) {

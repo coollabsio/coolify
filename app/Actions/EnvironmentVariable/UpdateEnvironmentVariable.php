@@ -9,6 +9,7 @@ use App\Models\Service;
 use App\Models\SharedEnvironmentVariable;
 use App\Support\ValidationPatterns;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Lorisleiva\Actions\Concerns\AsAction;
 
@@ -23,7 +24,8 @@ class UpdateEnvironmentVariable
     use AsAction;
 
     /**
-     * @param  array{key: string, value?: ?string, comment?: ?string, is_multiline: bool, is_literal: bool, is_runtime?: bool, is_buildtime?: bool, newLockedValue?: ?string}  $input
+     * @param  array{key: string, value?: ?string, comment?: ?string, is_multiline: bool, is_literal: bool, is_runtime?: bool, is_buildtime?: bool, newLockedValue?: ?string, allContainers?: bool, compose_services?: list<string>}  $input
+     *                                                                                                                                                                                                                                        `allContainers` / `compose_services`: the Containers of a variable of a Docker Compose resource (Show::$allContainers); left out, the scope stays.
      * @return array{saved: bool, error?: string, key?: string, value?: ?string}
      *                                                                           `key` / `value`: the field values to show again after an error (Livewire resets them).
      *
@@ -81,12 +83,31 @@ class UpdateEnvironmentVariable
                 'is_required' => 'required|boolean',
             ];
         }
-        $validated = Validator::make($data, $rules, ValidationPatterns::environmentVariableKeyMessages('key'))->validate();
+        $messages = ValidationPatterns::environmentVariableKeyMessages('key');
+        $composeServiceNames = ! $isSharedVariable && array_key_exists('allContainers', $input)
+            ? composeServiceNamesForEnvironmentScope($environmentVariable->resourceable)
+            : [];
+        if ($composeServiceNames !== []) {
+            $staleServices = array_values(array_diff($environmentVariable->compose_services ?? [], $composeServiceNames));
+            $rules += [
+                'allContainers' => 'boolean',
+                'compose_services' => ['array', 'required_if:allContainers,false'],
+                'compose_services.*' => ['string', Rule::in([...$composeServiceNames, ...$staleServices])],
+            ];
+            $messages += [
+                'compose_services.*.in' => 'The container ":input" is not in the Compose file.',
+                'compose_services.required_if' => 'Select at least one container, or select All containers.',
+            ];
+        }
+        $validated = Validator::make($data, $rules, $messages)->validate();
 
         if (! $isSharedVariable) {
             $environmentVariable->is_required = $isRequired;
             $environmentVariable->is_runtime = (bool) $validated['is_runtime'];
             $environmentVariable->is_buildtime = (bool) $validated['is_buildtime'];
+            if ($composeServiceNames !== []) {
+                $environmentVariable->compose_services = $validated['allContainers'] ? null : array_values($validated['compose_services'] ?? []);
+            }
         }
         data_forget($environmentVariable, 'real_value');
         $environmentVariable->key = $validated['key'];

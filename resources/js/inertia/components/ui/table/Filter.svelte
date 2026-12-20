@@ -17,7 +17,7 @@
 </script>
 
 <div class="table-filter">
-    <Dropdown panelClass="w-44! overflow-hidden! p-0!" multiselectable>
+    <Dropdown panelClass="w-max! max-w-72! overflow-hidden! p-0!" multiselectable>
         {#snippet trigger(open)}
             <button type="button" aria-haspopup="listbox" aria-expanded={open} title={activeText || undefined}
                 class={['button max-w-80 min-w-0', activeCount > 0 && 'button-highlighted']}>
@@ -29,7 +29,7 @@
             </button>
         {/snippet}
         {#snippet children(close)}
-            <div class="max-h-80 overflow-y-auto p-1">{@render content(close)}</div>
+            <div class="max-h-80 overflow-x-hidden overflow-y-auto p-1">{@render content(close)}</div>
             <div class="border-t border-neutral-200 bg-white p-1 dark:border-white/10 dark:bg-raised">
                 <button type="button" class="listbox-option text-neutral-500 dark:text-fg-dim" disabled={activeCount === 0}
                     onclick={() => { onreset(); close(); }}>

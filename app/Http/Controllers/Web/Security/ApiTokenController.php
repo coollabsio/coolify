@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\Web\Security;
 
 use App\Actions\ApiToken\ChangeApiToken;
+use App\Actions\ApiToken\CreateTrustedPublisher;
 use App\Actions\ApiToken\ListApiTokenScopes;
 use App\Actions\ApiToken\ResolveApiTokenAccess;
 use App\Actions\ApiToken\SaveApiToken;
 use App\Http\Controllers\Controller;
 use App\Livewire\Forms\ApiTokenForm;
+use App\Models\TrustedPublisher;
 use App\Services\Access\AccessResolver;
 use App\Support\SecurityLayout;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -53,6 +55,7 @@ class ApiTokenController extends Controller
                 'root' => $user->can('useRootPermissions', PersonalAccessToken::class),
                 'write' => $user->can('useWritePermissions', PersonalAccessToken::class),
                 'deploy' => $user->can('useDeployPermissions', PersonalAccessToken::class),
+                'terminal' => $user->can('useTerminalPermissions', PersonalAccessToken::class),
                 'sensitive' => $user->can('useSensitivePermissions', PersonalAccessToken::class),
                 'delete' => $user->can('useDeletePermissions', PersonalAccessToken::class),
                 'teamScope' => app(AccessResolver::class)->coversWholeTeam($user, $teamId),
@@ -65,10 +68,56 @@ class ApiTokenController extends Controller
             'scopeOptions' => $scopeOptions,
             'scopeLabels' => (object) $scopeLabels->all(),
             'tokens' => $tokens->map(fn (PersonalAccessToken $token): array => $this->tokenData($token, $scopeLabels->all(), (string) $search[(string) $token->id]))->values()->all(),
+            'trustedPublishers' => CreateTrustedPublisher::ownPublishers($user, $teamId)->get()
+                ->map(fn (TrustedPublisher $publisher): array => $this->publisherData($publisher))->values()->all(),
+            'publisherDefaults' => [
+                'audience' => base_url(),
+                'issuers' => CreateTrustedPublisher::ISSUERS,
+                'maxTokenTtlMinutes' => TrustedPublisher::MAX_TOKEN_TTL_MINUTES,
+            ],
             'urls' => [
                 'store' => route('security.api-tokens.store', absolute: false),
+                'storePublisher' => route('security.api-tokens.publishers.store', absolute: false),
             ],
         ]);
+    }
+
+    /**
+     * Livewire ApiTokens::addTrustedPublisher(). Validation errors are field errors (422).
+     */
+    public function storePublisher(Request $request): JsonResponse
+    {
+        try {
+            $this->authorize('create', PersonalAccessToken::class);
+            $teamId = currentTeam()->id;
+            $access = $this->validatedAccess($request, $teamId, publisher: true);
+            $input = $request->only(['issuerPreset', 'customIssuer', 'audience', 'subject', 'claims', 'tokenTtlMinutes']);
+            $attributes = CreateTrustedPublisher::attributesOf(
+                Validator::make($input, CreateTrustedPublisher::rules(), CreateTrustedPublisher::messages())->validate(),
+            );
+            CreateTrustedPublisher::run(auth()->user(), $teamId, $access['description'], $attributes, $access['permissions'], $access['scopes']);
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            return $this->errorToast($e);
+        }
+
+        return response()->json(['toast' => ['type' => 'success', 'title' => 'Success', 'description' => 'Trusted publisher created.']]);
+    }
+
+    /**
+     * Livewire ApiTokens::deleteTrustedPublisher() (components/ui/ModalConfirmation.svelte contract). Its issued
+     * tokens stop working at once. A publisher of another user or team is not found (404).
+     */
+    public function destroyPublisher(int $publisher_id): JsonResponse
+    {
+        try {
+            CreateTrustedPublisher::delete(auth()->user(), currentTeam()->id, $publisher_id);
+        } catch (\Throwable $e) {
+            return $this->errorToast($e);
+        }
+
+        return response()->json([]);
     }
 
     /**
@@ -172,10 +221,14 @@ class ApiTokenController extends Controller
      * @throws ValidationException
      * @throws \Exception with the message for the user
      */
-    private function validatedAccess(Request $request, int $teamId, bool $editing = false): array
+    private function validatedAccess(Request $request, int $teamId, bool $editing = false, bool $publisher = false): array
     {
         $input = $request->only(['description', 'expiresInDays', 'permissions', 'scopeMode', 'selectedScopes']);
         $input['selectedScopes'] ??= [];
+        // A trusted publisher has no expiry: TrustedPublisherForm keeps expiresInDays null.
+        if ($publisher) {
+            $input['expiresInDays'] = null;
+        }
         $validated = Validator::make($input, ResolveApiTokenAccess::rules($editing), ResolveApiTokenAccess::messages())->validate();
 
         $selectedScopes = is_array($input['selectedScopes']) ? array_values(array_filter($input['selectedScopes'], 'is_string')) : [];
@@ -257,6 +310,30 @@ class ApiTokenController extends Controller
                 'roll' => route('security.api-tokens.roll', ['token_id' => $token->id], absolute: false),
                 'revoke' => route('security.api-tokens.revoke', ['token_id' => $token->id], absolute: false),
             ],
+        ];
+    }
+
+    /**
+     * One row of the trusted publisher list (the rows of livewire/security/api-tokens.blade.php).
+     *
+     * @return array<string, mixed>
+     */
+    private function publisherData(TrustedPublisher $publisher): array
+    {
+        return [
+            'id' => $publisher->id,
+            'name' => $publisher->name,
+            'issuer' => $publisher->issuer,
+            'subject' => $publisher->subject,
+            'claims' => (object) ($publisher->claims ?? []),
+            'abilities' => array_values($publisher->abilities ?? []),
+            'scopeSummary' => $publisher->scopes === null ? 'All resources in the team' : count($publisher->scopes).' selected',
+            'tokenTtlMinutes' => $publisher->token_ttl_minutes,
+            'audience' => $publisher->audience,
+            'lastUsed' => $publisher->last_used_at?->diffForHumans() ?? 'never',
+            'activeTokens' => (int) $publisher->active_tokens_count,
+            'activeTokensLabel' => Str::plural('token', (int) $publisher->active_tokens_count),
+            'destroyUrl' => route('security.api-tokens.publishers.destroy', ['publisher_id' => $publisher->id], absolute: false),
         ];
     }
 }

@@ -2,16 +2,16 @@
 
 namespace App\Livewire\Project\Application;
 
+use App\Actions\Application\ApplyApplicationRecommendation;
 use App\Enums\ApplicationRecommendation;
 use App\Models\Application;
-use App\Traits\AuditsApplicationSettings;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
 
 class Recommendations extends Component
 {
-    use AuditsApplicationSettings, AuthorizesRequests;
+    use AuthorizesRequests;
 
     public Application $application;
 
@@ -19,11 +19,7 @@ class Recommendations extends Component
     {
         try {
             $this->authorize('update', $this->application);
-            $recommendation = ApplicationRecommendation::from($recommendation);
-
-            $recommendation->applyFix($this->application);
-            $this->application->save();
-            $this->saveApplicationSettingsWithAudit($this->application);
+            ApplyApplicationRecommendation::run($this->application, ApplicationRecommendation::from($recommendation));
 
             $this->dispatch('success', 'Settings saved. Redeploy the application to apply them.');
             $this->reloadGeneralPage();
@@ -55,10 +51,7 @@ class Recommendations extends Component
         try {
             $this->authorize('update', $this->application);
 
-            $settings = $this->application->settings;
-            $dismissedValues = collect($settings->dismissed_recommendations ?? [])->reject(fn ($value): bool => $value === $recommendation->value);
-            $settings->dismissed_recommendations = ($dismissed ? $dismissedValues->push($recommendation->value) : $dismissedValues)->values()->all();
-            $this->saveApplicationSettingsWithAudit($this->application);
+            ApplyApplicationRecommendation::make()->setDismissed($this->application, $recommendation, $dismissed);
 
             $this->refreshConfiguration();
         } catch (\Throwable $e) {

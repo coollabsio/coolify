@@ -12,6 +12,9 @@
     import ClientPagination from '@/components/ui/ClientPagination.svelte';
     import CopyButton from '@/components/ui/CopyButton.svelte';
     import Empty from '@/components/ui/Empty.svelte';
+    import Input from '@/components/ui/Input.svelte';
+    import Listbox from '@/components/ui/Listbox.svelte';
+    import Textarea from '@/components/ui/Textarea.svelte';
     import Helper from '@/components/ui/Helper.svelte';
     import type { ListboxOption } from '@/components/ui/Listbox.svelte';
     import Modal from '@/components/ui/Modal.svelte';
@@ -41,7 +44,31 @@
         urls: { update: string; pause: string; roll: string; revoke: string };
     };
 
-    let { securityLayout, apiDisabled, canCreate, canUse, expirationOptions, scopeOptions, scopeLabels, tokens, urls }: {
+    type PublisherRow = {
+        id: number;
+        name: string;
+        issuer: string;
+        subject: string;
+        claims: Record<string, string>;
+        abilities: string[];
+        scopeSummary: string;
+        tokenTtlMinutes: number;
+        audience: string;
+        lastUsed: string;
+        activeTokens: number;
+        activeTokensLabel: string;
+        destroyUrl: string;
+    };
+    type PublisherFormValues = ApiTokenFormValues & {
+        issuerPreset: 'github' | 'gitlab' | 'custom';
+        customIssuer: string;
+        audience: string;
+        subject: string;
+        claims: string;
+        tokenTtlMinutes: number | string;
+    };
+
+    let { securityLayout, apiDisabled, canCreate, canUse, expirationOptions, scopeOptions, scopeLabels, tokens, trustedPublishers, publisherDefaults, urls }: {
         securityLayout: SecurityLayoutData;
         apiDisabled: { isInstanceAdmin: boolean; settingsUrl: string } | null;
         canCreate: boolean;
@@ -50,7 +77,9 @@
         scopeOptions: ScopeOption[];
         scopeLabels: Record<string, string>;
         tokens: TokenRow[];
-        urls: { store: string };
+        trustedPublishers: PublisherRow[];
+        publisherDefaults: { audience: string; issuers: { github: string; gitlab: string }; maxTokenTtlMinutes: number };
+        urls: { store: string; storePublisher: string };
     } = $props();
 
     const KEEP_EXPIRY = 'keep';
@@ -100,7 +129,7 @@
         if (['write', 'write:sensitive'].includes(ability)) {
             return 'border-warning/20 bg-warning/10 text-warning';
         }
-        if (ability === 'deploy') {
+        if (['deploy', 'terminal'].includes(ability)) {
             return 'border-coollabs/20 bg-coollabs/10 text-coollabs dark:border-brand-light/20 dark:bg-brand/15 dark:text-brand-light';
         }
 
@@ -118,6 +147,43 @@
     let editValues = $state<ApiTokenFormValues>(emptyForm());
     let saving = $state(false);
     const editExpiryOptions = $derived([{ value: KEEP_EXPIRY, label: editing?.keepLabel ?? 'Keep current' }, ...expirationOptions]);
+
+    // The trusted publisher dialog (Livewire TrustedPublisherForm). Root and terminal are never offered.
+    function emptyPublisherForm(): PublisherFormValues {
+        return {
+            description: '', expiresInDays: '', permissions: ['deploy'], scopeMode: canUse.teamScope ? 'team' : 'selected', selectedScopes: [],
+            issuerPreset: 'github', customIssuer: '', audience: publisherDefaults.audience, subject: '', claims: '', tokenTtlMinutes: 15,
+        };
+    }
+    const publisherCanUse = $derived({ ...canUse, root: false, terminal: false });
+    let publisherOpen = $state(false);
+    let publisherValues = $state<PublisherFormValues>(emptyPublisherForm());
+
+    async function createPublisher(event: SubmitEvent): Promise<void> {
+        event.preventDefault();
+        if (saving) {
+            return;
+        }
+        saving = true;
+        try {
+            if (await send(urls.storePublisher, publisherValues)) {
+                publisherOpen = false;
+                publisherValues = emptyPublisherForm();
+                router.reload({ only: ['trustedPublishers'] });
+            }
+        } finally {
+            saving = false;
+        }
+    }
+
+    async function deletePublisher(publisher: PublisherRow): Promise<true> {
+        const body = await postAction(publisher.destroyUrl);
+        if (!body.failed) {
+            router.reload({ only: ['trustedPublishers'] });
+        }
+
+        return true;
+    }
 
     let issuedToken = $state<string | null>(null);
     let issuedOpen = $state(false);
@@ -149,7 +215,7 @@
      * Posts a form as JSON. Like handleError() of the Livewire component, a validation failure shows one error toast
      * ("… (and 1 more error)") instead of field errors.
      */
-    async function send(url: string, values: ApiTokenFormValues): Promise<Record<string, unknown> | null> {
+    async function send(url: string, values: ApiTokenFormValues | PublisherFormValues): Promise<Record<string, unknown> | null> {
         const response = await fetch(url, {
             method: 'POST',
             credentials: 'same-origin',
@@ -382,9 +448,65 @@
                 {/if}
             </div>
         </SettingsSection>
+
+        {#snippet newPublisherActions()}
+            <button type="button" class="button" onclick={() => (publisherOpen = true)}>
+                <Reicon name="plus" class="size-3.5" />
+                New trusted publisher
+            </button>
+        {/snippet}
+        <SettingsSection actions={canCreate ? newPublisherActions : undefined} title="Trusted publishers" flush
+            description="A CI workflow (GitHub Actions, GitLab CI, or another OIDC provider) exchanges its OIDC ID token for an API token that expires after a few minutes. Then the CI stores no Coolify token.">
+            {#if trustedPublishers.length === 0}
+                <div class="p-4">
+                    <Empty title="No trusted publishers" description="Add one to deploy from CI without a stored API token." iconName="keys" size="sm" />
+                </div>
+            {:else}
+                <div class="divide-y divide-neutral-200 dark:divide-white/[0.07]">
+                    {#each trustedPublishers as publisher (publisher.id)}
+                        <div class="flex items-start gap-3 p-3">
+                            <div class="min-w-0 flex-1">
+                                <div class="truncate text-[12px] font-medium text-black dark:text-fg">{publisher.name}</div>
+                                <div class="truncate font-mono text-[11px] text-neutral-500 dark:text-fg-dim">
+                                    {publisher.issuer} &middot; {publisher.subject}
+                                    {#each Object.entries(publisher.claims) as [claimName, claimValue] (claimName)}
+                                        &middot; {claimName}={claimValue}
+                                    {/each}
+                                </div>
+                                <div class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-neutral-500 dark:text-fg-dim">
+                                    {#each publisher.abilities as ability (ability)}
+                                        <span class="inline-flex min-h-5 items-center rounded-md border border-neutral-200 bg-neutral-100 px-2 py-0.5 text-[10px] font-medium text-neutral-600 dark:border-white/[0.08] dark:bg-white/[0.06] dark:text-fg-dim">{ability}</span>
+                                    {/each}
+                                    <span>{publisher.scopeSummary}</span>
+                                    <span>&middot; Tokens live {publisher.tokenTtlMinutes} min</span>
+                                    <span>&middot; Audience {publisher.audience}</span>
+                                    <span>&middot; Last used {publisher.lastUsed}</span>
+                                    {#if publisher.activeTokens > 0}
+                                        <span>&middot; {publisher.activeTokens} active {publisher.activeTokensLabel}</span>
+                                    {/if}
+                                </div>
+                            </div>
+                            <ModalConfirmation title="Delete trusted publisher?" class="shrink-0" onsubmit={() => deletePublisher(publisher)}
+                                actions={[
+                                    'CI workflows cannot get new tokens from this publisher.',
+                                    'Tokens that it issued stop working at once.',
+                                ]}
+                                confirmationText={publisher.name}
+                                confirmationLabel="Enter the publisher description to confirm"
+                                shortConfirmationLabel="Publisher description"
+                                confirmWithPassword={false} step2ButtonText="Delete publisher">
+                                {#snippet trigger()}
+                                    <button type="button" class="button">Delete</button>
+                                {/snippet}
+                            </ModalConfirmation>
+                        </div>
+                    {/each}
+                </div>
+            {/if}
+        </SettingsSection>
     </div>
 
-    <Modal title={accessOf ? `Access of ${accessOf.name}` : ''} subtitle="This token can use only these projects, environments, and resources."
+    <Modal title={accessOf ? `Access of ${accessOf.name}` : ''} subtitle="This token can use only these projects, environments, resources, and servers."
         bind:open={accessOpen}>
         {#if accessOf?.scopes}
             <div class="divide-y divide-neutral-200 rounded-md border border-neutral-200 dark:divide-white/[0.06] dark:border-white/[0.08]">
@@ -408,6 +530,45 @@
             {#snippet footer()}
                 <Button onclick={() => (createOpen = false)}>Cancel</Button>
                 <Button isHighlighted type="submit" form="api-token-create-form" disabled={saving}>Create token</Button>
+            {/snippet}
+        </Modal>
+
+        <Modal title="New trusted publisher" bind:open={publisherOpen} closeOutside={false}>
+            <form onsubmit={createPublisher} id="trusted-publisher-create-form" class="lg:w-3xl">
+                <div class="grid gap-4 lg:grid-cols-2">
+                    <Listbox id="publisherForm.issuerPreset" label="Provider" bind:value={publisherValues.issuerPreset} options={[
+                        { value: 'github', label: 'GitHub Actions', description: publisherDefaults.issuers.github },
+                        { value: 'gitlab', label: 'GitLab.com', description: publisherDefaults.issuers.gitlab },
+                        { value: 'custom', label: 'Other OIDC issuer' },
+                    ]} />
+                    {#if publisherValues.issuerPreset === 'custom'}
+                        <div>
+                            <Input id="publisherForm.customIssuer" label="Issuer URL" bind:value={publisherValues.customIssuer}
+                                placeholder="https://gitlab.example.com"
+                                helper="The iss claim of the ID token. Coolify reads the signing keys from its OIDC discovery document." />
+                        </div>
+                    {/if}
+                    <Input required id="publisherForm.audience" label="Audience" bind:value={publisherValues.audience}
+                        helper="The aud claim. Request the ID token for this audience in the CI job." />
+                    <Input required id="publisherForm.subject" label="Subject" bind:value={publisherValues.subject}
+                        placeholder="repo:my-org@123/my-app@456:ref:refs/heads/main"
+                        helper="The sub claim. * matches any text. On GitHub, repositories created after 2026-07-15 use repo:OWNER@OWNER_ID/REPO@REPO_ID:ref:refs/heads/BRANCH (or :environment:NAME); older repositories use repo:OWNER/REPO:ref:refs/heads/BRANCH. On GitLab: project_path:GROUP/PROJECT:ref_type:branch:ref:BRANCH. When a token is refused, the audit log shows its verified subject." />
+                    <Textarea id="publisherForm.claims" label="Extra claims" rows={3} bind:value={publisherValues.claims}
+                        placeholder="repository_id=123456789"
+                        helper="Optional. One name=value per line. Each claim must match exactly. Add the numeric repository_id (GitHub) or project_id (GitLab): a deleted repository name can be taken by someone else." />
+                    <Input required type="number" min={1} max={publisherDefaults.maxTokenTtlMinutes} id="publisherForm.tokenTtlMinutes"
+                        label="Token lifetime (minutes)" bind:value={publisherValues.tokenTtlMinutes} />
+                </div>
+
+                <div class="mt-4">
+                    <ApiTokenFields bind:values={publisherValues} idPrefix="publisherForm" expiryOptions={null}
+                        {scopeOptions} {scopeLabels} canUse={publisherCanUse} />
+                </div>
+            </form>
+
+            {#snippet footer()}
+                <Button onclick={() => (publisherOpen = false)}>Cancel</Button>
+                <Button isHighlighted type="submit" form="trusted-publisher-create-form" disabled={saving}>Create publisher</Button>
             {/snippet}
         </Modal>
 

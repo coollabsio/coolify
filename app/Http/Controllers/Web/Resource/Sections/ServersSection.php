@@ -20,13 +20,14 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 /**
  * The Servers section (Livewire Project\Shared\Destination) of applications and databases:
  * components/resource/sections/Servers.svelte. Applications can run on additional servers; databases show only
- * their server.
+ * their server. Applications show it on the Scaling page (ScalingSection), which also registers its routes here.
  */
 class ServersSection extends Controller implements ResourceSection, SectionRoutes
 {
     public static function routeNames(): array
     {
-        return ['project.application.servers', 'project.database.servers'];
+        // Applications show the servers on the Scaling page (ScalingSection).
+        return ['project.database.servers'];
     }
 
     public static function component(): string
@@ -39,6 +40,7 @@ class ServersSection extends Controller implements ResourceSection, SectionRoute
         $destination = $resource->destination;
         $primary = [
             'serverName' => (string) data_get($destination, 'server.name'),
+            'serverAddress' => (string) data_get($destination, 'server.ip'),
             'serverUrl' => route('server.show', ['server_uuid' => data_get($destination, 'server.uuid')], absolute: false),
             'network' => (string) data_get($destination, 'network'),
             'restartLimit' => self::restartLimit($resource),
@@ -53,14 +55,14 @@ class ServersSection extends Controller implements ResourceSection, SectionRoute
 
         $parameters = $request->route()->parameters();
         $isCompose = $resource->build_pack === 'dockercompose';
-        $hasPersistentStorages = $resource->persistentStorages()->count() > 0;
+        $additionalServersUnavailableReason = $resource->additionalServersUnavailableReason();
 
         return [
             'isApplication' => true,
             'canUpdate' => Gate::allows('update', $resource),
             'canDeploy' => Gate::allows('deploy', $resource),
             'isCompose' => $isCompose,
-            'hasPersistentStorages' => $hasPersistentStorages,
+            'additionalServersUnavailableReason' => $additionalServersUnavailableReason,
             'primary' => [
                 ...$primary,
                 'status' => (string) $resource->status,
@@ -71,24 +73,26 @@ class ServersSection extends Controller implements ResourceSection, SectionRoute
                 'id' => (int) $network->id,
                 'serverId' => (int) data_get($network, 'server.id'),
                 'serverName' => (string) data_get($network, 'server.name'),
+                'serverAddress' => (string) data_get($network, 'server.ip'),
                 'serverUrl' => route('server.show', ['server_uuid' => data_get($network, 'server.uuid')], absolute: false),
                 'network' => (string) data_get($network, 'network'),
                 'status' => (string) data_get($network, 'pivot.status'),
             ])->values()->all(),
             // Destination::loadData() runs on every render, also for compose applications that do not show the list.
-            'networks' => $isCompose || $hasPersistentStorages ? [] : ResourceServerOperations::for($resource)->availableNetworks()
+            'networks' => $additionalServersUnavailableReason !== null ? [] : ResourceServerOperations::for($resource)->availableNetworks()
                 ->map(fn (StandaloneDocker $network): array => [
                     'id' => (int) $network->id,
                     'serverId' => (int) data_get($network, 'server.id'),
                     'serverName' => (string) data_get($network, 'server.name'),
+                    'serverAddress' => (string) data_get($network, 'server.ip'),
                     'name' => (string) $network->name,
                 ])->values()->all(),
             'urls' => [
-                'stop' => route('project.application.servers.stop', $parameters, absolute: false),
-                'redeploy' => route('project.application.servers.redeploy', $parameters, absolute: false),
-                'promote' => route('project.application.servers.promote', $parameters, absolute: false),
-                'add' => route('project.application.servers.add', $parameters, absolute: false),
-                'remove' => route('project.application.servers.remove', $parameters, absolute: false),
+                'stop' => route('project.application.scaling.stop', $parameters, absolute: false),
+                'redeploy' => route('project.application.scaling.redeploy', $parameters, absolute: false),
+                'promote' => route('project.application.scaling.promote', $parameters, absolute: false),
+                'add' => route('project.application.scaling.add', $parameters, absolute: false),
+                'remove' => route('project.application.scaling.remove', $parameters, absolute: false),
             ],
         ];
     }
@@ -98,11 +102,11 @@ class ServersSection extends Controller implements ResourceSection, SectionRoute
         if ($type !== 'application') {
             return;
         }
-        Route::post('/servers/stop', [self::class, 'stop'])->name('project.application.servers.stop');
-        Route::post('/servers/redeploy', [self::class, 'redeploy'])->name('project.application.servers.redeploy');
-        Route::post('/servers/promote', [self::class, 'promote'])->name('project.application.servers.promote');
-        Route::post('/servers/add', [self::class, 'add'])->name('project.application.servers.add');
-        Route::post('/servers/remove', [self::class, 'remove'])->name('project.application.servers.remove');
+        Route::post('/scaling/stop', [self::class, 'stop'])->name('project.application.scaling.stop');
+        Route::post('/scaling/redeploy', [self::class, 'redeploy'])->name('project.application.scaling.redeploy');
+        Route::post('/scaling/promote', [self::class, 'promote'])->name('project.application.scaling.promote');
+        Route::post('/scaling/add', [self::class, 'add'])->name('project.application.scaling.add');
+        Route::post('/scaling/remove', [self::class, 'remove'])->name('project.application.scaling.remove');
     }
 
     /**

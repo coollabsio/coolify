@@ -59,6 +59,7 @@ class ServerSecurityPatchesController extends Controller
                 'state' => $route('server.security.patches.state'),
                 'check' => $route('server.security.patches.check'),
                 'autoUpdates' => $route('server.security.patches.auto-updates'),
+                'autoUpdatesLog' => $route('server.security.patches.auto-updates.log'),
                 'update' => $route('server.security.patches.update'),
                 'removeUnused' => $route('server.security.patches.remove-unused'),
                 'reboot' => $route('server.security.patches.reboot'),
@@ -106,6 +107,24 @@ class ServerSecurityPatchesController extends Controller
         }
 
         return response()->json(['toast' => ['type' => 'success', 'title' => 'Success', 'description' => $enabled ? 'Automatic security updates turned on.' : 'Automatic security updates turned off.']]);
+    }
+
+    /**
+     * Livewire Patches::loadAutomaticUpdatesLog(): the timers, the journal, and the log of the automatic updates on
+     * the server ("Show update log").
+     */
+    public function automaticUpdatesLog(string $server_uuid): JsonResponse
+    {
+        $server = Server::ownedByCurrentTeam()->whereUuid($server_uuid)->firstOrFail();
+        $this->authorize('viewSecurity', $server);
+        try {
+            ServerPatching::ensureManagedHere($server);
+            $log = SaveServerPatchSettings::automaticUpdatesLog($server);
+        } catch (\Throwable $e) {
+            return response()->json(['toast' => ['type' => 'error', 'title' => 'Error', 'description' => e($e->getMessage())]]);
+        }
+
+        return response()->json(['log' => $log]);
     }
 
     /**
@@ -285,6 +304,24 @@ class ServerSecurityPatchesController extends Controller
             'autoUpdatesSupported' => ConfigureAutomaticSecurityUpdates::supportFor($packageManager),
             'removeUnusedSupported' => RemoveUnusedPackages::supports($packageManager),
             'autoSecurityUpdates' => (bool) $settings->is_auto_security_updates_enabled,
+            // livewire/server/security/patches.blade.php: "Last run … (server time)" under the switch.
+            'lastAutoRun' => $this->lastAutoRun($settings->is_auto_security_updates_enabled ? $settings->auto_security_updates_last_run : null),
+        ];
+    }
+
+    /**
+     * @return array{startedAt: string, failed: bool, packages: int}|null
+     */
+    private function lastAutoRun(mixed $lastRun): ?array
+    {
+        if (blank(data_get($lastRun, 'started_at'))) {
+            return null;
+        }
+
+        return [
+            'startedAt' => (string) data_get($lastRun, 'started_at'),
+            'failed' => (bool) data_get($lastRun, 'failed'),
+            'packages' => count((array) data_get($lastRun, 'packages', [])),
         ];
     }
 }

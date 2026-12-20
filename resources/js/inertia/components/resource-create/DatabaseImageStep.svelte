@@ -6,7 +6,8 @@
     type ImageOption = { image: string; title: string; badge?: 'default' | 'amd'; description: string; docs: string };
 
     const postgresql: ImageOption[] = [
-        { image: 'postgres:18-alpine', title: 'PostgreSQL 18', badge: 'default', description: 'PostgreSQL is a powerful, open-source object-relational database system (no extensions).', docs: 'https://hub.docker.com/_/postgres/' },
+        { image: 'postgres:19-alpine', title: 'PostgreSQL 19', badge: 'default', description: 'PostgreSQL is a powerful, open-source object-relational database system (no extensions).', docs: 'https://hub.docker.com/_/postgres/' },
+        { image: 'postgres:18-alpine', title: 'PostgreSQL 18', description: 'PostgreSQL is a powerful, open-source object-relational database system (no extensions).', docs: 'https://hub.docker.com/_/postgres/' },
         { image: 'postgres:17-alpine', title: 'PostgreSQL 17', description: 'PostgreSQL is a powerful, open-source object-relational database system (no extensions).', docs: 'https://hub.docker.com/_/postgres/' },
         { image: 'postgres:16-alpine', title: 'PostgreSQL 16', description: 'PostgreSQL is a powerful, open-source object-relational database system (no extensions).', docs: 'https://hub.docker.com/_/postgres/' },
         { image: 'supabase/postgres:17.11.0.018', title: 'Supabase PostgreSQL', description: 'Supabase is a modern, open-source alternative to PostgreSQL with lots of extensions.', docs: 'https://github.com/supabase/postgres' },
@@ -33,7 +34,7 @@
     <div class="mb-4">
         {#if kind === 'postgresql'}
             <h2 class="text-[15px]! font-semibold!">Select a PostgreSQL image</h2>
-            <p class="mt-1 text-[12px] text-neutral-500 dark:text-fg-dim">Use PostgreSQL 18 unless the workload
+            <p class="mt-1 text-[12px] text-neutral-500 dark:text-fg-dim">Use PostgreSQL 19 unless the workload
                 needs bundled extensions.</p>
         {:else}
             <h2 class="text-[15px]! font-semibold!">Select a Redis or Valkey image</h2>
@@ -43,18 +44,19 @@
     </div>
     <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {#each options as option (option.image)}
-            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-            <div class={['group relative flex min-h-24 items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]', selecting ? 'cursor-not-allowed opacity-50' : 'cursor-pointer']}
-                onclick={() => choose(option.image)}>
-                <div class="flex flex-col">
-                    <div class="text-[13px] font-semibold text-black dark:text-fg">{option.title}{#if option.badge === 'default'}{' '}<span
-                            class="ml-1 rounded-full bg-coollabs/10 px-2 py-0.5 text-[10px] font-medium text-coollabs dark:bg-brand/15 dark:text-brand-light">Default</span>{:else if option.badge === 'amd'}{' '}<span
-                            class="ml-1 text-[10px] font-medium text-amber-600 dark:text-amber-300">AMD only</span>{/if}
+            <div class="relative">
+                <button type="button" class={['group flex min-h-24 w-full text-left items-center gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition-colors hover:border-neutral-300 dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]', selecting ? 'cursor-not-allowed opacity-50' : 'cursor-pointer']}
+                    disabled={selecting} onclick={() => choose(option.image)}>
+                    <div class="flex flex-col">
+                        <div class="text-[13px] font-semibold text-black dark:text-fg">{option.title}{#if option.badge === 'default'}{' '}<span
+                                class="ml-1 rounded-full bg-coollabs/10 px-2 py-0.5 text-[10px] font-medium text-coollabs dark:bg-brand/15 dark:text-brand-light">Default</span>{:else if option.badge === 'amd'}{' '}<span
+                                class="ml-1 text-[10px] font-medium text-amber-600 dark:text-amber-300">AMD only</span>{/if}
+                        </div>
+                        <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
+                            {option.description}
+                        </div>
                     </div>
-                    <div class="mt-1 pr-8 text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">
-                        {option.description}
-                    </div>
-                </div>
+                </button>
                 <a href={option.docs} target="_blank"
                     onclick={(event) => event.stopPropagation()}
                     class="absolute top-2 right-2 flex size-7 items-center justify-center rounded-md text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-black dark:text-fg-faint dark:hover:bg-white/[0.06] dark:hover:text-fg"

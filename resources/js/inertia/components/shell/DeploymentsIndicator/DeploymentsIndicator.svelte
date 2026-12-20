@@ -4,7 +4,6 @@
     import { page } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
-    import Reicon from '@/components/ui/Reicon.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import { clickOutside } from '@/lib/shell.svelte';
     import { alpineFade } from '@/lib/transitions';
@@ -50,50 +49,20 @@
                     variant === 'topbar' && 'right-0 w-[22rem]',
                     variant === 'mobile' && 'inset-x-4',
                 ]}>
-                <div class="max-h-96 space-y-1 overflow-y-auto p-2 scrollbar">
+                <div class="max-h-96 overflow-y-auto p-1.5 scrollbar">
                     {#each deployments as deployment, index (deployment.url ?? index)}
+                        {@const details = [deployment.serverName, deployment.pullRequestId ? `PR #${deployment.pullRequestId}` : null].filter(Boolean).join(' · ')}
                         <AppLink href={deployment.url ?? ''}
-                            class="flex items-start gap-3 rounded-lg border border-transparent p-3 transition-colors hover:border-neutral-200 hover:bg-neutral-50 hover:no-underline dark:border-coolgray-300 dark:hover:border-coolgray-400 dark:hover:bg-raised">
-                            <div
-                                class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-coollabs dark:border-coolgray-300 dark:bg-raised dark:text-brand-light">
-                                {#if deployment.status === 'in_progress'}
-                                    <svg class="size-3.5 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none"
-                                        viewBox="0 0 24 24" aria-hidden="true">
-                                        <circle class="opacity-25" cx="12" cy="12" r="10"
-                                            stroke="currentColor" stroke-width="4"></circle>
-                                        <path class="opacity-75" fill="currentColor"
-                                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
-                                        </path>
-                                    </svg>
-                                {:else}
-                                    <Reicon name="time-back" class="size-3.5 text-neutral-500 dark:text-fg-dim" />
-                                {/if}
-                            </div>
-
-                            <div class="min-w-0 flex-1">
-                                <div class="flex items-start justify-between gap-2">
-                                    <p class="truncate text-[13px] font-semibold text-black dark:text-fg">
-                                        {deployment.applicationName}
-                                    </p>
-                                    <StatusBadge status={deployment.status === 'in_progress' ? 'In progress' : 'Queued'}
-                                        type={deployment.status === 'in_progress' ? 'warning' : 'neutral'}
-                                        spinning={deployment.status === 'in_progress'} class="shrink-0" />
-                                </div>
-
-                                {#if deployment.environmentPath !== ''}
-                                    <p class="mt-0.5 truncate text-[11px] text-neutral-500 dark:text-fg-faint">
-                                        {deployment.environmentPath}
-                                    </p>
-                                {/if}
-
-                                <p class="mt-0.5 truncate text-[11px] text-neutral-500 dark:text-fg-faint">
-                                    {deployment.serverName || '-'}
-                                    {#if deployment.pullRequestId}
-                                        <span class="px-1 text-neutral-300 dark:text-fg-faint">·</span>
-                                        PR #{deployment.pullRequestId}
-                                    {/if}
-                                </p>
-                            </div>
+                            class="flex items-center justify-between gap-3 rounded-md px-2.5 py-2 transition-colors hover:bg-neutral-50 hover:no-underline dark:hover:bg-raised">
+                            <p class="min-w-0 truncate text-[13px]">
+                                <span class="font-semibold text-black dark:text-fg">{deployment.applicationName}</span>
+                                <span class="text-[11px] text-neutral-500 dark:text-fg-faint">
+                                    {details}
+                                </span>
+                            </p>
+                            <StatusBadge status={deployment.status === 'in_progress' ? 'In progress' : 'Queued'}
+                                type={deployment.status === 'in_progress' ? 'warning' : 'neutral'} size="sm"
+                                spinning={deployment.status === 'in_progress'} class="shrink-0" />
                         </AppLink>
                     {/each}
                 </div>
@@ -102,17 +71,16 @@
         <button type="button" onclick={() => (expanded = !expanded)} title={label}
             aria-label="Active deployments" aria-expanded={expanded}
             class={[
-                'flex h-9 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium text-coollabs transition-colors hover:bg-neutral-100 dark:text-brand-light dark:hover:bg-white/[0.06]',
+                'flex h-8 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium text-coollabs transition-colors hover:bg-neutral-100 dark:text-brand-light dark:hover:bg-white/[0.06]',
                 expanded && 'bg-neutral-100 dark:bg-white/[0.06]',
             ]}>
-            <svg class="size-3.5 shrink-0 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"
-                aria-hidden="true">
-                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                <path class="opacity-75" fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
-                </path>
-            </svg>
-            <span>{count}</span>
+            <!-- A pulsing dot, not a spinner: the "Deploying…" button of the current resource already spins next to it. -->
+            <span class="relative flex size-2 shrink-0" aria-hidden="true">
+                <span class="absolute inline-flex size-full rounded-full bg-current opacity-60 motion-safe:animate-ping"></span>
+                <span class="relative inline-flex size-2 rounded-full bg-current"></span>
+            </span>
+            <!-- Trim the line box to the digit height so flex centers the digit, not the font ascent and descent. -->
+            <span class="leading-none tabular-nums [text-box:trim-both_cap_alphabetic]">{count}</span>
         </button>
     {/if}
 </div>

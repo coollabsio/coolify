@@ -121,6 +121,7 @@ export const routes: ParityRoute[] = [
     { name: 'projects-table', path: '/projects?view=table' },
     // Grid cards draw live Sentinel charts; ?view=table opens the table, which has none.
     { name: 'servers', path: '/servers?view=table', mask: ['[id^="dashboard-server-metrics-"]'] },
+    { name: 'servers-grid', path: '/servers?view=grid', mask: ['[id^="dashboard-server-metrics-"]'] },
     // The project of the dev seed ("My first project", uuid "project").
     { name: 'project-show', path: '/project/project?view=grid' },
     // The production environment of the dev project (VisualFixtureSeeder gives it the fixed UUID).
@@ -128,6 +129,8 @@ export const routes: ParityRoute[] = [
     { name: 'environment-resources-grid', path: '/project/project/environment/visual-fixture-production?view=grid' },
     { name: 'project-edit', path: '/project/project/edit' },
     { name: 'environment-edit', path: '/project/project/environment/visual-fixture-production/edit' },
+    // "Config as code" of an environment without a coolify.json link (the connect form).
+    { name: 'environment-configuration', path: '/project/project/environment/visual-fixture-production/configuration' },
     // The suggested new name has a random suffix on each load.
     { name: 'environment-clone', path: '/project/project/environment/visual-fixture-production/clone', mask: ['input[id^="newName"]'], ariaMask: ['-clone-[a-z0-9]+'] },
     { name: 'server-danger', path: '/server/localhost/danger' },
@@ -168,18 +171,30 @@ export const routes: ParityRoute[] = [
     // Live Sentinel charts and their legends (last values) are masked; the dev seed has metrics off.
     { name: 'server-metrics', path: '/server/localhost/metrics', mask: ['#server-cpu', '#server-memory', '#server-network', '#server-load', '#server-disk', '[id^="server-"][id$="-legend"]'] },
     // ?view= keeps the dashboard off the remembered canvas. Server cards draw live Sentinel charts.
-    { name: 'dashboard', path: '/?view=table', mask: ['[id^="dashboard-server-metrics-"]', 'div.flex.items-center:has(> span.w-7.shrink-0)'] },
-    { name: 'dashboard-grid', path: '/?view=grid', mask: ['[id^="dashboard-server-metrics-"]', 'div.flex.items-center:has(> span.w-7.shrink-0)'] },
+    { name: 'dashboard', path: '/?view=table', mask: ['[id^="dashboard-server-metrics-"]', 'div.flex.items-center:has(> span.w-7.shrink-0)', 'time[datetime]'], ariaMask: ['\\d+ (second|minute|hour|day|week|month|year)s? ago'] },
+    { name: 'dashboard-grid', path: '/?view=grid', mask: ['[id^="dashboard-server-metrics-"]', 'div.flex.items-center:has(> span.w-7.shrink-0)', 'time[datetime]'], ariaMask: ['\\d+ (second|minute|hour|day|week|month|year)s? ago'] },
     // Fleet analytics and metrics (w4-imagescan). The dev seed has traffic analytics and metrics off: empty states.
     { name: 'analytics', path: '/analytics' },
     { name: 'metrics', path: '/metrics' },
+    // The team-wide deployments list. The relative start times are masked.
+    { name: 'deployments', path: '/deployments', mask: ['.dashboard-deployment-table-grid > p[title]'] },
     // Image scanning settings and the fleet vulnerabilities (w4-imagescan).
     { name: 'team-image-scanning', path: '/team/image-scanning' },
     { name: 'settings-image-scanning', path: '/settings/image-scanning' },
     { name: 'server-vulnerabilities', path: '/server/localhost/security/vulnerabilities' },
-    { name: 'vulnerabilities', path: '/vulnerabilities' },
+    { name: 'vulnerabilities', path: '/dashboard/vulnerabilities' },
     // The fleet table with the resources that were not scanned (the dev seed scans nothing).
-    { name: 'vulnerabilities-all', path: '/vulnerabilities?showNotChecked=1' },
+    { name: 'vulnerabilities-all', path: '/dashboard/vulnerabilities?showNotChecked=1' },
+    // The Usage tab of the dashboard after its live read, and with a search and a status filter. On mobile the toolbar
+    // sits at a fractional y, and the anti-aliasing of a few corner pixels of the search field and the Filter button
+    // differs (same layout and computed styles in both stacks).
+    { name: 'dashboard-usage', path: '/dashboard/usage', maxDiffPixels: 8 },
+    { name: 'dashboard-usage-filtered', path: '/dashboard/usage?search=local&statuses[0]=healthy', maxDiffPixels: 8 },
+    // The Security and Backups tabs of the dashboard. The tab counts and "Last success" (a relative time) are live.
+    { name: 'dashboard-security', path: '/dashboard/security' },
+    { name: 'dashboard-security-filtered', path: '/dashboard/security?categories[0]=team' },
+    { name: 'dashboard-backups', path: '/dashboard/backups', mask: ['.data-table-row > span.backups-fleet-tertiary:nth-child(4)'] },
+    { name: 'dashboard-backups-filtered', path: '/dashboard/backups?statuses[0]=not_covered&search=postgres', mask: ['.data-table-row > span.backups-fleet-tertiary:nth-child(4)'] },
     { name: 'two-factor-required', path: '/two-factor-required' },
     // The onboarding steps of the Livewire #[Url] query. Generated names are random on each load.
     { name: 'onboarding', path: '/onboarding' },
@@ -195,6 +210,8 @@ export const routes: ParityRoute[] = [
     { name: 'notifications-telegram', path: '/notifications/telegram' },
     { name: 'notifications-slack', path: '/notifications/slack' },
     { name: 'notifications-pushover', path: '/notifications/pushover' },
+    { name: 'notifications-ntfy', path: '/notifications/ntfy' },
+    { name: 'notifications-gotify', path: '/notifications/gotify' },
     { name: 'notifications-webhook', path: '/notifications/webhook' },
     // Canvases (resources/js/canvas): the same Svelte canvas on both stacks, loaded from /canvas/api.
     { name: 'canvas-deploy', path: '/canvas?project=project&environment=visual-fixture-production' },
@@ -294,7 +311,7 @@ export const routes: ParityRoute[] = [
     { name: 'application-rollback', path: `${fixture.resources.applicationPath}/rollback` },
     // Database General section of each type (w4b-db-general): VisualFixtureSeeder::seedDatabases().
     { name: 'database-general-postgresql', path: fixture.resources.postgresPath },
-    ...['mysql', 'mariadb', 'mongodb', 'redis', 'keydb', 'dragonfly', 'clickhouse', 'sqlite'].map((type) => ({
+    ...['mysql', 'mariadb', 'mongodb', 'redis', 'keydb', 'dragonfly', 'clickhouse', 'influxdb', 'sqlite'].map((type) => ({
         name: `database-general-${type}`,
         path: `${fixture.resources.databasePath}/visual-fixture-${type}`,
     })),
@@ -309,7 +326,7 @@ export const routes: ParityRoute[] = [
     { name: 'shared-variables-servers', path: '/shared-variables/servers' },
     { name: 'shared-variables-server', path: '/shared-variables/server/localhost?view=list' },
     // Shared resource sections (w4b-shared-sections).
-    { name: 'application-servers', path: `${fixture.resources.applicationPath}/servers` },
+    { name: 'application-scaling', path: `${fixture.resources.applicationPath}/scaling` },
     { name: 'database-servers', path: `${fixture.resources.postgresPath}/servers` },
     { name: 'application-webhooks', path: `${fixture.resources.applicationPath}/webhooks` },
     { name: 'database-webhooks', path: `${fixture.resources.postgresPath}/webhooks` },
@@ -367,6 +384,7 @@ export const routes: ParityRoute[] = [
     { name: 'application-terminal', path: `${fixture.resources.applicationPath}/terminal` },
     { name: 'database-terminal', path: `${fixture.resources.postgresPath}/terminal` },
     { name: 'service-terminal', path: `${fixture.resources.servicePath}/terminal` },
+    { name: 'service-template', path: `${fixture.resources.servicePath}/template` },
     { name: 'server-terminal', path: '/server/localhost/terminal', mask: ['#terminal-container'] },
     // Auth pages (Fortify views, FortifyServiceProvider::authView()). Reset password renders any token; Fortify
     // checks it only on submit. confirm-password uses the session of the actor.

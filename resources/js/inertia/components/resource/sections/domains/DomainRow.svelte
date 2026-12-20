@@ -10,7 +10,7 @@
     import type { BaseDomainRow } from './types';
 
     let { row, kind = 'application', canUpdate, labelsAreWritable = false, checking, oncheck, onedit, onremove, onopendnsrecords }: {
-        row: BaseDomainRow;
+        row: BaseDomainRow & { endpointLabel?: string | null };
         /** The service table shows a missing port as a dash and names the service application. */
         kind?: 'application' | 'service';
         canUpdate: boolean;
@@ -78,7 +78,12 @@
             title={row.hasPortOverride ? 'Custom internal port for this domain' : kind === 'service' ? 'Inherited from the Coolify service port' : 'Inherited from the application or Compose service port'}>
             <span class="service-domain-detail-label">Internal port</span>
             {#if kind === 'service'}
-                <span aria-label={row.internalPort !== null && row.internalPort !== undefined ? `Internal port ${row.internalPort}` : undefined}>{row.internalPort ?? '—'}</span>
+                <span class="flex items-center gap-1.5">
+                    <span aria-label={row.internalPort !== null && row.internalPort !== undefined ? `Internal port ${row.internalPort}` : undefined}>{row.internalPort ?? '—'}</span>
+                    {#if row.endpointLabel}
+                        <span class="rounded-sm bg-neutral-100 px-1.5 text-[11px] dark:bg-white/[0.06]">{row.endpointLabel}</span>
+                    {/if}
+                </span>
             {:else if row.internalPort !== null && row.internalPort !== undefined}
                 <span aria-label="Internal port {row.internalPort}">{row.internalPort}</span>
             {:else}
@@ -105,6 +110,9 @@
                 <span>No redirects</span>
             {/if}
             <span>Port {row.internalPort ?? 'missing'}</span>
+            {#if row.endpointLabel}
+                <span>{row.endpointLabel}</span>
+            {/if}
             <span>{row.isNoindexed ? 'Noindex' : 'Indexable'}</span>
         </div>
 

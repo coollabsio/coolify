@@ -49,6 +49,7 @@ class TeamController extends Controller
                 'is_mcp_server_enabled' => (bool) ($team->is_mcp_server_enabled ?? true),
                 'is_build_server_fallback_enabled' => (bool) ($team->is_build_server_fallback_enabled ?? true),
                 'is_two_factor_required' => (bool) $team->is_two_factor_required,
+                'is_terminal_api_enabled' => (bool) ($team->is_terminal_api_enabled ?? false),
             ],
             'values' => $values === [] ? null : $values,
             'canUpdate' => Gate::allows('update', $team),
@@ -71,6 +72,7 @@ class TeamController extends Controller
             'is_mcp_server_enabled' => $request->input('is_mcp_server_enabled'),
             'is_build_server_fallback_enabled' => $request->input('is_build_server_fallback_enabled'),
             'is_two_factor_required' => $request->input('is_two_factor_required'),
+            'is_terminal_api_enabled' => $request->input('is_terminal_api_enabled'),
         ];
 
         $validator = Validator::make($input, UpdateTeamSettings::rules(), UpdateTeamSettings::messages(), UpdateTeamSettings::ATTRIBUTES);
@@ -87,7 +89,8 @@ class TeamController extends Controller
                 'is_mcp_server_enabled' => (bool) $input['is_mcp_server_enabled'],
                 'is_build_server_fallback_enabled' => (bool) $input['is_build_server_fallback_enabled'],
                 'is_two_factor_required' => (bool) $input['is_two_factor_required'],
-            ]);
+                'is_terminal_api_enabled' => (bool) $input['is_terminal_api_enabled'],
+            ], $this->loadedToggles($request));
         } catch (\Throwable $e) {
             return $this->respond($request, $team, ['error', $e->getMessage()], [], $input);
         }
@@ -128,6 +131,25 @@ class TeamController extends Controller
         }
 
         return $this->respond($request, $team->fresh(), ['success', 'Team avatar removed.']);
+    }
+
+    /**
+     * The switch values that the page loaded (Livewire $loadedToggles), so a save writes only the switches that the
+     * user changed. Null when the page did not send them: the save then writes every switch.
+     *
+     * @return array<string, bool>|null
+     */
+    private function loadedToggles(Request $request): ?array
+    {
+        $loaded = $request->input('loadedToggles');
+        if (! is_array($loaded)) {
+            return null;
+        }
+
+        return collect(UpdateTeamSettings::TOGGLES)
+            ->filter(fn (string $toggle): bool => array_key_exists($toggle, $loaded))
+            ->mapWithKeys(fn (string $toggle): array => [$toggle => filter_var($loaded[$toggle], FILTER_VALIDATE_BOOLEAN)])
+            ->all();
     }
 
     /**

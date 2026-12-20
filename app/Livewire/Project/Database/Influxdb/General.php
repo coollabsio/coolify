@@ -6,8 +6,8 @@ use App\Actions\Database\StartDatabaseProxy;
 use App\Actions\Database\StopDatabaseProxy;
 use App\Models\Server;
 use App\Models\StandaloneInfluxdb;
-use App\Rules\DockerImageFormat;
-use App\Support\ValidationPatterns;
+use App\Services\ProjectConfig\ManagedResources;
+use App\Support\DatabaseGeneralSettings;
 use App\Traits\ListensToTeamChannel;
 use Exception;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -74,86 +74,27 @@ class General extends Component
             return handleError($e, $this);
         }
 
-        $this->isPasswordHiddenForMember = ! (auth()->user()?->can('update', $this->database) ?? false);
+        $this->isPasswordHiddenForMember = ! ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->database);
     }
 
     protected function rules(): array
     {
-        return [
-            'name' => ValidationPatterns::nameRules(),
-            'description' => ValidationPatterns::descriptionRules(),
-            'influxdbAdminUser' => ValidationPatterns::databaseIdentifierRules(
-                enforcePattern: $this->influxdbAdminUser !== $this->database->influxdb_admin_user,
-            ),
-            'influxdbAdminPassword' => ValidationPatterns::databasePasswordRules(
-                enforcePattern: $this->influxdbAdminPassword !== $this->database->influxdb_admin_password,
-            ),
-            'influxdbAdminToken' => ValidationPatterns::databasePasswordRules(
-                enforcePattern: $this->influxdbAdminToken !== $this->database->influxdb_admin_token,
-            ),
-            'influxdbOrg' => ValidationPatterns::databaseIdentifierRules(
-                enforcePattern: $this->influxdbOrg !== $this->database->influxdb_org,
-            ),
-            'influxdbBucket' => ValidationPatterns::databaseIdentifierRules(
-                enforcePattern: $this->influxdbBucket !== $this->database->influxdb_bucket,
-            ),
-            'image' => ['required', 'string', 'max:255', new DockerImageFormat],
-            'portsMappings' => ValidationPatterns::portMappingRules(),
-            'isPublic' => 'nullable|boolean',
-            'publicPort' => 'nullable|integer|min:1|max:65535',
-            'publicPortTimeout' => 'nullable|integer|min:1',
-            'customDockerRunOptions' => 'nullable|string',
-            'isLogDrainEnabled' => 'nullable|boolean',
-        ];
+        return DatabaseGeneralSettings::rules($this->database, $this->all());
     }
 
     protected function messages(): array
     {
-        return array_merge(
-            ValidationPatterns::combinedMessages(),
-            ValidationPatterns::portMappingMessages(),
-            [
-                ...ValidationPatterns::databaseIdentifierMessages('influxdbAdminUser', 'Admin User'),
-                ...ValidationPatterns::databasePasswordMessages('influxdbAdminPassword', 'Admin Password'),
-                ...ValidationPatterns::databasePasswordMessages('influxdbAdminToken', 'Admin Token'),
-                ...ValidationPatterns::databaseIdentifierMessages('influxdbOrg', 'Organization'),
-                ...ValidationPatterns::databaseIdentifierMessages('influxdbBucket', 'Bucket'),
-                'image.required' => 'The Docker Image field is required.',
-                'image.string' => 'The Docker Image must be a string.',
-                'publicPort.integer' => 'The Public Port must be an integer.',
-                'publicPort.min' => 'The Public Port must be at least 1.',
-                'publicPort.max' => 'The Public Port must not exceed 65535.',
-                'publicPortTimeout.integer' => 'The Public Port Timeout must be an integer.',
-                'publicPortTimeout.min' => 'The Public Port Timeout must be at least 1.',
-            ]
-        );
+        return DatabaseGeneralSettings::messages($this->database);
     }
 
     private function syncData(bool $toModel = false): void
     {
         if ($toModel) {
             $this->validate();
-            $this->database->name = $this->name;
-            $this->database->description = $this->description;
-            // InfluxDB applies these values only on the first start, so they are read-only afterwards.
-            if (! $this->database->started_at) {
-                $this->database->influxdb_admin_user = $this->influxdbAdminUser;
-                $this->database->influxdb_admin_password = $this->influxdbAdminPassword;
-                $this->database->influxdb_admin_token = $this->influxdbAdminToken;
-                $this->database->influxdb_org = $this->influxdbOrg;
-                $this->database->influxdb_bucket = $this->influxdbBucket;
-            }
-            $this->database->image = $this->image;
-            $this->database->ports_mappings = $this->portsMappings;
-            $this->database->is_public = $this->isPublic;
-            $this->database->public_port = $this->publicPort ?: null;
-            $this->database->public_port_timeout = $this->publicPortTimeout ?: null;
-            $this->database->custom_docker_run_options = $this->customDockerRunOptions;
-            $this->database->is_log_drain_enabled = $this->isLogDrainEnabled;
-            $this->database->save();
+            DatabaseGeneralSettings::write($this->database, $this->all());
             $this->dispatch('name-changed', uuid: $this->database->uuid, name: $this->database->name);
         } else {
-            $canSeeCredentials = auth()->user()?->can('update', $this->database) ?? false;
+            $canSeeCredentials = ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->database);
             $this->name = $this->database->name;
             $this->description = $this->database->description;
             $this->influxdbAdminUser = $this->database->influxdb_admin_user;
@@ -211,6 +152,12 @@ class General extends Component
             $this->syncData(true);
             if ($this->isPublic) {
                 StartDatabaseProxy::run($this->database);
+                if (! $this->database->is_public) {
+                    $this->isPublic = false;
+                    $this->dispatch('error', "Public port {$this->publicPort} is already in use on the server.");
+
+                    return;
+                }
                 $this->dispatch('success', 'Database is now publicly accessible.');
             } else {
                 StopDatabaseProxy::run($this->database);

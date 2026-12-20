@@ -10,7 +10,8 @@
     import BaseDirectory from './BaseDirectory.svelte';
     import BuildGrid from './BuildGrid.svelte';
     import FileSelectors from './FileSelectors.svelte';
-    import { RepositoryForm, type Detection } from './repositoryForm.svelte';
+    import BuildSubmitButton from './BuildSubmitButton.svelte';
+    import { RepositoryForm } from './repositoryForm.svelte';
     import SmartScan from './SmartScan.svelte';
 
     type GithubAppOption = { id: number; name: string; htmlUrl: string; accountName: string | null; installationUrl: string };
@@ -22,7 +23,13 @@
         texts: { nixpacksDeprecated: string };
     } = $props();
 
-    const form = new RepositoryForm();
+    // svelte-ignore state_referenced_locally (the endpoints do not change)
+    const form = new RepositoryForm({
+        scan: urls.scan,
+        configPlan: urls.configPlan,
+        configCreate: urls.configCreate,
+        fields: () => ({ flow: 'private-gh-app', github_app_id: app?.id, owner, repository: repositoryName, git_branch: selectedBranch }),
+    });
     let step = $state<'github_apps' | 'repository'>('github_apps');
     let app = $state<GithubAppOption | null>(null);
     let repositories = $state<Repository[]>([]);
@@ -88,23 +95,15 @@
 
     async function scan(): Promise<void> {
         if (!app) return;
-        form.scanning = true;
-        form.errors = {};
-        const answer = await post<{ detection?: Detection }>(urls.scan, {
-            flow: 'private-gh-app',
-            github_app_id: app.id,
-            owner,
-            repository: repositoryName,
-            git_branch: selectedBranch,
-            base_directory: form.base_directory,
-            destination: pageDestination(),
-        });
-        form.scanning = false;
-        form.applyDetection(answer.detection);
+        await form.scan();
     }
 
     async function submit(event: SubmitEvent): Promise<void> {
         event.preventDefault();
+        if (form.usesConfigFile) {
+            await form.previewConfigFile();
+            return;
+        }
         if (!app || submitting) return;
         submitting = true;
         const answer = await post(urls.storeApplication, {
@@ -218,12 +217,12 @@
                             <h2>Build configuration</h2>
                             <p>Choose the branch and build strategy for this application.</p>
                         </div>
-                        <Button type="submit" isHighlighted loading={submitting}>Continue</Button>
+                        <BuildSubmitButton {form} {submitting} />
                     </div>
                     <div class="application-settings-section-body space-y-5">
                         <SmartScan {form} onscan={scan} />
 
-                        <BuildGrid {form} nixpacksDeprecated={texts.nixpacksDeprecated}>
+                        <BuildGrid {form} nixpacksDeprecated={texts.nixpacksDeprecated} branchOnly={form.usesConfigFile}>
                             {#snippet branch()}
                                 <Listbox searchable id="selected_branch_name" label="Branch" required
                                     searchPlaceholder="Search branches…"
@@ -235,8 +234,10 @@
                             {/snippet}
                         </BuildGrid>
 
-                        <FileSelectors {form} />
-                        <BaseDirectory {form} />
+                        {#if !form.usesConfigFile}
+                            <FileSelectors {form} />
+                            <BaseDirectory {form} />
+                        {/if}
                     </div>
                 </section>
             </form>

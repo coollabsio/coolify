@@ -42,6 +42,7 @@ final class NotificationPage
             'serverReachable' => 'Server reachable',
             'serverUnreachable' => 'Server unreachable',
             'serverPatch' => 'Server patching',
+            'serverAutoUpdate' => 'Automatic security updates',
             'traefikOutdated' => 'Traefik proxy outdated',
         ],
     ];
@@ -59,6 +60,8 @@ final class NotificationPage
             ['label' => 'Telegram', 'route' => 'notifications.telegram'],
             ['label' => 'Slack', 'route' => 'notifications.slack'],
             ['label' => 'Pushover', 'route' => 'notifications.pushover'],
+            ['label' => 'Ntfy', 'route' => 'notifications.ntfy'],
+            ['label' => 'Gotify', 'route' => 'notifications.gotify'],
             ['label' => 'Webhook', 'route' => 'notifications.webhook'],
         ]], []);
     }

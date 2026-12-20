@@ -4,6 +4,8 @@ namespace App\Actions\Docker;
 
 use App\Helpers\SshMultiplexingHelper;
 use App\Models\Server;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Process;
 
 /**
@@ -39,6 +41,32 @@ class ReadContainerLogs
         }
 
         return $logs;
+    }
+
+    /**
+     * Exported logs are often shared, so only admins and owners of the team of the resource (or of the server, for
+     * server-level containers) can export them without redaction.
+     */
+    public static function canExportRaw(?User $user, Model $owner): bool
+    {
+        $teamId = $owner instanceof Server ? $owner->team_id : $owner->team()?->id;
+
+        return $teamId !== null && ($user?->isAdminOfTeam($teamId) ?? false);
+    }
+
+    /**
+     * GetLogs::exportText(): copied or downloaded logs are redacted, unless "Hide secrets" is off and the user can
+     * export raw logs of the owner (resource, service, or server).
+     *
+     * @param  array{known?: array<int, string>, locked?: array<int, string>}  $redactionSecrets
+     */
+    public static function exportText(?User $user, Model $owner, string $logs, bool $hideSecrets, array $redactionSecrets): string
+    {
+        if (! $hideSecrets && self::canExportRaw($user, $owner)) {
+            return $logs;
+        }
+
+        return sanitizeLogsForExport($logs, $redactionSecrets);
     }
 
     public static function command(Server $server, string $container, string $options): string

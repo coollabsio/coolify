@@ -19,6 +19,8 @@
             /** Only for users who may update the resource. */
             settings: Record<string, string>;
         } | null;
+        /** The named sources other than `default` ({{vault.<source>.KEY}}), read-only: coolify.json and the API manage them. */
+        otherSources?: { uuid: string; name: string; providerName: string; tokenName: string; reference: string }[];
         urls: Record<'token' | 'settings' | 'remove' | 'keys' | 'reference' | 'import', string>;
     };
 </script>
@@ -224,6 +226,27 @@
             </div>
         {:else}
             <Empty title="No secret manager source" description="This resource does not use a secret manager." iconName="keys" size="sm" />
+        {/if}
+
+        {#if (secretManager.otherSources ?? []).length > 0}
+            <div class="mt-6 flex flex-col gap-2">
+                <div class="text-[13px] font-medium text-black dark:text-fg">Named sources</div>
+                <div class="divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-white/[0.07] dark:border-white/[0.08]">
+                    {#each secretManager.otherSources ?? [] as source (source.uuid)}
+                        <div class="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
+                            <div class="flex min-w-0 flex-col">
+                                <span class="font-mono text-[12px] text-black dark:text-fg">{source.name}</span>
+                                <span class="text-[12px] text-neutral-500 dark:text-fg-dim">{source.providerName} &middot; {source.tokenName}</span>
+                            </div>
+                            <span class="font-mono text-[11px] text-neutral-400 dark:text-fg-dim">{source.reference}</span>
+                        </div>
+                    {/each}
+                </div>
+                <p class="text-[11px] text-neutral-500 dark:text-fg-dim">
+                    Reference a key of a named source with <span class="font-mono">{'{{vault.<source>.KEY}}'}</span>.
+                    Manage these sources in <span class="font-mono">coolify.json</span> or through the API.
+                </p>
+            </div>
         {/if}
     </SettingsSection>
 </div>

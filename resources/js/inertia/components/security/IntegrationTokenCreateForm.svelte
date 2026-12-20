@@ -5,6 +5,7 @@
     import { useForm } from '@inertiajs/svelte';
     import Button from '@/components/ui/Button.svelte';
     import Checkbox from '@/components/ui/Checkbox.svelte';
+    import DnsProviderTokenHelp, { DNS_PROVIDER_NAMES, isDnsProvider } from './DnsProviderTokenHelp.svelte';
     import ExternalLink from '@/components/ui/ExternalLink.svelte';
     import Input from '@/components/ui/Input.svelte';
     import Listbox from '@/components/ui/Listbox.svelte';
@@ -34,7 +35,7 @@
 
     // Livewire updatedProvider().
     function providerChanged(): void {
-        if (form.provider === 'cloudflare') {
+        if (isDnsProvider(form.provider)) {
             form.capabilities = ['dns'];
             form.metadata = {};
             form.automaticDns = true;
@@ -81,6 +82,8 @@
     <form class="application-settings-form flex w-full flex-col gap-4" onsubmit={submit}>
         <Listbox required id="provider" label="Provider" bind:value={form.provider} onchange={providerChanged} options={[
             { value: 'cloudflare', label: 'Cloudflare' },
+            { value: 'hetzner', label: 'Hetzner DNS' },
+            { value: 'digitalocean', label: 'DigitalOcean DNS' },
             { value: 'doppler', label: 'Doppler' },
             { value: 'infisical', label: 'Infisical' },
             { value: 'vault', label: 'HashiCorp Vault' },
@@ -102,7 +105,7 @@
             </div>
         {:else}
             <div class="grid gap-4 lg:grid-cols-2">
-                <Input required id="name" label="Token name" placeholder={form.provider === 'cloudflare' ? 'Production DNS' : 'Production secrets'}
+                <Input required id="name" label="Token name" placeholder={isDnsProvider(form.provider) ? 'Production DNS' : 'Production secrets'}
                     bind:value={form.name} error={errors.name} />
                 <Input required type="password" id="token" label={form.provider === 'vault' ? 'Vault token' : 'API token'}
                     placeholder="Paste the provider token" bind:value={form.token} error={errors.token} />
@@ -140,18 +143,28 @@
                     <span class="text-xs text-red-500">{errors.capabilities}</span>
                 {/if}
             </fieldset>
+        {:else if isDnsProvider(form.provider)}
+            <div class="rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-[11px] leading-5 text-neutral-600 dark:border-white/[0.08] dark:bg-white/[0.025] dark:text-fg-dim">
+                <div class="font-medium text-black dark:text-fg">Capability: DNS</div>
+                <p>Manage {DNS_PROVIDER_NAMES[form.provider]} records.</p>
+            </div>
+        {/if}
+
+        {#if isDnsProvider(form.provider)}
             <div class="rounded-lg border border-neutral-200 p-1 dark:border-white/[0.08]">
                 <Checkbox id="automatic-dns" label="Automatically configure DNS" fullWidth bind:checked={form.automaticDns} />
                 <p class="px-2.5 pb-2 text-[11px] text-neutral-500 dark:text-fg-dim">
                     Create DNS records automatically when a new domain has one unambiguous matching credential.
                 </p>
             </div>
-            <div class="rounded-lg border border-neutral-200 p-1 dark:border-white/[0.08]">
-                <Checkbox id="proxied-dns" label="Proxy DNS records through Cloudflare" fullWidth bind:checked={form.proxiedDns} />
-                <p class="px-2.5 pb-2 text-[11px] text-neutral-500 dark:text-fg-dim">
-                    Create new DNS records with the Cloudflare proxy on (orange cloud), so the server IP is not public. Existing records keep their proxy status.
-                </p>
-            </div>
+            {#if form.provider === 'cloudflare'}
+                <div class="rounded-lg border border-neutral-200 p-1 dark:border-white/[0.08]">
+                    <Checkbox id="proxied-dns" label="Proxy DNS records through Cloudflare" fullWidth bind:checked={form.proxiedDns} />
+                    <p class="px-2.5 pb-2 text-[11px] text-neutral-500 dark:text-fg-dim">
+                        Create new DNS records with the Cloudflare proxy on (orange cloud), so the server IP is not public. Existing records keep their proxy status.
+                    </p>
+                </div>
+            {/if}
         {:else}
             <div class="rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-[11px] leading-5 text-neutral-600 dark:border-white/[0.08] dark:bg-white/[0.025] dark:text-fg-dim">
                 <div class="font-medium text-black dark:text-fg">Capability: Secrets (read-only)</div>
@@ -178,6 +191,8 @@
                     <ExternalLink />
                 </a>
             </div>
+        {:else if isDnsProvider(form.provider)}
+            <DnsProviderTokenHelp provider={form.provider} button />
         {:else if form.provider === 'doppler'}
             <div class="rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-[11px] leading-5 text-neutral-600 dark:border-white/[0.08] dark:bg-white/[0.025] dark:text-fg-dim">
                 <div class="font-medium text-black dark:text-fg">Recommended Doppler token</div>

@@ -34,7 +34,7 @@
     import TableDropdown from '@/components/ui/table/Dropdown.svelte';
     import { toast } from '@/lib/toast';
 
-    let { container, timezone = null, maxLines = 50000, urls, params = {}, timestamps = true, fill = false }: {
+    let { container, timezone = null, maxLines = 50000, urls, params = {}, timestamps = true, fill = false, canExportRawLogs = false, streamable = true }: {
         container: string;
         timezone?: string | null;
         maxLines?: number;
@@ -46,6 +46,10 @@
         timestamps?: boolean;
         /** GetLogs::$fill: the viewer fills the height of the page (the runtime logs page of a resource). */
         fill?: boolean;
+        /** GetLogs::canExportRawLogs(): team admins can turn off "Hide secrets" in the Export menu. */
+        canExportRawLogs?: boolean;
+        /** False for the Sentinel archive of a removed container (GetLogs::$archiveFile): no stream button. */
+        streamable?: boolean;
     } = $props();
 
     const ESTIMATED_ROW_HEIGHT = 30;
@@ -77,6 +81,7 @@
     const findShortcutLabel = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘F' : 'Ctrl+F';
     let numberOfLines = $state<number | null>(100);
     let streamLogs = $state(false);
+    let hideSecrets = $state(true);
     // svelte-ignore state_referenced_locally
     let showTimeStamps = $state(timestamps);
     let allLines = $state(false);
@@ -473,7 +478,7 @@
     }
 
     async function exportLogs(url: string): Promise<string | null> {
-        const body = await requestJson<{ logs: string }>(url, { method: 'POST', data: { ...params, lines: numberOfLines, timestamps: showTimeStamps } });
+        const body = await requestJson<{ logs: string }>(url, { method: 'POST', data: { ...params, lines: numberOfLines, timestamps: showTimeStamps, hide_secrets: hideSecrets } });
         return body ? body.logs : null;
     }
 
@@ -651,6 +656,7 @@
                 <div class="runtime-log-toolbar logs-viewer-toolbar">
                     <div class="logs-viewer-toolbar-controls">
                         <div class="logs-viewer-actions">
+                            {#if streamable}
                             <button onclick={() => (streamLogs = !streamLogs)} title={streamLogs ? 'Stop Streaming' : 'Stream Logs'}
                                 class={['runtime-log-icon-button', streamLogs && 'runtime-log-icon-button-active']}>
                                 {#if streamLogs}
@@ -663,6 +669,7 @@
                                     </svg>
                                 {/if}
                             </button>
+                            {/if}
                             <button onclick={() => refresh()} title="Refresh Logs" disabled={streamLogs} class="runtime-log-icon-button">
                                 <Reicon name="refresh" class="size-3.5" />
                             </button>
@@ -779,7 +786,18 @@
                                     {/snippet}
                                     {#snippet children(close)}
                                         <div>
-                                            <p class="px-2 py-1.5 text-xs text-neutral-500 dark:text-fg-dim">Copied and downloaded logs hide secrets. The live view shows the raw output.</p>
+                                            {#if canExportRawLogs}
+                                                <button type="button" class="listbox-option" role="menuitemcheckbox" aria-checked={hideSecrets}
+                                                    onclick={() => (hideSecrets = !hideSecrets)}>
+                                                    <span class="flex-1 text-left">Hide secrets</span>
+                                                    {#if hideSecrets}<span>✓</span>{/if}
+                                                </button>
+                                            {/if}
+                                            {#if hideSecrets}
+                                                <p class="px-2 py-1.5 text-xs text-neutral-500 dark:text-fg-dim">Hides environment variable values, credentials, and email addresses. The live view shows the raw output.</p>
+                                            {:else}
+                                                <p class="px-2 py-1.5 text-xs text-neutral-500 dark:text-fg-dim">Exports the raw output, as the live view shows it.</p>
+                                            {/if}
                                             <button type="button" role="menuitem" class="listbox-option" onclick={() => copyLogs(close)}>
                                                 <span class="flex-1 text-left">Copy logs</span>
                                             </button>

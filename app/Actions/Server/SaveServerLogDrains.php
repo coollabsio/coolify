@@ -4,7 +4,6 @@ namespace App\Actions\Server;
 
 use App\Enums\LogDrainType;
 use App\Models\Server;
-use App\Services\LogDrain\LegacyLogDrainFields;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Lorisleiva\Actions\Concerns\AsAction;
@@ -13,40 +12,11 @@ use Lorisleiva\Actions\Concerns\AsAction;
  * Saves the log drain of a server: the active type (`logdrain_type`) and the fields of every type
  * (`logdrain_config`). The Livewire page (Livewire\Server\LogDrains) and its Svelte version
  * (Web\Server\ServerLogDrainsController) use this action. The caller authorizes `update` and validates the config
- * with rules() first.
- *
- * The Svelte page still sends the flat fields of the page before the type and config model (LEGACY_FIELDS);
- * legacyValues() and fromLegacy() convert them.
+ * with validateConfig() first, or calls toggle().
  */
 class SaveServerLogDrains
 {
     use AsAction;
-
-    /** The flat field of the Svelte page => the legacy server setting (LegacyLogDrainFields). */
-    public const LEGACY_FIELDS = [
-        'isLogDrainNewRelicEnabled' => 'is_logdrain_newrelic_enabled',
-        'logDrainNewRelicLicenseKey' => 'logdrain_newrelic_license_key',
-        'logDrainNewRelicBaseUri' => 'logdrain_newrelic_base_uri',
-        'isLogDrainAxiomEnabled' => 'is_logdrain_axiom_enabled',
-        'logDrainAxiomDatasetName' => 'logdrain_axiom_dataset_name',
-        'logDrainAxiomApiKey' => 'logdrain_axiom_api_key',
-        'logDrainAxiomDomain' => 'logdrain_axiom_domain',
-        'isLogDrainCustomEnabled' => 'is_logdrain_custom_enabled',
-        'logDrainCustomConfig' => 'logdrain_custom_config',
-        'logDrainCustomConfigParser' => 'logdrain_custom_config_parser',
-        'isLogDrainCloudwatchEnabled' => 'is_logdrain_cloudwatch_enabled',
-        'logDrainCloudwatchRegion' => 'logdrain_cloudwatch_region',
-        'logDrainCloudwatchGroup' => 'logdrain_cloudwatch_group',
-        'logDrainCloudwatchStreamPrefix' => 'logdrain_cloudwatch_stream_prefix',
-    ];
-
-    /** Type => the enabled flag of the Svelte page. */
-    public const LEGACY_ENABLED = [
-        'newrelic' => 'isLogDrainNewRelicEnabled',
-        'axiom' => 'isLogDrainAxiomEnabled',
-        'custom' => 'isLogDrainCustomEnabled',
-        'cloudwatch' => 'isLogDrainCloudwatchEnabled',
-    ];
 
     /**
      * The form values: the fields of every type with their saved values. Secret fields are null for a user who
@@ -153,6 +123,61 @@ class SaveServerLogDrains
         StopLogDrain::run($server);
     }
 
+    /**
+     * Validates the config of every type (the form field `logDrainConfig`). With $requiredType, the fields that the
+     * type needs before it is enabled are required.
+     *
+     * @param  array<string, array<string, mixed>>  $config
+     *
+     * @throws ValidationException
+     */
+    public static function validateConfig(array $config, ?LogDrainType $requiredType = null): void
+    {
+        $rules = self::rules(LogDrainType::cases(), requireFields: false);
+        if ($requiredType !== null) {
+            $rules = [...$rules, ...self::rules([$requiredType], requireFields: true)];
+        }
+        Validator::make(['logDrainConfig' => $config], $rules, [], self::attributes(LogDrainType::cases()))->validate();
+    }
+
+    /**
+     * The "Enable" and "Disable" buttons of the page: disables the type when it is the active one, otherwise enables
+     * it with the config (it replaces the active one). The fields of every type are saved, so the fields of the other
+     * types must be valid too. The caller authorizes `update`.
+     *
+     * @param  array<string, array<string, mixed>>  $config
+     * @return string the success message
+     *
+     * @throws ValidationException before anything is saved
+     * @throws \Throwable after the saved type is restored, so the page never claims a state that StartLogDrain or
+     *                    StopLogDrain failed to apply
+     */
+    public static function toggle(Server $server, ?LogDrainType $type, array $config): string
+    {
+        $previousType = $server->settings->logdrain_type;
+        try {
+            if (! $type) {
+                throw new \InvalidArgumentException('Unknown log drain type.');
+            }
+            if ($previousType === $type) {
+                self::disable($server, $type);
+
+                return 'Log drain service stopped.';
+            }
+            self::validateConfig($config, $type);
+            self::enable($server, $type, $config);
+
+            return 'Log drain service started.';
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            $server->settings->logdrain_type = $previousType;
+            $server->settings->save();
+
+            throw $e;
+        }
+    }
+
     public static function audit(Server $server, string $action, ?LogDrainType $type = null): void
     {
         auditLog("ui.server.log_drain.{$action}", [
@@ -161,88 +186,5 @@ class SaveServerLogDrains
             'server_name' => $server->name,
             'provider' => $type?->value,
         ]);
-    }
-
-    /**
-     * The flat fields of the Svelte page with the saved values (config() for the fields, the enabled flags from
-     * `logdrain_type`).
-     *
-     * @return array<string, mixed>
-     */
-    public static function legacyValues(Server $server, bool $canUpdate): array
-    {
-        $config = self::config($server, $canUpdate);
-        $activeType = $server->settings->logdrain_type;
-        $values = [];
-        foreach (self::LEGACY_FIELDS as $field => $legacy) {
-            if (isset(LegacyLogDrainFields::FLAGS[$legacy])) {
-                $values[$field] = LegacyLogDrainFields::FLAGS[$legacy] === $activeType;
-
-                continue;
-            }
-            [$type, $key] = LegacyLogDrainFields::FIELDS[$legacy];
-            $values[$field] = $config[$type->value][$key] ?? null;
-        }
-
-        return $values;
-    }
-
-    /**
-     * The enabled type and the config of the flat fields of the Svelte page.
-     *
-     * @param  array<string, mixed>  $form
-     * @return array{type: LogDrainType|null, config: array<string, array<string, mixed>>}
-     *
-     * @throws ValidationException when more than one type is enabled
-     */
-    public static function fromLegacy(array $form): array
-    {
-        $enabled = array_keys(array_filter(self::LEGACY_ENABLED, fn (string $field): bool => (bool) ($form[$field] ?? false)));
-        if (count($enabled) > 1) {
-            throw ValidationException::withMessages([
-                'logDrain' => 'Only one log drain can be enabled at a time. Disable the current log drain first.',
-            ]);
-        }
-
-        $config = [];
-        foreach (self::LEGACY_FIELDS as $field => $legacy) {
-            if (isset(LegacyLogDrainFields::FIELDS[$legacy])) {
-                [$type, $key] = LegacyLogDrainFields::FIELDS[$legacy];
-                $config[$type->value][$key] = $form[$field] ?? null;
-            }
-        }
-
-        return ['type' => LogDrainType::tryFrom($enabled[0] ?? ''), 'config' => $config];
-    }
-
-    /**
-     * Validates a config for the Svelte page. The messages use the flat field names of the page.
-     *
-     * @param  array<string, array<string, mixed>>  $config
-     *
-     * @throws ValidationException
-     */
-    public static function validateLegacy(array $config, ?LogDrainType $requiredType = null): void
-    {
-        $rules = self::rules(LogDrainType::cases(), requireFields: false, prefix: 'config');
-        if ($requiredType !== null) {
-            $rules = [...$rules, ...self::rules([$requiredType], requireFields: true, prefix: 'config')];
-        }
-        $validator = Validator::make(['config' => $config], $rules, [], self::attributes(LogDrainType::cases(), 'config'));
-        if ($validator->fails()) {
-            $fieldNames = [];
-            foreach (self::LEGACY_FIELDS as $field => $legacy) {
-                if (isset(LegacyLogDrainFields::FIELDS[$legacy])) {
-                    [$type, $key] = LegacyLogDrainFields::FIELDS[$legacy];
-                    $fieldNames["config.{$type->value}.{$key}"] = $field;
-                }
-            }
-            $messages = [];
-            foreach ($validator->errors()->messages() as $key => $keyMessages) {
-                $messages[$fieldNames[$key] ?? $key] = $keyMessages;
-            }
-
-            throw ValidationException::withMessages($messages);
-        }
     }
 }

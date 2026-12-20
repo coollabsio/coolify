@@ -67,6 +67,7 @@ final class VolumeBackupRows
             'uuid' => $backup->uuid,
             'kind' => 'database',
             'name' => $backup->database->human_name ?: $backup->database->name,
+            'removedFromCompose' => (bool) $backup->database->is_removed_from_compose,
             'type' => 'Database',
             'frequency' => $backup->frequency,
             'enabled' => (bool) $backup->enabled,
@@ -230,6 +231,11 @@ final class VolumeBackupRows
      */
     private static function latestStatus(?string $status, bool $enabled, $finishedAt): array
     {
+        // A disabled schedule shows "Disabled" unless a run is in progress (not the result of its last run).
+        if (! $enabled && $status !== 'running') {
+            $status = null;
+        }
+
         return [
             'status' => match ($status) {
                 'running' => 'in progress',

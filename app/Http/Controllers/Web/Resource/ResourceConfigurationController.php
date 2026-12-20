@@ -124,9 +124,11 @@ class ResourceConfigurationController extends Controller
             }
         }
 
+        // Configuration::mount(): an archive site has no environment variables, storages, backups, tasks, or webhooks.
+        $routeName = (string) $request->route()?->getName();
         if ($resolved->resource instanceof Application
-            && $resolved->resource->build_pack === 'dockercompose'
-            && $request->route()?->getName() === 'project.application.healthcheck') {
+            && (! $resolved->resource->hasConfigurationPage($routeName)
+                || ($resolved->resource->build_pack === 'dockercompose' && $routeName === 'project.application.healthcheck'))) {
             return redirect()->route('project.application.configuration', $resolved->routeParameters());
         }
 

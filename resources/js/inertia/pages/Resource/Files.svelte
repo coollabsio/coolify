@@ -6,7 +6,7 @@
     import ResourceLayout from '@/components/resource/ResourceLayout.svelte';
     import { sectionRequest } from '@/components/resource/section';
     import type { ResourceLayoutData } from '@/components/resource/types';
-    import BetaBadge from '@/components/ui/BetaBadge.svelte';
+    import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import Input from '@/components/ui/Input.svelte';
@@ -272,7 +272,6 @@
     <div class="min-w-0">
         <SettingsSection title="Files" helper="Browse and manage files inside the running container." flush>
             {#snippet badges()}
-                <BetaBadge />
                 {#if view.containerRunning && filesLoaded && view.containers.length > 1}
                     <div class="-my-0.5 w-full sm:w-72">
                         {#key view.container}
@@ -284,6 +283,7 @@
             {/snippet}
 
             {#snippet actions()}
+                <ExperimentalBadge />
                 {#if view.containerRunning && filesLoaded && !view.shellUnavailable}
                     <input type="file" class="hidden" bind:this={uploadInput} onchange={onUploadChange} />
                     <Button title="Upload a file to this folder" onclick={() => uploadInput?.click()}>Upload</Button>

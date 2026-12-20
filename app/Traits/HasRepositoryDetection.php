@@ -3,26 +3,20 @@
 namespace App\Traits;
 
 use App\Actions\Project\NewResource\PersistNewApplication;
+use App\Actions\Project\NewResource\RepositoryConfigFile;
 use App\Actions\Project\NewResource\ScanRepository;
 use App\Data\RepositoryDetectionResult;
-use App\Jobs\PlanEnvironmentConfigJob;
 use App\Models\Application;
 use App\Models\Environment;
-use App\Models\EnvironmentConfigLink;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
 use App\Models\GitlabApp;
 use App\Models\PrivateKey;
 use App\Models\Project;
-use App\Policies\ResourceCreatePolicy;
-use App\Services\ProjectConfig\ConfigLinkPreview;
-use App\Services\ProjectConfig\ConfigLinks;
-use App\Services\ProjectConfig\ConfigTemplate;
 use App\Support\ValidationPatterns;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 
 /**
@@ -169,11 +163,8 @@ trait HasRepositoryDetection
      */
     public function canCreateFromConfigFile(): bool
     {
-        if ($this->configSource !== 'template') {
-            return $this->canLinkConfigFile();
-        }
         try {
-            return app(ResourceCreatePolicy::class)->createAny(auth()->user(), $this->detectionEnvironment());
+            return RepositoryConfigFile::canCreate(auth()->user(), $this->detectionEnvironment(), $this->configSource);
         } catch (\Throwable) {
             return false;
         }
@@ -182,7 +173,7 @@ trait HasRepositoryDetection
     public function canLinkConfigFile(): bool
     {
         try {
-            return auth()->user()->isAdminOfTeam((int) $this->detectionEnvironment()->project->team_id);
+            return RepositoryConfigFile::canLink(auth()->user(), $this->detectionEnvironment());
         } catch (\Throwable) {
             return false;
         }
@@ -200,21 +191,11 @@ trait HasRepositoryDetection
             $data = $this->configLinkData();
             $cacheKey = $this->configSource.':'.hash('sha256', json_encode($data));
             if (! $fromScan || ! isset($this->configPlans[$cacheKey])) {
-                $link = $this->unsavedConfigLink($data);
-                $result = $this->configSource === 'template'
-                    ? app(ConfigTemplate::class)->plan($link, auth()->user())
-                    : app(ConfigLinkPreview::class)->plan($link, auth()->user());
-                $this->configPlans[$cacheKey] = [
-                    'plan' => $result['plan'] === null ? null
-                        : $result['plan'] + ['link' => ['repository' => $data['repository'], 'branch' => $data['branch'], 'file_path' => $data['file_path']]],
-                    'error' => $result['error'],
-                ];
+                $this->configPlans[$cacheKey] = RepositoryConfigFile::plan(auth()->user(), $this->detectionEnvironment(), data_get($this->query, 'destination'), $data, $this->configSource);
             }
             ['plan' => $this->configPlan, 'error' => $this->configPlanError] = $this->configPlans[$cacheKey];
         } catch (\Throwable $e) {
-            $this->configPlanError = $e instanceof \RuntimeException || $e instanceof AuthorizationException || $e instanceof ValidationException
-                ? $e->getMessage()
-                : 'Coolify could not read coolify.json.';
+            $this->configPlanError = RepositoryConfigFile::planErrorMessage($e);
         }
     }
 
@@ -225,34 +206,12 @@ trait HasRepositoryDetection
     {
         try {
             $environment = $this->detectionEnvironment();
-            $created = app(ConfigTemplate::class)->create($this->unsavedConfigLink($this->configLinkData()), auth()->user(), $this->configPlan['commit'] ?? null);
-
-            $parameters = ['project_uuid' => $environment->project->uuid, 'environment_uuid' => $environment->uuid];
-            if (count($created) === 1 && $created[0] instanceof Application) {
-                $this->redirectRoute('project.application.configuration', $parameters + ['application_uuid' => $created[0]->uuid]);
-
-                return;
-            }
-            $this->redirectRoute('project.resource.index', $parameters);
+            $created = RepositoryConfigFile::createFromTemplate(auth()->user(), $environment, data_get($this->query, 'destination'), $this->configLinkData(), $this->configPlan['commit'] ?? null);
+            [$route, $parameters] = RepositoryConfigFile::createdRoute($environment, $created);
+            $this->redirectRoute($route, $parameters);
         } catch (\Throwable $e) {
             handleError($e, $this);
         }
-    }
-
-    /**
-     * A link that is not saved, to read and plan the file of the form.
-     *
-     * @param  array{repository: string, branch: string, file_path: string, source_type: string, source_uuid: ?string}  $data
-     */
-    private function unsavedConfigLink(array $data): EnvironmentConfigLink
-    {
-        $destination = find_resource_destination_for_current_team(data_get($this->query, 'destination'))
-            ?? throw new \RuntimeException('Destination not found.');
-
-        return app(ConfigLinks::class)->unsavedGitLink(auth()->user(), $this->detectionEnvironment(), $data + [
-            'server_uuid' => $destination->server->uuid,
-            'destination_uuid' => $destination->uuid,
-        ]);
     }
 
     /**
@@ -262,19 +221,7 @@ trait HasRepositoryDetection
     {
         try {
             $environment = $this->detectionEnvironment();
-            $teamId = (int) $environment->project->team_id;
-            abort_unless(auth()->user()->isAdminOfTeam($teamId), 403, 'Only a team admin can link coolify.json.');
-            $destination = find_resource_destination_for_current_team(data_get($this->query, 'destination'))
-                ?? throw new \RuntimeException('Destination not found.');
-
-            $link = app(ConfigLinks::class)->create(auth()->user(), $teamId, $this->configLinkData() + [
-                'project' => $environment->project->name,
-                'environment' => $environment->name,
-                'mode' => EnvironmentConfigLink::MODE_GIT,
-                'server_uuid' => $destination->server->uuid,
-                'destination_uuid' => $destination->uuid,
-            ]);
-            PlanEnvironmentConfigJob::dispatch($link, 'link');
+            RepositoryConfigFile::link(auth()->user(), $environment, data_get($this->query, 'destination'), $this->configLinkData());
 
             $this->redirectRoute('project.environment.configuration', [
                 'project_uuid' => $environment->project->uuid,
@@ -292,24 +239,7 @@ trait HasRepositoryDetection
      */
     private function configLinkData(): array
     {
-        $application = $this->applicationForDetection();
-        $source = $application->getRelation('source');
-        [$type, $uuid] = match (true) {
-            $application->private_key_id !== null => ['deploy_key', PrivateKey::query()->find($application->private_key_id)?->uuid],
-            $source instanceof GitlabApp => ['gitlab_app', $source->uuid],
-            $source instanceof GiteaApp => ['gitea_app', $source->uuid],
-            $source instanceof GithubApp && (int) $source->id !== 0 => ['github_app', $source->uuid],
-            default => ['public', null],
-        };
-        $directory = trim((string) ($this->base_directory ?? '/'), '/');
-
-        return [
-            'repository' => (string) $application->git_repository,
-            'branch' => (string) $application->git_branch,
-            'file_path' => ltrim(($directory === '' ? '' : $directory.'/').($this->detectedConfigFile ?? 'coolify.json'), '/'),
-            'source_type' => $type,
-            'source_uuid' => $uuid,
-        ];
+        return RepositoryConfigFile::linkData($this->applicationForDetection(), $this->base_directory ?? '/', $this->detectedConfigFile);
     }
 
     private function detectionEnvironment(): Environment

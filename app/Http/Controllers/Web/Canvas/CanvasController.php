@@ -13,6 +13,7 @@ use App\Models\Project;
 use App\Models\Server;
 use App\Models\Tag;
 use App\Models\Team;
+use App\Services\Dashboard\DashboardTabs;
 use App\Services\SharedVariableCanvas;
 use App\Support\CanvasBreadcrumbs;
 use App\Support\RemembersCanvasView;
@@ -90,6 +91,7 @@ class CanvasController extends Controller
 
         return Inertia::render('Canvas/Dashboard', [
             'title' => 'Dashboard > Canvas | Coolify',
+            'dashboardTabs' => DashboardTabs::for($request->user(), currentTeam()),
             // poll: deployments start without a broadcast event, so the canvas reloads while it is open.
             'canvas' => $this->dataset($request, currentTeam()->id, ['endpoint' => '/dashboard/canvas', 'poll' => '5']),
             // Absolute like the Blade link: the relative URL of the dashboard would be "/?view=list".

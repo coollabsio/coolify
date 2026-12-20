@@ -2,10 +2,11 @@
 
 namespace App\Livewire\Notifications;
 
+use App\Actions\Notifications\SaveNotificationSettings;
+use App\Actions\Notifications\SendTestNotification;
 use App\Livewire\Notifications\Concerns\TogglesNotificationEvents;
 use App\Models\NtfyNotificationSettings;
 use App\Models\Team;
-use App\Notifications\Test;
 use App\Rules\SafeWebhookUrl;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;
@@ -128,19 +129,10 @@ class Ntfy extends Component
             $this->settings->ntfy_url = $this->ntfyUrl;
             $this->settings->ntfy_topic = $this->ntfyTopic;
             $this->settings->ntfy_auth_method = $this->ntfyAuthMethod;
-            if ($this->ntfyAuthMethod === 'token') {
-                $this->settings->ntfy_token = $this->ntfyToken;
-                $this->settings->ntfy_username = null;
-                $this->settings->ntfy_password = null;
-            } elseif ($this->ntfyAuthMethod === 'basic') {
-                $this->settings->ntfy_token = null;
-                $this->settings->ntfy_username = $this->ntfyUsername;
-                $this->settings->ntfy_password = $this->ntfyPassword;
-            } else {
-                $this->settings->ntfy_token = null;
-                $this->settings->ntfy_username = null;
-                $this->settings->ntfy_password = null;
-            }
+            $this->settings->ntfy_token = $this->ntfyToken;
+            $this->settings->ntfy_username = $this->ntfyUsername;
+            $this->settings->ntfy_password = $this->ntfyPassword;
+            $this->settings->clearUnusedCredentials();
 
             $this->settings->ntfy_priority_success_events = $this->ntfyPrioritySuccessEvents;
             $this->settings->ntfy_priority_info_events = $this->ntfyPriorityInfoEvents;
@@ -165,9 +157,7 @@ class Ntfy extends Component
             $this->settings->traefik_outdated_ntfy_notifications = $this->traefikOutdatedNtfyNotifications;
             $this->settings->image_vulnerabilities_ntfy_notifications = $this->imageVulnerabilitiesNtfyNotifications;
 
-            $changedFields = array_keys($this->settings->getDirty());
-            $this->settings->save();
-            $this->auditNotificationSettings($changedFields);
+            SaveNotificationSettings::run($this->settings, $this->team, 'ntfy');
             refreshSession();
         } else {
             $this->ntfyEnabled = $this->settings->ntfy_enabled;
@@ -296,8 +286,8 @@ class Ntfy extends Component
     {
         try {
             $this->authorize('sendTest', $this->settings);
-            $this->team->notify(new Test(channel: 'ntfy'));
-            $this->dispatch('success', 'Test notification sent.');
+            $result = SendTestNotification::run($this->team, $this->settings, 'ntfy');
+            $this->dispatch($result['event'], ...$result['messages']);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
@@ -306,12 +296,5 @@ class Ntfy extends Component
     public function render()
     {
         return view('livewire.notifications.ntfy');
-    }
-
-    private function auditNotificationSettings(array $changedFields): void
-    {
-        if ($changedFields !== []) {
-            auditLog('ui.notifications.ntfy.updated', ['team_id' => $this->team->id, 'changed_fields' => $changedFields]);
-        }
     }
 }

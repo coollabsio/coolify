@@ -54,7 +54,7 @@
         post(urls.use, { privateKeyId }, () => (usingKeyId = null));
     }
 
-    function generate(type: 'ed25519' | 'rsa'): void {
+    function generate(type: 'ed25519' | 'rsa' | 'mldsa44-ed25519'): void {
         menuOpen = false;
         if (create) {
             post(create.generateUrl, { type }, () => {});
@@ -131,7 +131,7 @@
                             </Button>
                             {#if menuOpen}
                                 <div role="menu" in:menuTransition={{ duration: 150 }} out:menuTransition={{ duration: 75 }}
-                                    class="listbox-panel left-auto! right-0! z-[90]! w-52! min-w-52!">
+                                    class="listbox-panel left-auto! right-0! z-[90]! w-64! min-w-64!">
                                     <button type="button" class="listbox-option justify-start! gap-2.5!" onclick={() => generate('ed25519')} role="menuitem">
                                         <Reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
                                         Generate ED25519
@@ -139,6 +139,11 @@
                                     <button type="button" class="listbox-option justify-start! gap-2.5!" onclick={() => generate('rsa')} role="menuitem">
                                         <Reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
                                         Generate RSA
+                                    </button>
+                                    <button type="button" class="listbox-option justify-start! gap-2.5!" onclick={() => generate('mldsa44-ed25519')} role="menuitem">
+                                        <Reicon name="keys" class="size-3.5 shrink-0 opacity-70" />
+                                        Generate ML-DSA
+                                        <span class="ml-auto text-xs text-neutral-500 dark:text-fg-dim">post quantum</span>
                                     </button>
                                     <button type="button" class="listbox-option justify-start! gap-2.5! w-full" role="menuitem"
                                         onclick={() => { menuOpen = false; manualOpen = true; }}>

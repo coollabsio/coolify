@@ -91,9 +91,10 @@ class EnvironmentVariablesSection extends Controller implements ResourceSection,
 
         $rows = [];
         $resourceType = $resource->type();
+        $composeServiceNames = composeServiceNamesForEnvironmentScope($resource);
         foreach ($table->pageRows() as $row) {
             $rows[] = $row['kind'] === 'managed'
-                ? ['kind' => 'managed', 'scope' => $row['scope'], 'env' => self::managedRow($row['variable'], $row['composeInfo'], $resourceType, $type, $parameters, $canManage)]
+                ? ['kind' => 'managed', 'scope' => $row['scope'], 'env' => self::managedRow($row['variable'], $row['composeInfo'], $row['sameAsProduction'], $composeServiceNames, $resourceType, $type, $parameters, $canManage)]
                 : ['kind' => 'hardcoded', 'scope' => $row['scope'], 'env' => self::hardcodedRow($row['variable'], $row['scope'], $row['index'], $type, $parameters)];
         }
 
@@ -106,6 +107,7 @@ class EnvironmentVariablesSection extends Controller implements ResourceSection,
             'isApplication' => $isApplication,
             'isDockerCompose' => data_get($resource, 'build_pack') === 'dockercompose',
             'showPreview' => $table->showPreview(),
+            'canLeavePreviewValueEmpty' => self::canLeavePreviewValueEmpty($resource, $table->showPreview()),
             'settings' => [
                 'isEnvSortingEnabled' => $table->isEnvSortingEnabled(),
                 'useBuildSecrets' => (bool) data_get($resource, 'settings.use_build_secrets', false),
@@ -140,21 +142,38 @@ class EnvironmentVariablesSection extends Controller implements ResourceSection,
                 'settings' => route("project.{$type}.environment-variables.settings", $parameters, absolute: false),
                 'add' => route("project.{$type}.environment-variables.add", $parameters, absolute: false),
                 'bulk' => route("project.{$type}.environment-variables.bulk", $parameters, absolute: false),
+                'availability' => route("project.{$type}.environment-variables.availability", $parameters, absolute: false),
             ],
         ];
     }
 
     /**
+     * Add::mount(): the application copies production values to new preview variables, so one new variable can opt
+     * out (the "Preview value" field).
+     */
+    public static function canLeavePreviewValueEmpty(Model $resource, bool $showPreview): bool
+    {
+        return $showPreview
+            && $resource instanceof Application
+            && $resource->settings?->use_production_values_in_previews !== false;
+    }
+
+    /**
      * The row of Livewire Show: no value, the flags, and the abilities.
      *
+     * @param  list<string>  $composeServiceNames  Show::composeServiceNames(): the Compose services of the resource.
      * @param  array<string, string>  $parameters
      * @return array<string, mixed>
      */
-    private static function managedRow(EnvironmentVariable $variable, ?array $composeInfo, string $resourceType, string $type, array $parameters, bool $canManage): array
+    private static function managedRow(EnvironmentVariable $variable, ?array $composeInfo, bool $sameAsProduction, array $composeServiceNames, string $resourceType, string $type, array $parameters, bool $canManage): array
     {
         $urlParameters = [...$parameters, 'environment_variable' => $variable->id];
         $url = fn (string $action): string => route("project.{$type}.environment-variables.{$action}", $urlParameters, absolute: false);
         $isRequired = (bool) ($variable->is_required ?? false);
+        $isMagic = str($variable->key)->startsWith(['SERVICE_FQDN', 'SERVICE_URL', 'SERVICE_NAME']);
+        // Show::syncConfigForm(): decrypts only file-required values, and only to know if one is set.
+        $configForm = $variable->config_meta['form'] ?? null;
+        $savedContainers = $variable->compose_services ?? [];
 
         return [
             'id' => $variable->id,
@@ -169,13 +188,23 @@ class EnvironmentVariablesSection extends Controller implements ResourceSection,
             // Show::requiredValueIsMissing(): the row omits the value, so read it again for required variables only.
             'isReallyRequired' => $isRequired && ($variable->fresh()?->is_really_required ?? true),
             'isLocked' => (bool) $variable->is_shown_once,
-            'isMagic' => str($variable->key)->startsWith(['SERVICE_FQDN', 'SERVICE_URL', 'SERVICE_NAME']),
+            'isMagic' => $isMagic,
             'isRedisCredential' => $resourceType === 'standalone-redis' && in_array($variable->key, ['REDIS_PASSWORD', 'REDIS_USERNAME'], true),
             'isValueHidden' => Gate::denies('viewSensitive', $variable),
             'canUpdate' => Gate::allows('update', $variable),
             'canDelete' => Gate::allows('delete', $variable),
             'canManageEnvironment' => $canManage,
             'composeInfo' => $composeInfo,
+            'sameAsProduction' => $sameAsProduction,
+            'configForm' => $configForm,
+            'configValueMissing' => $configForm === 'required'
+                && blank(EnvironmentVariable::query()->whereKey($variable->getKey())->first(['id', 'value'])?->value),
+            // Show: the container picker of a variable of a Docker Compose resource.
+            'containers' => $isMagic || $composeServiceNames === [] ? null : [
+                'names' => $composeServiceNames,
+                'saved' => $savedContainers,
+                'stale' => array_values(array_diff($savedContainers, $composeServiceNames)),
+            ],
             'connectLink' => null,
             'urls' => [
                 'values' => $url('values'),

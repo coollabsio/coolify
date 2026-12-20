@@ -9,11 +9,12 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
 
-    let { serverLayout, enabled, status, canReadLogs, container, timezone, maxLines, urls }: {
+    let { serverLayout, enabled, status, canReadLogs, canExportRawLogs, container, timezone, maxLines, urls }: {
         serverLayout: ServerLayoutData;
         enabled: boolean;
         status: { label: string; type: StatusBadgeType } | null;
         canReadLogs: boolean;
+        canExportRawLogs: boolean;
         container: string;
         timezone: string | null;
         maxLines: number;
@@ -39,7 +40,7 @@
                             </Callout>
                         </div>
                     {:else}
-                        <LogViewer {container} {timezone} {maxLines} {urls} />
+                        <LogViewer {container} {timezone} {maxLines} {urls} {canExportRawLogs} />
                     {/if}
                 </div>
             {:else}

@@ -10,7 +10,7 @@
         selectedScopes: string[];
     };
 
-    export type ApiTokenCanUse = { root: boolean; write: boolean; deploy: boolean; sensitive: boolean; delete: boolean; teamScope: boolean };
+    export type ApiTokenCanUse = { root: boolean; write: boolean; deploy: boolean; terminal: boolean; sensitive: boolean; delete: boolean; teamScope: boolean };
 
     export type ScopeOption = ListboxOption & { parents?: string[] };
 </script>
@@ -29,9 +29,10 @@
 
     let { values = $bindable(), idPrefix, expiryOptions, scopeOptions, scopeLabels, canUse }: {
         values: ApiTokenFormValues;
-        /** 'form' or 'editForm', like the Livewire property (the ids of the fields). */
+        /** 'form', 'editForm', or 'publisherForm', like the Livewire property (the ids of the fields). */
         idPrefix: string;
-        expiryOptions: ListboxOption[];
+        /** null hides the expiry field (a trusted publisher). */
+        expiryOptions: ListboxOption[] | null;
         scopeOptions: ScopeOption[];
         scopeLabels: Record<string, string>;
         canUse: ApiTokenCanUse;
@@ -47,6 +48,7 @@
         { value: 'write', id: 'permission-write', label: 'Write', helper: 'Create and update resources.', disabled: isRoot || !canUse.write },
         { value: 'delete', id: 'permission-delete', label: 'Delete', helper: 'Delete resources and their settings (every DELETE request).', disabled: isRoot || !canUse.delete },
         { value: 'deploy', id: 'permission-deploy', label: 'Deploy', helper: 'Deploy, start, stop, and restart resources. With Write, also apply changes that run on servers immediately, such as scheduled tasks, proxy configuration, and imports.', disabled: isRoot || !canUse.deploy },
+        { value: 'terminal', id: 'permission-terminal', label: 'Terminal', helper: 'Run one-shot commands on servers and in application containers. Cannot be combined with other permissions, and always expires after at most 90 days.', disabled: isRoot || !canUse.terminal },
         { value: 'read', id: 'permission-read', label: 'Read', helper: 'Read non-sensitive resource data.', disabled: isRoot },
         { value: 'read:sensitive', id: 'permission-read-sensitive', label: 'Read sensitive data', helper: 'Include secrets, logs, passwords, and Compose content.', disabled: isRoot || !canUse.sensitive },
     ]);
@@ -59,6 +61,7 @@
             write: [canUse.write, 'write', ['write', 'write:sensitive']],
             'write:sensitive': [canUse.write, 'write', ['write', 'write:sensitive']],
             deploy: [canUse.deploy, 'deploy', ['deploy']],
+            terminal: [canUse.terminal, 'terminal', ['terminal']],
             'read:sensitive': [canUse.sensitive, 'read:sensitive', ['read:sensitive']],
             delete: [canUse.delete, 'delete', ['delete']],
         };
@@ -70,6 +73,10 @@
         }
         if (permission === 'root' && next.includes('root')) {
             next = ['root'];
+        } else if (permission === 'terminal' && next.includes('terminal')) {
+            next = ['terminal'];
+        } else if (next.includes('terminal') && next.includes(permission)) {
+            next = [permission];
         } else if (permission === 'read:sensitive' && checked && !next.includes('read')) {
             next.push('read');
         } else if (next.length === 0) {
@@ -128,8 +135,9 @@
 <div class="grid gap-4 lg:grid-cols-2">
     <Input required id="{idPrefix}.description" label="Description" placeholder="CI deployment token"
         bind:value={values.description} />
-    <Listbox id="{idPrefix}.expiresInDays" label="Expires in" options={expiryOptions} bind:value={values.expiresInDays}
-        />
+    {#if expiryOptions !== null}
+        <Listbox id="{idPrefix}.expiresInDays" label="Expires in" options={expiryOptions} bind:value={values.expiresInDays} />
+    {/if}
 </div>
 
 <div class="mt-4 border-t border-neutral-200 pt-3 dark:border-white/[0.08]">
@@ -160,18 +168,18 @@
 <div class="mt-4 border-t border-neutral-200 pt-3 dark:border-white/[0.08]">
     <div class="mb-2 flex items-center gap-2">
         <h4 class="text-[12px] font-semibold text-black dark:text-fg">Access</h4>
-        <Helper helper="A limited token sees only the selected projects, environments, and resources, and cannot use team-level endpoints such as servers, keys, or notifications." />
+        <Helper helper="A limited token sees only the selected projects, environments, and resources. A selected server gives access to the server endpoints of that server (not to create, delete, or transfer it). A limited token cannot use other team-level endpoints such as keys or notifications." />
     </div>
     <div class="grid gap-4 lg:grid-cols-2">
         <Listbox id="{idPrefix}.scopeMode" label="Resources" bind:value={values.scopeMode} options={[
             { value: 'team', label: 'All resources in the team', disabled: !canUse.teamScope },
-            { value: 'selected', label: 'Selected projects, environments, or resources' },
+            { value: 'selected', label: 'Selected projects, environments, resources, or servers' },
         ]} />
         <div class="min-w-0">
             <Listbox id="{idPrefix}.selectedScopes" label="Selected" multiple searchable portal={false} countLabel="resource"
                 disabled={values.scopeMode !== 'selected'}
-                placeholder="Choose projects, environments, or resources"
-                emptyText="No projects or resources available."
+                placeholder="Choose projects, environments, resources, or servers"
+                emptyText="No projects, resources, or servers available."
                 options={coveredOptions} value={values.selectedScopes} onchange={scopesChanged} />
         </div>
     </div>

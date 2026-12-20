@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web\Resource\VolumeBackups;
 use App\Actions\VolumeBackup\ListServiceBackupExecutions;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Resource\ConfigurationResource;
+use App\Models\Application;
 use App\Models\ScheduledDatabaseBackupExecution;
 use App\Models\ScheduledVolumeBackupExecution;
 use App\Models\Service;
@@ -14,20 +15,20 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
 /**
- * The executions list of the Svelte service backups page (Livewire Project\Service\BackupExecutions): one page of the
- * runs of every database and storage schedule of the service, sorted on the server, and the download of a run. The
- * list polls index() (first page) and reloads it on BackupCreated, so the routes are not under
- * project/{project_uuid} (VolumeBackupController::readRoutes()). index() authorizes `view` on the service, download()
- * `update`, like the Livewire methods.
+ * The executions list of the Svelte service and application backups pages (Livewire Project\Service\BackupExecutions):
+ * one page of the runs of every database and storage schedule of the service or Docker Compose application, sorted on
+ * the server, and the download of a run. The list polls index() (first page) and reloads it on BackupCreated, so the
+ * routes are not under project/{project_uuid} (VolumeBackupController::readRoutes()). index() authorizes `view` on the
+ * resource, download() `manageBackups`, like the Livewire methods.
  */
 class ServiceBackupExecutions extends Controller
 {
     public function index(Request $request, string $type, string $uuid): JsonResponse
     {
-        $service = $this->service($request, $type, $uuid, 'view');
+        $resource = $this->resource($request, $type, $uuid, 'view');
 
         return response()->json(self::page(
-            $service,
+            $resource,
             $request->integer('page', 1),
             $request->integer('perPage', 10),
             (string) $request->query('sort', 'started_desc'),
@@ -40,9 +41,9 @@ class ServiceBackupExecutions extends Controller
      */
     public function download(Request $request, string $type, string $uuid): JsonResponse
     {
-        $service = $this->service($request, $type, $uuid, 'update');
+        $resource = $this->resource($request, $type, $uuid, 'manageBackups');
         $request->validate(['uuid' => ['required', 'string']]);
-        $row = ListServiceBackupExecutions::run($service, 'started_desc', $request->string('uuid')->toString())->first();
+        $row = ListServiceBackupExecutions::run($resource, 'started_desc', $request->string('uuid')->toString())->first();
         abort_unless($row, 404);
 
         if ($row->type === 'database') {
@@ -63,16 +64,16 @@ class ServiceBackupExecutions extends Controller
      *
      * @return array{total: int, page: int, lastPage: int, perPage: int, from: int, to: int, sort: string, s3Downloads: bool, executions: list<array<string, mixed>>}
      */
-    public static function page(Service $service, int $page, int $perPage, string $sort): array
+    public static function page(Service|Application $resource, int $page, int $perPage, string $sort): array
     {
         $perPage = max(1, min(100, $perPage));
         $sort = ListServiceBackupExecutions::validSort($sort) ? $sort : 'started_desc';
-        $paginator = ListServiceBackupExecutions::run($service, $sort)->paginate($perPage, page: max(1, $page));
+        $paginator = ListServiceBackupExecutions::run($resource, $sort)->paginate($perPage, page: max(1, $page));
         if ($paginator->currentPage() > $paginator->lastPage()) {
-            $paginator = ListServiceBackupExecutions::run($service, $sort)->paginate($perPage, page: $paginator->lastPage());
+            $paginator = ListServiceBackupExecutions::run($resource, $sort)->paginate($perPage, page: $paginator->lastPage());
         }
-        $rows = ListServiceBackupExecutions::format($service, collect($paginator->items()), Gate::allows('viewSensitive', $service));
-        $server = $service->server;
+        $rows = ListServiceBackupExecutions::format($resource, collect($paginator->items()), Gate::allows('viewSensitive', $resource));
+        $server = $resource->destination?->server;
 
         return [
             'total' => $paginator->total(),
@@ -119,12 +120,11 @@ class ServiceBackupExecutions extends Controller
         ];
     }
 
-    private function service(Request $request, string $type, string $uuid, string $ability): Service
+    private function resource(Request $request, string $type, string $uuid, string $ability): Service|Application
     {
-        abort_unless($type === 'service', 404);
-        $service = ConfigurationResource::fromUuid('service', $uuid, $request->user())->resource;
-        $this->authorize($ability, $service);
+        $resource = ConfigurationResource::fromUuid($type, $uuid, $request->user())->resource;
+        $this->authorize($ability, $resource);
 
-        return $service;
+        return $resource;
     }
 }

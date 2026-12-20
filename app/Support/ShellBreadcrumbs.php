@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use App\Models\GiteaApp;
+use App\Models\GithubApp;
 use App\Models\S3Storage;
 use App\Models\Server;
 use App\Models\StandaloneDocker;
@@ -92,18 +94,18 @@ final class ShellBreadcrumbs
                     'title' => 'Sources',
                     'label' => $current->name ?: 'Source',
                     'uuid' => $current->uuid,
-                    'items' => $sources->map(fn (\App\Models\GithubApp|\App\Models\GitlabApp|\App\Models\GiteaApp $source): array => [
+                    'items' => $sources->map(fn (\App\Models\GithubApp|\App\Models\GitlabApp|GiteaApp $source): array => [
                         'label' => $source->name ?: class_basename($source),
                         'uuid' => $source->uuid,
                         'href' => match (true) {
-                            $source instanceof \App\Models\GithubApp => route('source.github.show', ['github_app_uuid' => $source->uuid]),
-                            $source instanceof \App\Models\GiteaApp => route('source.gitea.show', ['gitea_app_uuid' => $source->uuid]),
+                            $source instanceof GithubApp => route('source.github.show', ['github_app_uuid' => $source->uuid]),
+                            $source instanceof GiteaApp => route('source.gitea.show', ['gitea_app_uuid' => $source->uuid]),
                             default => route('source.gitlab.show', ['gitlab_app_uuid' => $source->uuid]),
                         },
                         'active' => $source->getMorphClass() === $current->getMorphClass() && $source->uuid === $current->uuid,
                     ])->values()->all(),
                     'status' => [
-                        'ok' => $current instanceof \App\Models\GithubApp ? filled($current->installation_id) : filled($current->access_token),
+                        'ok' => $current instanceof GithubApp ? filled($current->installation_id) : filled($current->access_token),
                         'okText' => 'Connected',
                         'failText' => 'Setup incomplete',
                         'failTone' => 'warning',
@@ -128,7 +130,8 @@ final class ShellBreadcrumbs
         }
 
         [$label, $routeName] = match (true) {
-            $request->routeIs('dashboard') => ['Dashboard', 'dashboard'],
+            // The tabs of the dashboard (App\Services\Dashboard\CheckProviders).
+            $request->routeIs('dashboard', 'security', 'vulnerabilities', 'backups', 'usage') => ['Dashboard', 'dashboard'],
             $request->routeIs('project.index', 'project.canvas.index') => ['Projects', 'project.index'],
             $request->routeIs('terminal') => ['Terminal', 'terminal'],
             $request->routeIs('server.*') => ['Servers', 'server.index'],

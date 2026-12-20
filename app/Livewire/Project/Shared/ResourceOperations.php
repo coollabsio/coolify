@@ -4,13 +4,13 @@ namespace App\Livewire\Project\Shared;
 
 use App\Actions\Shared\CloneResource;
 use App\Actions\Shared\CloneVolumeDataWithSourceStopped;
+use App\Actions\Shared\ExportResourceConfig;
 use App\Actions\Shared\MigrateResourceToDestination;
 use App\Actions\Shared\MoveResourceToEnvironment;
 use App\Actions\Shared\ResourceOperationTargets;
 use App\Models\EnvironmentVariable;
 use App\Models\Project;
 use App\Models\Server;
-use App\Services\ProjectConfig\ConfigExporter;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -163,9 +163,7 @@ class ResourceOperations extends Component
     {
         try {
             $this->authorize('view', $this->resource);
-            // Commands and Compose files can hold credentials.
-            abort_unless(auth()->user()->isAdminOfTeam(ResourceOperationTargets::teamId($this->resource)), 403, 'Only a team admin can do this.');
-            $file = json_encode(app(ConfigExporter::class)->export($this->resource->environment, $this->resource), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)."\n";
+            $file = ExportResourceConfig::run(auth()->user(), $this->resource);
 
             return response()->streamDownload(fn () => print ($file), 'coolify.json', ['Content-Type' => 'application/json']);
         } catch (\Throwable $e) {
@@ -178,7 +176,7 @@ class ResourceOperations extends Component
     public function render()
     {
         return view('livewire.project.shared.resource-operations', [
-            'isTeamAdmin' => auth()->user()->isAdminOfTeam(ResourceOperationTargets::teamId($this->resource)),
+            'isTeamAdmin' => ExportResourceConfig::allows(auth()->user(), $this->resource),
         ]);
     }
 }

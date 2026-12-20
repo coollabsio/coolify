@@ -20,6 +20,8 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import TablePagination from '@/components/ui/TablePagination.svelte';
+    import TableCheckbox from '@/components/ui/table/Checkbox.svelte';
+    import TableDropdown from '@/components/ui/table/Dropdown.svelte';
     import TableFilter from '@/components/ui/table/Filter.svelte';
     import TableLoading from '@/components/ui/table/Loading.svelte';
     import TableSearch from '@/components/ui/table/Search.svelte';
@@ -38,6 +40,8 @@
         isApplication: boolean;
         isDockerCompose: boolean;
         showPreview: boolean;
+        /** Add::$canLeavePreviewValueEmpty: the "Preview value" field of the add form. */
+        canLeavePreviewValueEmpty: boolean;
         settings: {
             isEnvSortingEnabled: boolean;
             useBuildSecrets: boolean;
@@ -65,7 +69,7 @@
         autocomplete: EnvVarAutocomplete;
         problematicVariables: ProblematicVariables;
         secretManager: SecretManagerProps;
-        urls: { settings: string; add: string; bulk: string };
+        urls: { settings: string; add: string; bulk: string; availability: string };
     };
 
     let { sectionProps }: { resource: SectionResource; sectionProps: Props } = $props();
@@ -91,6 +95,19 @@
         sortBy = table.tableSort;
     });
     let switching = $state(false);
+    // All: the Alpine `selectedIds` of the "Mass update" (rows of the current page). A reload of the rows clears it
+    // (All::clearEnvironmentVariableCaches() dispatches the selection reset).
+    let selectedIds = $state<number[]>([]);
+    $effect.pre(() => {
+        void table.rows;
+        selectedIds = [];
+    });
+    const canBulkEdit = $derived(sectionProps.canManage);
+    const pageIds = $derived(table.rows.flatMap((row) => (
+        row.kind === 'managed' && row.env.canUpdate && !row.env.isMagic && !row.env.isRedisCredential ? [row.env.id] : []
+    )));
+    const allSelected = $derived(pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id)));
+    const someSelected = $derived(selectedIds.length > 0 && !allSelected);
     let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
     type Query = {
@@ -230,6 +247,23 @@
         return result.ok && !!result.data?.saved;
     }
 
+    function toggleSelected(id: number): void {
+        selectedIds = selectedIds.includes(id) ? selectedIds.filter((selectedId) => selectedId !== id) : [...selectedIds, id];
+    }
+
+    /** All::bulkUpdateAvailability(). */
+    async function applyAvailability(field: 'is_buildtime' | 'is_runtime', value: boolean): Promise<void> {
+        if (selectedIds.length === 0) {
+            return;
+        }
+        loading = 'filter';
+        const result = await postJson(sectionProps.urls.availability, { field, value, ids: selectedIds });
+        loading = null;
+        if (result.ok) {
+            reloadRows();
+        }
+    }
+
     /** focus-compose-environment-variable: open the row of the key, or search for it first (focusComposeEnvironmentVariable). */
     async function focusReference(key: string): Promise<void> {
         const focus = (): boolean => {
@@ -316,6 +350,38 @@
             {#snippet search()}
                 <TableSearch placeholder="Search environment variables" bind:value={searchText} oninput={onSearchInput} loading={loading === 'search'} />
             {/snippet}
+            {#if canBulkEdit && selectedIds.length > 0}
+                <div class="table-availability">
+                    <TableDropdown panelClass="w-60!" role="menu">
+                        {#snippet trigger(open)}
+                            <button type="button" aria-haspopup="listbox" aria-expanded={open}
+                                title="Change build time / runtime availability of {selectedIds.length} selected {selectedIds.length === 1 ? 'variable' : 'variables'}"
+                                class="button button-highlighted">
+                                <Reicon name="sliders" class="size-3.5 shrink-0" />
+                                <span>Mass update</span>
+                                <span class="shrink-0 rounded-full bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-500 dark:bg-white/[0.07] dark:text-fg-dim">{selectedIds.length}</span>
+                            </button>
+                        {/snippet}
+                        {#snippet children(close)}
+                            <span class="block px-2 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wider text-neutral-400 dark:text-fg-faint">Build time</span>
+                            <button type="button" class="listbox-option" onclick={() => { applyAvailability('is_buildtime', true); close(); }}>
+                                <span>Available during build</span>
+                            </button>
+                            <button type="button" class="listbox-option" onclick={() => { applyAvailability('is_buildtime', false); close(); }}>
+                                <span>Not available during build</span>
+                            </button>
+                            <div class="my-1 border-t border-neutral-200 dark:border-white/10"></div>
+                            <span class="block px-2 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wider text-neutral-400 dark:text-fg-faint">Runtime</span>
+                            <button type="button" class="listbox-option" onclick={() => { applyAvailability('is_runtime', true); close(); }}>
+                                <span>Available in the container</span>
+                            </button>
+                            <button type="button" class="listbox-option" onclick={() => { applyAvailability('is_runtime', false); close(); }}>
+                                <span>Not available in the container</span>
+                            </button>
+                        {/snippet}
+                    </TableDropdown>
+                </div>
+            {/if}
             <TableFilter activeCount={activeFilterCount} activeText={activeFilterText} onreset={clearFilters}>
                 {#snippet children(close)}
                     {#each Object.entries(filterLabels) as [value, label] (value)}
@@ -367,7 +433,7 @@
                         </button>
                     {/snippet}
                     <EnvVarAddForm autocomplete={sectionProps.autocomplete} problematicVariables={sectionProps.problematicVariables}
-                        onsubmit={addVariable} onsaved={() => (addOpen = false)} />
+                        canLeavePreviewValueEmpty={sectionProps.canLeavePreviewValueEmpty} onsubmit={addVariable} onsaved={() => (addOpen = false)} />
                 </ModalInput>
             {/if}
         </TableToolbar>
@@ -377,10 +443,14 @@
             {#if table.search.trim() !== '' && table.total === 0}
                 <Empty size="sm" title="No environment variables found" description="No variables match your search." />
             {:else if table.total > 0}
-                <div class="data-table w-full">
+                <div class={['data-table w-full', selectedIds.length > 0 && 'env-table-has-selection']}>
                     <div class="environment-table-scroll relative">
                         <div class={['transition-all', tableLoading && 'pointer-events-none opacity-40 blur-[2px]']}>
-                            <div class="data-table-header env-table-grid env-table-grid-no-type">
+                            <div class={['data-table-header env-table-grid env-table-grid-no-type', canBulkEdit && 'env-table-grid-selectable']}>
+                                {#if canBulkEdit}
+                                    <TableCheckbox label="Select all environment variables on this page" checked={allSelected} indeterminate={someSelected}
+                                        onchange={() => (selectedIds = allSelected ? [] : [...pageIds])} />
+                                {/if}
                                 <TableSortHeader label="Name" asc="name_asc" desc="name_desc" bind:sortBy
                                     then={() => setSort(sortBy)} />
                                 <span class="text-center">Managed</span>
@@ -399,10 +469,11 @@
                                 {#if row.kind === 'managed'}
                                     <EnvVarRow env={row.env} scopeLabel={row.scope === 'preview' ? 'Preview' : 'Production'} showEnvironmentType={false}
                                         autocomplete={sectionProps.autocomplete} problematicVariables={sectionProps.problematicVariables}
-                                        onchanged={reloadRows} />
+                                        onchanged={reloadRows} selectable={canBulkEdit} selected={selectedIds.includes(row.env.id)}
+                                        ontoggleselect={toggleSelected} />
                                 {:else}
                                     <EnvVarHardcodedRow env={row.env} scopeLabel={row.scope === 'preview' ? 'Preview' : 'Production'}
-                                        showEnvironmentType={false} onfocusreference={focusReference} />
+                                        showEnvironmentType={false} onfocusreference={focusReference} selectable={canBulkEdit} />
                                 {/if}
                             {/each}
                         </div>

@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
@@ -84,6 +85,13 @@ final class DatabaseGeneralSettings
             'clickhouseAdminUser' => 'clickhouse_admin_user',
             'clickhouseAdminPassword' => 'clickhouse_admin_password',
         ],
+        'standalone-influxdb' => [
+            'influxdbAdminUser' => 'influxdb_admin_user',
+            'influxdbAdminPassword' => 'influxdb_admin_password',
+            'influxdbAdminToken' => 'influxdb_admin_token',
+            'influxdbOrg' => 'influxdb_org',
+            'influxdbBucket' => 'influxdb_bucket',
+        ],
         'standalone-sqlite' => [
             'sqliteDatabases' => 'sqlite_databases',
         ],
@@ -110,6 +118,8 @@ final class DatabaseGeneralSettings
         'keydb_password' => '',
         'dragonfly_password' => '',
         'clickhouse_admin_password' => '',
+        'influxdb_admin_password' => '',
+        'influxdb_admin_token' => '',
         'custom_docker_run_options' => null,
     ];
 
@@ -267,6 +277,17 @@ final class DatabaseGeneralSettings
                 'customDockerRunOptions' => 'nullable|string',
                 'isLogDrainEnabled' => 'nullable|boolean',
             ],
+            'standalone-influxdb' => [
+                ...$identity,
+                'influxdbAdminUser' => ValidationPatterns::databaseIdentifierRules(enforcePattern: $changed('influxdbAdminUser', 'influxdb_admin_user')),
+                'influxdbAdminPassword' => ValidationPatterns::databasePasswordRules(enforcePattern: $changed('influxdbAdminPassword', 'influxdb_admin_password')),
+                'influxdbAdminToken' => ValidationPatterns::databasePasswordRules(enforcePattern: $changed('influxdbAdminToken', 'influxdb_admin_token')),
+                'influxdbOrg' => ValidationPatterns::databaseIdentifierRules(enforcePattern: $changed('influxdbOrg', 'influxdb_org')),
+                'influxdbBucket' => ValidationPatterns::databaseIdentifierRules(enforcePattern: $changed('influxdbBucket', 'influxdb_bucket')),
+                ...$common,
+                'customDockerRunOptions' => 'nullable|string',
+                'isLogDrainEnabled' => 'nullable|boolean',
+            ],
             'standalone-sqlite' => [
                 ...$identity,
                 'sqliteDatabases' => ['required', 'string', 'max:255', 'regex:'.StandaloneSqlite::DATABASES_PATTERN],
@@ -367,14 +388,24 @@ final class DatabaseGeneralSettings
                 ...$imageString,
                 ...$publicPort,
             ],
+            'standalone-influxdb' => [
+                ...ValidationPatterns::databaseIdentifierMessages('influxdbAdminUser', 'Admin User'),
+                ...ValidationPatterns::databasePasswordMessages('influxdbAdminPassword', 'Admin Password'),
+                ...ValidationPatterns::databasePasswordMessages('influxdbAdminToken', 'Admin Token'),
+                ...ValidationPatterns::databaseIdentifierMessages('influxdbOrg', 'Organization'),
+                ...ValidationPatterns::databaseIdentifierMessages('influxdbBucket', 'Bucket'),
+                ...$imageRequired,
+                ...$imageString,
+                ...$publicPort,
+            ],
         };
 
         return array_merge(ValidationPatterns::combinedMessages(), ValidationPatterns::portMappingMessages(), $specific);
     }
 
     /**
-     * The validation attributes (Livewire General::$validationAttributes; KeyDB, Dragonfly, ClickHouse, and SQLite
-     * have none).
+     * The validation attributes (Livewire General::$validationAttributes; KeyDB, Dragonfly, ClickHouse, InfluxDB, and
+     * SQLite have none).
      *
      * @return array<string, string>
      */
@@ -444,8 +475,8 @@ final class DatabaseGeneralSettings
     }
 
     /**
-     * Saves validated form values to the database (Livewire syncData(true) after validate()). KeyDB, Dragonfly, and
-     * ClickHouse keep their credentials after the first start: the form shows them read-only there.
+     * Saves validated form values to the database (Livewire syncData(true) after validate()). KeyDB, Dragonfly,
+     * ClickHouse, and InfluxDB keep their credentials after the first start: the form shows them read-only there.
      *
      * @param  array<string, mixed>  $values
      */
@@ -456,6 +487,8 @@ final class DatabaseGeneralSettings
             $database instanceof StandaloneKeydb => ['keydbPassword'],
             $database instanceof StandaloneDragonfly => ['dragonflyPassword'],
             $database instanceof StandaloneClickhouse => ['clickhouseAdminUser', 'clickhouseAdminPassword'],
+            // InfluxDB applies these values only on the first start.
+            $database instanceof StandaloneInfluxdb => ['influxdbAdminUser', 'influxdbAdminPassword', 'influxdbAdminToken', 'influxdbOrg', 'influxdbBucket'],
             default => [],
         };
 

@@ -18,6 +18,8 @@
     import SettingsSubsection from '@/components/ui/SettingsSubsection.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
+    import ReadonlyNotice from '@/components/project-config/ReadonlyNotice.svelte';
+    import type { ConfigLink } from '@/components/resource/types';
     import { onTeamEvent } from '@/lib/realtime';
     import { sectionRequest, type SectionResource } from '../section';
 
@@ -37,6 +39,8 @@
         resource: SectionResource;
         sectionProps: {
             canUpdate: boolean;
+            /** ConfigLinkProps::of(): the read-only notice of StackForm. */
+            configLink?: ConfigLink | null;
             isPasswordHiddenForMember: boolean;
             parserVersion: string | null;
             form: Form;
@@ -132,6 +136,7 @@
 </script>
 
 <form {onsubmit} class="application-settings-form flex flex-col gap-6">
+    <ReadonlyNotice configLink={sectionProps.configLink} />
     <UnsavedBar {dirty} {saving} onsave={() => save()} onreset={reset} />
 
     <SettingsSection title="Service details" description="Manage the identity, Compose configuration, and network of this service.">

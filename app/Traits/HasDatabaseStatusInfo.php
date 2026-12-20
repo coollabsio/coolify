@@ -3,6 +3,7 @@
 namespace App\Traits;
 
 use App\Actions\Database\RegenerateDatabaseSslCertificate;
+use App\Services\ProjectConfig\ManagedResources;
 use Carbon\Carbon;
 use Exception;
 use Illuminate\Contracts\View\View;
@@ -81,7 +82,7 @@ trait HasDatabaseStatusInfo
     public function refresh(): void
     {
         $this->database->refresh();
-        $this->isPasswordHiddenForMember = ! (auth()->user()?->can('update', $this->database) ?? false);
+        $this->isPasswordHiddenForMember = ! ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->database);
         if ($this->isPasswordHiddenForMember || databaseConnectionUrlsHiddenFromUser($this->database)) {
             $this->dbUrl = null;
             $this->dbUrlPublic = null;

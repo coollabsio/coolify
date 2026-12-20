@@ -7,6 +7,7 @@
     //                        fields, no caution callout (Add with :shared="true")
     //   autocomplete         EnvVarAutocomplete (types.ts) for the value input, or null
     //   problematicVariables ProblematicVariables (types.ts) for the caution callout
+    //   canLeavePreviewValueEmpty  Add::$canLeavePreviewValueEmpty: the "Preview value" field (copy_value_to_preview)
     //   onsubmit(payload)    saves the variable (EnvVarAddPayload); return {ok} or {ok: false, errors: {field: message}}.
     //                        On ok the form clears (Add::clear) and onsaved() runs (the parent closes the dialog).
     //   onsaved()            optional, after a successful submit
@@ -23,12 +24,14 @@
         shared = false,
         autocomplete = null,
         problematicVariables = {},
+        canLeavePreviewValueEmpty = false,
         onsubmit,
         onsaved,
     }: {
         shared?: boolean;
         autocomplete?: EnvVarAutocomplete | null;
         problematicVariables?: ProblematicVariables;
+        canLeavePreviewValueEmpty?: boolean;
         onsubmit: (payload: EnvVarAddPayload) => Promise<EnvVarSubmitResult>;
         onsaved?: () => void;
     } = $props();
@@ -40,6 +43,7 @@
     let isLiteral = $state('false');
     let isBuildtime = $state('true');
     let isRuntime = $state('true');
+    let copyValueToPreview = $state('true');
     let errors = $state<Record<string, string>>({});
     let saving = $state(false);
 
@@ -51,6 +55,7 @@
         isLiteral = 'false';
         isBuildtime = 'true';
         isRuntime = 'true';
+        copyValueToPreview = 'true';
     }
 
     async function submit(event: SubmitEvent): Promise<void> {
@@ -64,6 +69,7 @@
             is_literal: isLiteral === 'true',
             is_runtime: isRuntime === 'true',
             is_buildtime: isBuildtime === 'true',
+            ...(canLeavePreviewValueEmpty ? { copy_value_to_preview: copyValueToPreview === 'true' } : {}),
         });
         saving = false;
         errors = result.errors ?? {};
@@ -106,6 +112,11 @@
             <Listbox id="is_runtime" label="Runtime" bind:value={isRuntime}
                 helper="Make this variable available in the running container at runtime."
                 options={[{ value: 'true', label: 'Available in the container' }, { value: 'false', label: 'Not available in the container' }]} />
+            {#if canLeavePreviewValueEmpty}
+                <Listbox id="copy_value_to_preview" label="Preview value" bind:value={copyValueToPreview}
+                    helper="Coolify also adds this variable to Preview Deployments. Copy production value gives the preview the same value. Leave empty adds only the name, so previews do not get this production value and you can give them their own value."
+                    options={[{ value: 'true', label: 'Copy production value' }, { value: 'false', label: 'Leave empty' }]} />
+            {/if}
         {/if}
     </div>
 

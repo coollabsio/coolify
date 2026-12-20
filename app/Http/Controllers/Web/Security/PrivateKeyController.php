@@ -212,7 +212,7 @@ class PrivateKeyController extends Controller
             'canUpdate' => $canUpdate,
             'canDelete' => Gate::allows('delete', $privateKey),
             'skipPassword' => shouldSkipPasswordConfirmation(),
-            'rotation' => $canUpdate ? $this->rotation($privateKey) : null,
+            'rotation' => $canUpdate ? self::rotation($privateKey) : null,
             'urls' => [
                 'update' => route('security.private-key.update', ['key_uuid' => $privateKey->uuid], absolute: false),
                 'delete' => route('security.private-key.destroy', ['key_uuid' => $privateKey->uuid], absolute: false),
@@ -335,11 +335,12 @@ class PrivateKeyController extends Controller
     }
 
     /**
-     * The rotate dialog (livewire/security/private-key/rotate.blade.php).
+     * The rotate dialog (livewire/security/private-key/rotate.blade.php). Also used by the "Post quantum readiness"
+     * section of the server security page (Web\Server\ServerSecurityController).
      *
      * @return array<string, mixed>
      */
-    private function rotation(PrivateKey $privateKey): array
+    public static function rotation(PrivateKey $privateKey): array
     {
         $status = RotatePrivateKey::status($privateKey);
 

@@ -206,7 +206,7 @@ class IntegrationTokenController extends Controller
         try {
             $dnsRecords->syncZones($token);
             $zoneCount = $token->refresh()->dnsZones()->count();
-            $this->flashToast('success', e("Cloudflare zones refreshed. {$zoneCount} accessible zones found."));
+            $this->flashToast('success', e("{$token->providerName()} zones refreshed. {$zoneCount} accessible zones found."));
         } catch (\Throwable $e) {
             $this->flashToast('error', e($this->errorMessage($e)));
         }
@@ -266,6 +266,7 @@ class IntegrationTokenController extends Controller
             'name' => $token->name,
             'provider' => $token->provider,
             'providerName' => $token->providerName(),
+            'isDnsProvider' => $token->isDnsProvider(),
             'capabilities' => $token->capabilities ?? [],
             'metadata' => (object) collect($token->metadata ?? [])->only(self::METADATA_FIELDS)->all(),
             'automaticDns' => $token->automaticDnsEnabled(),

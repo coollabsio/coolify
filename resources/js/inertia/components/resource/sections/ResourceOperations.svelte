@@ -8,6 +8,7 @@
     import Empty from '@/components/ui/Empty.svelte';
     import Listbox, { type ListboxOption, type ListboxValue } from '@/components/ui/Listbox.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
+    import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import { sectionRequest, type SectionResource } from '../section';
@@ -20,6 +21,8 @@
         resource: SectionResource;
         sectionProps: {
             canUpdate: boolean;
+            /** ResourceOperations $isTeamAdmin: the "Export as coolify.json" endpoint, or null. */
+            exportUrl: string | null;
             isDev?: boolean;
             current?: { projectId: number; environmentId: number; serverId: number; destinationUuid: string };
             servers?: Server[];
@@ -114,6 +117,27 @@
     });
     const migrateTo = () => post('migrate', sectionProps.urls?.migrate, { destinationUuid: migrateDestination, migrateVolumeData });
     const moveTo = () => post('move', sectionProps.urls?.move, { environmentId: moveEnvironment });
+
+    /** ResourceOperations::downloadExport(): saves the file as coolify.json. */
+    async function downloadExport(): Promise<void> {
+        if (!sectionProps.exportUrl) {
+            return;
+        }
+        busy = 'export';
+        const result = await sectionRequest<{ file?: string }>(sectionProps.exportUrl, {}, { reload: [] });
+        busy = null;
+        if (!result.ok || typeof result.body?.file !== 'string') {
+            return;
+        }
+        const url = URL.createObjectURL(new Blob([result.body.file], { type: 'application/json' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'coolify.json';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+    }
 </script>
 
 <div class="flex flex-col gap-6">
@@ -244,7 +268,24 @@
                     iconName="projects" />
             {/if}
         </SettingsSection>
-    {:else}
+    {/if}
+
+    {#if sectionProps.exportUrl}
+        <SettingsSection id="export-resource-section" title="Export as coolify.json"
+            helper="Download the current settings of this resource as a coolify.json file. Secret values stay out of it.">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <p class="text-[13px] text-neutral-500 dark:text-fg-dim">
+                    The file holds only this resource. Applied to a linked environment, it removes the other managed resources.
+                </p>
+                <Button title="Download coolify.json with the current settings" loading={busy === 'export'} onclick={downloadExport}>
+                    <Reicon name="download" class="size-3.5" />
+                    Export
+                </Button>
+            </div>
+        </SettingsSection>
+    {/if}
+
+    {#if !sectionProps.canUpdate}
         <Callout type="danger" title="Insufficient permissions">
             You do not have permission to clone or move this resource. Contact a team administrator for access.
         </Callout>

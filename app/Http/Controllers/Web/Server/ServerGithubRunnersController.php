@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web\Server;
 
 use App\Actions\Server\GithubRunners\CancelGithubRunnerExecution;
+use App\Actions\Server\GithubRunners\ListGithubRunnerExecutions;
 use App\Actions\Server\GithubRunners\SaveGithubRunnerConfig;
 use App\Actions\Server\GithubRunners\ToggleGithubRunners;
 use App\Actions\Server\InstallSysbox;
@@ -19,6 +20,7 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -34,8 +36,8 @@ class ServerGithubRunnersController extends Controller
 {
     use AnswersWithServerPage;
 
-    /** Livewire GithubRunnerExecutions: the 25 latest runners. */
-    private const EXECUTIONS_SHOWN = 25;
+    /** The filter and pager inputs of the runner history (executionPage()). */
+    private const EXECUTION_INPUTS = ['search', 'status', 'page', 'perPage'];
 
     /**
      * @param  array<string, mixed>|null  $form  the form after a refused save (the Livewire properties); null: the saved values
@@ -78,7 +80,8 @@ class ServerGithubRunnersController extends Controller
             'form' => $form ?? SaveGithubRunnerConfig::values($server),
             'runnerImagePlaceholder' => (string) config('constants.github_runner.image'),
             'sysboxVersion' => (string) config('constants.github_runner.sysbox.version'),
-            'executions' => $canBuild && $enabled ? $this->executionRows($server) : [],
+            // Livewire GithubRunnerExecutions: the first page, in the page size of `runnersPerPage` in the URL.
+            'executions' => $canBuild && $enabled ? $this->executionPage($server, ['perPage' => $request->query('runnersPerPage', ListGithubRunnerExecutions::DEFAULT_PER_PAGE)]) : null,
             'urls' => [
                 'general' => route('server.show', $parameters, absolute: false),
                 'save' => route('server.github-runners.save', $parameters, absolute: false),
@@ -151,15 +154,15 @@ class ServerGithubRunnersController extends Controller
     }
 
     /**
-     * Livewire GithubRunnerExecutions (wire:poll.10s). POST, so that SwitchToResourceTeam does not switch the team on
-     * each poll.
+     * Livewire GithubRunnerExecutions (wire:poll.10s on the first page, the search, the status filter, and the pager).
+     * POST, so that SwitchToResourceTeam does not switch the team on each poll.
      */
-    public function executions(string $server_uuid): JsonResponse
+    public function executions(Request $request, string $server_uuid): JsonResponse
     {
         $server = Server::ownedByCurrentTeam()->whereUuid($server_uuid)->firstOrFail();
         $this->authorize('view', $server);
 
-        return response()->json(['executions' => $this->executionRows($server)]);
+        return response()->json(['executions' => $this->executionPage($server, $request->only(self::EXECUTION_INPUTS))]);
     }
 
     /**
@@ -175,12 +178,12 @@ class ServerGithubRunnersController extends Controller
         } catch (ModelNotFoundException) {
             abort(404);
         } catch (\Throwable $e) {
-            return response()->json(['toast' => ['type' => 'error', 'title' => 'Error', 'description' => e($e->getMessage())], 'executions' => $this->executionRows($server)]);
+            return response()->json(['toast' => ['type' => 'error', 'title' => 'Error', 'description' => e($e->getMessage())], 'executions' => $this->executionPage($server, $request->only(self::EXECUTION_INPUTS))]);
         }
 
         return response()->json([
             'toast' => $cancelled ? ['type' => 'success', 'title' => 'Success', 'description' => 'Runner cancelled.'] : null,
-            'executions' => $this->executionRows($server),
+            'executions' => $this->executionPage($server, $request->only(self::EXECUTION_INPUTS)),
         ]);
     }
 
@@ -249,11 +252,46 @@ class ServerGithubRunnersController extends Controller
     }
 
     /**
+     * One page of the runner history for the `search`, `status`, `page`, and `perPage` inputs. A page after the last
+     * one shows the last page (Livewire render()).
+     *
+     * @param  array<string, mixed>  $input
+     * @return array{rows: list<array<string, mixed>>, search: string, status: string, page: int, perPage: int, lastPage: int, from: int, to: int, total: int, hasAnyRunner: bool}
+     */
+    private function executionPage(Server $server, array $input): array
+    {
+        $search = is_string($input['search'] ?? null) ? $input['search'] : '';
+        $status = ListGithubRunnerExecutions::status($input['status'] ?? null);
+        $perPage = ListGithubRunnerExecutions::perPage(is_scalar($input['perPage'] ?? null) ? $input['perPage'] : ListGithubRunnerExecutions::DEFAULT_PER_PAGE);
+        $page = max(1, is_scalar($input['page'] ?? null) ? (int) $input['page'] : 1);
+        $executions = ListGithubRunnerExecutions::query($server, $search, $status)->paginate($perPage, page: $page);
+        if ($executions->currentPage() > $executions->lastPage()) {
+            $executions = ListGithubRunnerExecutions::query($server, $search, $status)->paginate($perPage, page: $executions->lastPage());
+        }
+
+        return [
+            'rows' => $this->executionRows($executions->getCollection()),
+            'search' => $search,
+            'status' => $status,
+            'page' => $executions->currentPage(),
+            'perPage' => $perPage,
+            'lastPage' => $executions->lastPage(),
+            'from' => $executions->firstItem() ?? 0,
+            'to' => $executions->lastItem() ?? 0,
+            'total' => $executions->total(),
+            'hasAnyRunner' => ListGithubRunnerExecutions::isFiltered($search, $status)
+                ? CancelGithubRunnerExecution::query($server)->exists()
+                : $executions->total() > 0,
+        ];
+    }
+
+    /**
+     * @param  Collection<int, GithubRunnerExecution>  $executions
      * @return list<array<string, mixed>>
      */
-    private function executionRows(Server $server): array
+    private function executionRows(Collection $executions): array
     {
-        return CancelGithubRunnerExecution::query($server)->latest('id')->limit(self::EXECUTIONS_SHOWN)->get()
+        return $executions
             ->map(fn (GithubRunnerExecution $execution): array => [
                 'id' => $execution->id,
                 'uuid' => $execution->uuid,
@@ -266,8 +304,10 @@ class ServerGithubRunnersController extends Controller
                 },
                 'repository' => $execution->repository_full_name ?? 'Unknown repository',
                 'job' => collect([$execution->workflow_name, $execution->job_name])->filter()->implode(' / '),
+                'createdAt' => $execution->created_at->toIso8601String(),
+                'createdTitle' => $execution->created_at->toDayDateTimeString(),
+                'createdAgo' => $execution->created_at->diffForHumans(),
                 'details' => collect([
-                    $execution->created_at->diffForHumans(),
                     $execution->duration() ? 'ran '.$execution->duration() : null,
                     $execution->conclusion,
                     $execution->error_message,

@@ -8,6 +8,7 @@ use App\Models\Service;
 use App\Services\ImageScan\ImageScanPolicyResolver;
 use App\Services\ImageScan\SecurityCard;
 use App\Support\ResourceStartActivity;
+use App\Support\StopProgress;
 use App\View\Components\Services\Links as ServiceLinks;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -32,6 +33,7 @@ final class ResourceLive
 
         return [
             'status' => (string) ($resource->status ?? ''),
+            'stopProgress' => self::stopProgress($resource),
             'starred' => self::starred($resource, $request),
             'restartLimit' => self::restartLimit($resource),
             'checker' => self::checker($resource, $request),
@@ -56,6 +58,8 @@ final class ResourceLive
             'needsComposeFile' => $application->build_pack === 'dockercompose' && is_null($application->docker_compose_raw),
             'containerPresent' => $application->container_present !== false,
             'stoppedAfterRestartLimit' => $application->stoppedAfterRestartLimit(),
+            // Heading: an archive site builds only from a new upload, so "without cache" is disabled.
+            'isArchiveSource' => (bool) $application->is_archive_source,
             'links' => self::applicationLinks($application),
             // DeploymentDot (Deployment Logs) and ServerStatusBadge (Servers) of the sidebar.
             'deploying' => ApplicationDeploymentQueue::where('application_id', $application->id)->whereIn('status', ['in_progress', 'queued'])->exists(),
@@ -94,6 +98,26 @@ final class ResourceLive
             'isDeploymentProgress' => $activity !== null,
             'runningActivityId' => $activity?->id,
             'links' => (new ServiceLinks($service))->links->values()->all(),
+        ];
+    }
+
+    /**
+     * StopProgress::of() for components/status-summary.blade.php: the seconds left at render time, so the countdown
+     * does not depend on the clock of the browser.
+     *
+     * @return array{timeout: int, secondsLeft: int, startedAt: int}|null
+     */
+    private static function stopProgress(Model $resource): ?array
+    {
+        $progress = StopProgress::of($resource);
+        if ($progress === null) {
+            return null;
+        }
+
+        return [
+            'timeout' => (int) $progress['timeout'],
+            'secondsLeft' => max(0, (int) $progress['timeout'] - (now()->getTimestamp() - (int) $progress['started_at'])),
+            'startedAt' => (int) $progress['started_at'],
         ];
     }
 

@@ -7,7 +7,7 @@
     import Listbox from '@/components/ui/Listbox.svelte';
     import { BUILD_PACKS, type RepositoryForm } from './repositoryForm.svelte';
 
-    let { form, branch, nixpacksDeprecated, deployKey = false, giteaLabels = false, instantSaveToast = true }: {
+    let { form, branch, nixpacksDeprecated, deployKey = false, giteaLabels = false, instantSaveToast = true, branchOnly = false }: {
         form: RepositoryForm;
         branch: Snippet;
         nixpacksDeprecated: string;
@@ -16,6 +16,8 @@
         /** The Gitea form: "Nixpacks" without the deprecation label and callout. */
         giteaLabels?: boolean;
         instantSaveToast?: boolean;
+        /** coolify.json creates the resources: only the branch shows. */
+        branchOnly?: boolean;
     } = $props();
 
     const buildPacks = $derived(giteaLabels ? BUILD_PACKS.map((option) => (option.value === 'nixpacks' ? { ...option, label: 'Nixpacks' } : option)) : BUILD_PACKS);
@@ -27,6 +29,7 @@
 
 <div class="grid gap-4 sm:grid-cols-2">
     {@render branch()}
+    {#if !branchOnly}
     <Listbox id="build_pack" label="Build pack" required value={form.build_pack} options={buildPacks}
         onchange={(value) => {
             form.build_pack = String(value);
@@ -46,9 +49,10 @@
         <Input id="publish_directory" label="Publish directory" bind:value={form.publish_directory} required={deployKey} error={form.errors.publish_directory}
             helper={deployKey ? null : 'Directory containing the generated static assets.'} />
     {/if}
+    {/if}
 </div>
 
-{#if form.build_pack === 'nixpacks' && !giteaLabels}
+{#if form.build_pack === 'nixpacks' && !giteaLabels && !branchOnly}
     <Callout type="warning" title="Nixpacks is deprecated">
         {nixpacksDeprecated}
     </Callout>

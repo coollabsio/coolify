@@ -8,6 +8,7 @@ use App\Actions\Proxy\UpdateProxySettings;
 use App\Enums\ProxyTypes;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Server\Concerns\AnswersWithToasts;
+use App\Models\ProxyConfigurationVersion;
 use App\Models\Server;
 use App\Support\ServerLayout;
 use Illuminate\Http\JsonResponse;
@@ -54,12 +55,18 @@ class ServerProxyController extends Controller
                 'pending' => $server->hasPendingProxyConfiguration(),
                 'configurationFilePath' => rtrim($server->proxyPath(), '/').'/docker-compose.yml',
                 // Before the configuration file is loaded (Livewire $proxySettings = null).
-                'warnings' => GetProxyVersionWarnings::run($server, null),
+                'warnings' => $this->warnings($server, null),
+                // livewire/server/proxy.blade.php: the "Request P-384 certificates" callout when false.
+                'requestsP384' => $server->proxyRequestsP384Certificates(),
+                'certificatesUrl' => route('server.proxy.certificates', ['server_uuid' => $server->uuid], absolute: false),
             ],
+            // Livewire getConfigurationVersionsProperty(): only editors see the history.
+            'history' => $this->history($server, $request),
             'form' => [
                 'generateExactLabels' => (bool) ($server->settings->generate_exact_labels ?? false),
                 'redirectEnabled' => (bool) data_get($server, 'proxy.redirect_enabled', true),
                 'redirectUrl' => data_get($server, 'proxy.redirect_url'),
+                'unknownHostStatus' => $server->unknownHostStatus(),
                 'certificateResolver' => $server->settings->traefik_certificate_resolver,
                 'customErrorPage' => $server->proxy_error_page,
             ],
@@ -70,6 +77,7 @@ class ServerProxyController extends Controller
                 'switch' => route('server.proxy.switch', ['server_uuid' => $server->uuid], absolute: false),
                 'settings' => route('server.proxy.settings', ['server_uuid' => $server->uuid], absolute: false),
                 'redirect' => route('server.proxy.redirect', ['server_uuid' => $server->uuid], absolute: false),
+                'unknownHostStatus' => route('server.proxy.unknown-host-status', ['server_uuid' => $server->uuid], absolute: false),
                 'resetErrorPage' => route('server.proxy.error-page.reset', ['server_uuid' => $server->uuid], absolute: false),
                 'save' => route('server.proxy.save', ['server_uuid' => $server->uuid], absolute: false),
                 'configuration' => route('server.proxy.configuration', ['server_uuid' => $server->uuid], absolute: false),
@@ -149,6 +157,23 @@ class ServerProxyController extends Controller
     }
 
     /**
+     * Livewire Proxy::instantSaveUnknownHostStatus() ("Status for unknown hosts").
+     */
+    public function unknownHostStatus(Request $request, string $server_uuid): JsonResponse
+    {
+        $server = $this->server($server_uuid);
+        $this->authorize('update', $server);
+        try {
+            $request->validate(['unknownHostStatus' => ['required', 'integer', 'in:404,503']]);
+            UpdateProxySettings::saveUnknownHostStatus($server, $request->integer('unknownHostStatus'));
+        } catch (\Throwable $e) {
+            return $this->errorToast($e);
+        }
+
+        return $this->toasts([['success', null, 'Proxy configuration saved.']]);
+    }
+
+    /**
      * Livewire Proxy::resetCustomErrorPage().
      */
     public function resetErrorPage(Request $request, string $server_uuid): JsonResponse
@@ -188,7 +213,7 @@ class ServerProxyController extends Controller
 
         // Livewire recomputes the version callouts on each render, with the saved file.
         return $this->toasts([['success', null, 'Proxy configuration saved.']], [
-            'warnings' => GetProxyVersionWarnings::run($server->refresh(), is_string($proxySettings) ? $proxySettings : null),
+            'warnings' => $this->warnings($server->refresh(), is_string($proxySettings) ? $proxySettings : null),
         ]);
     }
 
@@ -200,17 +225,17 @@ class ServerProxyController extends Controller
     {
         $server = $this->server($server_uuid);
         if (! $request->user()?->can('update', $server)) {
-            return $this->toasts([], ['configuration' => null, 'warnings' => GetProxyVersionWarnings::run($server, null)]);
+            return $this->toasts([], ['configuration' => null, 'warnings' => $this->warnings($server, null)]);
         }
 
         try {
             $configuration = GetProxyConfiguration::run($server);
             GetProxyVersionWarnings::clearAppliedTraefikBranchWarning($server, $configuration);
         } catch (\Throwable $e) {
-            return $this->errorToast($e, ['configuration' => null, 'warnings' => GetProxyVersionWarnings::run($server, null)]);
+            return $this->errorToast($e, ['configuration' => null, 'warnings' => $this->warnings($server, null)]);
         }
 
-        return $this->toasts([], ['configuration' => $configuration, 'warnings' => GetProxyVersionWarnings::run($server->refresh(), $configuration)]);
+        return $this->toasts([], ['configuration' => $configuration, 'warnings' => $this->warnings($server->refresh(), $configuration)]);
     }
 
     /**
@@ -229,8 +254,100 @@ class ServerProxyController extends Controller
 
         return $this->toasts([['success', null, 'Proxy configuration reset to default.']], [
             'configuration' => $configuration,
-            'warnings' => GetProxyVersionWarnings::run($server, $configuration),
+            'warnings' => $this->warnings($server, $configuration),
         ]);
+    }
+
+    /**
+     * Livewire Proxy::showConfigurationVersionDiff(): a saved version and the current proxy file, for the diff editor.
+     */
+    public function versionDiff(string $server_uuid, string $version_uuid): JsonResponse
+    {
+        $server = $this->server($server_uuid);
+        $this->authorize('update', $server);
+        $version = UpdateProxySettings::findConfigurationVersion($server, $version_uuid);
+
+        return response()->json([
+            'original' => $version->configuration,
+            'modified' => (string) $server->proxy->get('last_saved_proxy_configuration'),
+            'label' => $version->created_at->format('Y-m-d H:i:s').' · '.substr($version->hash, 0, 8),
+        ]);
+    }
+
+    /**
+     * Livewire Proxy::restoreConfigurationVersion(): saves the version as the proxy file. Answers the new file.
+     */
+    public function restoreVersion(string $server_uuid, string $version_uuid): JsonResponse
+    {
+        $server = $this->server($server_uuid);
+        $this->authorize('update', $server);
+        $version = UpdateProxySettings::findConfigurationVersion($server, $version_uuid);
+        try {
+            UpdateProxySettings::restoreConfigurationVersion($server, $version);
+        } catch (\Throwable $e) {
+            return $this->errorToast($e);
+        }
+
+        return $this->toasts([['success', null, 'Proxy configuration restored. Restart the proxy to apply it.']], [
+            'configuration' => $version->configuration,
+            'warnings' => $this->warnings($server->refresh(), $version->configuration),
+        ]);
+    }
+
+    /**
+     * livewire/server/proxy-configuration-history.blade.php: the saved versions without their content, newest first.
+     *
+     * @return array{maxVersions: int, versions: list<array<string, mixed>>, urls: array{diff: string, restore: string}}
+     */
+    private function history(Server $server, Request $request): array
+    {
+        $versions = UpdateProxySettings::configurationVersions($server, $request->user());
+        $appliedUuid = $versions->firstWhere('hash', $server->proxy->last_applied_settings)?->uuid;
+        $sourceLabels = ['ui' => 'Editor', 'api' => 'API', 'reset' => 'Reset', 'restore' => 'Restore', 'system' => 'Coolify'];
+
+        return [
+            'maxVersions' => ProxyConfigurationVersion::MAX_VERSIONS,
+            'versions' => $versions->values()->map(fn (ProxyConfigurationVersion $version, int $index): array => [
+                'uuid' => $version->uuid,
+                'savedAt' => $version->created_at->format('Y-m-d H:i'),
+                'savedAtIso' => $version->created_at->toIso8601String(),
+                'by' => $version->user?->name ?? 'Coolify',
+                'source' => $sourceLabels[$version->source] ?? $version->source,
+                'hash' => substr($version->hash, 0, 8),
+                'isCurrent' => $index === 0,
+                'isApplied' => $version->uuid === $appliedUuid,
+            ])->all(),
+            'urls' => [
+                'diff' => route('server.proxy.configuration.versions.diff', ['server_uuid' => $server->uuid, 'version_uuid' => '__uuid__'], absolute: false),
+                'restore' => route('server.proxy.configuration.versions.restore', ['server_uuid' => $server->uuid, 'version_uuid' => '__uuid__'], absolute: false),
+            ],
+        ];
+    }
+
+    /**
+     * GetProxyVersionWarnings with the post quantum notes of livewire/server/proxy.blade.php: the Traefik version
+     * that adds X25519MLKEM768 in the patch or the minor update callout, and the Caddy image without it.
+     *
+     * @return array<string, mixed>
+     */
+    private function warnings(Server $server, ?string $proxySettings): array
+    {
+        $warnings = GetProxyVersionWarnings::run($server, $proxySettings);
+        $needsPostQuantumTls = Server::traefikSupportsPostQuantumTls($warnings['traefikVersionForWarning']) === false;
+        $patchAddsPostQuantumTls = $needsPostQuantumTls && $warnings['isTraefikOutdated']
+            && Server::traefikSupportsPostQuantumTls($warnings['latestTraefikVersion']) === true;
+        $minorAddsPostQuantumTls = $needsPostQuantumTls && ! $patchAddsPostQuantumTls
+            && Server::traefikSupportsPostQuantumTls($warnings['latestNewerTraefikVersion']) === true;
+        $caddyImage = $server->proxySupportsPostQuantumTls() === false ? $server->configuredCaddyProxyImage() : null;
+
+        return [
+            ...$warnings,
+            'patchPostQuantumVersion' => $patchAddsPostQuantumTls ? $warnings['latestTraefikVersion'] : null,
+            'minorPostQuantumVersion' => $minorAddsPostQuantumTls ? $warnings['latestNewerTraefikVersion'] : null,
+            'caddyPostQuantumImage' => $caddyImage,
+            // components/server/caddy-image-outdated-callout.blade.php: the analytics sentence below version 2.9.
+            'caddyImageBelowCurrent' => $caddyImage !== null && Server::caddyDockerProxyImageVersion($caddyImage) < Server::MINIMUM_CURRENT_CADDY_PROXY_VERSION,
+        ];
     }
 
     private function server(string $uuid): Server

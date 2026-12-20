@@ -4,6 +4,7 @@
         name: string;
         provider: string;
         providerName: string;
+        isDnsProvider: boolean;
         capabilities: string[];
         metadata: { base_url?: string; client_id?: string; namespace?: string; timeout?: string | number };
         automaticDns: boolean;
@@ -22,6 +23,7 @@
     import { router, useForm } from '@inertiajs/svelte';
     import Button from '@/components/ui/Button.svelte';
     import Checkbox from '@/components/ui/Checkbox.svelte';
+    import DnsProviderTokenHelp from './DnsProviderTokenHelp.svelte';
     import Input from '@/components/ui/Input.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import type { ConfirmationPayload } from '@/lib/confirmation';
@@ -159,6 +161,14 @@
                     <span class="text-xs text-red-500">{errors.capabilities}</span>
                 {/if}
             </fieldset>
+        {:else if token.isDnsProvider}
+            <div class="rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-[11px] leading-5 text-neutral-600 dark:border-white/[0.08] dark:bg-white/[0.025] dark:text-fg-dim">
+                <div class="font-medium text-black dark:text-fg">Capability: DNS</div>
+                <p>Manage {token.providerName} records.</p>
+            </div>
+        {/if}
+
+        {#if token.isDnsProvider}
             <div class="rounded-lg border border-neutral-200 p-1 dark:border-white/[0.08]">
                 <Checkbox id="edit-automatic-dns" label="Automatically configure DNS" fullWidth disabled={!token.canUpdate}
                     bind:checked={form.automaticDns} />
@@ -166,13 +176,15 @@
                     Create DNS records automatically when a new domain has one unambiguous matching credential.
                 </p>
             </div>
-            <div class="rounded-lg border border-neutral-200 p-1 dark:border-white/[0.08]">
-                <Checkbox id="edit-proxied-dns" label="Proxy DNS records through Cloudflare" fullWidth disabled={!token.canUpdate}
-                    bind:checked={form.proxiedDns} />
-                <p class="px-2.5 pb-2 text-[11px] text-neutral-500 dark:text-fg-dim">
-                    Create new DNS records with the Cloudflare proxy on (orange cloud), so the server IP is not public. Existing records keep their proxy status.
-                </p>
-            </div>
+            {#if token.provider === 'cloudflare'}
+                <div class="rounded-lg border border-neutral-200 p-1 dark:border-white/[0.08]">
+                    <Checkbox id="edit-proxied-dns" label="Proxy DNS records through Cloudflare" fullWidth disabled={!token.canUpdate}
+                        bind:checked={form.proxiedDns} />
+                    <p class="px-2.5 pb-2 text-[11px] text-neutral-500 dark:text-fg-dim">
+                        Create new DNS records with the Cloudflare proxy on (orange cloud), so the server IP is not public. Existing records keep their proxy status.
+                    </p>
+                </div>
+            {/if}
         {:else}
             <div class="rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-[11px] leading-5 text-neutral-600 dark:border-white/[0.08] dark:bg-white/[0.025] dark:text-fg-dim">
                 <div class="font-medium text-black dark:text-fg">Capability: Secrets (read-only)</div>
@@ -197,6 +209,11 @@
                     Create a replacement token in Cloudflare
                 </a>
             </div>
+        {:else if token.isDnsProvider}
+            <DnsProviderTokenHelp provider={token.provider} />
+        {/if}
+
+        {#if token.isDnsProvider && form.capabilities.includes('dns')}
             <div class="rounded-lg border border-neutral-200 dark:border-white/[0.08]">
                 <div class="flex items-center justify-between gap-3 p-3">
                     <div class="text-xs text-neutral-600 dark:text-fg-dim">

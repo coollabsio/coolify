@@ -7,6 +7,7 @@ use App\Actions\EnvironmentVariable\DeleteEnvironmentVariable;
 use App\Actions\EnvironmentVariable\LockEnvironmentVariable;
 use App\Actions\EnvironmentVariable\SyncDevViewEnvironmentVariables;
 use App\Actions\EnvironmentVariable\UpdateEnvironmentVariable;
+use App\Actions\EnvironmentVariable\UpdateEnvironmentVariableAvailability;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Resource\SectionResponse;
@@ -21,6 +22,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -45,6 +47,7 @@ class EnvironmentVariableController extends Controller
         Route::post('/environment-variables/settings', [self::class, 'settings'])->name("{$name}.settings");
         Route::post('/environment-variables/add', [self::class, 'add'])->name("{$name}.add");
         Route::post('/environment-variables/bulk', [self::class, 'bulk'])->name("{$name}.bulk");
+        Route::post('/environment-variables/availability', [self::class, 'availability'])->name("{$name}.availability");
         Route::post('/environment-variables/hardcoded-copy', [self::class, 'hardcodedCopy'])->name("{$name}.hardcoded-copy");
         Route::post('/environment-variables/vault-keys', [self::class, 'vaultKeys'])->name("{$name}.vault-keys");
         Route::post('/environment-variables/{environment_variable}/values', [self::class, 'values'])->whereNumber('environment_variable')->name("{$name}.values");
@@ -120,13 +123,18 @@ class EnvironmentVariableController extends Controller
             'is_runtime' => 'required|boolean',
             'is_buildtime' => 'required|boolean',
             'comment' => 'nullable|string|max:256',
+            'copy_value_to_preview' => 'nullable|boolean',
         ], ValidationPatterns::environmentVariableKeyMessages('key'), [
             'key' => 'key', 'value' => 'value', 'is_multiline' => 'multiline', 'is_literal' => 'literal',
             'is_runtime' => 'runtime', 'is_buildtime' => 'buildtime', 'comment' => 'comment',
         ]);
+        // Add::submit(): only an application that copies production values to new preview variables lets one opt out.
+        $copyValueToPreview = EnvironmentVariablesSection::canLeavePreviewValueEmpty($resource, EnvironmentVariablesSection::table($resource, $request)->showPreview())
+            ? (bool) ($validated['copy_value_to_preview'] ?? true)
+            : null;
 
         try {
-            [$type, $message] = AddEnvironmentVariable::run($resource, [...$validated, 'value' => $validated['value'] ?? null, 'is_preview' => false]);
+            [$type, $message] = AddEnvironmentVariable::run($resource, [...$validated, 'value' => $validated['value'] ?? null, 'is_preview' => false, 'copy_value_to_preview' => $copyValueToPreview]);
         } catch (\Throwable $e) {
             return SectionResponse::error(e($e->getMessage()));
         }
@@ -149,11 +157,11 @@ class EnvironmentVariableController extends Controller
         $withPreview = EnvironmentVariablesSection::table($resource, $request)->showPreview();
 
         try {
-            $variables = SyncDevViewEnvironmentVariables::parse($validated['variables'] ?? null);
+            $variables = SyncDevViewEnvironmentVariables::parse($validated['variables'] ?? null, $resource);
             $previewVariables = [];
             if ($withPreview) {
                 try {
-                    $previewVariables = SyncDevViewEnvironmentVariables::parse($validated['variablesPreview'] ?? null);
+                    $previewVariables = SyncDevViewEnvironmentVariables::parse($validated['variablesPreview'] ?? null, $resource, isPreview: true);
                 } catch (\InvalidArgumentException $e) {
                     throw new \InvalidArgumentException('Preview deployments: '.$e->getMessage(), previous: $e);
                 }
@@ -172,6 +180,28 @@ class EnvironmentVariableController extends Controller
         return SectionResponse::toasts(
             array_map(fn (array $message): array => [$message[0], $message[0] === 'success' ? 'Success' : 'Error', $message[1]], $messages),
             ['saved' => true],
+        );
+    }
+
+    /**
+     * All::bulkUpdateAvailability(): build time or runtime availability of the selected variables of the resource.
+     */
+    public function availability(Request $request): JsonResponse
+    {
+        $resource = ConfigurationResource::fromRequest($request)->resource;
+        $this->authorize('manageEnvironment', $resource);
+        $validated = $request->validate([
+            'field' => ['required', 'string', Rule::in(UpdateEnvironmentVariableAvailability::FIELDS)],
+            'value' => ['required', 'boolean'],
+            'ids' => ['required', 'array', 'max:500'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $result = UpdateEnvironmentVariableAvailability::run($resource, $validated['field'], (bool) $validated['value'], $validated['ids']);
+
+        return SectionResponse::toasts(
+            [[$result['type'], ucfirst($result['type']), $result['message']]],
+            ['updated' => count($result['updatedIds'])],
         );
     }
 
@@ -234,9 +264,15 @@ class EnvironmentVariableController extends Controller
             'is_literal' => ['required', 'boolean'],
             'is_runtime' => ['required', 'boolean'],
             'is_buildtime' => ['required', 'boolean'],
+            'allContainers' => ['sometimes', 'boolean'],
+            'compose_services' => ['sometimes', 'array'],
         ]);
 
-        $input = $request->only(['key', 'value', 'comment', 'newLockedValue', 'is_multiline', 'is_literal', 'is_runtime', 'is_buildtime']);
+        $input = $request->only(['key', 'value', 'comment', 'newLockedValue', 'is_multiline', 'is_literal', 'is_runtime', 'is_buildtime', 'allContainers', 'compose_services']);
+        if (array_key_exists('allContainers', $input)) {
+            $input['allContainers'] = $request->boolean('allContainers');
+            $input['compose_services'] = array_values((array) ($input['compose_services'] ?? []));
+        }
         // The dialog of a user without viewSensitive never holds the value (Hidden): keep the stored one.
         if ($request->user()->cannot('viewSensitive', $environmentVariable)) {
             $input['value'] = $environmentVariable->value;

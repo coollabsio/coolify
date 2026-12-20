@@ -2,15 +2,13 @@
 
 namespace App\Livewire\Project\Service;
 
+use App\Actions\Service\ServiceTemplateUpdate;
 use App\Models\Service;
 use App\Models\ServiceTemplateRevision;
-use App\Services\ComposeDiff;
 use App\Services\TemplateUpdateChecker;
-use Carbon\CarbonImmutable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
@@ -44,45 +42,22 @@ class TemplateUpdate extends Component
 
     public function getTemplateProperty(): ?array
     {
-        $templates = get_service_templates();
-        $entry = $templates[$this->service->service_type] ?? null;
-
-        return $entry === null ? null : (array) $entry;
+        return ServiceTemplateUpdate::template($this->service);
     }
 
     public function getLatestComposeProperty(): ?string
     {
-        $compose = data_get($this->template, 'compose');
-        if (! is_string($compose)) {
-            return null;
-        }
-
-        $decoded = base64_decode($compose, true);
-
-        return $decoded === false ? null : $decoded;
+        return ServiceTemplateUpdate::latestCompose($this->service);
     }
 
     public function getLatestUpdatedAtProperty(): ?string
     {
-        $raw = data_get($this->template, 'template_last_updated_at');
-        if (! is_string($raw) || $raw === '') {
-            return null;
-        }
-
-        try {
-            return CarbonImmutable::parse($raw)->format('M j, Y');
-        } catch (\Throwable) {
-            return null;
-        }
+        return ServiceTemplateUpdate::latestUpdatedAt($this->service);
     }
 
     public function getHunksProperty(): array
     {
-        if ($this->latestCompose === null) {
-            return [];
-        }
-
-        return ComposeDiff::hunks((string) $this->service->docker_compose_raw, $this->latestCompose);
+        return ServiceTemplateUpdate::hunks($this->service);
     }
 
     public function getUpdateAvailableProperty(): bool
@@ -109,10 +84,7 @@ class TemplateUpdate extends Component
             // stale single-hunk merge would hide newly selected changes. Manual
             // edits survive as long as the selection is unchanged.
             if ($this->editorContent === null || $signature !== $this->editorSeededSignature) {
-                $anySelected = count(array_filter($this->acceptedHunks)) > 0;
-                $this->editorContent = $anySelected
-                    ? $this->mergedFromSelection()
-                    : ((string) $this->latestCompose !== '' ? (string) $this->latestCompose : (string) $this->service->docker_compose_raw);
+                $this->editorContent = ServiceTemplateUpdate::editorSeed($this->service, $this->acceptedIndexes());
                 $this->editorSeededSignature = $signature;
             }
             $this->mode = 'edit';
@@ -147,10 +119,7 @@ class TemplateUpdate extends Component
             return;
         }
 
-        $accepted = array_map('intval', array_keys(array_filter($this->acceptedHunks)));
-        $merged = ComposeDiff::apply((string) $this->service->docker_compose_raw, $this->latestCompose, $accepted);
-
-        $this->persistCompose($merged);
+        $this->persistCompose(ServiceTemplateUpdate::merged($this->service, $this->acceptedIndexes()));
     }
 
     public function replaceAll(): void
@@ -193,12 +162,11 @@ class TemplateUpdate extends Component
      */
     private function templateChangedSinceRender(): bool
     {
-        $currentHash = TemplateUpdateChecker::currentHash($this->service->service_type);
-        if ($currentHash === $this->reviewedTemplateHash) {
+        if (! ServiceTemplateUpdate::templateChanged($this->service, $this->reviewedTemplateHash)) {
             return false;
         }
 
-        $this->reviewedTemplateHash = $currentHash;
+        $this->reviewedTemplateHash = TemplateUpdateChecker::currentHash($this->service->service_type);
         $this->resetReviewState();
         $this->dispatch('error', 'The template changed while you were reviewing it. Review the latest changes and try again.');
 
@@ -214,15 +182,10 @@ class TemplateUpdate extends Component
         unset($this->hunks, $this->hasHunks, $this->hasSelectedHunks, $this->updateAvailable, $this->revisions);
     }
 
-    private function mergedFromSelection(): string
+    /** @return array<int, int> */
+    private function acceptedIndexes(): array
     {
-        if ($this->latestCompose === null) {
-            return (string) $this->service->docker_compose_raw;
-        }
-
-        $accepted = array_map('intval', array_keys(array_filter($this->acceptedHunks)));
-
-        return ComposeDiff::apply((string) $this->service->docker_compose_raw, $this->latestCompose, $accepted);
+        return array_map('intval', array_keys(array_filter($this->acceptedHunks)));
     }
 
     public function restoreRevision(int $revisionId): void
@@ -247,7 +210,7 @@ class TemplateUpdate extends Component
     /** @return Collection<int, ServiceTemplateRevision> */
     public function getRevisionsProperty(): Collection
     {
-        return $this->service->templateRevisions()->limit(ServiceTemplateRevision::KEEP)->get();
+        return ServiceTemplateUpdate::revisions($this->service);
     }
 
     /**
@@ -263,34 +226,14 @@ class TemplateUpdate extends Component
         try {
             $this->authorize('update', $this->service);
 
-            try {
-                validateDockerComposeForInjection($compose);
-            } catch (\Throwable $e) {
-                $this->dispatch('error', 'The compose is not valid: '.$e->getMessage());
+            $newHash = $restoring ? $newHash : $this->reviewedTemplateHash;
+            $error = ServiceTemplateUpdate::persist($this->service, $compose, $newHash, $restoring);
+            if ($error !== null) {
+                $this->dispatch('error', $error);
 
                 return;
             }
 
-            $newHash = $restoring ? $newHash : $this->reviewedTemplateHash;
-
-            // parse() materializes any new env vars via firstOrCreate, so values
-            // the user has already set are never overwritten.
-            DB::transaction(function () use ($compose, $newHash, $restoring): void {
-                $this->service->templateRevisions()->create([
-                    'docker_compose_raw' => (string) $this->service->docker_compose_raw,
-                    'template_reference_hash' => $this->service->template_reference_hash,
-                ]);
-                $restoring?->delete();
-                $this->service->templateRevisions()->skip(ServiceTemplateRevision::KEEP)->take(PHP_INT_MAX)->get()->each->delete();
-
-                $this->service->docker_compose_raw = $compose;
-                $this->service->template_reference_hash = $newHash;
-                $this->service->template_dismissed_hash = null;
-                $this->service->save();
-                $this->service->parse();
-            });
-
-            $this->service->refresh();
             $this->resetReviewState();
 
             $this->dispatch('success', $successMessage);

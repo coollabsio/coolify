@@ -19,7 +19,7 @@
     let { sectionProps }: {
         resource: SectionResource;
         sectionProps: {
-            state: 'compose' | 'disabled' | 'stopped' | 'running';
+            state: 'disabled' | 'stopped' | 'running';
             urls: { serverMetrics: string; data: string };
         };
     } = $props();
@@ -33,6 +33,10 @@
     let interval = $state(5);
     let live = $state(true);
     let data = $state<{ cpu: MetricPoint[] | null; memory: MetricPoint[] | null } | null>(null);
+    // Docker Compose applications (Livewire $containers, $containersLoaded, $container): the running containers.
+    let containerOptions = $state<{ value: string; label: string }[]>([]);
+    let containersLoaded = $state(false);
+    let container = $state<string | null>(null);
 
     const running = $derived(sectionProps.state === 'running');
     const pollSeconds = $derived(live ? (interval <= 60 ? 5 : 60) : null);
@@ -53,16 +57,35 @@
      */
     async function loadData(retryWhenThrottled = true): Promise<void> {
         const requested = interval;
-        const next = await requestJson<{ cpu: MetricPoint[] | null; memory: MetricPoint[] | null } | { throttled: true; retryAfter: number }>(`${sectionProps.urls.data}?interval=${requested}`);
+        const requestedContainer = container;
+        const query = new URLSearchParams({ interval: String(requested) });
+        if (requestedContainer !== null) {
+            query.set('container', requestedContainer);
+        }
+        type Series = { cpu?: MetricPoint[] | null; memory?: MetricPoint[] | null; containers?: { value: string; label: string }[]; container?: string | null };
+        const next = await requestJson<Series | { throttled: true; retryAfter: number }>(`${sectionProps.urls.data}?${query}`);
         if (next && 'throttled' in next) {
             if (retryWhenThrottled) {
-                setTimeout(() => requested === interval && loadData(false), next.retryAfter * 1000);
+                setTimeout(() => requested === interval && requestedContainer === container && loadData(false), next.retryAfter * 1000);
             }
             return;
         }
-        if (next) {
-            data = next;
+        if (!next) {
+            return;
         }
+        if (next.containers !== undefined) {
+            containerOptions = next.containers;
+            containersLoaded = true;
+            container = next.container ?? container;
+        }
+        if (next.cpu !== undefined || next.memory !== undefined) {
+            data = { cpu: next.cpu ?? null, memory: next.memory ?? null };
+        }
+    }
+
+    function changeContainer(value: unknown): Promise<void> {
+        container = String(value);
+        return loadData();
     }
 
     // x-init="$wire.loadData()".
@@ -105,11 +128,7 @@
 </script>
 
 <div class="flex flex-col gap-6">
-    {#if sectionProps.state === 'compose'}
-        <SettingsSection id="metrics-overview-section" title="Metrics" helper="Inspect CPU and memory usage for this application.">
-            <Empty size="sm" title="Metrics unavailable" description="Container metrics are not currently available for Docker Compose applications." iconName="dashboard" />
-        </SettingsSection>
-    {:else if sectionProps.state === 'disabled'}
+    {#if sectionProps.state === 'disabled'}
         <SettingsSection id="metrics-overview-section" title="Metrics" helper="Inspect CPU and memory usage for this application.">
             {#snippet actions()}
                 <AppLink class="button" href={sectionProps.urls.serverMetrics}>
@@ -132,9 +151,21 @@
                 <!-- Livewire updatedLive(): turning live on refreshes at once. -->
                 <LiveToggle bind:live storageKey="resource-metrics-live" onchange={(value) => value && loadData()} />
             {/snippet}
-            <div class="max-w-xs">
-                <Listbox id="interval" label="Time range" value={interval} options={intervalOptions} onchange={changeInterval} />
+            <div class="flex flex-wrap gap-4">
+                {#if containerOptions.length > 1}
+                    <div class="w-full max-w-xs">
+                        <Listbox id="container" label="Service" value={container} options={containerOptions} onchange={changeContainer} />
+                    </div>
+                {/if}
+                <div class="w-full max-w-xs">
+                    <Listbox id="interval" label="Time range" value={interval} options={intervalOptions} onchange={changeInterval} />
+                </div>
             </div>
+            {#if containersLoaded && containerOptions.length === 0}
+                <p class="mt-3 text-xs leading-5 text-amber-700 dark:text-warning">
+                    No containers of this application are running right now. Live refresh picks them up again once they start.
+                </p>
+            {/if}
             <p class="mt-3 text-xs leading-5 text-neutral-500 dark:text-fg-dim">
                 Ranges up to one hour refresh live every five seconds. Longer ranges load once; turn on live refresh to update them every minute.
             </p>

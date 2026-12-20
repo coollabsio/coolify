@@ -42,6 +42,7 @@ use App\Models\SslCertificate;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDocker;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -52,6 +53,7 @@ use App\Models\StandaloneSqlite;
 use App\Models\SwarmDocker;
 use App\Models\Tag;
 use App\Models\Team;
+use App\Models\TrustedPublisher;
 use App\Models\User;
 use App\Services\ImageScan\Finding;
 use App\Services\ImageScan\IgnoreMatcher;
@@ -801,6 +803,11 @@ class VisualFixtureSeeder extends Seeder
             'name' => 'visual-fixture-clickhouse', 'description' => 'ClickHouse of the visual fixture', 'image' => 'clickhouse/clickhouse-server:25.11',
             'clickhouse_admin_user' => 'default', 'clickhouse_admin_password' => self::FAKE_SECRET,
         ]);
+        $this->upsertQuietly(StandaloneInfluxdb::class, 'visual-fixture-influxdb', [...$base,
+            'name' => 'visual-fixture-influxdb', 'description' => 'InfluxDB of the visual fixture', 'image' => 'influxdb:2.10-alpine',
+            'influxdb_admin_user' => 'influx', 'influxdb_admin_password' => self::FAKE_SECRET, 'influxdb_admin_token' => self::FAKE_SECRET,
+            'influxdb_org' => 'coolify', 'influxdb_bucket' => 'coolify',
+        ]);
         $this->upsertQuietly(StandaloneSqlite::class, 'visual-fixture-sqlite', [...$base,
             'name' => 'visual-fixture-sqlite', 'description' => 'SQLite of the visual fixture', 'image' => 'peakimages/sqlite:latest',
             'sqlite_databases' => 'database.sqlite',
@@ -833,6 +840,13 @@ class VisualFixtureSeeder extends Seeder
         ] as $uuid => $attributes) {
             $this->upsertQuietly(IntegrationToken::class, $uuid, [...$attributes, 'team_id' => self::TEAM_ID, 'token' => self::FAKE_SECRET]);
         }
+
+        // A trusted publisher of the root user on the API token page.
+        $this->upsertQuietly(TrustedPublisher::class, 'visual-fixture-trusted-publisher', [
+            'user_id' => 0, 'team_id' => self::TEAM_ID, 'name' => 'Visual GitHub deploy', 'issuer' => TrustedPublisher::GITHUB_ISSUER,
+            'audience' => 'https://coolify.example.com', 'subject' => 'repo:visual/app:ref:refs/heads/main', 'claims' => ['repository_id' => '123456'],
+            'abilities' => ['deploy', 'read'], 'scopes' => null, 'token_ttl_minutes' => 15,
+        ]);
     }
 
     /**

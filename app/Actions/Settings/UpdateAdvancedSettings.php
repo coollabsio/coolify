@@ -24,8 +24,7 @@ class UpdateAdvancedSettings
 
     /**
      * The form fields that both pages send. Booleans and integers are typed properties of the Livewire component.
-     * `is_terminal_api_enabled`, `trusted_proxies`, and `upload_storage` are only on the Livewire page so far: fill()
-     * keeps their saved values when the caller does not send them.
+     * fill() keeps the saved `is_terminal_api_enabled` and `trusted_proxies` when the caller does not send them.
      */
     public const BOOLEAN_FIELDS = [
         'is_registration_enabled',

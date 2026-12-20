@@ -36,6 +36,7 @@ class ServerController extends Controller
             'title' => 'Servers | Coolify',
             'servers' => $rows->map(fn (array $row): array => [
                 ...$row,
+                'addressUrl' => route('server.address', ['uuid' => $row['uuid']], absolute: false),
                 'metricsUrl' => $metricsEnabled[$row['uuid']] ? route('server.dashboard-metrics', ['uuid' => $row['uuid']], absolute: false) : null,
             ])->values(),
             'showPatches' => $rows->pluck('patchStatus')->filter()->isNotEmpty(),
@@ -48,6 +49,18 @@ class ServerController extends Controller
                 'saveView' => route('shell.list-view', ['page' => 'servers'], absolute: false),
             ],
         ]);
+    }
+
+    /**
+     * Livewire: Server\Index::loadServerAddress(). The list loads one address on reveal or copy, so the page
+     * never puts the addresses in its props.
+     */
+    public function address(string $uuid): JsonResponse
+    {
+        $server = Server::whereTeamId(currentTeam()->id)->where('uuid', $uuid)->firstOrFail(['id', 'team_id', 'ip']);
+        $this->authorize('view', $server);
+
+        return response()->json(['address' => $server->ip]);
     }
 
     /**

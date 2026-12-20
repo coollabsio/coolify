@@ -1,30 +1,3 @@
-@php
-    $deploymentStatusMeta = function (\App\Models\ApplicationDeploymentQueue $deployment): array {
-        $status = (string) $deployment->status;
-        if ($deployment->isImageScanBlocked()) {
-            return ['Blocked', 'error'];
-        }
-
-        $label = match ($status) {
-            'finished' => 'Success',
-            'in_progress' => 'In progress',
-            'cancelled-by-user' => 'Cancelled',
-            'queued' => 'Queued',
-            'failed' => 'Failed',
-            default => str($status)->headline()->toString(),
-        };
-
-        $type = match ($status) {
-            'finished' => 'success',
-            'in_progress', 'queued' => 'warning',
-            'failed' => 'error',
-            default => 'neutral',
-        };
-
-        return [$label, $type];
-    };
-@endphp
-
 <div class="application-settings-form w-full" wire:poll.5000ms>
     <x-slot:title>
         Deployments | Coolify
@@ -87,7 +60,7 @@
 
                     @foreach ($deployments as $deployment)
                         @php
-                            [$deploymentStatus, $deploymentStatusType] = $deploymentStatusMeta($deployment);
+                            [$deploymentStatus, $deploymentStatusType] = \App\Actions\Dashboard\LoadDashboardDeployments::statusMeta($deployment);
                             $projectName = $deployment->application?->environment?->project?->name;
                             $environmentName = $deployment->application?->environment?->name;
                             $environmentPath = collect([$projectName, $environmentName])->filter()->join(' / ');

@@ -1,13 +1,25 @@
 <script lang="ts" module>
-    type Form = Record<string, string | boolean | null>;
-    type Field = { property: string; label: string; helper: string; wide: boolean; autocomplete: 'new-password' | null };
+    type Form = Record<string, string | number | boolean | null>;
+    type Field = {
+        property: string;
+        label: string;
+        helper: string;
+        wide: boolean;
+        autocomplete: 'new-password' | null;
+        type: 'text' | 'password';
+        placeholder: string | null;
+        /** Required while the channel is on. */
+        required: boolean;
+        /** Required in the browser also while the channel is off (Ntfy). */
+        alwaysRequired: boolean;
+    };
     type PageProps = { form: Form };
 
     const RESPONSE_PROPS = ['form', 'eventGroups', 'canUpdate', 'canSendTest'];
 </script>
 
 <script lang="ts">
-    // livewire/notifications/{discord,telegram,slack,pushover,webhook}.blade.php with
+    // livewire/notifications/{discord,telegram,slack,pushover,ntfy,gotify,webhook}.blade.php with
     // components/notification/{channel-actions,event-grid}.blade.php. Web\Notifications\ChannelController answers each
     // request with the page; its `form` prop is the form after the request, like the Livewire properties.
     import { router } from '@inertiajs/svelte';
@@ -55,8 +67,29 @@
         .filter((group) => group.events.length > 0));
 
     const pingOptions = [
-        { value: 'true', label: 'Mention @here' },
+        { value: 'true', label: 'Mention' },
         { value: 'false', label: 'Do not mention' },
+    ];
+
+    const ntfyAuthOptions = [
+        { value: 'none', label: 'None' },
+        { value: 'token', label: 'Access token' },
+        { value: 'basic', label: 'Username and password' },
+    ];
+
+    // The "Message priority" section of livewire/notifications/ntfy.blade.php.
+    const ntfyPriorityOptions = [
+        { value: 1, label: '1 - Min' },
+        { value: 2, label: '2 - Low' },
+        { value: 3, label: '3 - Default' },
+        { value: 4, label: '4 - High' },
+        { value: 5, label: '5 - Urgent' },
+    ];
+    const ntfyPriorities = [
+        { property: 'ntfyPrioritySuccessEvents', label: 'Success', helper: 'Successful deployments, backups, and cleanups, and reachable servers.' },
+        { property: 'ntfyPriorityInfoEvents', label: 'Info', helper: 'General notices, server patches, and test notifications.' },
+        { property: 'ntfyPriorityWarningEvents', label: 'Warning', helper: 'Container restarts, disk usage, SSL certificates, outdated Traefik, expiring API tokens, and backups with warnings.' },
+        { property: 'ntfyPriorityErrorEvents', label: 'Error', helper: 'Failed deployments, backups, and tasks, stopped resources, unreachable servers, and reached restart limits.' },
     ];
 
     /**
@@ -127,7 +160,7 @@
 
 <NotificationsLayout {searchItems}>
     <div class="application-settings-form flex flex-col gap-6">
-        <form onsubmit={submit}>
+        <form onsubmit={submit} class={[channel === 'ntfy' && 'flex flex-col gap-6']}>
             <UnsavedBar dirty={isDirty} {saving} onsave={() => submit()} />
             <SettingsSection title={name} {description}>
                 {#snippet actions()}
@@ -146,8 +179,14 @@
                 <div class="grid gap-4 lg:grid-cols-2">
                     {#if channel === 'discord'}
                         <Listbox id="discordPingEnabled" label="Critical event mention"
-                            helper="Mention @here when a critical event occurs." disabled={!canUpdate}
+                            helper="Mention people in Discord when a critical event occurs." disabled={!canUpdate}
                             value={values.discordPingEnabled ? 'true' : 'false'} options={pingOptions} onchange={togglePing} />
+                        {#if values.discordPingEnabled}
+                            <Input id="discordPingText" label="Mention text" placeholder="@here" helper={pingTextHelper}
+                                disabled={!canUpdate}
+                                bind:value={() => text('discordPingText'), (next) => (values.discordPingText = next)}
+                                dirty={(values.discordPingText ?? '') !== (synced.discordPingText ?? '')} />
+                        {/if}
                     {/if}
                     {#each fields as field (field.property)}
                         {#if field.wide}
@@ -158,8 +197,42 @@
                             {@render secretInput(field)}
                         {/if}
                     {/each}
+                    {#if channel === 'ntfy'}
+                        {#if canUpdate}
+                            <Listbox id="ntfyAuthMethod" label="Authentication" value={text('ntfyAuthMethod')} options={ntfyAuthOptions}
+                                onchange={(value) => { values.ntfyAuthMethod = String(value); }} />
+                            {#if values.ntfyAuthMethod === 'token'}
+                                <Input id="ntfyToken" type="password" autocomplete="new-password" label="Access token"
+                                    helper="Create a token with ntfy token add, or in the ntfy web app."
+                                    bind:value={() => text('ntfyToken'), (next) => (values.ntfyToken = next)}
+                                    dirty={(values.ntfyToken ?? '') !== (synced.ntfyToken ?? '')} />
+                            {:else if values.ntfyAuthMethod === 'basic'}
+                                <Input id="ntfyUsername" autocomplete="off" label="Username"
+                                    bind:value={() => text('ntfyUsername'), (next) => (values.ntfyUsername = next)}
+                                    dirty={(values.ntfyUsername ?? '') !== (synced.ntfyUsername ?? '')} />
+                                <Input id="ntfyPassword" type="password" autocomplete="new-password" label="Password"
+                                    bind:value={() => text('ntfyPassword'), (next) => (values.ntfyPassword = next)}
+                                    dirty={(values.ntfyPassword ?? '') !== (synced.ntfyPassword ?? '')} />
+                            {/if}
+                        {:else}
+                            <Input disabled label="Credentials" value="Hidden (only admins can view)" />
+                        {/if}
+                    {/if}
                 </div>
             </SettingsSection>
+
+            {#if channel === 'ntfy'}
+                <SettingsSection title="Message priority"
+                    description="Priority controls sound and vibration on your devices. Set it for each kind of event.">
+                    <div class="grid gap-4 lg:grid-cols-2">
+                        {#each ntfyPriorities as priority (priority.property)}
+                            <Listbox id={priority.property} label={priority.label} helper={priority.helper} disabled={!canUpdate}
+                                value={Number(values[priority.property])} options={ntfyPriorityOptions}
+                                onchange={(value) => { values[priority.property] = Number(value); }} />
+                        {/each}
+                    </div>
+                </SettingsSection>
+            {/if}
         </form>
 
         <!-- components/notification/event-grid.blade.php -->
@@ -219,10 +292,15 @@
 
 {#snippet secretInput(field: Field)}
     {#if canUpdate}
-        <Input id={field.property} type="password" autocomplete={field.autocomplete ?? undefined} required={enabled}
+        <Input id={field.property} type={field.type} autocomplete={field.autocomplete ?? undefined}
+            required={field.alwaysRequired || (field.required && enabled)} placeholder={field.placeholder}
             label={field.label} helper={field.helper} bind:value={() => text(field.property), (next) => (values[field.property] = next)}
             dirty={(values[field.property] ?? '') !== (synced[field.property] ?? '')} />
     {:else}
         <Input disabled label={field.label} value="Hidden (only admins can view)" />
     {/if}
+{/snippet}
+
+{#snippet pingTextHelper()}
+    Text sent with critical events. Leave empty to use @here.<br><br>Examples: @everyone, &lt;@USER_ID&gt; (user), &lt;@&amp;ROLE_ID&gt; (role). You can add more mentions and text.
 {/snippet}

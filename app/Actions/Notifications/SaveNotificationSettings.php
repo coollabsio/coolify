@@ -16,7 +16,7 @@ class SaveNotificationSettings
     use AsAction;
 
     /**
-     * @param  'email'|'discord'|'telegram'|'slack'|'pushover'|'webhook'  $channel
+     * @param  'email'|'discord'|'telegram'|'slack'|'pushover'|'ntfy'|'gotify'|'webhook'  $channel
      * @param  list<string>  $unauditedColumns  columns that never appear in the audit log (secrets)
      */
     public function handle(Model $settings, Team $team, string $channel, array $unauditedColumns = []): void

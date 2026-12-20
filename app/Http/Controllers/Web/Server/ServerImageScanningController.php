@@ -264,6 +264,7 @@ class ServerImageScanningController extends Controller
             'memoryOptions' => $data['memoryOptions'],
             'timeoutOptions' => $data['timeoutOptions'],
             'cpuOptions' => $data['cpuOptions'],
+            'rescanOptions' => $data['rescanOptions'],
             'prepareState' => $data['prepareState'],
             'failedStep' => $data['failedStep'],
             'registries' => $data['registries'],

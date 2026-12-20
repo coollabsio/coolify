@@ -32,8 +32,10 @@
 
     let { sectionProps }: {
         resource: SectionResource;
-        sectionProps: { canUpdate: boolean; form: HealthCheckForm; urls: { save: string; toggle: string } };
+        sectionProps: { canUpdate: boolean; healthcheckSource: 'image' | 'Dockerfile'; form: HealthCheckForm; urls: { save: string; toggle: string } };
     } = $props();
+
+    const sourceTitle = $derived(sectionProps.healthcheckSource.charAt(0).toUpperCase() + sectionProps.healthcheckSource.slice(1));
 
     // svelte-ignore state_referenced_locally
     let form = $state<HealthCheckForm>({ ...sectionProps.form });
@@ -117,13 +119,13 @@
         {#if snapshot.customHealthcheckFound}
             <div class="mb-4">
                 {#if snapshot.healthCheckEnabled}
-                    <Callout type="warning" title="Dockerfile HEALTHCHECK replaced">
-                        This healthcheck replaces the HEALTHCHECK from the Dockerfile. Disable it to use the
-                        Dockerfile HEALTHCHECK again.
+                    <Callout type="warning" title={`${sourceTitle} HEALTHCHECK replaced`}>
+                        This healthcheck replaces the HEALTHCHECK from the {sectionProps.healthcheckSource}. Disable it to use the
+                        {sectionProps.healthcheckSource} HEALTHCHECK again.
                     </Callout>
                 {:else}
-                    <Callout type="info" title="Dockerfile HEALTHCHECK in use">
-                        The application uses the HEALTHCHECK from its Dockerfile. Enabling this healthcheck replaces it.
+                    <Callout type="info" title={`${sourceTitle} HEALTHCHECK in use`}>
+                        The application uses the HEALTHCHECK from its {sectionProps.healthcheckSource}. Enabling this healthcheck replaces it.
                     </Callout>
                 {/if}
             </div>

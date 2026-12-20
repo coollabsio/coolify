@@ -276,7 +276,7 @@
             <Empty title="Image scanning is off for this app." description="Turn on Scan this app in the settings below." iconName="shield-alert" />
         {:else}
             <!-- Main card (spec 15.7, 15.11): the status sentence and the one action first, then the images. -->
-            <SettingsSection id="security-section" title="Security">
+            <SettingsSection id="security-section" title="Image scan">
                 {#snippet badges()}
                     {#if card?.badge}
                         <StatusBadge type={card.badgeType} label={card.badge} />
