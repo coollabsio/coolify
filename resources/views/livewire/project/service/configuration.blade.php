@@ -5,15 +5,6 @@
 
     <livewire:project.service.heading :service="$service" :parameters="$parameters" :query="$query" />
 
-    @php
-        $storageSections = $applications
-            ->concat($databases)
-            ->map(fn ($resource): array => [
-                'id' => 'storage-service-'.$resource->uuid,
-                'label' => Str::headline($resource->name),
-            ]);
-    @endphp
-
     <section class="application-settings-workspace mt-4 w-full max-w-none lg:mt-0">
         @if ($currentRoute !== 'project.service.template')
             <livewire:project.service.template-update-banner :service="$service"
@@ -21,8 +12,7 @@
                 :wire:key="'tpl-banner-' . $service->uuid" />
         @endif
         <div class="grid min-w-0 gap-8 xl:grid-cols-[210px_minmax(0,1fr)] xl:gap-8">
-            <x-service.configuration-sidebar :service="$service" :current-route="$currentRoute"
-                :storage-sections="$storageSections" />
+            <x-service.configuration-sidebar :service="$service" :current-route="$currentRoute" />
 
             <div class="min-w-0">
                 @if ($currentRoute === 'project.service.configuration')

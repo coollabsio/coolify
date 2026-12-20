@@ -206,7 +206,7 @@
                 ->values())
             ->filter(fn ($items) => $items->isNotEmpty());
 
-        // In-page sections (cards) shown as sub-items under the active page
+        // In-page sections (cards) that the command palette can search
         $isComposeApp = $application->build_pack === 'dockercompose';
         $pageSections = [
             'project.application.configuration' => array_values(array_filter([
@@ -278,7 +278,6 @@
                                 aria-hidden="true"></div>
                         @endunless
                         @foreach ($groupItems as $menuItem)
-                            @php $sections = $pageSections[$menuItem['route']] ?? []; @endphp
                             <div wire:key="{{ $placement }}-application-settings-group-{{ str($menuItem['label'])->slug() }}">
                                 <div class="starred-menu-row">
                                 <a wire:key="{{ $placement }}-application-settings-link-{{ str($menuItem['label'])->slug() }}"
@@ -311,20 +310,6 @@
                                 </a>
                                 <x-starred-menu.toggle menu="application" :page="$menuItem['route']" :label="$menuItem['label']" />
                                 </div>
-                                {{-- Sub-sections belong to the current page only; collapse them for
-                                     every other item so the sidebar stays short. --}}
-                                @if ($menuItem['active'] && filled($sections))
-                                    <div class="nav-children flex flex-col gap-0.5 py-1"
-                                        x-data="{ activeSection: '' }">
-                                        @foreach ($sections as $section)
-                                            <button type="button" class="menu-subitem"
-                                                :class="activeSection === '{{ $section['id'] }}' && 'menu-subitem-active'"
-                                                x-on:click="activeSection = '{{ $section['id'] }}'; history.replaceState(null, '', '#{{ $section['id'] }}'); window.scrollToSettingsSection?.('{{ $section['id'] }}')">
-                                                <span class="menu-item-label text-left">{{ $section['label'] }}</span>
-                                            </button>
-                                        @endforeach
-                                    </div>
-                                @endif
                             </div>
                         @endforeach
                     @endforeach

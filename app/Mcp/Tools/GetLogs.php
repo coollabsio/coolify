@@ -22,9 +22,12 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 #[IsReadOnly]
 class GetLogs extends Tool
 {
+    /** The RFC 3339 timestamp that `docker logs --timestamps` puts before each line. */
+    private const DOCKER_TIMESTAMP_PREFIX = '/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z) /';
+
     protected string $name = 'get_logs';
 
-    protected string $description = 'Fetch recent container logs for an application, database, service, or service child. Requires read:sensitive ability. Output is best-effort redacted (not a guarantee). Multi-container services require resource=service_application|service_database. Docker Compose applications with more than one service require service_name (the compose service name); without it the tool returns reason=multiple_containers with the choices. Reads any existing container (running, restarting, or exited) on a reachable server. On failure returns structured reason + next_tools (DB-only follow-ups). Default 100 lines, max 500.';
+    protected string $description = 'Fetch recent container logs for an application, database, service, or service child. Requires read:sensitive ability. Output is best-effort redacted (not a guarantee). Multi-container services require resource=service_application|service_database. Docker Compose applications with more than one service require service_name (the compose service name); without it the tool returns reason=multiple_containers with the choices. Reads any existing container (running, restarting, or exited) on a reachable server. Returns the newest lines of the range set by since/until (default: the whole log). truncated=true means older lines in the range were left out: call again with until=first_timestamp to read them (until is inclusive, so that line repeats). On failure returns structured reason + next_tools (DB-only follow-ups). Default 100 lines, max 500.';
 
     use BuildsResponse;
     use ChecksTokenAbilities;
@@ -78,6 +81,12 @@ class GetLogs extends Tool
 
         $lines = $this->normalizeMcpLogLines($request->get('lines'));
         $showTimestamps = parseLogTimestampFlag($request->get('show_timestamps'));
+        try {
+            $since = parseLogTimeBound($request->get('since'), 'since');
+            $until = parseLogTimeBound($request->get('until'), 'until');
+        } catch (\InvalidArgumentException $e) {
+            return $this->mcpError($request, $e->getMessage(), ['resource_uuid' => $uuid]);
+        }
 
         $failure = $this->preflightFailure($resource, $resourceType, $uuid);
         if ($failure !== null) {
@@ -87,10 +96,8 @@ class GetLogs extends Tool
         $secrets = $this->logRedactionSecrets($resource);
 
         try {
-            $logs = $this->redactLogText(
-                $this->fetchLogs($resource, $resourceType, $lines, $showTimestamps, $serviceName),
-                $secrets,
-            );
+            // One extra line tells whether older lines in the range were left out.
+            $output = $this->fetchLogs($resource, $resourceType, $lines + 1, $since, $until, $serviceName);
         } catch (MultipleContainersException $e) {
             $payload = $this->failurePayload(
                 reason: $e->reason,
@@ -127,15 +134,36 @@ class GetLogs extends Tool
             ), ['resource_uuid' => $uuid, 'outcome' => 'error']);
         }
 
+        $logLines = $output === '' ? [] : explode("\n", rtrim($output, "\n"));
+        $truncated = count($logLines) > $lines;
+        if ($truncated) {
+            array_shift($logLines);
+        }
+        $timestamps = array_values(array_filter(array_map($this->dockerTimestamp(...), $logLines)));
+        if (! $showTimestamps) {
+            $logLines = array_map(fn (string $line) => preg_replace(self::DOCKER_TIMESTAMP_PREFIX, '', $line), $logLines);
+        }
+
         return $this->mcpSuccess($request, $this->respond([
             'ok' => true,
             'resource' => $resourceType,
             'uuid' => $uuid,
             ...(is_string($serviceName) ? ['service_name' => $serviceName] : []),
             'lines' => $lines,
-            'logs' => $logs,
+            'since' => $since,
+            'until' => $until,
+            'returned_lines' => count($logLines),
+            'truncated' => $truncated,
+            'first_timestamp' => $timestamps[0] ?? null,
+            'last_timestamp' => $timestamps[count($timestamps) - 1] ?? null,
+            'logs' => $this->redactLogText(implode("\n", $logLines), $secrets),
             'redacted' => true,
         ]), ['resource_uuid' => $uuid]);
+    }
+
+    private function dockerTimestamp(string $line): ?string
+    {
+        return preg_match(self::DOCKER_TIMESTAMP_PREFIX, $line, $matches) === 1 ? $matches[1] : null;
     }
 
     /**
@@ -253,7 +281,10 @@ class GetLogs extends Tool
         ];
     }
 
-    private function fetchLogs(mixed $resource, string $resourceType, int $lines, bool $showTimestamps, ?string $serviceName = null): string
+    /**
+     * Reads the logs with timestamps, so the response can give the time of the first and last line.
+     */
+    private function fetchLogs(mixed $resource, string $resourceType, int $lines, ?string $since, ?string $until, ?string $serviceName = null): string
     {
         if ($resource instanceof Application) {
             $server = $resource->destination?->server;
@@ -266,7 +297,7 @@ class GetLogs extends Tool
             }
             $container = $this->pickApplicationContainer($resource, $containers, $serviceName);
 
-            return (string) getContainerLogs($server, $container['ID'], $lines, $showTimestamps);
+            return (string) getContainerLogs($server, $container['ID'], $lines, true, $since, $until);
         }
 
         if ($resourceType === 'database') {
@@ -276,7 +307,7 @@ class GetLogs extends Tool
             }
             $this->ensureContainerExists($server, $resource->uuid);
 
-            return (string) getContainerLogs($server, $resource->uuid, $lines, $showTimestamps);
+            return (string) getContainerLogs($server, $resource->uuid, $lines, true, $since, $until);
         }
 
         if ($resource instanceof Service) {
@@ -315,7 +346,7 @@ class GetLogs extends Tool
             $containerName = $child->name.'-'.$resource->uuid;
             $this->ensureContainerExists($server, $containerName);
 
-            return (string) getContainerLogs($server, $containerName, $lines, $showTimestamps);
+            return (string) getContainerLogs($server, $containerName, $lines, true, $since, $until);
         }
 
         if ($resource instanceof ServiceApplication || $resource instanceof ServiceDatabase) {
@@ -327,7 +358,7 @@ class GetLogs extends Tool
             $containerName = $resource->name.'-'.$service->uuid;
             $this->ensureContainerExists($server, $containerName);
 
-            return (string) getContainerLogs($server, $containerName, $lines, $showTimestamps);
+            return (string) getContainerLogs($server, $containerName, $lines, true, $since, $until);
         }
 
         throw new \RuntimeException('Unsupported resource type for logs.');
@@ -389,6 +420,8 @@ class GetLogs extends Tool
             'service_name' => $schema->string()->description('Compose service name for a Docker Compose application (resource=application). Required when the application runs more than one service.'),
             'lines' => $schema->integer()->description('Number of log lines (default 100, max 500).'),
             'show_timestamps' => $schema->boolean()->description('Include timestamps in log output.'),
+            'since' => $schema->string()->description('Only logs after this time: RFC 3339 timestamp (2026-12-17T19:15:00Z), Unix timestamp, or duration before now (2h, 1h30m).'),
+            'until' => $schema->string()->description('Only logs up to this time (inclusive), same formats as since. lines counts back from here. Use first_timestamp of a truncated answer to read older lines.'),
         ];
     }
 }

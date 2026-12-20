@@ -400,9 +400,14 @@ test('a pinned commit loads the Compose file of that commit for every source typ
     }
 
     // A git stub that sends every remote URL (HTTPS with a token, or SSH) to the local bare repository.
+    // With a saved HTTPS credential, a server that requires it also rejects the lazy file download of cat-file.
     $realGit = trim((new Process(['sh', '-c', 'command -v git']))->mustRun()->getOutput());
+    $requireCredential = $sourceType === 'HTTPS credential'
+        ? '[[ " $* " == *" cat-file "* && " $* " != *"extraHeader=Authorization: Basic "* ]] && { echo "Authentication required" >&2; exit 128; }'
+        : '';
     file_put_contents($this->root.'/bin/git', <<<SH
         #!/bin/bash
+        {$requireCredential}
         args=()
         for arg in "\$@"; do
             [[ \$arg == git@* || \$arg == https://* ]] && arg='{$this->root}/repo.git'
@@ -415,7 +420,13 @@ test('a pinned commit loads the Compose file of that commit for every source typ
     $privateKey = PrivateKey::factory()->create();
     $application = Application::factory()->create([
         'build_pack' => 'dockercompose',
-        'git_repository' => $sourceType === 'other' ? $this->root.'/repo.git' : 'git@git.example.com:org/repo.git',
+        'git_repository' => match ($sourceType) {
+            'other' => $this->root.'/repo.git',
+            'HTTPS credential' => 'https://git.example.test/org/repo.git',
+            default => 'git@git.example.com:org/repo.git',
+        },
+        'git_https_username' => $sourceType === 'HTTPS credential' ? 'user' : null,
+        'git_https_password' => $sourceType === 'HTTPS credential' ? 'secret-token' : null,
         'git_branch' => 'main',
         'git_commit_sha' => $pinnedCommit,
         'base_directory' => '/apps/web',
@@ -466,6 +477,7 @@ test('a pinned commit loads the Compose file of that commit for every source typ
         ->and($process->getOutput())->toBe($this->compose);
 })->with([
     'public URL' => ['other'],
+    'HTTPS credential' => ['HTTPS credential'],
     'deploy key' => ['deploy key'],
     'GitHub App' => ['GitHub App'],
     'Gitea token' => ['Gitea token'],

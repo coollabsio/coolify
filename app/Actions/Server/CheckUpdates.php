@@ -25,15 +25,15 @@ class CheckUpdates
     public const DNF_UPGRADES_COMMAND = 'LANG=C dnf repoquery -q --refresh --upgrades --latest-limit 1 --qf "%{name} %{arch} %{evr} %{repoid}\n"';
 
     /**
-     * Simulations of `apt-get upgrade` without and with the phased updates. apt holds back an update in a phased rollout
+     * Simulations of the bulk upgrade without and with the phased updates. apt holds back an update in a phased rollout
      * until this machine is in the rollout, but `apt list --upgradable` still shows it. The difference of the two runs
      * gives the phased updates. Text matching is not possible: apt 2.4 (Ubuntu 22.04) prints them as "kept back".
      *
      * @see https://documentation.ubuntu.com/server/explanation/software/about-apt-upgrade-and-phased-updates/
      */
-    public const APT_SIMULATE_UPGRADE_COMMAND = 'LANG=C apt-get -s upgrade 2>/dev/null';
+    public const APT_SIMULATE_UPGRADE_COMMAND = 'LANG=C apt-get -s --with-new-pkgs upgrade 2>/dev/null';
 
-    public const APT_SIMULATE_PHASED_UPGRADE_COMMAND = 'LANG=C apt-get -s -o APT::Get::Always-Include-Phased-Updates=true upgrade 2>/dev/null';
+    public const APT_SIMULATE_PHASED_UPGRADE_COMMAND = 'LANG=C apt-get -s --with-new-pkgs -o APT::Get::Always-Include-Phased-Updates=true upgrade 2>/dev/null';
 
     /**
      * Packages held with `apt-mark hold`. `apt list --upgradable` shows their updates, but apt does not install them.

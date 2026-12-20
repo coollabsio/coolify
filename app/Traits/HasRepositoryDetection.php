@@ -112,6 +112,8 @@ trait HasRepositoryDetection
         $this->authorize('create', [Application::class, $environment]);
         try {
             $application = $this->applicationForDetection();
+        } catch (AuthorizationException $e) {
+            throw $e;
         } catch (\Throwable $e) {
             handleError($e, $this);
 

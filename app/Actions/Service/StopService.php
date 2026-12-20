@@ -50,9 +50,10 @@ class StopService
                 $containersToStop[] = "{$db->name}-{$service->uuid}";
             }
 
+            [$stopCommand, $removeCommand] = self::stopContainersCommands($containersToStop, $server);
             if (! empty($containersToStop)) {
                 StopProgress::start($service, self::stopTimeoutSeconds(count($containersToStop)));
-                $this->stopContainersInParallel($containersToStop, $server);
+                $this->runIgnoringMissingContainers($stopCommand, $server);
             }
 
             $applications->each(function ($application): void {
@@ -62,6 +63,11 @@ class StopService
             $dbs->each(function ($database): void {
                 $database->update(['status' => 'exited']);
             });
+
+            // The containers are stopped at this point, so a failed removal keeps the exited status and only reports the error.
+            if (! empty($containersToStop)) {
+                $this->runIgnoringMissingContainers($removeCommand, $server);
+            }
 
             if ($deleteConnectedNetworks) {
                 $service->deleteConnectedNetworks();
@@ -80,13 +86,13 @@ class StopService
         }
     }
 
-    private function stopContainersInParallel(array $containersToStop, Server $server): void
+    /**
+     * A container that was never created is already stopped. Any other error (for example a failed SSH
+     * connection) throws, so the service is not marked as exited while its containers still run.
+     */
+    private function runIgnoringMissingContainers(string $command, Server $server): void
     {
-        instant_remote_process(
-            command: self::stopContainersCommands($containersToStop, $server),
-            server: $server,
-            throwError: false
-        );
+        instant_remote_process(command: [dockerCommandIgnoringError($command, 'No such container:')], server: $server);
     }
 
     /**

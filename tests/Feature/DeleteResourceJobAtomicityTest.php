@@ -15,6 +15,7 @@ use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
 use App\Models\StandaloneDocker;
+use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Notifications\Internal\GeneralNotification;
 use Illuminate\Foundation\Console\QueuedCommand;
@@ -92,6 +93,40 @@ it('removes a service from Coolify and warns the team when its server does not r
             && str_contains($notification->message, "was removed from Coolify, but its Docker resources could not be removed from server '{$service->server->name}'")
     );
 });
+
+it('removes an application or a database from Coolify and warns the team when its server does not respond', function (string $type) {
+    Notification::fake();
+    $resource = $type === 'application' ? $this->application : StandalonePostgresql::create([
+        'name' => 'unreachable-pg',
+        'image' => 'postgres:16-alpine',
+        'postgres_user' => 'postgres',
+        'postgres_password' => 'password',
+        'postgres_db' => 'postgres',
+        'environment_id' => $this->application->environment_id,
+        'destination_id' => $this->application->destination_id,
+        'destination_type' => $this->application->destination_type,
+    ]);
+    $resource->delete();
+    $server = $this->application->destination->server;
+    $server->settings->update(['is_reachable' => false]);
+    $server->team->webhookNotificationSettings()->update([
+        'webhook_enabled' => true,
+        'webhook_url' => 'https://example.com/webhook',
+    ]);
+    Server::flushIdentityMap();
+    Process::fake();
+
+    (new DeleteResourceJob($resource))->handle();
+
+    Process::assertNothingRan();
+    expect($resource::withTrashed()->find($resource->id))->toBeNull();
+    Notification::assertSentTo(
+        $server->team,
+        GeneralNotification::class,
+        fn (GeneralNotification $notification): bool => ! $notification->success
+            && str_contains($notification->message, "was removed from Coolify, but its Docker resources could not be removed from server '{$server->name}'")
+    );
+})->with(['application', 'database']);
 
 it('removes a service from Coolify when its server was deleted', function () {
     Notification::fake();

@@ -1,4 +1,4 @@
-@props(['service', 'currentRoute', 'navOnly' => false, 'storageSections' => collect()])
+@props(['service', 'currentRoute', 'navOnly' => false])
 
 @php
     $serviceRouteParameters = [
@@ -91,19 +91,6 @@
                 </a>
                 <x-starred-menu.toggle menu="service" :page="$menuItem['route']" :label="$menuItem['label']" />
                 </div>
-                @if ($menuItem['active'] && $menuItem['route'] === 'project.service.storages' && $storageSections->isNotEmpty())
-                    <div class="nav-children flex flex-col gap-0.5 py-1"
-                        x-data="{ activeSection: '' }">
-                        @foreach ($storageSections as $section)
-                            <button type="button" class="menu-subitem"
-                                :class="activeSection === '{{ $section['id'] }}' && 'menu-subitem-active'"
-                                @click="activeSection = '{{ $section['id'] }}'; window.scrollToSettingsSection?.('{{ $section['id'] }}')">
-                                <span class="menu-item-label truncate text-left"
-                                    title="{{ $section['label'] }}">{{ $section['label'] }}</span>
-                            </button>
-                        @endforeach
-                    </div>
-                @endif
             @endforeach
         @endforeach
     </nav>

@@ -139,13 +139,24 @@ class GithubPrivateRepositoryDeployKey extends Component
         $project = Project::ownedByCurrentTeam()->where('uuid', $this->parameters['project_uuid'])->firstOrFail();
         $environment = $project->environments()->where('uuid', $this->parameters['environment_uuid'])->firstOrFail();
         $this->authorize('create', [Application::class, $environment]);
-        $this->authorize('useTeamCredentials');
 
         // The key column is an integer: PostgreSQL rejects another value with a query error (500), not a miss.
-        $privateKey = PrivateKey::ownedByCurrentTeam()->findOrFail(filter_var($private_key_id, FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE));
-        $this->authorize('useAsDeployKey', $privateKey);
+        $privateKey = $this->authorizedPrivateKey(filter_var($private_key_id, FILTER_VALIDATE_INT, FILTER_NULL_ON_FAILURE));
         $this->private_key_id = $privateKey->id;
         $this->current_step = 'repository';
+    }
+
+    /**
+     * The deploy key of the current team, when the user can use it. The access of the user can change after the
+     * key was selected, so each use checks it again.
+     */
+    private function authorizedPrivateKey(?int $privateKeyId): PrivateKey
+    {
+        $this->authorize('useTeamCredentials');
+        $privateKey = PrivateKey::ownedByCurrentTeam()->findOrFail($privateKeyId);
+        $this->authorize('useAsDeployKey', $privateKey);
+
+        return $privateKey;
     }
 
     protected function applicationForDetection(): Application
@@ -156,7 +167,7 @@ class GithubPrivateRepositoryDeployKey extends Component
             $this->git_repository,
             $this->branch ?? 'main',
             $this->git_source instanceof GithubApp || $this->git_source instanceof GitlabApp || $this->git_source instanceof GiteaApp ? $this->git_source : null,
-            PrivateKey::ownedByCurrentTeam()->findOrFail($this->private_key_id),
+            $this->authorizedPrivateKey($this->private_key_id ?? null),
         );
     }
 
