@@ -513,13 +513,12 @@ it('registers a new user from a verified provider identity', function () {
     ]);
 });
 
-it('does not register a new user through a non-OIDC provider when registration is disabled', function (string $provider, array $rawClaims) {
-    // Upgraded installs have allow_registration = true on every provider row (column default).
+it('does not register a new user through a non-OIDC provider when registration and its user creation are disabled', function (string $provider, array $rawClaims) {
     OauthSetting::updateOrCreate(['provider' => $provider], [
         'client_id' => 'client-id',
         'client_secret' => 'client-secret',
         'enabled' => true,
-        'allow_registration' => true,
+        'allow_registration' => false,
     ]);
 
     expect(fn () => app(OauthLoginService::class)->login($provider, (object) [
@@ -536,6 +535,31 @@ it('does not register a new user through a non-OIDC provider when registration i
     'github' => ['github', []],
     'google' => ['google', ['email_verified' => true, 'hd' => 'example.com']],
 ]);
+
+it('registers a new user through a non-OIDC provider that allows user creation when registration is disabled', function () {
+    // Issue #12990: an authentik login showed "Registration is disabled" with no setting to allow it.
+    $setting = OauthSetting::create([
+        'provider' => 'authentik',
+        'client_id' => 'client-id',
+        'client_secret' => 'client-secret',
+        'base_url' => 'https://auth.example.com',
+        'enabled' => true,
+        'allow_registration' => true,
+        'require_email_verified' => false,
+    ]);
+
+    $user = app(OauthLoginService::class)->login('authentik', (object) [
+        'email' => 'new-user@example.com',
+        'name' => 'New User',
+        'id' => 'authentik-new-user-id',
+        'user' => ['email_verified' => false],
+    ], $setting);
+
+    expect($user->email)->toBe('new-user@example.com')
+        ->and(instanceSettings()->fresh()->is_registration_enabled)->toBeFalse();
+    $this->assertAuthenticatedAs($user);
+    $this->assertDatabaseHas('oauth_identities', ['user_id' => $user->id, 'provider' => 'authentik']);
+});
 
 it('registers a new user through a non-OIDC provider when registration is enabled', function () {
     InstanceSettings::findOrFail(0)->update(['is_registration_enabled' => true]);
@@ -866,7 +890,7 @@ it('matches the Google hosted domain without case or spaces and accepts any Work
     'personal account' => ['example.com', null, false],
 ]);
 
-it('allows OAuth user creation through global registration or the OIDC user creation setting', function (string $provider, bool $isRegistrationEnabled, bool $allowRegistration, bool $expected) {
+it('allows OAuth user creation through global registration or the provider user creation setting', function (string $provider, bool $isRegistrationEnabled, bool $allowRegistration, bool $expected) {
     InstanceSettings::query()->whereKey(0)->update(['is_registration_enabled' => $isRegistrationEnabled]);
     Once::flush();
 
@@ -875,10 +899,12 @@ it('allows OAuth user creation through global registration or the OIDC user crea
     expect($setting->allowsUserCreation())->toBe($expected);
 })->with([
     'github, registration on' => ['github', true, false, true],
-    'github, registration off' => ['github', false, true, false],
-    'oidc, registration off, oidc user creation on' => ['oidc', false, true, true],
-    'oidc, registration off, oidc user creation off' => ['oidc', false, false, false],
-    'oidc, registration on, oidc user creation off' => ['oidc', true, false, true],
+    'github, registration off, user creation on' => ['github', false, true, true],
+    'github, registration off, user creation off' => ['github', false, false, false],
+    'authentik, registration off, user creation on' => ['authentik', false, true, true],
+    'oidc, registration off, user creation on' => ['oidc', false, true, true],
+    'oidc, registration off, user creation off' => ['oidc', false, false, false],
+    'oidc, registration on, user creation off' => ['oidc', true, false, true],
 ]);
 
 it('does not register a new user from an unverified provider email when verified email is required', function (string $provider, array $rawClaims) {
@@ -915,6 +941,26 @@ it('requires a verified email for new accounts from every seeded provider except
 
     expect(OauthSetting::where('require_email_verified', false)->pluck('provider')->all())->toBe(['authentik'])
         ->and(OauthSetting::where('require_email_verified', true)->count())->toBe(OauthSetting::count() - 1);
+});
+
+it('allows user creation by default only for the generic OIDC provider', function () {
+    OauthSetting::query()->delete();
+
+    (new OauthSettingSeeder)->run();
+
+    expect(OauthSetting::where('allow_registration', true)->pluck('provider')->all())->toBe(['oidc']);
+});
+
+it('keeps user creation off for existing non-OIDC providers on upgrade', function () {
+    OauthSetting::query()->delete();
+    OauthSetting::create(['provider' => 'authentik', 'allow_registration' => true]);
+    OauthSetting::create(['provider' => 'github', 'allow_registration' => true]);
+    OauthSetting::create(['provider' => 'oidc', 'allow_registration' => true]);
+    $migration = require database_path('migrations/2026_12_20_120000_turn_off_user_creation_for_non_oidc_oauth_providers.php');
+
+    $migration->up();
+
+    expect(OauthSetting::where('allow_registration', true)->pluck('provider')->all())->toBe(['oidc']);
 });
 
 it('turns off verified email only for an existing authentik setting on upgrade', function () {

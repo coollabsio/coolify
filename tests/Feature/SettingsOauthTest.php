@@ -8,6 +8,7 @@ use App\Models\InstanceSettings;
 use App\Models\OauthSetting;
 use App\Models\Team;
 use App\Models\User;
+use Database\Seeders\OauthSettingSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Once;
 use Livewire\Livewire;
@@ -71,6 +72,8 @@ it('does not show unknown oauth providers', function () {
 });
 
 it('defaults oidc user creation and verified email requirement to enabled', function () {
+    OauthSetting::query()->delete();
+    (new OauthSettingSeeder)->run();
     $setting = OauthSetting::where('provider', 'oidc')->first();
 
     expect($setting->allow_registration)->toBeTrue()
