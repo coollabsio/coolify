@@ -534,6 +534,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
     Route::get('/profile/avatar', ProfileAvatarController::class)->name('profile.avatar');
     Route::ui('/profile/appearance', ProfileAppearance::class, [AppearanceController::class, 'show'])->name('profile.appearance');
+    Route::post('/profile/appearance/interface', [AppearanceController::class, 'updateInterface'])->name('profile.appearance.interface');
     // ?ui= keeps the stack of the page that sent the user here (the Svelte profile page sends ?ui=svelte).
     Route::get('/profile/passkeys/confirm', fn (Request $request) => redirect()->route('profile', in_array($request->query('ui'), ['livewire', 'svelte'], true) ? ['ui' => $request->query('ui')] : [])->with('status', 'passkey-add'))
         ->middleware('password.confirm')

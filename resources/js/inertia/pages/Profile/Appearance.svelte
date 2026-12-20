@@ -4,9 +4,17 @@
     // Blade page), so both stacks write the same localStorage keys, <html> attributes, and theme-color meta.
     import { onDestroy, tick } from 'svelte';
     import Swatch, { type CustomTheme } from '@/components/appearance/Swatch.svelte';
+    import AlphaBadge from '@/components/ui/AlphaBadge.svelte';
+    import Callout from '@/components/ui/Callout.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import { trapFocus } from '@/lib/focusTrap';
     import { portal } from '@/lib/portal';
+    import { toast } from '@/lib/toast';
+
+    type UiInterface = 'livewire' | 'svelte';
+
+    // AppearanceController::show(): the interface of this browser (App\Support\UiStack::COOKIE) and the URL that saves it.
+    let { interface: savedInterface, interfaceUrl }: { interface: UiInterface; interfaceUrl: string } = $props();
 
     type ColorKey = keyof CustomTheme;
     type Preset = { name: string; theme: CustomTheme | null; swatch?: CustomTheme };
@@ -163,6 +171,42 @@
     onDestroy(() => releaseTrap?.());
 
     let backdropPressed = false;
+
+    const interfaceOptions: { value: UiInterface; label: string; description: string; alpha: boolean }[] = [
+        { value: 'livewire', label: 'Classic', description: 'The interface that Coolify uses by default.', alpha: false },
+        { value: 'svelte', label: 'New', description: 'The next interface of Coolify. It is still in development.', alpha: true },
+    ];
+    let savingInterface = $state<UiInterface | null>(null);
+
+    // The server opens each full page load in the saved interface, so the page loads itself in full after the save.
+    async function chooseInterface(value: UiInterface): Promise<void> {
+        if (value === savedInterface || savingInterface) {
+            return;
+        }
+        savingInterface = value;
+        try {
+            const response = await fetch(interfaceUrl, {
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
+                },
+                body: JSON.stringify({ interface: value }),
+            });
+            if (!response.ok) {
+                throw new Error(String(response.status));
+            }
+            const body = (await response.json()) as { redirect: string };
+            // Drop the Inertia page state of this entry: keepSvelteUiInHistory() and the head script of
+            // layouts/base.blade.php would load a page with that state in Svelte again (?ui=svelte).
+            window.history.replaceState(null, '', window.location.pathname);
+            window.location.assign(body.redirect);
+        } catch {
+            savingInterface = null;
+            toast('error', 'Could not change the interface.');
+        }
+    }
 </script>
 
 <svelte:window onkeydown={(event) => event.key === 'Escape' && (c.dialogOpen = false)} />
@@ -395,6 +439,44 @@
                         </div>
                     </button>
                 {/each}
+            </div>
+        </section>
+
+        <!-- The interface lives in a cookie, so the server opens the next full page load in it (App\Support\UiStack). -->
+        <section class="application-settings-section">
+            <div class="application-settings-section-header">
+                <div>
+                    <h2>Interface</h2>
+                    <p>Choose the interface of Coolify in this browser.</p>
+                </div>
+            </div>
+            <div class="application-settings-section-body flex flex-col gap-3">
+                <div class="grid gap-3 sm:grid-cols-2">
+                    {#each interfaceOptions as option (option.value)}
+                        <button type="button" onclick={() => chooseInterface(option.value)} disabled={savingInterface !== null}
+                            aria-pressed={savedInterface === option.value}
+                            class={['group disabled:cursor-wait', cardClass, savedInterface === option.value && selectedClass]}>
+                            <div class="p-3">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="flex items-center gap-1.5 text-sm font-semibold text-black dark:text-fg">
+                                        {option.label}
+                                        {#if option.alpha}
+                                            <AlphaBadge />
+                                        {/if}
+                                    </span>
+                                    <Reicon name="check-circle" class="text-coollabs dark:text-brand-light"
+                                        shown={savedInterface === option.value} />
+                                </div>
+                                <p class="mt-1 text-xs leading-5 text-neutral-500 dark:text-fg-dim">{option.description}</p>
+                            </div>
+                        </button>
+                    {/each}
+                </div>
+                <Callout type="warning" title="The new interface is in alpha">
+                    Some pages can be incomplete or work differently from the classic interface. Please
+                    <a class="underline" href="https://github.com/coollabsio/coolify/issues" target="_blank" rel="noopener">report problems on GitHub</a>.
+                    You can switch back here at any time.
+                </Callout>
             </div>
         </section>
 

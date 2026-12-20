@@ -756,6 +756,20 @@ operations:
       member_other_session: allow
       other_team: allow
       guest: login
+  # The interface of the browser of the user (a cookie): every signed-in user, in any team.
+  - operation: POST /profile/appearance/interface
+    body: {"interface": "svelte"}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_staging_root: allow
+      member_other_session: allow
+      other_team: allow
+      instance_admin: allow
+      instance_member: allow
+      guest: login
   # Needs access to the whole team
   - operation: GET /dashboard/canvas
     expect:

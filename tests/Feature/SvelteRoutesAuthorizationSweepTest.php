@@ -81,9 +81,9 @@ function sweepAllowed(): array
         }
     };
 
-    $allow('member', 'own account: profile, stars, list views, What\'s new, feedback, team switch, new own team', [
+    $allow('member', 'own account: profile, interface, stars, list views, What\'s new, feedback, team switch, new own team', [
         'profile.update', 'profile.avatar.store', 'profile.avatar.destroy', 'profile.email.request', 'profile.email.verify', 'profile.email.resend',
-        'profile.email.cancel', 'profile.password.update', 'profile.two-factor', 'profile.passkeys.registered', 'profile.destroy',
+        'profile.email.cancel', 'profile.password.update', 'profile.two-factor', 'profile.passkeys.registered', 'profile.destroy', 'profile.appearance.interface',
         'dashboard.stars.destroy', 'dashboard.stars.reorder', 'resource.layout.star', 'server.layout.star', 'shell.list-view', 'shell.feedback',
         'shell.whats-new.index', 'shell.whats-new.read', 'shell.whats-new.read-all', 'shell.whats-new.fetch', 'shell.search.index', 'shell.search.team',
         'shell.team.switch', 'team.select.store', 'security.api-tokens.store',

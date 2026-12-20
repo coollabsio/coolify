@@ -19,10 +19,12 @@ final class InertiaPrefetch
 
     /**
      * Instead of the page: when the user clicks the link, the browser loads the Svelte page in full,
-     * as a real visit that can change state.
+     * as a real visit that can change state. `?ui=svelte` only when a full load without it would not open Svelte.
      */
     public static function loadInFull(Request $request): Response
     {
-        return Inertia::location($request->fullUrlWithQuery(['ui' => UiStack::SVELTE]));
+        return Inertia::location(UiStack::preferred($request) === UiStack::SVELTE
+            ? $request->fullUrl()
+            : $request->fullUrlWithQuery(['ui' => UiStack::SVELTE]));
     }
 }

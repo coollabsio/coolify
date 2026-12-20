@@ -98,13 +98,22 @@ export function isSveltePath(pathname: string): boolean {
 }
 
 /**
+ * True when a full page load without `?ui=` opens Svelte anyway: the user picked the new interface in Appearance (the
+ * App\Support\UiStack::COOKIE cookie), or config('ui.stack') is svelte. layouts/base.blade.php sets it. Then the Svelte UI
+ * adds no `?ui=svelte` to the address bar, links, forms, or history entries.
+ */
+export function svelteIsPreferred(): boolean {
+    return window.__coolifyUiPreferred === 'svelte';
+}
+
+/**
  * The URL for a full page load from the Svelte UI. The server picks the stack for each request (App\Support\UiStack):
  * an Inertia visit keeps Svelte, a full load uses the default (Livewire). So a full load to a page that has a Svelte
  * version carries `?ui=svelte`. Other URLs (downloads, Livewire-only pages, other sites) stay as they are.
  */
 export function keepSvelteUi(href: string): string {
     const url = new URL(href, window.location.href);
-    if (url.origin !== window.location.origin || url.searchParams.has('ui') || !isSveltePath(url.pathname)) {
+    if (svelteIsPreferred() || url.origin !== window.location.origin || url.searchParams.has('ui') || !isSveltePath(url.pathname)) {
         return href;
     }
     url.searchParams.set('ui', 'svelte');
@@ -121,7 +130,7 @@ export function keepSvelteUi(href: string): string {
 export function keepSvelteUiOnForms(): void {
     document.addEventListener('submit', (event: SubmitEvent) => {
         const form = event.target;
-        if (!(form instanceof HTMLFormElement) || event.defaultPrevented || form.method.toLowerCase() === 'get') {
+        if (svelteIsPreferred() || !(form instanceof HTMLFormElement) || event.defaultPrevented || form.method.toLowerCase() === 'get') {
             return;
         }
         const submitter = event.submitter;

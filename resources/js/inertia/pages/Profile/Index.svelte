@@ -1,6 +1,6 @@
 <script lang="ts">
     // livewire/profile/index.blade.php with livewire/profile/passkeys.blade.php (App\Http\Controllers\Web\Profile\ProfileController).
-    import { keepSvelteUi } from '@/lib/shell.svelte';
+    import { keepSvelteUi, svelteIsPreferred } from '@/lib/shell.svelte';
     import { router } from '@inertiajs/svelte';
     import type { Page, RequestPayload } from '@inertiajs/core';
     import { onDestroy, tick } from 'svelte';
@@ -516,7 +516,7 @@
                     {#if passkeys.available && !showPasskeyForm}
                         <!-- ?ui=svelte: the password confirmation in between posts natively, and the route keeps the stack
                              in its redirect back to this page (routes/web.php profile.passkeys.confirm). -->
-                        <a class="button" href={passkeys.addUrl} onclick={(event) => { event.preventDefault(); router.visit(`${passkeys!.addUrl}?ui=svelte`); }}>Add passkey</a>
+                        <a class="button" href={passkeys.addUrl} onclick={(event) => { event.preventDefault(); router.visit(svelteIsPreferred() ? passkeys!.addUrl : `${passkeys!.addUrl}?ui=svelte`); }}>Add passkey</a>
                     {/if}
                 </div>
                 <div class="application-settings-section-body flex flex-col gap-4">

@@ -280,6 +280,8 @@
         </div>
     </section>
 
+    {{ $slot }}
+
     {{-- Custom theme dialog: presets, a preview, four colors, and a share code. Save applies the draft. --}}
     <template x-teleport="body">
         <div x-show="dialogOpen" x-cloak @keydown.escape.window="dialogOpen = false"

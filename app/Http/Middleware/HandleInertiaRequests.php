@@ -72,6 +72,9 @@ class HandleInertiaRequests extends Middleware
                 'settingsUrl' => route('settings.updates', absolute: false),
             ] : null,
             'popups' => fn () => $this->popups($request),
+            // The "Alpha" pill of the new interface next to the version (components/shell/AlphaIndicator.svelte). Local
+            // installs show the Livewire/Svelte dev pill (components/ui-stack-hint.blade.php) instead.
+            'uiAlphaBadge' => fn () => ! app()->isLocal(),
             // The badge of What's new in the account menu (components/shell/WhatsNew/), like Livewire\SettingsDropdown on every page.
             'changelogUnreadCount' => fn () => $request->user()?->getUnreadChangelogCount() ?? 0,
             // The steps of components/ui/ModalConfirmation.svelte, as modal-confirmation.blade.php computes them on each render.

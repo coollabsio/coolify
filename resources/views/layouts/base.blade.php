@@ -351,6 +351,11 @@
     {{-- Svelte (Inertia) pages set $inertia (inertia.blade.php). They load no Livewire and no Alpine, so they skip
          app.js and the Alpine parts of this layout. Their bundle has the same toasts, tooltip, and page globals. --}}
     @php($inertia = $inertia ?? false)
+    <script data-navigate-once>
+        // App\Support\UiStack::preferred(): the stack of a full page load without ?ui= (the interface picked in
+        // Appearance, a HttpOnly cookie, or config('ui.stack')). When it is svelte, nothing adds ?ui=svelte.
+        window.__coolifyUiPreferred = @json(\App\Support\UiStack::preferred(request()));
+    </script>
 @unless ($inertia)
     <script data-navigate-once>
         // A history entry that an Inertia visit of the Svelte UI made (its state holds the Inertia page) shows the
@@ -361,6 +366,13 @@
         (function () {
             const isSvelteEntry = (state) => Boolean(state && state.page && state.page.component);
             const loadInSvelte = () => {
+                if (window.__coolifyUiPreferred === 'svelte') {
+                    // A full load opens Svelte without ?ui=. Drop the Inertia state first, so a page without a
+                    // Svelte version does not land here again.
+                    window.history.replaceState(null, '');
+                    window.location.reload();
+                    return;
+                }
                 const url = new URL(window.location.href);
                 if (url.searchParams.has('ui')) {
                     window.location.reload();

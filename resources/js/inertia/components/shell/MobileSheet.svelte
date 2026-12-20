@@ -1,5 +1,6 @@
 <script lang="ts">
     // The mobile slide-over sidebar of layouts/app.blade.php (shadcn-style sheet).
+    import AlphaIndicator from './AlphaIndicator.svelte';
     import NavMenu from './NavMenu.svelte';
     import Version from './Version.svelte';
     import { shell, visit } from '@/lib/shell.svelte';
@@ -38,6 +39,7 @@
                             Coolify
                         </a>
                         <Version class="!text-[10.5px] font-medium text-neutral-400 dark:text-fg-faint !opacity-100 hover:!opacity-100 hover:text-black dark:hover:text-fg" />
+                        <AlphaIndicator />
                     </div>
                     <button type="button" onclick={() => (shell.open = false)} aria-label="Close menu"
                         class="-mr-1.5 flex size-8 shrink-0 items-center justify-center rounded-md text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-black active:scale-95 dark:text-fg-dim dark:hover:bg-white/[0.06] dark:hover:text-fg">

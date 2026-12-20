@@ -7,6 +7,7 @@
     import { page, router } from '@inertiajs/svelte';
     import { onMount, tick, type Snippet } from 'svelte';
     import LayoutPopups from '@/components/shell/LayoutPopups/LayoutPopups.svelte';
+    import AlphaIndicator from '@/components/shell/AlphaIndicator.svelte';
     import DeploymentsIndicator from '@/components/shell/DeploymentsIndicator/DeploymentsIndicator.svelte';
     import GlobalSearch from '@/components/shell/GlobalSearch/GlobalSearch.svelte';
     import MobileSheet from '@/components/shell/MobileSheet.svelte';
@@ -117,6 +118,7 @@
                     {#if !shell.collapsed}
                         <Version title="v{instance.version}"
                             class="min-w-0 truncate !text-[10.5px] font-medium text-neutral-400 dark:text-fg-faint !opacity-100 hover:!opacity-100 dark:hover:text-fg hover:text-black" />
+                        <AlphaIndicator />
                     {/if}
                 </div>
                 {#if upgrade}
