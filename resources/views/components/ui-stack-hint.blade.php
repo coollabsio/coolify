@@ -1,7 +1,7 @@
 {{-- Inline handler: write window.URL, because a bare URL resolves to document.URL here.
      A small pill on pages that have a Livewire and a Svelte (Inertia) version (Route::ui):
      it shows which version renders and switches to the other one for this request (?ui=).
-     Shown when config('ui.hint') is on (local by default). The parity check hides it. --}}
+     Shown when config('ui.hint') is on (local installs only). The parity check hides it. --}}
 @php
     $uiRoute = request()->route();
     $uiStack = match (true) {

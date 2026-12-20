@@ -11,7 +11,8 @@ return [
     'stack' => env('UI_STACK'),
 
     /*
-     * Shows a small "Livewire" / "Svelte" pill on pages that have both versions, with a switch.
+     * Shows a small "Livewire" / "Svelte" pill on pages that have both versions, with a switch. Only on local
+     * (development) installs: production never shows it. UI_STACK_HINT=false hides it on a local install too.
      */
-    'hint' => (bool) env('UI_STACK_HINT', env('APP_ENV') === 'local'),
+    'hint' => env('APP_ENV') === 'local' && (bool) env('UI_STACK_HINT', true),
 ];
