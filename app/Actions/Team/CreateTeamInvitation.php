@@ -4,11 +4,11 @@ namespace App\Actions\Team;
 
 use App\Enums\AccessScope;
 use App\Enums\Role;
-use App\Livewire\Team\Member\Access;
 use App\Models\Team;
 use App\Models\TeamInvitation;
 use App\Models\User;
 use App\Services\Access\Grant;
+use App\Services\Access\MemberAccess;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
@@ -57,7 +57,7 @@ class CreateTeamInvitation
         $access = null;
         if ($role === 'member') {
             $grants = Grant::listFrom($grants);
-            $validTargets = Access::validTargets($team->id);
+            $validTargets = MemberAccess::validTargets($team->id);
             foreach ($grants as $grant) {
                 $target = $grant->scope === AccessScope::Team ? 'team' : "{$grant->scope->value}:{$grant->uuid}";
                 if ($grant->levels === [] || ! in_array($target, $validTargets, true)) {

@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\CheckForcePasswordReset;
 use App\Http\Middleware\DecideWhatToDoWithUser;
+use App\Livewire\ForcePasswordReset;
 use App\Models\InstanceSettings;
 use App\Models\Team;
 use App\Models\TeamInvitation;
@@ -12,6 +13,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Once;
+use Inertia\Testing\AssertableInertia;
 use Visus\Cuid2\Cuid2;
 
 uses(RefreshDatabase::class);
@@ -72,6 +74,21 @@ it('shows a valid magic link invitation without consuming it', function () {
 
     $user->refresh();
     expect(Hash::check($password, $user->password))->toBeTrue();
+});
+
+it('opens a magic link in Svelte without accepting the invitation', function () {
+    [$team, $user, , $token, $invitation] = createInvitationLinkFixture();
+
+    $this->get(route('auth.link', ['token' => $token, 'ui' => 'svelte']))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page->component('Invitation/Accept')
+            ->where('teamName', $team->name)
+            ->where('formAction', route('auth.link.accept'))
+            ->where('token', $token));
+
+    $this->assertGuest();
+    $this->assertModelExists($invitation);
+    expect($user->teams()->whereKey($team->id)->exists())->toBeFalse();
 });
 
 it('finds the matching invitation for a legacy token when the email has multiple invitations', function () {
@@ -294,4 +311,21 @@ it('lets a user who must reset the password log out from the reset page', functi
     $this->assertGuest();
 
     $this->get(route('login'))->assertSuccessful();
+});
+
+it('counts failed Classic attempts before a forced password reset in Svelte', function () {
+    [, $user] = createInvitationLinkFixture();
+    $user->forceFill(['email_verified_at' => now()])->save();
+    $this->actingAs($user);
+
+    $form = Livewire\Livewire::test(ForcePasswordReset::class);
+    for ($i = 0; $i < 10; $i++) {
+        $form->call('submit')->assertDispatched('error');
+    }
+
+    $this->post('/force-password-reset?ui=svelte', [
+        'password' => 'A-valid-new-password-42!',
+        'password_confirmation' => 'A-valid-new-password-42!',
+    ])->assertOk();
+    expect($user->fresh()->force_password_reset)->toBeTrue();
 });

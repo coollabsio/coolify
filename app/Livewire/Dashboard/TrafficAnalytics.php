@@ -3,9 +3,9 @@
 namespace App\Livewire\Dashboard;
 
 use App\Actions\Dashboard\LoadDashboardTraffic;
-use App\Livewire\Concerns\BuildsTrafficChartPayload;
 use App\Models\Server;
 use App\Services\SentinelTrafficClient;
+use App\Traits\BuildsTrafficChartPayload;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Lazy;

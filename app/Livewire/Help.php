@@ -3,14 +3,12 @@
 namespace App\Livewire;
 
 use App\Actions\Help\SendFeedback;
-use DanHarrin\LivewireRateLimiting\WithRateLimiting;
+use App\Support\FormRateLimit;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 
 class Help extends Component
 {
-    use WithRateLimiting;
-
     #[Validate(['required', 'min:10', 'max:1000'])]
     public string $description;
 
@@ -21,7 +19,11 @@ class Help extends Component
     {
         try {
             $this->validate();
-            $this->rateLimit(3, 30);
+            if ($error = FormRateLimit::feedback()) {
+                $this->dispatch('error', $error);
+
+                return;
+            }
 
             if (! SendFeedback::run(auth()->user(), $this->subject, $this->description)) {
                 $this->dispatch('error', 'Feedback could not be sent.', 'Please try again later or contact us on Discord.');

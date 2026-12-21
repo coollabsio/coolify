@@ -4,7 +4,6 @@ namespace App\Services\ImageScan;
 
 use App\Actions\Server\CheckUpdates;
 use App\Jobs\ImageRescanJob;
-use App\Livewire\ImageScan\Vulnerabilities;
 use App\Models\Server;
 use App\Models\ServerHostScan;
 use Illuminate\Support\Str;
@@ -181,8 +180,8 @@ final class HostFindings
     {
         $rows = $this->exportRows();
         $content = $format === 'csv'
-            ? FindingsExport::csv($rows, Vulnerabilities::FIX_STATES)
-            : FindingsExport::json(['type' => 'server', 'name' => (string) $this->server->name, 'uuid' => (string) $this->server->uuid], $rows, Vulnerabilities::FIX_STATES);
+            ? FindingsExport::csv($rows, ResourceFindings::FIX_STATES)
+            : FindingsExport::json(['type' => 'server', 'name' => (string) $this->server->name, 'uuid' => (string) $this->server->uuid], $rows, ResourceFindings::FIX_STATES);
         $name = (Str::slug((string) $this->server->name) ?: 'server').'-host-vulnerabilities-'.now()->toDateString().'.'.$format;
 
         return response()->streamDownload(function () use ($content): void {

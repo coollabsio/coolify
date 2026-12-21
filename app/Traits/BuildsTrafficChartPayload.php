@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Livewire\Concerns;
+namespace App\Traits;
 
 /**
  * Shared derivations for the traffic chart payload: per-bucket sparkline series,

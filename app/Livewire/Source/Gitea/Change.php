@@ -202,11 +202,6 @@ class Change extends Component
         return rtrim($this->webhook_endpoint ?: (config('app.url') ?? ''), '/');
     }
 
-    public static function oauthStateCacheKey(string $state): string
-    {
-        return 'gitea-app-oauth-state:'.hash('sha256', $state);
-    }
-
     private function createOAuthState(): string
     {
         return GitSourceSetupState::oauth($this->gitea_app);

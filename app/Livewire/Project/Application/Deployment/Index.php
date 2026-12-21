@@ -12,28 +12,6 @@ class Index extends Component
 {
     use ListensToTeamChannel;
 
-    /**
-     * The history list never loads logs or configuration payloads.
-     */
-    public const HISTORY_COLUMNS = [
-        'id',
-        'application_id',
-        'deployment_uuid',
-        'pull_request_id',
-        'status',
-        'commit',
-        'commit_message',
-        'is_webhook',
-        'is_api',
-        'is_mcp',
-        'rollback',
-        'server_id',
-        'server_name',
-        'created_at',
-        'updated_at',
-        'finished_at',
-    ];
-
     public Application $application;
 
     public int $deployments_count = 0;
@@ -267,7 +245,7 @@ class Index extends Component
             search: $this->search,
             filters: $this->deploymentFilters,
             sort: $this->deploymentSort,
-            columns: self::HISTORY_COLUMNS,
+            columns: Application::DEPLOYMENT_HISTORY_COLUMNS,
         );
 
         return view('livewire.project.application.deployment.index', [

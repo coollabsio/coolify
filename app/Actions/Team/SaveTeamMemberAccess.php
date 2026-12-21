@@ -4,11 +4,11 @@ namespace App\Actions\Team;
 
 use App\Enums\AccessLevel;
 use App\Enums\AccessScope;
-use App\Livewire\Team\Member\Access;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Access\AccessResolver;
 use App\Services\Access\Grant;
+use App\Services\Access\MemberAccess;
 use Illuminate\Validation\ValidationException;
 use Lorisleiva\Actions\Concerns\AsAction;
 
@@ -47,7 +47,7 @@ class SaveTeamMemberAccess
      */
     public static function validatedGrants(int $teamId, array $rows): array
     {
-        $validTargets = Access::validTargets($teamId);
+        $validTargets = MemberAccess::validTargets($teamId);
         $grants = [];
         $errors = [];
         foreach ($rows as $index => $row) {

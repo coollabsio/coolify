@@ -3,13 +3,9 @@
 namespace App\Livewire\Project\Shared;
 
 use App\Actions\Terminal\IssueTerminalSession;
-use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\On;
 use Livewire\Component;
-use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
-use Throwable;
 
 class Terminal extends Component
 {
@@ -87,23 +83,6 @@ class Terminal extends Component
         }
 
         $this->dispatch('send-terminal-token', $result['token']);
-    }
-
-    /**
-     * Message for an exception on the terminal start path. Denied and missing
-     * resources get the same text, so the message does not reveal other teams' data.
-     */
-    public static function sessionFailureMessage(Throwable $exception): string
-    {
-        $isDenied = $exception instanceof AuthorizationException
-            || $exception instanceof ModelNotFoundException
-            || ($exception instanceof HttpExceptionInterface && in_array($exception->getStatusCode(), [403, 404], true));
-
-        if ($isDenied) {
-            return self::NOT_ALLOWED_MESSAGE;
-        }
-
-        return $exception->getMessage() ?: 'Could not start the terminal session.';
     }
 
     private function failTerminalSession(string $message): void

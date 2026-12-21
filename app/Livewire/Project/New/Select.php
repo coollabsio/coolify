@@ -2,8 +2,8 @@
 
 namespace App\Livewire\Project\New;
 
+use App\Actions\Project\NewResource\CreatePendingResource;
 use App\Actions\Project\NewResource\LoadResourceCatalog;
-use App\Livewire\Project\Resource\Create as ResourceCreate;
 use App\Models\Project;
 use App\Models\Server;
 use Illuminate\Support\Collection;
@@ -238,7 +238,7 @@ class Select extends Component
             'server_id' => $this->server_id,
             'database_image' => $image,
         ];
-        ResourceCreate::rememberChosenCreation($parameters);
+        CreatePendingResource::rememberChosenCreation($parameters);
 
         return redirect()->route('project.resource.create', $parameters);
     }
@@ -255,7 +255,7 @@ class Select extends Component
                 'destination' => $this->destination_uuid,
                 'server_id' => $this->server_id,
             ];
-            ResourceCreate::rememberChosenCreation($parameters);
+            CreatePendingResource::rememberChosenCreation($parameters);
 
             return redirect()->route('project.resource.create', $parameters);
         }

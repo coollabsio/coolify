@@ -6,7 +6,10 @@ use App\Models\Server;
 use App\Models\User;
 use App\Services\TerminalSessionService;
 use App\Support\ValidationPatterns;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Gate;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
 /**
@@ -133,5 +136,22 @@ class IssueTerminalSession
         } catch (Throwable) {
             return false;
         }
+    }
+
+    /**
+     * Message for an exception on the terminal start path. Denied and missing
+     * resources get the same text, so the message does not reveal other teams' data.
+     */
+    public static function sessionFailureMessage(Throwable $exception): string
+    {
+        $isDenied = $exception instanceof AuthorizationException
+            || $exception instanceof ModelNotFoundException
+            || ($exception instanceof HttpExceptionInterface && in_array($exception->getStatusCode(), [403, 404], true));
+
+        if ($isDenied) {
+            return self::NOT_ALLOWED_MESSAGE;
+        }
+
+        return $exception->getMessage() ?: 'Could not start the terminal session.';
     }
 }

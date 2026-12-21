@@ -11,6 +11,7 @@ use App\Models\Project;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Access\MemberAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -123,8 +124,8 @@ it('stores an empty list when the owner removes every grant', function () {
         ->assertHasNoErrors();
 
     expect(memberGrantsStoredAccess($this->team, $member))->toBe([])
-        ->and(Access::summary('[]'))->toBe('No access')
-        ->and(Access::summary(null))->toBe('Team-wide read (default)');
+        ->and(MemberAccess::summary('[]'))->toBe('No access')
+        ->and(MemberAccess::summary(null))->toBe('Team-wide read (default)');
 });
 
 it('does not let a member open the editor or save grants', function () {

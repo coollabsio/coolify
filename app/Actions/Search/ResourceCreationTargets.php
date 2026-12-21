@@ -2,7 +2,7 @@
 
 namespace App\Actions\Search;
 
-use App\Livewire\Project\Resource\Create as ResourceCreate;
+use App\Actions\Project\NewResource\CreatePendingResource;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\User;
@@ -132,7 +132,7 @@ class ResourceCreationTargets
             'destination' => $destinationUuid,
             'server_id' => $serverId,
         ];
-        ResourceCreate::rememberChosenCreation($parameters);
+        CreatePendingResource::rememberChosenCreation($parameters);
 
         return $parameters;
     }

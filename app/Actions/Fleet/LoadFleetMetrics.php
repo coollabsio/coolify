@@ -2,7 +2,6 @@
 
 namespace App\Actions\Fleet;
 
-use App\Livewire\Concerns\BuildsMetricsChartPayload;
 use App\Models\Application;
 use App\Models\Server;
 use App\Models\ServerSetting;
@@ -10,6 +9,7 @@ use App\Models\Service;
 use App\Models\ServiceDatabase;
 use App\Services\FleetMetricsAggregator;
 use App\Services\SentinelMetricsClient;
+use App\Traits\BuildsMetricsChartPayload;
 use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;

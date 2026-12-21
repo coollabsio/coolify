@@ -6,8 +6,6 @@ use App\Actions\Dashboard\LoadDashboard;
 use App\Actions\Dashboard\LoadDashboardDeployments;
 use App\Actions\Dashboard\LoadDashboardTraffic;
 use App\Http\Controllers\Controller;
-use App\Livewire\Dashboard;
-use App\Livewire\Dashboard\NeedsAttention;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\PrivateKey;
@@ -61,7 +59,7 @@ class DashboardController extends Controller
         return Inertia::render('Dashboard/Index', [
             'title' => 'Dashboard | Coolify',
             'dashboardTabs' => DashboardTabs::for($user, $team),
-            'attention' => app(CheckProviders::class)->urgent($user, $team, NeedsAttention::ITEM_LIMIT)
+            'attention' => app(CheckProviders::class)->urgent($user, $team, LoadDashboard::ATTENTION_LIMIT)
                 ->map(fn (AttentionItem $item): array => self::attentionItem($item))
                 ->values(),
             'invitations' => $dashboard->pendingInvitations($user)->map(fn (TeamInvitation $invitation): array => [
@@ -100,7 +98,7 @@ class DashboardController extends Controller
             'serverViewMode' => $this->listView('dashboard_servers', 'table'),
             'hasPrivateKeys' => $showsTeamSections && PrivateKey::ownedByCurrentTeamCached()->isNotEmpty(),
             'hasTrafficAnalytics' => $servers->contains(fn (Server $server): bool => $server->isTrafficAnalyticsEnabled()),
-            'itemLimit' => Dashboard::ITEM_LIMIT,
+            'itemLimit' => LoadDashboard::ITEM_LIMIT,
             // Polled every 3 s with a partial reload (Livewire: wire:poll.3000ms of ActiveDeployments).
             'deployments' => fn (): array => $this->deployments(),
             'urls' => [
@@ -277,7 +275,7 @@ class DashboardController extends Controller
     {
         $orders = [];
         foreach ($sorts as $value) {
-            $orders[$value] = $sort($value)->take(Dashboard::ITEM_LIMIT)->pluck('uuid')->values()->all();
+            $orders[$value] = $sort($value)->take(LoadDashboard::ITEM_LIMIT)->pluck('uuid')->values()->all();
         }
 
         return $orders;

@@ -10,12 +10,12 @@ use App\Actions\Team\SaveTeamMemberAccess;
 use App\Enums\AccessLevel;
 use App\Enums\Role;
 use App\Http\Controllers\Controller;
-use App\Livewire\Team\Member\Access;
 use App\Models\Team;
 use App\Models\TeamInvitation;
 use App\Models\User;
 use App\Services\Access\AccessResolver;
 use App\Services\Access\Grant;
+use App\Services\Access\MemberAccess;
 use App\Support\TeamLayout;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -66,7 +66,7 @@ class TeamMemberController extends Controller
                 'initial' => Str::upper(Str::substr($member->name ?: $member->email, 0, 1)),
                 'twoFactor' => $canManageMembers ? filled($member->two_factor_confirmed_at) : null,
                 'accessSummary' => $canManageMembers && data_get($member, 'pivot.role') === Role::MEMBER->value
-                    ? Access::summary(data_get($member, 'pivot.access')) : null,
+                    ? MemberAccess::summary(data_get($member, 'pivot.access')) : null,
                 // Access::openFor(): the rows of the editor.
                 'accessRows' => $canManageMembers && data_get($member, 'pivot.role') === Role::MEMBER->value
                     ? $this->editorRows(data_get($member, 'pivot.access') === null ? AccessResolver::defaultMemberGrants() : Grant::listFrom(data_get($member, 'pivot.access')))
@@ -151,7 +151,7 @@ class TeamMemberController extends Controller
 
         $access = Grant::listToArray(Grant::listFrom(Grant::listToArray(SaveTeamMemberAccess::validatedGrants($team->id, $data['grants']))));
 
-        return response()->json(['access' => $access, 'summary' => Access::summary($access), 'rows' => $this->editorRows(Grant::listFrom($access))]);
+        return response()->json(['access' => $access, 'summary' => MemberAccess::summary($access), 'rows' => $this->editorRows(Grant::listFrom($access))]);
     }
 
     /** Generate link / Send email of the invite form (Livewire\Team\InviteLink). */
@@ -200,7 +200,7 @@ class TeamMemberController extends Controller
      */
     private function accessEditor(Team $team): array
     {
-        $scopeOptions = Access::scopeOptionsFor($team->id);
+        $scopeOptions = MemberAccess::scopeOptionsFor($team->id);
 
         return [
             'isRootTeam' => $team->id === 0,
@@ -211,7 +211,7 @@ class TeamMemberController extends Controller
                 'includes' => array_map(fn (AccessLevel $included) => $included->name, $level->includes()),
             ])->all(),
             'presets' => collect(['viewer', 'developer', 'operator', 'full'])->mapWithKeys(fn (string $preset): array => [
-                $preset => $this->editorRows(Access::presetGrants($preset, '__project__'))[0],
+                $preset => $this->editorRows(MemberAccess::presetGrants($preset, '__project__'))[0],
             ])->all(),
             'scopeOptions' => $scopeOptions,
             'projectOptions' => collect($scopeOptions)->filter(fn (array $option) => str_starts_with($option['value'], 'project:'))->values()->all(),
@@ -219,14 +219,14 @@ class TeamMemberController extends Controller
     }
 
     /**
-     * Access::rowsFrom() without the random keys; the editor adds its own.
+     * MemberAccess::rowsFrom() without the random keys; the editor adds its own.
      *
      * @param  list<Grant>  $grants
      * @return list<array{targets: list<string>, levels: array<string, bool>}>
      */
     private function editorRows(array $grants): array
     {
-        return array_map(fn (array $row): array => ['targets' => $row['targets'], 'levels' => $row['levels']], Access::rowsFrom($grants));
+        return array_map(fn (array $row): array => ['targets' => $row['targets'], 'levels' => $row['levels']], MemberAccess::rowsFrom($grants));
     }
 
     /**
@@ -242,7 +242,7 @@ class TeamMemberController extends Controller
         return [
             'email' => isDev() ? 'test3@example.com' : '',
             'grants' => $grants,
-            'summary' => Access::summary($grants),
+            'summary' => MemberAccess::summary($grants),
             // Access::openForInvitation(): the rows of the editor.
             'rows' => $this->editorRows(Grant::listFrom($grants)),
             'roleOptions' => array_values(array_filter([
@@ -268,7 +268,7 @@ class TeamMemberController extends Controller
             'via' => $invitation->via,
             'role' => $invitation->role,
             'roleRank' => Role::tryFrom((string) $invitation->role)?->rank() ?? 0,
-            'accessSummary' => $invitation->role === 'member' ? Access::summary($invitation->access) : null,
+            'accessSummary' => $invitation->role === 'member' ? MemberAccess::summary($invitation->access) : null,
             'link' => $invitation->link,
         ])->values()->all();
     }

@@ -16,7 +16,6 @@ use App\Actions\Project\NewResource\ScanRepository;
 use App\Data\RepositoryDetectionResult;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Source\SourceController;
-use App\Livewire\Project\Resource\Create as LivewireResourceCreate;
 use App\Models\Application;
 use App\Models\Environment;
 use App\Models\GiteaApp;
@@ -81,10 +80,10 @@ class ResourceCreateController extends Controller
         $type = str($this->queryString($request, 'type'));
         $destinationUuid = $this->queryString($request, 'destination');
         $databaseImage = $this->queryString($request, 'database_image');
-        if (InertiaPrefetch::requested($request) && session()->has(LivewireResourceCreate::CHOSEN_CREATION_SESSION_KEY)) {
+        if (InertiaPrefetch::requested($request) && session()->has(CreatePendingResource::CHOSEN_CREATION_SESSION_KEY)) {
             return InertiaPrefetch::loadInFull($request);
         }
-        $chosenCreation = session()->pull(LivewireResourceCreate::CHOSEN_CREATION_SESSION_KEY);
+        $chosenCreation = session()->pull(CreatePendingResource::CHOSEN_CREATION_SESSION_KEY);
         if (filled($databaseImage) && Validator::make(['database_image' => $databaseImage], ['database_image' => new DockerImageFormat])->fails()) {
             abort(422, 'The database image format is invalid.');
         }
@@ -136,7 +135,7 @@ class ResourceCreateController extends Controller
                         'type' => $pending,
                         'destination' => $destinationUuid,
                         'databaseImage' => $databaseImage,
-                        'createOnLoad' => $chosenCreation === LivewireResourceCreate::creationKey([
+                        'createOnLoad' => $chosenCreation === CreatePendingResource::creationKey([
                             'project_uuid' => $project->uuid,
                             'environment_uuid' => $environment->uuid,
                             'type' => $pending,
@@ -218,7 +217,7 @@ class ResourceCreateController extends Controller
         if (isset(self::DATABASE_IMAGE_STEPS[$type])) {
             $parameters['database_image'] = $validated['database_image'];
         }
-        LivewireResourceCreate::rememberChosenCreation($parameters);
+        CreatePendingResource::rememberChosenCreation($parameters);
 
         return response()->json(['redirect' => route('project.resource.create', $parameters, absolute: false)]);
     }

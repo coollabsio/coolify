@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Access\AccessResolver;
 use App\Services\Access\Grant;
 use Illuminate\Validation\Rule;
+use Laravel\Sanctum\PersonalAccessToken;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
@@ -133,5 +134,27 @@ class ResolveApiTokenAccess
         }
 
         return $scopes;
+    }
+
+    /**
+     * The edit form values of a token. The browser fills the edit modal with them, so opening it needs no request.
+     *
+     * @return array{id: int, description: string, permissions: list<string>, scopeMode: string, selectedScopes: list<string>, expiresInDays: string, keepLabel: string}
+     */
+    public static function valuesOf(PersonalAccessToken $token): array
+    {
+        $permissions = $token->abilities ?? ['read'];
+        sort($permissions);
+        $currentExpiry = $token->expires_at?->format('Y-m-d') ?? 'Never';
+
+        return [
+            'id' => $token->id,
+            'description' => $token->name,
+            'permissions' => $permissions,
+            'scopeMode' => $token->scopes === null ? 'team' : 'selected',
+            'selectedScopes' => array_map(fn (Grant $scope) => "{$scope->scope->value}:{$scope->uuid}", Grant::listFrom($token->scopes)),
+            'expiresInDays' => self::KEEP_EXPIRY,
+            'keepLabel' => 'Keep current ('.($token->expires_at?->isPast() ? 'expired '.$currentExpiry : $currentExpiry).')',
+        ];
     }
 }

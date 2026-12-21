@@ -2,11 +2,11 @@
 
 namespace App\Actions\ResourceStorage;
 
-use App\Livewire\Concerns\AuditsStorageChanges;
 use App\Models\Application;
 use App\Models\LocalFileVolume;
 use App\Models\ScheduledVolumeBackup;
 use App\Models\ServiceDatabase;
+use App\Traits\AuditsStorageChanges;
 use Illuminate\Database\Eloquent\Model;
 use Lorisleiva\Actions\Concerns\AsAction;
 

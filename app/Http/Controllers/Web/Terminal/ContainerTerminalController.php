@@ -8,7 +8,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Web\Resource\ConfigurationResource;
 use App\Http\Controllers\Web\Resource\ResourceConfigurationController;
 use App\Http\Controllers\Web\Resource\ResourceLayout;
-use App\Livewire\Project\Shared\Terminal;
 use App\Models\Application;
 use App\Models\Server;
 use App\Models\Service;
@@ -158,7 +157,7 @@ class ContainerTerminalController extends Controller
 
             return self::issue($request, true, (string) data_get($container, 'container.Names'), (string) $server->uuid, $mode);
         } catch (Throwable $e) {
-            return $this->failed(Terminal::sessionFailureMessage($e));
+            return $this->failed(IssueTerminalSession::sessionFailureMessage($e));
         }
     }
 

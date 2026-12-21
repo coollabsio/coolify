@@ -155,4 +155,27 @@ class CreatePendingResource
             'pendingLogo' => service_logo_urls(data_get($services, "$key.logo"))['logo'],
         ];
     }
+
+    public const CHOSEN_CREATION_SESSION_KEY = 'resource_creation_chosen';
+
+    /**
+     * Remember the resource that the user chose on the select page or in the global search.
+     *
+     * @param  array<string, mixed>  $parameters  The route parameters and the query of the create page.
+     */
+    public static function rememberChosenCreation(array $parameters): void
+    {
+        session([self::CHOSEN_CREATION_SESSION_KEY => self::creationKey($parameters)]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $parameters
+     * @return array<string, string>
+     */
+    public static function creationKey(array $parameters): array
+    {
+        return collect(['project_uuid', 'environment_uuid', 'type', 'destination', 'database_image'])
+            ->mapWithKeys(fn (string $key): array => [$key => (string) data_get($parameters, $key)])
+            ->all();
+    }
 }

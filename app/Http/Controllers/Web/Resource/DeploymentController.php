@@ -9,7 +9,6 @@ use App\Actions\Application\RedeployBlockedDeployment;
 use App\Actions\Application\ToggleApplicationDebugLogs;
 use App\Enums\ApplicationDeploymentStatus;
 use App\Http\Controllers\Controller;
-use App\Livewire\Project\Application\Deployment\Index as LivewireDeploymentIndex;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
@@ -327,7 +326,7 @@ class DeploymentController extends Controller
             search: $search,
             filters: $filters,
             sort: $sort,
-            columns: LivewireDeploymentIndex::HISTORY_COLUMNS,
+            columns: Application::DEPLOYMENT_HISTORY_COLUMNS,
         );
         $server = data_get($application, 'destination.server');
         $parameters = $this->routeParameters($application);

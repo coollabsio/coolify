@@ -3,14 +3,12 @@
 namespace App\Livewire;
 
 use App\Actions\User\CompleteForcedPasswordReset;
-use DanHarrin\LivewireRateLimiting\WithRateLimiting;
+use App\Support\FormRateLimit;
 use Illuminate\Validation\Rules\Password;
 use Livewire\Component;
 
 class ForcePasswordReset extends Component
 {
-    use WithRateLimiting;
-
     public string $email;
 
     public string $password;
@@ -45,7 +43,11 @@ class ForcePasswordReset extends Component
         }
 
         try {
-            $this->rateLimit(10);
+            if ($error = FormRateLimit::forcedPasswordReset()) {
+                $this->dispatch('error', $error);
+
+                return;
+            }
             $this->validate();
             CompleteForcedPasswordReset::run(auth()->user(), $this->password);
 

@@ -2,8 +2,8 @@
 
 namespace App\Actions\ResourceStorage;
 
-use App\Livewire\Concerns\AuditsStorageChanges;
 use App\Models\LocalFileVolume;
+use App\Traits\AuditsStorageChanges;
 use Illuminate\Database\Eloquent\Model;
 use Lorisleiva\Actions\Concerns\AsAction;
 

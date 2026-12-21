@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project\Shared;
 
+use App\Actions\Terminal\IssueTerminalSession;
 use App\Actions\Terminal\ListTerminalContainers;
 use App\Models\Application;
 use App\Models\Server;
@@ -160,7 +161,7 @@ class ExecuteContainerCommand extends Component
             // Dispatch a frontend event to ensure terminal gets focus after connection
             $this->dispatch('terminal-should-focus');
         } catch (\Throwable $e) {
-            $this->failTerminalSession(Terminal::sessionFailureMessage($e));
+            $this->failTerminalSession(IssueTerminalSession::sessionFailureMessage($e));
         } finally {
             $this->isConnecting = false;
         }
@@ -221,7 +222,7 @@ class ExecuteContainerCommand extends Component
             // Dispatch a frontend event to ensure terminal gets focus after connection
             $this->dispatch('terminal-should-focus');
         } catch (\Throwable $e) {
-            $this->failTerminalSession(Terminal::sessionFailureMessage($e));
+            $this->failTerminalSession(IssueTerminalSession::sessionFailureMessage($e));
         } finally {
             $this->isConnecting = false;
         }

@@ -37,35 +37,12 @@ class Create extends Component
     #[Locked]
     public bool $createOnLoad = false;
 
-    public const CHOSEN_CREATION_SESSION_KEY = 'resource_creation_chosen';
-
-    /**
-     * Remember the resource that the user chose on the select page or in the global search.
-     *
-     * @param  array<string, mixed>  $parameters  The route parameters and the query of the create page.
-     */
-    public static function rememberChosenCreation(array $parameters): void
-    {
-        session([self::CHOSEN_CREATION_SESSION_KEY => self::creationKey($parameters)]);
-    }
-
-    /**
-     * @param  array<string, mixed>  $parameters
-     * @return array<string, string>
-     */
-    public static function creationKey(array $parameters): array
-    {
-        return collect(['project_uuid', 'environment_uuid', 'type', 'destination', 'database_image'])
-            ->mapWithKeys(fn (string $key): array => [$key => (string) data_get($parameters, $key)])
-            ->all();
-    }
-
     public function mount()
     {
         $type = str(request()->query('type'));
         $destination_uuid = request()->query('destination');
         $database_image = request()->query('database_image');
-        $chosenCreation = session()->pull(self::CHOSEN_CREATION_SESSION_KEY);
+        $chosenCreation = session()->pull(CreatePendingResource::CHOSEN_CREATION_SESSION_KEY);
         if (filled($database_image) && Validator::make(['database_image' => $database_image], ['database_image' => new DockerImageFormat])->fails()) {
             abort(422, 'The database image format is invalid.');
         }
@@ -105,7 +82,7 @@ class Create extends Component
                 $this->environment = $environment;
                 $this->destination = $destination;
                 $this->databaseImage = $database_image;
-                $this->createOnLoad = $chosenCreation === self::creationKey([
+                $this->createOnLoad = $chosenCreation === CreatePendingResource::creationKey([
                     'project_uuid' => $project->uuid,
                     'environment_uuid' => $environment->uuid,
                     'type' => $type->value(),

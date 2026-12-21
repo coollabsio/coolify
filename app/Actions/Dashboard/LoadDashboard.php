@@ -23,6 +23,8 @@ class LoadDashboard
     /** The dashboard shows only the first servers of the sorted list. */
     public const ITEM_LIMIT = 8;
 
+    public const ATTENTION_LIMIT = 8;
+
     public const SERVER_SORT_COLUMNS = ['name', 'description', 'status'];
 
     /**

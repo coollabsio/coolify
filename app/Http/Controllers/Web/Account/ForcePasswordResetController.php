@@ -4,10 +4,9 @@ namespace App\Http\Controllers\Web\Account;
 
 use App\Actions\User\CompleteForcedPasswordReset;
 use App\Http\Controllers\Controller;
-use App\Livewire\ForcePasswordReset;
+use App\Support\FormRateLimit;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
@@ -30,10 +29,6 @@ class ForcePasswordResetController extends Controller
         ]);
     }
 
-    /**
-     * Livewire: ForcePasswordReset::submit(). Its rate limit (10 per minute) uses the key of the Livewire
-     * component, so both versions share it. Every failure, also a validation error, is an error toast.
-     */
     public function store(Request $request): Response|RedirectResponse
     {
         $user = $request->user();
@@ -41,11 +36,9 @@ class ForcePasswordResetController extends Controller
             return redirect()->route('dashboard');
         }
 
-        $key = 'livewire-rate-limiter:'.sha1(ForcePasswordReset::class.'|submit|'.$request->ip());
-        if (RateLimiter::tooManyAttempts($key, 10)) {
-            return $this->failed($request, 'Too many requests. Please try again in '.RateLimiter::availableIn($key).' seconds.');
+        if ($error = FormRateLimit::forcedPasswordReset()) {
+            return $this->failed($request, $error);
         }
-        RateLimiter::hit($key, 60);
 
         $validator = Validator::make([
             'email' => $user->email,

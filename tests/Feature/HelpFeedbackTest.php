@@ -5,6 +5,7 @@ use App\Models\InstanceSettings;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 
@@ -49,4 +50,16 @@ it('shows an error when the cloud api is unreachable', function () {
         ->call('submit')
         ->assertDispatched('error')
         ->assertNotDispatched('success');
+});
+
+it('shares the feedback limit between Classic and Svelte', function () {
+    auth()->user()->teams()->first()->update(['show_boarding' => false]);
+    Cache::flush();
+    Http::fake(['app.coolify.io/*' => Http::response([], 200)]);
+    $input = ['subject' => 'Feedback', 'description' => 'An example feedback message.'];
+
+    Livewire::test(Help::class)->set($input)->call('submit')->assertDispatched('success');
+    $this->postJson('/shell/feedback', $input)->assertOk();
+    $this->postJson('/shell/feedback', $input)->assertOk();
+    $this->postJson('/shell/feedback', $input)->assertStatus(429);
 });

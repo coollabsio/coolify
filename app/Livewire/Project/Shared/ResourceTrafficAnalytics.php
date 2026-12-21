@@ -3,10 +3,11 @@
 namespace App\Livewire\Project\Shared;
 
 use App\Actions\Traffic\LoadResourceTrafficAnalytics;
-use App\Livewire\Concerns\BuildsTrafficChartPayload;
 use App\Models\Application;
 use App\Models\Service;
+use App\Services\TrafficAnalyticsAggregator;
 use App\Services\TrafficResource;
+use App\Traits\BuildsTrafficChartPayload;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;
@@ -61,11 +62,8 @@ abstract class ResourceTrafficAnalytics extends Component
      */
     public array $series = [];
 
-    /** Breakdown dimensions of a resource, also read by the traffic API. */
-    public const BREAKDOWN_DIMENSIONS = ['country', 'city', 'referer', 'browser', 'os', 'device', 'protocol', 'cache', 'status', 'agent', 'ip', 'useragent'];
-
     /** @var array<int, string> */
-    protected array $breakdownDimensions = self::BREAKDOWN_DIMENSIONS;
+    protected array $breakdownDimensions = TrafficAnalyticsAggregator::BREAKDOWN_DIMENSIONS;
 
     /**
      * Name of the public model property and lazy-load parameter ('application' / 'service').

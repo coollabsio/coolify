@@ -2,9 +2,9 @@
 
 namespace App\Actions\ResourceStorage;
 
-use App\Livewire\Concerns\AuditsStorageChanges;
 use App\Models\LocalPersistentVolume;
 use App\Support\ValidationPatterns;
+use App\Traits\AuditsStorageChanges;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\Rule;
 use Lorisleiva\Actions\Concerns\AsAction;

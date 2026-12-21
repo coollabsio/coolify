@@ -8,7 +8,6 @@ use App\Actions\ApiToken\ListApiTokenScopes;
 use App\Actions\ApiToken\ResolveApiTokenAccess;
 use App\Actions\ApiToken\SaveApiToken;
 use App\Http\Controllers\Controller;
-use App\Livewire\Forms\ApiTokenForm;
 use App\Models\TrustedPublisher;
 use App\Services\Access\AccessResolver;
 use App\Support\SecurityLayout;
@@ -302,7 +301,7 @@ class ApiTokenController extends Controller
                 default => $token->expires_at->format('Y-m-d'),
             },
             'isOwn' => auth()->id() === $token->tokenable_id,
-            'editValues' => ApiTokenForm::valuesOf($token),
+            'editValues' => ResolveApiTokenAccess::valuesOf($token),
             'search' => $search,
             'urls' => [
                 'update' => route('security.api-tokens.update', ['token_id' => $token->id], absolute: false),

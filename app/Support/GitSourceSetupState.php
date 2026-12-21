@@ -2,8 +2,6 @@
 
 namespace App\Support;
 
-use App\Livewire\Source\Gitea\Change as GiteaChange;
-use App\Livewire\Source\Gitlab\Change as GitlabChange;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
 use App\Models\GitlabApp;
@@ -42,13 +40,13 @@ final class GitSourceSetupState
         $state = Str::random(64);
 
         if ($source instanceof GitlabApp) {
-            Cache::put(GitlabChange::oauthStateCacheKey($state), [
+            Cache::put(self::gitlabStateKey($state), [
                 'gitlab_app_id' => $source->id,
                 'team_id' => currentTeam()->id,
                 'user_id' => auth()->id(),
             ], now()->addMinutes(60));
         } else {
-            Cache::put(GiteaChange::oauthStateCacheKey($state), [
+            Cache::put(self::giteaStateKey($state), [
                 'gitea_app_id' => $source->id,
                 'team_id' => currentTeam()->id,
                 'user_id' => auth()->id(),
@@ -73,5 +71,15 @@ final class GitSourceSetupState
         }
 
         return filter_var($host, FILTER_VALIDATE_IP) === false || DnsRecordHints::isPublicAddress($host);
+    }
+
+    public static function giteaStateKey(string $state): string
+    {
+        return 'gitea-app-oauth-state:'.hash('sha256', $state);
+    }
+
+    public static function gitlabStateKey(string $state): string
+    {
+        return 'gitlab-app-oauth-state:'.hash('sha256', $state);
     }
 }

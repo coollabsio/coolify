@@ -2,10 +2,10 @@
 
 namespace App\Actions\Database;
 
-use App\Livewire\Concerns\AuditsStorageChanges;
 use App\Models\Application;
 use App\Models\LocalPersistentVolume;
 use App\Models\StandaloneSqlite;
+use App\Traits\AuditsStorageChanges;
 use Exception;
 use Illuminate\Support\Collection;
 use Symfony\Component\Yaml\Yaml;

@@ -135,7 +135,7 @@ class Controller extends BaseController
         return response()->json(['message' => 'Transactional emails are not active'], 400);
     }
 
-    public function link(): View|RedirectResponse
+    public function link(): View|InertiaResponse|RedirectResponse
     {
         $token = request()->get('token');
         $credentials = is_string($token) ? $this->magicLinkCredentials($token) : null;

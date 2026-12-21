@@ -24,7 +24,7 @@ class ApiTokens extends Component
     public ApiTokenForm $form;
 
     /**
-     * The token in the edit modal. The browser fills it from ApiTokenForm::valuesOf(), so opening the modal needs no request.
+     * The token in the edit modal. The browser fills it from ResolveApiTokenAccess::valuesOf(), so opening the modal needs no request.
      */
     public ApiTokenForm $editForm;
 

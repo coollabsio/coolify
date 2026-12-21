@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Livewire\Concerns;
+namespace App\Traits;
 
 use App\Services\FleetMetricsAggregator;
 

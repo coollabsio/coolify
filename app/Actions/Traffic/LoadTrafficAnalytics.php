@@ -3,13 +3,13 @@
 namespace App\Actions\Traffic;
 
 use App\Enums\TrafficIpMode;
-use App\Livewire\Concerns\BuildsTrafficChartPayload;
 use App\Models\Application;
 use App\Models\Server;
 use App\Models\Service;
 use App\Services\SentinelTrafficClient;
 use App\Services\TrafficAnalyticsAggregator;
 use App\Services\TrafficResource;
+use App\Traits\BuildsTrafficChartPayload;
 use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
@@ -34,9 +34,6 @@ class LoadTrafficAnalytics
      * logged rather than silently swallowed.
      */
     private const MAX_LEADERBOARD_APPS = 200;
-
-    /** @var array<int, string> */
-    private const BREAKDOWN_DIMENSIONS = ['country', 'city', 'referer', 'browser', 'os', 'device', 'protocol', 'cache', 'status', 'agent', 'ip', 'useragent'];
 
     /** The status buckets and breakdowns that the chart payload of BuildsTrafficChartPayload reads. */
     public array $series = [];
@@ -176,7 +173,7 @@ class LoadTrafficAnalytics
         $targets = $this->targetServers($servers, $scopedServerUuid, $serverUuid, $appUuid);
         $domainForKey = fn (string $key): ?string => $this->appMeta($key)['domain'];
         $ipMode = TrafficIpMode::forServers($targets);
-        $dimensions = $ipMode->breakdownDimensions(self::BREAKDOWN_DIMENSIONS);
+        $dimensions = $ipMode->breakdownDimensions(TrafficAnalyticsAggregator::BREAKDOWN_DIMENSIONS);
 
         $aggregator = new TrafficAnalyticsAggregator($dimensions);
         $appRows = [];
