@@ -21,6 +21,9 @@ importers:
         specifier: ^8.23.0
         version: 8.23.0
     devDependencies:
+      '@inertiajs/core':
+        specifier: ^3.11.0
+        version: 3.11.0
       '@inertiajs/svelte':
         specifier: ^3.11.0
         version: 3.11.0(svelte@5.59.1)

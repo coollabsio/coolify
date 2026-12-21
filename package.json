@@ -10,6 +10,7 @@
         "check:svelte": "svelte-check --tsconfig ./tsconfig.json --threshold error"
     },
     "devDependencies": {
+        "@inertiajs/core": "^3.11.0",
         "@inertiajs/svelte": "^3.11.0",
         "@laravel/passkeys": "^0.4.1",
         "@socketsecurity/bun-security-scanner": "^1.1.3",
