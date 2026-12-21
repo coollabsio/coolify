@@ -153,10 +153,14 @@ class StartSentinel
 
     private function start(Server $server, bool $restart, ?string $latestVersion, ?string $customImage): void
     {
-        // A start that waited for the lock must use the settings saved in the meantime.
+        // A start that waited for the lock must use the settings saved in the meantime,
+        // and must not start Sentinel again after it was turned off in the meantime.
         $server->refresh();
+        if (! $server->isSentinelEnabled()) {
+            return;
+        }
         if ($restart) {
-            StopSentinel::run($server);
+            StopSentinel::removeContainer($server);
         }
         $version = $latestVersion ?? get_latest_sentinel_version();
         $metricsHistory = data_get($server, 'settings.sentinel_metrics_history_days');
