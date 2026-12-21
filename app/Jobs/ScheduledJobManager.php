@@ -694,6 +694,10 @@ class ScheduledJobManager implements ShouldQueue
 
     private function getBackupSkipReason(ScheduledDatabaseBackup $backup, ?Server $server): ?string
     {
+        if ((blank(data_get($backup, 'database')) || blank($server)) && $this->databaseIsBeingDeleted($backup)) {
+            return 'database_being_deleted';
+        }
+
         if (blank(data_get($backup, 'database'))) {
             $backup->delete();
 
@@ -715,6 +719,18 @@ class ScheduledJobManager implements ShouldQueue
         }
 
         return null;
+    }
+
+    /**
+     * A database or service is soft-deleted first, then DeleteResourceJob deletes its backup schedules together with
+     * the backup files. Deleting the schedule here before that job runs would leave the files behind.
+     */
+    private function databaseIsBeingDeleted(ScheduledDatabaseBackup $backup): bool
+    {
+        $database = $backup->database()->withTrashed()->first();
+
+        return $database?->trashed() === true
+            || ($database instanceof ServiceDatabase && $database->service()->withTrashed()->first()?->trashed() === true);
     }
 
     private function getTaskCriticalSkipReason(ScheduledTask $task, ?Server $server): ?string
