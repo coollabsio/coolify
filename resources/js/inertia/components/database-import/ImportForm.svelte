@@ -326,7 +326,12 @@
                         Coolify restores the backup into a temporary bucket first. When that succeeds, it deletes the configured bucket and renames the temporary bucket to its name. If the restore fails, the current bucket stays unchanged.
                     </Callout>
                 {/if}
-                {#if !['standalone-sqlite', 'standalone-influxdb'].includes(dbType)}
+                {#if dbType === 'standalone-cassandra'}
+                    <Callout type="warning" title="The restore replaces the keyspaces of the backup">
+                        Coolify drops each keyspace that the backup contains, creates its schema again, and imports the data with nodetool. Other keyspaces stay unchanged. Cassandra keeps an automatic snapshot of each dropped keyspace in its data directory.
+                    </Callout>
+                {/if}
+                {#if !['standalone-sqlite', 'standalone-influxdb', 'standalone-cassandra'].includes(dbType)}
                     <div class="max-w-sm">
                         <Listbox id="dumpAll" label="Backup contents" value={dumpAll ? 1 : 0} disabled={!canUpdate}
                             options={[

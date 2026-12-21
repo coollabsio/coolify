@@ -176,7 +176,7 @@ class ServiceDatabase extends BaseModel
      */
     public static function isBackupSupportedForType(string $databaseType): bool
     {
-        return str($databaseType)->contains(['mysql', 'postgres', 'postgis', 'mariadb', 'mongo']);
+        return str($databaseType)->contains(['mysql', 'postgres', 'postgis', 'mariadb', 'mongo', 'cassandra']);
     }
 
     /**
@@ -185,7 +185,7 @@ class ServiceDatabase extends BaseModel
      */
     public static function backupEngineOfType(string $databaseType): ?string
     {
-        foreach (['postgres', 'mysql', 'mariadb', 'mongo'] as $engine) {
+        foreach (['postgres', 'mysql', 'mariadb', 'cassandra', 'mongo'] as $engine) {
             if (str_contains($databaseType, $engine)) {
                 return $engine;
             }

@@ -28,6 +28,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Once;
+use Inertia\Testing\AssertableInertia;
 use Livewire\Livewire;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
@@ -306,6 +307,19 @@ test('service import backup modal selects from compatible databases', function (
         ->assertSee('own-db')
         ->assertSee('analytics-db')
         ->set('selectedDatabaseUuid', $secondDatabase->uuid)
+        ->assertSee('Start the database first');
+});
+
+test('service import backup modal offers a cassandra database', function () {
+    $cassandra = ServiceDatabase::create([
+        'service_id' => $this->ownService->id,
+        'name' => 'cassandra-db',
+        'image' => 'cassandra:5.0',
+    ]);
+
+    Livewire::test(ServiceImportBackup::class, ['service' => $this->ownService])
+        ->assertSee('cassandra-db')
+        ->set('selectedDatabaseUuid', $cassandra->uuid)
         ->assertSee('Start the database first');
 });
 
@@ -670,4 +684,30 @@ test('service execution history hides service secrets in stored backup outputs',
         ->call('openExecution', $execution->uuid)
         ->assertSee('pg_dump: password')
         ->assertDontSee('stored-service-db-password');
+});
+
+test('Svelte offers Cassandra imports and shows scheduled keyspaces for a registry image', function () {
+    $database = $this->ownServiceDatabase;
+    $database->forceFill(['image' => 'registry.example.com/library/cassandra:5.0', 'custom_type' => null, 'status' => 'running:healthy'])->save();
+    $backup = $database->scheduledBackups()->create([
+        'team_id' => $this->teamA->id,
+        'frequency' => 'daily',
+        'databases_to_backup' => 'orders,inventory',
+    ]);
+
+    $this->get(route('project.service.volume-backups.index', [
+        'project_uuid' => $this->projectA->uuid,
+        'environment_uuid' => $this->environmentA->uuid,
+        'service_uuid' => $this->ownService->uuid,
+        'backup_uuid' => $backup->uuid,
+        'ui' => 'svelte',
+    ]))->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('databaseCreate.options.0.value', $database->uuid)
+        ->where('import.options.0.value', $database->uuid)
+        ->where('backup.selection.kind', 'input')
+        ->where('backup.databases_to_backup', 'orders,inventory'));
+
+    $this->getJson(route('database.import.state', ['kind' => 'service-database', 'uuid' => $database->uuid]))
+        ->assertOk()
+        ->assertJsonPath('form.dbType', 'standalone-cassandra');
 });

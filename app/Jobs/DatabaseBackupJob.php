@@ -32,6 +32,7 @@ use App\Services\RcloneTransfer;
 use App\Services\ScheduledJobDeliveryService;
 use App\Services\Security\SensitiveDataRedactor;
 use App\Support\BackupCompression;
+use App\Support\CassandraBackupCommand;
 use App\Support\ClickhouseBackupCommand;
 use App\Support\DatabaseOperationReservation;
 use App\Support\InfluxdbBackupCommand;
@@ -59,6 +60,11 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
      * Lets a backup that runs too long fail inside handle() before the worker times out.
      */
     public const WORKER_TIMEOUT_MARGIN_SECONDS = 120;
+
+    /**
+     * Fits inside WORKER_TIMEOUT_MARGIN_SECONDS, so a cleanup after the backup timeout ends before the worker stops the job.
+     */
+    public const CLEANUP_TIMEOUT_SECONDS = 60;
 
     public $maxExceptions = 1;
 
@@ -271,6 +277,8 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
 
                         return;
                     }
+                } elseif (str($databaseType)->contains('cassandra')) {
+                    $databasesToBackup = $configuredDatabases;
                 } elseif (str($databaseType)->contains('mongo')) {
                     $databasesToBackup = ['*'];
 
@@ -320,6 +328,8 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
                     $databasesToBackup = [$this->database->clickhouse_db];
                 } elseif ($this->database instanceof StandaloneInfluxdb) {
                     $databasesToBackup = [$this->database->influxdb_bucket];
+                } elseif (str($databaseType)->contains('cassandra')) {
+                    $databasesToBackup = [CassandraBackupCommand::ALL_KEYSPACES];
                 } elseif ($this->database instanceof StandaloneSqlite) {
                     $databasesToBackup = $this->database->sqlite_databases;
                 } else {
@@ -476,6 +486,18 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
                         ]);
                         BackupCreated::dispatch($this->team->id);
                         $this->backup_standalone_sqlite($database);
+                    } elseif (str($databaseType)->contains('cassandra')) {
+                        $this->backup_file = '/cassandra-backup-'.Carbon::now()->timestamp."-{$this->backup_log_uuid}.tar.gz";
+                        $this->backup_location = $this->backup_dir.$this->backup_file;
+                        $this->backup_log = ScheduledDatabaseBackupExecution::create([
+                            'uuid' => $this->backup_log_uuid,
+                            'database_name' => $database,
+                            'filename' => $this->backup_location,
+                            'scheduled_database_backup_id' => $this->backup->id,
+                            'local_storage_deleted' => false,
+                        ]);
+                        BackupCreated::dispatch($this->team->id);
+                        $this->backup_standalone_cassandra($database);
                     } else {
                         throw new \Exception('Unsupported database type');
                     }
@@ -667,6 +689,15 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
         $this->backup_output = $output === '' ? null : $output;
     }
 
+    /**
+     * Runs a cleanup from a finally block once, within a part of the worker timeout margin, so a stalled
+     * cleanup cannot outlive the job. A cleanup error does not replace the error of the backup.
+     */
+    private function runCleanupCommand(string $command): void
+    {
+        instant_remote_process([$command], $this->server, false, false, self::CLEANUP_TIMEOUT_SECONDS, disableMultiplexing: true, maxAttempts: 1);
+    }
+
     private function backupFilenamePart(string $database): string
     {
         return preg_replace('/[^A-Za-z0-9_.-]/', '-', $database);
@@ -760,7 +791,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             return array_map('trim', explode('|', $databases));
         }
 
-        if ($type->contains(['postgres', 'mysql', 'mariadb', 'clickhouse', 'influxdb', 'sqlite'])) {
+        if ($type->contains(['postgres', 'mysql', 'mariadb', 'clickhouse', 'influxdb', 'cassandra', 'sqlite'])) {
             return array_map('trim', explode(',', $databases));
         }
 
@@ -923,8 +954,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             $this->add_to_error_output($e->getMessage());
             throw $e;
         } finally {
-            $cleanupCommand = ClickhouseBackupCommand::cleanup($this->container_name, $archiveName);
-            instant_remote_process([$cleanupCommand], $this->server, false, false, null, disableMultiplexing: true);
+            $this->runCleanupCommand(ClickhouseBackupCommand::cleanup($this->container_name, $archiveName));
         }
     }
 
@@ -945,8 +975,28 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             $this->add_to_error_output($e->getMessage());
             throw $e;
         } finally {
-            $cleanupCommand = InfluxdbBackupCommand::cleanup($this->container_name, $archiveName);
-            instant_remote_process([$cleanupCommand], $this->server, false, false, null, disableMultiplexing: true);
+            $this->runCleanupCommand(InfluxdbBackupCommand::cleanup($this->container_name, $archiveName));
+        }
+    }
+
+    private function backup_standalone_cassandra(string $keyspace): void
+    {
+        $archiveName = ltrim($this->backup_file, '/');
+
+        try {
+            $commands = [...backupDirectoryCommands($this->backup_dir, $this->server), ...CassandraBackupCommand::make(
+                containerName: $this->container_name,
+                keyspace: $keyspace,
+                archiveName: $archiveName,
+                backupDirectory: $this->backup_dir,
+            )];
+
+            $this->runBackupCommands($commands);
+        } catch (Throwable $e) {
+            $this->add_to_error_output($e->getMessage());
+            throw $e;
+        } finally {
+            $this->runCleanupCommand(CassandraBackupCommand::cleanup($this->container_name, $archiveName));
         }
     }
 

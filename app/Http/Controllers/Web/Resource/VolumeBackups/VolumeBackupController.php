@@ -313,7 +313,7 @@ class VolumeBackupController extends Controller
             // backup, and the state endpoint of components/database-import/DatabaseImport.svelte for each.
             'import' => $canUpdate ? [
                 'options' => $service->databases
-                    ->filter(fn (ServiceDatabase $database): bool => str($database->databaseType())->contains(['mysql', 'mariadb', 'postgres', 'mongo']))
+                    ->filter(fn (ServiceDatabase $database): bool => ServiceDatabase::backupEngineOfType($database->databaseType()) !== null)
                     ->map(fn (ServiceDatabase $database): array => ['value' => $database->uuid, 'label' => $database->human_name ?: $database->name])
                     ->values()
                     ->all(),

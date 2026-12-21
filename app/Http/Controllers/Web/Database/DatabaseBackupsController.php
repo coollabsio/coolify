@@ -622,8 +622,8 @@ class DatabaseBackupsController extends Controller
     private static function selection(ScheduledDatabaseBackup $backup): ?array
     {
         $database = $backup->database;
-        $isServiceSqlDatabase = $database instanceof ServiceDatabase
-            && str($database->databaseType())->contains(['postgres', 'mysql', 'mariadb']);
+        $serviceEngine = $database instanceof ServiceDatabase ? ServiceDatabase::backupEngineOfType($database->databaseType()) : null;
+        $isServiceSqlDatabase = in_array($serviceEngine, ['postgres', 'mysql', 'mariadb'], true);
 
         return match (true) {
             $backup->database_type === StandalonePostgresql::class && $backup->database_id !== 0,
@@ -638,6 +638,10 @@ class DatabaseBackupsController extends Controller
                 'helper' => 'Comma-separated database names. Leave empty to include the default database.'],
             $backup->database_type === StandaloneInfluxdb::class => ['kind' => 'input', 'label' => 'Bucket to back up',
                 'helper' => 'The InfluxDB bucket name. Leave empty to back up the default bucket.'],
+            $serviceEngine === 'cassandra' => [
+                'kind' => 'input', 'label' => 'Keyspaces to back up',
+                'helper' => 'Comma-separated keyspace names. Leave empty to back up every keyspace except the system keyspaces.',
+            ],
             $backup->database_type === StandaloneSqlite::class => ['kind' => 'input', 'label' => 'Database files to back up',
                 'helper' => 'Comma-separated file names inside the data volume. Leave empty to back up every configured file.'],
             default => null,

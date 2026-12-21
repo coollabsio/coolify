@@ -32,11 +32,12 @@ class ResolveDatabaseImportTarget
             }
             $container = $resource->name.'-'.$resource->service->uuid;
             $dbType = $resource->databaseType();
-            $dbType = match (true) {
-                str_contains($dbType, 'postgres') => 'standalone-postgresql',
-                str_contains($dbType, 'mysql') => 'standalone-mysql',
-                str_contains($dbType, 'mariadb') => 'standalone-mariadb',
-                str_contains($dbType, 'mongo') => 'standalone-mongodb',
+            $dbType = match (ServiceDatabase::backupEngineOfType($dbType)) {
+                'postgres' => 'standalone-postgresql',
+                'mysql' => 'standalone-mysql',
+                'mariadb' => 'standalone-mariadb',
+                'mongo' => 'standalone-mongodb',
+                'cassandra' => 'standalone-cassandra',
                 default => $dbType,
             };
         } else {
