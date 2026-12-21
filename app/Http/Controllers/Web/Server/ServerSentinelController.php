@@ -44,7 +44,7 @@ class ServerSentinelController extends Controller
             'teamId' => $server->team_id,
             // livewire/server/sentinel.blade.php renders only for a functional server: no settings (token) otherwise.
             'sentinel' => $functional ? [
-                'enabled' => $server->isSentinelEnabled(),
+                'unavailableReason' => $server->sentinelUnavailableReason(),
                 'isLocalhost' => $server->isLocalhost(),
                 'isDev' => isDev(),
                 'canUpdate' => Gate::allows('update', $server),
@@ -132,6 +132,9 @@ class ServerSentinelController extends Controller
         $restarting = false;
         try {
             $this->authorize('manageSentinel', $server);
+            if ($command === RunSentinelCommand::RESTART && ($reason = $server->sentinelUnavailableReason())) {
+                return $this->answer([['error', null, $reason]], false);
+            }
             // Restart and regenerate show "Restarting" before they run; restore after the configuration is restored.
             $restarting = $command !== RunSentinelCommand::RESTORE_DEFAULTS;
             RunSentinelCommand::run($server, $command, $validated['customImage'] ?? null);
@@ -153,7 +156,7 @@ class ServerSentinelController extends Controller
     {
         $server = $this->server($server_uuid);
         $this->authorize('viewSentinel', $server);
-        $enabled = $server->isSentinelEnabled();
+        $unavailableReason = $server->sentinelUnavailableReason();
         [$statusLabel, $statusType] = match ($server->sentinelStatus()) {
             'waiting' => ['Waiting for first report', 'neutral'],
             'in_sync' => ['In sync', 'success'],
@@ -163,8 +166,8 @@ class ServerSentinelController extends Controller
         return Inertia::render('Server/SentinelLogs', [
             'title' => 'Sentinel Logs | Coolify',
             ...ServerLayout::props($server, $request),
-            'enabled' => $enabled,
-            'status' => $enabled ? ['label' => $statusLabel, 'type' => $statusType] : null,
+            'unavailableReason' => $unavailableReason,
+            'status' => $unavailableReason === null ? ['label' => $statusLabel, 'type' => $statusType] : null,
             // Livewire GetLogs::canReadLogs(): container output can contain secrets.
             'canReadLogs' => Gate::allows('update', $server),
             'canExportRawLogs' => ReadContainerLogs::canExportRaw($request->user(), $server),

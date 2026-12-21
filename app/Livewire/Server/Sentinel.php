@@ -150,6 +150,12 @@ class Sentinel extends Component
     {
         try {
             $this->authorize('manageSentinel', $this->server);
+            if ($reason = $this->server->sentinelUnavailableReason()) {
+                $this->dispatch('error', $reason);
+
+                return;
+            }
+
             $this->setSentinelRestarting();
             RunSentinelCommand::run($this->server, RunSentinelCommand::RESTART, $this->sentinelCustomDockerImage);
             $this->dispatch('info', 'Restarting Sentinel.');

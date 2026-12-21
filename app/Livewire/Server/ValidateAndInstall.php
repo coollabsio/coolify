@@ -196,8 +196,7 @@ class ValidateAndInstall extends Component
             return;
         }
 
-        $step = RunServerValidationStep::make();
-        $result = $step->version($this->server);
+        $result = RunServerValidationStep::make()->version($this->server);
         if ($this->server->isSwarm()) {
             if ($result['message']) {
                 $this->dispatch('success', $result['message']);
@@ -213,10 +212,10 @@ class ValidateAndInstall extends Component
         }
         $this->dispatch('refreshServerShow');
         $this->dispatch('refreshBoardingIndex');
-        $this->dispatch('success', $result['message']);
-        if ($result['startProxy']) {
-            $step->startProxy($this->server);
+        if (isset($result['proxyError'])) {
+            return handleError($result['proxyError'], $this, 'Server validated, but the proxy cannot start.<br>');
         }
+        $this->dispatch('success', $result['message']);
     }
 
     /**

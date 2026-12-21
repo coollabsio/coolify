@@ -4294,7 +4294,11 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                         }
                         if ($healthCheckStatus === 'healthy') {
                             $this->markNewVersionHealthy(true);
-                            $this->application->update(['status' => 'running:healthy']);
+                            if ($this->is_this_additional_server) {
+                                $this->application->additional_servers()->updateExistingPivot($this->server->id, ['status' => 'running:healthy']);
+                            } else {
+                                $this->application->update(['status' => 'running:healthy']);
+                            }
                             $this->application_deployment_queue->addLogEntry($replicas > 1 ? "All {$replicas} replicas are healthy." : 'New container is healthy.');
                             break;
                         } elseif ($healthCheckStatus === 'unhealthy') {

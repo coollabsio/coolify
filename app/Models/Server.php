@@ -1754,10 +1754,21 @@ $siteAddress {
 
     public function isSentinelEnabled(): bool
     {
-        return ! $this->isBuildServer()
-            && ! $this->isSwarm()
-            && ! $this->isForceDisabled()
-            && ! $this->isTransferredAway();
+        return $this->sentinelUnavailableReason() === null;
+    }
+
+    /**
+     * Why Sentinel cannot run on this server, or null when it can.
+     */
+    public function sentinelUnavailableReason(): ?string
+    {
+        return match (true) {
+            $this->isBuildServer() => 'Sentinel does not run on build-only servers.',
+            $this->isSwarm() => 'Sentinel does not run on Swarm servers.',
+            $this->isForceDisabled() => 'Sentinel does not run on a disabled server.',
+            $this->isTransferredAway() => 'Sentinel does not run on a server that was transferred to another Coolify instance.',
+            default => null,
+        };
     }
 
     public function isMetricsEnabled(): bool
@@ -2769,13 +2780,22 @@ $siteAddress {
 
     /**
      * Mark all resources on this server as exited, because their containers cannot be checked.
+     * A multi-server application keeps its own status, which belongs to its main server; only its
+     * additional destination on this server is marked exited.
      */
     public function markResourcesAsExited(): void
     {
-        foreach ($this->applications() as $application) {
+        foreach ($this->primaryApplications() as $application) {
             $application->status = 'exited';
             $application->save();
+            foreach ($application->previews as $preview) {
+                $preview->status = 'exited';
+                $preview->save();
+            }
         }
+        DB::table('additional_destinations')
+            ->where('server_id', $this->id)
+            ->update(['status' => 'exited']);
         foreach ($this->databases() as $database) {
             $database->status = 'exited';
             $database->save();
@@ -2848,6 +2868,12 @@ $siteAddress {
             instant_remote_process(['ls /'], $this, disableMultiplexing: true, maxAttempts: 1);
             SshMultiplexingHelper::learnHostKey($this, evenIfUnreachable: true);
             $this->refundValidationAttempt();
+            if ($this->unreachable_count > 0) {
+                // Write only the counter: a key probe (RotatePrivateKeyJob) is a clone with an unsaved private_key_id.
+                $this->newQuery()->whereKey($this->getKey())->update(['unreachable_count' => 0]);
+                $this->unreachable_count = 0;
+                $this->syncOriginalAttribute('unreachable_count');
+            }
             if ($this->settings->is_reachable === false) {
                 $this->settings->is_reachable = true;
                 $this->settings->save();

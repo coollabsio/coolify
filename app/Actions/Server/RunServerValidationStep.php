@@ -154,9 +154,9 @@ class RunServerValidationStep
 
     /**
      * The last step. On success it ends the validation, fetches the server details, and announces ServerValidated.
-     * `message` is the success toast; `startProxy` asks the caller to call startProxy() after showing it.
+     * A proxy failure changes the toast but does not invalidate the server.
      *
-     * @return array{docker_version: mixed, error: string|null, message: string|null, startProxy: bool}
+     * @return array{docker_version: mixed, error: string|null, message: string|null, proxyError?: \Throwable}
      */
     public function version(Server $server): array
     {
@@ -165,13 +165,12 @@ class RunServerValidationStep
                 'docker_version' => null,
                 'error' => null,
                 'message' => $server->validateDockerSwarm() ? 'Docker Swarm is initiated.' : null,
-                'startProxy' => false,
             ];
         }
 
         $version = $server->validateDockerEngineVersion();
         if (! $version) {
-            return $this->failed($server, ['docker_version' => $version, 'message' => null, 'startProxy' => false], $server->dockerEngineVersionError());
+            return $this->failed($server, ['docker_version' => $version, 'message' => null], $server->dockerEngineVersionError());
         }
 
         // Mark validation as complete
@@ -182,26 +181,19 @@ class RunServerValidationStep
         if ($server->isSentinelEnabled()) {
             CheckAndStartSentinelJob::dispatch($server);
         }
-        if (! $server->isProxyShouldRun()) {
-            return ['docker_version' => $version, 'error' => null, 'message' => 'Server validated.', 'startProxy' => false];
+        $message = 'Server validated.';
+        try {
+            if ($server->isProxyShouldRun() && CheckProxy::run($server, true)) {
+                // Create the networks before the asynchronous proxy startup.
+                instant_remote_process(ensureProxyNetworksExist($server)->toArray(), $server, false);
+                StartProxy::dispatch($server);
+                $message = 'Server validated, proxy is starting in a moment.';
+            }
+        } catch (\Throwable $e) {
+            return ['docker_version' => $version, 'error' => null, 'message' => null, 'proxyError' => $e];
         }
 
-        return ['docker_version' => $version, 'error' => null, 'message' => 'Server validated, proxy is starting in a moment.', 'startProxy' => true];
-    }
-
-    /**
-     * Starts the proxy after a validation (after the success toast of version()).
-     */
-    public function startProxy(Server $server): void
-    {
-        $proxyShouldRun = CheckProxy::run($server, true);
-        if (! $proxyShouldRun) {
-            return;
-        }
-        // Ensure networks exist BEFORE dispatching async proxy startup
-        // This prevents race condition where proxy tries to start before networks are created
-        instant_remote_process(ensureProxyNetworksExist($server)->toArray(), $server, false);
-        StartProxy::dispatch($server);
+        return ['docker_version' => $version, 'error' => null, 'message' => $message];
     }
 
     /**

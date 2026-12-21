@@ -9,9 +9,9 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
 
-    let { serverLayout, enabled, status, canReadLogs, canExportRawLogs, container, timezone, maxLines, urls }: {
+    let { serverLayout, unavailableReason, status, canReadLogs, canExportRawLogs, container, timezone, maxLines, urls }: {
         serverLayout: ServerLayoutData;
-        enabled: boolean;
+        unavailableReason: string | null;
         status: { label: string; type: StatusBadgeType } | null;
         canReadLogs: boolean;
         canExportRawLogs: boolean;
@@ -27,11 +27,11 @@
         <SettingsSection title="Sentinel logs" helper="Search, filter, follow, copy, or download recent output from the Sentinel container."
             flush class="logs-settings-section">
             {#snippet actions()}
-                {#if enabled && status}
+                {#if status}
                     <StatusBadge status={status.label} type={status.type} class="logs-section-status-badge" />
                 {/if}
             {/snippet}
-            {#if enabled}
+            {#if !unavailableReason}
                 <div class="settings-log-panel">
                     {#if !canReadLogs}
                         <div>
@@ -44,7 +44,7 @@
                     {/if}
                 </div>
             {:else}
-                <Empty size="sm" title="Sentinel is unavailable" description="Sentinel does not run on build or Swarm servers." iconName="dashboard" />
+                <Empty size="sm" title="Sentinel is unavailable" description={unavailableReason} iconName="dashboard" />
             {/if}
         </SettingsSection>
     </div>

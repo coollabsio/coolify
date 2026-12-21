@@ -26,11 +26,11 @@ class CleanupDatabaseExecutionHistory
     }
 
     /**
-     * Deletes the executions whose local file is already gone. Returns how many it deleted.
+     * Deletes the executions without a local file or a live S3 copy. Returns how many it deleted.
      */
     public static function deletedLocally(Model $database): int
     {
-        return self::executions($database)->where('local_storage_deleted', true)->delete();
+        return self::executions($database)->where('local_storage_deleted', true)->withoutLiveS3Copies()->delete();
     }
 
     /**

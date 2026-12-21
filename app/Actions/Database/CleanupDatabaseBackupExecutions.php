@@ -23,15 +23,10 @@ class CleanupDatabaseBackupExecutions
     }
 
     /**
-     * Deletes the executions whose local file is already gone. Returns how many it deleted.
+     * Deletes the executions without a local file or a live S3 copy. Returns how many it deleted.
      */
     public static function deletedLocally(ScheduledDatabaseBackup $backup): int
     {
-        $count = $backup->executions()->where('local_storage_deleted', true)->count();
-        if ($count > 0) {
-            $backup->executions()->where('local_storage_deleted', true)->delete();
-        }
-
-        return $count;
+        return $backup->executions()->where('local_storage_deleted', true)->withoutLiveS3Copies()->delete();
     }
 }

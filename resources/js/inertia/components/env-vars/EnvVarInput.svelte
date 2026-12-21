@@ -64,7 +64,9 @@
     let vaultKeysLoading = $state(false);
 
     const hasEdgeSpace = $derived(/^\s|\s$/.test(value ?? ''));
-    const inputType = $derived(type === 'password' && !revealed ? 'password' : 'text');
+    // A password field makes Chrome treat the variable editor as a login form.
+    const masked = $derived(type === 'password' && !revealed);
+    const supportsMask = CSS.supports('-webkit-text-security', 'disc');
 
     function scopeVariables(scope: string): string[] | undefined {
         if (scope === 'vault') {
@@ -226,8 +228,9 @@
     {/if}
 
     <div class="relative" use:clickOutside={() => (showDropdown = false)}>
-        <input bind:this={input} bind:value autocomplete="off" type={inputType}
-            class={['input', type === 'password' && 'input-with-password-toggle', inputType === 'text' && !disabled && 'truncate']}
+        <input bind:this={input} bind:value autocomplete="off" spellcheck="false" autocapitalize="off"
+            type={masked && !supportsMask ? 'password' : 'text'}
+            class={['input', type === 'password' && 'input-with-password-toggle', masked && 'input-masked', !masked && !disabled && 'truncate']}
             {required} {readonly} {disabled} id={htmlId} name={id} placeholder={placeholder ?? ''}
             aria-labelledby={label ? `${htmlId}-label` : undefined} aria-label={ariaLabel ?? undefined}
             oninput={handleInput} onkeydown={handleKeydown} onclick={handleInput} />

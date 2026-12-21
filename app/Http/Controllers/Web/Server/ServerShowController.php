@@ -265,12 +265,8 @@ class ServerShowController extends Controller
             if ($result['message'] ?? null) {
                 $toasts[] = ['success', null, $result['message']];
             }
-            if ($result['startProxy'] ?? false) {
-                try {
-                    $actions->startProxy($server);
-                } catch (\Throwable $e) {
-                    $toasts[] = ['error', null, e($e->getMessage())];
-                }
+            if (isset($result['proxyError'])) {
+                $toasts[] = ['error', null, 'Server validated, but the proxy cannot start. '.e($this->errorMessage($result['proxyError']))];
             }
         }
         $next = match (true) {

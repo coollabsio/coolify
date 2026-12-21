@@ -12,7 +12,7 @@
     };
     export type SentinelState = { status: string; pushProblem: string | null };
     export type SentinelProps = {
-        enabled: boolean;
+        unavailableReason: string | null;
         isLocalhost: boolean;
         isDev: boolean;
         canUpdate: boolean;
@@ -202,7 +202,7 @@
     }
 
     $effect(() => {
-        if (!sentinel) {
+        if (!sentinel || sentinel.unavailableReason) {
             return;
         }
         const timer = setInterval(() => {
@@ -246,16 +246,22 @@
                         helper="Monitor server and container health while collecting historical metrics.">
                         {#snippet actions()}
                             <div class="flex items-center gap-2">
-                                <StatusBadge status={statusLabel} type={statusType} />
-                                <Button authDisabled={!sentinel.canUpdate} disabled={!sentinel.canUpdate} loading={running === 'restart'}
-                                    onclick={() => command('restart', sentinel.isDev ? customImage || null : null)}>
-                                    <Reicon name="refresh" class="size-3.5" />
-                                    {status === 'in_sync' ? 'Restart' : 'Sync'}
-                                </Button>
+                                {#if sentinel.unavailableReason}
+                                    <StatusBadge status="Unavailable" type="neutral" />
+                                {:else}
+                                    <StatusBadge status={statusLabel} type={statusType} />
+                                    <Button authDisabled={!sentinel.canUpdate} disabled={!sentinel.canUpdate} loading={running === 'restart'}
+                                        onclick={() => command('restart', sentinel.isDev ? customImage || null : null)}>
+                                        <Reicon name="refresh" class="size-3.5" />
+                                        {status === 'in_sync' ? 'Restart' : 'Sync'}
+                                    </Button>
+                                {/if}
                             </div>
                         {/snippet}
 
-                        {#if status === 'out_of_sync'}
+                        {#if sentinel.unavailableReason}
+                            <p class="text-sm text-neutral-500 dark:text-fg-dim">{sentinel.unavailableReason}</p>
+                        {:else if status === 'out_of_sync'}
                             <Callout type="warning" title="Sentinel is out of sync">
                                 <div class="space-y-3">
                                     <p>Sentinel has not reported within the expected interval. Check these items before syncing again:</p>
@@ -302,7 +308,7 @@
                         {/if}
                     </SettingsSection>
 
-                    {#if sentinel.enabled}
+                    {#if !sentinel.unavailableReason}
                         <SettingsSection id="server-sentinel-connection-section" title="Connection"
                             helper="Configure how Sentinel authenticates with and reports to Coolify.">
                             {#snippet actions()}
