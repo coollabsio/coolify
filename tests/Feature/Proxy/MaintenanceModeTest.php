@@ -231,7 +231,7 @@ it('keeps the page container for maintenance when a redirect URL replaces the ca
 
     $server->setupProxyErrorPageContainer();
 
-    expect(collect(maintenanceScriptLines())->contains(fn ($line) => str_contains($line, 'docker run -d --name coolify-proxy-error-pages')))->toBeTrue();
+    expect(collect(maintenanceScriptLines())->contains(fn ($line) => str_contains($line, 'docker run -d --init --name coolify-proxy-error-pages')))->toBeTrue();
 });
 
 it('does not touch Swarm servers', function () {

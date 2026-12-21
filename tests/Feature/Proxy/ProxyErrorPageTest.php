@@ -141,13 +141,15 @@ it('starts the page container through sudo before it writes the catch-all', func
     $server->setupDefaultRedirect();
     $lines = errorPageScriptLines();
 
-    $runLine = collect($lines)->search(fn (string $line) => str_contains($line, 'docker run -d --name coolify-proxy-error-pages'));
+    $runLine = collect($lines)->search(fn (string $line) => str_contains($line, 'docker run -d --init --name coolify-proxy-error-pages'));
     $catchAllLine = collect($lines)->search(fn (string $line) => str_contains($line, "tee $catchAll"));
 
     expect($runLine)->toBeInt()
         ->and($catchAllLine)->toBeInt()
         ->and($runLine)->toBeLessThan($catchAllLine)
-        ->and($lines[$runLine])->toBe('sudo docker start coolify-proxy-error-pages >/dev/null 2>&1 || sudo docker run -d --name coolify-proxy-error-pages --network coolify --restart unless-stopped --label coolify.managed=true -v /data/coolify/proxy/error-pages:/www:ro busybox:musl httpd -f -p 80 -h /www')
+        // A helper created without --init keeps httpd as PID 1, which ignores SIGTERM, so it is recreated.
+        ->and($lines[$runLine - 1])->toBe("sudo bash -c 'docker inspect -f '\\''{{.HostConfig.Init}}'\\'' coolify-proxy-error-pages 2>/dev/null | grep -qx true || docker rm -f coolify-proxy-error-pages >/dev/null 2>&1 || true'")
+        ->and($lines[$runLine])->toBe('sudo docker start coolify-proxy-error-pages >/dev/null 2>&1 || sudo docker run -d --init --name coolify-proxy-error-pages --network coolify --restart unless-stopped --label coolify.managed=true -v /data/coolify/proxy/error-pages:/www:ro busybox:musl httpd -f -p 80 -h /www')
         ->and($lines)->toContain('sudo mkdir -p /data/coolify/proxy/error-pages && sudo find /data/coolify/proxy/error-pages -user root -exec chown -h cooluser:cooluser {} + && sudo chmod o-rwx /data/coolify/proxy/error-pages')
         // The page goes through scp, then sudo moves it into place.
         ->and(collect($lines)->contains(fn (string $line) => preg_match('#^sudo mv -f /tmp/coolify-upload-[0-9a-f]+ /data/coolify/proxy/error-pages/503.html$#', $line) === 1))->toBeTrue()
