@@ -1,6 +1,7 @@
 <script lang="ts">
     // livewire/project/shared/destination.blade.php (Sections\ServersSection): the servers of an application (primary,
     // additional, and the ones it can be added to) or the server of a database.
+    import { anchorMenu } from '@/lib/anchorMenu';
     import { router } from '@inertiajs/svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
@@ -184,7 +185,7 @@
             </span>
         </button>
         {#if openMenu === key}
-            <div class="listbox-panel top-full! right-0! left-auto! z-[90]! mt-1! w-52! min-w-52!" role="menu">
+            <div use:anchorMenu class="listbox-panel z-[90]! w-52! min-w-52!" role="menu">
                 {@render items()}
             </div>
         {/if}

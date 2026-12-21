@@ -155,14 +155,7 @@ class CloneResource
 
             $fileStorages = $resource->fileStorages()->get();
             foreach ($fileStorages as $storage) {
-                $newStorage = $storage->replicate([
-                    'id',
-                    'created_at',
-                    'updated_at',
-                ])->fill([
-                    'resource_id' => $new_resource->id,
-                ]);
-                $newStorage->save();
+                $storage->replicateForClone($resource, $new_resource)->save();
             }
 
             $scheduledBackups = $resource->scheduledBackups()->get();

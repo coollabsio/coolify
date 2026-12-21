@@ -179,7 +179,7 @@
                                 <x-reicon name="chevron-down" class="size-3 opacity-55" />
                             </button>
                             <div x-cloak x-show="open" x-transition.origin.top.right
-                                class="listbox-panel top-full! right-0! left-auto! z-[90]! mt-1! w-56! min-w-56!"
+                                x-anchor.bottom-end.fixed.offset.4="$el.parentElement" class="listbox-panel z-[90]! w-56! min-w-56!"
                                 role="menu">
                                 @if (!$previewIsStopped && filled(data_get($preview, 'fqdn')))
                                     <a target="_blank" title="Open preview in a new tab"
@@ -211,7 +211,7 @@
                                     <x-reicon name="chevron-down" class="size-3 opacity-55" />
                                 </button>
                                 <div x-cloak x-show="open" x-transition.origin.top.right
-                                    class="listbox-panel top-full! right-0! left-auto! z-[90]! mt-1! w-44! min-w-44!"
+                                    x-anchor.bottom-end.fixed.offset.4="$el.parentElement" class="listbox-panel z-[90]! w-44! min-w-44!"
                                     role="menu">
                                     <a {{ wireNavigate() }} class="listbox-option justify-start! gap-2.5!"
                                         href="{{ route('project.application.deployment.index', [...$parameters, 'pull_request_id' => data_get($preview, 'pull_request_id')]) }}"
@@ -239,7 +239,7 @@
                             </span>
                         </button>
                         <div x-cloak x-show="open" x-transition.origin.top.right
-                            class="listbox-panel top-full! right-0! left-auto! z-[90]! mt-1! w-max! min-w-52!"
+                            x-anchor.bottom-end.fixed.offset.4="$el.parentElement" class="listbox-panel z-[90]! w-max! min-w-52!"
                             role="menu">
                             @can('deploy', $application)
                                 <button type="button" class="listbox-option justify-start! gap-2.5!"

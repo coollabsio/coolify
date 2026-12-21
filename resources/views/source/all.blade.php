@@ -22,7 +22,8 @@
                     </button>
 
                     <div x-cloak x-show="dropdownOpen" x-transition.origin.top.right role="menu"
-                        class="listbox-panel left-auto! right-0! z-[90]! w-52! min-w-52!">
+                        x-anchor.bottom-end.fixed.offset.4="$el.parentElement"
+                        class="listbox-panel z-[90]! w-52! min-w-52!">
                         <x-modal-input title="New GitHub App" :closeOutside="false">
                             <x-slot:content>
                                 <button type="button" @click="dropdownOpen = false"

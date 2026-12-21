@@ -282,7 +282,7 @@
                     {#snippet actions()}
                         <ExperimentalBadge />
                         {#if canUpdate}
-                            <SplitAction id="server-patching-actions" bind:open={menuOpen}
+                            <SplitAction id="server-patching-actions" anchored bind:open={menuOpen}
                                 mainProps={{ onclick: () => (menuOpen = !menuOpen), 'aria-haspopup': 'menu' }}>
                                 {#snippet main()}
                                     Actions

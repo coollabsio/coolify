@@ -5584,13 +5584,7 @@ class DatabasesController extends Controller
         }
 
         foreach ($database->fileStorages()->get() as $storage) {
-            $storage->replicate([
-                'id',
-                'created_at',
-                'updated_at',
-            ])->fill([
-                'resource_id' => $newDatabase->id,
-            ])->save();
+            $storage->replicateForClone($database, $newDatabase)->save();
         }
 
         foreach ($database->scheduledBackups()->get() as $backup) {

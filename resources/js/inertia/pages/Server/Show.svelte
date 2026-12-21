@@ -39,6 +39,7 @@
     // livewire/server/show.blade.php (Livewire\Server\Show): the General page of a server. Save posts the form
     // (submit()); the server role saves at once (requestServerRoleChange()); "Validate connection" opens the
     // checkpoints of Livewire\Server\ValidateAndInstall. The actions answer JSON with Livewire-style toasts.
+    import { anchorMenu } from '@/lib/anchorMenu';
     import { router } from '@inertiajs/svelte';
     import { onMount, untrack } from 'svelte';
     import ProviderLinkModal from '@/components/server/ProviderLinkModal.svelte';
@@ -515,7 +516,7 @@
                                 </button>
                                 <!-- x-show: the menu stays in the DOM, so an open link dialog keeps its state. -->
                                 <div style:display={linkMenuOpen ? undefined : 'none'}
-                                    class="absolute top-9 right-0 z-50 w-56 rounded-lg border border-neutral-200 bg-white p-1 shadow-dropdown dark:border-white/[0.1] dark:bg-raised">
+                                    use:anchorMenu class="z-50 w-56 rounded-lg border border-neutral-200 bg-white p-1 shadow-dropdown dark:border-white/[0.1] dark:bg-raised">
                                     {#each linkableProviders as linkable (linkable.provider)}
                                         <ProviderLinkModal provider={linkable} searchUrl={urls.providerSearch} linkUrl={urls.providerLink} onlinked={reload} />
                                     {/each}

@@ -4500,8 +4500,10 @@ class ApplicationsController extends Controller
                 $application->settings->save();
             }
 
+            $forceHttpsChanged = false;
             if (isset($isForceHttpsEnabled)) {
                 $application->settings->is_force_https_enabled = $isForceHttpsEnabled;
+                $forceHttpsChanged = $application->settings->isDirty('is_force_https_enabled');
                 $application->settings->save();
             }
 
@@ -4565,7 +4567,7 @@ class ApplicationsController extends Controller
                 // Must run after fqdn is filled: flags are kept only for domains the app still has.
                 $application->setNoindexDomains($request->input('noindex_domains') ?? []);
             }
-            if ($application->settings->is_container_label_readonly_enabled && ($requestHasDomains || $requestHasNoindexDomains || $requestHasHttpBasicAuth || $application->isDirty(['ports_exposes', 'replicas', 'load_balancer_strategy', 'is_sticky_session_enabled', 'sticky_session_cookie_name', 'sticky_session_max_age'])) && $server->isProxyShouldRun()) {
+            if ($application->settings->is_container_label_readonly_enabled && ($requestHasDomains || $requestHasNoindexDomains || $requestHasHttpBasicAuth || $forceHttpsChanged || $application->isDirty(['ports_exposes', 'redirect', 'replicas', 'load_balancer_strategy', 'is_sticky_session_enabled', 'sticky_session_cookie_name', 'sticky_session_max_age'])) && $server->isProxyShouldRun()) {
                 $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
             }
             $application->withoutAuditLogging(fn () => $application->save());

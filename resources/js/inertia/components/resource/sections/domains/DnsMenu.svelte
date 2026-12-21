@@ -1,6 +1,7 @@
 <script lang="ts">
     // The DNS menu of livewire/project/shared/cloudflare-autoconfigure.blade.php: check all DNS, Cloudflare
     // Domain Connect (Coolify Cloud only), and the manual DNS records.
+    import { anchorMenu } from '@/lib/anchorMenu';
     import Reicon from '@/components/ui/Reicon.svelte';
 
     let { showCheckAllDns, domainConnectAvailable, checking, oncheckall, oncloudflare, onmanual }: {
@@ -35,7 +36,7 @@
         </span>
     </button>
     {#if open}
-        <div role="menu" class="listbox-panel left-auto! right-0! z-[90]! w-56! min-w-56!">
+        <div role="menu" use:anchorMenu class="listbox-panel z-[90]! w-56! min-w-56!">
             {#if showCheckAllDns}
                 <button type="button" class="listbox-option justify-start! gap-2.5!" role="menuitem" disabled={checking} onclick={() => choose(oncheckall)}>
                     <Reicon name="refresh" class="size-3.5 shrink-0 opacity-70" />

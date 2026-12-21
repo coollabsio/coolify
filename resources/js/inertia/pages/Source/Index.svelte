@@ -1,6 +1,7 @@
 <script lang="ts">
     // source/all.blade.php (Livewire\Source\Index; App\Http\Controllers\Web\Source\SourceController): the git
     // sources of the current team, as a table or a grid, and the "New source" menu with its create dialogs.
+    import { anchorMenu } from '@/lib/anchorMenu';
     import { tick } from 'svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Empty from '@/components/ui/Empty.svelte';
@@ -120,7 +121,7 @@
                 </button>
 
                 <div bind:this={panel} role="menu" style:display={panelShown ? null : 'none'} style:transform-origin="top right"
-                    class="listbox-panel left-auto! right-0! z-[90]! w-52! min-w-52!">
+                    use:anchorMenu class="listbox-panel z-[90]! w-52! min-w-52!">
                     {#each menu as [provider, label] (provider)}
                         <ModalInput title="New {label}" closeOutside={false}>
                             {#snippet content()}

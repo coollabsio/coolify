@@ -1,6 +1,7 @@
 <script lang="ts">
     // The Links, Logs, and Actions menus of a preview in previews.blade.php: a button and a listbox panel below it
     // (x-data="{ open: false }", @click.outside and Escape close it).
+    import { anchorMenu } from '@/lib/anchorMenu';
     import type { Snippet } from 'svelte';
     import { clickOutside } from '@/lib/shell.svelte';
 
@@ -26,7 +27,7 @@
         {@render label(open)}
     </button>
     {#if open}
-        <div class={['listbox-panel top-full! right-0! left-auto! z-[90]! mt-1!', panelClass]} role="menu">
+        <div use:anchorMenu class={['listbox-panel z-[90]!', panelClass]} role="menu">
             {@render children(close)}
         </div>
     {/if}
