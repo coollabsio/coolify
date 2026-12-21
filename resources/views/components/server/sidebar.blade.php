@@ -8,10 +8,9 @@
     $sentinelTimeoutSeconds = $server->sentinel_waiting_since !== null
         ? $server->firstSentinelReportTimeoutSeconds()
         : $server->waitBeforeDoingSshCheck();
-    $sentinelExpiresInMilliseconds = max(
-        0,
-        ($sentinelStatusStartedAt->copy()->addSeconds($sentinelTimeoutSeconds)->timestamp - now()->timestamp) * 1000,
-    );
+    $sentinelExpiresInMilliseconds = $server->isSentinelEnabled()
+        ? max(0, ($sentinelStatusStartedAt->copy()->addSeconds($sentinelTimeoutSeconds)->timestamp - now()->timestamp) * 1000)
+        : null;
     $serverMenuItems = [
         [
             'label' => 'General',
@@ -260,7 +259,7 @@
         sentinelExpiryTimer: null,
         scheduleSentinelExpiry(delay) {
             clearTimeout(this.sentinelExpiryTimer);
-            if (!this.sentinelOutOfSync) {
+            if (delay !== null && !this.sentinelOutOfSync) {
                 this.sentinelExpiryTimer = setTimeout(() => this.sentinelOutOfSync = true, delay);
             }
         }
@@ -288,7 +287,7 @@
         sentinelExpiryTimer: null,
         scheduleSentinelExpiry(delay) {
             clearTimeout(this.sentinelExpiryTimer);
-            if (!this.sentinelOutOfSync) {
+            if (delay !== null && !this.sentinelOutOfSync) {
                 this.sentinelExpiryTimer = setTimeout(() => this.sentinelOutOfSync = true, delay);
             }
         }

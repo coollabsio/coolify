@@ -209,6 +209,8 @@ class Sentinel extends Component
             $settings = $this->server->settings;
             $settings->is_build_server_sentinel_enabled = ! $settings->is_build_server_sentinel_enabled;
             $settings->save();
+            $this->isMetricsEnabled = $settings->is_metrics_enabled;
+            $this->isSentinelDebugEnabled = $settings->is_sentinel_debug_enabled;
             auditLog('ui.server.sentinel.updated', $this->auditContext([
                 'changed_fields' => ['is_build_server_sentinel_enabled'],
             ]));
@@ -217,6 +219,7 @@ class Sentinel extends Component
                 $this->dispatch('success', 'Sentinel turned on. Starting Sentinel.');
             } else {
                 $this->refreshSentinelStatus();
+                $this->dispatch('sentinel-status-changed', outOfSync: false, expiresInMilliseconds: null);
                 $this->dispatch('success', 'Sentinel turned off. Stopping Sentinel.');
             }
             $this->dispatch('refreshServerShow');

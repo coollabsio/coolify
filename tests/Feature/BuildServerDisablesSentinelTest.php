@@ -156,6 +156,19 @@ it('turns sentinel on for a build server through the API and then allows metrics
     expect($this->server->settings()->value('is_metrics_enabled'))->toBeTruthy();
 });
 
+it('restarts sentinel when metrics change while sentinel starts on a build server', function () {
+    // Sentinel is turned on, but StartSentinel has not saved is_sentinel_enabled yet.
+    useBuildRole($this->server, sentinelOn: true);
+    $this->server->settings()->update(['is_sentinel_enabled' => false, 'is_metrics_enabled' => false]);
+    Server::flushIdentityMap();
+
+    $this->withToken(sentinelApiToken($this, ['write', 'deploy']))
+        ->patchJson("/api/v1/servers/{$this->server->uuid}/sentinel", ['is_metrics_enabled' => true])
+        ->assertOk()
+        ->assertJson(['is_metrics_enabled' => true]);
+    StartSentinel::assertPushed(1);
+});
+
 it('keeps metrics off on a build server without sentinel turned on through the API', function () {
     useBuildRole($this->server, sentinelOn: false);
 
@@ -188,6 +201,49 @@ it('stops sentinel and turns metrics off when sentinel is turned off on a build 
         ->and($settings->is_metrics_enabled)->toBeFalse()
         ->and($settings->is_sentinel_enabled)->toBeFalse();
     StopSentinel::assertPushed(1);
+});
+
+it('does not turn metrics and debug logging back on when sentinel is turned off and on again on a build server', function () {
+    $this->server->settings->forceFill(['is_sentinel_debug_enabled' => true])->saveQuietly();
+    $server = useBuildRole($this->server, sentinelOn: true);
+
+    Livewire::actingAs($this->user)
+        ->test(Sentinel::class, ['server' => $server])
+        ->call('toggleBuildServerSentinel')
+        ->call('toggleBuildServerSentinel')
+        ->call('submit');
+
+    $settings = $this->server->settings()->firstOrFail();
+    expect($settings->is_build_server_sentinel_enabled)->toBeTrue()
+        ->and($settings->is_metrics_enabled)->toBeFalse()
+        ->and($settings->is_sentinel_debug_enabled)->toBeFalse();
+});
+
+it('stops sentinel when a build server that was unusable while sentinel was turned off is usable again', function () {
+    $server = useBuildRole($this->server, sentinelOn: true);
+    $server->settings->forceFill(['is_usable' => false, 'is_reachable' => false])->saveQuietly();
+    Server::flushIdentityMap();
+    $server = Server::findOrFail($server->id);
+
+    Livewire::actingAs($this->user)
+        ->test(Sentinel::class, ['server' => $server])
+        ->call('toggleBuildServerSentinel');
+    expect($this->server->settings()->value('is_sentinel_enabled'))->toBeFalsy();
+    StopSentinel::assertNotPushed();
+
+    // ServerConnectionCheckJob saves this when SSH and Docker work again.
+    $this->server->settings()->firstOrFail()->update(['is_reachable' => true, 'is_usable' => true]);
+
+    StopSentinel::assertPushed(1);
+});
+
+it('does not stop sentinel when a build server with sentinel turned on is usable again', function () {
+    $server = useBuildRole($this->server, sentinelOn: true);
+    $server->settings->forceFill(['is_usable' => false])->saveQuietly();
+
+    $server->settings()->firstOrFail()->update(['is_usable' => true]);
+
+    StopSentinel::assertNotPushed();
 });
 
 it('starts the sentinel container on a build server only when sentinel is turned on', function (bool $sentinelOn) {

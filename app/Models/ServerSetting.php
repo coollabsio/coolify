@@ -349,7 +349,8 @@ class ServerSetting extends Model
                 && $settings->server
                 && ! $settings->server->isTransferredAway()
             ) {
-                if ($settings->wasChanged('is_sentinel_enabled') && ! $settings->is_sentinel_enabled) {
+                // A server that was unusable when Sentinel was turned off gets the stop when it is usable again.
+                if (! $settings->is_sentinel_enabled && ($settings->wasChanged('is_sentinel_enabled') || $settings->wasChanged('is_usable'))) {
                     StopSentinel::dispatch($settings->server);
                 } elseif ($settings->wasChanged('is_build_server_sentinel_enabled') && $settings->is_build_server_sentinel_enabled) {
                     $settings->server->restartSentinel();
@@ -390,8 +391,9 @@ class ServerSetting extends Model
             ) {
                 // Only recreate Sentinel when it is already enabled. Otherwise a change to a
                 // traffic/geoip tuning knob would turn Sentinel on as a side effect, because
-                // StartSentinel unconditionally sets is_sentinel_enabled = true.
-                if ($settings->is_sentinel_enabled) {
+                // StartSentinel unconditionally sets is_sentinel_enabled = true. A build server
+                // with Sentinel turned on counts as enabled, so a change during its first start applies.
+                if ($settings->is_sentinel_enabled || ($settings->effectiveServerRole() === ServerRole::BUILD && $settings->is_build_server_sentinel_enabled)) {
                     $settings->server->restartSentinel();
                 }
             }
