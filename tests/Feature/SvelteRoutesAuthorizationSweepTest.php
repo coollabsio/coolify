@@ -230,7 +230,7 @@ function sweepBodies(array $world, string $actorName, array $fixed): array
         'project.service.volume-backups.run-schedule' => ['type' => 'storage', 'uuid' => $world['service_volume_backup']->uuid],
     ];
     // A storage of a service belongs to one of its applications or databases (PersistentStorageSection::target()).
-    foreach (['add-directory', 'add-file', 'add-host-file', 'add-volume', 'existing-volumes', 'file-convert', 'file-delete', 'file-load', 'file-save', 'file-settings', 'file-variable-path', 'volume-delete', 'volume-preview-suffix', 'volume-update'] as $action) {
+    foreach (['add-directory', 'add-file', 'add-host-file', 'add-volume', 'existing-volumes', 'file-convert', 'file-delete', 'file-load', 'file-save', 'file-settings', 'file-variable-path', 'volume-delete', 'volume-preview-suffix', 'volume-update', 'volume-usage'] as $action) {
         $bodies["project.service.persistent-storage.{$action}"] = ['target' => "application:{$world['service_application']->id}"];
     }
     foreach (['application', 'database', 'service'] as $type) {

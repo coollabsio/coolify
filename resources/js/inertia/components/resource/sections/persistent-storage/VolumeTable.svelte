@@ -10,6 +10,8 @@
     import Helper from '@/components/ui/Helper.svelte';
     import Input from '@/components/ui/Input.svelte';
     import Listbox from '@/components/ui/Listbox.svelte';
+    import Loading from '@/components/ui/Loading.svelte';
+    import { toast } from '@/lib/toast';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import ModalInput from '@/components/ui/ModalInput.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
@@ -43,6 +45,7 @@
     let deleteOpen = $state(false);
     let staleRow = $state<VolumeRow | null>(null);
     let staleOpen = $state(false);
+    let checkingVolume = $state<number | null>(null);
     let driverRow = $state<VolumeRow | null>(null);
     let driverOpen = $state(false);
 
@@ -140,6 +143,24 @@
             }
         }
         pendingRename = null;
+    }
+
+    async function confirmStaleRemoval(row: VolumeRow) {
+        if (checkingVolume !== null || !urls.volumeUsage) return;
+        checkingVolume = row.id;
+        try {
+            const result = await sectionRequest<{ usage: Record<number, string[]> }>(urls.volumeUsage, { target: block.target }, { reload: [] });
+            if (!result.ok) return;
+            const containers = result.body?.usage?.[row.id];
+            if (!containers) {
+                toast('error', 'Storage changed', 'Reload the page to see the current volume entries.');
+                return;
+            }
+            staleRow = { ...row, usedByContainers: containers };
+            staleOpen = true;
+        } finally {
+            checkingVolume = null;
+        }
     }
 
     function remove(row: VolumeRow | null, payload: ConfirmationPayload): ReturnType<typeof submitConfirmation> {
@@ -296,7 +317,9 @@
 
                                 {#if table.showBackupAction}
                                     <div class="volumes-col-actions volumes-cell-actions flex flex-nowrap items-center justify-end gap-1.5">
-                                        {#if block.canUpdate && !table.isComposeOrService && !row.canDeleteStale && !row.canDeleteToApplyDriverOptions}
+                                        {#if checkingVolume === row.id}
+                                            <Loading compact aria-label="Checking volume usage" />
+                                        {:else if block.canUpdate && !table.isComposeOrService && !row.canDeleteStale && !row.canDeleteToApplyDriverOptions}
                                             <button type="button" class="icon-button shrink-0" title="Configure volume backup"
                                                 aria-label={`Configure backup for ${row.name}`} onclick={() => { backupRow = row; backupOpen = true; }}>
                                                 <Reicon name="database" class="size-3.5" />
@@ -309,7 +332,7 @@
                                                 {#snippet danger()}
                                                     {#if row.canDeleteStale || row.canDeleteToApplyDriverOptions || (block.canUpdate && table.isComposeOrService)}
                                                         {#if row.canDeleteStale}
-                                                            <RowAction onclick={() => { staleRow = row; staleOpen = true; }}>Delete stale entry</RowAction>
+                                                            <RowAction disabled={checkingVolume !== null} onclick={() => confirmStaleRemoval(row)}>Delete stale entry</RowAction>
                                                         {/if}
                                                         {#if row.canDeleteToApplyDriverOptions}
                                                             <RowAction onclick={() => { driverRow = row; driverOpen = true; }}>Delete</RowAction>

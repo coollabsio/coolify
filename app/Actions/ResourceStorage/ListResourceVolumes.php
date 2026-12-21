@@ -23,7 +23,7 @@ class ListResourceVolumes
     /**
      * @return array{forms: array<int, array<string, mixed>>, volumeBackupMeta: array<int, array{enabled: bool, s3: bool, url: ?string}>}
      */
-    public function handle(Model $resource, bool $canUpdate): array
+    public function handle(Model $resource, bool $canUpdate, bool $checkUsage = true): array
     {
         $resource->refresh();
         $resource->unsetRelation('persistentStorages');
@@ -40,7 +40,7 @@ class ListResourceVolumes
         $forms = $this->forms($resource, $canUpdate);
 
         return [
-            'forms' => $this->staleVolumeContainers($resource, $forms),
+            'forms' => $checkUsage ? $this->staleVolumeContainers($resource, $forms) : $forms,
             'volumeBackupMeta' => $this->volumeBackupMeta($resource),
         ];
     }

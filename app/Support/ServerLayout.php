@@ -110,7 +110,12 @@ final class ServerLayout
         $routeName = $request->route()?->getName();
         $routeParameters = $request->route()?->parameters() ?? [];
 
-        return (currentTeam()?->servers()->orderBy('name')->get() ?? collect([$server]))
+        $servers = currentTeam()?->servers()
+            ->with('settings:id,server_id,is_reachable,is_usable,force_disabled')
+            ->orderBy('name')
+            ->get() ?? collect([$server]);
+
+        return $servers
             ->map(function (Server $item) use ($routeName, $routeParameters): array {
                 try {
                     $href = $routeName

@@ -69,6 +69,7 @@ class PersistentStorageSection extends Controller implements ResourceSection, Se
             'addVolume' => 'add-volume', 'addFile' => 'add-file', 'addHostFile' => 'add-host-file', 'addDirectory' => 'add-directory',
             'updateVolume' => 'volume-update', 'previewSuffix' => 'volume-preview-suffix', 'deleteVolume' => 'volume-delete',
             'existingVolumes' => 'existing-volumes',
+            ...($type === 'database' ? [] : ['volumeUsage' => 'volume-usage']),
             'saveFile' => 'file-save', 'fileSettings' => 'file-settings', 'convertFile' => 'file-convert',
             'loadFile' => 'file-load', 'deleteFile' => 'file-delete', 'useVariablePath' => 'file-variable-path',
         ])->map(fn (string $name) => route("project.{$type}.persistent-storage.{$name}", $parameters, absolute: false))->all();
@@ -112,7 +113,7 @@ class PersistentStorageSection extends Controller implements ResourceSection, Se
         $isStandalone = str($resource->getMorphClass())->contains('Standalone');
         $isApplicationOrDatabase = $resource instanceof Application || $isStandalone;
 
-        $volumes = ListResourceVolumes::run($resource, $canUpdate);
+        $volumes = ListResourceVolumes::run($resource, $canUpdate, checkUsage: false);
         $fileMounts = $resource->fileStorages()->get();
         $files = $fileMounts->where('is_directory', false)->values();
         $directories = $fileMounts->where('is_directory', true)->values();
@@ -234,6 +235,7 @@ class PersistentStorageSection extends Controller implements ResourceSection, Se
             'add-volume' => 'addVolume', 'add-file' => 'addFile', 'add-host-file' => 'addHostFile', 'add-directory' => 'addDirectory',
             'volume-update' => 'updateVolume', 'volume-preview-suffix' => 'savePreviewSuffix', 'volume-delete' => 'deleteVolume',
             'existing-volumes' => 'existingVolumes',
+            ...($type === 'database' ? [] : ['volume-usage' => 'volumeUsage']),
             'file-save' => 'saveFile', 'file-settings' => 'fileSettings', 'file-convert' => 'convertFile',
             'file-load' => 'loadFile', 'file-delete' => 'deleteFile', 'file-variable-path' => 'useVariablePath',
         ] as $uri => $method) {
@@ -265,6 +267,17 @@ class PersistentStorageSection extends Controller implements ResourceSection, Se
         }
 
         return $this->added('Volume added successfully', 'volumes');
+    }
+
+    /** Only the stale entry confirmation needs a live Docker container list. */
+    public function volumeUsage(Request $request): JsonResponse
+    {
+        $resource = $this->target($request, 'update');
+        $volumes = ListResourceVolumes::run($resource, true);
+
+        return response()->json(['usage' => collect($volumes['forms'])
+            ->where('canDeleteStale', true)
+            ->map(fn (array $form) => $form['usedByContainers'])]);
     }
 
     /**

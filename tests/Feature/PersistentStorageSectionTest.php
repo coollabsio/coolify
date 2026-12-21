@@ -196,3 +196,21 @@ it('flags a file mount that is no longer in the Docker Compose file and refuses 
 
     expect($file->fresh()->content)->toBe('old');
 });
+
+it('checks container usage for a stale volume only when the removal warning is requested', function () {
+    $this->application->forceFill([
+        'build_pack' => 'dockercompose',
+        'docker_compose_raw' => "services:\n  app:\n    image: nginx\n",
+    ])->saveQuietly();
+    $volume = storageSectionVolume($this->application, 'old-data', '/data');
+    Process::fake(['*' => Process::result(output: "web old-data,cache\nworker old-data-backup\n")]);
+
+    $this->get(route('project.application.persistent-storage', $this->parameters))->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('sectionProps.blocks.0.volumes.rows.0.canDeleteStale', true)
+            ->where('sectionProps.blocks.0.volumes.rows.0.usedByContainers', []));
+    Process::assertNothingRan();
+
+    $this->postJson(($this->url)('volume-usage'), ['target' => 'self'])
+        ->assertOk()->assertJsonPath("usage.{$volume->id}", ['web']);
+});

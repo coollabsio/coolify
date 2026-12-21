@@ -53,7 +53,7 @@ fixture:
     database: {type: postgresql, environment: production, server: server, uuid: mxdatabase000000000000001, status: running:healthy}
     database_volume: {type: volume, resource: database, uuid: mxvolume00000000000000001, backup_schedule: true}
     service: {type: service, environment: production, server: server, uuid: mxservice0000000000000001}
-    service_application: {type: service_application, service: service, uuid: mxserviceapp0000000000001, status: running:healthy, fqdn: https://app.matrix.example.com}
+    service_application: {type: service_application, service: service, key: id, uuid: mxserviceapp0000000000001, status: running:healthy, fqdn: https://app.matrix.example.com}
     service_database: {type: service_database, service: service, uuid: mxservicedb00000000000001, status: exited}
     service_volume: {type: volume, resource: service_application, uuid: mxvolume00000000000000002, backup_schedule: true}
     service_hostname: {type: route_value, value: app.matrix.example.com}
@@ -968,6 +968,31 @@ operations:
       grant_env_root: allow
       grant_env_deploy: 403
       grant_app_root: allow
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/application/{application}/persistent-storage/volume-usage
+    body: {"target": "self"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_app_root: allow
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/service/{service}/persistent-storage/volume-usage?target=application:{service_application}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_app_root: 404
       grant_staging_root: 404
       member_other_session: 404
       other_team: 404

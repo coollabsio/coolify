@@ -110,6 +110,7 @@ export type StorageUrls = {
     previewSuffix: string;
     deleteVolume: string;
     existingVolumes: string;
+    volumeUsage?: string;
     saveFile: string;
     fileSettings: string;
     convertFile: string;

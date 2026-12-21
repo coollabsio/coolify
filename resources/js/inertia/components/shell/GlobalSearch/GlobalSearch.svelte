@@ -10,9 +10,9 @@
     import { portal } from '@/lib/portal';
     import { visit } from '@/lib/shell.svelte';
     import { toast } from '@/lib/toast';
-    import PrivateKeyCreateForm, { type PrivateKeyCreateProps } from '@/components/security/PrivateKeyCreateForm.svelte';
-    import CreateSourceForm, { type CreateSourceFormProps } from '@/components/source/CreateSourceForm.svelte';
-    import CreateStorageForm, { type CreateStorageProps, type PrivateKeyOption } from '@/components/storage/CreateForm.svelte';
+    import type { PrivateKeyCreateProps } from '@/components/security/PrivateKeyCreateForm.svelte';
+    import type { CreateSourceFormProps } from '@/components/source/CreateSourceForm.svelte';
+    import type { CreateStorageProps, PrivateKeyOption } from '@/components/storage/CreateForm.svelte';
     import CreateDialog from './CreateDialog.svelte';
     import NewProjectForm from './NewProjectForm.svelte';
     import NewTeamForm from './NewTeamForm.svelte';
@@ -360,18 +360,26 @@
         source: { teamId: number; form: CreateSourceFormProps };
     };
     type CreateFormType = keyof CreateForms;
-    const createFormTypes: CreateFormType[] = ['storage', 'private-key', 'source'];
+    const loadComponent = {
+        storage: () => import('@/components/storage/CreateForm.svelte'),
+        'private-key': () => import('@/components/security/PrivateKeyCreateForm.svelte'),
+        source: () => import('@/components/source/CreateSourceForm.svelte'),
+    };
+    const createFormTypes = Object.keys(loadComponent) as CreateFormType[];
+    type LoadedForms = {
+        [K in CreateFormType]?: CreateForms[K] & { Component: Awaited<ReturnType<typeof loadComponent[K]>>['default'] };
+    };
     let createOpen = $state<Record<CreateFormType, boolean>>({ storage: false, 'private-key': false, source: false });
-    let createForms = $state<Partial<CreateForms>>({});
+    let createForms = $state<LoadedForms>({});
     const loadingCreateForms = new Set<CreateFormType>();
 
-    // Livewire `lazy`: the form loads when its dialog opens the first time, and keeps its values until the page changes.
+    // Fetch the component and its data together on first open. Keep the form until the page changes.
     $effect(() => {
         for (const type of createFormTypes) {
             if (createOpen[type] && untrack(() => !createForms[type]) && !loadingCreateForms.has(type)) {
                 loadingCreateForms.add(type);
-                loadCreateForm<CreateForms[typeof type]>(type)
-                    .then((form) => (createForms = { ...createForms, [type]: form }))
+                Promise.all([loadComponent[type](), loadCreateForm<CreateForms[typeof type]>(type)])
+                    .then(([{ default: Component }, form]) => (createForms = { ...createForms, [type]: { ...form, Component } }))
                     .catch(() => {
                         createOpen[type] = false;
                         toast('error', 'Error', 'Something went wrong.');
@@ -449,6 +457,8 @@
     let previousQuery = '';
     $effect(() => {
         const value = searchQuery;
+        // Match a command typed before the index arrived against the new choices.
+        if (value && (isLoadingInitialData || !modalOpen)) return;
         untrack(() => {
             if (value === previousQuery) return;
             previousQuery = value;
@@ -919,6 +929,7 @@
     </CreateDialog>
     <CreateDialog name="storage" title="New S3 storage" bind:open={createOpen.storage}>
         {#if createForms.storage}
+            {@const CreateStorageForm = createForms.storage.Component}
             <CreateStorageForm create={createForms.storage.create} privateKeys={createForms.storage.privateKeys} onredirect={openUrl} />
         {:else}
             {@render lazyPlaceholder()}
@@ -926,6 +937,7 @@
     </CreateDialog>
     <CreateDialog name="private-key" title="New private key" bind:open={createOpen['private-key']}>
         {#if createForms['private-key']}
+            {@const PrivateKeyCreateForm = createForms['private-key'].Component}
             <PrivateKeyCreateForm create={createForms['private-key'].create} onredirect={openUrl} />
         {:else}
             {@render lazyPlaceholder()}
@@ -933,6 +945,7 @@
     </CreateDialog>
     <CreateDialog name="source" title="New GitHub app" bind:open={createOpen.source}>
         {#if createForms.source}
+            {@const CreateSourceForm = createForms.source.Component}
             <CreateSourceForm provider="github" teamId={createForms.source.teamId} form={createForms.source.form} />
         {:else}
             {@render lazyPlaceholder()}
