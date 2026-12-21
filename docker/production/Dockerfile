@@ -111,6 +111,9 @@ ENV COOLIFY_VERSION=${COOLIFY_VERSION}
 
 WORKDIR /var/www/html
 
+# The base image stops with SIGQUIT, but s6-overlay only shuts down on SIGTERM
+STOPSIGNAL SIGTERM
+
 USER root
 
 # Install patched Nginx from the official nginx.org Alpine repository
