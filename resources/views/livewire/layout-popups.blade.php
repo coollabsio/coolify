@@ -88,6 +88,9 @@
     }
 }" x-on:show-sponsorship-reminder.window="popups.sponsorship = true; reminders.sponsorship.compact = false">
     @auth
+        @if ($announcement)
+            <livewire:settings-dropdown :announcement="$announcement" />
+        @endif
         <span x-show="popups.realtime === true">
             @if ($popups['realtimeWarning'])
                 <x-popup>

@@ -5,7 +5,9 @@ namespace App\Livewire;
 use App\Actions\Changelog\LoadChangelogEntries;
 use App\Actions\Changelog\MarkChangelogAsRead;
 use App\Jobs\PullChangelog;
+use App\Models\UserChangelogRead;
 use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class SettingsDropdown extends Component
@@ -13,6 +15,17 @@ class SettingsDropdown extends Component
     public $showWhatsNewModal = false;
 
     public string $trigger = 'preferences';
+
+    #[Locked]
+    public ?array $announcement = null;
+
+    public function dismissAnnouncement(): void
+    {
+        if ($this->announcement) {
+            UserChangelogRead::markAsRead(Auth::id(), $this->announcement['identifier']);
+            $this->announcement = null;
+        }
+    }
 
     public function getUnreadCountProperty()
     {
@@ -31,6 +44,7 @@ class SettingsDropdown extends Component
 
     public function openWhatsNewModal()
     {
+        $this->dismissAnnouncement();
         $this->showWhatsNewModal = true;
     }
 
