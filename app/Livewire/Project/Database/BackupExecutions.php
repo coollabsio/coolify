@@ -225,11 +225,12 @@ class BackupExecutions extends Component
     }
 
     /**
-     * The output of an execution with secrets hidden.
+     * The output of an execution of this schedule with secrets hidden.
+     * The browser can call this method with any execution id, so the execution must belong to this schedule.
      */
     public function executionMessage(ScheduledDatabaseBackupExecution $execution): ?string
     {
-        if (! $this->canReadOutput()) {
+        if (! $this->backup || (int) $execution->scheduled_database_backup_id !== (int) $this->backup->id || ! $this->canReadOutput()) {
             return null;
         }
 

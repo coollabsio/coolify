@@ -131,7 +131,7 @@ it('keeps the container on stop so the unnamed volume stays linked, except on de
 
     StopDatabase::run($database->fresh(), dockerCleanup: false, keepAnonymousDataVolume: $keepAnonymousDataVolume);
 
-    expect(ranRemoteCommandContaining("docker rm -f {$database->uuid}"))->toBe($removesContainer);
+    expect(ranRemoteCommandContaining("docker rm -f '\\''{$database->uuid}'\\''"))->toBe($removesContainer);
 })->with([
     'stop' => [true, false],
     'delete' => [false, true],

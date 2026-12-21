@@ -187,3 +187,37 @@ it('shows the S3 upload errors of an execution list to a user who can read the s
 
     expect(backupOutputSeenIn(backupOutputComponent($this, $kind)))->toContain($this->replicaOutput);
 })->with('components with an execution list');
+
+it('does not show the output of an execution of another schedule through a schedule execution list', function () {
+    $this->actingAs($this->owner);
+    $ownDatabase = create_standalone_postgresql($this->environment->id, $this->destination);
+    $ownExecution = backupOutputDatabaseExecution($this, $ownDatabase);
+
+    $otherTeam = Team::factory()->create();
+    $otherServer = Server::factory()->create([
+        'team_id' => $otherTeam->id,
+        'private_key_id' => PrivateKey::factory()->create(['team_id' => $otherTeam->id])->id,
+    ]);
+    $otherDatabase = create_standalone_postgresql(
+        Environment::factory()->create(['project_id' => Project::factory()->create(['team_id' => $otherTeam->id])->id])->id,
+        StandaloneDocker::where('server_id', $otherServer->id)->firstOrFail(),
+    );
+    $otherBackup = ScheduledDatabaseBackup::create([
+        'team_id' => $otherTeam->id,
+        'frequency' => '0 0 * * *',
+        'save_s3' => false,
+        'database_id' => $otherDatabase->id,
+        'database_type' => $otherDatabase->getMorphClass(),
+    ]);
+    $otherExecution = ScheduledDatabaseBackupExecution::create([
+        'scheduled_database_backup_id' => $otherBackup->id,
+        'status' => 'failed',
+        'database_name' => 'postgres',
+        'message' => 'other team output',
+    ]);
+
+    $component = Livewire::test(ScheduleExecutions::class, ['backup' => $ownExecution->scheduledDatabaseBackup]);
+
+    expect($component->call('executionMessage', $otherExecution->id)->effects['returns'] ?? [])->toBe([null])
+        ->and($component->call('executionMessage', $ownExecution->id)->effects['returns'] ?? [])->toBe([$this->output]);
+});

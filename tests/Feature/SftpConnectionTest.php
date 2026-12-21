@@ -80,3 +80,32 @@ BASH);
 
     expect(fn () => stubSftpConnection()->stat('x'))->toThrow(SftpConnectionFailed::class, 'request that Coolify did not send');
 });
+
+it('keeps waiting for the reply when a signal interrupts the wait', function () {
+    // The handshake, then a signal to Coolify while it waits for the reply, then "no such file" to the STAT request.
+    File::put($this->stubDir.'/bin/ssh', <<<'BASH'
+#!/bin/bash
+head -c 9 > /dev/null
+printf '\x00\x00\x00\x05\x02\x00\x00\x00\x03'
+head -c 14 > /dev/null
+sleep 0.2
+kill -USR1 $PPID
+sleep 0.2
+printf '\x00\x00\x00\x09\x65\x00\x00\x00\x00\x00\x00\x00\x02'
+cat > /dev/null
+BASH);
+    // A queue worker handles signals in the same way (for example SIGTERM from Horizon when it scales down).
+    $asyncSignals = pcntl_async_signals(true);
+    $signals = 0;
+    pcntl_signal(SIGUSR1, function () use (&$signals) {
+        $signals++;
+    });
+
+    try {
+        expect(stubSftpConnection()->stat('x'))->toBeNull()
+            ->and($signals)->toBe(1);
+    } finally {
+        pcntl_signal(SIGUSR1, SIG_DFL);
+        pcntl_async_signals($asyncSignals);
+    }
+});

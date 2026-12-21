@@ -713,9 +713,13 @@ function dockerNetworkRemoveCommand(string $network): string
     return dockerCommandIgnoringError($command, 'network .* not found');
 }
 
+/**
+ * A failed command succeeds only when each line of its error output matches $ignoredError. With more than one
+ * container, a missing container must not hide a real error of another one.
+ */
 function dockerCommandIgnoringError(string $command, string $ignoredError): string
 {
-    $script = "output=\$({$command} 2>&1); exit_code=\$?; if [ \"\$exit_code\" -ne 0 ] && printf '%s' \"\$output\" | grep -Eq ".escapeShellValue($ignoredError)."; then exit 0; fi; if [ \"\$exit_code\" -ne 0 ]; then printf '%s\\n' \"\$output\" >&2; else printf '%s\\n' \"\$output\"; fi; exit \$exit_code";
+    $script = "{ errors=\$({ {$command}; } 2>&1 1>&3 3>&-); exit_code=\$?; } 3>&1; if [ \"\$exit_code\" -ne 0 ] && [ -n \"\$errors\" ] && ! printf '%s\\n' \"\$errors\" | grep -Ev ".escapeShellValue($ignoredError)." | grep -q .; then exit 0; fi; if [ -z \"\$errors\" ]; then exit \$exit_code; fi; if [ \"\$exit_code\" -ne 0 ]; then printf '%s\\n' \"\$errors\" >&2; else printf '%s\\n' \"\$errors\"; fi; exit \$exit_code";
 
     return 'bash -c '.escapeShellValue($script);
 }
@@ -2184,23 +2188,59 @@ function parseLogTimestampFlag(mixed $showTimestamps): bool
     return filter_var($showTimestamps, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) ?? false;
 }
 
-function buildContainerLogsCommand(Server $server, string $container_id, int|string $lines = 100, bool $showTimestamps = false): string
+/**
+ * Validates a `since` or `until` value for `docker logs`: a date or RFC 3339 timestamp
+ * (2026-12-17T19:15:00Z), a Unix timestamp, or a duration before now (2h, 1h30m).
+ *
+ * @throws InvalidArgumentException
+ */
+function parseLogTimeBound(mixed $value, string $name): ?string
 {
-    $command = "docker logs -n {$lines}";
-    if ($server->isSwarm()) {
-        $command = "docker service logs -n {$lines}";
+    if ($value === null || $value === '') {
+        return null;
     }
 
+    $timestamp = '\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?)?';
+    $unix = '\d{1,10}(\.\d{1,9})?';
+    $duration = '(\d{1,6}(\.\d{1,6})?(ns|us|ms|s|m|h)){1,6}';
+    if (! is_string($value) || preg_match("/^({$timestamp}|{$unix}|{$duration})$/", $value) !== 1) {
+        throw new InvalidArgumentException("{$name} must be a timestamp such as 2026-12-17T19:15:00Z, a Unix timestamp, or a duration before now such as 2h or 1h30m.");
+    }
+
+    return $value;
+}
+
+/**
+ * `docker logs` takes the last `-n` lines of the whole log before it applies `--until`,
+ * so a request with `until` reads the range without `-n` and cuts it with `tail`.
+ */
+function buildContainerLogsCommand(Server $server, string $container_id, int|string $lines = 100, bool $showTimestamps = false, ?string $since = null, ?string $until = null): string
+{
+    $command = $server->isSwarm() ? 'docker service logs' : 'docker logs';
+    if ($until === null) {
+        $command .= " -n {$lines}";
+    }
     if ($showTimestamps) {
         $command .= ' --timestamps';
     }
+    if ($since !== null) {
+        $command .= ' --since '.escapeshellarg($since);
+    }
+    if ($until !== null) {
+        $command .= ' --until '.escapeshellarg($until);
+    }
 
-    return remoteCommandWithTimeout("{$command} ".escapeshellarg($container_id), 30).' 2>&1';
+    $command = remoteCommandWithTimeout("{$command} ".escapeshellarg($container_id), 30).' 2>&1';
+    if ($until !== null && $lines !== 'all') {
+        $command .= " | tail -n {$lines}";
+    }
+
+    return $command;
 }
 
-function getContainerLogs(Server $server, string $container_id, int|string $lines = 100, bool $showTimestamps = false): string
+function getContainerLogs(Server $server, string $container_id, int|string $lines = 100, bool $showTimestamps = false, ?string $since = null, ?string $until = null): string
 {
-    $output = instant_remote_process([buildContainerLogsCommand($server, $container_id, $lines, $showTimestamps)], $server, timeout: DOCKER_LOGS_LOCAL_TIMEOUT);
+    $output = instant_remote_process([buildContainerLogsCommand($server, $container_id, $lines, $showTimestamps, $since, $until)], $server, timeout: DOCKER_LOGS_LOCAL_TIMEOUT);
     $output = removeAnsiColors($output);
 
     return $output;

@@ -17,10 +17,11 @@ class GithubAppPolicy
 
     /**
      * Determine whether the user can view the model.
+     * A public source (the seeded Public GitHub) holds no credentials, so every user can use it.
      */
     public function view(User $user, GithubApp $githubApp): bool
     {
-        if ($githubApp->is_system_wide) {
+        if ($githubApp->is_system_wide || $githubApp->is_public) {
             return true;
         }
 

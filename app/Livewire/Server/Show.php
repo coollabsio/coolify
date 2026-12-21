@@ -156,7 +156,10 @@ class Show extends Component
     {
         return [
             'name' => ValidationPatterns::nameRules(),
-            'description' => ValidationPatterns::descriptionRules(),
+            // Older descriptions can contain characters that the current rules reject.
+            'description' => $this->description === $this->server->getRawOriginal('description')
+                ? []
+                : ValidationPatterns::descriptionRules(),
             'ip' => ['required', new ValidServerIp],
             'user' => ValidationPatterns::serverUsernameRules(),
             'port' => 'required|integer|between:1,65535',

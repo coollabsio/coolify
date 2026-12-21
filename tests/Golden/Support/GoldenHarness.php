@@ -26,6 +26,7 @@ use App\Models\StandaloneMysql;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Models\Team;
+use App\Models\User;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
@@ -61,6 +62,10 @@ use Throwable;
  *   server          uuid, name, ip, user (root or a non-root user), port, proxy, settings (server setting fields)
  *   destination     network (default coolify)
  *   project         uuid, name, environment
+ *   projects        [{uuid, name, environment, databases: [<database>]}]: other projects of the team, with their
+ *                   standalone databases (same fields as database)
+ *   members         [{email, role, access}]: other users of the team; access is the list of access grants
+ *                   ([{scope, uuid, levels}]) of a member
  *   database        type (postgresql, mysql, mariadb, mongodb, redis, keydb, dragonfly, clickhouse), uuid, and
  *                   the fields of the database API (name, image, passwords, *_conf, enable_ssl, is_public,
  *                   public_port, limits_*), plus environment_variables: [{key, value}]
@@ -219,6 +224,8 @@ final class GoldenHarness
         test()->travelTo(CarbonImmutable::parse($this->fixture['now']));
 
         $server = $this->createServer();
+        $this->createOtherProjects($server);
+        $this->createMembers($server);
         $resource = match (true) {
             isset($this->fixture['database']) => $this->createDatabase($server),
             isset($this->fixture['application']) => $this->createApplicationDeployment($server),
@@ -302,9 +309,12 @@ final class GoldenHarness
         return $server->fresh();
     }
 
-    private function createEnvironment(Server $server): Environment
+    /**
+     * @param  array{uuid: string, name: string, environment?: string}|null  $projectFixture
+     */
+    private function createEnvironment(Server $server, ?array $projectFixture = null): Environment
     {
-        $projectFixture = $this->fixture['project'];
+        $projectFixture ??= $this->fixture['project'];
         $project = new Project;
         $project->forceFill(['uuid' => $projectFixture['uuid'], 'name' => $projectFixture['name'], 'team_id' => $server->team_id])->save();
         $environmentName = $projectFixture['environment'] ?? 'production';
@@ -403,12 +413,36 @@ final class GoldenHarness
         return $deployment->status.': '.trim((string) data_get($lastLine, 'output'));
     }
 
-    private function createDatabase(Server $server): Model
+    private function createOtherProjects(Server $server): void
     {
-        $environment = $this->createEnvironment($server);
+        foreach ($this->fixture['projects'] ?? [] as $projectFixture) {
+            $environment = $this->createEnvironment($server, $projectFixture);
+            foreach ($projectFixture['databases'] ?? [] as $database) {
+                $this->createDatabase($server, $database, $environment);
+            }
+        }
+    }
+
+    private function createMembers(Server $server): void
+    {
+        foreach ($this->fixture['members'] ?? [] as $member) {
+            $user = User::forceCreate(['name' => $member['email'], 'email' => $member['email'], 'password' => bcrypt('golden')]);
+            $server->team->members()->attach($user->id, [
+                'role' => $member['role'] ?? 'member',
+                'access' => isset($member['access']) ? json_encode($member['access']) : null,
+            ]);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $attributes
+     */
+    private function createDatabase(Server $server, ?array $attributes = null, ?Environment $environment = null): Model
+    {
+        $environment ??= $this->createEnvironment($server);
         $destination = StandaloneDocker::query()->where('server_id', $server->id)->firstOrFail();
 
-        $attributes = $this->fixture['database'];
+        $attributes ??= $this->fixture['database'];
         $class = self::DATABASE_TYPES[$attributes['type']] ?? throw new \InvalidArgumentException("Unknown database type {$attributes['type']}");
         $variables = $attributes['environment_variables'] ?? [];
         unset($attributes['type'], $attributes['environment_variables']);
