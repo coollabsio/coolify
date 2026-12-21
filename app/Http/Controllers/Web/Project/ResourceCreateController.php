@@ -122,7 +122,7 @@ class ResourceCreateController extends Controller
             if (! $destination) {
                 return redirect()->route('dashboard');
             }
-            $pending = $this->pendingType($type->value(), $databaseImage);
+            $pending = CreatePendingResource::pendingType($type->value(), $databaseImage);
             if ($pending === false) {
                 // PostgreSQL and Redis need an image first: the picker opens on the image step.
                 return $this->renderSelect($request, $project, $environment, $props);
@@ -174,7 +174,7 @@ class ResourceCreateController extends Controller
         $this->authorize('createAnyResource', [$environment]);
         $destination = find_resource_destination_for_current_team($validated['destination']);
         abort_unless($destination, 404);
-        $pending = $this->pendingType($validated['type'], $validated['database_image'] ?? null);
+        $pending = CreatePendingResource::pendingType($validated['type'], $validated['database_image'] ?? null);
         abort_unless(is_string($pending), 422);
 
         return response()->json(['redirect' => CreatePendingResource::run($pending, $project, $environment, $destination, $validated['database_image'] ?? null)]);
@@ -182,8 +182,8 @@ class ResourceCreateController extends Controller
 
     /**
      * The end of the server and destination steps of the picker (Select::whatToDoNext() and setDatabaseImage()): checks
-     * the server against the list that Select::setType() offers for the type, then remembers the choice so that the
-     * creation page creates a database or service at once.
+     * the server against the list that Select::setType() offers for the type. Create ready resources in
+     * this POST so the picker does not need a session flag and an intermediate confirmation page.
      */
     public function choose(Request $request, string $project_uuid, string $environment_uuid): JsonResponse
     {
@@ -202,24 +202,12 @@ class ResourceCreateController extends Controller
         }
         $server = $this->selectableServers($type)->firstWhere('id', (int) $validated['server_id']);
         abort_unless($server instanceof Server, 404);
-        abort_unless($this->findDestination($server, $validated['destination']), 404);
-        if (isset(self::DATABASE_IMAGE_STEPS[$type]) && blank($validated['database_image'] ?? null)) {
-            abort(422);
-        }
+        $destination = $this->findDestination($server, $validated['destination']);
+        abort_unless($destination, 404);
+        $image = isset(self::DATABASE_IMAGE_STEPS[$type]) ? ($validated['database_image'] ?? null) : null;
+        abort_if(isset(self::DATABASE_IMAGE_STEPS[$type]) && blank($image), 422);
 
-        $parameters = [
-            'project_uuid' => $project->uuid,
-            'environment_uuid' => $environment->uuid,
-            'type' => $type,
-            'destination' => $validated['destination'],
-            'server_id' => $server->id,
-        ];
-        if (isset(self::DATABASE_IMAGE_STEPS[$type])) {
-            $parameters['database_image'] = $validated['database_image'];
-        }
-        CreatePendingResource::rememberChosenCreation($parameters);
-
-        return response()->json(['redirect' => route('project.resource.create', $parameters, absolute: false)]);
+        return response()->json(['redirect' => CreatePendingResource::fromSelection($type, $project, $environment, $destination, $image)]);
     }
 
     /**
@@ -1050,26 +1038,6 @@ class ResourceCreateController extends Controller
             'canvas' => route('deploy-canvas', ['project' => $project->uuid, 'environment' => $environment->uuid], absolute: false),
             'servers' => route('server.index', absolute: false),
         ];
-    }
-
-    /**
-     * The type that the confirmation creates (Create::mount()): a database or a one-click service with a Compose file.
-     * False for PostgreSQL and Redis without an image (the picker asks for it), null for any other type.
-     */
-    private function pendingType(string $type, ?string $databaseImage): string|false|null
-    {
-        $isDatabase = in_array($type, DATABASE_TYPES);
-        if ($isDatabase && in_array($type, ['postgresql', 'redis'], true) && ! $databaseImage) {
-            return false;
-        }
-        $isOneClickService = false;
-        if (! $isDatabase && str($type)->startsWith('one-click-service-')) {
-            $services = get_service_templates();
-            $oneClickServiceName = resolve_service_template_key(str($type)->after('one-click-service-')->value(), $services);
-            $isOneClickService = filled(data_get($services, "$oneClickServiceName.compose"));
-        }
-
-        return $isDatabase || $isOneClickService ? $type : null;
     }
 
     /**

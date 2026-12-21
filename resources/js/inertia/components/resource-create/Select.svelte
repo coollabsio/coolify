@@ -49,7 +49,7 @@
 <script lang="ts">
     // livewire/project/new/select.blade.php: the resource picker (searchResources() of the view), then the server, the
     // destination, and the PostgreSQL or Redis image (Livewire\Project\New\Select). The choice goes to
-    // ResourceCreateController::choose(), which remembers it and answers the URL of the creation page.
+    // ResourceCreateController::choose(), which returns the resource URL or the next setup page.
     import { router } from '@inertiajs/svelte';
     import { tick } from 'svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
@@ -294,9 +294,10 @@
     }
 
     function chooseDestination(uuid: string): void {
+        if (busy) return;
         destinationUuid = uuid;
-        syncQueryString();
         if (IMAGE_STEPS[type]) {
+            syncQueryString();
             step = IMAGE_STEPS[type];
             return;
         }
@@ -312,11 +313,11 @@
             destination: destinationUuid,
             database_image: databaseImage,
         });
-        busy = false;
         if (answer.redirect) {
             openPage(answer.redirect);
             return true;
         }
+        busy = false;
         selecting = false;
         return false;
     }

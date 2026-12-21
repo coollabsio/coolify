@@ -3,8 +3,11 @@
 namespace App\Actions\Search;
 
 use App\Actions\Project\NewResource\CreatePendingResource;
+use App\Models\Environment;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\StandaloneDocker;
+use App\Models\SwarmDocker;
 use App\Models\User;
 use Illuminate\Support\Facades\Gate;
 use Lorisleiva\Actions\Concerns\AsAction;
@@ -115,13 +118,7 @@ class ResourceCreationTargets
      */
     public function choose(User $user, string $type, int $serverId, string $destinationUuid, string $projectUuid, string $environmentUuid): ?array
     {
-        $item = collect(BuildCreatableItems::run($user))->firstWhere('type', $type);
-        $server = $this->placeableServer($serverId);
-        $project = Project::ownedByCurrentTeam()->where('uuid', $projectUuid)->first();
-
-        if (! $item || ! isset($item['resourceType']) || ! $server || ! $project
-            || ! $server->destinations()->contains('uuid', $destinationUuid)
-            || ! $project->environments()->where('uuid', $environmentUuid)->exists()) {
+        if (! $this->resolve($user, $type, $serverId, $destinationUuid, $projectUuid, $environmentUuid)) {
             return null;
         }
 
@@ -135,6 +132,21 @@ class ResourceCreationTargets
         CreatePendingResource::rememberChosenCreation($parameters);
 
         return $parameters;
+    }
+
+    /** @return array{Project, Environment, StandaloneDocker|SwarmDocker}|null */
+    public function resolve(User $user, string $type, int $serverId, string $destinationUuid, string $projectUuid, string $environmentUuid): ?array
+    {
+        $item = collect(BuildCreatableItems::run($user))->firstWhere('type', $type);
+        if (! isset($item['resourceType'])) {
+            return null;
+        }
+
+        $destination = $this->placeableServer($serverId)?->destinations()->firstWhere('uuid', $destinationUuid);
+        $project = Project::ownedByCurrentTeam()->where('uuid', $projectUuid)->first();
+        $environment = $project?->environments()->where('uuid', $environmentUuid)->first();
+
+        return $destination && $environment ? [$project, $environment, $destination] : null;
     }
 
     private function placeableServer(int $serverId): ?Server

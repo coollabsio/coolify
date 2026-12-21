@@ -21,6 +21,45 @@ class CreatePendingResource
 {
     use AsAction;
 
+    /**
+     * The type that the confirmation creates (Create::mount()): a database or a one-click service with a Compose file.
+     * False for PostgreSQL and Redis without an image (the picker asks for it), null for any other type.
+     */
+    public static function pendingType(string $type, ?string $databaseImage): string|false|null
+    {
+        $isDatabase = in_array($type, DATABASE_TYPES);
+        if ($isDatabase && in_array($type, ['postgresql', 'redis'], true) && ! $databaseImage) {
+            return false;
+        }
+        $isOneClickService = false;
+        if (! $isDatabase && str($type)->startsWith('one-click-service-')) {
+            $services = get_service_templates();
+            $oneClickServiceName = resolve_service_template_key(str($type)->after('one-click-service-')->value(), $services);
+            $isOneClickService = filled(data_get($services, "$oneClickServiceName.compose"));
+        }
+
+        return $isDatabase || $isOneClickService ? $type : null;
+    }
+
+    /** A picker or palette POST has confirmed the choice. Only open setup if more input is needed. */
+    public static function fromSelection(string $type, Project $project, Environment $environment, StandaloneDocker|SwarmDocker $destination, ?string $image = null): string
+    {
+        $pending = self::pendingType($type, $image);
+        if (is_string($pending)) {
+            return self::run($pending, $project, $environment, $destination, $image);
+        }
+
+        abort_if(str_starts_with($type, 'one-click-service-'), 404);
+
+        return route('project.resource.create', [
+            'project_uuid' => $project->uuid,
+            'environment_uuid' => $environment->uuid,
+            'type' => $type,
+            'destination' => $destination->uuid,
+            'server_id' => $destination->server_id,
+        ], absolute: false);
+    }
+
     public function handle(string $pendingType, Project $project, Environment $environment, StandaloneDocker|SwarmDocker $destination, ?string $databaseImage): string
     {
         $this->authorizeCreation($project, $environment, $destination);

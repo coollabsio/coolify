@@ -15,6 +15,7 @@ use Illuminate\Routing\Events\RouteMatched;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
+use Inertia\Testing\AssertableInertia;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -71,4 +72,33 @@ it('creates a one-click service from the API as up to date with its template', f
     $service = Service::whereUuid($response->json('uuid'))->firstOrFail();
     expect($service->template_reference_hash)->toBe(TemplateUpdateChecker::currentHash('demo'))
         ->and(TemplateUpdateChecker::updateAvailable($service))->toBeFalse();
+});
+
+it('creates a service on selection in the Svelte picker and opens its configuration directly', function () {
+    $this->server->settings()->update(['is_reachable' => true, 'is_usable' => true]);
+    $this->team->update(['show_boarding' => false]);
+    $parameters = [
+        'project_uuid' => $this->project->uuid,
+        'environment_uuid' => $this->environment->uuid,
+    ];
+    $choice = [
+        'type' => 'one-click-service-demo',
+        'destination' => $this->destination->uuid,
+        'server_id' => $this->server->id,
+    ];
+
+    $response = $this->actingAs($this->user)
+        ->postJson(route('project.resource.create.choose', $parameters), $choice)
+        ->assertOk();
+
+    $service = Service::where('environment_id', $this->environment->id)->sole();
+    expect($service->service_type)->toBe('demo');
+    $response->assertJsonPath('redirect', route('project.service.configuration', [
+        ...$parameters, 'service_uuid' => $service->uuid,
+    ]));
+
+    $this->get(route('project.resource.create', [...$parameters, ...$choice, 'ui' => 'svelte']))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('pending.createOnLoad', false));
+    expect(Service::where('environment_id', $this->environment->id)->count())->toBe(1);
 });

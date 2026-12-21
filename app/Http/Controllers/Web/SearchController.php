@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web;
 
 use App\Actions\Project\CreateProject;
+use App\Actions\Project\NewResource\CreatePendingResource;
 use App\Actions\Search\BuildCreatableItems;
 use App\Actions\Search\BuildSearchIndex;
 use App\Actions\Search\ResourceCreationTargets;
@@ -135,7 +136,7 @@ class SearchController extends Controller
     }
 
     /**
-     * Livewire: completeResourceCreation(). Remembers the choices for the creation page and returns its URL.
+     * Finish the palette selection in the same request as the resource picker.
      */
     public function choose(Request $request, ResourceCreationTargets $targets): JsonResponse
     {
@@ -148,7 +149,7 @@ class SearchController extends Controller
             'environment' => ['required', 'string', 'max:255'],
         ]);
 
-        $parameters = $targets->choose(
+        $target = $targets->resolve(
             $request->user(),
             $validated['type'],
             (int) $validated['server'],
@@ -156,11 +157,11 @@ class SearchController extends Controller
             $validated['project'],
             $validated['environment'],
         );
-        if ($parameters === null) {
+        if ($target === null) {
             return response()->json(['message' => ResourceCreationTargets::CHOICE_NOT_FOUND_MESSAGE], 404);
         }
 
-        return response()->json(['redirect' => route('project.resource.create', $parameters, absolute: false)]);
+        return response()->json(['redirect' => CreatePendingResource::fromSelection($validated['type'], ...$target)]);
     }
 
     /**

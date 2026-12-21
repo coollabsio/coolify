@@ -52,7 +52,7 @@
         serverId: number | null;
         destinationUuid: string | null;
         projectUuid: string | null;
-        environmentUuid: string | null;
+        flow: number;
     };
 
     let modalOpen = $state(false);
@@ -206,6 +206,7 @@
     }
 
     function closeModal(): void {
+        flow++;
         modalOpen = false;
         selectedIndex = -1;
         // Keep the palette content intact until the leave animation (100ms) ends,
@@ -296,7 +297,7 @@
     }
 
     async function chooseEnvironment(draft: Selection, environmentUuid: string): Promise<void> {
-        draft.environmentUuid = environmentUuid;
+        if (draft.flow !== flow || !modalOpen) return;
         if (draft.serverId === null || !draft.destinationUuid || !draft.projectUuid) return;
         const current = flow;
         try {
@@ -307,13 +308,12 @@
                 project: draft.projectUuid,
                 environment: environmentUuid,
             });
-            // A newer flow (the user typed another command) replaces this one.
-            if (result.redirect && current === flow) openUrl(result.redirect);
+            if (current !== flow) return;
+            if (!result.redirect) return stepError(result.message ?? 'Could not create the resource.');
+            closeModal();
+            openUrl(result.redirect);
         } catch (error) {
-            // The choice is no longer possible (for example a removed server): stay on the step.
-            if (error instanceof Error && error.message === '404') {
-                stepError('Server, destination, project, or environment not found.');
-            }
+            if (current === flow) stepError(error instanceof Error ? error.message : 'Could not create the resource.');
         }
     }
 
@@ -337,7 +337,7 @@
             serverId: null,
             destinationUuid: null,
             projectUuid: null,
-            environmentUuid: null,
+            flow,
         };
         await advance(draft, async (draft) => {
             const result = await step(loadServers);
@@ -347,7 +347,7 @@
     }
 
     async function select(run: (draft: Selection) => Promise<void>): Promise<void> {
-        if (!selection) return;
+        if (!selection || selecting) return;
         selecting = true;
         await advance($state.snapshot(selection) as Selection, run);
         selecting = false;
@@ -418,14 +418,12 @@
         // From Environment Selection → go back to Project (if multiple) or further
         if (selection.projectUuid !== null) {
             selection.projectUuid = null;
-            selection.environmentUuid = null;
             if (selection.projects.length > 1) return;
         }
         // From Project Selection → go back to Destination (if multiple) or further
         if (selection.destinationUuid !== null) {
             selection.destinationUuid = null;
             selection.projectUuid = null;
-            selection.environmentUuid = null;
             if (selection.destinations.length > 1) return;
         }
         // From Destination Selection → go back to Server (if multiple) or cancel
@@ -433,7 +431,6 @@
             selection.serverId = null;
             selection.destinationUuid = null;
             selection.projectUuid = null;
-            selection.environmentUuid = null;
             if (selection.servers.length > 1) return;
         }
         // All previous steps were auto-selected, cancel entirely
@@ -441,6 +438,7 @@
     }
 
     function runPaletteTransition(callback: () => Promise<void> | void): Promise<void> {
+        if (isPaletteTransitioning || selecting) return Promise.resolve();
         isPaletteTransitioning = true;
         return Promise.resolve(callback()).finally(() => {
             isPaletteTransitioning = false;
@@ -772,7 +770,7 @@
                                 </div>
                             {/if}
 
-                            {#if current.projectUuid !== null && current.environmentUuid === null}
+                            {#if current.projectUuid !== null}
                                 <div use:preselectFirstResult>
                                     {@render stepHeader('Select environment')}
                                     {#if current.environments.length > 0}
