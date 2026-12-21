@@ -324,6 +324,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/shell/whats-new/read', [WhatsNewController::class, 'markAsRead'])->name('shell.whats-new.read');
     Route::post('/shell/whats-new/read-all', [WhatsNewController::class, 'markAllAsRead'])->name('shell.whats-new.read-all');
     Route::post('/shell/whats-new/fetch', [WhatsNewController::class, 'fetch'])->name('shell.whats-new.fetch');
+    Route::post('/shell/whats-new/announcement/dismiss', [WhatsNewController::class, 'dismissAnnouncement'])->name('shell.whats-new.announcement.dismiss');
     Route::post('/shell/feedback', [FeedbackController::class, 'store'])->name('shell.feedback');
     // The upgrade button of the Svelte page shell (instance admins only, like App\Livewire\Upgrade).
     Route::get('/shell/upgrade/status', [UpgradeController::class, 'status'])->name('shell.upgrade.status');

@@ -6,6 +6,7 @@ use App\Actions\Changelog\LoadChangelogEntries;
 use App\Actions\Changelog\MarkChangelogAsRead;
 use App\Http\Controllers\Controller;
 use App\Jobs\PullChangelog;
+use App\Models\UserChangelogRead;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -47,6 +48,19 @@ class WhatsNewController extends Controller
     public function markAllAsRead(Request $request): JsonResponse
     {
         return response()->json(['unreadCount' => MarkChangelogAsRead::run($request->user())]);
+    }
+
+    /**
+     * Livewire: dismissAnnouncement() ("Got it", or "View full changelog"): the release highlights of the
+     * installed version do not show again for this user.
+     */
+    public function dismissAnnouncement(Request $request): Response
+    {
+        if ($announcement = UserChangelogRead::currentAnnouncement()) {
+            UserChangelogRead::markAsRead($request->user()->id, $announcement['identifier']);
+        }
+
+        return response()->noContent();
     }
 
     /**

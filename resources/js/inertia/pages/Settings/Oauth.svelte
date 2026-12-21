@@ -277,10 +277,10 @@
                 </div>
 
                 <div class="mt-4 grid gap-3 lg:grid-cols-2">
+                    <Checkbox id="oauth_settings_map.{name}.allow_registration" bind:checked={fields.allow_registration}
+                        label="Allow user creation"
+                        helper="Allow a successful login with this provider to create a user when registration is disabled in Advanced settings." />
                     {#if name === 'oidc'}
-                        <Checkbox id="oauth_settings_map.{name}.allow_registration" bind:checked={fields.allow_registration}
-                            label="Allow OIDC user creation"
-                            helper="Allow a successful OIDC login to create a user when password registration is disabled." />
                         <Checkbox id="oauth_settings_map.{name}.use_pkce" bind:checked={fields.use_pkce} label="Use PKCE" />
                     {/if}
                     <Checkbox id="oauth_settings_map.{name}.require_email_verified" bind:checked={fields.require_email_verified}

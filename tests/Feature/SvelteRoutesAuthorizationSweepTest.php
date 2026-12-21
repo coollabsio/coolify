@@ -89,7 +89,7 @@ function sweepAllowed(): array
         'profile.update', 'profile.avatar.store', 'profile.avatar.destroy', 'profile.email.request', 'profile.email.verify', 'profile.email.resend',
         'profile.email.cancel', 'profile.password.update', 'profile.two-factor', 'profile.passkeys.registered', 'profile.destroy', 'profile.appearance.interface',
         'dashboard.stars.destroy', 'dashboard.stars.reorder', 'resource.layout.star', 'server.layout.star', 'shell.list-view', 'shell.feedback',
-        'shell.whats-new.index', 'shell.whats-new.read', 'shell.whats-new.read-all', 'shell.whats-new.fetch', 'shell.search.index', 'shell.search.team',
+        'shell.whats-new.index', 'shell.whats-new.read', 'shell.whats-new.read-all', 'shell.whats-new.fetch', 'shell.whats-new.announcement.dismiss', 'shell.search.index', 'shell.search.team',
         'shell.team.switch', 'team.select.store', 'security.api-tokens.store', 'security.api-tokens.publishers.store',
     ]);
     $allow('member', 'read: a member has team-wide read (the view policy), like the Livewire page; secrets stay hidden', [

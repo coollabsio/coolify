@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Actions\Server\CheckCoolifyUpgrade;
 use App\Actions\Team\LoadLayoutPopups;
 use App\Models\Team;
+use App\Models\UserChangelogRead;
 use App\Support\Navigation;
 use App\Support\Reicons;
 use App\Support\ShellBreadcrumbs;
@@ -124,7 +125,7 @@ class HandleInertiaRequests extends Middleware
      * The banners and popups of the shell (components/shell/LayoutPopups/LayoutPopups.svelte), as livewire:layout-popups
      * in layouts/app.blade.php: only when the instance is not cloud or the team has a subscription.
      *
-     * @return array<string, bool|string>|null
+     * @return array<string, mixed>|null
      */
     private function popups(Request $request): ?array
     {
@@ -141,6 +142,9 @@ class HandleInertiaRequests extends Middleware
             'subscriptionUrl' => route('subscription.show', absolute: false),
             'notificationsUrl' => route('notifications.email', absolute: false),
             'contactUrl' => (string) config('constants.urls.contact'),
+            // The release highlights after an upgrade (livewire:settings-dropdown :announcement), until the user dismisses them.
+            'announcement' => UserChangelogRead::unreadAnnouncementFor($request->user()),
+            'currentVersion' => 'v'.config('constants.coolify.version'),
         ];
     }
 
