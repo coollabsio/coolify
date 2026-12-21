@@ -617,6 +617,11 @@ tr td:first-child {
     padding-right: 2.5rem;
 }
 
+/* Hide a secret in a text input. Used instead of type=password where browsers must not offer saved logins. */
+.input.input-masked {
+    -webkit-text-security: disc;
+}
+
 /* Same durable clearance for copy-affordance inputs (utility pr-* loses to settings CSS). */
 .input.input-with-copy-button {
     padding-right: 2.5rem;
