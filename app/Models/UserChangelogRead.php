@@ -22,6 +22,15 @@ class UserChangelogRead extends Model
         return $this->belongsTo(User::class);
     }
 
+    public static function currentAnnouncement(): ?array
+    {
+        $version = config('constants.coolify.version');
+        $announcement = config('announcements')[$version] ?? null;
+
+        // Keep dismissal separate from the read status of the full release notes.
+        return $announcement ? ['identifier' => 'announcement:'.$version] + $announcement : null;
+    }
+
     public static function markAsRead(int $userId, string $identifier): void
     {
         self::firstOrCreate([
