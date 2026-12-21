@@ -8,6 +8,8 @@ use App\Models\Application;
 use App\Models\Environment;
 use App\Models\EnvironmentConfigRevision;
 use App\Models\EnvironmentVariable;
+use App\Models\Service;
+use App\Services\Dns\ResourceDnsRecords;
 use App\Services\ProjectConfig\Adapters\ResourceAdapter;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
@@ -182,16 +184,21 @@ class ConfigApplier
             $created = $model === null;
             if ($created) {
                 $model = $adapter->create($key, $desired, $ctx);
+                $this->queueDnsChanges($model, [], $ctx);
             } elseif (isset($writeKeys[$key])) {
                 $oldDestination = $model->destination;
+                $previousHostnames = $this->hostnamesByModel($model);
                 $adapter->update($model, $desired, $ctx);
                 $model->refresh();
+                $this->queueDnsChanges($model, $previousHostnames, $ctx);
                 if ($oldDestination !== null && ($model->destination_type !== $oldDestination->getMorphClass() || (int) $model->destination_id !== (int) $oldDestination->id)) {
                     $this->moves[] = [$model, $oldDestination];
                     $changedKeys[$key] = true;
                 }
             } elseif ($this->hasStaleRefs($model, $desired, $ctx)) {
+                $previousHostnames = $this->hostnamesByModel($model);
                 $adapter->update($model, $desired, $ctx);
+                $this->queueDnsChanges($model, $previousHostnames, $ctx);
                 $changedKeys[$key] = true;
             }
             $this->collectRefs($adapter, $model, $key, $ctx);
@@ -218,6 +225,7 @@ class ConfigApplier
             foreach ($resolved->resources as $key => $desired) {
                 $adapter = $this->registry->for($desired['type']);
                 $model = $adapter->create($key, $desired, $ctx);
+                $this->queueDnsChanges($model, [], $ctx);
                 $this->collectRefs($adapter, $model, $key, $ctx);
                 $created[] = $model;
             }
@@ -239,6 +247,26 @@ class ConfigApplier
 
             return $created;
         }));
+    }
+
+    /**
+     * @return array<string, array<int, string>>
+     */
+    private function hostnamesByModel(Model $model): array
+    {
+        return $model instanceof Application || $model instanceof Service ? app(ResourceDnsRecords::class)->hostnamesByModel($model) : [];
+    }
+
+    /**
+     * Automatic DNS records for added domains and the release of removed ones, as the UI and the API do.
+     *
+     * @param  array<string, array<int, string>>  $previousHostnames
+     */
+    private function queueDnsChanges(Model $model, array $previousHostnames, ApplyContext $ctx): void
+    {
+        if ($model instanceof Application || $model instanceof Service) {
+            app(ResourceDnsRecords::class)->queueDomainChanges($model, $previousHostnames, $ctx->hasTeamWideAccess($model));
+        }
     }
 
     private function collectRefs(ResourceAdapter $adapter, Model $model, string $key, ApplyContext $ctx): void
