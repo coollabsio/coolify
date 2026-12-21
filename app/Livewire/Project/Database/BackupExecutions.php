@@ -72,9 +72,8 @@ class BackupExecutions extends Component
         try {
             $this->authorize('delete', $this->database);
             if ($this->backup) {
-                $deletedCount = $this->backup->executions()->where('local_storage_deleted', true)->count();
+                $deletedCount = $this->backup->executions()->where('local_storage_deleted', true)->withoutLiveS3Copies()->delete();
                 if ($deletedCount > 0) {
-                    $this->backup->executions()->where('local_storage_deleted', true)->delete();
                     $this->refreshBackupExecutions();
                     $this->dispatch('success', "Cleaned up {$deletedCount} backup entries deleted from local storage.");
                 } else {

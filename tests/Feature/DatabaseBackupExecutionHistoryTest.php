@@ -9,6 +9,7 @@ use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
 use App\Models\Project;
+use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledDatabaseBackupExecution;
 use App\Models\Server;
@@ -153,6 +154,37 @@ it('cleans up the executions whose local file is deleted', function () {
     expect($deleted->fresh())->toBeNull()
         ->and($this->execution->fresh())->not->toBeNull();
 });
+
+it('keeps the executions whose backup is still on S3 when it cleans up deleted entries', function (string $component) {
+    $storage = S3Storage::create([
+        'name' => 'Offsite',
+        'region' => 'us-east-1',
+        'key' => 'key',
+        'secret' => 'secret',
+        'bucket' => 'offsite-bucket',
+        'endpoint' => 'https://8.8.8.8',
+        'team_id' => $this->team->id,
+    ]);
+    $onS3 = executionHistoryExecution($this->backup, 'success', ['local_storage_deleted' => true, 's3_uploaded' => true]);
+    $onS3->s3Replicas()->create(['s3_storage_id' => $storage->id, 's3_uploaded' => true]);
+    $deletedFromS3 = executionHistoryExecution($this->backup, 'success', ['local_storage_deleted' => true, 's3_uploaded' => true, 's3_storage_deleted' => true]);
+    $deletedFromS3->s3Replicas()->create(['s3_storage_id' => $storage->id, 's3_uploaded' => true, 's3_storage_deleted' => true]);
+    $uploadFailed = executionHistoryExecution($this->backup, 'success', ['local_storage_deleted' => true, 's3_uploaded' => false]);
+    $uploadFailed->s3Replicas()->create(['s3_storage_id' => $storage->id, 's3_uploaded' => false]);
+
+    $parameters = $component === ExecutionHistory::class ? ['database' => $this->database] : ['backup' => $this->backup, 'database' => $this->database];
+    Livewire::test($component, $parameters)
+        ->call('cleanupDeleted')
+        ->assertDispatched('success');
+
+    expect($onS3->fresh())->not->toBeNull()
+        ->and($deletedFromS3->fresh())->toBeNull()
+        ->and($uploadFailed->fresh())->toBeNull()
+        ->and($this->execution->fresh())->not->toBeNull();
+})->with([
+    'execution history' => ExecutionHistory::class,
+    'backup executions' => BackupExecutions::class,
+]);
 
 it('forbids a member to delete or clean up executions', function (string $method, array $arguments) {
     $failed = executionHistoryExecution($this->backup, 'failed');
