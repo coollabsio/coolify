@@ -303,6 +303,23 @@ test('manage_server rejects a private key of another team', function () {
         ->and($this->server->fresh()->private_key_id)->toBe($this->key->id);
 });
 
+test('manage_server turns sentinel on for a build server of the token team', function () {
+    $this->server->settings->forceFill(['server_role' => 'build', 'is_build_server' => true])->saveQuietly();
+    $this->otherServer->settings->forceFill(['server_role' => 'build', 'is_build_server' => true])->saveQuietly();
+    $token = mcpSrvToken($this->user, ['read', 'write', 'deploy']);
+
+    $response = mcpSrvCall($token, 'manage_server', ['action' => 'update_sentinel', 'uuid' => $this->server->uuid, 'data' => ['is_build_server_sentinel_enabled' => true]]);
+    expect(mcpSrvIsError($response))->toBeFalse(mcpSrvText($response))
+        ->and($this->server->settings()->value('is_build_server_sentinel_enabled'))->toBeTruthy();
+
+    $read = mcpSrvCall($token, 'manage_server', ['action' => 'get_sentinel', 'uuid' => $this->server->uuid]);
+    expect(mcpSrvText($read))->toContain('"is_build_server_sentinel_enabled":true');
+
+    $other = mcpSrvCall($token, 'manage_server', ['action' => 'update_sentinel', 'uuid' => $this->otherServer->uuid, 'data' => ['is_build_server_sentinel_enabled' => true]]);
+    expect(mcpSrvIsError($other))->toBeTrue()
+        ->and($this->otherServer->settings()->value('is_build_server_sentinel_enabled'))->toBeFalsy();
+});
+
 test('manage_server cannot change, validate, or delete a server of another team', function (string $action, array $data) {
     $response = mcpSrvCall(mcpSrvToken($this->user), 'manage_server', ['action' => $action, 'uuid' => $this->otherServer->uuid, 'confirm' => true, 'data' => $data]);
 

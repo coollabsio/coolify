@@ -58,6 +58,7 @@ use OpenApi\Attributes as OA;
         'ssh_host_key_pending_fingerprints' => ['type' => 'array', 'items' => ['type' => 'string'], 'readOnly' => true, 'description' => 'SHA256 fingerprints of the host key that did not match.'],
         'is_sentinel_enabled' => ['type' => 'boolean'],
         'is_sentinel_pull_enabled' => ['type' => 'boolean', 'description' => 'Coolify reads Sentinel reports over SSH instead of Sentinel pushing them.'],
+        'is_build_server_sentinel_enabled' => ['type' => 'boolean', 'description' => 'Run Sentinel and metrics on this server while its role is build. The default is false.'],
         'is_swarm_manager' => ['type' => 'boolean'],
         'is_swarm_worker' => ['type' => 'boolean'],
         'is_terminal_enabled' => ['type' => 'boolean'],
@@ -176,6 +177,7 @@ class ServerSetting extends Model
         'delete_unused_volumes',
         'delete_unused_networks',
         'is_sentinel_enabled',
+        'is_build_server_sentinel_enabled',
         'sentinel_token',
         'sentinel_metrics_refresh_rate_seconds',
         'sentinel_metrics_history_days',
@@ -248,6 +250,7 @@ class ServerSetting extends Model
         'is_metrics_enabled' => 'boolean',
         'is_sentinel_debug_enabled' => 'boolean',
         'is_sentinel_enabled' => 'boolean',
+        'is_build_server_sentinel_enabled' => 'boolean',
         'is_swarm_manager' => 'boolean',
         'is_swarm_worker' => 'boolean',
         'force_disabled' => 'boolean',
@@ -331,9 +334,9 @@ class ServerSetting extends Model
                 Log::error('Error creating server setting: '.$e->getMessage());
             }
         });
-        // Build servers cannot run Sentinel, so a build server never keeps Sentinel or metrics on.
+        // A build server keeps Sentinel and metrics on only when the team turned Sentinel on for it.
         static::saving(function (ServerSetting $settings) {
-            if ($settings->effectiveServerRole() === ServerRole::BUILD) {
+            if ($settings->effectiveServerRole() === ServerRole::BUILD && ! $settings->is_build_server_sentinel_enabled) {
                 $settings->is_metrics_enabled = false;
                 $settings->is_sentinel_enabled = false;
                 $settings->is_sentinel_debug_enabled = false;
@@ -341,13 +344,16 @@ class ServerSetting extends Model
         });
         static::updated(function ($settings) {
             if (
-                $settings->wasChanged('is_sentinel_enabled')
-                && $settings->effectiveServerRole() === ServerRole::BUILD
+                $settings->effectiveServerRole() === ServerRole::BUILD
                 && $settings->is_usable
                 && $settings->server
                 && ! $settings->server->isTransferredAway()
             ) {
-                StopSentinel::dispatch($settings->server);
+                if ($settings->wasChanged('is_sentinel_enabled') && ! $settings->is_sentinel_enabled) {
+                    StopSentinel::dispatch($settings->server);
+                } elseif ($settings->wasChanged('is_build_server_sentinel_enabled') && $settings->is_build_server_sentinel_enabled) {
+                    $settings->server->restartSentinel();
+                }
             }
             // A save that sets the key too (a transfer import) already has the key of the new address.
             if ($settings->wasChanged('is_cloudflare_tunnel') && ! $settings->wasChanged('ssh_host_key')) {

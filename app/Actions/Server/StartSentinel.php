@@ -139,7 +139,7 @@ class StartSentinel
      */
     public function handle(Server $server, bool $restart = false, ?string $latestVersion = null, ?string $customImage = null): void
     {
-        if ($server->isSwarm() || $server->isBuildServer()) {
+        if (! $server->isSentinelEnabled()) {
             return;
         }
 

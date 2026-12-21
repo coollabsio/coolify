@@ -149,6 +149,11 @@ class Sentinel extends Component
     {
         try {
             $this->authorize('manageSentinel', $this->server);
+            if ($reason = $this->server->sentinelUnavailableReason()) {
+                $this->dispatch('error', $reason);
+
+                return;
+            }
             $this->setSentinelRestarting();
             $customImage = isDev() ? $this->sentinelCustomDockerImage : null;
             $this->server->restartSentinel($customImage);
@@ -186,6 +191,35 @@ class Sentinel extends Component
             $this->server->restartSentinel();
             auditLog('ui.server.sentinel.defaults_restored', $this->auditContext());
             $this->dispatch('success', 'Default Sentinel configuration restored. Restarting Sentinel.');
+        } catch (\Throwable $e) {
+            handleError($e, $this);
+        }
+    }
+
+    /**
+     * Turns Sentinel on or off on a build server. Saving the setting starts or stops Sentinel (ServerSetting::booted()).
+     */
+    public function toggleBuildServerSentinel(): void
+    {
+        try {
+            $this->authorize('manageSentinel', $this->server);
+            if (! $this->server->isBuildServer()) {
+                return;
+            }
+            $settings = $this->server->settings;
+            $settings->is_build_server_sentinel_enabled = ! $settings->is_build_server_sentinel_enabled;
+            $settings->save();
+            auditLog('ui.server.sentinel.updated', $this->auditContext([
+                'changed_fields' => ['is_build_server_sentinel_enabled'],
+            ]));
+            if ($settings->is_build_server_sentinel_enabled) {
+                $this->setSentinelRestarting();
+                $this->dispatch('success', 'Sentinel turned on. Starting Sentinel.');
+            } else {
+                $this->refreshSentinelStatus();
+                $this->dispatch('success', 'Sentinel turned off. Stopping Sentinel.');
+            }
+            $this->dispatch('refreshServerShow');
         } catch (\Throwable $e) {
             handleError($e, $this);
         }

@@ -69,6 +69,12 @@ class Charts extends Component
     {
         try {
             $this->authorize('update', $this->server);
+            $reason = $this->server->sentinelUnavailableReason();
+            if ($reason !== null && ! $this->server->settings->is_metrics_enabled) {
+                $this->dispatch('error', $reason);
+
+                return;
+            }
             $this->server->settings->is_metrics_enabled = ! $this->server->settings->is_metrics_enabled;
             // Saved quietly: Sentinel is started below, so the settings hook must not start it a second time.
             $this->server->settings->saveQuietly();
@@ -80,11 +86,11 @@ class Charts extends Component
                 $this->dispatch('success', 'Metrics enabled. Starting Sentinel.');
                 $this->dispatch('refreshServerShow');
                 $this->redirect(route('server.metrics', ['server_uuid' => $this->server->uuid]), navigate: true);
-            } elseif ($this->server->isBuildServer()) {
-                // Build servers cannot run Sentinel: the settings model turns it off and stops the container.
+            } elseif ($this->server->isBuildServer() && ! $this->server->isSentinelEnabled()) {
+                // Sentinel is off on this build server: the settings model turns it off and stops the container.
                 $this->server->settings->is_sentinel_enabled = false;
                 $this->server->settings->save();
-                $this->dispatch('success', 'Metrics disabled. Sentinel stopped, as build servers cannot run Sentinel.');
+                $this->dispatch('success', 'Metrics disabled. Sentinel stopped, as Sentinel is off on this build server.');
                 $this->dispatch('refreshServerShow');
             } else {
                 $this->server->restartSentinel();

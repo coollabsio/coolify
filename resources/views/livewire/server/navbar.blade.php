@@ -54,7 +54,7 @@
                 'active' => request()->routeIs('server.sentinel', 'server.sentinel.*'),
                 'visible' => $server->isFunctional()
                     && ! $server->isSwarm()
-                    && $server->canHostResources()
+                    && ($server->canHostResources() || $server->isBuildServer())
                     && auth()->user()?->can('viewSentinel', $server),
                 'warning' => $sentinelWarningOverride ?? ($server->isSentinelEnabled() && $server->sentinelStatus() === 'out_of_sync'),
             ],
