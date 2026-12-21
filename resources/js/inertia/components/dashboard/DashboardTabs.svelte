@@ -16,7 +16,7 @@
             <AppLink href={tab.href} aria-current={tab.key === active ? 'page' : undefined} class={['app-tab shrink-0', tab.key === active && 'app-tab-active']}>
                 {tab.label}
                 {#if tab.count > 0}
-                    <span class="text-[11px] font-semibold tabular-nums opacity-60">{tab.count}</span>
+                    <span class="tabular-nums opacity-60">{tab.count}</span>
                 {/if}
             </AppLink>
         {/each}

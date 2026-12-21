@@ -231,28 +231,27 @@
                 <div class="overflow-x-auto rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]">
                     {#each attention as item (item.key)}
                         <div
-                            class="flex min-h-14 items-center gap-3 border-t border-neutral-200 px-4 py-2.5 text-[12px] transition-colors first:border-t-0 hover:bg-neutral-50 dark:border-white/[0.07] dark:hover:bg-white/[0.025]">
-                            <span class="flex size-5 shrink-0 items-center justify-center overflow-hidden rounded text-neutral-500 dark:text-fg-dim">
+                            class="relative grid min-h-14 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)_8rem] border-t border-neutral-200 px-4 py-2.5 text-[12px] transition-colors first:border-t-0 has-[a]:hover:bg-neutral-50 dark:border-white/[0.07] dark:has-[a]:hover:bg-white/[0.025]">
+                            <span class="flex size-5 items-center justify-center overflow-hidden rounded text-neutral-500 dark:text-fg-dim">
                                 {#if item.resource}
                                     <ResourceLogo logo={item.resource.logo} icon={item.resource.icon} iconClass="size-3.5" />
                                 {:else if item.icon}
                                     <Reicon name={item.icon} class="size-3.5" />
                                 {/if}
                             </span>
-                            <div class="min-w-0 flex-1">
-                                <span class="block truncate font-medium text-neutral-950 dark:text-fg" title={item.title}>{item.title}</span>
+                            <div class="min-w-0 wrap-anywhere">
+                                <span class="block sm:truncate font-medium text-neutral-950 dark:text-fg" title={item.title}>{item.title}</span>
                                 {#if item.subtitle}
-                                    <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint">{item.subtitle}</span>
+                                    <span class="block sm:truncate text-[11px] text-neutral-500 dark:text-fg-faint">{item.subtitle}</span>
                                 {/if}
                             </div>
-                            <span class="w-32 shrink-0">
+                            <span class="min-w-0 max-sm:col-start-2">
                                 <StatusBadge type={item.badgeType} label={item.badgeLabel} />
                             </span>
                             {#if item.url}
                                 <AppLink href={item.url}
-                                    class="w-28 shrink-0 truncate font-medium underline-offset-2 hover:underline">{item.actionLabel}</AppLink>
-                            {:else}
-                                <span class="w-28 shrink-0"></span>
+                                    class="absolute inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-coollabs"
+                                    aria-label={[item.actionLabel, item.title, item.subtitle].filter(Boolean).join(' — ')} />
                             {/if}
                         </div>
                     {/each}

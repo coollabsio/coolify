@@ -6,7 +6,7 @@
                 @class(['app-tab shrink-0', 'app-tab-active' => $tab['key'] === $active])>
                 {{ $tab['label'] }}
                 @if ($tab['count'] > 0)
-                    <span class="text-[11px] font-semibold tabular-nums opacity-60">{{ $tab['count'] }}</span>
+                    <span class="tabular-nums opacity-60">{{ $tab['count'] }}</span>
                 @endif
             </a>
         @endforeach

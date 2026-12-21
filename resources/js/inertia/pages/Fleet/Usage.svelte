@@ -6,6 +6,7 @@
     import { requestJson } from '@/components/server/api';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Empty from '@/components/ui/Empty.svelte';
+    import Helper from '@/components/ui/Helper.svelte';
     import TableFilter from '@/components/ui/table/Filter.svelte';
     import TableSearch from '@/components/ui/table/Search.svelte';
     import TableToolbar from '@/components/ui/table/Toolbar.svelte';
@@ -99,8 +100,9 @@
     <span class="block h-1.5 w-full max-w-24 animate-pulse rounded-full bg-neutral-200 dark:bg-white/[0.08]" aria-label="Loading"></span>
 {/snippet}
 
-{#snippet metricCell(row: Row, metric: Metric)}
+{#snippet metricCell(row: Row, metric: Metric, label: string)}
     <div class="flex min-w-0 flex-col justify-center gap-1">
+        <span class="text-[12px] font-medium md:hidden">{label}</span>
         {#if !row.metrics}
             <span class={muted}>{row.state.connected ? 'Metrics off' : '-'}</span>
         {:else if metric.value === null}
@@ -131,7 +133,10 @@
     <DashboardTabs tabs={dashboardTabs} active="usage" />
 
     <div class="min-w-0">
-        <h1 class="min-w-0 text-[24px]! leading-7! font-semibold! tracking-tight!">Usage</h1>
+        <div class="flex items-center gap-2">
+            <h1 class="min-w-0 text-[24px]! leading-7! font-semibold! tracking-tight!">Usage</h1>
+            <Helper label="About usage data" helper="CPU and memory over the last hour, from the last Sentinel report. Coolify reads them now from servers with an older Sentinel. Live values are on the Metrics page." />
+        </div>
         <p class="mt-1 text-[13px] text-neutral-500 dark:text-fg-dim">
             CPU, memory, disk, and load of each server of your team.
         </p>
@@ -191,17 +196,18 @@
                                 data-tooltip={row.state.label} aria-label="Server status: {row.state.label}"></span>
                             <div class="min-w-0">
                                 <AppLink href={row.href}
-                                    class="block min-w-0 truncate text-[12px] font-medium text-neutral-950 hover:underline dark:text-fg"
+                                    class="block min-w-0 wrap-anywhere text-[12px] md:truncate font-medium text-neutral-950 hover:underline dark:text-fg"
                                     title={row.name}>{row.name}</AppLink>
                                 <span class="block truncate {muted}">{row.state.label}</span>
                             </div>
                         </div>
 
                         <!-- CPU (average of the last hour) and memory (now), each with the peak of the last hour -->
-                        {@render metricCell(row, row.cpu)}
-                        {@render metricCell(row, row.memory)}
+                        {@render metricCell(row, row.cpu, 'CPU')}
+                        {@render metricCell(row, row.memory, 'Memory')}
 
                         <div class="flex min-w-0 flex-col justify-center gap-1">
+                            <span class="text-[12px] font-medium md:hidden">Disk</span>
                             {#if row.disk === null}
                                 {#if row.pending}
                                     {@render skeleton()}
@@ -240,9 +246,5 @@
                 {/each}
             </div>
         {/if}
-
-        <div class="border-t border-neutral-200 px-4 py-2.5 text-[12px] text-neutral-500 dark:border-white/[0.08] dark:text-fg-faint">
-            CPU and memory over the last hour, from the last Sentinel report. Coolify reads them now from servers with an older Sentinel. Live values are on the Metrics page.
-        </div>
     </div>
 </div>

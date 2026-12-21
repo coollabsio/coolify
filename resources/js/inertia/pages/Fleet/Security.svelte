@@ -203,13 +203,13 @@
                         <span class="security-fleet-tertiary">Action</span>
                     </div>
                     {#each data.rows as finding (finding.key)}
-                        <div class="data-table-row security-fleet-grid border-b border-neutral-200 last:border-b-0 dark:border-white/[0.08]">
+                        <div class="data-table-row security-fleet-grid relative border-b border-neutral-200 last:border-b-0 dark:border-white/[0.08]">
                             <div class="flex min-w-0 items-center">
                                 <StatusBadge type={finding.badgeType} label={finding.severityLabel} />
                             </div>
 
                             <div class="min-w-0">
-                                <span class="block min-w-0 truncate text-[12px] font-medium text-neutral-950 dark:text-fg"
+                                <span class="block min-w-0 wrap-anywhere text-[12px] font-medium text-neutral-950 sm:truncate dark:text-fg"
                                     title={finding.title}>{finding.title}</span>
                                 {#if finding.detail}
                                     <span class="block truncate {muted}" title={finding.detail}>{finding.detail}</span>
@@ -219,7 +219,7 @@
                             <span class="security-fleet-tertiary min-w-0">
                                 {#if finding.subjectUrl}
                                     <a href={finding.subjectUrl} use:visit
-                                        class="block min-w-0 truncate text-[12px] text-neutral-800 hover:underline dark:text-fg-dim"
+                                        class="relative z-10 block min-w-0 truncate text-[12px] text-neutral-800 hover:underline dark:text-fg-dim"
                                         title={finding.subject}>{finding.subject}</a>
                                 {:else}
                                     <span class="block {secondary}" title={finding.subject}>{finding.subject}</span>
@@ -228,9 +228,12 @@
 
                             <span class="security-fleet-secondary {secondary}">{finding.category}</span>
 
-                            <span class="security-fleet-tertiary min-w-0">
+                            <span class="security-fleet-action min-w-0">
                                 {#if finding.actionUrl}
-                                    <a href={finding.actionUrl} use:visit class={link}>{finding.actionLabel}</a>
+                                    <a href={finding.actionUrl} use:visit class="{link} after:absolute after:inset-0"
+                                        aria-label="{finding.title} — {finding.subject}">
+                                        <span>{finding.actionLabel}</span>
+                                    </a>
                                 {/if}
                             </span>
                         </div>

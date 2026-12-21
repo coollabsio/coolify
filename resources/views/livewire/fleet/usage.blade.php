@@ -27,7 +27,10 @@
     <livewire:dashboard.tabs active="usage" />
 
     <div class="min-w-0">
-        <h1 class="min-w-0 text-[24px]! leading-7! font-semibold! tracking-tight!">Usage</h1>
+        <div class="flex items-center gap-2">
+            <h1 class="min-w-0 text-[24px]! leading-7! font-semibold! tracking-tight!">Usage</h1>
+            <x-helper label="About usage data" helper="CPU and memory over the last hour, from the last Sentinel report. Coolify reads them now from servers with an older Sentinel. Live values are on the Metrics page." />
+        </div>
         <p class="mt-1 text-[13px] text-neutral-500 dark:text-fg-dim">
             CPU, memory, disk, and load of each server of your team.
         </p>
@@ -94,12 +97,14 @@
                         $load15 = $summary['load15'] ?? null;
                         $metrics = [
                             [
+                                'label' => 'CPU',
                                 'value' => $hostUsage['cpuAvg'] ?? null,
                                 'peak' => $hostUsage['cpuMax'] ?? null,
                                 'detail' => isset($hostUsage['cpuMax']) ? '1 h avg · peak '.round($hostUsage['cpuMax']).'%' : '1 h avg',
                                 'tooltip' => $row['hostUsageSource'],
                             ],
                             [
+                                'label' => 'Memory',
                                 'value' => $memPercent,
                                 'peak' => $hostUsage['memMax'] ?? null,
                                 'detail' => isset($hostUsage['memMax']) ? '1 h peak '.round($hostUsage['memMax']).'%' : null,
@@ -114,7 +119,7 @@
                                 data-tooltip="{{ $row['state']['label'] }}" aria-label="Server status: {{ $row['state']['label'] }}"></span>
                             <div class="min-w-0">
                                 <a href="{{ route('server.show', ['server_uuid' => $server->uuid]) }}" {{ wireNavigate() }}
-                                    class="block min-w-0 truncate text-[12px] font-medium text-neutral-950 hover:underline dark:text-fg"
+                                    class="block min-w-0 wrap-anywhere text-[12px] md:truncate font-medium text-neutral-950 hover:underline dark:text-fg"
                                     title="{{ $server->name }}">{{ $server->name }}</a>
                                 <span class="block truncate {{ $muted }}">{{ $row['state']['label'] }}</span>
                             </div>
@@ -123,6 +128,7 @@
                         {{-- CPU (average of the last hour) and memory (now), each with the peak of the last hour --}}
                         @foreach ($metrics as $metric)
                             <div class="flex min-w-0 flex-col justify-center gap-1">
+                                <span class="text-[12px] font-medium md:hidden">{{ $metric['label'] }}</span>
                                 @if (! $row['metrics'])
                                     <span class="{{ $muted }}">{{ $row['state']['connected'] ? 'Metrics off' : '-' }}</span>
                                 @elseif ($metric['value'] === null)
@@ -151,6 +157,7 @@
                         @endforeach
 
                         <div class="flex min-w-0 flex-col justify-center gap-1">
+                            <span class="text-[12px] font-medium md:hidden">Disk</span>
                             @if ($row['diskPercent'] === null)
                                 @if ($row['pending'])
                                     {!! $skeleton !!}
@@ -194,9 +201,5 @@
                 @endforeach
             </div>
         @endif
-
-        <div class="border-t border-neutral-200 px-4 py-2.5 text-[12px] text-neutral-500 dark:border-white/[0.08] dark:text-fg-faint">
-            CPU and memory over the last hour, from the last Sentinel report. Coolify reads them now from servers with an older Sentinel. Live values are on the Metrics page.
-        </div>
     </div>
 </div>
