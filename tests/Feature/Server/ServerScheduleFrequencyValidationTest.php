@@ -101,6 +101,7 @@ test('a server with a frequency that the scheduler cannot evaluate does not stop
     $otherTeam = Team::factory()->create();
     $later = Server::factory()->create([
         'team_id' => $otherTeam->id,
+        'sentinel_updated_at' => now()->subHour(),
         'private_key_id' => PrivateKey::factory()->create(['team_id' => $otherTeam->id])->id,
     ]);
 

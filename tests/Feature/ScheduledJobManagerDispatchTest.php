@@ -524,7 +524,11 @@ it('reports occurrences that stay open after fifteen minutes', function () {
     $log = file_get_contents($logPath);
     @unlink($logPath);
 
-    expect($log)->toContain('"open_occurrences_over_15_minutes":{"claimed":1,"enqueued":1}');
+    $context = str($log)->after('ScheduledJobManager completed ')->before("\n")->value();
+    $counts = json_decode($context, true, flags: JSON_THROW_ON_ERROR)['open_occurrences_over_15_minutes'];
+    ksort($counts);
+
+    expect($counts)->toBe(['claimed' => 1, 'enqueued' => 1]);
 });
 
 it('keeps publishing pending occurrences after one of them fails', function () {

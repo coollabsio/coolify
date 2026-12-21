@@ -351,7 +351,7 @@ function getFilesystemVolumesFromServer(ServiceApplication|ServiceDatabase|Appli
                     $fileVolume->loadStorageOnServer();
                 } elseif (is_null($content)) {
                     // Without saved content, a clone or a new server would get an empty file.
-                    rescue(fn () => $isOutsideResourceDirectory() ? null : $fileVolume->loadStorageOnServer(), report: false);
+                    rescue(fn () => $fileVolume->isOutsideResourceDirectory() ? null : $fileVolume->loadStorageOnServer(), report: false);
                 }
             } elseif ($isDir && ! $fileVolume->is_directory && filled($content)) {
                 // A configured file must not lose its content because a directory is at its path.

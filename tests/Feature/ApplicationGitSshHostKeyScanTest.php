@@ -64,20 +64,21 @@ test('the host key scan also reads the saved hosts, such as submodule hosts, but
 });
 
 test('the host key scan runs on the build server when the application builds there', function () {
-    $buildServer = Server::factory()->create(['team_id' => $this->team->id, 'private_key_id' => $this->privateKey->id, 'ip' => '192.0.2.77']);
-    $buildServer->settings->update(['server_role' => ServerRole::BUILD, 'is_reachable' => true, 'is_usable' => true]);
-    $this->application->settings->update(['is_build_server_enabled' => true]);
     $scripts = [];
-    fakeRemoteProcesses(['*' => function (PendingProcess $process) use (&$scripts) {
-        $scripts[] = $process->command."\n".remoteProcessScript($process);
+    fakeRemoteProcesses(['*ssh-keyscan*' => function (PendingProcess $process) use (&$scripts) {
+        $scripts[] = remoteProcessScript($process);
 
         return Process::result('gitea ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample');
     }]);
 
+    $buildServer = Server::factory()->create(['team_id' => $this->team->id, 'private_key_id' => $this->privateKey->id, 'ip' => '192.0.2.77']);
+    $buildServer->settings->update(['server_role' => ServerRole::BUILD, 'is_reachable' => true, 'is_usable' => true]);
+    $this->application->settings->update(['is_build_server_enabled' => true]);
+
     expect($this->application->fresh()->fetchGitSshHostKeys())->toBe(['gitea ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample'])
-        ->and($scans = array_values(array_filter($scripts, fn (string $script) => str_contains($script, 'ssh-keyscan'))))->toHaveCount(1)
-        ->and($scans[0])->toContain('192.0.2.77')
-        ->and($scans[0])->toContain('docker run --rm --entrypoint ssh-keyscan');
+        ->and($scripts)->toHaveCount(1)
+        ->and($scripts[0])->toContain('192.0.2.77')
+        ->and($scripts[0])->toContain('docker run --rm --entrypoint ssh-keyscan');
 });
 
 test('a git host that starts with a dash is not an ssh host', function (string $repository) {
