@@ -2662,6 +2662,12 @@ $siteAddress {
             instant_remote_process(['ls /'], $this, disableMultiplexing: true, maxAttempts: 1);
             SshMultiplexingHelper::learnHostKey($this, evenIfUnreachable: true);
             $this->refundValidationAttempt();
+            if ($this->unreachable_count > 0) {
+                // Write only the counter: a key probe (RotatePrivateKeyJob) is a clone with an unsaved private_key_id.
+                $this->newQuery()->whereKey($this->getKey())->update(['unreachable_count' => 0]);
+                $this->unreachable_count = 0;
+                $this->syncOriginalAttribute('unreachable_count');
+            }
             if ($this->settings->is_reachable === false) {
                 $this->settings->is_reachable = true;
                 $this->settings->save();
