@@ -275,14 +275,7 @@ class CloneMe extends Component
 
             $fileStorages = $database->fileStorages()->get();
             foreach ($fileStorages as $storage) {
-                $newStorage = $storage->replicate([
-                    'id',
-                    'created_at',
-                    'updated_at',
-                ])->fill([
-                    'resource_id' => $newDatabase->id,
-                ]);
-                $newStorage->save();
+                $storage->replicateForClone($database, $newDatabase)->save();
             }
 
             $scheduledBackups = $database->scheduledBackups()->get();

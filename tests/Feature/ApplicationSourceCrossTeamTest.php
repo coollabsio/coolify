@@ -152,13 +152,14 @@ test('changeSource dispatches configuration changed when repository metadata loo
         'html_url' => 'https://github.com',
         'is_public' => true,
     ]);
-    $this->applicationA->update(['git_repository' => 'coollabsio/coolify']);
+    $this->applicationA->update(['git_repository' => 'coollabsio/coolify', 'repository_project_id' => 111]);
 
     Livewire::test(Source::class, ['application' => $this->applicationA->fresh()])
         ->call('changeSource', $source->id, GithubApp::class)
         ->assertDispatched('configurationChanged');
 
-    expect($this->applicationA->refresh()->source_id)->toBe($source->id);
+    expect($this->applicationA->refresh()->source_id)->toBe($source->id)
+        ->and($this->applicationA->repository_project_id)->toBeNull();
 });
 
 test('privateKeyId is locked so submit() cannot persist a client-supplied foreign id', function () {

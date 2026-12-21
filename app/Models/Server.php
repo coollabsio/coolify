@@ -1059,7 +1059,10 @@ class Server extends BaseModel
         }
         instant_remote_process([
             dockerProxyNetworkEnsureCommand('coolify'),
-            "docker start $container >/dev/null 2>&1 || docker run -d --name $container --network coolify --restart $restart --label coolify.managed=true -v $mount:/www:ro ".self::PROXY_ERROR_PAGE_IMAGE.' httpd -f -p 80 -h /www',
+            // Without --init, httpd runs as PID 1 and ignores SIGTERM, so each stop waits for SIGKILL.
+            // Recreate a helper from an older version that has no init.
+            "docker inspect -f '{{.HostConfig.Init}}' $container 2>/dev/null | grep -qx true || docker rm -f $container >/dev/null 2>&1 || true",
+            "docker start $container >/dev/null 2>&1 || docker run -d --init --name $container --network coolify --restart $restart --label coolify.managed=true -v $mount:/www:ro ".self::PROXY_ERROR_PAGE_IMAGE.' httpd -f -p 80 -h /www',
             // A proxy on custom networks only must still reach the error page container.
             'docker network connect coolify coolify-proxy >/dev/null 2>&1 || true',
         ], $this);

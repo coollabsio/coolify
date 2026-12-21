@@ -523,12 +523,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     {
         $this->handleStartedAt = now()->getTimestamp();
 
-        // Check if deployment was cancelled before we even started
         $this->application_deployment_queue->refresh();
-        if ($this->application_deployment_queue->status === ApplicationDeploymentStatus::CANCELLED_BY_USER->value) {
-            $this->application_deployment_queue->addLogEntry('Deployment was cancelled before starting.');
-            $this->handleCancelledDeployment();
-
+        if ($this->deploymentEndedBeforeStart()) {
             return;
         }
 
@@ -545,19 +541,16 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             throw $e;
         }
 
-        // A conditional update, so a cancel that came after the check above is not overwritten.
+        // A conditional update, so a cancel or an end (app:init at a restart) after the check above is not overwritten.
         ApplicationDeploymentQueue::query()
             ->whereKey($this->application_deployment_queue->getKey())
-            ->where('status', '!=', ApplicationDeploymentStatus::CANCELLED_BY_USER->value)
+            ->whereIn('status', [ApplicationDeploymentStatus::QUEUED->value, ApplicationDeploymentStatus::IN_PROGRESS->value])
             ->update([
                 'status' => ApplicationDeploymentStatus::IN_PROGRESS->value,
                 'horizon_job_worker' => gethostname(),
             ]);
         $this->application_deployment_queue->refresh();
-        if ($this->application_deployment_queue->status === ApplicationDeploymentStatus::CANCELLED_BY_USER->value) {
-            $this->application_deployment_queue->addLogEntry('Deployment was cancelled before starting.');
-            $this->handleCancelledDeployment();
-
+        if ($this->deploymentEndedBeforeStart()) {
             return;
         }
         if ($this->server->isFunctionalAfterRecheck() === false) {
@@ -4301,7 +4294,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                         }
                         if ($healthCheckStatus === 'healthy') {
                             $this->markNewVersionHealthy(true);
-                            $this->application->update(['status' => 'running']);
+                            $this->application->update(['status' => 'running:healthy']);
                             $this->application_deployment_queue->addLogEntry($replicas > 1 ? "All {$replicas} replicas are healthy." : 'New container is healthy.');
                             break;
                         } elseif ($healthCheckStatus === 'unhealthy') {
@@ -8339,6 +8332,28 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
      * A cancelled deployment on an additional server can be the last one of a multi-server
      * deployment, so it must also trigger the combined notification.
      */
+    /**
+     * Stop when the deployment was cancelled or already ended while its job waited in the queue,
+     * for example when app:init marked it failed at a Coolify restart.
+     */
+    private function deploymentEndedBeforeStart(): bool
+    {
+        $status = $this->application_deployment_queue->status;
+        if ($status === ApplicationDeploymentStatus::CANCELLED_BY_USER->value) {
+            $this->application_deployment_queue->addLogEntry('Deployment was cancelled before starting.');
+            $this->handleCancelledDeployment();
+
+            return true;
+        }
+        if (! in_array($status, [ApplicationDeploymentStatus::QUEUED->value, ApplicationDeploymentStatus::IN_PROGRESS->value], true)) {
+            $this->application_deployment_queue->addLogEntry("The deployment is already {$status}, so it does not run.");
+
+            return true;
+        }
+
+        return false;
+    }
+
     private function handleCancelledDeployment(): void
     {
         if (filled($this->application_deployment_queue->parent_deployment_uuid)) {

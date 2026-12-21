@@ -107,6 +107,11 @@ class User extends Authenticatable implements PasskeyUser, SendsEmail
         parent::boot();
 
         static::created(function (User $user) {
+            // The installed release is not an upgrade for a new account.
+            if ($announcement = UserChangelogRead::currentAnnouncement()) {
+                UserChangelogRead::markAsRead($user->id, $announcement['identifier']);
+            }
+
             $team = [
                 'name' => Team::personalTeamName($user->name),
                 'personal_team' => true,

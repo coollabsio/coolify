@@ -66,6 +66,9 @@ class OauthSettingSeeder extends Seeder
     }
 
     /**
+     * Only the generic OIDC provider creates users while registration is disabled,
+     * until the operator allows it for another provider.
+     *
      * authentik sends email_verified=false by default since 2025.10, so its
      * sign-ups do not require a verified email unless the operator turns it on.
      *
@@ -73,6 +76,9 @@ class OauthSettingSeeder extends Seeder
      */
     private function defaults(string $provider): array
     {
-        return $provider === 'authentik' ? ['require_email_verified' => false] : [];
+        return [
+            'allow_registration' => $provider === 'oidc',
+            ...($provider === 'authentik' ? ['require_email_verified' => false] : []),
+        ];
     }
 }

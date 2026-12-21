@@ -1,5 +1,32 @@
 <div class="{{ in_array($trigger, ['changelog-sidebar', 'account-menu'], true) ? 'w-full' : '' }}">
-    @if ($trigger === 'changelog-sidebar')
+    @if ($announcement)
+        <dialog x-init="$el.showModal()" @cancel.prevent="$wire.dismissAnnouncement()"
+            aria-labelledby="release-title" @if (!empty($announcement['body'])) aria-describedby="release-summary" @endif
+            class="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl border border-neutral-200 bg-white p-5 text-inherit shadow-modal backdrop:bg-black/55 dark:border-white/10 dark:bg-surface">
+            <p class="text-xs font-medium text-neutral-500 dark:text-fg-dim">What's new in Coolify {{ $currentVersion }}</p>
+            <h2 id="release-title" class="mt-2 text-lg font-semibold">{{ $announcement['title'] }}</h2>
+            @if (!empty($announcement['body']))
+                <p id="release-summary" class="mt-2 text-sm leading-6 text-neutral-600 dark:text-fg-dim">
+                    {{ $announcement['body'] }}
+                </p>
+            @endif
+            @if (!empty($announcement['items']))
+                @if (!empty($announcement['body']))
+                    <h3 class="mt-4 text-sm font-medium">Also in this release</h3>
+                @endif
+                <ul class="mt-2 list-disc space-y-2 pl-5 text-sm leading-5 text-neutral-600 dark:text-fg-dim">
+                    @foreach ($announcement['items'] as $item)
+                        <li>{{ $item }}</li>
+                    @endforeach
+                </ul>
+            @endif
+            <div class="mt-5 flex flex-wrap items-center justify-between gap-3">
+                <button type="button" wire:click="openWhatsNewModal" wire:loading.attr="disabled"
+                    class="text-sm underline underline-offset-4">View full changelog</button>
+                <x-forms.button autofocus isHighlighted wire:click="dismissAnnouncement">Got it</x-forms.button>
+            </div>
+        </dialog>
+    @elseif ($trigger === 'changelog-sidebar')
         <button wire:click="openWhatsNewModal" type="button" title="What's New" aria-label="What's New"
             class="relative text-left menu-item">
             <svg class="menu-item-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">

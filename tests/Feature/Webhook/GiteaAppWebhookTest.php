@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Application\CleanupPreviewDeployment;
+use App\Livewire\Project\Application\Source;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
@@ -11,9 +12,12 @@ use App\Models\InstanceSettings;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\Team;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 uses(RefreshDatabase::class);
@@ -193,6 +197,57 @@ describe('Gitea App webhook AGit pull request', function () {
             expect($preview)->toBeNull();
         }
     })->with(['public previews off' => [false], 'public previews on' => [true]]);
+});
+
+describe('Gitea repository changes', function () {
+    beforeEach(function () {
+        $owner = User::factory()->create();
+        $this->team->members()->attach($owner->id, ['role' => 'owner']);
+        $this->actingAs($owner);
+        session(['currentTeam' => $this->team]);
+        $this->giteaApp->update([
+            'api_url' => 'https://1.1.1.1/api/v1',
+            'html_url' => 'https://1.1.1.1',
+            'access_token' => 'test-access',
+            'refresh_token' => 'test-refresh',
+            'expires_at' => time() + 3600,
+            'organization' => 'test-org',
+        ]);
+        $this->application = giteaAppWebhookApplication($this->team, $this->giteaApp->id);
+    });
+
+    test('only pushes from the new repository deploy after saving Git Source', function () {
+        Http::fake(['1.1.1.1/api/v1/repos/test-org/new' => Http::response(['id' => 777, 'owner' => ['login' => 'test-org']])]);
+
+        Livewire::test(Source::class, ['application' => $this->application])
+            ->set('gitRepository', 'test-org/new')
+            ->call('submit');
+
+        expect($this->application->refresh()->git_repository)->toBe('test-org/new')
+            ->and($this->application->repository_project_id)->toBe(777);
+
+        $push = giteaAppWebhookPayload('push');
+        sendGiteaAppWebhook($this, 'push', $push)->assertOk();
+        expect(ApplicationDeploymentQueue::where('application_id', $this->application->id)->exists())->toBeFalse();
+
+        $push['repository'] = ['id' => 777, 'full_name' => 'test-org/new'];
+        sendGiteaAppWebhook($this, 'push', $push)->assertOk();
+        expect(ApplicationDeploymentQueue::where('application_id', $this->application->id)->value('commit'))->toBe($push['after']);
+    });
+
+    test('keeps the previous repository when Gitea cannot verify the new one', function (array $response) {
+        Http::fake(['1.1.1.1/api/v1/repos/test-org/new' => Http::response($response)]);
+
+        Livewire::test(Source::class, ['application' => $this->application])
+            ->set('gitRepository', 'test-org/new')
+            ->call('submit');
+
+        expect($this->application->refresh()->git_repository)->toBe('test-org/test-repo')
+            ->and($this->application->repository_project_id)->toBe(555);
+    })->with([
+        'missing id' => [['owner' => ['login' => 'test-org']]],
+        'restricted owner' => [['id' => 777, 'owner' => ['login' => 'other']]],
+    ]);
 });
 
 describe('Gitea App webhook push', function () {

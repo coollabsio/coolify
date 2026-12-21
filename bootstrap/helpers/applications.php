@@ -729,14 +729,7 @@ function clone_application(Application $source, $destination, array $overrides =
     // Clone file storages
     $fileStorages = $source->fileStorages()->get();
     foreach ($fileStorages as $storage) {
-        $newStorage = $storage->replicate([
-            'id',
-            'created_at',
-            'updated_at',
-        ])->fill([
-            'resource_id' => $newApplication->id,
-        ]);
-        $newStorage->save();
+        $storage->replicateForClone($source, $newApplication)->save();
     }
 
     // Clone production environment variables without triggering the created hook

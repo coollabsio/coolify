@@ -262,6 +262,7 @@
                             };
                         @endphp
                         <x-modal-confirmation title="Change Git source?"
+                            wire:key="git-source-{{ $source->uuid }}"
                             :actions="['Change Git source to ' . $source->name]" :buttonFullWidth="true"
                             submitAction="changeSource({{ $source->id }}, {{ $sourceMorph }})"
                             :confirmWithText="true" confirmationText="Change Git Source"

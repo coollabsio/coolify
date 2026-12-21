@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Models\UserChangelogRead;
 use App\Traits\ListensToTeamChannel;
 use Livewire\Component;
 
@@ -23,6 +24,12 @@ class LayoutPopups extends Component
 
     public function render()
     {
-        return view('livewire.layout-popups');
+        $announcement = UserChangelogRead::currentAnnouncement();
+
+        if ($announcement && auth()->check() && UserChangelogRead::isReadByUser(auth()->id(), $announcement['identifier'])) {
+            $announcement = null;
+        }
+
+        return view('livewire.layout-popups', compact('announcement'));
     }
 }

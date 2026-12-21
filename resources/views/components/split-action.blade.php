@@ -1,3 +1,7 @@
+{{-- anchored: position the menu with x-anchor, so it stays inside the screen when the
+     button is not at the right edge (for example a card header that wraps on a phone). --}}
+@props(['anchored' => false])
+
 <div {{ $attributes->class(['split-action relative']) }} x-data="{ open: false }"
     x-effect="$dispatch('resource-actions-toggled', { open })" @click.outside="open = false"
     @keydown.escape.window="open = false">
@@ -12,7 +16,13 @@
             </span>
         </button>
         <div x-cloak x-show="open" x-transition.origin.top
-            class="listbox-panel right-0! left-auto! xl:min-w-60! xl:max-w-96!" role="menu">
+            @if ($anchored) x-anchor.bottom-end.fixed.offset.4="$el.parentElement" @endif
+            @class([
+                'listbox-panel xl:min-w-60! xl:max-w-96!',
+                'right-0! left-auto!' => ! $anchored,
+                // Fixed position: 100% in the min-width of .listbox-panel is the screen width.
+                'min-w-52!' => $anchored,
+            ]) role="menu">
             {{ $slot }}
         </div>
     @endif

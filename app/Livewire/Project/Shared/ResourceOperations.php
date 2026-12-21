@@ -228,14 +228,7 @@ class ResourceOperations extends Component
 
                 $fileStorages = $this->resource->fileStorages()->get();
                 foreach ($fileStorages as $storage) {
-                    $newStorage = $storage->replicate([
-                        'id',
-                        'created_at',
-                        'updated_at',
-                    ])->fill([
-                        'resource_id' => $new_resource->id,
-                    ]);
-                    $newStorage->save();
+                    $storage->replicateForClone($this->resource, $new_resource)->save();
                 }
 
                 $scheduledBackups = $this->resource->scheduledBackups()->get();

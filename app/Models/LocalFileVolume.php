@@ -8,6 +8,7 @@ use App\Services\ComposeBindPathResolver;
 use Closure;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Collection;
@@ -180,6 +181,25 @@ class LocalFileVolume extends BaseModel
         return Attribute::make(
             get: fn () => $this->compose_status === self::COMPOSE_STATUS_DETACHED
         );
+    }
+
+    /**
+     * An unsaved copy of this mount for the clone of its resource, with a new UUID. A host path in the
+     * directory of the source moves to the same place in the directory of the clone, so the clone
+     * never writes the file of the source. A path outside that directory stays the same.
+     */
+    public function replicateForClone(Model $source, Model $clone): static
+    {
+        $sourceDirectory = rtrim($source->workdir(), '/');
+        $path = (string) $this->fs_path;
+        if ($path === $sourceDirectory || str_starts_with($path, $sourceDirectory.'/')) {
+            $path = rtrim($clone->workdir(), '/').substr($path, strlen($sourceDirectory));
+        }
+
+        return $this->replicate(['id', 'uuid', 'created_at', 'updated_at'])->fill([
+            'resource_id' => $clone->getKey(),
+            'fs_path' => $path,
+        ]);
     }
 
     public function resource(): MorphTo

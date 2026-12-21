@@ -252,28 +252,38 @@ class AuditEvent extends Model
         $replacement = '[deleted user]';
         $personalValues = array_filter([Str::lower((string) $user->email), Str::lower((string) $user->name)]);
 
-        self::query()
+        $actorEvents = self::query()->where('actor_type', 'user')->where('actor_id', $user->id);
+        $actorEvents->update([
+            'actor_name' => $replacement,
+            'actor_email' => null,
+            'ip_address' => null,
+            'user_agent' => null,
+        ]);
+
+        // Keep the two index lookups separate. A single OR with ORDER BY id can scan the entire log.
+        $columns = ['id', 'resource_name', 'description', 'metadata'];
+        $references = self::query()->select($columns)
             ->where(fn (Builder $query) => $query
-                ->where(fn (Builder $query) => $query->where('actor_type', 'user')->where('actor_id', $user->id))
-                ->orWhereJsonContains('metadata->member_id', $user->id)
+                ->whereJsonContains('metadata->member_id', $user->id)
                 ->orWhereJsonContains('metadata->target_user_id', $user->id)
                 ->orWhereJsonContains('metadata->deleted_user_id', $user->id))
-            ->chunkById(self::PRUNE_BATCH_SIZE, function ($events) use ($personalValues, $replacement, $user): void {
-                foreach ($events as $event) {
-                    if ($event->actor_type === 'user' && (int) $event->actor_id === (int) $user->id) {
-                        $event->actor_name = $replacement;
-                        $event->actor_email = null;
-                        $event->ip_address = null;
-                        $event->user_agent = null;
-                    }
+            ->where(fn (Builder $query) => $query
+                ->where('actor_type', '!=', 'user')
+                ->orWhereNull('actor_id')
+                ->orWhere('actor_id', '!=', $user->id));
 
+        self::query()->fromSub($actorEvents->select($columns)->unionAll($references), 'audit_events')
+            ->chunkById(self::PRUNE_BATCH_SIZE, function ($events) use ($personalValues, $replacement): void {
+                foreach ($events as $event) {
                     if ($event->resource_name !== null && in_array(Str::lower($event->resource_name), $personalValues, true)) {
                         $event->description = $replacement.substr($event->description, strlen($event->resource_name));
                         $event->resource_name = $replacement;
                     }
 
                     $event->metadata = self::replacePersonalValues($event->metadata, $personalValues, $replacement);
-                    $event->save();
+                    if ($event->isDirty()) {
+                        $event->save();
+                    }
                 }
             });
     }
