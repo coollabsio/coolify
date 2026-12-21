@@ -46,6 +46,7 @@ final class TeamBackups
         'dragonfly' => 'Dragonfly',
         'clickhouse' => 'ClickHouse',
         'influxdb' => 'InfluxDB',
+        'cassandra' => 'Cassandra',
         'sqlite' => 'SQLite',
     ];
 

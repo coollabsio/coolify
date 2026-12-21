@@ -130,6 +130,7 @@ const DATABASE_DOCKER_IMAGES = [
     'neo4j',
     'influxdb',
     'clickhouse/clickhouse-server',
+    'cassandra',
     'timescaledb/timescaledb',
     'timescaledb',  // Matches timescale/timescaledb
     'timescaledb-ha',  // Matches timescale/timescaledb-ha

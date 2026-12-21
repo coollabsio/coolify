@@ -309,6 +309,19 @@ test('service import backup modal selects from compatible databases', function (
         ->assertSee('Start the database first');
 });
 
+test('service import backup modal offers a cassandra database', function () {
+    $cassandra = ServiceDatabase::create([
+        'service_id' => $this->ownService->id,
+        'name' => 'cassandra-db',
+        'image' => 'cassandra:5.0',
+    ]);
+
+    Livewire::test(ServiceImportBackup::class, ['service' => $this->ownService])
+        ->assertSee('cassandra-db')
+        ->set('selectedDatabaseUuid', $cassandra->uuid)
+        ->assertSee('Start the database first');
+});
+
 test('service import backup modal preselects the only compatible database', function () {
     ServiceDatabase::create([
         'service_id' => $this->ownService->id,

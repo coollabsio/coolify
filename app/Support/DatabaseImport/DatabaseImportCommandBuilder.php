@@ -184,6 +184,79 @@ function lex(line,   i, tok) {
 AWK;
 
     /**
+     * Checks every statement of a CQL file (DESC SCHEMA output) and prints the keyspaces that it
+     * creates, one per line. A statement may only create a keyspace, or a table, type, index,
+     * materialized view, function or aggregate in a keyspace that the file created before. Any
+     * other statement (DROP, ALTER, INSERT, USE, roles, or a cqlsh command such as SOURCE) prints
+     * its first line and exits 2. The head of a statement, up to its keyspace, must be on one line.
+     * A statement starts only at the top level: text in a string literal ('...' with '' escapes,
+     * $$...$$), a quoted identifier, or a comment (--, //, or a block comment, also over many lines)
+     * is skipped. An unquoted name is lowercased, as Cassandra does. A quoted name that is not a
+     * plain word prints as is and then fails the name check. Exits 1 at an unterminated string,
+     * identifier, or comment.
+     */
+    private const CASSANDRA_KEYSPACE_FILTER = <<<'AWK'
+BEGIN {
+  start = 1; ws = "[ \t\r]+"; id = "(\"[A-Za-z0-9_]+\"|[A-Za-z0-9_]+)"; nx = "(IF" ws "NOT" ws "EXISTS" ws ")?"
+  in_keyspace = "^CREATE" ws "((CUSTOM" ws ")?INDEX" ws nx "(" id ws ")?ON" ws "|(OR" ws "REPLACE" ws ")?(TABLE|TYPE|MATERIALIZED" ws "VIEW|FUNCTION|AGGREGATE)" ws nx ")"
+}
+{ lex($0) }
+END {
+  if (rejected) exit 2
+  if (state != "") exit 1
+  for (i = 1; i <= count; i++) print keyspaces[i]
+}
+function keyspace(t,   name) {
+  name = t; sub(/^[ \t]*[A-Za-z]+[ \t]+[A-Za-z]+[ \t]+/, "", name)
+  if (toupper(name) ~ /^IF[ \t]+NOT[ \t]+EXISTS[ \t]/) sub(/^[A-Za-z]+[ \t]+[A-Za-z]+[ \t]+[A-Za-z]+[ \t]+/, "", name)
+  if (substr(name, 1, 1) == "\"") {
+    if (match(name, /^"[A-Za-z0-9_]+"/) && substr(name, RLENGTH + 1, 1) != "\"") return substr(name, 2, RLENGTH - 2)
+    return name
+  }
+  sub(/[ \t;(].*$/, "", name)
+  return tolower(name)
+}
+function statement(t,   head, name) {
+  sub(/^[ \t\r]+/, "", t); head = toupper(t)
+  if (head ~ /^CREATE[ \t]+KEYSPACE[ \t]/) {
+    name = keyspace(t)
+    if (!(name in created)) { created[name] = 1; keyspaces[++count] = name }
+    return
+  }
+  if (match(head, in_keyspace)) {
+    name = substr(t, RLENGTH + 1)
+    if (match(name, "^" id "\\.")) {
+      name = substr(name, 1, RLENGTH - 1)
+      if ((name ~ /^"/ ? substr(name, 2, length(name) - 2) : tolower(name)) in created) return
+    }
+  }
+  print substr(t, 1, 80); rejected = 1; exit 2
+}
+function lex(t,   c, k, q) {
+  while (t != "") {
+    if (state == "c") { if (!match(t, /\*\//)) return; t = substr(t, RSTART + 2); state = ""; continue }
+    if (state == "s" || state == "d") {
+      q = state == "s" ? "'" : "\""
+      if (!(k = index(t, q))) return
+      t = substr(t, k + 1)
+      if (substr(t, 1, 1) == q) t = substr(t, 2)
+      else state = ""
+      continue
+    }
+    if (state == "$") { if (!(k = index(t, "$$"))) return; t = substr(t, k + 2); state = ""; continue }
+    if (start && t ~ /[^ \t\r]/ && t !~ /^[ \t\r]*(--|\/\/|\/\*)/) statement(t)
+    if (!match(t, /['"]|\$\$|--|\/\/|\/\*|;/)) { if (t ~ /[^ \t\r]/) start = 0; return }
+    if (substr(t, 1, RSTART - 1) ~ /[^ \t\r]/) start = 0
+    c = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH)
+    if (c == ";") start = 1
+    else if (c == "--" || c == "//") return
+    else if (c == "/*") state = "c"
+    else { start = 0; state = c == "'" ? "s" : c == "\"" ? "d" : "$" }
+  }
+}
+AWK;
+
+    /**
      * @param  bool  $keepOwners  PostgreSQL archives: restore object owners and privileges. Off by default,
      *                            because roles from another host (for example RDS) usually do not exist here.
      * @param  string|null  $sqliteDatabase  SQLite: the database file to restore into, validated by the resource.
@@ -200,6 +273,7 @@ AWK;
             'mongodb' => $this->mongodb($replaceExisting),
             'sqlite' => $this->sqlite($resource->databaseFilePath($sqliteDatabase)),
             'influxdb' => $this->influxdb(),
+            'cassandra' => $this->cassandra(),
             default => throw new InvalidArgumentException('Database import is not supported for this database type.'),
         };
 
@@ -311,7 +385,7 @@ SH;
 
     public function supports(object $resource): bool
     {
-        return in_array($this->databaseType($resource), ['postgresql', 'mysql', 'mariadb', 'mongodb', 'sqlite', 'influxdb'], true);
+        return in_array($this->databaseType($resource), ['postgresql', 'mysql', 'mariadb', 'mongodb', 'sqlite', 'influxdb', 'cassandra'], true);
     }
 
     public function databaseType(object $resource): string
@@ -328,6 +402,7 @@ SH;
             str_contains($type, 'mongo') => 'mongodb',
             str_contains($type, 'sqlite') => 'sqlite',
             str_contains($type, 'influxdb') => 'influxdb',
+            str_contains($type, 'cassandra') => 'cassandra',
             default => 'unsupported',
         };
     }
@@ -629,6 +704,63 @@ if cli bucket list --name "$bucket" --org "$org" >/dev/null 2>&1; then
 fi
 cli bucket update --id "$staging_id" --name "$bucket" >/dev/null || fail "The data was restored into bucket $staging, but it cannot be renamed to $bucket."
 echo "Restored bucket $source into $bucket."
+SH;
+    }
+
+    /**
+     * Cassandra restores a Coolify Cassandra backup: a tar or tar.gz with schema.cql and
+     * data/<keyspace>/<table>/ SSTables. Every check runs before the first change, and a backup
+     * with a symbolic link is refused, because the restore must not follow it out of the backup.
+     * Then each keyspace of schema.cql is dropped (Cassandra keeps an automatic snapshot of it), the schema
+     * is created again, and `nodetool import` loads the SSTables of each table. Names use Cassandra's
+     * limits: 48 characters for a keyspace, 222 for a table. Credentials come from the CASSANDRA_*
+     * variables of the container.
+     */
+    private function cassandra(): string
+    {
+        return 'keyspace_filter='.escapeshellarg(self::CASSANDRA_KEYSPACE_FILTER)."\n".<<<'SH'
+cq() {
+  cqlsh -u "$CASSANDRA_USER" -p "$CASSANDRA_PASSWORD" "$@" 2> "$work/cqlsh.err"; status=$?
+  grep -v -e '^Warning: Using a password' -e '^Recommendation: use the credentials' -e '^$' "$work/cqlsh.err" >&2
+  return $status
+}
+valid_name() { printf '%s' "$1" | grep -Eq "^[A-Za-z0-9_]{1,$2}\$"; }
+is_tar || fail 'Unsupported Cassandra backup format. Use a Coolify Cassandra backup: a tar.gz with schema.cql and a data directory. Nothing was changed.'
+extract_tar
+[ -z "$(find "$work" -type l | head -n 1)" ] || fail 'The backup contains a symbolic link. Nothing was changed.'
+schema=$(find "$work" -maxdepth 2 -type f -name schema.cql | head -n 1)
+[ -n "$schema" ] || fail 'The backup does not contain schema.cql. Nothing was changed.'
+root=$(dirname "$schema")
+[ -d "$root/data" ] || fail 'The backup does not contain a data directory. Nothing was changed.'
+keyspaces=$(LC_ALL=C awk "$keyspace_filter" "$schema"); status=$?
+[ "$status" != 2 ] || fail "schema.cql may only create keyspaces, and tables, types, indexes, views, functions and aggregates in them. It contains this statement: $keyspaces Nothing was changed."
+[ "$status" = 0 ] || fail 'schema.cql cannot be read: it has an unterminated string or comment. Nothing was changed.'
+[ -n "$keyspaces" ] || fail 'schema.cql does not create a keyspace. Nothing was changed.'
+for ks in $keyspaces; do
+  valid_name "$ks" 48 || fail "The backup contains the invalid keyspace name $ks. Nothing was changed."
+  case "$ks" in system|system_schema|system_auth|system_distributed|system_traces|system_views|system_virtual_schema|system_cluster_metadata|system_accord|system_accord_debug) fail "The backup contains the system keyspace $ks. Nothing was changed." ;; esac
+done
+for dir in "$root"/data/*/*; do
+  [ -d "$dir" ] || continue
+  table=${dir##*/}; ks_dir=${dir%/*}; ks=${ks_dir##*/}
+  valid_name "$table" 222 || fail "The backup contains the invalid table name $table. Nothing was changed."
+  printf '%s\n' $keyspaces | grep -qx "$ks" || fail "The backup has data for keyspace $ks, but schema.cql does not create it. Nothing was changed."
+done
+cq -e 'SELECT release_version FROM system.local' > /dev/null || fail 'Coolify cannot log in to Cassandra with the CASSANDRA_USER and CASSANDRA_PASSWORD of the container. Nothing was changed.'
+chown -R cassandra:cassandra "$work" || fail 'The backup files cannot be given to the cassandra user. Nothing was changed.'
+for ks in $keyspaces; do
+  cq -e "DROP KEYSPACE IF EXISTS \"$ks\"" || fail "Keyspace $ks cannot be dropped."
+  echo "Dropped keyspace $ks."
+done
+cq -f "$schema" || fail 'The schema of the backup cannot be created.'
+for dir in "$root"/data/*/*; do
+  [ -d "$dir" ] || continue
+  table=${dir##*/}; ks_dir=${dir%/*}; ks=${ks_dir##*/}
+  rm -f "$dir/manifest.json" "$dir/schema.cql"
+  nodetool import "$ks" "$table" "$dir" || fail "The data of $ks.$table cannot be imported."
+  echo "Imported $ks.$table."
+done
+echo "Restored keyspaces:" $keyspaces
 SH;
     }
 }
