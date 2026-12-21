@@ -126,6 +126,12 @@ class Sentinel extends Component
     {
         try {
             $this->authorize('manageSentinel', $this->server);
+            if ($reason = $this->server->sentinelUnavailableReason()) {
+                $this->dispatch('error', $reason);
+
+                return;
+            }
+
             $this->setSentinelRestarting();
             $customImage = isDev() ? $this->sentinelCustomDockerImage : null;
             $this->server->restartSentinel($customImage);

@@ -1,7 +1,9 @@
 <?php
 
+use App\Actions\Server\StartSentinel;
 use App\Actions\Server\StopSentinel;
 use App\Livewire\Server\Charts;
+use App\Livewire\Server\Sentinel;
 use App\Livewire\Server\Show;
 use App\Models\InstanceSettings;
 use App\Models\Server;
@@ -81,4 +83,23 @@ it('stops sentinel when metrics are disabled on a build server that still has se
         ->assertDispatched('success', 'Metrics disabled. Sentinel stopped, as build servers cannot run Sentinel.');
 
     expectSentinelTurnedOff($this->server);
+});
+
+it('rejects sync after the server changes to builds only', function () {
+    $page = Livewire::actingAs($this->user)
+        ->test(Sentinel::class, ['server' => $this->server]);
+
+    $this->server->settings()->update([
+        'server_role' => 'build',
+        'is_build_server' => true,
+        'is_sentinel_enabled' => false,
+        'is_metrics_enabled' => false,
+    ]);
+    Server::flushIdentityMap();
+
+    $page->call('restartSentinel')
+        ->assertNotDispatched('sentinel-restart-requested')
+        ->assertDispatched('error', 'Sentinel does not run on build-only servers.');
+
+    StartSentinel::assertNotPushed();
 });

@@ -1,11 +1,12 @@
 @php
-    $sentinelStatusLabel = match ($sentinelStatus) {
+    $sentinelUnavailableReason = $server->sentinelUnavailableReason();
+    $sentinelStatusLabel = $sentinelUnavailableReason ? 'Unavailable' : match ($sentinelStatus) {
         'restarting' => 'Restarting',
         'waiting' => 'Waiting for first report',
         'in_sync' => 'In sync',
         default => 'Out of sync',
     };
-    $sentinelStatusType = match ($sentinelStatus) {
+    $sentinelStatusType = $sentinelUnavailableReason ? 'neutral' : match ($sentinelStatus) {
         'in_sync' => 'success',
         'out_of_sync' => 'warning',
         default => 'neutral',
@@ -26,15 +27,19 @@
             <x-slot:actions>
                 <div class="flex items-center gap-2">
                     <x-status-badge :status="$sentinelStatusLabel" :type="$sentinelStatusType" />
-                    <x-forms.button wire:click="restartSentinel" canGate="update"
-                        :canResource="$server">
-                        <x-reicon name="refresh" class="size-3.5" />
-                        {{ $sentinelStatus === 'in_sync' ? 'Restart' : 'Sync' }}
-                    </x-forms.button>
+                    @unless ($sentinelUnavailableReason)
+                        <x-forms.button wire:click="restartSentinel" canGate="update"
+                            :canResource="$server">
+                            <x-reicon name="refresh" class="size-3.5" />
+                            {{ $sentinelStatus === 'in_sync' ? 'Restart' : 'Sync' }}
+                        </x-forms.button>
+                    @endunless
                 </div>
             </x-slot:actions>
 
-            @if ($sentinelStatus === 'out_of_sync')
+            @if ($sentinelUnavailableReason)
+                <p class="text-sm text-neutral-500 dark:text-fg-dim">{{ $sentinelUnavailableReason }}</p>
+            @elseif ($sentinelStatus === 'out_of_sync')
                 <x-callout type="warning" title="Sentinel is out of sync">
                     <div class="space-y-3">
                         <p>Sentinel has not reported within the expected interval. Check these items before syncing again:</p>
@@ -81,7 +86,7 @@
             @endif
         </x-application.settings-section>
 
-        @if ($server->isSentinelEnabled())
+        @unless ($sentinelUnavailableReason)
             <x-application.settings-section id="server-sentinel-connection-section" title="Connection"
                 helper="Configure how Sentinel authenticates with and reports to Coolify.">
                 <x-slot:actions>
@@ -160,6 +165,6 @@
                     </div>
                 </x-application.settings-section>
             @endif
-        @endif
+        @endunless
     </form>
 </div>
