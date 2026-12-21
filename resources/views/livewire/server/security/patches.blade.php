@@ -63,7 +63,7 @@
                 <x-slot:actions>
                     <x-beta-badge />
                     @can('update', $server)
-                        <x-split-action id="server-patching-actions">
+                        <x-split-action id="server-patching-actions" anchored>
                             <x-slot:main @click="open = ! open" aria-haspopup="menu">
                                 Actions
                             </x-slot:main>

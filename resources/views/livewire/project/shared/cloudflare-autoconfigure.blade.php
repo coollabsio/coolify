@@ -17,7 +17,8 @@
         </span>
     </button>
     <div x-show="dnsEntriesOpen" x-cloak role="menu" x-transition.origin.top.right
-        class="listbox-panel left-auto! right-0! z-[90]! w-56! min-w-56!">
+        x-anchor.bottom-end.fixed.offset.4="$el.parentElement"
+        class="listbox-panel z-[90]! w-56! min-w-56!">
         @if ($showCheckAllDns ?? false)
             <button type="button" class="listbox-option justify-start! gap-2.5!" role="menuitem"
                 wire:click="checkAllDns" wire:loading.attr="disabled" wire:target="checkAllDns,checkDomainDns"
