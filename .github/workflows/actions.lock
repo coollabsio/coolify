@@ -54,9 +54,6 @@ workflows:
         - 'actions/upload-artifact@v7.0.2'
         - 'jdx/aube-action@v1.1.4'
         - 'shivammathur/setup-php@2.40.0'
-    '.github/workflows/tmp-remove-arch-tags.yaml':
-        - 'actions/checkout@v7.0.1'
-        - 'actions/upload-artifact@v7.0.2'
 dependencies:
     'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9':
         ref: 'v6.1.0'
