@@ -122,3 +122,53 @@ it('does not let file keys and messages inject Markdown into the comment', funct
             && ! preg_match('/^# Owned/m', $body);
     });
 });
+
+function prCommentEmptyPlanReader(): void
+{
+    app()->instance(RepositoryFileReader::class, new class extends RepositoryFileReader
+    {
+        public function read(EnvironmentConfigLink $link, ?string $commit = null): RepositoryFile
+        {
+            return new RepositoryFile(json_encode(['version' => 1, 'resources' => [], 'environments' => ['production' => ['branch' => 'main']]]), (string) $commit, false);
+        }
+    });
+}
+
+it('does not post a comment when the plan has no changes and the pull request has no plan comment', function () {
+    prCommentEmptyPlanReader();
+    $existing = [];
+    prCommentFake($existing);
+
+    CommentConfigPlanJob::dispatchSync($this->link, 7, str_repeat('b', 40));
+
+    Http::assertNotSent(fn (Request $request) => in_array($request->method(), ['POST', 'PATCH'], true));
+});
+
+it('updates an earlier plan comment to no changes', function () {
+    prCommentEmptyPlanReader();
+    $existing = [['id' => 501, 'body' => "<!-- coolify-config-plan:{$this->link->uuid} -->\nold plan"]];
+    prCommentFake($existing);
+
+    CommentConfigPlanJob::dispatchSync($this->link, 7, str_repeat('c', 40));
+
+    Http::assertSent(fn (Request $request) => $request->method() === 'PATCH'
+        && str_contains($request->url(), '/repos/acme/api/issues/comments/501')
+        && str_contains($request['body'], 'No changes.'));
+    Http::assertNotSent(fn (Request $request) => $request->method() === 'POST');
+});
+
+it('posts a comment when coolify.json is missing', function () {
+    app()->instance(RepositoryFileReader::class, new class extends RepositoryFileReader
+    {
+        public function read(EnvironmentConfigLink $link, ?string $commit = null): RepositoryFile
+        {
+            return new RepositoryFile(null, (string) $commit, true);
+        }
+    });
+    $existing = [];
+    prCommentFake($existing);
+
+    CommentConfigPlanJob::dispatchSync($this->link, 7, str_repeat('b', 40));
+
+    Http::assertSent(fn (Request $request) => $request->method() === 'POST' && str_contains($request['body'], 'was not found'));
+});
