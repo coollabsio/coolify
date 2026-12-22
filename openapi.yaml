@@ -14551,7 +14551,8 @@ paths:
             application/json:
               schema:
                 properties:
-                  is_sentinel_enabled: { description: 'Sentinel is mandatory on regular managed servers.', type: boolean, readOnly: true }
+                  is_sentinel_enabled: { description: 'Sentinel is mandatory on regular managed servers. On a build server, it is true only when is_build_server_sentinel_enabled is true.', type: boolean, readOnly: true }
+                  is_build_server_sentinel_enabled: { description: 'Run Sentinel on this server while its role is build. The default is false.', type: boolean }
                   is_metrics_enabled: { type: boolean }
                   is_sentinel_debug_enabled: { type: boolean }
                   sentinel_token: { description: 'Only present with read:sensitive.', type: string }
@@ -14603,6 +14604,9 @@ paths:
           application/json:
             schema:
               properties:
+                is_build_server_sentinel_enabled:
+                  description: 'Run Sentinel on this server while its role is build. true starts Sentinel, false stops it and turns metrics off.'
+                  type: boolean
                 is_metrics_enabled:
                   type: boolean
                 is_sentinel_debug_enabled:
@@ -22012,6 +22016,9 @@ components:
         is_sentinel_pull_enabled:
           type: boolean
           description: 'Coolify reads Sentinel reports over SSH instead of Sentinel pushing them.'
+        is_build_server_sentinel_enabled:
+          type: boolean
+          description: 'Run Sentinel and metrics on this server while its role is build. The default is false.'
         is_swarm_manager:
           type: boolean
         is_swarm_worker:

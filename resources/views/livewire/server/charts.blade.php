@@ -380,7 +380,7 @@
                 <x-application.settings-section id="server-metrics-overview-section" title="Metrics"
                     helper="Inspect recent CPU and memory usage reported by Sentinel.">
                     <x-empty size="sm" title="Metrics unavailable"
-                        description="Sentinel metrics are unavailable on build and Swarm servers."
+                        description="{{ $server->sentinelUnavailableReason() }}"
                         icon-name="dashboard">
                         <x-slot:contents>
                             <a class="button"

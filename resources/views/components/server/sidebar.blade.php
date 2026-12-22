@@ -8,10 +8,9 @@
     $sentinelTimeoutSeconds = $server->sentinel_waiting_since !== null
         ? $server->firstSentinelReportTimeoutSeconds()
         : $server->waitBeforeDoingSshCheck();
-    $sentinelExpiresInMilliseconds = max(
-        0,
-        ($sentinelStatusStartedAt->copy()->addSeconds($sentinelTimeoutSeconds)->timestamp - now()->timestamp) * 1000,
-    );
+    $sentinelExpiresInMilliseconds = $server->isSentinelEnabled()
+        ? max(0, ($sentinelStatusStartedAt->copy()->addSeconds($sentinelTimeoutSeconds)->timestamp - now()->timestamp) * 1000)
+        : null;
     $serverMenuItems = [
         [
             'label' => 'General',
@@ -98,7 +97,7 @@
             'active' => $activeMenu === 'sentinel',
             'icon' => 'shield-star',
             'group' => 'Platform',
-            'visible' => ! $server->isSwarm() && $server->canHostResources() && auth()->user()?->can('viewSentinel', $server),
+            'visible' => ! $server->isSwarm() && ($server->canHostResources() || $server->isBuildServer()) && auth()->user()?->can('viewSentinel', $server),
             'disabled' => ! $server->isFunctional(),
             'warning' => $server->isSentinelEnabled() && $sentinelStatus === 'out_of_sync',
             'tracks_sentinel_status' => true,
@@ -260,7 +259,7 @@
         sentinelExpiryTimer: null,
         scheduleSentinelExpiry(delay) {
             clearTimeout(this.sentinelExpiryTimer);
-            if (!this.sentinelOutOfSync) {
+            if (delay !== null && !this.sentinelOutOfSync) {
                 this.sentinelExpiryTimer = setTimeout(() => this.sentinelOutOfSync = true, delay);
             }
         }
@@ -288,7 +287,7 @@
         sentinelExpiryTimer: null,
         scheduleSentinelExpiry(delay) {
             clearTimeout(this.sentinelExpiryTimer);
-            if (!this.sentinelOutOfSync) {
+            if (delay !== null && !this.sentinelOutOfSync) {
                 this.sentinelExpiryTimer = setTimeout(() => this.sentinelOutOfSync = true, delay);
             }
         }

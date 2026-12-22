@@ -572,17 +572,19 @@ class Show extends Component
     private function saveServerRole(ServerRole $role): void
     {
         $settings = $this->server->settings;
-        // Read before the new role is set: the settings model turns Sentinel off when it saves a build server.
-        $disablesSentinel = $role === ServerRole::BUILD && ($settings->is_metrics_enabled || $settings->is_sentinel_enabled);
+        // Read before the new role is set: the settings model turns Sentinel off when it saves a build server
+        // that does not have Sentinel turned on.
+        $turnsSentinelOff = $role === ServerRole::BUILD && ! $settings->is_build_server_sentinel_enabled;
+        $disablesSentinel = $turnsSentinelOff && ($settings->is_metrics_enabled || $settings->is_sentinel_enabled);
         $this->serverRole = $role->value;
         $settings->server_role = $role;
         $settings->is_build_server = $role === ServerRole::BUILD;
-        if ($role === ServerRole::BUILD) {
+        if ($turnsSentinelOff) {
             $this->isMetricsEnabled = false;
             $this->isSentinelDebugEnabled = false;
         }
         if ($disablesSentinel) {
-            $this->dispatch('info', 'Sentinel has been disabled as build servers cannot run Sentinel.');
+            $this->dispatch('info', 'Sentinel has been turned off. To keep metrics on this build server, turn on Sentinel on the Sentinel page.');
         }
         $this->submit();
         $this->dispatch('refreshServerShow');

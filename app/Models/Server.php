@@ -1752,10 +1752,21 @@ $siteAddress {
 
     public function isSentinelEnabled(): bool
     {
-        return ! $this->isBuildServer()
-            && ! $this->isSwarm()
-            && ! $this->isForceDisabled()
-            && ! $this->isTransferredAway();
+        return $this->sentinelUnavailableReason() === null;
+    }
+
+    /**
+     * Why Sentinel cannot run on this server, or null when it can.
+     */
+    public function sentinelUnavailableReason(): ?string
+    {
+        return match (true) {
+            $this->isBuildServer() && ! $this->settings->is_build_server_sentinel_enabled => 'Sentinel is off on this build server.',
+            $this->isSwarm() => 'Sentinel does not run on Swarm servers.',
+            $this->isForceDisabled() => 'Sentinel does not run on a disabled server.',
+            $this->isTransferredAway() => 'Sentinel does not run on a server that was transferred to another Coolify instance.',
+            default => null,
+        };
     }
 
     public function isMetricsEnabled(): bool
