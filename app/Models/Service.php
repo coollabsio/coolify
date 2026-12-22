@@ -174,7 +174,8 @@ class Service extends BaseModel
         $databaseStorages = $this->databases()->get()->pluck('persistentStorages')->flatten()->sortBy('id');
         $storages = $applicationStorages->merge($databaseStorages)->implode('updated_at');
 
-        $newConfigHash = $images.$domains.$images.$storages.$noindexDomains.json_encode($domainPortOverrides);
+        $newConfigHash = $images.$domains.$storages.$noindexDomains.json_encode($domainPortOverrides);
+        $newConfigHash .= (string) $this->docker_compose_raw;
         $newConfigHash .= json_encode($this->environment_variables()->get('value')->makeVisible('value')->sort());
 
         return updateResourceConfigurationHash($this, $newConfigHash, $save);
