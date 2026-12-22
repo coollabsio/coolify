@@ -177,7 +177,7 @@ class ServerShowController extends Controller
         }
 
         $toasts = ChangeServerRole::run($server, $role)
-            ? [['info', null, 'Sentinel has been disabled as build servers cannot run Sentinel.']]
+            ? [['info', null, 'Sentinel has been turned off. To keep metrics on this build server, turn on Sentinel on the Sentinel page.']]
             : [];
         $answer = $this->saveForm($server, $request)->getData(true);
 

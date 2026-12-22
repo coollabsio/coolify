@@ -10,7 +10,7 @@ export type ServerLayoutStatus = {
     showSentinelStatus: boolean;
     sentinelEnabled: boolean;
     sentinelStatus: 'waiting' | 'in_sync' | 'out_of_sync' | string;
-    sentinelExpiresInMilliseconds: number;
+    sentinelExpiresInMilliseconds: number | null;
     traefikDashboardUrl: string | null;
     hostKeyPending: boolean;
 };

@@ -193,6 +193,30 @@ class Sentinel extends Component
         }
     }
 
+    /**
+     * Turns Sentinel on or off on a build server. Saving the setting starts or stops Sentinel (ServerSetting::booted()).
+     */
+    public function toggleBuildServerSentinel(): void
+    {
+        try {
+            $this->authorize('manageSentinel', $this->server);
+            $enabled = RunSentinelCommand::toggleBuildServer($this->server);
+            $this->isMetricsEnabled = $this->server->settings->is_metrics_enabled;
+            $this->isSentinelDebugEnabled = $this->server->settings->is_sentinel_debug_enabled;
+            if ($enabled) {
+                $this->setSentinelRestarting();
+                $this->dispatch('success', 'Sentinel turned on. Starting Sentinel.');
+            } else {
+                $this->refreshSentinelStatus();
+                $this->dispatch('sentinel-status-changed', outOfSync: false, expiresInMilliseconds: null);
+                $this->dispatch('success', 'Sentinel turned off. Stopping Sentinel.');
+            }
+            $this->dispatch('refreshServerShow');
+        } catch (\Throwable $e) {
+            handleError($e, $this);
+        }
+    }
+
     public function submit()
     {
         try {

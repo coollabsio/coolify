@@ -13,6 +13,7 @@
     export type SentinelState = { status: string; pushProblem: string | null };
     export type SentinelProps = {
         unavailableReason: string | null;
+        buildServerSentinelEnabled: boolean | null;
         isLocalhost: boolean;
         isDev: boolean;
         canUpdate: boolean;
@@ -28,7 +29,8 @@
     // livewire/server/sentinel/show.blade.php with livewire/server/sentinel.blade.php (Livewire\Server\Sentinel).
     // The actions answer JSON (Web\Server\ServerSentinelController); the status refreshes every 10 s and on the
     // SentinelRestarted / SentinelSynchronized team events.
-    import { untrack } from 'svelte';
+    import { router } from '@inertiajs/svelte';
+    import { tick, untrack } from 'svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import { listenTeamEvent, requestJson, showToasts, type ServerToast } from '@/components/server/api';
     import type { ServerLayoutData } from '@/components/server/types';
@@ -163,7 +165,7 @@
         apply(await requestJson<ActionAnswer>(sentinel.urls.instantSave, { method: 'POST', data: { ...form } }));
     }
 
-    async function command(name: 'restart' | 'regenerate-token' | 'restore-defaults', image: string | null = null): Promise<void> {
+    async function command(name: 'restart' | 'regenerate-token' | 'restore-defaults' | 'toggle-build-server', image: string | null = null): Promise<void> {
         if (!sentinel || running) {
             return;
         }
@@ -174,6 +176,13 @@
                 // @sentinel-defaults-restored.window: the development image override is cleared.
                 localStorage.removeItem(imageKey);
                 customImage = '';
+            }
+            if (answer && name === 'toggle-build-server') {
+                await new Promise<void>((resolve) => router.reload({
+                    only: ['sentinel', 'serverLayout'],
+                    onFinish: () => resolve(),
+                }));
+                await tick();
             }
             apply(answer);
         } finally {
@@ -258,6 +267,20 @@
                                 {/if}
                             </div>
                         {/snippet}
+
+                        {#if sentinel.buildServerSentinelEnabled !== null}
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <p class="text-sm text-neutral-500 dark:text-fg-dim">
+                                    Sentinel is optional on build servers. Turn it on to collect CPU, memory, network, and disk metrics during builds.
+                                </p>
+                                {#if sentinel.canManage}
+                                    <Button loading={running === 'toggle-build-server'} disabled={!!running || saving || formDirty}
+                                        onclick={() => command('toggle-build-server')}>
+                                        {sentinel.buildServerSentinelEnabled ? 'Turn off Sentinel' : 'Turn on Sentinel'}
+                                    </Button>
+                                {/if}
+                            </div>
+                        {/if}
 
                         {#if sentinel.unavailableReason}
                             <p class="text-sm text-neutral-500 dark:text-fg-dim">{sentinel.unavailableReason}</p>

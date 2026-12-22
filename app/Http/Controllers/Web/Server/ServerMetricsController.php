@@ -39,7 +39,7 @@ class ServerMetricsController extends Controller
             'title' => Str::limit($server->name, 10).' > Metrics | Coolify',
             ...ServerLayout::props($server, $request),
             'metricsEnabled' => $metricsEnabled,
-            'sentinelEnabled' => $server->isSentinelEnabled(),
+            'sentinelUnavailableReason' => $server->sentinelUnavailableReason(),
             'canUpdate' => Gate::allows('update', $server),
             'form' => $form ?? [
                 'sentinelMetricsRefreshRateSeconds' => $server->settings->sentinel_metrics_refresh_rate_seconds,

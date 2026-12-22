@@ -38,10 +38,10 @@
         networkTxSeries: MetricPoint[] | null;
     };
 
-    let { serverLayout, metricsEnabled, sentinelEnabled, canUpdate, form: serverForm, urls }: {
+    let { serverLayout, metricsEnabled, sentinelUnavailableReason, canUpdate, form: serverForm, urls }: {
         serverLayout: ServerLayoutData;
         metricsEnabled: boolean;
-        sentinelEnabled: boolean;
+        sentinelUnavailableReason: string | null;
         canUpdate: boolean;
         form: ServerMetricsForm;
         urls: { save: string; toggle: string; data: string; sentinel: string };
@@ -234,7 +234,7 @@
                     chartId="{chartId}-disk" series={series?.disk ?? null} legend={[]}
                     formatter={formatPercent} loadingText="Loading disk metrics…" noDataText="No disk metrics available" group="{chartId}-metrics" />
             </div>
-        {:else if sentinelEnabled}
+        {:else if !sentinelUnavailableReason}
             <SettingsSection id="server-metrics-overview-section" title="Metrics" helper="Inspect recent CPU and memory usage reported by Sentinel.">
                 <Empty size="sm" title="Metrics are disabled" description="Enable metrics to begin collecting CPU and memory history for this server." iconName="dashboard">
                     <Button authDisabled={!canUpdate} disabled={!canUpdate} isHighlighted loading={toggling} onclick={toggleMetrics}>
@@ -244,7 +244,7 @@
             </SettingsSection>
         {:else}
             <SettingsSection id="server-metrics-overview-section" title="Metrics" helper="Inspect recent CPU and memory usage reported by Sentinel.">
-                <Empty size="sm" title="Metrics unavailable" description="Sentinel metrics are unavailable on build and Swarm servers." iconName="dashboard">
+                <Empty size="sm" title="Metrics unavailable" description={sentinelUnavailableReason} iconName="dashboard">
                     <AppLink class="button" href={urls.sentinel}>
                         View Sentinel
                         <ExternalLink />

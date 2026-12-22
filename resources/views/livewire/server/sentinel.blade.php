@@ -37,6 +37,19 @@
                 </div>
             </x-slot:actions>
 
+            @if ($server->isBuildServer() && ! $server->isSwarm())
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <p class="text-sm text-neutral-500 dark:text-fg-dim">
+                        Sentinel is optional on build servers. Turn it on to collect CPU, memory, network, and disk metrics during builds.
+                    </p>
+                    @can('manageSentinel', $server)
+                        <x-forms.button wire:click="toggleBuildServerSentinel">
+                            {{ $server->settings->is_build_server_sentinel_enabled ? 'Turn off Sentinel' : 'Turn on Sentinel' }}
+                        </x-forms.button>
+                    @endcan
+                </div>
+            @endif
+
             @if ($sentinelUnavailableReason)
                 <p class="text-sm text-neutral-500 dark:text-fg-dim">{{ $sentinelUnavailableReason }}</p>
             @elseif ($sentinelStatus === 'out_of_sync')

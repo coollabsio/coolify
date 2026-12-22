@@ -526,12 +526,12 @@ class Show extends Component
     {
         $this->serverRole = $role->value;
         $disablesSentinel = ChangeServerRole::run($this->server, $role);
-        if ($role === ServerRole::BUILD) {
+        if ($role === ServerRole::BUILD && ! $this->server->settings->is_build_server_sentinel_enabled) {
             $this->isMetricsEnabled = false;
             $this->isSentinelDebugEnabled = false;
         }
         if ($disablesSentinel) {
-            $this->dispatch('info', 'Sentinel has been disabled as build servers cannot run Sentinel.');
+            $this->dispatch('info', 'Sentinel has been turned off. To keep metrics on this build server, turn on Sentinel on the Sentinel page.');
         }
         $this->submit();
         $this->dispatch('refreshServerShow');

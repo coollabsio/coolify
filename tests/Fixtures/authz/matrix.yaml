@@ -1803,6 +1803,16 @@ operations:
       owner: allow
       member: allow
       other_team: allow
+  # The Sentinel page gives the server to this action; the server is set to builds only first.
+  - operation: ui server.sentinel.toggle-build-server
+    effect: Sentinel is turned on for the build server
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      member_other_session: 403
+      other_team: 403
   # The database actions get their record from the database page; the page row covers other teams.
   - operation: ui database.stop
     effect: the database stops

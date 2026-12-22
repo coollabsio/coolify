@@ -285,13 +285,13 @@ class Navbar extends Component
         $sentinelTimeoutSeconds = $this->server->sentinel_waiting_since !== null
             ? $this->server->firstSentinelReportTimeoutSeconds()
             : $this->server->waitBeforeDoingSshCheck();
-        $expiresInMilliseconds = max(
-            0,
-            ($sentinelStatusStartedAt->copy()->addSeconds($sentinelTimeoutSeconds)->timestamp - now()->timestamp) * 1000
-        );
+        $sentinelEnabled = $this->server->isSentinelEnabled();
+        $expiresInMilliseconds = $sentinelEnabled
+            ? max(0, ($sentinelStatusStartedAt->copy()->addSeconds($sentinelTimeoutSeconds)->timestamp - now()->timestamp) * 1000)
+            : null;
         $this->dispatch(
             'sentinel-status-changed',
-            outOfSync: $this->server->isSentinelEnabled() && $sentinelStatus === 'out_of_sync',
+            outOfSync: $sentinelEnabled && $sentinelStatus === 'out_of_sync',
             expiresInMilliseconds: $expiresInMilliseconds,
         );
     }

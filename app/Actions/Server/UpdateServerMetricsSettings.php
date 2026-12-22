@@ -45,7 +45,7 @@ class UpdateServerMetricsSettings
     public const TOGGLE_MESSAGES = [
         'enabled' => 'Metrics enabled. Starting Sentinel.',
         'restarted' => 'Metrics disabled. Restarting Sentinel.',
-        'stopped' => 'Metrics disabled. Sentinel stopped, as build servers cannot run Sentinel.',
+        'stopped' => 'Metrics disabled. Sentinel stopped, as Sentinel is off on this build server.',
     ];
 
     /**
@@ -56,6 +56,11 @@ class UpdateServerMetricsSettings
      */
     public function toggle(Server $server): string
     {
+        $reason = $server->sentinelUnavailableReason();
+        if ($reason !== null && ! $server->settings->is_metrics_enabled) {
+            throw new \RuntimeException($reason);
+        }
+
         $server->settings->is_metrics_enabled = ! $server->settings->is_metrics_enabled;
         // Saved quietly: Sentinel is started below, so the settings hook must not start it a second time.
         $server->settings->saveQuietly();
@@ -68,7 +73,7 @@ class UpdateServerMetricsSettings
             return 'enabled';
         }
 
-        if ($server->isBuildServer()) {
+        if ($server->isBuildServer() && ! $server->isSentinelEnabled()) {
             $server->settings->is_sentinel_enabled = false;
             $server->settings->save();
 

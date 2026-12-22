@@ -21,6 +21,28 @@ class RunSentinelCommand
 
     public const RESTORE_DEFAULTS = 'restore-defaults';
 
+    public const TOGGLE_BUILD_SERVER = 'toggle-build-server';
+
+    /** ServerSetting starts or stops Sentinel when the opt-in changes. */
+    public static function toggleBuildServer(Server $server): bool
+    {
+        if (! $server->isBuildServer() || $server->isSwarm()) {
+            throw new \RuntimeException('This option is only available on build servers outside a Swarm.');
+        }
+
+        $settings = $server->settings;
+        $settings->is_build_server_sentinel_enabled = ! $settings->is_build_server_sentinel_enabled;
+        $settings->save();
+        auditLog('ui.server.sentinel.updated', [
+            'team_id' => $server->team_id,
+            'server_uuid' => $server->uuid,
+            'server_name' => $server->name,
+            'changed_fields' => ['is_build_server_sentinel_enabled'],
+        ]);
+
+        return $settings->is_build_server_sentinel_enabled;
+    }
+
     /**
      * @param  string|null  $customImage  a Sentinel image for a restart (development instances only)
      * @param  (\Closure(): mixed)|null  $beforeRestart  For RESTORE_DEFAULTS: runs after the defaults are saved, before the restart.

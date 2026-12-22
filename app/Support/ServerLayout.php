@@ -62,7 +62,7 @@ final class ServerLayout
     /**
      * The state that changes without a page load (Livewire Navbar: poll, ProxyStatusChangedUI, Sentinel events).
      *
-     * @return array{functional: bool, proxySet: bool, proxyStatus: string, proxyConfigurationPending: bool, proxyCertificatesNeedReset: bool, traefikOutdated: bool, showSentinelStatus: bool, sentinelEnabled: bool, sentinelStatus: string, sentinelExpiresInMilliseconds: int, traefikDashboardUrl: string|null, hostKeyPending: bool}
+     * @return array{functional: bool, proxySet: bool, proxyStatus: string, proxyConfigurationPending: bool, proxyCertificatesNeedReset: bool, traefikOutdated: bool, showSentinelStatus: bool, sentinelEnabled: bool, sentinelStatus: string, sentinelExpiresInMilliseconds: int|null, traefikDashboardUrl: string|null, hostKeyPending: bool}
      */
     public static function status(Server $server, Request $request): array
     {
@@ -74,6 +74,7 @@ final class ServerLayout
         $sentinelTimeoutSeconds = $server->sentinel_waiting_since !== null
             ? $server->firstSentinelReportTimeoutSeconds()
             : $server->waitBeforeDoingSshCheck();
+        $sentinelEnabled = $server->isSentinelEnabled();
         $serverIp = $server->id === 0 ? base_ip() : $server->ip;
         $dashboardAvailable = false;
         if ($proxyStatus === 'running') {
@@ -91,10 +92,10 @@ final class ServerLayout
             'proxyConfigurationPending' => $proxySet && $server->hasPendingProxyConfiguration(),
             'proxyCertificatesNeedReset' => $server->proxyRequestsP384Certificates() === false,
             'traefikOutdated' => $server->proxyType() === ProxyTypes::TRAEFIK->value && $server->hasCurrentTraefikOutdatedInfo(),
-            'showSentinelStatus' => $functional && $server->isSentinelEnabled() && ($user?->can('viewSentinel', $server) ?? false),
-            'sentinelEnabled' => $server->isSentinelEnabled(),
+            'showSentinelStatus' => $functional && $sentinelEnabled && ($user?->can('viewSentinel', $server) ?? false),
+            'sentinelEnabled' => $sentinelEnabled,
             'sentinelStatus' => $server->sentinelStatus(),
-            'sentinelExpiresInMilliseconds' => max(0, ($sentinelStatusStartedAt->copy()->addSeconds($sentinelTimeoutSeconds)->timestamp - now()->timestamp) * 1000),
+            'sentinelExpiresInMilliseconds' => $sentinelEnabled ? max(0, ($sentinelStatusStartedAt->copy()->addSeconds($sentinelTimeoutSeconds)->timestamp - now()->timestamp) * 1000) : null,
             'traefikDashboardUrl' => $dashboardAvailable ? 'http://'.formatHostForUrl((string) $serverIp).':8080' : null,
             'hostKeyPending' => filled($server->settings->ssh_host_key_pending),
         ];
@@ -172,7 +173,7 @@ final class ServerLayout
                     ['key' => 'logs', 'label' => 'Logs', 'href' => $link('server.proxy.logs'), 'icon' => 'file-content', 'visible' => $server->proxySet()],
                 ]],
             ['key' => 'sentinel', 'label' => 'Sentinel', 'route' => 'server.sentinel', 'icon' => 'shield-star', 'group' => 'Platform',
-                'visible' => ! $server->isSwarm() && $server->canHostResources() && ($user?->can('viewSentinel', $server) ?? false),
+                'visible' => ! $server->isSwarm() && ($server->canHostResources() || $server->isBuildServer()) && ($user?->can('viewSentinel', $server) ?? false),
                 'disabled' => ! $functional,
                 'tracks' => 'sentinel',
                 'children' => [

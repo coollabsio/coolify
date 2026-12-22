@@ -97,3 +97,27 @@ it('restarts Sentinel once when the Sentinel page changes debug logging', functi
 
     expect(queuedSentinelStarts())->toBe(1);
 });
+
+it('does not start Sentinel when it was turned off on the build server while the start waited', function () {
+    $this->server->settings->forceFill([
+        'server_role' => 'build',
+        'is_build_server' => true,
+        'is_build_server_sentinel_enabled' => true,
+    ])->saveQuietly();
+    Server::flushIdentityMap();
+    $waitingStart = Server::query()->findOrFail($this->server->id);
+    $waitingStart->settings;
+    Server::query()->findOrFail($this->server->id)->settings->forceFill(['is_build_server_sentinel_enabled' => false])->saveQuietly();
+
+    $scripts = [];
+    Process::fake(function ($process) use (&$scripts) {
+        $scripts[] = is_array(remoteProcessScript($process)) ? implode(' ', remoteProcessScript($process)) : remoteProcessScript($process);
+
+        return Process::result(output: '');
+    });
+
+    StartSentinel::run($waitingStart, restart: true, latestVersion: '1.0.2');
+
+    expect($scripts)->toBe([]);
+    Event::assertNotDispatched(SentinelRestarted::class);
+});

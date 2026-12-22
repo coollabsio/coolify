@@ -80,24 +80,18 @@
     // components/server/sidebar.blade.php: Sentinel becomes out of sync when no report arrives before the timeout.
     $effect(() => {
         const current = status;
-        sentinelOutOfSync = current.sentinelEnabled && current.sentinelStatus === 'out_of_sync';
-        if (sentinelOutOfSync) {
-            return;
-        }
-        const timer = setTimeout(() => (sentinelOutOfSync = true), current.sentinelExpiresInMilliseconds);
-        return () => clearTimeout(timer);
-    });
-
-    // @sentinel-status-changed.window of the sidebar: a page (Server/Sentinel.svelte) restarted Sentinel.
-    $effect(() => {
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const onSentinelStatusChanged = (event: Event) => {
-            const detail = (event as CustomEvent<{ outOfSync: boolean; expiresInMilliseconds: number }>).detail;
+        function update(outOfSync: boolean, expiresInMilliseconds: number | null) {
             clearTimeout(timer);
-            sentinelOutOfSync = detail.outOfSync;
-            if (!detail.outOfSync) {
-                timer = setTimeout(() => (sentinelOutOfSync = true), detail.expiresInMilliseconds);
+            sentinelOutOfSync = outOfSync;
+            if (!outOfSync && expiresInMilliseconds !== null) {
+                timer = setTimeout(() => (sentinelOutOfSync = true), expiresInMilliseconds);
             }
+        }
+        update(current.sentinelEnabled && current.sentinelStatus === 'out_of_sync', current.sentinelExpiresInMilliseconds);
+        const onSentinelStatusChanged = (event: Event) => {
+            const detail = (event as CustomEvent<{ outOfSync: boolean; expiresInMilliseconds: number | null }>).detail;
+            update(detail.outOfSync, detail.expiresInMilliseconds);
         };
         window.addEventListener('sentinel-status-changed', onSentinelStatusChanged);
         return () => {

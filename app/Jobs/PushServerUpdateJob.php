@@ -225,6 +225,11 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
             }
         }
 
+        // Build servers host no resources, so their containers have no status to sync (as in ServerCheckJob).
+        if ($this->server->isBuildServer()) {
+            return;
+        }
+
         if ($this->containers->isEmpty() && ! $this->isCompleteSnapshot()) {
             return;
         }

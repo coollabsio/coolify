@@ -45,6 +45,8 @@ class ServerSentinelController extends Controller
             // livewire/server/sentinel.blade.php renders only for a functional server: no settings (token) otherwise.
             'sentinel' => $functional ? [
                 'unavailableReason' => $server->sentinelUnavailableReason(),
+                'buildServerSentinelEnabled' => $server->isBuildServer() && ! $server->isSwarm()
+                    ? (bool) $server->settings->is_build_server_sentinel_enabled : null,
                 'isLocalhost' => $server->isLocalhost(),
                 'isDev' => isDev(),
                 'canUpdate' => Gate::allows('update', $server),
@@ -125,10 +127,20 @@ class ServerSentinelController extends Controller
     {
         $server = $this->server($server_uuid);
         $validated = $request->validate([
-            'command' => ['required', 'string', Rule::in([RunSentinelCommand::RESTART, RunSentinelCommand::REGENERATE_TOKEN, RunSentinelCommand::RESTORE_DEFAULTS])],
+            'command' => ['required', 'string', Rule::in([RunSentinelCommand::RESTART, RunSentinelCommand::REGENERATE_TOKEN, RunSentinelCommand::RESTORE_DEFAULTS, RunSentinelCommand::TOGGLE_BUILD_SERVER])],
             'customImage' => ['nullable', 'string', 'max:255'],
         ]);
         $command = $validated['command'];
+        if ($command === RunSentinelCommand::TOGGLE_BUILD_SERVER) {
+            $this->authorize('manageSentinel', $server);
+            abort_unless($server->isBuildServer() && ! $server->isSwarm(), 422);
+            $enabled = RunSentinelCommand::toggleBuildServer($server);
+
+            return $this->answer([['success', null, $enabled
+                ? 'Sentinel turned on. Starting Sentinel.'
+                : 'Sentinel turned off. Stopping Sentinel.']], $enabled);
+        }
+
         $restarting = false;
         try {
             $this->authorize('manageSentinel', $server);

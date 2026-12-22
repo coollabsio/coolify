@@ -3,6 +3,7 @@
 use App\Actions\Database\StopDatabase;
 use App\Livewire\Help;
 use App\Livewire\Project\Database\Heading as DatabaseHeading;
+use App\Livewire\Server\Sentinel as ServerSentinel;
 use App\Livewire\Upgrade;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
@@ -469,6 +470,15 @@ function authzMatrixRunUiAction(string $key, array $actor, array $world): string
         'help.send-feedback' => [
             fn () => Livewire::test(Help::class)->set('subject', 'Matrix subject')->set('description', 'Matrix feedback description')->call('submit'),
             fn (): bool => Http::recorded()->isNotEmpty(),
+        ],
+        'server.sentinel.toggle-build-server' => [
+            function () use ($world) {
+                $world['server']->settings->forceFill(['server_role' => 'build', 'is_build_server' => true])->saveQuietly();
+                // The component refuses in mount(); without this, Livewire renders the refusal as a 403 page.
+                test()->withoutExceptionHandling();
+                Livewire::test(ServerSentinel::class, ['server' => $world['server']->fresh()])->call('toggleBuildServerSentinel');
+            },
+            fn (): bool => (bool) $world['server']->settings()->value('is_build_server_sentinel_enabled'),
         ],
         'database.stop' => [
             fn () => Livewire::test(DatabaseHeading::class, ['database' => $world['database']])->call('stop'),
