@@ -57,6 +57,7 @@ export type ResourceLive = {
     isSwarm?: boolean;
     needsComposeFile?: boolean;
     containerPresent?: boolean;
+    containerName?: string;
     stoppedAfterRestartLimit?: boolean;
     isArchiveSource?: boolean;
     links?: ResourceLink[] | null | string[];

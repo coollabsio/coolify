@@ -165,6 +165,7 @@ class ProvisionHetznerServer
             }
 
             ValidateNewCloudServerJob::dispatch($server);
+            $this->finishBoarding($teamId);
 
             return $server;
         } catch (ValidationException $e) {

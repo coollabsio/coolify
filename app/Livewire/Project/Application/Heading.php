@@ -10,7 +10,6 @@ use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Services\ImageScan\ImageScanPolicyResolver;
 use App\Services\ImageScan\SecurityCard;
-use App\Services\ProjectConfig\ManagedResources;
 use App\Support\StopProgress;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -79,14 +78,9 @@ class Heading extends Component
             && auth()->user()?->can('update', $this->application);
     }
 
-    /**
-     * Nobody can load the Compose file of an application that coolify.json manages, so its deployment loads it.
-     */
     public function needsComposeFile(): bool
     {
-        return $this->application->build_pack === 'dockercompose'
-            && is_null($this->application->docker_compose_raw)
-            && ! ManagedResources::isManaged($this->application);
+        return $this->application->needsComposeFile();
     }
 
     public function loadComposeFile(bool $isInit = false)

@@ -49,14 +49,14 @@ class DecideWhatToDoWithUser
             return $next($request);
         }
         if (! auth()->user()->hasVerifiedEmail()) {
-            if ($request->path() === 'verify' || in_array($request->path(), allowedPathsForInvalidAccounts()) || $request->routeIs('verify.verify')) {
+            if ($request->path() === 'verify' || $request->is(...allowedPathsForInvalidAccounts()) || $request->routeIs('verify.verify')) {
                 return $next($request);
             }
 
             return redirect()->route('verify.email');
         }
         if (! isSubscriptionActive() && ! isSubscriptionOnGracePeriod()) {
-            if (! in_array($request->path(), allowedPathsForUnsubscribedAccounts())) {
+            if (! $request->is(...allowedPathsForUnsubscribedAccounts())) {
                 if (Str::startsWith($request->path(), 'invitations')) {
                     return $next($request);
                 }
@@ -86,6 +86,6 @@ class DecideWhatToDoWithUser
      */
     private function allowedDuringBoarding(Request $request): bool
     {
-        return in_array($request->path(), allowedPathsForBoardingAccounts()) || Str::startsWith($request->path(), 'onboarding/');
+        return $request->is(...allowedPathsForBoardingAccounts()) || Str::startsWith($request->path(), 'onboarding/');
     }
 }

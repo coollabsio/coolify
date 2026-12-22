@@ -78,8 +78,6 @@ class ByDigitalOcean extends Component
     #[Locked]
     public Collection $saved_cloud_init_scripts;
 
-    public bool $from_onboarding = false;
-
     public function mount(?string $selectedTokenUuid = null)
     {
         try {
@@ -401,13 +399,6 @@ class ByDigitalOcean extends Component
             }
 
             $server = ProvisionDigitalOceanServer::run($input, $this->selected_token_id, $this->getDigitalOceanToken(), currentTeam()->id, $this->scan_images === 'on');
-
-            if ($this->from_onboarding) {
-                currentTeam()->update([
-                    'show_boarding' => false,
-                ]);
-                refreshSession();
-            }
 
             return redirectRoute($this, 'server.show', [$server->uuid]);
         } catch (\Throwable $e) {

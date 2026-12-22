@@ -6,6 +6,7 @@ use App\Actions\Source\CreateGiteaApp;
 use App\Actions\Source\CreateGithubApp;
 use App\Actions\Source\CreateGitlabApp;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Web\Source\Concerns\FlashesSessionMessages;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
 use App\Models\GitlabApp;
@@ -28,6 +29,8 @@ use Throwable;
  */
 class SourceController extends Controller
 {
+    use FlashesSessionMessages;
+
     /** @var array<string, array{model: class-string<Model>, action: class-string, route: string, parameter: string}> */
     private const PROVIDERS = [
         'github' => ['model' => GithubApp::class, 'action' => CreateGithubApp::class, 'route' => 'source.github.show', 'parameter' => 'github_app_uuid'],
@@ -39,6 +42,7 @@ class SourceController extends Controller
     {
         $sources = currentTeam()->sources();
         $canCreate = Gate::allows('createAnyResource');
+        $this->flashSessionMessages();
 
         return Inertia::render('Source/Index', [
             'title' => 'Sources | Coolify',

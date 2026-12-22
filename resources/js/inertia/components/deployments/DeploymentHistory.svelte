@@ -193,6 +193,8 @@
                 }
             },
             interval: 5000,
+            // The duration of a running deployment comes from the server, so it needs the 5 s poll also with Reverb.
+            keepPolling: () => current.rows.some((deployment) => deployment.status === 'in_progress'),
             listen: (refresh) => [
                 listenTeamEvent(teamId, 'DeploymentQueueChanged', refresh),
                 listenTeamEvent(teamId, 'ServiceChecked', () => void load('poll')),

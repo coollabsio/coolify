@@ -10,11 +10,15 @@ export const GESTURE_WINDOW_MS = 2_000;
 const WARN_COOLDOWN_MS = 10_000;
 const WARN_CONTENT_MAX_LENGTH = 2_000;
 
-export function createLivewireRequestFailureHandler({ now = Date.now } = {}) {
+/**
+ * The handler of a failed request of Livewire or Inertia (`label` names it in the console). `noResponse` marks a
+ * request that got no HTTP response at all (a network error), which counts like an infrastructure status.
+ */
+export function createLivewireRequestFailureHandler({ now = Date.now, label = 'Livewire' } = {}) {
     let lastWarnAt = Number.NEGATIVE_INFINITY;
     let lastToastGestureAt = Number.NEGATIVE_INFINITY;
 
-    return ({ status, content, preventDefault, gestureAt = Number.NEGATIVE_INFINITY }) => {
+    return ({ status, content, preventDefault, gestureAt = Number.NEGATIVE_INFINITY, noResponse = false }) => {
         // While Coolify restarts for an upgrade, any request can fail (proxy errors, then the new
         // version answering the old page). The upgrade modal shows the progress, so show no error page.
         if (window.coolifyUpgradeInProgress) {
@@ -22,7 +26,7 @@ export function createLivewireRequestFailureHandler({ now = Date.now } = {}) {
             return;
         }
 
-        if (!INFRASTRUCTURE_FAILURE_STATUSES.has(status)) {
+        if (!noResponse && !INFRASTRUCTURE_FAILURE_STATUSES.has(status)) {
             return;
         }
 
@@ -31,7 +35,7 @@ export function createLivewireRequestFailureHandler({ now = Date.now } = {}) {
         const currentTime = now();
         if (currentTime - lastWarnAt >= WARN_COOLDOWN_MS) {
             lastWarnAt = currentTime;
-            console.warn('Livewire request failed', {
+            console.warn(`${label} request failed`, {
                 status,
                 content: typeof content === 'string' ? content.slice(0, WARN_CONTENT_MAX_LENGTH) : content,
             });
@@ -50,7 +54,12 @@ export function createLivewireRequestFailureHandler({ now = Date.now } = {}) {
     };
 }
 
-export function registerLivewireRequestFailureHandler(Livewire, documentObject = document, { now = Date.now } = {}) {
+/**
+ * Returns the time of the trusted user gesture that a request sent now belongs to, or -Infinity for a
+ * background request. Classify at send time: infrastructure failures (522/524) can arrive long after the
+ * gesture, so the failure timestamp is meaningless.
+ */
+function trackUserGestures(documentObject, now) {
     let lastGestureAt = Number.NEGATIVE_INFINITY;
 
     const markUserGesture = (event) => {
@@ -63,13 +72,49 @@ export function registerLivewireRequestFailureHandler(Livewire, documentObject =
         documentObject.addEventListener(eventName, markUserGesture, true);
     });
 
+    return () => (now() - lastGestureAt <= GESTURE_WINDOW_MS ? lastGestureAt : Number.NEGATIVE_INFINITY);
+}
+
+export function registerLivewireRequestFailureHandler(Livewire, documentObject = document, { now = Date.now } = {}) {
+    const gestureOfRequest = trackUserGestures(documentObject, now);
     const handleFailure = createLivewireRequestFailureHandler({ now });
 
     Livewire.hook('request', ({ fail }) => {
-        // Classify at send time: infrastructure failures (522/524) can arrive
-        // long after the gesture, so the failure timestamp is meaningless.
-        const gestureAt = now() - lastGestureAt <= GESTURE_WINDOW_MS ? lastGestureAt : Number.NEGATIVE_INFINITY;
+        const gestureAt = gestureOfRequest();
 
         fail((failure) => handleFailure({ ...failure, gestureAt }));
+    });
+}
+
+/**
+ * The same for the visits of the Inertia router (Svelte pages). `httpException` (a response that is no Inertia
+ * page; by default Inertia shows it in a dialog) and `networkError` (no response) are the events of
+ * @inertiajs/core 3. They do not name their visit, so a failure counts for the newest gesture of the visits in
+ * flight (`start` to `finish`). A prefetch is never a user request.
+ */
+export function registerInertiaRequestFailureHandler(router, documentObject = document, { now = Date.now } = {}) {
+    const gestureOfRequest = trackUserGestures(documentObject, now);
+    const handleFailure = createLivewireRequestFailureHandler({ now, label: 'Inertia' });
+    const visitsInFlight = new Map();
+    const gestureAt = () => Math.max(Number.NEGATIVE_INFINITY, ...visitsInFlight.values());
+
+    router.on('start', (event) => {
+        visitsInFlight.set(event.detail.visit, event.detail.visit.prefetch ? Number.NEGATIVE_INFINITY : gestureOfRequest());
+    });
+    router.on('finish', (event) => {
+        visitsInFlight.delete(event.detail.visit);
+    });
+    router.on('httpException', (event) => {
+        const { status, data } = event.detail.response;
+        handleFailure({ status, content: data, preventDefault: () => event.preventDefault(), gestureAt: gestureAt() });
+    });
+    router.on('networkError', (event) => {
+        handleFailure({
+            status: 0,
+            content: String(event.detail.error),
+            preventDefault: () => event.preventDefault(),
+            gestureAt: gestureAt(),
+            noResponse: true,
+        });
     });
 }

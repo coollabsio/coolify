@@ -145,7 +145,7 @@
                 {#if sectionProps.parserVersion !== null}
                     <StatusBadge label={`Parser ${sectionProps.parserVersion}`} type="neutral" />
                 {/if}
-                {#if sectionProps.compose}
+                {#if sectionProps.compose && sectionProps.canUpdate}
                     <ComposeEditor compose={sectionProps.compose} urls={sectionProps.urls} onsave={(raw) => save(raw)} />
                 {/if}
                 <ModalInput title="Resource details" buttonTitle="Details">

@@ -70,6 +70,28 @@ test('svelte advanced settings save the trusted proxies and the terminal api fro
         ->and($settings->is_terminal_api_enabled)->toBeTrue();
 });
 
+test('svelte advanced settings have no navigation setting and a save keeps its stored value', function (string $url, bool $stored) {
+    actingAsSvelteInstanceAdmin();
+    $this->settings->update(['is_wire_navigate_enabled' => $stored, 'do_not_track' => false]);
+    Once::flush();
+    $form = svelteAdvancedForm();
+    expect($form)->not->toHaveKey('is_wire_navigate_enabled');
+
+    // A page that was loaded before the upgrade can still send the field.
+    $this->withHeaders(svelteAdvancedHeaders())
+        ->post($url, [...$form, 'do_not_track' => true, 'is_wire_navigate_enabled' => ! $stored])
+        ->assertOk()
+        ->assertJsonPath('flash.toast.type', 'success');
+    $this->withHeaders(svelteAdvancedHeaders())
+        ->post($url, [...$form, 'do_not_track' => true])
+        ->assertOk()
+        ->assertJsonPath('flash.toast.type', 'success');
+
+    $settings = $this->settings->fresh();
+    expect($settings->is_wire_navigate_enabled)->toBe($stored)
+        ->and($settings->do_not_track)->toBeTrue();
+})->with(['/settings/advanced', '/settings/advanced/instant-save'])->with([true, false]);
+
 test('svelte advanced settings refuse invalid trusted proxies', function (string $url) {
     actingAsSvelteInstanceAdmin();
     $this->settings->update(['trusted_proxies' => 'coolify-proxy']);

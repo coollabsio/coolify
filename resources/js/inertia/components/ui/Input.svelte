@@ -57,6 +57,7 @@
 <script lang="ts">
     // components/forms/input.blade.php (App\View\Components\Forms\Input).
     import { nextStepValue } from '../../../number-stepper.js';
+    import { onSuccessToast } from '@/lib/toast';
     import CopyButton from './CopyButton.svelte';
     import FieldError from './FieldError.svelte';
     import Helper from './Helper.svelte';
@@ -115,6 +116,8 @@
         dirty && dirtyClass,
     ]);
     let revealed = $state(false);
+    // @success.window="type = 'password'": a saved secret is masked again.
+    $effect(() => onSuccessToast(() => (revealed = false)));
     // Blade writes minlength="" and maxlength="" also without a limit.
     const lengthAttributes = $derived<Record<string, string>>({ minlength: String(minlength ?? ''), maxlength: String(maxlength ?? '') });
 

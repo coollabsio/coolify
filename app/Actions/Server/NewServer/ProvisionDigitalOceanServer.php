@@ -127,6 +127,7 @@ class ProvisionDigitalOceanServer
             }
 
             ValidateNewCloudServerJob::dispatch($server);
+            $this->finishBoarding($teamId);
 
             return $server;
         } catch (\Throwable $e) {

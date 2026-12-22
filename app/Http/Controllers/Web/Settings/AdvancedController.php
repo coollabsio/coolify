@@ -204,6 +204,17 @@ class AdvancedController extends Controller
     }
 
     /**
+     * The boolean fields of the Svelte form. It has no Navigation setting (`is_wire_navigate_enabled` is about the
+     * Livewire UI), so a save keeps the stored value.
+     *
+     * @return array<int, string>
+     */
+    private static function booleanFields(): array
+    {
+        return array_values(array_diff(UpdateAdvancedSettings::BOOLEAN_FIELDS, ['is_wire_navigate_enabled']));
+    }
+
+    /**
      * The form fields of the request with the types of the Livewire properties, or the error text when a field has
      * the wrong type.
      *
@@ -212,7 +223,7 @@ class AdvancedController extends Controller
     private function submittedForm(Request $request): array|string
     {
         $rules = [
-            ...array_fill_keys(UpdateAdvancedSettings::BOOLEAN_FIELDS, ['required', 'boolean']),
+            ...array_fill_keys(self::booleanFields(), ['required', 'boolean']),
             'is_terminal_api_enabled' => ['required', 'boolean'],
             ...array_fill_keys(self::STRING_FIELDS, ['nullable', 'string']),
             ...array_fill_keys(self::INTEGER_FIELDS, ['nullable']),
@@ -226,7 +237,7 @@ class AdvancedController extends Controller
         }
 
         $form = $validator->validated();
-        foreach ([...UpdateAdvancedSettings::BOOLEAN_FIELDS, 'is_terminal_api_enabled'] as $field) {
+        foreach ([...self::booleanFields(), 'is_terminal_api_enabled'] as $field) {
             $form[$field] = filter_var($form[$field], FILTER_VALIDATE_BOOLEAN);
         }
         foreach (self::STRING_FIELDS as $field) {
@@ -260,7 +271,6 @@ class AdvancedController extends Controller
             'is_sponsorship_popup_enabled' => (bool) $settings->is_sponsorship_popup_enabled,
             'disable_two_step_confirmation' => (bool) $settings->disable_two_step_confirmation,
             'is_passkey_enabled' => (bool) ($settings->is_passkey_enabled ?? true),
-            'is_wire_navigate_enabled' => (bool) ($settings->is_wire_navigate_enabled ?? true),
             'is_mcp_server_enabled' => (bool) ($settings->is_mcp_server_enabled ?? false),
             'is_terminal_api_enabled' => (bool) ($settings->is_terminal_api_enabled ?? false),
             'webhook_allowed_internal_hosts' => collect($settings->webhook_allowed_internal_hosts ?? [])->implode(','),

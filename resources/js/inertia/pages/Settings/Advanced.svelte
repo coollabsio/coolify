@@ -11,7 +11,6 @@
         is_sponsorship_popup_enabled: boolean;
         disable_two_step_confirmation: boolean;
         is_passkey_enabled: boolean;
-        is_wire_navigate_enabled: boolean;
         is_mcp_server_enabled: boolean;
         is_terminal_api_enabled: boolean;
         webhook_allowed_internal_hosts: string | null;
@@ -133,7 +132,6 @@
     const twoStepOptions = booleanOptions([[false, 'Require two-step confirmation'], [true, 'Skip two-step confirmation']]);
     const enabledOptions = booleanOptions([[true, 'Enabled'], [false, 'Disabled']]);
     const localhostOptions = booleanOptions([[true, 'Allowed'], [false, 'Blocked']]);
-    const navigationOptions = booleanOptions([[true, 'SPA navigation'], [false, 'Full page navigation']]);
     const telemetryOptions = booleanOptions([[false, 'Enabled'], [true, 'Disabled']]);
 </script>
 
@@ -247,7 +245,6 @@
 
         <SettingsSection id="interface-section" title="Interface and telemetry">
             <div class="grid gap-4 lg:grid-cols-2">
-                {@render booleanListbox('is_wire_navigate_enabled', 'Navigation', 'Prefetch pages and navigate without full reloads.', navigationOptions)}
                 {@render booleanListbox('do_not_track', 'Anonymous telemetry', 'Control installation counting and error reports.', telemetryOptions)}
                 <div class="flex flex-col gap-2">
                     {@render booleanListbox('is_sponsorship_popup_enabled', 'Sponsorship reminders', 'Show the monthly project sponsorship reminder.', enabledOptions)}

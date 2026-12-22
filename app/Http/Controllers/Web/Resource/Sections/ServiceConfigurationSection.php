@@ -69,8 +69,8 @@ class ServiceConfigurationSection extends Controller implements ResourceSection,
                 'connectToDockerNetwork' => (bool) $resource->connect_to_docker_network,
             ],
             'fields' => $fields,
-            // EditCompose: only users who may update (also when coolify.json manages the service) see the Compose
-            // file, with the locked values redacted.
+            // EditCompose: only users who may update (also when coolify.json manages the service) get the Compose
+            // file, with the locked values redacted. The page shows the dialog only with `update`, as StackForm does.
             'compose' => ManagedResources::canUpdateIgnoringFile($request->user(), $resource) ? [
                 'raw' => $resource->docker_compose_raw,
                 'generated' => redactLockedValuesInGeneratedCompose($resource->docker_compose, $resource),

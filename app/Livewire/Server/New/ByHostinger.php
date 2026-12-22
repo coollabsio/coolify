@@ -72,8 +72,6 @@ class ByHostinger extends Component
 
     public ?string $provider_data_error = null;
 
-    public bool $from_onboarding = false;
-
     public function mount(?string $selectedTokenUuid = null): mixed
     {
         try {
@@ -291,11 +289,6 @@ class ByHostinger extends Component
                 }
 
                 return null;
-            }
-
-            if ($this->from_onboarding) {
-                currentTeam()->update(['show_boarding' => false]);
-                refreshSession();
             }
 
             return redirectRoute($this, 'server.show', [$server->uuid]);

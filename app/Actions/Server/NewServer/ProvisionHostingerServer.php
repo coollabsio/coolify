@@ -217,6 +217,7 @@ class ProvisionHostingerServer
             }
 
             ValidateNewCloudServerJob::dispatch($server);
+            $this->finishBoarding($teamId);
 
             return $server;
         } catch (\Throwable $e) {

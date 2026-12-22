@@ -72,6 +72,12 @@ function getStripeCustomerPortalSession(Team $team)
         'return_url' => $return_url,
     ]);
 }
+/**
+ * The paths that a team without an active plan reaches. DecideWhatToDoWithUser matches each entry with
+ * `$request->is()`, so `*` stands for any characters, also `/`.
+ *
+ * @return array<int, string>
+ */
 function allowedPathsForUnsubscribedAccounts()
 {
     return [
@@ -91,8 +97,11 @@ function allowedPathsForUnsubscribedAccounts()
         'livewire/update',
         ...allowedPathsForPageShell(),
         'admin',
-        // Account basics stay available without a paid plan.
+        // Account basics stay available without a paid plan. profile/* are the endpoints of the Svelte profile and
+        // appearance pages (routes/web.php), like livewire/update for the Livewire versions. Each works on the
+        // signed-in user only.
         'profile',
+        'profile/*',
         'profile/appearance',
         'profile/passkeys/confirm',
         'user/confirm-password',
@@ -103,12 +112,30 @@ function allowedPathsForUnsubscribedAccounts()
         ...allowedPathsForTwoFactorSetup(),
     ];
 }
+/**
+ * The paths that a team in onboarding reaches, matched like allowedPathsForUnsubscribedAccounts().
+ *
+ * @return array<int, string>
+ */
 function allowedPathsForBoardingAccounts()
 {
     return [
         ...allowedPathsForUnsubscribedAccounts(),
         'onboarding',
         'livewire/update',
+        // A cloud provider card of the onboarding opens the "New server" form of the chosen token: the token step,
+        // the form, and the endpoints of the Svelte form. The server creation ends the onboarding
+        // (PreparesNewServer::finishBoarding()). Each route keeps its `can:create` middleware and policy checks.
+        'servers/new/hetzner',
+        'servers/new/hetzner/*',
+        'servers/new/vultr',
+        'servers/new/vultr/*',
+        'servers/new/digital-ocean',
+        'servers/new/digital-ocean/*',
+        'servers/new/hostinger',
+        'servers/new/hostinger/*',
+        'servers/new/private-keys',
+        'servers/new/private-keys/*',
     ];
 }
 function allowedPathsForInvalidAccounts()
@@ -139,6 +166,7 @@ function allowedPathsForPageShell(): array
         'shell/whats-new/read',
         'shell/whats-new/read-all',
         'shell/whats-new/fetch',
+        'shell/whats-new/announcement/dismiss',
         'shell/feedback',
         'shell/search',
         'shell/search/servers',

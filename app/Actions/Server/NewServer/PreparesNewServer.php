@@ -2,9 +2,11 @@
 
 namespace App\Actions\Server\NewServer;
 
+use App\Actions\Boarding\FinishBoarding;
 use App\Enums\ProxyTypes;
 use App\Models\CloudInitScript;
 use App\Models\Server;
+use App\Models\Team;
 use Illuminate\Http\Client\RequestException;
 
 /**
@@ -21,6 +23,18 @@ trait PreparesNewServer
         $server->proxy->set('type', ProxyTypes::TRAEFIK->value);
         $server->save();
         $this->applyImageScanning($server, $scanImages);
+    }
+
+    /**
+     * A cloud server that a team creates during its onboarding ends the onboarding, so the server page opens.
+     * Call it after the server is saved.
+     */
+    protected function finishBoarding(int $teamId): void
+    {
+        $team = Team::find($teamId);
+        if ($team?->show_boarding) {
+            FinishBoarding::run($team);
+        }
     }
 
     /**

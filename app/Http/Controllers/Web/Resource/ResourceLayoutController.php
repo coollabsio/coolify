@@ -184,7 +184,7 @@ class ResourceLayoutController extends Controller
         $application = $resolved->resource;
         $this->authorize('deploy', $application);
 
-        if ($application->build_pack === 'dockercompose' && is_null($application->docker_compose_raw)) {
+        if ($application->needsComposeFile()) {
             return ['toasts' => [['error', 'Failed to deploy', 'Please load a Compose file first.']]];
         }
         if ($application->destination->server->isSwarm() && str($application->docker_registry_image_name)->isEmpty()) {
@@ -267,7 +267,7 @@ class ResourceLayoutController extends Controller
     {
         $this->authorize('update', $application);
 
-        if ($onPageOpen && ! ($application->build_pack === 'dockercompose' && is_null($application->docker_compose_raw))) {
+        if ($onPageOpen && ! $application->needsComposeFile()) {
             return [];
         }
 

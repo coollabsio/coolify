@@ -76,8 +76,6 @@ class ByVultr extends Component
     #[Locked]
     public Collection $saved_cloud_init_scripts;
 
-    public bool $from_onboarding = false;
-
     public function mount(?string $selectedTokenUuid = null): void
     {
         $this->authorize('viewAny', CloudProviderToken::class);
@@ -372,13 +370,6 @@ class ByVultr extends Component
             }
 
             $server = ProvisionVultrServer::run($input, $this->selected_token_id, $this->getVultrToken(), currentTeam()->id, $this->scan_images === 'on');
-
-            if ($this->from_onboarding) {
-                currentTeam()->update([
-                    'show_boarding' => false,
-                ]);
-                refreshSession();
-            }
 
             return redirectRoute($this, 'server.show', [$server->uuid]);
         } catch (\Throwable $e) {

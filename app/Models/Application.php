@@ -17,6 +17,7 @@ use App\Services\DeploymentConfiguration\ApplicationConfigurationSnapshot;
 use App\Services\DeploymentConfiguration\ConfigurationDiff;
 use App\Services\DeploymentConfiguration\ConfigurationDiffer;
 use App\Services\ImageScan\ResourceScans;
+use App\Services\ProjectConfig\ManagedResources;
 use App\Support\DomainPortOverrides;
 use App\Support\DomainUrlParts;
 use App\Support\StaticSiteArchive;
@@ -1003,6 +1004,17 @@ class Application extends BaseModel
     public function statusContainerName(): string
     {
         return $this->runsReplicas() ? "Replicas ({$this->replicas})" : 'Container';
+    }
+
+    /**
+     * A Docker Compose application cannot deploy before its Compose file is loaded. Nobody can load the Compose
+     * file of an application that coolify.json manages, so its deployment loads it.
+     */
+    public function needsComposeFile(): bool
+    {
+        return $this->build_pack === 'dockercompose'
+            && is_null($this->docker_compose_raw)
+            && ! ManagedResources::isManaged($this);
     }
 
     public function loadBalancer(): ApplicationLoadBalancer

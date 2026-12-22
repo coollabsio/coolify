@@ -3,9 +3,7 @@
         Dashboard | Coolify
     </x-slot>
 
-    @if (session('error'))
-        <span x-data x-init="$wire.dispatch('error', @js(session('error')))" />
-    @endif
+    <x-session-toasts />
 
     @php
         $dashboardItemLimit = \App\Livewire\Dashboard::ITEM_LIMIT;

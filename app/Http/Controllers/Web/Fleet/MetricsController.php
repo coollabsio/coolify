@@ -9,7 +9,7 @@ use App\Support\Metrics\PressureLevel;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -37,23 +37,34 @@ class MetricsController extends Controller
     }
 
     /**
-     * The state for the filters of the query (range, server, cmetric). With `poll`, the live refresh: at most once
-     * a minute for each session (Livewire pollData()), else 429 and the page keeps its data.
+     * The state for the filters of the query (range, server, cmetric). With `poll`, the live refresh: every refresh
+     * fetches the full range from each server over SSH, so the servers are read at most once a minute (Livewire
+     * pollData()) for each session, team, and set of filters. A poll inside that minute, for example of a second
+     * tab, gets the answer of the last poll.
      */
     public function data(Request $request): JsonResponse
     {
-        $request->validate([
+        $filters = $request->validate([
             'range' => ['nullable', 'string', 'max:10'],
             'server' => ['nullable', 'string', 'max:255'],
             'cmetric' => ['nullable', 'string', 'max:20'],
             'poll' => ['nullable', 'boolean'],
         ]);
-        // One second of slack, so a poll that fires slightly early is not dropped.
-        if ($request->boolean('poll') && RateLimiter::attempt('metrics-poll:'.$request->session()->getId(), 1, fn () => true, 59) === false) {
-            return response()->json(['message' => 'Too many requests.'], 429);
+        if (! $request->boolean('poll')) {
+            return response()->json(self::state($request));
         }
 
-        return response()->json(self::state($request));
+        $key = 'metrics-poll:'.hash('sha256', json_encode([
+            $request->session()->getId(),
+            currentTeam()?->id,
+            $filters['range'] ?? null,
+            $filters['server'] ?? null,
+            $filters['cmetric'] ?? null,
+        ]));
+
+        // The minute starts before the slow read, else the next poll of the page still gets this answer. One second
+        // of slack, so a poll that fires slightly early reads the servers again.
+        return response()->json(Cache::remember($key, now()->addSeconds(59), fn (): array => self::state($request)));
     }
 
     /**

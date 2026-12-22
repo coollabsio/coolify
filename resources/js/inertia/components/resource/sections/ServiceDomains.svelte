@@ -227,11 +227,16 @@
     });
 
     // Livewire DnsRecordConfigurationFinished listener (echo-private:team.{id}): the browser passes the payload on.
+    // Members without update access also receive the event and ignore it, as dnsRecordConfigurationFinished() does.
     const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
     const echo = getEcho();
     if (teamId !== undefined && echo) {
         const channel = echo.private(`team.${teamId}`);
-        const listener = (event: unknown): void => void client.dnsRecordConfigurationFinished(event);
+        const listener = (event: unknown): void => {
+            if (canUpdate) {
+                void client.dnsRecordConfigurationFinished(event);
+            }
+        };
         channel.listen('DnsRecordConfigurationFinished', listener);
         onDestroy(() => channel.stopListening('DnsRecordConfigurationFinished', listener));
     }

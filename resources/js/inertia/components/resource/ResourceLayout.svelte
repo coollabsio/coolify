@@ -91,7 +91,8 @@
     const exited = $derived(status.startsWith('exited'));
     const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
     const statusTitle = $derived(type === 'database' ? 'Database status' : type === 'service' ? 'Service status' : 'Application status');
-    const containerName = $derived(type === 'service' ? 'Containers' : 'Container');
+    const containerName = $derived(type === 'service' ? 'Containers' : live.containerName ?? 'Container');
+    const onGeneralPage = $derived(layout.menu.some((group) => group.items.some((item) => item.active && item.key === 'project.application.configuration')));
     const restartReasons = $derived(restartPlan.reasons.slice(0, 3).join(', ') + (restartPlan.reasons.length > 3 ? ` and ${restartPlan.reasons.length - 3} more` : ''));
     const dockerCleanup = $derived([{ id: 'docker_cleanup', label: layout.texts.dockerCleanup, checked: true }]);
 
@@ -191,6 +192,12 @@
                 }
             }),
             listenTeamEvent(id, 'ApplicationConfigurationChanged', () => refreshLive()),
+            // The "deployment in progress" dot of the sidebar (Livewire DeploymentDot polls every 5 s).
+            listenTeamEvent(id, 'DeploymentQueueChanged', () => {
+                if (untrack(() => layout.type) === 'application') {
+                    refreshLive();
+                }
+            }),
             listenTeamEvent(id, 'ApplicationStopFailed', (payload) => {
                 // Application\Heading::stopFailed().
                 if (untrack(() => layout.type) === 'application' && payload.applicationUuid === untrack(() => layout.uuid) && typeof payload.message === 'string') {
@@ -234,7 +241,6 @@
     // Heading::$loadComposeOnOpen (x-init loadComposeFile(true)): the General page of a Compose application without a
     // Compose file loads it once when it opens, if the user can update the application.
     onMount(() => {
-        const onGeneralPage = layout.menu.some((group) => group.items.some((item) => item.active && item.key === 'project.application.configuration'));
         if (layout.type === 'application' && onGeneralPage && layout.live.needsComposeFile && layout.canUpdate) {
             loadCompose(true);
         }
@@ -518,7 +524,7 @@
         {/if}
 
         <div>
-            {#if type === 'application' && live.buildPack === 'nixpacks'}
+            {#if type === 'application' && live.buildPack === 'nixpacks' && !onGeneralPage}
                 <Callout type="warning" title="Nixpacks is deprecated" class="mb-4">
                     {layout.texts.nixpacksDeprecated}
                     <AppLink class="underline" href={layout.urls.configuration}>Switch to Railpack in General settings.</AppLink>

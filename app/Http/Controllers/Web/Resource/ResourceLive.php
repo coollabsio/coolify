@@ -55,8 +55,10 @@ final class ResourceLive
         return [
             'buildPack' => $application->build_pack,
             'isSwarm' => (bool) $server?->isSwarm(),
-            'needsComposeFile' => $application->build_pack === 'dockercompose' && is_null($application->docker_compose_raw),
+            'needsComposeFile' => $application->needsComposeFile(),
             'containerPresent' => $application->container_present !== false,
+            // StatusSummary: "Replicas (N)" when the application runs replicas.
+            'containerName' => $application->statusContainerName(),
             'stoppedAfterRestartLimit' => $application->stoppedAfterRestartLimit(),
             // Heading: an archive site builds only from a new upload, so "without cache" is disabled.
             'isArchiveSource' => (bool) $application->is_archive_source,

@@ -60,10 +60,6 @@
         }
         try {
             const response = await fetch(`${urls.data}?${query}`, { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' });
-            // A poll inside the minute of the last one is refused; the page keeps its data.
-            if (poll && response.status === 429) {
-                return;
-            }
             if (!response.ok) {
                 throw new Error(String(response.status));
             }
@@ -75,7 +71,7 @@
         }
     }
 
-    // wire:poll.60s="pollData" while live is on; the server refuses a faster poll.
+    // wire:poll.60s="pollData" while live is on; the server reads the servers at most once a minute.
     let timer: ReturnType<typeof setInterval> | null = null;
     function setLive(on: boolean): void {
         live = on;

@@ -1,3 +1,5 @@
+import { INFRASTRUCTURE_FAILURE_STATUSES } from '../../../../livewire-request-failure.js';
+
 /**
  * The state of the upgrade dialog: the Svelte version of Alpine.data('upgradeModal') in livewire/upgrade.blade.php,
  * with the same steps, intervals, timeouts, and messages. It polls Web\UpgradeController::status() instead of
@@ -97,7 +99,16 @@ export class UpgradeFlow {
                 'X-Requested-With': 'XMLHttpRequest',
                 'X-CSRF-TOKEN': document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '',
             },
-        }).catch(() => {});
+        })
+            .then(async (response) => {
+                // A proxy error (or no answer at all, below) can be the restart of Coolify during the upgrade.
+                if (response.ok || INFRASTRUCTURE_FAILURE_STATUSES.has(response.status)) {
+                    return;
+                }
+                const body = (await response.json().catch(() => null)) as { message?: string } | null;
+                this.showError(body?.message || `The upgrade could not be started (HTTP ${response.status}).`);
+            })
+            .catch(() => {});
         this.upgrade();
         // Prevent accidental navigation during upgrade
         this.beforeUnloadHandler = (event: BeforeUnloadEvent) => {

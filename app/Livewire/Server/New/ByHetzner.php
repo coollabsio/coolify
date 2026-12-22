@@ -94,8 +94,6 @@ class ByHetzner extends Component
     #[Locked]
     public Collection $saved_cloud_init_scripts;
 
-    public bool $from_onboarding = false;
-
     public function mount(?string $selectedTokenUuid = null)
     {
         try {
@@ -598,16 +596,6 @@ class ByHetzner extends Component
                 currentTeam()->id,
                 $this->scan_images === 'on',
             );
-
-            if ($this->from_onboarding) {
-                // Complete the boarding when server is successfully created via Hetzner
-                currentTeam()->update([
-                    'show_boarding' => false,
-                ]);
-                refreshSession();
-
-                return redirectRoute($this, 'server.show', [$server->uuid]);
-            }
 
             return redirectRoute($this, 'server.show', [$server->uuid]);
         } catch (ValidationException $e) {

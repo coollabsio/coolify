@@ -3,6 +3,8 @@
         Sources | Coolify
     </x-slot>
 
+    <x-session-toasts />
+
         <header class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div class="min-w-0">
                 <h1 class="truncate text-[24px]! leading-7! font-semibold! tracking-tight!">Sources</h1>

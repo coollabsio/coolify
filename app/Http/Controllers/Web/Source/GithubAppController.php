@@ -9,6 +9,7 @@ use App\Actions\Source\SaveGithubApp;
 use App\Actions\Source\SyncGithubAppName;
 use App\Actions\Source\TestGithubAppConnection;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Web\Source\Concerns\FlashesSessionMessages;
 use App\Models\Application;
 use App\Models\GithubApp;
 use App\Models\PrivateKey;
@@ -29,6 +30,8 @@ use Throwable;
  */
 class GithubAppController extends Controller
 {
+    use FlashesSessionMessages;
+
     private const TABS = [
         'source.github.permissions' => 'permissions',
         'source.github.resources' => 'resources',
@@ -42,6 +45,8 @@ class GithubAppController extends Controller
         $user = $request->user();
         $canUpdate = $user->can('update', $githubApp);
         $settings = instanceSettings();
+        // Before the redirect below, so that the page that it opens shows the message.
+        $this->flashSessionMessages();
 
         // Livewire mount(): back to the resource creation page after the installation that it started.
         if ($githubApp->installation_id && session('from')) {

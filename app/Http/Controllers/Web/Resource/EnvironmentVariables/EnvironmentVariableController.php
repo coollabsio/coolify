@@ -65,6 +65,7 @@ class EnvironmentVariableController extends Controller
     {
         $resource = ConfigurationResource::fromRequest($request)->resource;
         $this->authorize('manageEnvironment', $resource);
+        $this->authorize('update', $resource);
         $validated = $request->validate([
             'setting' => ['required', 'string', 'in:is_env_sorting_enabled,use_build_secrets,include_coolify_default_variables,redact_all_env_values_in_logs'],
             'value' => ['required', 'boolean'],

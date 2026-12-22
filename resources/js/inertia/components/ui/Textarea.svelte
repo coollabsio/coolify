@@ -45,6 +45,7 @@
 
 <script lang="ts">
     // components/forms/textarea.blade.php (App\View\Components\Forms\Textarea).
+    import { onSuccessToast } from '@/lib/toast';
     import Helper from './Helper.svelte';
     import MonacoEditor from './MonacoEditor.svelte';
 
@@ -84,6 +85,8 @@
     const dirtyClass = '[box-shadow:inset_4px_0_0_#6b16ed,inset_0_0_0_2px_#e5e5e5] dark:[box-shadow:inset_4px_0_0_#fcd452,inset_0_0_0_2px_#242424]';
     const textareaClass = $derived(['input scrollbar', monospace && 'font-mono', className, dirty && dirtyClass]);
     let revealed = $state(false);
+    // @success.window="type = 'password'": a saved secret is masked again.
+    $effect(() => onSuccessToast(() => (revealed = false)));
 
     function insertTab(event: KeyboardEvent): void {
         if (!allowTab || event.key !== 'Tab') {

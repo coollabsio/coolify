@@ -21,8 +21,23 @@ const templateTypes: Record<ToastType, TemplateToastType> = {
     default: 'default',
 };
 
+const successListeners = new Set<() => void>();
+
+/**
+ * Livewire dispatch('success') is also a window event, on which the password fields (forms/input, forms/textarea,
+ * forms/env-var-input) mask a revealed value again. Returns the function that removes the listener.
+ */
+export function onSuccessToast(listener: () => void): () => void {
+    successListeners.add(listener);
+
+    return () => successListeners.delete(listener);
+}
+
 export function toast(type: ToastType, title: string, description = ''): void {
     window.toast?.(title, { type: templateTypes[type], description });
+    if (type === 'success') {
+        successListeners.forEach((listener) => listener());
+    }
 }
 
 export function showFlashToast(flash: Record<string, unknown> | undefined): void {

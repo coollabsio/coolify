@@ -790,7 +790,7 @@ class VolumeBackupController extends Controller
                     'frequency' => $backup->frequency,
                     'url' => $resource instanceof Application
                         ? route('project.application.backup.show', [...$resolved->routeParameters(), 'backup_uuid' => $backup->uuid], absolute: false)
-                        : route('project.service.volume-backups.index', $resolved->routeParameters(), absolute: false),
+                        : route('project.service.volume-backups.index', [...$resolved->routeParameters(), 'backup_uuid' => $backup->uuid], absolute: false),
                 ];
             }
         }

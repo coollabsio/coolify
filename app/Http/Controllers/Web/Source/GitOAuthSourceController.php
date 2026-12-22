@@ -7,6 +7,7 @@ use App\Actions\Source\SaveGiteaApp;
 use App\Actions\Source\SaveGitlabApp;
 use App\Actions\Source\TestGitOAuthSourceConnection;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Web\Source\Concerns\FlashesSessionMessages;
 use App\Models\Application;
 use App\Models\GiteaApp;
 use App\Models\GitlabApp;
@@ -27,6 +28,8 @@ use Throwable;
  */
 class GitOAuthSourceController extends Controller
 {
+    use FlashesSessionMessages;
+
     public function showGitlab(Request $request, string $gitlab_app_uuid): Response
     {
         return $this->show($request, $this->source('gitlab', $gitlab_app_uuid));
@@ -134,6 +137,7 @@ class GitOAuthSourceController extends Controller
         $canUpdate = Gate::allows('update', $source);
         $settings = instanceSettings();
         $parameters = ["{$kind}_app_uuid" => $source->uuid];
+        $this->flashSessionMessages();
 
         // Livewire mount(): GitLab shows the instance IPs on cloud too; Gitea hides them there.
         $fqdn = $settings->fqdn;

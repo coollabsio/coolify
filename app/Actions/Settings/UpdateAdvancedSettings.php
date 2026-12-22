@@ -24,7 +24,8 @@ class UpdateAdvancedSettings
 
     /**
      * The form fields that both pages send. Booleans and integers are typed properties of the Livewire component.
-     * fill() keeps the saved `is_terminal_api_enabled` and `trusted_proxies` when the caller does not send them.
+     * fill() keeps the saved `is_terminal_api_enabled`, `trusted_proxies`, and `is_wire_navigate_enabled` when the
+     * caller does not send them. The Svelte page has no Navigation setting, so it never sends the last one.
      */
     public const BOOLEAN_FIELDS = [
         'is_registration_enabled',
@@ -226,7 +227,9 @@ class UpdateAdvancedSettings
         $settings->is_sponsorship_popup_enabled = $values['is_sponsorship_popup_enabled'];
         $settings->disable_two_step_confirmation = $values['disable_two_step_confirmation'];
         $settings->is_passkey_enabled = $values['is_passkey_enabled'];
-        $settings->is_wire_navigate_enabled = $values['is_wire_navigate_enabled'];
+        if (array_key_exists('is_wire_navigate_enabled', $values)) {
+            $settings->is_wire_navigate_enabled = $values['is_wire_navigate_enabled'];
+        }
         $settings->is_mcp_server_enabled = $values['is_mcp_server_enabled'];
         if (array_key_exists('is_terminal_api_enabled', $values)) {
             $settings->is_terminal_api_enabled = $values['is_terminal_api_enabled'];

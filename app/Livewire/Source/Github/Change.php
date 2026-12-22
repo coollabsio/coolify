@@ -241,6 +241,8 @@ class Change extends Component
                     $type = data_get($parameters, 'type');
                     $destination = data_get($parameters, 'destination');
                     session()->forget('from');
+                    // The page that opens shows the message of the GitHub callback.
+                    session()->keep(['error', 'success']);
 
                     return redirect()->route($back, [
                         'environment_uuid' => $environment_uuid,

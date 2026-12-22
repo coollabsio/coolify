@@ -13,11 +13,12 @@
     //   placeholder, required, disabled, readonly, ariaLabel, error (the validation message)
     //   autocomplete  EnvVarAutocomplete (types.ts), or null for no suggestions (shared variable forms)
     import Helper from '@/components/ui/Helper.svelte';
-    import type { Snippet } from 'svelte';
+    import { tick, type Snippet } from 'svelte';
     import Highlighted from '@/components/ui/Highlighted.svelte';
     import FieldError from '@/components/ui/FieldError.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import { clickOutside } from '@/lib/shell.svelte';
+    import { onSuccessToast } from '@/lib/toast';
     import { postJson } from './api';
     import type { EnvVarAutocomplete } from './types';
 
@@ -54,7 +55,10 @@
     const uid = $props.id();
     const htmlId = $derived(`${id}-${uid}`);
     let input = $state<HTMLInputElement>();
+    let suggestionList = $state<HTMLDivElement>();
     let revealed = $state(false);
+    // @success.window="type = 'password'": a saved secret is masked again.
+    $effect(() => onSuccessToast(() => (revealed = false)));
     let showDropdown = $state(false);
     let suggestions = $state<Suggestion[]>([]);
     let selectedIndex = $state(0);
@@ -187,6 +191,12 @@
         }
     }
 
+    /** $nextTick scrollIntoView of the Blade: the arrow keys keep the selected suggestion in view. */
+    async function scrollToSelected(): Promise<void> {
+        await tick();
+        suggestionList?.querySelector('[aria-selected="true"]')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
     function handleKeydown(event: KeyboardEvent): void {
         if (!showDropdown || suggestions.length === 0) {
             return;
@@ -194,9 +204,11 @@
         if (event.key === 'ArrowDown') {
             event.preventDefault();
             selectedIndex = (selectedIndex + 1) % suggestions.length;
+            void scrollToSelected();
         } else if (event.key === 'ArrowUp') {
             event.preventDefault();
             selectedIndex = selectedIndex <= 0 ? suggestions.length - 1 : selectedIndex - 1;
+            void scrollToSelected();
         } else if (event.key === 'Enter') {
             event.preventDefault();
             if (suggestions[selectedIndex]) {
@@ -259,7 +271,7 @@
                     </div>
                 {/if}
                 {#if suggestions.length > 0}
-                    <div class="max-h-48 overflow-y-auto" style="scrollbar-width: thin;">
+                    <div bind:this={suggestionList} class="max-h-48 overflow-y-auto" style="scrollbar-width: thin;">
                         {#each suggestions as suggestion, index (index)}
                             <!-- svelte-ignore a11y_click_events_have_key_events -->
                             <div onclick={() => selectSuggestion(suggestion)}

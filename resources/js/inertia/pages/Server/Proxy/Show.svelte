@@ -34,8 +34,9 @@
     // start, stop, and restart buttons are in ServerLayout.
     import { router } from '@inertiajs/svelte';
     import { untrack } from 'svelte';
-    import { postAction, succeeded } from '@/components/server-proxy/action';
+    import { postAction, succeeded, type ActionAnswer } from '@/components/server-proxy/action';
     import ConfigurationHistory, { type ProxyHistory } from '@/components/server-proxy/ConfigurationHistory.svelte';
+    import { requestJson } from '@/components/server/api';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import type { ServerLayoutData } from '@/components/server/types';
     import AppLink from '@/components/ui/AppLink.svelte';
@@ -112,8 +113,30 @@
     // The history renders after the file loads, like @if ($proxySettings && $this->configurationVersions->isNotEmpty()).
     const showHistory = $derived(Boolean(proxySettings) && history.versions.length > 0);
 
-    // Livewire: ProxyStatusChangedUI => $refresh.
-    onTeamEvent('ProxyStatusChangedUI', ['proxy']);
+    // Livewire: ProxyStatusChangedUI => $refresh, which renders the status, the history, and the version callouts again.
+    onTeamEvent('ProxyStatusChangedUI', ['proxy', 'history'], refreshWarnings);
+
+    /**
+     * The version callouts of the file as the server has it now. Before the file is loaded, the callouts come from
+     * the `proxy` prop. A file that the user has not changed follows the server; unsaved text stays.
+     */
+    async function refreshWarnings(): Promise<void> {
+        if (loadedWarnings === null || loadingConfiguration || saving) {
+            return;
+        }
+        const before = savedProxySettings;
+        // Without the toasts of the answer: this is no action of the user.
+        const answer = await requestJson<ActionAnswer<{ configuration: string | null; warnings: ProxyWarnings }>>(urls.configuration, { method: 'POST' });
+        // A save, reset, or restore that finished in the meantime is newer than this answer.
+        if (!succeeded(answer) || !answer || saving || savedProxySettings !== before) {
+            return;
+        }
+        loadedWarnings = answer.warnings;
+        if (answer.configuration !== null && proxySettings === savedProxySettings) {
+            proxySettings = answer.configuration;
+            savedProxySettings = answer.configuration;
+        }
+    }
 
     /** x-init="$wire.loadProxyConfiguration()" of the configuration section. */
     async function loadConfiguration(): Promise<void> {
