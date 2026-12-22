@@ -44,6 +44,7 @@ class ServiceApplication extends BaseModel
         'traefik_certificate_resolver',
         'last_online_at',
         'is_migrated',
+        'is_domain_removed',
     ];
 
     /**
@@ -77,6 +78,7 @@ class ServiceApplication extends BaseModel
             'is_force_https_enabled' => 'boolean',
             'is_permanent_redirect_enabled' => 'boolean',
             'is_removed_from_compose' => 'boolean',
+            'is_domain_removed' => 'boolean',
         ];
     }
 
@@ -94,6 +96,12 @@ class ServiceApplication extends BaseModel
             if ($service->isDirty('fqdn')) {
                 $service->normalizeDomainPortOverrides();
                 $service->syncNoindexDomains();
+                // The parser generates a domain only for a part whose domain was never removed.
+                if (filled($service->fqdn)) {
+                    $service->is_domain_removed = false;
+                } elseif (filled($service->getOriginal('fqdn'))) {
+                    $service->is_domain_removed = true;
+                }
             }
         });
     }

@@ -1211,3 +1211,25 @@ it('does not mark an unchanged compose file as pending configuration', function 
 
     expect($this->service->refresh()->isConfigurationChanged())->toBeFalse();
 });
+
+it('keeps a removed generated service domain removed after the service is parsed again', function () {
+    $this->service->update([
+        'docker_compose_raw' => "services:\n  app:\n    image: nginx:alpine\n    environment:\n      - SERVICE_URL_APP_80\n",
+    ]);
+    $this->service->applications()->delete();
+    $this->service->fresh()->parse();
+
+    $app = $this->service->applications()->where('name', 'app')->firstOrFail();
+    $generatedDomain = $app->fqdn;
+    expect($generatedDomain)->toStartWith('http://app-');
+
+    Livewire::test(Domains::class, ['service' => $this->service->fresh(['applications', 'server'])])
+        ->call('removeDomainByKey', hash('sha256', $generatedDomain.'|'.$app->id))
+        ->assertDispatched('success');
+
+    expect($app->fresh()->fqdn)->toBeNull();
+
+    $this->service->fresh()->parse();
+
+    expect($app->fresh()->fqdn)->toBeNull();
+});
