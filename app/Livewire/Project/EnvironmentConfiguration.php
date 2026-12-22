@@ -45,6 +45,13 @@ class EnvironmentConfiguration extends Component
 
     public ?array $resumePlan = null;
 
+    /** After a server change, the page polls until a revision newer than this id arrives, for at most two minutes. */
+    #[Locked]
+    public ?int $planAfterRevisionId = null;
+
+    #[Locked]
+    public ?int $planRequestedAt = null;
+
     public bool $resumeModalOpen = false;
 
     public bool $autoApply = true;
@@ -235,7 +242,10 @@ class EnvironmentConfiguration extends Component
     {
         try {
             $link = $this->link() ?? abort(404);
+            $newestRevisionId = (int) $link->revisions()->max('id');
             app(ConfigLinks::class)->changeServer($link, auth()->user(), $this->serverData());
+            $this->planAfterRevisionId = $newestRevisionId;
+            $this->planRequestedAt = now()->timestamp;
             $this->reset('serverPlan', 'serverError', 'serverDestinationUuid');
             $this->dispatch('close-modal');
             $this->dispatch('success', 'Server changed. Coolify plans the file again. Resources that move wait for approval.');
@@ -356,11 +366,15 @@ class EnvironmentConfiguration extends Component
         $user = auth()->user();
         $teamId = (int) $environment->project->team_id;
         $isTeamAdmin = $user->isAdminOfTeam($teamId);
+        if ($this->planAfterRevisionId !== null && ((int) $revisions->first()?->id > $this->planAfterRevisionId || now()->timestamp - $this->planRequestedAt > 120)) {
+            $this->reset('planAfterRevisionId', 'planRequestedAt');
+        }
 
         return view('livewire.project.environment-configuration', [
             'environment' => $environment,
             'link' => $link,
             'status' => $link ? ConfigSyncStatus::forLink($link) : null,
+            'awaitingPlan' => $this->planAfterRevisionId !== null,
             'revisions' => $revisions,
             'waiting' => $revisions->firstWhere('status', ConfigRevisionStatus::WaitingApproval),
             'latest' => $revisions->first(fn ($revision) => ! in_array($revision->status, [ConfigRevisionStatus::Skipped, ConfigRevisionStatus::Superseded], true)),

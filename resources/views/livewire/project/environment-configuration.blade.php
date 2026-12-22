@@ -1,5 +1,5 @@
 <div>
-    @if ($link && (($status['state'] ?? null) === 'applying' || (($status['state'] ?? null) === 'waiting_first' && $link->created_at?->gt(now()->subMinutes(5)))))
+    @if ($link && ($awaitingPlan || ($status['state'] ?? null) === 'applying' || (($status['state'] ?? null) === 'waiting_first' && $link->created_at?->gt(now()->subMinutes(5)))))
         <div wire:poll.3s wire:key="config-sync-poll" class="hidden"></div>
     @endif
     <x-slot:title>{{ data_get_str($environment, 'name')->limit(10) }} > Config as code | Coolify</x-slot>
@@ -116,9 +116,11 @@
                                 {{ $changeCount }} {{ $changeCount === 1 ? 'change' : 'changes' }}. Deploys from this push wait for the approval.
                             </p>
                             @if ($canApprove)
-                                <x-modal-confirmation title="Approve and apply?" buttonTitle="Approve and apply" isErrorButton
-                                    submitAction="approve('{{ $waiting->uuid }}')"
-                                    :actions="['Apply every change of this plan to the environment.']" :confirmWithText="false" />
+                                <div wire:key="approve-{{ $waiting->uuid }}">
+                                    <x-modal-confirmation title="Approve and apply?" buttonTitle="Approve and apply" isErrorButton
+                                        submitAction="approve('{{ $waiting->uuid }}')"
+                                        :actions="['Apply every change of this plan to the environment.']" :confirmWithText="false" />
+                                </div>
                             @else
                                 <x-forms.button disabled tooltip="Approving needs delete access to this environment.">Approve and apply</x-forms.button>
                             @endif

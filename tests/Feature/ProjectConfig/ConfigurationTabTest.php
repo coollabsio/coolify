@@ -2,6 +2,7 @@
 
 use App\Enums\ConfigRevisionStatus;
 use App\Jobs\ApplyEnvironmentConfigJob;
+use App\Jobs\PlanEnvironmentConfigJob;
 use App\Livewire\Project\EnvironmentConfiguration;
 use App\Models\Application;
 use App\Models\EnvironmentConfigLink;
@@ -62,6 +63,48 @@ it('approves with the selected data deletion', function () {
     expect($revision->approved_by)->toBe($this->fx['user']->id)
         ->and($revision->delete_data)->toBe(['worker']);
     Queue::assertPushed(ApplyEnvironmentConfigJob::class);
+});
+
+it('shows an approved plan as applying until the worker applies it', function () {
+    $this->actingAs($this->fx['user']);
+
+    Livewire::test(EnvironmentConfiguration::class, $this->params)
+        ->assertSee('Changes waiting for approval')
+        ->set('deleteData', ['worker'])
+        ->call('approve', $this->revision->uuid, 'password')
+        ->assertDontSee('Changes waiting for approval')
+        ->assertSeeHtml('wire:poll.3s');
+});
+
+it('does not approve a plan a second time', function () {
+    $this->actingAs($this->fx['user']);
+
+    Livewire::test(EnvironmentConfiguration::class, $this->params)
+        ->set('deleteData', ['worker'])
+        ->call('approve', $this->revision->uuid, 'password')
+        ->call('approve', $this->revision->uuid, 'password')
+        ->assertDispatched('error', 'This plan does not wait for approval.');
+
+    expect($this->revision->fresh()->delete_data)->toBe(['worker']);
+    Queue::assertPushed(ApplyEnvironmentConfigJob::class, 1);
+});
+
+it('follows the new plan after the server of a Git link changes', function () {
+    Queue::fake([ApplyEnvironmentConfigJob::class, PlanEnvironmentConfigJob::class]);
+    $this->revision->update(['status' => ConfigRevisionStatus::Applied]);
+    $this->actingAs($this->fx['user']);
+
+    $component = Livewire::test(EnvironmentConfiguration::class, $this->params)
+        ->assertDontSeeHtml('wire:poll.3s')
+        ->set('serverDestinationUuid', $this->fx['destination']->uuid)
+        ->call('changeServer')
+        ->assertSeeHtml('wire:poll.3s');
+    Queue::assertPushed(PlanEnvironmentConfigJob::class);
+
+    EnvironmentConfigRevision::factory()->create(['link_id' => $this->link->id, 'status' => ConfigRevisionStatus::WaitingApproval, 'plan' => $this->revision->plan]);
+    $component->call('$refresh')
+        ->assertSee('Changes waiting for approval')
+        ->assertDontSeeHtml('wire:poll.3s');
 });
 
 it('does not let a member approve or suspend', function () {
