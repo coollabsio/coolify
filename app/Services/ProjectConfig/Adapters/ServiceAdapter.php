@@ -135,7 +135,7 @@ class ServiceAdapter implements ResourceAdapter
             Field::derived('exposes', 'Coolify reads it from the Compose file.'),
             Field::derived('required_fqdn', 'Coolify reads it from the Compose file.'),
             Field::derived('is_migrated', 'Coolify sets it when it migrates old services.'),
-            Field::derived('is_domain_removed', 'Coolify sets it when the domain is removed, so the parser does not generate it again.'),
+            Field::derived('is_domain_removed', 'Coolify sets it when the domains of the service are cleared.'),
             Field::state('is_removed_from_compose', 'Coolify sets it when the Compose file no longer has the service.'),
             Field::state('status', 'Runtime status of the container.'),
             Field::state('last_online_at', 'Runtime status of the container.'),

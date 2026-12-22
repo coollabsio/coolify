@@ -50,6 +50,10 @@ class ApplicationConfigurationSnapshot
                     'label' => 'Environment Variables',
                     'items' => $this->environmentItems(),
                 ],
+                'shared_variables' => [
+                    'label' => 'Shared Variables',
+                    'items' => $this->sharedVariableItems(),
+                ],
                 'storage' => [
                     'label' => 'Storage',
                     'items' => $this->storageItems(),
@@ -267,6 +271,30 @@ class ApplicationConfigurationSnapshot
                 ...$this->environmentItem($environmentVariable),
                 'variable_uuid' => $environmentVariable->uuid,
             ])
+            ->all();
+    }
+
+    /**
+     * The resolved value of each variable that references shared variables ({{team.KEY}} and others).
+     * A shared variable can change without a change of the variable that references it.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function sharedVariableItems(): array
+    {
+        return $this->application->environment_variables()
+            ->get()
+            ->filter(fn (EnvironmentVariable $environmentVariable): bool => preg_match(SHARED_VARIABLE_REFERENCE_PATTERN, (string) $environmentVariable->value) === 1)
+            ->sortBy('key', SORT_NATURAL | SORT_FLAG_CASE)
+            ->map(fn (EnvironmentVariable $environmentVariable): array => $this->item(
+                key: "shared:{$environmentVariable->key}",
+                label: (string) $environmentVariable->key,
+                value: $environmentVariable->getResolvedValueWithServer(),
+                impact: $environmentVariable->is_buildtime ? 'build' : 'redeploy',
+                sensitive: true,
+                displayValue: 'Hidden',
+            ))
+            ->values()
             ->all();
     }
 
