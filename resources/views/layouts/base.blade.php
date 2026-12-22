@@ -463,7 +463,7 @@
           img.closest('[data-resource-logo]')?.querySelector('[data-resource-logo-image]')?.setAttribute('hidden', '');
           img.removeAttribute('hidden');
         };
-        
+
         /** A resource logo failed to load: drop a favicon, try the fallback URL of a logo, then show the resource type icon instead. */
         window.resourceLogoError = function resourceLogoError(img) {
           if (img.hasAttribute('data-resource-logo-favicon')) {

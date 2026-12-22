@@ -487,7 +487,7 @@
                             </div>
                         </div>
                     </div>
-                    <div id="logsContainer" @scroll="handleScroll" @wheel="handleWheel"
+                    <div id="logsContainer" role="region" aria-label="Deployment logs" @scroll="handleScroll" @wheel="handleWheel"
                         @touchstart="handleTouchStart" @touchmove="handleTouchMove" @keydown="handleKeyScroll" tabindex="0"
                         class="logs-viewer-viewport flex min-h-40 flex-1 flex-col overflow-y-auto overflow-x-hidden scrollbar">
                         <div id="logs" class="flex min-w-0 flex-col font-logs text-[11px] leading-relaxed sm:text-xs">

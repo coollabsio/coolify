@@ -651,7 +651,7 @@
                                 {#snippet header()}
                                     <div class={['flex min-w-0 items-start gap-3', viewClasses.header]}>
                                         <div class={['flex shrink-0 items-center justify-center overflow-hidden border border-neutral-200 bg-neutral-50 dark:border-white/[0.08] dark:bg-white/[0.04]', viewClasses.logo]}>
-                                            <img class="h-full w-full object-contain p-2" src={service.logo} onerror={(event) => serviceLogoError(event, service)} />
+                                            <img class="h-full w-full object-contain p-2" alt="" src={service.logo} onerror={(event) => serviceLogoError(event, service)} />
                                         </div>
                                         <div class="min-w-0 flex-1">
                                             <h3 class="truncate text-[13px] font-semibold text-black dark:text-fg">{service.name}</h3>

@@ -4,6 +4,7 @@
     // Executions column) and of
     // livewire/project/service/volume-backup/index.blade.php (variant `service`: rows open the schedule dialog,
     // database rows, an Actions column). Search, filter, and sort run in the browser, like the Alpine x-data.
+    import S3StorageLabel from '@/components/database-backups/S3StorageLabel.svelte';
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
     import TableDropdown from '@/components/ui/table/Dropdown.svelte';
     import TableLoading from '@/components/ui/table/Loading.svelte';
@@ -111,20 +112,7 @@
 {/snippet}
 
 {#snippet s3Cell(row: ScheduleRow)}
-    <!-- components/backup-s3-storage.blade.php -->
-    <span class="inline-flex max-w-full min-w-0 items-center gap-1.5" data-tooltip={row.s3Tooltip} aria-label={row.s3Tooltip} tabindex="0">
-        {#if !row.saveS3}
-            <span class="text-neutral-400 dark:text-fg-faint">Local only</span>
-        {:else if row.s3Names.length === 0}
-            <Reicon name="alert-triangle" class="size-3.5 shrink-0 text-red-500" />
-            <span class="text-red-600 dark:text-red-400">Unavailable</span>
-        {:else}
-            <span class="truncate">{row.s3Names[0]}</span>
-            {#if row.s3Names.length > 1}
-                <span class="shrink-0 text-neutral-400 dark:text-fg-faint">+{row.s3Names.length - 1}</span>
-            {/if}
-        {/if}
-    </span>
+    <S3StorageLabel enabled={row.saveS3} names={row.s3Names} tooltip={row.s3Tooltip} />
 {/snippet}
 
 <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

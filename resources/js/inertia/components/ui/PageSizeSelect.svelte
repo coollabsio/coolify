@@ -86,7 +86,8 @@
                         </svg>
                     </button>
                 {/each}
-                <button type="button" class="listbox-option" role="option" onclick={() => customize(close)}>
+                <button type="button" class="listbox-option" role="option" aria-selected={!options.includes(selectedPageSize)}
+                    onclick={() => customize(close)}>
                     Custom…
                 </button>
             {/snippet}

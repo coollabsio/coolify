@@ -571,7 +571,7 @@
                 </div>
             </div>
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-            <div id="logsContainer" bind:this={logsContainer} onscroll={handleScroll} onwheel={handleWheel}
+            <div id="logsContainer" role="region" aria-label="Deployment logs" bind:this={logsContainer} onscroll={handleScroll} onwheel={handleWheel}
                 ontouchstart={(event) => (lastTouchY = event.touches[0].clientY)} ontouchmove={handleTouchMove} onkeydown={handleKeyScroll} tabindex="0"
                 class="logs-viewer-viewport flex min-h-40 flex-1 flex-col overflow-y-auto overflow-x-hidden scrollbar">
                 <div id="logs" class="flex min-w-0 flex-col font-logs text-[11px] leading-relaxed sm:text-xs">
