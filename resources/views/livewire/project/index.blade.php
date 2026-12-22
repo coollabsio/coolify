@@ -49,6 +49,48 @@
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
+                    <div x-show="serverOptions.length > 0">
+                        <x-table.dropdown panel-class="w-64! overflow-hidden! p-0!" :multiselectable="true">
+                            <x-slot:trigger>
+                                <button type="button" class="button max-w-64"
+                                    :class="serverFilters.length > 0 && 'button-highlighted'"
+                                    :title="filterButtonText" aria-haspopup="listbox" :aria-expanded="open">
+                                    <svg class="size-3.5 opacity-65" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                        <path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="1.7"
+                                            stroke-linecap="round" />
+                                    </svg>
+                                    <span class="truncate" x-text="filterButtonText">Filter</span>
+                                </button>
+                            </x-slot:trigger>
+                            <div class="max-h-80 overflow-y-auto p-1">
+                                <div class="px-2 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-400 dark:text-fg-faint">
+                                    Servers
+                                </div>
+                                <template x-for="server in serverOptions" :key="server">
+                                    <button type="button" class="listbox-option" x-on:click="toggleServerFilter(server)">
+                                        <span class="min-w-0 flex-1 truncate" x-text="server"></span>
+                                        <span class="flex size-4 shrink-0 items-center justify-center rounded-[5px] border"
+                                            :class="serverFilters.includes(server)
+                                                ? 'border-coollabs bg-coollabs text-white dark:border-brand dark:bg-brand dark:text-white'
+                                                : 'border-neutral-300 bg-white dark:border-white/[0.14] dark:bg-white/[0.045]'">
+                                            <svg x-show="serverFilters.includes(server)" class="size-3" viewBox="0 0 12 12"
+                                                fill="none" aria-hidden="true">
+                                                <path d="m2.25 6.15 2.35 2.3 5.15-5" stroke="currentColor"
+                                                    stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                                            </svg>
+                                        </span>
+                                    </button>
+                                </template>
+                            </div>
+                            <div class="border-t border-neutral-200 bg-white p-1 dark:border-white/10 dark:bg-raised">
+                                <button type="button" class="listbox-option justify-center! text-center!"
+                                    x-on:click="serverFilters = []; page = 1">
+                                    Clear filters
+                                </button>
+                            </div>
+                        </x-table.dropdown>
+                    </div>
+
                     <div :class="viewMode === 'grid' ? '' : 'min-[641px]:hidden'">
                         <x-table.dropdown panel-class="w-52!">
                             <x-slot:trigger>
@@ -109,6 +151,12 @@
                                 </div>
                             </div>
 
+                            <p x-show="project.serverNames.length > 0"
+                                class="relative z-10 mt-2 mb-2.5 flex w-fit max-w-full min-w-0 items-center text-[11px] text-neutral-500 dark:text-fg-dim"
+                                :data-tooltip="project.serverNames.join(', ')">
+                                <span class="truncate" x-text="serverSummary(project)"></span>
+                            </p>
+
                             <div class="mt-auto flex items-center justify-between gap-3 border-t border-neutral-100 pt-2.5 dark:border-white/[0.06]">
                                 <p class="project-card-stats relative z-10 min-w-0">
                                     <b x-text="project.environmentCount"></b>
@@ -146,6 +194,7 @@
                     class="projects-table-grid border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint">
                     <x-table.sort-header label="Project" asc="name-asc" desc="name-desc" then="page = 1" />
                     <x-table.sort-header label="Contents" asc="resources-asc" desc="resources-desc" first="desc" then="page = 1" />
+                    <x-table.sort-header label="Server" asc="server-asc" desc="server-desc" then="page = 1" />
                     <x-table.sort-header label="Created" asc="created-asc" desc="created-desc" first="desc" then="page = 1" />
                     <x-table.sort-header label="Description" asc="description-asc" desc="description-desc" then="page = 1"
                         class="project-description" />
@@ -180,6 +229,17 @@
                                 <x-reicon name="grid" class="size-3.5 text-neutral-400 dark:text-fg-faint" />
                                 <span x-text="project.resourceCount"></span>
                             </span>
+                        </div>
+                        <div class="flex min-w-0 items-center gap-1 text-[12px] text-neutral-600 dark:text-fg-dim">
+                            <template x-if="project.serverNames.length > 0">
+                                <button type="button" class="table-filter-value truncate"
+                                    x-on:click="toggleServerFilter(project.serverNames[0])"
+                                    x-bind:title="`Filter by ${project.serverNames[0]}`"
+                                    x-text="project.serverNames[0]"></button>
+                            </template>
+                            <span x-show="project.serverNames.length > 1" class="shrink-0 text-neutral-400 dark:text-fg-faint"
+                                :data-tooltip="project.serverNames.join(', ')" x-text="`+${project.serverNames.length - 1}`"></span>
+                            <span x-show="project.serverNames.length === 0" class="text-neutral-400 dark:text-fg-faint">-</span>
                         </div>
                         <div class="truncate text-[12px] text-neutral-500 dark:text-fg-dim"
                             x-text="project.createdAt"></div>
@@ -221,6 +281,7 @@
     function projectsIndex() {
         return {
             search: '',
+            serverFilters: [],
             sortBy: 'name-asc',
             sortOpen: false,
             viewMode: @js($this->listView('projects', 'grid')),
@@ -244,15 +305,36 @@
                     label: 'Most environments'
                 },
             ],
+            get serverOptions() {
+                return [...new Set(this.projects.flatMap((project) => project.serverNames))]
+                    .sort((first, second) => first.localeCompare(second));
+            },
+            get filterButtonText() {
+                if (this.serverFilters.length === 0) return 'Filter';
+                if (this.serverFilters.length === 1) return this.serverFilters[0];
+                return `${this.serverFilters[0]} +${this.serverFilters.length - 1}`;
+            },
+            serverSummary(project) {
+                const [first, ...others] = project.serverNames;
+                return others.length > 0 ? `${first} +${others.length}` : first;
+            },
+            toggleServerFilter(server) {
+                this.serverFilters = this.serverFilters.includes(server)
+                    ? this.serverFilters.filter((selected) => selected !== server)
+                    : [...this.serverFilters, server];
+                this.page = 1;
+            },
             get filteredProjects() {
                 const query = this.search.trim().toLowerCase();
                 const projects = this.projects.filter((project) => {
-                    const searchable = [project.name, project.description]
+                    const matchesServer = this.serverFilters.length === 0 ||
+                        project.serverNames.some((server) => this.serverFilters.includes(server));
+                    const searchable = [project.name, project.description, ...project.serverNames]
                         .filter(Boolean)
                         .join(' ')
                         .toLowerCase();
 
-                    return !query || searchable.includes(query);
+                    return matchesServer && (!query || searchable.includes(query));
                 });
 
                 const [column, direction] = this.sortBy.split('-');
@@ -262,6 +344,7 @@
                     environments: (project) => Number(project.environmentCount),
                     created: (project) => Date.parse(project.createdAt) || 0,
                     description: (project) => project.description || '',
+                    server: (project) => project.serverNames[0] || '',
                 };
                 const sortValue = sortValues[column] || sortValues.name;
                 const order = direction === 'desc' ? -1 : 1;
