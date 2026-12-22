@@ -204,11 +204,25 @@ class ConfigLinks
     }
 
     /**
+     * Approves a plan that waits for approval one time. The revision is planned again, so the page shows it as applying until the worker claims it.
+     *
      * @param  list<string>  $deleteData
+     * @return EnvironmentConfigRevision|null Null when the revision does not wait for approval (anymore).
      */
-    public function approve(EnvironmentConfigRevision $revision, User $user, array $deleteData): EnvironmentConfigRevision
+    public function approve(EnvironmentConfigRevision $revision, User $user, array $deleteData): ?EnvironmentConfigRevision
     {
-        $revision->update(['approved_by' => $user->id, 'approved_at' => now(), 'delete_data' => array_values($deleteData)]);
+        $approved = EnvironmentConfigRevision::query()
+            ->whereKey($revision->id)
+            ->where('status', ConfigRevisionStatus::WaitingApproval->value)
+            ->update([
+                'status' => ConfigRevisionStatus::Planned->value,
+                'approved_by' => $user->id,
+                'approved_at' => now(),
+                'delete_data' => json_encode(array_values($deleteData)),
+            ]);
+        if ($approved === 0) {
+            return null;
+        }
         ApplyEnvironmentConfigJob::dispatch($revision->fresh());
 
         return $revision->fresh();

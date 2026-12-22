@@ -116,8 +116,8 @@
                                 {{ $changeCount }} {{ $changeCount === 1 ? 'change' : 'changes' }}. Deploys from this push wait for the approval.
                             </p>
                             @if ($canApprove)
-                                <x-modal-confirmation title="Approve and apply?" buttonTitle="Approve and apply" isErrorButton
-                                    submitAction="approve('{{ $waiting->uuid }}')"
+                                <x-modal-confirmation wire:key="approve-{{ $waiting->uuid }}" title="Approve and apply?"
+                                    buttonTitle="Approve and apply" isErrorButton submitAction="approve('{{ $waiting->uuid }}')"
                                     :actions="['Apply every change of this plan to the environment.']" :confirmWithText="false" />
                             @else
                                 <x-forms.button disabled tooltip="Approving needs delete access to this environment.">Approve and apply</x-forms.button>

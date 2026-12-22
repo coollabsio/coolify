@@ -38,6 +38,10 @@ class EnvironmentConfiguration extends Component
 
     public bool $autoApply = true;
 
+    /** After a server change of a Git link, the latest revision id before the change. The page polls until a newer revision exists. */
+    #[Locked]
+    public ?int $awaitingPlanAfter = null;
+
     public string $connectSourceType = 'public';
 
     public ?string $connectSourceUuid = null;
@@ -196,7 +200,9 @@ class EnvironmentConfiguration extends Component
     {
         try {
             $link = $this->link() ?? abort(404);
+            $latestId = (int) $link->revisions()->max('id');
             app(ConfigLinks::class)->changeServer($link, auth()->user(), $this->serverData());
+            $this->awaitingPlanAfter = $link->isGit() ? $latestId : null;
             $this->reset('serverPlan', 'serverError', 'serverDestinationUuid');
             $this->dispatch('close-modal');
             $this->dispatch('success', 'Server changed. Coolify plans the file again. Resources that move wait for approval.');
@@ -313,11 +319,14 @@ class EnvironmentConfiguration extends Component
     {
         $environment = $this->environment();
         $state = EnvironmentConfigurationPage::state($environment, auth()->user());
+        if ($this->awaitingPlanAfter !== null && ($state['revisions']->first()?->id ?? 0) > $this->awaitingPlanAfter) {
+            $this->awaitingPlanAfter = null;
+        }
 
         return view('livewire.project.environment-configuration', [
             'environment' => $environment,
             ...$state,
-            'polls' => EnvironmentConfigurationPage::polls($state['link'], $state['status']),
+            'polls' => $this->awaitingPlanAfter !== null || EnvironmentConfigurationPage::polls($state['link'], $state['status']),
         ]);
     }
 }

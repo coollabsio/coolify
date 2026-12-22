@@ -162,7 +162,9 @@ final class EnvironmentConfigurationPage
             return 'This plan does not wait for approval.';
         }
         $removed = collect($revision->plan['changes'] ?? [])->where('kind', 'remove')->pluck('key')->all();
-        app(ConfigLinks::class)->approve($revision, $user, array_values(array_intersect($deleteData, $removed)));
+        if (app(ConfigLinks::class)->approve($revision, $user, array_values(array_intersect($deleteData, $removed))) === null) {
+            return 'This plan does not wait for approval.';
+        }
 
         return null;
     }

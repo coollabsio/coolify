@@ -105,9 +105,15 @@
         return { ok: response.ok && body.toast?.type !== 'error', body };
     }
 
-    // wire:poll.3s while a sync applies, or shortly after a link that waits for its first file was created.
+    // After a server change of a Git link, the newest revision before the change (awaitingPlanAfter). The page
+    // polls until a newer revision exists.
+    let awaitingPlanAfter = $state<string | null | undefined>(undefined);
+    const awaitingPlan = $derived(awaitingPlanAfter !== undefined && (props.revisions[0]?.uuid ?? null) === awaitingPlanAfter);
+
+    // wire:poll.3s while a sync applies, after a server change until the new plan exists, or shortly after a link
+    // that waits for its first file was created.
     $effect(() => {
-        if (!props.polls) {
+        if (!props.polls && !awaitingPlan) {
             return;
         }
         const timer = setInterval(() => {
@@ -233,9 +239,11 @@
     }
     async function changeServer(): Promise<void> {
         serverBusy = true;
+        const latestRevision = props.revisions[0]?.uuid ?? null;
         const { ok } = await send(props.urls.changeServer, { destination_uuid: serverDestinationUuid });
         serverBusy = false;
         if (ok) {
+            awaitingPlanAfter = props.link?.isGit ? latestRevision : undefined;
             serverPlan = null;
             serverError = null;
             serverDestinationUuid = null;
