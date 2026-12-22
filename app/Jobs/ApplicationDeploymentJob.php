@@ -4555,7 +4555,10 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             'hidden' => true,
         ];
         $this->execute_remote_command(...$helperCommands);
-        $this->run_pre_deployment_command();
+        // Refreshing the helper with the resolved commit must not repeat the pre-deployment command.
+        if ($firstTry) {
+            $this->run_pre_deployment_command();
+        }
     }
 
     private function restart_builder_container_with_actual_commit()
