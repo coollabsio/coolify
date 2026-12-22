@@ -101,7 +101,7 @@
             @endif
         </x-application.settings-section>
 
-        @if ($server->isSentinelEnabled())
+        @unless ($sentinelUnavailableReason)
             <x-application.settings-section id="server-sentinel-connection-section" title="Connection"
                 helper="Configure how Sentinel authenticates with and reports to Coolify.">
                 <x-slot:actions>
@@ -215,6 +215,6 @@
                     </div>
                 </x-application.settings-section>
             @endif
-        @endif
+        @endunless
     </form>
 </div>

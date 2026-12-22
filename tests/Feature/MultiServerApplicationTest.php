@@ -512,6 +512,7 @@ test('deleting an application cleans up the main server and warns the team when 
 
     Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "docker volume rm -f 'multi-server-data'"));
     Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'rm -rf '.escapeshellarg($this->application->workdir())));
+    Process::assertDidntRun(fn ($process) => str_contains(remoteProcessScript($process), $this->extraServer->ip));
     expect(Application::withTrashed()->find($this->application->id))->toBeNull();
     Notification::assertSentTo(
         $this->team,
@@ -520,6 +521,39 @@ test('deleting an application cleans up the main server and warns the team when 
             && str_contains($notification->message, "could not be stopped on server 'extra-server'")
             && str_contains($notification->message, 'Server extra-server is not functional.')
     );
+});
+
+test('deleting an application removes its folder, volumes and network on each of its servers', function () {
+    $privateKey = PrivateKey::factory()->create(['team_id' => $this->team->id]);
+    foreach ([$this->mainServer, $this->extraServer] as $server) {
+        $server->update(['private_key_id' => $privateKey->id]);
+        $server->settings->update(['is_reachable' => true, 'is_usable' => true]);
+    }
+    $this->application->update(['build_pack' => 'dockercompose']);
+    $this->application->persistentStorages()->create(['name' => 'multi-server-data', 'mount_path' => '/data']);
+    $this->application->delete();
+    Server::flushIdentityMap();
+    fakeRemoteProcesses([]);
+
+    (new DeleteResourceJob($this->application))->handle();
+
+    $uuid = $this->application->uuid;
+    $commands = [
+        'rm -rf '.escapeshellarg($this->application->workdir()),
+        "docker volume rm -f 'multi-server-data'",
+        "docker network disconnect {$uuid} coolify-proxy",
+        "docker network rm {$uuid}",
+    ];
+    foreach ([$this->mainServer, $this->extraServer] as $server) {
+        foreach ($commands as $command) {
+            Process::assertRanTimes(
+                fn ($process) => str_contains(remoteProcessScript($process), $server->ip) && str_contains(remoteProcessScript($process), $command),
+                // The stop removes the network of a Docker Compose application once, and the cleanup removes it again.
+                str_starts_with($command, 'docker network') ? 2 : 1,
+            );
+        }
+    }
+    expect(Application::withTrashed()->find($this->application->id))->toBeNull();
 });
 
 test('file storages of an application belong to all of its servers', function () {

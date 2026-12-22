@@ -266,3 +266,22 @@ it('starts the sentinel container on a build server only when sentinel is turned
     'sentinel on' => [true],
     'sentinel off' => [false],
 ]);
+
+it('rejects sync after the server changes to builds only', function () {
+    $page = Livewire::actingAs($this->user)
+        ->test(Sentinel::class, ['server' => $this->server]);
+
+    $this->server->settings()->update([
+        'server_role' => 'build',
+        'is_build_server' => true,
+        'is_sentinel_enabled' => false,
+        'is_metrics_enabled' => false,
+    ]);
+    Server::flushIdentityMap();
+
+    $page->call('restartSentinel')
+        ->assertNotDispatched('sentinel-restart-requested')
+        ->assertDispatched('error', 'Sentinel is off on this build server.');
+
+    StartSentinel::assertNotPushed();
+});

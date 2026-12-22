@@ -887,9 +887,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * An inline Dockerfile image has no commit tag. The main server builds it and pushes it with the
-     * `latest` tag just before it queues the additional servers, so an additional server pulls that
-     * image instead of building its own. A missing image fails the deployment with a clear message.
+     * The main server builds the image and pushes it just before it queues the additional servers, so an
+     * additional server pulls that image instead of building its own or using an older local image with
+     * the same tag. A missing image fails the deployment with a clear message.
      */
     private function pull_image_for_additional_server(): bool
     {
@@ -2379,13 +2379,13 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 
                 return true;
             }
-            if ($this->has_remote_buildtime_secret_references()) {
+            // Remote secret values can change without a change in Coolify, so they always build.
+            // Do not return here: a restart starts its build only in decide_what_to_do() below.
+            $hasRemoteBuildSecrets = $this->has_remote_buildtime_secret_references();
+            $configurationDiff = $hasRemoteBuildSecrets ? null : $this->application->pendingDeploymentConfigurationDiff();
+            if ($hasRemoteBuildSecrets) {
                 $this->application_deployment_queue->addLogEntry('Remote build-time secrets are configured. Running the build to check for updated values.');
-
-                return false;
-            }
-            $configurationDiff = $this->application->pendingDeploymentConfigurationDiff();
-            if (! $configurationDiff->requiresBuild()) {
+            } elseif (! $configurationDiff->requiresBuild()) {
                 $sameCommit = $this->application->dockerfile ? '' : ' with the same Git Commit SHA';
                 $this->application_deployment_queue->addLogEntry("No build configuration changed & image found ({$this->production_image_name}){$sameCommit}. Build step skipped.");
                 $this->skip_build = true;
@@ -2526,6 +2526,11 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 
     private function check_image_locally_or_remotely()
     {
+        // The main server can build the same commit again (changed build settings or variables, remote
+        // secrets, forced rebuild), with the same tag. So an additional server always pulls the image.
+        if ($this->pull_image_for_additional_server()) {
+            return;
+        }
         $this->execute_remote_command([
             "docker images -q {$this->production_image_name} 2>/dev/null",
             'hidden' => true,
@@ -4294,7 +4299,11 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                         }
                         if ($healthCheckStatus === 'healthy') {
                             $this->markNewVersionHealthy(true);
-                            $this->application->update(['status' => 'running:healthy']);
+                            if ($this->is_this_additional_server) {
+                                $this->application->additional_servers()->updateExistingPivot($this->server->id, ['status' => 'running:healthy']);
+                            } else {
+                                $this->application->update(['status' => 'running:healthy']);
+                            }
                             $this->application_deployment_queue->addLogEntry($replicas > 1 ? "All {$replicas} replicas are healthy." : 'New container is healthy.');
                             break;
                         } elseif ($healthCheckStatus === 'unhealthy') {
@@ -8145,11 +8154,25 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
         return null;
     }
 
+    /**
+     * Runs in the running container on the deployment server, also when the build runs on a build server.
+     */
     private function run_pre_deployment_command()
     {
         if (empty($this->application->pre_deployment_command)) {
             return;
         }
+        $previousServer = $this->server;
+        $this->server = $this->mainServer;
+        try {
+            $this->execute_pre_deployment_command();
+        } finally {
+            $this->server = $previousServer;
+        }
+    }
+
+    private function execute_pre_deployment_command(): void
+    {
         $containers = getCurrentApplicationContainerStatus($this->server, $this->application, $this->pull_request_id);
         if ($containers->count() == 0) {
             $this->application_deployment_queue->addLogEntry('Pre-deployment command: No running containers found. Skipping.');

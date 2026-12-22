@@ -77,7 +77,7 @@ class StopApplication
                 }
 
                 if ($removeContainers && $application->build_pack === 'dockercompose') {
-                    $application->deleteConnectedNetworks();
+                    $application->deleteConnectedNetworks($server);
                 }
 
                 if ($dockerCleanup) {

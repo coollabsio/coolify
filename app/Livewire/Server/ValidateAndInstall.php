@@ -338,15 +338,21 @@ class ValidateAndInstall extends Component
 
                     return;
                 }
-                $this->dispatch('success', 'Server validated, proxy is starting in a moment.');
-                $proxyShouldRun = CheckProxy::run($this->server, true);
-                if (! $proxyShouldRun) {
-                    return;
+                try {
+                    $proxyShouldRun = CheckProxy::run($this->server, true);
+                    if (! $proxyShouldRun) {
+                        $this->dispatch('success', 'Server validated.');
+
+                        return;
+                    }
+                    // Ensure networks exist BEFORE dispatching async proxy startup
+                    // This prevents race condition where proxy tries to start before networks are created
+                    instant_remote_process(ensureProxyNetworksExist($this->server)->toArray(), $this->server, false);
+                    StartProxy::dispatch($this->server);
+                    $this->dispatch('success', 'Server validated, proxy is starting in a moment.');
+                } catch (\Throwable $e) {
+                    return handleError($e, $this, 'Server validated, but the proxy cannot start.<br>');
                 }
-                // Ensure networks exist BEFORE dispatching async proxy startup
-                // This prevents race condition where proxy tries to start before networks are created
-                instant_remote_process(ensureProxyNetworksExist($this->server)->toArray(), $this->server, false);
-                StartProxy::dispatch($this->server);
             } else {
                 $this->error = $this->server->dockerEngineVersionError();
                 $this->server->update([

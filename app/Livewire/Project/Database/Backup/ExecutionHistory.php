@@ -158,7 +158,7 @@ class ExecutionHistory extends Component
     public function cleanupDeleted(): void
     {
         $this->authorize('delete', $this->database);
-        $deletedCount = $this->executionsOfDatabase()->where('local_storage_deleted', true)->delete();
+        $deletedCount = $this->executionsOfDatabase()->where('local_storage_deleted', true)->withoutLiveS3Copies()->delete();
         if ($deletedCount === 0) {
             $this->dispatch('info', 'No backup entries found that are deleted from local storage.');
 

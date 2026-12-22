@@ -86,3 +86,19 @@ it('refuses a shared variable reference in a domain set through the services API
 
     expect($this->service->fresh()->applications()->where('name', 'frontend')->value('fqdn'))->not->toContain('{{');
 });
+
+it('keeps a domain removed through the services API urls field after the compose is parsed again', function () {
+    expect($this->service->applications()->where('name', 'frontend')->value('fqdn'))->not->toBeNull();
+
+    $this->withHeaders(['Authorization' => 'Bearer '.$this->bearerToken])
+        ->patchJson("/api/v1/services/{$this->service->uuid}", [
+            'urls' => [['name' => 'frontend', 'url' => null]],
+        ])
+        ->assertOk()
+        ->assertJsonPath('domains', []);
+
+    // StartService parses the compose again before every deploy.
+    $this->service->fresh()->parse();
+
+    expect($this->service->fresh()->applications()->where('name', 'frontend')->value('fqdn'))->toBeNull();
+});

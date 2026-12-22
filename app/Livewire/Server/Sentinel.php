@@ -154,6 +154,7 @@ class Sentinel extends Component
 
                 return;
             }
+
             $this->setSentinelRestarting();
             $customImage = isDev() ? $this->sentinelCustomDockerImage : null;
             $this->server->restartSentinel($customImage);

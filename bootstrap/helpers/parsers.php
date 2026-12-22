@@ -3211,7 +3211,7 @@ function serviceParser(Service $resource): Collection
                 }
 
                 // Only save fqdn to ServiceApplication, not ServiceDatabase
-                if ($isServiceApplication && is_null($savedService->fqdn)) {
+                if ($isServiceApplication && is_null($savedService->fqdn) && ! $savedService->is_domain_removed) {
                     // Save URL (with scheme) to database, not FQDN
                     $savedService->fqdn = $url;
                     $savedService->save();
@@ -3290,7 +3290,7 @@ function serviceParser(Service $resource): Collection
                     $fqdnHasPort = $serviceExists && str($serviceExists->fqdn)->contains(':') && str($serviceExists->fqdn)->afterLast(':')->isMatch('/^\d+$/');
                     // Only set FQDN if it's for the current service being processed (prevent race conditions)
                     $isCurrentService = $serviceExists && $serviceExists->id === $savedService->id;
-                    if (! $envExists && ! $portSuffixedExists && ! $fqdnHasPort && $isCurrentService) {
+                    if (! $envExists && ! $portSuffixedExists && ! $fqdnHasPort && $isCurrentService && ! $serviceExists->is_domain_removed) {
                         // Save URL otherwise it won't work.
                         $serviceExists->fqdn = $url;
                         $serviceExists->save();
@@ -3335,7 +3335,7 @@ function serviceParser(Service $resource): Collection
                     $fqdnHasPort = $serviceExists && str($serviceExists->fqdn)->contains(':') && str($serviceExists->fqdn)->afterLast(':')->isMatch('/^\d+$/');
                     // Only set FQDN if it's for the current service being processed (prevent race conditions)
                     $isCurrentService = $serviceExists && $serviceExists->id === $savedService->id;
-                    if (! $envExists && ! $portSuffixedExists && ! $fqdnHasPort && $isCurrentService) {
+                    if (! $envExists && ! $portSuffixedExists && ! $fqdnHasPort && $isCurrentService && ! $serviceExists->is_domain_removed) {
                         $serviceExists->fqdn = $url;
                         $serviceExists->save();
                     }
