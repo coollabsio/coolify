@@ -35,9 +35,7 @@ class ProjectController extends Controller
 
         return Inertia::render('Project/Index', [
             'title' => 'Projects | Coolify',
-            'projects' => ListProjects::run()
-                ->map(fn (Project $project): array => ListProjects::item($project, $user, absolute: false))
-                ->values(),
+            'projects' => ListProjects::run($user, absolute: false),
             'viewMode' => $this->listView('projects', 'grid'),
             'canCreate' => Gate::allows('createAnyResource'),
             'urls' => [

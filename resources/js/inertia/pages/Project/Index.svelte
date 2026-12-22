@@ -19,6 +19,7 @@
         href: string;
         environmentCount: number;
         resourceCount: number;
+        serverNames: string[];
         createdAt: string;
         settingsHref: string | null;
         addResourceHref: string | null;
@@ -38,6 +39,19 @@
     let sortBy = $state('name-asc');
     let page = $state(1);
     let pageSize = $state(12);
+
+    let serverFilters = $state<string[]>([]);
+    const serverOptions = $derived([...new Set(projects.flatMap((project) => project.serverNames))]
+        .sort((a, b) => a.localeCompare(b)));
+    const serverSummary = (names: string[]) => names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0];
+    const filterLabel = $derived(serverSummary(serverFilters) ?? 'Filter');
+
+    function toggleServerFilter(server: string): void {
+        serverFilters = serverFilters.includes(server)
+            ? serverFilters.filter((name) => name !== server)
+            : [...serverFilters, server];
+        page = 1;
+    }
 
     const sortOptions = [
         { value: 'name-asc', label: 'Name A–Z' },
@@ -70,6 +84,7 @@
     type SortValue = (project: ProjectItem) => string | number;
     const sortValues: Record<string, SortValue> = {
         name: (project) => project.name,
+        server: (project) => project.serverNames[0] || '',
         resources: (project) => Number(project.resourceCount),
         environments: (project) => Number(project.environmentCount),
         created: (project) => Date.parse(project.createdAt) || 0,
@@ -79,8 +94,10 @@
     const filteredProjects = $derived.by(() => {
         const query = search.trim().toLowerCase();
         const matches = projects.filter((project) => {
-            const searchable = [project.name, project.description].filter(Boolean).join(' ').toLowerCase();
-            return !query || searchable.includes(query);
+            if (serverFilters.length && !project.serverNames.some((server) => serverFilters.includes(server))) {
+                return false;
+            }
+            return !query || [project.name, project.description, ...project.serverNames].filter(Boolean).join(' ').toLowerCase().includes(query);
         });
         const [column, direction] = sortBy.split('-');
         const sortValue = sortValues[column] || sortValues.name;
@@ -169,6 +186,49 @@
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
+                    {#if serverOptions.length > 0}
+                        <TableDropdown panelClass="w-64! overflow-hidden! p-0!" multiselectable>
+                            {#snippet trigger(open)}
+                                <button type="button" class={['button max-w-64', serverFilters.length > 0 && 'button-highlighted']}
+                                    title={filterLabel}
+                                    aria-haspopup="listbox" aria-expanded={open}>
+                                    <svg class="size-3.5 opacity-65" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                        <path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="1.7"
+                                            stroke-linecap="round" />
+                                    </svg>
+                                    <span class="truncate">{filterLabel}</span>
+                                </button>
+                            {/snippet}
+                            {#snippet children()}
+                                <div class="max-h-80 overflow-y-auto p-1">
+                                    <div class="px-2 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-400 dark:text-fg-faint">Servers</div>
+                                    {#each serverOptions as server (server)}
+                                        {@const selected = serverFilters.includes(server)}
+                                        <button type="button" class="listbox-option" aria-pressed={selected} onclick={() => toggleServerFilter(server)}>
+                                            <span class="min-w-0 flex-1 truncate">{server}</span>
+                                            <span class={['flex size-4 shrink-0 items-center justify-center rounded-[5px] border', selected
+                                                ? 'border-coollabs bg-coollabs text-white dark:border-brand dark:bg-brand dark:text-white'
+                                                : 'border-neutral-300 bg-white dark:border-white/[0.14] dark:bg-white/[0.045]']}>
+                                                {#if selected}
+                                                    <svg class="size-3" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                                                        <path d="m2.25 6.15 2.35 2.3 5.15-5" stroke="currentColor"
+                                                            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                                                    </svg>
+                                                {/if}
+                                            </span>
+                                        </button>
+                                    {/each}
+                                </div>
+                                <div class="border-t border-neutral-200 bg-white p-1 dark:border-white/10 dark:bg-raised">
+                                    <button type="button" class="listbox-option justify-center! text-center!"
+                                        onclick={() => { serverFilters = []; page = 1; }}>
+                                        Clear filters
+                                    </button>
+                                </div>
+                            {/snippet}
+                        </TableDropdown>
+                    {/if}
+
                     <div class={viewMode === 'grid' ? '' : 'min-[641px]:hidden'}>
                         <TableDropdown panelClass="w-52!">
                             {#snippet trigger(open)}
@@ -227,6 +287,11 @@
                                 </div>
                             </div>
 
+                            {#if project.serverNames.length}
+                                <p class="relative z-10 mt-2 mb-2.5 w-fit max-w-full truncate text-[11px] text-neutral-500 dark:text-fg-dim"
+                                    data-tooltip={project.serverNames.join(', ')}>{serverSummary(project.serverNames)}</p>
+                            {/if}
+
                             <div class="mt-auto flex items-center justify-between gap-3 border-t border-neutral-100 pt-2.5 dark:border-white/[0.06]">
                                 <p class="project-card-stats relative z-10 min-w-0">
                                     <b>{project.environmentCount}</b>
@@ -264,6 +329,7 @@
                     class="projects-table-grid border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint">
                     <SortHeader label="Project" asc="name-asc" desc="name-desc" bind:sortBy then={() => (page = 1)} />
                     <SortHeader label="Contents" asc="resources-asc" desc="resources-desc" first="desc" bind:sortBy then={() => (page = 1)} />
+                    <SortHeader label="Server" asc="server-asc" desc="server-desc" bind:sortBy then={() => (page = 1)} />
                     <SortHeader label="Created" asc="created-asc" desc="created-desc" first="desc" bind:sortBy then={() => (page = 1)} />
                     <SortHeader label="Description" asc="description-asc" desc="description-desc" bind:sortBy then={() => (page = 1)}
                         class="project-description" />
@@ -296,6 +362,19 @@
                                 <Reicon name="grid" class="size-3.5 text-neutral-400 dark:text-fg-faint" />
                                 <span>{project.resourceCount}</span>
                             </span>
+                        </div>
+                        <div class="flex min-w-0 items-center gap-1 text-[12px] text-neutral-600 dark:text-fg-dim">
+                            {#if project.serverNames.length}
+                                <button type="button" class="table-filter-value truncate"
+                                    onclick={() => toggleServerFilter(project.serverNames[0])}
+                                    title={`Filter by ${project.serverNames[0]}`}>{project.serverNames[0]}</button>
+                                {#if project.serverNames.length > 1}
+                                    <span class="shrink-0 text-neutral-400 dark:text-fg-faint"
+                                        data-tooltip={project.serverNames.join(', ')}>+{project.serverNames.length - 1}</span>
+                                {/if}
+                            {:else}
+                                <span class="text-neutral-400 dark:text-fg-faint">-</span>
+                            {/if}
                         </div>
                         <div class="truncate text-[12px] text-neutral-500 dark:text-fg-dim">{project.createdAt}</div>
                         <p class="project-description truncate text-[12px] text-neutral-500 dark:text-fg-dim">{project.description || '-'}</p>
