@@ -154,7 +154,6 @@ class ServiceAdapter implements ResourceAdapter
             Field::state('is_removed_from_compose', 'Coolify sets it when the Compose file no longer has the service.'),
             Field::state('status', 'Runtime status of the container.'),
             Field::state('last_online_at', 'Runtime status of the container.'),
-            Field::derived('application_id', 'Coolify sets it only for databases of Docker Compose applications, not of services.'),
         ])];
         foreach ($this->children() as $child) {
             if ($child->map() !== null) {

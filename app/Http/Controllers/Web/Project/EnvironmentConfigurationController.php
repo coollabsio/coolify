@@ -97,16 +97,22 @@ class EnvironmentConfigurationController extends Controller
         return $this->planAnswer(fn (): array => app(ConfigLinks::class)->previewServerChange($link, $request->user(), EnvironmentConfigurationPage::serverData($environment, $request->string('destination_uuid')->toString() ?: null)));
     }
 
-    /** Change server (changeServer()). */
+    /**
+     * Change server (changeServer()). `latestRevision` is the newest revision before the change: the page polls until
+     * a newer one exists, also when the page did not show the newest one yet.
+     */
     public function changeServer(Request $request, string $project_uuid, string $environment_uuid): JsonResponse
     {
         [$environment, $link] = $this->findLinkForAdmin($request, $project_uuid, $environment_uuid);
 
-        return $this->run(function () use ($request, $environment, $link): string {
+        $latestRevision = $link->revisions()->latest('id')->value('uuid');
+        $answer = $this->run(function () use ($request, $environment, $link): string {
             app(ConfigLinks::class)->changeServer($link, $request->user(), EnvironmentConfigurationPage::serverData($environment, $request->string('destination_uuid')->toString() ?: null));
 
             return 'Server changed. Coolify plans the file again. Resources that move wait for approval.';
         });
+
+        return $answer->setData([...$answer->getData(true), 'latestRevision' => $latestRevision]);
     }
 
     /** Apply safe changes automatically (setAutoApply()). */

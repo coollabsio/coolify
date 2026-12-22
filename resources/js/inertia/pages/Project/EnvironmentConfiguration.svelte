@@ -239,11 +239,10 @@
     }
     async function changeServer(): Promise<void> {
         serverBusy = true;
-        const latestRevision = props.revisions[0]?.uuid ?? null;
-        const { ok } = await send(props.urls.changeServer, { destination_uuid: serverDestinationUuid });
+        const { ok, body } = await send(props.urls.changeServer, { destination_uuid: serverDestinationUuid });
         serverBusy = false;
         if (ok) {
-            awaitingPlanAfter = props.link?.isGit ? latestRevision : undefined;
+            awaitingPlanAfter = props.link?.isGit ? ((body.latestRevision as string | null | undefined) ?? null) : undefined;
             serverPlan = null;
             serverError = null;
             serverDestinationUuid = null;
@@ -444,15 +443,18 @@
                                 {waiting.changeCount} {waiting.changeCount === 1 ? 'change' : 'changes'}. Deploys from this push wait for the approval.
                             </p>
                             {#if props.canApprove}
-                                <ModalConfirmation title="Approve and apply?" buttonTitle="Approve and apply" isErrorButton
-                                    actions={['Apply every change of this plan to the environment.']} confirmWithText={false}
-                                    onsubmit={async (payload) => {
-                                        const result = await submitConfirmation(revisionUrl(props.urls.approve, waiting.uuid), payload, { data: { delete_data: deleteData } });
-                                        if (result === true) {
-                                            deleteData = [];
-                                        }
-                                        return result;
-                                    }} />
+                                <!-- wire:key: a new plan closes the open dialog, so nobody approves a plan that they did not see. -->
+                                {#key waiting.uuid}
+                                    <ModalConfirmation title="Approve and apply?" buttonTitle="Approve and apply" isErrorButton
+                                        actions={['Apply every change of this plan to the environment.']} confirmWithText={false}
+                                        onsubmit={async (payload) => {
+                                            const result = await submitConfirmation(revisionUrl(props.urls.approve, waiting.uuid), payload, { data: { delete_data: deleteData } });
+                                            if (result === true) {
+                                                deleteData = [];
+                                            }
+                                            return result;
+                                        }} />
+                                {/key}
                             {:else}
                                 <Button disabled tooltip="Approving needs delete access to this environment.">Approve and apply</Button>
                             {/if}
