@@ -150,6 +150,7 @@ class ApplicationAdapter implements ResourceAdapter
             Field::managed('limits_cpu_shares', 'limits.cpu_shares', 1024, 'integer'),
             Field::managed('custom_labels', 'labels'),
             Field::managed('custom_docker_run_options', 'docker_run_options'),
+            Field::managed('custom_docker_build_options', 'docker_build_options'),
             Field::managed('pre_deployment_command', 'deployment.pre_command'),
             Field::managed('pre_deployment_command_container', 'deployment.pre_command_container'),
             Field::managed('post_deployment_command', 'deployment.post_command'),

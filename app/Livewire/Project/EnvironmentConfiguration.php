@@ -49,6 +49,10 @@ class EnvironmentConfiguration extends Component
 
     public bool $autoApply = true;
 
+    /** After a server change of a Git link, the latest revision id before the change. The page polls until a newer revision exists. */
+    #[Locked]
+    public ?int $awaitingPlanAfter = null;
+
     public string $connectSourceType = 'public';
 
     public ?string $connectSourceUuid = null;
@@ -129,7 +133,11 @@ class EnvironmentConfiguration extends Component
             }
             $removed = collect($revision->plan['changes'] ?? [])->where('kind', 'remove')->pluck('key')->all();
             $deleteData = array_values(array_intersect($this->deleteData, $removed));
-            app(ConfigLinks::class)->approve($revision, auth()->user(), $deleteData);
+            if (app(ConfigLinks::class)->approve($revision, auth()->user(), $deleteData) === null) {
+                $this->dispatch('error', 'This plan does not wait for approval.');
+
+                return false;
+            }
             $this->deleteData = [];
             $this->dispatch('success', 'Plan approved. Coolify applies it now.');
 
@@ -235,7 +243,9 @@ class EnvironmentConfiguration extends Component
     {
         try {
             $link = $this->link() ?? abort(404);
+            $latestId = (int) $link->revisions()->max('id');
             app(ConfigLinks::class)->changeServer($link, auth()->user(), $this->serverData());
+            $this->awaitingPlanAfter = $link->isGit() ? $latestId : null;
             $this->reset('serverPlan', 'serverError', 'serverDestinationUuid');
             $this->dispatch('close-modal');
             $this->dispatch('success', 'Server changed. Coolify plans the file again. Resources that move wait for approval.');
@@ -353,6 +363,9 @@ class EnvironmentConfiguration extends Component
         $environment = $this->environment();
         $link = $this->link();
         $revisions = $link?->revisions()->latest('id')->limit(20)->get() ?? collect();
+        if ($this->awaitingPlanAfter !== null && ($revisions->first()?->id ?? 0) > $this->awaitingPlanAfter) {
+            $this->awaitingPlanAfter = null;
+        }
         $user = auth()->user();
         $teamId = (int) $environment->project->team_id;
         $isTeamAdmin = $user->isAdminOfTeam($teamId);
