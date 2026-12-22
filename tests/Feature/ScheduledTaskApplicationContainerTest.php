@@ -7,6 +7,7 @@ use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
 use App\Models\Project;
+use App\Models\ScheduledJobDelivery;
 use App\Models\ScheduledTask;
 use App\Models\Server;
 use App\Models\StandaloneDocker;
@@ -125,4 +126,24 @@ test('a scheduled task runs in the named service of a docker compose application
     Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "docker exec 'worker-{$uuid}' sh -c"));
     Process::assertDidntRun(fn ($process) => str_contains(remoteProcessScript($process), "docker exec 'web-{$uuid}'"));
     expect($this->task->executions()->sole()->status)->toBe('success');
+});
+
+test('a queued scheduled task occurrence is skipped when the task was disabled after it was queued', function () {
+    $occurrence = ScheduledJobDelivery::create([
+        'schedule_key' => "scheduled-task:{$this->task->id}",
+        'scheduled_for' => now()->startOfMinute(),
+        'job_type' => 'scheduled-task',
+        'resource_id' => $this->task->id,
+        'status' => 'enqueued',
+        'enqueued_at' => now(),
+    ]);
+    $job = new ScheduledTaskJob($this->task, $occurrence->uuid);
+    ScheduledTask::query()->whereKey($this->task->id)->update(['enabled' => false]);
+    Process::fake();
+
+    dispatch_sync($job);
+
+    Process::assertNothingRan();
+    expect($occurrence->fresh()->status)->toBe('skipped')
+        ->and($this->task->executions()->exists())->toBeFalse();
 });

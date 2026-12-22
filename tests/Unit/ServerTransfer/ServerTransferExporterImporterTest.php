@@ -1550,6 +1550,42 @@ test('transfer keeps the build secrets setting and the dismissed recommendations
         ->and($settings->dismissed_recommendations)->toBe(['use-build-secrets']);
 });
 
+test('transfer keeps a removed service application domain removed', function () {
+    $serviceApp = new ServiceApplication;
+    $serviceApp->forceFill([
+        'service_id' => $this->service->id,
+        'name' => 'internal',
+        'fqdn' => 'https://internal.example.com',
+        'image' => 'traefik/whoami:latest',
+    ]);
+    $serviceApp->uuid = 'svc-app-removed-domain';
+    $serviceApp->save();
+    $serviceApp->update(['fqdn' => null]);
+
+    $bundle = $this->exporter->export($this->server);
+
+    ServiceApplication::withoutEvents(function () {
+        ServiceApplication::withTrashed()->get()->each->forceDelete();
+    });
+    DB::table('environment_variables')->delete();
+    DB::table('local_persistent_volumes')->delete();
+    DB::table('scheduled_database_backups')->delete();
+    DB::table('scheduled_tasks')->delete();
+    DB::table('services')->delete();
+    DB::table('applications')->delete();
+    DB::table('standalone_postgresqls')->delete();
+    DB::table('standalone_dockers')->delete();
+    DB::table('servers')->delete();
+    $this->privateKey->delete();
+    Tag::query()->delete();
+
+    $this->importer->import($bundle, teamId: $this->team->id, preserveUuids: true, adoptMode: true);
+
+    $imported = ServiceApplication::where('uuid', 'svc-app-removed-domain')->firstOrFail();
+    expect($imported->fqdn)->toBeNull()
+        ->and($imported->is_domain_removed)->toBeTrue();
+});
+
 test('transfer keeps the cloud provider instance id of the server', function () {
     $this->server->forceFill(['hetzner_server_id' => 4242, 'vultr_instance_id' => 'vultr-7'])->save();
     $bundle = $this->exporter->export($this->server->fresh());

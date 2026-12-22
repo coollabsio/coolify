@@ -8151,11 +8151,25 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
         return null;
     }
 
+    /**
+     * Runs in the running container on the deployment server, also when the build runs on a build server.
+     */
     private function run_pre_deployment_command()
     {
         if (empty($this->application->pre_deployment_command)) {
             return;
         }
+        $previousServer = $this->server;
+        $this->server = $this->mainServer;
+        try {
+            $this->execute_pre_deployment_command();
+        } finally {
+            $this->server = $previousServer;
+        }
+    }
+
+    private function execute_pre_deployment_command(): void
+    {
         $containers = getCurrentApplicationContainerStatus($this->server, $this->application, $this->pull_request_id);
         if ($containers->count() == 0) {
             $this->application_deployment_queue->addLogEntry('Pre-deployment command: No running containers found. Skipping.');
