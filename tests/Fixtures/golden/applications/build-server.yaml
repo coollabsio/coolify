@@ -1,0 +1,57 @@
+# Redeploy a Dockerfile application that Coolify builds on a build server, while its old container runs on the
+# deployment server. The pre-deployment command runs in the old container on the deployment server, not on the
+# build server, where the application has no container (#13020).
+operation: application.deploy
+now: '2026-01-01T00:00:00Z'
+versions: { coolify: 4.0.0-golden, helper: 1.0.0-golden }
+server: { uuid: goldenserver000000000001, name: golden-server, ip: 10.0.0.1, user: root }
+build_server: { uuid: goldenbuildserver0000001, name: golden-build-server, ip: 10.0.0.2, user: root }
+project: { uuid: goldenproject00000000001, name: Golden Project, environment: production }
+deployment: { uuid: goldendeploy000000000001 }
+application:
+  uuid: goldenbuildsrv0000000001
+  name: golden-build-server
+  build_pack: dockerfile
+  git_repository: 'https://github.com/coollabsio/coolify-examples'
+  git_branch: main
+  base_directory: /
+  dockerfile_location: /Dockerfile
+  docker_registry_image_name: registry.example.com/golden/app
+  ports_exposes: '3000'
+  domains: 'https://build-server.example.com'
+  pre_deployment_command: 'php artisan migrate --force'
+  settings: { is_build_server_enabled: true }
+server_replies:
+  - { match: 'docker version --format', stdout: 27.0.1 }
+  - { match: 'docker buildx version', stdout: available }
+  - { match: 'echo $HOME', stdout: /root }
+  # The build server is logged in to the registry, so it can push the image.
+  - { match: 'test -f /root/.docker/config.json', stdout: OK }
+  - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
+  - { match: 'cat /artifacts/goldendeploy000000000001/Dockerfile', stdout: "FROM node:22-alpine\nWORKDIR /app\nCOPY . .\nRUN npm ci\nCMD [\"node\", \"server.js\"]" }
+  # The container of the last deployment runs on the deployment server only.
+  - { host: 10.0.0.1, match: "label=coolify.applicationUuid=goldenbuildsrv0000000001", stdout: '{"ID":"0a1b2c3d4e5f","Names":"goldenbuildsrv0000000001-20251231T120000","State":"running","Status":"Up 12 hours","Labels":"coolify.applicationUuid=goldenbuildsrv0000000001,coolify.pullRequestId=0"}' }
+variants:
+  # The pre-deployment command fails: the deployment fails and the old container keeps running.
+  pre-deployment-fails:
+    server_replies:
+      - { match: 'docker version --format', stdout: 27.0.1 }
+      - { match: 'docker buildx version', stdout: available }
+      - { match: 'echo $HOME', stdout: /root }
+      - { match: 'test -f /root/.docker/config.json', stdout: OK }
+      - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
+      - { match: 'cat /artifacts/goldendeploy000000000001/Dockerfile', stdout: "FROM node:22-alpine\nWORKDIR /app\nCOPY . .\nRUN npm ci\nCMD [\"node\", \"server.js\"]" }
+      - { host: 10.0.0.1, match: 'php artisan migrate --force', stderr: 'migration failed', exit_code: 1 }
+      - { host: 10.0.0.1, match: "label=coolify.applicationUuid=goldenbuildsrv0000000001", stdout: '{"ID":"0a1b2c3d4e5f","Names":"goldenbuildsrv0000000001-20251231T120000","State":"running","Status":"Up 12 hours","Labels":"coolify.applicationUuid=goldenbuildsrv0000000001,coolify.pullRequestId=0"}' }
+  # The deployment server has a non-root user: the pre-deployment command runs with sudo there.
+  non-root:
+    server: { user: ubuntu }
+    server_replies:
+      - { match: 'docker version --format', stdout: 27.0.1 }
+      - { match: 'docker buildx version', stdout: available }
+      - { host: 10.0.0.1, match: 'echo $HOME', stdout: /home/ubuntu }
+      - { match: 'echo $HOME', stdout: /root }
+      - { match: 'test -f /root/.docker/config.json', stdout: OK }
+      - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
+      - { match: 'cat /artifacts/goldendeploy000000000001/Dockerfile', stdout: "FROM node:22-alpine\nWORKDIR /app\nCOPY . .\nRUN npm ci\nCMD [\"node\", \"server.js\"]" }
+      - { host: 10.0.0.1, match: "label=coolify.applicationUuid=goldenbuildsrv0000000001", stdout: '{"ID":"0a1b2c3d4e5f","Names":"goldenbuildsrv0000000001-20251231T120000","State":"running","Status":"Up 12 hours","Labels":"coolify.applicationUuid=goldenbuildsrv0000000001,coolify.pullRequestId=0"}' }
