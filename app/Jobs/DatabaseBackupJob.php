@@ -132,6 +132,13 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
 
     public function handle(): void
     {
+        // A scheduled occurrence of a schedule that was disabled after it was queued does not run. "Run now" has no occurrence.
+        if ($this->occurrenceUuid && ! $this->backup->enabled) {
+            app(ScheduledJobDeliveryService::class)->skip($this->occurrenceUuid, 'the backup schedule is disabled');
+
+            return;
+        }
+
         if ($this->occurrenceUuid && ! app(ScheduledJobDeliveryService::class)->claim($this->occurrenceUuid, $this->job?->uuid() ?? $this->occurrenceUuid)) {
             return;
         }

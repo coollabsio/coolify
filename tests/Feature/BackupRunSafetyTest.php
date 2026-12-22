@@ -186,6 +186,73 @@ it('does not run a lost backup occurrence again when a newer occurrence already 
     expect($lost->fresh()->status)->toBe('failed');
 });
 
+// --- Disabled schedules ---
+
+it('skips a queued database backup occurrence when its schedule was disabled after it was queued', function () {
+    $database = create_standalone_postgresql($this->environment->id, $this->destination, ['status' => 'running:healthy']);
+    $backup = backupRunSafetySchedule($database, $this->team);
+    $occurrence = backupRunSafetyOccurrence("scheduled-backup:{$backup->id}", 'database-backup', $backup->id);
+    $job = new DatabaseBackupJob($backup, $occurrence->uuid);
+    ScheduledDatabaseBackup::query()->whereKey($backup->id)->update(['enabled' => false]);
+    $commands = backupRunSafetyFakeRemoteCommands();
+
+    dispatch_sync($job);
+
+    expect($occurrence->fresh()->status)->toBe('skipped')
+        ->and(ScheduledDatabaseBackupExecution::query()->exists())->toBeFalse()
+        ->and($commands)->toBeEmpty();
+});
+
+it('does not run a lost database backup occurrence late when its schedule was disabled', function () {
+    Carbon::setTestNow(Carbon::create(2026, 9, 17, 12, 0, 0, 'UTC'));
+    Queue::fake();
+    $database = create_standalone_postgresql($this->environment->id, $this->destination, ['status' => 'running:healthy']);
+    $backup = backupRunSafetySchedule($database, $this->team, ['enabled' => false]);
+    $lost = ScheduledJobDelivery::create([
+        'schedule_key' => "scheduled-backup:{$backup->id}",
+        'scheduled_for' => Carbon::create(2026, 9, 17, 11, 0, 0, 'UTC'),
+        'job_type' => 'database-backup',
+        'resource_id' => $backup->id,
+        'status' => 'enqueued',
+        'enqueued_at' => now()->subMinutes(ScheduledJobDeliveryService::ENQUEUED_STALE_AFTER_MINUTES + 1),
+    ]);
+    $commands = backupRunSafetyFakeRemoteCommands();
+
+    app(ScheduledJobDeliveryService::class)->recoverStaleEnqueued();
+    Queue::assertPushed(DatabaseBackupJob::class, 1);
+    Queue::pushed(DatabaseBackupJob::class)->each(fn (DatabaseBackupJob $job) => $job->handle());
+
+    expect($lost->fresh()->status)->toBe('skipped')
+        ->and(ScheduledDatabaseBackupExecution::query()->exists())->toBeFalse()
+        ->and($commands)->toBeEmpty();
+});
+
+it('runs backup now of a disabled database backup schedule', function () {
+    $database = create_standalone_postgresql($this->environment->id, $this->destination, ['status' => 'running:healthy']);
+    $backup = backupRunSafetySchedule($database, $this->team, ['enabled' => false]);
+    $commands = backupRunSafetyFakeRemoteCommands();
+
+    dispatch_sync(new DatabaseBackupJob($backup));
+
+    expect($commands->filter(fn (string $command) => str_contains($command, 'pg_dump')))->not->toBeEmpty()
+        ->and(ScheduledDatabaseBackupExecution::query()->sole()->status)->toBe('success');
+});
+
+it('skips a queued volume backup occurrence when its schedule was disabled after it was queued', function () {
+    $volume = backupRunSafetyVolume($this->environment, $this->destination);
+    $backup = $volume->scheduledBackups()->create(['team_id' => $this->team->id, 'frequency' => 'daily', 'enabled' => true]);
+    $occurrence = backupRunSafetyOccurrence("scheduled-volume-backup:{$backup->id}", 'volume-backup', $backup->id);
+    $job = new VolumeBackupJob($backup, $occurrence->uuid);
+    $backup->newQuery()->whereKey($backup->id)->update(['enabled' => false]);
+    $commands = backupRunSafetyFakeRemoteCommands();
+
+    dispatch_sync($job);
+
+    expect($occurrence->fresh()->status)->toBe('skipped')
+        ->and(ScheduledVolumeBackupExecution::query()->exists())->toBeFalse()
+        ->and($commands)->toBeEmpty();
+});
+
 // --- Imports and starts (M10) ---
 
 it('does not back up a database while a start or import of it is in progress', function (Closure $startOperation) {
