@@ -2,6 +2,7 @@
 
 use App\Enums\ApplicationDeploymentStatus;
 use App\Jobs\ApplicationDeploymentJob;
+use App\Jobs\DeleteResourceJob;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
@@ -132,6 +133,19 @@ test('a finished build starts the deployment of another deployment server that w
     expect($waiting->status)->toBe(ApplicationDeploymentStatus::IN_PROGRESS->value)
         ->and($waiting->build_server_id)->toBe($buildServer->id);
     Queue::assertPushed(ApplicationDeploymentJob::class, fn (ApplicationDeploymentJob $job) => $job->application_deployment_queue_id === $waiting->id);
+});
+
+test('deleting an application that builds on the build server starts the deployment of another deployment server that waits for it', function () {
+    $buildServer = ($this->makeServer)(1, 'build');
+    $running = ($this->deploy)(($this->makeApplication)(($this->makeServer)(5)));
+    $waiting = ($this->deploy)(($this->makeApplication)(($this->makeServer)(5)));
+    expect($waiting->status)->toBe(ApplicationDeploymentStatus::QUEUED->value);
+
+    (new DeleteResourceJob($running->application))->handle();
+
+    $waiting->refresh();
+    expect($waiting->status)->toBe(ApplicationDeploymentStatus::IN_PROGRESS->value)
+        ->and($waiting->build_server_id)->toBe($buildServer->id);
 });
 
 test('builds on a build server do not take the build slots of the deployment server', function () {

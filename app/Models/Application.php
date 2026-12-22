@@ -784,9 +784,12 @@ class Application extends BaseModel
         return $containers->pluck('Names')->toArray();
     }
 
-    public function deleteConfigurations()
+    /**
+     * Removes the folders of the application and its previews on the server, by default the main server.
+     */
+    public function deleteConfigurations(?Server $server = null)
     {
-        $server = data_get($this, 'destination.server');
+        $server ??= data_get($this, 'destination.server');
         $workdir = $this->workdir();
         // A uuid such as ".." would point the folder at its parent.
         if (preg_match('/\A[a-zA-Z0-9_-]+\z/', (string) $this->uuid) === 1) {
@@ -800,15 +803,15 @@ class Application extends BaseModel
     }
 
     /**
-     * Removes the volumes by the names that Coolify stored.
+     * Removes the volumes by the names that Coolify stored, on the server, by default the main server.
      */
-    public function deleteVolumes()
+    public function deleteVolumes(?Server $server = null)
     {
         $persistentStorages = $this->persistentStorages()->get();
         if ($persistentStorages->isEmpty()) {
             return;
         }
-        $server = data_get($this, 'destination.server');
+        $server ??= data_get($this, 'destination.server');
         foreach ($persistentStorages as $storage) {
             if ($storage->is_external || $storage->isSharedWithAnotherResource()) {
                 continue;
@@ -817,10 +820,13 @@ class Application extends BaseModel
         }
     }
 
-    public function deleteConnectedNetworks()
+    /**
+     * Removes the network of the application on the server, by default the main server.
+     */
+    public function deleteConnectedNetworks(?Server $server = null)
     {
         $uuid = $this->uuid;
-        $server = data_get($this, 'destination.server');
+        $server ??= data_get($this, 'destination.server');
         instant_remote_process(["docker network disconnect {$uuid} coolify-proxy"], $server, false);
         instant_remote_process(["docker network rm {$uuid}"], $server, false);
     }
