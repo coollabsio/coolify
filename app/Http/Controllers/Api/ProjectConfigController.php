@@ -489,9 +489,8 @@ class ProjectConfigController extends Controller
             return response()->json(['message' => 'Validation failed.', 'errors' => ['delete_data' => ['Use only keys of resources that this plan removes.']]], 422);
         }
 
-        try {
-            $approved = $links->approve($revision, $request->user(), $deleteData);
-        } catch (ConfigException) {
+        $approved = $links->approve($revision, $request->user(), $deleteData);
+        if ($approved === null) {
             return response()->json(['message' => 'This revision does not wait for approval.'], 422);
         }
 

@@ -45,16 +45,13 @@ class EnvironmentConfiguration extends Component
 
     public ?array $resumePlan = null;
 
-    /** After a server change, the page polls until a revision newer than this id arrives, for at most two minutes. */
-    #[Locked]
-    public ?int $planAfterRevisionId = null;
-
-    #[Locked]
-    public ?int $planRequestedAt = null;
-
     public bool $resumeModalOpen = false;
 
     public bool $autoApply = true;
+
+    /** After a server change of a Git link, the latest revision id before the change. The page polls until a newer revision exists. */
+    #[Locked]
+    public ?int $awaitingPlanAfter = null;
 
     public string $connectSourceType = 'public';
 
@@ -136,7 +133,11 @@ class EnvironmentConfiguration extends Component
             }
             $removed = collect($revision->plan['changes'] ?? [])->where('kind', 'remove')->pluck('key')->all();
             $deleteData = array_values(array_intersect($this->deleteData, $removed));
-            app(ConfigLinks::class)->approve($revision, auth()->user(), $deleteData);
+            if (app(ConfigLinks::class)->approve($revision, auth()->user(), $deleteData) === null) {
+                $this->dispatch('error', 'This plan does not wait for approval.');
+
+                return false;
+            }
             $this->deleteData = [];
             $this->dispatch('success', 'Plan approved. Coolify applies it now.');
 
@@ -242,10 +243,9 @@ class EnvironmentConfiguration extends Component
     {
         try {
             $link = $this->link() ?? abort(404);
-            $newestRevisionId = (int) $link->revisions()->max('id');
+            $latestId = (int) $link->revisions()->max('id');
             app(ConfigLinks::class)->changeServer($link, auth()->user(), $this->serverData());
-            $this->planAfterRevisionId = $newestRevisionId;
-            $this->planRequestedAt = now()->timestamp;
+            $this->awaitingPlanAfter = $link->isGit() ? $latestId : null;
             $this->reset('serverPlan', 'serverError', 'serverDestinationUuid');
             $this->dispatch('close-modal');
             $this->dispatch('success', 'Server changed. Coolify plans the file again. Resources that move wait for approval.');
@@ -363,18 +363,17 @@ class EnvironmentConfiguration extends Component
         $environment = $this->environment();
         $link = $this->link();
         $revisions = $link?->revisions()->latest('id')->limit(20)->get() ?? collect();
+        if ($this->awaitingPlanAfter !== null && ($revisions->first()?->id ?? 0) > $this->awaitingPlanAfter) {
+            $this->awaitingPlanAfter = null;
+        }
         $user = auth()->user();
         $teamId = (int) $environment->project->team_id;
         $isTeamAdmin = $user->isAdminOfTeam($teamId);
-        if ($this->planAfterRevisionId !== null && ((int) $revisions->first()?->id > $this->planAfterRevisionId || now()->timestamp - $this->planRequestedAt > 120)) {
-            $this->reset('planAfterRevisionId', 'planRequestedAt');
-        }
 
         return view('livewire.project.environment-configuration', [
             'environment' => $environment,
             'link' => $link,
             'status' => $link ? ConfigSyncStatus::forLink($link) : null,
-            'awaitingPlan' => $this->planAfterRevisionId !== null,
             'revisions' => $revisions,
             'waiting' => $revisions->firstWhere('status', ConfigRevisionStatus::WaitingApproval),
             'latest' => $revisions->first(fn ($revision) => ! in_array($revision->status, [ConfigRevisionStatus::Skipped, ConfigRevisionStatus::Superseded], true)),
