@@ -144,6 +144,7 @@ class ServiceAdapter implements ResourceAdapter
             Field::state('last_restart_type', 'Runtime restart counter.'),
             Field::state('domain_dns_statuses', 'Result of the last DNS check.'),
         ]), 'service_databases' => $this->subMap('service_databases', self::DATABASE_FIELDS, [
+            Field::derived('application_id', 'Coolify sets it only for a database of a Docker Compose application, not of a service.'),
             Field::derived('name', 'The name of the service in the Compose file.'),
             Field::derived('image', 'Coolify reads it from the Compose file.'),
             Field::derived('ports', 'Coolify reads it from the Compose file.'),
