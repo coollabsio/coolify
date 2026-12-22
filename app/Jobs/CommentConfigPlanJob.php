@@ -46,18 +46,23 @@ class CommentConfigPlanJob implements ShouldBeEncrypted, ShouldQueue
             return;
         }
 
+        $unchanged = false;
         try {
             $file = $reader->read($this->link, $this->headSha);
-            $body = $file->missing
-                ? "coolify.json was not found at `{$this->link->file_path}`."
-                : $this->planBody($planner->plan($revisions->resolve($this->link, (string) $file->contents), ApplyContext::for($this->link)));
+            if ($file->missing) {
+                $body = "coolify.json was not found at `{$this->link->file_path}`.";
+            } else {
+                $plan = $planner->plan($revisions->resolve($this->link, (string) $file->contents), ApplyContext::for($this->link));
+                $unchanged = $plan->isEmpty() && ! $plan->hasErrors();
+                $body = $this->planBody($plan);
+            }
         } catch (ConfigException $e) {
             $body = "The file is not valid:\n\n".collect($e->errors())->map(fn ($error) => '- '.self::code($error->path ?: 'file').': '.self::text($error->message))->implode("\n");
         } catch (Throwable) {
             $body = 'Coolify could not read coolify.json of this pull request.';
         }
 
-        $this->writeComment($source, $this->header()."\n\n".$body);
+        $this->writeComment($source, $this->header()."\n\n".$body, createIfMissing: ! $unchanged);
     }
 
     private function header(): string
@@ -112,7 +117,10 @@ class CommentConfigPlanJob implements ShouldBeEncrypted, ShouldQueue
         return (string) preg_replace('/[\\\\`*_\[\]<>|~!#]/', '\\\\$0', (string) preg_replace('/\s+/', ' ', $text));
     }
 
-    private function writeComment(GithubApp $source, string $body): void
+    /**
+     * Updates the plan comment of this link. A plan without changes only updates an earlier comment, so it does not post one comment per link on each pull request.
+     */
+    private function writeComment(GithubApp $source, string $body, bool $createIfMissing): void
     {
         $repository = gitRepositorySlug((string) $this->link->repository);
         $marker = "<!-- coolify-config-plan:{$this->link->uuid} -->";
@@ -122,6 +130,9 @@ class CommentConfigPlanJob implements ShouldBeEncrypted, ShouldQueue
         if ($existing !== null) {
             githubApi(source: $source, endpoint: "/repos/{$repository}/issues/comments/".data_get($existing, 'id'), method: 'patch', data: ['body' => $body]);
 
+            return;
+        }
+        if (! $createIfMissing) {
             return;
         }
         githubApi(source: $source, endpoint: "/repos/{$repository}/issues/{$this->pullRequestId}/comments", method: 'post', data: ['body' => $body]);
