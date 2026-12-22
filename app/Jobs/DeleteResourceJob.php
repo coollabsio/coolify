@@ -302,11 +302,12 @@ class DeleteResourceJob implements ShouldBeEncrypted, ShouldQueue
             }
         }
 
-        // The cancelled deployments free their build slots for queued deployments of other applications.
+        // The cancelled deployments free their build slots for queued deployments of other applications,
+        // also on other servers of the team that wait for a build server.
         Server::whereTeamId($teamId)
             ->whereKey($activeDeployments->pluck('server_id')->filter()->unique())
             ->get()
-            ->each(fn (Server $server) => next_after_cancel($server));
+            ->each(fn (Server $server) => next_after_cancel($server, $application));
     }
 
     private function deleteApplicationPreview(): void
