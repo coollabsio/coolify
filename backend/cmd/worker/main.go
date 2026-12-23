@@ -19,14 +19,15 @@ import (
 
 func main() {
 	drain := flag.Bool("drain", false, "run the jobs that are ready now, then exit")
+	once := flag.Bool("once", false, "run one attempt of the next ready job, then exit")
 	push := flag.Bool("push", false, "queue one JSON job from stdin, then exit")
 	flag.Parse()
-	if err := run(*drain, *push); err != nil {
+	if err := run(*drain, *once, *push); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(drain, push bool) error {
+func run(drain, once, push bool) error {
 	if push {
 		return pushJob()
 	}
@@ -48,9 +49,12 @@ func run(drain, push bool) error {
 	defer deps.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	w := live.Worker{Deps: deps, Concurrency: concurrency, Grace: time.Duration(grace) * time.Second}
+	w := live.Worker{Deps: deps, Concurrency: concurrency, Grace: time.Duration(grace) * time.Second, Debug: os.Getenv("APP_ENV") == "testing"}
+	if once {
+		return w.Drain(ctx, 1)
+	}
 	if drain {
-		return w.Drain(ctx)
+		return w.Drain(ctx, 0)
 	}
 	log.Printf("Go worker started with %d slots and %d jobs", concurrency, len(live.Names()))
 	w.Run(ctx)

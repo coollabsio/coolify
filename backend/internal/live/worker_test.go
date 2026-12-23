@@ -74,7 +74,7 @@ func (f fixture) push(name string) {
 
 func (f fixture) drain() {
 	f.t.Helper()
-	if err := f.Drain(f.t.Context()); err != nil {
+	if err := f.Drain(f.t.Context(), 0); err != nil {
 		f.t.Fatal(err)
 	}
 }

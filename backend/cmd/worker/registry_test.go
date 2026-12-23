@@ -1,0 +1,48 @@
+package main
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"app/internal/live"
+)
+
+// TestLiveJobCoverage lists the PHP jobs that a real Go handler can run.
+// Lower the limit when a job gets a handler.
+func TestLiveJobCoverage(t *testing.T) {
+	const missingLimit = 93
+	files, err := os.ReadDir("../../../app/Jobs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	var missing []string
+	for _, f := range files {
+		name, ok := strings.CutSuffix(f.Name(), ".php")
+		if !ok || f.IsDir() {
+			continue
+		}
+		names[name] = true
+		if !live.Handles(`App\Jobs\` + name) {
+			missing = append(missing, name)
+		}
+	}
+	allowed, err := os.ReadFile("../../../app/Queue/GoHandoff.php")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range live.Names() {
+		if !names[name] {
+			t.Errorf("%s is not a PHP job", name)
+		}
+		if !strings.Contains(string(allowed), " "+name+"::class") {
+			t.Errorf("add %s to GoHandoff::ALLOWED, because PHP runs it when the Go worker cannot", name)
+		}
+	}
+	t.Logf("%d of %d PHP jobs have a live handler: %s\nmissing: %s",
+		len(names)-len(missing), len(names), strings.Join(live.Names(), ", "), strings.Join(missing, ", "))
+	if len(missing) > missingLimit {
+		t.Errorf("%d PHP jobs have no live handler, the limit is %d", len(missing), missingLimit)
+	}
+}

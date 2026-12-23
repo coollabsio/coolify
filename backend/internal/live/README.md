@@ -1,0 +1,48 @@
+# Live jobs
+
+A live job is a Go port of a class in `app/Jobs` that works on real data. The Go worker is off by default, and it never reads the queues of Horizon.
+
+## Start a job
+
+After the commit, Go code calls `Queue.Push` with the PHP class and the arguments by PHP parameter name:
+
+```go
+d.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\RestartProxyJob`, Args: handoff.Args{"server": handoff.Model("Server", id)}})
+```
+
+- By default the job goes to Horizon, where `App\Queue\GoHandoff` calls `dispatch()`. PHP then applies the queue, tries, timeout and unique lock of the class. The same call starts actions, broadcast events and notifications. A notification also needs the argument `notifiable`.
+- Add each class to `GoHandoff::ALLOWED`. Set `Queue` or `Delay` only when the PHP call has `->onQueue()` or `->delay()`.
+- A job that is named in `COOLIFY_GO_JOBS` (comma-separated, empty by default) goes to the Go worker instead. If the worker has no handler for it, the worker hands it to PHP.
+
+## Add a live job
+
+1. Write the handler in `backend/internal/jobs/<area>` and register it in `init()`. Copy every queue property of the PHP class into `live.Options`: `$tries`, `$timeout`, `backoff()`, `retryUntil()`, `$maxExceptions`, `ShouldBeUnique`, `WithoutOverlapping`, `$deleteWhenMissingModels` and `failed()`. `internal/jobs/basic` has examples for SSH, HTTP and database writes.
+2. Add the package to `backend/cmd/worker/imports.go` and the class to `GoHandoff::ALLOWED`.
+3. Add cases to `tests/Support/LaravelGoLiveJobs/<area>.php` and run `scripts/test-laravel-go-live-jobs <area>`.
+
+Rules for a handler:
+
+- Read a model argument into a `handoff.ModelRef`. Return `live.ErrMissingModel` when the model is gone.
+- Use `d.Now()`, `d.Remote`, `d.HTTP`, and `d.Write.InTx` for model writes. Do not hold a transaction open during SSH or HTTP calls.
+- `live.Attempt(ctx)` is `attempts()`, `live.Release(delay)` is `release()`, and `live.Fail(err)` is `fail()`. Any other error counts as an exception.
+- Stop when `ctx` ends. The worker cannot stop a handler that ignores it.
+- A job can run again after a crash if it has tries left, as in PHP.
+
+## Case files
+
+A file returns `seed`, a closure that runs once, and `cases` by name. The test copies the seeded database for each runtime, runs one attempt, and compares the changed rows, queued jobs, SSH commands and HTTP requests.
+
+| Key | Meaning |
+| --- | --- |
+| `job`, `args` | The class and its arguments. A model is `['model' => 'Server', 'id' => 0]`. |
+| `outcome` | `done`, `failed`, `retried`, or `dropped` (another job holds the unique lock) |
+| `before` | Closure that changes the database or Redis before each run |
+| `ssh`, `http` | Rules for the fake servers, see `Tests\Support\LaravelGoStubs\OutsideWorld` |
+| `env` | More variables for the Go process |
+| `check` | Closure with the PHP result. Use it to show that the case does real work. |
+
+## Run the worker
+
+Set `COOLIFY_GO_WORKER=true`, `COOLIFY_GO_JOBS`, `DATABASE_URL`, `COOLIFY_QUEUE_URL` (Laravel's queue database), `COOLIFY_CACHE_URL` (Laravel's cache database), `REDIS_PREFIX`, `CACHE_PREFIX`, `HORIZON_PREFIX`, `APP_KEY` and `COOLIFY_ROOT`, then run `go run ./cmd/worker` in `backend`. `COOLIFY_GO_WORKER_CONCURRENCY` is 4 by default. After SIGTERM, running jobs have `COOLIFY_GO_WORKER_GRACE` seconds to finish, 60 by default. Then their contexts end.
+
+A running job holds a lease of one minute, which the worker renews. Failed jobs go to `failed_jobs`, and `php artisan queue:retry` runs them in PHP. The log has no error texts, because they can hold secrets.

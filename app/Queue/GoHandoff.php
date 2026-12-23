@@ -6,13 +6,18 @@ use App\Actions\Database\StartDatabaseProxy;
 use App\Jobs\CheckTransferFinishStepsJob;
 use App\Jobs\CloseServerDataDirectoryJob;
 use App\Jobs\DockerCleanupJob;
+use App\Jobs\GithubAppPermissionJob;
+use App\Jobs\RemoveContainerJob;
 use App\Jobs\RestartProxyJob;
 use App\Jobs\ServerConnectionCheckJob;
+use App\Notifications\Internal\GeneralNotification;
+use App\Notifications\Server\ForceDisabled;
 use BackedEnum;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Bus\PendingDispatch;
+use Illuminate\Notifications\Notification;
 use Illuminate\Queue\Attributes\DeleteWhenMissingModels;
 use Illuminate\Support\Facades\Crypt;
 use InvalidArgumentException;
@@ -28,11 +33,13 @@ use ReflectionUnionType;
  *
  * Go writes `App\Queue\GoHandoff@handle` with JSON data, so it never writes serialized PHP. This class calls
  * `dispatch()` like the PHP controller does, so the job class keeps its own queue, tries, timeout, and unique lock.
+ * A notification goes to its `notifiable` argument, for example a team.
  */
 final class GoHandoff
 {
     /**
-     * Jobs and actions that a Go route or job starts. Add one line for each new class.
+     * Jobs, actions, events, and notifications that a Go route or job starts. Every job with a Go handler is also
+     * here, because PHP runs it when the Go worker cannot. Add one line for each new class.
      *
      * @var list<class-string>
      */
@@ -41,8 +48,12 @@ final class GoHandoff
         CheckTransferFinishStepsJob::class,
         CloseServerDataDirectoryJob::class,
         DockerCleanupJob::class,
+        GithubAppPermissionJob::class,
+        RemoveContainerJob::class,
         RestartProxyJob::class,
         ServerConnectionCheckJob::class,
+        GeneralNotification::class,
+        ForceDisabled::class,
     ];
 
     /**
@@ -60,6 +71,13 @@ final class GoHandoff
         } catch (ModelNotFoundException $e) {
             // The model is gone before the job runs. SerializesModels deletes or fails the job for the same reason.
             $this->deletesWhenModelsAreMissing($class) ? $job->delete() : $job->fail($e);
+
+            return;
+        }
+
+        if (is_subclass_of($class, Notification::class)) {
+            array_shift($arguments)->notify(new $class(...$arguments));
+            $job->delete();
 
             return;
         }
@@ -91,6 +109,10 @@ final class GoHandoff
     {
         $arguments = [];
         $defaults = [];
+        if (is_subclass_of($class, Notification::class)) {
+            $arguments[] = $this->model(...($named['notifiable'] ?? throw new InvalidArgumentException("Missing notifiable for [{$class}].")));
+            unset($named['notifiable']);
+        }
         foreach ($this->parameters($class) as $parameter) {
             $name = $parameter->getName();
             if (array_key_exists($name, $named)) {
@@ -147,11 +169,11 @@ final class GoHandoff
         return $value;
     }
 
-    private function model(string $name, int $id): Model
+    private function model(string $model, int $id): Model
     {
-        $class = 'App\\Models\\'.$name;
-        if (preg_match('/^[A-Za-z]+$/', $name) !== 1 || ! is_subclass_of($class, Model::class)) {
-            throw new InvalidArgumentException("Unknown model [{$name}].");
+        $class = 'App\\Models\\'.$model;
+        if (preg_match('/^[A-Za-z]+$/', $model) !== 1 || ! is_subclass_of($class, Model::class)) {
+            throw new InvalidArgumentException("Unknown model [{$model}].");
         }
 
         // The query that SerializesModels uses. It also finds a soft-deleted model.

@@ -23,6 +23,7 @@ type Worker struct {
 	*Deps
 	Concurrency int
 	Grace       time.Duration // How long running jobs may continue after shutdown starts.
+	Debug       bool          // Log the errors of jobs. Only for tests.
 }
 
 var errShutdown = errors.New("the worker stopped before the job finished")
@@ -43,10 +44,11 @@ func (w *Worker) Run(ctx context.Context) {
 	group.Wait()
 }
 
-// Drain runs the jobs that are ready now, one at a time. It leaves delayed jobs.
-func (w *Worker) Drain(ctx context.Context) error {
+// Drain runs the jobs that are ready now, one at a time, and at most limit
+// attempts when limit is positive. It leaves delayed jobs.
+func (w *Worker) Drain(ctx context.Context, limit int) error {
 	driver := redisqueue.New(w.Queue.Redis, 0)
-	for {
+	for attempts := 0; limit <= 0 || attempts < limit; {
 		inbox, err := driver.Reserve(ctx, []string{w.Queue.InboxName()})
 		if err != nil {
 			return err
@@ -60,7 +62,9 @@ func (w *Worker) Drain(ctx context.Context) error {
 			return err
 		}
 		w.process(ctx, driver, job)
+		attempts++
 	}
+	return nil
 }
 
 type step func(context.Context, *redisqueue.Driver, queue.Reserved)
@@ -165,6 +169,7 @@ func (w *Worker) admit(ctx context.Context, driver *redisqueue.Driver, r queue.R
 			return
 		}
 		if !got {
+			log.Printf("live: dropped %s, another job holds the unique lock", d.name)
 			w.check(r.Delete(ctx))
 			return
 		}
@@ -233,17 +238,18 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 		w.unlockUnique(ctx, d)
 		w.check(r.Delete(ctx))
 	case errors.As(err, &release):
+		log.Printf("live: %s runs again in %.0f seconds", d.name, time.Duration(release).Seconds())
 		w.check(r.Release(ctx, time.Duration(release)))
 	case errors.Is(err, ErrMissingModel):
 		w.missing(ctx, d)
 	case w.final(ctx, d, err):
 		w.fail(ctx, d, err)
 	default:
-		log.Printf("live: %s failed attempt %d and runs again", d.name, r.Attempts())
 		var backoff time.Duration
 		if n := len(d.Backoff); n > 0 {
 			backoff = d.Backoff[min(r.Attempts(), n)-1]
 		}
+		log.Printf("live: %s failed attempt %d and runs again in %.0f seconds%s", d.name, r.Attempts(), backoff.Seconds(), w.detail(err))
 		w.check(r.Release(ctx, backoff))
 	}
 }
@@ -285,7 +291,15 @@ func (w *Worker) handle(ctx context.Context, d *delivery) (err error) {
 	if d.Unique != nil && d.Unique.UntilProcessing {
 		w.unlockUnique(ctx, d)
 	}
-	return d.job(ctx, w.Deps, d.args)
+	return d.job(context.WithValue(ctx, attemptKey{}, d.Attempts()), w.Deps, d.args)
+}
+
+// detail is empty in production, because an error can hold a secret.
+func (w *Worker) detail(err error) string {
+	if !w.Debug {
+		return ""
+	}
+	return ": " + err.Error()
 }
 
 func (w *Worker) expired(d *delivery) bool {
@@ -318,7 +332,7 @@ func (w *Worker) missing(ctx context.Context, d *delivery) {
 // fail records the job in failed_jobs with the payload of the PHP handoff, so
 // `php artisan queue:retry` runs it in PHP.
 func (w *Worker) fail(ctx context.Context, d *delivery, cause error) {
-	log.Printf("live: %s failed", d.name)
+	log.Printf("live: %s failed%s", d.name, w.detail(cause))
 	id, payload, err := w.Queue.Payload(d.Envelope)
 	if err == nil {
 		_, err = w.DB.ExecContext(ctx, `INSERT INTO failed_jobs (uuid, connection, queue, payload, exception, failed_at) VALUES ($1, 'redis', 'high', $2, $3, $4)`,

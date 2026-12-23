@@ -1,0 +1,138 @@
+<?php
+
+use App\Queue\GoHandoff;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
+use Tests\Support\LaravelGoDatabases;
+use Tests\Support\LaravelGoQueue;
+use Tests\Support\LaravelGoState;
+use Tests\Support\LaravelGoStubs\OutsideWorld;
+use Tests\Support\LaravelGoWorker;
+
+/*
+ * Runs each case of tests/Support/LaravelGoLiveJobs in two copies of one seeded database: with Laravel's queue worker,
+ * and with the Go worker. Both must leave the same rows, queued jobs, SSH commands, and HTTP requests.
+ * backend/internal/live/README.md describes the case files.
+ */
+
+dataset('live jobs', function () {
+    $selected = array_filter(explode(',', (string) getenv('LARAVEL_GO_CASES')));
+    foreach (glob(dirname(__DIR__).'/Support/LaravelGoLiveJobs/*.php') as $file) {
+        $area = basename($file, '.php');
+        if ($selected === [] || in_array($area, $selected, true)) {
+            foreach (array_keys((require $file)['cases']) as $case) {
+                yield "$area: $case" => [$file, $case];
+            }
+        }
+    }
+});
+
+it('runs the job in Go with the same results as in PHP', function (string $file, string $name) {
+    // A fixed time, so a stored time must come from now() in both runtimes.
+    $this->travelTo('2026-03-04 05:06:07');
+    LaravelGoWorker::connect();
+    ['seed' => $seed, 'cases' => $cases] = require $file;
+    $case = $cases[$name] + ['args' => [], 'before' => null, 'ssh' => [], 'http' => [], 'env' => [], 'check' => null];
+    $short = class_basename($case['job']);
+    expect(GoHandoff::ALLOWED)->toContain($case['job']);
+
+    // The seed of a case file runs once, because factories use random values.
+    static $seeded = [];
+    if (! isset($seeded[$file])) {
+        $seeded[$file] = LaravelGoDatabases::clone(LaravelGoDatabases::template());
+        LaravelGoDatabases::use($seeded[$file]);
+        // Older rows, so that a write of updated_at is visible.
+        $this->travelTo('2026-03-01 00:00:00', $seed);
+        $this->travelTo('2026-03-04 05:06:07');
+    }
+    $world = OutsideWorld::start(ssh: $case['ssh'], http: $case['http']);
+    $world->usePhp();
+    $databases = [];
+    $this->beforeApplicationDestroyed(function () use (&$databases, $world) {
+        $world->stop();
+        DB::purge('pgsql');
+        array_map(LaravelGoDatabases::drop(...), $databases);
+    });
+
+    $results = [];
+    foreach (['php', 'go'] as $runtime) {
+        $databases[] = $database = LaravelGoDatabases::clone($seeded[$file]);
+        LaravelGoDatabases::use($database);
+        LaravelGoWorker::connect();
+        $world->reset();
+        if ($case['before']) {
+            $case['before']();
+        }
+        LaravelGoQueue::clear();
+        $before = LaravelGoState::snapshot();
+
+        $job = ['class' => $case['job'], 'args' => $case['args']];
+        [$outcome, $delay, $retry, $log] = $runtime === 'php'
+            ? [...runInPhp($job), '']
+            : runInGo($job, $case['env'] + $world->goEnvironment() + ['COOLIFY_GO_JOBS' => $short]);
+        LaravelGoQueue::settle();
+
+        $results[$runtime] = LaravelGoState::normalize([
+            'outcome' => $outcome,
+            'retry after' => $delay,
+            'rows' => LaravelGoState::diff($before, LaravelGoState::snapshot()),
+            'queued' => LaravelGoQueue::jobs($retry),
+            'outside' => $world->transcript(),
+        ]);
+    }
+
+    expect($results['php']['outcome'])->toBe($case['outcome'], 'The outcome in PHP is not the one that the case expects.')
+        ->and($results['go'])->toEqual($results['php'], "The log of the Go worker:\n$log");
+    if ($case['check']) {
+        $case['check']($results['php']);
+    }
+})->with('live jobs')->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-live-jobs.');
+
+/**
+ * One attempt with Laravel's worker. The outcome is done, failed, retried, or dropped by the unique lock.
+ *
+ * @return array{string, int|null, string|null}
+ */
+function runInPhp(array $job): array
+{
+    LaravelGoWorker::push($job);
+    LaravelGoQueue::settle();
+    $waiting = LaravelGoQueue::payloads();
+    if ($waiting === []) {
+        return ['dropped', null, null];
+    }
+    [$queue, $payload] = $waiting[0];
+    $uuid = json_decode($payload, true)['uuid'];
+    Artisan::call('queue:work', ['--once' => true, '--queue' => $queue, '--tries' => 1]);
+    if (DB::table('failed_jobs')->exists()) {
+        return ['failed', null, null];
+    }
+    foreach (Redis::connection()->zrange("queues:$queue:delayed", 0, -1, true) as $payload => $due) {
+        if (json_decode($payload, true)['uuid'] === $uuid) {
+            return ['retried', (int) $due - now()->getTimestamp(), $uuid];
+        }
+    }
+    $again = collect(LaravelGoQueue::payloads())->contains(fn (array $entry) => json_decode($entry[1], true)['uuid'] === $uuid);
+
+    return $again ? ['retried', 0, $uuid] : ['done', null, null];
+}
+
+/**
+ * One attempt with the Go worker. The last value is its log.
+ *
+ * @param  array<string, string>  $env
+ * @return array{string, int|null, null, string}
+ */
+function runInGo(array $job, array $env): array
+{
+    LaravelGoWorker::push($job, $env);
+    $log = LaravelGoWorker::once($env);
+
+    return match (true) {
+        DB::table('failed_jobs')->exists() => ['failed', null, null, $log],
+        preg_match('/runs again in (\d+) seconds/', $log, $match) === 1 => ['retried', (int) $match[1], null, $log],
+        str_contains($log, 'holds the unique lock') => ['dropped', null, null, $log],
+        default => ['done', null, null, $log],
+    };
+}

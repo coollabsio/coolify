@@ -4,6 +4,7 @@ use App\Actions\Database\StartDatabaseProxy;
 use App\Jobs\CheckTransferFinishStepsJob;
 use App\Jobs\CloseServerDataDirectoryJob;
 use App\Jobs\DockerCleanupJob;
+use App\Jobs\RemoveContainerJob;
 use App\Jobs\RestartProxyJob;
 use App\Jobs\ServerConnectionCheckJob;
 use App\Models\InstanceSettings;
@@ -12,7 +13,12 @@ use App\Models\Server;
 use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
 use App\Models\Team;
+use App\Notifications\Server\ForceDisabled;
+use Illuminate\Bus\UniqueLock;
+use Illuminate\Contracts\Cache\Repository as Cache;
+use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\JobRepository;
@@ -74,6 +80,20 @@ it('queues the same job from Go as PHP does', function (string $class, Closure $
     'unique job' => [CheckTransferFinishStepsJob::class, fn () => CheckTransferFinishStepsJob::dispatch($this->server), ['server' => ['model' => 'Server', 'id' => 0]]],
 ]);
 
+it('sends the same notification from Go as PHP does', function () {
+    $this->server->team->webhookNotificationSettings->update(['webhook_enabled' => true, 'webhook_url' => 'https://hooks.example.com/a']);
+    // Notifications are queued with a random id.
+    $jobs = fn () => preg_replace('/[0-9a-f]{8}-[0-9a-f-]{27}/', '<id>', json_encode(LaravelGoQueue::jobs()));
+    $this->server->team->notify(new ForceDisabled($this->server));
+    $expected = $jobs();
+    expect($expected)->toContain('ForceDisabled', 'Team:0', 'Server:0');
+    LaravelGoQueue::clear();
+
+    ($this->handOver)(['class' => ForceDisabled::class, 'args' => ['notifiable' => ['model' => 'Team', 'id' => 0], 'server' => ['model' => 'Server', 'id' => 0]]]);
+
+    expect($jobs())->toBe($expected);
+});
+
 it('keeps one unique job when Go and PHP dispatch it', function () {
     CheckTransferFinishStepsJob::dispatch($this->server);
     $first = LaravelGoQueue::jobs();
@@ -128,4 +148,37 @@ it('shows a handoff in Horizon without its arguments', function () {
 
     Artisan::call('queue:work', ['--once' => true, '--queue' => 'high', '--tries' => 1]);
     expect($jobs->getCompleted())->toHaveCount(1);
+});
+
+it('uses the lock keys and the lock connection of Laravel in Go', function () {
+    // The formats in backend/internal/live/worker.go. Its tests prove that Go uses them.
+    expect((new UniqueLock(app(Cache::class)))->acquire(new CheckTransferFinishStepsJob($this->server)))->toBeTrue()
+        ->and((new WithoutOverlapping('restart-proxy-1'))->getLockKey(new RestartProxyJob($this->server)))->toBe('laravel-queue-overlap:App\Jobs\RestartProxyJob:restart-proxy-1')
+        ->and(Redis::connection('default')->exists(config('cache.prefix').'laravel_unique_job:App\Jobs\CheckTransferFinishStepsJob:0'))->toBe(1);
+});
+
+it('retries a job in PHP that failed in the Go worker', function () {
+    // The container name has the wrong type, so the Go handler fails before it connects.
+    LaravelGoWorker::push(['class' => RemoveContainerJob::class, 'args' => ['serverId' => 'none', 'containerName' => 'web']], ['COOLIFY_GO_JOBS' => 'RemoveContainerJob']);
+    expect(LaravelGoQueue::payloads())->toBe([]);
+    for ($attempt = 1; $attempt <= 3; $attempt++) {
+        LaravelGoWorker::once();
+        // Skip the backoff.
+        $delayed = 'queues:{go-queues:'.config('database.redis.options.prefix').'ready}:delayed';
+        $redis = new \Redis;
+        $redis->connect(config('database.redis.default.host'), (int) config('database.redis.default.port'));
+        foreach ($redis->zRange($delayed, 0, -1) as $id) {
+            $redis->zAdd($delayed, 1, $id);
+        }
+    }
+    $failed = DB::table('failed_jobs')->sole();
+    expect($failed->payload)->toContain('RemoveContainerJob')->not->toContain('containerName');
+
+    DB::table('failed_jobs')->update(['payload' => json_encode(['data' => [
+        'class' => RemoveContainerJob::class, 'args' => Crypt::encryptString(json_encode(['serverId' => 0, 'containerName' => 'web'])),
+    ]] + json_decode($failed->payload, true))]);
+    Artisan::call('queue:retry', ['id' => [$failed->uuid]]);
+    Artisan::call('queue:work', ['--once' => true, '--queue' => 'high', '--tries' => 1]);
+
+    expect(LaravelGoQueue::jobs())->toBe([['class' => RemoveContainerJob::class, 'args' => ['serverId' => 0, 'containerName' => 'web'], 'queue' => 'default', 'delay' => null]]);
 });

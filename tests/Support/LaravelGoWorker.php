@@ -35,13 +35,13 @@ final class LaravelGoWorker
     }
 
     /**
-     * Run the jobs that are ready.
+     * Run one attempt of the next job. Returns the log of the worker.
      *
      * @param  array<string, string>  $env
      */
-    public static function drain(array $env = []): string
+    public static function once(array $env = []): string
     {
-        return self::run(['--drain'], $env + ['COOLIFY_GO_WORKER' => 'true']);
+        return self::run(['--once'], $env + ['COOLIFY_GO_WORKER' => 'true']);
     }
 
     /**
@@ -55,6 +55,7 @@ final class LaravelGoWorker
         $process = new Process([getenv('LARAVEL_GO_WORKER'), ...$arguments], base_path(), $env + [
             'APP_ENV' => 'testing',
             'APP_KEY' => config('app.key'),
+            'COOLIFY_TEST_NOW' => now()->toRfc3339String(true),
             'DATABASE_URL' => LaravelGoDatabases::url(config('database.connections.pgsql.database')),
             'COOLIFY_ROOT' => base_path(),
             'COOLIFY_VERSION' => config('constants.coolify.version'),

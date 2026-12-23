@@ -11,7 +11,10 @@ import (
 	"slices"
 	"time"
 
+	"app/internal/apiwrite"
 	"app/internal/handoff"
+	"app/internal/outbound"
+	"app/internal/remote"
 	"github.com/redis/go-redis/v9"
 	"go.laravel.com/crypt"
 )
@@ -22,6 +25,9 @@ type Deps struct {
 	Redis       *redis.Client // Laravel's cache connection.
 	CachePrefix string        // REDIS_PREFIX + CACHE_PREFIX, for every key in Redis.
 	Queue       *handoff.Queue
+	Remote      *remote.Runner    // SSH and SCP to managed servers.
+	HTTP        *outbound.Client  // Requests to providers and user URLs.
+	Write       *apiwrite.Service // Eloquent-compatible writes: Write.InTx.
 	Key         *crypt.Encrypter
 	Now         func() time.Time
 	Instance    Instance
@@ -76,6 +82,14 @@ type Overlap struct {
 // ErrMissingModel means that a model argument no longer exists. PHP deletes or
 // fails such a job before handle() runs.
 var ErrMissingModel = errors.New("a model of the job no longer exists")
+
+type attemptKey struct{}
+
+// Attempt is $this->attempts(): 1 for the first run.
+func Attempt(ctx context.Context) int {
+	n, _ := ctx.Value(attemptKey{}).(int)
+	return n
+}
 
 type releaseError time.Duration
 

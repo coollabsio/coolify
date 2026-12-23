@@ -6,6 +6,7 @@ use App\Queue\GoHandoff;
 use BackedEnum;
 use Illuminate\Contracts\Database\ModelIdentifier;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Notifications\Notification;
 use Illuminate\Queue\Jobs\RedisJob;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Queue;
@@ -33,11 +34,11 @@ final class LaravelGoQueue
     }
 
     /**
-     * The queued jobs, sorted. A model argument reads "Server:0".
+     * The queued jobs, sorted. A model argument reads "Server:0". $except is the uuid of a job to leave out.
      *
      * @return list<array{class: string, args: array<array-key, mixed>, queue: string, delay: int|null}>
      */
-    public static function jobs(): array
+    public static function jobs(?string $except = null): array
     {
         $jobs = array_map(function (array $entry): array {
             [$queue, $payload] = $entry;
@@ -50,7 +51,7 @@ final class LaravelGoQueue
             $class = $job instanceof JobDecorator ? $job->getAction()::class : $job::class;
 
             return ['class' => $class, 'args' => self::arguments($job), 'queue' => $queue, 'delay' => $payload['delay']];
-        }, self::payloads());
+        }, array_values(array_filter(self::payloads(), fn (array $entry): bool => $except === null || json_decode($entry[1], true)['uuid'] !== $except)));
         usort($jobs, fn (array $a, array $b): int => json_encode($a) <=> json_encode($b));
 
         return $jobs;
@@ -64,9 +65,11 @@ final class LaravelGoQueue
     }
 
     /**
+     * The queue and the raw payload of each waiting job.
+     *
      * @return list<array{string, string}>
      */
-    private static function payloads(): array
+    public static function payloads(): array
     {
         $payloads = [];
         foreach (self::queueNames() as $queue) {
@@ -119,6 +122,7 @@ final class LaravelGoQueue
             $value instanceof BackedEnum => $value->value,
             $value instanceof \DateTimeInterface => $value->format(DATE_ATOM),
             is_iterable($value) => array_map(self::plain(...), [...$value]),
+            $value instanceof Notification => [$value::class => array_map(self::plain(...), array_diff_key(get_object_vars($value), ['id' => true]))],
             is_object($value) => [$value::class => array_map(self::plain(...), get_object_vars($value))],
             default => $value,
         };
