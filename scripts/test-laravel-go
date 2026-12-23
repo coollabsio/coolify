@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Compare both runtimes on synthetic data without touching the development DB.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ ! -x vendor/bin/pest ]]; then
+    echo "Install the PHP dependencies with composer install first." >&2
+    exit 1
+fi
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/coolify-go.XXXXXXXX")
+container=''
+cleanup() {
+    if [[ -n "$container" ]]; then
+        docker stop "$container" >/dev/null
+    fi
+    if [[ -f "$work/coolify-go" ]]; then
+        unlink "$work/coolify-go"
+    fi
+    rmdir "$work"
+}
+trap cleanup EXIT
+container=$(docker run --rm -d -e POSTGRES_DB=coolify_testing -e POSTGRES_PASSWORD=postgres \
+    -p 127.0.0.1::5432 postgres:15)
+deadline=$((SECONDS + 60))
+until docker exec "$container" pg_isready -q -h 127.0.0.1 -U postgres -d coolify_testing; do
+    if (( SECONDS >= deadline )); then
+        echo "PostgreSQL did not become ready in one minute." >&2
+        exit 1
+    fi
+    sleep 1
+done
+port=$(docker port "$container" 5432/tcp)
+export DB_HOST=127.0.0.1 DB_PORT="${port##*:}" DB_USERNAME=postgres DB_PASSWORD=postgres
+export LARAVEL_GO_BINARY="$work/coolify-go"
+(
+    cd backend
+    export TEST_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:$DB_PORT/coolify_testing?sslmode=disable"
+    go test -race -count=1 ./...
+    go build -o "$LARAVEL_GO_BINARY" .
+)
+vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoApiParityTest.php

@@ -15,6 +15,10 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
         - 'actions/upload-artifact@v7.0.2'
+    '.github/workflows/laravel-go.yaml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/setup-go@v7.1.0'
+        - 'shivammathur/setup-php@2.40.0'
     '.github/workflows/lock-threads.yaml':
         - 'dessant/lock-threads@v6.0.2'
     '.github/workflows/main.yaml':
@@ -75,6 +79,11 @@ dependencies:
         commit: 'sha1-9000827ccba6bdab643e8b6fd33ac0654aef8333'
         owner_id: 44036562
         repo_id: 192626254
+    'actions/setup-go@v7.1.0':
+        ref: 'v7.1.0'
+        commit: 'sha1-d8cbb8045d7f43706b9177cceb36c1f91a6644d5'
+        owner_id: 44036562
+        repo_id: 192624594
     'actions/stale@v11.0.0':
         ref: 'v11.0.0'
         commit: 'sha1-4391f3da665fdf50b6810c1a66712fb9ba21aa93'

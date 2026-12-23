@@ -1,0 +1,133 @@
+// Development-only API pilot. No production ingress or database migrations.
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"app/internal/other"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
+)
+
+func main() {
+	request := flag.Bool("request", false, "serve one JSON request from stdin for the PHP comparison suite")
+	port := flag.Int("port", 0, "serve the development API on this loopback port")
+	flag.Parse()
+	if *request == (*port != 0) || *port < 0 || *port > 65535 {
+		flag.Usage()
+		os.Exit(2)
+	}
+	if err := run(*port); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func openDB(url string) (*sql.DB, error) {
+	if url == "" {
+		return nil, errors.New("DATABASE_URL is required")
+	}
+	cfg, err := pgx.ParseConfig(url)
+	if err != nil {
+		return nil, errors.New("invalid PostgreSQL DATABASE_URL")
+	}
+	cfg.RuntimeParams["default_transaction_read_only"] = "on"
+	cfg.RuntimeParams["statement_timeout"] = "5000"
+	cfg.ConnectTimeout = 3 * time.Second
+	db := stdlib.OpenDB(*cfg)
+	db.SetMaxOpenConns(8)
+	return db, nil
+}
+
+func run(port int) error {
+	db, err := openDB(os.Getenv("DATABASE_URL"))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	root := os.Getenv("COOLIFY_ROOT")
+	if root == "" {
+		root = ".."
+	}
+	a := &api{db: db, version: os.Getenv("COOLIFY_VERSION"), rate: 200, failed: 30}
+	if a.version == "" || a.version == "0" {
+		data, err := os.ReadFile(filepath.Join(root, "release.json"))
+		if err != nil {
+			return err
+		}
+		var release struct{ Stable struct{ Coolify string } }
+		if json.Unmarshal(data, &release) != nil || release.Stable.Coolify == "" {
+			return errors.New("missing stable.coolify in release.json")
+		}
+		a.version = release.Stable.Coolify
+	}
+	for key, value := range map[string]*int{"API_RATE_LIMIT": &a.rate, "API_FAILED_REQUEST_RATE_LIMIT": &a.failed} {
+		if raw := os.Getenv(key); raw != "" {
+			*value, err = strconv.Atoi(raw)
+			if err != nil || *value < 0 {
+				return fmt.Errorf("invalid %s", key)
+			}
+		}
+	}
+	a.enabled = true
+	for key, value := range map[string]*bool{"MIGRATION_ENABLED": &a.enabled, "COOLIFY_CLOUD": &a.cloud} {
+		if raw := os.Getenv(key); raw != "" {
+			*value, err = strconv.ParseBool(raw)
+			if err != nil {
+				return fmt.Errorf("invalid %s", key)
+			}
+		}
+	}
+	if a.enabled {
+		a.migrations, err = other.MigrationNames(root)
+		if err != nil {
+			return err
+		}
+	}
+	h, err := a.routes()
+	if err != nil {
+		return err
+	}
+	if port == 0 {
+		return compare(h, os.Stdin, os.Stdout)
+	}
+	server := http.Server{Addr: fmt.Sprintf("127.0.0.1:%d", port), Handler: h, ReadTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}
+	return server.ListenAndServe()
+}
+
+// Keep test credentials out of process arguments and avoid starting a second server.
+func compare(h http.Handler, in io.Reader, out io.Writer) error {
+	var q struct {
+		Method, Path string
+		Headers      map[string]string
+	}
+	if err := json.NewDecoder(in).Decode(&q); err != nil {
+		return errors.New("invalid comparison input")
+	}
+	r, err := http.NewRequest(q.Method, q.Path, nil)
+	if err != nil || r.URL.IsAbs() || r.URL.Host != "" {
+		return errors.New("expected a local request path")
+	}
+	r.RemoteAddr = "127.0.0.1:12345"
+	for k, v := range q.Headers {
+		r.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	headers := map[string]string{}
+	for k := range w.Header() {
+		headers[k] = w.Header().Get(k)
+	}
+	return json.NewEncoder(out).Encode(map[string]any{"status": w.Code, "headers": headers, "body": w.Body.String()})
+}

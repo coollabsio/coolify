@@ -1,0 +1,48 @@
+name: Laravel Go read pilot
+
+on:
+  pull_request:
+    paths:
+      - backend/**
+      - scripts/test-laravel-go
+      - app/**
+      - bootstrap/**
+      - config/**
+      - database/**
+      - routes/api.php
+      - tests/Feature/LaravelGoApiParityTest.php
+      - composer.lock
+      - release.json
+      - .github/workflows/laravel-go.yaml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: '1.27.3'
+          cache-dependency-path: backend/go.sum
+      - name: Verify the module and cross-compile for Linux ARM64
+        working-directory: backend
+        run: |
+          go mod tidy -diff
+          go vet ./...
+          CGO_ENABLED=0 GOARCH=arm64 go build -o "$RUNNER_TEMP/coolify-go-arm64" .
+      - uses: shivammathur/setup-php@2.40.0
+        with:
+          php-version: '8.4'
+          extensions: bcmath, pcntl, pdo_pgsql, pdo_sqlite, redis, sockets, sodium, sqlite3, zip
+          ini-values: memory_limit=-1
+          coverage: none
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - name: Run Go race tests and compare both APIs on PostgreSQL 15
+        run: scripts/test-laravel-go
