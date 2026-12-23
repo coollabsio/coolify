@@ -2,9 +2,12 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Validation\ValidationException;
 
 class IntegrationToken extends BaseModel
 {
@@ -29,6 +32,7 @@ class IntegrationToken extends BaseModel
         'name',
         'token',
         'capabilities',
+        'restrict_to_environments',
         'metadata',
     ];
 
@@ -41,8 +45,42 @@ class IntegrationToken extends BaseModel
         return [
             'token' => 'encrypted',
             'capabilities' => 'array',
+            'restrict_to_environments' => 'boolean',
             'metadata' => 'array',
         ];
+    }
+
+    public function environments(): BelongsToMany
+    {
+        return $this->belongsToMany(Environment::class);
+    }
+
+    public function scopeAllowedInEnvironment(Builder $query, ?int $environmentId): void
+    {
+        $query->where(function (Builder $tokens) use ($environmentId) {
+            $tokens->where('restrict_to_environments', false);
+            if ($environmentId !== null) {
+                $tokens->orWhereRelation('environments', 'environments.id', $environmentId);
+            }
+        });
+    }
+
+    public function allowsEnvironment(?int $teamId, ?int $environmentId): bool
+    {
+        return $teamId !== null && self::query()->whereKey($this->id)
+            ->where('team_id', $teamId)->allowedInEnvironment($environmentId)->exists();
+    }
+
+    /** Null grants team-wide access. An empty list revokes every grant. Called inside the token transaction. */
+    public function syncEnvironmentAccess(?array $uuids): void
+    {
+        $ids = Environment::ownedByCurrentTeamAPI($this->team_id)->whereIn('uuid', $uuids ?? [])->pluck('id');
+        if (! $this->isSecretManager() || $ids->count() !== count($uuids ?? [])) {
+            throw ValidationException::withMessages(['environment_uuids' => 'Select distinct environments belonging to this team.']);
+        }
+
+        $this->update(['restrict_to_environments' => $uuids !== null]);
+        $this->environments()->sync($ids);
     }
 
     public function team(): BelongsTo

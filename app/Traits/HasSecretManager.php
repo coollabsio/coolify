@@ -26,7 +26,7 @@ trait HasSecretManager
      */
     private ?array $resolvedSecretManagerValues = null;
 
-    /** @var array<string, true> Sources whose secrets are in */
+    /** @var array<string, int> Token ID used to resolve each cached source. */
     private array $resolvedSecretManagerSources = [];
 
     /** @var array<string, RemoteSecretException> Sources that could not be fetched; they are not asked again */
@@ -59,20 +59,29 @@ trait HasSecretManager
         return $this->morphOne(SecretManagerLink::class, 'resourceable')->withAttributes(['name' => $name]);
     }
 
-    /**
-     * Give a cloned resource the same secret manager sources. Tokens are team-scoped, so a clone in another team gets no links.
-     */
+    /** Recheck the current grant before reusing secret values cached by source name. */
+    public function canReuseSecretManagerSource(string $source, int $tokenId): bool
+    {
+        $teamId = $this->team()?->id;
+
+        return $teamId !== null && $this->secretManagerLinkNamed($source)
+            ->where('integration_token_id', $tokenId)
+            ->whereHas('integrationToken', fn ($query) => $query->where('team_id', $teamId)
+                ->allowedInEnvironment($this->environment_id))->exists();
+    }
+
     public function cloneSecretManagerLinkTo(Model $target): void
     {
         // fresh(): a replicated model keeps the relations of its source, such as the old environment.
-        $targetTeamId = $target->fresh()?->team()?->id;
+        $destination = $target->fresh();
+        $targetTeamId = $destination?->team()?->id;
 
         if ($targetTeamId === null) {
             return;
         }
 
         foreach ($this->secretManagerLinks()->with('integrationToken')->get() as $link) {
-            if ((int) $link->integrationToken?->team_id !== (int) $targetTeamId) {
+            if (! $link->integrationToken?->allowsEnvironment($targetTeamId, $destination->environment_id)) {
                 continue;
             }
 
@@ -382,6 +391,10 @@ trait HasSecretManager
     {
         foreach ($sources as $source) {
             if (isset($this->resolvedSecretManagerSources[$source])) {
+                if (! $this->canReuseSecretManagerSource($source, $this->resolvedSecretManagerSources[$source])) {
+                    throw new RemoteSecretException('The secret manager source is no longer available.');
+                }
+
                 continue;
             }
 
@@ -407,7 +420,7 @@ trait HasSecretManager
             }
 
             $this->resolvedSecretManagerValues = ($this->resolvedSecretManagerValues ?? []) + RemoteSecretReferences::labelSecrets($source, $secrets);
-            $this->resolvedSecretManagerSources[$source] = true;
+            $this->resolvedSecretManagerSources[$source] = $link->integration_token_id;
         }
 
         return $this->resolvedSecretManagerValues ?? [];

@@ -1455,6 +1455,7 @@ test('all named secret manager links of applications and databases move with the
         'token' => 'vault-root-token',
         'capabilities' => ['secrets'],
     ]);
+    $token->syncEnvironmentAccess([$this->application->environment->uuid]);
     $this->application->secretManagerLink()->create(['integration_token_id' => $token->id, 'settings' => ['mount' => 'secret', 'path' => 'app']]);
     $this->application->secretManagerLinks()->create(['name' => 'urls', 'integration_token_id' => $token->id, 'settings' => ['mount' => 'secret', 'path' => 'urls']]);
     $this->database->secretManagerLink()->create(['integration_token_id' => $token->id, 'settings' => ['mount' => 'kv', 'path' => 'db']]);
@@ -1488,6 +1489,8 @@ test('all named secret manager links of applications and databases move with the
     $application = Application::where('uuid', $this->application->uuid)->firstOrFail();
     $database = StandalonePostgresql::where('uuid', $this->database->uuid)->firstOrFail();
     expect($imported->token)->toBe('vault-root-token')
+        ->and($imported->restrict_to_environments)->toBeTrue()
+        ->and($imported->environments()->pluck('environments.id')->all())->toBe([$application->environment_id])
         ->and($application->secretManagerLink->integration_token_id)->toBe($imported->id)
         ->and($application->secretManagerLink->settings)->toBe(['mount' => 'secret', 'path' => 'app'])
         ->and($application->secretManagerLinkNamed('urls')->first()?->integration_token_id)->toBe($imported->id)

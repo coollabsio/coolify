@@ -5,10 +5,14 @@
     @endphp
     <x-application.settings-section title="Secret manager" :description="$secretManagerDescription">
 
+        @if ($link && ! $availableTokens->contains('id', $link->integration_token_id))
+            <p class="text-sm text-warning">This token is unavailable in this environment. Replace or remove the source before deploying.</p>
+        @endif
+
         @if (! $link && $availableTokens->isEmpty())
             @can('viewAny', \App\Models\IntegrationToken::class)
                 <x-empty title="No secret manager tokens"
-                    description="Add a Doppler, Infisical, or HashiCorp Vault token first."
+                    description="Add a Doppler, Infisical, or HashiCorp Vault token or allow access to this environment."
                     icon-name="keys" size="sm">
                     <x-slot:actions>
                         <a class="button" href="{{ route('security.integration-tokens') }}" {{ wireNavigate() }}>

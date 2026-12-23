@@ -23,6 +23,10 @@ class IntegrationTokenEditor extends Component
 
     public array $capabilities = [];
 
+    public bool $restrictToEnvironments = false;
+
+    public array $environmentUuids = [];
+
     public array $metadata = [];
 
     public int $zoneCount = 0;
@@ -44,6 +48,8 @@ class IntegrationTokenEditor extends Component
 
         $this->name = $this->integrationToken->name;
         $this->capabilities = $this->integrationToken->capabilities;
+        $this->restrictToEnvironments = $this->integrationToken->restrict_to_environments;
+        $this->environmentUuids = $this->integrationToken->environments()->pluck('uuid')->all();
         $this->metadata = $this->integrationToken->metadata ?? [];
         $this->loadZones();
         $this->automaticDns = $this->integrationToken->automaticDnsEnabled();
@@ -83,6 +89,7 @@ class IntegrationTokenEditor extends Component
     public function save(IntegrationTokenValidator $validator): void
     {
         $this->authorize('update', $this->integrationToken);
+        $this->validate(['environmentUuids' => ['array', 'list'], 'environmentUuids.*' => ['string', 'distinct']]);
         $validated = $this->validate();
 
         try {
@@ -95,8 +102,14 @@ class IntegrationTokenEditor extends Component
                 $validated['automaticDns'],
                 $validated['proxiedDns'],
                 'ui',
+                $this->integrationToken->isSecretManager() ? ['environment_uuids' => $this->restrictToEnvironments ? $this->environmentUuids : null] : [],
             );
         } catch (ValidationException $e) {
+            if (isset($e->errors()['environment_uuids'])) {
+                $this->addError('environmentUuids', $e->errors()['environment_uuids'][0]);
+
+                return;
+            }
             $this->addError('newToken', $e->validator->errors()->first('token'));
 
             return;
@@ -116,6 +129,7 @@ class IntegrationTokenEditor extends Component
             'integration-token-updated',
             uuid: $this->integrationToken->uuid,
             name: $this->integrationToken->name,
+            restricted: $this->integrationToken->restrict_to_environments,
             capabilities: $this->integrationToken->capabilities,
         );
         $this->dispatch('success', 'Integration token updated successfully.');

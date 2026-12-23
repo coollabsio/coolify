@@ -300,6 +300,11 @@ class ResourceOperations extends Component
             }
             $this->authorize('createAnyResource', [$new_environment]);
             EnvironmentVariable::authorizeSharedVariableReferencesInEnvironment($this->resource, $new_environment);
+            foreach ($this->resource->secretManagerLinks()->with('integrationToken')->get() as $link) {
+                if (! $link->integrationToken?->allowsEnvironment($this->resourceTeamId(), $new_environment->id)) {
+                    return $this->addError('environment_id', 'Remove incompatible secret manager sources before moving this resource.');
+                }
+            }
             $this->resource->fill([
                 'environment_id' => $new_environment->id,
             ])->save();

@@ -1,8 +1,11 @@
 <?php
 
+use App\Livewire\Security\IntegrationTokenEditor;
 use App\Livewire\Security\IntegrationTokenForm;
+use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\IntegrationToken;
+use App\Models\Project;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -182,4 +185,30 @@ test('the dns capability is rejected for secret manager providers', function () 
         ->assertHasErrors(['capabilities.0']);
 
     $this->assertDatabaseCount('integration_tokens', 0);
+});
+
+test('the token form and editor can grant and revoke environment access', function () {
+    Http::fake(['https://api.doppler.com/v3/me' => Http::response([], 200)]);
+    $project = Project::factory()->create(['team_id' => $this->team->id]);
+    $environment = Environment::factory()->create(['project_id' => $project->id]);
+
+    Livewire::test(IntegrationTokenForm::class)
+        ->set('provider', 'doppler')
+        ->set('name', 'Limited')
+        ->set('token', 'dp.st.demo')
+        ->set('restrictToEnvironments', true)
+        ->assertSee($environment->name)
+        ->set('environmentUuids', [$environment->uuid])
+        ->call('addToken')
+        ->assertHasNoErrors();
+
+    $token = IntegrationToken::whereName('Limited')->sole();
+    Livewire::test(IntegrationTokenEditor::class, ['integration_token_uuid' => $token->uuid])
+        ->assertSet('restrictToEnvironments', true)
+        ->assertSet('environmentUuids', [$environment->uuid])
+        ->set('environmentUuids', [])
+        ->call('save')
+        ->assertHasNoErrors();
+
+    expect($token->allowsEnvironment($this->team->id, $environment->id))->toBeFalse();
 });

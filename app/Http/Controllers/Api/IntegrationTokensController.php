@@ -11,6 +11,7 @@ use App\Services\IntegrationTokenValidator;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
 use RuntimeException;
@@ -56,7 +57,7 @@ class IntegrationTokensController extends Controller
 
         $this->authorize('viewAny', IntegrationToken::class);
 
-        $tokens = IntegrationToken::query()->where('team_id', $teamId)->withCount('dnsZones')->latest()->get();
+        $tokens = IntegrationToken::query()->where('team_id', $teamId)->withCount('dnsZones')->with('environments')->latest()->get();
 
         return response()->json($tokens->map(fn (IntegrationToken $token): array => $this->tokenData($token))->values());
     }
@@ -108,6 +109,7 @@ class IntegrationTokensController extends Controller
                     new OA\Property(property: 'capabilities', type: 'array', items: new OA\Items(type: 'string', enum: ['dns', 'tunnel', 'secrets']), description: 'Cloudflare: dns, tunnel (tunnel needs dns). Other DNS providers: dns. Default: dns. Secret managers: secrets.'),
                     new OA\Property(property: 'automatic_dns', type: 'boolean', description: 'DNS providers only. Create DNS records when a domain is added. Default: true.'),
                     new OA\Property(property: 'proxied_dns', type: 'boolean', description: 'Cloudflare only. Create new records proxied (orange cloud). Default: false.'),
+                    new OA\Property(property: 'environment_uuids', type: 'array', nullable: true, items: new OA\Items(type: 'string'), description: 'Secret managers only. Null allows all team environments, [] denies all. Omit to preserve access on update.'),
                     new OA\Property(property: 'metadata', type: 'object', description: 'Secret managers only: base_url, client_id (Infisical), namespace (Vault), timeout.'),
                 ],
             ),
@@ -142,13 +144,15 @@ class IntegrationTokensController extends Controller
         $body['capabilities'] ??= $isDnsProvider ? ['dns'] : ['secrets'];
 
         $rules = CreateIntegrationToken::rules($provider) + [
+            'environment_uuids' => $isDnsProvider ? ['missing'] : ['sometimes', 'nullable', 'array', 'list'],
+            'environment_uuids.*' => ['string', 'distinct'],
             'metadata' => $isDnsProvider ? ['prohibited'] : ['sometimes', 'array'],
             'automatic_dns' => $isDnsProvider ? ['sometimes', 'boolean'] : ['prohibited'],
             'proxied_dns' => $isCloudflare ? ['sometimes', 'boolean'] : ['prohibited'],
         ];
 
         $validator = customApiValidator($body, $rules);
-        $extraFields = array_diff(array_keys($body), ['provider', 'name', 'token', 'capabilities', 'automatic_dns', 'proxied_dns', 'metadata']);
+        $extraFields = array_diff(array_keys($body), ['provider', 'name', 'token', 'capabilities', 'automatic_dns', 'proxied_dns', 'metadata', 'environment_uuids']);
 
         if ($validator->fails() || $extraFields !== []) {
             $errors = $validator->errors();
@@ -171,7 +175,10 @@ class IntegrationTokensController extends Controller
                 $validated['metadata'] ?? [],
                 $validated['automatic_dns'] ?? true,
                 $validated['proxied_dns'] ?? false,
+                Arr::only($body, 'environment_uuids'),
             );
+        } catch (ValidationException $e) {
+            return response()->json(['message' => 'Validation failed.', 'errors' => $e->errors()], 422);
         } catch (ConnectionException) {
             return $this->connectionErrorResponse($validated['provider']);
         } catch (RuntimeException $e) {
@@ -206,6 +213,7 @@ class IntegrationTokensController extends Controller
                     new OA\Property(property: 'capabilities', type: 'array', items: new OA\Items(type: 'string', enum: ['dns', 'tunnel', 'secrets'])),
                     new OA\Property(property: 'automatic_dns', type: 'boolean', description: 'DNS providers only.'),
                     new OA\Property(property: 'proxied_dns', type: 'boolean', description: 'Cloudflare only.'),
+                    new OA\Property(property: 'environment_uuids', type: 'array', nullable: true, items: new OA\Items(type: 'string'), description: 'Secret managers only. Null allows all team environments, [] denies all. Omit to preserve access on update.'),
                     new OA\Property(property: 'metadata', type: 'object', description: 'Secret managers only. Fields to change: base_url, client_id, namespace, timeout. An empty value removes a field.'),
                 ],
             ),
@@ -248,11 +256,13 @@ class IntegrationTokensController extends Controller
         $rules = UpdateIntegrationToken::rules($token->provider);
         $validator = customApiValidator($merged, $rules);
         $flags = customApiValidator($body, [
+            'environment_uuids' => $isDnsProvider ? ['missing'] : ['sometimes', 'nullable', 'array', 'list'],
+            'environment_uuids.*' => ['string', 'distinct'],
             'metadata' => $isDnsProvider ? ['prohibited'] : ['sometimes', 'array'],
             'automatic_dns' => $isDnsProvider ? ['sometimes', 'boolean'] : ['prohibited'],
             'proxied_dns' => $isCloudflare ? ['sometimes', 'boolean'] : ['prohibited'],
         ]);
-        $extraFields = array_diff(array_keys($body), ['name', 'token', 'capabilities', 'automatic_dns', 'proxied_dns', 'metadata']);
+        $extraFields = array_diff(array_keys($body), ['name', 'token', 'capabilities', 'automatic_dns', 'proxied_dns', 'metadata', 'environment_uuids']);
 
         if ($validator->fails() || $flags->fails() || $extraFields !== []) {
             $errors = $validator->errors()->merge($flags->errors());
@@ -275,6 +285,7 @@ class IntegrationTokensController extends Controller
                 $body['automatic_dns'] ?? $token->automaticDnsEnabled(),
                 $body['proxied_dns'] ?? $token->proxiedDnsEnabled(),
                 'api',
+                Arr::only($body, 'environment_uuids'),
             );
         } catch (ValidationException $e) {
             return response()->json(['message' => 'Validation failed.', 'errors' => $e->errors()], 422);
@@ -400,6 +411,7 @@ class IntegrationTokensController extends Controller
             'uuid' => $token->uuid,
             'name' => $token->name,
             'provider' => $token->provider,
+            ...($token->isSecretManager() ? ['environment_uuids' => $token->restrict_to_environments ? $token->environments->pluck('uuid')->all() : null] : []),
             'capabilities' => $token->capabilities ?? [],
         ];
 

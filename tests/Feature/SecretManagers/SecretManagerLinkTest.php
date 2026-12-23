@@ -688,3 +688,14 @@ test('deleting a resource deletes all of its secret manager sources', function (
 
     expect(SecretManagerLink::query()->count())->toBe(0);
 });
+
+test('the deployment stops when a previously fetched source loses access', function () {
+    Http::fake(['https://api.doppler.com/*' => Http::response(['A' => '1'])]);
+    $link = createSecretManagerLink('doppler');
+    $variable = $this->application->environment_variables()->create(['key' => 'A', 'value' => '{{vault.A}}']);
+    $job = makeDeploymentJobForSecrets();
+    resolveEnvOnJob($job, $variable);
+    $link->integrationToken->syncEnvironmentAccess([]);
+    expect(fn () => resolveEnvOnJob($job, $variable))->toThrow(DeploymentException::class);
+    Http::assertSentCount(1);
+});

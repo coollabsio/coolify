@@ -1,5 +1,6 @@
 <?php
 
+use App\Exceptions\RemoteSecretException;
 use App\Models\Application;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
@@ -313,4 +314,58 @@ test('a read-only member cannot change a named source', function () {
         ->assertForbidden();
 
     expect($this->application->secretManagerLinks()->exists())->toBeFalse();
+});
+
+test('environment restrictions apply to discovery, explicit links and previously linked sources', function () {
+    Http::fake(['https://api.doppler.com/v3/me' => Http::response([], 200)]);
+    $this->withHeaders(secretManagerApiHeaders($this->bearerToken));
+    $tokens = '/api/v1/security/integration-tokens';
+    $source = "/api/v1/applications/{$this->application->uuid}/secret-manager";
+    $sandbox = Environment::factory()->create(['project_id' => $this->environment->project_id]);
+    $uuid = $this->postJson($tokens, [
+        'name' => 'Production', 'provider' => 'doppler', 'token' => 'dp.st.test',
+        'environment_uuids' => [$sandbox->uuid],
+    ])->assertCreated()->json('uuid');
+
+    $this->getJson($source)->assertOk()->assertJsonCount(0, 'available_tokens');
+    $this->patchJson($source, ['integration_token_uuid' => $uuid])->assertNotFound();
+    $this->patchJson("$tokens/$uuid", ['environment_uuids' => [$this->environment->uuid]])->assertOk();
+    $this->patchJson($source, ['integration_token_uuid' => $uuid])->assertOk();
+    $link = $this->application->secretManagerLink()->with('integrationToken')->firstOrFail();
+    $this->patchJson("$tokens/$uuid", ['environment_uuids' => []])->assertOk();
+    $this->patchJson("$tokens/$uuid", ['name' => 'Revoked'])->assertOk();
+    $this->getJson("$tokens/$uuid")->assertJsonPath('environment_uuids', []);
+    expect(fn () => $link->fetchSecrets())->toThrow(RemoteSecretException::class);
+    Http::assertSentCount(1);
+    $this->patchJson("$tokens/$uuid", ['environment_uuids' => null])->assertOk();
+    $this->getJson($source)->assertOk()->assertJsonCount(1, 'available_tokens');
+});
+
+test('invalid grants cannot change an allowlist and deleting the last environment denies access', function () {
+    $allowed = Environment::factory()->create(['project_id' => $this->environment->project_id]);
+    $other = Project::factory()->create(['team_id' => Team::factory()->create()->id]);
+    $foreign = Environment::factory()->create(['project_id' => $other->id]);
+    $token = IntegrationToken::factory()->create(['team_id' => $this->team->id, 'provider' => 'doppler', 'capabilities' => ['secrets']]);
+    $token->syncEnvironmentAccess([$allowed->uuid]);
+    $this->withHeaders(secretManagerApiHeaders($this->bearerToken));
+    $path = "/api/v1/security/integration-tokens/{$token->uuid}";
+    foreach ([[$foreign->uuid], [$allowed->uuid, $allowed->uuid], ['unknown']] as $invalid) {
+        $this->patchJson($path, ['environment_uuids' => $invalid])->assertUnprocessable();
+    }
+    $this->getJson($path)->assertJsonPath('environment_uuids', [$allowed->uuid]);
+    $allowed->delete();
+    $this->getJson($path)->assertJsonPath('environment_uuids', []);
+    $this->getJson("/api/v1/applications/{$this->application->uuid}/secret-manager")->assertJsonCount(0, 'available_tokens');
+});
+
+test('a cached value is unavailable after its environment grant is revoked', function () {
+    Http::fake(['https://api.doppler.com/*' => Http::response(['DEMO' => 'value'])]);
+    $token = IntegrationToken::factory()->create(['team_id' => $this->team->id, 'provider' => 'doppler', 'capabilities' => ['secrets']]);
+    $token->syncEnvironmentAccess([$this->environment->uuid]);
+    $this->application->secretManagerLink()->create(['integration_token_id' => $token->id]);
+    $variable = $this->application->environment_variables()->create(['key' => 'DEMO', 'value' => '{{vault.DEMO}}']);
+    expect($this->application->resolveSecretManagerEnvironmentVariable($variable))->toBe('value');
+    $token->syncEnvironmentAccess([]);
+    expect(fn () => $this->application->resolveSecretManagerEnvironmentVariable($variable))->toThrow(RemoteSecretException::class);
+    Http::assertSentCount(1);
 });

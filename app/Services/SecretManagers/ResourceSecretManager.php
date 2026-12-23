@@ -84,6 +84,9 @@ class ResourceSecretManager
     public function link(Model $resource, IntegrationToken $token, array $settings, string $auditSource, string $name = RemoteSecretReferences::DEFAULT_SOURCE): SecretManagerLink
     {
         Gate::authorize('useTeamCredentials', $resource);
+        if (! $token->allowsEnvironment($resource->team()?->id, $resource->environment_id)) {
+            throw new AuthorizationException('This secret manager is unavailable in this environment.');
+        }
         $settings = array_filter($settings, fn ($value) => filled($value));
         $link = $resource->secretManagerLinkNamed($name)->updateOrCreate([], [
             'integration_token_id' => $token->id,
@@ -184,6 +187,7 @@ class ResourceSecretManager
     {
         return IntegrationToken::query()
             ->where('team_id', $resource->team()?->id)
+            ->allowedInEnvironment($resource->environment_id)
             ->whereIn('provider', IntegrationToken::SECRET_MANAGER_PROVIDERS);
     }
 }

@@ -41,6 +41,7 @@ trait HasSecretManagerAutocomplete
         // Same ability as SecretManagerLinks::loadKeys(): key names are for users who can manage the source.
         $this->authorize('update', $link->resourceable);
 
+        $link->ensureEnvironmentAccess();
         // Only key names are cached. Another token or other settings use another cache entry.
         $cacheKey = 'secret-manager-keys:'.$link->id.':'.hash('sha256', json_encode([
             $link->integration_token_id,

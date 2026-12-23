@@ -146,3 +146,17 @@ test('cloning an application copies all of its named secret manager sources', fu
     expect($clone->secretManagerLinks()->orderBy('name')->get()->map(fn (SecretManagerLink $link) => [$link->name, $link->settings])->all())
         ->toBe([['default', ['mount' => 'secret', 'path' => 'app']], ['urls', ['mount' => 'secret', 'path' => 'urls']]]);
 });
+
+test('clones omit restricted sources and moves reject them outside the allowlist', function () {
+    $sandbox = Environment::factory()->create(['project_id' => $this->project->id]);
+    $this->token->syncEnvironmentAccess([$this->environment->uuid]);
+    $this->application->secretManagerLinks()->create(['name' => 'production', 'integration_token_id' => $this->token->id]);
+
+    $clone = clone_application($this->application, $this->destination, ['environment_id' => $sandbox->id]);
+    expect($clone->secretManagerLinks()->exists())->toBeFalse();
+
+    Livewire::test(ResourceOperations::class, ['resource' => $this->application])
+        ->call('moveTo', $sandbox->id)
+        ->assertHasErrors('environment_id');
+    expect($this->application->fresh()->environment_id)->toBe($this->environment->id);
+});

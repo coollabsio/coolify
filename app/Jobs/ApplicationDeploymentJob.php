@@ -277,7 +277,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
      */
     private ?array $remote_secrets_cache = null;
 
-    /** @var array<string, true> Secret manager sources that were fetched in this deployment */
+    /** @var array<string, int> Token ID used to fetch each source in this deployment */
     private array $remote_secret_sources_fetched = [];
 
     /** @var array<int, int>|null */
@@ -2565,6 +2565,10 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     {
         foreach ($sources as $source) {
             if (isset($this->remote_secret_sources_fetched[$source])) {
+                if (! $this->application->canReuseSecretManagerSource($source, $this->remote_secret_sources_fetched[$source])) {
+                    throw new DeploymentException('The secret manager source is no longer available.');
+                }
+
                 continue;
             }
 
@@ -2591,7 +2595,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             }
 
             $this->remote_secrets_cache = ($this->remote_secrets_cache ?? []) + RemoteSecretReferences::labelSecrets($source, $secrets);
-            $this->remote_secret_sources_fetched[$source] = true;
+            $this->remote_secret_sources_fetched[$source] = $link->integration_token_id;
             // Registers the secrets of all fetched sources, so the values of earlier sources stay redacted.
             $this->application_deployment_queue->redactRemoteSecrets($this->remote_secrets_cache);
             $this->application_deployment_queue->addLogEntry('Fetched '.count($secrets)." secrets from {$description}.");

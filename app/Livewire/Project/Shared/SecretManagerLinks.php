@@ -150,6 +150,7 @@ class SecretManagerLinks extends Component
 
         try {
 
+            $this->link->ensureEnvironmentAccess();
             $settings = array_filter(data_get($validated, 'settings', []), fn ($value) => filled($value));
 
             $this->link->update(['settings' => $settings ?: null]);
@@ -204,6 +205,7 @@ class SecretManagerLinks extends Component
             }
 
             try {
+                $this->link->ensureEnvironmentAccess();
                 $this->secretManager()->addReference($this->resource, $key, 'ui');
             } catch (ValidationException $e) {
                 $this->dispatch('error', $e->validator->errors()->first('key'));

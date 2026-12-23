@@ -32,12 +32,14 @@
                             <div wire:key="integration-token-{{ $savedToken->id }}"
                                 x-data="{
                                     visible: true,
+                                    restricted: @js($savedToken->restrict_to_environments),
                                     tokenName: @js($savedToken->name),
                                     tokenCapabilities: @js($savedToken->capabilities),
                                 }"
                                 x-show="visible"
                                 x-on:integration-token-updated.window="
                                     if ($event.detail.uuid === @js($savedToken->uuid)) {
+                                        restricted = $event.detail.restricted;
                                         tokenName = $event.detail.name;
                                         tokenCapabilities = $event.detail.capabilities;
                                     }
@@ -57,6 +59,7 @@
                                         </div>
                                         <div class="text-center text-[12px] text-neutral-500 dark:text-fg-dim">
                                             {{ $savedToken->providerName() }}
+                                            <span x-show="restricted" x-cloak> · Restricted environments</span>
                                         </div>
                                         <div class="flex flex-wrap gap-1">
                                             <template x-for="capability in tokenCapabilities" :key="capability">

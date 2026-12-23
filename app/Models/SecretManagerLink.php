@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Exceptions\RemoteSecretException;
 use App\Services\DopplerService;
 use App\Services\InfisicalService;
 use App\Services\VaultService;
@@ -30,6 +31,14 @@ class SecretManagerLink extends BaseModel
         return [
             'settings' => 'array',
         ];
+    }
+
+    public function ensureEnvironmentAccess(): void
+    {
+        $resource = $this->resourceable;
+        if (! $this->integrationToken?->allowsEnvironment($resource?->team()?->id, $resource?->environment_id)) {
+            throw new RemoteSecretException('This secret manager is unavailable in this environment.');
+        }
     }
 
     public function sourceName(): string
@@ -65,6 +74,7 @@ class SecretManagerLink extends BaseModel
         if ($teamId === null || (int) $token->team_id !== (int) $teamId) {
             throw new \RuntimeException('The secret manager token does not belong to the team of this resource.');
         }
+        $this->ensureEnvironmentAccess();
         $settings = $this->settings ?? [];
         $metadata = $token->metadata ?? [];
 

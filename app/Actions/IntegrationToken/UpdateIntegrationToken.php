@@ -54,6 +54,7 @@ class UpdateIntegrationToken
         bool $automaticDns,
         bool $proxiedDns,
         string $auditSource,
+        array $access = [],
     ): IntegrationToken {
         $provider = $integrationToken->provider;
         $newToken = filled($newToken) ? $newToken : null;
@@ -89,8 +90,11 @@ class UpdateIntegrationToken
             $updates['token'] = $newToken;
         }
 
-        DB::transaction(function () use ($integrationToken, $updates, $isDnsProvider, $newToken, $capabilitiesChanged): void {
+        DB::transaction(function () use ($integrationToken, $updates, $isDnsProvider, $newToken, $capabilitiesChanged, $access): void {
             $integrationToken->update($updates);
+            if (array_key_exists('environment_uuids', $access)) {
+                $integrationToken->syncEnvironmentAccess($access['environment_uuids']);
+            }
             if ($isDnsProvider && ($newToken !== null || $capabilitiesChanged)) {
                 $this->dnsRecords->syncZones($integrationToken);
             }
