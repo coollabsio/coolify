@@ -78,7 +78,7 @@ func FromEnv() (*Deps, error) {
 	d.HTTP = outbound.New(d.DB, d.Instance.Cloud)
 	d.Write = &apiwrite.Service{
 		DB: d.DB, Effects: &access.Effects{Writer: d.DB, Redis: d.Redis, Prefix: d.CachePrefix},
-		Crypt: d.Key, Queue: queue, Cloud: d.Instance.Cloud, Clock: d.Now,
+		Crypt: d.Key, Queue: queue, Remote: d.Remote, HTTP: d.HTTP, Cloud: d.Instance.Cloud, Clock: d.Now,
 	}
 	return d, nil
 }

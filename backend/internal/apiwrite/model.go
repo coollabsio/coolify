@@ -98,7 +98,7 @@ func RegisterMutator(kind, field string, fn Mutator)   { register(mutators, kind
 func RegisterAccessor(kind, field string, fn Accessor) { register(accessors, kind+"."+field, fn) }
 
 // RegisterHook takes creating, created, updating, updated, saving, saved,
-// deleting or deleted. created, updated and deleted run after the audit event.
+// deleting, deleted, retrieved or forceDeleting. created, updated and deleted run after the audit event.
 func RegisterHook(kind, event string, fn Hook) { register(hooks, kind+"."+event, fn) }
 
 func (u *Unit) fire(rec *Record, event string) error {

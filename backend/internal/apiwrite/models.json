@@ -103,6 +103,9 @@
             "deleted": [
                 "app/Traits/HasStars.php",
                 "app/Traits/ReleasesManagedDnsRecords.php"
+            ],
+            "forceDeleting": [
+                "app/Models/Application.php"
             ]
         }
     },
@@ -177,6 +180,9 @@
             ],
             "deleted": [
                 "app/Traits/ReleasesManagedDnsRecords.php"
+            ],
+            "forceDeleting": [
+                "app/Models/ApplicationPreview.php"
             ]
         }
     },
@@ -1407,6 +1413,12 @@
             "deleted": [
                 "app/Traits/HasStars.php",
                 "app/Models/Server.php"
+            ],
+            "retrieved": [
+                "app/Models/Server.php"
+            ],
+            "forceDeleting": [
+                "app/Models/Server.php"
             ]
         }
     },
@@ -1807,6 +1819,9 @@
             ],
             "deleted": [
                 "app/Traits/HasStars.php"
+            ],
+            "forceDeleting": [
+                "app/Models/StandaloneClickhouse.php"
             ]
         }
     },
@@ -1884,6 +1899,9 @@
             ],
             "deleted": [
                 "app/Traits/HasStars.php"
+            ],
+            "forceDeleting": [
+                "app/Models/StandaloneDragonfly.php"
             ]
         }
     },
@@ -1947,6 +1965,9 @@
             ],
             "deleted": [
                 "app/Traits/HasStars.php"
+            ],
+            "forceDeleting": [
+                "app/Models/StandaloneInfluxdb.php"
             ]
         }
     },
@@ -2009,6 +2030,9 @@
             ],
             "deleted": [
                 "app/Traits/HasStars.php"
+            ],
+            "forceDeleting": [
+                "app/Models/StandaloneKeydb.php"
             ]
         }
     },
@@ -2070,6 +2094,9 @@
             ],
             "deleted": [
                 "app/Traits/HasStars.php"
+            ],
+            "forceDeleting": [
+                "app/Models/StandaloneMariadb.php"
             ]
         }
     },
@@ -2130,6 +2157,9 @@
             ],
             "deleted": [
                 "app/Traits/HasStars.php"
+            ],
+            "forceDeleting": [
+                "app/Models/StandaloneMongodb.php"
             ]
         }
     },
@@ -2192,6 +2222,9 @@
             ],
             "deleted": [
                 "app/Traits/HasStars.php"
+            ],
+            "forceDeleting": [
+                "app/Models/StandaloneMysql.php"
             ]
         }
     },
@@ -2254,6 +2287,9 @@
             ],
             "deleted": [
                 "app/Traits/HasStars.php"
+            ],
+            "forceDeleting": [
+                "app/Models/StandalonePostgresql.php"
             ]
         }
     },
@@ -2318,6 +2354,9 @@
             ],
             "deleted": [
                 "app/Traits/HasStars.php"
+            ],
+            "forceDeleting": [
+                "app/Models/StandaloneRedis.php"
             ]
         }
     },
@@ -2373,6 +2412,9 @@
             ],
             "deleted": [
                 "app/Traits/HasStars.php"
+            ],
+            "forceDeleting": [
+                "app/Models/StandaloneSqlite.php"
             ]
         }
     },

@@ -23,7 +23,7 @@ use ReflectionMethod;
  */
 final class ModelMetadata
 {
-    private const EVENTS = ['creating', 'created', 'updating', 'updated', 'saving', 'saved', 'deleting', 'deleted'];
+    private const EVENTS = ['creating', 'created', 'updating', 'updated', 'saving', 'saved', 'deleting', 'deleted', 'retrieved', 'forceDeleting'];
 
     /** Traits that internal/apiwrite implements for each model. */
     private const PORTED_TRAITS = [Auditable::class, ClearsGlobalSearchCache::class, ScopedByAccessGrants::class];

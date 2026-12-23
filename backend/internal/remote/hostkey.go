@@ -284,21 +284,26 @@ func blobType(blob string) string {
 	return ""
 }
 
-func (r *Runner) syncKnownHosts(s *Server) (string, error) {
-	var content strings.Builder
-	for key := range strings.SplitSeq(s.Settings.HostKey.String, "\n") {
+// knownHostsFile is the path and the content of the known_hosts file for one pinned key.
+func (r *Runner) knownHostsFile(serverUUID, pinnedKey string) (path, content string) {
+	var lines strings.Builder
+	for key := range strings.SplitSeq(pinnedKey, "\n") {
 		if key != "" && key != "0" {
-			fmt.Fprintf(&content, "%s %s\n", hostKeyAlias(s), key)
+			fmt.Fprintf(&lines, "coolify-%s %s\n", serverUUID, key)
 		}
 	}
-	sum := sha256.Sum256([]byte(content.String()))
-	directory := r.sshDir("known_hosts")
-	path := filepath.Join(directory, "known_hosts_"+s.UUID+"_"+hex.EncodeToString(sum[:])[:16])
-	if current, err := os.ReadFile(path); err != nil || string(current) != content.String() {
+	sum := sha256.Sum256([]byte(lines.String()))
+	return filepath.Join(r.sshDir("known_hosts"), "known_hosts_"+serverUUID+"_"+hex.EncodeToString(sum[:])[:16]), lines.String()
+}
+
+func (r *Runner) syncKnownHosts(s *Server) (string, error) {
+	path, content := r.knownHostsFile(s.UUID, s.Settings.HostKey.String)
+	directory := filepath.Dir(path)
+	if current, err := os.ReadFile(path); err != nil || string(current) != content {
 		if err := os.MkdirAll(directory, 0o700); err != nil {
 			return "", fmt.Errorf("create known_hosts directory: %w", err)
 		}
-		if err := replaceFile(path, content.String()); err != nil {
+		if err := replaceFile(path, content); err != nil {
 			return "", fmt.Errorf("write known_hosts file: %w", err)
 		}
 	}
