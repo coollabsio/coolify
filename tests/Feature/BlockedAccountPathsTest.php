@@ -141,7 +141,7 @@ test('a team in onboarding saves a cloud provider token and opens the server for
     $response->assertRedirect(route('server.create.token', ['type' => 'hetzner', 'token_uuid' => $token->uuid]));
 
     $this->get("/servers/new/hetzner/{$token->uuid}?ui={$ui}")->assertOk();
-})->with(['livewire', 'svelte']);
+})->with('ui stacks');
 
 test('a cloud server that a team in onboarding creates ends the onboarding', function () {
     blockedAccountSignIn('team in onboarding');

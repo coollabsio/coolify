@@ -70,7 +70,7 @@ it('saves the chosen interface in a cookie for one year', function (string $inte
     expect($cookie->getPath())->toBe('/')
         ->and($cookie->getSameSite())->toBe('lax')
         ->and($cookie->getExpiresTime())->toBe(now()->addYear()->getTimestamp());
-})->with(['livewire', 'svelte']);
+})->with('ui stacks');
 
 it('opens the next page in the interface that the browser saved', function () {
     $saved = $this->actingAs($this->user)

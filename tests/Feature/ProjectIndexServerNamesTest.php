@@ -87,7 +87,7 @@ it('shows the distinct servers of all resources of each project', function (stri
         'empty' => [],
         'shop' => ['alpha', 'beta', 'gamma', 'swarm-1'],
     ]);
-})->with(['livewire', 'svelte']);
+})->with('ui stacks');
 
 it('does not show a server of another team', function (string $ui) {
     $otherTeam = Team::factory()->create();
@@ -96,4 +96,4 @@ it('does not show a server of another team', function (string $ui) {
     projectIndexApplication(Environment::factory()->create(['project_id' => $project->id]), $foreign);
 
     expect(projectIndexServerNames($ui))->toBe(['shop' => []]);
-})->with(['livewire', 'svelte']);
+})->with('ui stacks');

@@ -51,6 +51,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
@@ -444,8 +445,8 @@ function sweepDescribe(TestResponse $response, array $changes, array $sideEffect
 function sweepDatabaseState(): array
 {
     $state = [];
-    foreach (DB::select("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('migrations', 'sqlite_sequence')") as $table) {
-        $state[$table->name] = DB::table($table->name)->get()->mapWithKeys(fn (object $row, int $index) => [($row->id ?? "#{$index}") => json_encode($row)])->all();
+    foreach (array_diff(Schema::getTableListing(schemaQualified: false), ['migrations']) as $table) {
+        $state[$table] = DB::table($table)->get()->mapWithKeys(fn (object $row, int $index) => [($row->id ?? "#{$index}") => json_encode($row)])->all();
     }
 
     return $state;

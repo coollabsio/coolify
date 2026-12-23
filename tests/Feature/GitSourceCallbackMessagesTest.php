@@ -99,7 +99,7 @@ test('the source page shows the escaped error of a failed OAuth token exchange',
     $name = $provider === 'gitlab' ? 'GitLab' : 'Gitea';
     expect(toastsOfSourcePage(openSourcePage($page, $ui)->assertOk(), $ui))
         ->toBe(['error' => "{$name} OAuth failed: ".ESCAPED_REMOTE_OAUTH_ERROR]);
-})->with(['gitlab', 'gitea'])->with(['livewire', 'svelte']);
+})->with(['gitlab', 'gitea'])->with('ui stacks');
 
 test('the sources list shows the error of a refused OAuth callback', function (string $provider, string $ui) {
     Http::fake();
@@ -109,11 +109,11 @@ test('the sources list shows the error of a refused OAuth callback', function (s
     $name = $provider === 'gitlab' ? 'GitLab' : 'Gitea';
     expect(toastsOfSourcePage(openSourcePage('/sources', $ui)->assertOk(), $ui))
         ->toBe(['error' => "Invalid or expired {$name} OAuth state. Please start the authorization again."]);
-})->with(['gitlab', 'gitea'])->with(['livewire', 'svelte']);
+})->with(['gitlab', 'gitea'])->with('ui stacks');
 
 test('a page without a callback message shows no toast', function (string $ui) {
     expect(toastsOfSourcePage(openSourcePage('/sources', $ui)->assertOk(), $ui))->toBe([]);
-})->with(['livewire', 'svelte']);
+})->with('ui stacks');
 
 function createGithubAppForMessages(): GithubApp
 {
@@ -140,7 +140,7 @@ test('the GitHub App page shows the escaped message of the GitHub callback', fun
     $response = openSourcePage("/source/github/{$githubApp->uuid}", $ui);
 
     expect(toastsOfSourcePage($response->assertOk(), $ui))->toBe([$type => 'Installation &lt;b&gt;failed&lt;/b&gt;']);
-})->with(['livewire', 'svelte'])->with(['error', 'success']);
+})->with('ui stacks')->with(['error', 'success']);
 
 test('the Svelte GitHub App page keeps the message when it redirects back to the resource creation', function () {
     $githubApp = createGithubAppForMessages();
