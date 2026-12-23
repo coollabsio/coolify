@@ -175,7 +175,7 @@ func (r *Runner) learn(ctx context.Context, s *Server, mode string) error {
 	if s.Settings.Usable {
 		source = "upgrade"
 	}
-	now := time.Now().UTC().Format(time.DateTime)
+	now := r.Now().UTC().Format(time.DateTime)
 	result, err := r.DB.ExecContext(ctx, `UPDATE server_settings SET ssh_host_key = $1, ssh_host_key_source = $2, ssh_host_key_trusted_at = $3,
 		ssh_host_key_pending = NULL, updated_at = $3 WHERE id = $4 AND ssh_host_key IS NULL`, key, source, now, s.Settings.ID)
 	if err != nil {

@@ -293,7 +293,12 @@ func TakeCompleteOutput(pending *string, final bool) string {
 		}
 		return output
 	}
-	output = output[:strings.LastIndexAny(output, "\r\n")+1]
+	end := strings.LastIndexAny(output, "\r\n")
+	if end == 0 && output[0] == '\r' {
+		// PHP waits here, because max(false, 0) is false. The next chunk or the end releases the text.
+		return ""
+	}
+	output = output[:end+1]
 	if at := unfinishedKey(output); at >= 0 {
 		output = output[:at]
 	}

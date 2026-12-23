@@ -33,6 +33,8 @@ type Options struct {
 	Log    *slog.Logger
 	// Sleep waits between retries. Tests replace it.
 	Sleep func(ctx context.Context, d time.Duration) error
+	// Now gives the times that are stored, time.Now when nil.
+	Now func() time.Time
 }
 
 // Runner is safe for concurrent use.
@@ -54,6 +56,9 @@ func New(o Options) *Runner {
 	}
 	if o.Log == nil {
 		r.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	if o.Now == nil {
+		r.Now = time.Now
 	}
 	if o.Sleep == nil {
 		r.Sleep = sleep
