@@ -149,19 +149,26 @@ it('reads PHP fixtures through the extended Go API with the same access and JSON
             $token->accessToken->update(['scopes' => [['scope' => $scope, 'uuid' => $f->{$role}->uuid]]]);
             $tokens[$role] = $token->plainTextToken;
         }
-        $get = function (string $path, int $status, string $role = 'read') use ($tokens, $case, $go, $compare, $reset): TestResponse {
-            $label = "$case $role GET ".strtok($path, '?');
-            $this->assertArrayHasKey($role, $tokens);
+        // A role that contains "|" is a plain text token. Extra variables apply to the Go process only.
+        // Without a status, Go must give the status of PHP. Ordered also compares the order of object keys.
+        $get = function (string $path, ?int $status, string $role = 'read', array $env = [], bool $ordered = false) use ($tokens, $case, $go, $compare, $reset): TestResponse {
+            $plain = str_contains($role, '|') ? $role : null;
+            $label = $case.' '.($plain === null ? $role : 'token').' GET '.strtok($path, '?');
+            if ($plain === null) {
+                $this->assertArrayHasKey($role, $tokens);
+            }
+            $token = $plain ?? $tokens[$role];
             $headers = ['Accept' => 'application/json', 'User-Agent' => 'CoolifyParity/1'];
-            if ($tokens[$role] !== null) {
-                $headers['Authorization'] = 'Bearer '.$tokens[$role];
+            if ($token !== null) {
+                $headers['Authorization'] = 'Bearer '.$token;
             }
             $reset();
             $php = $this->getJson($path, $headers);
             $reset();
+            $status ??= $php->status();
             $this->assertSame($status, $php->status(), "PHP $label expected $status, received ".$php->status());
             $input = json_encode(['method' => 'GET', 'path' => $path, 'headers' => $headers], JSON_THROW_ON_ERROR);
-            $result = Process::timeout(15)->env($go)->input($input)->run([getenv('LARAVEL_GO_BINARY'), '--request']);
+            $result = Process::timeout(15)->env($env + $go)->input($input)->run([getenv('LARAVEL_GO_BINARY'), '--request']);
             $this->assertTrue($result->successful() && $result->errorOutput() === '', "Go failed on $label");
             $response = json_decode($result->output(), true, flags: JSON_THROW_ON_ERROR);
             $this->assertSame($status, $response['status'], "Go $label expected $status, received ".$response['status']);
@@ -171,6 +178,7 @@ it('reads PHP fixtures through the extended Go API with the same access and JSON
             }
             if (str_starts_with($php->headers->get('content-type', ''), 'application/json')) {
                 $compare(json_decode($php->getContent(), flags: JSON_THROW_ON_ERROR), json_decode($response['body'], flags: JSON_THROW_ON_ERROR), $label);
+                $this->assertTrue(! $ordered || json_encode(json_decode($php->getContent())) === json_encode(json_decode($response['body'])), "Different key order at $label");
             } else {
                 $this->assertTrue($php->getContent() === $response['body'], "Different bodies at $label");
             }

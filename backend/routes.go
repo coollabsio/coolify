@@ -73,6 +73,7 @@ func (a *api) router() (*routing.Router, error) {
 		a.registerDNS(routes)
 		a.registerEnvironment(routes)
 		a.registerEnvs(routes)
+		a.registerExport(routes)
 		a.registerKeys(routes)
 		a.registerMetrics(routes)
 		a.registerNotifications(routes)
