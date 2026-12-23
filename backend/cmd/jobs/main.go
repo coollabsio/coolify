@@ -16,7 +16,6 @@ import (
 
 	"app/internal/jobalerts"
 	"app/internal/jobbackupops"
-	"app/internal/jobbackups"
 	"app/internal/jobbilling"
 	"app/internal/jobcleanup"
 	"app/internal/jobdispatch"
@@ -36,8 +35,6 @@ var handlers = map[string]jobqueue.Handler{
 	"CheckAndStartSentinelJob":            jobhealth.CheckAndStartSentinelJob,
 	"CheckForUpdatesJob":                  jobsync.CheckForUpdatesJob,
 	"CheckHelperImageJob":                 jobsync.CheckHelperImageJob,
-	"CheckMissingDatabaseBackupsJob":      jobbackups.CheckMissingDatabaseBackups,
-	"CheckMissingVolumeBackupsJob":        jobbackups.CheckMissingVolumeBackups,
 	"CheckTraefikVersionForServerJob":     jobsync.CheckTraefikVersionForServerJob,
 	"CheckTraefikVersionJob":              jobsync.CheckTraefikVersionJob,
 	"CleanupHelperContainersJob":          jobcleanup.CleanupHelperContainersJob,
@@ -81,7 +78,6 @@ var handlers = map[string]jobqueue.Handler{
 var installers = []jobqueue.Installer{
 	jobalerts.Install,
 	jobbackupops.Install,
-	jobbackups.Install,
 	jobbilling.Install,
 	jobcleanup.Install,
 	jobdispatch.Install,

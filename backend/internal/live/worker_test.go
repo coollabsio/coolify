@@ -322,6 +322,44 @@ func TestHandlerCanGiveTheJobToPHP(t *testing.T) {
 	}
 }
 
+func TestArgumentsSetTheTimeoutAndTheLock(t *testing.T) {
+	f := start(t, "ExampleJob")
+	id, dropped := "", 0
+	define(t, "ExampleJob", func(ctx context.Context, d *Deps, _ json.RawMessage) error {
+		id = ID(ctx)
+		if ttl := d.Queue.Redis.TTL(ctx, d.CachePrefix+`laravel-queue-overlap:App\Jobs\ExampleJob:7`).Val(); ttl <= 50*time.Second || ttl > time.Minute {
+			t.Error("lock time", ttl)
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	}, Options{
+		Limits: func(context.Context, *Deps, json.RawMessage) (time.Duration, time.Duration, error) {
+			return 100 * time.Millisecond, time.Minute, nil
+		},
+		Overlap: &Overlap{Key: func(context.Context, *Deps, json.RawMessage) (string, error) { return "7", nil }, Dropped: func(context.Context, *Deps, json.RawMessage) error {
+			dropped++
+			return nil
+		}},
+		Failed: func(ctx context.Context, _ *Deps, _ json.RawMessage, _ error) error {
+			if id == "" || ID(ctx) != id || Attempt(ctx) != 1 {
+				t.Error("the failed hook belongs to another run", id, ID(ctx), Attempt(ctx))
+			}
+			return nil
+		},
+	})
+	f.push("ExampleJob")
+	f.drain()
+	if got := f.failures(); len(got) != 1 || dropped != 0 {
+		t.Fatal(got, dropped)
+	}
+	f.Queue.Redis.Set(t.Context(), f.CachePrefix+`laravel-queue-overlap:App\Jobs\ExampleJob:7`, "other", time.Minute)
+	f.push("ExampleJob")
+	f.drain()
+	if len(f.failures()) != 1 || dropped != 1 || f.left() != 0 {
+		t.Fatal(f.failures(), dropped, f.left())
+	}
+}
+
 func TestShutdownWaitsForRunningJobs(t *testing.T) {
 	for name, tc := range map[string]struct {
 		grace    time.Duration

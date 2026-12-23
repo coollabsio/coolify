@@ -56,6 +56,8 @@ type Options struct {
 	MaxExceptions int             // $maxExceptions
 	Unique        *Unique         // ShouldBeUnique
 	Overlap       *Overlap        // WithoutOverlapping middleware
+	// Limits replaces Timeout and Overlap.ExpireAfter for a job whose arguments set them.
+	Limits func(ctx context.Context, d *Deps, args json.RawMessage) (timeout, lock time.Duration, err error)
 	// DeleteWhenMissingModels applies to ErrMissingModel.
 	DeleteWhenMissingModels bool
 	// Failed is failed(). It runs once, after the last attempt.
@@ -77,6 +79,8 @@ type Overlap struct {
 	ExpireAfter  time.Duration // ->expireAfter()
 	Release      bool          // False means ->dontRelease(): the job is dropped.
 	ReleaseAfter time.Duration // ->releaseAfter()
+	// Dropped runs when another run holds the lock and the job is dropped.
+	Dropped func(ctx context.Context, d *Deps, args json.RawMessage) error
 }
 
 // ErrMissingModel means that a model argument no longer exists. PHP deletes or
@@ -87,12 +91,21 @@ var ErrMissingModel = errors.New("a model of the job no longer exists")
 // anything, for a job whose data needs a feature that Go does not have.
 var ErrRunInPHP = errors.New("PHP runs this job")
 
-type attemptKey struct{}
+type (
+	attemptKey struct{}
+	idKey      struct{}
+)
 
-// Attempt is $this->attempts(): 1 for the first run.
+// Attempt is $this->attempts(): 1 for the first run. The Failed hook can call it too.
 func Attempt(ctx context.Context) int {
 	n, _ := ctx.Value(attemptKey{}).(int)
 	return n
+}
+
+// ID is $this->job->uuid(). It is the same for all attempts and in the Failed hook.
+func ID(ctx context.Context) string {
+	id, _ := ctx.Value(idKey{}).(string)
+	return id
 }
 
 type releaseError time.Duration

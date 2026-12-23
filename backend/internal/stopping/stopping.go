@@ -270,10 +270,7 @@ func (d Deps) stopService(ctx context.Context, r *Resource, networks, dockerClea
 			containers = append(containers, p.name+"-"+r.UUID)
 		}
 	}
-	timeout := stopTimeout
-	if len(containers) > 5 {
-		timeout = 10
-	}
+	timeout := serviceStopTimeout(len(containers))
 	list := QuoteAll(containers)
 	if len(containers) > 0 {
 		if err := d.startProgress(ctx, r, timeout); err != nil {
@@ -343,6 +340,8 @@ func (d Deps) RemoveNetwork(ctx context.Context, uuid string, s *Server) error {
 // Container is one line of docker ps --format '{{json .}}'.
 type Container struct {
 	ID, Names, Labels string
+	State, Status     string
+	CreatedAt, Image  string
 }
 
 // ApplicationContainers is getCurrentApplicationContainerStatus(). all includes the containers of every pull request.

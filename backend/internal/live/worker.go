@@ -199,7 +199,8 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 		w.fail(ctx, d, fmt.Errorf(`%s has been attempted too many times.`, d.Class))
 		return
 	}
-	jobCtx, cancel := context.WithTimeoutCause(ctx, d.Timeout, fmt.Errorf("%s has timed out", d.Class))
+	limitsErr := w.limit(ctx, d)
+	jobCtx, cancel := context.WithTimeoutCause(ctx, d.Timeout, fmt.Errorf("%s has timed out.", d.Class))
 	defer cancel()
 	jobCtx, lose := context.WithCancelCause(jobCtx)
 	defer lose(nil)
@@ -218,7 +219,10 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 			}
 		}
 	})
-	err := w.handle(jobCtx, d)
+	err := limitsErr
+	if err == nil {
+		err = w.handle(jobCtx, d)
+	}
 	if err != nil && jobCtx.Err() != nil {
 		err = errors.Join(context.Cause(jobCtx), err)
 	}
@@ -259,6 +263,28 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 	}
 }
 
+// limit applies Limits to this delivery. The registry keeps its own values.
+func (w *Worker) limit(ctx context.Context, d *delivery) error {
+	if d.Limits == nil {
+		return nil
+	}
+	timeout, lock, err := d.Limits(ctx, w.Deps, d.args)
+	if err != nil {
+		return err
+	}
+	d.Timeout = timeout
+	if d.Overlap != nil {
+		overlap := *d.Overlap
+		overlap.ExpireAfter = lock
+		d.Overlap = &overlap
+	}
+	return nil
+}
+
+func (d *delivery) context(ctx context.Context) context.Context {
+	return context.WithValue(context.WithValue(ctx, attemptKey{}, d.Attempts()), idKey{}, d.ID)
+}
+
 // handle applies the middleware of the job and turns a panic into an error.
 func (w *Worker) handle(ctx context.Context, d *delivery) (err error) {
 	defer func() {
@@ -282,6 +308,9 @@ func (w *Worker) handle(ctx context.Context, d *delivery) (err error) {
 		if !got && d.Overlap.Release {
 			return Release(d.Overlap.ReleaseAfter)
 		}
+		if !got && d.Overlap.Dropped != nil {
+			return d.Overlap.Dropped(ctx, w.Deps, d.args)
+		}
 		if !got {
 			return nil
 		}
@@ -296,7 +325,7 @@ func (w *Worker) handle(ctx context.Context, d *delivery) (err error) {
 	if d.Unique != nil && d.Unique.UntilProcessing {
 		w.unlockUnique(ctx, d)
 	}
-	return d.job(context.WithValue(ctx, attemptKey{}, d.Attempts()), w.Deps, d.args)
+	return d.job(d.context(ctx), w.Deps, d.args)
 }
 
 // detail is empty in production, because an error can hold a secret.
@@ -349,7 +378,7 @@ func (w *Worker) fail(ctx context.Context, d *delivery, cause error) {
 		return
 	}
 	if d.Failed != nil && d.args != nil {
-		if err := d.Failed(ctx, w.Deps, d.args, cause); err != nil {
+		if err := d.Failed(d.context(ctx), w.Deps, d.args, cause); err != nil {
 			log.Printf("live: the failed hook of %s returned an error", d.name)
 		}
 	}
