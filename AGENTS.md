@@ -33,7 +33,30 @@ The main checkout serves its branch at `localhost:8000` (Reverb `6001`, terminal
 
 ## Testing the Self-Hosted Upgrade Process
 
-Use the following workflow to test a self-hosted upgrade:
+### Test a branch or published PR in a disposable VM
+
+Use `scripts/upgrade-test` from the repository root on Linux x86-64 with KVM. Read [the upgrade test guide](docs/upgrade-test.md) for dependencies, disk space and browser setup. The VM has internet access. Use only synthetic data. For an offline migration test with a real backup, use `scripts/restore-backup-vm.sh`.
+
+**Local mode tests committed HEAD.** Check `git status --short` and `git rev-parse HEAD` first. The build excludes uncommitted changes.
+
+```bash
+scripts/upgrade-test create    # Install the current stable release in a new Ubuntu VM
+scripts/upgrade-test seed      # Create test data and deploy Nginx
+scripts/upgrade-test snapshot  # Save the stable installation for repeat runs
+scripts/upgrade-test run local # Build or reuse the production image, upgrade and verify
+```
+
+For a published PR image, replace the last command with `scripts/upgrade-test run pr-12345` using the actual PR number. Local mode checks the Git revision. PR mode checks the tag, which can change.
+
+Wait for the command to exit successfully. It checks migrations, container health, Nginx continuity, saved data, team access records, API access, redeployment and a VM restart. Chromium signs in and opens the project list in Classic, Svelte and Classic again.
+
+- Use `scripts/upgrade-test verify` to repeat the checks and redeploy Nginx, or `scripts/upgrade-test restart` to repeat the restart checks.
+- Before another upgrade, run `scripts/upgrade-test reset`. This discards changes since the snapshot and verifies the stable installation.
+- When finished, run `scripts/upgrade-test destroy` to delete the VM, snapshot and generated credentials. Keep credentials out of reports.
+
+### Test the update button
+
+The VM tool calls the published shell updater directly. To test release discovery, the **Upgrade** button or the backup that the UI starts, use the following procedure inside a disposable self-hosted installation. Never run these commands on the development host.
 
 1. Install the source version with the upgrade script:
 
