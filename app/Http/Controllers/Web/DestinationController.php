@@ -61,7 +61,10 @@ class DestinationController extends Controller
     {
         Gate::authorize('createAnyResource');
 
-        $server = Server::isUsable()->whereKey(is_scalar($request->input('serverId')) ? (string) $request->input('serverId') : '')->first();
+        $serverId = $request->input('serverId');
+        $server = (is_int($serverId) || is_string($serverId)) && filter_var($serverId, FILTER_VALIDATE_INT) !== false
+            ? Server::isUsable()->whereKey((int) $serverId)->first()
+            : null;
         if (! $server) {
             return $this->failed($request, 'Server not found.');
         }
