@@ -1,13 +1,13 @@
 <?php
 
 use Illuminate\Support\Facades\DB;
+use Scripts\LaravelGoWrites\ModelMetadata;
 use Tests\Support\LaravelGoDatabases;
 use Tests\Support\LaravelGoState;
 use Tests\Support\LaravelGoStubs\OutsideWorld;
 use Tests\Support\LaravelGoWorker;
 use Tests\Support\LaravelGoWrites\Support\Calls;
 use Tests\Support\LaravelGoWrites\Support\Fixtures;
-use Tests\Support\LaravelGoWrites\Support\ModelMetadata;
 use Tests\Support\LaravelGoWrites\Support\Patterns;
 use Tests\Support\LaravelGoWrites\Support\PhpBehavior;
 use Tests\Support\LaravelGoWrites\Support\StopCase;
@@ -102,6 +102,7 @@ it('changes the same state through the Go API as through the PHP API', function 
 })->with('write areas');
 
 it('has the current model and validation metadata of PHP in Go', function () {
+    require_once base_path('scripts/laravel-go-writes-support/ModelMetadata.php');
     LaravelGoDatabases::use(LaravelGoDatabases::template());
     foreach (['models.json' => ModelMetadata::json(), 'patterns.json' => Patterns::json()] as $name => $content) {
         $file = base_path("backend/internal/apiwrite/$name");

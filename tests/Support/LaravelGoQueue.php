@@ -103,12 +103,15 @@ final class LaravelGoQueue
         if ($job instanceof JobDecorator) {
             return array_map(self::plain(...), $job->getParameters());
         }
+        // The cast gives the state that the queue stores. A name that is not public has a "\0scope\0" prefix.
+        $stored = [];
+        foreach ((array) $job as $key => $value) {
+            $stored[substr($key, (int) strrpos("\0$key", "\0"))] = $value;
+        }
         $arguments = [];
         foreach ((new \ReflectionClass($job))->getConstructor()?->getParameters() ?? [] as $parameter) {
             $name = $parameter->getName();
-            $arguments[$name] = property_exists($job, $name)
-                ? self::plain((new \ReflectionProperty($job, $name))->getValue($job))
-                : 'not stored';
+            $arguments[$name] = array_key_exists($name, $stored) ? self::plain($stored[$name]) : 'not stored';
         }
 
         return $arguments;

@@ -1,6 +1,6 @@
 <?php
 
-namespace Tests\Support\LaravelGoWrites\Support;
+namespace Scripts\LaravelGoWrites;
 
 use App\Models\BaseModel;
 use App\Traits\Auditable;
@@ -19,6 +19,7 @@ use ReflectionMethod;
 
 /**
  * Describes the Eloquent models for backend/internal/apiwrite/models.json: casts, audit rules, mutators, and model events.
+ * It reads the code of the models, so it is a generator and not a test. scripts/test-laravel-go-writes --update-metadata runs it.
  */
 final class ModelMetadata
 {

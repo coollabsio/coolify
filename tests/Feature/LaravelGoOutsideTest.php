@@ -54,6 +54,22 @@ function outsideResult(Closure $call): array
     }
 }
 
+/**
+ * The address that a target of Go connects to, in the form of SafeWebhookUrl::pinnedAddress() or ::httpClientOptions().
+ *
+ * @param  array{host: string, port: int, ips: list<string>}  $target
+ */
+function outsidePin(array $target, bool $address): string
+{
+    $isIpv6 = fn (string $ip): bool => str_contains($ip, ':');
+    if ($address) {
+        return collect($target['ips'])->reject($isIpv6)->first() ?? $target['ips'][0] ?? $target['host'];
+    }
+
+    return $target['ips'] === [] ? 'not pinned'
+        : "{$target['host']}:{$target['port']}:".implode(',', array_map(fn (string $ip): string => $isIpv6($ip) ? "[$ip]" : $ip, $target['ips']));
+}
+
 function outsideDatabase(callable $seed): string
 {
     $seeded = LaravelGoDatabases::clone(LaravelGoDatabases::template());
@@ -328,11 +344,16 @@ it('accepts and refuses the same URLs as PHP', function () {
                     });
                     $expected[] = ['value' => $message];
                     $operations[] = ['op' => 'resolve url', 'url' => $url, 'rule' => (object) $rule];
-                    $expected[] = outsideResult(fn () => (new ReflectionMethod(SafeWebhookUrl::class, 'resolveUrlForRequest'))->invoke(null, $url, $rule['TrustedHosts'] ?? [], null, $rule['AllowPrivate'] ?? false, $rule['Schemes'] ?? ['http', 'https']));
+                    $expected[] = outsideResult(fn () => isset($rule['Schemes'])
+                        ? SafeWebhookUrl::pinnedAddress($url, $rule['Schemes'])
+                        : SafeWebhookUrl::httpClientOptions($url, $rule['TrustedHosts'] ?? [], null, $rule['AllowPrivate'] ?? false)['curl'][CURLOPT_RESOLVE][0] ?? 'not pinned');
                 }
             }
             $results = outsideProbe($operations, ['DATABASE_URL' => LaravelGoDatabases::url($seeded), 'PROBE_HOSTS' => json_encode($addresses), 'APP_KEY' => config('app.key')] + $world->goEnvironment());
             foreach ($operations as $index => $operation) {
+                if ($operation['op'] === 'resolve url' && isset($results[$index]['value'])) {
+                    $results[$index]['value'] = outsidePin($results[$index]['value'], isset($operation['rule']->Schemes));
+                }
                 expect($results[$index])->toBe($expected[$index], json_encode([$settings, $operation]));
             }
             DB::purge('pgsql');
