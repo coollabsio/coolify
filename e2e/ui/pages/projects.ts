@@ -101,3 +101,12 @@ export async function deleteEnvironment(page: Page, environment: EnvironmentPage
     await confirmDelete(page, 'Delete', 'Confirm Environment Deletion?', 'Environment Name', name);
     await expect(page).toHaveURL(new RegExp(`/project/${environment.projectUuid}$`));
 }
+
+export async function searchProjects(page: Page, query: string) {
+    const main = page.getByRole('main');
+    await main.getByPlaceholder('Search projects', { exact: true }).fill(query);
+    await expect(main.getByRole('button', { name: 'Clear search', exact: true })).toBeVisible();
+}
+
+export const projectCard = (page: Page, name: string) =>
+    page.getByRole('main').getByRole('article').filter({ has: page.getByRole('link', { name: `Open ${name}`, exact: true }) });

@@ -6,7 +6,26 @@ Audit date 2026-12-23 · [Coolify baseline](https://github.com/coollabsio/coolif
 
 The [development pilot](../backend/README.md) implements the four Phase 1 reads, including both health paths. Run `scripts/test-laravel-go` to compare them against PHP. Phase 2 adds an [opt-in project update](../backend/README.md#opt-in-to-project-updates), environment lists, tags, team metadata and per-server application, database and service summaries. The comparison checks HTTP responses and durable changes. Set COOLIFY_TEST_CLI for the real CLI check. Full resource payloads, secrets, creates, deletes, remote operations and deployment triggers stay with PHP.
 
-The audit below describes the original baseline. Public ownership remains unchanged. The isolated comparison enables shared Redis counters, token usage, authentication audits and PHP notification dispatch. The [benchmark](laravel-go-benchmark.md) measures successful reads with those settings. Validate denial costs and deployment configuration before any traffic change.
+The audit below describes the original baseline. Public ownership remains unchanged. The isolated comparison enables shared Redis counters, token usage, authentication audits and PHP notification dispatch. The [benchmark](laravel-go-benchmark.md) measures successful reads and opt-in audited writes with those settings. Validate denial costs and deployment configuration before any traffic change.
+
+### What runs in each phase
+
+| Phase | Verified scope | Work that still depends on PHP or needs verification |
+| --- | --- | --- |
+| 0–1 | PostgreSQL, Redis and CLI comparisons for the pilot reads | Public routing, the schema, token issuance and failure delivery |
+| 2 | Scoped metadata and a project PATCH with persisted audit and cache checks | The PHP audit encoder, wider REST coverage, create and delete operations |
+| 3 | The mixed image uses Go for the Svelte project list's resource counts and host names. PHP can fall back to its own reader. | Login, sessions, policies, links, Inertia, other pages and Classic |
+| 4 | Scheduled delivery cleanup on synthetic rows, captured token notifications and private deployment events | Production workers, provider integrations, realtime delivery and recovery |
+| 5 | Storage comparisons for 411 Compose templates and 31 reference stages. Full transcript comparisons for 47 database starts across eight engines and 40 application deployments across six build packs. | Full Compose parsing, execution over SSH, backup, restore, transfers and interruption recovery |
+| 6 | Optional mixed image, private read API and [VM test](upgrade-test.md#test-the-laravel-go-pilot-and-recover-the-php-image) | ARM64 runtime, cloud workers, upgrades between mixed releases, update button, backups and PHP retirement |
+
+The [Go deployment planner](../backend/internal/deployment/deployment.go) selects the plan from the fixture inputs and compares the complete transcript, including failures. Coverage is limited to the tested options. Examples include single-service Compose, public HTTPS Git and Node Nixpacks. The fake transport cannot verify SSH, certificate issuance, remote Docker behavior or recovery from a network failure. Use the existing PHP engine for live work.
+
+The phase numbers describe dependencies. Work on a later phase does not establish that an earlier phase passed its exit criteria. The default image and public API remain on PHP.
+
+### Disposable upgrade evidence
+
+On 2026-12-23 the AMD64 VM upgraded from 4.7.13 to [the mixed image](https://github.com/coollabsio/coolify/commit/79f1a44a4f18f199a14d2198e27fe8debec5387d). The test kept the original Nginx container running during the upgrade, used the original API token for a private Go project read, and verified Go summaries on initial and Inertia requests. It then replaced the application with the PHP image from the same revision and checked that both Go executables were absent. Both images passed migration, saved data, team membership, Classic and Svelte, redeployment and reboot checks. PHP ran the actual deployments. The rollback kept the upgraded schema. A separate [Playwright journey](../e2e/ui/project-summaries.spec.ts) passed on both images with two teams. It checked the project list, resource totals, server name, environment link and Back navigation. The mixed run required the Go response header.
 
 ## Decision
 

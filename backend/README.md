@@ -18,6 +18,22 @@ Set `COOLIFY_TEST_CLI` to the absolute path of a built Coolify CLI when running 
 
 The Go tests separately exercise requests in the same process, including concurrent teams, expiry of rate limits and PostgreSQL rejecting a write. Running `go test ./...` alone skips integration cases without TEST_DATABASE_URL and TEST_REDIS_URL. Use the script for a complete check.
 
+## Additional migration checks
+
+- The Svelte project list can use `COOLIFY_GO_WEB_PROJECTS`, the absolute path to the executable built from `./cmd/web-projects`. PHP authenticates the user, resolves access grants and passes the permitted scope through stdin. The reader uses a read-only PostgreSQL connection. The response header `X-Coolify-Project-Summary` identifies the reader when enabled. Unsupported scopes, timeouts and invalid output fall back to PHP.
+- `cmd/maintenance` runs scheduled delivery cleanup only in the isolated test schema. Tests cover ownership, overlapping ticks, cancellation and PHP recovery. The notification and event tests capture token failure webhooks and private deployment broadcasts. PHP owns the production scheduler, queue and delivery.
+- The golden tests compare generated commands and files in memory. They use simulated server responses, certificate placeholders and fixture storage names. They do not execute SSH commands. Run `scripts/compare-laravel-go-compose` from the repository root to compare storage settings for all templates with fresh PHP output. It uses committed PHP code and the current Go working tree.
+- Run `scripts/test-laravel-go-image` on Linux with Docker to test the optional mixed image from committed HEAD. The Go API listens on loopback with writes and request effects disabled. Set `COOLIFY_GO_ENABLED=false` to stop the private API. Clear `COOLIFY_GO_WEB_PROJECTS` separately to disable the web reader. See the [disposable upgrade and rollback test](../docs/upgrade-test.md#test-the-laravel-go-pilot-and-recover-the-php-image).
+
+For the [external project journey](../e2e/ui/project-summaries.spec.ts), use a separate disposable installation configured for the [Playwright suite](../e2e/playwright.config.ts). Its setup creates tokens and a team and removes resources with the test prefix. Run it after upgrade and rollback checks because the extra membership changes the VM fingerprint.
+
+```bash
+cd e2e
+EXPECT_GO_PROJECT_SUMMARY=1 npx playwright test --project=ui ui/project-summaries.spec.ts
+```
+
+Omit `EXPECT_GO_PROJECT_SUMMARY` on a PHP installation. The same test checks cross-team visibility, server names, counts, the environment link and Back navigation.
+
 ## Run against synthetic data
 
 For manual development only, provide DATABASE_URL through the environment for a disposable database initialized by PHP. Supply a role with SELECT permission only. The binary also requests read-only transactions. It does not load the PHP .env file. From backend/ run `go run . --port 8081` to bind only to loopback. Stop the process to remove the pilot. Do not expose it through a production proxy.

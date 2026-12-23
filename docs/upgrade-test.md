@@ -25,6 +25,21 @@ scripts/upgrade-test run local
 3. **Snapshot** shuts down the guest, saves the seeded disk state, then boots the VM again.
 4. **Run** builds or reuses the local production image tagged with the full Git SHA. It loads the image and helper into a registry on the guest loopback interface. The updater pulls them from there. The build uses the test version `4.99.0-test`. The check uses the Git revision label to identify the running build. Nothing is published externally.
 
+### Test the Laravel Go pilot and recover the PHP image
+
+After the seeded snapshot, use these commands in place of `run local`.
+
+```bash
+scripts/upgrade-test run mixed
+scripts/upgrade-test rollback
+```
+
+The first command builds the optional `mixed` target. It checks the private Go health endpoint and reads the saved project with the original API token from inside the container. Chromium checks the Go summary on the initial Svelte page and on an Inertia request. PHP still controls all public routes. The checks repeat after a reboot.
+
+The second command requires that mixed installation. It builds the default PHP image from the same Git revision, replaces only the Coolify container, checks that the Go binaries are absent and repeats verification and reboot. The upgraded database and volumes stay in place. To return to the stable release, use `scripts/upgrade-test reset`, which restores the whole snapshot. Use `scripts/upgrade-test destroy` to remove the disposable VM.
+
+### Other targets and repeat runs
+
 To test a published PR build, use `scripts/upgrade-test run pr-12345` with the actual PR number. This checks the image tag. A PR tag can change when the PR is updated. Both modes call the shell updater directly. They do not test the update button, release discovery or the backup that the UI starts.
 
 ## Results and cleanup

@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - backend/**
+      - .env.testing
       - scripts/test-laravel-go
       - app/**
       - bootstrap/**

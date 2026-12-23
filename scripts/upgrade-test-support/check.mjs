@@ -89,7 +89,7 @@ async function verify() {
             assert.equal(await page.locator('[data-page]').count() > 0, ui === 'svelte');
             if (ui === 'svelte' && existsSync(dir + '/mixed')) {
                 assert.equal(response.headers()['x-coolify-project-summary'], 'go');
-                const initial = await page.locator('[data-page]').evaluate(el => JSON.parse(el.dataset.page));
+                const initial = await page.locator('script[data-page]').evaluate(el => JSON.parse(el.textContent));
                 const navigation = await page.request.get('/projects', {
                     headers: { 'X-Inertia': 'true', 'X-Inertia-Version': initial.version ?? '' },
                 });

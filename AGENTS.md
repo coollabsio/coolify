@@ -46,6 +46,8 @@ scripts/upgrade-test snapshot  # Save the stable installation for repeat runs
 scripts/upgrade-test run local # Build or reuse the production image, upgrade and verify
 ```
 
+For the Laravel Go pilot, replace the last command with `scripts/upgrade-test run mixed`. After it passes, run `scripts/upgrade-test rollback` to test the PHP image from the same revision against the upgraded database. Both commands verify the installation after a VM restart.
+
 For a published PR image, replace the last command with `scripts/upgrade-test run pr-12345` using the actual PR number. Local mode checks the Git revision. PR mode checks the tag, which can change.
 
 Wait for the command to exit successfully. It checks migrations, container health, Nginx continuity, saved data, team access records, API access, redeployment and a VM restart. Chromium signs in and opens the project list in Classic, Svelte and Classic again.
