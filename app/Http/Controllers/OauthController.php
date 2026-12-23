@@ -7,6 +7,7 @@ use App\Models\OauthSetting;
 use App\Services\Auth\OauthLoginService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Laravel\Socialite\Two\InvalidStateException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class OauthController extends Controller
@@ -23,6 +24,7 @@ class OauthController extends Controller
     {
         try {
             $oauthSetting = $this->enabledProvider($provider);
+            $this->rejectStateOfAnotherAttempt();
             $oauthUser = get_socialite_provider($oauthSetting->provider)->user();
             $user = $oauthLoginService->login($oauthSetting->provider, $oauthUser, $oauthSetting);
 
@@ -81,6 +83,21 @@ class OauthController extends Controller
             return Cache::add("oauth-callback-failure-logged:{$fingerprint}", true, 60);
         } catch (\Throwable) {
             return true;
+        }
+    }
+
+    /**
+     * Socialite keeps one state per session and removes it before it compares it. So a callback
+     * from an older tab also removes the state of the newest attempt. Refuse such a callback
+     * here, before Socialite can remove the state.
+     */
+    private function rejectStateOfAnotherAttempt(): void
+    {
+        $expected = request()->session()->get('state');
+        $given = request()->input('state');
+
+        if (is_string($expected) && $expected !== '' && (! is_string($given) || ! hash_equals($expected, $given))) {
+            throw new InvalidStateException;
         }
     }
 
