@@ -30,7 +30,7 @@ Known limits of the comparisons include the following.
 
 - Live Sentinel data can return 503. Recorded series cover data conversion.
 - A read creates missing notification settings, as in PHP, only with `COOLIFY_API_EFFECTS=true`. Without it, the request returns 503.
-- Go hides backup messages and database credentials that need a value from a secret manager. PHP gets these values from the provider.
+- Go hides the backup messages of a database that needs a value from a secret manager. PHP gets the value from the provider and shows the redacted message.
 - Go looks up DNS records for each request. PHP keeps the result for 60 seconds. Go shows `Error loading private key` as the public key for PuTTY and XML keys and for curves outside the Go standard library.
 - The configuration export reads the service templates from `templates/service-templates-latest.json`. PHP uses the downloaded templates when it has them.
 - For an administrator with sensitive access, PHP can return 500 for `GET /databases` when a listed database has the same numeric ID as an unlisted database of another engine with a backup message. Go returns the list.
