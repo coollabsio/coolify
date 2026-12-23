@@ -1,0 +1,2659 @@
+{
+    "application": {
+        "class": "App\\Models\\Application",
+        "table": "applications",
+        "timestamps": true,
+        "created_at": true,
+        "soft_deletes": true,
+        "public_id": true,
+        "audited": true,
+        "hidden": [
+            "install_command",
+            "build_command",
+            "start_command",
+            "pre_deployment_command",
+            "post_deployment_command",
+            "health_check_command",
+            "health_check_response_text",
+            "custom_docker_run_options",
+            "custom_docker_build_options",
+            "docker_compose_custom_start_command",
+            "docker_compose_custom_build_command",
+            "custom_nginx_configuration",
+            "git_https_password",
+            "http_basic_auth_password",
+            "manual_webhook_secret_github",
+            "manual_webhook_secret_gitlab",
+            "manual_webhook_secret_bitbucket",
+            "manual_webhook_secret_gitea",
+            "dockerfile",
+            "docker_compose",
+            "docker_compose_raw",
+            "custom_labels",
+            "domain_dns_statuses",
+            "domain_port_overrides"
+        ],
+        "casts": {
+            "container_present": "boolean",
+            "custom_healthcheck_found": "boolean",
+            "deleted_at": "datetime",
+            "docker_compose_image_overrides": "array",
+            "domain_dns_statuses": "array",
+            "domain_port_overrides": "array",
+            "git_https_password": "encrypted",
+            "health_check_enabled": "boolean",
+            "http_basic_auth_hash_algorithm": "App\\Enums\\HttpBasicAuthHashAlgorithm",
+            "http_basic_auth_password": "encrypted",
+            "is_archive_source": "boolean",
+            "is_http_basic_auth_enabled": "boolean",
+            "is_maintenance_enabled": "boolean",
+            "is_sticky_session_enabled": "boolean",
+            "last_restart_at": "datetime",
+            "load_balancer_strategy": "App\\Enums\\LoadBalancerStrategy",
+            "manual_webhook_secret_bitbucket": "encrypted",
+            "manual_webhook_secret_gitea": "encrypted",
+            "manual_webhook_secret_github": "encrypted",
+            "manual_webhook_secret_gitlab": "encrypted",
+            "max_restart_count": "integer",
+            "noindex_domains": "array",
+            "replicas": "integer",
+            "restart_count": "integer",
+            "restart_limit_reached": "boolean",
+            "sticky_session_max_age": "integer"
+        },
+        "defaults": {
+            "max_restart_count": 0
+        },
+        "clears_search_cache": true,
+        "safe_strings": true,
+        "mutators": [
+            "ports_mappings",
+            "base_directory",
+            "publish_directory",
+            "status",
+            "dockerfile_location",
+            "docker_compose_location",
+            "watch_paths",
+            "custom_nginx_configuration",
+            "custom_network_aliases",
+            "ip_allowlist"
+        ],
+        "accessors": [
+            "status",
+            "custom_nginx_configuration",
+            "custom_network_aliases"
+        ],
+        "hooks": {
+            "creating": [
+                "app/Models/Application.php"
+            ],
+            "created": [
+                "app/Models/Application.php"
+            ],
+            "updated": [
+                "app/Models/Application.php"
+            ],
+            "saving": [
+                "app/Models/Application.php"
+            ],
+            "deleting": [
+                "app/Traits/HasImageScans.php",
+                "app/Traits/HasSecretManager.php"
+            ],
+            "deleted": [
+                "app/Traits/HasStars.php",
+                "app/Traits/ReleasesManagedDnsRecords.php"
+            ]
+        }
+    },
+    "application_deployment_queue": {
+        "class": "App\\Models\\ApplicationDeploymentQueue",
+        "table": "application_deployment_queues",
+        "timestamps": true,
+        "created_at": true,
+        "hidden": [
+            "logs",
+            "configuration_snapshot",
+            "configuration_diff"
+        ],
+        "casts": {
+            "configuration_diff": "App\\Casts\\EncryptedArrayCast",
+            "configuration_snapshot": "App\\Casts\\EncryptedArrayCast",
+            "deploy_started_at": "datetime",
+            "finished_at": "datetime",
+            "force_rebuild": "boolean",
+            "is_api": "boolean",
+            "is_mcp": "boolean",
+            "is_webhook": "boolean",
+            "only_this_server": "boolean",
+            "pull_request_id": "integer",
+            "restart_only": "boolean",
+            "rollback": "boolean",
+            "scan_gate_result": "array"
+        },
+        "hooks": {
+            "created": [
+                "app/Models/ApplicationDeploymentQueue.php"
+            ],
+            "updated": [
+                "app/Models/ApplicationDeploymentQueue.php"
+            ],
+            "saving": [
+                "app/Models/ApplicationDeploymentQueue.php"
+            ]
+        }
+    },
+    "application_preview": {
+        "class": "App\\Models\\ApplicationPreview",
+        "table": "application_previews",
+        "timestamps": true,
+        "created_at": true,
+        "soft_deletes": true,
+        "public_id": true,
+        "hidden": [
+            "domain_port_overrides"
+        ],
+        "casts": {
+            "approved_at": "datetime",
+            "deleted_at": "datetime",
+            "domain_dns_statuses": "array",
+            "domain_port_overrides": "array",
+            "is_fork_pull_request": "boolean",
+            "is_same_repository": "boolean",
+            "keeps_production_values": "boolean",
+            "last_restart_at": "datetime",
+            "last_restart_type": "string",
+            "max_restart_count": "integer",
+            "pull_request_id": "integer",
+            "restart_count": "integer",
+            "restart_limit_reached": "boolean"
+        },
+        "defaults": {
+            "max_restart_count": 0
+        },
+        "hooks": {
+            "saving": [
+                "app/Models/ApplicationPreview.php"
+            ],
+            "deleted": [
+                "app/Traits/ReleasesManagedDnsRecords.php"
+            ]
+        }
+    },
+    "application_setting": {
+        "class": "App\\Models\\ApplicationSetting",
+        "table": "application_settings",
+        "timestamps": true,
+        "created_at": true,
+        "casts": {
+            "connect_to_docker_network": "boolean",
+            "disable_build_cache": "boolean",
+            "dismissed_recommendations": "array",
+            "docker_images_to_keep": "integer",
+            "has_unlinked_config_file": "boolean",
+            "image_builds_by_team": "boolean",
+            "include_coolify_default_variables": "boolean",
+            "include_network_hosts_in_build": "boolean",
+            "include_source_commit_in_build": "boolean",
+            "inject_build_args_to_dockerfile": "boolean",
+            "is_auto_cancel_building_deployments_enabled": "boolean",
+            "is_auto_cancel_queued_deployments_enabled": "boolean",
+            "is_auto_deploy_enabled": "boolean",
+            "is_build_server_enabled": "boolean",
+            "is_consistent_container_name_enabled": "boolean",
+            "is_container_label_escape_enabled": "boolean",
+            "is_container_label_readonly_enabled": "boolean",
+            "is_debug_enabled": "boolean",
+            "is_env_sorting_enabled": "boolean",
+            "is_force_https_enabled": "boolean",
+            "is_git_lfs_enabled": "boolean",
+            "is_git_shallow_clone_enabled": "boolean",
+            "is_git_submodules_enabled": "boolean",
+            "is_gpu_enabled": "boolean",
+            "is_gzip_enabled": "boolean",
+            "is_image_scan_enabled": "boolean",
+            "is_include_timestamps": "boolean",
+            "is_log_drain_enabled": "boolean",
+            "is_permanent_redirect_enabled": "boolean",
+            "is_pr_deployments_public_approval_required": "boolean",
+            "is_pr_deployments_public_enabled": "boolean",
+            "is_preserve_repository_enabled": "boolean",
+            "is_preview_deployments_enabled": "boolean",
+            "is_raw_compose_deployment_enabled": "boolean",
+            "is_spa": "boolean",
+            "is_static": "boolean",
+            "is_stripprefix_enabled": "boolean",
+            "is_swarm_only_worker_nodes": "boolean",
+            "redact_all_env_values_in_logs": "boolean",
+            "rolling_update_drain_seconds": "integer",
+            "stop_grace_period": "integer",
+            "use_build_secrets": "boolean",
+            "use_production_values_in_previews": "boolean"
+        },
+        "defaults": {
+            "is_image_scan_enabled": true
+        },
+        "mutators": [
+            "is_static"
+        ]
+    },
+    "audit_event": {
+        "class": "App\\Models\\AuditEvent",
+        "table": "audit_events",
+        "created_at": true,
+        "casts": {
+            "changes": "encrypted:array",
+            "created_at": "datetime",
+            "metadata": "array"
+        }
+    },
+    "cloud_init_script": {
+        "class": "App\\Models\\CloudInitScript",
+        "table": "cloud_init_scripts",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "hidden": [
+            "script"
+        ],
+        "casts": {
+            "script": "encrypted"
+        }
+    },
+    "cloud_provider_token": {
+        "class": "App\\Models\\CloudProviderToken",
+        "table": "cloud_provider_tokens",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "hidden": [
+            "token"
+        ],
+        "casts": {
+            "token": "encrypted"
+        }
+    },
+    "database_backup_s3_replica": {
+        "class": "App\\Models\\DatabaseBackupS3Replica",
+        "table": "database_backup_s3_replicas",
+        "timestamps": true,
+        "created_at": true,
+        "casts": {
+            "s3_storage_deleted": "boolean",
+            "s3_uploaded": "boolean"
+        }
+    },
+    "discord_notification_settings": {
+        "class": "App\\Models\\DiscordNotificationSettings",
+        "table": "discord_notification_settings",
+        "hidden": [
+            "discord_webhook_url"
+        ],
+        "casts": {
+            "backup_failure_discord_notifications": "boolean",
+            "backup_success_discord_notifications": "boolean",
+            "deployment_failure_discord_notifications": "boolean",
+            "deployment_success_discord_notifications": "boolean",
+            "discord_enabled": "boolean",
+            "discord_ping_enabled": "boolean",
+            "discord_webhook_url": "encrypted",
+            "docker_cleanup_discord_notifications": "boolean",
+            "docker_cleanup_failure_discord_notifications": "boolean",
+            "docker_cleanup_success_discord_notifications": "boolean",
+            "image_vulnerabilities_discord_notifications": "boolean",
+            "restart_limit_reached_discord_notifications": "boolean",
+            "scheduled_task_failure_discord_notifications": "boolean",
+            "scheduled_task_success_discord_notifications": "boolean",
+            "server_auto_update_discord_notifications": "boolean",
+            "server_disk_usage_discord_notifications": "boolean",
+            "server_patch_discord_notifications": "boolean",
+            "server_reachable_discord_notifications": "boolean",
+            "server_unreachable_discord_notifications": "boolean",
+            "status_change_discord_notifications": "boolean",
+            "traefik_outdated_discord_notifications": "boolean"
+        },
+        "hooks": {
+            "saving": [
+                "app/Traits/TracksDeliveryFailures.php"
+            ]
+        }
+    },
+    "dns_provider_zone": {
+        "class": "App\\Models\\DnsProviderZone",
+        "table": "dns_provider_zones",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true
+    },
+    "docker_cleanup_execution": {
+        "class": "App\\Models\\DockerCleanupExecution",
+        "table": "docker_cleanup_executions",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true
+    },
+    "email_notification_settings": {
+        "class": "App\\Models\\EmailNotificationSettings",
+        "table": "email_notification_settings",
+        "hidden": [
+            "smtp_from_address",
+            "smtp_from_name",
+            "smtp_recipients",
+            "smtp_host",
+            "smtp_username",
+            "smtp_password",
+            "resend_api_key",
+            "resend_from_address",
+            "resend_from_name",
+            "smtp_servers"
+        ],
+        "casts": {
+            "backup_failure_email_notifications": "boolean",
+            "backup_success_email_notifications": "boolean",
+            "deployment_commit_details_email_notifications": "boolean",
+            "deployment_failure_email_notifications": "boolean",
+            "deployment_success_email_notifications": "boolean",
+            "docker_cleanup_failure_email_notifications": "boolean",
+            "docker_cleanup_success_email_notifications": "boolean",
+            "image_vulnerabilities_email_notifications": "boolean",
+            "resend_api_key": "encrypted",
+            "resend_enabled": "boolean",
+            "resend_from_address": "encrypted",
+            "resend_from_name": "encrypted",
+            "restart_limit_reached_email_notifications": "boolean",
+            "scheduled_task_failure_email_notifications": "boolean",
+            "scheduled_task_success_email_notifications": "boolean",
+            "server_auto_update_email_notifications": "boolean",
+            "server_disk_usage_email_notifications": "boolean",
+            "server_patch_email_notifications": "boolean",
+            "server_reachable_email_notifications": "boolean",
+            "server_unreachable_email_notifications": "boolean",
+            "smtp_enabled": "boolean",
+            "smtp_from_address": "encrypted",
+            "smtp_from_name": "encrypted",
+            "smtp_host": "encrypted",
+            "smtp_password": "encrypted",
+            "smtp_port": "integer",
+            "smtp_recipients": "encrypted",
+            "smtp_servers": "encrypted:array",
+            "smtp_timeout": "integer",
+            "smtp_username": "encrypted",
+            "status_change_email_notifications": "boolean",
+            "traefik_outdated_email_notifications": "boolean",
+            "use_instance_email_settings": "boolean"
+        },
+        "hooks": {
+            "saving": [
+                "app/Traits/TracksDeliveryFailures.php"
+            ]
+        }
+    },
+    "environment": {
+        "class": "App\\Models\\Environment",
+        "table": "environments",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "audited": true,
+        "audit_exclude": [
+            "canvas_positions"
+        ],
+        "casts": {
+            "canvas_positions": "array"
+        },
+        "clears_search_cache": true,
+        "safe_strings": true,
+        "mutators": [
+            "name"
+        ],
+        "hooks": {
+            "deleting": [
+                "app/Models/Environment.php"
+            ]
+        }
+    },
+    "environment_config_link": {
+        "class": "App\\Models\\EnvironmentConfigLink",
+        "table": "environment_config_links",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "hidden": [
+            "webhook_secret"
+        ],
+        "casts": {
+            "auto_apply": "boolean",
+            "pending_held_deployments": "array",
+            "pending_pushed_at": "datetime",
+            "suspended_at": "datetime",
+            "webhook_secret": "encrypted"
+        },
+        "hooks": {
+            "saved": [
+                "app/Models/EnvironmentConfigLink.php"
+            ],
+            "deleted": [
+                "app/Models/EnvironmentConfigLink.php"
+            ]
+        }
+    },
+    "environment_config_revision": {
+        "class": "App\\Models\\EnvironmentConfigRevision",
+        "table": "environment_config_revisions",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "hidden": [
+            "file_contents"
+        ],
+        "casts": {
+            "applied_at": "datetime",
+            "approved_at": "datetime",
+            "delete_data": "array",
+            "file_contents": "encrypted",
+            "held_deployments": "array",
+            "plan": "array",
+            "started_at": "datetime",
+            "status": "App\\Enums\\ConfigRevisionStatus"
+        }
+    },
+    "environment_variable": {
+        "class": "App\\Models\\EnvironmentVariable",
+        "table": "environment_variables",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "audited": true,
+        "skip_created_changes": true,
+        "hidden": [
+            "value",
+            "real_value",
+            "uses_legacy_escaping"
+        ],
+        "casts": {
+            "compose_services": "array",
+            "config_meta": "array",
+            "is_buildtime": "boolean",
+            "is_literal": "boolean",
+            "is_multiline": "boolean",
+            "is_preview": "boolean",
+            "is_production_value_copy": "boolean",
+            "is_required": "boolean",
+            "is_runtime": "boolean",
+            "is_shared": "boolean",
+            "is_shown_once": "boolean",
+            "key": "string",
+            "preserve_compose_null": "boolean",
+            "resourceable_id": "integer",
+            "resourceable_type": "string",
+            "uses_legacy_escaping": "boolean",
+            "value": "encrypted",
+            "version": "string"
+        },
+        "defaults": {
+            "is_runtime": true,
+            "is_buildtime": true
+        },
+        "mutators": [
+            "key",
+            "value"
+        ],
+        "accessors": [
+            "value",
+            "is_shared"
+        ],
+        "hooks": {
+            "creating": [
+                "app/Models/EnvironmentVariable.php"
+            ],
+            "created": [
+                "app/Models/EnvironmentVariable.php"
+            ],
+            "updated": [
+                "app/Models/EnvironmentVariable.php"
+            ],
+            "saving": [
+                "app/Models/EnvironmentVariable.php"
+            ],
+            "deleting": [
+                "app/Models/EnvironmentVariable.php"
+            ],
+            "deleted": [
+                "app/Models/EnvironmentVariable.php"
+            ]
+        }
+    },
+    "gitea_app": {
+        "class": "App\\Models\\GiteaApp",
+        "table": "gitea_apps",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "audited": true,
+        "hidden": [
+            "client_secret",
+            "access_token",
+            "refresh_token",
+            "webhook_secret"
+        ],
+        "casts": {
+            "access_token": "encrypted",
+            "client_secret": "encrypted",
+            "is_public": "boolean",
+            "is_system_wide": "boolean",
+            "refresh_token": "encrypted",
+            "webhook_secret": "encrypted"
+        },
+        "hooks": {
+            "deleting": [
+                "app/Models/GiteaApp.php"
+            ]
+        }
+    },
+    "github_app": {
+        "class": "App\\Models\\GithubApp",
+        "table": "github_apps",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "audited": true,
+        "hidden": [
+            "client_secret",
+            "webhook_secret"
+        ],
+        "casts": {
+            "client_secret": "encrypted",
+            "is_public": "boolean",
+            "is_system_wide": "boolean",
+            "runner_group_id": "integer",
+            "type": "string",
+            "webhook_events": "array",
+            "webhook_secret": "encrypted"
+        },
+        "hooks": {
+            "saved": [
+                "app/Models/GithubApp.php"
+            ],
+            "deleting": [
+                "app/Models/GithubApp.php"
+            ],
+            "deleted": [
+                "app/Models/GithubApp.php"
+            ]
+        }
+    },
+    "github_runner_config": {
+        "class": "App\\Models\\GithubRunnerConfig",
+        "table": "github_runner_configs",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "allow_pull_requests": "boolean",
+            "capacity_wait_timeout": "integer",
+            "docker_mode": "App\\Enums\\GithubRunnerDockerMode",
+            "idle_timeout": "integer",
+            "is_dedicated": "boolean",
+            "is_enabled": "boolean",
+            "job_timeout": "integer",
+            "labels": "array",
+            "max_runners": "integer"
+        }
+    },
+    "github_runner_execution": {
+        "class": "App\\Models\\GithubRunnerExecution",
+        "table": "github_runner_executions",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "completed_at": "datetime",
+            "is_pull_request": "boolean",
+            "labels": "array",
+            "provision_attempts": "integer",
+            "queued_at": "datetime",
+            "ready_at": "datetime",
+            "runner_id": "integer",
+            "started_at": "datetime",
+            "status": "App\\Enums\\GithubRunnerStatus",
+            "trigger_workflow_job_id": "integer",
+            "workflow_job_id": "integer"
+        }
+    },
+    "gitlab_app": {
+        "class": "App\\Models\\GitlabApp",
+        "table": "gitlab_apps",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "audited": true,
+        "hidden": [
+            "webhook_token",
+            "app_secret",
+            "client_secret",
+            "access_token",
+            "refresh_token"
+        ],
+        "casts": {
+            "access_token": "encrypted",
+            "app_secret": "encrypted",
+            "client_secret": "encrypted",
+            "is_public": "boolean",
+            "is_system_wide": "boolean",
+            "refresh_token": "encrypted"
+        },
+        "mutators": [
+            "webhook_token"
+        ],
+        "accessors": [
+            "webhook_token"
+        ],
+        "hooks": {
+            "deleting": [
+                "app/Models/GitlabApp.php"
+            ]
+        }
+    },
+    "gotify_notification_settings": {
+        "class": "App\\Models\\GotifyNotificationSettings",
+        "table": "gotify_notification_settings",
+        "hidden": [
+            "gotify_url",
+            "gotify_token"
+        ],
+        "casts": {
+            "backup_failure_gotify_notifications": "boolean",
+            "backup_success_gotify_notifications": "boolean",
+            "deployment_failure_gotify_notifications": "boolean",
+            "deployment_success_gotify_notifications": "boolean",
+            "docker_cleanup_failure_gotify_notifications": "boolean",
+            "docker_cleanup_success_gotify_notifications": "boolean",
+            "gotify_enabled": "boolean",
+            "gotify_token": "encrypted",
+            "gotify_url": "encrypted",
+            "image_vulnerabilities_gotify_notifications": "boolean",
+            "restart_limit_reached_gotify_notifications": "boolean",
+            "scheduled_task_failure_gotify_notifications": "boolean",
+            "scheduled_task_success_gotify_notifications": "boolean",
+            "server_auto_update_gotify_notifications": "boolean",
+            "server_disk_usage_gotify_notifications": "boolean",
+            "server_patch_gotify_notifications": "boolean",
+            "server_reachable_gotify_notifications": "boolean",
+            "server_unreachable_gotify_notifications": "boolean",
+            "status_change_gotify_notifications": "boolean",
+            "traefik_outdated_gotify_notifications": "boolean"
+        },
+        "hooks": {
+            "saving": [
+                "app/Traits/TracksDeliveryFailures.php"
+            ]
+        }
+    },
+    "image_sbom": {
+        "class": "App\\Models\\ImageSbom",
+        "table": "image_sboms",
+        "casts": {
+            "last_used_at": "datetime",
+            "packages": "array",
+            "packages_truncated": "boolean"
+        }
+    },
+    "image_scan": {
+        "class": "App\\Models\\ImageScan",
+        "table": "image_scans",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "builds_image": "boolean",
+            "candidates": "array",
+            "error_code": "App\\Enums\\ImageScanErrorCode",
+            "error_context": "array",
+            "findings": "array",
+            "grype_db_built_at": "datetime",
+            "is_baseline": "boolean",
+            "scanned_at": "datetime",
+            "status": "App\\Enums\\ImageScanStatus",
+            "summary": "array"
+        }
+    },
+    "image_scan_ignore": {
+        "class": "App\\Models\\ImageScanIgnore",
+        "table": "image_scan_ignores",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "expires_at": "datetime"
+        }
+    },
+    "image_scan_notification_state": {
+        "class": "App\\Models\\ImageScanNotificationState",
+        "table": "image_scan_notification_states",
+        "timestamps": true,
+        "created_at": true,
+        "casts": {
+            "baseline_deployment_queue_id": "integer",
+            "check_reported": "boolean",
+            "digest_ids": "array",
+            "held_digests": "integer",
+            "is_baseline": "boolean",
+            "notified_candidates": "array",
+            "notified_ids": "array"
+        }
+    },
+    "image_scan_policy": {
+        "class": "App\\Models\\ImageScanPolicy",
+        "table": "image_scan_policies",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "count_medium": "boolean",
+            "gate_mode": "App\\Enums\\ImageScanGateMode",
+            "on_scan_error": "App\\Enums\\ImageScanOnError"
+        }
+    },
+    "instance_settings": {
+        "class": "App\\Models\\InstanceSettings",
+        "table": "instance_settings",
+        "timestamps": true,
+        "created_at": true,
+        "hidden": [
+            "smtp_from_address",
+            "smtp_from_name",
+            "notification_from_address",
+            "notification_from_name",
+            "smtp_recipients",
+            "smtp_host",
+            "smtp_username",
+            "smtp_password",
+            "resend_api_key",
+            "resend_from_address",
+            "resend_from_name",
+            "domain_connect_private_key",
+            "sentinel_token",
+            "smtp_servers"
+        ],
+        "casts": {
+            "allowed_ip_ranges": "array",
+            "auto_update_frequency": "string",
+            "auto_update_started_at": "datetime",
+            "disable_registration_when_oauth_enabled": "boolean",
+            "disable_two_step_confirmation": "boolean",
+            "do_not_track": "boolean",
+            "domain_connect_private_key": "encrypted",
+            "is_api_enabled": "boolean",
+            "is_auto_update_enabled": "boolean",
+            "is_backup_before_update_enabled": "boolean",
+            "is_dashboard_force_https_enabled": "boolean",
+            "is_dns_validation_enabled": "boolean",
+            "is_mcp_server_enabled": "boolean",
+            "is_passkey_enabled": "boolean",
+            "is_registration_enabled": "boolean",
+            "is_sponsorship_popup_enabled": "boolean",
+            "is_terminal_api_enabled": "boolean",
+            "is_wire_navigate_enabled": "boolean",
+            "new_version_available": "boolean",
+            "next_channel": "boolean",
+            "notification_from_address": "encrypted",
+            "notification_from_name": "encrypted",
+            "resend_api_key": "encrypted",
+            "resend_enabled": "boolean",
+            "resend_from_address": "encrypted",
+            "resend_from_name": "encrypted",
+            "sentinel_token": "encrypted",
+            "server_validation_max_failures_per_ip": "integer",
+            "server_validation_max_failures_per_team": "integer",
+            "server_validation_rate_limit_seconds": "integer",
+            "smtp_enabled": "boolean",
+            "smtp_from_address": "encrypted",
+            "smtp_from_name": "encrypted",
+            "smtp_host": "encrypted",
+            "smtp_password": "encrypted",
+            "smtp_port": "integer",
+            "smtp_recipients": "encrypted",
+            "smtp_servers": "encrypted:array",
+            "smtp_timeout": "integer",
+            "smtp_username": "encrypted",
+            "update_check_frequency": "string",
+            "webhook_allow_localhost": "boolean",
+            "webhook_allowed_internal_hosts": "array"
+        },
+        "defaults": {
+            "is_dashboard_force_https_enabled": true
+        },
+        "mutators": [
+            "fqdn",
+            "auto_update_frequency",
+            "update_check_frequency"
+        ],
+        "accessors": [
+            "auto_update_frequency",
+            "update_check_frequency"
+        ],
+        "hooks": {
+            "creating": [
+                "app/Models/InstanceSettings.php"
+            ],
+            "created": [
+                "app/Models/InstanceSettings.php"
+            ],
+            "updated": [
+                "app/Models/InstanceSettings.php"
+            ]
+        }
+    },
+    "integration_token": {
+        "class": "App\\Models\\IntegrationToken",
+        "table": "integration_tokens",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "hidden": [
+            "token"
+        ],
+        "casts": {
+            "capabilities": "array",
+            "metadata": "array",
+            "token": "encrypted"
+        }
+    },
+    "local_file_volume": {
+        "class": "App\\Models\\LocalFileVolume",
+        "table": "local_file_volumes",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "hidden": [
+            "content",
+            "resource",
+            "service"
+        ],
+        "casts": {
+            "content": "encrypted",
+            "is_based_on_git": "boolean",
+            "is_directory": "boolean",
+            "is_host_file": "boolean",
+            "is_preview_suffix_enabled": "boolean",
+            "pending_initialization": "boolean"
+        },
+        "mutators": [
+            "fs_path"
+        ],
+        "hooks": {
+            "created": [
+                "app/Models/LocalFileVolume.php"
+            ],
+            "deleting": [
+                "app/Models/LocalFileVolume.php"
+            ]
+        }
+    },
+    "local_persistent_volume": {
+        "class": "App\\Models\\LocalPersistentVolume",
+        "table": "local_persistent_volumes",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "hidden": [
+            "resource",
+            "application",
+            "service",
+            "database",
+            "standaloneSqlite"
+        ],
+        "casts": {
+            "ignores_compose_driver_options": "boolean",
+            "is_external": "boolean",
+            "is_preview_suffix_enabled": "boolean"
+        },
+        "mutators": [
+            "mount_path",
+            "host_path"
+        ],
+        "hooks": {
+            "deleting": [
+                "app/Models/LocalPersistentVolume.php"
+            ]
+        }
+    },
+    "managed_dns_record": {
+        "class": "App\\Models\\ManagedDnsRecord",
+        "table": "managed_dns_records",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "owned": "boolean"
+        }
+    },
+    "managed_dns_record_reference": {
+        "class": "App\\Models\\ManagedDnsRecordReference",
+        "table": "managed_dns_record_references",
+        "timestamps": true,
+        "created_at": true
+    },
+    "notification_throttle": {
+        "class": "App\\Models\\NotificationThrottle",
+        "table": "notification_throttles",
+        "casts": {
+            "sent_at": "datetime"
+        }
+    },
+    "ntfy_notification_settings": {
+        "class": "App\\Models\\NtfyNotificationSettings",
+        "table": "ntfy_notification_settings",
+        "hidden": [
+            "ntfy_url",
+            "ntfy_topic",
+            "ntfy_token",
+            "ntfy_username",
+            "ntfy_password"
+        ],
+        "casts": {
+            "backup_failure_ntfy_notifications": "boolean",
+            "backup_success_ntfy_notifications": "boolean",
+            "deployment_failure_ntfy_notifications": "boolean",
+            "deployment_success_ntfy_notifications": "boolean",
+            "docker_cleanup_failure_ntfy_notifications": "boolean",
+            "docker_cleanup_success_ntfy_notifications": "boolean",
+            "image_vulnerabilities_ntfy_notifications": "boolean",
+            "ntfy_enabled": "boolean",
+            "ntfy_password": "encrypted",
+            "ntfy_priority_error_events": "integer",
+            "ntfy_priority_info_events": "integer",
+            "ntfy_priority_success_events": "integer",
+            "ntfy_priority_warning_events": "integer",
+            "ntfy_token": "encrypted",
+            "ntfy_topic": "encrypted",
+            "ntfy_url": "encrypted",
+            "ntfy_username": "encrypted",
+            "restart_limit_reached_ntfy_notifications": "boolean",
+            "scheduled_task_failure_ntfy_notifications": "boolean",
+            "scheduled_task_success_ntfy_notifications": "boolean",
+            "server_auto_update_ntfy_notifications": "boolean",
+            "server_disk_usage_ntfy_notifications": "boolean",
+            "server_patch_ntfy_notifications": "boolean",
+            "server_reachable_ntfy_notifications": "boolean",
+            "server_unreachable_ntfy_notifications": "boolean",
+            "status_change_ntfy_notifications": "boolean",
+            "traefik_outdated_ntfy_notifications": "boolean"
+        }
+    },
+    "oauth_identity": {
+        "class": "App\\Models\\OauthIdentity",
+        "table": "oauth_identities",
+        "timestamps": true,
+        "created_at": true,
+        "casts": {
+            "last_login_at": "datetime",
+            "raw_claims": "array"
+        }
+    },
+    "oauth_setting": {
+        "class": "App\\Models\\OauthSetting",
+        "table": "oauth_settings",
+        "timestamps": true,
+        "created_at": true,
+        "hidden": [
+            "client_secret"
+        ],
+        "casts": {
+            "allow_registration": "boolean",
+            "auto_join_root_team": "boolean",
+            "clock_skew_seconds": "integer",
+            "enabled": "boolean",
+            "require_email_verified": "boolean",
+            "use_pkce": "boolean"
+        },
+        "mutators": [
+            "client_secret"
+        ],
+        "accessors": [
+            "client_secret"
+        ]
+    },
+    "personal_access_token": {
+        "class": "App\\Models\\PersonalAccessToken",
+        "table": "personal_access_tokens",
+        "timestamps": true,
+        "created_at": true,
+        "hidden": [
+            "token"
+        ],
+        "casts": {
+            "abilities": "json",
+            "api_token_expiration_warning_sent_at": "datetime",
+            "expires_at": "datetime",
+            "last_used_at": "datetime",
+            "paused_at": "datetime",
+            "scopes": "array"
+        }
+    },
+    "private_key": {
+        "class": "App\\Models\\PrivateKey",
+        "table": "private_keys",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "audited": true,
+        "hidden": [
+            "private_key"
+        ],
+        "casts": {
+            "is_git_related": "boolean",
+            "private_key": "encrypted"
+        },
+        "safe_strings": true,
+        "hooks": {
+            "saving": [
+                "app/Models/PrivateKey.php"
+            ],
+            "saved": [
+                "app/Models/PrivateKey.php"
+            ],
+            "deleted": [
+                "app/Models/PrivateKey.php"
+            ]
+        }
+    },
+    "project": {
+        "class": "App\\Models\\Project",
+        "table": "projects",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "audited": true,
+        "audit_exclude": [
+            "canvas_position"
+        ],
+        "casts": {
+            "canvas_position": "array"
+        },
+        "clears_search_cache": true,
+        "safe_strings": true,
+        "hooks": {
+            "created": [
+                "app/Models/Project.php"
+            ],
+            "deleting": [
+                "app/Models/Project.php"
+            ]
+        }
+    },
+    "project_setting": {
+        "class": "App\\Models\\ProjectSetting",
+        "table": "project_settings",
+        "timestamps": true,
+        "created_at": true
+    },
+    "proxy_configuration_version": {
+        "class": "App\\Models\\ProxyConfigurationVersion",
+        "table": "proxy_configuration_versions",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "applied_at": "datetime",
+            "configuration": "encrypted"
+        }
+    },
+    "pushover_notification_settings": {
+        "class": "App\\Models\\PushoverNotificationSettings",
+        "table": "pushover_notification_settings",
+        "hidden": [
+            "pushover_user_key",
+            "pushover_api_token"
+        ],
+        "casts": {
+            "backup_failure_pushover_notifications": "boolean",
+            "backup_success_pushover_notifications": "boolean",
+            "deployment_failure_pushover_notifications": "boolean",
+            "deployment_success_pushover_notifications": "boolean",
+            "docker_cleanup_failure_pushover_notifications": "boolean",
+            "docker_cleanup_pushover_notifications": "boolean",
+            "docker_cleanup_success_pushover_notifications": "boolean",
+            "image_vulnerabilities_pushover_notifications": "boolean",
+            "pushover_api_token": "encrypted",
+            "pushover_enabled": "boolean",
+            "pushover_user_key": "encrypted",
+            "restart_limit_reached_pushover_notifications": "boolean",
+            "scheduled_task_failure_pushover_notifications": "boolean",
+            "scheduled_task_success_pushover_notifications": "boolean",
+            "server_auto_update_pushover_notifications": "boolean",
+            "server_disk_usage_pushover_notifications": "boolean",
+            "server_patch_pushover_notifications": "boolean",
+            "server_reachable_pushover_notifications": "boolean",
+            "server_unreachable_pushover_notifications": "boolean",
+            "status_change_pushover_notifications": "boolean",
+            "traefik_outdated_pushover_notifications": "boolean"
+        },
+        "hooks": {
+            "saving": [
+                "app/Traits/TracksDeliveryFailures.php"
+            ]
+        }
+    },
+    "resource_link": {
+        "class": "App\\Models\\ResourceLink",
+        "table": "resource_links",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true
+    },
+    "s3_storage": {
+        "class": "App\\Models\\S3Storage",
+        "table": "s3_storages",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "audited": true,
+        "hidden": [
+            "key",
+            "secret"
+        ],
+        "casts": {
+            "is_usable": "boolean",
+            "key": "encrypted",
+            "secret": "encrypted",
+            "skip_tls_verification": "boolean",
+            "type": "App\\Enums\\BackupStorageType",
+            "unusable_email_sent": "boolean",
+            "use_path_style_endpoint": "boolean"
+        },
+        "defaults": {
+            "type": "s3"
+        },
+        "safe_strings": true,
+        "mutators": [
+            "region",
+            "bucket",
+            "endpoint"
+        ],
+        "hooks": {
+            "saving": [
+                "app/Models/S3Storage.php"
+            ],
+            "deleting": [
+                "app/Models/S3Storage.php"
+            ]
+        }
+    },
+    "scheduled_database_backup": {
+        "class": "App\\Models\\ScheduledDatabaseBackup",
+        "table": "scheduled_database_backups",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "database_backup_retention_max_storage_locally": "float",
+            "database_backup_retention_max_storage_s3": "float",
+            "disable_local_backup": "boolean",
+            "dump_all": "boolean",
+            "enabled": "boolean",
+            "last_execution_at": "datetime",
+            "missing_backup_notification_days": "integer",
+            "save_s3": "boolean"
+        }
+    },
+    "scheduled_database_backup_execution": {
+        "class": "App\\Models\\ScheduledDatabaseBackupExecution",
+        "table": "scheduled_database_backup_executions",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "hidden": [
+            "worker_host"
+        ],
+        "casts": {
+            "finished_at": "datetime",
+            "local_storage_deleted": "boolean",
+            "s3_storage_deleted": "boolean",
+            "s3_uploaded": "boolean",
+            "size": "integer"
+        },
+        "hooks": {
+            "creating": [
+                "app/Traits/RecordsWorkerHost.php"
+            ],
+            "created": [
+                "app/Models/ScheduledDatabaseBackupExecution.php"
+            ]
+        }
+    },
+    "scheduled_job_delivery": {
+        "class": "App\\Models\\ScheduledJobDelivery",
+        "table": "scheduled_job_deliveries",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "enqueued_at": "immutable_datetime",
+            "payload": "array",
+            "scheduled_for": "immutable_datetime",
+            "started_at": "immutable_datetime"
+        }
+    },
+    "scheduled_job_state": {
+        "class": "App\\Models\\ScheduledJobState",
+        "table": "scheduled_job_states",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "last_scheduled_for": "immutable_datetime"
+        }
+    },
+    "scheduled_task": {
+        "class": "App\\Models\\ScheduledTask",
+        "table": "scheduled_tasks",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "consecutive_failures": "integer",
+            "enabled": "boolean",
+            "failing_since": "datetime",
+            "timeout": "integer",
+            "use_shell": "boolean"
+        },
+        "safe_strings": true,
+        "hooks": {
+            "saving": [
+                "app/Models/ScheduledTask.php"
+            ],
+            "saved": [
+                "app/Models/ScheduledTask.php"
+            ]
+        }
+    },
+    "scheduled_task_execution": {
+        "class": "App\\Models\\ScheduledTaskExecution",
+        "table": "scheduled_task_executions",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "hidden": [
+            "worker_host"
+        ],
+        "casts": {
+            "duration": "float",
+            "finished_at": "datetime",
+            "retry_count": "integer",
+            "started_at": "datetime"
+        },
+        "hooks": {
+            "creating": [
+                "app/Traits/RecordsWorkerHost.php"
+            ]
+        }
+    },
+    "scheduled_volume_backup": {
+        "class": "App\\Models\\ScheduledVolumeBackup",
+        "table": "scheduled_volume_backups",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "disable_local_backup": "boolean",
+            "enabled": "boolean",
+            "missing_backup_notification_days": "integer",
+            "retention_amount_locally": "integer",
+            "retention_amount_s3": "integer",
+            "retention_days_locally": "integer",
+            "retention_days_s3": "integer",
+            "retention_max_storage_locally": "float",
+            "retention_max_storage_s3": "float",
+            "save_s3": "boolean",
+            "stop_during_backup": "boolean",
+            "timeout": "integer"
+        }
+    },
+    "scheduled_volume_backup_execution": {
+        "class": "App\\Models\\ScheduledVolumeBackupExecution",
+        "table": "scheduled_volume_backup_executions",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "hidden": [
+            "worker_host"
+        ],
+        "casts": {
+            "finished_at": "datetime",
+            "local_storage_deleted": "boolean",
+            "recovery_last_attempt_at": "datetime",
+            "recovery_needs_attention": "boolean",
+            "s3_cleanup_pending": "boolean",
+            "s3_storage_deleted": "boolean",
+            "s3_uploaded": "boolean",
+            "size": "integer",
+            "stop_container_ids": "array",
+            "stop_recovery_pending": "boolean"
+        },
+        "hooks": {
+            "creating": [
+                "app/Traits/RecordsWorkerHost.php"
+            ]
+        }
+    },
+    "secret_manager_link": {
+        "class": "App\\Models\\SecretManagerLink",
+        "table": "secret_manager_links",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "settings": "array"
+        }
+    },
+    "server": {
+        "class": "App\\Models\\Server",
+        "table": "servers",
+        "timestamps": true,
+        "created_at": true,
+        "soft_deletes": true,
+        "public_id": true,
+        "audited": true,
+        "audit_exclude": [
+            "canvas_position"
+        ],
+        "hidden": [
+            "proxy_error_page"
+        ],
+        "casts": {
+            "canvas_position": "array",
+            "delete_unused_networks": "boolean",
+            "delete_unused_volumes": "boolean",
+            "deleted_at": "datetime",
+            "force_disabled": "boolean",
+            "high_disk_usage_notification_sent": "boolean",
+            "is_validating": "boolean",
+            "log_drain_notification_sent": "boolean",
+            "proxy": "Spatie\\SchemalessAttributes\\Casts\\SchemalessAttributes",
+            "sentinel_waiting_since": "datetime",
+            "server_metadata": "array",
+            "traefik_outdated_info": "array"
+        },
+        "clears_search_cache": true,
+        "safe_strings": true,
+        "mutators": [
+            "ip",
+            "port",
+            "user",
+            "validation_logs"
+        ],
+        "accessors": [
+            "ip",
+            "port",
+            "user"
+        ],
+        "hooks": {
+            "creating": [
+                "app/Models/Server.php"
+            ],
+            "created": [
+                "app/Models/Server.php"
+            ],
+            "updated": [
+                "app/Models/Server.php"
+            ],
+            "saving": [
+                "app/Models/Server.php"
+            ],
+            "saved": [
+                "app/Models/Server.php"
+            ],
+            "deleted": [
+                "app/Traits/HasStars.php",
+                "app/Models/Server.php"
+            ]
+        }
+    },
+    "server_host_scan": {
+        "class": "App\\Models\\ServerHostScan",
+        "table": "server_host_scans",
+        "timestamps": true,
+        "created_at": true,
+        "casts": {
+            "eol": "array",
+            "error_code": "App\\Enums\\ImageScanErrorCode",
+            "error_context": "array",
+            "findings": "array",
+            "findings_truncated": "boolean",
+            "grype_db_built_at": "datetime",
+            "scanned_at": "datetime",
+            "summary": "array"
+        }
+    },
+    "server_setting": {
+        "class": "App\\Models\\ServerSetting",
+        "table": "server_settings",
+        "timestamps": true,
+        "created_at": true,
+        "hidden": [
+            "is_build_server",
+            "sentinel_token",
+            "sentinel_custom_url",
+            "logdrain_config",
+            "geoip_maxmind_license_key",
+            "patch_check_result",
+            "patch_check_error"
+        ],
+        "casts": {
+            "auto_security_updates_last_run": "array",
+            "backup_compression_cpu_percentage": "integer",
+            "compose_version_checked_at": "datetime",
+            "connection_timeout": "integer",
+            "delete_unused_networks": "boolean",
+            "delete_unused_volumes": "boolean",
+            "disable_application_image_retention": "boolean",
+            "docker_cleanup_threshold": "integer",
+            "docker_version_checked_at": "datetime",
+            "force_disabled": "boolean",
+            "force_docker_cleanup": "boolean",
+            "generate_exact_labels": "boolean",
+            "geoip_maxmind_license_key": "encrypted",
+            "geoip_refresh_days": "integer",
+            "image_candidate_scans_date": "date",
+            "image_candidate_scans_today": "integer",
+            "image_rescan_days": "integer",
+            "image_scan_cpus": "float",
+            "image_scan_grype_timeout": "integer",
+            "image_scan_memory_mb": "integer",
+            "image_scan_syft_timeout": "integer",
+            "is_auto_security_updates_enabled": "boolean",
+            "is_build_server": "boolean",
+            "is_build_server_sentinel_enabled": "boolean",
+            "is_cloudflare_tunnel": "boolean",
+            "is_container_log_archive_enabled": "boolean",
+            "is_geoip_enabled": "boolean",
+            "is_image_scan_enabled": "boolean",
+            "is_jump_server": "boolean",
+            "is_logdrain_axiom_enabled": "boolean",
+            "is_logdrain_custom_enabled": "boolean",
+            "is_logdrain_newrelic_enabled": "boolean",
+            "is_metrics_enabled": "boolean",
+            "is_reachable": "boolean",
+            "is_sentinel_debug_enabled": "boolean",
+            "is_sentinel_enabled": "boolean",
+            "is_sentinel_pull_enabled": "boolean",
+            "is_ssh_host_key_check_disabled": "boolean",
+            "is_ssh_host_key_check_enforced": "boolean",
+            "is_swarm_manager": "boolean",
+            "is_swarm_worker": "boolean",
+            "is_terminal_enabled": "boolean",
+            "is_traffic_analytics_enabled": "boolean",
+            "is_usable": "boolean",
+            "log_archive_max_file_mb": "integer",
+            "log_archive_max_total_mb": "integer",
+            "log_archive_retention_days": "integer",
+            "logdrain_config": "encrypted:array",
+            "logdrain_type": "App\\Enums\\LogDrainType",
+            "patch_check_result": "array",
+            "patch_checked_at": "datetime",
+            "sentinel_token": "encrypted",
+            "server_disk_usage_notification_interval_hours": "integer",
+            "server_role": "App\\Enums\\ServerRole",
+            "ssh_host_key_trusted_at": "datetime",
+            "traffic_ip_mode": "App\\Enums\\TrafficIpMode",
+            "traffic_retention_1d_days": "integer",
+            "traffic_retention_1h_days": "integer",
+            "traffic_sample_threshold": "integer",
+            "traffic_topn": "integer"
+        },
+        "defaults": {
+            "is_traffic_analytics_enabled": false,
+            "is_sentinel_pull_enabled": false,
+            "is_image_scan_enabled": false,
+            "image_scan_memory_mb": 1024,
+            "image_candidate_scans_today": 0,
+            "image_scan_syft_timeout": 600,
+            "image_scan_grype_timeout": 600,
+            "image_scan_cpus": 1,
+            "image_rescan_days": 1
+        },
+        "mutators": [
+            "docker_cleanup_frequency",
+            "public_ipv4",
+            "public_ipv6"
+        ],
+        "accessors": [
+            "docker_cleanup_frequency"
+        ],
+        "hooks": {
+            "creating": [
+                "app/Models/ServerSetting.php"
+            ],
+            "updated": [
+                "app/Models/ServerSetting.php"
+            ],
+            "saving": [
+                "app/Models/ServerSetting.php"
+            ]
+        }
+    },
+    "service": {
+        "class": "App\\Models\\Service",
+        "table": "services",
+        "timestamps": true,
+        "created_at": true,
+        "soft_deletes": true,
+        "public_id": true,
+        "audited": true,
+        "hidden": [
+            "docker_compose_raw",
+            "docker_compose"
+        ],
+        "casts": {
+            "config_meta": "array",
+            "connect_to_docker_network": "boolean",
+            "deleted_at": "datetime",
+            "include_coolify_default_variables": "boolean",
+            "is_container_label_escape_enabled": "boolean",
+            "is_maintenance_enabled": "boolean",
+            "redact_all_env_values_in_logs": "boolean"
+        },
+        "clears_search_cache": true,
+        "safe_strings": true,
+        "hooks": {
+            "creating": [
+                "app/Models/Service.php"
+            ],
+            "saving": [
+                "app/Models/Service.php"
+            ],
+            "deleting": [
+                "app/Traits/HasSecretManager.php"
+            ],
+            "deleted": [
+                "app/Traits/HasStars.php"
+            ]
+        }
+    },
+    "service_application": {
+        "class": "App\\Models\\ServiceApplication",
+        "table": "service_applications",
+        "timestamps": true,
+        "created_at": true,
+        "soft_deletes": true,
+        "public_id": true,
+        "hidden": [
+            "domain_dns_statuses",
+            "domain_port_overrides",
+            "domain_endpoints"
+        ],
+        "casts": {
+            "deleted_at": "datetime",
+            "domain_dns_statuses": "array",
+            "domain_endpoints": "array",
+            "domain_port_overrides": "array",
+            "exclude_from_status": "boolean",
+            "is_domain_removed": "boolean",
+            "is_force_https_enabled": "boolean",
+            "is_gzip_enabled": "boolean",
+            "is_include_timestamps": "boolean",
+            "is_log_drain_enabled": "boolean",
+            "is_migrated": "boolean",
+            "is_permanent_redirect_enabled": "boolean",
+            "is_removed_from_compose": "boolean",
+            "is_stripprefix_enabled": "boolean",
+            "last_restart_at": "datetime",
+            "last_restart_type": "string",
+            "max_restart_count": "integer",
+            "noindex_domains": "array",
+            "required_fqdn": "boolean",
+            "restart_count": "integer",
+            "restart_limit_reached": "boolean"
+        },
+        "defaults": {
+            "is_force_https_enabled": true,
+            "max_restart_count": 0
+        },
+        "accessors": [
+            "image"
+        ],
+        "hooks": {
+            "saving": [
+                "app/Models/ServiceApplication.php"
+            ],
+            "deleting": [
+                "app/Traits/HasImageScans.php",
+                "app/Models/ServiceApplication.php"
+            ],
+            "deleted": [
+                "app/Traits/ReleasesManagedDnsRecords.php"
+            ]
+        }
+    },
+    "service_database": {
+        "class": "App\\Models\\ServiceDatabase",
+        "table": "service_databases",
+        "timestamps": true,
+        "created_at": true,
+        "soft_deletes": true,
+        "public_id": true,
+        "casts": {
+            "deleted_at": "datetime",
+            "exclude_from_status": "boolean",
+            "is_gzip_enabled": "boolean",
+            "is_include_timestamps": "boolean",
+            "is_log_drain_enabled": "boolean",
+            "is_migrated": "boolean",
+            "is_public": "boolean",
+            "is_removed_from_compose": "boolean",
+            "is_stripprefix_enabled": "boolean",
+            "public_port": "integer",
+            "public_port_timeout": "integer"
+        },
+        "accessors": [
+            "image"
+        ],
+        "hooks": {
+            "saving": [
+                "app/Models/ServiceDatabase.php"
+            ],
+            "deleting": [
+                "app/Traits/HasImageScans.php",
+                "app/Models/ServiceDatabase.php"
+            ]
+        }
+    },
+    "service_template_revision": {
+        "class": "App\\Models\\ServiceTemplateRevision",
+        "table": "service_template_revisions",
+        "timestamps": true,
+        "created_at": true,
+        "hidden": [
+            "docker_compose_raw"
+        ]
+    },
+    "shared_environment_variable": {
+        "class": "App\\Models\\SharedEnvironmentVariable",
+        "table": "shared_environment_variables",
+        "timestamps": true,
+        "created_at": true,
+        "audited": true,
+        "hidden": [
+            "value"
+        ],
+        "casts": {
+            "is_literal": "boolean",
+            "is_multiline": "boolean",
+            "is_shown_once": "boolean",
+            "key": "string",
+            "value": "encrypted"
+        },
+        "mutators": [
+            "key"
+        ],
+        "hooks": {
+            "updated": [
+                "app/Models/SharedEnvironmentVariable.php"
+            ],
+            "saving": [
+                "app/Models/SharedEnvironmentVariable.php"
+            ],
+            "deleted": [
+                "app/Models/SharedEnvironmentVariable.php"
+            ]
+        }
+    },
+    "slack_notification_settings": {
+        "class": "App\\Models\\SlackNotificationSettings",
+        "table": "slack_notification_settings",
+        "hidden": [
+            "slack_webhook_url"
+        ],
+        "casts": {
+            "backup_failure_slack_notifications": "boolean",
+            "backup_success_slack_notifications": "boolean",
+            "deployment_failure_slack_notifications": "boolean",
+            "deployment_success_slack_notifications": "boolean",
+            "docker_cleanup_failure_slack_notifications": "boolean",
+            "docker_cleanup_slack_notifications": "boolean",
+            "docker_cleanup_success_slack_notifications": "boolean",
+            "image_vulnerabilities_slack_notifications": "boolean",
+            "restart_limit_reached_slack_notifications": "boolean",
+            "scheduled_task_failure_slack_notifications": "boolean",
+            "scheduled_task_success_slack_notifications": "boolean",
+            "server_auto_update_slack_notifications": "boolean",
+            "server_disk_usage_slack_notifications": "boolean",
+            "server_patch_slack_notifications": "boolean",
+            "server_reachable_slack_notifications": "boolean",
+            "server_unreachable_slack_notifications": "boolean",
+            "slack_enabled": "boolean",
+            "slack_webhook_url": "encrypted",
+            "status_change_slack_notifications": "boolean",
+            "traefik_outdated_slack_notifications": "boolean"
+        },
+        "hooks": {
+            "saving": [
+                "app/Traits/TracksDeliveryFailures.php"
+            ]
+        }
+    },
+    "ssl_certificate": {
+        "class": "App\\Models\\SslCertificate",
+        "table": "ssl_certificates",
+        "timestamps": true,
+        "created_at": true,
+        "hidden": [
+            "ssl_private_key"
+        ],
+        "casts": {
+            "is_ca_certificate": "boolean",
+            "ssl_certificate": "encrypted",
+            "ssl_private_key": "encrypted",
+            "subject_alternative_names": "array",
+            "valid_until": "datetime"
+        }
+    },
+    "standalone_clickhouse": {
+        "class": "App\\Models\\StandaloneClickhouse",
+        "table": "standalone_clickhouses",
+        "timestamps": true,
+        "created_at": true,
+        "soft_deletes": true,
+        "public_id": true,
+        "audited": true,
+        "audit_exclude": [
+            "last_online_at"
+        ],
+        "hidden": [
+            "clickhouse_admin_password",
+            "custom_docker_run_options",
+            "internal_db_url",
+            "external_db_url"
+        ],
+        "casts": {
+            "clickhouse_admin_password": "encrypted",
+            "deleted_at": "datetime",
+            "health_check_enabled": "boolean",
+            "health_check_interval": "integer",
+            "health_check_retries": "integer",
+            "health_check_start_period": "integer",
+            "health_check_timeout": "integer",
+            "include_coolify_default_variables": "boolean",
+            "is_include_timestamps": "boolean",
+            "is_log_drain_enabled": "boolean",
+            "is_public": "boolean",
+            "last_restart_at": "datetime",
+            "last_restart_type": "string",
+            "public_port_timeout": "integer",
+            "redact_all_env_values_in_logs": "boolean",
+            "restart_count": "integer"
+        },
+        "clears_search_cache": true,
+        "safe_strings": true,
+        "mutators": [
+            "status",
+            "ports_mappings"
+        ],
+        "accessors": [
+            "status",
+            "image"
+        ],
+        "hooks": {
+            "created": [
+                "app/Models/StandaloneClickhouse.php"
+            ],
+            "saving": [
+                "app/Models/StandaloneClickhouse.php"
+            ],
+            "deleting": [
+                "app/Traits/HasImageScans.php",
+                "app/Traits/HasSecretManager.php"
+            ],
+            "deleted": [
+                "app/Traits/HasStars.php"
+            ]
+        }
+    },
+    "standalone_docker": {
+        "class": "App\\Models\\StandaloneDocker",
+        "table": "standalone_dockers",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "safe_strings": true,
+        "mutators": [
+            "network"
+        ],
+        "hooks": {
+            "created": [
+                "app/Models/StandaloneDocker.php"
+            ]
+        }
+    },
+    "standalone_dragonfly": {
+        "class": "App\\Models\\StandaloneDragonfly",
+        "table": "standalone_dragonflies",
+        "timestamps": true,
+        "created_at": true,
+        "soft_deletes": true,
+        "public_id": true,
+        "audited": true,
+        "hidden": [
+            "dragonfly_password",
+            "custom_docker_run_options",
+            "internal_db_url",
+            "external_db_url",
+            "legacy_password_quoting"
+        ],
+        "casts": {
+            "deleted_at": "datetime",
+            "dragonfly_password": "encrypted",
+            "enable_ssl": "boolean",
+            "health_check_enabled": "boolean",
+            "health_check_interval": "integer",
+            "health_check_retries": "integer",
+            "health_check_start_period": "integer",
+            "health_check_timeout": "integer",
+            "include_coolify_default_variables": "boolean",
+            "is_include_timestamps": "boolean",
+            "is_log_drain_enabled": "boolean",
+            "is_public": "boolean",
+            "last_restart_at": "datetime",
+            "last_restart_type": "string",
+            "legacy_password_quoting": "boolean",
+            "public_port_timeout": "integer",
+            "redact_all_env_values_in_logs": "boolean",
+            "restart_count": "integer"
+        },
+        "clears_search_cache": true,
+        "safe_strings": true,
+        "mutators": [
+            "status",
+            "ports_mappings"
+        ],
+        "accessors": [
+            "status",
+            "image"
+        ],
+        "hooks": {
+            "created": [
+                "app/Models/StandaloneDragonfly.php"
+            ],
+            "saving": [
+                "app/Models/StandaloneDragonfly.php"
+            ],
+            "deleting": [
+                "app/Traits/HasImageScans.php",
+                "app/Traits/HasSecretManager.php"
+            ],
+            "deleted": [
+                "app/Traits/HasStars.php"
+            ]
+        }
+    },
+    "standalone_influxdb": {
+        "class": "App\\Models\\StandaloneInfluxdb",
+        "table": "standalone_influxdbs",
+        "timestamps": true,
+        "created_at": true,
+        "soft_deletes": true,
+        "public_id": true,
+        "audited": true,
+        "audit_exclude": [
+            "last_online_at"
+        ],
+        "hidden": [
+            "influxdb_admin_password",
+            "influxdb_admin_token",
+            "custom_docker_run_options",
+            "internal_db_url",
+            "external_db_url"
+        ],
+        "casts": {
+            "deleted_at": "datetime",
+            "health_check_enabled": "boolean",
+            "health_check_interval": "integer",
+            "health_check_retries": "integer",
+            "health_check_start_period": "integer",
+            "health_check_timeout": "integer",
+            "include_coolify_default_variables": "boolean",
+            "influxdb_admin_password": "encrypted",
+            "influxdb_admin_token": "encrypted",
+            "is_include_timestamps": "boolean",
+            "is_log_drain_enabled": "boolean",
+            "is_public": "boolean",
+            "last_restart_at": "datetime",
+            "last_restart_type": "string",
+            "public_port_timeout": "integer",
+            "redact_all_env_values_in_logs": "boolean",
+            "restart_count": "integer"
+        },
+        "clears_search_cache": true,
+        "safe_strings": true,
+        "mutators": [
+            "status",
+            "ports_mappings"
+        ],
+        "accessors": [
+            "status",
+            "image"
+        ],
+        "hooks": {
+            "created": [
+                "app/Models/StandaloneInfluxdb.php"
+            ],
+            "saving": [
+                "app/Models/StandaloneInfluxdb.php"
+            ],
+            "deleting": [
+                "app/Traits/HasImageScans.php",
+                "app/Traits/HasSecretManager.php"
+            ],
+            "deleted": [
+                "app/Traits/HasStars.php"
+            ]
+        }
+    },
+    "standalone_keydb": {
+        "class": "App\\Models\\StandaloneKeydb",
+        "table": "standalone_keydbs",
+        "timestamps": true,
+        "created_at": true,
+        "soft_deletes": true,
+        "public_id": true,
+        "audited": true,
+        "hidden": [
+            "keydb_password",
+            "keydb_conf",
+            "custom_docker_run_options",
+            "internal_db_url",
+            "external_db_url",
+            "legacy_password_quoting"
+        ],
+        "casts": {
+            "deleted_at": "datetime",
+            "enable_ssl": "boolean",
+            "health_check_enabled": "boolean",
+            "health_check_interval": "integer",
+            "health_check_retries": "integer",
+            "health_check_start_period": "integer",
+            "health_check_timeout": "integer",
+            "include_coolify_default_variables": "boolean",
+            "is_include_timestamps": "boolean",
+            "is_log_drain_enabled": "boolean",
+            "is_public": "boolean",
+            "keydb_password": "encrypted",
+            "last_restart_at": "datetime",
+            "last_restart_type": "string",
+            "legacy_password_quoting": "boolean",
+            "public_port_timeout": "integer",
+            "redact_all_env_values_in_logs": "boolean",
+            "restart_count": "integer"
+        },
+        "clears_search_cache": true,
+        "safe_strings": true,
+        "mutators": [
+            "status",
+            "ports_mappings"
+        ],
+        "accessors": [
+            "status",
+            "image"
+        ],
+        "hooks": {
+            "created": [
+                "app/Models/StandaloneKeydb.php"
+            ],
+            "saving": [
+                "app/Models/StandaloneKeydb.php"
+            ],
+            "deleting": [
+                "app/Traits/HasImageScans.php",
+                "app/Traits/HasSecretManager.php"
+            ],
+            "deleted": [
+                "app/Traits/HasStars.php"
+            ]
+        }
+    },
+    "standalone_mariadb": {
+        "class": "App\\Models\\StandaloneMariadb",
+        "table": "standalone_mariadbs",
+        "timestamps": true,
+        "created_at": true,
+        "soft_deletes": true,
+        "public_id": true,
+        "audited": true,
+        "hidden": [
+            "mariadb_password",
+            "mariadb_root_password",
+            "mariadb_conf",
+            "custom_docker_run_options",
+            "internal_db_url",
+            "external_db_url"
+        ],
+        "casts": {
+            "deleted_at": "datetime",
+            "enable_ssl": "boolean",
+            "health_check_enabled": "boolean",
+            "health_check_interval": "integer",
+            "health_check_retries": "integer",
+            "health_check_start_period": "integer",
+            "health_check_timeout": "integer",
+            "include_coolify_default_variables": "boolean",
+            "is_log_drain_enabled": "boolean",
+            "is_public": "boolean",
+            "last_restart_at": "datetime",
+            "last_restart_type": "string",
+            "mariadb_password": "encrypted",
+            "mariadb_root_password": "encrypted",
+            "public_port_timeout": "integer",
+            "redact_all_env_values_in_logs": "boolean",
+            "restart_count": "integer"
+        },
+        "clears_search_cache": true,
+        "safe_strings": true,
+        "mutators": [
+            "status",
+            "ports_mappings"
+        ],
+        "accessors": [
+            "status",
+            "image"
+        ],
+        "hooks": {
+            "created": [
+                "app/Models/StandaloneMariadb.php"
+            ],
+            "saving": [
+                "app/Models/StandaloneMariadb.php"
+            ],
+            "deleting": [
+                "app/Traits/HasImageScans.php",
+                "app/Traits/HasSecretManager.php"
+            ],
+            "deleted": [
+                "app/Traits/HasStars.php"
+            ]
+        }
+    },
+    "standalone_mongodb": {
+        "class": "App\\Models\\StandaloneMongodb",
+        "table": "standalone_mongodbs",
+        "timestamps": true,
+        "created_at": true,
+        "soft_deletes": true,
+        "public_id": true,
+        "audited": true,
+        "hidden": [
+            "mongo_initdb_root_password",
+            "mongo_conf",
+            "custom_docker_run_options",
+            "internal_db_url",
+            "external_db_url"
+        ],
+        "casts": {
+            "deleted_at": "datetime",
+            "enable_ssl": "boolean",
+            "health_check_enabled": "boolean",
+            "health_check_interval": "integer",
+            "health_check_retries": "integer",
+            "health_check_start_period": "integer",
+            "health_check_timeout": "integer",
+            "include_coolify_default_variables": "boolean",
+            "is_include_timestamps": "boolean",
+            "is_log_drain_enabled": "boolean",
+            "is_public": "boolean",
+            "last_restart_at": "datetime",
+            "last_restart_type": "string",
+            "mongo_initdb_root_password": "encrypted",
+            "public_port_timeout": "integer",
+            "redact_all_env_values_in_logs": "boolean",
+            "restart_count": "integer"
+        },
+        "clears_search_cache": true,
+        "safe_strings": true,
+        "mutators": [
+            "status",
+            "ports_mappings"
+        ],
+        "accessors": [
+            "status",
+            "image"
+        ],
+        "hooks": {
+            "created": [
+                "app/Models/StandaloneMongodb.php"
+            ],
+            "saving": [
+                "app/Models/StandaloneMongodb.php"
+            ],
+            "deleting": [
+                "app/Traits/HasImageScans.php",
+                "app/Traits/HasSecretManager.php"
+            ],
+            "deleted": [
+                "app/Traits/HasStars.php"
+            ]
+        }
+    },
+    "standalone_mysql": {
+        "class": "App\\Models\\StandaloneMysql",
+        "table": "standalone_mysqls",
+        "timestamps": true,
+        "created_at": true,
+        "soft_deletes": true,
+        "public_id": true,
+        "audited": true,
+        "hidden": [
+            "mysql_password",
+            "mysql_root_password",
+            "mysql_conf",
+            "custom_docker_run_options",
+            "internal_db_url",
+            "external_db_url"
+        ],
+        "casts": {
+            "deleted_at": "datetime",
+            "enable_ssl": "boolean",
+            "health_check_enabled": "boolean",
+            "health_check_interval": "integer",
+            "health_check_retries": "integer",
+            "health_check_start_period": "integer",
+            "health_check_timeout": "integer",
+            "include_coolify_default_variables": "boolean",
+            "is_include_timestamps": "boolean",
+            "is_log_drain_enabled": "boolean",
+            "is_public": "boolean",
+            "last_restart_at": "datetime",
+            "last_restart_type": "string",
+            "mysql_password": "encrypted",
+            "mysql_root_password": "encrypted",
+            "public_port_timeout": "integer",
+            "redact_all_env_values_in_logs": "boolean",
+            "restart_count": "integer"
+        },
+        "clears_search_cache": true,
+        "safe_strings": true,
+        "mutators": [
+            "status",
+            "ports_mappings"
+        ],
+        "accessors": [
+            "status",
+            "image"
+        ],
+        "hooks": {
+            "created": [
+                "app/Models/StandaloneMysql.php"
+            ],
+            "saving": [
+                "app/Models/StandaloneMysql.php"
+            ],
+            "deleting": [
+                "app/Traits/HasImageScans.php",
+                "app/Traits/HasSecretManager.php"
+            ],
+            "deleted": [
+                "app/Traits/HasStars.php"
+            ]
+        }
+    },
+    "standalone_postgresql": {
+        "class": "App\\Models\\StandalonePostgresql",
+        "table": "standalone_postgresqls",
+        "timestamps": true,
+        "created_at": true,
+        "soft_deletes": true,
+        "public_id": true,
+        "audited": true,
+        "hidden": [
+            "postgres_password",
+            "init_scripts",
+            "postgres_conf",
+            "custom_docker_run_options",
+            "internal_db_url",
+            "external_db_url"
+        ],
+        "casts": {
+            "deleted_at": "datetime",
+            "enable_ssl": "boolean",
+            "health_check_enabled": "boolean",
+            "health_check_interval": "integer",
+            "health_check_retries": "integer",
+            "health_check_start_period": "integer",
+            "health_check_timeout": "integer",
+            "include_coolify_default_variables": "boolean",
+            "init_scripts": "array",
+            "is_include_timestamps": "boolean",
+            "is_log_drain_enabled": "boolean",
+            "is_public": "boolean",
+            "last_restart_at": "datetime",
+            "last_restart_type": "string",
+            "postgres_password": "encrypted",
+            "public_port_timeout": "integer",
+            "redact_all_env_values_in_logs": "boolean",
+            "restart_count": "integer"
+        },
+        "clears_search_cache": true,
+        "safe_strings": true,
+        "mutators": [
+            "status",
+            "ports_mappings"
+        ],
+        "accessors": [
+            "status",
+            "image"
+        ],
+        "hooks": {
+            "created": [
+                "app/Models/StandalonePostgresql.php"
+            ],
+            "saving": [
+                "app/Models/StandalonePostgresql.php"
+            ],
+            "deleting": [
+                "app/Traits/HasImageScans.php",
+                "app/Traits/HasSecretManager.php"
+            ],
+            "deleted": [
+                "app/Traits/HasStars.php"
+            ]
+        }
+    },
+    "standalone_redis": {
+        "class": "App\\Models\\StandaloneRedis",
+        "table": "standalone_redis",
+        "timestamps": true,
+        "created_at": true,
+        "soft_deletes": true,
+        "public_id": true,
+        "audited": true,
+        "audit_exclude": [
+            "last_online_at"
+        ],
+        "hidden": [
+            "redis_password",
+            "redis_conf",
+            "custom_docker_run_options",
+            "internal_db_url",
+            "external_db_url",
+            "legacy_password_quoting"
+        ],
+        "casts": {
+            "deleted_at": "datetime",
+            "enable_ssl": "boolean",
+            "health_check_enabled": "boolean",
+            "health_check_interval": "integer",
+            "health_check_retries": "integer",
+            "health_check_start_period": "integer",
+            "health_check_timeout": "integer",
+            "include_coolify_default_variables": "boolean",
+            "is_include_timestamps": "boolean",
+            "is_log_drain_enabled": "boolean",
+            "is_public": "boolean",
+            "last_restart_at": "datetime",
+            "last_restart_type": "string",
+            "legacy_password_quoting": "boolean",
+            "public_port_timeout": "integer",
+            "redact_all_env_values_in_logs": "boolean",
+            "restart_count": "integer"
+        },
+        "clears_search_cache": true,
+        "safe_strings": true,
+        "mutators": [
+            "status",
+            "ports_mappings"
+        ],
+        "accessors": [
+            "status",
+            "image"
+        ],
+        "hooks": {
+            "created": [
+                "app/Models/StandaloneRedis.php"
+            ],
+            "saving": [
+                "app/Models/StandaloneRedis.php"
+            ],
+            "deleting": [
+                "app/Traits/HasImageScans.php",
+                "app/Traits/HasSecretManager.php"
+            ],
+            "deleted": [
+                "app/Traits/HasStars.php"
+            ]
+        }
+    },
+    "standalone_sqlite": {
+        "class": "App\\Models\\StandaloneSqlite",
+        "table": "standalone_sqlites",
+        "timestamps": true,
+        "created_at": true,
+        "soft_deletes": true,
+        "public_id": true,
+        "audited": true,
+        "audit_exclude": [
+            "last_online_at"
+        ],
+        "hidden": [
+            "custom_docker_run_options"
+        ],
+        "casts": {
+            "deleted_at": "datetime",
+            "health_check_enabled": "boolean",
+            "health_check_interval": "integer",
+            "health_check_retries": "integer",
+            "health_check_start_period": "integer",
+            "health_check_timeout": "integer",
+            "include_coolify_default_variables": "boolean",
+            "is_include_timestamps": "boolean",
+            "is_log_drain_enabled": "boolean",
+            "is_public": "boolean",
+            "last_restart_at": "datetime",
+            "last_restart_type": "string",
+            "redact_all_env_values_in_logs": "boolean",
+            "restart_count": "integer"
+        },
+        "clears_search_cache": true,
+        "safe_strings": true,
+        "mutators": [
+            "status"
+        ],
+        "accessors": [
+            "status",
+            "image"
+        ],
+        "hooks": {
+            "created": [
+                "app/Models/StandaloneSqlite.php"
+            ],
+            "saving": [
+                "app/Models/StandaloneSqlite.php"
+            ],
+            "deleting": [
+                "app/Traits/HasImageScans.php",
+                "app/Traits/HasSecretManager.php"
+            ],
+            "deleted": [
+                "app/Traits/HasStars.php"
+            ]
+        }
+    },
+    "star": {
+        "class": "App\\Models\\Star",
+        "table": "stars",
+        "timestamps": true,
+        "created_at": true
+    },
+    "subscription": {
+        "class": "App\\Models\\Subscription",
+        "table": "subscriptions",
+        "timestamps": true,
+        "created_at": true,
+        "casts": {
+            "ended_at": "datetime",
+            "stripe_cancel_at_period_end": "boolean",
+            "stripe_checkout_reminder_sent_at": "datetime",
+            "stripe_invoice_paid": "boolean",
+            "stripe_past_due": "boolean",
+            "stripe_refunded_at": "datetime",
+            "stripe_trial_already_ended": "boolean"
+        },
+        "hooks": {
+            "saving": [
+                "app/Models/Subscription.php"
+            ]
+        }
+    },
+    "swarm_docker": {
+        "class": "App\\Models\\SwarmDocker",
+        "table": "swarm_dockers",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "mutators": [
+            "network"
+        ]
+    },
+    "tag": {
+        "class": "App\\Models\\Tag",
+        "table": "tags",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "audited": true,
+        "safe_strings": true,
+        "mutators": [
+            "name"
+        ]
+    },
+    "team": {
+        "class": "App\\Models\\Team",
+        "table": "teams",
+        "timestamps": true,
+        "created_at": true,
+        "audited": true,
+        "casts": {
+            "is_build_server_fallback_enabled": "boolean",
+            "is_mcp_server_enabled": "boolean",
+            "is_terminal_api_enabled": "boolean",
+            "is_two_factor_required": "boolean",
+            "personal_team": "boolean",
+            "scan_images_on_new_servers": "boolean",
+            "show_boarding": "boolean"
+        },
+        "defaults": {
+            "is_mcp_server_enabled": true,
+            "is_build_server_fallback_enabled": true,
+            "is_two_factor_required": false,
+            "scan_images_on_new_servers": false,
+            "is_terminal_api_enabled": false
+        },
+        "safe_strings": true,
+        "hooks": {
+            "created": [
+                "app/Models/Team.php"
+            ],
+            "updating": [
+                "app/Models/Team.php"
+            ],
+            "deleting": [
+                "app/Models/Team.php"
+            ],
+            "deleted": [
+                "app/Models/Team.php"
+            ]
+        }
+    },
+    "team_invitation": {
+        "class": "App\\Models\\TeamInvitation",
+        "table": "team_invitations",
+        "timestamps": true,
+        "created_at": true,
+        "casts": {
+            "access": "array",
+            "link": "encrypted"
+        },
+        "mutators": [
+            "email"
+        ]
+    },
+    "telegram_notification_settings": {
+        "class": "App\\Models\\TelegramNotificationSettings",
+        "table": "telegram_notification_settings",
+        "hidden": [
+            "telegram_token",
+            "telegram_chat_id",
+            "telegram_notifications_deployment_success_thread_id",
+            "telegram_notifications_deployment_failure_thread_id",
+            "telegram_notifications_status_change_thread_id",
+            "telegram_notifications_restart_limit_reached_thread_id",
+            "telegram_notifications_backup_success_thread_id",
+            "telegram_notifications_backup_failure_thread_id",
+            "telegram_notifications_scheduled_task_success_thread_id",
+            "telegram_notifications_scheduled_task_failure_thread_id",
+            "telegram_notifications_docker_cleanup_success_thread_id",
+            "telegram_notifications_docker_cleanup_failure_thread_id",
+            "telegram_notifications_server_disk_usage_thread_id",
+            "telegram_notifications_server_reachable_thread_id",
+            "telegram_notifications_server_unreachable_thread_id",
+            "telegram_notifications_server_patch_thread_id",
+            "telegram_notifications_server_auto_update_thread_id",
+            "telegram_notifications_traefik_outdated_thread_id",
+            "telegram_notifications_image_vulnerabilities_thread_id"
+        ],
+        "casts": {
+            "backup_failure_telegram_notifications": "boolean",
+            "backup_success_telegram_notifications": "boolean",
+            "deployment_failure_telegram_notifications": "boolean",
+            "deployment_success_telegram_notifications": "boolean",
+            "docker_cleanup_failure_telegram_notifications": "boolean",
+            "docker_cleanup_success_telegram_notifications": "boolean",
+            "docker_cleanup_telegram_notifications": "boolean",
+            "image_vulnerabilities_telegram_notifications": "boolean",
+            "restart_limit_reached_telegram_notifications": "boolean",
+            "scheduled_task_failure_telegram_notifications": "boolean",
+            "scheduled_task_success_telegram_notifications": "boolean",
+            "server_auto_update_telegram_notifications": "boolean",
+            "server_disk_usage_telegram_notifications": "boolean",
+            "server_patch_telegram_notifications": "boolean",
+            "server_reachable_telegram_notifications": "boolean",
+            "server_unreachable_telegram_notifications": "boolean",
+            "status_change_telegram_notifications": "boolean",
+            "telegram_chat_id": "encrypted",
+            "telegram_enabled": "boolean",
+            "telegram_notifications_backup_failure_thread_id": "encrypted",
+            "telegram_notifications_backup_success_thread_id": "encrypted",
+            "telegram_notifications_deployment_failure_thread_id": "encrypted",
+            "telegram_notifications_deployment_success_thread_id": "encrypted",
+            "telegram_notifications_docker_cleanup_failure_thread_id": "encrypted",
+            "telegram_notifications_docker_cleanup_success_thread_id": "encrypted",
+            "telegram_notifications_image_vulnerabilities_thread_id": "encrypted",
+            "telegram_notifications_restart_limit_reached_thread_id": "encrypted",
+            "telegram_notifications_scheduled_task_failure_thread_id": "encrypted",
+            "telegram_notifications_scheduled_task_success_thread_id": "encrypted",
+            "telegram_notifications_server_auto_update_thread_id": "encrypted",
+            "telegram_notifications_server_disk_usage_thread_id": "encrypted",
+            "telegram_notifications_server_patch_thread_id": "encrypted",
+            "telegram_notifications_server_reachable_thread_id": "encrypted",
+            "telegram_notifications_server_unreachable_thread_id": "encrypted",
+            "telegram_notifications_status_change_thread_id": "encrypted",
+            "telegram_notifications_traefik_outdated_thread_id": "encrypted",
+            "telegram_token": "encrypted",
+            "traefik_outdated_telegram_notifications": "boolean"
+        },
+        "hooks": {
+            "saving": [
+                "app/Traits/TracksDeliveryFailures.php"
+            ]
+        }
+    },
+    "trusted_publisher": {
+        "class": "App\\Models\\TrustedPublisher",
+        "table": "trusted_publishers",
+        "timestamps": true,
+        "created_at": true,
+        "public_id": true,
+        "casts": {
+            "abilities": "array",
+            "claims": "array",
+            "last_used_at": "datetime",
+            "scopes": "array",
+            "token_ttl_minutes": "integer"
+        }
+    },
+    "user": {
+        "class": "App\\Models\\User",
+        "table": "users",
+        "timestamps": true,
+        "created_at": true,
+        "hidden": [
+            "password",
+            "remember_token",
+            "two_factor_recovery_codes",
+            "two_factor_secret",
+            "created_before_oauth_identities",
+            "created_by_invitation"
+        ],
+        "casts": {
+            "created_before_oauth_identities": "boolean",
+            "created_by_invitation": "boolean",
+            "current_team_id": "integer",
+            "email_change_code_expires_at": "datetime",
+            "email_verified_at": "datetime",
+            "force_password_reset": "boolean",
+            "marketing_emails": "boolean",
+            "show_boarding": "boolean",
+            "starred_menu_items": "array"
+        },
+        "mutators": [
+            "email",
+            "pending_email"
+        ],
+        "hooks": {
+            "created": [
+                "app/Models/User.php"
+            ],
+            "updated": [
+                "app/Traits/DeletesUserSessions.php"
+            ],
+            "deleting": [
+                "app/Models/User.php"
+            ],
+            "deleted": [
+                "app/Models/User.php"
+            ]
+        }
+    },
+    "user_changelog_read": {
+        "class": "App\\Models\\UserChangelogRead",
+        "table": "user_changelog_reads",
+        "timestamps": true,
+        "created_at": true,
+        "casts": {
+            "read_at": "datetime"
+        }
+    },
+    "volume_backup_s3_replica": {
+        "class": "App\\Models\\VolumeBackupS3Replica",
+        "table": "volume_backup_s3_replicas",
+        "timestamps": true,
+        "created_at": true,
+        "casts": {
+            "s3_storage_deleted": "boolean",
+            "s3_uploaded": "boolean"
+        }
+    },
+    "webhook_notification_settings": {
+        "class": "App\\Models\\WebhookNotificationSettings",
+        "table": "webhook_notification_settings",
+        "hidden": [
+            "webhook_url",
+            "webhook_authorization_header"
+        ],
+        "casts": {
+            "backup_failure_webhook_notifications": "boolean",
+            "backup_success_webhook_notifications": "boolean",
+            "deployment_failure_webhook_notifications": "boolean",
+            "deployment_success_webhook_notifications": "boolean",
+            "docker_cleanup_failure_webhook_notifications": "boolean",
+            "docker_cleanup_success_webhook_notifications": "boolean",
+            "image_vulnerabilities_webhook_notifications": "boolean",
+            "restart_limit_reached_webhook_notifications": "boolean",
+            "scheduled_task_failure_webhook_notifications": "boolean",
+            "scheduled_task_success_webhook_notifications": "boolean",
+            "server_auto_update_webhook_notifications": "boolean",
+            "server_disk_usage_webhook_notifications": "boolean",
+            "server_patch_webhook_notifications": "boolean",
+            "server_reachable_webhook_notifications": "boolean",
+            "server_unreachable_webhook_notifications": "boolean",
+            "status_change_webhook_notifications": "boolean",
+            "traefik_outdated_webhook_notifications": "boolean",
+            "webhook_authorization_header": "encrypted",
+            "webhook_enabled": "boolean",
+            "webhook_url": "encrypted"
+        },
+        "hooks": {
+            "saving": [
+                "app/Traits/TracksDeliveryFailures.php"
+            ]
+        }
+    }
+}

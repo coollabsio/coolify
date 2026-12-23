@@ -20,12 +20,19 @@ type Effects struct {
 	Redis    *redis.Client
 	Prefix   string
 	LogAudit func(*http.Request, int64)
+	// Clock is time.Now when nil. The comparison of write routes freezes it.
+	Clock func() time.Time
 }
 
 // AuditPolicyDenied mirrors the API authorization exception handler.
 func (e *Effects) AuditPolicyDenied(r *http.Request, db *sql.DB, cloud bool, p *Principal) {
+	e.AuditPolicyDeniedReason(r, db, cloud, p, "This action is unauthorized.")
+}
+
+// AuditPolicyDeniedReason records the message that the policy gave.
+func (e *Effects) AuditPolicyDeniedReason(r *http.Request, db *sql.DB, cloud bool, p *Principal, reason string) {
 	e.audit(r, db, cloud, p, "policy_denied", "Auth Policy Denied", map[string]any{
-		"reason": "This action is unauthorized.", "route": strings.Trim(r.URL.Path, "/"),
+		"reason": reason, "route": strings.Trim(r.URL.Path, "/"),
 	})
 }
 
@@ -69,12 +76,16 @@ func (e *Effects) audit(r *http.Request, db *sql.DB, cloud bool, p *Principal, a
 		}
 	}
 	payload, _ := json.Marshal(metadata)
+	now := time.Now
+	if e.Clock != nil {
+		now = e.Clock
+	}
 	var id int64
 	err := e.Writer.QueryRowContext(ctx, `
  INSERT INTO audit_events(team_id,event,source,action,level,actor_type,actor_id,actor_name,actor_email,
- actor_token_id,actor_token_name,resource_type,description,metadata,ip_address,user_agent)
- VALUES ($1,$2,'api',$3,'warning',$4,$5,$6,$7,$8,$9,'auth',$10,$11,$12,NULLIF(left($13,200),'')) RETURNING id`,
-		teamID, event, action, actor, userID, name, email, tokenID, tokenName, description, payload, ip, strings.ToValidUTF8(r.UserAgent(), "�")).Scan(&id)
+ actor_token_id,actor_token_name,resource_type,description,metadata,ip_address,user_agent,created_at)
+ VALUES ($1,$2,'api',$3,'warning',$4,$5,$6,$7,$8,$9,'auth',$10,$11,$12,NULLIF(left($13,200),''),$14) RETURNING id`,
+		teamID, event, action, actor, userID, name, email, tokenID, tokenName, description, payload, ip, strings.ToValidUTF8(r.UserAgent(), "�"), now().UTC().Format(time.DateTime)).Scan(&id)
 	if err != nil {
 		log.Print("audit: cannot save authentication failure")
 	} else if e.LogAudit != nil {

@@ -23,7 +23,7 @@ func TestRouteInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("APP_KEY", crypt.GenerateKey(crypt.AES256CBC))
-	a := api{extended: true, writes: true, effects: &access.Effects{}}
+	a := api{extended: true, writes: true, apiWrites: true, effects: &access.Effects{}}
 	rt, err := a.router()
 	if err != nil {
 		t.Fatal(err)
@@ -81,9 +81,9 @@ func TestRouteInventory(t *testing.T) {
 func TestExtendedRoutesRequireOptIn(t *testing.T) {
 	t.Setenv("APP_KEY", crypt.GenerateKey(crypt.AES256CBC))
 	for _, a := range []*api{
-		{writes: true, effects: &access.Effects{}},
+		{writes: true, apiWrites: true, effects: &access.Effects{}},
 		{extended: true, effects: &access.Effects{}},
-		{extended: true, writes: true},
+		{extended: true, writes: true, apiWrites: true},
 	} {
 		rt, err := a.router()
 		if err != nil {

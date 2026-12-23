@@ -1,0 +1,172 @@
+<?php
+
+namespace Tests\Support;
+
+use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Compares the rows that a PHP and a Go run write to equal databases.
+ */
+final class LaravelGoState
+{
+    /** Columns that authentication changes on each request, in the real time. */
+    private const IGNORED = ['personal_access_tokens' => ['last_used_at', 'updated_at'], 'migrations' => ['*']];
+
+    /**
+     * All rows by table and primary key. Encrypted values are decrypted and JSON is decoded.
+     *
+     * @return array<string, array<array-key, array<string, mixed>>>
+     */
+    public static function snapshot(): array
+    {
+        $tables = array_filter(self::tables(), fn (string $table): bool => (self::IGNORED[$table] ?? []) !== ['*']);
+        $sql = implode(' UNION ALL ', array_map(
+            fn (string $table): string => "SELECT '$table' AS name, coalesce(json_agg(row_to_json(t)), '[]')::text AS rows FROM \"$table\" t",
+            $tables,
+        ));
+        $snapshot = [];
+        foreach (DB::select($sql) as $table) {
+            $rows = [];
+            foreach (json_decode($table->rows, true, flags: JSON_THROW_ON_ERROR) as $row) {
+                $row = array_diff_key($row, array_flip(self::IGNORED[$table->name] ?? []));
+                $rows[$row['id'] ?? json_encode($row)] = array_map(self::readable(...), $row);
+            }
+            ksort($rows);
+            $snapshot[$table->name] = $rows;
+        }
+        ksort($snapshot);
+
+        return $snapshot;
+    }
+
+    /**
+     * @param  array<string, array<array-key, array<string, mixed>>>  $before
+     * @param  array<string, array<array-key, array<string, mixed>>>  $after
+     * @return array<string, array<string, mixed>> only the changed tables; a changed column has [old, new]
+     */
+    public static function diff(array $before, array $after): array
+    {
+        $diff = [];
+        foreach ($after as $table => $rows) {
+            $changed = [];
+            foreach (array_intersect_key($rows, $before[$table]) as $key => $row) {
+                foreach ($row as $column => $value) {
+                    if ($value !== $before[$table][$key][$column]) {
+                        $changed[$key][$column] = [$before[$table][$key][$column], $value];
+                    }
+                }
+            }
+            $entry = array_filter([
+                'added' => array_diff_key($rows, $before[$table]),
+                'removed' => array_keys(array_diff_key($before[$table], $rows)),
+                'changed' => $changed,
+            ]);
+            if ($entry !== []) {
+                $diff[$table] = $entry;
+            }
+        }
+
+        return $diff;
+    }
+
+    /**
+     * Replace the random and real-time parts of a value. A new public ID gets a number by its first appearance, so
+     * the same ID in a response, a row, and a queued job still has to match.
+     *
+     * @param  list<string>  $known  public IDs of the fixtures, which stay as they are
+     * @param  array<string, string>  $replace  other generated text => its placeholder
+     */
+    public static function normalize(mixed $value, array $known = [], array $replace = []): mixed
+    {
+        $ids = [];
+        $now = Carbon::createFromTimestamp(microtime(true));
+
+        return self::walk(self::sorted($value), function (string $text) use (&$ids, $known, $now, $replace): string {
+            $text = $replace === [] ? $text : strtr($text, $replace);
+            $text = preg_replace_callback('/(?<![A-Za-z0-9])[a-z0-9]{24}(?![A-Za-z0-9])/', function (array $match) use (&$ids, $known): string {
+                if (in_array($match[0], $known, true)) {
+                    return $match[0];
+                }
+                $ids[$match[0]] ??= count($ids) + 1;
+
+                return "<id {$ids[$match[0]]}>";
+            }, $text);
+
+            return preg_replace_callback('/\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d+)?Z?/', fn (array $match): string => abs(Carbon::parse($match[0], 'UTC')->diffInSeconds($now)) < 3600 ? '<real now>' : $match[0], $text);
+        });
+    }
+
+    /**
+     * Let both runtimes insert the same IDs, also after a failed insert used up a sequence value in one of them.
+     */
+    public static function resetSequences(): void
+    {
+        $sequences = DB::select("SELECT s.relname AS sequence, t.relname AS name, a.attname AS attribute FROM pg_class s
+            JOIN pg_depend d ON d.objid = s.oid AND d.deptype IN ('a', 'i') AND d.classid = 'pg_class'::regclass
+            JOIN pg_class t ON t.oid = d.refobjid JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = d.refobjsubid
+            JOIN pg_namespace n ON n.oid = s.relnamespace WHERE s.relkind = 'S' AND n.nspname = current_schema()");
+        DB::select('SELECT '.implode(', ', array_map(
+            fn (object $s): string => "setval('\"$s->sequence\"', greatest((SELECT max(\"$s->attribute\") FROM \"$s->name\"), 0) + 1, false)",
+            $sequences,
+        )));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function tables(): array
+    {
+        return array_column(DB::select('SELECT tablename FROM pg_tables WHERE schemaname = current_schema() ORDER BY tablename'), 'tablename');
+    }
+
+    private static function readable(mixed $value): mixed
+    {
+        if (! is_string($value)) {
+            return $value;
+        }
+        if (str_starts_with($value, 'eyJpdiI6')) {
+            return ['encrypted' => self::readable(Crypt::decryptString($value))];
+        }
+        // Text columns with a JSON cast. The escaping can differ, the content cannot.
+        $json = in_array($value[0] ?? '', ['{', '['], true) ? json_decode($value, true) : null;
+
+        return is_array($json) ? $json : $value;
+    }
+
+    private static function sorted(mixed $value): mixed
+    {
+        if ($value instanceof \stdClass) {
+            $value = (array) $value;
+            ksort($value);
+
+            return (object) array_map(self::sorted(...), $value);
+        }
+        if (! is_array($value)) {
+            return $value;
+        }
+        if (Arr::isAssoc($value)) {
+            ksort($value);
+        }
+
+        return array_map(self::sorted(...), $value);
+    }
+
+    private static function walk(mixed $value, \Closure $replace): mixed
+    {
+        if (is_string($value)) {
+            return $replace($value);
+        }
+        if (! is_array($value) && ! $value instanceof \stdClass) {
+            return $value;
+        }
+        $out = [];
+        foreach ((array) $value as $key => $item) {
+            $out[is_string($key) ? $replace($key) : $key] = self::walk($item, $replace);
+        }
+
+        return is_array($value) ? $out : (object) $out;
+    }
+}

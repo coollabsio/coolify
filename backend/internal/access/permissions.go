@@ -39,6 +39,19 @@ func (p Principal) covers(project, environment, resource string) bool {
 	return true
 }
 
+// Allows mirrors AccessResolver::allows and, without a project, allowsTeamWide.
+// Unlike the route-specific checks below, it also holds when the policy needs
+// another level than the ability of the route.
+func (p Principal) Allows(level, project, environment, resource string) bool {
+	if project == "" && len(p.Layers) != 0 || project != "" && !p.covers(project, environment, resource) {
+		return false
+	}
+	if p.scoped && !slices.ContainsFunc(p.abilities, func(a string) bool { return slices.Contains(includes[a], level) }) {
+		return false
+	}
+	return p.Admin || holds(p.members, scopes.Location{Project: project, Environment: environment, Resource: resource}, []string{level})
+}
+
 func (p Principal) CanWriteTeam() bool {
 	return len(p.Layers) == 0 && p.permits("write")
 }

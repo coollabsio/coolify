@@ -1,0 +1,109 @@
+<?php
+
+use Illuminate\Support\Facades\DB;
+use Tests\Support\LaravelGoDatabases;
+use Tests\Support\LaravelGoState;
+use Tests\Support\LaravelGoStubs\OutsideWorld;
+use Tests\Support\LaravelGoWorker;
+use Tests\Support\LaravelGoWrites\Support\Calls;
+use Tests\Support\LaravelGoWrites\Support\Fixtures;
+use Tests\Support\LaravelGoWrites\Support\ModelMetadata;
+use Tests\Support\LaravelGoWrites\Support\StopCase;
+
+/*
+ * Runs each case file of tests/Support/LaravelGoWrites once in PHP and once in Go, each in its own copy of one seeded
+ * database. Every request must give the same response, rows, audit events, queued jobs, cleared caches, SSH commands,
+ * and HTTP requests. backend/internal/apiwrite/README.md describes the case files.
+ */
+
+beforeEach(function () {
+    if (! getenv('LARAVEL_GO_PG_CONTAINER')) {
+        $this->markTestSkipped('Run scripts/test-laravel-go-writes.');
+    }
+    config([
+        'app.debug' => false,
+        'constants.coolify.self_hosted' => true,
+        'api.rate_limit' => 100000,
+        'api.failed_request_rate_limit' => 0,
+    ]);
+    LaravelGoWorker::connect();
+});
+
+dataset('write areas', function () {
+    $selected = array_filter(explode(',', (string) getenv('LARAVEL_GO_CASES')));
+    $files = [];
+    foreach (glob(dirname(__DIR__).'/Support/LaravelGoWrites/*.php') as $file) {
+        $files[basename($file, '.php')] = [$file];
+    }
+    if ($unknown = array_diff($selected, array_keys($files))) {
+        throw new InvalidArgumentException('Unknown write area: '.implode(', ', $unknown));
+    }
+
+    return $selected === [] ? $files : array_intersect_key($files, array_flip($selected));
+});
+
+it('changes the same state through the Go API as through the PHP API', function (string $file) {
+    $case = require $file;
+    ['fixtures' => $fixtures, 'run' => $run] = (is_array($case) ? $case : ['run' => $case]) + ['fixtures' => null];
+
+    $world = OutsideWorld::start();
+    $world->usePhp();
+    $databases = [];
+    $this->beforeApplicationDestroyed(function () use (&$databases, $world) {
+        $world->stop();
+        DB::purge('pgsql');
+        array_map(LaravelGoDatabases::drop(...), $databases);
+    });
+
+    // Factories use random values, so the rows are made once and copied. They are older than each request.
+    $this->travelTo('2026-02-01 00:00:00');
+    static $base = null, $seed = null;
+    if ($base === null) {
+        $base = LaravelGoDatabases::clone(LaravelGoDatabases::template());
+        LaravelGoDatabases::use($base);
+        $seed = serialize(Fixtures::seed());
+    }
+    $databases[] = $php = LaravelGoDatabases::clone($base);
+    LaravelGoDatabases::use($php);
+    $f = unserialize($seed);
+    if ($fixtures) {
+        $fixtures($f);
+    }
+    $known = [];
+    foreach (LaravelGoState::snapshot() as $rows) {
+        array_push($known, ...array_filter(array_column($rows, 'uuid')));
+    }
+    $f = serialize($f);
+    $databases[] = $go = LaravelGoDatabases::clone($php);
+
+    $call = new Calls($this, $world, $known);
+    foreach (['php' => $php, 'go' => $go] as $runtime => $database) {
+        LaravelGoDatabases::use($database);
+        LaravelGoWorker::connect();
+        $copy = unserialize($f);
+        $call->start($runtime === 'go', $copy);
+        try {
+            $run($copy, $call);
+            $call->finish();
+        } catch (StopCase) {
+            // The failure is in $call->failures.
+        }
+        if ($call->failures !== []) {
+            break;
+        }
+    }
+
+    if ($call->failures !== []) {
+        $this->fail(implode("\n", array_slice($call->failures, 0, 60)));
+    }
+    expect($call->failures)->toBe([]);
+})->with('write areas');
+
+it('has the Eloquent rules of the current models in Go', function () {
+    LaravelGoDatabases::use(LaravelGoDatabases::template());
+    $file = base_path('backend/internal/apiwrite/models.json');
+    if (getenv('LARAVEL_GO_UPDATE_MODELS')) {
+        file_put_contents($file, ModelMetadata::json());
+    }
+    expect(ModelMetadata::json() === file_get_contents($file))->toBeTrue('Run scripts/test-laravel-go-writes --update-models.');
+});

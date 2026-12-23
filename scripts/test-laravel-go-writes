@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Compare the write routes of PHP and Go on disposable databases. Pass case file
+# stems from tests/Support/LaravelGoWrites, for example "tags", to run only these.
+# --show          show the values that differ (the fixtures have no real secrets)
+# --update-models write backend/internal/apiwrite/models.json from the PHP models
+set -euo pipefail
+cd "$(dirname "$0")/.."
+areas=()
+filter=()
+for argument in "$@"; do
+    case "$argument" in
+        --show) export LARAVEL_GO_SHOW=1 ;;
+        --update-models) export LARAVEL_GO_UPDATE_MODELS=1; filter=(--filter='Eloquent rules') ;;
+        -*) echo "Unknown option: $argument" >&2; exit 2 ;;
+        *) areas+=("$argument") ;;
+    esac
+done
+if (( ${#areas[@]} > 0 )); then
+    printf -v selected '%s,' "${areas[@]}"
+    export LARAVEL_GO_CASES="${selected%,}"
+fi
+source scripts/laravel-go-containers.sh
+if (( ${#filter[@]} == 0 )); then
+    export LARAVEL_GO_BINARY="$work/coolify-go"
+    go -C backend build -p 2 -o "$LARAVEL_GO_BINARY" .
+fi
+vendor/bin/pest -c phpunit.pgsql.xml --compact ${filter[@]+"${filter[@]}"} tests/Feature/LaravelGoWritesTest.php

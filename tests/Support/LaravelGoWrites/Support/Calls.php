@@ -1,0 +1,299 @@
+<?php
+
+namespace Tests\Support\LaravelGoWrites\Support;
+
+use App\Actions\Search\BuildSearchIndex;
+use App\Models\Server;
+use Carbon\CarbonImmutable;
+use Closure;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Once;
+use Illuminate\Support\Str;
+use Symfony\Component\Process\Process;
+use Tests\Support\LaravelGoDatabases;
+use Tests\Support\LaravelGoQueue;
+use Tests\Support\LaravelGoState;
+use Tests\Support\LaravelGoStubs\OutsideWorld;
+use Tests\TestCase;
+
+/**
+ * The $call of a case file. The PHP run records what each request does, and the Go run compares itself with it.
+ */
+final class Calls
+{
+    private const HEADERS = ['content-type', 'cache-control', 'location', 'allow', 'retry-after', 'x-ratelimit-limit'];
+
+    /** @var list<string> */
+    public array $failures = [];
+
+    /** @var list<array{label: string, result: mixed}> */
+    private array $recorded = [];
+
+    private int $step = 0;
+
+    private bool $go = false;
+
+    private ?object $fixtures = null;
+
+    /** @var array<string, bool> field => compare the length */
+    private array $random = [];
+
+    /** @var list<string> */
+    private array $watched = [];
+
+    private readonly string $guard;
+
+    /**
+     * @param  list<string>  $known  public IDs of the fixtures
+     */
+    public function __construct(private readonly TestCase $test, private readonly OutsideWorld $world, private readonly array $known)
+    {
+        $this->guard = config('auth.defaults.guard');
+    }
+
+    public function start(bool $go, object $fixtures): void
+    {
+        [$this->go, $this->fixtures, $this->step, $this->random, $this->watched] = [$go, $fixtures, 0, [], []];
+        $this->world->rules([], []);
+    }
+
+    public function finish(): void
+    {
+        if ($this->go && $this->step !== count($this->recorded)) {
+            $this->failures[] = 'PHP made '.count($this->recorded)." calls, Go made $this->step";
+        }
+    }
+
+    /**
+     * Send one request, and compare its response, rows, audit events, queued jobs, cleared caches, SSH and HTTP calls.
+     *
+     * @param  array<array-key, mixed>|string|null  $body  JSON fields, or the raw body
+     * @param  array<string, string>  $headers
+     * @return mixed the decoded response, for example to read the uuid of a new record
+     */
+    public function __invoke(string $method, string $path, array|string|null $body = null, int $status = 200, string $role = 'root', array $headers = []): mixed
+    {
+        $label = '#'.($this->step + 1)." $role $method $path";
+        $this->test->travelTo(CarbonImmutable::parse('2026-02-03 04:05:06.7', 'UTC')->addMinutes($this->step));
+        $headers += ['Accept' => 'application/json', 'Content-Type' => 'application/json', 'User-Agent' => 'CoolifyParity/1'];
+        if (! array_key_exists($role, $this->fixtures->tokens)) {
+            throw new \InvalidArgumentException("Unknown role [$role].");
+        }
+        if ($this->fixtures->tokens[$role] !== null) {
+            $headers['Authorization'] = 'Bearer '.$this->fixtures->tokens[$role];
+        }
+        $body = is_array($body) ? json_encode($body, JSON_THROW_ON_ERROR) : $body;
+
+        $caches = [...array_map(BuildSearchIndex::cacheKey(...), [0, $this->fixtures->team->id, $this->fixtures->other->team->id]), ...$this->watched];
+        foreach ($caches as $key) {
+            Cache::put($key, 'stale', 3600);
+        }
+        LaravelGoQueue::clear();
+        LaravelGoState::resetSequences();
+        $this->world->reset();
+        $before = LaravelGoState::snapshot();
+        $this->resetRequest();
+        $response = $this->go ? $this->sendToGo($method, $path, $body, $headers) : $this->sendToPhp($method, $path, $body, $headers);
+        $this->resetRequest();
+        LaravelGoQueue::settle();
+
+        $result = $this->comparable([
+            'status' => $response['status'],
+            'headers' => $response['headers'],
+            'body' => $response['body'],
+            'rows' => LaravelGoState::diff($before, LaravelGoState::snapshot()),
+            'jobs' => LaravelGoQueue::jobs(),
+            'cleared caches' => array_values(array_filter($caches, fn (string $key): bool => ! Cache::has($key))),
+            ...$this->world->transcript(),
+        ]);
+        $this->compare($label, $result, $status);
+
+        return json_decode($response['raw'], true);
+    }
+
+    /**
+     * Answers for SSH commands and HTTP requests of the next calls. OutsideWorld describes the rules.
+     *
+     * @param  list<array<string, mixed>>  $ssh
+     * @param  list<array<string, mixed>>  $http
+     */
+    public function outside(array $ssh = [], array $http = []): void
+    {
+        $this->world->rules($ssh, $http);
+    }
+
+    /**
+     * Fields with a generated value. Their text is replaced everywhere in the result of a call, and only the length is
+     * compared. Use $sameLength false for generated names.
+     */
+    public function random(array $fields, bool $sameLength = true): void
+    {
+        $this->random = array_fill_keys($fields, $sameLength) + $this->random;
+    }
+
+    /**
+     * More cache keys that PHP forgets. The search caches are always checked.
+     */
+    public function watchCache(string ...$keys): void
+    {
+        array_push($this->watched, ...$keys);
+    }
+
+    /**
+     * @param  array<string, string>  $headers
+     * @return array{status: int, headers: array<string, string|null>, body: mixed, raw: string}
+     */
+    private function sendToPhp(string $method, string $path, ?string $body, array $headers): array
+    {
+        $server = [];
+        foreach ($headers as $name => $value) {
+            $name = strtoupper(strtr($name, '-', '_'));
+            $server[$name === 'CONTENT_TYPE' ? $name : "HTTP_$name"] = $value;
+        }
+        $response = $this->test->call($method, $path, server: $server, content: $body ?? '');
+
+        return $this->response($response->status(), fn (string $name): ?string => $response->headers->get($name), (string) $response->getContent());
+    }
+
+    /**
+     * @param  array<string, string>  $headers
+     * @return array{status: int, headers: array<string, string|null>, body: mixed, raw: string}
+     */
+    private function sendToGo(string $method, string $path, ?string $body, array $headers): array
+    {
+        $env = $this->world->goEnvironment() + [
+            'APP_KEY' => config('app.key'),
+            'DATABASE_URL' => LaravelGoDatabases::url(config('database.connections.pgsql.database')),
+            'COOLIFY_ROOT' => base_path(),
+            'COOLIFY_VERSION' => config('constants.coolify.version'),
+            'COOLIFY_CLOUD' => isCloud() ? 'true' : 'false',
+            'COOLIFY_EXTENDED_API' => 'true',
+            'COOLIFY_API_EFFECTS' => 'true',
+            'COOLIFY_API_WRITES' => 'true',
+            'REDIS_PREFIX' => config('database.redis.options.prefix'),
+            'CACHE_PREFIX' => config('cache.prefix'),
+            'HORIZON_PREFIX' => config('horizon.prefix'),
+            'API_RATE_LIMIT' => (string) config('api.rate_limit'),
+            'API_FAILED_REQUEST_RATE_LIMIT' => (string) config('api.failed_request_rate_limit'),
+        ];
+        // Symfony's process, because TestCase refuses unfaked SSH commands of Laravel's process.
+        $process = new Process([getenv('LARAVEL_GO_BINARY'), '--request'], base_path(), $env, json_encode([
+            'method' => $method, 'path' => $path, 'headers' => $headers, 'raw' => $body ?? '', 'now' => now()->toRfc3339String(true),
+        ], JSON_THROW_ON_ERROR), 60);
+        $process->run();
+        if (trim($process->getErrorOutput()) !== '') {
+            $this->failures[] = "$method $path: the log of Go: ".Str::limit(trim($process->getErrorOutput()), 2000);
+        }
+        if (! $process->isSuccessful()) {
+            throw new StopCase;
+        }
+        $response = json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+        $received = array_change_key_case($response['headers']);
+
+        return $this->response($response['status'], fn (string $name): ?string => $received[$name] ?? null, $response['body']);
+    }
+
+    /**
+     * @return array{status: int, headers: array<string, string|null>, body: mixed, raw: string}
+     */
+    private function response(int $status, Closure $header, string $raw): array
+    {
+        $headers = [];
+        foreach (self::HEADERS as $name) {
+            $headers[$name] = $header($name);
+        }
+        // Objects stay objects, so that {} and [] differ.
+        $body = str_starts_with($headers['content-type'] ?? '', 'application/json') ? json_decode($raw, flags: JSON_THROW_ON_ERROR) : $raw;
+
+        return compact('status', 'headers', 'body', 'raw');
+    }
+
+    /**
+     * Sanctum and Eloquent keep state between the requests of one process.
+     */
+    private function resetRequest(): void
+    {
+        request()->headers->remove('Authorization');
+        app('auth')->shouldUse($this->guard);
+        app('auth')->forgetGuards();
+        app()->forgetScopedInstances();
+        Once::flush();
+        Server::flushIdentityMap();
+    }
+
+    private function comparable(array $result): mixed
+    {
+        $generated = [];
+        $collect = function (mixed $value) use (&$collect, &$generated): void {
+            foreach ((array) $value as $key => $item) {
+                if (isset($this->random[$key])) {
+                    // A changed column has [old, new], and an encrypted one has ['encrypted' => value].
+                    array_walk_recursive(...[&$item, function (mixed $text) use (&$generated, $key): void {
+                        if (is_string($text) && strlen($text) > 5) {
+                            $generated[$text] = "<random $key".($this->random[$key] ? ' '.strlen($text) : '').'>';
+                        }
+                    }]);
+                } elseif (is_array($item) || is_object($item)) {
+                    $collect($item);
+                }
+            }
+        };
+        $collect($result);
+
+        return LaravelGoState::normalize($result, $this->known, $generated);
+    }
+
+    private function compare(string $label, mixed $result, int $expected): void
+    {
+        $step = $this->step++;
+        $label = LaravelGoState::normalize($label, $this->known);
+        if (! $this->go) {
+            $this->recorded[] = compact('label', 'result');
+            if ($result['status'] !== $expected) {
+                $this->failures[] = "$label: PHP replied {$result['status']}, the case expects $expected. ".json_encode($result['body']);
+                throw new StopCase;
+            }
+
+            return;
+        }
+        $php = $this->recorded[$step] ?? null;
+        if ($php === null || $php['label'] !== $label) {
+            $this->failures[] = "$label: the case made another call in PHP";
+            throw new StopCase;
+        }
+        foreach (self::differences($php['result'], $result, '') as $difference) {
+            $this->failures[] = "$label: $difference";
+        }
+        // The later calls would only repeat this failure.
+        if ($php['result']['status'] !== $result['status']) {
+            throw new StopCase;
+        }
+    }
+
+    /**
+     * Names each field that differs. The values can be secrets, so they are shown only with LARAVEL_GO_SHOW=1.
+     *
+     * @return iterable<string>
+     */
+    private static function differences(mixed $php, mixed $go, string $path): iterable
+    {
+        if (get_debug_type($php) !== get_debug_type($go) || ! is_array($php) && ! is_object($php)) {
+            if ($php !== $go) {
+                $detail = getenv('LARAVEL_GO_SHOW') ? 'PHP '.json_encode($php).', Go '.json_encode($go) : 'PHP '.get_debug_type($php).', Go '.get_debug_type($go);
+                yield ltrim($path, '.')." differs ($detail)";
+            }
+
+            return;
+        }
+        [$php, $go] = [(array) $php, (array) $go];
+        foreach ($php + $go as $key => $value) {
+            if (! array_key_exists($key, $go)) {
+                yield ltrim("$path.$key", '.').' is missing in Go'.(getenv('LARAVEL_GO_SHOW') ? ': '.json_encode($value) : '');
+            } elseif (! array_key_exists($key, $php)) {
+                yield ltrim("$path.$key", '.').' is only in Go'.(getenv('LARAVEL_GO_SHOW') ? ': '.json_encode($value) : '');
+            } else {
+                yield from self::differences($php[$key], $go[$key], "$path.$key");
+            }
+        }
+    }
+}

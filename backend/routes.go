@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"app/internal/access"
+	"app/internal/apiwrite"
+	"app/internal/handoff"
 	"app/internal/metadata"
 	"app/internal/other"
 	"app/internal/projects"
@@ -21,6 +23,9 @@ import (
 )
 
 type api struct {
+	write                            *apiwrite.Service
+	queue                            *handoff.Queue
+	apiWrites                        bool
 	effects                          *access.Effects
 	root                             string
 	db                               *sql.DB
@@ -92,6 +97,11 @@ func (a *api) router() (*routing.Router, error) {
 		routes.Handle("PATCH /api/v1/projects/{uuid}", a.protected(func(w http.ResponseWriter, r *http.Request, p access.Principal) {
 			projects.Patch(w, r, a.db, a.effects, p, r.PathValue("uuid"), a.cloud, audit)
 		}))
+	}
+	if a.apiWrites && a.extended && a.effects != nil {
+		if err := a.registerWriteAreas(routes); err != nil {
+			return nil, err
+		}
 	}
 	return routes, nil
 }

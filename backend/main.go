@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"time"
 
+	"app/internal/handoff"
 	"app/internal/other"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -85,7 +86,7 @@ func run(port int) error {
 	}
 	var effects bool
 	a.enabled = true
-	for key, value := range map[string]*bool{"COOLIFY_EXTENDED_API": &a.extended, "COOLIFY_PROJECT_WRITES": &a.writes, "COOLIFY_API_EFFECTS": &effects, "MIGRATION_ENABLED": &a.enabled, "COOLIFY_CLOUD": &a.cloud} {
+	for key, value := range map[string]*bool{"COOLIFY_EXTENDED_API": &a.extended, "COOLIFY_PROJECT_WRITES": &a.writes, "COOLIFY_API_WRITES": &a.apiWrites, "COOLIFY_API_EFFECTS": &effects, "MIGRATION_ENABLED": &a.enabled, "COOLIFY_CLOUD": &a.cloud} {
 		if raw := os.Getenv(key); raw != "" {
 			*value, err = strconv.ParseBool(raw)
 			if err != nil {
@@ -96,12 +97,23 @@ func run(port int) error {
 	if a.writes && !effects {
 		return errors.New("COOLIFY_PROJECT_WRITES requires COOLIFY_API_EFFECTS")
 	}
+	if a.apiWrites && (!effects || !a.extended) {
+		return errors.New("COOLIFY_API_WRITES requires COOLIFY_API_EFFECTS and COOLIFY_EXTENDED_API")
+	}
 	if effects {
 		if err := a.enableEffects(root); err != nil {
 			return err
 		}
 		defer a.effects.Redis.Close()
 		defer a.effects.Writer.Close()
+	}
+	if a.apiWrites {
+		queue, err := handoff.FromEnv()
+		if err != nil {
+			return err
+		}
+		defer queue.Redis.Close()
+		a.queue = queue
 	}
 	if a.enabled {
 		a.migrations, err = other.MigrationNames(root)
@@ -114,21 +126,35 @@ func run(port int) error {
 		return err
 	}
 	if port == 0 {
-		return compare(h, os.Stdin, os.Stdout)
+		return a.compare(h, os.Stdin, os.Stdout)
 	}
 	server := http.Server{Addr: fmt.Sprintf("127.0.0.1:%d", port), Handler: h, ReadTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}
 	return server.ListenAndServe()
 }
 
 // Keep test credentials out of process arguments and avoid starting a second server.
-func compare(h http.Handler, in io.Reader, out io.Writer) error {
+func (a *api) compare(h http.Handler, in io.Reader, out io.Writer) error {
 	var q struct {
 		Method, Path string
 		Headers      map[string]string
 		Body         json.RawMessage
+		// Raw is a body that need not be JSON.
+		Raw string
+		// Now freezes the clock of the write routes and audit events, so stored times are equal in PHP and Go.
+		Now *time.Time
 	}
 	if err := json.NewDecoder(in).Decode(&q); err != nil {
 		return errors.New("invalid comparison input")
+	}
+	if q.Now != nil && a.write != nil {
+		a.write.Clock = func() time.Time { return *q.Now }
+		a.effects.Clock = a.write.Clock
+		a.write.Debug = true
+		// The harness reads the audit table. Do not start PHP for the log file.
+		a.effects.LogAudit = nil
+	}
+	if q.Raw != "" {
+		q.Body = []byte(q.Raw)
 	}
 	r, err := http.NewRequest(q.Method, q.Path, bytes.NewReader(q.Body))
 	if err != nil || r.URL.IsAbs() || r.URL.Host != "" {
