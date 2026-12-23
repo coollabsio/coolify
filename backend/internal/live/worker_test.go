@@ -1,0 +1,360 @@
+package live
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"os"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"app/internal/handoff"
+	"github.com/jackc/pgx/v5"
+	"github.com/redis/go-redis/v9"
+	"go.laravel.com/crypt"
+	"go.laravel.com/queue/redisqueue"
+)
+
+type fixture struct {
+	*Worker
+	t *testing.T
+}
+
+func start(t *testing.T, jobs ...string) fixture {
+	t.Helper()
+	dsn, url := os.Getenv("TEST_DATABASE_URL"), os.Getenv("TEST_REDIS_URL")
+	if dsn == "" || url == "" {
+		t.Skip("requires disposable PostgreSQL and Redis")
+	}
+	options, err := redis.ParseURL(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "live_" + strings.ToLower(rand.Text())
+	cfg.RuntimeParams["search_path"] = name
+	client, db := redis.NewClient(options), openDB(cfg)
+	t.Cleanup(func() {
+		db.Exec(`DROP SCHEMA ` + name + ` CASCADE`)
+		db.Close()
+		client.Close()
+	})
+	if _, err := db.Exec(`CREATE SCHEMA ` + name + `; CREATE TABLE failed_jobs (id bigserial, uuid text, connection text, queue text, payload text, exception text, failed_at timestamp(0))`); err != nil {
+		t.Fatal(err)
+	}
+	key, err := crypt.New(crypt.GenerateKey(crypt.AES256CBC), crypt.AES256CBC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := handoff.New(handoff.Config{Redis: client, Key: key, Prefix: name + ":", HorizonPrefix: name + ":horizon:", GoJobs: jobs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fixture{&Worker{Deps: &Deps{DB: db, Redis: client, CachePrefix: name + ":cache:", Queue: q, Key: key, Now: time.Now}, Concurrency: 2, Grace: 5 * time.Second}, t}
+}
+
+func define(t *testing.T, name string, job Job, options Options) {
+	Register(name, job, options)
+	t.Cleanup(func() { delete(registry, name) })
+}
+
+func (f fixture) push(name string) {
+	f.t.Helper()
+	if err := f.Queue.Push(f.t.Context(), handoff.Job{Class: `App\Jobs\` + name, Args: handoff.Args{"id": 0}}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f fixture) drain() {
+	f.t.Helper()
+	if err := f.Drain(f.t.Context()); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f fixture) failures() (exceptions []string) {
+	f.t.Helper()
+	rows, err := f.DB.Query(`SELECT exception FROM failed_jobs ORDER BY id`)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var e string
+		if err := rows.Scan(&e); err != nil {
+			f.t.Fatal(err)
+		}
+		exceptions = append(exceptions, e)
+	}
+	return exceptions
+}
+
+func (f fixture) left() int {
+	f.t.Helper()
+	n := 0
+	for _, name := range []string{f.Queue.InboxName(), f.Queue.ReadyName()} {
+		s, err := redisqueue.New(f.Queue.Redis, 0).Sizes(f.t.Context(), name)
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		n += int(s.Pending + s.Delayed + s.Reserved)
+	}
+	return n
+}
+
+func (f fixture) phpQueue() int64 {
+	f.t.Helper()
+	n, err := f.Queue.Redis.LLen(f.t.Context(), f.Queue.Prefix+"queues:high").Result()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return n
+}
+
+func TestJobReceivesItsArgumentsOnce(t *testing.T) {
+	f := start(t, "ExampleJob")
+	var got []string
+	define(t, "ExampleJob", func(_ context.Context, _ *Deps, args json.RawMessage) error {
+		got = append(got, string(args))
+		return nil
+	}, Options{})
+	f.push("ExampleJob")
+	f.drain()
+	if !slices.Equal(got, []string{`{"id":0}`}) || f.left() != 0 || f.phpQueue() != 0 || len(f.failures()) != 0 {
+		t.Fatal(got, f.left(), f.phpQueue(), f.failures())
+	}
+}
+
+func TestFailuresAreRetriedThenRecorded(t *testing.T) {
+	f := start(t, "ExampleJob")
+	runs, hooks := 0, 0
+	define(t, "ExampleJob", func(context.Context, *Deps, json.RawMessage) error {
+		runs++
+		if runs == 2 {
+			panic("second")
+		}
+		return errors.New("broken")
+	}, Options{Tries: 3, Failed: func(_ context.Context, _ *Deps, _ json.RawMessage, cause error) error {
+		if cause.Error() == "broken" {
+			hooks++
+		}
+		return nil
+	}})
+	f.push("ExampleJob")
+	f.drain()
+	if got := f.failures(); runs != 3 || hooks != 1 || !slices.Equal(got, []string{"broken"}) || f.left() != 0 {
+		t.Fatal(runs, hooks, got, f.left())
+	}
+	// The recorded payload is the handoff to PHP, so queue:retry runs the job there.
+	var payload struct {
+		Job  string
+		Data handoff.Envelope
+	}
+	var raw string
+	if err := f.DB.QueryRow(`SELECT payload FROM failed_jobs`).Scan(&raw); err != nil || json.Unmarshal([]byte(raw), &payload) != nil {
+		t.Fatal(err)
+	}
+	if args, err := f.Queue.Open(payload.Data); err != nil || payload.Job != `App\Queue\GoHandoff@handle` || payload.Data.Class != `App\Jobs\ExampleJob` || string(args) != `{"id":0}` {
+		t.Fatal(payload, err)
+	}
+}
+
+func TestBackoffDelaysTheNextAttempt(t *testing.T) {
+	f := start(t, "ExampleJob")
+	runs := 0
+	define(t, "ExampleJob", func(context.Context, *Deps, json.RawMessage) error { runs++; return errors.New("broken") }, Options{Tries: 3, Backoff: []time.Duration{time.Hour}})
+	f.push("ExampleJob")
+	f.drain()
+	if runs != 1 || f.left() != 1 || len(f.failures()) != 0 {
+		t.Fatal(runs, f.left(), f.failures())
+	}
+}
+
+func TestExplicitFailureMissingModelAndExceptionLimit(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err            error
+		options        Options
+		runs, failures int
+	}{
+		"fail":            {Fail(errors.New("final")), Options{Tries: 5}, 1, 1},
+		"missing":         {ErrMissingModel, Options{Tries: 5}, 1, 1},
+		"missing deleted": {ErrMissingModel, Options{Tries: 5, DeleteWhenMissingModels: true}, 1, 0},
+		"max exceptions":  {errors.New("broken"), Options{RetryUntil: time.Hour, MaxExceptions: 2}, 2, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := start(t, "ExampleJob")
+			runs := 0
+			define(t, "ExampleJob", func(context.Context, *Deps, json.RawMessage) error { runs++; return tc.err }, tc.options)
+			f.push("ExampleJob")
+			f.drain()
+			if runs != tc.runs || len(f.failures()) != tc.failures || f.left() != 0 {
+				t.Fatal(runs, f.failures(), f.left())
+			}
+		})
+	}
+}
+
+// A killed worker leaves its lease behind. The job must not run a second time
+// with one try, and must run again with two.
+func TestCrashedWorker(t *testing.T) {
+	for tries, want := range map[int]struct{ runs, failures int }{1: {0, 1}, 2: {1, 0}} {
+		f := start(t, "ExampleJob")
+		runs := 0
+		Register("ExampleJob", func(context.Context, *Deps, json.RawMessage) error { runs++; return nil }, Options{Tries: tries})
+		f.push("ExampleJob")
+		driver := redisqueue.New(f.Queue.Redis, 0)
+		inbox, err := driver.Reserve(t.Context(), []string{f.Queue.InboxName()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.admit(t.Context(), driver, inbox)
+		if job, err := driver.Reserve(t.Context(), []string{f.Queue.ReadyName()}); err != nil || job == nil {
+			t.Fatal(job, err)
+		}
+		f.drain()
+		if runs != 0 {
+			t.Fatal("a leased job ran twice")
+		}
+		reserved := "queues:{" + f.Queue.ReadyName() + "}:reserved"
+		id := f.Queue.Redis.ZRange(t.Context(), reserved, 0, 0).Val()[0]
+		f.Queue.Redis.ZAdd(t.Context(), reserved, redis.Z{Score: 1, Member: id})
+		f.drain()
+		if runs != want.runs || len(f.failures()) != want.failures || f.left() != 0 {
+			t.Fatal(tries, runs, f.failures(), f.left())
+		}
+		delete(registry, "ExampleJob")
+	}
+}
+
+func TestUniqueLockIsSharedWithLaravel(t *testing.T) {
+	f := start(t, "ExampleJob")
+	runs := 0
+	key := f.CachePrefix + `laravel_unique_job:App\Jobs\ExampleJob:seven`
+	define(t, "ExampleJob", func(ctx context.Context, d *Deps, _ json.RawMessage) error {
+		runs++
+		if f.Queue.Redis.TTL(ctx, key).Val() <= 0 {
+			t.Error("the lock is not held while the job runs")
+		}
+		return nil
+	}, Options{Unique: &Unique{For: time.Minute, ID: func(context.Context, *Deps, json.RawMessage) (string, error) { return "seven", nil }}})
+
+	f.Queue.Redis.Set(t.Context(), key, "php", time.Minute)
+	f.push("ExampleJob")
+	f.drain()
+	if runs != 0 || f.left() != 0 || f.Queue.Redis.Get(t.Context(), key).Val() != "php" {
+		t.Fatal("Go ran a job that PHP has queued, or took its lock")
+	}
+	f.Queue.Redis.Del(t.Context(), key)
+	f.push("ExampleJob")
+	f.push("ExampleJob")
+	f.drain()
+	if runs != 1 || f.Queue.Redis.Exists(t.Context(), key).Val() != 0 {
+		t.Fatal(runs)
+	}
+}
+
+func TestOverlapDropsOrReleases(t *testing.T) {
+	for _, release := range []bool{false, true} {
+		f := start(t, "ExampleJob")
+		runs := 0
+		Register("ExampleJob", func(context.Context, *Deps, json.RawMessage) error { runs++; return nil }, Options{Overlap: &Overlap{
+			Key:         func(context.Context, *Deps, json.RawMessage) (string, error) { return "server", nil },
+			ExpireAfter: time.Minute, Release: release, ReleaseAfter: time.Hour,
+		}})
+		key := f.CachePrefix + `laravel-queue-overlap:App\Jobs\ExampleJob:server`
+		f.Queue.Redis.Set(t.Context(), key, "php", time.Minute)
+		f.push("ExampleJob")
+		f.drain()
+		left := 0
+		if release {
+			left = 1
+		}
+		if runs != 0 || f.left() != left || len(f.failures()) != 0 {
+			t.Fatal(release, runs, f.left())
+		}
+		f.Queue.Redis.Del(t.Context(), key)
+		f.push("ExampleJob")
+		f.drain()
+		if runs != 1 || f.Queue.Redis.Exists(t.Context(), key).Val() != 0 {
+			t.Fatal("the lock blocks a later job", runs)
+		}
+		delete(registry, "ExampleJob")
+	}
+}
+
+func TestOnlySelectedJobsWithAHandlerRunInGo(t *testing.T) {
+	f := start(t, "MissingJob")
+	define(t, "ExampleJob", func(context.Context, *Deps, json.RawMessage) error { t.Error("ran"); return nil }, Options{})
+	f.push("ExampleJob") // Not in COOLIFY_GO_JOBS.
+	if f.phpQueue() != 1 || f.left() != 0 {
+		t.Fatal("an unselected job must go to PHP")
+	}
+	f.push("MissingJob") // Selected, but this worker does not know it.
+	f.drain()
+	if f.phpQueue() != 2 || f.left() != 0 {
+		t.Fatal(f.phpQueue(), f.left())
+	}
+}
+
+func TestShutdownWaitsForRunningJobs(t *testing.T) {
+	for name, tc := range map[string]struct {
+		grace    time.Duration
+		failures int
+	}{"finishes": {5 * time.Second, 0}, "grace ends": {50 * time.Millisecond, 1}} {
+		t.Run(name, func(t *testing.T) {
+			f := start(t, "ExampleJob")
+			f.Grace = tc.grace
+			var running, highest, finished atomic.Int32
+			begun := make(chan struct{}, 9)
+			define(t, "ExampleJob", func(ctx context.Context, _ *Deps, _ json.RawMessage) error {
+				highest.Store(max(highest.Load(), running.Add(1)))
+				defer running.Add(-1)
+				begun <- struct{}{}
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(400 * time.Millisecond):
+					finished.Add(1)
+					return nil
+				}
+			}, Options{})
+			f.Concurrency = 1
+			f.push("ExampleJob")
+			f.push("ExampleJob")
+			ctx, stop := context.WithCancel(t.Context())
+			done := make(chan struct{})
+			go func() { f.Run(ctx); close(done) }()
+			<-begun
+			stop()
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the worker did not stop")
+			}
+			failures := f.failures()
+			if highest.Load() != 1 || int(finished.Load()) != 1-tc.failures || len(failures) != tc.failures || f.left() != 1 {
+				t.Fatal(highest.Load(), finished.Load(), failures, f.left())
+			}
+			if tc.failures == 1 && !strings.Contains(failures[0], errShutdown.Error()) {
+				t.Fatal(failures)
+			}
+		})
+	}
+}
+
+func TestTimeoutEndsTheJob(t *testing.T) {
+	f := start(t, "ExampleJob")
+	define(t, "ExampleJob", func(ctx context.Context, _ *Deps, _ json.RawMessage) error { <-ctx.Done(); return ctx.Err() }, Options{Timeout: 20 * time.Millisecond})
+	f.push("ExampleJob")
+	f.drain()
+	if got := f.failures(); len(got) != 1 || !strings.HasPrefix(got[0], `App\Jobs\ExampleJob has timed out`) {
+		t.Fatal(got)
+	}
+}
