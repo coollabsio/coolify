@@ -33,6 +33,9 @@ func init() {
 			Done: "MCP server disabled.", Denied: "You are not allowed to disable the MCP server.",
 		}.Handle)
 		routes.Handle("POST /api/feedback", a.feedback())
+		for _, kind := range []string{"application", "database", "service"} {
+			a.handleWrite(routes, "POST /api/v1/"+kind+"s/{uuid}/move", apiwriteteam.Move(kind))
+		}
 	})
 }
 
