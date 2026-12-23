@@ -6,6 +6,10 @@ on:
       - backend/**
       - .env.testing
       - scripts/test-laravel-go
+      - scripts/test-laravel-go-extended
+      - tests/Support/LaravelGoExtended/**
+      - tests/Support/LaravelGoExtendedDatabase.php
+      - docs/laravel-go-api.csv
       - app/**
       - bootstrap/**
       - config/**

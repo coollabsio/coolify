@@ -44,7 +44,7 @@ func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principa
 		result, err = tags(r.Context(), db, p.TeamID)
 	case "/api/v1/teams", "/api/v1/team", "/api/v1/teams/current":
 		var current team
-		current, err = tokenTeam(r.Context(), db, p)
+		current, err = TokenTeam(r.Context(), db, p)
 		result = current
 		if r.URL.Path == "/api/v1/teams" {
 			// PHP limits even the list endpoint to the team of the token.
@@ -89,7 +89,8 @@ func tags(ctx context.Context, db *sql.DB, teamID int64) ([]tag, error) {
 	return result, rows.Err()
 }
 
-func tokenTeam(ctx context.Context, db *sql.DB, p access.Principal) (team, error) {
+// TokenTeam rechecks membership and returns the public fields of the token team.
+func TokenTeam(ctx context.Context, db *sql.DB, p access.Principal) (team, error) {
 	var t team
 	err := db.QueryRowContext(ctx, `SELECT t.id,t.name,t.description,t.personal_team,t.show_boarding,
         t.is_mcp_server_enabled,t.is_terminal_api_enabled,t.is_build_server_fallback_enabled,

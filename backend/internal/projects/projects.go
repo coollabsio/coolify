@@ -29,10 +29,10 @@ type project struct {
 	IconStorageType *string          `json:"icon_storage_type"`
 	IconS3StorageID *int64           `json:"icon_s3_storage_id"`
 	CanvasPosition  *json.RawMessage `json:"canvas_position"`
-	Environments    []environment    `json:"environments"`
+	Environments    []Environment    `json:"environments"`
 }
 
-type environment struct {
+type Environment struct {
 	summary
 	ProjectID       int64            `json:"project_id"`
 	CreatedAt       *string          `json:"created_at"`
@@ -59,7 +59,7 @@ func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principa
 	if uuid == "" {
 		result, err = list(r.Context(), db, p)
 	} else {
-		result, err = detail(r.Context(), db, p, uuid)
+		result, err = Detail(r.Context(), db, p, uuid)
 	}
 	writeResponse(w, result, err)
 }
@@ -100,7 +100,8 @@ func list(ctx context.Context, db *sql.DB, p access.Principal) ([]summary, error
 	return result, rows.Err()
 }
 
-func detail(ctx context.Context, db *sql.DB, p access.Principal, uuid string) (*project, error) {
+// Detail returns the project and the environments visible through all grants.
+func Detail(ctx context.Context, db *sql.DB, p access.Principal, uuid string) (*project, error) {
 	if !visible(p, uuid, "") {
 		return nil, sql.ErrNoRows
 	}
@@ -122,9 +123,9 @@ func detail(ctx context.Context, db *sql.DB, p access.Principal, uuid string) (*
 		return nil, err
 	}
 	defer rows.Close()
-	item.Environments = []environment{}
+	item.Environments = []Environment{}
 	for rows.Next() {
-		var env environment
+		var env Environment
 		if err := rows.Scan(&env.ID, &env.UUID, &env.Name, &env.Description, &env.ProjectID, &env.CreatedAt, &env.UpdatedAt, &env.CanvasPositions); err != nil {
 			return nil, err
 		}

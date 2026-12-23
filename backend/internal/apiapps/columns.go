@@ -1,0 +1,46 @@
+package apiapps
+
+// Explicit projections prevent schema changes from making new fields public.
+// git_https_password is write-only, even for root tokens.
+const publicColumns = `base_directory, build_pack, compose_parsing_version, config_hash, config_key, container_present,
+created_at, custom_healthcheck_found, custom_network_aliases, deleted_at, description,
+destination_id, destination_type, docker_compose_domains, docker_compose_image_overrides,
+docker_compose_location, docker_registry_image_name, docker_registry_image_tag, dockerfile_location,
+dockerfile_target_build, environment_id, fqdn, git_branch, git_commit_sha, git_full_url,
+git_https_username, git_repository, git_ssh_known_hosts, health_check_enabled, health_check_host,
+health_check_interval, health_check_method, health_check_path, health_check_port,
+health_check_retries, health_check_return_code, health_check_scheme, health_check_start_period,
+health_check_timeout, health_check_type, http_basic_auth_argon2id_memory_cost,
+http_basic_auth_argon2id_time_cost, http_basic_auth_bcrypt_cost, http_basic_auth_hash_algorithm,
+http_basic_auth_username, id, ip_allowlist, is_archive_source, is_http_basic_auth_enabled,
+is_maintenance_enabled, is_sticky_session_enabled, last_online_at, last_restart_at,
+last_restart_type, limits_cpu_shares, limits_cpus, limits_cpuset, limits_memory,
+limits_memory_reservation, limits_memory_swap, limits_memory_swappiness, load_balancer_strategy,
+maintenance_page, max_restart_count, name, noindex_domains, ports_exposes, ports_mappings,
+post_deployment_command_container, pre_deployment_command_container, preview_url_template,
+private_key_id, publish_directory, redirect, replicas, repository_project_id, restart_count,
+restart_limit_reached, source_id, source_type, static_image, status, sticky_session_cookie_name,
+sticky_session_max_age, swarm_placement_constraints, swarm_replicas, updated_at, uuid, watch_paths`
+
+const sensitiveColumns = `build_command, custom_docker_build_options, custom_docker_run_options, custom_labels,
+custom_nginx_configuration, docker_compose_custom_build_command,
+docker_compose_custom_start_command, docker_compose_raw, dockerfile, health_check_command,
+health_check_response_text, http_basic_auth_password, install_command,
+manual_webhook_secret_bitbucket, manual_webhook_secret_gitea, manual_webhook_secret_github,
+manual_webhook_secret_gitlab, post_deployment_command, pre_deployment_command, start_command`
+
+const settingColumns = `connect_to_docker_network, custom_container_name_prefix, custom_internal_name, disable_build_cache,
+dismissed_recommendations, docker_images_to_keep, gpu_count, gpu_device_ids, gpu_driver,
+gpu_options, has_unlinked_config_file, image_builds_by_team, include_coolify_default_variables,
+include_network_hosts_in_build, include_source_commit_in_build, inject_build_args_to_dockerfile,
+is_auto_cancel_building_deployments_enabled, is_auto_cancel_queued_deployments_enabled,
+is_auto_deploy_enabled, is_build_server_enabled, is_consistent_container_name_enabled,
+is_container_label_escape_enabled, is_container_label_readonly_enabled, is_debug_enabled,
+is_env_sorting_enabled, is_force_https_enabled, is_git_lfs_enabled, is_git_shallow_clone_enabled,
+is_git_submodules_enabled, is_gpu_enabled, is_gzip_enabled, is_image_scan_enabled,
+is_include_timestamps, is_log_drain_enabled, is_permanent_redirect_enabled,
+is_pr_deployments_public_approval_required, is_pr_deployments_public_enabled,
+is_preserve_repository_enabled, is_preview_deployments_enabled, is_raw_compose_deployment_enabled,
+is_spa, is_static, is_stripprefix_enabled, is_swarm_only_worker_nodes,
+redact_all_env_values_in_logs, rolling_update_drain_seconds, stop_grace_period,
+traefik_certificate_resolver, use_build_secrets, use_production_values_in_previews`

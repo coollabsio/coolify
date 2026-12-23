@@ -19,24 +19,15 @@ import (
 type Principal struct {
 	UserID, TeamID, TokenID int64
 	// Each layer must independently permit a row. An empty layer grants nothing.
-	Layers  [][]scopes.Location
-	write   bool
-	servers []string
-}
-
-// CanWriteProject requires a grant on the project itself in every layer.
-// visibility already checked that the member holds every token ability at
-// each token scope. A child grant only makes its parent visible.
-func (p Principal) CanWriteProject(uuid string) bool {
-	if !p.write || uuid == "" {
-		return false
-	}
-	for _, layer := range p.Layers {
-		if !slices.Contains(layer, scopes.Location{Project: uuid}) {
-			return false
-		}
-	}
-	return true
+	Layers [][]scopes.Location
+	// Admin refers to role in the token team, including team zero.
+	// Sensitive mirrors can_read_sensitive. Server secrets additionally
+	// require team-wide scope. Resource secrets have their own policy.
+	Admin, Sensitive, ServerSensitive bool
+	abilities                         []string
+	scoped                            bool
+	members                           []grant
+	servers                           []string
 }
 
 const (
@@ -47,7 +38,7 @@ const (
 
 // Authenticate applies the Sanctum, membership, instance and ability checks in PHP order.
 // Pass nil effects to keep the pilot read-only.
-func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool, allow func(int64) bool, effects *Effects) (Principal, bool) {
+func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool, allow func(int64) bool, effects *Effects, required ...string) (Principal, bool) {
 	deny := func(code int, msg string) (Principal, bool) {
 		body := map[string]any{"message": msg}
 		if msg == disabledMessage || msg == ipDeniedMessage {
@@ -65,6 +56,15 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 			"reason": "Unauthenticated.", "guards": []string{"sanctum"},
 		})
 		return deny(http.StatusUnauthorized, "Unauthenticated.")
+	}
+	// The API and MCP switches use ApiIpAllowed before Sanctum. They
+	// remain reachable with the API off and still require a write token.
+	ipOnly := r.URL.Path == "/api/v1/disable" ||
+		(r.Method == http.MethodPost && (r.URL.Path == "/api/v1/mcp/disable" || r.URL.Path == "/api/v1/mcp/enable"))
+	if !cloud && ipOnly {
+		if code, message := instanceDenial(r, db, false); code != 0 {
+			return deny(code, message)
+		}
 	}
 	digest, id, ok := Bearer(r.Header.Get("Authorization"))
 	if !ok {
@@ -131,68 +131,101 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 		return deny(403, exceedsMessage)
 	}
 
-	if !cloud {
-		var enabled bool
-		var ips, trusted string
-		err = db.QueryRowContext(r.Context(), `
- SELECT is_api_enabled, COALESCE(allowed_ips,''), COALESCE(trusted_proxies,'')
- FROM instance_settings WHERE id = 0`).Scan(&enabled, &ips, &trusted)
-		if err != nil {
-			return deny(503, unavailable)
-		}
-		if !enabled {
-			return deny(403, disabledMessage)
-		}
-		if strings.TrimSpace(ips) != "" && !allowedIP(ClientIP(r, trusted, false), ips) {
-			return deny(403, ipDeniedMessage)
+	if !cloud && !ipOnly {
+		if code, message := instanceDenial(r, db, true); code != 0 {
+			return deny(code, message)
 		}
 	}
-	allowed, err = p.allowsRoute(r, db)
-	if err != nil {
-		return deny(503, unavailable)
-	}
-	if !allowed {
+	if !p.allowsRoute(r) {
 		effects.audit(r, db, cloud, &p, "scope_denied", "Auth Scope Denied", map[string]any{
 			"token_id": p.TokenID, "path": strings.Trim(r.URL.Path, "/"),
 		})
 		return deny(403, "This API token is limited to selected projects, environments, resources, or servers, so it cannot use this endpoint.")
 	}
 
-	ability := "read"
-	if r.Method == http.MethodPatch {
-		ability = "write"
+	p.abilities = levels
+	p.scoped = tokenScopes != nil
+	p.Admin = role.String == "admin" || role.String == "owner"
+	p.Sensitive = !ipOnly && p.Admin && p.HasAbility("read:sensitive")
+	p.ServerSensitive = p.Sensitive && len(p.Layers) == 0
+
+	if len(required) == 0 {
+		required = routeAbilities(r)
 	}
-	explicit := slices.Contains(levels, ability) || slices.Contains(levels, "root")
-	if !explicit && !slices.Contains(levels, "*") {
-		effects.audit(r, db, cloud, &p, "ability_denied", "Auth Ability Denied", map[string]any{
-			"token_id": p.TokenID, "required_abilities": []string{ability}, "reason": "Invalid ability provided.",
-		})
-		return deny(403, "Missing required permissions: "+ability)
+	for _, group := range required {
+		abilities := strings.Split(group, ",")
+		if !slices.ContainsFunc(abilities, p.HasAbility) {
+			effects.audit(r, db, cloud, &p, "ability_denied", "Auth Ability Denied", map[string]any{
+				"token_id": p.TokenID, "required_abilities": abilities, "reason": "Invalid ability provided.",
+			})
+			return deny(403, "Missing required permissions: "+strings.Join(abilities, ", "))
+		}
 	}
-	// A wildcard passes Sanctum but is not a scoped AccessLevel.
-	p.write = ability == "write" && (explicit || tokenScopes == nil)
 	return p, true
 }
 
-// Scoped tokens need an explicit route exception before the ability check.
-func (p Principal) allowsRoute(r *http.Request, db *sql.DB) (bool, error) {
-	section, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/v1/"), "/")
-	if len(p.Layers) == 0 || section == "projects" || section == "version" {
-		return true, nil
+func instanceDenial(r *http.Request, db *sql.DB, requireEnabled bool) (int, string) {
+	var enabled bool
+	var ips, trusted string
+	err := db.QueryRowContext(r.Context(), `
+ SELECT is_api_enabled, COALESCE(allowed_ips,''), COALESCE(trusted_proxies,'')
+ FROM instance_settings WHERE id = 0`).Scan(&enabled, &ips, &trusted)
+	if err != nil {
+		return 503, "Service unavailable."
 	}
-	if section != "servers" || r.Method != http.MethodGet {
-		return false, nil
+	if requireEnabled && !enabled {
+		return 403, disabledMessage
+	}
+	if strings.TrimSpace(ips) != "" && !allowedIP(ClientIP(r, trusted, false), ips) {
+		return 403, ipDeniedMessage
+	}
+	return 0, ""
+}
+
+// Scoped tokens need an explicit route exception before the ability check.
+func (p Principal) allowsRoute(r *http.Request) bool {
+	if len(p.Layers) == 0 {
+		return true
+	}
+	section, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/v1/"), "/")
+	switch section {
+	case "applications", "services", "databases", "projects", "deploy", "deployments", "resources", "version", "vulnerabilities":
+		return true
+	case "servers":
+		if len(p.servers) == 0 {
+			return false
+		}
+	default:
+		return false
+	}
+
+	// An encoded separator cannot change which server or section a grant covers.
+	if strings.Contains(strings.ToLower(r.URL.RawPath), "%2f") {
+		return false
 	}
 	uuid, endpoint, _ := strings.Cut(rest, "/")
-	if endpoint != "resources" || !slices.Contains(p.servers, uuid) {
-		return false, nil
+	get := r.Method == http.MethodGet || r.Method == http.MethodHead
+	if uuid == "" {
+		return get && rest == ""
 	}
-	// A stale or foreign grant is ignored by PHP before the controller runs.
-	var found bool
-	err := db.QueryRowContext(r.Context(), `SELECT EXISTS (
-        SELECT 1 FROM servers WHERE team_id=$1 AND uuid=$2 AND deleted_at IS NULL
-    )`, p.TeamID, uuid).Scan(&found)
-	return found, err
+	if !p.CanAccessServer(uuid) {
+		return false
+	}
+	subsection, _, _ := strings.Cut(endpoint, "/")
+	switch subsection {
+	case "resources", "domains", "metrics":
+		if !get {
+			return false
+		}
+	case "":
+		if !get && r.Method != http.MethodPatch {
+			return false
+		}
+	case "destinations", "docker-cleanup", "log-drains", "sentinel", "image-scanning", "cloudflare-tunnel", "proxy", "validate", "host-key", "exec":
+	default:
+		return false
+	}
+	return true
 }
 
 // Bearer returns the digest and optional ID. Sanctum accepts a token alone or an ID and token separated by a pipe.

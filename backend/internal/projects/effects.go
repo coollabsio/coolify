@@ -45,13 +45,30 @@ func projectEffects(ctx context.Context, tx *sql.Tx, p access.Principal, before,
 	if len(fields) == 0 {
 		return nil
 	}
+	return writeAudit(ctx, tx, p, r, cloud, audit, "project", "updated", after, map[string]any{"changed_fields": fields}, changes)
+}
+
+func writeAudit(ctx context.Context, tx *sql.Tx, p access.Principal, r *http.Request, cloud bool, audit *crypt.Encrypter, resource, action string, item summary, meta, changes map[string]any) error {
 	// Eloquent's encrypted:array cast encrypts JSON without PHP serialization.
-	encrypted, err := audit.Encrypt(changes)
-	if err != nil {
-		return err
+	var encrypted *string
+	if len(changes) > 0 {
+		payload, err := audit.Encrypt(changes)
+		if err != nil {
+			return err
+		}
+		encrypted = &payload
 	}
-	name := auditText(after.Name)
-	metadata, err := json.Marshal(map[string]any{"team_id": p.TeamID, "project_uuid": after.UUID, "project_name": name, "changed_fields": fields})
+	name := auditText(item.Name)
+	meta["team_id"] = p.TeamID
+	meta[resource+"_uuid"] = item.UUID
+	if _, ok := meta["environment_name"]; !ok {
+		meta[resource+"_name"] = name
+	}
+	title := strings.Split(action, "_")
+	for i, word := range title {
+		title[i] = strings.ToUpper(word[:1]) + word[1:]
+	}
+	metadata, err := json.Marshal(meta)
 	if err != nil {
 		return err
 	}
@@ -67,11 +84,11 @@ func projectEffects(ctx context.Context, tx *sql.Tx, p access.Principal, before,
 	result, err := tx.ExecContext(ctx, `
  INSERT INTO audit_events(team_id,event,source,action,level,actor_type,actor_id,actor_name,actor_email,
  actor_token_id,actor_token_name,resource_type,resource_uuid,resource_name,description,metadata,changes,ip_address,user_agent)
- SELECT $1,'api.project.updated','api','updated','info','api_token',u.id,u.name,u.email,
- t.id,t.name,'project',$4,$5,$6,$7,$8,$9,NULLIF(left($10,200),'')
+ SELECT $1,$11,'api',$12,'info','api_token',u.id,u.name,u.email,
+ t.id,t.name,$13,$4,$5,$6,$7,$8,$9,NULLIF(left($10,200),'')
  FROM personal_access_tokens t JOIN users u ON u.id=t.tokenable_id
  WHERE t.id=$2 AND u.id=$3 AND t.team_id=$1::bigint::text`,
-		p.TeamID, p.TokenID, p.UserID, after.UUID, name, strings.TrimSpace(name+" Updated"), metadata, encrypted, ip, strings.ToValidUTF8(r.UserAgent(), "�"))
+		p.TeamID, p.TokenID, p.UserID, item.UUID, name, strings.TrimSpace(name+" "+strings.Join(title, " ")), metadata, encrypted, ip, strings.ToValidUTF8(r.UserAgent(), "�"), "api."+resource+"."+action, action, resource)
 	if err != nil {
 		return err
 	}

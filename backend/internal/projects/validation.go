@@ -30,6 +30,10 @@ func trimProjectValue(value string) string {
 // Omitted fields must stay absent. HasSafeStringAttribute converts a null
 // name to an empty string and preserves a null description.
 func validatePatch(w http.ResponseWriter, r *http.Request) (map[string]*string, bool) {
+	return validateFields(w, r, false, true)
+}
+
+func validateFields(w http.ResponseWriter, r *http.Request, requireName, allowDescription bool) (map[string]*string, bool) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache, private")
 	invalid := func(reason string) (map[string]*string, bool) {
@@ -67,7 +71,15 @@ func validatePatch(w http.ResponseWriter, r *http.Request) (map[string]*string, 
 		for i := range errs {
 			errs[i] = []string{"This field is not allowed."}
 		}
-		patchErrors(w, errs)
+		if requireName {
+			issues := map[string][]string{"name": {"The name field is required."}}
+			for i, messages := range errs {
+				issues[strconv.Itoa(i)] = messages
+			}
+			patchErrors(w, issues)
+		} else {
+			patchErrors(w, errs)
+		}
 		return nil, false
 	}
 	if len(input) == 0 {
@@ -86,7 +98,7 @@ func validatePatch(w http.ResponseWriter, r *http.Request) (map[string]*string, 
 	fields := make(map[string]*string)
 	errs := make(map[string][]string)
 	for key, value := range input {
-		if key != "name" && key != "description" {
+		if key != "name" && (!allowDescription || key != "description") {
 			errs[key] = []string{"This field is not allowed."}
 			continue
 		}
@@ -129,6 +141,11 @@ func validatePatch(w http.ResponseWriter, r *http.Request) (map[string]*string, 
 			errs[key] = append(errs[key], `The description may only contain letters (including Unicode), numbers, spaces, and common punctuation: - _ . , ! ? ( ) ' " + = * / @ &`)
 		}
 		fields[key] = &text
+	}
+	if requireName {
+		if name := fields["name"]; name == nil || (*name == "" && len(errs["name"]) == 0) {
+			errs["name"] = []string{"The name field is required."}
+		}
 	}
 	if len(errs) > 0 {
 		patchErrors(w, errs)

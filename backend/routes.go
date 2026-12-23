@@ -21,17 +21,17 @@ import (
 )
 
 type api struct {
-	effects                *access.Effects
-	root                   string
-	db                     *sql.DB
-	version                string
-	migrations             []string
-	enabled, cloud, writes bool
-	rate, failed           int
-	limits                 limits
+	effects                          *access.Effects
+	root                             string
+	db                               *sql.DB
+	version                          string
+	migrations                       []string
+	enabled, cloud, writes, extended bool
+	rate, failed                     int
+	limits                           limits
 }
 
-func (a *api) routes() (http.Handler, error) {
+func (a *api) router() (*routing.Router, error) {
 	routes := routing.New()
 	routes.Handle("GET /api/health", http.HandlerFunc(a.health))
 	routes.Handle("GET /api/v1/health", http.HandlerFunc(a.health))
@@ -55,6 +55,27 @@ func (a *api) routes() (http.Handler, error) {
 	for _, path := range []string{"tags", "teams", "teams/current", "team"} {
 		routes.Handle("GET /api/v1/"+path, team)
 	}
+	if a.extended {
+		a.registerControls(routes)
+		a.registerApps(routes)
+		a.registerAudit(routes)
+		a.registerBackups(routes)
+		a.registerConfigLinks(routes)
+		a.registerCredentials(routes)
+		a.registerDatabases(routes)
+		a.registerDeploys(routes)
+		a.registerDestinations(routes)
+		a.registerEnvironment(routes)
+		a.registerEnvs(routes)
+		a.registerMetrics(routes)
+		a.registerNotifications(routes)
+		a.registerProviders(routes)
+		a.registerResources(routes)
+		a.registerServers(routes)
+		a.registerServices(routes)
+		a.registerTasks(routes)
+		a.registerTeams(routes)
+	}
 	if a.writes && a.effects != nil {
 		// Coolify fixes the cipher in config/app.php. Only new audit rows are
 		// encrypted here, so the writer needs only the current application key.
@@ -62,9 +83,20 @@ func (a *api) routes() (http.Handler, error) {
 		if err != nil {
 			return nil, errors.New("project writes require a valid AES-256-CBC APP_KEY")
 		}
+		if a.extended {
+			a.registerProjectCRUD(routes, audit)
+		}
 		routes.Handle("PATCH /api/v1/projects/{uuid}", a.protected(func(w http.ResponseWriter, r *http.Request, p access.Principal) {
 			projects.Patch(w, r, a.db, a.effects, p, r.PathValue("uuid"), a.cloud, audit)
 		}))
+	}
+	return routes, nil
+}
+
+func (a *api) routes() (http.Handler, error) {
+	routes, err := a.router()
+	if err != nil {
+		return nil, err
 	}
 	handler, err := routes.Handler()
 	if err != nil {

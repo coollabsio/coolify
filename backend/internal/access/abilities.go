@@ -1,0 +1,88 @@
+package access
+
+import (
+	"net/http"
+	"path"
+	"strings"
+)
+
+// routeAbilities mirrors routes/api.php. Each middleware group is required.
+// A comma separates alternatives in a single ApiAbility middleware.
+func routeAbilities(r *http.Request) []string {
+	// Laravel Go supplies the matched ServeMux pattern. Do not let a slash
+	// encoded inside a parameter change the ability required by the route.
+	_, uri, matched := strings.Cut(r.Pattern, " ")
+	if !matched {
+		uri = r.URL.Path
+	}
+	uri = strings.TrimPrefix(uri, "/api/v1/")
+	is := func(pattern string) bool {
+		ok, _ := path.Match(pattern, uri)
+		return ok
+	}
+
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		switch {
+		case uri == "disable", is("servers/*/validate"), is("*/*/secret-manager/keys"):
+			return []string{"write"}
+		case uri == "servers/import/check":
+			return []string{"write", "deploy"}
+		case is("servers/*/transfer"):
+			return []string{"read,write"}
+		case is("servers/*/registries"), is("applications/*/logs"), is("services/*/logs"), is("databases/*/logs"),
+			is("applications/*/previews/*/logs"),
+			is("services/*/applications/*/logs"), is("services/*/databases/*/logs"):
+			return []string{"read:sensitive"}
+		case uri == "deploy", deploymentControl(uri):
+			return []string{"deploy"}
+		default:
+			return []string{"read"}
+		}
+	case http.MethodDelete:
+		if is("config/links/*") {
+			return []string{"write", "delete"}
+		}
+		return []string{"delete"}
+	case http.MethodPatch:
+		switch {
+		case uri == "settings/email":
+			return []string{"write:sensitive"}
+		case is("servers/*/log-drains"), is("servers/*/sentinel"):
+			return []string{"write", "deploy"}
+		}
+	case http.MethodPost:
+		switch {
+		case is("servers/*/exec"), is("applications/*/exec"):
+			return []string{"terminal"}
+		case is("environments/*/config/plan"):
+			return []string{"read"}
+		case is("services/*/applications/*/logs"):
+			return []string{"read:sensitive"}
+		case is("config/revisions/*/approve"):
+			return []string{"write", "deploy", "delete"}
+		case uri == "servers/import", is("servers/*/docker-cleanup/run"),
+			is("servers/*/registries"), is("servers/*/registries/*/check"),
+			is("config/links/*/apply"), is("config/revisions/*/retry"),
+			is("applications/*/previews/*/approve"), is("*/*/storages/*/backups/run"):
+			return []string{"write", "deploy"}
+		case uri == "deploy", is("deployments/*/cancel"), is("servers/*/proxy/restart"),
+			is("applications/*/rollback"), is("applications/*/destinations/*/deploy"),
+			is("applications/*/previews"), is("*/*/scheduled-tasks/*/execute"), deploymentControl(uri):
+			return []string{"deploy"}
+		}
+	}
+	return []string{"write"}
+}
+
+func deploymentControl(uri string) bool {
+	parts := strings.Split(uri, "/")
+	switch parts[len(parts)-1] {
+	case "start", "restart", "stop":
+		if len(parts) == 3 {
+			return parts[0] == "applications" || parts[0] == "services" || parts[0] == "databases"
+		}
+		return len(parts) == 5 && parts[0] == "services" && (parts[2] == "applications" || parts[2] == "databases")
+	}
+	return false
+}

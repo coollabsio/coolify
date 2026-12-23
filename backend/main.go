@@ -85,7 +85,7 @@ func run(port int) error {
 	}
 	var effects bool
 	a.enabled = true
-	for key, value := range map[string]*bool{"COOLIFY_PROJECT_WRITES": &a.writes, "COOLIFY_API_EFFECTS": &effects, "MIGRATION_ENABLED": &a.enabled, "COOLIFY_CLOUD": &a.cloud} {
+	for key, value := range map[string]*bool{"COOLIFY_EXTENDED_API": &a.extended, "COOLIFY_PROJECT_WRITES": &a.writes, "COOLIFY_API_EFFECTS": &effects, "MIGRATION_ENABLED": &a.enabled, "COOLIFY_CLOUD": &a.cloud} {
 		if raw := os.Getenv(key); raw != "" {
 			*value, err = strconv.ParseBool(raw)
 			if err != nil {

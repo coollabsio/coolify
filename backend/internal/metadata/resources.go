@@ -24,7 +24,7 @@ type resource struct {
 }
 
 func Resources(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal, uuid string) {
-	items, err := serverResources(r.Context(), db, p, uuid)
+	items, err := ServerResources(r.Context(), db, p, uuid)
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache, private")
 	switch {
@@ -51,7 +51,7 @@ func visibleResource(p access.Principal, project, environment, uuid string) bool
 	return true
 }
 
-func serverResources(ctx context.Context, db *sql.DB, p access.Principal, uuid string) ([]resource, error) {
+func ServerResources(ctx context.Context, db *sql.DB, p access.Principal, uuid string) ([]resource, error) {
 	var id int64
 	err := db.QueryRowContext(ctx, `SELECT id FROM servers WHERE team_id=$1 AND uuid=$2 AND deleted_at IS NULL`, p.TeamID, uuid).Scan(&id)
 	if err != nil {
@@ -81,10 +81,10 @@ func serverResources(ctx context.Context, db *sql.DB, p access.Principal, uuid s
 		}
 		if v.Type == "service" {
 			if v.Status == "" {
-				v.Status = serviceStatus(children)
+				v.Status = ServiceStatus(children)
 			}
 		} else {
-			v.Status = destinationStatus(v.Status, children)
+			v.Status = DestinationStatus(v.Status, children)
 		}
 		items = append(items, v)
 	}
@@ -138,7 +138,7 @@ SELECT r.id,r.uuid,r.name,r.kind,
 FROM resources r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
 WHERE p.team_id=$2 ORDER BY r.pos,r.id`
 
-func destinationStatus(main string, replicas []string) string {
+func DestinationStatus(main string, replicas []string) string {
 	if len(replicas) == 0 {
 		if state, rest, ok := strings.Cut(main, "("); ok {
 			health, _, _ := strings.Cut(rest, ")")
@@ -167,7 +167,7 @@ func destinationStatus(main string, replicas []string) string {
 }
 
 // Match Service::containerStatus and ContainerStatusAggregator::aggregateFromStrings.
-func serviceStatus(parts []string) string {
+func ServiceStatus(parts []string) string {
 	if len(parts) == 0 {
 		return "unknown:unknown:excluded"
 	}

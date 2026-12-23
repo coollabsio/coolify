@@ -267,6 +267,88 @@ func TestReadGuard(t *testing.T) {
 	request("GET", resources, auth, false, 403, exceeds)
 	exec(`UPDATE pg_temp.personal_access_tokens SET scopes='[{"scope":"project","uuid":"one"}]'`)
 	request("GET", resources, auth, false, 403, scoped)
+	exec(`UPDATE pg_temp.team_user SET role='admin', access=null WHERE team_id=0;
+	    UPDATE pg_temp.personal_access_tokens SET scopes=null, abilities='["read"]'`)
+	for _, tc := range []struct{ method, path, ability string }{
+		{"GET", "applications/app/logs", "read:sensitive"},
+		{"GET", "services/service/applications/app/logs", "read:sensitive"},
+		{"GET", "applications/app/start", "deploy"},
+		{"GET", "servers/local/validate", "write"},
+		{"POST", "deployments/deployment/cancel", "deploy"},
+		{"POST", "projects", "write"},
+		{"DELETE", "projects/one", "delete"},
+		{"PUT", "servers/local/proxy/configuration", "write"},
+		{"PATCH", "settings/email", "write:sensitive"},
+	} {
+		request(tc.method, "/api/v1/"+tc.path, auth, false, 403, "Missing required permissions: "+tc.ability)
+	}
+	request("POST", "/api/v1/environments/child/config/plan", auth, false, 200, "")
+	exec(`UPDATE pg_temp.personal_access_tokens SET abilities='["write"]'`)
+	request("GET", "/api/v1/servers/local/transfer", auth, false, 200, "")
+	request("PATCH", "/api/v1/servers/local/sentinel", auth, false, 403, "Missing required permissions: deploy")
+	exec(`UPDATE pg_temp.personal_access_tokens SET abilities='["deploy"]'`)
+	request("GET", "/api/v1/servers/local/transfer", auth, false, 403, "Missing required permissions: read, write")
+	request("GET", "/api/v1/applications/app/start", auth, false, 200, "")
+	request("POST", "/api/v1/services/service/scheduled-tasks/task/execute", auth, false, 200, "")
+	exec(`UPDATE pg_temp.personal_access_tokens SET abilities='["root"]'`)
+	request("POST", "/api/v1/servers/local/exec", auth, false, 403, "Missing required permissions: terminal")
+	request("POST", "/api/v1/config/revisions/revision/approve", auth, false, 200, "")
+	p = check(auth, false, 200, "")
+	if !p.Admin || !p.Sensitive || !p.ServerSensitive || !p.CanUseTeamCredentials() || !p.CanWriteTeam() {
+		t.Fatal("an admin root token can manage its whole team")
+	}
+	exec(`UPDATE pg_temp.personal_access_tokens SET abilities='["read"]'`)
+	p = check(auth, false, 200, "")
+	if p.Sensitive || p.ServerSensitive || p.CanWriteTeam() || !p.CanUseTeamCredentials() || !p.CanManageEnvironment("one", "child", "app") {
+		t.Fatal("an unscoped read token must preserve owner policies without granting write or sensitive abilities")
+	}
+	exec(`UPDATE pg_temp.personal_access_tokens SET abilities='["read","read:sensitive"]',
+	      scopes='[{"scope":"server","uuid":"local"},{"scope":"server","uuid":"foreign"},{"scope":"server","uuid":"gone"}]'`)
+	p = request("GET", "/api/v1/servers", auth, false, 200, "")
+	if !p.Admin || !p.Sensitive || p.ServerSensitive || !p.CanAccessServer("local") || p.CanAccessServer("other") ||
+		p.CanAccessServer("gone") || p.CanAccessServer("foreign") || p.CanUseTeamCredentials() {
+		t.Fatal("server grants must exclude stale and foreign servers, team credentials and server secrets")
+	}
+	request("GET", "/api/v1/servers/local", auth, false, 200, "")
+	request("GET", "/api/v1/servers/local/metrics", auth, false, 200, "")
+	request("GET", "/api/v1/servers/local/registries", auth, false, 403, scoped)
+	request("DELETE", "/api/v1/servers/local", auth, false, 403, scoped)
+	exec(`UPDATE pg_temp.personal_access_tokens SET scopes='[{"scope":"server","uuid":"gone"}]'`)
+	request("GET", "/api/v1/servers", auth, false, 403, scoped)
+	exec(`UPDATE pg_temp.team_user SET role='member', access='[{"scope":"project","uuid":"one","levels":["write"]}]' WHERE team_id=0;
+	    UPDATE pg_temp.personal_access_tokens SET scopes='[{"scope":"environment","uuid":"child"}]'`)
+	p = request("GET", "/api/v1/applications", auth, false, 200, "")
+	if p.Admin || p.Sensitive || p.ServerSensitive || !p.CanReadResourceSecrets("one", "child", "app") ||
+		p.CanReadResourceSecrets("one", "other", "sibling") || p.CanReadResourceSecrets("two", "child", "app") ||
+		!p.CanReadEnvironment("one", "child") || p.CanReadProject("one") ||
+		p.CanManageEnvironment("one", "child", "app") || p.CanUseTeamCredentials() {
+		t.Fatal("resource secret grants must honor member and token layers")
+	}
+	exec(`UPDATE pg_temp.personal_access_tokens SET abilities='["read","write"]'`)
+	p = request("PATCH", "/api/v1/services/app", auth, false, 200, "")
+	if !p.CanWriteResource("one", "child", "app") || !p.CanManageEnvironment("one", "child", "app") ||
+		p.CanReadResourceSecrets("one", "child", "app") || !p.CanWriteEnvironment("one", "child") ||
+		p.CanWriteProject("one") || p.CanWriteTeam() || p.CanDeleteEnvironment("one", "child") {
+		t.Fatal("write permission applies only to its environment and resources")
+	}
+	exec(`UPDATE pg_temp.team_user SET access='[{"scope":"team","levels":["write","delete"]}]' WHERE team_id=0;
+	    UPDATE pg_temp.personal_access_tokens SET scopes=null, abilities='["read","delete"]'`)
+	p = request("DELETE", "/api/v1/projects/one", auth, false, 200, "")
+	if !p.CanUseTeamCredentials() || p.CanWriteTeam() || !p.CanDeleteProject("one") || !p.CanDeleteEnvironment("one", "child") {
+		t.Fatal("team credentials use member policy while routes require literal token abilities")
+	}
+	exec(`UPDATE pg_temp.instance_settings SET is_api_enabled=false, allowed_ips='203.0.113.1';
+	    UPDATE pg_temp.team_user SET role='admin', access=null WHERE team_id=0;
+	    UPDATE pg_temp.personal_access_tokens SET scopes=null, abilities='["root"]'`)
+	request("GET", "/api/v1/disable", "", false, 403, ipDeniedMessage)
+	exec("UPDATE pg_temp.instance_settings SET allowed_ips=null")
+	request("GET", "/api/v1/disable", "", false, 401, unauthorized)
+	p = request("GET", "/api/v1/disable", auth, false, 200, "")
+	if p.ServerSensitive || p.Sensitive {
+		t.Fatal("administrative switch routes do not attach sensitive data permissions")
+	}
+	request("POST", "/api/v1/mcp/disable", auth, false, 200, "")
+	request("GET", "/api/v1/projects", auth, false, 403, disabledMessage)
 	exec("DELETE FROM pg_temp.personal_access_tokens")
 	check(auth, false, 401, unauthorized)
 }

@@ -48,6 +48,7 @@ func (p *Principal) visibility(ctx context.Context, db *sql.DB, role string, abi
 			return nil, false, nil
 		}
 
+		p.members = members
 		var layer []scopes.Location
 		wholeTeam := false
 		for _, g := range members {
@@ -113,6 +114,27 @@ func (p *Principal) visibility(ctx context.Context, db *sql.DB, role string, abi
 	}
 	if !wholeTeam {
 		layers = append(layers, layer)
+		if len(p.servers) != 0 {
+			// PHP resolves server grants in the token team before admitting
+			// the list route or checking a server-specific section.
+			rows, err := db.QueryContext(ctx, `SELECT uuid FROM servers
+				WHERE team_id=$1 AND uuid=ANY($2) AND deleted_at IS NULL`, p.TeamID, p.servers)
+			if err != nil {
+				return nil, false, err
+			}
+			defer rows.Close()
+			p.servers = nil
+			for rows.Next() {
+				var uuid string
+				if err := rows.Scan(&uuid); err != nil {
+					return nil, false, err
+				}
+				p.servers = append(p.servers, uuid)
+			}
+			if err := rows.Err(); err != nil {
+				return nil, false, err
+			}
+		}
 	}
 	return layers, true, nil
 }
