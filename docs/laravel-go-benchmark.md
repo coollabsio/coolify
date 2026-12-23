@@ -1,4 +1,4 @@
-# PHP-FPM and Laravel Go read benchmark
+# PHP-FPM and Laravel Go API benchmark
 
 Use [scripts/benchmark-laravel-go](../scripts/benchmark-laravel-go) to compare the current PHP API with the [Go pilot](../backend/README.md). Nothing is sent to a running Coolify installation. Both backends come from the same **committed HEAD**. The measurement tools come from the working tree. Commit backend changes before measuring them.
 
@@ -32,9 +32,9 @@ Progress and the measured revision go to stderr. Keep results only on exit code 
 - PostgreSQL 15 starts in a new network namespace with only loopback. Redis, PHP-FPM, Go, Nginx, setup and load clients join that namespace. No host ports, Docker socket mounts, production environment files, agents or SSH targets are needed. Normal exit removes the containers, database and temporary files.
 - PHP migrates an empty database. [The seed script](../backend/benchmark/seed.php) creates two teams with 10 and 1,000 projects, distinct users and read tokens. One project in each team uses the normal model hooks and production environment. The other rows supply list data only. This tests team size in one installation. It does not simulate thousands of running workloads.
 - Both runtimes use the same [Nginx instance](../backend/benchmark/nginx.conf) and HTTP keep-alive without TLS or compression. Nginx uses FastCGI for PHP and HTTP for Go. Neither runtime receives traffic while measuring the other. Container health probes are disabled.
-- PHP uses the production Dockerfile's pinned PHP base, production mode, cached routes and config, Redis and the production OPcache settings. The runner verifies the FPM SAPI and that PHP cached public/index.php. This is an API-only deployment without the production worker fleet. Go uses a read-only PostgreSQL pool and a second pool for token and audit writes, each limited to eight connections. The benchmark role can update only the two token timestamps and insert audit events. Both runtimes use the same Redis cache and raised request limit.
+- PHP uses the production Dockerfile's pinned PHP base, production mode, cached routes and config, Redis and the production OPcache settings. The runner verifies the FPM SAPI and that PHP cached public/index.php. This is an API-only deployment without the production worker fleet. Go uses a read-only PostgreSQL pool and a second pool for token and audit writes, each limited to eight connections. In the default matrix, the benchmark role can update only the two token timestamps and insert audit events. Both runtimes use the same Redis cache and raised request limit.
 - Before PHP uses the first token, the runner verifies that Go changes its usage timestamp from null and that PHP consumes the next request in the same rate window.
-- The two servers must agree on each response before timing starts. JSON object key order is ignored. The client also checks the expected project count or UUID. Every timed request must return HTTP 200 and the same body as its own preflight. A timeout, mismatch or non-200 stops the run. The separate [compatibility test](../tests/Feature/LaravelGoApiParityTest.php) covers denied requests and response headers.
+- For reads, the two servers must agree on each response before timing starts. JSON object key order is ignored. The client also checks the expected project count or UUID. Every timed request must return HTTP 200 and the same body as its own preflight. A timeout, mismatch or non-200 stops the run. The separate [compatibility test](../tests/Feature/LaravelGoApiParityTest.php) covers denied requests and response headers.
 
 | CSV endpoint | Request | Fixture |
 | --- | --- | --- |
@@ -42,6 +42,16 @@ Progress and the measured revision go to stderr. Keep results only on exit code 
 | version | GET /api/v1/version | Small team's read token |
 | projects | GET /api/v1/projects | Both team sizes |
 | detail | GET /api/v1/projects/{uuid} | One project with one environment in each team |
+
+### Phase 2 metadata and project updates
+
+```bash
+scripts/benchmark-laravel-go --phase2 > phase2-results.csv
+```
+
+This separate matrix uses 1, 2, 4 and 8 clients by default. It checks `team`, `teams`, `teams/current` and `tags` for the small team. Both teams exercise project environments, server resource summaries and project PATCH. Two runtimes give 80 rows per repetition. The team size is the number of projects, independent of the number of resources on the server.
+
+The write test enables project updates on synthetic records and supplies a write token. Each client alternates names on its own project. After warmup and measurement, the runner checks the stored names, timestamps, audit counts and cache eviction. Go invokes PHP CLI for each change to apply Laravel audit redaction and encryption. Those processes count toward the Go container's time and memory. The matrix checks successful updates. Denials and decrypted audit contents have separate compatibility tests.
 
 ## Read the measurements
 
@@ -93,3 +103,15 @@ One default run on the same shared host completed 964,252 timed requests. Every 
 Go handled 33.2 times the PHP throughput for 10 projects and 16.3 times for 1,000 projects. The large-list Go container used 5.29 CPU cores on average, up from 2.93. PHP used 8.30, up from 5.40. Peak Go memory rose from 15.5 to 27.7 MiB for the small list and from 36.1 to 50.2 MiB for the large list.
 
 Host load and CPU use varied between runs. The difference from baseline cannot isolate the cost of the new behavior. Each team also reuses one token, so most requests can skip the timestamp update within a second. Repeat on an idle host with fixed CPU limits and a wider mix of tokens before estimating production capacity.
+
+## Phase 2 comparison
+
+The [80 measurements](benchmarks/laravel-go-phase-2.csv) use [the Phase 2 benchmark revision](https://github.com/coollabsio/coolify/commit/045447c8c9d23e845240ca9bccef8bc5d18a42be) and the default `--phase2` matrix. Go completed more requests per second in all 32 read pairs and fewer in all eight PATCH pairs. This is one run on a host shared with builds, tests and a VM. Use an idle host and multiple repetitions before setting performance budgets.
+
+At eight clients with 1,000 projects, the server summary read completed about nine times as many requests per second in Go. Audited updates took much longer. The Go path starts PHP CLI for each change and allows two concurrent PHP processes. The test measures the entire path, so it cannot isolate the cost of the bridge. Keep public writes on PHP while investigating this result.
+
+| Request | PHP requests/s | Go requests/s | PHP p95 ms | Go p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Project environments | 169.52 | 1088.98 | 78.22 | 23.68 |
+| Server resources | 86.31 | 789.39 | 143.46 | 45.41 |
+| Project PATCH | 145.24 | 7.09 | 85.34 | 1233.39 |
