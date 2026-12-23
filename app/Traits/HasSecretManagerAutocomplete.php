@@ -16,7 +16,10 @@ trait HasSecretManagerAutocomplete
 {
     public function hasSecretManagerSource(): bool
     {
-        return $this->secretManagerLinkForAutocomplete() !== null;
+        $link = $this->secretManagerLinkForAutocomplete();
+        $resource = $this->secretManagerResource();
+
+        return $link !== null && $link->integrationToken?->allowsEnvironment($resource->team()?->id, $resource->environment_id);
     }
 
     /** Seconds that fetched key names are reused for the same secret manager source. */

@@ -450,3 +450,65 @@ test('named sources are listed read-only and the form keeps managing the default
 
     expect($this->application->secretManagerLinks()->pluck('name')->all())->toBe(['urls']);
 });
+
+test('a new resource only offers tokens allowed in its environment without a revocation warning', function () {
+    $this->token->syncEnvironmentAccess([]);
+    $component = Livewire::test(SecretManagerLinks::class, ['resource' => $this->application])
+        ->assertDontSee('Doppler production')
+        ->assertDontSee('Access to this source')
+        ->assertDontSee('Browse keys')
+        ->assertDontSee('Select a secret manager token');
+    expect($component->get('availableTokens'))->toBeEmpty();
+
+    $allowed = IntegrationToken::factory()->create(['team_id' => $this->team->id, 'provider' => 'vault', 'capabilities' => ['secrets']]);
+    $allowed->syncEnvironmentAccess([$this->application->environment->uuid]);
+    $component->call('$refresh')->assertDontSee('Access to this source');
+    expect($component->get('availableTokens')->modelKeys())->toBe([$allowed->id]);
+});
+
+test('revoking an open source clears loaded keys and leaves removal available', function () {
+    Http::fake(['https://api.doppler.com/*' => Http::response(['PRIVATE_KEY_NAME' => 'example'])]);
+    $this->application->secretManagerLink()->create(['integration_token_id' => $this->token->id]);
+    $component = Livewire::test(SecretManagerLinks::class, ['resource' => $this->application])
+        ->call('loadKeys')->assertSee('PRIVATE_KEY_NAME');
+    $this->token->syncEnvironmentAccess([]);
+
+    $component->call('loadKeys')->assertNotDispatched('error')
+        ->assertSet('keys', [])->assertSet('integration_token_uuid', '')
+        ->assertSee('Access to this source')->assertSee('Remove')
+        ->assertDontSee('Doppler production')->assertDontSee('PRIVATE_KEY_NAME')
+        ->assertDontSee('Browse keys')->assertDontSee('Reload keys')
+        ->assertDontSee('Import all keys')->assertDontSee('Replace token')
+        ->call('importAll')->assertNotDispatched('error')
+        ->call('addReference', 'PRIVATE_KEY_NAME')->assertNotDispatched('error')
+        ->call('removeSource')->assertDontSee('Access to this source');
+    expect($this->application->secretManagerLinks()->exists())->toBeFalse();
+    Http::assertSentCount(1);
+});
+
+test('a revoked source can be replaced without copying its provider settings', function () {
+    $vault = fn (string $name) => IntegrationToken::factory()->create(['team_id' => $this->team->id, 'name' => $name, 'provider' => 'vault', 'capabilities' => ['secrets']]);
+    $old = $vault('Production Vault');
+    $new = $vault('Sandbox Vault');
+    $this->application->secretManagerLink()->create(['integration_token_id' => $old->id, 'settings' => ['mount' => 'secret', 'path' => 'private-path']]);
+    $old->syncEnvironmentAccess([]);
+
+    Livewire::test(SecretManagerLinks::class, ['resource' => $this->application])
+        ->assertSee('Replace token')->assertDontSee('Production Vault')->assertDontSee('private-path')
+        ->assertDontSee('KV v2 mount')->assertDontSee('Browse keys')
+        ->set('integration_token_uuid', $new->uuid)->assertDispatched('success')
+        ->assertDontSee('Access to this source')->assertSee('KV v2 mount')->assertSee('Browse keys');
+    expect($this->application->secretManagerLink()->first()->settings)->toBeNull();
+});
+
+test('a revoked token does not offer key autocomplete or expose named source details', function () {
+    $this->application->secretManagerLink()->create(['integration_token_id' => $this->token->id]);
+    $this->application->secretManagerLinks()->create(['name' => 'urls', 'integration_token_id' => $this->token->id]);
+    $env = $this->application->environment_variables()->create(['key' => 'MY_VAR', 'value' => 'plain']);
+    $this->token->syncEnvironmentAccess([]);
+
+    Livewire::test(Show::class, ['env' => $env, 'type' => 'application'])
+        ->call('loadValues')->assertSeeHtml('hasVaultSource: false');
+    Livewire::test(SecretManagerLinks::class, ['resource' => $this->application])
+        ->assertSee('Unavailable in this environment')->assertDontSee('Doppler production');
+});

@@ -47,12 +47,28 @@ class SecretManagerLinks extends Component
         $this->loadData();
     }
 
+    public function hydrate(): void
+    {
+        // Grants can change in another tab while key names are still displayed.
+        $this->availableTokens = $this->secretManager()->availableTokens($this->resource);
+        if ($this->sourceUnavailable()) {
+            $this->integration_token_uuid = '';
+            $this->settings = [];
+            $this->resetKeys();
+        }
+    }
+
+    private function sourceUnavailable(): bool
+    {
+        return $this->link && ! $this->availableTokens->contains('id', $this->link->integration_token_id);
+    }
+
     private function loadData(): void
     {
         $this->link = $this->resource->secretManagerLink()->with('integrationToken')->first();
         $this->availableTokens = $this->secretManager()->availableTokens($this->resource);
 
-        if ($this->link) {
+        if ($this->link && ! $this->sourceUnavailable()) {
             $this->integration_token_uuid = $this->link->integrationToken->uuid;
             $this->settings = $this->link->settings ?? [];
         }
@@ -101,7 +117,8 @@ class SecretManagerLinks extends Component
                 return;
             }
 
-            if ($this->link?->integrationToken?->provider !== $token->provider
+            if ($this->sourceUnavailable()
+                || $this->link?->integrationToken?->provider !== $token->provider
                 || $this->link?->integrationToken?->dopplerTokenType() !== $token->dopplerTokenType()) {
                 $this->settings = [];
             }
@@ -142,7 +159,7 @@ class SecretManagerLinks extends Component
         $this->authorize('update', $this->resource);
         $this->authorize('useTeamCredentials', $this->resource);
 
-        if (! $this->link) {
+        if (! $this->link || $this->sourceUnavailable()) {
             return;
         }
 
@@ -184,7 +201,7 @@ class SecretManagerLinks extends Component
         try {
             $this->authorize('update', $this->resource);
 
-            if (! $this->link) {
+            if (! $this->link || $this->sourceUnavailable()) {
                 return;
             }
 
@@ -200,7 +217,7 @@ class SecretManagerLinks extends Component
         try {
             $this->authorize('update', $this->resource);
 
-            if (! in_array($key, $this->keys, true)) {
+            if (! $this->link || $this->sourceUnavailable() || ! in_array($key, $this->keys, true)) {
                 return;
             }
 
@@ -225,7 +242,7 @@ class SecretManagerLinks extends Component
         try {
             $this->authorize('update', $this->resource);
 
-            if (! $this->link) {
+            if (! $this->link || $this->sourceUnavailable()) {
                 return;
             }
 
@@ -303,6 +320,7 @@ class SecretManagerLinks extends Component
     public function render(): View
     {
         return view('livewire.project.shared.secret-manager-links', [
+            'unavailable' => $this->sourceUnavailable(),
             'otherSources' => $this->otherSources(),
             'selectedToken' => $this->selectedToken(),
             'filteredKeys' => $this->filteredKeys,
