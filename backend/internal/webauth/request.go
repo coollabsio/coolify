@@ -1,0 +1,405 @@
+package webauth
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"app/internal/access"
+	"app/internal/inertia"
+	"app/internal/websession"
+)
+
+// Context is one request after the web middleware.
+type Context struct {
+	context.Context
+	App     *App
+	R       *http.Request
+	Route   *Route
+	Params  map[string]string
+	Input   websession.Input
+	Session *websession.Session
+	Cookies *websession.Jar
+	// User is nil for a guest. Team is nil until DecideWhatToDoWithUser found the current team.
+	User *User
+	Team *Team
+
+	scheme, host string // host has the port when it is not the default port
+	path         string // decoded, without slashes at both ends
+	clientIP     netip.Addr
+	clientKnown  bool
+	pulledFlash  *websession.Value
+	settings     *Settings
+	shownAs      string
+	inside       bool // HandleInertiaRequests runs, so an error page has the shared props
+}
+
+var validHost = regexp.MustCompile(`^(?:\[[a-zA-Z0-9:_\]-]+\]|(?:[a-zA-Z0-9_-]+\.?)+)$`)
+
+func forwarded(r *http.Request, name string) string {
+	value, _, _ := strings.Cut(r.Header.Get("X-Forwarded-"+name), ",")
+	return strings.TrimSpace(value)
+}
+
+// origin reads the scheme and the host as Symfony does when each proxy is trusted. TrustProxies trusts "*".
+func origin(r *http.Request) (scheme, host string, ok bool) {
+	scheme = "http"
+	switch strings.ToLower(forwarded(r, "Proto")) {
+	case "https", "on", "ssl", "1":
+		scheme = "https"
+	case "":
+		if r.TLS != nil {
+			scheme = "https"
+		}
+	}
+	host = forwarded(r, "Host")
+	if host == "" {
+		host = r.Host
+	}
+	port := portOf(forwarded(r, "Port"))
+	if port == "" {
+		port = portOf(host)
+	}
+	if at := strings.LastIndexByte(host, ':'); at >= 0 && !strings.HasSuffix(host, "]") {
+		host = host[:at]
+	}
+	host = strings.ToLower(strings.TrimSpace(host))
+	if !validHost.MatchString(host) {
+		return "", "", false
+	}
+	if port != "" && port != map[string]string{"http": "80", "https": "443"}[scheme] {
+		host += ":" + port
+	}
+	return scheme, host, true
+}
+
+func portOf(value string) string {
+	if at := strings.LastIndexByte(value, ':'); at >= 0 {
+		if strings.HasSuffix(value, "]") {
+			return ""
+		}
+		value = value[at+1:]
+	}
+	if n, err := strconv.ParseUint(value, 10, 16); err != nil || n == 0 {
+		return ""
+	}
+	return value
+}
+
+// Host is the host of the browser URL, with the port when it is not the default port.
+func (c *Context) Host() string { return c.host }
+
+func (c *Context) root() string { return c.scheme + "://" + c.host }
+
+// URL makes a path absolute as url() does.
+func (c *Context) URL(path string) string {
+	if strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
+		return path
+	}
+	path, query, found := strings.Cut(path, "?")
+	if path = strings.Trim(path, "/"); path != "" {
+		path = "/" + path
+	}
+	if found {
+		path += "?" + query
+	}
+	return c.root() + path
+}
+
+// Path is route($name, $params, absolute: false).
+func (c *Context) Path(name string, params ...string) string {
+	return c.App.Table.path(name, params...)
+}
+
+// RouteURL is route($name, $params).
+func (c *Context) RouteURL(name string, params ...string) string {
+	return c.URL(c.Path(name, params...))
+}
+
+// FullURL is $request->fullUrl(): the query has sorted and normalized names.
+func (c *Context) FullURL() string {
+	out := c.root() + strings.TrimRight(c.R.URL.EscapedPath(), "/")
+	if query := normalizeQuery(c.R.URL.RawQuery); query != "" {
+		// Laravel writes a slash between a host without a path and the query.
+		if strings.Trim(c.R.URL.EscapedPath(), "/") == "" {
+			out += "/"
+		}
+		out += "?" + query
+	}
+	return out
+}
+
+func normalizeQuery(raw string) string {
+	var out []string
+	var walk func(name string, value any)
+	walk = func(name string, value any) {
+		switch v := value.(type) {
+		case string:
+			out = append(out, rawEncode(name)+"="+rawEncode(v))
+		case []any:
+			for i := range v {
+				walk(name+"["+strconv.Itoa(i)+"]", v[i])
+			}
+		case map[string]any:
+			for _, key := range sorted(v) {
+				walk(name+"["+key+"]", v[key])
+			}
+		}
+	}
+	query := websession.ParseQuery(raw)
+	for _, key := range sorted(query) {
+		walk(key, query[key])
+	}
+	return strings.Join(out, "&")
+}
+
+func sorted(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+func rawEncode(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
+
+func (c *Context) inertia() bool { return c.R.Header.Get("X-Inertia") != "" }
+
+// Query is $request->query($name) for a single value.
+func (c *Context) Query(name string) string {
+	text, _ := websession.ParseQuery(c.R.URL.RawQuery)[name].(string)
+	return text
+}
+
+func (c *Context) wantsJSON() bool {
+	kind, _, _ := strings.Cut(c.R.Header.Get("Accept"), ",")
+	return strings.Contains(kind, "/json") || strings.Contains(kind, "+json")
+}
+
+func (c *Context) ajax() bool { return c.R.Header.Get("X-Requested-With") == "XMLHttpRequest" }
+
+func (c *Context) prefetch() bool {
+	return strings.EqualFold(c.R.Header.Get("X-moz"), "prefetch") || strings.EqualFold(c.R.Header.Get("Purpose"), "prefetch") ||
+		strings.EqualFold(c.R.Header.Get("Sec-Purpose"), "prefetch")
+}
+
+func (c *Context) expectsJSON() bool {
+	accept, _, _ := strings.Cut(c.R.Header.Get("Accept"), ",")
+	accept, _, _ = strings.Cut(strings.TrimSpace(accept), ";")
+	return c.wantsJSON() || c.ajax() && c.R.Header.Get("X-PJAX") == "" && (accept == "" || accept == "*/*" || accept == "*")
+}
+
+// PathIs is $request->is() with * as wildcard.
+func (c *Context) PathIs(patterns ...string) bool {
+	path := c.path
+	if path == "" {
+		path = "/"
+	}
+	return slices.ContainsFunc(patterns, func(pattern string) bool {
+		if !strings.Contains(pattern, "*") {
+			return pattern == path
+		}
+		return regexp.MustCompile("(?s)^" + strings.ReplaceAll(regexp.QuoteMeta(pattern), `\*`, ".*") + "$").MatchString(path)
+	})
+}
+
+// ClientIP is client_ip(): forwarded headers count only from the trusted proxies of the instance settings.
+func (c *Context) ClientIP() string {
+	if !c.clientKnown {
+		trusted := ""
+		if settings, err := c.Settings(); err == nil {
+			trusted = settings.TrustedProxies
+		} else {
+			logError("read trusted proxies", err)
+		}
+		c.clientIP, c.clientKnown = access.ClientIP(c.R, trusted, false), true
+	}
+	if !c.clientIP.IsValid() {
+		return ""
+	}
+	return c.clientIP.String()
+}
+
+// requestIP is $request->ip(), which trusts the nearest forwarded address. PHP stores it in the session row.
+func (c *Context) requestIP() string {
+	peer, _, err := net.SplitHostPort(c.R.RemoteAddr)
+	if err != nil {
+		peer = c.R.RemoteAddr
+	}
+	chain := strings.Split(strings.Join(c.R.Header.Values("X-Forwarded-For"), ","), ",")
+	for _, value := range slices.Backward(chain) {
+		value = strings.TrimSpace(value)
+		if host, _, err := net.SplitHostPort(value); err == nil {
+			value = host
+		}
+		if ip, err := netip.ParseAddr(strings.Trim(value, "[]")); err == nil && ip.Zone() == "" && ip.String() != peer {
+			return ip.String()
+		}
+	}
+	return peer
+}
+
+// Response is a reply before the outer middleware.
+type Response struct {
+	Status int
+	Header http.Header
+	Body   []byte
+	// intact skips the session, for a request that PHP must serve.
+	intact bool
+}
+
+func respond(status int, kind string, body []byte) *Response {
+	return &Response{Status: status, Header: http.Header{"Content-Type": {kind}, "Cache-Control": {"no-cache, private"}}, Body: body}
+}
+
+// Unported tells the caller to send the request to PHP. Nothing was changed.
+func Unported(reason string) *Response {
+	r := respond(http.StatusNotImplemented, "text/plain; charset=utf-8", []byte("PHP serves this request.\n"))
+	r.Header.Set("X-Coolify-Runtime", "unported")
+	r.Header.Set("X-Coolify-Reason", reason)
+	r.intact = true
+	return r
+}
+
+// JSON is response()->json().
+func (c *Context) JSON(status int, body any) (*Response, error) {
+	raw, err := marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	return respond(status, "application/json", raw), nil
+}
+
+// Empty is new JsonResponse(”, $status).
+func (c *Context) Empty(status int) *Response {
+	r := respond(status, "application/json", []byte(`""`))
+	if status == http.StatusNoContent {
+		r.Body = nil
+		r.Header.Del("Content-Type")
+	}
+	return r
+}
+
+// Redirect is redirect($location). Pass only URLs of this instance. Use Intended or Back for stored URLs.
+func (c *Context) Redirect(location string) *Response {
+	r := respond(http.StatusFound, "text/html; charset=utf-8", []byte("Redirecting\n"))
+	r.Header.Set("Location", c.URL(location))
+	return r
+}
+
+// sameHost accepts a stored URL only when it points to this instance. PHP does not check this.
+func (c *Context) sameHost(location string) bool {
+	u, err := url.Parse(location)
+	return err == nil && u.User == nil && (u.Scheme == "http" || u.Scheme == "https") && strings.EqualFold(u.Host, c.host) &&
+		!strings.ContainsAny(location, "\\\r\n\t")
+}
+
+// Guest is redirect()->guest(): it keeps the URL for Intended.
+func (c *Context) Guest(location string) *Response {
+	intended := c.previous()
+	if c.R.Method == http.MethodGet && !c.expectsJSON() {
+		intended = c.FullURL()
+	}
+	c.Session.Put("url.intended", intended)
+	return c.Redirect(location)
+}
+
+// Intended is redirect()->intended('/').
+func (c *Context) Intended() *Response {
+	location, _ := c.Session.Pull("url.intended").Str()
+	if !c.sameHost(location) {
+		location = "/"
+	}
+	return c.Redirect(location)
+}
+
+func (c *Context) previous() string {
+	for _, location := range []string{c.R.Header.Get("Referer"), c.Session.String("_previous.url")} {
+		if c.sameHost(location) {
+			return location
+		}
+	}
+	return c.URL("/")
+}
+
+// Back is back(). Flash the errors before.
+func (c *Context) Back() *Response { return c.Redirect(c.previous()) }
+
+// Abort is abort($status, $message).
+type Abort struct {
+	Status  int
+	Message string
+	Header  http.Header
+	// forbidden is an AuthorizationException, which has its own JSON body.
+	forbidden bool
+}
+
+func (e *Abort) Error() string { return fmt.Sprintf("%d %s", e.Status, e.Message) }
+
+// NotFound is a 404. Use it for a record of another team, so that the answer does not tell that it exists.
+var NotFound = &Abort{Status: http.StatusNotFound}
+
+// Missing is the 404 of firstOrFail() for a model, for example "Project".
+func Missing(model string) *Abort {
+	return &Abort{Status: http.StatusNotFound, Message: `No query results for model [App\Models\` + model + "]."}
+}
+
+// Forbidden is a denied policy.
+var Forbidden = &Abort{Status: http.StatusForbidden, Message: "This action is unauthorized.", forbidden: true}
+
+// Invalid is a ValidationException.
+type Invalid struct {
+	Errors []websession.FieldError
+	Status int
+}
+
+func (e *Invalid) Error() string { return "invalid input" }
+
+// Fail makes an *Invalid with one message.
+func Fail(field, message string) *Invalid {
+	return &Invalid{Errors: []websession.FieldError{{Field: field, Message: message}}}
+}
+
+func (c *Context) invalid(e *Invalid) *Response {
+	if c.expectsJSON() {
+		messages := inertia.Props{}
+		for _, item := range e.Errors {
+			messages = messages.With(item.Field, append(stringsOf(messages.Get(item.Field)), item.Message))
+		}
+		message := e.Errors[0].Message
+		if more := len(e.Errors) - 1; more > 0 {
+			message += fmt.Sprintf(" (and %d more error%s)", more, map[bool]string{true: "s"}[more > 1])
+		}
+		status := e.Status
+		if status == 0 {
+			status = http.StatusUnprocessableEntity
+		}
+		r, _ := c.JSON(status, inertia.P("message", message, "errors", messages))
+		return r
+	}
+	input := map[string]any{}
+	for key, value := range c.Input {
+		if !slices.Contains([]string{"current_password", "password", "password_confirmation"}, key) {
+			input[key] = value
+		}
+	}
+	c.Session.FlashInput(input)
+	c.Session.FlashErrors(c.Input.String("_error_bag"), e.Errors...)
+	return c.Back()
+}
+
+func stringsOf(value any) []string {
+	list, _ := value.([]string)
+	return list
+}
+
+func logError(what string, err error) { log.Printf("web: %s: %v", what, err) }

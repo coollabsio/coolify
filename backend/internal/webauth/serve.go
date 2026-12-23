@@ -1,0 +1,356 @@
+package webauth
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"maps"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+
+	"app/internal/inertia"
+	"app/internal/websession"
+)
+
+func marshal(value any) ([]byte, error) {
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
+	if err := encoder.Encode(value); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(out.Bytes(), "\n"), nil
+}
+
+// ServeHTTP runs a request through the web middleware of app/Http/Kernel.php in the order that PHP sorts it.
+func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	response, c := a.serve(r)
+	if response.Status == http.StatusOK && r.Method == http.MethodHead {
+		defer func() { response.Body = nil }()
+	}
+	header := w.Header()
+	maps.Copy(header, response.Header)
+	if c != nil && c.Session != nil && !response.intact {
+		c.Cookies.Write(w, c.Session, response.Status != statusPageExpired)
+	}
+	w.WriteHeader(response.Status)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(response.Body)
+	}
+}
+
+func (a *App) serve(r *http.Request) (*Response, *Context) {
+	c := &Context{Context: r.Context(), App: a, R: r}
+	var ok bool
+	if c.scheme, c.host, ok = origin(r); !ok {
+		return respond(http.StatusBadRequest, "text/plain; charset=utf-8", []byte("Bad Request\n")), nil
+	}
+	c.path = strings.Trim(r.URL.Path, "/")
+	c.Cookies = a.Session.Jar(r, c.scheme == "https", a.Crypt, a.Now())
+	if down, err := a.Redis.Exists(c, a.CachePrefix+"illuminate:foundation:down").Result(); err != nil || down != 0 {
+		// PHP decides about the bypass cookie, the redirect and the template of the maintenance mode.
+		if err != nil {
+			logError("read maintenance mode", err)
+		}
+		return Unported("maintenance mode"), nil
+	}
+	input, err := websession.ReadInput(r)
+	switch {
+	case errors.Is(err, websession.ErrTooLarge):
+		return respond(http.StatusRequestEntityTooLarge, "text/plain; charset=utf-8", nil), nil
+	case err != nil:
+		return Unported("the request body"), nil
+	}
+	c.Input = input
+	method := r.Method
+	if method == http.MethodPost {
+		override := strings.ToUpper(input.String("_method"))
+		if override == "" {
+			override = strings.ToUpper(r.Header.Get("X-HTTP-Method-Override"))
+		}
+		// A POST cannot become a GET, which would skip the CSRF check.
+		if slices.Contains([]string{http.MethodPut, http.MethodPatch, http.MethodDelete}, override) {
+			method = override
+			c.R = r.Clone(r.Context())
+			c.R.Method = method
+		}
+	}
+	var known bool
+	if c.Route, c.Params, known = a.Table.Find(method, r.URL.Path); c.Route == nil {
+		if known || c.uiStack("") != "svelte" {
+			return Unported("no route"), nil
+		}
+		response, err := c.errorPage(&Abort{Status: http.StatusNotFound}, false)
+		if err != nil {
+			logError("render error page", err)
+			return Unported("error page"), nil
+		}
+		return response, nil
+	}
+	handler := a.handlers[c.Route.Name]
+	if handler == nil {
+		return Unported("route"), nil
+	}
+	// The classic (Livewire) version of a page is a PHP page.
+	if (c.Route.Page || c.Route.Svelte) && method != http.MethodPost && c.uiStack(c.Route.Default) != "svelte" {
+		return Unported("classic UI"), nil
+	}
+	if c.Session, err = a.Sessions.Load(c, c.Cookies.SessionID()); err != nil {
+		logError("open session", err)
+		return Unported("session"), nil
+	}
+	if err := a.Sessions.Collect(c); err != nil {
+		logError("delete expired sessions", err)
+	}
+	teamAtStart, hadTeam := c.Session.TeamID()
+
+	response, err := c.stateful(handler)
+	if err != nil {
+		if response, err = c.fail(err); err != nil {
+			logError("answer "+c.Route.URI, err)
+			response = respond(http.StatusInternalServerError, "text/plain; charset=utf-8", []byte("Server Error\n"))
+		}
+	}
+	if response.intact {
+		return response, c
+	}
+	if err := a.Sessions.KeepConcurrentTeam(c, c.Session, teamAtStart, hadTeam); err != nil {
+		logError("read team of the session", err)
+		return Unported("session"), nil
+	}
+	if method == http.MethodGet && !c.ajax() && !c.prefetch() {
+		c.Session.Put("_previous.url", c.FullURL())
+		c.Session.Put("_previous.route", nullable(c.Route.Name))
+	}
+	visitor := websession.Visitor{IP: c.requestIP(), UserAgent: r.UserAgent()}
+	if c.User != nil {
+		visitor.User = &c.User.ID
+	}
+	if err := a.Sessions.Save(c, c.Session, visitor); err != nil {
+		logError("save session", err)
+		c.Session = nil
+		return respond(http.StatusInternalServerError, "text/plain; charset=utf-8", []byte("Server Error\n")), nil
+	}
+	if location := response.Header.Get("Location"); location != "" && c.Query("ui") == "svelte" && !c.inertia() {
+		response.Header.Set("Location", c.keepSvelte(location))
+	}
+	return response, c
+}
+
+// statusPageExpired is the status of Laravel for a wrong CSRF token.
+const statusPageExpired = 419
+
+func nullable(text string) any {
+	if text == "" {
+		return nil
+	}
+	return text
+}
+
+// stateful runs the middleware after StartSession.
+func (c *Context) stateful(handler Handler) (*Response, error) {
+	if !c.Session.Verified(c.R, c.Input, c.App.Crypt) {
+		// Do not open a remember-me login for a request without a CSRF token.
+		if id, ok := c.Session.Int(loginKey); ok {
+			var err error
+			if c.User, err = loadUser(c, c.App.DB, "id=$1", id); err != nil {
+				return nil, err
+			}
+		}
+		if c.User != nil && (c.Route.Name == "login.store" || c.Route.Name == "two-factor.login.store") {
+			return c.Intended(), nil
+		}
+		return nil, &Abort{Status: statusPageExpired, Message: "CSRF token mismatch."}
+	}
+	if err := c.authenticate(); err != nil {
+		return nil, err
+	}
+	if c.User == nil && (c.Route.has("Authenticate") || c.Route.has("Authenticate:web")) {
+		if c.expectsJSON() {
+			return c.JSON(http.StatusUnauthorized, map[string]string{"message": "Unauthenticated."})
+		}
+		return c.Guest(c.Path("login")), nil
+	}
+	limits := http.Header{}
+	for _, name := range []string{"login", "two-factor"} {
+		if !c.Route.has("ThrottleRequests:" + name) {
+			continue
+		}
+		refused, header, err := c.throttle(name)
+		if err != nil || refused != nil {
+			return refused, err
+		}
+		limits = header
+	}
+	response, err := c.page(handler)
+	if err != nil {
+		if response, err = c.fail(err); err != nil {
+			return nil, err
+		}
+	}
+	maps.Copy(response.Header, limits)
+	return response, nil
+}
+
+// page runs the middleware that needs the user and the team, then the handler inside HandleInertiaRequests.
+func (c *Context) page(handler Handler) (*Response, error) {
+	if response := c.checkForcePasswordReset(); response != nil {
+		return response, nil
+	}
+	for _, step := range []func() (*Response, error){c.switchToResourceTeam, c.decideWhatToDo, c.requireTeamTwoFactor} {
+		if response, err := step(); response != nil || err != nil {
+			return response, err
+		}
+	}
+	c.inside = true
+	response, err := c.inner(handler)
+	failed := err != nil
+	if failed {
+		if response, err = c.fail(err); err != nil {
+			return nil, err
+		}
+	}
+	if response.intact {
+		return response, nil
+	}
+	// PreventHtmlTransform. PHP does not reach it with an error page.
+	if (!failed || response.Header.Get("Location") != "") && strings.HasPrefix(response.Header.Get("Content-Type"), "text/html") && !strings.Contains(response.Header.Get("Cache-Control"), "no-transform") {
+		response.Header.Set("Cache-Control", strings.Trim(response.Header.Get("Cache-Control")+", no-transform", ", "))
+	}
+	return c.afterInertia(response), nil
+}
+
+func (c *Context) inner(handler Handler) (*Response, error) {
+	if c.Route.has("EnsureTeamWideAccess") {
+		if err := c.ensureTeamWide(); err != nil {
+			return nil, err
+		}
+	}
+	if c.Route.has("ForgetStaleTwoFactorChallenge") {
+		if err := c.forgetStaleChallenge(); err != nil {
+			return nil, err
+		}
+	}
+	if c.Route.has("RedirectIfAuthenticated:web") && c.User != nil {
+		return c.Redirect("/"), nil
+	}
+	if c.Route.has("RequirePassword") {
+		required, err := c.RequiresPassword()
+		if err != nil {
+			return nil, err
+		}
+		if required && !c.RecentlyConfirmed() {
+			if c.expectsJSON() {
+				return c.JSON(http.StatusLocked, map[string]string{"message": "Password confirmation required."})
+			}
+			return c.Guest(c.Path("password.confirm")), nil
+		}
+	}
+	return handler(c)
+}
+
+// fail turns an error into the response of the PHP exception handler.
+func (c *Context) fail(err error) (*Response, error) {
+	var invalid *Invalid
+	if errors.As(err, &invalid) {
+		return c.invalid(invalid), nil
+	}
+	var abort *Abort
+	if !errors.As(err, &abort) {
+		logError(c.R.Method+" "+c.Route.URI, err)
+		abort = &Abort{Status: http.StatusInternalServerError, Message: "Server Error"}
+	}
+	var response *Response
+	switch {
+	case c.expectsJSON() && abort.forbidden:
+		message := abort.Message
+		if message == "" || message == Forbidden.Message {
+			message = "You are not authorized to perform this action."
+		}
+		response, err = c.JSON(abort.Status, inertia.P("message", message, "error", "Unauthorized"))
+	case c.expectsJSON():
+		if response, err = c.JSON(abort.Status, map[string]string{"message": abort.Message}); err == nil {
+			maps.Copy(response.Header, abort.Header)
+		}
+	case c.uiStack("") == "svelte" && slices.Contains(errorPages, abort.Status):
+		response, err = c.errorPage(abort, c.inside)
+	default:
+		// PHP renders a classic error page here. The status is the same.
+		response = respond(abort.Status, "text/plain; charset=utf-8", []byte(http.StatusText(abort.Status)+"\n"))
+		maps.Copy(response.Header, abort.Header)
+	}
+	return response, err
+}
+
+var errorPages = []int{400, 401, 402, 403, 404, 419, 429, 500, 503}
+
+// chosenUI is the version that this request asks for: ?ui=, then an Inertia visit.
+func (c *Context) chosenUI() string {
+	if ui := c.Query("ui"); ui == "svelte" || ui == "livewire" {
+		return ui
+	}
+	if c.inertia() {
+		return "svelte"
+	}
+	return ""
+}
+
+// PreferredUI is the version that the user or the instance chose, or "".
+func (c *Context) PreferredUI() string {
+	for _, ui := range []string{c.Cookies.Get("coolify_ui_stack"), c.App.UIStack} {
+		if ui == "svelte" || ui == "livewire" {
+			return ui
+		}
+	}
+	return ""
+}
+
+func (c *Context) uiStack(fallback string) string {
+	for _, ui := range []string{c.chosenUI(), c.PreferredUI(), fallback} {
+		if ui != "" {
+			return ui
+		}
+	}
+	return "livewire"
+}
+
+// SvelteURIs lists the pages that open in the Svelte version for this request.
+func (c *Context) SvelteURIs() []string {
+	uris := []string{}
+	for _, route := range c.App.Table.Routes {
+		if route.Page && route.Svelte && c.uiStack(route.Default) == "svelte" {
+			uris = append(uris, "/"+strings.TrimPrefix(route.URI, "/"))
+		}
+	}
+	return uris
+}
+
+// keepSvelte keeps ?ui=svelte on a redirect to a page of this instance with a Svelte version.
+func (c *Context) keepSvelte(location string) string {
+	target, err := url.Parse(location)
+	if err != nil || !strings.EqualFold(target.Hostname(), hostname(c.host)) || target.Query().Has("ui") || c.PreferredUI() == "svelte" {
+		return location
+	}
+	route, _, _ := c.App.Table.Find(http.MethodGet, target.Path)
+	if route == nil || !route.Svelte {
+		return location
+	}
+	location, fragment, found := strings.Cut(location, "#")
+	separator := "?"
+	if strings.Contains(location, "?") {
+		separator = "&"
+	}
+	location += separator + "ui=svelte"
+	if found {
+		location += "#" + fragment
+	}
+	return location
+}
+
+func hostname(host string) string {
+	if at := strings.LastIndexByte(host, ':'); at >= 0 && !strings.HasSuffix(host, "]") {
+		return host[:at]
+	}
+	return host
+}

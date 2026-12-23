@@ -1,0 +1,468 @@
+<?php
+
+use App\Models\Team;
+use GuzzleHttp\Client;
+use GuzzleHttp\Promise\Utils;
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Cookie\CookieValuePrefix;
+use Illuminate\Encryption\Encrypter;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\MessageBag;
+use Illuminate\Support\Str;
+use Illuminate\Support\ViewErrorBag;
+use Psr\Http\Message\ResponseInterface;
+use Symfony\Component\Process\Process;
+
+/**
+ * A PHP server and a Go server of one instance. Each test starts from the same rows.
+ */
+final class LaravelGoWebLab
+{
+    public const string HOST = 'coolify.test';
+
+    public const string ORIGIN = 'http://'.self::HOST;
+
+    private const string BUILD = '{"resources/css/app.css":{"file":"assets/app-B5n6M7k8.css","src":"resources/css/app.css","isEntry":true},"_vendor-A1b2C3d4.js":{"file":"assets/vendor-A1b2C3d4.js","name":"vendor","css":["assets/vendor-Q9w8E7r6.css"]},"_shared-Z9y8X7w6.js":{"file":"assets/shared-Z9y8X7w6.js","name":"shared","imports":["_vendor-A1b2C3d4.js"]},"resources/js/inertia/app.ts":{"file":"assets/app-H1j2K3l4.js","name":"app","src":"resources/js/inertia/app.ts","isEntry":true,"imports":["_vendor-A1b2C3d4.js","_shared-Z9y8X7w6.js"],"css":["assets/app-P0o9I8u7.css"]}}';
+
+    private static ?self $lab = null;
+
+    /** @var array<string, int> */
+    private array $ports = [];
+
+    /** @var list<Process> */
+    private array $servers = [];
+
+    /** @var array<string, mixed> */
+    public array $ids;
+
+    private Redis $redis;
+
+    public static function get(): self
+    {
+        return self::$lab ??= new self;
+    }
+
+    private function __construct()
+    {
+        $directory = getenv('LARAVEL_GO_WEB_DIR');
+        foreach (['public/build', 'storage/app', 'storage/logs', 'storage/framework/cache', 'storage/framework/sessions', 'storage/framework/views'] as $path) {
+            @mkdir("$directory/$path", 0700, true);
+        }
+        file_put_contents("$directory/public/build/manifest.json", self::BUILD);
+
+        Artisan::call('migrate:fresh', ['--force' => true]);
+        Queue::fake();
+        $this->ids = laravelGoWebFixtures();
+        DB::statement('DROP SCHEMA IF EXISTS snapshot CASCADE');
+        DB::statement('CREATE SCHEMA snapshot');
+        foreach ($this->tables() as $table) {
+            DB::statement("CREATE TABLE snapshot.\"$table\" AS TABLE public.\"$table\"");
+        }
+        $this->redis = new Redis;
+        $this->redis->connect('127.0.0.1', (int) getenv('REDIS_PORT'));
+        $this->start($directory);
+    }
+
+    private function start(string $directory): void
+    {
+        $db = DB::connection()->getConfig();
+        $common = [
+            'APP_ENV' => 'production', 'APP_DEBUG' => 'false', 'APP_NAME' => 'Coolify', 'APP_KEY' => config('app.key'), 'APP_URL' => self::ORIGIN,
+            'SELF_HOSTED' => 'true', 'COOLIFY_VERSION' => '4.7.13', 'BCRYPT_ROUNDS' => '4', 'PUSHER_APP_KEY' => 'realtime-key', 'PUSHER_HOST' => '', 'PUSHER_PORT' => '',
+            'CACHE_PREFIX' => 'pilot_cache_', 'REDIS_PREFIX' => 'pilot_database_', 'SESSION_DRIVER' => 'database', 'UI_STACK' => '', 'DATABASE_URL' => false,
+        ];
+        foreach (['php', 'go'] as $runtime) {
+            $socket = stream_socket_server('tcp://127.0.0.1:0');
+            $this->ports[$runtime] = (int) Str::afterLast(stream_socket_get_name($socket, false), ':');
+            fclose($socket);
+        }
+        $php = new Process([PHP_BINARY, '-q', '-S', "127.0.0.1:{$this->ports['php']}", '-t', "$directory/public", base_path('tests/Support/LaravelGoWeb/server.php')], base_path(), [
+            ...$common, 'LARAVEL_GO_WEB_DIR' => $directory, 'LOG_CHANNEL' => 'single', 'DB_CONNECTION' => 'pgsql', 'DB_DATABASE' => $db['database'],
+            'CACHE_STORE' => 'redis', 'CACHE_DRIVER' => 'redis', 'QUEUE_CONNECTION' => 'sync', 'BROADCAST_DRIVER' => 'null', 'MAIL_MAILER' => 'array',
+        ]);
+        $go = new Process([getenv('LARAVEL_GO_WEB_BINARY')], base_path(), [
+            ...$common, 'COOLIFY_GO_WEB_LISTEN' => "127.0.0.1:{$this->ports['go']}", 'COOLIFY_ROOT' => base_path(),
+            'COOLIFY_STORAGE' => "$directory/storage", 'COOLIFY_PUBLIC' => "$directory/public",
+            'COOLIFY_CACHE_URL' => 'redis://127.0.0.1:'.getenv('REDIS_PORT').'/1',
+            'DATABASE_URL' => sprintf('postgres://%s:%s@%s:%s/%s?sslmode=disable', $db['username'], $db['password'], $db['host'], $db['port'], $db['database']),
+        ]);
+        foreach (['php' => $php, 'go' => $go] as $runtime => $process) {
+            $process->setTimeout(null)->start();
+            $this->servers[] = $process;
+            $deadline = microtime(true) + 20;
+            while (! ($connection = @fsockopen('127.0.0.1', $this->ports[$runtime]))) {
+                if (! $process->isRunning() || microtime(true) > $deadline) {
+                    throw new RuntimeException("The $runtime server did not start: ".$process->getErrorOutput());
+                }
+                usleep(20_000);
+            }
+            fclose($connection);
+        }
+        register_shutdown_function(fn () => array_map(fn (Process $process) => $process->stop(2), $this->servers));
+    }
+
+    public function errors(): string
+    {
+        return implode("\n", array_map(fn (Process $process): string => Str::limit($process->getIncrementalErrorOutput(), 3000), $this->servers));
+    }
+
+    public function port(string $runtime): int
+    {
+        return $this->ports[$runtime];
+    }
+
+    /** @return list<string> */
+    private function tables(): array
+    {
+        return DB::table('pg_tables')->where('schemaname', 'public')->where('tablename', '!=', 'migrations')->orderBy('tablename')->pluck('tablename')->all();
+    }
+
+    /** Puts every row back and clears Redis. The first environment of a project is the first one in the table, so it keeps its order. */
+    public function reset(): void
+    {
+        static $tables;
+        $tables ??= $this->tables();
+        $sql = "SET session_replication_role = replica;\n";
+        foreach ($tables as $table) {
+            $sql .= "DELETE FROM public.\"$table\"; INSERT INTO public.\"$table\" SELECT * FROM snapshot.\"$table\";\n";
+        }
+        DB::unprepared("BEGIN;\n$sql CLUSTER public.environments USING environments_pkey;\nSET session_replication_role = DEFAULT;\nCOMMIT;");
+        $this->redis->flushAll();
+    }
+
+    public function encrypter(): Encrypter
+    {
+        return new Encrypter(base64_decode(Str::after(config('app.key'), 'base64:')), 'AES-256-CBC');
+    }
+
+    /** @return array<string, mixed>|null the raw session as PHP reads it */
+    public function rawSession(string $id): ?array
+    {
+        $payload = DB::table('sessions')->where('id', $id)->value('payload');
+
+        return $payload === null ? null : unserialize($this->encrypter()->decrypt(base64_decode($payload)));
+    }
+
+    public function writeSession(string $id, array $data): void
+    {
+        DB::table('sessions')->where('id', $id)->update(['payload' => base64_encode($this->encrypter()->encrypt(serialize($data)))]);
+    }
+
+    /** @return array<string, mixed>|null the session without random and time values */
+    public function session(string $id): ?array
+    {
+        $session = $this->rawSession($id);
+        if ($session === null) {
+            return null;
+        }
+        $row = DB::table('sessions')->where('id', $id)->first();
+        $team = $session['currentTeam'] ?? null;
+        $known = [
+            '_token' => fn ($value) => strlen($value),
+            'currentTeam' => fn () => $team instanceof Team ? $team->id : $team['id'],
+            'errors' => fn (ViewErrorBag $value) => array_map(fn (MessageBag $bag): array => $bag->getMessages(), $value->getBags()),
+            'auth' => fn ($value) => abs($value['password_confirmed_at'] - time()) < 60,
+        ];
+        foreach ($known as $key => $normalize) {
+            if (isset($session[$key])) {
+                $session[$key] = $normalize($session[$key]);
+            }
+        }
+        if (isset($session['login']['password_hash'])) {
+            $session['login']['password_hash'] = strlen($session['login']['password_hash']);
+        }
+        $data = Arr::sortRecursive($session);
+
+        return ['user_id' => $row->user_id, 'ip' => $row->ip_address, 'agent' => $row->user_agent, 'fresh' => abs($row->last_activity - time()) < 60, 'data' => $data];
+    }
+
+    /** @return array<string, mixed> the rows that requests change, without random and time values */
+    public function state(): array
+    {
+        $users = DB::table('users')->orderBy('id')->get(['id', 'current_team_id', 'password', 'remember_token', 'two_factor_recovery_codes', 'updated_at'])
+            ->map(fn (object $user): array => [
+                $user->id, $user->current_team_id, $user->password, $user->remember_token === null ? null : strlen($user->remember_token),
+                $user->two_factor_recovery_codes === null ? null : array_map(
+                    fn (string $code): string => str_starts_with($code, 'recovery-') ? $code : preg_replace('/[a-zA-Z0-9]/', 'x', $code),
+                    json_decode($this->encrypter()->decrypt($user->two_factor_recovery_codes)),
+                ),
+                DB::table('snapshot.users')->where('id', $user->id)->value('updated_at') === $user->updated_at,
+            ])->all();
+
+        return [
+            'users' => $users,
+            'sessions' => DB::table('sessions')->orderBy('user_id')->pluck('user_id')->all(),
+            'audit' => DB::table('audit_events')->whereNotIn('id', DB::table('snapshot.audit_events')->select('id'))->orderBy('id')->get()
+                ->map(fn (object $event): array => Arr::except((array) $event, ['id', 'created_at']))->all(),
+        ];
+    }
+
+    public function redis(): Redis
+    {
+        $this->redis->select(1);
+
+        return $this->redis;
+    }
+}
+
+/** One browser. It keeps its cookies when it changes from one runtime to the other. */
+final class LaravelGoWebBrowser
+{
+    /** @var array<string, string> */
+    public array $cookies = [];
+
+    /** @var list<array<string, mixed>> */
+    public array $log = [];
+
+    public function __construct(public readonly LaravelGoWebLab $lab, public string $runtime) {}
+
+    public function on(string $runtime): self
+    {
+        $this->runtime = $runtime;
+
+        return $this;
+    }
+
+    public function get(string $path, array $headers = []): LaravelGoWebReply
+    {
+        return $this->send('GET', $path, null, $headers);
+    }
+
+    /** An Inertia visit. */
+    public function visit(string $path, array $headers = []): LaravelGoWebReply
+    {
+        return $this->get($path, ['X-Inertia' => 'true', 'X-Requested-With' => 'XMLHttpRequest', 'X-Inertia-Version' => hash_file('xxh128', getenv('LARAVEL_GO_WEB_DIR').'/public/build/manifest.json'), ...$headers]);
+    }
+
+    public function post(string $path, array $form = [], array $headers = []): LaravelGoWebReply
+    {
+        return $this->send('POST', $path, $form, ['X-XSRF-TOKEN' => rawurldecode($this->cookies['XSRF-TOKEN-HTTP'] ?? ''), ...$headers]);
+    }
+
+    /** @param array<string, string|null> $headers null leaves out a header */
+    public function send(string $method, string $path, ?array $form, array $headers = []): LaravelGoWebReply
+    {
+        $cookies = implode('; ', array_map(fn (string $name, string $value): string => "$name=$value", array_keys($this->cookies), $this->cookies));
+        $options = [
+            'http_errors' => false, 'allow_redirects' => false, 'timeout' => 20,
+            'headers' => array_filter(['Host' => LaravelGoWebLab::HOST, 'User-Agent' => 'Lab/1.0', 'Accept' => 'text/html', 'Cookie' => $cookies, ...$headers], fn (?string $value): bool => $value !== null && $value !== ''),
+        ];
+        if ($form !== null) {
+            $options[($headers['Content-Type'] ?? '') === 'application/json' ? 'json' : 'form_params'] = $form;
+        }
+        $response = (new Client)->request($method, 'http://127.0.0.1:'.$this->lab->port($this->runtime).$path, $options);
+        $reply = new LaravelGoWebReply($this, $response);
+        foreach ($reply->setCookies as $name => $cookie) {
+            if ($cookie['gone']) {
+                unset($this->cookies[$name]);
+            } else {
+                $this->cookies[$name] = $cookie['value'];
+            }
+        }
+
+        return $reply;
+    }
+
+    /**
+     * Sends the same form from several browsers at the same time.
+     *
+     * @param  list<self>  $browsers
+     */
+    public static function together(array $browsers, string $path, array $form): void
+    {
+        $client = new Client;
+        $promises = array_map(fn (self $browser) => $client->postAsync('http://127.0.0.1:'.$browser->lab->port($browser->runtime).$path, [
+            'http_errors' => false, 'allow_redirects' => false, 'form_params' => $form, 'headers' => [
+                'Host' => LaravelGoWebLab::HOST, 'X-XSRF-TOKEN' => rawurldecode($browser->cookies['XSRF-TOKEN-HTTP']),
+                'Cookie' => implode('; ', array_map(fn (string $name, string $value): string => "$name=$value", array_keys($browser->cookies), $browser->cookies)),
+            ],
+        ]), $browsers);
+        Utils::unwrap($promises);
+    }
+
+    /** Runs $change while the project list of this browser waits for the environments table. */
+    public function during(Closure $change): void
+    {
+        $db = DB::connection()->getConfig();
+        $lock = new PDO("pgsql:host={$db['host']};port={$db['port']};dbname={$db['database']}", $db['username'], $db['password']);
+        $lock->exec('BEGIN; LOCK TABLE environments IN ACCESS EXCLUSIVE MODE');
+        $curl = curl_init('http://127.0.0.1:'.$this->lab->port($this->runtime).'/projects?ui=svelte');
+        curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_HTTPHEADER => [
+            'Host: '.LaravelGoWebLab::HOST, 'Cookie: coolify_session_http='.$this->cookies['coolify_session_http'],
+        ]]);
+        $multi = curl_multi_init();
+        curl_multi_add_handle($multi, $curl);
+        $changed = false;
+        do {
+            curl_multi_exec($multi, $running);
+            curl_multi_select($multi, 0.02);
+            if (! $changed && $lock->query("SELECT count(*) FROM pg_locks WHERE relation = 'environments'::regclass AND NOT granted")->fetchColumn() > 0) {
+                $change();
+                $lock->exec('COMMIT');
+                $changed = true;
+            }
+        } while ($running > 0);
+        expect($changed)->toBeTrue()->and(curl_getinfo($curl, CURLINFO_RESPONSE_CODE))->toBe(200);
+    }
+
+    public function login(string $user = 'owner', array $form = []): LaravelGoWebReply
+    {
+        // The login page itself stays in PHP. Both runs start with its session and token.
+        $runtime = $this->runtime;
+        $this->on('php')->get('/login?ui=svelte');
+
+        return $this->on($runtime)->post('/login?ui=svelte', ['email' => "$user@coolify.test", 'password' => LARAVEL_GO_WEB_PASSWORD, ...$form]);
+    }
+
+    /** The plain value of an encrypted cookie. */
+    public function cookie(string $name): ?string
+    {
+        if (! isset($this->cookies[$name])) {
+            return null;
+        }
+        try {
+            $value = $this->lab->encrypter()->decrypt(rawurldecode($this->cookies[$name]), false);
+        } catch (DecryptException) {
+            return null;
+        }
+
+        return CookieValuePrefix::validate($name, $value, [$this->lab->encrypter()->getKey()]);
+    }
+
+    public function setCookie(string $name, string $value): void
+    {
+        $this->cookies[$name] = rawurlencode($this->lab->encrypter()->encrypt(CookieValuePrefix::create($name, $this->lab->encrypter()->getKey()).$value, false));
+    }
+
+    public function sessionId(): ?string
+    {
+        return $this->cookie('coolify_session_http');
+    }
+
+    /** @return array<string, mixed>|null */
+    public function session(): ?array
+    {
+        return $this->sessionId() === null ? null : $this->lab->session($this->sessionId());
+    }
+
+    /** The other runtime. */
+    public function switched(): self
+    {
+        return $this->on($this->runtime === 'php' ? 'go' : 'php');
+    }
+
+    public function forgetSession(): void
+    {
+        unset($this->cookies['coolify_session_http']);
+    }
+}
+
+/** One response in a form that is equal for both runtimes. */
+final class LaravelGoWebReply
+{
+    public readonly int $status;
+
+    public readonly string $body;
+
+    /** @var array<string, array{value: string, gone: bool, attributes: string}> */
+    public array $setCookies = [];
+
+    public function __construct(LaravelGoWebBrowser $browser, private readonly ResponseInterface $response)
+    {
+        $this->status = $response->getStatusCode();
+        $this->body = (string) $response->getBody();
+        foreach ($response->getHeader('Set-Cookie') as $line) {
+            [$pair, $attributes] = explode(';', $line, 2) + [1 => ''];
+            // PHP counts Max-Age from its own clock, so it can miss a second.
+            $attributes = preg_replace_callback('/max-age=(\d+)/i', fn (array $match): string => 'max-age='.round((int) $match[1], -1), $attributes);
+            [$name, $value] = explode('=', $pair, 2);
+            $age = (int) (preg_match('/max-age=(-?\d+)/i', $attributes, $match) ? $match[1] : -1);
+            $this->setCookies[$name] = ['value' => $value, 'gone' => $age === 0, 'attributes' => $this->sorted(preg_replace('/expires=[^;]*;?/i', '', strtolower($attributes)), ';')];
+        }
+        $browser->log[] = $this->facts();
+    }
+
+    private function sorted(string $list, string $separator): string
+    {
+        return collect(explode($separator, $list))->map(fn (string $part): string => trim($part))->filter()->sort()->implode($separator.' ');
+    }
+
+    public function header(string $name): ?string
+    {
+        return $this->response->hasHeader($name) ? $this->response->getHeaderLine($name) : null;
+    }
+
+    public function location(): ?string
+    {
+        return $this->header('Location');
+    }
+
+    /** The Inertia page object of a JSON or HTML response. Objects stay objects, so {} and [] differ. */
+    public function page(): ?object
+    {
+        if ($this->header('X-Inertia')) {
+            return json_decode($this->body);
+        }
+
+        return preg_match('~<script data-page="app" type="application/json">(.*?)</script>~s', $this->body, $match) ? json_decode($match[1]) : null;
+    }
+
+    /** @return array<string, mixed> */
+    public function facts(): array
+    {
+        $headers = [];
+        foreach (['Location', 'Content-Type', 'Cache-Control', 'Vary', 'X-Inertia', 'X-Inertia-Location', 'X-Inertia-Version', 'X-Inertia-Redirect', 'X-RateLimit-Limit', 'X-RateLimit-Remaining', 'X-Retry-After', 'X-Coolify-Runtime'] as $name) {
+            $headers[$name] = $this->header($name);
+        }
+        if (isset($headers['Cache-Control'])) {
+            $headers['Cache-Control'] = $this->sorted($headers['Cache-Control'], ',');
+        }
+        $headers['Retry-After'] = $this->header('Retry-After') === null ? null : (int) $this->header('Retry-After') >= 50;
+        $body = null;
+        if ($page = $this->page()) {
+            $body = ['page' => $page];
+            if (! $this->header('X-Inertia')) {
+                // The document around the page. Whitespace has no meaning there, and the token is random.
+                $html = preg_replace(['~<script data-page="app".*?</script>~s', '~(csrf-token" content=")[^"]{40}~', '~\s+~'], ['', '$1', ' '], $this->body);
+                $body['html'] = str_replace('> <', '><', $html);
+            }
+        } elseif (str_contains((string) $headers['Content-Type'], 'json')) {
+            $body = json_decode($this->body);
+        }
+
+        return ['status' => $this->status, 'headers' => array_filter($headers, fn (mixed $value): bool => $value !== null), 'body' => $body,
+            'cookies' => Arr::sortRecursive(array_map(fn (array $cookie): array => Arr::except($cookie, 'value'), $this->setCookies))];
+    }
+}
+
+/**
+ * Runs a scenario in PHP and in Go from the same rows and compares every response, the session, and the database.
+ * The scenario returns what the test wants to assert by itself.
+ */
+function inBothRuntimes(Closure $scenario): mixed
+{
+    $lab = LaravelGoWebLab::get();
+    $seen = $results = [];
+    foreach (['php', 'go'] as $runtime) {
+        $lab->reset();
+        $browser = new LaravelGoWebBrowser($lab, $runtime);
+        $results[$runtime] = $scenario($browser, $lab);
+        $seen[$runtime] = ['log' => $browser->log, 'session' => $browser->session(), 'state' => $lab->state()];
+    }
+    try {
+        foreach ($seen['php']['log'] as $i => $reply) {
+            expect($seen['go']['log'][$i] ?? null)->toEqual($reply, "Response $i");
+        }
+        expect(count($seen['go']['log']))->toBe(count($seen['php']['log']));
+        expect($seen['go']['session'])->toEqual($seen['php']['session']);
+        expect($seen['go']['state'])->toEqual($seen['php']['state']);
+    } catch (Throwable $e) {
+        fwrite(STDERR, $lab->errors());
+        throw $e;
+    }
+
+    return $results['go'];
+}

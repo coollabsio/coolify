@@ -1,0 +1,144 @@
+package webauth
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// Route is one web route of the PHP application.
+type Route struct {
+	Name       string   `json:"name"`
+	Methods    string   `json:"methods"`
+	URI        string   `json:"uri"`
+	Pattern    string   `json:"pattern"`
+	Middleware []string `json:"middleware"`
+	Without    []string `json:"without"`
+	Page       bool     `json:"page"`
+	Default    string   `json:"default"`
+	Svelte     bool     `json:"svelte"`
+	match      *regexp.Regexp
+	// refused is the text after which a parameter does not match: Go has no (?!text).
+	refused map[string]string
+}
+
+var lookahead = regexp.MustCompile(`\(\?P<(\w+)>\(\?!([\w/-]+)\)`)
+
+func (r *Route) params(path string) (map[string]string, bool) {
+	found := r.match.FindStringSubmatchIndex(path)
+	if found == nil {
+		return nil, false
+	}
+	params := map[string]string{}
+	for i, name := range r.match.SubexpNames() {
+		if name == "" || found[2*i] < 0 || found[2*i] == found[2*i+1] {
+			continue
+		}
+		if text := r.refused[name]; text != "" && strings.HasPrefix(path[found[2*i]:], text) {
+			return nil, false
+		}
+		params[name] = path[found[2*i]:found[2*i+1]]
+	}
+	return params, true
+}
+
+// Table is the output of tests/Support/LaravelGoWeb/manifest.php.
+type Table struct {
+	IconSprite string `json:"iconSprite"`
+	// Announcements has the popup of a release by its version.
+	Announcements  map[string]json.RawMessage `json:"announcements"`
+	ContactURL     string                     `json:"contactUrl"`
+	BoardingPaths  []string                   `json:"boardingPaths"`
+	TwoFactorPaths []string                   `json:"twoFactorPaths"`
+	Routes         []*Route                   `json:"routes"`
+	names          map[string]*Route
+}
+
+var parameter = regexp.MustCompile(`\\\{(\w+)\\\}`)
+
+// ParseTable reads the generated route table.
+func ParseTable(raw []byte) (*Table, error) {
+	t := &Table{names: map[string]*Route{}}
+	if err := json.Unmarshal(raw, t); err != nil {
+		return nil, err
+	}
+	for _, route := range t.Routes {
+		pattern := route.Pattern
+		if pattern == "" {
+			pattern = "(?s)^/" + parameter.ReplaceAllString(regexp.QuoteMeta(strings.TrimPrefix(route.URI, "/")), "(?P<$1>[^/]+)") + "$"
+		}
+		route.refused = map[string]string{}
+		for _, part := range lookahead.FindAllStringSubmatch(pattern, -1) {
+			route.refused[part[1]] = part[2]
+			pattern = strings.Replace(pattern, "(?!"+part[2]+")", "", 1)
+		}
+		var err error
+		if route.match, err = regexp.Compile(pattern); err != nil {
+			return nil, fmt.Errorf("route %s: %w", route.URI, err)
+		}
+		if route.Name != "" {
+			t.names[route.Name] = route
+		}
+	}
+	return t, nil
+}
+
+func (t *Table) Named(name string) *Route { return t.names[name] }
+
+// Find returns the first route for a decoded path. known tells whether the path exists with another method.
+func (t *Table) Find(method, path string) (route *Route, params map[string]string, known bool) {
+	path = "/" + strings.Trim(path, "/")
+	for _, route := range t.Routes {
+		if !slices.Contains(strings.Split(route.Methods, "|"), method) {
+			continue
+		}
+		params, ok := route.params(path)
+		if !ok {
+			continue
+		}
+		return route, params, true
+	}
+	return nil, nil, slices.ContainsFunc(t.Routes, func(route *Route) bool { _, ok := route.params(path); return ok })
+}
+
+// path fills the parameters of a route URI. It panics on a missing parameter, which is a programming error.
+func (t *Table) path(name string, params ...string) string {
+	route := t.names[name]
+	if route == nil {
+		panic("webauth: PHP has no route " + name)
+	}
+	out := "/" + strings.TrimPrefix(route.URI, "/")
+	for i := 0; i+1 < len(params); i += 2 {
+		for _, placeholder := range []string{"{" + params[i] + "}", "{" + params[i] + "?}"} {
+			out = strings.ReplaceAll(out, placeholder, url.PathEscape(params[i+1]))
+		}
+	}
+	out = optionalPart.ReplaceAllString(out, "")
+	if strings.Contains(out, "{") {
+		panic("webauth: route " + name + " needs more parameters")
+	}
+	return out
+}
+
+var optionalPart = regexp.MustCompile(`/\{\w+\?\}`)
+
+func (r *Route) has(middleware string) bool { return slices.Contains(r.Middleware, middleware) }
+
+// Middleware that the pipeline in serve.go runs. ConfigurePasskeys changes only the passkey routes.
+var supported = []string{"Authenticate", "Authenticate:web", "EnsureEmailIsVerified", "EnsureTeamWideAccess", "ForgetStaleTwoFactorChallenge",
+	"ConfigurePasskeys", "RedirectIfAuthenticated:web", "RequirePassword", "ThrottleRequests:login", "ThrottleRequests:two-factor"}
+
+func (r *Route) unsupported() string {
+	for _, name := range r.Middleware {
+		if !slices.Contains(supported, name) || name == "ConfigurePasskeys" && strings.HasPrefix(r.Name, "passkey.") {
+			return name
+		}
+	}
+	if len(r.Without) > 0 {
+		return "web without " + r.Without[0]
+	}
+	return ""
+}
