@@ -1,0 +1,191 @@
+package composestore
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"app/internal/apiwrite"
+	"app/internal/compose/php"
+	"github.com/redis/go-redis/v9"
+)
+
+// Template is one entry of the one-click service templates.
+type Template struct {
+	Key     string
+	Compose string
+	// Envs are the "KEY=value" lines of the template. HasEnvs is false without any.
+	Envs    string
+	HasEnvs bool
+	Port    int
+}
+
+// templateCache holds the parsed templates of the newest source, because the file has 1.5 MB.
+var templateCache struct {
+	sync.Mutex
+	source string
+	all    map[string]*Template
+}
+
+var (
+	stableRelease  = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+	previewRelease = regexp.MustCompile(`^\d+\.\d+\.\d+-(beta|rc)\.\d+$`)
+	nightlyRelease = regexp.MustCompile(`^\d+\.\d+\.\d+-(alpha\.\d+|(alpha|beta|rc)\.\d+\.\d{8}\.\d+)$`)
+	arrayHeader    = regexp.MustCompile(`^a:\d+:\{`)
+)
+
+// FindTemplate gives the template of a service type, or nil. A type that was
+// renamed finds the new template.
+func FindTemplate(u *apiwrite.Unit, name string) (*Template, error) {
+	if php.Blank(name) {
+		return nil, nil
+	}
+	all, err := Templates(u)
+	if err != nil {
+		return nil, err
+	}
+	if found := all[name]; found != nil {
+		return found, nil
+	}
+	if name == "denoKV" {
+		return all["deno-kv"], nil
+	}
+	return nil, nil
+}
+
+// Templates is get_service_templates(): the bundle that Horizon downloaded, or
+// else the file of the release.
+func Templates(u *apiwrite.Unit) (map[string]*Template, error) {
+	version, err := release()
+	if err != nil {
+		return nil, err
+	}
+	source, raw := "", []byte(nil)
+	if u.Effects != nil && u.Effects.Redis != nil {
+		bundle, err := u.Effects.Redis.Get(u.Ctx, u.Effects.Prefix+"coolify:service-templates-bundle:"+templatesURL(version)).Result()
+		if err != nil && !errors.Is(err, redis.Nil) {
+			return nil, err
+		}
+		fields := serializedStrings(bundle)
+		if fields["json"] != "" {
+			source, raw = "bundle "+fields["fetched_at"], []byte(fields["json"])
+		}
+	}
+	path := filepath.Join(root(), "templates", "service-templates-latest.json")
+	if raw == nil {
+		file, err := os.Stat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		source = path + " " + file.ModTime().Format(time.RFC3339Nano)
+	}
+	templateCache.Lock()
+	defer templateCache.Unlock()
+	if templateCache.source == source {
+		return templateCache.all, nil
+	}
+	if raw == nil {
+		if raw, err = os.ReadFile(path); err != nil {
+			return nil, err
+		}
+	}
+	all, err := parseTemplates(raw)
+	if err != nil {
+		return nil, err
+	}
+	templateCache.source, templateCache.all = source, all
+	return all, nil
+}
+
+func parseTemplates(raw []byte) (map[string]*Template, error) {
+	var entries map[string]struct {
+		Compose string
+		Envs    *string
+		Port    json.RawMessage
+	}
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		return nil, err
+	}
+	all := map[string]*Template{}
+	for key, entry := range entries {
+		text, err := base64.StdEncoding.DecodeString(entry.Compose)
+		if err != nil {
+			return nil, errors.New("the template " + key + " is not valid base64")
+		}
+		t := &Template{Key: key, Compose: string(text), Port: php.Int(strings.Trim(string(bytes.TrimSpace(entry.Port)), `"`))}
+		if entry.Envs != nil && *entry.Envs != "" {
+			envs, err := base64.StdEncoding.DecodeString(*entry.Envs)
+			if err != nil {
+				return nil, errors.New("the variables of the template " + key + " are not valid base64")
+			}
+			t.Envs, t.HasEnvs = string(envs), true
+		}
+		all[key] = t
+	}
+	return all, nil
+}
+
+// templatesURL is service_templates_cdn_url(), the last part of the cache key.
+func templatesURL(version string) string {
+	const base, file = "https://cdn.coollabs.io/coolify/", "service-templates-latest.json"
+	switch {
+	case isDevelopment():
+		return ""
+	case stableRelease.MatchString(version):
+		return base + file
+	case previewRelease.MatchString(version):
+		return base + "preview/" + file
+	case nightlyRelease.MatchString(version):
+		return base + "nightly/" + file
+	}
+	return ""
+}
+
+func isDevelopment() bool { return os.Getenv("APP_ENV") == "local" }
+
+func root() string {
+	if root := os.Getenv("COOLIFY_ROOT"); root != "" {
+		return root
+	}
+	return ".."
+}
+
+// serializedStrings reads a serialized PHP array that has only strings.
+func serializedStrings(text string) map[string]string {
+	header := arrayHeader.FindString(text)
+	if header == "" {
+		return nil
+	}
+	text = text[len(header):]
+	next := func() (string, bool) {
+		size, rest, ok := strings.Cut(strings.TrimPrefix(text, "s:"), ":")
+		length, err := strconv.Atoi(size)
+		if !ok || !strings.HasPrefix(text, "s:") || err != nil || length < 0 || len(rest) < length+3 || rest[0] != '"' || rest[length+1:length+3] != `";` {
+			return "", false
+		}
+		text = rest[length+3:]
+		return rest[1 : length+1], true
+	}
+	out := map[string]string{}
+	for text != "}" {
+		key, ok := next()
+		if !ok {
+			return nil
+		}
+		if out[key], ok = next(); !ok {
+			return nil
+		}
+	}
+	return out
+}
