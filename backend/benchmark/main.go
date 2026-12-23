@@ -323,12 +323,13 @@ func (t target) measure(db *pgx.Conn, run, size int, endpoint string, n int, war
 
 func main() {
 	phase2 := flag.Bool("phase2", false, "use --phase2 for metadata reads and audited PATCH, default concurrency 1,2,4,8 (max 10)")
+	patchOnly := flag.Bool("patch-only", false, "with --phase2, measure only audited project updates")
 	duration := flag.Duration("duration", 5*time.Second, "measured time per case before draining")
 	warm := flag.Duration("warmup", time.Second, "warmup per case")
 	runs := flag.Int("runs", 1, "matrix repetitions, reversing runtime order each repeat")
 	concurrency := flag.String("concurrency", "", "comma-separated in-flight request counts (1-100, default 1,10,50,100)")
 	flag.Parse()
-	if *runs < 1 || *duration <= 0 || *warm <= 0 || flag.NArg() != 0 {
+	if (*patchOnly && !*phase2) || *runs < 1 || *duration <= 0 || *warm <= 0 || flag.NArg() != 0 {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -378,7 +379,9 @@ func main() {
 			if i == 0 {
 				endpoints = append([]string{"health", "version"}, endpoints...)
 			}
-			if *phase2 {
+			if *patchOnly {
+				endpoints = []string{"patch"}
+			} else if *phase2 {
 				endpoints = []string{"environments", "resources", "patch"}
 				if i == 0 {
 					endpoints = append([]string{"team", "teams", "teams/current", "tags"}, endpoints...)

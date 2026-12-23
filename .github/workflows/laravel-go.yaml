@@ -16,7 +16,6 @@ on:
       - tests/Fixtures/golden/**
       - tests/Fixtures/parser/**
       - tests/Feature/ApiTokenFailureNotificationTest.php
-      - tests/Feature/EncodeProjectChangesTest.php
       - composer.lock
       - release.json
       - .github/workflows/laravel-go.yaml

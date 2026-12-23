@@ -13,7 +13,7 @@ The audit below describes the original baseline. Public ownership remains unchan
 | Phase | Verified scope | Work that still depends on PHP or needs verification |
 | --- | --- | --- |
 | 0–1 | PostgreSQL, Redis and CLI comparisons for the pilot reads | Public routing, the schema, token issuance and failure delivery |
-| 2 | Scoped metadata and a project PATCH with persisted audit and cache checks | The PHP audit encoder, wider REST coverage, create and delete operations |
+| 2 | Scoped metadata and a project PATCH with native Laravel Go audit encryption and cache checks | Wider REST coverage, create and delete operations |
 | 3 | The mixed image uses Go for the Svelte project list's resource counts and host names. PHP can fall back to its own reader. | Login, sessions, policies, links, Inertia, other pages and Classic |
 | 4 | Scheduled delivery cleanup on synthetic rows, captured token notifications and private deployment events | Production workers, provider integrations, realtime delivery and recovery |
 | 5 | Storage comparisons for 411 Compose templates and 31 reference stages. Full transcript comparisons for 47 database starts across eight engines and 40 application deployments across six build packs. | Full Compose parsing, execution over SSH, backup, restore, transfers and interruption recovery |

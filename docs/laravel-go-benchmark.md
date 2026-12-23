@@ -51,7 +51,7 @@ scripts/benchmark-laravel-go --phase2 > phase2-results.csv
 
 This separate matrix uses 1, 2, 4 and 8 clients by default. It checks `team`, `teams`, `teams/current` and `tags` for the small team. Both teams exercise project environments, server resource summaries and project PATCH. Two runtimes give 80 rows per repetition. The team size is the number of projects, independent of the number of resources on the server.
 
-The write test enables project updates on synthetic records and supplies a write token. Each client alternates names on its own project. After warmup and measurement, the runner checks the stored names, timestamps, audit counts and cache eviction. Go invokes PHP CLI for each change to apply Laravel audit redaction and encryption. Those processes count toward the Go container's time and memory. The matrix checks successful updates. Denials and decrypted audit contents have separate compatibility tests.
+The write test enables project updates on synthetic records and supplies a write token. Each client alternates names on its own project. After warmup and measurement, the runner checks the stored names, timestamps, audit counts and cache eviction. The Go writer uses Laravel Go crypt with the same disposable application key as PHP. Use `scripts/benchmark-laravel-go --phase2 --patch-only` for the 16 write measurements alone. The matrix checks successful updates. Denials and decrypted audit contents have separate compatibility tests.
 
 ## Read the measurements
 
@@ -108,7 +108,7 @@ Host load and CPU use varied between runs. The difference from baseline cannot i
 
 The [80 measurements](benchmarks/laravel-go-phase-2.csv) use [the Phase 2 benchmark revision](https://github.com/coollabsio/coolify/commit/045447c8c9d23e845240ca9bccef8bc5d18a42be) and the default `--phase2` matrix. Go completed more requests per second in all 32 read pairs and fewer in all eight PATCH pairs. This is one run on a host shared with builds, tests and a VM. Use an idle host and multiple repetitions before setting performance budgets.
 
-At eight clients with 1,000 projects, the server summary read completed about nine times as many requests per second in Go. Audited updates took much longer. The Go path starts PHP CLI for each change and allows two concurrent PHP processes. The test measures the entire path, so it cannot isolate the cost of the bridge. Keep public writes on PHP while investigating this result.
+At eight clients with 1,000 projects, the server summary read completed about nine times as many requests per second in Go. Audited updates took much longer. That revision started PHP CLI for each change and allowed two concurrent PHP processes. The test measures the entire path, so it cannot isolate the cost of the bridge. Keep public writes on PHP while investigating this result.
 
 | Request | PHP requests/s | Go requests/s | PHP p95 ms | Go p95 ms |
 | --- | ---: | ---: | ---: | ---: |

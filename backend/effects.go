@@ -62,10 +62,6 @@ func (a *api) logAudit(r *http.Request, id int64) {
 	a.php(r, "api:log-auth-failure", map[string]any{"audit_id": id})
 }
 
-func (a *api) encodeProjectChanges(r *http.Request, report map[string]any) ([]byte, error) {
-	return a.php(r, "api:encode-project-changes", report)
-}
-
 func (a *api) php(r *http.Request, command string, report map[string]any) ([]byte, error) {
 	report["method"] = r.Method
 	report["path"] = r.URL.Path

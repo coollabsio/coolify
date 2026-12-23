@@ -54,6 +54,6 @@ export COOLIFY_TEST_WEB_PROJECTS="$work/web-projects"
     go build -o "$COOLIFY_TEST_WEB_PROJECTS" ./cmd/web-projects
 )
 vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoApiParityTest.php tests/Feature/ApiTokenFailureNotificationTest.php \
-    tests/Feature/LaravelGoProjectPatchTest.php tests/Feature/EncodeProjectChangesTest.php \
+    tests/Feature/LaravelGoProjectPatchTest.php \
     tests/Feature/LaravelGoMaintenanceTest.php tests/Feature/LaravelGoWebProjectsTest.php \
     tests/Feature/LaravelGoNotificationTest.php tests/Feature/LaravelGoEventTest.php

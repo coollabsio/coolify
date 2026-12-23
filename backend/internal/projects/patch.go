@@ -10,10 +10,11 @@ import (
 	"time"
 
 	"app/internal/access"
+	"go.laravel.com/crypt"
 )
 
 // Patch changes local project metadata only. Never replay a failed commit.
-func Patch(w http.ResponseWriter, r *http.Request, db *sql.DB, effects *access.Effects, p access.Principal, uuid string, cloud bool, encode func(*http.Request, map[string]any) ([]byte, error)) {
+func Patch(w http.ResponseWriter, r *http.Request, db *sql.DB, effects *access.Effects, p access.Principal, uuid string, cloud bool, audit *crypt.Encrypter) {
 	fields, ok := validatePatch(w, r)
 	if !ok {
 		return
@@ -67,7 +68,7 @@ func Patch(w http.ResponseWriter, r *http.Request, db *sql.DB, effects *access.E
  updated_at=date_trunc('second',clock_timestamp() AT TIME ZONE 'UTC')
  WHERE id=$3 AND team_id=$4 AND uuid=$5 RETURNING name,description`, after.Name, after.Description, before.ID, p.TeamID, uuid).Scan(&after.Name, &after.Description)
 		if err == nil {
-			err = projectEffects(ctx, tx, p, before, after, r, cloud, encode)
+			err = projectEffects(ctx, tx, p, before, after, r, cloud, audit)
 		}
 		if err != nil {
 			writeResponse(w, nil, errors.New("project update failed"))

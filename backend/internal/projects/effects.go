@@ -6,41 +6,52 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"app/internal/access"
+	"go.laravel.com/crypt"
 )
 
-// The PHP model owns redaction and encryption. Only Go writes the audit row,
-// in the same transaction that changed the project.
-func projectEffects(ctx context.Context, tx *sql.Tx, p access.Principal, before, after summary, r *http.Request, cloud bool, encode func(*http.Request, map[string]any) ([]byte, error)) error {
+// Match AuditEvent::stripUrlCredentials for the two permitted text fields.
+// The project itself keeps its original values.
+var urlCredentials = regexp.MustCompile(`\b([a-zA-Z][a-zA-Z0-9+.-]*://)[^/?#\s\v]+@`)
+
+func auditText(text string) string {
+	return urlCredentials.ReplaceAllString(text, "$1")
+}
+
+func auditValue(text *string) *string {
+	if text == nil {
+		return nil
+	}
+	value := auditText(*text)
+	return &value
+}
+
+func projectEffects(ctx context.Context, tx *sql.Tx, p access.Principal, before, after summary, r *http.Request, cloud bool, audit *crypt.Encrypter) error {
 	fields := []string{}
 	changes := make(map[string]any)
 	if before.Name != after.Name {
 		fields = append(fields, "name")
-		changes["name"] = map[string]string{"old": before.Name, "new": after.Name}
+		changes["name"] = map[string]string{"old": auditText(before.Name), "new": auditText(after.Name)}
 	}
 	old, next := before.Description, after.Description
 	if !sameDescription(old, next) {
 		fields = append(fields, "description")
-		changes["description"] = map[string]*string{"old": old, "new": next}
+		changes["description"] = map[string]*string{"old": auditValue(old), "new": auditValue(next)}
 	}
 	if len(fields) == 0 {
 		return nil
 	}
-	out, err := encode(r, map[string]any{"project_name": after.Name, "changes": changes})
+	// Eloquent's encrypted:array cast encrypts JSON without PHP serialization.
+	encrypted, err := audit.Encrypt(changes)
 	if err != nil {
 		return err
 	}
-	var audit struct {
-		Name    *string `json:"project_name"`
-		Changes string  `json:"changes"`
-	}
-	if json.Unmarshal(out, &audit) != nil || audit.Changes == "" || audit.Name == nil {
-		return errors.New("invalid project audit response")
-	}
-	metadata, err := json.Marshal(map[string]any{"team_id": p.TeamID, "project_uuid": after.UUID, "project_name": *audit.Name, "changed_fields": fields})
+	name := auditText(after.Name)
+	metadata, err := json.Marshal(map[string]any{"team_id": p.TeamID, "project_uuid": after.UUID, "project_name": name, "changed_fields": fields})
 	if err != nil {
 		return err
 	}
@@ -60,7 +71,7 @@ func projectEffects(ctx context.Context, tx *sql.Tx, p access.Principal, before,
  t.id,t.name,'project',$4,$5,$6,$7,$8,$9,NULLIF(left($10,200),'')
  FROM personal_access_tokens t JOIN users u ON u.id=t.tokenable_id
  WHERE t.id=$2 AND u.id=$3 AND t.team_id=$1::bigint::text`,
-		p.TeamID, p.TokenID, p.UserID, after.UUID, *audit.Name, strings.TrimSpace(*audit.Name+" Updated"), metadata, audit.Changes, ip, strings.ToValidUTF8(r.UserAgent(), "�"))
+		p.TeamID, p.TokenID, p.UserID, after.UUID, name, strings.TrimSpace(name+" Updated"), metadata, encrypted, ip, strings.ToValidUTF8(r.UserAgent(), "�"))
 	if err != nil {
 		return err
 	}

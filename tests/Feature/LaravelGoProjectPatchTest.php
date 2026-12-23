@@ -60,7 +60,7 @@ it('updates project metadata through PHP and Go with matching permissions, cache
         $member->teams()->attach($root, ['role' => 'owner']);
         $scope = ['scope' => 'project', 'uuid' => 'store'];
         $member->teams()->attach($team, ['role' => 'member', 'access' => json_encode([$scope + ['levels' => ['read', 'write']]])]);
-        $project = Project::factory()->create(['team_id' => $team->id, 'uuid' => 'store', 'name' => 'https://user@example.test', 'description' => 'Original']);
+        $project = Project::factory()->create(['team_id' => $team->id, 'uuid' => 'store', 'name' => 'https://user@example.test', 'description' => 'Read https://user:pass@example.test and SSH://user@host/path']);
         Project::factory()->create(['team_id' => $team->id, 'uuid' => 'other', 'name' => 'Other']);
         Project::factory()->create(['team_id' => 0, 'uuid' => 'root', 'name' => 'Root']);
         $write = $admin->createToken('writer', ['write'], teamId: $team->id)->plainTextToken;
@@ -116,6 +116,7 @@ it('updates project metadata through PHP and Go with matching permissions, cache
             [$write, 'store', ['name' => '  Store 2  '], 201],
             [$write, 'store', ['name' => 'Store 2'], 201],
             [$scoped->plainTextToken, 'store', ['description' => null], 201],
+            [$write, 'store', ['name' => 'HTTPS://one:two@example.test', 'description' => str_repeat('界', 255)], 201],
             [$write, 'store', ['name' => null], 201],
             [$write, 'store', ['description' => 'Available', 'name' => 'Updated'], 201],
         ];

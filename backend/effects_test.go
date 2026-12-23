@@ -74,3 +74,13 @@ func TestEffectsDoNotChangeReadPool(t *testing.T) {
 		t.Fatal("reader accepted a write")
 	}
 }
+
+func TestProjectWritesRejectMissingOrInvalidKey(t *testing.T) {
+	a := api{writes: true, effects: &access.Effects{}}
+	for _, key := range []string{"", "base64:invalid"} {
+		t.Setenv("APP_KEY", key)
+		if _, err := a.routes(); err == nil || !strings.Contains(err.Error(), "APP_KEY") || (key != "" && strings.Contains(err.Error(), key)) {
+			t.Fatal("expected a safe configuration error before accepting project writes")
+		}
+	}
+}

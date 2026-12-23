@@ -3,8 +3,10 @@ package main
 import (
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"app/internal/metadata"
 	"app/internal/other"
 	"app/internal/projects"
+	"go.laravel.com/crypt"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 )
@@ -53,8 +56,14 @@ func (a *api) routes() (http.Handler, error) {
 		routes.Handle("GET /api/v1/"+path, team)
 	}
 	if a.writes && a.effects != nil {
+		// Coolify fixes the cipher in config/app.php. Only new audit rows are
+		// encrypted here, so the writer needs only the current application key.
+		audit, err := crypt.New(os.Getenv("APP_KEY"), crypt.AES256CBC)
+		if err != nil {
+			return nil, errors.New("project writes require a valid AES-256-CBC APP_KEY")
+		}
 		routes.Handle("PATCH /api/v1/projects/{uuid}", a.protected(func(w http.ResponseWriter, r *http.Request, p access.Principal) {
-			projects.Patch(w, r, a.db, a.effects, p, r.PathValue("uuid"), a.cloud, a.encodeProjectChanges)
+			projects.Patch(w, r, a.db, a.effects, p, r.PathValue("uuid"), a.cloud, audit)
 		}))
 	}
 	handler, err := routes.Handler()
