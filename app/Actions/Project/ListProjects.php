@@ -19,6 +19,7 @@ use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
 use App\Models\SwarmDocker;
 use App\Models\User;
+use App\Services\GoProjectSummaries;
 use Illuminate\Support\Collection;
 use Lorisleiva\Actions\Concerns\AsAction;
 
@@ -44,6 +45,26 @@ class ListProjects
         'mariadbs' => StandaloneMariadb::class,
         'sqlites' => StandaloneSqlite::class,
     ];
+
+    // Keep the session, policy checks, Inertia links and Classic page in PHP.
+    public function withGoSummaries(User $user, string $binary): ?Collection
+    {
+        $projects = Project::ownedByCurrentTeam()
+            ->with(['environments:id,uuid,name,project_id'])
+            ->get();
+        if ($projects->isEmpty()) {
+            return null;
+        }
+
+        $summaries = app(GoProjectSummaries::class)->read($binary, $user, $projects);
+        if ($summaries === null) {
+            return null;
+        }
+
+        return $projects->map(fn (Project $project) => $this->item(
+            $project, $user, false, $summaries[$project->uuid]['servers'], $summaries[$project->uuid]['count']
+        ));
+    }
 
     public function handle(User $user, bool $absolute = true): Collection
     {
@@ -132,7 +153,7 @@ class ListProjects
     /**
      * @return array{uuid: string, name: string, description: string|null, iconUrl: string|null, href: string, environmentCount: int, resourceCount: int, serverNames: list<string>, createdAt: string, settingsHref: string|null, addResourceHref: string|null}
      */
-    private function item(Project $project, User $user, bool $absolute, array $serverNames): array
+    private function item(Project $project, User $user, bool $absolute, array $serverNames, ?int $resourceCount = null): array
     {
         $firstEnvironment = $project->environments->first();
 
@@ -143,7 +164,7 @@ class ListProjects
             'iconUrl' => $project->icon_path ? project_icon_url($project) : null,
             'href' => $project->navigateTo($absolute),
             'environmentCount' => $project->environments->count(),
-            'resourceCount' => collect(array_keys(self::RESOURCE_MODELS))->sum(fn (string $relation): int => (int) $project->{$relation.'_count'}),
+            'resourceCount' => $resourceCount ?? collect(array_keys(self::RESOURCE_MODELS))->sum(fn (string $relation): int => (int) $project->{$relation.'_count'}),
             'serverNames' => $serverNames,
             'createdAt' => $project->created_at?->format('M j, Y') ?? '-',
             'settingsHref' => $user->can('update', $project)

@@ -10,6 +10,9 @@ return [
      */
     'stack' => env('UI_STACK'),
 
+    // Absolute path to the optional, read-only Svelte project summary helper.
+    'go_web_projects' => env('COOLIFY_GO_WEB_PROJECTS'),
+
     /*
      * Shows a small "Livewire" / "Svelte" pill on pages that have both versions, with a switch. Only on local
      * (development) installs: production never shows it. UI_STACK_HINT=false hides it on a local install too.
