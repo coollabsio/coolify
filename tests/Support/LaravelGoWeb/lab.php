@@ -373,7 +373,8 @@ final class LaravelGoWebReply
     public function __construct(LaravelGoWebBrowser $browser, private readonly ResponseInterface $response)
     {
         $this->status = $response->getStatusCode();
-        $this->body = (string) $response->getBody();
+        // A login changes the user, so the version of the avatar is the time of the login.
+        $this->body = preg_replace_callback('/(?<=\?v=)\d+/', fn (array $match): string => abs(time() - (int) $match[0]) < 600 ? 'now' : $match[0], (string) $response->getBody());
         foreach ($response->getHeader('Set-Cookie') as $line) {
             [$pair, $attributes] = explode(';', $line, 2) + [1 => ''];
             // PHP counts Max-Age from its own clock, so it can miss a second.
