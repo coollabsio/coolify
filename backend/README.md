@@ -33,3 +33,7 @@ COOLIFY_ROOT defaults to the parent directory. COOLIFY_VERSION defaults to the s
 - Go resolves trusted proxy hostnames through the system resolver without the PHP hostname cache. Verify real proxy and cloud deployments separately. No production proxy settings were changed.
 - Go orders projects and nested environments by ID. The PHP queries have no explicit order. The comparison checks the fixture order. Resolve the ordering contract before switching traffic.
 - The [roadmap](../docs/laravel-go-roadmap.md) requires performance measurements and ownership of all observable effects before rollout. Keep public traffic on PHP until those gates pass.
+
+## Benchmark PHP and Go
+
+Run [the isolated benchmark](../docs/laravel-go-benchmark.md) from the repository root with `scripts/benchmark-laravel-go`. The two servers use committed HEAD. The tool emits CSV on stdout and progress on stderr. Run the compatibility suite before interpreting performance numbers.

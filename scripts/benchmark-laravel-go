@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Compare the committed PHP and Go endpoints on an isolated Linux Docker host."""
+import base64
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS = ROOT / "backend/benchmark"
+
+
+def output(*args):
+    return subprocess.check_output(args, text=True).strip()
+
+
+def cgroup(container):
+    pid = output("docker", "inspect", "-f", "{{.State.Pid}}", container)
+    group = Path(f"/proc/{pid}/cgroup").read_text().split("0::")[-1].strip()
+    path = Path("/sys/fs/cgroup") / group.lstrip("/")
+    if not group.startswith("/") or group == "/" or not (path / "memory.stat").is_file():
+        raise SystemExit("A local Linux Docker daemon with cgroup v2 is required.")
+    return path
+
+
+def benchmark(work, containers):
+    revision = output("git", "rev-parse", "HEAD")
+    print(f"Benchmarking {revision}", file=sys.stderr)
+    app = work / "app"
+    app.mkdir()
+    with subprocess.Popen(["git", "archive", revision, "app", "artisan", "backend",
+                           "bootstrap", "changelogs", "composer.json", "composer.lock", "config",
+                           "database", "docker/production", "lang", "public/index.php", "release.json",
+                           "resources/views", "routes", "storage", "upstream.json"], stdout=subprocess.PIPE) as archive:
+        subprocess.run(["tar", "-x", "-C", app], stdin=archive.stdout, check=True)
+        if archive.wait():
+            raise SystemExit("Could not export the committed source.")
+    image = next(line.split("=", 1)[1] for line in (app / "docker/production/Dockerfile").read_text().splitlines()
+                 if line.startswith("ARG BASE_IMAGE="))
+    subprocess.run(["composer", "install", "--no-dev", "--no-plugins", "--no-scripts",
+                    "--prefer-dist", "--quiet", "--no-interaction"], cwd=app, check=True, stdout=sys.stderr)
+    # Both servers run the same revision. The measurement tools come from the working tree.
+    for src, name in [(app / "backend", "pilot"), (TOOLS, "load")]:
+        subprocess.run(["go", "build", "-mod=readonly", "-o", work / name, "."], cwd=src, check=True,
+                       env={**os.environ, "CGO_ENABLED": "0", "GOOS": "linux"})
+    fixtures = work / "fixtures"
+    fixtures.mkdir()
+
+    def start(*args):
+        container = output("docker", "run", "--rm", "--no-healthcheck", "-d", *args)
+        containers.append(container)
+        return container
+
+    # A private network namespace with only loopback. No host ports or external network access.
+    pg = start("--network", "none", "-e", "POSTGRES_HOST_AUTH_METHOD=trust",
+               "-e", "POSTGRES_DB=coolify_benchmark", "postgres:15", "postgres",
+               "-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track_utility=off")
+    net = ["--network", "container:" + pg]
+    start(*net, "redis:7-alpine", "redis-server", "--save", "", "--appendonly", "no")
+    subprocess.run(["docker", "exec", pg, "sh", "-ec",
+                    "until pg_isready -qh 127.0.0.1 -U postgres; do sleep 1; done; "
+                    "psql -U postgres -d postgres -c 'CREATE EXTENSION pg_stat_statements'"],
+                   check=True, timeout=60, stdout=sys.stderr)
+    php = [*net, "-v", f"{app}:/var/www/html", "-v", f"{TOOLS}:/bench:ro",
+           "-v", f"{app}/docker/production/etc/php/conf.d/zzz-custom-php.ini:/usr/local/etc/php/conf.d/zzz-custom-php.ini:ro",
+           "-e", "APP_ENV=production", "-e", "APP_DEBUG=false", "-e", "APP_KEY",
+           "-e", "DB_CONNECTION=pgsql", "-e", "DB_HOST=127.0.0.1", "-e", "DB_DATABASE=coolify_benchmark",
+           "-e", "DB_USERNAME=postgres", "-e", "REDIS_HOST=127.0.0.1", "-e", "CACHE_DRIVER=redis",
+           "-e", "API_RATE_LIMIT=100000000", "-e", "PHP_OPCACHE_ENABLE=1",
+           "-e", "PHP_OPCACHE_VALIDATE_TIMESTAMPS=1", "-e", "PHP_OPCACHE_MEMORY_CONSUMPTION=128",
+           "-e", "PHP_OPCACHE_INTERNED_STRINGS_BUFFER=16"]
+    os.environ["APP_KEY"] = "base64:" + base64.b64encode(os.urandom(32)).decode()
+    subprocess.run(["docker", "run", "--rm", "--no-healthcheck", *php, "-v", f"{fixtures}:/fixtures",
+                    "--user", f"{os.getuid()}:{os.getgid()}", "--entrypoint", "sh", image, "-ec",
+                    "php artisan migrate --force -q && php /bench/seed.php && "
+                    "php artisan config:cache -q && php artisan route:cache -q"],
+                   check=True, stdout=sys.stderr)
+    fpm = start(*php, "--entrypoint", "php-fpm", image, "-F")
+    go = start(*net, "-v", f"{app}:/app:ro", "-v", f"{work}/pilot:/pilot:ro",
+               "-e", "COOLIFY_ROOT=/app", "-e", "API_RATE_LIMIT=100000000",
+               "-e", "DATABASE_URL=postgres://postgres@127.0.0.1/coolify_benchmark?sslmode=disable",
+               "--entrypoint", "/pilot", image, "--port", "8081")
+    nginx = start(*net, "-v", f"{TOOLS}:/bench:ro", "--entrypoint", "nginx",
+                  image, "-c", "/bench/nginx.conf", "-g", "daemon off;")
+    try:
+        subprocess.run(["docker", "run", "--rm", "--no-healthcheck", *net, "-v", f"{work}/load:/load:ro",
+                        "-v", f"{fixtures}:/fixtures:ro", "-v", f"{cgroup(fpm)}:/stats/php:ro",
+                        "-v", f"{cgroup(go)}:/stats/go:ro", "--user", f"{os.getuid()}:{os.getgid()}",
+                        "--entrypoint", "/load", image, *sys.argv[1:]], check=True)
+    finally:
+        for service in [nginx, go, fpm]:
+            if subprocess.run(["docker", "inspect", service], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL).returncode:
+                print(f"Benchmark container {service[:12]} exited early", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    os.chdir(ROOT)
+    if "-h" in sys.argv or "--help" in sys.argv:
+        sys.exit(subprocess.call(["go", "run", ".", "-h"], cwd=TOOLS))
+    with tempfile.TemporaryDirectory(prefix="coolify-bench-") as directory:
+        containers = []
+        try:
+            benchmark(Path(directory), containers)
+        except subprocess.CalledProcessError as error:
+            sys.exit(f"Benchmark failed ({error.cmd[0]}, exit {error.returncode}). Discard partial results.")
+        finally:
+            if containers:
+                subprocess.run(["docker", "stop", "-t", "2", *containers], stdout=subprocess.DEVNULL)
