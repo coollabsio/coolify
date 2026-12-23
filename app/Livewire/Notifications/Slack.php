@@ -2,11 +2,11 @@
 
 namespace App\Livewire\Notifications;
 
-use App\Livewire\Notifications\Concerns\ThrottlesTestNotifications;
+use App\Actions\Notifications\SaveNotificationSettings;
+use App\Actions\Notifications\SendTestNotification;
 use App\Livewire\Notifications\Concerns\TogglesNotificationEvents;
 use App\Models\SlackNotificationSettings;
 use App\Models\Team;
-use App\Notifications\Test;
 use App\Rules\SafeWebhookUrl;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;
@@ -15,7 +15,7 @@ use Livewire\Component;
 
 class Slack extends Component
 {
-    use AuthorizesRequests, ThrottlesTestNotifications, TogglesNotificationEvents;
+    use AuthorizesRequests, TogglesNotificationEvents;
 
     protected $listeners = ['refresh' => '$refresh'];
 
@@ -119,9 +119,7 @@ class Slack extends Component
             $this->settings->traefik_outdated_slack_notifications = $this->traefikOutdatedSlackNotifications;
             $this->settings->image_vulnerabilities_slack_notifications = $this->imageVulnerabilitiesSlackNotifications;
 
-            $changedFields = array_keys($this->settings->getDirty());
-            $this->settings->save();
-            $this->auditNotificationSettings($changedFields);
+            SaveNotificationSettings::run($this->settings, $this->team, 'slack');
             refreshSession();
         } else {
             $this->slackEnabled = $this->settings->slack_enabled;
@@ -230,10 +228,8 @@ class Slack extends Component
     {
         try {
             $this->authorize('sendTest', $this->settings);
-            $this->throttleTestNotification('slack', function () {
-                $this->team->notify(new Test(channel: 'slack'));
-                $this->dispatch('success', 'Test notification sent.');
-            });
+            $result = SendTestNotification::run($this->team, $this->settings, 'slack');
+            $this->dispatch($result['event'], ...$result['messages']);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
@@ -242,12 +238,5 @@ class Slack extends Component
     public function render()
     {
         return view('livewire.notifications.slack');
-    }
-
-    private function auditNotificationSettings(array $changedFields): void
-    {
-        if ($changedFields !== []) {
-            auditLog('ui.notifications.slack.updated', ['team_id' => $this->team->id, 'changed_fields' => $changedFields]);
-        }
     }
 }

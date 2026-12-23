@@ -135,7 +135,7 @@ final class ServerTransferSnapshot
             'application_previews' => ['application_id' => ['applications']],
             'scheduled_tasks' => ['application_id' => ['applications'], 'service_id' => ['services']],
             'service_applications' => ['service_id' => ['services']],
-            'service_databases' => ['service_id' => ['services']],
+            'service_databases' => ['service_id' => ['services'], 'application_id' => ['applications']],
             'environment_variables' => ['resourceable' => self::RESOURCE_TABLES],
             'local_persistent_volumes' => ['resource' => [...self::RESOURCE_TABLES, 'application_previews']],
             'local_file_volumes' => ['resource' => self::RESOURCE_TABLES],

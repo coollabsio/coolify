@@ -2,7 +2,6 @@
 
 namespace App\Livewire\Forms;
 
-use App\Services\Access\Grant;
 use Laravel\Sanctum\PersonalAccessToken;
 use Livewire\Form;
 
@@ -11,11 +10,6 @@ use Livewire\Form;
  */
 class ApiTokenForm extends Form
 {
-    /**
-     * Expiry choice in the edit form that keeps the current expiry date.
-     */
-    public const KEEP_EXPIRY = 'keep';
-
     public ?string $description = null;
 
     /**
@@ -39,28 +33,6 @@ class ApiTokenForm extends Form
      * @var list<string>
      */
     public array $selectedScopes = [];
-
-    /**
-     * The edit form values of a token. The browser fills the edit modal with them, so opening it needs no request.
-     *
-     * @return array{id: int, description: string, permissions: list<string>, scopeMode: string, selectedScopes: list<string>, expiresInDays: string, keepLabel: string}
-     */
-    public static function valuesOf(PersonalAccessToken $token): array
-    {
-        $permissions = $token->abilities ?? ['read'];
-        sort($permissions);
-        $currentExpiry = $token->expires_at?->format('Y-m-d') ?? 'Never';
-
-        return [
-            'id' => $token->id,
-            'description' => $token->name,
-            'permissions' => $permissions,
-            'scopeMode' => $token->scopes === null ? 'team' : 'selected',
-            'selectedScopes' => array_map(fn (Grant $scope) => "{$scope->scope->value}:{$scope->uuid}", Grant::listFrom($token->scopes)),
-            'expiresInDays' => self::KEEP_EXPIRY,
-            'keepLabel' => 'Keep current ('.($token->expires_at?->isPast() ? 'expired '.$currentExpiry : $currentExpiry).')',
-        ];
-    }
 
     /**
      * The browser sends checkbox changes by list position, so keep the order of the list it edits.
@@ -99,7 +71,7 @@ class ApiTokenForm extends Form
 
         if ($permissionToUpdate == 'terminal' && ! auth()->user()->can('useTerminalPermissions', PersonalAccessToken::class)) {
             $this->getComponent()->dispatch('error', 'You do not have permission to use terminal permissions.');
-            $this->permissions = array_diff($this->permissions, ['terminal']);
+            $this->permissions = array_values(array_diff($this->permissions, ['terminal']));
 
             return;
         }

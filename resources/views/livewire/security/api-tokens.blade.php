@@ -184,7 +184,7 @@
                                         @if (auth()->id() === $token->tokenable_id)
                                             <x-table.row-actions label="Actions for {{ $token->name }}">
                                                 <x-table.row-action
-                                                    x-on:click="editToken({{ \Illuminate\Support\Js::from(App\Livewire\Forms\ApiTokenForm::valuesOf($token)) }})">
+                                                    x-on:click="editToken({{ \Illuminate\Support\Js::from(App\Actions\ApiToken\ResolveApiTokenAccess::valuesOf($token)) }})">
                                                     Edit
                                                 </x-table.row-action>
                                                 <x-table.row-action

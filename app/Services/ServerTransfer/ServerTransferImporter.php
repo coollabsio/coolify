@@ -1369,6 +1369,11 @@ class ServerTransferImporter
         $this->importPreviews(data_get($payload, 'previews', []), $application, $preserveUuids, $adoptMode, $teamId);
         $this->importSecretManagerLinks($payload, $application, "Application {$name}");
 
+        foreach (data_get($payload, 'databases', []) as $dbPayload) {
+            $serviceDatabase = $this->importServiceDatabase($dbPayload, $application, $preserveUuids, $adoptMode, $teamId);
+            $this->serviceDatabaseMap[(string) data_get($dbPayload, 'uuid', $serviceDatabase->uuid)] = $serviceDatabase;
+        }
+
         return $application;
     }
 
@@ -1525,9 +1530,11 @@ class ServerTransferImporter
     }
 
     /**
+     * A database of a service stack, or of the Compose file of an application.
+     *
      * @param  array<string, mixed>  $dbPayload
      */
-    private function importServiceDatabase(array $dbPayload, Service $service, bool $preserveUuids, bool $adoptMode, int $teamId): ServiceDatabase
+    private function importServiceDatabase(array $dbPayload, Service|Application $owner, bool $preserveUuids, bool $adoptMode, int $teamId): ServiceDatabase
     {
         $dbUuid = $preserveUuids && filled(data_get($dbPayload, 'uuid'))
             ? (string) data_get($dbPayload, 'uuid')
@@ -1542,9 +1549,9 @@ class ServerTransferImporter
                 'uuid', 'environment_variables', 'persistent_storages', 'file_storages', 'scheduled_backups', 'attributes',
             ])->all();
         }
-        unset($attributes['id'], $attributes['service_id'], $attributes['created_at'], $attributes['updated_at'], $attributes['deleted_at']);
+        unset($attributes['id'], $attributes['service_id'], $attributes['application_id'], $attributes['created_at'], $attributes['updated_at'], $attributes['deleted_at']);
         $attributes = $this->onlyExistingColumns(ServiceDatabase::class, $attributes);
-        $attributes['service_id'] = $service->id;
+        $attributes[$owner instanceof Application ? 'application_id' : 'service_id'] = $owner->id;
         $attributes['name'] = data_get($attributes, 'name') ?: data_get($dbPayload, 'name') ?: 'service-db';
         $attributes['status'] = $adoptMode
             ? (data_get($attributes, 'status') ?: data_get($dbPayload, 'status') ?: 'running:unknown')

@@ -77,7 +77,8 @@ trait ResolvesResource
         }
 
         if ($resourceType === 'service_database') {
-            $query = ServiceDatabase::ownedByCurrentTeamAPI($teamId)->where('uuid', $uuid);
+            // A database of a Docker Compose application has no service; its logs are those of the application.
+            $query = ServiceDatabase::ownedByCurrentTeamAPI($teamId)->whereNotNull('service_id')->where('uuid', $uuid);
             if (is_string($parentUuid) && $parentUuid !== '') {
                 $query->whereHas('service', fn (Builder $q) => $q->where('uuid', $parentUuid));
             }

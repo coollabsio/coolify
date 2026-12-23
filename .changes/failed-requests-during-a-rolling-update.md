@@ -1,5 +1,6 @@
 ---
 type: fixed
+version: 4.8.0-rc.2
 ---
 Failed requests during a rolling update with Traefik, for up to the stop grace period, when the proxy labels of the application changed
 

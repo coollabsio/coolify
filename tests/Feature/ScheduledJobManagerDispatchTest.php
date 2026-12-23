@@ -524,7 +524,11 @@ it('reports occurrences that stay open after fifteen minutes', function () {
     $log = file_get_contents($logPath);
     @unlink($logPath);
 
-    expect($log)->toContain('"open_occurrences_over_15_minutes":{"claimed":1,"enqueued":1}');
+    $context = str($log)->after('ScheduledJobManager completed ')->before("\n")->value();
+    $counts = json_decode($context, true, flags: JSON_THROW_ON_ERROR)['open_occurrences_over_15_minutes'];
+    ksort($counts);
+
+    expect($counts)->toBe(['claimed' => 1, 'enqueued' => 1]);
 });
 
 it('keeps publishing pending occurrences after one of them fails', function () {
@@ -636,6 +640,29 @@ it('dispatches a due backup of a service database', function () {
     (new ScheduledJobManager)->handle();
 
     Queue::assertPushed(DatabaseBackupJob::class, fn (DatabaseBackupJob $job) => $job->backup->is($backup));
+});
+
+it('dispatches a due backup of a database of a Docker Compose application and keeps its schedule', function () {
+    config(['constants.coolify.self_hosted' => true]);
+    Carbon::setTestNow(Carbon::create(2026, 9, 17, 0, 5, 0, 'UTC'));
+    Queue::fake();
+
+    $application = createScheduledTaskApplication();
+    $database = ServiceDatabase::create(['name' => 'db', 'image' => 'postgres:16', 'application_id' => $application->id]);
+    $backup = new ScheduledDatabaseBackup;
+    $backup->forceFill([
+        'enabled' => true,
+        'save_s3' => false,
+        'frequency' => '* * * * *',
+        'database_id' => $database->id,
+        'database_type' => $database->getMorphClass(),
+        'team_id' => $application->environment->project->team_id,
+    ])->save();
+
+    (new ScheduledJobManager)->handle();
+
+    Queue::assertPushed(DatabaseBackupJob::class, fn (DatabaseBackupJob $job) => $job->backup->is($backup));
+    expect(ScheduledDatabaseBackup::query()->whereKey($backup->id)->exists())->toBeTrue();
 });
 
 it('keeps dispatching other schedules when one schedule throws a PHP error', function () {

@@ -78,6 +78,11 @@ class ScheduledJobManager implements ShouldQueue
     private const SERVICE_RESOURCE_COLUMNS = ['id', 'service_id'];
 
     /**
+     * A database of a Docker Compose application has no service; ServiceDatabase::owner() reads application_id.
+     */
+    private const SERVICE_DATABASE_COLUMNS = ['id', 'service_id', 'application_id'];
+
+    /**
      * Service::getStatusAttribute() reads the uuid.
      */
     private const SERVICE_COLUMNS = ['id', 'uuid', 'server_id', 'destination_id', 'destination_type'];
@@ -353,6 +358,9 @@ class ScheduledJobManager implements ShouldQueue
                         'service' => fn (BelongsTo $query) => $query->select(self::SERVICE_COLUMNS),
                         'service.destination.server.settings',
                         'service.destination.server.team.subscription',
+                        'application' => fn (BelongsTo $query) => $query->select(self::APPLICATION_COLUMNS),
+                        'application.destination.server.settings',
+                        'application.destination.server.team.subscription',
                     ],
                     ...array_fill_keys(STANDALONE_DATABASE_MODELS, ['destination.server.settings', 'destination.server.team.subscription']),
                 ]),
@@ -371,7 +379,8 @@ class ScheduledJobManager implements ShouldQueue
         return $morphTo->constrain([
             Application::class => fn (Builder $query) => $query->select(self::APPLICATION_COLUMNS),
             ...array_fill_keys(STANDALONE_DATABASE_MODELS, fn (Builder $query) => $query->select(self::STANDALONE_DATABASE_COLUMNS)),
-            ...array_fill_keys(self::SERVICE_RESOURCE_MODELS, fn (Builder $query) => $query->select(self::SERVICE_RESOURCE_COLUMNS)),
+            ServiceApplication::class => fn (Builder $query) => $query->select(self::SERVICE_RESOURCE_COLUMNS),
+            ServiceDatabase::class => fn (Builder $query) => $query->select(self::SERVICE_DATABASE_COLUMNS),
         ]);
     }
 
@@ -902,6 +911,10 @@ class ScheduledJobManager implements ShouldQueue
 
     private function getBackupSkipReason(ScheduledDatabaseBackup $backup, ?Server $server): ?string
     {
+        if ((blank(data_get($backup, 'database')) || blank($server)) && $this->databaseIsBeingDeleted($backup)) {
+            return 'database_being_deleted';
+        }
+
         if (blank(data_get($backup, 'database'))) {
             $backup->delete();
 
@@ -923,6 +936,18 @@ class ScheduledJobManager implements ShouldQueue
         }
 
         return null;
+    }
+
+    /**
+     * A database or service is soft-deleted first, then DeleteResourceJob deletes its backup schedules together with
+     * the backup files. Deleting the schedule here before that job runs would leave the files behind.
+     */
+    private function databaseIsBeingDeleted(ScheduledDatabaseBackup $backup): bool
+    {
+        $database = $backup->database()->withTrashed()->first();
+
+        return $database?->trashed() === true
+            || ($database instanceof ServiceDatabase && $database->service()->withTrashed()->first()?->trashed() === true);
     }
 
     private function getTaskCriticalSkipReason(ScheduledTask $task, ?Server $server): ?string

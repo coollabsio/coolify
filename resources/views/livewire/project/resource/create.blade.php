@@ -2,6 +2,7 @@
     <x-slot:title>
         {{ data_get_str($project, 'name')->limit(10) }} > New | Coolify
     </x-slot>
+    <x-session-toasts />
     @if ($clusterError)
         <x-callout type="danger" :title="$clusterErrorTitle" class="mb-4">{{ $clusterError }}</x-callout>
     @endif

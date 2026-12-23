@@ -19,6 +19,19 @@ class StopApplication
 
     public function handle(Application $application, bool $previewDeployments = false, bool $dockerCleanup = true, bool $resetRestartCount = true, bool $removeContainers = true): ?string
     {
+        $errors = $this->stopOnEachServer($application, $previewDeployments, $dockerCleanup, $resetRestartCount, $removeContainers);
+
+        return $errors === [] ? null : implode(' ', $errors);
+    }
+
+    /**
+     * Stops the application like handle(), and returns the errors by server id, so that a caller can tell the main
+     * server from the additional servers.
+     *
+     * @return array<int, string>
+     */
+    public function stopOnEachServer(Application $application, bool $previewDeployments = false, bool $dockerCleanup = true, bool $resetRestartCount = true, bool $removeContainers = true): array
+    {
         NotifyResourceStoppedJob::expectStop($application, $application->settings->stopGracePeriodSeconds());
         StopProgress::start($application, $application->settings->stopGracePeriodSeconds());
         $containerPresent = ! $removeContainers;
@@ -30,7 +43,7 @@ class StopApplication
         foreach ($servers as $server) {
             try {
                 if (! $server->isFunctional()) {
-                    $errors[] = "Server {$server->name} is not functional.";
+                    $errors[$server->id][] = "Server {$server->name} is not functional.";
 
                     continue;
                 }
@@ -59,29 +72,30 @@ class StopApplication
                     try {
                         instant_remote_process(command: $commands, server: $server);
                     } catch (\Exception $e) {
-                        $errors[] = $e->getMessage();
+                        $errors[$server->id][] = $e->getMessage();
                     }
                 }
 
                 if ($removeContainers && $application->build_pack === 'dockercompose') {
-                    $application->deleteConnectedNetworks();
+                    $application->deleteConnectedNetworks($server);
                 }
 
                 if ($dockerCleanup) {
                     CleanupDocker::dispatchAfterStop($server);
                 }
             } catch (\Exception $e) {
-                $errors[] = $e->getMessage();
+                $errors[$server->id][] = $e->getMessage();
             }
         }
         StopProgress::finish($application);
+        $errors = array_map(fn (array $serverErrors): string => implode(' ', $serverErrors), $errors);
         $teamId = $application->environment->project->team->id;
         if ($errors !== []) {
             $message = implode(' ', $errors);
             Log::warning('Failed to stop application', ['application_uuid' => $application->uuid, 'error' => $message]);
             ApplicationStopFailed::dispatch($teamId, $application->uuid, $message);
 
-            return $message;
+            return $errors;
         }
 
         $status = [
@@ -100,6 +114,6 @@ class StopApplication
 
         ServiceStatusChanged::dispatch($teamId);
 
-        return null;
+        return [];
     }
 }

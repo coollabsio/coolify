@@ -165,6 +165,7 @@ beforeEach(function () {
     transferCoverageRecord(GithubRunnerConfig::class, ['server_id' => $this->server->id, 'github_app_id' => $githubApp->id, 'labels' => ['coverage']]);
     transferCoverageRecord(ServiceApplication::class, ['service_id' => $service->id]);
     transferCoverageRecord(ServiceDatabase::class, ['service_id' => $service->id]);
+    $applicationDatabase = transferCoverageRecord(ServiceDatabase::class, ['application_id' => $application->id, 'image' => 'postgres:16']);
 
     $databases = collect(ServerTransferCoverage::TRANSFERRED)->keys()
         ->filter(fn (string $class) => str_starts_with(class_basename($class), 'Standalone') && ! in_array($class, [StandaloneDocker::class], true))
@@ -176,6 +177,7 @@ beforeEach(function () {
     transferCoverageRecord(ScheduledTask::class, [...$teamId, 'application_id' => $application->id]);
     transferCoverageRecord(ScheduledTask::class, [...$teamId, 'service_id' => $service->id]);
     transferCoverageRecord(ScheduledDatabaseBackup::class, [...$teamId, 'database_type' => $databases->first()->getMorphClass(), 'database_id' => $databases->first()->id, 's3_storage_id' => $s3->id]);
+    transferCoverageRecord(ScheduledDatabaseBackup::class, [...$teamId, 'database_type' => $applicationDatabase->getMorphClass(), 'database_id' => $applicationDatabase->id, 's3_storage_id' => $s3->id]);
 
     $tag = transferCoverageRecord(Tag::class, $teamId);
     foreach ([$application, $databases->first(), $service] as $tagged) {
@@ -246,7 +248,8 @@ test('every exported value arrives unchanged on the target', function () {
         ServerSetting::class => ['ssh_host_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKgKlP9E2JBLjQ8DDxZUaI5vOJlvo8Uv06UAyqDbyC2I', 'docker_cleanup_frequency' => '0 5 * * *', 'server_disk_usage_check_frequency' => '0 6 * * *', 'patch_check_frequency' => '0 7 * * 1'],
         Application::class => ['fqdn' => 'https://fuzz-a.example.test,https://fuzz-b.example.test', 'domain_port_overrides' => null, 'noindex_domains' => ['https://fuzz-b.example.test'], 'http_basic_auth_bcrypt_cost' => 11, 'http_basic_auth_argon2id_memory_cost' => 16384, 'http_basic_auth_argon2id_time_cost' => 3],
         ApplicationPreview::class => ['fqdn' => 'https://pr-fuzz.example.test', 'domain_port_overrides' => null],
-        ServiceApplication::class => ['fqdn' => 'https://fuzz-service.example.test', 'domain_port_overrides' => null, 'noindex_domains' => []],
+        // A part with a domain never has a removed domain.
+        ServiceApplication::class => ['fqdn' => 'https://fuzz-service.example.test', 'domain_port_overrides' => null, 'noindex_domains' => [], 'is_domain_removed' => false],
         GithubRunnerConfig::class => ['labels' => ['fuzz-label'], 'max_runners' => 5, 'runner_image' => 'ghcr.io/fuzz/runner:2', 'cpu_limit' => '1.5', 'memory_limit' => '2g', 'capacity_wait_timeout' => 33, 'idle_timeout' => 44, 'job_timeout' => 55],
         LocalFileVolume::class => ['fs_path' => '/data/coolify/applications/fuzz/app.conf', 'mount_path' => '/etc/fuzz/app.conf', 'chown' => '1000:1000', 'chmod' => '0640'],
         // The import validates these values like the API does.
@@ -277,7 +280,7 @@ test('every exported value arrives unchanged on the target', function () {
             ->each(fn (Model $record) => ServerTransferFuzzer::fill($record, $keep[$class] ?? [], $values[$class] ?? []));
     }
     $s3 = S3Storage::query()->firstOrFail();
-    ScheduledDatabaseBackup::query()->firstOrFail()->s3Storages()->attach($s3->id);
+    ScheduledDatabaseBackup::query()->get()->each(fn (ScheduledDatabaseBackup $backup) => $backup->s3Storages()->attach($s3->id));
     ScheduledVolumeBackup::query()->firstOrFail()->s3Storages()->attach($s3->id);
     // Coolify sets is_shared when it saves a variable.
     EnvironmentVariable::query()->get()->each(fn (EnvironmentVariable $variable) => $variable->forceFill(['is_shared' => $variable->is_shared])->saveQuietly());

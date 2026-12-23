@@ -2,14 +2,11 @@
 
 namespace App\Livewire\Project\Service;
 
-use App\Models\LocalFileVolume;
-use App\Models\LocalPersistentVolume;
-use App\Models\ScheduledDatabaseBackup;
+use App\Actions\VolumeBackup\ListServiceBackupExecutions;
+use App\Models\Application;
 use App\Models\ScheduledDatabaseBackupExecution;
-use App\Models\ScheduledVolumeBackup;
 use App\Models\ScheduledVolumeBackupExecution;
 use App\Models\Service;
-use App\Models\ServiceDatabase;
 use App\Traits\ListensToTeamChannel;
 use App\Traits\PreparesBackupDownloads;
 use Illuminate\Contracts\View\View;
@@ -27,16 +24,12 @@ class BackupExecutions extends Component
     use PreparesBackupDownloads;
     use WithPagination;
 
-    public Service $service;
+    /**
+     * The backup runs of a service stack, or of a Docker Compose application, which has the same kinds of targets.
+     */
+    public ?Service $service = null;
 
-    private const SORT_COLUMNS = [
-        'target' => 'sort_target',
-        'type' => 'sort_type',
-        'schedule' => 'sort_schedule',
-        'status' => 'status',
-        'started' => 'created_at',
-        'size' => 'sort_size',
-    ];
+    public ?Application $application = null;
 
     public int $perPage = 10;
 
@@ -57,11 +50,15 @@ class BackupExecutions extends Component
         ];
     }
 
-    public function mount(Service $service): void
+    public function mount(): void
     {
-        abort_unless($service->environment?->project?->team_id === currentTeam()->id, 404);
-        $this->service = $service;
-        $this->authorize('view', $this->service);
+        abort_unless($this->resource()?->environment?->project?->team_id === currentTeam()->id, 404);
+        $this->authorize('view', $this->resource());
+    }
+
+    private function resource(): Service|Application|null
+    {
+        return $this->service ?? $this->application;
     }
 
     public function updatedPerPage(): void
@@ -72,8 +69,7 @@ class BackupExecutions extends Component
 
     public function sortExecutions(string $sortBy): void
     {
-        [$column, $direction] = array_pad(explode('_', $sortBy, 2), 2, null);
-        if (! array_key_exists($column, self::SORT_COLUMNS) || ! in_array($direction, ['asc', 'desc'], true)) {
+        if (! ListServiceBackupExecutions::validSort($sortBy)) {
             return;
         }
         $this->sortBy = $sortBy;
@@ -82,7 +78,7 @@ class BackupExecutions extends Component
 
     public function openExecution(string $executionUuid): void
     {
-        $this->authorize('view', $this->service);
+        $this->authorize('view', $this->resource());
         $execution = $this->executionQuery($executionUuid)->first();
         abort_unless($execution, 404);
         $this->selectedExecution = $this->formatExecutions(collect([$execution]))->first();
@@ -91,7 +87,7 @@ class BackupExecutions extends Component
 
     protected function authorizeBackupDownload(): void
     {
-        $this->authorize('manageBackups', $this->service);
+        $this->authorize('manageBackups', $this->resource());
     }
 
     public function downloadExecution(string $executionUuid): void
@@ -128,12 +124,12 @@ class BackupExecutions extends Component
      */
     public function canReadOutput(): bool
     {
-        return auth()->user()?->can('viewSensitive', $this->service) ?? false;
+        return auth()->user()?->can('viewSensitive', $this->resource()) ?? false;
     }
 
     public function render(): View
     {
-        $this->authorize('view', $this->service);
+        $this->authorize('view', $this->resource());
         $executions = $this->executionQuery()->paginate($this->perPage, pageName: 'executionsPage');
         if ($executions->currentPage() > $executions->lastPage()) {
             $this->setPage($executions->lastPage(), 'executionsPage');
@@ -143,98 +139,19 @@ class BackupExecutions extends Component
 
         return view('livewire.project.service.backup-executions', [
             'executions' => $executions,
+            'server' => $this->resource()->destination?->server,
+            'resourceKind' => $this->service ? 'service' : 'application',
             's3Downloads' => $this->s3BackupDownloadsEnabled(),
         ]);
     }
 
     private function executionQuery(?string $uuid = null): Builder
     {
-        $databaseScheduleIds = ScheduledDatabaseBackup::query()
-            ->where('database_type', (new ServiceDatabase)->getMorphClass())
-            ->whereHasMorph('database', [ServiceDatabase::class], fn ($query) => $query->where('service_id', $this->service->id))
-            ->select('id');
-        $volumeScheduleIds = ScheduledVolumeBackup::query()
-            ->forService($this->service)
-            ->select('id');
-
-        $fileVolumeType = (new LocalFileVolume)->getMorphClass();
-        $persistentVolumeType = (new LocalPersistentVolume)->getMorphClass();
-
-        $databaseExecutions = ScheduledDatabaseBackupExecution::query()
-            ->select('id', 'uuid', 'created_at', 'status')
-            ->selectRaw("'database' as type")
-            ->selectRaw("CAST(NULLIF(size, '') AS BIGINT) as sort_size")
-            ->selectRaw("(SELECT LOWER(COALESCE(NULLIF(service_databases.human_name, ''), service_databases.name)) FROM scheduled_database_backups JOIN service_databases ON service_databases.id = scheduled_database_backups.database_id WHERE scheduled_database_backups.id = scheduled_database_backup_executions.scheduled_database_backup_id) as sort_target")
-            ->selectRaw("'Database' as sort_type")
-            ->selectRaw('(SELECT frequency FROM scheduled_database_backups WHERE scheduled_database_backups.id = scheduled_database_backup_executions.scheduled_database_backup_id) as sort_schedule')
-            ->whereIn('scheduled_database_backup_id', $databaseScheduleIds)
-            ->when($uuid !== null, fn ($query) => $query->where('uuid', $uuid));
-        $volumeExecutions = ScheduledVolumeBackupExecution::query()
-            ->select('id', 'uuid', 'created_at', 'status')
-            ->selectRaw("'storage' as type")
-            ->selectRaw('size as sort_size')
-            ->selectRaw('(SELECT LOWER(COALESCE((SELECT fs_path FROM local_file_volumes WHERE local_file_volumes.id = scheduled_volume_backups.backupable_id AND scheduled_volume_backups.backupable_type = ?), (SELECT name FROM local_persistent_volumes WHERE local_persistent_volumes.id = scheduled_volume_backups.backupable_id AND scheduled_volume_backups.backupable_type = ?))) FROM scheduled_volume_backups WHERE scheduled_volume_backups.id = scheduled_volume_backup_executions.scheduled_volume_backup_id) as sort_target', [$fileVolumeType, $persistentVolumeType])
-            ->selectRaw("(SELECT CASE WHEN backupable_type = ? THEN 'Directory' ELSE 'Volume' END FROM scheduled_volume_backups WHERE scheduled_volume_backups.id = scheduled_volume_backup_executions.scheduled_volume_backup_id) as sort_type", [$fileVolumeType])
-            ->selectRaw('(SELECT frequency FROM scheduled_volume_backups WHERE scheduled_volume_backups.id = scheduled_volume_backup_executions.scheduled_volume_backup_id) as sort_schedule')
-            ->whereIn('scheduled_volume_backup_id', $volumeScheduleIds)
-            ->when($uuid !== null, fn ($query) => $query->where('uuid', $uuid));
-
-        [$sortColumn, $sortDirection] = explode('_', $this->sortBy, 2);
-
-        return $databaseExecutions->toBase()
-            ->unionAll($volumeExecutions->toBase())
-            ->orderBy(self::SORT_COLUMNS[$sortColumn], $sortDirection)
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->orderBy('type');
+        return ListServiceBackupExecutions::run($this->resource(), $this->sortBy, $uuid);
     }
 
     private function formatExecutions(Collection $rows): Collection
     {
-        $databaseExecutions = ScheduledDatabaseBackupExecution::query()
-            ->with(['scheduledDatabaseBackup.database', 's3Replicas.s3'])
-            ->whereIn('id', $rows->where('type', 'database')->pluck('id'))
-            ->get()->keyBy('id');
-        $volumeExecutions = ScheduledVolumeBackupExecution::query()
-            ->with(['scheduledVolumeBackup.backupable.resource', 's3Replicas.s3'])
-            ->whereIn('id', $rows->where('type', 'storage')->pluck('id'))
-            ->get()->keyBy('id');
-
-        $serviceTeamId = $this->service->team()?->id;
-        $messageSecrets = null;
-        $canReadOutput = $this->canReadOutput();
-
-        return $rows->map(function (object $row) use ($databaseExecutions, $volumeExecutions, $serviceTeamId, $canReadOutput, &$messageSecrets): array {
-            $isDatabase = $row->type === 'database';
-            $execution = $isDatabase ? $databaseExecutions->get($row->id) : $volumeExecutions->get($row->id);
-            $schedule = $isDatabase ? $execution->scheduledDatabaseBackup : $execution->scheduledVolumeBackup;
-            $s3Storages = $execution->s3Replicas
-                ->map(fn ($replica) => $replica->s3?->team_id === $serviceTeamId
-                    ? $replica->s3->name.' ('.($replica->s3->isS3() ? 'bucket: '.$replica->s3->bucket : $replica->s3->type->label()).')'
-                    : 'Unavailable')
-                ->implode(', ');
-
-            return [
-                'id' => $row->type.':'.$execution->id,
-                'uuid' => $execution->uuid,
-                'target' => $isDatabase ? ($schedule->database->human_name ?: $schedule->database->name) : $schedule->targetName(),
-                'type' => $isDatabase ? 'Database' : $schedule->targetType(),
-                'schedule' => $schedule->frequency,
-                's3_tooltip' => $s3Storages === '' ? null : 'S3 storage: '.$s3Storages,
-                'status' => $execution->status,
-                'started_at' => $execution->created_at,
-                'finished_at' => $execution->finished_at ?? $execution->updated_at,
-                'size' => $execution->size,
-                'message' => match (true) {
-                    ! $canReadOutput => null,
-                    $isDatabase => $execution->redactedMessage($messageSecrets ??= ScheduledDatabaseBackupExecution::messageRedactionSecretsFor($this->service)),
-                    default => $execution->message,
-                },
-                'filename' => $execution->filename,
-                'download_url' => $execution->status === 'success' && $execution->isDownloadable()
-                    ? route($isDatabase ? 'download.backup' : 'download.volume-backup', $execution->id)
-                    : null,
-            ];
-        });
+        return ListServiceBackupExecutions::format($this->resource(), $rows, $this->canReadOutput());
     }
 }

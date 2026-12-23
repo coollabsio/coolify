@@ -2,6 +2,9 @@
 
 namespace App\Support;
 
+use App\Enums\ProxyTypes;
+use App\Models\Application;
+use App\Models\Server;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Process\Pool;
 use Illuminate\Support\Facades\Process;
@@ -19,6 +22,60 @@ class PostQuantum
     {
         return preg_match('/P-(384|521)$|^RSA (\d+)$/', (string) $key, $matches) === 1
             && (($matches[2] ?? '') === '' || (int) $matches[2] >= 3072);
+    }
+
+    /**
+     * The badge of components/post-quantum-algorithm.blade.php: null for an unknown algorithm.
+     *
+     * @param  'key-exchange'|'certificate'  $type
+     * @return array{label: string, type: string}|null
+     */
+    public static function badge(?string $name, string $type = 'key-exchange'): ?array
+    {
+        [$label, $color] = match (true) {
+            self::isPostQuantum($name) === null => [null, null],
+            self::isPostQuantum($name) => ['Post quantum', 'success'],
+            $type === 'key-exchange' => ['Classical', 'warning'],
+            $type === 'certificate' && self::isInterimCertificate($name) => ['Interim', 'neutral'],
+            $type === 'certificate' => ['Classical', 'warning'],
+            default => ['Classical', 'neutral'],
+        };
+
+        return $label === null ? null : ['label' => $label, 'type' => $color];
+    }
+
+    /**
+     * The domains of the Post quantum readiness section of an application (at most 10): the checked connections of each
+     * HTTPS domain, or null for a domain without HTTPS.
+     *
+     * @return array<string, list<array<string, mixed>>|null>
+     */
+    public static function checkApplicationDomains(Application $application): array
+    {
+        $urls = $application->maintenanceDomains()->pluck('url');
+        $domains = $urls->map(fn (string $url) => (string) parse_url($url, PHP_URL_HOST))->filter()->unique()->take(10)->values();
+        $httpsDomains = $domains->filter(fn (string $domain) => $urls->contains(fn (string $url) => parse_url($url, PHP_URL_SCHEME) === 'https' && parse_url($url, PHP_URL_HOST) === $domain));
+        $checked = self::checkDomains($httpsDomains->values()->all(), $application->destination?->server?->ip);
+
+        return $domains->mapWithKeys(fn (string $domain) => [$domain => $checked[$domain] ?? null])->all();
+    }
+
+    /**
+     * The proxy row of the Post quantum readiness section: the proxy name and version, or null without a proxy.
+     */
+    public static function proxyLabel(?Server $server): ?string
+    {
+        $traefikVersion = ltrim((string) $server?->traefikVersion(), 'v');
+
+        return match ($server?->proxyType()) {
+            ProxyTypes::TRAEFIK->value => match ($traefikVersion) {
+                '' => 'Traefik',
+                'latest' => 'Traefik latest',
+                default => "Traefik v{$traefikVersion}",
+            },
+            ProxyTypes::CADDY->value => $server->configuredCaddyProxyImage() ?? 'Caddy',
+            default => null,
+        };
     }
 
     /**

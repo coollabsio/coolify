@@ -124,7 +124,7 @@ class DeleteTeamData
             $serviceIds = $resources->whereInstanceOf(Service::class)->modelKeys();
             $owners = $resources
                 ->concat(ServiceApplication::withTrashed()->whereIn('service_id', $serviceIds)->get())
-                ->concat(ServiceDatabase::withTrashed()->whereIn('service_id', $serviceIds)->get())
+                ->concat(ServiceDatabase::withTrashed()->whereIn('service_id', $serviceIds)->orWhereIn('application_id', $applicationIds)->get())
                 ->concat(ApplicationPreview::withTrashed()->whereIn('application_id', $applicationIds)->get());
 
             $this->forgetGithubRunners($team, $servers->modelKeys());
@@ -163,7 +163,7 @@ class DeleteTeamData
                     : $resource->forceDelete();
             }
             ServiceApplication::withTrashed()->whereIn('service_id', $serviceIds)->forceDelete();
-            ServiceDatabase::withTrashed()->whereIn('service_id', $serviceIds)->forceDelete();
+            ServiceDatabase::withTrashed()->whereIn('service_id', $serviceIds)->orWhereIn('application_id', $applicationIds)->forceDelete();
 
             EnvironmentVariable::query()->where(fn (QueryBuilder $query) => $this->whereOwnedBy($query, $owners, 'resourceable'))->delete();
             SecretManagerLink::query()->where(fn (QueryBuilder $query) => $this->whereOwnedBy($query, $owners, 'resourceable'))->delete();

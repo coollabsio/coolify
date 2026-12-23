@@ -217,8 +217,6 @@ test('an instant save of the General form rejects an injected raw Compose file',
 test('saving the General form accepts a safe raw Compose file', function () {
     $this->actingAs($this->user);
     $compose = "services:\n  web:\n    image: nginx:alpine\n    healthcheck:\n      test: ['CMD-SHELL', 'curl -f http://localhost || exit 1']\n";
-    // Saving the form reloads the Compose file from the repository when it resets the labels.
-    fakeRepositoryCompose($compose);
 
     Livewire::test(General::class, ['application' => $this->application])
         ->set('dockerComposeRaw', $compose)
@@ -226,7 +224,7 @@ test('saving the General form accepts a safe raw Compose file', function () {
         // submit() also runs real DNS checks for the domains, so only Compose errors are relevant here.
         ->assertNotDispatched('error', fn (string $event, array $params): bool => str_contains((string) ($params[0] ?? ''), 'Docker Compose'));
 
-    expect($this->application->refresh()->docker_compose_raw)->toBe(trim($compose));
+    expect($this->application->refresh()->docker_compose_raw)->toBe($compose);
 });
 
 test('API create rejects an injected docker_compose_raw and creates no application', function (string $compose) {

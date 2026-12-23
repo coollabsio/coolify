@@ -66,6 +66,20 @@ beforeEach(function () {
     session(['currentTeam' => $this->teamA]);
 });
 
+test('destination creation rejects an invalid server ID', function (array $input) {
+    $count = StandaloneDocker::count();
+
+    $this->withoutVite()->post(route('destination.store'), $input, ['X-Inertia' => 'true'])
+        ->assertOk()
+        ->assertJsonPath('flash.toast.description', 'Server not found.');
+
+    expect(StandaloneDocker::count())->toBe($count);
+})->with([
+    'missing' => [[]],
+    'invalid' => [['serverId' => 'abc']],
+    'out of range' => [['serverId' => '9223372036854775808']],
+]);
+
 describe('find_destination_for_current_team helper', function () {
     test('returns null for other team destination UUID', function () {
         expect(find_destination_for_current_team($this->destinationB->uuid))->toBeNull();

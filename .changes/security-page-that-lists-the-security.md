@@ -1,5 +1,6 @@
 ---
 type: added
+version: 4.8.0-rc.2
 ---
 `Security` tab of the dashboard that lists the security findings of all servers, resources, and the team, most severe first
 

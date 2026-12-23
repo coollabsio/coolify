@@ -5367,6 +5367,50 @@ function sshGitUrlToHttps(?string $gitRepository): ?string
     return 'https://'.$parts['host'].'/'.$parts['path'];
 }
 
+/**
+ * @return array{source: GithubApp|GitlabApp|GiteaApp, repository: string, repository_project_id: int}
+ */
+function resolveGitSourceRepository(GithubApp|GitlabApp|GiteaApp $source, string $gitRepository): array
+{
+    if (! $source->isConnected()) {
+        throw new RuntimeException('Git source is not connected.', 404);
+    }
+
+    $repository = sshGitUrlToHttps($gitRepository) ?? $gitRepository;
+    if (str_contains($repository, '://')) {
+        if (strtolower((string) parse_url($repository, PHP_URL_HOST)) !== strtolower((string) parse_url($source->html_url, PHP_URL_HOST))) {
+            throw new InvalidArgumentException('The repository URL must use the Git source host.');
+        }
+        $repository = Str::chopStart((string) parse_url($repository, PHP_URL_PATH), rtrim((string) parse_url($source->html_url, PHP_URL_PATH), '/'));
+    }
+    $repository = str($repository)->trim('/')->replaceEnd('.git', '')->toString();
+
+    $pattern = $source instanceof GitlabApp ? '#^[\w.-]+(?:/[\w.-]+)+$#' : '#^[\w.-]+/[\w.-]+$#';
+    if (! preg_match($pattern, $repository) || array_intersect(explode('/', $repository), ['.', '..']) !== []) {
+        throw new InvalidArgumentException('Enter the repository path with its owner or group.');
+    }
+
+    if ($source instanceof GiteaApp) {
+        $id = giteaRepositoryId($source, $repository);
+    } else {
+        try {
+            $result = $source instanceof GithubApp
+                ? githubApi($source, "repos/{$repository}", timeout: 20)
+                : gitlabApi($source, '/projects/'.rawurlencode($repository));
+        } catch (Exception $e) {
+            $provider = $source instanceof GithubApp ? 'GitHub' : 'GitLab';
+            throw new RuntimeException("{$provider} API call failed. Check the Git source and repository path.", previous: $e);
+        }
+        $id = data_get($result, 'data.id');
+    }
+
+    if (! is_int($id) || $id < 1) {
+        throw new RuntimeException('The Git source did not return a valid repository ID.');
+    }
+
+    return ['source' => $source, 'repository' => $repository, 'repository_project_id' => $id];
+}
+
 function gitRepositorySlug(?string $gitRepository): string
 {
     if (! is_string($gitRepository) || $gitRepository === '') {
@@ -5864,6 +5908,28 @@ function verifyPasswordConfirmation(mixed $password, ?Component $component = nul
     }
 
     return true;
+}
+
+/**
+ * verifyPasswordConfirmation() for controller endpoints (the Svelte dialog components/ui/ModalConfirmation.svelte):
+ * the same skip rules, rate limit, and messages, but a wrong password throws a ValidationException on `password`,
+ * so a JSON request gets 422 `{"message": "...", "errors": {"password": ["..."]}}`.
+ *
+ * @param  bool  $honorTwoStepSetting  See shouldSkipPasswordConfirmation()
+ *
+ * @throws ValidationException
+ */
+function ensurePasswordConfirmation(mixed $password, bool $honorTwoStepSetting = true): void
+{
+    if (shouldSkipPasswordConfirmation($honorTwoStepSetting)) {
+        return;
+    }
+
+    if (! checkCurrentUserPassword($password)) {
+        throw ValidationException::withMessages([
+            'password' => currentUserPasswordThrottleMessage() ?? 'The provided password is incorrect.',
+        ]);
+    }
 }
 
 /**

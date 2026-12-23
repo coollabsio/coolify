@@ -1,5 +1,6 @@
 ---
 type: changed
+version: 4.8.0-rc.2
 ---
 Management of the endpoint URLs of Garage, MinIO and Logto on the `Domains` page instead of in their environment variables
 

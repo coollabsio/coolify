@@ -95,7 +95,7 @@ it('lists the variables in the developer view in creation order after one of the
         ]);
     }
     // An update writes a new row version, which PostgreSQL stores after the other rows.
-    EnvironmentVariable::query()->where('key', 'FIRST')->firstOrFail()->update(['value' => 'changed']);
+    $this->application->environment_variables()->where('key', 'FIRST')->firstOrFail()->update(['value' => 'changed']);
 
     $component = Livewire::test(All::class, ['resource' => $this->application])
         ->call('loadEnvironmentVariables')

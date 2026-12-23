@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Actions\Server\StopSentinel;
 use App\Enums\LogDrainType;
 use App\Enums\ServerRole;
 use App\Enums\TrafficIpMode;
@@ -57,6 +58,7 @@ use OpenApi\Attributes as OA;
         'ssh_host_key_pending_fingerprints' => ['type' => 'array', 'items' => ['type' => 'string'], 'readOnly' => true, 'description' => 'SHA256 fingerprints of the host key that did not match.'],
         'is_sentinel_enabled' => ['type' => 'boolean'],
         'is_sentinel_pull_enabled' => ['type' => 'boolean', 'description' => 'Coolify reads Sentinel reports over SSH instead of Sentinel pushing them.'],
+        'is_build_server_sentinel_enabled' => ['type' => 'boolean', 'description' => 'Run Sentinel and metrics on this server while its role is build. The default is false.'],
         'is_swarm_manager' => ['type' => 'boolean'],
         'is_swarm_worker' => ['type' => 'boolean'],
         'is_terminal_enabled' => ['type' => 'boolean'],
@@ -175,6 +177,7 @@ class ServerSetting extends Model
         'delete_unused_volumes',
         'delete_unused_networks',
         'is_sentinel_enabled',
+        'is_build_server_sentinel_enabled',
         'sentinel_token',
         'sentinel_metrics_refresh_rate_seconds',
         'sentinel_metrics_history_days',
@@ -247,6 +250,7 @@ class ServerSetting extends Model
         'is_metrics_enabled' => 'boolean',
         'is_sentinel_debug_enabled' => 'boolean',
         'is_sentinel_enabled' => 'boolean',
+        'is_build_server_sentinel_enabled' => 'boolean',
         'is_swarm_manager' => 'boolean',
         'is_swarm_worker' => 'boolean',
         'force_disabled' => 'boolean',
@@ -330,7 +334,28 @@ class ServerSetting extends Model
                 Log::error('Error creating server setting: '.$e->getMessage());
             }
         });
+        // A build server keeps Sentinel and metrics on only when the team turned Sentinel on for it.
+        static::saving(function (ServerSetting $settings) {
+            if ($settings->effectiveServerRole() === ServerRole::BUILD && ! $settings->is_build_server_sentinel_enabled) {
+                $settings->is_metrics_enabled = false;
+                $settings->is_sentinel_enabled = false;
+                $settings->is_sentinel_debug_enabled = false;
+            }
+        });
         static::updated(function ($settings) {
+            if (
+                $settings->effectiveServerRole() === ServerRole::BUILD
+                && $settings->is_usable
+                && $settings->server
+                && ! $settings->server->isTransferredAway()
+            ) {
+                // A server that was unusable when Sentinel was turned off gets the stop when it is usable again.
+                if (! $settings->is_sentinel_enabled && ($settings->wasChanged('is_sentinel_enabled') || $settings->wasChanged('is_usable'))) {
+                    StopSentinel::dispatch($settings->server);
+                } elseif ($settings->wasChanged('is_build_server_sentinel_enabled') && $settings->is_build_server_sentinel_enabled) {
+                    $settings->server->restartSentinel();
+                }
+            }
             // A save that sets the key too (a transfer import) already has the key of the new address.
             if ($settings->wasChanged('is_cloudflare_tunnel') && ! $settings->wasChanged('ssh_host_key')) {
                 $settings->forgetSshHostKey('cloudflare_tunnel_changed');
@@ -366,8 +391,9 @@ class ServerSetting extends Model
             ) {
                 // Only recreate Sentinel when it is already enabled. Otherwise a change to a
                 // traffic/geoip tuning knob would turn Sentinel on as a side effect, because
-                // StartSentinel unconditionally sets is_sentinel_enabled = true.
-                if ($settings->is_sentinel_enabled) {
+                // StartSentinel unconditionally sets is_sentinel_enabled = true. A build server
+                // with Sentinel turned on counts as enabled, so a change during its first start applies.
+                if ($settings->is_sentinel_enabled || ($settings->effectiveServerRole() === ServerRole::BUILD && $settings->is_build_server_sentinel_enabled)) {
                     $settings->server->restartSentinel();
                 }
             }

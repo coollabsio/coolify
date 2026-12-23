@@ -2,9 +2,9 @@
 
 namespace App\Livewire\Project\Shared\ScheduledTask;
 
+use App\Actions\ScheduledTask\CreateScheduledTask;
 use App\Models\Application;
 use App\Models\NodeWorkload;
-use App\Models\ScheduledTask;
 use App\Models\Service;
 use App\Models\StandalonePostgresql;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -126,37 +126,13 @@ class Add extends Component
     private function saveScheduledTask(): void
     {
         try {
-            $task = new ScheduledTask;
-            $task->name = $this->name;
-            $task->command = $this->command;
-            $task->frequency = $this->frequency;
-            $task->container = $this->container;
-            $task->timeout = $this->timeout;
-            $task->use_shell = $this->useShell;
-            $task->team_id = $this->resource->team()->id;
-
-            switch ($this->type) {
-                case 'application':
-                    $task->application_id = $this->id;
-                    break;
-                case 'standalone-postgresql':
-                    $task->standalone_postgresql_id = $this->id;
-                    break;
-                case 'service':
-                    $task->service_id = $this->id;
-                    break;
-                case 'cluster-application':
-                    $task->node_workload_id = $this->resource->id;
-                    break;
-            }
-            $task->save();
-            auditLog('ui.scheduled_task.created', [
-                'team_id' => $task->team_id,
-                'scheduled_task_uuid' => $task->uuid,
-                'scheduled_task_name' => $task->name,
-                'resource_type' => $this->type,
-                'resource_uuid' => $this->resource->uuid,
-                'resource_name' => $this->resource->name,
+            CreateScheduledTask::run($this->resource, $this->type, [
+                'name' => $this->name,
+                'command' => $this->command,
+                'frequency' => $this->frequency,
+                'container' => $this->container,
+                'timeout' => $this->timeout,
+                'use_shell' => $this->useShell,
             ]);
             $this->dispatch('refreshTasks');
             $this->dispatch('success', 'Scheduled task added.');

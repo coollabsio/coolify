@@ -35,11 +35,12 @@ main() {
 }
 
 read_arguments() {
-	kind='' summary='' commit='' order='' breaking='' notes='' details=()
+	kind='' summary='' commit='' order='' breaking='' prerelease='' notes='' details=()
 	while [ $# -gt 0 ]; do
 		case "$1" in
 			--notes) notes=true ;;
 			--breaking) breaking=true ;;
+			--prerelease) prerelease=true ;;
 			--type | --summary | --detail | --commit | --order)
 				[ $# -ge 2 ] || die "$1 has no value, expected one"
 				case "$1" in
@@ -51,7 +52,7 @@ read_arguments() {
 				esac
 				shift
 				;;
-			*) die "'$1' is not an option, expected --type, --summary, --detail, --breaking, --commit, --order or --notes" ;;
+			*) die "'$1' is not an option, expected --type, --summary, --detail, --breaking, --prerelease, --commit, --order or --notes" ;;
 		esac
 		shift
 	done
@@ -94,6 +95,7 @@ write_change() {
 	{
 		printf -- '---\ntype: %s\n' "$kind"
 		[ -z "$breaking" ] || printf 'breaking: true\n'
+		[ -z "$prerelease" ] || printf 'prerelease: true\n'
 		[ -z "$commit" ] || printf 'commit: %s\n' "$commit"
 		[ -z "$order" ] || printf 'order: %s\n' "$order"
 		printf -- '---\n%s\n' "$summary"
@@ -105,9 +107,29 @@ write_change() {
 	ok "$path describes the $BOLD$kind$RESET change"
 }
 
+# Prints the change files of the next release, the same as scripts/release.sh: on next and release/v* only
+# those without a version, the changes since the last prerelease. On other branches all of them except the
+# files with `prerelease: true`, which describe a change only for the prereleases.
+note_files() {
+	local file preview=''
+	[[ "$(git symbolic-ref --quiet --short HEAD 2> /dev/null || true)" =~ ^(next|release/) ]] && preview=true
+	for file in "$CHANGE_DIRECTORY"/*.md; do
+		[ -e "$file" ] || continue
+		if [ -n "$preview" ]; then
+			! grep -q '^version: ' "$file" || continue
+		else
+			! grep -qx 'prerelease: true' "$file" || continue
+		fi
+		printf '%s\n' "$file"
+	done
+}
+
 print_notes() {
-	local section entries
-	compgen -G "$CHANGE_DIRECTORY/*.md" > /dev/null || die "$CHANGE_DIRECTORY has no change files"
+	local section entries files=() file
+	while IFS= read -r file; do
+		files+=("$file")
+	done < <(note_files)
+	[ "${#files[@]}" != 0 ] || die "$CHANGE_DIRECTORY has no change files for the next release"
 	for section in "${SECTIONS[@]}"; do
 		entries="$(awk -v section="$section" '
 			function add(i) {
@@ -140,7 +162,7 @@ print_notes() {
 				for (i = 0; i < count; i++) printf "%s", ordered[i]
 				printf "%s%s", entries, bumps
 			}
-		' "$CHANGE_DIRECTORY"/*.md)"
+		' "${files[@]}")"
 		[ -z "$entries" ] || printf '### %s\n\n%s\n\n' "$section" "$entries"
 	done
 }

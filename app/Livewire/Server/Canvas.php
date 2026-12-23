@@ -2,8 +2,8 @@
 
 namespace App\Livewire\Server;
 
-use App\Livewire\Concerns\RemembersCanvasView;
 use App\Models\Server;
+use App\Support\RemembersCanvasView;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;

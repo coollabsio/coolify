@@ -2,7 +2,7 @@
 
 namespace App\Livewire\Project\Database\Sqlite;
 
-use App\Livewire\Concerns\AuditsStorageChanges;
+use App\Actions\Database\SqliteApplicationConnections;
 use App\Models\Application;
 use App\Models\LocalPersistentVolume;
 use App\Models\Scopes\VisibleThroughAccessGrants;
@@ -13,11 +13,9 @@ use Illuminate\Support\Collection;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
-use Symfony\Component\Yaml\Yaml;
 
 class ConnectApplication extends Component
 {
-    use AuditsStorageChanges;
     use AuthorizesRequests;
 
     public StandaloneSqlite $database;
@@ -50,17 +48,9 @@ class ConnectApplication extends Component
     {
         $this->authorize('view', $this->database);
 
-        $this->volumeName = $this->database->persistentStorages()
-            ->whereNull('host_path')
-            ->orderBy('id')
-            ->value('name') ?? 'sqlite-data-'.$this->database->uuid;
+        $this->volumeName = SqliteApplicationConnections::volumeName($this->database);
 
-        $this->applicationOptions = $this->connectableApplications()
-            ->map(fn (Application $application) => [
-                'value' => $application->uuid,
-                'label' => $this->applicationLabel($application),
-            ])
-            ->all();
+        $this->applicationOptions = SqliteApplicationConnections::applicationOptions($this->database);
     }
 
     /**
@@ -93,37 +83,15 @@ class ConnectApplication extends Component
                 throw new \Exception('The selected application is not available on this server.');
             }
 
-            if ($this->isComposeApplication($application)) {
-                if (in_array($this->volumeName, composeExternalVolumeDockerNames($application->docker_compose_raw), true)) {
-                    throw new \Exception("{$application->name} already mounts this database volume in its compose file.");
-                }
-
-                $this->composeApplicationName = $application->name;
-                $this->composeSnippet = $this->composeVolumeSnippet($application);
+            $result = SqliteApplicationConnections::connect($this->database, $application, $this->volumeName, $this->mountPath);
+            if ($result['composeSnippet'] !== null) {
+                $this->composeApplicationName = $result['composeApplicationName'];
+                $this->composeSnippet = $result['composeSnippet'];
 
                 return null;
             }
 
-            if ($reason = $application->persistentStorageUnavailableReason()) {
-                throw new \Exception($reason);
-            }
-
-            if ($application->persistentStorages()->where('standalone_sqlite_id', $this->database->id)->exists()) {
-                throw new \Exception("{$application->name} already mounts this database volume.");
-            }
-
-            $volume = LocalPersistentVolume::create([
-                'name' => $this->volumeName,
-                'mount_path' => $this->mountPath,
-                'host_path' => null,
-                'standalone_sqlite_id' => $this->database->id,
-                'resource_id' => $application->id,
-                'resource_type' => $application->getMorphClass(),
-                'is_preview_suffix_enabled' => false,
-            ]);
-            $this->auditStorageChange($application, 'created', $volume, $this->sqliteAuditContext());
-
-            return redirect()->route('project.application.persistent-storage', $this->applicationRouteParameters($application));
+            return redirect()->route('project.application.persistent-storage', SqliteApplicationConnections::applicationRouteParameters($application));
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
@@ -165,10 +133,7 @@ class ConnectApplication extends Component
             ->findOrFail($volumeId);
         $this->authorize('update', $volume->resource ?? $this->database);
 
-        $volume->delete();
-        if ($volume->resource !== null) {
-            $this->auditStorageChange($volume->resource, 'deleted', $volume, $this->sqliteAuditContext());
-        }
+        SqliteApplicationConnections::unlink($this->database, $volume);
 
         $this->dispatch('success', 'Application unlinked. Redeploy it to apply the change.');
     }
@@ -178,96 +143,12 @@ class ConnectApplication extends Component
         return view('livewire.project.database.sqlite.connect-application');
     }
 
-    /**
-     * @return array{standalone_sqlite_uuid: string, standalone_sqlite_name: string}
-     */
-    private function sqliteAuditContext(): array
-    {
-        return [
-            'standalone_sqlite_uuid' => $this->database->uuid,
-            'standalone_sqlite_name' => $this->database->name,
-        ];
-    }
-
-    /**
-     * Applications of the database's team that run on the same server as the database. The session
-     * team can differ: a user can switch teams in another tab while this component is still open.
-     *
-     * @return Collection<int, Application>
-     */
-    private function connectableApplications(): Collection
-    {
-        $serverId = $this->database->destination?->server_id;
-        $teamId = $this->database->team()?->id;
-        if ($serverId === null || $teamId === null) {
-            return collect();
-        }
-
-        return Application::ownedByCurrentTeamAPI($teamId)
-            ->with(['destination', 'environment.project'])
-            ->get()
-            ->filter(fn (Application $application) => $application->destination?->server_id === $serverId)
-            ->values();
-    }
-
     private function selectedApplication(): ?Application
     {
         if (blank($this->applicationUuid)) {
             return null;
         }
 
-        return $this->connectableApplications()->firstWhere('uuid', $this->applicationUuid);
-    }
-
-    private function applicationLabel(Application $application): string
-    {
-        $label = $application->name;
-
-        $project = $application->environment?->project?->name;
-        $environment = $application->environment?->name;
-        if ($project && $environment) {
-            $label .= " ({$project} / {$environment})";
-        }
-
-        if ($this->isComposeApplication($application)) {
-            $label .= ' · Docker Compose';
-        }
-
-        return $label;
-    }
-
-    private function isComposeApplication(Application $application): bool
-    {
-        return $application->build_pack === 'dockercompose';
-    }
-
-    /**
-     * Coolify uses an external volume as written, so the application mounts the existing data volume.
-     */
-    private function composeVolumeSnippet(Application $application): string
-    {
-        try {
-            $services = data_get(parseDockerComposeYaml((string) $application->docker_compose_raw), 'services');
-        } catch (\Throwable) {
-            $services = null;
-        }
-        $serviceName = is_array($services) && $services !== [] ? (string) array_key_first($services) : 'app';
-
-        return Yaml::dump([
-            'services' => [$serviceName => ['volumes' => ["{$this->volumeName}:{$this->mountPath}"]]],
-            'volumes' => [$this->volumeName => ['external' => true]],
-        ], 4, 2);
-    }
-
-    /**
-     * @return array{project_uuid: string, environment_uuid: string, application_uuid: string}
-     */
-    private function applicationRouteParameters(Application $application): array
-    {
-        return [
-            'project_uuid' => $application->environment->project->uuid,
-            'environment_uuid' => $application->environment->uuid,
-            'application_uuid' => $application->uuid,
-        ];
+        return SqliteApplicationConnections::connectableApplications($this->database)->firstWhere('uuid', $this->applicationUuid);
     }
 }

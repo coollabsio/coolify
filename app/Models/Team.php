@@ -323,12 +323,13 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsGotify, Sends
         $server = $resource instanceof Server ? $resource : null;
         $resource = match (true) {
             $resource instanceof ApplicationPreview => $resource->application,
-            $resource instanceof ServiceApplication, $resource instanceof ServiceDatabase => $resource->service,
+            $resource instanceof ServiceApplication => $resource->service,
+            $resource instanceof ServiceDatabase => $resource->owner(),
             $resource instanceof Server => $resource->team,
             default => $resource,
         };
 
-        $members = $this->members()->get();
+        $members = $this->members()->orderBy('users.id')->get();
         if ($notification instanceof CustomEmailNotification && $resource !== null) {
             $resolver = app(AccessResolver::class);
             $members = $members->filter(fn (User $member): bool => $resource instanceof Team

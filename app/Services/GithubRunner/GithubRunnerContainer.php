@@ -19,6 +19,9 @@ class GithubRunnerContainer
 
     public const EXECUTION_LABEL = 'coolify.githubRunnerExecution';
 
+    /** Uuid of the server that started the runner. Other Coolify instances that use the same host have other server uuids. */
+    public const SERVER_LABEL = 'coolify.githubRunnerServer';
+
     public const SECRETS_DIRECTORY = '/data/coolify/github-runners';
 
     /** Group id of "docker" in the runner image. */
@@ -177,11 +180,12 @@ class GithubRunnerContainer
     }
 
     /**
-     * Lists runner containers as "<execution uuid> <container name> <state>" lines.
+     * Lists runner containers as "<execution uuid> <container name> <state> <server uuid>" lines.
+     * Runners started before the server label existed have no server uuid.
      */
     public static function listCommand(): string
     {
-        return 'docker ps -a --filter label='.self::LABEL.'=true --format \'{{.Label "'.self::EXECUTION_LABEL.'"}} {{.Names}} {{.State}}\'';
+        return 'docker ps -a --filter label='.self::LABEL.'=true --format \'{{.Label "'.self::EXECUTION_LABEL.'"}} {{.Names}} {{.State}} {{.Label "'.self::SERVER_LABEL.'"}}\'';
     }
 
     private function envFile(): string
@@ -191,7 +195,8 @@ class GithubRunnerContainer
 
     private function labelFlags(): string
     {
-        return '--label '.self::LABEL.'=true --label '.self::EXECUTION_LABEL.'='.$this->execution->uuid;
+        return '--label '.self::LABEL.'=true --label '.self::EXECUTION_LABEL.'='.$this->execution->uuid
+            .' --label '.escapeshellarg(self::SERVER_LABEL.'='.$this->config->server->uuid);
     }
 
     private function limitFlags(): string

@@ -5,9 +5,6 @@
     @if ($executions->onFirstPage())
         <div wire:poll.5000ms class="hidden"></div>
     @endif
-    @php
-        $server = $service->server;
-    @endphp
     @if ($selectedExecution)
         <x-modal-input title="Backup execution" wireOpen="executionModalOpen" :wireIgnore="false" isLarge>
             <x-slot:content><span></span></x-slot:content>
@@ -36,7 +33,7 @@
     @endif
 
     <x-application.settings-section title="Executions"
-        helper="Review backup runs across every database and storage target in this service." flush>
+        helper="Review backup runs across every database and storage target in this {{ $resourceKind }}." flush>
         @if ($executions->total() > 10)
             <x-slot:actions>
                 <x-page-size-select model="perPage" livewire />

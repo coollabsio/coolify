@@ -2,15 +2,14 @@
 
 namespace App\Livewire\Source\Gitea;
 
+use App\Actions\Source\DeleteGitSource;
+use App\Actions\Source\SaveGiteaApp;
+use App\Actions\Source\TestGitOAuthSourceConnection;
 use App\Models\GiteaApp;
 use App\Models\PrivateKey;
-use App\Rules\SafeExternalUrl;
+use App\Support\GitSourceSetupState;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 use Livewire\Component;
 
 class Change extends Component
@@ -70,17 +69,7 @@ class Change extends Component
     protected function rules(): array
     {
         return [
-            'name' => 'required|string',
-            'apiUrl' => ['required', 'string', 'url', SafeExternalUrl::forGitSource()],
-            'htmlUrl' => ['required', 'string', 'url', SafeExternalUrl::forGitSource()],
-            'customUser' => 'required|string',
-            'customPort' => 'required|int',
-            'clientId' => 'nullable|string',
-            'clientSecretInput' => 'nullable|string',
-            'webhookSecret' => 'nullable|string',
-            'organization' => 'nullable|string',
-            'isSystemWide' => 'required|bool',
-            'privateKeyId' => ['nullable', 'integer', Rule::exists('private_keys', 'id')->where('team_id', $this->gitea_app->team_id)],
+            ...SaveGiteaApp::rules($this->gitea_app),
             'webhook_endpoint' => ['required', 'string', 'url'],
             'custom_webhook_endpoint' => ['nullable', 'string', 'url'],
             'use_custom_webhook_endpoint' => ['required', 'bool'],
@@ -213,44 +202,16 @@ class Change extends Component
         return rtrim($this->webhook_endpoint ?: (config('app.url') ?? ''), '/');
     }
 
-    public static function oauthStateCacheKey(string $state): string
-    {
-        return 'gitea-app-oauth-state:'.hash('sha256', $state);
-    }
-
     private function createOAuthState(): string
     {
-        $state = Str::random(64);
-
-        Cache::put(self::oauthStateCacheKey($state), [
-            'gitea_app_id' => $this->gitea_app->id,
-            'team_id' => currentTeam()->id,
-            'user_id' => auth()->id(),
-        ], now()->addMinutes(60));
-
-        return $state;
+        return GitSourceSetupState::oauth($this->gitea_app);
     }
 
     private function syncData(bool $toModel = false): void
     {
         if ($toModel) {
-            $this->gitea_app->name = $this->name;
-            $this->gitea_app->api_url = $this->apiUrl;
-            $this->gitea_app->html_url = rtrim($this->htmlUrl, '/');
-            $this->gitea_app->custom_user = $this->customUser;
-            $this->gitea_app->custom_port = $this->customPort;
-            $this->gitea_app->client_id = $this->clientId;
-            if (! empty($this->clientSecretInput)) {
-                $this->gitea_app->client_secret = $this->clientSecretInput;
-            }
-            if (! empty($this->webhookSecret)) {
-                $this->gitea_app->webhook_secret = $this->webhookSecret;
-            }
-            $this->gitea_app->organization = $this->organization;
-            $this->gitea_app->is_system_wide = $this->isSystemWide;
-            $this->gitea_app->private_key_id = $this->privateKeyId;
             $this->refreshRedirectUri();
-            $this->gitea_app->redirect_uri = $this->redirectUri;
+            SaveGiteaApp::run($this->gitea_app, $this->only(SaveGiteaApp::FIELDS), $this->redirectUri);
         } else {
             $this->name = $this->gitea_app->name;
             $this->apiUrl = $this->gitea_app->api_url;
@@ -284,7 +245,6 @@ class Change extends Component
             $this->validate();
 
             $this->syncData(true);
-            $this->gitea_app->save();
             $this->dispatch('success', 'Gitea / Forgejo App updated.');
             $this->dispatch('name-changed', uuid: $this->gitea_app->uuid, name: $this->gitea_app->name);
         } catch (\Throwable $e) {
@@ -303,28 +263,10 @@ class Change extends Component
     public function testConnection()
     {
         try {
-            $this->authorize('view', $this->gitea_app);
+            $this->authorize('update', $this->gitea_app);
 
-            if (! $this->gitea_app->isConnected()) {
-                $this->dispatch('error', 'Gitea / Forgejo App is not connected. Please complete the OAuth flow first.');
-
-                return;
-            }
-
-            refreshGiteaToken($this->gitea_app);
-
-            $apiUrl = $this->gitea_app->apiUrlBase();
-            $response = Http::Gitea($apiUrl, $this->gitea_app->access_token)
-                ->timeout(10)
-                ->get('/user');
-
-            if ($response->successful()) {
-                $login = data_get($response->json(), 'login', 'unknown');
-                $this->dispatch('success', "Connection successful! Authenticated as: {$login}");
-            } else {
-                $error = data_get($response->json(), 'message', 'Unknown error');
-                $this->dispatch('error', "Connection failed: {$error}");
-            }
+            [$type, $message] = TestGitOAuthSourceConnection::run($this->gitea_app);
+            $this->dispatch($type, $message);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
@@ -335,12 +277,11 @@ class Change extends Component
         try {
             $this->authorize('delete', $this->gitea_app);
 
-            if ($this->gitea_app->applications->isNotEmpty()) {
-                $this->dispatch('error', 'This source is being used by an application. Please delete all applications first.');
+            if ($error = DeleteGitSource::run($this->gitea_app)) {
+                $this->dispatch('error', $error);
 
                 return;
             }
-            $this->gitea_app->delete();
             // Clear so post-delete Livewire re-render / modal $refresh does not re-run
             // @can and canGate checks against a deleted model (null team_id TypeError).
             $this->gitea_app = null;

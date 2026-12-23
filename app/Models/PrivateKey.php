@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use OpenApi\Attributes as OA;
 use phpseclib3\Common\Functions\Strings;
@@ -127,6 +128,9 @@ class PrivateKey extends BaseModel
      */
     public const MIN_STRONG_RSA_BITS = 3072;
 
+    /** The relations that isOnlyGithubAppKey() checks. */
+    public const GITHUB_APP_KEY_RELATIONS = ['githubApps', 'servers', 'applications', 'gitlabApps', 'giteaApps', 's3Storages'];
+
     /**
      * @return array{type: 'ed25519'|'ecdsa'|'rsa'|'dsa'|'mldsa44-ed25519', bits: ?int}|null
      */
@@ -169,12 +173,36 @@ class PrivateKey extends BaseModel
     }
 
     /**
-     * Whether the team has a weak key. The sidebars show a warning for it on every page, so the result is cached.
+     * Whether only GitHub Apps use this key. GitHub makes App keys as RSA 2048 and has no other key type.
+     * Coolify signs API tokens with them, not SSH connections, so the sidebars do not warn about them.
+     * A list loads the answer for all its keys in one query with `withExists(PrivateKey::GITHUB_APP_KEY_RELATIONS)`.
+     */
+    public function isOnlyGithubAppKey(): bool
+    {
+        $exists = fn (string $relation): bool => array_key_exists(Str::snake($relation).'_exists', $this->getAttributes())
+            ? (bool) $this->getAttribute(Str::snake($relation).'_exists')
+            : $this->{$relation}()->exists();
+
+        return $exists('githubApps')
+            && ! $exists('servers')
+            && ! $exists('applications')
+            && ! $exists('gitlabApps')
+            && ! $exists('giteaApps')
+            && ! $exists('s3Storages');
+    }
+
+    /**
+     * Whether the team has a weak key that the user can rotate. The sidebars show a warning for it on every page, so the result is cached.
      */
     public static function teamHasWeakKeys(int $teamId): bool
     {
         return Cache::remember(self::weakKeysCacheKey($teamId), now()->addHour(),
-            fn (): bool => self::where('team_id', $teamId)->get()->contains(fn (self $key): bool => $key->isWeak()));
+            fn (): bool => self::where('team_id', $teamId)->get()->contains(fn (self $key): bool => $key->isWeak() && ! $key->isOnlyGithubAppKey()));
+    }
+
+    public static function forgetTeamHasWeakKeys(?int $teamId): void
+    {
+        Cache::forget(self::weakKeysCacheKey($teamId));
     }
 
     private static function weakKeysCacheKey(?int $teamId): string

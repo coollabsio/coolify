@@ -45,7 +45,16 @@ class HeldDeployments
     public function stopOnOldDestination(Model $resource, Model $oldDestination): void
     {
         if ($resource instanceof Application) {
-            StopApplicationOneServer::run($resource, $oldDestination->server);
+            // Best effort, like the stop of a database or service: a failed stop must not block the deployments of the apply.
+            try {
+                StopApplicationOneServer::run($resource, $oldDestination->server);
+            } catch (\Throwable $e) {
+                logger()->warning('Could not stop an application on the destination that it left.', [
+                    'application_id' => $resource->id,
+                    'server_id' => $oldDestination->server?->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
 
             return;
         }

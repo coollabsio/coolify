@@ -29,3 +29,15 @@ variants:
       - { match: 'docker buildx version', stdout: available }
       - { match: 'echo $HOME', stdout: /home/ubuntu }
       - { match: "label=coolify.applicationUuid=goldenrolling00000000001", stdout: '{"ID":"0a1b2c3d4e5f","Names":"goldenrolling00000000001-20251231T120000","State":"running","Status":"Up 12 hours","Labels":"coolify.applicationUuid=goldenrolling00000000001,coolify.pullRequestId=0"}' }
+  # The new container fails its health check: Coolify removes it, keeps the old container, fails the deployment
+  # once, and does not run the post-deployment command (in the old container).
+  unhealthy:
+    application:
+      health_check_enabled: true
+      post_deployment_command: 'echo post-deploy'
+    server_replies:
+      - { match: 'docker version --format', stdout: 27.0.1 }
+      - { match: 'docker buildx version', stdout: available }
+      - { match: 'echo $HOME', stdout: /root }
+      - { match: '.State.Health.Status', stdout: '"unhealthy"' }
+      - { match: "label=coolify.applicationUuid=goldenrolling00000000001", stdout: '{"ID":"0a1b2c3d4e5f","Names":"goldenrolling00000000001-20251231T120000","State":"running","Status":"Up 12 hours","Labels":"coolify.applicationUuid=goldenrolling00000000001,coolify.pullRequestId=0"}' }

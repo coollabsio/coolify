@@ -3,8 +3,8 @@
 namespace App\Livewire\Tags;
 
 use App\Livewire\Concerns\CreatesTags;
-use App\Livewire\Concerns\RemembersCanvasView;
 use App\Models\Tag;
+use App\Support\RemembersCanvasView;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;

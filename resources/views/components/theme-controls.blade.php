@@ -293,6 +293,8 @@
         </div>
     </section>
 
+    {{ $slot }}
+
     <x-theme-controls.custom-dialog
         description="Colors of Coolify in this browser. Text stays readable on every color." />
 </div>

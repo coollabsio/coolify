@@ -2,10 +2,9 @@
 
 namespace App\Livewire\Project\New;
 
+use App\Actions\Project\NewResource\CreateDockerfileApplication;
 use App\Models\Application;
-use App\Models\GithubApp;
 use App\Models\Project;
-use App\Services\Dns\ResourceDnsRecords;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
 
@@ -41,41 +40,12 @@ CMD ["nginx", "-g", "daemon off;"]
         if (! $destination) {
             throw new \Exception('Destination not found.');
         }
-        $destination_class = $destination->getMorphClass();
 
         $project = Project::ownedByCurrentTeam()->where('uuid', $this->parameters['project_uuid'])->firstOrFail();
         $environment = $project->environments()->where('uuid', $this->parameters['environment_uuid'])->firstOrFail();
         $this->authorize('create', [Application::class, $environment]);
 
-        $port = get_port_from_dockerfile($this->dockerfile);
-        if (! $port) {
-            $port = 80;
-        }
-        $application = new Application([
-            'name' => 'dockerfile-'.new_public_id(),
-            'repository_project_id' => 0,
-            'git_repository' => 'coollabsio/coolify',
-            'git_branch' => 'main',
-            'build_pack' => 'dockerfile',
-            'dockerfile' => $this->dockerfile,
-            'ports_exposes' => $port,
-            'environment_id' => $environment->id,
-            'destination_id' => $destination->id,
-            'destination_type' => $destination_class,
-            'health_check_enabled' => false,
-            'source_id' => 0,
-            'source_type' => GithubApp::class,
-        ]);
-        $application->save();
-
-        $fqdn = generateUrl(server: $destination->server, random: $application->uuid);
-        $application->update([
-            'name' => 'dockerfile-'.$application->uuid,
-            'fqdn' => $fqdn,
-        ]);
-        app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
-
-        $application->parseHealthcheckFromDockerfile(dockerfile: $this->dockerfile, isInit: true);
+        $application = CreateDockerfileApplication::run($this->dockerfile, $environment, $destination);
 
         return redirect()->route('project.application.configuration', [
             'application_uuid' => $application->uuid,

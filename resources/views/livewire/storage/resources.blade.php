@@ -31,7 +31,18 @@
                         $databaseName = $database?->name ?? 'Deleted database';
                         $resourceLink = null;
                         $backupParams = null;
-                        if ($database && $database instanceof \App\Models\ServiceDatabase) {
+                        if ($database instanceof \App\Models\ServiceDatabase && $database->isOfApplication()) {
+                            $application = $database->application;
+                            $environment = $application?->environment;
+                            $project = $environment?->project;
+                            if ($project && $environment) {
+                                $resourceLink = route('project.application.backup.index', [
+                                    'project_uuid' => $project->uuid,
+                                    'environment_uuid' => $environment->uuid,
+                                    'application_uuid' => $application->uuid,
+                                ]);
+                            }
+                        } elseif ($database && $database instanceof \App\Models\ServiceDatabase) {
                             $service = $database->service;
                             if ($service) {
                                 $environment = $service->environment;

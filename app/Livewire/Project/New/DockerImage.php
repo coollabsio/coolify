@@ -3,13 +3,12 @@
 namespace App\Livewire\Project\New;
 
 use App\Actions\Node\CreateClusterDockerImageWorkload;
+use App\Actions\Project\NewResource\CreateDockerImageApplication;
 use App\Models\Application;
 use App\Models\Node;
 use App\Models\NodeCluster;
 use App\Models\NodeWorkload;
 use App\Models\Project;
-use App\Services\Dns\ResourceDnsRecords;
-use App\Services\DockerImageParser;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Gate;
@@ -155,43 +154,8 @@ class DockerImage extends Component
             return;
         }
 
-        // Don't auto-parse if user has already manually filled tag or sha256 fields
-        if (! empty($this->imageTag) || ! empty($this->imageSha256)) {
-            return;
-        }
-
-        // Only auto-parse if the image name contains a tag (:) or digest (@)
-        if (! str_contains($this->imageName, ':') && ! str_contains($this->imageName, '@')) {
-            return;
-        }
-
-        try {
-            $parser = new DockerImageParser;
-            $parser->parse($this->imageName);
-
-            // Extract the base image name (without tag/digest)
-            $baseImageName = $parser->getFullImageNameWithoutTag();
-
-            // Only update if parsing resulted in different base name
-            // This prevents unnecessary updates when user types just the name
-            if ($baseImageName !== $this->imageName) {
-                if ($parser->isImageHash()) {
-                    // It's a SHA256 digest (takes priority over tag)
-                    $this->imageSha256 = $parser->getTag();
-                    $this->imageTag = '';
-                } elseif ($parser->getTag() !== 'latest' || str_contains($this->imageName, ':')) {
-                    // It's a regular tag (only set if not default 'latest' or explicitly specified)
-                    $this->imageTag = $parser->getTag();
-                    $this->imageSha256 = '';
-                }
-
-                // Update imageName to just the base name
-                $this->imageName = $baseImageName;
-            }
-        } catch (\Exception $e) {
-            // If parsing fails, leave the image name as-is
-            // User will see validation error on submit
-        }
+        ['imageName' => $this->imageName, 'imageTag' => $this->imageTag, 'imageSha256' => $this->imageSha256]
+            = CreateDockerImageApplication::splitReference($this->imageName, $this->imageTag, $this->imageSha256);
     }
 
     public function submit()
@@ -212,21 +176,6 @@ class DockerImage extends Component
             return;
         }
 
-        // Build the full Docker image string
-        if ($this->imageSha256) {
-            // Strip 'sha256:' prefix if user pasted it
-            $sha256Hash = preg_replace('/^sha256:/i', '', trim($this->imageSha256));
-            $dockerImage = $this->imageName.'@sha256:'.$sha256Hash;
-        } elseif ($this->imageTag) {
-            $dockerImage = $this->imageName.':'.$this->imageTag;
-        } else {
-            $dockerImage = $this->imageName.':latest';
-        }
-
-        // Parse using DockerImageParser to normalize the image reference
-        $parser = new DockerImageParser;
-        $parser->parse($dockerImage);
-
         [$targetType, $targetUuid] = explode(':', $this->deploymentTarget, 2);
         if (in_array($targetType, ['cluster', 'node'], true)) {
             abort_unless(nodesEnabled(), 404);
@@ -238,7 +187,7 @@ class DockerImage extends Component
                 $project,
                 $environment,
                 $cluster,
-                $dockerImage,
+                CreateDockerImageApplication::imageReference($this->imageName, $this->imageTag, $this->imageSha256),
                 auth()->user(),
                 $targetNode,
                 $this->name,
@@ -256,42 +205,12 @@ class DockerImage extends Component
         if (! $destination) {
             throw new \Exception('Destination not found.');
         }
-        $destination_class = $destination->getMorphClass();
+
         $project = Project::ownedByCurrentTeam()->where('uuid', $this->parameters['project_uuid'])->firstOrFail();
         $environment = $project->environments()->where('uuid', $this->parameters['environment_uuid'])->firstOrFail();
         $this->authorize('create', [Application::class, $environment]);
 
-        // Append @sha256 to image name if using digest and not already present
-        $imageName = $parser->getFullImageNameWithoutTag();
-        if ($parser->isImageHash() && ! str_ends_with($imageName, '@sha256')) {
-            $imageName .= '@sha256';
-        }
-
-        // Determine the image tag based on whether it's a hash or regular tag
-        $imageTag = $parser->isImageHash() ? 'sha256-'.$parser->getTag() : $parser->getTag();
-
-        $application = new Application([
-            'name' => 'docker-image-'.new_public_id(),
-            'repository_project_id' => 0,
-            'git_repository' => 'coollabsio/coolify',
-            'git_branch' => 'main',
-            'build_pack' => 'dockerimage',
-            'ports_exposes' => 80,
-            'docker_registry_image_name' => $imageName,
-            'docker_registry_image_tag' => $imageTag,
-            'environment_id' => $environment->id,
-            'destination_id' => $destination->id,
-            'destination_type' => $destination_class,
-            'health_check_enabled' => false,
-        ]);
-        $application->save();
-
-        $fqdn = generateUrl(server: $destination->server, random: $application->uuid);
-        $application->update([
-            'name' => 'docker-image-'.$application->uuid,
-            'fqdn' => $fqdn,
-        ]);
-        app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
+        $application = CreateDockerImageApplication::run($this->imageName, $this->imageTag, $this->imageSha256, $environment, $destination);
 
         return redirectRoute($this, 'project.application.configuration', [
             'application_uuid' => $application->uuid,

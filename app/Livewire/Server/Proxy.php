@@ -3,12 +3,10 @@
 namespace App\Livewire\Server;
 
 use App\Actions\Proxy\GetProxyConfiguration;
-use App\Actions\Proxy\SaveProxyConfiguration;
-use App\Enums\ProxyTypes;
+use App\Actions\Proxy\GetProxyVersionWarnings;
+use App\Actions\Proxy\UpdateProxySettings;
 use App\Models\ProxyConfigurationVersion;
 use App\Models\Server;
-use App\Models\ServerSetting;
-use App\Rules\SafeExternalUrl;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
@@ -38,10 +36,9 @@ class Proxy extends Component
     public ?string $certificateResolver = null;
 
     /**
-     * Cache the versions.json file data in memory for this component instance.
-     * This avoids multiple file reads during a single request/render cycle.
+     * The version warnings of this request; it caches the versions.json data.
      */
-    protected ?array $cachedVersionsFile = null;
+    protected ?GetProxyVersionWarnings $versionWarnings = null;
 
     public function getListeners()
     {
@@ -55,12 +52,7 @@ class Proxy extends Component
 
     protected function rules()
     {
-        return [
-            'generateExactLabels' => 'required|boolean',
-            'redirectUrl' => ['nullable', new SafeExternalUrl],
-            'certificateResolver' => ['nullable', 'string', 'max:255', 'regex:'.ServerSetting::TRAEFIK_CERTIFICATE_RESOLVER_PATTERN],
-            'customErrorPage' => ['nullable', 'string', proxyPageSizeRule('custom error page')],
-        ];
+        return UpdateProxySettings::rules();
     }
 
     public function mount()
@@ -70,73 +62,14 @@ class Proxy extends Component
         $this->redirectUrl = data_get($this->server, 'proxy.redirect_url');
         $this->unknownHostStatus = $this->server->unknownHostStatus();
         $this->customErrorPage = $this->server->proxy_error_page;
-        $this->syncData(false);
+        $this->syncData();
         $this->clearAppliedTraefikBranchWarning();
     }
 
-    private function syncData(bool $toModel = false): void
+    private function syncData(): void
     {
-        if ($toModel) {
-            $this->server->settings->generate_exact_labels = $this->generateExactLabels;
-            $this->server->settings->traefik_certificate_resolver = $this->certificateResolver ?: null;
-        } else {
-            $this->generateExactLabels = $this->server->settings->generate_exact_labels ?? false;
-            $this->certificateResolver = $this->server->settings->traefik_certificate_resolver;
-        }
-    }
-
-    /**
-     * Get Traefik versions from cached data with in-memory optimization.
-     * Returns array like: ['v3.5' => '3.5.6', 'v3.6' => '3.6.2']
-     *
-     * This method adds an in-memory cache layer on top of the global
-     * get_traefik_versions() helper to avoid multiple calls during
-     * a single component lifecycle/render.
-     */
-    protected function getTraefikVersions(): ?array
-    {
-        // In-memory cache for this component instance (per-request)
-        if ($this->cachedVersionsFile !== null) {
-            return data_get($this->cachedVersionsFile, 'traefik');
-        }
-
-        // Load from global cached helper (Redis + filesystem)
-        $versionsData = get_versions_data();
-        if (! $versionsData) {
-            return null;
-        }
-
-        $this->cachedVersionsFile = $versionsData;
-        $traefikVersions = data_get($versionsData, 'traefik');
-
-        return is_array($traefikVersions) ? $traefikVersions : null;
-    }
-
-    /**
-     * @param  array<int, string>  $changedFields
-     */
-    private function auditProxyUpdate(array $changedFields): void
-    {
-        if ($changedFields === []) {
-            return;
-        }
-
-        auditLog('ui.server.proxy.updated', $this->proxyAuditContext([
-            'changed_fields' => $changedFields,
-        ]));
-    }
-
-    /**
-     * @param  array<string, mixed>  $context
-     * @return array<string, mixed>
-     */
-    private function proxyAuditContext(array $context = []): array
-    {
-        return array_merge([
-            'team_id' => $this->server->team_id,
-            'server_uuid' => $this->server->uuid,
-            'server_name' => $this->server->name,
-        ], $context);
+        $this->generateExactLabels = $this->server->settings->generate_exact_labels ?? false;
+        $this->certificateResolver = $this->server->settings->traefik_certificate_resolver;
     }
 
     public function getConfigurationFilePathProperty(): string
@@ -177,24 +110,10 @@ class Proxy extends Component
         try {
             $this->authorize('update', $this->server);
             $this->validate();
-            $this->saveSettings();
+            UpdateProxySettings::run($this->server, $this->generateExactLabels, $this->certificateResolver);
             $this->dispatch('success', 'Settings saved.');
         } catch (\Throwable $e) {
             return handleError($e, $this);
-        }
-    }
-
-    private function saveSettings(): void
-    {
-        $this->syncData(true);
-        $changedFields = auditChangedFields($this->server->settings);
-        $this->server->settings->save();
-        $this->auditProxyUpdate($changedFields);
-
-        // Coolify's own dashboard and catch-all routes use the resolver too.
-        if (in_array('traefik_certificate_resolver', $changedFields, true)) {
-            $this->server->setupDynamicProxyConfiguration();
-            $this->server->setupDefaultRedirect();
         }
     }
 
@@ -202,11 +121,7 @@ class Proxy extends Component
     {
         try {
             $this->authorize('update', $this->server);
-            $redirectChanged = (bool) data_get($this->server->proxy, 'redirect_enabled', true) !== $this->redirectEnabled;
-            $this->server->proxy->redirect_enabled = $this->redirectEnabled;
-            $this->server->save();
-            $this->auditProxyUpdate($redirectChanged ? ['redirect_enabled'] : []);
-            $this->server->setupDefaultRedirect();
+            UpdateProxySettings::saveRedirectEnabled($this->server, $this->redirectEnabled);
             $this->dispatch('success', 'Proxy configuration saved.');
         } catch (\Throwable $e) {
             return handleError($e, $this);
@@ -218,11 +133,7 @@ class Proxy extends Component
         try {
             $this->authorize('update', $this->server);
             $this->validate(['unknownHostStatus' => 'required|integer|in:404,503']);
-            $statusChanged = $this->server->unknownHostStatus() !== $this->unknownHostStatus;
-            $this->server->proxy->set('unknown_host_status', $this->unknownHostStatus);
-            $this->server->save();
-            $this->auditProxyUpdate($statusChanged ? ['unknown_host_status'] : []);
-            $this->server->setupDefaultRedirect();
+            UpdateProxySettings::saveUnknownHostStatus($this->server, $this->unknownHostStatus);
             $this->dispatch('success', 'Proxy configuration saved.');
         } catch (\Throwable $e) {
             handleError($e, $this);
@@ -233,10 +144,8 @@ class Proxy extends Component
     {
         try {
             $this->authorize('update', $this->server);
-            $this->server->proxy_error_page = null;
-            $this->server->save();
+            UpdateProxySettings::resetCustomErrorPage($this->server);
             $this->customErrorPage = null;
-            $this->server->setupDefaultRedirect();
             $this->dispatch('success', 'Default error page restored.');
         } catch (\Throwable $e) {
             handleError($e, $this);
@@ -248,13 +157,7 @@ class Proxy extends Component
         try {
             $this->authorize('update', $this->server);
             $this->validate();
-            SaveProxyConfiguration::run($this->server, $this->proxySettings, 'ui');
-            $this->server->proxy->redirect_url = $this->redirectUrl;
-            $this->server->proxy_error_page = filled($this->customErrorPage) ? $this->customErrorPage : null;
-            $this->server->save();
-            $this->saveSettings();
-            auditLog('ui.server.proxy.configuration_saved', $this->proxyAuditContext());
-            $this->server->setupDefaultRedirect();
+            UpdateProxySettings::saveConfiguration($this->server, $this->proxySettings, $this->redirectUrl, $this->customErrorPage, $this->generateExactLabels, $this->certificateResolver);
             $this->dispatch('refreshServerShow');
             $this->dispatch('success', 'Proxy configuration saved.');
         } catch (\Throwable $e) {
@@ -268,9 +171,7 @@ class Proxy extends Component
             $this->authorize('update', $this->server);
             // Explicitly regenerate default configuration
             $this->proxySettings = GetProxyConfiguration::run($this->server, forceRegenerate: true);
-            SaveProxyConfiguration::run($this->server, $this->proxySettings, 'reset');
-            $this->server->save();
-            auditLog('ui.server.proxy.configuration_reset', $this->proxyAuditContext());
+            UpdateProxySettings::saveDefaultConfiguration($this->server, $this->proxySettings);
             $this->dispatch('refreshServerShow');
             $this->dispatch('success', 'Proxy configuration reset to default.');
         } catch (\Throwable $e) {
@@ -304,15 +205,7 @@ class Proxy extends Component
      */
     public function getConfigurationVersionsProperty(): Collection
     {
-        if (! in_array($this->server->proxyType(), [ProxyTypes::TRAEFIK->value, ProxyTypes::CADDY->value], true)
-            || ! auth()->user()?->can('update', $this->server)) {
-            return collect();
-        }
-
-        return $this->server->proxyConfigurationVersions()
-            ->select(['id', 'uuid', 'server_id', 'hash', 'source', 'user_id', 'applied_at', 'created_at'])
-            ->with('user:id,name')
-            ->get();
+        return UpdateProxySettings::configurationVersions($this->server, auth()->user());
     }
 
     /**
@@ -336,12 +229,8 @@ class Proxy extends Component
         $version = $this->findConfigurationVersion($uuid);
 
         try {
-            SaveProxyConfiguration::run($this->server, $version->configuration, 'restore');
+            UpdateProxySettings::restoreConfigurationVersion($this->server, $version);
             $this->proxySettings = $version->configuration;
-            auditLog('ui.server.proxy.configuration_restored', $this->proxyAuditContext([
-                'version_uuid' => $version->uuid,
-                'version_hash' => $version->hash,
-            ]));
             $this->dispatch('refreshServerShow');
             $this->dispatch('success', 'Proxy configuration restored. Restart the proxy to apply it.');
         } catch (\Throwable $e) {
@@ -351,82 +240,25 @@ class Proxy extends Component
 
     private function findConfigurationVersion(string $uuid): ProxyConfigurationVersion
     {
-        return ProxyConfigurationVersion::query()
-            ->where('server_id', $this->server->id)
-            ->where('uuid', $uuid)
-            ->firstOrFail();
+        return UpdateProxySettings::findConfigurationVersion($this->server, $uuid);
     }
 
     public function getTraefikVersionForWarningProperty(): ?string
     {
-        return $this->server->traefikVersion();
+        return $this->versionWarnings()->traefikVersionForWarning($this->server);
     }
 
     /**
      * Get the latest Traefik version for this server's current branch.
-     *
-     * This compares the server's detected version against available versions
-     * in versions.json to determine the latest patch for the current branch,
-     * or the newest available version if no current version is detected.
      */
     public function getLatestTraefikVersionProperty(): ?string
     {
-        try {
-            $traefikVersions = $this->getTraefikVersions();
-
-            if (! $traefikVersions) {
-                return null;
-            }
-
-            // Get this server's current version
-            $currentVersion = $this->traefikVersionForWarning;
-
-            // If we have a current version, try to find matching branch
-            if ($currentVersion && $currentVersion !== 'latest') {
-                $current = ltrim($currentVersion, 'v');
-                if (preg_match('/^(\d+\.\d+)/', $current, $matches)) {
-                    $branch = "v{$matches[1]}";
-                    if (isset($traefikVersions[$branch])) {
-                        $version = $traefikVersions[$branch];
-
-                        return str_starts_with($version, 'v') ? $version : "v{$version}";
-                    }
-                }
-            }
-
-            // Return the newest available version
-            $newestVersion = collect($traefikVersions)
-                ->map(fn ($v) => ltrim($v, 'v'))
-                ->sortBy(fn ($v) => $v, SORT_NATURAL)
-                ->last();
-
-            return $newestVersion ? "v{$newestVersion}" : null;
-        } catch (\Throwable $e) {
-            return null;
-        }
+        return $this->versionWarnings()->latestTraefikVersion($this->server);
     }
 
     public function getIsTraefikOutdatedProperty(): bool
     {
-        if ($this->server->proxyType() !== ProxyTypes::TRAEFIK->value) {
-            return false;
-        }
-
-        $currentVersion = $this->traefikVersionForWarning;
-        if (! $currentVersion || $currentVersion === 'latest') {
-            return false;
-        }
-
-        $latestVersion = $this->latestTraefikVersion;
-        if (! $latestVersion) {
-            return false;
-        }
-
-        // Compare versions (strip 'v' prefix)
-        $current = ltrim($currentVersion, 'v');
-        $latest = ltrim($latestVersion, 'v');
-
-        return version_compare($current, $latest, '<');
+        return $this->versionWarnings()->isTraefikOutdated($this->server);
     }
 
     /**
@@ -435,119 +267,24 @@ class Proxy extends Component
      */
     public function getNewerTraefikBranchAvailableProperty(): ?string
     {
-        try {
-            if ($this->server->proxyType() !== ProxyTypes::TRAEFIK->value) {
-                return null;
-            }
-
-            // Get this server's current version
-            $currentVersion = $this->traefikVersionForWarning;
-            if (! $currentVersion || $currentVersion === 'latest') {
-                return null;
-            }
-
-            $configuredBranch = $this->getConfiguredTraefikBranch();
-
-            // Check if we have outdated info stored for this server (faster than computing)
-            $outdatedInfo = $this->server->traefik_outdated_info;
-            $storedCurrentVersion = ltrim((string) data_get($outdatedInfo, 'current'), 'v');
-            $detectedCurrentVersion = ltrim($currentVersion, 'v');
-            if ($storedCurrentVersion === $detectedCurrentVersion && data_get($outdatedInfo, 'type') === 'minor_upgrade') {
-                // Use the upgrade_target field if available (e.g., "v3.6")
-                if (isset($outdatedInfo['upgrade_target'])) {
-                    $upgradeTarget = str_starts_with($outdatedInfo['upgrade_target'], 'v')
-                        ? $outdatedInfo['upgrade_target']
-                        : "v{$outdatedInfo['upgrade_target']}";
-
-                    if ($configuredBranch && version_compare($configuredBranch, ltrim($upgradeTarget, 'v'), '>=')) {
-                        return null;
-                    }
-
-                    return $upgradeTarget;
-                }
-            }
-
-            // Fallback: compute from cached versions data
-            $traefikVersions = $this->getTraefikVersions();
-
-            if (! $traefikVersions) {
-                return null;
-            }
-
-            // Extract current branch (e.g., "3.5" from "3.5.6")
-            $current = ltrim($currentVersion, 'v');
-            if (! preg_match('/^(\d+\.\d+)/', $current, $matches)) {
-                return null;
-            }
-
-            $currentBranch = $matches[1];
-
-            // Find the newest branch that's greater than current
-            $newestBranch = null;
-            foreach ($traefikVersions as $branch => $version) {
-                $branchNum = ltrim($branch, 'v');
-                if (version_compare($branchNum, $currentBranch, '>')) {
-                    if (! $newestBranch || version_compare($branchNum, $newestBranch, '>')) {
-                        $newestBranch = $branchNum;
-                    }
-                }
-            }
-
-            if (! $newestBranch || ($configuredBranch && version_compare($configuredBranch, $newestBranch, '>='))) {
-                return null;
-            }
-
-            return "v{$newestBranch}";
-        } catch (\Throwable $e) {
-            return null;
-        }
+        return $this->versionWarnings()->newerTraefikBranchAvailable($this->server, is_string($this->proxySettings) ? $this->proxySettings : null);
     }
 
     public function getLatestNewerTraefikVersionProperty(): ?string
     {
-        $branch = $this->newerTraefikBranchAvailable;
-        $version = $branch ? ($this->getTraefikVersions()[$branch] ?? null) : null;
-
-        return $version ? 'v'.ltrim($version, 'v') : null;
+        return $this->versionWarnings()->latestNewerTraefikVersion($this->server, is_string($this->proxySettings) ? $this->proxySettings : null);
     }
 
-    private function getConfiguredTraefikBranch(): ?string
+    /**
+     * One instance per request: it reads versions.json once.
+     */
+    private function versionWarnings(): GetProxyVersionWarnings
     {
-        if ($this->server->proxy->get('status') !== 'running' || $this->server->hasPendingProxyConfiguration()) {
-            return null;
-        }
-
-        if (! is_string($this->proxySettings)) {
-            return null;
-        }
-
-        if (! preg_match('/^\s*image:\s*[\'\"]?traefik:v?(\d+\.\d+)(?:\.\d+)?[\'\"]?\s*$/mi', $this->proxySettings, $matches)) {
-            return null;
-        }
-
-        return $matches[1];
+        return $this->versionWarnings ??= new GetProxyVersionWarnings;
     }
 
     private function clearAppliedTraefikBranchWarning(): void
     {
-        $outdatedInfo = $this->server->traefik_outdated_info;
-
-        if (data_get($outdatedInfo, 'type') !== 'minor_upgrade') {
-            return;
-        }
-
-        $configuredBranch = $this->getConfiguredTraefikBranch();
-        $upgradeTarget = ltrim((string) data_get($outdatedInfo, 'upgrade_target'), 'v');
-
-        if (! $configuredBranch || ! $upgradeTarget || version_compare($configuredBranch, $upgradeTarget, '<')) {
-            return;
-        }
-
-        Server::query()
-            ->whereKey($this->server->id)
-            ->where('traefik_outdated_info->type', data_get($outdatedInfo, 'type'))
-            ->where('traefik_outdated_info->current', data_get($outdatedInfo, 'current'))
-            ->where('traefik_outdated_info->upgrade_target', data_get($outdatedInfo, 'upgrade_target'))
-            ->update(['traefik_outdated_info' => null]);
+        GetProxyVersionWarnings::clearAppliedTraefikBranchWarning($this->server, is_string($this->proxySettings) ? $this->proxySettings : null);
     }
 }

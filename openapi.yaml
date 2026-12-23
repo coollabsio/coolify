@@ -3783,6 +3783,20 @@ paths:
           schema:
             type: string
         -
+          name: since
+          in: query
+          description: 'Only return logs after this time: an RFC 3339 timestamp such as `2026-12-17T19:15:00Z`, a Unix timestamp, or a duration before now such as `2h`.'
+          required: false
+          schema:
+            type: string
+        -
+          name: until
+          in: query
+          description: 'Only return logs before this time, in the same formats as `since`. `lines` then counts back from this time.'
+          required: false
+          schema:
+            type: string
+        -
           name: lines
           in: query
           description: 'Number of lines to show from the end of the logs. Use `all` to return all logs. `-1` remains available as a compatibility alias.'
@@ -3855,6 +3869,20 @@ paths:
           schema:
             type: integer
             minimum: 1
+        -
+          name: since
+          in: query
+          description: 'Only return logs after this time: an RFC 3339 timestamp such as `2026-12-17T19:15:00Z`, a Unix timestamp, or a duration before now such as `2h`.'
+          required: false
+          schema:
+            type: string
+        -
+          name: until
+          in: query
+          description: 'Only return logs before this time, in the same formats as `since`. `lines` then counts back from this time.'
+          required: false
+          schema:
+            type: string
         -
           name: lines
           in: query
@@ -13020,6 +13048,20 @@ paths:
             type: string
             format: uuid
         -
+          name: since
+          in: query
+          description: 'Only return logs after this time: an RFC 3339 timestamp such as `2026-12-17T19:15:00Z`, a Unix timestamp, or a duration before now such as `2h`.'
+          required: false
+          schema:
+            type: string
+        -
+          name: until
+          in: query
+          description: 'Only return logs before this time, in the same formats as `since`. `lines` then counts back from this time.'
+          required: false
+          schema:
+            type: string
+        -
           name: lines
           in: query
           description: 'Number of lines to show from the end of the logs. Use `all` to return all logs. `-1` remains available as a compatibility alias.'
@@ -21101,7 +21143,8 @@ paths:
             application/json:
               schema:
                 properties:
-                  is_sentinel_enabled: { description: 'Sentinel is mandatory on regular managed servers.', type: boolean, readOnly: true }
+                  is_sentinel_enabled: { description: 'Sentinel is mandatory on regular managed servers. On a build server, it is true only when is_build_server_sentinel_enabled is true.', type: boolean, readOnly: true }
+                  is_build_server_sentinel_enabled: { description: 'Run Sentinel on this server while its role is build. The default is false.', type: boolean }
                   is_metrics_enabled: { type: boolean }
                   is_sentinel_debug_enabled: { type: boolean }
                   sentinel_token: { description: 'Only present with read:sensitive.', type: string }
@@ -21153,6 +21196,9 @@ paths:
           application/json:
             schema:
               properties:
+                is_build_server_sentinel_enabled:
+                  description: 'Run Sentinel on this server while its role is build. true starts Sentinel, false stops it and turns metrics off.'
+                  type: boolean
                 is_metrics_enabled:
                   type: boolean
                 is_sentinel_debug_enabled:
@@ -22145,6 +22191,20 @@ paths:
           schema:
             type: string
         -
+          name: since
+          in: query
+          description: 'Only return logs after this time: an RFC 3339 timestamp such as `2026-12-17T19:15:00Z`, a Unix timestamp, or a duration before now such as `2h`.'
+          required: false
+          schema:
+            type: string
+        -
+          name: until
+          in: query
+          description: 'Only return logs before this time, in the same formats as `since`. `lines` then counts back from this time.'
+          required: false
+          schema:
+            type: string
+        -
           name: lines
           in: query
           description: 'Number of lines to show from the end of the logs. Use `all` to return all logs. `-1` remains available as a compatibility alias.'
@@ -22198,6 +22258,20 @@ paths:
           name: app_uuid
           in: path
           required: true
+          schema:
+            type: string
+        -
+          name: since
+          in: query
+          description: 'Only return logs after this time: an RFC 3339 timestamp such as `2026-12-17T19:15:00Z`, a Unix timestamp, or a duration before now such as `2h`.'
+          required: false
+          schema:
+            type: string
+        -
+          name: until
+          in: query
+          description: 'Only return logs before this time, in the same formats as `since`. `lines` then counts back from this time.'
+          required: false
           schema:
             type: string
         -
@@ -22643,6 +22717,20 @@ paths:
           name: database_uuid
           in: path
           required: true
+          schema:
+            type: string
+        -
+          name: since
+          in: query
+          description: 'Only return logs after this time: an RFC 3339 timestamp such as `2026-12-17T19:15:00Z`, a Unix timestamp, or a duration before now such as `2h`.'
+          required: false
+          schema:
+            type: string
+        -
+          name: until
+          in: query
+          description: 'Only return logs before this time, in the same formats as `since`. `lines` then counts back from this time.'
+          required: false
           schema:
             type: string
         -
@@ -23206,6 +23294,20 @@ paths:
           schema:
             type: string
             example: appwrite-console
+        -
+          name: since
+          in: query
+          description: 'Only return logs after this time: an RFC 3339 timestamp such as `2026-12-17T19:15:00Z`, a Unix timestamp, or a duration before now such as `2h`.'
+          required: false
+          schema:
+            type: string
+        -
+          name: until
+          in: query
+          description: 'Only return logs before this time, in the same formats as `since`. `lines` then counts back from this time.'
+          required: false
+          schema:
+            type: string
         -
           name: lines
           in: query
@@ -29745,6 +29847,9 @@ components:
         is_sentinel_pull_enabled:
           type: boolean
           description: 'Coolify reads Sentinel reports over SSH instead of Sentinel pushing them.'
+        is_build_server_sentinel_enabled:
+          type: boolean
+          description: 'Run Sentinel and metrics on this server while its role is build. The default is false.'
         is_swarm_manager:
           type: boolean
         is_swarm_worker:

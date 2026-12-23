@@ -235,9 +235,11 @@
             @keydown="handleKeydown($event)"
             @click="handleInput()"
             autocomplete="{{ $autocomplete }}"
-            x-bind:type="type"
-            x-bind:class="{ 'truncate': type === 'text' && ! $el.disabled }"
-            {{ $attributes->merge(['class' => $defaultClass]) }}
+            {{-- Mask with CSS instead of type="password": Chrome treats any form with a password
+                 field as a login form and autofills saved credentials into the variable fields. --}}
+            type="{{ $type === 'password' ? 'text' : $type }}"
+            x-bind:class="{ 'input-masked': type === 'password', 'truncate': type === 'text' && ! $el.disabled }"
+            {{ $attributes->merge(['class' => $defaultClass.($type === 'password' ? ' input-masked' : '')]) }}
             @required($required)
             @readonly($readonly)
             @if ($modelBinding !== 'null')
@@ -247,9 +249,6 @@
             wire:loading.attr="disabled"
             wire:target.except="fetchSecretManagerKeys"
             @disabled($disabled)
-            @if ($type !== 'password')
-                type="{{ $type }}"
-            @endif
             @if ($htmlId !== 'null') id="{{ $htmlId }}" @endif @if ($label) aria-labelledby="{{ $htmlId }}-label" @endif
             name="{{ $name }}"
             placeholder="{{ $attributes->get('placeholder') }}"

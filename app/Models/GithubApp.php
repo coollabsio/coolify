@@ -92,6 +92,14 @@ class GithubApp extends BaseModel
 
     protected static function booted(): void
     {
+        static::saved(function (GithubApp $github_app) {
+            if ($github_app->wasChanged('private_key_id') || $github_app->wasRecentlyCreated) {
+                PrivateKey::forgetTeamHasWeakKeys($github_app->team_id);
+            }
+        });
+
+        static::deleted(fn (GithubApp $github_app) => PrivateKey::forgetTeamHasWeakKeys($github_app->team_id));
+
         static::deleting(function (GithubApp $github_app) {
             $applications_count = $github_app->applications()->count() + $github_app->nodeWorkloads()->withoutGlobalScope(VisibleThroughAccessGrants::class)->count() + $github_app->nodeStacks()->withoutGlobalScope(VisibleThroughAccessGrants::class)->count();
             if ($applications_count > 0) {

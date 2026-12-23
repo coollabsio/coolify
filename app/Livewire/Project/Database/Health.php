@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project\Database;
 
+use App\Actions\Database\SaveDatabaseHealthCheck;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Validate;
@@ -28,6 +29,11 @@ class Health extends Component
     #[Validate(['integer', 'min:0'])]
     public int $healthCheckStartPeriod = 5;
 
+    /**
+     * Whether the last save needs the configuration checker refreshed (SaveDatabaseHealthCheck).
+     */
+    private bool $configurationChanged = false;
+
     public function mount(): void
     {
         $this->authorize('view', $this->database);
@@ -38,18 +44,17 @@ class Health extends Component
     {
         if ($toModel) {
             $this->validate();
-            $this->database->health_check_enabled = $this->healthCheckEnabled;
-            $this->database->health_check_interval = $this->healthCheckInterval;
-            $this->database->health_check_timeout = $this->healthCheckTimeout;
-            $this->database->health_check_retries = $this->healthCheckRetries;
-            $this->database->health_check_start_period = $this->healthCheckStartPeriod;
-            $this->database->save();
+            $this->configurationChanged = SaveDatabaseHealthCheck::run($this->database, [
+                'healthCheckEnabled' => $this->healthCheckEnabled,
+                'healthCheckInterval' => $this->healthCheckInterval,
+                'healthCheckTimeout' => $this->healthCheckTimeout,
+                'healthCheckRetries' => $this->healthCheckRetries,
+                'healthCheckStartPeriod' => $this->healthCheckStartPeriod,
+            ]);
         } else {
-            $this->healthCheckEnabled = $this->database->health_check_enabled;
-            $this->healthCheckInterval = $this->database->health_check_interval;
-            $this->healthCheckTimeout = $this->database->health_check_timeout;
-            $this->healthCheckRetries = $this->database->health_check_retries;
-            $this->healthCheckStartPeriod = $this->database->health_check_start_period;
+            foreach (SaveDatabaseHealthCheck::fields($this->database) as $property => $value) {
+                $this->{$property} = $value;
+            }
         }
     }
 
@@ -101,13 +106,9 @@ class Health extends Component
 
     private function markConfigurationChanged(): void
     {
-        if (is_null($this->database->config_hash)) {
-            $this->database->isConfigurationChanged(true);
-
-            return;
+        if ($this->configurationChanged) {
+            $this->dispatch('configurationChanged');
         }
-
-        $this->dispatch('configurationChanged');
     }
 
     public function render(): View

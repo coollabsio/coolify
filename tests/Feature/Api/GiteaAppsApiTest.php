@@ -196,6 +196,22 @@ describe('PATCH /api/v1/applications/{uuid} gitea_app_uuid', function () {
         ]);
     });
 
+    test('updates the Gitea repository id when only the repository changes', function () {
+        $this->application->update([
+            'source_type' => GiteaApp::class,
+            'source_id' => $this->giteaApp->id,
+            'repository_project_id' => 123,
+        ]);
+        fakeGiteaRepository('acme/new');
+
+        $this->withHeaders($this->headers)
+            ->patchJson("/api/v1/applications/{$this->application->uuid}", ['git_repository' => 'acme/new'])
+            ->assertOk();
+
+        expect($this->application->refresh()->git_repository)->toBe('acme/new')
+            ->and($this->application->repository_project_id)->toBe(4242);
+    });
+
     test('moves a public repository application to a Gitea App source', function () {
         fakeGiteaRepository();
 

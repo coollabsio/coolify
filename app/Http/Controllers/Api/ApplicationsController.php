@@ -20,6 +20,7 @@ use App\Models\ApplicationSetting;
 use App\Models\EnvironmentVariable;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
+use App\Models\GitlabApp;
 use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
 use App\Models\PrivateKey;
@@ -43,7 +44,6 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use OpenApi\Attributes as OA;
 use Spatie\Url\Url;
@@ -311,7 +311,7 @@ class ApplicationsController extends Controller
 
     private function sharedImageNameValidationResponse(Application $application): ?JsonResponse
     {
-        if ($application->applicationUsingSameImageOutsideAccess(auth()->user())) {
+        if ($application->resourceUsingSameImageOutsideAccess(auth()->user())) {
             return response()->json(['message' => $application->imageOutsideAccessMessage()], 403);
         }
         $otherApplication = $application->otherApplicationBuildingSameImage();
@@ -2363,7 +2363,7 @@ class ApplicationsController extends Controller
             $this->authorize('useTeamCredentials', $environment);
             $sourceRepository = $type === 'private-gh-app'
                 ? $this->githubAppRepository($request->github_app_uuid, $request->git_repository, $teamId)
-                : $this->giteaAppRepository($this->teamSourceByUuid(GiteaApp::class, $request->gitea_app_uuid, $teamId), $request->git_repository);
+                : $this->gitSourceRepository($this->teamSourceByUuid(GiteaApp::class, $request->gitea_app_uuid, $teamId), $request->git_repository);
             if ($sourceRepository instanceof JsonResponse) {
                 return $sourceRepository;
             }
@@ -3285,6 +3285,20 @@ class ApplicationsController extends Controller
                 )
             ),
             new OA\Parameter(
+                name: 'since',
+                in: 'query',
+                description: 'Only return logs after this time: an RFC 3339 timestamp such as `2026-12-17T19:15:00Z`, a Unix timestamp, or a duration before now such as `2h`.',
+                required: false,
+                schema: new OA\Schema(type: 'string'),
+            ),
+            new OA\Parameter(
+                name: 'until',
+                in: 'query',
+                description: 'Only return logs before this time, in the same formats as `since`. `lines` then counts back from this time.',
+                required: false,
+                schema: new OA\Schema(type: 'string'),
+            ),
+            new OA\Parameter(
                 name: 'lines',
                 in: 'query',
                 description: 'Number of lines to show from the end of the logs. Use `all` to return all logs. `-1` remains available as a compatibility alias.',
@@ -3362,6 +3376,20 @@ class ApplicationsController extends Controller
                 description: 'Pull request ID of the preview deployment.',
                 required: true,
                 schema: new OA\Schema(type: 'integer', minimum: 1),
+            ),
+            new OA\Parameter(
+                name: 'since',
+                in: 'query',
+                description: 'Only return logs after this time: an RFC 3339 timestamp such as `2026-12-17T19:15:00Z`, a Unix timestamp, or a duration before now such as `2h`.',
+                required: false,
+                schema: new OA\Schema(type: 'string'),
+            ),
+            new OA\Parameter(
+                name: 'until',
+                in: 'query',
+                description: 'Only return logs before this time, in the same formats as `since`. `lines` then counts back from this time.',
+                required: false,
+                schema: new OA\Schema(type: 'string'),
             ),
             new OA\Parameter(
                 name: 'lines',
@@ -3459,10 +3487,15 @@ class ApplicationsController extends Controller
             $container = $containers->firstWhere('State', 'running') ?? $containers->first();
         }
 
+        $timeRange = logTimeRangeFromRequest($request);
+        if ($timeRange instanceof JsonResponse) {
+            return $timeRange;
+        }
+        [$since, $until] = $timeRange;
         $lines = normalizeLogLines($request->query('lines'));
         $showTimestamps = parseLogTimestampFlag($request->query('show_timestamps'));
         $logs = sanitizeLogsForExport(
-            getContainerLogs($application->destination->server, $container['ID'], $lines, $showTimestamps),
+            getContainerLogs($application->destination->server, $container['ID'], $lines, $showTimestamps, $since, $until),
             EnvironmentVariable::logRedactionSecretsFor($application, includePreview: $pullRequestId !== null),
         );
 
@@ -4223,12 +4256,13 @@ class ApplicationsController extends Controller
                 $this->authorize('useTeamCredentials', $application);
             }
         }
-        $giteaRepository = null;
-        if ($newSource instanceof GiteaApp) {
-            // Gitea clones and webhooks need owner/name and the repository ID of the new source.
-            $giteaRepository = $this->giteaAppRepository($newSource, (string) $request->input('git_repository', $application->git_repository));
-            if ($giteaRepository instanceof JsonResponse) {
-                return $giteaRepository;
+        $sourceRepository = null;
+        $repositoryChanged = $request->has('git_repository') && $request->input('git_repository') !== $application->git_repository;
+        $source = $newSource ?? ($repositoryChanged && $application->deploymentType() === 'source' ? $application->source : null);
+        if ($source && ! $source->is_public) {
+            $sourceRepository = $this->gitSourceRepository($source, (string) $request->input('git_repository', $application->git_repository));
+            if ($sourceRepository instanceof JsonResponse) {
+                return $sourceRepository;
             }
         }
 
@@ -4441,7 +4475,7 @@ class ApplicationsController extends Controller
         $isPreserveRepositoryEnabled = $request->boolean('is_preserve_repository_enabled');
         $includeSourceCommitInBuild = $request->boolean('include_source_commit_in_build');
         // A failed save keeps none of the changes. The audit event and the deployment follow the commit.
-        DB::transaction(function () use ($application, $request, $useBuildServer, $useBuildSecrets, $isStatic, $isSpa, $isAutoDeployEnabled, $isForceHttpsEnabled, $isPreviewDeploymentsEnabled, $connectToDockerNetwork, $isContainerLabelEscapeEnabled, $isPreserveRepositoryEnabled, $includeSourceCommitInBuild, $applicationSettings, $allowedFields, $requestHasDomains, $server, $domains, $dockerComposeDomainsJson, $newSource, $giteaRepository, $requestHasHttpBasicAuth): void {
+        DB::transaction(function () use ($application, $request, $useBuildServer, $useBuildSecrets, $isStatic, $isSpa, $isAutoDeployEnabled, $isForceHttpsEnabled, $isPreviewDeploymentsEnabled, $connectToDockerNetwork, $isContainerLabelEscapeEnabled, $isPreserveRepositoryEnabled, $includeSourceCommitInBuild, $applicationSettings, $allowedFields, $requestHasDomains, $server, $domains, $dockerComposeDomainsJson, $newSource, $sourceRepository, $requestHasHttpBasicAuth): void {
             if (isset($useBuildServer)) {
                 $application->settings->is_build_server_enabled = $useBuildServer;
                 $application->settings->save();
@@ -4466,8 +4500,10 @@ class ApplicationsController extends Controller
                 $application->settings->save();
             }
 
+            $forceHttpsChanged = false;
             if (isset($isForceHttpsEnabled)) {
                 $application->settings->is_force_https_enabled = $isForceHttpsEnabled;
+                $forceHttpsChanged = $application->settings->isDirty('is_force_https_enabled');
                 $application->settings->save();
             }
 
@@ -4521,18 +4557,17 @@ class ApplicationsController extends Controller
             if ($newSource && ($application->source_id !== $newSource->id || $application->source_type !== $newSource->getMorphClass())) {
                 $application->source_id = $newSource->id;
                 $application->source_type = $newSource->getMorphClass();
-                // The next deployment fetches the repository ID from a GitHub App.
                 $application->repository_project_id = null;
             }
-            if ($giteaRepository) {
-                $application->git_repository = $giteaRepository['repository'];
-                $application->repository_project_id = $giteaRepository['repository_project_id'];
+            if ($sourceRepository) {
+                $application->git_repository = $sourceRepository['repository'];
+                $application->repository_project_id = $sourceRepository['repository_project_id'];
             }
             if ($requestHasNoindexDomains) {
                 // Must run after fqdn is filled: flags are kept only for domains the app still has.
                 $application->setNoindexDomains($request->input('noindex_domains') ?? []);
             }
-            if ($application->settings->is_container_label_readonly_enabled && ($requestHasDomains || $requestHasNoindexDomains || $requestHasHttpBasicAuth || $application->isDirty(['ports_exposes', 'replicas', 'load_balancer_strategy', 'is_sticky_session_enabled', 'sticky_session_cookie_name', 'sticky_session_max_age'])) && $server->isProxyShouldRun()) {
+            if ($application->settings->is_container_label_readonly_enabled && ($requestHasDomains || $requestHasNoindexDomains || $requestHasHttpBasicAuth || $forceHttpsChanged || $application->isDirty(['ports_exposes', 'redirect', 'replicas', 'load_balancer_strategy', 'is_sticky_session_enabled', 'sticky_session_cookie_name', 'sticky_session_max_age'])) && $server->isProxyShouldRun()) {
                 $application->custom_labels = str(implode('|coolify|', generateLabelsApplication($application)))->replace('|coolify|', "\n");
             }
             $application->withoutAuditLogging(fn () => $application->save());
@@ -5788,21 +5823,21 @@ class ApplicationsController extends Controller
         }
     }
 
-    /**
-     * Check that a connected Gitea App can read the repository.
-     *
-     * @return array{source: GiteaApp, repository: string, repository_project_id: mixed}|JsonResponse
-     */
-    private function giteaAppRepository(?GiteaApp $giteaApp, string $gitRepository): array|JsonResponse
+    private function gitSourceRepository(GithubApp|GitlabApp|GiteaApp|null $source, string $gitRepository): array|JsonResponse
     {
-        try {
-            return app(LookupGitAppRepository::class)->gitea($giteaApp, $gitRepository);
-        } catch (\RuntimeException $e) {
-            if ($e->getCode() === 422) {
-                return response()->json(['message' => 'Validation failed.', 'errors' => ['git_repository' => $e->getMessage()]], 422);
-            }
+        if (! $source || ($source instanceof GiteaApp && ! $source->isConnected())) {
+            return response()->json(['message' => 'Gitea App not found.'], 404);
+        }
 
-            return response()->json(['message' => $e->getMessage()], $e->getCode() ?: 400);
+        try {
+            return resolveGitSourceRepository($source, $gitRepository);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => ['git_repository' => [$e->getMessage()]],
+            ], 422);
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], $e->getCode() === 404 ? 404 : 400);
         }
     }
 

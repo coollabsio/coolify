@@ -2,18 +2,21 @@
 
 namespace App\Livewire\Project\Application;
 
+use App\Actions\Application\FillApplicationGeneralSettings;
+use App\Actions\Application\SaveApplicationAdvancedSettings;
+use App\Actions\Application\SaveApplicationCertificateResolver;
+use App\Actions\Application\ValidateApplicationGeneralSettings;
 use App\Enums\HttpBasicAuthHashAlgorithm;
 use App\Enums\ProxyTypes;
 use App\Livewire\Project\Shared\ConfigurationChecker;
 use App\Models\Application;
 use App\Models\ServerSetting;
-use App\Rules\ValidIpAllowlist;
 use App\Services\ProjectConfig\ManagedResources;
 use App\Traits\AuditsApplicationSettings;
 use Exception;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Validation\Rule;
+use Illuminate\Support\Arr;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 
@@ -59,16 +62,7 @@ class IngressOptions extends Component
     protected function rules(): array
     {
         return [
-            'isHttpBasicAuthEnabled' => 'boolean|required',
-            'httpBasicAuthUsername' => 'string|nullable',
-            // bcrypt ignores everything after 72 bytes. Labels for Traefik always use bcrypt and are also generated on
-            // Caddy servers when "Labels for all supported proxies" is selected, so that the proxy can be switched easily.
-            'httpBasicAuthPassword' => 'string|nullable|max:72',
-            'httpBasicAuthHashAlgorithm' => ['required', Rule::enum(HttpBasicAuthHashAlgorithm::class)],
-            'httpBasicAuthBcryptCost' => 'required|integer|min:4|max:14',
-            'httpBasicAuthArgon2idMemoryCost' => 'required|integer|min:8192|max:262144',
-            'httpBasicAuthArgon2idTimeCost' => 'required|integer|min:1|max:12',
-            'ipAllowlist' => ['nullable', 'string', new ValidIpAllowlist],
+            ...Arr::only(ValidateApplicationGeneralSettings::rules($this->application, []), array_keys(FillApplicationGeneralSettings::INGRESS_COLUMNS)),
             'isGzipEnabled' => 'boolean',
             'isStripprefixEnabled' => 'boolean',
         ];
@@ -79,10 +73,7 @@ class IngressOptions extends Component
      */
     protected function messages(): array
     {
-        return [
-            'isHttpBasicAuthEnabled.required' => 'The HTTP Basic Auth setting is required.',
-            'isHttpBasicAuthEnabled.boolean' => 'The HTTP Basic Auth setting must be true or false.',
-        ];
+        return ValidateApplicationGeneralSettings::messages();
     }
 
     public function mount(): void
@@ -119,14 +110,9 @@ class IngressOptions extends Component
 
     private function syncCertificateResolverFromModel(): void
     {
-        $resolver = $this->application->settings->traefik_certificate_resolver;
-
-        $this->certificateResolverMode = match (true) {
-            blank($resolver) => 'server',
-            $resolver === ServerSetting::TRAEFIK_CERTIFICATE_RESOLVER_NONE => 'none',
-            default => 'custom',
-        };
-        $this->certificateResolverName = $this->certificateResolverMode === 'custom' ? $resolver : null;
+        $fields = SaveApplicationAdvancedSettings::fields($this->application);
+        $this->certificateResolverMode = $fields['certificateResolverMode'];
+        $this->certificateResolverName = $fields['certificateResolverName'];
     }
 
     /**
@@ -248,35 +234,14 @@ class IngressOptions extends Component
         try {
             $this->authorize('update', $this->application);
 
-            $this->validate([
-                'certificateResolverMode' => ['required', Rule::in(['server', 'none', 'custom'])],
-                'certificateResolverName' => [
-                    'exclude_unless:certificateResolverMode,custom',
-                    'required',
-                    'string',
-                    'max:255',
-                    'regex:'.ServerSetting::TRAEFIK_CERTIFICATE_RESOLVER_PATTERN,
-                    Rule::notIn([ServerSetting::TRAEFIK_CERTIFICATE_RESOLVER_NONE]),
-                ],
-            ], [
-                'certificateResolverName.regex' => 'The resolver name may only contain letters, numbers, hyphens, and underscores.',
-                'certificateResolverName.not_in' => 'Choose "None" instead of a custom resolver named "none".',
-            ], [
-                'certificateResolverName' => 'resolver name',
-            ]);
+            $this->validate(
+                SaveApplicationCertificateResolver::rules(),
+                SaveApplicationCertificateResolver::messages(),
+                SaveApplicationCertificateResolver::attributes(),
+            );
 
-            $this->application->settings->traefik_certificate_resolver = match ($this->certificateResolverMode) {
-                'none' => ServerSetting::TRAEFIK_CERTIFICATE_RESOLVER_NONE,
-                'custom' => $this->certificateResolverName,
-                default => null,
-            };
-            $changedFields = auditChangedFields($this->application->settings);
-            $this->saveApplicationSettingsWithAudit($this->application);
+            SaveApplicationCertificateResolver::run($this->application, $this->certificateResolverMode, $this->certificateResolverName);
             $this->syncCertificateResolverFromModel();
-
-            if (in_array('traefik_certificate_resolver', $changedFields, true)) {
-                $this->resetDefaultLabels();
-            }
 
             $this->dispatch('success', 'Certificate resolver saved.');
             $this->dispatch('configurationChanged')->to(ConfigurationChecker::class);
@@ -292,12 +257,7 @@ class IngressOptions extends Component
      */
     private function resetDefaultLabels(): void
     {
-        if ($this->application->settings->is_container_label_readonly_enabled === false) {
-            return;
-        }
-        $customLabels = str(implode('|coolify|', generateLabelsApplication($this->application)))->replace('|coolify|', "\n");
-        $this->application->custom_labels = base64_encode($customLabels);
-        $this->application->save();
+        SaveApplicationAdvancedSettings::resetDefaultLabels($this->application);
     }
 
     public function render(): View

@@ -2,22 +2,17 @@
 
 namespace App\Livewire\Project\Shared\Storages;
 
-use App\Livewire\Concerns\AuditsStorageChanges;
+use App\Actions\ResourceStorage\DeletePersistentVolume;
+use App\Actions\ResourceStorage\ListResourceVolumes;
+use App\Actions\ResourceStorage\UpdatePersistentVolume;
 use App\Livewire\Project\Service\Storage as StorageComponent;
-use App\Models\Application;
-use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
-use App\Models\ScheduledVolumeBackup;
-use App\Models\ServiceApplication;
-use App\Models\ServiceDatabase;
-use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Computed;
 use Livewire\Component;
 
 class All extends Component
 {
-    use AuditsStorageChanges;
     use AuthorizesRequests;
 
     public $resource;
@@ -60,16 +55,10 @@ class All extends Component
     public function mount(): void
     {
         $this->canUpdate = (bool) auth()->user()?->can('update', $this->resource);
-        $this->supportsPreviewSuffix = $this->resource instanceof Application
-            && $this->resource->git_based()
-            && filled($this->resource->git_repository)
-            && ! ($this->resource->build_pack === 'dockercompose' && (int) $this->resource->compose_parsing_version < 3);
+        $this->supportsPreviewSuffix = ListResourceVolumes::supportsPreviewSuffix($this->resource);
         $this->showActionsColumn = $this->canUpdate;
-        $this->showBackupAction = $this->resource instanceof Application
-            || $this->resource instanceof ServiceApplication
-            || $this->resource instanceof ServiceDatabase;
-        $this->isComposeOrService = $this->resource->type() === 'service'
-            || data_get($this->resource, 'build_pack') === 'dockercompose';
+        $this->showBackupAction = ListResourceVolumes::showBackupAction($this->resource);
+        $this->isComposeOrService = ListResourceVolumes::isComposeOrService($this->resource);
 
         $this->refreshList();
     }
@@ -77,22 +66,11 @@ class All extends Component
     public function refreshList(): void
     {
         $this->authorize('view', $this->resource);
-        $this->resource->refresh();
-        $this->resource->unsetRelation('persistentStorages');
-        $this->resource->load(['persistentStorages' => fn ($query) => $query->with('standaloneSqlite')->orderBy('id')]);
-
-        foreach ($this->resource->persistentStorages as $storage) {
-            $storage->setRelation('resource', $this->resource);
-        }
-
-        if ($this->resource instanceof Application) {
-            $this->resource->loadMissing('environment.project');
-        }
+        $list = ListResourceVolumes::run($this->resource, $this->canUpdate);
 
         $this->pendingRename = null;
-        $this->rebuildForms();
-        $this->rebuildStaleVolumeContainers();
-        $this->rebuildVolumeBackupMeta();
+        $this->forms = $list['forms'];
+        $this->volumeBackupMeta = $list['volumeBackupMeta'];
     }
 
     /**
@@ -137,32 +115,26 @@ class All extends Component
         $this->validateStorage($storageId);
 
         $storage = $this->findStorageOrFail($storageId);
-        if ($storage->shouldBeReadOnlyInUI()) {
+        $form = $this->forms[$storageId];
+        $result = UpdatePersistentVolume::run(
+            $this->resource,
+            $storage,
+            $form['name'],
+            $form['mountPath'],
+            null,
+            $renameConfirmed ? $this->pendingRename : null,
+        );
+        if ($result['status'] === UpdatePersistentVolume::READ_ONLY) {
             $this->dispatch('error', 'This volume is read-only.');
 
             return false;
         }
-
-        $form = $this->forms[$storageId];
-        $isRename = ! $storage->is_external && ! $storage->isSharedWithAnotherResource() && $form['name'] !== $storage->name;
-        $rename = ['storageId' => $storageId, 'from' => $storage->name, 'to' => $form['name']];
-        if ($isRename && ! ($renameConfirmed && $this->pendingRename === $rename)) {
-            $this->pendingRename = $rename;
+        if ($result['status'] === UpdatePersistentVolume::CONFIRM_RENAME) {
+            $this->pendingRename = $result['rename'];
 
             return false;
         }
         $this->pendingRename = null;
-
-        if ($isRename) {
-            $storage->name = $form['name'];
-        }
-        $storage->mount_path = $form['mountPath'];
-        $changedFields = auditChangedFields($storage);
-        $storage->save();
-
-        if ($changedFields !== []) {
-            $this->auditStorageChange($this->resource, 'updated', $storage, ['changed_fields' => $changedFields]);
-        }
         $this->forms[$storageId]['name'] = $storage->name;
         $this->forms[$storageId]['savedName'] = $storage->name;
         $this->forms[$storageId]['savedMountPath'] = $storage->mount_path;
@@ -188,15 +160,8 @@ class All extends Component
             "forms.{$storageId}.isPreviewSuffixEnabled" => 'required|boolean',
         ]);
 
-        // The PR suffix is a Coolify setting, so it can change also on a volume that is read-only here.
         $storage = $this->findStorageOrFail($storageId);
-        $storage->is_preview_suffix_enabled = (bool) $this->forms[$storageId]['isPreviewSuffixEnabled'];
-        $changedFields = auditChangedFields($storage);
-        $storage->save();
-
-        if ($changedFields !== []) {
-            $this->auditStorageChange($this->resource, 'updated', $storage, ['changed_fields' => $changedFields]);
-        }
+        UpdatePersistentVolume::savePreviewSuffix($this->resource, $storage, (bool) $this->forms[$storageId]['isPreviewSuffixEnabled']);
 
         $this->dispatch('success', 'Storage updated successfully');
     }
@@ -226,45 +191,13 @@ class All extends Component
 
         $storage = $this->findStorageOrFail($storageId);
 
-        if ($storage->isSharedWithAnotherResource()) {
-            $this->dispatch('error', 'This volume is connected to a SQLite database. Unlink it on the SQLite database page.');
-
-            return false;
-        }
-
-        if ($this->isComposeOrService && $storage->isDeclaredInCompose() && ! $storage->ignoresComposeDriverOptionsOfDeclaration()) {
-            $this->dispatch('error', 'This volume is managed by the current Docker Compose file.');
-
-            return false;
-        }
-
-        if ($storage->scheduledBackups()->exists()) {
-            $this->dispatch('error', 'Delete this volume backup schedule and its archives before deleting the volume.');
-
-            return false;
-        }
-
         $this->deleteDockerVolume = ! $storage->is_external && in_array('deleteDockerVolume', $selectedActions, true);
-        if ($this->deleteDockerVolume) {
-            $server = $this->resource instanceof Application
-                ? $this->resource->destination->server
-                : $this->resource->service->server;
+        if ($error = DeletePersistentVolume::run($this->resource, $storage, $this->deleteDockerVolume)) {
+            $this->dispatch('error', $error);
 
-            try {
-                instant_remote_process([
-                    'docker volume rm -f '.escapeshellarg($storage->name),
-                ], $server);
-            } catch (\Throwable $exception) {
-                $this->dispatch('error', 'Failed to delete the Docker volume: '.$exception->getMessage());
-
-                return false;
-            }
+            return false;
         }
 
-        $storage->delete();
-        $this->auditStorageChange($this->resource, 'deleted', $storage, [
-            'docker_volume_deleted' => $this->deleteDockerVolume,
-        ]);
         $this->refreshList();
         $this->dispatch('storageCountsChanged')->to(StorageComponent::class);
         $this->dispatch('configurationChanged');
@@ -289,155 +222,9 @@ class All extends Component
             ->all();
     }
 
-    private function rebuildForms(): void
-    {
-        $forms = [];
-        foreach ($this->resource->persistentStorages->sortBy('id') as $storage) {
-            $ignoresDriverOptions = $this->isComposeOrService && $storage->ignoresComposeDriverOptionsOfDeclaration();
-            $forms[$storage->id] = [
-                'name' => $storage->name,
-                'mountPath' => $storage->mount_path,
-                'savedName' => $storage->name,
-                'savedMountPath' => $storage->mount_path,
-                'isPreviewSuffixEnabled' => (bool) ($storage->is_preview_suffix_enabled ?? true),
-                'isReadOnly' => $storage->shouldBeReadOnlyInUI() || ! $this->canUpdate,
-                'isShared' => $storage->isSharedWithAnotherResource(),
-                'isExternal' => $storage->is_external,
-                'canDeleteStale' => $this->canUpdate
-                    && ($storage->isServiceResource() || $storage->isDockerComposeResource())
-                    && ! $ignoresDriverOptions
-                    && ! $storage->isDeclaredInCompose(),
-                'canDeleteToApplyDriverOptions' => $this->canUpdate && $ignoresDriverOptions,
-                'replacedExternalVolume' => $this->isComposeOrService ? $storage->replacedExternalComposeVolume() : null,
-                'replacedHostPath' => $this->isComposeOrService ? $storage->replacedComposeHostPath() : null,
-                'ignoresDriverOptions' => $ignoresDriverOptions,
-                'usedByContainers' => [],
-            ];
-        }
-        $this->forms = $forms;
-    }
-
-    /**
-     * Finds the containers that still use a stale volume. Docker Compose can keep such a volume
-     * in a container after the line was removed from the Compose file. After the entry is
-     * deleted, the next deployment starts that container without the data (#6875).
-     */
-    private function rebuildStaleVolumeContainers(): void
-    {
-        $staleNames = collect($this->forms)->filter(fn (array $form) => $form['canDeleteStale'])->pluck('name');
-        if ($staleNames->isEmpty()) {
-            return;
-        }
-        $server = $this->resource instanceof Application
-            ? $this->resource->destination->server
-            : $this->resource->service->server;
-        try {
-            $output = (string) instant_remote_process([remoteCommandWithTimeout("docker ps -a --no-trunc --format '{{.Names}} {{.Mounts}}'", 30)], $server, false, timeout: 45, maxAttempts: 1);
-        } catch (\Throwable) {
-            return;
-        }
-        $containers = collect(preg_split('/\R/', trim($output)))->filter()->mapWithKeys(function (string $line) {
-            [$name, $mounts] = array_pad(explode(' ', $line, 2), 2, '');
-
-            return [$name => explode(',', $mounts)];
-        });
-        foreach ($this->forms as $id => $form) {
-            if ($form['canDeleteStale']) {
-                $this->forms[$id]['usedByContainers'] = $containers
-                    ->filter(fn (array $mounts) => in_array($form['name'], $mounts, true))
-                    ->keys()
-                    ->values()
-                    ->all();
-            }
-        }
-    }
-
-    private function rebuildVolumeBackupMeta(): void
-    {
-        $this->volumeBackupMeta = [];
-
-        if (! $this->showBackupAction) {
-            return;
-        }
-
-        $storages = $this->resource->persistentStorages;
-        if ($storages->isEmpty()) {
-            return;
-        }
-
-        $volumeMorph = (new LocalPersistentVolume)->getMorphClass();
-        $directoryMorph = (new LocalFileVolume)->getMorphClass();
-        $volumeIds = $storages->pluck('id');
-
-        $volumeBackups = ScheduledVolumeBackup::query()
-            ->where('backupable_type', $volumeMorph)
-            ->whereIn('backupable_id', $volumeIds)
-            ->get()
-            ->keyBy('backupable_id');
-
-        $directoryIds = LocalFileVolume::query()
-            ->where('resource_id', $this->resource->id)
-            ->where('resource_type', $this->resource->getMorphClass())
-            ->where('is_directory', true)
-            ->where('is_host_file', false)
-            ->pluck('id');
-
-        $totalResourceBackups = ScheduledVolumeBackup::query()
-            ->where(function ($query) use ($volumeMorph, $volumeIds, $directoryMorph, $directoryIds): void {
-                $query->where(function ($query) use ($volumeMorph, $volumeIds): void {
-                    $query->where('backupable_type', $volumeMorph)
-                        ->whereIn('backupable_id', $volumeIds);
-                })->orWhere(function ($query) use ($directoryMorph, $directoryIds): void {
-                    $query->where('backupable_type', $directoryMorph)
-                        ->whereIn('backupable_id', $directoryIds);
-                });
-            })
-            ->count();
-
-        $service = $this->resource instanceof Application ? null : $this->resource->service;
-        $parameters = $service ? [
-            'project_uuid' => $service->project()->uuid,
-            'environment_uuid' => $service->environment->uuid,
-            'service_uuid' => $service->uuid,
-        ] : [
-            'project_uuid' => $this->resource->project()->uuid,
-            'environment_uuid' => $this->resource->environment->uuid,
-            'application_uuid' => $this->resource->uuid,
-        ];
-
-        foreach ($storages as $storage) {
-            $backup = $volumeBackups->get($storage->id);
-            $enabled = (bool) ($backup?->enabled);
-            $url = null;
-
-            if ($enabled && $backup) {
-                $routePrefix = $service ? 'project.service.volume-backups' : 'project.application.backup';
-                $url = $totalResourceBackups > 1
-                    ? route($routePrefix.'.index', [...$parameters, 'search' => $storage->name])
-                    : route($routePrefix.'.show', [...$parameters, 'backup_uuid' => $backup->uuid]);
-            }
-
-            $this->volumeBackupMeta[(int) $storage->id] = [
-                'enabled' => $enabled,
-                's3' => $enabled && (bool) $backup?->save_s3,
-                'url' => $url,
-            ];
-        }
-    }
-
     private function validateStorage(int $storageId): void
     {
-        $this->validate([
-            "forms.{$storageId}.name" => ValidationPatterns::volumeNameRules(),
-            "forms.{$storageId}.mountPath" => ['required', ...ValidationPatterns::volumeMountPathRules()],
-            "forms.{$storageId}.isPreviewSuffixEnabled" => 'required|boolean',
-        ], array_merge(
-            ValidationPatterns::volumeNameMessages(),
-            ValidationPatterns::volumeMountPathMessages("forms.{$storageId}.mountPath")
-        ), [
-            "forms.{$storageId}.name" => 'name',
-            "forms.{$storageId}.mountPath" => 'mount',
-        ]);
+        $this->validate(...UpdatePersistentVolume::rules("forms.{$storageId}."));
     }
 
     private function findStorageOrFail(int $storageId): LocalPersistentVolume

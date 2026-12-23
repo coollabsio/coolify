@@ -65,6 +65,41 @@ it('navigates to project environments page', function () {
         ->screenshot(filename: 'core-project-environments');
 });
 
+it('lists breadcrumb projects by name ignoring case', function () {
+    Project::create(['name' => 'alpha', 'team_id' => 0]);
+    loginAndSkipBoarding();
+
+    visit("/project/{$this->stack['project']->uuid}")
+        ->click('[title="Switch project"]')
+        ->assertSee('alpha')
+        ->assertScript(<<<'JS'
+            () => [...document.querySelectorAll('.listbox-option')]
+                .filter(option => option.offsetParent !== null)
+                .map(option => option.innerText.trim())
+                .join(',')
+            JS, 'alpha,Core Project Alpha,Core Project Beta')
+        ->screenshot(filename: 'breadcrumb-project-order');
+});
+
+it('filters breadcrumb projects by name and resets the search on reopen', function () {
+    loginAndSkipBoarding();
+
+    visit("/project/{$this->stack['project']->uuid}")
+        ->click('[title="Switch project"]')
+        ->assertScript('document.activeElement.placeholder', 'Search projects')
+        ->assertSee('Core Project Beta')
+        ->fill('[placeholder="Search projects"]', 'LPH')
+        ->assertDontSee('Core Project Beta')
+        ->fill('[placeholder="Search projects"]', 'ETA')
+        ->assertSee('Core Project Beta')
+        ->click('[title="Switch project"]')
+        ->assertDontSee('Core Project Beta')
+        ->click('[title="Switch project"]')
+        ->assertValue('[placeholder="Search projects"]', '')
+        ->assertSee('Core Project Beta')
+        ->screenshot(filename: 'breadcrumb-project-search');
+});
+
 it('navigates to environment resources listing applications', function () {
     loginAndSkipBoarding();
 

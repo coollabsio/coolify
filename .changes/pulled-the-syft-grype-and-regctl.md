@@ -1,5 +1,6 @@
 ---
 type: changed
+version: 4.8.0-rc.2
 ---
 Pulled the image scanning images from the registry in `Settings` > `Updates` > `Docker registry` ([#12616](https://github.com/coollabsio/coolify/discussions/12616))
 

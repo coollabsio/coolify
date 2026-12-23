@@ -2,9 +2,9 @@
 
 namespace App\Livewire\Server;
 
-use App\Livewire\Concerns\RemembersCanvasView;
 use App\Models\Server;
 use App\Services\ImageScan\VulnerabilityMarkers;
+use App\Support\RemembersCanvasView;
 use App\Support\ValidationPatterns;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;

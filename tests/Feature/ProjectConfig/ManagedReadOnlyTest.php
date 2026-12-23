@@ -4,6 +4,7 @@ use App\Enums\ApplicationDeploymentStatus;
 use App\Jobs\VolumeBackupJob;
 use App\Livewire\Project\Application\Deployment\Show as DeploymentShow;
 use App\Livewire\Project\Application\General;
+use App\Livewire\Project\Database\Postgresql\StatusInfo as PostgresqlStatusInfo;
 use App\Livewire\Project\Shared\GetLogs;
 use App\Livewire\Project\Shared\Storages\VolumeBackups;
 use App\Models\Application;
@@ -15,6 +16,7 @@ use App\Models\PrivateKey;
 use App\Models\S3Storage;
 use App\Models\ScheduledVolumeBackup;
 use App\Models\Service;
+use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\ProjectConfig\ManagedResources;
@@ -166,6 +168,28 @@ it('still shows commands of a managed resource to a team admin, but not to a mem
     Livewire::test(General::class, ['application' => $this->managed->fresh()])->assertSet('installCommand', 'npm ci && echo marker9731');
     $this->actingAs($member);
     Livewire::test(General::class, ['application' => $this->managed->fresh()])->assertSet('installCommand', null);
+});
+
+it('shows the connection URLs of a managed database to a team admin, but not to a member', function () {
+    $database = ManagedResources::whileApplying(fn () => StandalonePostgresql::forceCreate([
+        'name' => 'db', 'config_key' => 'db', 'image' => 'postgres:16-alpine',
+        'postgres_user' => 'postgres', 'postgres_password' => 'pw7731', 'postgres_db' => 'postgres',
+        'environment_id' => $this->fx['environment']->id,
+        'destination_id' => $this->fx['destination']->id, 'destination_type' => $this->fx['destination']->getMorphClass(),
+    ]));
+    $member = User::factory()->create();
+    $this->fx['team']->members()->attach($member->id, ['role' => 'member']);
+    expect(ManagedResources::isManaged($database))->toBeTrue();
+
+    $this->actingAs($this->fx['user']);
+    $admin = Livewire::test(PostgresqlStatusInfo::class, ['database' => $database->fresh()]);
+    expect($admin->get('isPasswordHiddenForMember'))->toBeFalse()
+        ->and($admin->get('dbUrl'))->toContain('pw7731');
+
+    $this->actingAs($member);
+    Livewire::test(PostgresqlStatusInfo::class, ['database' => $database->fresh()])
+        ->assertSet('isPasswordHiddenForMember', true)
+        ->assertSet('dbUrl', null);
 });
 
 it('shows runtime logs of a managed resource to a team admin, but not to a member', function () {

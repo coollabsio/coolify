@@ -35,8 +35,8 @@ final class ServerDnsAddresses
         }
 
         [$publicIpv4, $publicIpv6] = self::publicIps($server);
-        $configured = $publicIpv4 ?? $publicIpv6 ?? $server->ip;
-        $resolved = resolveServerIpAddress(is_string($configured) ? $configured : null);
+        $configured = $publicIpv4 ?? $publicIpv6 ?? self::sshAddress($server);
+        $resolved = resolveServerIpAddress($configured);
 
         return new self($resolved['ip'] ?? $resolved['configured'], $resolved['configured'], ...self::ipsByFamily($server));
     }
@@ -66,7 +66,7 @@ final class ServerDnsAddresses
             return [$ipv4, $ipv6];
         }
 
-        $serverIp = resolveServerIpAddress(is_string($server->ip) ? $server->ip : null)['ip'];
+        $serverIp = resolveServerIpAddress(self::sshAddress($server))['ip'];
         if (is_string($serverIp)) {
             $ipv4 ??= filter_var($serverIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false ? $serverIp : null;
             $ipv6 ??= filter_var($serverIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false ? $serverIp : null;
@@ -81,6 +81,19 @@ final class ServerDnsAddresses
         $resolved = resolveServerIpAddress($node->ip);
 
         return new self($resolved['ip'] ?? $resolved['configured'], $resolved['configured'], false);
+    }
+
+    /**
+     * The SSH address of a server, when DNS records can point to it. Behind a Cloudflare Tunnel it is the proxied SSH
+     * hostname, which resolves to a Cloudflare edge IP: a record to that IP fails with Cloudflare error 1000.
+     */
+    private static function sshAddress(Server $server): ?string
+    {
+        if (data_get($server, 'settings.is_cloudflare_tunnel')) {
+            return null;
+        }
+
+        return is_string($server->ip) ? $server->ip : null;
     }
 
     /**

@@ -6,15 +6,10 @@ use App\Actions\Sentinel\FluxRuntime;
 use App\Actions\Sentinel\RenewFluxCertificate;
 use App\Actions\Sentinel\ResolveFluxPublicUrl;
 use App\Actions\Sentinel\RestartFlux;
+use App\Actions\Settings\UpdateAdvancedSettings;
 use App\Models\FluxCertificate;
 use App\Models\InstanceSettings;
-use App\Models\S3Storage;
-use App\Rules\ValidDnsServers;
-use App\Rules\ValidIpOrCidr;
-use App\Services\FileDownloadStorageService;
-use App\Services\UploadStorageService;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Facades\Validator;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 
@@ -94,29 +89,7 @@ class Advanced extends Component
 
     public function rules()
     {
-        return [
-            'is_registration_enabled' => 'boolean',
-            'disable_registration_when_oauth_enabled' => 'boolean',
-            'do_not_track' => 'boolean',
-            'is_dns_validation_enabled' => 'boolean',
-            'custom_dns_servers' => ['nullable', 'string', new ValidDnsServers],
-            'is_api_enabled' => 'boolean',
-            'allowed_ips' => ['nullable', 'string', new ValidIpOrCidr],
-            'trusted_proxies' => 'nullable|string|max:2000',
-            'is_sponsorship_popup_enabled' => 'boolean',
-            'disable_two_step_confirmation' => 'boolean',
-            'is_passkey_enabled' => 'boolean',
-            'is_wire_navigate_enabled' => 'boolean',
-            'is_mcp_server_enabled' => 'boolean',
-            'is_terminal_api_enabled' => 'boolean',
-            'webhook_allowed_internal_hosts' => 'nullable|string',
-            'webhook_allow_localhost' => 'boolean',
-            'domain_connect_private_key' => 'nullable|string',
-            'image_cdn_url' => 'nullable|url|max:255',
-            'server_validation_rate_limit_seconds' => 'required|integer|min:60|max:86400',
-            'server_validation_max_failures_per_ip' => 'required|integer|min:1|max:1000',
-            'server_validation_max_failures_per_team' => 'required|integer|min:1|max:10000',
-        ];
+        return UpdateAdvancedSettings::rules();
     }
 
     public function mount()
@@ -146,32 +119,14 @@ class Advanced extends Component
         $this->webhook_allow_localhost = $this->settings->webhook_allow_localhost ?? false;
         // Do not prefill the secret into the form; only update when the admin pastes a new value.
         $this->domain_connect_private_key = null;
-        $this->avatar_storage = $this->settings->avatar_storage_type === 's3' && $this->settings->avatar_s3_storage_id
-            ? 's3:'.$this->settings->avatar_s3_storage_id
-            : 'local';
+        $this->avatar_storage = UpdateAdvancedSettings::avatarStorageValue($this->settings);
         $this->image_cdn_url = $this->settings->image_cdn_url;
         $this->server_validation_rate_limit_seconds = $this->settings->server_validation_rate_limit_seconds;
         $this->server_validation_max_failures_per_ip = $this->settings->server_validation_max_failures_per_ip;
         $this->server_validation_max_failures_per_team = $this->settings->server_validation_max_failures_per_team;
-        $this->avatar_storage_options = [
-            ['value' => 'local', 'label' => 'Local storage'],
-            ...S3Storage::query()
-                ->s3Only()
-                ->whereTeamId(0)
-                ->where('is_usable', true)
-                ->orderBy('name')
-                ->get(['id', 'name'])
-                ->map(fn (S3Storage $storage): array => [
-                    'value' => 's3:'.$storage->id,
-                    'label' => $storage->name.' (S3)',
-                ])->all(),
-        ];
-        $this->file_download_storage = $this->settings->file_download_s3_storage_id
-            ? 's3:'.$this->settings->file_download_s3_storage_id
-            : 'stream';
-        $this->upload_storage = $this->settings->upload_s3_storage_id
-            ? 's3:'.$this->settings->upload_s3_storage_id
-            : 'local';
+        $this->avatar_storage_options = UpdateAdvancedSettings::storageOptions();
+        $this->file_download_storage = UpdateAdvancedSettings::fileDownloadStorageValue($this->settings);
+        $this->upload_storage = UpdateAdvancedSettings::uploadStorageValue($this->settings);
     }
 
     public function submit()
@@ -180,68 +135,14 @@ class Advanced extends Component
             $this->authorize('update', $this->settings);
             $this->validate();
 
-            $this->custom_dns_servers = str($this->custom_dns_servers)->replaceEnd(',', '')->trim();
-            $this->custom_dns_servers = str($this->custom_dns_servers)->trim()->explode(',')->map(function ($dns) {
-                return str($dns)->trim()->lower();
-            })->unique()->implode(',');
+            $this->custom_dns_servers = UpdateAdvancedSettings::normalizeCustomDnsServers($this->custom_dns_servers);
 
             // Handle allowed IPs with subnet support and 0.0.0.0 special case
-            $this->allowed_ips = str($this->allowed_ips)->replaceEnd(',', '')->trim();
+            $this->allowed_ips = UpdateAdvancedSettings::trimAllowedIps($this->allowed_ips);
+            $this->allowed_ips = UpdateAdvancedSettings::normalizeAllowedIps($this->allowed_ips);
 
-            // Only validate and clean up if we have IPs and it's not 0.0.0.0 (allow all)
-            if (! empty($this->allowed_ips) && ! in_array('0.0.0.0', array_map('trim', explode(',', $this->allowed_ips)))) {
-                $invalidEntries = [];
-                $validEntries = str($this->allowed_ips)->trim()->explode(',')->map(function ($entry) use (&$invalidEntries) {
-                    $entry = str($entry)->trim()->toString();
-
-                    if (empty($entry)) {
-                        return null;
-                    }
-
-                    // Check if it's valid CIDR notation
-                    if (str_contains($entry, '/')) {
-                        [$ip, $mask] = explode('/', $entry);
-                        $isIpv6 = filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
-                        $maxMask = $isIpv6 ? 128 : 32;
-                        if (filter_var($ip, FILTER_VALIDATE_IP) && ctype_digit($mask) && $mask >= 0 && $mask <= $maxMask) {
-                            return $entry;
-                        }
-                        $invalidEntries[] = $entry;
-
-                        return null;
-                    }
-
-                    // Check if it's a valid IP address
-                    if (filter_var($entry, FILTER_VALIDATE_IP)) {
-                        return $entry;
-                    }
-
-                    $invalidEntries[] = $entry;
-
-                    return null;
-                })->filter()->values()->all();
-
-                if (! empty($invalidEntries)) {
-                    $this->dispatch('error', 'Invalid IP addresses or subnets: '.implode(', ', $invalidEntries));
-
-                    return;
-                }
-
-                if (empty($validEntries)) {
-                    $this->dispatch('error', 'No valid IP addresses or subnets provided');
-
-                    return;
-                }
-
-                $validEntries = deduplicateAllowlist($validEntries);
-
-                $this->allowed_ips = implode(',', $validEntries);
-            }
-
-            $webhookAllowedInternalHosts = $this->normalizeWebhookAllowedInternalHosts();
-            if ($webhookAllowedInternalHosts === false) {
-                return;
-            }
+            $webhookAllowedInternalHosts = UpdateAdvancedSettings::normalizeWebhookAllowedInternalHosts($this->webhook_allowed_internal_hosts);
+            $this->webhook_allowed_internal_hosts = implode(',', $webhookAllowedInternalHosts);
 
             if (isCloud()) {
                 $this->settings->server_validation_rate_limit_seconds = $this->server_validation_rate_limit_seconds;
@@ -250,7 +151,7 @@ class Advanced extends Component
             }
 
             if (isCloud() && filled($this->domain_connect_private_key)) {
-                $this->settings->domain_connect_private_key = $this->normalizeDomainConnectPrivateKey($this->domain_connect_private_key);
+                $this->settings->domain_connect_private_key = UpdateAdvancedSettings::normalizeDomainConnectPrivateKey($this->domain_connect_private_key);
                 $this->domain_connect_private_key = null;
             }
 
@@ -267,38 +168,39 @@ class Advanced extends Component
     {
         try {
             $this->authorize('update', $this->settings);
-            $allowedIpsValidator = Validator::make(
-                ['allowed_ips' => $this->allowed_ips],
-                ['allowed_ips' => $this->rules()['allowed_ips']],
-            );
-            if ($allowedIpsValidator->fails()) {
-                $message = $allowedIpsValidator->errors()->first('allowed_ips');
+            $message = UpdateAdvancedSettings::allowedIpsError($this->allowed_ips);
+            if ($message !== null) {
                 $this->addError('allowed_ips', $message);
                 $this->dispatch('error', $message);
 
                 return;
             }
             // Listboxes save without submit, so an unchecked typed value must never be stored.
-            if (! $this->normalizeTrustedProxies()) {
+            try {
+                $this->trusted_proxies = UpdateAdvancedSettings::normalizeTrustedProxies($this->trusted_proxies);
+            } catch (\InvalidArgumentException $e) {
+                $this->dispatch('error', $e->getMessage());
+
                 return;
             }
-            $this->settings->is_registration_enabled = $this->is_registration_enabled;
-            $this->settings->disable_registration_when_oauth_enabled = $this->disable_registration_when_oauth_enabled;
-            $this->settings->do_not_track = $this->do_not_track;
-            $this->settings->is_dns_validation_enabled = $this->is_dns_validation_enabled;
-            $this->settings->custom_dns_servers = $this->custom_dns_servers;
-            $this->settings->is_api_enabled = $this->is_api_enabled;
-            $this->settings->allowed_ips = $this->allowed_ips;
-            $this->settings->trusted_proxies = filled($this->trusted_proxies) ? $this->trusted_proxies : null;
-            $this->settings->is_sponsorship_popup_enabled = $this->is_sponsorship_popup_enabled;
-            $this->settings->disable_two_step_confirmation = $this->disable_two_step_confirmation;
-            $this->settings->is_passkey_enabled = $this->is_passkey_enabled;
-            $this->settings->is_wire_navigate_enabled = $this->is_wire_navigate_enabled;
-            $this->settings->is_mcp_server_enabled = $this->is_mcp_server_enabled;
-            $this->settings->is_terminal_api_enabled = $this->is_terminal_api_enabled;
-            $this->settings->webhook_allowed_internal_hosts = $webhookAllowedInternalHosts ?? $this->settings->webhook_allowed_internal_hosts ?? [];
-            $this->settings->webhook_allow_localhost = $this->webhook_allow_localhost;
-            $this->settings->image_cdn_url = filled($this->image_cdn_url) ? rtrim($this->image_cdn_url, '/') : null;
+            UpdateAdvancedSettings::fill($this->settings, [
+                'is_registration_enabled' => $this->is_registration_enabled,
+                'disable_registration_when_oauth_enabled' => $this->disable_registration_when_oauth_enabled,
+                'do_not_track' => $this->do_not_track,
+                'is_dns_validation_enabled' => $this->is_dns_validation_enabled,
+                'custom_dns_servers' => $this->custom_dns_servers,
+                'is_api_enabled' => $this->is_api_enabled,
+                'allowed_ips' => $this->allowed_ips,
+                'trusted_proxies' => $this->trusted_proxies,
+                'is_sponsorship_popup_enabled' => $this->is_sponsorship_popup_enabled,
+                'disable_two_step_confirmation' => $this->disable_two_step_confirmation,
+                'is_passkey_enabled' => $this->is_passkey_enabled,
+                'is_wire_navigate_enabled' => $this->is_wire_navigate_enabled,
+                'is_mcp_server_enabled' => $this->is_mcp_server_enabled,
+                'is_terminal_api_enabled' => $this->is_terminal_api_enabled,
+                'webhook_allow_localhost' => $this->webhook_allow_localhost,
+                'image_cdn_url' => $this->image_cdn_url,
+            ], $webhookAllowedInternalHosts);
             $this->saveAvatarStorageSetting();
             $this->saveFileDownloadStorageSetting();
             $bucketProblems = $this->saveUploadStorageSetting();
@@ -314,69 +216,23 @@ class Advanced extends Component
 
     private function saveAvatarStorageSetting(): void
     {
-        if ($this->avatar_storage === 'local') {
-            $this->settings->avatar_storage_type = 'local';
-            $this->settings->avatar_s3_storage_id = null;
-
-            return;
-        }
-
-        $storageId = (int) str($this->avatar_storage)->after('s3:')->value();
-        $storage = S3Storage::query()
-            ->s3Only()
-            ->whereTeamId(0)
-            ->where('is_usable', true)
-            ->find($storageId);
-
-        if (! $storage || $this->avatar_storage !== 's3:'.$storage->id) {
-            throw new \InvalidArgumentException('The selected avatar storage is not available.');
-        }
-
-        $this->settings->avatar_storage_type = 's3';
-        $this->settings->avatar_s3_storage_id = $storage->id;
+        UpdateAdvancedSettings::applyAvatarStorage($this->settings, $this->avatar_storage);
     }
 
     /**
-     * Selecting a storage adds the auto-delete lifecycle rule to its bucket.
-     * The setting is refused when the bucket is listable by anonymous users
-     * or does not accept the rule.
+     * On a refused storage, the listbox goes back to the saved method ("stream" for a storage that is not available).
      */
     private function saveFileDownloadStorageSetting(): void
     {
-        if ($this->file_download_storage === 'stream') {
-            $this->settings->file_download_s3_storage_id = null;
-
-            return;
-        }
-
-        $storageId = (int) str($this->file_download_storage)->after('s3:')->value();
-        if ($storageId === $this->settings->file_download_s3_storage_id) {
-            return;
-        }
-
-        $storage = S3Storage::query()
-            ->s3Only()
-            ->whereTeamId(0)
-            ->where('is_usable', true)
-            ->find($storageId);
-
-        if (! $storage || $this->file_download_storage !== 's3:'.$storage->id) {
-            $this->file_download_storage = 'stream';
-            throw new \InvalidArgumentException('The selected file download storage is not available.');
-        }
-
         try {
-            $downloads = app(FileDownloadStorageService::class);
-            $downloads->ensureBucketIsPrivate($storage);
-            $downloads->ensureLifecycleRule($storage);
+            UpdateAdvancedSettings::applyFileDownloadStorage($this->settings, $this->file_download_storage);
+        } catch (\InvalidArgumentException $e) {
+            $this->file_download_storage = 'stream';
+            throw $e;
         } catch (\RuntimeException $e) {
-            $this->file_download_storage = $this->settings->file_download_s3_storage_id
-                ? 's3:'.$this->settings->file_download_s3_storage_id
-                : 'stream';
+            $this->file_download_storage = UpdateAdvancedSettings::fileDownloadStorageValue($this->settings);
             throw $e;
         }
-
-        $this->settings->file_download_s3_storage_id = $storage->id;
     }
 
     /**
@@ -443,39 +299,13 @@ class Advanced extends Component
      */
     private function saveUploadStorageSetting(): array
     {
-        if ($this->upload_storage === 'local') {
-            $this->settings->upload_s3_storage_id = null;
-
-            return [];
-        }
-
-        $storageId = (int) str($this->upload_storage)->after('s3:')->value();
-        if ($storageId === $this->settings->upload_s3_storage_id) {
-            return [];
-        }
-
-        $storage = S3Storage::query()
-            ->s3Only()
-            ->whereTeamId(0)
-            ->where('is_usable', true)
-            ->find($storageId);
-
-        $previous = $this->settings->upload_s3_storage_id ? 's3:'.$this->settings->upload_s3_storage_id : 'local';
-        if (! $storage || $this->upload_storage !== 's3:'.$storage->id) {
-            $this->upload_storage = $previous;
-            throw new \InvalidArgumentException('The selected upload storage is not available.');
-        }
-
+        $previous = UpdateAdvancedSettings::uploadStorageValue($this->settings);
         try {
-            app(FileDownloadStorageService::class)->ensureBucketIsPrivate($storage);
-        } catch (\RuntimeException $e) {
+            return UpdateAdvancedSettings::applyUploadStorage($this->settings, $this->upload_storage);
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
             $this->upload_storage = $previous;
             throw $e;
         }
-
-        $this->settings->upload_s3_storage_id = $storage->id;
-
-        return app(UploadStorageService::class)->prepareBucket($storage);
     }
 
     public function clearDomainConnectPrivateKey(): void
@@ -494,120 +324,9 @@ class Advanced extends Component
         }
     }
 
-    /**
-     * Save the instance settings and record the changed field names (never their values).
-     */
     private function saveAndAudit(): void
     {
-        $changedFields = auditChangedFields($this->settings);
-        $this->settings->save();
-
-        if ($changedFields === []) {
-            return;
-        }
-
-        auditLog('ui.instance.settings.updated', [
-            'team_id' => null,
-            'resource' => 'instance',
-            'section' => 'advanced',
-            'changed_fields' => $changedFields,
-        ]);
-    }
-
-    private function normalizeDomainConnectPrivateKey(string $key): string
-    {
-        $key = str_replace(["\r\n", "\r"], "\n", trim($key));
-        if (! str_contains($key, "\n") && str_contains($key, '\\n')) {
-            $key = str_replace('\\n', "\n", $key);
-        }
-
-        return $key;
-    }
-
-    /**
-     * @return array<int, string>|false
-     */
-    private function normalizeWebhookAllowedInternalHosts(): array|false
-    {
-        $entries = collect(preg_split('/[,\r\n]+/', $this->webhook_allowed_internal_hosts ?? '') ?: [])
-            ->map(fn (string $entry): string => rtrim(strtolower(trim($entry)), '.'))
-            ->filter()
-            ->unique()
-            ->values();
-
-        $invalidEntries = $entries->reject(fn (string $entry): bool => $this->isValidWebhookAllowlistEntry($entry));
-        if ($invalidEntries->isNotEmpty()) {
-            $this->dispatch('error', 'Invalid webhook internal allowlist entries: '.$invalidEntries->implode(', '));
-
-            return false;
-        }
-
-        $this->webhook_allowed_internal_hosts = $entries->implode(',');
-
-        return $entries->all();
-    }
-
-    /**
-     * Trusted proxies are IPs, CIDR ranges with a prefix (never all addresses), or host names
-     * such as a container name.
-     */
-    private function normalizeTrustedProxies(): bool
-    {
-        $entries = collect(preg_split('/[,\r\n]+/', $this->trusted_proxies ?? '') ?: [])
-            ->map(fn (string $entry): string => rtrim(strtolower(trim($entry)), '.'))
-            ->filter()
-            ->unique()
-            ->values();
-
-        $invalidEntries = $entries->reject(fn (string $entry): bool => $this->isValidTrustedProxyEntry($entry));
-        if ($invalidEntries->isNotEmpty()) {
-            $this->dispatch('error', 'Invalid trusted proxies: '.$invalidEntries->implode(', '));
-
-            return false;
-        }
-
-        $this->trusted_proxies = $entries->implode(',');
-
-        return true;
-    }
-
-    private function isValidTrustedProxyEntry(string $entry): bool
-    {
-        if (filter_var($entry, FILTER_VALIDATE_IP) !== false) {
-            return true;
-        }
-
-        if (str_contains($entry, '/')) {
-            [$ip, $mask] = array_pad(explode('/', $entry, 2), 2, null);
-            $maxMask = filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false ? 128 : 32;
-
-            return filter_var($ip, FILTER_VALIDATE_IP) !== false
-                && ctype_digit((string) $mask)
-                && (int) $mask >= 1
-                && (int) $mask <= $maxMask;
-        }
-
-        return ! str_contains($entry, ':') && filter_var($entry, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false;
-    }
-
-    private function isValidWebhookAllowlistEntry(string $entry): bool
-    {
-        if (filter_var($entry, FILTER_VALIDATE_IP)) {
-            return true;
-        }
-
-        if (str_contains($entry, '/')) {
-            [$ip, $mask] = array_pad(explode('/', $entry, 2), 2, null);
-            $isIpv6 = filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
-            $maxMask = $isIpv6 ? 128 : 32;
-
-            return filter_var($ip, FILTER_VALIDATE_IP) !== false
-                && ctype_digit((string) $mask)
-                && (int) $mask >= 0
-                && (int) $mask <= $maxMask;
-        }
-
-        return filter_var($entry, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false;
+        UpdateAdvancedSettings::saveAndAudit($this->settings);
     }
 
     public function render()

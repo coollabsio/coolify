@@ -7,6 +7,7 @@ use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\StandaloneDocker;
 use App\Models\StandaloneMongodb;
 use App\Models\StandalonePostgresql;
@@ -119,4 +120,63 @@ test('a resource chosen in the global search is created when the create page loa
         ->assertRedirect();
 
     expect(StandaloneMongodb::where('environment_id', $this->environment->id)->count())->toBe(1);
+});
+
+function paletteChoice(object $test, string $type): array
+{
+    return [
+        'type' => $type,
+        'server' => $test->server->id,
+        'destination' => $test->destination->uuid,
+        'project' => $test->project->uuid,
+        'environment' => $test->environment->uuid,
+    ];
+}
+
+test('the Svelte command palette creates a database immediately when no image choice is needed', function () {
+    $this->team->update(['show_boarding' => false]);
+    $response = $this->postJson(route('shell.search.choose'), paletteChoice($this, 'mongodb'))->assertOk();
+
+    $database = StandaloneMongodb::where('environment_id', $this->environment->id)->sole();
+    $response->assertJsonPath('redirect', route('project.database.configuration', [
+        'project_uuid' => $this->project->uuid,
+        'environment_uuid' => $this->environment->uuid,
+        'database_uuid' => $database->uuid,
+    ]));
+});
+
+test('creates the selected service in the Svelte command palette without a second request', function () {
+    $this->team->update(['show_boarding' => false]);
+    $response = $this->postJson(route('shell.search.choose'), paletteChoice($this, 'one-click-service-cassandra'))->assertOk();
+
+    $service = Service::where('environment_id', $this->environment->id)->sole();
+    expect($service->service_type)->toBe('cassandra');
+    $response->assertJsonPath('redirect', route('project.service.configuration', [
+        'project_uuid' => $this->project->uuid,
+        'environment_uuid' => $this->environment->uuid,
+        'service_uuid' => $service->uuid,
+    ]));
+});
+
+test('the Svelte command palette keeps the target when more setup is required', function (string $type) {
+    $this->team->update(['show_boarding' => false]);
+    $this->postJson(route('shell.search.choose'), paletteChoice($this, $type))
+        ->assertOk()
+        ->assertJsonPath('redirect', route('project.resource.create', [
+            'project_uuid' => $this->project->uuid,
+            'environment_uuid' => $this->environment->uuid,
+            'type' => $type,
+            'destination' => $this->destination->uuid,
+            'server_id' => $this->server->id,
+        ], absolute: false));
+})->with(['postgresql', 'redis', 'public']);
+
+test('the Svelte command palette rejects a destination on another team', function () {
+    $this->team->update(['show_boarding' => false]);
+    $server = Server::factory()->create(['team_id' => Team::factory()->create()->id]);
+    $choice = paletteChoice($this, 'mongodb');
+    $choice['destination'] = StandaloneDocker::where('server_id', $server->id)->sole()->uuid;
+
+    $this->postJson(route('shell.search.choose'), $choice)->assertNotFound();
+    expect(StandaloneMongodb::where('environment_id', $this->environment->id)->exists())->toBeFalse();
 });

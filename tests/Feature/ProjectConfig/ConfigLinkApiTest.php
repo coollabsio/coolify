@@ -110,6 +110,8 @@ it('approves a destructive plan only with the delete ability and checks delete_d
     linkApi('POST', "/config/revisions/{$revision['uuid']}/approve", ['delete_data' => ['api']])->assertStatus(422);
 
     linkApi('POST', "/config/revisions/{$revision['uuid']}/approve", ['delete_data' => ['worker']])->assertOk();
+    linkApi('POST', "/config/revisions/{$revision['uuid']}/approve", [])->assertStatus(422)
+        ->assertJsonFragment(['message' => 'This revision does not wait for approval.']);
 
     expect(EnvironmentConfigRevision::where('uuid', $revision['uuid'])->first()->status)->toBe(ConfigRevisionStatus::Applied);
     Queue::assertPushed(DeleteResourceJob::class, 1);

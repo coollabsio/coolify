@@ -22,6 +22,26 @@ class UserChangelogRead extends Model
         return $this->belongsTo(User::class);
     }
 
+    public static function currentAnnouncement(): ?array
+    {
+        $version = config('constants.coolify.version');
+        $announcement = config('announcements')[$version] ?? null;
+
+        // Keep dismissal separate from the read status of the full release notes.
+        return $announcement ? ['identifier' => 'announcement:'.$version] + $announcement : null;
+    }
+
+    /**
+     * The release highlights that the user has not dismissed yet. The Livewire shell (LayoutPopups) and the
+     * Svelte shell (the `popups` prop of HandleInertiaRequests) show them once after an upgrade.
+     */
+    public static function unreadAnnouncementFor(?User $user): ?array
+    {
+        $announcement = self::currentAnnouncement();
+
+        return $announcement && $user && ! self::isReadByUser($user->id, $announcement['identifier']) ? $announcement : null;
+    }
+
     public static function markAsRead(int $userId, string $identifier): void
     {
         self::firstOrCreate([

@@ -2,11 +2,11 @@
 
 namespace App\Livewire\Notifications;
 
-use App\Livewire\Notifications\Concerns\ThrottlesTestNotifications;
+use App\Actions\Notifications\SaveNotificationSettings;
+use App\Actions\Notifications\SendTestNotification;
 use App\Livewire\Notifications\Concerns\TogglesNotificationEvents;
 use App\Models\DiscordNotificationSettings;
 use App\Models\Team;
-use App\Notifications\Test;
 use App\Rules\SafeWebhookUrl;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Validate;
@@ -14,7 +14,7 @@ use Livewire\Component;
 
 class Discord extends Component
 {
-    use AuthorizesRequests, ThrottlesTestNotifications, TogglesNotificationEvents;
+    use AuthorizesRequests, TogglesNotificationEvents;
 
     public Team $team;
 
@@ -123,9 +123,7 @@ class Discord extends Component
             $this->settings->discord_ping_enabled = $this->discordPingEnabled;
             $this->settings->discord_ping_text = $this->discordPingText;
 
-            $changedFields = array_keys($this->settings->getDirty());
-            $this->settings->save();
-            $this->auditNotificationSettings($changedFields);
+            SaveNotificationSettings::run($this->settings, $this->team, 'discord');
             refreshSession();
         } else {
             $this->discordEnabled = $this->settings->discord_enabled;
@@ -245,10 +243,8 @@ class Discord extends Component
     {
         try {
             $this->authorize('sendTest', $this->settings);
-            $this->throttleTestNotification('discord', function () {
-                $this->team->notify(new Test(channel: 'discord'));
-                $this->dispatch('success', 'Test notification sent.');
-            });
+            $result = SendTestNotification::run($this->team, $this->settings, 'discord');
+            $this->dispatch($result['event'], ...$result['messages']);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
@@ -257,12 +253,5 @@ class Discord extends Component
     public function render()
     {
         return view('livewire.notifications.discord');
-    }
-
-    private function auditNotificationSettings(array $changedFields): void
-    {
-        if ($changedFields !== []) {
-            auditLog('ui.notifications.discord.updated', ['team_id' => $this->team->id, 'changed_fields' => $changedFields]);
-        }
     }
 }

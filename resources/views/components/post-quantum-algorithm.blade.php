@@ -1,16 +1,9 @@
 @props(['name' => null, 'type' => 'key-exchange'])
 
 @php
-    use App\Support\PostQuantum;
-
-    [$status, $color] = match (true) {
-        PostQuantum::isPostQuantum($name) === null => [null, null],
-        PostQuantum::isPostQuantum($name) => ['Post quantum', 'success'],
-        $type === 'key-exchange' => ['Classical', 'warning'],
-        $type === 'certificate' && PostQuantum::isInterimCertificate($name) => ['Interim', 'neutral'],
-        $type === 'certificate' => ['Classical', 'warning'],
-        default => ['Classical', 'neutral'],
-    };
+    $badge = \App\Support\PostQuantum::badge($name, $type);
+    $status = $badge['label'] ?? null;
+    $color = $badge['type'] ?? null;
 @endphp
 
 @if ($status === null)

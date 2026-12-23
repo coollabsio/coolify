@@ -2,10 +2,9 @@
 
 namespace App\Livewire\Project\Shared;
 
+use App\Actions\Shared\AddResourceTags;
 use App\Models\Tag;
-use App\Models\Team;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
@@ -42,33 +41,8 @@ class Tags extends Component
         try {
             $this->authorize('update', $this->resource);
             $this->validate();
-            $tags = str($this->newTags)->trim()->explode(' ');
-            // team() of a cluster resource is a relation, so load the Team by its ID for the policy.
-            $resourceTeam = Team::query()->find($this->resourceTeamId());
-            $canCreateTags = $resourceTeam !== null && auth()->user()->can('create', [Tag::class, $resourceTeam]);
-            foreach ($tags as $tag) {
-                $tag = strtolower(strip_tags($tag));
-                if (strlen($tag) < 2) {
-                    $this->dispatch('error', 'Invalid tag.', "Tag <span class='dark:text-warning'>$tag</span> is invalid. Min length is 2.");
-
-                    continue;
-                }
-                if ($this->resource->tags()->where('name', $tag)->exists()) {
-                    $this->dispatch('error', 'Duplicate tags.', "Tag <span class='dark:text-warning'>$tag</span> already added.");
-
-                    continue;
-                }
-                $found = $this->resourceTags()->where('name', $tag)->first();
-                if (! $found && ! $canCreateTags) {
-                    $this->dispatch('error', 'Insufficient permissions.', "Tag <span class='dark:text-warning'>".e($tag).'</span> does not exist, and you do not have permission to create team tags.');
-
-                    continue;
-                }
-                $found ??= Tag::create([
-                    'name' => $tag,
-                    'team_id' => $this->resourceTeamId(),
-                ]);
-                $this->resource->tags()->attach($found->id);
+            foreach (AddResourceTags::run($this->resource, auth()->user(), $this->newTags) as [$type, $title, $description]) {
+                $this->dispatch($type, $title, $description);
             }
             $this->refresh();
         } catch (\Exception $e) {
@@ -107,17 +81,14 @@ class Tags extends Component
         }
     }
 
-    private function resourceTags(): Builder
+    public function canCreateTags(): bool
     {
-        return Tag::query()->where('team_id', $this->resourceTeamId())->orderBy('name');
+        return AddResourceTags::canCreateTags($this->resource, auth()->user());
     }
 
-    /** A cluster stack has a team relation; the other resources return the Team. */
-    private function resourceTeamId(): ?int
+    private function resourceTags(): Builder
     {
-        $team = $this->resource->team();
-
-        return $team instanceof BelongsTo ? $team->getParentKey() : $team?->id;
+        return Tag::query()->where('team_id', AddResourceTags::resourceTeamId($this->resource))->orderBy('name');
     }
 
     public function refresh()

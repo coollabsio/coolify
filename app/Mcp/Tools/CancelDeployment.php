@@ -83,6 +83,8 @@ class CancelDeployment extends Tool
         }
 
         $deployment->status = ApplicationDeploymentStatus::CANCELLED_BY_USER->value;
+        // The query update above fires no model event.
+        $deployment->broadcastStatusChanged();
 
         try {
             $deployment->addLogEntry('Deployment cancelled by user via MCP.', 'stderr');

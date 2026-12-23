@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Compare the Svelte and the Livewire version of each ported page (e2e/visual/routes.ts).
+#
+# Usage:
+#   scripts/ui-parity [route-name] [-- <playwright options>]
+#
+# For each route, theme (light, dark), and viewport (desktop 1440x900, mobile 390x844), the
+# full-page screenshots of `?ui=livewire` and `?ui=svelte` must match pixel for pixel, and the
+# accessibility trees of <main> must be equal. On a difference, both shots, diff.png, and both
+# trees are in e2e/visual/output/<route>-<theme>-<viewport>/.
+#
+# Before the first run:
+#   ./scripts/dev exec php artisan db:seed --class=VisualFixtureSeeder
+#   (cd e2e && npm ci && npx playwright install chromium)
+#
+# Env:
+#   BASE_URL            default: http://localhost:<APP_PORT> of this checkout's dev instance
+#                       (the instance that ./scripts/dev urls lists for this branch)
+#   ROOT_USER_EMAIL     default: test@example.com (dev seed)
+#   ROOT_USER_PASSWORD  default: password (dev seed)
+#   ROOT_TEAM_NAME      default: Root Team
+#   VISUAL_ACTOR        root (default), admin, or member: the user of the run. admin and member are the
+#                       root-team users of VisualFixtureSeeder (admin@example.com, member@example.com).
+#                       Each actor has its own session (e2e/.auth/visual-<actor>.json) and output
+#                       (e2e/visual/output/<actor>/). A route may 403 or redirect for the actor; both
+#                       stacks must then give the same status and final path.
+#                       Routes with a `session` (auth pages: guest, twofactor, unverified) use that session
+#                       instead, and run in a full sweep only as root.
+#
+set -euo pipefail
+
+usage() {
+  sed -n '2,29p' "$0" | sed 's/^# \?//'
+}
+
+route=""
+while (($#)); do
+  case "$1" in
+    -h | --help) usage; exit 0 ;;
+    --) shift; break ;;
+    -*) echo "Unknown option $1. See --help." >&2; exit 1 ;;
+    *)
+      [[ -z "$route" ]] || { echo "Pass one route name. See --help." >&2; exit 1; }
+      route="$1"
+      shift
+      ;;
+  esac
+done
+
+cd "$(dirname "$0")/.."
+
+# Same instance name and env file as scripts/dev.
+dev_base_url() {
+  local common name file port
+  common="$(git rev-parse --path-format=absolute --git-common-dir)"
+  name="${COOLIFY_DEV_INSTANCE:-$(git symbolic-ref --quiet --short HEAD || basename "$(pwd -P)")}"
+  name="$(tr '[:upper:]' '[:lower:]' <<<"$name" | sed -E 's/[^a-z0-9_]+/-/g; s/^-+//; s/-+$//')"
+  file="$(dirname "$common")/.dev-instances/${name}.env"
+  [[ -f "$file" ]] || return 1
+  port="$(grep -E '^APP_PORT=' "$file" | cut -d= -f2-)"
+  [[ -n "$port" ]] || return 1
+  echo "http://localhost:${port}"
+}
+
+if [[ -z "${BASE_URL:-}" ]]; then
+  BASE_URL="$(dev_base_url)" || {
+    echo "No dev instance for this checkout. Start one with ./scripts/dev start, or set BASE_URL." >&2
+    exit 1
+  }
+fi
+
+export BASE_URL UI_PARITY=1
+export ROOT_USER_EMAIL="${ROOT_USER_EMAIL:-test@example.com}"
+export ROOT_USER_PASSWORD="${ROOT_USER_PASSWORD:-password}"
+[[ -z "$route" ]] || export UI_PARITY_ROUTE="$route"
+
+cd e2e
+[[ -d node_modules ]] || npm ci --no-audit --no-fund
+
+export VISUAL_ACTOR="${VISUAL_ACTOR:-root}"
+echo "==> UI parity against ${BASE_URL} as ${VISUAL_ACTOR}${route:+ (route ${route})}"
+exec npx playwright test --project=visual "$@"

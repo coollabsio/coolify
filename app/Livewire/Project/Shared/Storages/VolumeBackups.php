@@ -3,12 +3,13 @@
 namespace App\Livewire\Project\Shared\Storages;
 
 use App\Actions\Shared\DeleteScheduledVolumeBackup;
-use App\Jobs\VolumeBackupJob;
-use App\Jobs\VolumeBackupRecoveryJob;
-use App\Models\Application;
+use App\Actions\VolumeBackup\CleanupVolumeBackupExecutions;
+use App\Actions\VolumeBackup\DeleteVolumeBackupExecution;
+use App\Actions\VolumeBackup\QueueVolumeBackup;
+use App\Actions\VolumeBackup\RetryVolumeBackupRecovery;
+use App\Actions\VolumeBackup\SaveVolumeBackupSchedule;
 use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
-use App\Models\S3Storage;
 use App\Models\ScheduledVolumeBackup;
 use App\Models\Service;
 use App\Traits\ListensToTeamChannel;
@@ -18,7 +19,6 @@ use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Routing\Redirector;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Cache;
 use Livewire\Component;
 use Livewire\WithPagination;
 use Throwable;
@@ -100,22 +100,7 @@ class VolumeBackups extends Component
 
     protected function rules(): array
     {
-        return [
-            'frequency' => ['required', 'string'],
-            'enabled' => ['required', 'boolean'],
-            'saveToS3' => ['required', 'boolean'],
-            'disableLocalBackup' => ['required', 'boolean'],
-            'stopDuringBackup' => ['required', 'boolean'],
-            's3StorageIds' => ['array'],
-            'retentionAmountLocally' => ['required', 'integer', 'min:0', 'max:10000'],
-            'retentionDaysLocally' => ['required', 'integer', 'min:0'],
-            'retentionMaxStorageLocally' => ['required', 'numeric', 'min:0'],
-            'retentionAmountS3' => ['required', 'integer', 'min:0', 'max:10000'],
-            'retentionDaysS3' => ['required', 'integer', 'min:0'],
-            'retentionMaxStorageS3' => ['required', 'numeric', 'min:0'],
-            'timeout' => ['required', 'integer', 'min:60', 'max:36000'],
-            'missingBackupNotificationDays' => ['required', 'integer', 'min:0', 'max:365'],
-        ];
+        return SaveVolumeBackupSchedule::RULES;
     }
 
     public function mount(): void
@@ -210,10 +195,7 @@ class VolumeBackups extends Component
             $this->backup = $this->persistBackup(true);
         } else {
             $this->enabled = ! $this->enabled;
-            $this->backup->enabled = $this->enabled;
-            $changedFields = auditChangedFields($this->backup);
-            $this->backup->save();
-            $this->auditScheduleSet($this->backup, $changedFields);
+            SaveVolumeBackupSchedule::setEnabled($this->backup, $this->storage, $this->resource, $this->enabled);
         }
 
         $this->dispatch('success', $this->enabled ? 'Storage backups enabled.' : 'Storage backups disabled.');
@@ -232,13 +214,7 @@ class VolumeBackups extends Component
             $this->backup = $this->persistBackup(false);
         }
 
-        VolumeBackupJob::dispatch($this->backup);
-        auditLog('ui.volume_backup.started', [
-            'team_id' => $this->resource->team()?->id,
-            'resource_uuid' => $this->resource->uuid,
-            'resource_name' => $this->resource->name,
-            'backup_uuid' => $this->backup->uuid,
-        ]);
+        QueueVolumeBackup::run($this->backup, $this->resource);
         $this->dispatch('success', 'Storage backup queued.');
 
         return redirect()->route($this->routeName('executions'), $this->routeParameters());
@@ -264,7 +240,7 @@ class VolumeBackups extends Component
                 deleteS3Archives: in_array('delete_associated_backups_s3', $selectedActions, true),
             );
             auditLog('ui.volume_backup.schedule_deleted', [
-                ...$this->auditContext($backupUuid),
+                ...SaveVolumeBackupSchedule::auditContext($this->storage, $this->resource, $backupUuid),
                 'delete_local_archives' => in_array('delete_associated_backups_locally', $selectedActions, true),
                 'delete_s3_archives' => in_array('delete_associated_backups_s3', $selectedActions, true),
             ]);
@@ -284,14 +260,7 @@ class VolumeBackups extends Component
     {
         $this->authorize('delete', $this->resource);
 
-        $deletedCount = $this->backup?->executions()
-            ->where('status', 'failed')
-            ->where('stop_recovery_pending', false)
-            ->where('s3_cleanup_pending', false)
-            ->where(fn ($query) => $query
-                ->whereNull('filename')
-                ->orWhere('local_storage_deleted', true))
-            ->delete() ?? 0;
+        $deletedCount = CleanupVolumeBackupExecutions::run($this->backup);
 
         $this->dispatch(
             $deletedCount > 0 ? 'success' : 'info',
@@ -303,16 +272,7 @@ class VolumeBackups extends Component
     {
         $this->authorize('delete', $this->resource);
 
-        $deletedCount = $this->backup?->executions()
-            ->where('local_storage_deleted', true)
-            ->where('stop_recovery_pending', false)
-            ->where('s3_cleanup_pending', false)
-            ->where(fn ($query) => $query
-                ->where('s3_storage_deleted', true)
-                ->orWhereNull('s3_uploaded')
-                ->orWhere('s3_uploaded', false))
-            ->withoutLiveS3Copies()
-            ->delete() ?? 0;
+        $deletedCount = CleanupVolumeBackupExecutions::deleted($this->backup);
 
         $this->dispatch(
             $deletedCount > 0 ? 'success' : 'info',
@@ -325,23 +285,12 @@ class VolumeBackups extends Component
         $this->authorize('manageBackups', $this->resource);
 
         $execution = $this->backup?->executions()->whereKey($executionId)->first();
-        if (! $execution || ! $execution->hasPendingRecovery()) {
+        if (! $this->backup || ! RetryVolumeBackupRecovery::run($this->backup, $execution, $this->resource)) {
             $this->dispatch('error', 'No pending recovery found for this backup execution.');
 
             return;
         }
 
-        $execution->update([
-            'recovery_needs_attention' => false,
-        ]);
-        Cache::forget(VolumeBackupRecoveryJob::dispatchCacheKey($execution->id));
-        VolumeBackupRecoveryJob::dispatch($execution);
-        auditLog('ui.volume_backup.recovery_retried', [
-            'team_id' => $this->resource->team()?->id,
-            'resource_uuid' => $this->resource->uuid,
-            'backup_uuid' => $this->backup->uuid,
-            'execution_uuid' => $execution->uuid,
-        ]);
         $this->dispatch('success', 'Backup recovery queued.');
     }
 
@@ -387,27 +336,13 @@ class VolumeBackups extends Component
             return false;
         }
 
-        if ($execution->status === 'running' || $execution->stop_recovery_pending || $execution->s3_cleanup_pending) {
-            $this->dispatch('error', 'Wait for the backup and recovery operations to finish before deleting it.');
-
-            return false;
-        }
-
         try {
-            $server = $this->backup->server();
-            if (! $execution->local_storage_deleted && filled($execution->filename)) {
-                if (! $server) {
-                    throw new \RuntimeException('The server is unavailable.');
-                }
+            if (! DeleteVolumeBackupExecution::run($this->backup, $execution, $this->delete_backup_s3)) {
+                $this->dispatch('error', DeleteVolumeBackupExecution::BUSY_MESSAGE);
 
-                deleteBackupsLocally($execution->filename, $server, throwError: true);
+                return false;
             }
 
-            if ($this->delete_backup_s3) {
-                $execution->deleteS3Copies();
-            }
-
-            $execution->delete();
             $this->delete_backup_s3 = false;
             $this->dispatch('success', 'Backup deleted.');
 
@@ -446,14 +381,9 @@ class VolumeBackups extends Component
     {
         $this->validate();
 
-        if (! validate_cron_expression($this->frequency)) {
-            $this->addError('frequency', 'The frequency must be a valid cron or human expression.');
-
-            return false;
-        }
-
-        if ($this->saveToS3 && $this->selectedS3StorageIds()->isEmpty()) {
-            $this->addError('s3StorageIds', 'Select at least one usable S3 storage owned by your team.');
+        $error = SaveVolumeBackupSchedule::validationError($this->storage, $this->resource, $this->frequency, $this->saveToS3, $this->s3StorageIds);
+        if ($error !== null) {
+            $this->addError(...$error);
 
             return false;
         }
@@ -465,111 +395,37 @@ class VolumeBackups extends Component
 
     private function persistBackup(bool $enabled): ScheduledVolumeBackup
     {
-        $backup = $this->storage->scheduledBackups()->firstOrNew();
-        if ($backup->newS3StorageIds($this->selectedS3StorageIds(), $this->saveToS3)->isNotEmpty()) {
-            $this->authorize('useTeamCredentials', $this->resource);
-        }
-        $backup->fill([
-            'team_id' => $this->resourceTeamId(),
+        $backup = SaveVolumeBackupSchedule::run($this->storage, $this->resource, [
             'frequency' => $this->frequency,
-            'enabled' => $enabled,
-            'save_s3' => $this->saveToS3,
-            'disable_local_backup' => $this->disableLocalBackup,
-            'stop_during_backup' => $this->stopDuringBackup,
-            'retention_amount_locally' => $this->retentionAmountLocally,
-            'retention_days_locally' => $this->retentionDaysLocally,
-            'retention_max_storage_locally' => $this->retentionMaxStorageLocally,
-            'retention_amount_s3' => $this->retentionAmountS3,
-            'retention_days_s3' => $this->retentionDaysS3,
-            'retention_max_storage_s3' => $this->retentionMaxStorageS3,
+            'saveToS3' => $this->saveToS3,
+            'disableLocalBackup' => $this->disableLocalBackup,
+            'stopDuringBackup' => $this->stopDuringBackup,
+            's3StorageIds' => $this->s3StorageIds,
+            'retentionAmountLocally' => $this->retentionAmountLocally,
+            'retentionDaysLocally' => $this->retentionDaysLocally,
+            'retentionMaxStorageLocally' => $this->retentionMaxStorageLocally,
+            'retentionAmountS3' => $this->retentionAmountS3,
+            'retentionDaysS3' => $this->retentionDaysS3,
+            'retentionMaxStorageS3' => $this->retentionMaxStorageS3,
             'timeout' => $this->timeout,
-            'missing_backup_notification_days' => $this->missingBackupNotificationDays,
-        ]);
-        $changedFields = auditChangedFields($backup);
-        $backup->save();
-
-        $storageIds = $this->selectedS3StorageIds();
-        $previousStorageIds = $backup->s3Storages()->pluck('s3_storages.id')->sort()->values()->all();
-        $backup->syncS3Storages($storageIds->all());
-        $this->s3StorageIds = $storageIds->all();
-        if (! $backup->wasRecentlyCreated && $previousStorageIds !== $storageIds->sort()->values()->all()) {
-            $changedFields[] = 's3_storages';
-        }
-
-        $this->auditScheduleSet($backup, $changedFields);
+            'missingBackupNotificationDays' => $this->missingBackupNotificationDays,
+        ], $enabled);
+        $this->s3StorageIds = $this->selectedS3StorageIds()->all();
 
         return $backup;
     }
 
     /**
-     * Record a created schedule, or the changed field names of an updated one.
-     *
-     * @param  array<int, string>  $changedFields
-     */
-    private function auditScheduleSet(ScheduledVolumeBackup $backup, array $changedFields): void
-    {
-        if (! $backup->wasRecentlyCreated && $changedFields === []) {
-            return;
-        }
-
-        auditLog('ui.volume_backup.schedule_set', [
-            ...$this->auditContext($backup->uuid),
-            'created' => $backup->wasRecentlyCreated,
-            ...($backup->wasRecentlyCreated ? [] : ['changed_fields' => $changedFields]),
-        ]);
-    }
-
-    /**
-     * @return array{team_id: int|null, resource_type: string, resource_uuid: string, resource_name: string, storage_uuid: string|null, backup_uuid: string}
-     */
-    private function auditContext(string $backupUuid): array
-    {
-        return [
-            'team_id' => $this->resource->team()?->id,
-            'resource_type' => match (true) {
-                $this->resource instanceof Service => 'service',
-                $this->resource instanceof Application => 'application',
-                default => 'database',
-            },
-            'resource_uuid' => $this->resource->uuid,
-            'resource_name' => $this->resource->name,
-            'storage_uuid' => $this->storage->uuid,
-            'backup_uuid' => $backupUuid,
-        ];
-    }
-
-    /**
-     * The submitted destinations that are selectable S3 storages of the resource's team. Others are dropped.
-     *
      * @return Collection<int, int>
      */
     private function selectedS3StorageIds(): Collection
     {
-        $submittedIds = collect($this->s3StorageIds)->map(fn ($id): int => (int) $id)->filter()->unique();
-
-        return $this->selectableS3Storages()
-            ->whereKey($submittedIds->all())
-            ->pluck('id')
-            ->sortBy(fn (int $id): int|false => $submittedIds->search($id))
-            ->values();
+        return SaveVolumeBackupSchedule::selectedS3StorageIds($this->storage, $this->resource, $this->s3StorageIds);
     }
 
-    /**
-     * Usable storages of the resource's team, plus the current destinations. A destination that is unusable for a
-     * while stays selected, so saving other settings does not remove it.
-     */
     private function selectableS3Storages(): Builder
     {
-        $selectedIds = $this->backup?->selectedS3Storages()->pluck('id')->all() ?? [];
-
-        return S3Storage::query()
-            ->where('team_id', $this->resourceTeamId())
-            ->where(fn (Builder $query) => $query->where('is_usable', true)->orWhereIn('id', $selectedIds));
-    }
-
-    private function resourceTeamId(): int
-    {
-        return $this->resource->environment->project->team_id;
+        return SaveVolumeBackupSchedule::selectableS3Storages($this->storage, $this->resource);
     }
 
     private function routeName(string $section): string

@@ -218,3 +218,66 @@ test('a stored public database without a port does not stop the status check of 
     expect($public->fresh()->status)->toStartWith('running')
         ->and($crashed->fresh()->status)->toStartWith('exited');
 });
+
+function fakePublicPortAlreadyInUse(): void
+{
+    fakeRemoteProcesses([
+        '*up -d*' => Process::result(
+            errorOutput: 'Error response from daemon: Bind for 0.0.0.0:15432 failed: port is already allocated',
+            exitCode: 1,
+        ),
+    ]);
+}
+
+test('a database stays private when its public port is already in use', function (string $component, string $createDatabase) {
+    fakePublicPortAlreadyInUse();
+    $database = $createDatabase($this->environment->id, $this->destination);
+    $database->update(['status' => 'running:healthy', 'public_port' => 15432]);
+
+    Livewire::actingAs($this->user)->test($component, ['database' => $database->fresh()])
+        ->set('isPublic', true)
+        ->call('instantSave')
+        ->assertDispatched('error', 'Public port 15432 is already in use on the server.')
+        ->assertNotDispatched('success')
+        ->set('description', 'saved after the failed attempt')
+        ->call('submit');
+
+    expect($database->fresh())
+        ->description->toBe('saved after the failed attempt')
+        ->and((bool) $database->fresh()->is_public)->toBeFalse();
+})->with([
+    'postgresql' => [PostgresqlGeneral::class, 'create_standalone_postgresql'],
+    'mysql' => [MysqlGeneral::class, 'create_standalone_mysql'],
+    'mariadb' => [MariadbGeneral::class, 'create_standalone_mariadb'],
+    'mongodb' => [MongodbGeneral::class, 'create_standalone_mongodb'],
+    'redis' => [RedisGeneral::class, 'create_standalone_redis'],
+    'keydb' => [KeydbGeneral::class, 'create_standalone_keydb'],
+    'dragonfly' => [DragonflyGeneral::class, 'create_standalone_dragonfly'],
+    'clickhouse' => [ClickhouseGeneral::class, 'create_standalone_clickhouse'],
+]);
+
+test('a service database stays private when its public port is already in use', function () {
+    fakePublicPortAlreadyInUse();
+    $serviceDatabase = publicPortTestServiceDatabase($this, ['status' => 'running:healthy', 'public_port' => 15432]);
+
+    Livewire::actingAs($this->user)->test(ServiceIndex::class, ['serviceApplication' => $serviceDatabase->fresh(), 'embedded' => true])
+        ->set('isPublic', true)
+        ->call('instantSave')
+        ->assertDispatched('error', 'Public port 15432 is already in use on the server.')
+        ->assertNotDispatched('success')
+        ->call('submitDatabase');
+
+    expect((bool) $serviceDatabase->fresh()->is_public)->toBeFalse();
+});
+
+test('a database becomes public when its public port is free', function () {
+    fakeRemoteProcesses([]);
+    $database = create_standalone_postgresql($this->environment->id, $this->destination);
+    $database->update(['status' => 'running:healthy', 'public_port' => 15432]);
+
+    Livewire::actingAs($this->user)->test(PostgresqlGeneral::class, ['database' => $database->fresh()])
+        ->call('instantSave', true)
+        ->assertDispatched('success', 'Database is now publicly accessible.');
+
+    expect((bool) $database->fresh()->is_public)->toBeTrue();
+});

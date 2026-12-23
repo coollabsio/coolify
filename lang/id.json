@@ -1,4 +1,5 @@
 {
+    "repository.url.examples": "Contoh",
     "auth.login": "Masuk",
     "auth.login.authentik": "Masuk dengan Authentik",
     "auth.login.azure": "Masuk dengan Microsoft",
@@ -35,7 +36,6 @@
     "input.code": "Kode sekali pakai",
     "input.recovery_code": "Kode pemulihan",
     "button.save": "Simpan",
-    "repository.url": "<span class='text-helper'>Contoh</span><br>Untuk repositori Publik, gunakan <span class='text-helper'>https://...</span>.<br>Untuk repositori Privat, gunakan <span class='text-helper'>git@...</span>.<br><br>https://github.com/coollabsio/coolify-examples cabang <span class='text-helper'>main</span> akan dipilih<br>https://github.com/coollabsio/coolify-examples/tree/nodejs-fastify cabang <span class='text-helper'>nodejs-fastify</span> akan dipilih.<br>https://gitea.com/sedlav/expressjs.git cabang <span class='text-helper'>main</span> akan dipilih.<br>https://gitlab.com/andrasbacsai/nodejs-example.git cabang <span class='text-helper'>main</span> akan dipilih.",
     "service.stop": "Layanan ini akan dihentikan.",
     "resource.docker_cleanup": "Jalankan Pembersihan Docker (hapus gambar yang tidak digunakan dan cache builder).",
     "resource.non_persistent": "Semua data non-persisten akan dihapus.",

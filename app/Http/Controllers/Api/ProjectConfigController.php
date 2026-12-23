@@ -489,7 +489,12 @@ class ProjectConfigController extends Controller
             return response()->json(['message' => 'Validation failed.', 'errors' => ['delete_data' => ['Use only keys of resources that this plan removes.']]], 422);
         }
 
-        return response()->json(self::serializeRevision($links->approve($revision, $request->user(), $deleteData)->fresh()));
+        $approved = $links->approve($revision, $request->user(), $deleteData);
+        if ($approved === null) {
+            return response()->json(['message' => 'This revision does not wait for approval.'], 422);
+        }
+
+        return response()->json(self::serializeRevision($approved));
     }
 
     #[OA\Post(summary: 'Suspend a link', path: '/config/links/{uuid}/suspend', operationId: 'suspend-config-link', security: [['bearerAuth' => []]], tags: ['Project config'],

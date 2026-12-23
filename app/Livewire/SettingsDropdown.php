@@ -2,9 +2,12 @@
 
 namespace App\Livewire;
 
+use App\Actions\Changelog\LoadChangelogEntries;
+use App\Actions\Changelog\MarkChangelogAsRead;
 use App\Jobs\PullChangelog;
-use App\Services\ChangelogService;
+use App\Models\UserChangelogRead;
 use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class SettingsDropdown extends Component
@@ -13,6 +16,17 @@ class SettingsDropdown extends Component
 
     public string $trigger = 'preferences';
 
+    #[Locked]
+    public ?array $announcement = null;
+
+    public function dismissAnnouncement(): void
+    {
+        if ($this->announcement) {
+            UserChangelogRead::markAsRead(Auth::id(), $this->announcement['identifier']);
+            $this->announcement = null;
+        }
+    }
+
     public function getUnreadCountProperty()
     {
         return Auth::user()->getUnreadChangelogCount();
@@ -20,9 +34,7 @@ class SettingsDropdown extends Component
 
     public function getEntriesProperty()
     {
-        $user = Auth::user();
-
-        return app(ChangelogService::class)->getEntriesForUser($user);
+        return LoadChangelogEntries::run(Auth::user());
     }
 
     public function getCurrentVersionProperty()
@@ -32,6 +44,7 @@ class SettingsDropdown extends Component
 
     public function openWhatsNewModal()
     {
+        $this->dismissAnnouncement();
         $this->showWhatsNewModal = true;
     }
 
@@ -42,12 +55,12 @@ class SettingsDropdown extends Component
 
     public function markAsRead($identifier)
     {
-        app(ChangelogService::class)->markAsReadForUser($identifier, Auth::user());
+        MarkChangelogAsRead::run(Auth::user(), (string) $identifier);
     }
 
     public function markAllAsRead()
     {
-        app(ChangelogService::class)->markAllAsReadForUser(Auth::user());
+        MarkChangelogAsRead::run(Auth::user());
     }
 
     public function manualFetchChangelog()

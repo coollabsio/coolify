@@ -2,11 +2,11 @@
 
 namespace App\Livewire\Dashboard;
 
+use App\Actions\Dashboard\LoadDashboard;
 use App\Actions\Node\FetchLatestSentinelRelease;
 use App\Models\Node;
 use App\Models\Team;
 use App\Services\Dashboard\AttentionItem;
-use App\Services\Dashboard\CheckProvider;
 use App\Services\Dashboard\CheckProviders;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
@@ -18,8 +18,6 @@ use Livewire\Component;
  */
 class NeedsAttention extends Component
 {
-    public const ITEM_LIMIT = 8;
-
     public function render(): View
     {
         return view('livewire.dashboard.needs-attention', ['items' => $this->items()]);
@@ -30,17 +28,9 @@ class NeedsAttention extends Component
      */
     private function items(): Collection
     {
-        $checks = app(CheckProviders::class);
         $team = currentTeam();
 
-        return $checks->visible(auth()->user(), $team)
-            ->flatMap(fn (CheckProvider $provider): Collection => $checks->attention($provider, $team))
-            ->concat($this->sentinelUpgrades($team))
-            ->sort(fn (AttentionItem $a, AttentionItem $b): int => ($a->urgency <=> $b->urgency)
-                ?: (self::badgeRank($a) <=> self::badgeRank($b))
-                ?: strnatcasecmp($a->title, $b->title))
-            ->take(self::ITEM_LIMIT)
-            ->values();
+        return app(CheckProviders::class)->urgent(auth()->user(), $team, LoadDashboard::ATTENTION_LIMIT, $this->sentinelUpgrades($team));
     }
 
     /**
@@ -75,17 +65,5 @@ class NeedsAttention extends Component
                 icon: 'shield-star',
             ))
             ->values();
-    }
-
-    /**
-     * Red badges before yellow ones at the same urgency.
-     */
-    private static function badgeRank(AttentionItem $item): int
-    {
-        return match ($item->badgeType) {
-            'error' => 0,
-            'warning' => 1,
-            default => 2,
-        };
     }
 }

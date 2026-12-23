@@ -524,12 +524,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     {
         $this->handleStartedAt = now()->getTimestamp();
 
-        // Check if deployment was cancelled before we even started
         $this->application_deployment_queue->refresh();
-        if ($this->application_deployment_queue->status === ApplicationDeploymentStatus::CANCELLED_BY_USER->value) {
-            $this->application_deployment_queue->addLogEntry('Deployment was cancelled before starting.');
-            $this->handleCancelledDeployment();
-
+        if ($this->deploymentEndedBeforeStart()) {
             return;
         }
 
@@ -546,19 +542,16 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             throw $e;
         }
 
-        // A conditional update, so a cancel that came after the check above is not overwritten.
+        // A conditional update, so a cancel or an end (app:init at a restart) after the check above is not overwritten.
         ApplicationDeploymentQueue::query()
             ->whereKey($this->application_deployment_queue->getKey())
-            ->where('status', '!=', ApplicationDeploymentStatus::CANCELLED_BY_USER->value)
+            ->whereIn('status', [ApplicationDeploymentStatus::QUEUED->value, ApplicationDeploymentStatus::IN_PROGRESS->value])
             ->update([
                 'status' => ApplicationDeploymentStatus::IN_PROGRESS->value,
                 'horizon_job_worker' => gethostname(),
             ]);
         $this->application_deployment_queue->refresh();
-        if ($this->application_deployment_queue->status === ApplicationDeploymentStatus::CANCELLED_BY_USER->value) {
-            $this->application_deployment_queue->addLogEntry('Deployment was cancelled before starting.');
-            $this->handleCancelledDeployment();
-
+        if ($this->deploymentEndedBeforeStart()) {
             return;
         }
         if ($this->server->isFunctionalAfterRecheck() === false) {
@@ -895,9 +888,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * An inline Dockerfile image has no commit tag. The main server builds it and pushes it with the
-     * `latest` tag just before it queues the additional servers, so an additional server pulls that
-     * image instead of building its own. A missing image fails the deployment with a clear message.
+     * The main server builds the image and pushes it just before it queues the additional servers, so an
+     * additional server pulls that image instead of building its own or using an older local image with
+     * the same tag. A missing image fails the deployment with a clear message.
      */
     private function pull_image_for_additional_server(): bool
     {
@@ -2224,6 +2217,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         if ($this->is_this_additional_server) {
             return;
         }
+        if ($this->application->memberWhoCanReplaceImageOutsideAccess() !== null) {
+            throw new DeploymentException($this->application->imageReplacementOutsideAccessMessage());
+        }
         try {
             instant_remote_process(["docker images --format '{{json .}}' {$this->production_image_name}"], $this->server);
             $this->application_deployment_queue->addLogEntry('----------------------------------------');
@@ -2384,13 +2380,13 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 
                 return true;
             }
-            if ($this->has_remote_buildtime_secret_references()) {
+            // Remote secret values can change without a change in Coolify, so they always build.
+            // Do not return here: a restart starts its build only in decide_what_to_do() below.
+            $hasRemoteBuildSecrets = $this->has_remote_buildtime_secret_references();
+            $configurationDiff = $hasRemoteBuildSecrets ? null : $this->application->pendingDeploymentConfigurationDiff();
+            if ($hasRemoteBuildSecrets) {
                 $this->application_deployment_queue->addLogEntry('Remote build-time secrets are configured. Running the build to check for updated values.');
-
-                return false;
-            }
-            $configurationDiff = $this->application->pendingDeploymentConfigurationDiff();
-            if (! $configurationDiff->requiresBuild()) {
+            } elseif (! $configurationDiff->requiresBuild()) {
                 $sameCommit = $this->application->dockerfile ? '' : ' with the same Git Commit SHA';
                 $this->application_deployment_queue->addLogEntry("No build configuration changed & image found ({$this->production_image_name}){$sameCommit}. Build step skipped.");
                 $this->skip_build = true;
@@ -2531,6 +2527,11 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
 
     private function check_image_locally_or_remotely()
     {
+        // The main server can build the same commit again (changed build settings or variables, remote
+        // secrets, forced rebuild), with the same tag. So an additional server always pulls the image.
+        if ($this->pull_image_for_additional_server()) {
+            return;
+        }
         $this->execute_remote_command([
             "docker images -q {$this->production_image_name} 2>/dev/null",
             'hidden' => true,
@@ -4110,6 +4111,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 }
             }
         } catch (Exception $e) {
+            if ($e instanceof DeploymentException && $e->isMessageAlreadyLogged()) {
+                throw $e;
+            }
             throw new DeploymentException('Rolling update failed ('.get_class($e).'): '.$e->getMessage(), $e->getCode(), $e);
         }
     }
@@ -4296,7 +4300,11 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                         }
                         if ($healthCheckStatus === 'healthy') {
                             $this->markNewVersionHealthy(true);
-                            $this->application->update(['status' => 'running']);
+                            if ($this->is_this_additional_server) {
+                                $this->application->additional_servers()->updateExistingPivot($this->server->id, ['status' => 'running:healthy']);
+                            } else {
+                                $this->application->update(['status' => 'running:healthy']);
+                            }
                             $this->application_deployment_queue->addLogEntry($replicas > 1 ? "All {$replicas} replicas are healthy." : 'New container is healthy.');
                             break;
                         } elseif ($healthCheckStatus === 'unhealthy') {
@@ -4553,7 +4561,10 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             'hidden' => true,
         ];
         $this->execute_remote_command(...$helperCommands);
-        $this->run_pre_deployment_command();
+        // Refreshing the helper with the resolved commit must not repeat the pre-deployment command.
+        if ($firstTry) {
+            $this->run_pre_deployment_command();
+        }
     }
 
     private function restart_builder_container_with_actual_commit()
@@ -4641,6 +4652,8 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             }
             if ($result['status'] !== 'queued') {
                 $this->application_deployment_queue->addLogEntry("Deployment to {$server->name} was not queued: {$result['message']}", 'stderr');
+                // The server keeps the old version, so the deployment notification reports a failure.
+                Cache::put("multi-server-deployment-not-queued:{$this->deployment_uuid}", true, now()->addDay());
 
                 continue;
             }
@@ -6997,49 +7010,47 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
             ->delay(now()->addMinutes(5));
     }
 
+    /**
+     * @param  bool  $stopImmediately  Stop the old containers without a grace period (the proxy already routes to the new ones).
+     *
+     * @throws DeploymentException When the new container is not healthy. The old container keeps running, and the
+     *                             deployment stops, so the success path (post-deployment command) does not run.
+     */
     private function stop_running_container(bool $force = false, bool $stopImmediately = false)
     {
+        if (! $this->newVersionIsHealthy() && ! $force) {
+            if (! $this->application->isHealthcheckDisabled() && ($this->application->dockerfile || $this->application->build_pack === 'dockerfile' || $this->application->build_pack === 'dockerimage')) {
+                $this->application_deployment_queue->addLogEntry('----------------------------------------');
+                $this->application_deployment_queue->addLogEntry("WARNING: Dockerfile or Docker Image based deployment detected. The healthcheck needs a curl or wget command to check the health of the application. Please make sure that it is available in the image or turn off healthcheck on Coolify's UI.");
+                $this->application_deployment_queue->addLogEntry('----------------------------------------');
+            }
+            $message = 'New container is not healthy, rolling back to the old container.';
+            $this->application_deployment_queue->addLogEntry($message);
+
+            // Stop the new containers with their grace period here. failed() then removes them.
+            foreach ($this->newContainerNames() as $containerName) {
+                $this->graceful_shutdown_container($containerName, skipRemove: true);
+            }
+            throw DeploymentException::alreadyLogged($message);
+        }
+
         try {
             $this->application_deployment_queue->addLogEntry('Removing old containers.');
-            if ($this->newVersionIsHealthy() || $force) {
-                $timeout = $stopImmediately ? 0 : null;
-                if ($this->application->settings->is_consistent_container_name_enabled) {
-                    $containers = getCurrentApplicationContainerStatus($this->server, $this->application, $this->pull_request_id);
-                    $this->containerNamesToRemove($containers)->each(function (string $containerName) use ($timeout) {
-                        $this->graceful_shutdown_container($containerName, timeout: $timeout);
-                    });
-                } else {
-                    $containers = getCurrentApplicationContainerStatus($this->server, $this->application, $this->pull_request_id);
-                    $this->oldGeneratedContainerNames($containers)->each(function (string $containerName) use ($timeout) {
-                        $this->graceful_shutdown_container($containerName, timeout: $timeout);
-                    });
-                }
-            } else {
-                if (! $this->application->isHealthcheckDisabled() && ($this->application->dockerfile || $this->application->build_pack === 'dockerfile' || $this->application->build_pack === 'dockerimage')) {
-                    $this->application_deployment_queue->addLogEntry('----------------------------------------');
-                    $this->application_deployment_queue->addLogEntry("WARNING: Dockerfile or Docker Image based deployment detected. The healthcheck needs a curl or wget command to check the health of the application. Please make sure that it is available in the image or turn off healthcheck on Coolify's UI.");
-                    $this->application_deployment_queue->addLogEntry('----------------------------------------');
-                }
-                $this->application_deployment_queue->addLogEntry('New container is not healthy, rolling back to the old container.');
-                $this->failDeployment();
-                foreach ($this->newContainerNames() as $containerName) {
-                    $this->graceful_shutdown_container($containerName);
-                }
-            }
+            $timeout = $stopImmediately ? 0 : null;
+            $containers = getCurrentApplicationContainerStatus($this->server, $this->application, $this->pull_request_id);
+            $containerNames = $this->application->settings->is_consistent_container_name_enabled
+                ? $this->containerNamesToRemove($containers)
+                : $this->oldGeneratedContainerNames($containers);
+            $containerNames->each(function (string $containerName) use ($timeout) {
+                $this->graceful_shutdown_container($containerName, timeout: $timeout);
+            });
         } catch (Exception $e) {
-            // If new version is healthy, this is just cleanup - don't fail the deployment
-            if ($this->newVersionIsHealthy() || $force) {
-                $this->application_deployment_queue->addLogEntry(
-                    "Warning: Could not remove old container: {$e->getMessage()}",
-                    'stderr',
-                    hidden: true
-                );
-
-                return; // Don't re-throw - cleanup failures shouldn't fail successful deployments
-            }
-
-            // Only re-throw if deployment hasn't succeeded yet
-            throw new DeploymentException("Failed to stop running container: {$e->getMessage()}", $e->getCode(), $e);
+            // The new version is healthy (or the old containers must stop first), so this is only cleanup.
+            $this->application_deployment_queue->addLogEntry(
+                "Warning: Could not remove old container: {$e->getMessage()}",
+                'stderr',
+                hidden: true
+            );
         }
     }
 
@@ -8093,11 +8104,25 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
         return null;
     }
 
+    /**
+     * Runs in the running container on the deployment server, also when the build runs on a build server.
+     */
     private function run_pre_deployment_command()
     {
         if (empty($this->application->pre_deployment_command)) {
             return;
         }
+        $previousServer = $this->server;
+        $this->server = $this->mainServer;
+        try {
+            $this->execute_pre_deployment_command();
+        } finally {
+            $this->server = $previousServer;
+        }
+    }
+
+    private function execute_pre_deployment_command(): void
+    {
         $containers = getCurrentApplicationContainerStatus($this->server, $this->application, $this->pull_request_id);
         if ($containers->count() == 0) {
             $this->application_deployment_queue->addLogEntry('Pre-deployment command: No running containers found. Skipping.');
@@ -8277,6 +8302,28 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
     }
 
     /**
+     * Stop when the deployment was cancelled or already ended while its job waited in the queue,
+     * for example when app:init marked it failed at a Coolify restart.
+     */
+    private function deploymentEndedBeforeStart(): bool
+    {
+        $status = $this->application_deployment_queue->status;
+        if ($status === ApplicationDeploymentStatus::CANCELLED_BY_USER->value) {
+            $this->application_deployment_queue->addLogEntry('Deployment was cancelled before starting.');
+            $this->handleCancelledDeployment();
+
+            return true;
+        }
+        if (! in_array($status, [ApplicationDeploymentStatus::QUEUED->value, ApplicationDeploymentStatus::IN_PROGRESS->value], true)) {
+            $this->application_deployment_queue->addLogEntry("The deployment is already {$status}, so it does not run.");
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
      * A cancelled deployment on an additional server can be the last one of a multi-server
      * deployment, so it must also trigger the combined notification.
      */
@@ -8349,7 +8396,7 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
 
         $queuedAdditionalDeployments = $this->only_this_server ? 0 : $this->deploy_to_additional_destinations();
         if ($queuedAdditionalDeployments === 0) {
-            $this->sendDeploymentNotification(DeploymentSuccess::class);
+            $this->sendDeploymentNotification(Cache::has("multi-server-deployment-not-queued:{$this->deployment_uuid}") ? DeploymentFailed::class : DeploymentSuccess::class);
 
             return;
         }
@@ -8398,10 +8445,13 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
         }
 
         $unsuccessful = $deployments->first(fn (ApplicationDeploymentQueue $deployment) => $deployment->status !== ApplicationDeploymentStatus::FINISHED->value);
+        // A server that was not queued has no deployment; the log of the main deployment tells why.
+        $failedDeploymentUuid = $unsuccessful?->deployment_uuid
+            ?? (Cache::has("multi-server-deployment-not-queued:{$parentDeploymentUuid}") ? $parentDeploymentUuid : null);
         // Additional servers pull the image and do not clone, so only the main deployment has the commit message.
         $parentDeployment = ApplicationDeploymentQueue::query()->where('deployment_uuid', $parentDeploymentUuid)->first();
-        $this->application->environment->project->team?->notify($unsuccessful
-            ? new DeploymentFailed($this->application, $unsuccessful->deployment_uuid, $this->preview, $parentDeployment)
+        $this->application->environment->project->team?->notify($failedDeploymentUuid
+            ? new DeploymentFailed($this->application, $failedDeploymentUuid, $this->preview, $parentDeployment)
             : new DeploymentSuccess($this->application, $parentDeploymentUuid, $this->preview, $parentDeployment));
     }
 

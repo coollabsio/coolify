@@ -3,6 +3,8 @@
         {{ $name ?: 'GitLab App' }} | Sources | Coolify
     </x-slot>
 
+    <x-session-toasts />
+
     @if ($isConnected)
         <header class="mb-5 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div class="min-w-0">
@@ -17,7 +19,7 @@
                 </p>
             </div>
             <div class="flex shrink-0 flex-wrap items-center gap-2 sm:ml-auto">
-                @can('view', $gitlab_app)
+                @can('update', $gitlab_app)
                     <x-forms.button type="button" wire:click.prevent="testConnection">
                         Test connection
                     </x-forms.button>

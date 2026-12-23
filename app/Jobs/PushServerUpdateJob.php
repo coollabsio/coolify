@@ -225,6 +225,11 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
             }
         }
 
+        // Build servers host no resources, so their containers have no status to sync (as in ServerCheckJob).
+        if ($this->server->isBuildServer()) {
+            return;
+        }
+
         if ($this->containers->isEmpty() && ! $this->isCompleteSnapshot()) {
             return;
         }
@@ -411,6 +416,7 @@ class PushServerUpdateJob implements ShouldBeEncrypted, ShouldQueue, Silenced
         $this->updateNotFoundApplicationPreviewStatus();
         $this->updateNotFoundDatabaseStatus();
         $this->updateNotFoundServiceStatus();
+        ServiceDatabase::syncApplicationDatabaseStatuses($this->allApplicationIds, $this->applicationContainerStatuses);
 
         $this->updateAdditionalServersStatus();
 

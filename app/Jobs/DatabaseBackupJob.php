@@ -4,10 +4,13 @@ namespace App\Jobs;
 
 use App\Actions\Node\BackupNodeVolume;
 use App\Actions\Node\DumpNodeDatabase;
+use App\Enums\ApplicationDeploymentStatus;
 use App\Enums\BackupTrigger;
 use App\Events\BackupCreated;
 use App\Helpers\SshMultiplexingHelper;
 use App\Helpers\SshRetryHandler;
+use App\Models\Application;
+use App\Models\ApplicationDeploymentQueue;
 use App\Models\NodeWorkload;
 use App\Models\NotificationThrottle;
 use App\Models\S3Storage;
@@ -32,6 +35,7 @@ use App\Services\RcloneTransfer;
 use App\Services\ScheduledJobDeliveryService;
 use App\Services\Security\SensitiveDataRedactor;
 use App\Support\BackupCompression;
+use App\Support\CassandraBackupCommand;
 use App\Support\ClickhouseBackupCommand;
 use App\Support\DatabaseOperationReservation;
 use App\Support\InfluxdbBackupCommand;
@@ -59,6 +63,11 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
      * Lets a backup that runs too long fail inside handle() before the worker times out.
      */
     public const WORKER_TIMEOUT_MARGIN_SECONDS = 120;
+
+    /**
+     * Fits inside WORKER_TIMEOUT_MARGIN_SECONDS, so a cleanup after the backup timeout ends before the worker stops the job.
+     */
+    public const CLEANUP_TIMEOUT_SECONDS = 60;
 
     public $maxExceptions = 1;
 
@@ -138,6 +147,13 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
 
     public function handle(): void
     {
+        // A scheduled occurrence of a schedule that was disabled after it was queued does not run. "Run now" has no occurrence.
+        if ($this->occurrenceUuid && ! $this->backup->enabled) {
+            app(ScheduledJobDeliveryService::class)->skip($this->occurrenceUuid, 'the backup schedule is disabled');
+
+            return;
+        }
+
         if ($this->occurrenceUuid && ! app(ScheduledJobDeliveryService::class)->claim($this->occurrenceUuid, $this->job?->uuid() ?? $this->occurrenceUuid)) {
             return;
         }
@@ -163,7 +179,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             }
             if (data_get($this->backup, 'database_type') === ServiceDatabase::class) {
                 $this->database = data_get($this->backup, 'database');
-                $this->server = $this->database->service->server;
+                $this->server = $this->database->isOfApplication() ? $this->database->server() : $this->database->service->server;
             } else {
                 $this->database = data_get($this->backup, 'database');
                 // The coolify-db container always runs on the Coolify host, whatever its destination row says.
@@ -188,6 +204,12 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
 
                 return;
             }
+            if ($this->applicationDeploymentInProgress()) {
+                $this->recordSkippedBackup('Skipped: a deployment of the application was queued or in progress. A backup taken now could stop when the deployment recreates the database container.');
+                $this->logSkippedRun('application_deployment_in_progress');
+
+                return;
+            }
             if ($this->databaseOperationInProgress()) {
                 $this->recordSkippedBackup('Skipped: a start, restart or import of this database was in progress. A backup taken now could contain a partly restored database.');
                 $this->logSkippedRun('database_operation_in_progress');
@@ -196,14 +218,17 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             }
             if (data_get($this->backup, 'database_type') === ServiceDatabase::class) {
                 $databaseType = $this->database->databaseType();
-                $serviceUuid = $this->database->service->uuid;
-                $serviceName = str($this->database->service->name)->slug();
-                $this->container_name = "{$this->database->name}-$serviceUuid";
-                if (! ValidationPatterns::isValidContainerName($this->container_name)) {
+                $owner = $this->database->owner();
+                $ownerName = str($owner->name)->slug();
+                $stableContainerName = "{$this->database->name}-{$owner->uuid}";
+                if (! ValidationPatterns::isValidContainerName($stableContainerName)) {
                     throw new \Exception('Invalid database container name.');
                 }
-                // The container name is validated above, so it is a safe folder name. Keep the folder of earlier releases.
-                $this->directory_name = $serviceName.'-'.$this->container_name;
+                // The name is validated above, so it is a safe folder name. Keep the folder of earlier releases.
+                $this->directory_name = $ownerName.'-'.$stableContainerName;
+                $this->container_name = $this->database->isOfApplication()
+                    ? $this->runningApplicationDatabaseContainer($owner)
+                    : $stableContainerName;
                 $escapedContainerName = escapeshellarg($this->container_name);
                 $configuredDatabases = $this->configuredDatabasesToBackup();
                 if (str($databaseType)->contains('postgres')) {
@@ -268,6 +293,8 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
 
                         return;
                     }
+                } elseif (str($databaseType)->contains('cassandra')) {
+                    $databasesToBackup = $configuredDatabases;
                 } elseif (str($databaseType)->contains('mongo')) {
                     $databasesToBackup = ['*'];
 
@@ -317,6 +344,8 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
                     $databasesToBackup = [$this->database->clickhouse_db];
                 } elseif ($this->database instanceof StandaloneInfluxdb) {
                     $databasesToBackup = [$this->database->influxdb_bucket];
+                } elseif (str($databaseType)->contains('cassandra')) {
+                    $databasesToBackup = [CassandraBackupCommand::ALL_KEYSPACES];
                 } elseif ($this->database instanceof StandaloneSqlite) {
                     $databasesToBackup = $this->database->sqlite_databases;
                 } else {
@@ -473,6 +502,18 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
                         ]);
                         BackupCreated::dispatch($this->team->id);
                         $this->backup_standalone_sqlite($database);
+                    } elseif (str($databaseType)->contains('cassandra')) {
+                        $this->backup_file = '/cassandra-backup-'.Carbon::now()->timestamp."-{$this->backup_log_uuid}.tar.gz";
+                        $this->backup_location = $this->backup_dir.$this->backup_file;
+                        $this->backup_log = ScheduledDatabaseBackupExecution::create([
+                            'uuid' => $this->backup_log_uuid,
+                            'database_name' => $database,
+                            'filename' => $this->backup_location,
+                            'scheduled_database_backup_id' => $this->backup->id,
+                            'local_storage_deleted' => false,
+                        ]);
+                        BackupCreated::dispatch($this->team->id);
+                        $this->backup_standalone_cassandra($database);
                     } else {
                         throw new \Exception('Unsupported database type');
                     }
@@ -765,6 +806,15 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
         $this->backup_output = $output === '' ? null : $output;
     }
 
+    /**
+     * Runs a cleanup from a finally block once, within a part of the worker timeout margin, so a stalled
+     * cleanup cannot outlive the job. A cleanup error does not replace the error of the backup.
+     */
+    private function runCleanupCommand(string $command): void
+    {
+        instant_remote_process([$command], $this->server, false, false, self::CLEANUP_TIMEOUT_SECONDS, disableMultiplexing: true, maxAttempts: 1);
+    }
+
     private function backupFilenamePart(string $database): string
     {
         return preg_replace('/[^A-Za-z0-9_.-]/', '-', $database);
@@ -858,7 +908,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             return array_map('trim', explode('|', $databases));
         }
 
-        if ($type->contains(['postgres', 'mysql', 'mariadb', 'clickhouse', 'influxdb', 'sqlite'])) {
+        if ($type->contains(['postgres', 'mysql', 'mariadb', 'clickhouse', 'influxdb', 'cassandra', 'sqlite'])) {
             return array_map('trim', explode(',', $databases));
         }
 
@@ -1021,8 +1071,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             $this->add_to_error_output($e->getMessage());
             throw $e;
         } finally {
-            $cleanupCommand = ClickhouseBackupCommand::cleanup($this->container_name, $archiveName);
-            instant_remote_process([$cleanupCommand], $this->server, false, false, null, disableMultiplexing: true);
+            $this->runCleanupCommand(ClickhouseBackupCommand::cleanup($this->container_name, $archiveName));
         }
     }
 
@@ -1043,8 +1092,28 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             $this->add_to_error_output($e->getMessage());
             throw $e;
         } finally {
-            $cleanupCommand = InfluxdbBackupCommand::cleanup($this->container_name, $archiveName);
-            instant_remote_process([$cleanupCommand], $this->server, false, false, null, disableMultiplexing: true);
+            $this->runCleanupCommand(InfluxdbBackupCommand::cleanup($this->container_name, $archiveName));
+        }
+    }
+
+    private function backup_standalone_cassandra(string $keyspace): void
+    {
+        $archiveName = ltrim($this->backup_file, '/');
+
+        try {
+            $commands = [...backupDirectoryCommands($this->backup_dir, $this->server), ...CassandraBackupCommand::make(
+                containerName: $this->container_name,
+                keyspace: $keyspace,
+                archiveName: $archiveName,
+                backupDirectory: $this->backup_dir,
+            )];
+
+            $this->runBackupCommands($commands);
+        } catch (Throwable $e) {
+            $this->add_to_error_output($e->getMessage());
+            throw $e;
+        } finally {
+            $this->runCleanupCommand(CassandraBackupCommand::cleanup($this->container_name, $archiveName));
         }
     }
 
@@ -1172,7 +1241,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
             $endpoint = $s3->endpoint;
             $s3->testConnection(shouldSave: true);
             if (data_get($this->backup, 'database_type') === ServiceDatabase::class) {
-                $network = $this->database->service->destination->network;
+                $network = $this->database->owner()->destination->network;
             } else {
                 $network = $this->database->destination->network;
             }
@@ -1332,7 +1401,53 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
 
         return $liveOperation
             || ResourceStartActivity::latestRunning($uuid) !== null
-            || ($this->database instanceof ServiceDatabase && ResourceStartActivity::latestRunning($this->database->service->uuid) !== null);
+            || ($this->database instanceof ServiceDatabase && ResourceStartActivity::latestRunning($this->database->owner()->uuid) !== null);
+    }
+
+    /**
+     * A deployment of the application that owns the database is queued or running. It can recreate the
+     * database container during the dump.
+     */
+    private function applicationDeploymentInProgress(): bool
+    {
+        if (! $this->database instanceof ServiceDatabase || ! $this->database->isOfApplication()) {
+            return false;
+        }
+
+        return ApplicationDeploymentQueue::query()
+            ->where('application_id', (string) $this->database->application_id)
+            ->where('pull_request_id', 0)
+            ->whereIn('status', [ApplicationDeploymentStatus::QUEUED->value, ApplicationDeploymentStatus::IN_PROGRESS->value])
+            ->exists();
+    }
+
+    /**
+     * The name of the running container of the database's Compose service. Compose application
+     * containers get generated names, so the job asks Docker for the container by its labels. The lookup
+     * runs once and ends at the backup timeout, so a hung Docker daemon cannot keep the worker longer.
+     */
+    private function runningApplicationDatabaseContainer(Application $application): string
+    {
+        try {
+            $output = instant_remote_process(
+                dockerPsByOwnerCommands('application', $application->uuid, ['label=coolify.pullRequestId=0', "label=com.docker.compose.service={$this->database->name}"], '{{.Names}}', all: false),
+                $this->server,
+                timeout: $this->commandTimeout(),
+                disableMultiplexing: true,
+                maxAttempts: 1,
+            );
+        } catch (Throwable $e) {
+            throw $this->backupTimeoutError($e);
+        }
+        $containerName = str($output)->explode("\n")->map(fn (string $name): string => trim($name))->filter()->sort()->first();
+        if (blank($containerName)) {
+            throw new \Exception("No running container of the Compose service {$this->database->name} found on the server.");
+        }
+        if (! ValidationPatterns::isValidContainerName($containerName)) {
+            throw new \Exception('Invalid database container name.');
+        }
+
+        return $containerName;
     }
 
     /**

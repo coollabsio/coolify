@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Admin;
 
+use App\Actions\Admin\ImpersonateUser;
+use App\Actions\Admin\StopImpersonation;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Support\Collection;
@@ -30,13 +32,7 @@ class Index extends Component
     public function back()
     {
         $this->authorizeAdminAccess();
-        if (session('impersonator_id') === 0) {
-            session()->forget(['impersonator_id', 'impersonating']);
-            $user = User::find(0);
-            $team_to_switch_to = $user->resolveStoredTeam() ?? $user->teams->first();
-            Auth::login($user);
-            refreshSession($team_to_switch_to);
-
+        if (StopImpersonation::run()) {
             return redirect()->route('admin.index');
         }
     }
@@ -64,21 +60,7 @@ class Index extends Component
     public function switchUser(int $user_id)
     {
         $this->authorizeRootOnly();
-        session(['impersonator_id' => Auth::id(), 'impersonating' => true]);
-        $user = User::find($user_id);
-        if (! $user) {
-            abort(404);
-        }
-        $team_to_switch_to = $user->resolveStoredTeam() ?? $user->teams->first();
-        auditLog('ui.user.impersonated', [
-            'team_id' => currentTeam()?->id,
-            'resource' => 'user',
-            'user_name' => $user->name,
-            'target_user_id' => $user->id,
-            'target_team_id' => $team_to_switch_to?->id,
-        ]);
-        Auth::login($user);
-        refreshSession($team_to_switch_to);
+        ImpersonateUser::run($user_id);
 
         return redirect()->route('dashboard');
     }

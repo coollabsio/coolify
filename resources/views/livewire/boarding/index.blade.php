@@ -170,7 +170,7 @@
                                                 </div>
                                             </div>
                                         </x-slot:content>
-                                        <livewire:server.new.by-hetzner :limit_reached="false" :from_onboarding="true" />
+                                        <livewire:server.new.by-hetzner :limit_reached="false" />
                                     </x-modal-input>
                                     <x-modal-input title="Connect a Vultr Server" isFullWidth>
                                         <x-slot:content>
@@ -188,7 +188,7 @@
                                                 </div>
                                             </div>
                                         </x-slot:content>
-                                        <livewire:server.new.by-vultr :limit_reached="false" :from_onboarding="true" />
+                                        <livewire:server.new.by-vultr :limit_reached="false" />
                                     </x-modal-input>
                                     <x-modal-input title="Connect a DigitalOcean Server" isFullWidth>
                                         <x-slot:content>
@@ -205,7 +205,7 @@
                                                 </div>
                                             </div>
                                         </x-slot:content>
-                                        <livewire:server.new.by-digital-ocean :limit_reached="false" :from_onboarding="true" />
+                                        <livewire:server.new.by-digital-ocean :limit_reached="false" />
                                     </x-modal-input>
                                     <x-modal-input title="Connect a Hostinger Server" isFullWidth>
                                         <x-slot:content>
@@ -222,7 +222,7 @@
                                                 </div>
                                             </div>
                                         </x-slot:content>
-                                        <livewire:server.new.by-hostinger :limit_reached="false" :from_onboarding="true" />
+                                        <livewire:server.new.by-hostinger :limit_reached="false" />
                                     </x-modal-input>
                                 @endif
                                     </div>

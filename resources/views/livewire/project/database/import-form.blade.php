@@ -44,12 +44,8 @@
     {{-- Uploads the file in parts directly to the instance's import storage, with presigned URLs from the server. --}}
     async uploadToS3(file) {
         const wire = this.$wire;
-        const requests = new Set();
-        let stopped = false;
-        this.cancelUpload = () => {
-            stopped = true;
-            requests.forEach((request) => request.abort());
-        };
+        const controller = new AbortController();
+        this.cancelUpload = () => controller.abort();
         this.uploading = true;
         this.uploadProgress = 0;
         this.error = false;
@@ -61,26 +57,13 @@
             if (! started) {
                 return;
             }
-            const loaded = started.parts.map(() => 0);
-            const report = (index, bytes) => {
-                loaded[index] = bytes;
-                this.uploadProgress = Math.min(100, Math.floor(loaded.reduce((sum, value) => sum + value, 0) / file.size * 100));
-            };
-            let next = 0;
-            const worker = async () => {
-                while (! stopped && next < started.parts.length) {
-                    const index = next++;
-                    const offset = (started.parts[index].number - 1) * started.partSize;
-                    await this.putS3Part(started.parts[index].url, file.slice(offset, offset + started.partSize), requests, (bytes) => report(index, bytes), () => stopped);
-                }
-            };
-            await Promise.all(Array.from({ length: Math.min(3, started.parts.length) }, worker));
-            if (stopped) {
-                throw new Error('The upload was cancelled.');
-            }
+            await window.uploadPartsToS3(file, started, {
+                onProgress: (progress) => this.uploadProgress = progress,
+                signal: controller.signal,
+            });
             await wire.completeS3Upload();
         } catch (error) {
-            this.cancelUpload();
+            controller.abort();
             if (started) {
                 await wire.abortS3Upload();
             }
@@ -89,28 +72,6 @@
             this.uploading = false;
             this.cancelUpload = null;
         }
-    },
-    putS3Part(url, blob, requests, onProgress, isStopped, attempt = 1) {
-        return new Promise((resolve, reject) => {
-            const request = new XMLHttpRequest();
-            requests.add(request);
-            request.open('PUT', url);
-            request.upload.onprogress = (event) => onProgress(event.loaded);
-            request.onload = () => request.status >= 200 && request.status < 300
-                ? resolve()
-                : reject(new Error(`The storage rejected the upload (HTTP ${request.status}).`));
-            request.onerror = () => reject(new Error('The browser could not upload to the upload storage. Its bucket probably needs a CORS rule that allows PUT from ' + window.location.origin + ', or the storage is not reachable from this browser. Ask the administrator of this Coolify instance to check the storage.'));
-            request.onabort = () => reject(new Error('The upload was cancelled.'));
-            request.onloadend = () => requests.delete(request);
-            request.send(blob);
-        }).then(() => onProgress(blob.size)).catch((error) => {
-            if (attempt >= 3 || isStopped()) {
-                throw error;
-            }
-            onProgress(0);
-
-            return this.putS3Part(url, blob, requests, onProgress, isStopped, attempt + 1);
-        });
     },
 }">
         <div class="flex flex-col gap-6">
@@ -133,7 +94,12 @@
                             Coolify restores the backup into a temporary bucket first. When that succeeds, it deletes the configured bucket and renames the temporary bucket to its name. If the restore fails, the current bucket stays unchanged.
                         </x-callout>
                     @endif
-                    @if (! in_array($resourceDbType, ['standalone-sqlite', 'standalone-influxdb'], true))
+                    @if ($resourceDbType === 'standalone-cassandra')
+                        <x-callout type="warning" title="The restore replaces the keyspaces of the backup">
+                            Coolify drops each keyspace that the backup contains, creates its schema again, and imports the data with nodetool. Other keyspaces stay unchanged. Cassandra keeps an automatic snapshot of each dropped keyspace in its data directory.
+                        </x-callout>
+                    @endif
+                    @if (! in_array($resourceDbType, ['standalone-sqlite', 'standalone-influxdb', 'standalone-cassandra'], true))
                     <div class="max-w-sm">
                         <x-forms.listbox id="dumpAll" label="Backup contents" live :options="[
                             ['value' => true, 'label' => 'Backup contains all databases'],

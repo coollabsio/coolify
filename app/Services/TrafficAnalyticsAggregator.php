@@ -13,6 +13,9 @@ use App\Data\Traffic\TrafficOverviewData;
  */
 class TrafficAnalyticsAggregator
 {
+    /** Breakdown dimensions of a resource, also read by the traffic API. */
+    public const BREAKDOWN_DIMENSIONS = ['country', 'city', 'referer', 'browser', 'os', 'device', 'protocol', 'cache', 'status', 'agent', 'ip', 'useragent'];
+
     /** @var array<int, TrafficOverviewData> */
     private array $overviews = [];
 

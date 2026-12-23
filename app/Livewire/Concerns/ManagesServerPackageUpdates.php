@@ -2,9 +2,11 @@
 
 namespace App\Livewire\Concerns;
 
-use App\Actions\Server\RebootServer;
-use App\Actions\Server\RemoveUnusedPackages;
-use App\Actions\Server\UpdatePackage;
+use App\Actions\Server\Patching\PackageActionRefused;
+use App\Actions\Server\Patching\ServerPatching;
+use App\Actions\Server\Patching\StartRemoveUnusedPackages;
+use App\Actions\Server\Patching\StartServerPackageUpdate;
+use App\Actions\Server\Patching\StartServerReboot;
 
 /**
  * Package updates and the reboot of a server, from the saved result of the last patch check.
@@ -16,16 +18,8 @@ trait ManagesServerPackageUpdates
     {
         try {
             $this->authorize('update', $this->server);
-            $this->ensureManagedHere();
-            try {
-                RebootServer::run($this->server);
-            } catch (\Throwable $e) {
-                $this->auditPatchAction('reboot_requested', ['result' => 'failed', 'error' => class_basename($e)], 'error');
-
-                throw $e;
-            }
-            $this->auditPatchAction('reboot_requested', ['result' => 'started']);
-            $this->dispatch('success', 'Reboot started. The server is back in a few minutes, and Coolify then checks it again.');
+            StartServerReboot::run($this->server);
+            $this->dispatch('success', StartServerReboot::STARTED_MESSAGE);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
@@ -38,19 +32,13 @@ trait ManagesServerPackageUpdates
     {
         try {
             $this->authorize('update', $this->server);
-            $this->ensureManagedHere();
-            $packageManager = data_get($this->server->settings->patch_check_result, 'package_manager');
-            $activity = RemoveUnusedPackages::run($this->server, $packageManager);
-            if (is_array($activity)) {
-                $this->dispatch('error', message: $activity['error']);
+            try {
+                $activity = StartRemoveUnusedPackages::run($this->server);
+            } catch (PackageActionRefused $e) {
+                $this->dispatch('error', message: $e->getMessage());
 
                 return;
             }
-            $this->auditPatchAction('packages_update_requested', [
-                'packages' => 'unused',
-                'package_manager' => $packageManager,
-                'activity_id' => $activity->id,
-            ]);
             $this->dispatch('startupdate');
             $this->dispatch('activityMonitor', $activity->id);
         } catch (\Throwable $e) {
@@ -64,27 +52,13 @@ trait ManagesServerPackageUpdates
      */
     private function runUpdate(bool $all = false, array $packages = []): bool
     {
-        $this->ensureManagedHere();
-        $savedResult = $this->server->settings->patch_check_result;
-        $packageManager = data_get($savedResult, 'package_manager');
-        $osId = data_get($savedResult, 'osId');
-        if (! $packageManager || ! $osId) {
-            $this->dispatch('error', message: 'Run "Check for updates" first.');
+        try {
+            $activity = StartServerPackageUpdate::run($this->server, $all, $packages);
+        } catch (PackageActionRefused $e) {
+            $this->dispatch('error', message: $e->getMessage());
 
             return false;
         }
-
-        $activity = UpdatePackage::run(server: $this->server, osId: $osId, packages: $packages, packageManager: $packageManager, all: $all);
-        if (is_array($activity)) {
-            $this->dispatch('error', message: $activity['error'] ?? 'Something went wrong.');
-
-            return false;
-        }
-        $this->auditPatchAction('packages_update_requested', [
-            'packages' => $all ? 'all' : $packages,
-            'package_manager' => $packageManager,
-            'activity_id' => $activity->id,
-        ]);
         $this->dispatch('startupdate');
         $this->dispatch('activityMonitor', $activity->id);
 
@@ -96,12 +70,7 @@ trait ManagesServerPackageUpdates
      */
     private function auditPatchAction(string $action, array $context, string $level = 'info'): void
     {
-        auditLog("ui.server.{$action}", [
-            'team_id' => $this->server->team_id,
-            'server_uuid' => $this->server->uuid,
-            'server_name' => $this->server->name,
-            ...$context,
-        ], $level);
+        ServerPatching::audit($this->server, $action, $context, $level);
     }
 
     /**
@@ -109,8 +78,6 @@ trait ManagesServerPackageUpdates
      */
     private function ensureManagedHere(): void
     {
-        if ($this->server->isTransferredAway()) {
-            throw new \RuntimeException('This server is managed by another Coolify instance.');
-        }
+        ServerPatching::ensureManagedHere($this->server);
     }
 }

@@ -9,7 +9,7 @@
         notification: { compact: false },
     },
     reminderCollapseAfter: 10000,
-    isDevelopment: {{ isDev() ? 'true' : 'false' }},
+    isDevelopment: {{ $popups['isDevelopment'] ? 'true' : 'false' }},
     init() {
         this.popups.sponsorship = !this.isDevelopment && this.shouldShowMonthlyPopup('popupSponsorship');
         this.popups.notification = this.shouldShowMonthlyPopup('popupNotification');
@@ -88,8 +88,11 @@
     }
 }" x-on:show-sponsorship-reminder.window="popups.sponsorship = true; reminders.sponsorship.compact = false">
     @auth
+        @if ($announcement)
+            <livewire:settings-dropdown :announcement="$announcement" />
+        @endif
         <span x-show="popups.realtime === true">
-            @if (!isCloud())
+            @if ($popups['realtimeWarning'])
                 <x-popup>
                     <x-slot:customActions>
                         <div
@@ -140,7 +143,7 @@
             @endif
         </span>
     @endauth
-    @if ((isDev() || instanceSettings()->is_sponsorship_popup_enabled) && ! isCloud())
+    @if ($popups['sponsorship'])
         <span x-show="popups.sponsorship">
             <x-popup>
                 <x-slot:customActions>
@@ -218,7 +221,7 @@
             persistent: true,
         }))"></span>
     @endif
-    @if (currentTeam()->subscriptionPastOverDue())
+    @if ($popups['subscriptionPastDue'])
         <x-banner :closable=false>
             <div><span class="font-bold text-red-600 dark:text-red-500">WARNING:</span> Your subscription is in over-due. If your
                 latest
@@ -230,7 +233,7 @@
             </div>
         </x-banner>
     @endif
-    @if (currentTeam()->serverOverflow())
+    @if ($popups['serverOverflow'])
         <x-banner :closable=false>
             <div><span class="font-bold text-red-600 dark:text-red-500">WARNING:</span> The number of active servers exceeds the limit
                 covered by your payment. If not resolved, some of your servers <span class="font-bold text-red-600 dark:text-red-500">will
@@ -240,7 +243,7 @@
             </div>
         </x-banner>
     @endif
-    @if (!currentTeam()->isAnyNotificationEnabled())
+    @if ($popups['notificationReminder'])
         <span x-show="popups.notification">
             <x-popup>
                 <x-slot:customActions>

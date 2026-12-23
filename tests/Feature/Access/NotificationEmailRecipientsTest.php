@@ -26,6 +26,7 @@ use App\Notifications\Test;
 use App\Notifications\VolumeBackup\BackupFailed as VolumeBackupFailed;
 use App\Notifications\VolumeBackup\BackupSuccess as VolumeBackupSuccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\Process;
 
 uses(RefreshDatabase::class);
@@ -146,6 +147,14 @@ afterEach(function () {
 });
 
 it('mails a deployment failure only to the members who can see the application', function () {
+    // Editing a member can change the order in which PostgreSQL reads the team.
+    $reader = User::where('email', 'team-reader@example.com')->firstOrFail();
+    $reader->update(['name' => 'Renamed reader']);
+    $this->team->members()->updateExistingPivot($reader->id, ['role' => 'member']);
+    if (DB::getDriverName() === 'pgsql') {
+        DB::unprepared('SET LOCAL enable_indexscan = off; SET LOCAL enable_bitmapscan = off; SET LOCAL enable_indexonlyscan = off');
+    }
+
     (new EmailChannel)->send($this->team, new DeploymentFailed($this->applicationB, 'deployment-uuid'));
 
     expect(capturedRecipients($this->mailLog))->toBe([

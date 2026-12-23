@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Project\Application;
 
+use App\Actions\Application\RefreshApplicationGpus;
+use App\Actions\Application\SaveApplicationAdvancedSettings;
 use App\Models\Application;
 use App\Models\ApplicationSetting;
 use App\Support\ValidationPatterns;
@@ -14,9 +16,6 @@ use Livewire\Component;
 class Advanced extends Component
 {
     use AuthorizesRequests;
-
-    /** The format that saveCustomNamePrefix() produces with str()->slug(). */
-    private const CONTAINER_NAME_PREFIX_PATTERN = '/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/';
 
     public Application $application;
 
@@ -110,65 +109,14 @@ class Advanced extends Component
     {
         if ($toModel) {
             $this->validate();
-            $this->validateChangedContainerNamePrefix();
-            $this->validateChangedCustomInternalName();
-            $this->application->settings->is_force_https_enabled = $this->isForceHttpsEnabled;
-            $this->application->settings->is_git_submodules_enabled = $this->isGitSubmodulesEnabled;
-            $this->application->settings->is_git_lfs_enabled = $this->isGitLfsEnabled;
-            $this->application->settings->is_git_shallow_clone_enabled = $this->isGitShallowCloneEnabled;
-            $this->application->settings->is_auto_deploy_enabled = $this->isAutoDeployEnabled;
-            // Stopping older builds also cancels older queued deployments.
-            $this->isAutoCancelQueuedDeploymentsEnabled = $this->isAutoCancelQueuedDeploymentsEnabled || $this->isAutoCancelBuildingDeploymentsEnabled;
-            $this->application->settings->is_auto_cancel_queued_deployments_enabled = $this->isAutoCancelQueuedDeploymentsEnabled;
-            $this->application->settings->is_auto_cancel_building_deployments_enabled = $this->isAutoCancelBuildingDeploymentsEnabled;
-            $this->application->settings->is_log_drain_enabled = $this->isLogDrainEnabled;
-            $this->application->settings->is_gpu_enabled = $this->isGpuEnabled;
-            $this->application->settings->gpu_driver = $this->gpuDriver;
-            $this->application->settings->gpu_count = $this->gpuCount;
-            $this->application->settings->gpu_device_ids = $this->gpuDeviceIds;
-            $this->application->settings->gpu_options = $this->gpuOptions;
-            if ($this->isBuildServerEnabled && ! $this->application->settings->is_build_server_enabled) {
-                $this->authorize('useBuildServers', $this->application);
-            }
-            $this->application->settings->is_build_server_enabled = $this->isBuildServerEnabled;
-            $this->application->settings->is_consistent_container_name_enabled = $this->isConsistentContainerNameEnabled;
-            $this->application->settings->custom_internal_name = $this->customInternalName;
-            $this->application->settings->custom_container_name_prefix = $this->customContainerNamePrefix;
-            $this->application->settings->is_raw_compose_deployment_enabled = $this->isRawComposeDeploymentEnabled;
-            $this->application->settings->connect_to_docker_network = $this->isConnectToDockerNetworkEnabled;
-            $this->application->settings->disable_build_cache = $this->disableBuildCache;
-            $this->application->settings->inject_build_args_to_dockerfile = $this->injectBuildArgsToDockerfile;
-            $this->application->settings->include_source_commit_in_build = $this->includeSourceCommitInBuild;
-            $this->application->settings->include_network_hosts_in_build = $this->includeNetworkHostsInBuild;
-            $changedFields = array_keys($this->application->settings->getDirty());
-            $this->application->settings->save();
-            $this->auditSettingsUpdate($changedFields);
+            $values = SaveApplicationAdvancedSettings::run($this->application, $this->only($this->settingsFields()));
+            $this->isAutoCancelQueuedDeploymentsEnabled = $values['isAutoCancelQueuedDeploymentsEnabled'];
         } else {
-            $this->isForceHttpsEnabled = $this->application->isForceHttpsEnabled();
-            $this->isLogDrainEnabled = $this->application->isLogDrainEnabled();
-
-            $this->isGitSubmodulesEnabled = $this->application->settings->is_git_submodules_enabled;
-            $this->isGitLfsEnabled = $this->application->settings->is_git_lfs_enabled;
-            $this->isGitShallowCloneEnabled = $this->application->settings->is_git_shallow_clone_enabled ?? false;
-            $this->isAutoDeployEnabled = $this->application->settings->is_auto_deploy_enabled;
-            $this->isAutoCancelQueuedDeploymentsEnabled = $this->application->settings->is_auto_cancel_queued_deployments_enabled ?? true;
-            $this->isAutoCancelBuildingDeploymentsEnabled = $this->application->settings->is_auto_cancel_building_deployments_enabled ?? false;
-            $this->isGpuEnabled = $this->application->settings->is_gpu_enabled;
-            $this->gpuDriver = $this->application->settings->gpu_driver;
-            $this->gpuCount = $this->application->settings->gpu_count;
-            $this->gpuDeviceIds = $this->application->settings->gpu_device_ids;
-            $this->gpuOptions = $this->application->settings->gpu_options;
-            $this->isBuildServerEnabled = $this->application->settings->is_build_server_enabled;
-            $this->isConsistentContainerNameEnabled = $this->application->settings->is_consistent_container_name_enabled;
-            $this->customInternalName = $this->application->settings->custom_internal_name;
-            $this->customContainerNamePrefix = $this->application->settings->custom_container_name_prefix;
-            $this->isRawComposeDeploymentEnabled = $this->application->settings->is_raw_compose_deployment_enabled;
-            $this->isConnectToDockerNetworkEnabled = $this->application->settings->connect_to_docker_network;
-            $this->disableBuildCache = $this->application->settings->disable_build_cache;
-            $this->injectBuildArgsToDockerfile = $this->application->settings->inject_build_args_to_dockerfile ?? true;
-            $this->includeSourceCommitInBuild = $this->application->settings->include_source_commit_in_build ?? false;
-            $this->includeNetworkHostsInBuild = $this->application->settings->include_network_hosts_in_build ?? true;
-            $this->maxRestartCount = $this->application->max_restart_count ?? 0;
+            $fields = SaveApplicationAdvancedSettings::fields($this->application);
+            foreach ($this->settingsFields() as $field) {
+                $this->{$field} = $fields[$field];
+            }
+            $this->maxRestartCount = $fields['maxRestartCount'];
         }
 
         // Load stop_grace_period separately since it has its own save handler
@@ -178,54 +126,18 @@ class Advanced extends Component
     }
 
     /**
-     * An unchanged stored prefix is skipped, so older values do not block other settings.
+     * The settings on this page. Compression and path prefixes are on the Domains page (IngressOptions).
+     *
+     * @return list<string>
      */
-    private function validateChangedContainerNamePrefix(): void
+    private function settingsFields(): array
     {
-        $prefix = $this->customContainerNamePrefix;
-        if (blank($prefix) || $prefix === $this->application->settings->custom_container_name_prefix) {
-            return;
-        }
-
-        if (preg_match(self::CONTAINER_NAME_PREFIX_PATTERN, $prefix) !== 1) {
-            throw ValidationException::withMessages([
-                'customContainerNamePrefix' => 'The container name prefix may only contain lowercase letters, numbers, and single hyphens between them.',
-            ]);
-        }
-
-        if (ApplicationSetting::isContainerNamePrefixInUse($prefix, $this->application->destination->server, $this->application->id)) {
-            throw ValidationException::withMessages([
-                'customContainerNamePrefix' => 'This container name prefix is already in use by another application on this Coolify instance.',
-            ]);
-        }
-    }
-
-    /**
-     * A deployment removes the container with this name, so it must be free on the server, also among
-     * applications that the user cannot see. An unchanged stored name is skipped.
-     */
-    private function validateChangedCustomInternalName(): void
-    {
-        $name = $this->customInternalName;
-        if (blank($name) || $name === $this->application->settings->custom_internal_name) {
-            return;
-        }
-
-        if (ApplicationSetting::isContainerNamePrefixInUse($name, $this->application->destination->server, $this->application->id)) {
-            throw ValidationException::withMessages([
-                'customInternalName' => 'This custom container name is already in use by another application on this server.',
-            ]);
-        }
+        return array_values(array_diff(array_keys(SaveApplicationAdvancedSettings::SETTINGS_COLUMNS), SaveApplicationAdvancedSettings::INGRESS_FIELDS));
     }
 
     private function resetDefaultLabels()
     {
-        if ($this->application->settings->is_container_label_readonly_enabled === false) {
-            return;
-        }
-        $customLabels = str(implode('|coolify|', generateLabelsApplication($this->application)))->replace('|coolify|', "\n");
-        $this->application->custom_labels = base64_encode($customLabels);
-        $this->application->save();
+        SaveApplicationAdvancedSettings::resetDefaultLabels($this->application);
     }
 
     public function instantSave()
@@ -269,20 +181,9 @@ class Advanced extends Component
         try {
             $this->authorize('update', $this->application);
             // Check only changed GPU values, so stored legacy values do not block other settings.
-            $settings = $this->application->settings;
-            $gpuSelectionChanged = $this->gpuCount !== $settings->gpu_count || $this->gpuDeviceIds !== $settings->gpu_device_ids;
-            if ($gpuSelectionChanged && filled($this->gpuCount) && filled($this->gpuDeviceIds)) {
-                $this->dispatch('error', 'You cannot set both GPU count and GPU device IDs.');
-
-                return;
-            }
-            if ($this->gpuCount !== $settings->gpu_count && filled($this->gpuCount) && ! preg_match(ApplicationSetting::GPU_COUNT_PATTERN, trim($this->gpuCount))) {
-                $this->dispatch('error', 'GPU count must be a number or "all".');
-
-                return;
-            }
-            if ($this->gpuOptions !== $settings->gpu_options && ApplicationSetting::parseGpuOptions($this->gpuOptions) === null) {
-                $this->dispatch('error', 'GPU options must be key=value pairs (one per line) or a YAML mapping.');
+            $gpuError = SaveApplicationAdvancedSettings::gpuError($this->application, $this->only(['gpuCount', 'gpuDeviceIds', 'gpuOptions']));
+            if ($gpuError !== null) {
+                $this->dispatch('error', $gpuError);
 
                 return;
             }
@@ -359,12 +260,9 @@ class Advanced extends Component
                 ['stopGracePeriod' => 'stop grace period']
             )->validate();
 
-            $this->application->settings->stop_grace_period = $validated['stopGracePeriod'] === null
+            SaveApplicationAdvancedSettings::saveSetting($this->application, 'stop_grace_period', $validated['stopGracePeriod'] === null
                 ? null
-                : (int) $validated['stopGracePeriod'];
-            $changedFields = array_keys($this->application->settings->getDirty());
-            $this->application->settings->save();
-            $this->auditSettingsUpdate($changedFields);
+                : (int) $validated['stopGracePeriod']);
 
             $this->dispatch('success', 'Stop grace period updated.');
             $this->dispatch('configurationChanged');
@@ -386,10 +284,7 @@ class Advanced extends Component
                 ['rollingUpdateDrainSeconds' => 'rolling update drain time']
             );
 
-            $this->application->settings->rolling_update_drain_seconds = $validated['rollingUpdateDrainSeconds'];
-            $changedFields = array_keys($this->application->settings->getDirty());
-            $this->application->settings->save();
-            $this->auditSettingsUpdate($changedFields);
+            SaveApplicationAdvancedSettings::saveSetting($this->application, 'rolling_update_drain_seconds', (int) $validated['rollingUpdateDrainSeconds']);
 
             $this->dispatch('success', 'Rolling update drain time updated.');
         } catch (ValidationException $e) {
@@ -417,25 +312,8 @@ class Advanced extends Component
     public function refreshGpus(): void
     {
         try {
-            $servers = $this->application->maintenanceServers();
-            foreach ($servers as $server) {
-                $this->authorize('update', $server);
-            }
-            $functionalServers = $servers->filter(fn ($server) => $server->isFunctional());
-            if ($functionalServers->isEmpty()) {
-                $this->dispatch('error', 'Validate the server connection before you refresh GPUs.');
-
-                return;
-            }
-
-            $failed = $functionalServers->reject(fn ($server) => $server->gatherServerMetadata())->pluck('name');
-            $this->application->unsetRelation('destination')->unsetRelation('additional_servers');
-            if ($failed->isNotEmpty()) {
-                $this->dispatch('error', 'Could not collect GPUs from '.$failed->implode(', ').'. Check the application logs for the remote command output.');
-
-                return;
-            }
-            $this->dispatch('success', 'GPUs refreshed.');
+            [$type, $message] = RefreshApplicationGpus::run($this->application);
+            $this->dispatch($type, $message);
         } catch (\Throwable $e) {
             handleError($e, $this);
         }
@@ -445,22 +323,6 @@ class Advanced extends Component
     {
         return view('livewire.project.application.advanced', [
             'gpuServers' => $this->application->maintenanceServers(),
-        ]);
-    }
-
-    /** @param array<int, string> $changedFields */
-    private function auditSettingsUpdate(array $changedFields): void
-    {
-        $changedFields = array_values(array_diff($changedFields, ['updated_at']));
-        if ($changedFields === []) {
-            return;
-        }
-
-        auditLog('ui.application.settings_updated', [
-            'team_id' => $this->application->team()?->id,
-            'application_uuid' => $this->application->uuid,
-            'application_name' => $this->application->name,
-            'changed_fields' => $changedFields,
         ]);
     }
 }

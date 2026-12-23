@@ -2,20 +2,16 @@
 
 namespace App\Livewire\Team\Member;
 
+use App\Actions\Team\SaveTeamMemberAccess;
 use App\Enums\AccessLevel;
-use App\Enums\AccessScope;
 use App\Enums\Role;
-use App\Models\Environment;
-use App\Models\Project;
-use App\Models\Scopes\VisibleThroughAccessGrants;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Access\AccessResolver;
 use App\Services\Access\Grant;
+use App\Services\Access\MemberAccess;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
@@ -65,7 +61,7 @@ class Access extends Component
         $this->resetValidation();
 
         $stored = $this->member()->pivot->access;
-        $this->grants = $this->rowsFrom($stored === null ? AccessResolver::defaultMemberGrants() : Grant::listFrom($stored));
+        $this->grants = MemberAccess::rowsFrom($stored === null ? AccessResolver::defaultMemberGrants() : Grant::listFrom($stored));
         $this->open = true;
     }
 
@@ -80,31 +76,15 @@ class Access extends Component
         $this->forInvitation = true;
         $this->resetValidation();
 
-        $this->grants = $this->rowsFrom(Grant::listFrom($access));
+        $this->grants = MemberAccess::rowsFrom(Grant::listFrom($access));
         $this->open = true;
-    }
-
-    /**
-     * The grants of a preset, or null for an unknown preset. The developer preset needs a project UUID.
-     *
-     * @return list<Grant>|null
-     */
-    public static function presetGrants(string $preset, ?string $projectUuid = null): ?array
-    {
-        return match ($preset) {
-            'viewer' => [Grant::team([AccessLevel::Read])],
-            'developer' => filled($projectUuid) ? [new Grant(AccessScope::Project, $projectUuid, [AccessLevel::Write, AccessLevel::Deploy])] : null,
-            'operator' => [Grant::team([AccessLevel::Write, AccessLevel::Deploy, AccessLevel::Delete])],
-            'full' => [Grant::team([AccessLevel::Root])],
-            default => null,
-        };
     }
 
     public function save(): void
     {
         if ($this->forInvitation) {
             $this->authorize('manageInvitations', Team::findOrFail($this->teamId));
-            $grants = $this->validatedGrants();
+            $grants = SaveTeamMemberAccess::validatedGrants($this->teamId, $this->grants);
             $this->dispatch('invitation-access-chosen', access: Grant::listToArray($grants));
             $this->open = false;
 
@@ -113,65 +93,13 @@ class Access extends Component
 
         $this->authorize('manageMembers', Team::findOrFail($this->teamId));
         $member = $this->member();
-        $grants = $this->validatedGrants();
+        $grants = SaveTeamMemberAccess::validatedGrants($this->teamId, $this->grants);
 
-        $member->teams()->updateExistingPivot($this->teamId, ['access' => json_encode(Grant::listToArray($grants))]);
-        app(AccessResolver::class)->flush();
-
-        auditLog('ui.team_member.access_updated', [
-            'team_id' => $this->teamId,
-            'member_id' => $member->id,
-            'member_name' => $member->name,
-            'access' => Grant::listToArray($grants),
-        ]);
+        SaveTeamMemberAccess::run(Team::findOrFail($this->teamId), $member, $grants);
 
         $this->open = false;
         $this->dispatch('success', 'Access saved.');
         $this->dispatch('reloadWindow');
-    }
-
-    /**
-     * Grant targets (`team` or `<scope>:<uuid>`) that exist in a team.
-     *
-     * @return list<string>
-     */
-    public static function validTargets(int $teamId): array
-    {
-        return collect(self::scopeOptionsFor($teamId))->reject(fn (array $option) => $option['header'] ?? false)->pluck('value')->all();
-    }
-
-    /**
-     * @return list<Grant>
-     */
-    private function validatedGrants(): array
-    {
-        $validTargets = self::validTargets($this->teamId);
-        $grants = [];
-        $errors = [];
-        foreach ($this->grants as $index => $row) {
-            $targets = array_values(array_unique(array_map('strval', (array) ($row['targets'] ?? []))));
-            $levels = array_values(array_filter(AccessLevel::cases(), fn (AccessLevel $level) => (bool) ($row['levels'][$level->name] ?? false)));
-
-            if ($targets === [] || array_diff($targets, $validTargets) !== []) {
-                $errors["grants.{$index}.targets"] = 'Choose at least one scope in this team.';
-            }
-            if ($levels === []) {
-                $errors["grants.{$index}.levels"] = 'Choose at least one level.';
-            }
-            if (isset($errors["grants.{$index}.targets"]) || isset($errors["grants.{$index}.levels"])) {
-                continue;
-            }
-
-            foreach ($targets as $target) {
-                [$scope, $uuid] = $target === 'team' ? ['team', null] : explode(':', $target, 2);
-                $grants[] = new Grant(AccessScope::from($scope), $uuid, $levels);
-            }
-        }
-        if ($errors !== []) {
-            throw ValidationException::withMessages($errors);
-        }
-
-        return $grants;
     }
 
     /**
@@ -183,72 +111,7 @@ class Access extends Component
     #[Computed]
     public function scopeOptions(): array
     {
-        return self::scopeOptionsFor($this->teamId);
-    }
-
-    /**
-     * @return list<array{value: string, label: string, header?: bool}>
-     */
-    private static function scopeOptionsFor(int $teamId): array
-    {
-        $projects = Project::withoutGlobalScope(VisibleThroughAccessGrants::class)
-            ->where('team_id', $teamId)
-            ->orderBy('name')
-            ->get(['id', 'uuid', 'name']);
-        $environments = Environment::withoutGlobalScope(VisibleThroughAccessGrants::class)
-            ->whereIn('project_id', $projects->pluck('id'))
-            ->get(['id', 'uuid', 'name', 'project_id']);
-        $projectNames = $projects->pluck('name', 'id');
-        $environmentPaths = $environments->mapWithKeys(fn (Environment $environment) => [
-            $environment->id => $projectNames[$environment->project_id].' / '.$environment->name,
-        ]);
-
-        $resources = AccessResolver::grantableResourceOptions($environments->pluck('id'), onlyVisible: false)
-            ->map(fn (array $resource) => ['value' => "resource:{$resource['uuid']}", 'label' => $environmentPaths[$resource['environment_id']].' / '.$resource['name']])
-            ->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)
-            ->values();
-
-        return [
-            ['value' => '__team', 'label' => 'Team', 'header' => true],
-            ['value' => 'team', 'label' => 'Whole team'],
-            ...($projects->isEmpty() ? [] : [['value' => '__projects', 'label' => 'Projects', 'header' => true]]),
-            ...$projects->map(fn (Project $project) => ['value' => "project:{$project->uuid}", 'label' => $project->name])->all(),
-            ...($environments->isEmpty() ? [] : [['value' => '__environments', 'label' => 'Environments', 'header' => true]]),
-            ...$environments->map(fn (Environment $environment) => ['value' => "environment:{$environment->uuid}", 'label' => $environmentPaths[$environment->id]])
-                ->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)->values()->all(),
-            ...($resources->isEmpty() ? [] : [['value' => '__resources', 'label' => 'Resources', 'header' => true]]),
-            ...$resources->all(),
-        ];
-    }
-
-    /**
-     * Short description of a member's access for the members list.
-     */
-    public static function summary(mixed $storedAccess): string
-    {
-        if ($storedAccess === null) {
-            return 'Team-wide read (default)';
-        }
-
-        $grants = array_filter(Grant::listFrom($storedAccess), fn (Grant $grant) => $grant->levels !== []);
-        if ($grants === []) {
-            return 'No access';
-        }
-
-        $parts = [];
-        foreach ($grants as $grant) {
-            if ($grant->scope === AccessScope::Team) {
-                $parts[] = 'Team: '.implode(', ', array_map(fn (AccessLevel $level) => Str::lower($level->label()), $grant->levels));
-            }
-        }
-        $counts = array_count_values(array_map(fn (Grant $grant) => $grant->scope->value, $grants));
-        foreach ([AccessScope::Project, AccessScope::Environment, AccessScope::Resource] as $scope) {
-            if (isset($counts[$scope->value])) {
-                $parts[] = $counts[$scope->value].' '.Str::plural($scope->value, $counts[$scope->value]);
-            }
-        }
-
-        return implode(' + ', $parts);
+        return MemberAccess::scopeOptionsFor($this->teamId);
     }
 
     public function render(): View
@@ -259,7 +122,7 @@ class Access extends Component
         } elseif ($this->memberId !== null) {
             $member = $this->member();
             $title = "Access for {$member->name}";
-            $currentSummary = self::summary($member->pivot->access);
+            $currentSummary = MemberAccess::summary($member->pivot->access);
         } else {
             return view('livewire.team.member.access', ['title' => null]);
         }
@@ -275,7 +138,7 @@ class Access extends Component
                 'includes' => array_map(fn (AccessLevel $included) => $included->name, $level->includes()),
             ])->all(),
             'presets' => collect(['viewer', 'developer', 'operator', 'full'])->mapWithKeys(fn (string $preset) => [
-                $preset => $this->rowsFrom(self::presetGrants($preset, '__project__'))[0],
+                $preset => MemberAccess::rowsFrom(MemberAccess::presetGrants($preset, '__project__'))[0],
             ])->all(),
             'projectOptions' => collect($this->scopeOptions)->filter(fn (array $option) => str_starts_with($option['value'], 'project:'))->values(),
         ]);
@@ -287,37 +150,5 @@ class Access extends Component
         abort_if($member === null || $member->pivot->role !== Role::MEMBER->value, 404);
 
         return $member;
-    }
-
-    /**
-     * Editor rows for stored grants. Grants with the same levels share one row.
-     *
-     * @param  list<Grant>  $grants
-     * @return list<array{key: string, targets: list<string>, levels: array<string, bool>}>
-     */
-    private function rowsFrom(array $grants): array
-    {
-        return collect($grants)
-            ->groupBy(fn (Grant $grant) => implode(',', array_map(fn (AccessLevel $level) => $level->name, $grant->levels)))
-            ->map(fn ($group) => $this->row(
-                $group->map(fn (Grant $grant) => $grant->scope === AccessScope::Team ? 'team' : "{$grant->scope->value}:{$grant->uuid}")->unique()->values()->all(),
-                $group->first()->levels,
-            ))
-            ->values()
-            ->all();
-    }
-
-    /**
-     * @param  list<string>  $targets
-     * @param  list<AccessLevel>  $levels
-     * @return array{key: string, targets: list<string>, levels: array<string, bool>}
-     */
-    private function row(array $targets, array $levels): array
-    {
-        return [
-            'key' => Str::random(10),
-            'targets' => $targets,
-            'levels' => collect(AccessLevel::cases())->mapWithKeys(fn (AccessLevel $level) => [$level->name => in_array($level, $levels, true)])->all(),
-        ];
     }
 }

@@ -19,6 +19,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Notifications\Server\AutomaticSecurityUpdatesFinished;
 use App\Notifications\Server\ServerPatchCheck;
+use App\Support\RemoteProcessCommand;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -260,6 +261,23 @@ describe('patches page', function () {
         Livewire::test(Patches::class, ['server_uuid' => $this->server->uuid])
             ->call('updatePackage', 'curl; reboot')
             ->assertDispatched('error', message: 'This package has no update in the last check.');
+    });
+
+    it('allows new dependencies without removals when a non-root user updates all apt packages', function () {
+        fakeRemoteProcesses([]);
+        $this->actingAs($this->admin);
+        session(['currentTeam' => $this->team]);
+        $this->server->forceFill(['user' => 'ubuntu'])->saveQuietly();
+        $this->server->settings->forceFill(['patch_check_result' => patchesTestResult(), 'patch_checked_at' => now()])->saveQuietly();
+
+        Livewire::test(Patches::class, ['server_uuid' => $this->server->uuid])
+            ->call('updateAllPackages')
+            ->assertDispatched('activityMonitor');
+
+        expect(RemoteProcessCommand::read(Activity::latest('id')->firstOrFail()))->toBe(implode("\n", [
+            'sudo env DEBIAN_FRONTEND=noninteractive apt-get update -qq',
+            'sudo env DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold --with-new-pkgs upgrade',
+        ]));
     });
 
     it('keeps the selected packages when the update does not start, and clears them when it starts', function () {

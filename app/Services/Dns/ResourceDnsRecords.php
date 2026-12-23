@@ -165,13 +165,16 @@ class ResourceDnsRecords
      * one zone of the team manages the hostname and its token has automatic DNS on.
      *
      * @param  array<int, string>  $previousHostnames
+     * @param  bool|null  $teamWideAccess  whether the change has write access on the whole team; null asks the
+     *                                     policy for the logged-in user
      * @return array<int, string> the hostnames that were queued
      */
-    public function queueAutomaticRecords(Application|Service $resource, array $previousHostnames): array
+    public function queueAutomaticRecords(Application|Service $resource, array $previousHostnames, ?bool $teamWideAccess = null): array
     {
+        $teamWideAccess ??= $this->canUseTeamDns($resource);
         $addedUsers = array_filter(
             array_diff_key($this->hostnameUsers($resource), array_flip($previousHostnames)),
-            fn (string $hostname): bool => $this->mayClaimHostname($resource, $hostname),
+            fn (string $hostname): bool => $this->mayClaimHostname($resource, $hostname, $teamWideAccess),
             ARRAY_FILTER_USE_KEY,
         );
         if ($addedUsers === []) {
@@ -188,7 +191,7 @@ class ResourceDnsRecords
             return [];
         }
 
-        $onlyUnusedHostname = ! $this->canUseTeamDns($resource);
+        $onlyUnusedHostname = ! $teamWideAccess;
         foreach ($automaticZones as $hostname => $zone) {
             $user = $addedUsers[$hostname][0];
             ConfigureDnsRecordJob::dispatch($teamId, $zone->id, $user->getMorphClass(), $user->getKey(), $hostname, $content, $onlyUnusedHostname)->afterCommit();
@@ -198,16 +201,52 @@ class ResourceDnsRecords
     }
 
     /**
+     * Hostnames of each model that holds domains of the resource, keyed by model. Take it before a domain change
+     * and pass it to queueDomainChanges() after the change.
+     *
+     * @return array<string, array<int, string>>
+     */
+    public function hostnamesByModel(Application|Service $resource): array
+    {
+        $hostnames = [];
+        foreach ($this->domainModels($resource) as $model) {
+            $hostnames[$this->modelKey($model)] = $this->cleanup->hostnamesOf($model);
+        }
+
+        return $hostnames;
+    }
+
+    /**
+     * After a domain change without a user in the loop (for example a coolify.json apply): queues the release of
+     * the hostnames that a model no longer uses, and automatic records for the added hostnames.
+     * A model that the change deleted releases its records itself (ReleasesManagedDnsRecords).
+     *
+     * @param  array<string, array<int, string>>  $previousHostnames  from hostnamesByModel(), empty for a new resource
+     */
+    public function queueDomainChanges(Application|Service $resource, array $previousHostnames, ?bool $teamWideAccess = null): void
+    {
+        $teamId = $this->teamId($resource);
+        foreach ($this->domainModels($resource) as $model) {
+            $previous = $previousHostnames[$this->modelKey($model)] ?? [];
+            if ($previous !== []) {
+                $this->cleanup->queueReleaseOfRemovedHostnames($model, $previous, $teamId);
+            }
+        }
+
+        $this->queueAutomaticRecords($resource, array_merge([], ...array_values($previousHostnames)), $teamWideAccess);
+    }
+
+    /**
      * Whether the actor may point the hostname at the resource with the team's integration token: with write access on
      * the whole team, or when no other resource (in any team) uses the hostname.
      */
-    public function mayClaimHostname(Application|Service $resource, string $hostname): bool
+    public function mayClaimHostname(Application|Service $resource, string $hostname, ?bool $teamWideAccess = null): bool
     {
-        if ($this->canUseTeamDns($resource)) {
+        if ($teamWideAccess ?? $this->canUseTeamDns($resource)) {
             return true;
         }
 
-        $ownKeys = array_map(fn (Model $model): string => $model->getMorphClass().'|'.$model->getKey(), $this->domainModels($resource));
+        $ownKeys = array_map($this->modelKey(...), $this->domainModels($resource));
 
         return $this->cleanup->resourcesUsingHostname($hostname, $ownKeys)->isEmpty();
     }
@@ -284,6 +323,11 @@ class ResourceDnsRecords
     private function domainModels(Application|Service $resource): array
     {
         return $resource instanceof Service ? $resource->applications()->get()->all() : [$resource];
+    }
+
+    private function modelKey(Model $model): string
+    {
+        return $model->getMorphClass().'|'.$model->getKey();
     }
 
     private function teamId(Application|Service $resource): int

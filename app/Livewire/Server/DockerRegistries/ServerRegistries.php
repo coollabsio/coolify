@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Server\DockerRegistries;
 
+use App\Actions\Server\ManageDockerRegistryLogin;
 use App\Models\Server;
 use App\Services\DockerRegistryLogins;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -10,7 +11,6 @@ use Livewire\Attributes\Lazy;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
-use Throwable;
 
 #[Lazy]
 class ServerRegistries extends Component
@@ -38,21 +38,8 @@ class ServerRegistries extends Component
     public function loadRegistries(): void
     {
         $this->authorize('update', $this->server);
-        $this->error = null;
         $this->loginChecks = [];
-
-        $loggedIn = [];
-        if (! $this->server->isFunctional()) {
-            $this->error = 'The server is not reachable. Validate the server to read its registry logins.';
-        } else {
-            try {
-                $loggedIn = DockerRegistryLogins::forServer($this->server);
-            } catch (Throwable) {
-                $this->error = 'Could not read the Docker configuration on this server.';
-            }
-        }
-
-        $this->registries = DockerRegistryLogins::rows($this->server, $loggedIn);
+        ['registries' => $this->registries, 'error' => $this->error] = ManageDockerRegistryLogin::load($this->server);
     }
 
     #[On('registryLoginsChanged')]
@@ -66,41 +53,32 @@ class ServerRegistries extends Component
     public function testLogin(string $registry): void
     {
         $this->authorize('update', $this->server);
-        $registry = DockerRegistryLogins::normalizeRegistry($registry);
-        $isLoggedIn = collect($this->registries)->contains(fn (array $row) => $row['registry'] === $registry && $row['logged_in']);
-        if (! $isLoggedIn || ! preg_match(DockerRegistryLogins::REGISTRY_PATTERN, $registry)) {
+        $loggedIn = collect($this->registries)->where('logged_in', true)->pluck('registry')->all();
+        $check = ManageDockerRegistryLogin::test($this->server, $registry, $loggedIn);
+        if ($check === null) {
             return;
         }
 
-        try {
-            DockerRegistryLogins::checkLogin($this->server, $registry);
-            $this->loginChecks[$registry] = ['ok' => true, 'message' => 'The login works.'];
+        $registry = DockerRegistryLogins::normalizeRegistry($registry);
+        $this->loginChecks[$registry] = $check;
+        if ($check['ok']) {
             $this->dispatch('success', "The login for {$registry} works.");
-        } catch (Throwable $exception) {
-            $this->loginChecks[$registry] = ['ok' => false, 'message' => $exception->getMessage()];
-            $this->dispatch('error', "The login for {$registry} does not work.", e($exception->getMessage()));
+        } else {
+            $this->dispatch('error', "The login for {$registry} does not work.", e($check['message']));
         }
     }
 
     public function logout(string $registry): void
     {
         $this->authorize('update', $this->server);
+        $error = ManageDockerRegistryLogin::logout($this->server, $registry);
+        if ($error !== null) {
+            $this->dispatch('error', 'Logout failed.', $error);
+
+            return;
+        }
+
         $registry = DockerRegistryLogins::normalizeRegistry($registry);
-        if (! preg_match(DockerRegistryLogins::REGISTRY_PATTERN, $registry)) {
-            $this->dispatch('error', 'Logout failed.', 'The registry name is not valid.');
-
-            return;
-        }
-
-        try {
-            DockerRegistryLogins::logout($this->server, $registry);
-        } catch (Throwable $exception) {
-            $this->dispatch('error', 'Logout failed.', e($exception->getMessage()));
-
-            return;
-        }
-
-        DockerRegistryLogins::audit($this->server, 'logout', $registry);
         $this->dispatch('success', "Deleted the login for {$registry}.");
         $this->loadRegistries();
     }

@@ -2,7 +2,7 @@
 
 namespace App\Livewire\Team;
 
-use App\Models\Team;
+use App\Actions\Team\CreateTeam;
 use App\Support\ValidationPatterns;
 use Livewire\Component;
 
@@ -29,14 +29,10 @@ class Create extends Component
     {
         try {
             $this->validate();
-            $team = Team::create([
+            CreateTeam::run(auth()->user(), [
                 'name' => $this->name,
                 'description' => $this->description,
-                'personal_team' => false,
-                'is_mcp_server_enabled' => true,
             ]);
-            auth()->user()->teams()->attach($team, ['role' => 'owner']);
-            refreshSession($team);
 
             return redirectRoute($this, 'team.index');
         } catch (\Throwable $e) {

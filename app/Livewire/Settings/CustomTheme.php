@@ -2,9 +2,9 @@
 
 namespace App\Livewire\Settings;
 
+use App\Actions\Settings\UpdateInstanceCustomTheme;
 use App\Rules\ValidCustomTheme;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Facades\Validator;
 use Livewire\Component;
 
 /**
@@ -31,17 +31,9 @@ class CustomTheme extends Component
     {
         $settings = instanceSettings();
         $this->authorize('update', $settings);
-        Validator::make(['custom_theme' => $code], ['custom_theme' => ['nullable', new ValidCustomTheme]])->validate();
 
-        $this->customTheme = ValidCustomTheme::normalize($code);
-        $settings->update(['custom_theme' => $this->customTheme]);
-        auditLog('ui.instance.settings.updated', [
-            'team_id' => null,
-            'resource' => 'instance',
-            'section' => 'appearance',
-            'changed_fields' => ['custom_theme'],
-        ]);
-        $this->dispatch('success', $this->customTheme ? 'Default theme saved.' : 'Default theme removed.');
+        $this->customTheme = UpdateInstanceCustomTheme::run($settings, $code);
+        $this->dispatch('success', UpdateInstanceCustomTheme::successMessage($this->customTheme));
 
         return $this->customTheme;
     }

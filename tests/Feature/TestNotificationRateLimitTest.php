@@ -1,6 +1,8 @@
 <?php
 
 use App\Livewire\Notifications\Discord;
+use App\Livewire\Notifications\Gotify;
+use App\Livewire\Notifications\Ntfy;
 use App\Livewire\Notifications\Pushover;
 use App\Livewire\Notifications\Slack;
 use App\Livewire\Notifications\Telegram;
@@ -42,6 +44,8 @@ test('repeated test notifications of a channel send one notification in the rate
     'slack' => Slack::class,
     'discord' => Discord::class,
     'pushover' => Pushover::class,
+    'ntfy' => Ntfy::class,
+    'gotify' => Gotify::class,
 ]);
 
 test('repeated Telegram test notifications call Telegram once in the rate limit window', function () {

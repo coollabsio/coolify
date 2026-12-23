@@ -2,15 +2,14 @@
 
 namespace App\Livewire\Source\Gitlab;
 
+use App\Actions\Source\DeleteGitSource;
+use App\Actions\Source\SaveGitlabApp;
+use App\Actions\Source\TestGitOAuthSourceConnection;
 use App\Models\GitlabApp;
 use App\Models\PrivateKey;
-use App\Rules\SafeExternalUrl;
+use App\Support\GitSourceSetupState;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 use Livewire\Component;
 
 class Change extends Component
@@ -70,17 +69,7 @@ class Change extends Component
     protected function rules(): array
     {
         return [
-            'name' => 'required|string',
-            'apiUrl' => ['required', 'string', 'url', SafeExternalUrl::forGitSource()],
-            'htmlUrl' => ['required', 'string', 'url', SafeExternalUrl::forGitSource()],
-            'customUser' => 'required|string',
-            'customPort' => 'required|int',
-            'clientId' => 'nullable|string',
-            'clientSecretInput' => 'nullable|string',
-            'webhookToken' => 'nullable|string',
-            'groupName' => 'nullable|string',
-            'isSystemWide' => 'required|bool',
-            'privateKeyId' => ['nullable', 'integer', Rule::exists('private_keys', 'id')->where('team_id', $this->gitlab_app->team_id)],
+            ...SaveGitlabApp::rules($this->gitlab_app),
             'webhook_endpoint' => ['required', 'string', 'url'],
             'custom_webhook_endpoint' => ['nullable', 'string', 'url'],
             'use_custom_webhook_endpoint' => ['required', 'bool'],
@@ -210,44 +199,16 @@ class Change extends Component
         return rtrim($this->webhook_endpoint ?: (config('app.url') ?? ''), '/');
     }
 
-    public static function oauthStateCacheKey(string $state): string
-    {
-        return 'gitlab-app-oauth-state:'.hash('sha256', $state);
-    }
-
     private function createOAuthState(): string
     {
-        $state = Str::random(64);
-
-        Cache::put(self::oauthStateCacheKey($state), [
-            'gitlab_app_id' => $this->gitlab_app->id,
-            'team_id' => currentTeam()->id,
-            'user_id' => auth()->id(),
-        ], now()->addMinutes(60));
-
-        return $state;
+        return GitSourceSetupState::oauth($this->gitlab_app);
     }
 
     private function syncData(bool $toModel = false): void
     {
         if ($toModel) {
-            $this->gitlab_app->name = $this->name;
-            $this->gitlab_app->api_url = $this->apiUrl;
-            $this->gitlab_app->html_url = rtrim($this->htmlUrl, '/');
-            $this->gitlab_app->custom_user = $this->customUser;
-            $this->gitlab_app->custom_port = $this->customPort;
-            $this->gitlab_app->client_id = $this->clientId;
-            if (! empty($this->clientSecretInput)) {
-                $this->gitlab_app->client_secret = $this->clientSecretInput;
-            }
-            if (! empty($this->webhookToken)) {
-                $this->gitlab_app->webhook_token = $this->webhookToken;
-            }
-            $this->gitlab_app->group_name = $this->groupName;
-            $this->gitlab_app->is_system_wide = $this->isSystemWide;
-            $this->gitlab_app->private_key_id = $this->privateKeyId;
             $this->refreshRedirectUri();
-            $this->gitlab_app->redirect_uri = $this->redirectUri;
+            SaveGitlabApp::run($this->gitlab_app, $this->only(SaveGitlabApp::FIELDS), $this->redirectUri);
         } else {
             $this->name = $this->gitlab_app->name;
             $this->apiUrl = $this->gitlab_app->api_url;
@@ -281,7 +242,6 @@ class Change extends Component
             $this->validate();
 
             $this->syncData(true);
-            $this->gitlab_app->save();
             $this->dispatch('success', 'GitLab App updated.');
             $this->dispatch('name-changed', uuid: $this->gitlab_app->uuid, name: $this->gitlab_app->name);
         } catch (\Throwable $e) {
@@ -308,28 +268,10 @@ class Change extends Component
     public function testConnection()
     {
         try {
-            $this->authorize('view', $this->gitlab_app);
+            $this->authorize('update', $this->gitlab_app);
 
-            if (! $this->gitlab_app->isConnected()) {
-                $this->dispatch('error', 'GitLab App is not connected. Please complete the OAuth flow first.');
-
-                return;
-            }
-
-            refreshGitlabToken($this->gitlab_app);
-
-            $apiUrl = $this->gitlab_app->apiUrlBase();
-            $response = Http::GitLab($apiUrl, $this->gitlab_app->access_token)
-                ->timeout(10)
-                ->get('/user');
-
-            if ($response->successful()) {
-                $username = data_get($response->json(), 'username', 'unknown');
-                $this->dispatch('success', "Connection successful! Authenticated as: {$username}");
-            } else {
-                $error = data_get($response->json(), 'message', 'Unknown error');
-                $this->dispatch('error', "Connection failed: {$error}");
-            }
+            [$type, $message] = TestGitOAuthSourceConnection::run($this->gitlab_app);
+            $this->dispatch($type, $message);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
@@ -340,12 +282,11 @@ class Change extends Component
         try {
             $this->authorize('delete', $this->gitlab_app);
 
-            if ($this->gitlab_app->applications->isNotEmpty()) {
-                $this->dispatch('error', 'This source is being used by an application. Please delete all applications first.');
+            if ($error = DeleteGitSource::run($this->gitlab_app)) {
+                $this->dispatch('error', $error);
 
                 return;
             }
-            $this->gitlab_app->delete();
             // Clear so post-delete Livewire re-render / modal $refresh does not re-run
             // @can and canGate checks against a deleted model (null team_id TypeError).
             $this->gitlab_app = null;

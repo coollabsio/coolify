@@ -135,6 +135,7 @@ class ServiceAdapter implements ResourceAdapter
             Field::derived('exposes', 'Coolify reads it from the Compose file.'),
             Field::derived('required_fqdn', 'Coolify reads it from the Compose file.'),
             Field::derived('is_migrated', 'Coolify sets it when it migrates old services.'),
+            Field::derived('is_domain_removed', 'Coolify sets it when the domains of the service are cleared.'),
             Field::state('is_removed_from_compose', 'Coolify sets it when the Compose file no longer has the service.'),
             Field::state('status', 'Runtime status of the container.'),
             Field::state('last_online_at', 'Runtime status of the container.'),
@@ -144,6 +145,7 @@ class ServiceAdapter implements ResourceAdapter
             Field::state('last_restart_type', 'Runtime restart counter.'),
             Field::state('domain_dns_statuses', 'Result of the last DNS check.'),
         ]), 'service_databases' => $this->subMap('service_databases', self::DATABASE_FIELDS, [
+            Field::derived('application_id', 'Coolify sets it only for a database of a Docker Compose application, not of a service.'),
             Field::derived('name', 'The name of the service in the Compose file.'),
             Field::derived('image', 'Coolify reads it from the Compose file.'),
             Field::derived('ports', 'Coolify reads it from the Compose file.'),

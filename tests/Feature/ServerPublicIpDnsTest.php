@@ -10,6 +10,7 @@ use App\Services\Dns\DnsRecord;
 use App\Services\Dns\DnsResolver;
 use App\Services\Dns\ServerDnsAddresses;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -98,6 +99,31 @@ it('keeps the IPv6 of the server when only a public IPv4 is set', function () {
     $this->server->settings->update(['public_ipv4' => '95.217.1.10']);
 
     expect(ServerDnsAddresses::forServer($this->server->fresh())->addresses())->toBe(['95.217.1.10', '2a01:4f8::20']);
+});
+
+it('does not offer the Cloudflare edge IP of a server that Coolify reaches through a Cloudflare Tunnel', function () {
+    // The SSH hostname of a tunnel is a proxied CNAME, so it resolves to a Cloudflare edge IP (Cloudflare error 1000).
+    $this->server->update(['ip' => 'ssh.example.com']);
+    $this->server->settings->update(['is_cloudflare_tunnel' => true]);
+    Cache::put('server-ip-resolve:ssh.example.com', '104.16.1.1');
+
+    $addresses = ServerDnsAddresses::forServer($this->server->fresh());
+
+    expect($addresses->address)->toBeNull()
+        ->and($addresses->publicAddresses())->toBe([])
+        ->and($addresses->recordContent())->toBeNull()
+        ->and(serverDnsTargetIp($this->server->fresh()))->toBeNull();
+});
+
+it('offers the public IPs of a server that Coolify reaches through a Cloudflare Tunnel', function () {
+    $this->server->update(['ip' => 'ssh.example.com']);
+    $this->server->settings->update(['is_cloudflare_tunnel' => true, 'public_ipv4' => '95.217.1.10']);
+    Cache::put('server-ip-resolve:ssh.example.com', '104.16.1.1');
+
+    $addresses = ServerDnsAddresses::forServer($this->server->fresh());
+
+    expect($addresses->publicAddresses())->toBe(['95.217.1.10'])
+        ->and($addresses->recordContent())->toBe('95.217.1.10');
 });
 
 it('saves the public IPs from the server page', function () {

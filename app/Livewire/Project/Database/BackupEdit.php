@@ -3,18 +3,18 @@
 namespace App\Livewire\Project\Database;
 
 use App\Actions\Database\DeleteScheduledDatabaseBackup;
-use App\Enums\AccessLevel;
+use App\Actions\Database\SaveDatabaseBackupSchedule;
 use App\Livewire\Concerns\ManagesDatabaseBackup;
 use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ServiceDatabase;
-use App\Services\Access\AccessResolver;
 use Exception;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
@@ -154,51 +154,63 @@ class BackupEdit extends Component
     }
 
     /**
+     * Saves the form with SaveDatabaseBackupSchedule and shows its corrections and the S3 field error in the form.
+     *
      * @return array<int, string> Names of the backup fields the save changed.
      */
     private function saveFormToModel(): array
     {
-        $this->backup->enabled = $this->backupEnabled;
-        $this->backup->frequency = $this->frequency;
-        $this->backup->database_backup_retention_amount_locally = $this->databaseBackupRetentionAmountLocally;
-        $this->backup->database_backup_retention_days_locally = $this->databaseBackupRetentionDaysLocally;
-        $this->backup->database_backup_retention_max_storage_locally = $this->databaseBackupRetentionMaxStorageLocally;
-        $this->backup->database_backup_retention_amount_s3 = $this->databaseBackupRetentionAmountS3;
-        $this->backup->database_backup_retention_days_s3 = $this->databaseBackupRetentionDaysS3;
-        $this->backup->database_backup_retention_max_storage_s3 = $this->databaseBackupRetentionMaxStorageS3;
-        $this->backup->save_s3 = $this->saveS3;
-        $this->backup->disable_local_backup = $this->disableLocalBackup;
+        $action = SaveDatabaseBackupSchedule::make();
+        try {
+            $changedFields = $action->handle($this->backup, [
+                'enabled' => $this->backupEnabled,
+                'frequency' => $this->frequency,
+                'database_backup_retention_amount_locally' => $this->databaseBackupRetentionAmountLocally,
+                'database_backup_retention_days_locally' => $this->databaseBackupRetentionDaysLocally,
+                'database_backup_retention_max_storage_locally' => $this->databaseBackupRetentionMaxStorageLocally,
+                'database_backup_retention_amount_s3' => $this->databaseBackupRetentionAmountS3,
+                'database_backup_retention_days_s3' => $this->databaseBackupRetentionDaysS3,
+                'database_backup_retention_max_storage_s3' => $this->databaseBackupRetentionMaxStorageS3,
+                'save_s3' => $this->saveS3,
+                'disable_local_backup' => $this->disableLocalBackup,
+                's3_storage_ids' => $this->s3StorageIds,
+                'databases_to_backup' => $this->databasesToBackup,
+                'dump_all' => $this->dumpAll,
+                'timeout' => $this->timeout,
+                'missing_backup_notification_days' => $this->missingBackupNotificationDays,
+            ], Auth::user());
+        } catch (\Throwable $e) {
+            $this->applySavedForm($action);
+            if ($e instanceof ValidationException && isset($e->errors()['s3_storage_ids'])) {
+                // The S3 check names the field; a failed validate() is only shown as the error toast of the caller.
+                $this->addError('s3StorageIds', $e->errors()['s3_storage_ids'][0]);
+            }
+            if ($e instanceof AuthorizationException) {
+                $this->saveS3 = (bool) $this->backup->save_s3;
+                $this->s3StorageIds = $this->backup->selectedS3Storages()->pluck('id')->all();
+            }
 
-        // Validate databases_to_backup to prevent command injection
-        // Handles all formats including MongoDB's "db:col1,col2|db2:col3"
-        if (filled($this->databasesToBackup)) {
-            validateDatabasesBackupInput($this->databasesToBackup);
+            throw $e;
         }
-
-        $this->backup->databases_to_backup = $this->databasesToBackup;
-        $this->backup->dump_all = $this->dumpAll;
-        $this->backup->timeout = $this->timeout;
-        $this->backup->missing_backup_notification_days = $this->missingBackupNotificationDays;
-        $storageIds = $this->customValidate();
-        // The team of the schedule, because the instance database has no environment to read it from.
-        if ($this->backup->newS3StorageIds($storageIds, $this->saveS3)->isNotEmpty()
-            && ! app(AccessResolver::class)->allowsTeamWide(Auth::user(), AccessLevel::Write, (int) $this->backup->team_id)) {
-            $this->backup->refresh();
-            $this->saveS3 = (bool) $this->backup->save_s3;
-            $this->s3StorageIds = $this->backup->selectedS3Storages()->pluck('id')->all();
-
-            throw new AuthorizationException('You need write access on the whole team to add an S3 storage to this backup.');
-        }
-        $changedFields = auditChangedFields($this->backup);
-        $this->backup->save();
-
-        $previousStorageIds = $this->backup->s3Storages()->pluck('s3_storages.id')->sort()->values()->all();
-        $this->backup->syncS3Storages($storageIds->all());
-        if ($previousStorageIds !== $storageIds->sort()->values()->all()) {
-            $changedFields[] = 's3_storages';
-        }
+        $this->applySavedForm($action);
 
         return $changedFields;
+    }
+
+    /**
+     * The form after a save: the S3 destinations, S3, and local copy as the action corrected them, and
+     * the error bag that a passed validate() clears.
+     */
+    private function applySavedForm(SaveDatabaseBackupSchedule $action): void
+    {
+        if ($action->normalized !== null) {
+            $this->s3StorageIds = $action->normalized['s3_storage_ids'];
+            $this->saveS3 = $action->normalized['save_s3'];
+            $this->disableLocalBackup = $action->normalized['disable_local_backup'];
+        }
+        if ($action->validated) {
+            $this->resetErrorBag();
+        }
     }
 
     public function delete($password, $selectedActions = [])
@@ -213,7 +225,7 @@ class BackupEdit extends Component
         try {
             $server = null;
             if ($database instanceof ServiceDatabase) {
-                $server = $database->service->destination->server;
+                $server = $database->server();
             } elseif ($database->destination && $database->destination->server) {
                 $server = $database->destination->server;
             }
@@ -233,7 +245,9 @@ class BackupEdit extends Component
                 'backup_uuid' => $backupUuid,
             ]);
 
-            if ($database instanceof ServiceDatabase) {
+            if ($database instanceof ServiceDatabase && $database->isOfApplication()) {
+                return redirectRoute($this, 'project.application.backup.index', $this->applicationBackupsRouteParameters($database->application));
+            } elseif ($database instanceof ServiceDatabase) {
                 return redirectRoute($this, 'project.service.database.backups', [
                     'project_uuid' => $database->service->project()->uuid,
                     'environment_uuid' => $database->service->environment->uuid,
@@ -291,38 +305,6 @@ class BackupEdit extends Component
         $this->saveS3 = ! $this->saveS3;
         $this->disableLocalBackup = $this->saveS3 && $this->disableLocalBackup;
         $this->instantSave();
-    }
-
-    /**
-     * @return Collection<int, int> The usable S3 storage IDs to keep as destinations.
-     */
-    private function customValidate(): Collection
-    {
-        // Only usable S3 storages of the database's team can be destinations; others are dropped.
-        $storageIds = $this->selectedAvailableS3StorageIds();
-        $this->s3StorageIds = $storageIds->all();
-
-        if ($this->availableS3StorageIds()->isEmpty()) {
-            $this->backup->save_s3 = $this->saveS3 = false;
-        } elseif ($this->backup->save_s3 && $storageIds->isEmpty()) {
-            $message = 'Select at least one usable S3 storage.';
-            $this->addError('s3StorageIds', $message);
-
-            throw new Exception($message);
-        }
-
-        // Validate that disable_local_backup can only be true when S3 backup is enabled
-        if ($this->backup->disable_local_backup && ! $this->backup->save_s3) {
-            $this->backup->disable_local_backup = $this->disableLocalBackup = false;
-        }
-
-        $isValid = validate_cron_expression($this->backup->frequency);
-        if (! $isValid) {
-            throw new Exception('Invalid Cron / Human expression');
-        }
-        $this->validate();
-
-        return $storageIds;
     }
 
     /**

@@ -2,7 +2,8 @@
 
 namespace App\Livewire\Project\Shared;
 
-use App\Actions\Node\RunNodeWorkloadCommand;
+use App\Actions\Terminal\IssueTerminalSession;
+use App\Actions\Terminal\ListTerminalContainers;
 use App\Models\Application;
 use App\Models\Node;
 use App\Models\NodeStack;
@@ -130,7 +131,10 @@ class ExecuteContainerCommand extends Component
     private function authorizeTerminalOfResource(): void
     {
         $this->authorize('view', $this->resource);
-        $teamId = $this->resource instanceof Server ? $this->resource->team_id : $this->resource->team()?->id;
+        // team() of a cluster stack is a relation, so read the column.
+        $teamId = $this->resource instanceof Server || $this->resource instanceof Node || $this->resource instanceof NodeStack || $this->resource instanceof NodeWorkload
+            ? $this->resource->team_id
+            : $this->resource->team()?->id;
         abort_unless(! is_null($teamId) && auth()->user()->isAdminOfTeam((int) $teamId), 403, 'Access to terminal functionality is restricted to team administrators');
     }
 
@@ -142,83 +146,7 @@ class ExecuteContainerCommand extends Component
             return;
         }
 
-        // Like a v4 service, a stack offers the running containers of all its services.
-        $workloads = match ($this->type) {
-            'cluster' => [$this->resource],
-            'stack' => $this->resource->workloads()->get(),
-            default => [],
-        };
-        foreach ($workloads as $workload) {
-            foreach (RunNodeWorkloadCommand::runningContainers($workload) as $target) {
-                if ($target['node']->is_reachable && $target['node']->is_usable) {
-                    $this->containers->push([
-                        'server' => $target['node'],
-                        'container' => ['Names' => $target['container']],
-                        'workload_uuid' => $workload->uuid,
-                        'service' => $workload->stack_service,
-                    ]);
-                }
-            }
-        }
-
-        foreach ($this->servers as $server) {
-            if (data_get($this->parameters, 'application_uuid')) {
-                if ($server->isSwarm()) {
-                    $containers = collect([
-                        [
-                            'Names' => $this->resource->uuid.'_'.$this->resource->uuid,
-                        ],
-                    ]);
-                } else {
-                    $containers = getCurrentApplicationContainerStatus($server, $this->resource, includePullrequests: true);
-                }
-                foreach ($containers as $container) {
-                    // if container state is running
-                    if (data_get($container, 'State') === 'running' && $server->isTerminalEnabled()) {
-                        $payload = [
-                            'server' => $server,
-                            'container' => $container,
-                        ];
-                        $this->containers = $this->containers->push($payload);
-                    }
-                }
-            } elseif (data_get($this->parameters, 'database_uuid')) {
-                if ($this->resource->isRunning() && $server->isTerminalEnabled()) {
-                    $this->containers = $this->containers->push([
-                        'server' => $server,
-                        'container' => [
-                            'Names' => $this->resource->uuid,
-                        ],
-                    ]);
-                }
-            } elseif (data_get($this->parameters, 'service_uuid')) {
-                $this->resource->applications()->get()->each(function ($application) {
-                    if ($application->isRunning() && $this->resource->server->isTerminalEnabled()) {
-                        $this->containers->push([
-                            'server' => $this->resource->server,
-                            'container' => [
-                                'Names' => data_get($application, 'name').'-'.data_get($this->resource, 'uuid'),
-                            ],
-                        ]);
-                    }
-                });
-                $this->resource->databases()->get()->each(function ($database) {
-                    if ($database->isRunning() && $this->resource->server->isTerminalEnabled()) {
-                        $this->containers->push([
-                            'server' => $this->resource->server,
-                            'container' => [
-                                'Names' => data_get($database, 'name').'-'.data_get($this->resource, 'uuid'),
-                            ],
-                        ]);
-                    }
-                });
-            }
-        }
-
-        // Sort containers alphabetically by name
-        $this->containers = $this->containers->sortBy(function ($container) {
-            return data_get($container, 'container.Names');
-        });
+        $this->containers = ListTerminalContainers::run($this->resource, $this->servers);
         $this->containerOptions = $this->containers->map(fn (array $container) => [
             'value' => $this->containerTarget($container),
             'label' => (data_get($container, 'service') ?? data_get($container, 'container.Names')).' · '.data_get($container, 'server.name'),
@@ -237,7 +165,7 @@ class ExecuteContainerCommand extends Component
 
     private function containerTarget(array $container): string
     {
-        return data_get($container, 'server.uuid').':'.data_get($container, 'container.Names');
+        return ListTerminalContainers::target($container);
     }
 
     public function updatedSelectedContainer()
@@ -272,7 +200,7 @@ class ExecuteContainerCommand extends Component
             // Dispatch a frontend event to ensure terminal gets focus after connection
             $this->dispatch('terminal-should-focus');
         } catch (\Throwable $e) {
-            $this->failTerminalSession(Terminal::sessionFailureMessage($e));
+            $this->failTerminalSession(IssueTerminalSession::sessionFailureMessage($e));
         } finally {
             $this->isConnecting = false;
         }
@@ -339,7 +267,7 @@ class ExecuteContainerCommand extends Component
             // Dispatch a frontend event to ensure terminal gets focus after connection
             $this->dispatch('terminal-should-focus');
         } catch (\Throwable $e) {
-            $this->failTerminalSession(Terminal::sessionFailureMessage($e));
+            $this->failTerminalSession(IssueTerminalSession::sessionFailureMessage($e));
         } finally {
             $this->isConnecting = false;
         }

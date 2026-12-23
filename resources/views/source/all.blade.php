@@ -1,9 +1,10 @@
-<x-layout>
+<div class="application-settings-form w-full">
     <x-slot:title>
         Sources | Coolify
     </x-slot>
 
-    <div class="application-settings-form w-full">
+    <x-session-toasts />
+
         <header class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div class="min-w-0">
                 <h1 class="truncate text-[24px]! leading-7! font-semibold! tracking-tight!">Sources</h1>
@@ -23,7 +24,8 @@
                     </button>
 
                     <div x-cloak x-show="dropdownOpen" x-transition.origin.top.right role="menu"
-                        class="listbox-panel left-auto! right-0! z-[90]! w-52! min-w-52!">
+                        x-anchor.bottom-end.fixed.offset.4="$el.parentElement"
+                        class="listbox-panel z-[90]! w-52! min-w-52!">
                         <x-modal-input title="New GitHub App" :closeOutside="false">
                             <x-slot:content>
                                 <button type="button" @click="dropdownOpen = false"
@@ -195,5 +197,4 @@
             @include('livewire.shared.list-search-empty', ['label' => 'sources'])
             </div>
         @endif
-    </div>
-</x-layout>
+</div>

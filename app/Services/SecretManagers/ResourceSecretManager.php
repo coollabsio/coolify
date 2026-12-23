@@ -39,6 +39,23 @@ class ResourceSecretManager
             ->values();
     }
 
+    /**
+     * The named sources other than `default`, sorted by name. coolify.json and the API manage them; the UI lists them.
+     *
+     * @return \Illuminate\Support\Collection<int, SecretManagerLink>
+     */
+    public function otherSources(Model $resource): \Illuminate\Support\Collection
+    {
+        return $resource->secretManagerLinks()
+            ->where('name', '!=', RemoteSecretReferences::DEFAULT_SOURCE)
+            ->with('integrationToken')
+            ->orderBy('name')
+            ->get()
+            ->filter(fn (SecretManagerLink $link) => $link->integrationToken !== null)
+            ->values()
+            ->toBase();
+    }
+
     public function findToken(Model $resource, string $uuid): ?IntegrationToken
     {
         $token = $this->teamTokens($resource)->where('uuid', $uuid)->first();

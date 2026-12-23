@@ -110,7 +110,8 @@ class AdditionalServers implements ChildRecords
         $mainServerId = $owner->destination?->server_id;
         foreach ($before->diff($kept)->reject(fn ($id) => $id == $mainServerId) as $serverId) {
             $server = Server::query()->find($serverId);
-            if ($server !== null) {
+            // A server that does not respond cannot stop the containers, and the removal still applies.
+            if ($server !== null && $server->isFunctional()) {
                 DB::afterCommit(fn () => StopApplicationOneServer::dispatch($owner, $server));
             }
         }

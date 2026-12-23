@@ -30,7 +30,7 @@ calls:
       echo '<file /data/coolify/databases/goldenmariadb00000000001/proxy/nginx.conf>' | base64 -d | tee /data/coolify/databases/goldenmariadb00000000001/proxy/nginx.conf > /dev/null
       echo '<file /data/coolify/databases/goldenmariadb00000000001/proxy/docker-compose.yaml>' | base64 -d | tee /data/coolify/databases/goldenmariadb00000000001/proxy/docker-compose.yaml > /dev/null
       docker compose --project-directory /data/coolify/databases/goldenmariadb00000000001/proxy -f /data/coolify/databases/goldenmariadb00000000001/proxy/docker-compose.yaml pull
-      bash -c 'output=$(docker rm -f '\''goldenmariadb00000000001-proxy'\'' 2>&1); exit_code=$?; if [ "$exit_code" -ne 0 ] && printf '\''%s'\'' "$output" | grep -Eq '\''No such container:'\''; then exit 0; fi; if [ "$exit_code" -ne 0 ]; then printf '\''%s\n'\'' "$output" >&2; else printf '\''%s\n'\'' "$output"; fi; exit $exit_code'
+      bash -c '{ errors=$({ docker rm -f '\''goldenmariadb00000000001-proxy'\''; } 2>&1 1>&3 3>&-); exit_code=$?; } 3>&1; if [ "$exit_code" -ne 0 ] && [ -n "$errors" ] && ! printf '\''%s\n'\'' "$errors" | grep -Ev '\''No such container:'\'' | grep -q .; then exit 0; fi; if [ -z "$errors" ]; then exit $exit_code; fi; if [ "$exit_code" -ne 0 ]; then printf '\''%s\n'\'' "$errors" >&2; else printf '\''%s\n'\'' "$errors"; fi; exit $exit_code'
       docker compose --project-directory /data/coolify/databases/goldenmariadb00000000001/proxy -f /data/coolify/databases/goldenmariadb00000000001/proxy/docker-compose.yaml up -d
 files:
   'golden-server:/data/coolify/databases/goldenmariadb00000000001/README.md': |

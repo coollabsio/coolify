@@ -3,6 +3,8 @@
         {{ $name ?: 'Gitea / Forgejo App' }} | Sources | Coolify
     </x-slot>
 
+    <x-session-toasts />
+
     @if ($isConnected)
         <header class="mb-5 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div class="min-w-0">
@@ -17,7 +19,7 @@
                 </p>
             </div>
             <div class="flex shrink-0 flex-wrap items-center gap-2 sm:ml-auto">
-                @can('view', $gitea_app)
+                @can('update', $gitea_app)
                     {{-- The test uses the saved settings, and its request would hide the unsaved bar without a save. --}}
                     <fieldset class="contents" wire:dirty.attr="disabled" title="Tests the saved settings">
                         <x-forms.button type="button" wire:click.prevent="testConnection">
