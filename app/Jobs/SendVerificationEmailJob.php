@@ -20,6 +20,17 @@ class SendVerificationEmailJob implements ShouldQueue
     }
 
     /**
+     * On Cloud, only the emailed link proves the email address of a new account, whatever the
+     * sign-up path. The root user (id 0) is the first account of the instance and needs no link.
+     */
+    public static function dispatchForNewAccount(User $user): void
+    {
+        if (isCloud() && $user->id !== 0) {
+            static::dispatch($user)->afterCommit();
+        }
+    }
+
+    /**
      * Execute the job.
      */
     public function handle(): void
