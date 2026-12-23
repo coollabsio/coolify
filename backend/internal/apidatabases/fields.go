@@ -1,14 +1,19 @@
 package apidatabases
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"app/internal/access"
 	"app/internal/cryptreader"
+	"app/internal/redaction"
 )
 
 func timestamp(value string) string {
@@ -34,7 +39,7 @@ func text(d map[string]any, key string) string {
 	return s
 }
 
-func (rec record) reveal() error {
+func (rec record) reveal(ctx context.Context, db *sql.DB, p access.Principal) error {
 	d := rec.data
 	for _, key := range strings.Split(rec.engine.secrets, ",") {
 		raw, ok := d[key].(string)
@@ -104,36 +109,18 @@ func (rec record) reveal() error {
 	case "influxdb":
 		scheme, port = "http", "8086"
 	case "redis", "keydb", "dragonfly":
-		vars, _ := d["kv_credentials"].(map[string]any)
-		delete(d, "kv_credentials")
-		legacy := d["legacy_password_quoting"] == true
-		pass := text(d, rec.engine.name+"_password")
-		username := "default"
-		for key, raw := range vars {
-			if key == "REDIS_USERNAME" && rec.engine.name != "redis" {
-				continue
-			}
-			cipher, ok := raw.(string)
-			if !ok {
-				return nil
-			}
-			enc, err := cryptreader.New()
-			if err != nil {
+		credentials, err := redaction.Load(ctx, db, rec.engine.model, rec.id)
+		if err != nil {
+			return err
+		}
+		if credentials.PasswordIsShared() {
+			if err := rec.addParents(ctx, db); err != nil {
 				return err
 			}
-			value, err := cryptreader.SerializedString(enc, cipher)
-			if err != nil {
-				return err
-			}
-			if strings.Contains(value, "{{") {
-				return nil
-			}
-			if key == "REDIS_USERNAME" && strings.TrimSpace(value) != "" {
-				username = value
-			}
-			if key == "REDIS_PASSWORD" && value != "" && (rec.engine.name == "redis" || !legacy) {
-				pass = value
-			}
+		}
+		username, pass, hidden, err := credentials.Connection(p)
+		if err != nil || hidden {
+			return err
 		}
 		scheme, port, path = "redis", "6379", "/0"
 		if ssl {
@@ -161,10 +148,32 @@ func (rec record) reveal() error {
 	d["internal_db_url"] = prefix + rec.uuid + ":" + port + path
 	if public, ok := d["public_port"].(json.Number); d["is_public"] == true && ok && public.String() != "0" {
 		server, _ := rec.dest["server"].(map[string]any)
-		if ip := text(server, "ip"); ip != "" && rec.server != 0 {
+		ip := text(server, "ip")
+		if server != nil && (rec.server == 0 || ip == "host.docker.internal") {
+			// The host of Coolify itself: base_ip() of PHP.
+			err := db.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(public_ipv4,''),NULLIF(public_ipv6,''),'localhost') FROM instance_settings WHERE id=0`).Scan(&ip)
+			if err != nil {
+				return err
+			}
+		}
+		if ip != "" {
 			d["external_db_url"] = prefix + net.JoinHostPort(ip, public.String()) + path
 		}
 	}
+	return nil
+}
+
+// addParents adds the relations that PHP loads to resolve the password, because it serializes them too.
+func (rec record) addParents(ctx context.Context, db *sql.DB) error {
+	const dates = `jsonb_build_object('created_at',to_char(%[1]s.created_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),'updated_at',to_char(%[1]s.updated_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))`
+	var raw []byte
+	err := db.QueryRowContext(ctx, `SELECT to_jsonb(e)||`+fmt.Sprintf(dates, "e")+`||jsonb_build_object('project',
+ to_jsonb(p)||`+fmt.Sprintf(dates, "p")+`||jsonb_build_object('team',to_jsonb(t)||`+fmt.Sprintf(dates, "t")+`))
+ FROM environments e JOIN projects p ON p.id=e.project_id JOIN teams t ON t.id=p.team_id WHERE e.uuid=$1`, rec.environment).Scan(&raw)
+	if err != nil {
+		return err
+	}
+	rec.data["environment"] = json.RawMessage(raw)
 	return nil
 }
 

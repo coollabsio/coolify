@@ -4,18 +4,22 @@ import (
 	"context"
 	"database/sql"
 	"strconv"
+
+	"app/internal/access"
+	"app/internal/redaction"
 )
 
-// Activity and import status are local reads. Never select the raw process
-// output. Sensitive output still requires the PHP SensitiveDataRedactor.
-func activity(ctx context.Context, db *sql.DB, team int64, s service, activityID, databaseUUID string) (object, error) {
+// Activity and import status are local reads. The output of an import also needs
+// the update permission on the service.
+func activity(ctx context.Context, db *sql.DB, p access.Principal, s service, activityID, databaseUUID string) (object, error) {
 	id, err := strconv.ParseInt(activityID, 10, 64)
 	if err != nil || id < 0 {
 		return nil, sql.ErrNoRows
 	}
 	var raw []byte
+	var log string
 	err = db.QueryRowContext(ctx, `
- SELECT row_to_json(item) FROM (
+ SELECT row_to_json(item),(SELECT COALESCE(description,'') FROM activity_log WHERE id=item.id) FROM (
  SELECT a.id, a.properties->'status' AS status,a.properties->'exitCode' AS exit_code,
  NULL::text AS output,
  to_char(a.created_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
@@ -29,9 +33,20 @@ func activity(ctx context.Context, db *sql.DB, team int64, s service, activityID
  OR ($4<>'' AND a.properties->>'type_uuid'=$4 AND a.properties->>'operation'='database_import'
  AND EXISTS(SELECT 1 FROM service_databases d WHERE d.service_id=s.id AND d.uuid=$4
  AND d.application_id IS NULL AND d.deleted_at IS NULL)))
- ) item`, id, team, s.id, databaseUUID).Scan(&raw)
+ ) item`, id, p.TeamID, s.id, databaseUUID).Scan(&raw, &log)
 	if err != nil {
 		return nil, err
 	}
-	return decode(raw)
+	item, err := decode(raw)
+	if err != nil {
+		return nil, err
+	}
+	readable := p.Sensitive
+	if databaseUUID != "" {
+		readable = p.CanReadResourceSecrets(s.project, s.environment, s.uuid) && p.CanManageEnvironment(s.project, s.environment, s.uuid)
+	}
+	if readable {
+		item["output"], err = redaction.ActivityOutput(log)
+	}
+	return item, err
 }

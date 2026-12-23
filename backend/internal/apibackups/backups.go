@@ -18,6 +18,8 @@ type resource struct {
 	id    int64
 	model string
 	team  int64
+	// sensitive means that the caller can read the secrets of the resource.
+	sensitive bool
 }
 
 type pagination struct {
@@ -120,13 +122,20 @@ func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principa
 			return
 		}
 		var total int
-		body, total, err = databaseExecutions(ctx, tx, id, page)
+		body, total, err = databaseExecutions(ctx, tx, res, id, page)
 		if err == nil && page.limit != 0 {
 			w.Header().Set("X-Total-Count", strconv.Itoa(total))
 		}
 	default:
-		var schedules json.RawMessage
-		err = tx.QueryRowContext(ctx, databaseSchedules, res.model, res.id, res.team).Scan(&schedules)
+		var raw []byte
+		var schedules []map[string]json.RawMessage
+		err = tx.QueryRowContext(ctx, databaseSchedules, res.model, res.id, res.team).Scan(&raw)
+		if err == nil {
+			err = json.Unmarshal(raw, &schedules)
+		}
+		if err == nil {
+			err = redactNested(ctx, tx, Database{Model: res.model, ID: res.id, Sensitive: res.sensitive}, "executions", schedules)
+		}
 		body = schedules
 	}
 	if err != nil {
@@ -154,6 +163,7 @@ func lookup(ctx context.Context, db *sql.Tx, p access.Principal, path, uuid stri
 	if err == nil && !p.CanReadResource(project, env, uuid) {
 		err = sql.ErrNoRows
 	}
+	res.sensitive = p.CanReadResourceSecrets(project, env, uuid)
 	return res, err
 }
 

@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\InstanceSettings;
+use Illuminate\Support\Facades\DB;
 
 return static function (object $f, Closure $get): void {
     $settings = $f->team->emailNotificationSettings;
@@ -36,6 +37,31 @@ return static function (object $f, Closure $get): void {
     $get($path, 200, 'foreign')->assertJsonPath('team_id', $f->other->team->id);
     $get($path, 200, 'member')->assertJsonMissingPath('smtp_servers')->assertJsonMissingPath('smtp_from_address');
     $get($path, 200, 'root')->assertJsonPath('smtp_servers.0.name', 'Backup');
+
+    // PHP stores missing defaults on the first read. Remove the new row again and give back its id,
+    // so that Go starts from the same state.
+    $effects = [
+        'COOLIFY_API_EFFECTS' => 'true',
+        'COOLIFY_CACHE_URL' => getenv('LARAVEL_GO_CACHE_URL'),
+        'REDIS_PREFIX' => 'laravel_go_reads_',
+        'CACHE_PREFIX' => 'cache_',
+    ];
+    foreach (array_keys($fields) as $channel) {
+        $settings = $f->team->fresh()->{$channel.'NotificationSettings'};
+        $settings->delete();
+        $undo = true;
+        $settings::created(function ($created) use (&$undo): void {
+            if ($undo) {
+                $created->newQuery()->whereKey($created->id)->delete();
+                DB::statement("SELECT setval(pg_get_serial_sequence('{$created->getTable()}','id'), {$created->id}, false)");
+            }
+        });
+        $path = '/api/v1/notifications/'.$channel;
+        $get($path, 200, 'sensitive', $effects)->assertJsonPath('team_id', $f->team->id)->assertJsonCount(2);
+        $undo = false;
+        // Go stored the row, so both now read all defaults from it.
+        $get($path, 200)->assertJsonPath("backup_failure_{$channel}_notifications", true);
+    }
 
     $path = '/api/v1/settings/email';
     $get($path, 403, 'root');

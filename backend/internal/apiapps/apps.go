@@ -18,6 +18,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/apipage"
+	"app/internal/redaction"
 )
 
 func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal, kind string) {
@@ -109,13 +110,7 @@ type record struct {
 func (q *reader) records(ctx context.Context, kind, uuid string, f url.Values) ([]record, error) {
 	cols := publicColumns
 	if q.p.HasAbility("read:sensitive") {
-		// Fail closed where generated Compose could contain a locked value
-		// or a reference to a shared variable the caller cannot read.
-		cols += ", " + sensitiveColumns + `,
- CASE WHEN NOT EXISTS (SELECT 1 FROM environment_variables v
- WHERE v.resourceable_id=applications.id AND v.resourceable_type='App\Models\Application' AND v.is_shown_once)
- AND NOT EXISTS (SELECT 1 FROM shared_environment_variables WHERE team_id=$1)
- THEN docker_compose END AS docker_compose`
+		cols += ", docker_compose, " + sensitiveColumns
 		if kind == "environment" {
 			cols += ", domain_port_overrides, domain_dns_statuses"
 		}
@@ -188,6 +183,9 @@ func (q *reader) read(ctx context.Context, kind, uuid string, f url.Values, head
 			return nil, err
 		}
 		if err := prepare(data, a.sensitive, kind == "environment"); err != nil {
+			return nil, err
+		}
+		if err := q.redactCompose(ctx, data, a.id); err != nil {
 			return nil, err
 		}
 		if err := q.attachServers(ctx, data, a.id, kind == "environment"); err != nil {
@@ -263,6 +261,19 @@ func prepare(data map[string]any, sensitive, environment bool) error {
 		data["last_online_at"] = strings.Replace(text, "T", " ", 1)
 	}
 	return nil
+}
+
+func (q *reader) redactCompose(ctx context.Context, data map[string]any, id int64) error {
+	generated, _ := data["docker_compose"].(string)
+	if generated == "" {
+		return nil
+	}
+	secrets, err := redaction.Load(ctx, q.db, "Application", id)
+	if err != nil {
+		return err
+	}
+	data["docker_compose"], err = secrets.Compose(q.p, &generated)
+	return err
 }
 
 func decodeArray(data map[string]any, key string) {

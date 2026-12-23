@@ -13,6 +13,7 @@ import (
 	"app/internal/access"
 	"app/internal/apiservers"
 	"app/internal/metadata"
+	"app/internal/redaction"
 )
 
 type service struct {
@@ -135,17 +136,19 @@ func (s service) destination(ctx context.Context, db *sql.DB, p access.Principal
 }
 
 func (s service) compose(ctx context.Context, db *sql.DB, p access.Principal) error {
-	// Fail closed on generated files that could contain a locked or shared value.
-	// Full substitution-aware redaction is still owned by the PHP parser.
 	var raw, generated *string
-	err := db.QueryRowContext(ctx, `SELECT s.docker_compose_raw,
- CASE WHEN NOT EXISTS (SELECT 1 FROM environment_variables v WHERE v.resourceable_id=s.id
- AND v.resourceable_type='App\Models\Service' AND v.is_shown_once)
- AND NOT EXISTS (SELECT 1 FROM shared_environment_variables WHERE team_id=$1 AND (is_shown_once OR NOT $3::boolean))
- THEN s.docker_compose END FROM services s JOIN environments e ON e.id=s.environment_id
- JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1 AND s.id=$2 AND s.deleted_at IS NULL`, p.TeamID, s.id, p.ServerSensitive).Scan(&raw, &generated)
+	err := db.QueryRowContext(ctx, `SELECT docker_compose_raw,docker_compose FROM services WHERE id=$1`, s.id).Scan(&raw, &generated)
 	if err != nil {
 		return err
+	}
+	if generated != nil && *generated != "" {
+		secrets, err := redaction.Load(ctx, db, "Service", s.id)
+		if err != nil {
+			return err
+		}
+		if generated, err = secrets.Compose(p, generated); err != nil {
+			return err
+		}
 	}
 	s.data["docker_compose_raw"], s.data["docker_compose"] = raw, generated
 	return nil
@@ -299,7 +302,7 @@ func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principa
 		}
 		json.NewEncoder(w).Encode(out)
 	case "activity", "import":
-		item, err := activity(ctx, db, p.TeamID, services[0], r.PathValue("activity_id"), r.PathValue("database_uuid"))
+		item, err := activity(ctx, db, p, services[0], r.PathValue("activity_id"), r.PathValue("database_uuid"))
 		if errors.Is(err, sql.ErrNoRows) {
 			if endpoint == "import" {
 				respond(404, "Database import not found.")

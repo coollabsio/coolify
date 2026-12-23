@@ -1,4 +1,4 @@
-// Package apinotifications reads existing notification settings without contacting providers.
+// Package apinotifications reads notification settings without contacting providers.
 package apinotifications
 
 import (
@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"app/internal/access"
@@ -86,12 +87,29 @@ func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, effects *access.E
 		}
 	}
 	data, err := s.read(r.Context(), db, p.TeamID, p.Admin && p.Sensitive)
+	if errors.Is(err, sql.ErrNoRows) && r.URL.Path != instanceEmail && effects != nil && effects.Writer != nil {
+		data, err = s.create(r.Context(), effects.Writer, p)
+	}
 	if err != nil {
-		// PHP can recreate missing channel defaults. This pilot is read-only.
 		reply(503, map[string]string{"message": "Service unavailable."})
 		return
 	}
 	reply(200, data)
+}
+
+// create stores the defaults of a team without a settings row. Like PHP, the first response then holds
+// only the new row's id and team. A concurrent request can win, and then its row has every field.
+func (s settings) create(ctx context.Context, db *sql.DB, p access.Principal) (map[string]json.RawMessage, error) {
+	var id int64
+	err := db.QueryRowContext(ctx, "INSERT INTO "+s.table+" (team_id) VALUES ($1) ON CONFLICT (team_id) DO NOTHING RETURNING id", p.TeamID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return s.read(ctx, db, p.TeamID, p.Admin && p.Sensitive)
+	}
+	if err != nil {
+		return nil, err
+	}
+	number := func(n int64) json.RawMessage { return json.RawMessage(strconv.FormatInt(n, 10)) }
+	return map[string]json.RawMessage{"id": number(id), "team_id": number(p.TeamID)}, nil
 }
 
 func (s settings) read(ctx context.Context, db *sql.DB, team int64, sensitive bool) (map[string]json.RawMessage, error) {

@@ -13,6 +13,7 @@ import (
 	"app/internal/apiapps"
 	"app/internal/apibackups"
 	"app/internal/apipage"
+	"app/internal/redaction"
 )
 
 func reply(w http.ResponseWriter, code int, v any) {
@@ -74,11 +75,11 @@ func List(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal
 		offset = min(total, offset)
 		records = records[offset:min(total, offset+size)]
 	}
-	ids := make([]int64, len(records))
+	databases := make([]apibackups.Database, len(records))
 	for i, rec := range records {
-		ids[i] = rec.id
+		databases[i] = apibackups.Database{Model: rec.morph(), ID: rec.id, Sensitive: rec.sensitive}
 	}
-	configs, err := apibackups.Latest(r.Context(), db, p, ids)
+	configs, err := apibackups.Latest(r.Context(), db, p, databases)
 	if err != nil {
 		result(w, nil, err)
 		return
@@ -147,11 +148,11 @@ func ImportStatus(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.P
 		return
 	}
 	id, err := strconv.ParseInt(r.PathValue("activity_id"), 10, 64)
-	var data json.RawMessage
+	var raw []byte
+	var log string
 	if err == nil && id > 0 {
-		// Keep the command output private until the complete log redactor is available.
 		err = db.QueryRowContext(r.Context(), `
-  SELECT row_to_json(import) FROM (
+  SELECT row_to_json(import),log FROM (
    SELECT id,properties->'status' AS status,properties->'exitCode' AS exit_code,NULL::text AS output,
     to_char(created_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
     to_char(updated_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at,
@@ -159,13 +160,23 @@ func ImportStatus(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.P
       THEN to_char(updated_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END AS finished_at
    FROM activity_log WHERE id=$1 AND properties->>'team_id'=$2 AND properties->>'type_uuid'=$3
    AND properties->>'operation'='database_import'
-  ) import`, id, strconv.FormatInt(p.TeamID, 10), rec.uuid).Scan(&data)
+  ) import, LATERAL (SELECT COALESCE(description,'') AS log FROM activity_log WHERE id=import.id) entry`, id, strconv.FormatInt(p.TeamID, 10), rec.uuid).Scan(&raw, &log)
 	} else {
 		err = sql.ErrNoRows
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		reply(w, 404, map[string]string{"message": "Database import not found."})
 		return
+	}
+	var data map[string]json.RawMessage
+	if err == nil {
+		err = json.Unmarshal(raw, &data)
+	}
+	if err == nil && rec.sensitive && p.CanManageEnvironment(rec.project, rec.environment, rec.uuid) {
+		var output string
+		if output, err = redaction.ActivityOutput(log); err == nil {
+			data["output"], err = json.Marshal(output)
+		}
 	}
 	result(w, data, err)
 }

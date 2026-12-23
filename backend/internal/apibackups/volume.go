@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+
+	"app/internal/remote"
 )
 
 // Storage can belong directly to a resource, or to one component of the
@@ -73,7 +75,7 @@ func volumeExecutions(ctx context.Context, db *sql.Tx, id int64, storage string,
 		if err := json.Unmarshal(x["message"], &text); err != nil {
 			return nil, err
 		}
-		x["message"], err = json.Marshal(maskVolumeMessage(text))
+		x["message"], err = json.Marshal(remote.Redact(text, nil, nil))
 		if err != nil {
 			return nil, err
 		}

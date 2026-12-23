@@ -61,11 +61,7 @@ func query(ctx context.Context, db *sql.DB, p access.Principal, f filters) ([]re
 		if p.HasAbility("read:sensitive") {
 			fields += ",custom_docker_run_options"
 			if e.name == "redis" || e.name == "dragonfly" || e.name == "keydb" {
-				// Load credential references in the same team-scoped snapshot.
-				// Locked values never leave PostgreSQL.
-				fields += `,legacy_password_quoting,(SELECT jsonb_object_agg(v.key,CASE WHEN v.is_shown_once OR v.is_shared THEN NULL ELSE v.value END)
-					FROM environment_variables v WHERE v.resourceable_id=` + e.table + `.id
-					AND v.resourceable_type='App\Models\` + e.model + `' AND v.key IN ('REDIS_PASSWORD','REDIS_USERNAME')) AS kv_credentials`
+				fields += ",legacy_password_quoting"
 			}
 			if e.secrets != "" {
 				fields += "," + e.secrets
@@ -176,7 +172,7 @@ func (rec record) payload(ctx context.Context, db *sql.DB, p access.Principal, n
 		rec.sensitive = p.Sensitive
 	}
 	if rec.sensitive {
-		if err := rec.reveal(); err != nil {
+		if err := rec.reveal(ctx, db, p); err != nil {
 			return nil, err
 		}
 		if !nested {
@@ -184,7 +180,6 @@ func (rec record) payload(ctx context.Context, db *sql.DB, p access.Principal, n
 		}
 	} else {
 		delete(d, "custom_docker_run_options")
-		delete(d, "kv_credentials")
 		delete(d, "legacy_password_quoting")
 		for _, key := range strings.Split(rec.engine.secrets, ",") {
 			delete(d, key)
