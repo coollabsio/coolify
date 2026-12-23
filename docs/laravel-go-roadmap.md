@@ -4,7 +4,24 @@ Audit date 2026-12-23 · [Coolify baseline](https://github.com/coollabsio/coolif
 
 ## Pilot status
 
-The [development pilot](../backend/README.md) implements the four Phase 1 reads, including both health paths. Run `scripts/test-laravel-go` to compare them against PHP. Phase 2 adds an [opt-in project update](../backend/README.md#opt-in-to-project-updates), environment lists, tags, team metadata and per-server application, database and service summaries. The comparison checks HTTP responses and durable changes. Set COOLIFY_TEST_CLI for the real CLI check. Full resource payloads, secrets, creates, deletes, remote operations and deployment triggers stay with PHP.
+The [development pilot](../backend/README.md) implements the four Phase 1 reads, including both health paths. Run `scripts/test-laravel-go` to compare them against PHP. Phase 2 adds an [opt-in project update](../backend/README.md#opt-in-to-project-updates), environment lists, tags, team metadata and per-server application, database and service summaries. The comparison checks HTTP responses and durable changes. Set COOLIFY_TEST_CLI for the real CLI check. The [extended pilot](../backend/README.md#extended-api-and-job-checks) adds resource reads and isolated project and environment mutations. PHP serves public requests and runs live jobs.
+
+The opt-in Go router registers **124 of 391** method and path pairs. These include 15 old GET controls that direct clients to POST. A registration only shows that the router can dispatch the request. The comparison fixtures establish which cases have the same behavior as PHP.
+
+| Method | Registered | PHP inventory | Remaining |
+| --- | ---: | ---: | ---: |
+| GET | 118 | 161 | 43 |
+| POST | 2 | 132 | 130 |
+| PATCH | 2 | 52 | 50 |
+| DELETE | 2 | 42 | 40 |
+| PUT | 0 | 4 | 4 |
+| Total | 124 | 391 | 267 |
+
+The [isolated job worker](../backend/cmd/jobs/README.md) has handlers for **49 of 95** PHP job classes. It uses synthetic records and captures effects. The 46 remaining classes include provisioning, transfers, proxy operations, scheduled task execution and server updates. All live jobs still run through PHP. Check both inventories from the repository root with this command.
+
+```bash
+(cd backend && go test -v -count=1 -run '^(TestRouteInventory|TestJobRegistryCoverage)$' . ./cmd/jobs)
+```
 
 The audit below describes the original baseline. Public ownership remains unchanged. The isolated comparison enables shared Redis counters, token usage, authentication audits and PHP notification dispatch. The [benchmark](laravel-go-benchmark.md) measures successful reads and opt-in audited writes with those settings. Validate denial costs and deployment configuration before any traffic change.
 
@@ -13,9 +30,9 @@ The audit below describes the original baseline. Public ownership remains unchan
 | Phase | Verified scope | Work that still depends on PHP or needs verification |
 | --- | --- | --- |
 | 0–1 | PostgreSQL, Redis and CLI comparisons for the pilot reads | Public routing, the schema, token issuance and failure delivery |
-| 2 | Scoped metadata and a project PATCH with native Laravel Go audit encryption and cache checks | Wider REST coverage, create and delete operations |
+| 2 | Scoped reads, project and environment writes with encrypted audit history and cache checks | Other writes, remaining reads and live integrations |
 | 3 | The mixed image uses Go for the Svelte project list's resource counts and host names. PHP can fall back to its own reader. | Login, sessions, policies, links, Inertia, other pages and Classic |
-| 4 | Scheduled delivery cleanup on synthetic rows, captured token notifications and private deployment events | Production workers, provider integrations, realtime delivery and recovery |
+| 4 | Isolated PostgreSQL queue, synthetic jobs, captured token notifications and private deployment events | Production workers, provider integrations, realtime delivery and recovery |
 | 5 | Storage comparisons for 411 Compose templates and 31 reference stages. Full transcript comparisons for 47 database starts across eight engines and 40 application deployments across six build packs. | Full Compose parsing, execution over SSH, backup, restore, transfers and interruption recovery |
 | 6 | Optional mixed image, private read API and [VM test](upgrade-test.md#test-the-laravel-go-pilot-and-recover-the-php-image) | ARM64 runtime, cloud workers, upgrades between mixed releases, update button, backups and PHP retirement |
 

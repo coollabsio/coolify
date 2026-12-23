@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Add synthetic fixtures to this checkout's running dev instance. Never start a server.
+set -euo pipefail
+umask 077
+if [[ ${1:-} == --help ]]; then
+    echo 'Usage: scripts/seed-laravel-go-dev [--all | GROUP ...]'
+    echo 'Groups: servers applications services databases destinations tasks backups teams tags notifications envs resources'
+    echo 'The command adds synthetic rows to this checkout’s running dev database. See scripts/laravel-go-dev-support/README.md.'
+    exit 0
+fi
+cd "$(dirname "$0")/.."
+if [[ -n ${COOLIFY_DEV_INSTANCE:-} ]]; then
+    echo 'Unset COOLIFY_DEV_INSTANCE to use this checkout.' >&2
+    exit 1
+fi
+container=$(scripts/dev container)
+checkout=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/www/html"}}{{.Source}}{{end}}{{end}}' "$container")
+[[ -n $checkout && "$checkout" -ef "$PWD" ]] || { echo 'Dev mount does not match this checkout.' >&2; exit 1; }
+case $(scripts/dev exec uname -m </dev/null) in
+    x86_64) arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *) echo 'Expected a Linux AMD64 or ARM64 development container.' >&2; exit 1 ;;
+esac
+export TMPDIR="/tmp/jean/${PWD##*/}"
+for directory in /tmp/jean "$TMPDIR"; do
+    mkdir -p -m 700 "$directory"
+    [[ -O $directory && ! -L $directory ]] || exit 1
+    chmod 700 "$directory"
+done
+work=$(mktemp -d "$TMPDIR/dev-seed.XXXXXXXX")
+trap 'rm -f "$work/reader"; rmdir "$work"' EXIT
+(cd backend && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -o "$work/reader" .)
+# Keep all connection details, tokens and response bodies inside the dev container.
+scripts/dev exec sh -eu -c '
+    umask 077
+    test "$DEVELOPMENT_QEMU_COOLIFY_CONTAINER" = "$1"
+    shift
+    export TMPDIR=$1
+    shift
+    for directory in /tmp/jean "$TMPDIR"; do
+        mkdir -p -m 700 "$directory"
+        test -O "$directory" && test ! -L "$directory" || exit 1
+        chmod 700 "$directory"
+    done
+    work=$(mktemp -d "$TMPDIR/dev-seed.XXXXXXXX")
+    trap '\''rm -f "$work/reader"; rmdir "$work"'\'' EXIT
+    cat > "$work/reader"
+    chmod 700 "$work/reader"
+    php scripts/laravel-go-dev-support/seed.php "$work/reader" "$@"
+' dev-seed "$container" "$TMPDIR" "$@" < "$work/reader"

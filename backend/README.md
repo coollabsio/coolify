@@ -18,6 +18,20 @@ Set `COOLIFY_TEST_CLI` to the absolute path of a built Coolify CLI when running 
 
 The Go tests separately exercise requests in the same process, including concurrent teams, expiry of rate limits and PostgreSQL rejecting a write. Running `go test ./...` alone skips integration cases without TEST_DATABASE_URL and TEST_REDIS_URL. Use the script for a complete check.
 
+## Extended API and job checks
+
+Use `scripts/test-laravel-go-extended` for the extra reads or give it fixture groups, for example `scripts/test-laravel-go-extended resources apps databases services environment`. The [PHP comparisons](../tests/Support/LaravelGoExtended/) cover access rules, field values, redaction and errors. The full script also checks [project and environment mutations](../tests/Feature/LaravelGoProjectCrudTest.php) and the [isolated job worker](cmd/jobs/README.md). See the [inventory](../docs/laravel-go-roadmap.md#pilot-status) for coverage.
+
+With the Jean development environment running, use `scripts/seed-laravel-go-dev --all` from the repository root. This [seed and read check](../scripts/laravel-go-dev-support/README.md) leaves synthetic projects in the branch database. It removes its temporary tokens. It sends requests through the Go kernel in the app container without changing public routes.
+
+Keep `COOLIFY_EXTENDED_API` off outside isolated tests. Setting it to true adds reads for applications, services, databases, servers, deployments, configuration, backups, tasks, team data and other resources. Use the same encryption keys as the PHP test installation for encrypted columns. When you also enable both [project write flags](#opt-in-to-project-updates), the extended router can create and delete projects and create, edit and delete environments. These operations need more database privileges than the original PATCH. Use the disposable test database for them. Do not give the development reader write privileges.
+
+Known limits of the comparisons include the following.
+
+- Live Sentinel data can return 503. Recorded series cover data conversion. The Go readers can also return 503 when notification settings are absent. PHP can create missing settings.
+- Readers suppress some backup logs, import output, locked values and generated Compose data when they cannot establish which fields are safe to display. Check these differences before moving clients that need the full output.
+- The worker records intended effects. It cannot consume Horizon jobs or deliver changes to live providers or servers. The deployment and database start tests use recorded replies.
+
 ## Additional migration checks
 
 - The Svelte project list can use `COOLIFY_GO_WEB_PROJECTS`, the absolute path to the executable built from `./cmd/web-projects`. PHP authenticates the user, resolves access grants and passes the permitted scope through stdin. The reader uses a read-only PostgreSQL connection. The response header `X-Coolify-Project-Summary` identifies the reader when enabled. Unsupported scopes, timeouts and invalid output fall back to PHP.
