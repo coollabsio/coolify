@@ -8,10 +8,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"app/internal/scopes"
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/redis/go-redis/v9"
 )
 
 func TestClientIP(t *testing.T) {
@@ -55,13 +58,14 @@ func TestReadGuard(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`CREATE TEMP TABLE users(id bigint);
+	exec(`CREATE TEMP TABLE users(id bigint,name text DEFAULT 'Alice', email text DEFAULT 'alice@example.test');
  CREATE TEMP TABLE teams(id bigint);
  CREATE TEMP TABLE projects(id bigint,team_id bigint,uuid text);
  CREATE TEMP TABLE environments(project_id bigint,uuid text);
  CREATE TEMP TABLE instance_settings(id bigint,is_api_enabled bool,allowed_ips text,trusted_proxies text);
  CREATE TEMP TABLE team_user(team_id bigint,user_id bigint,role text,access json);
- CREATE TEMP TABLE personal_access_tokens(id bigint,tokenable_type text,tokenable_id bigint,team_id varchar(255),token text,abilities text,scopes json,expires_at timestamp,paused_at timestamp);
+ CREATE TEMP TABLE personal_access_tokens(id bigint,tokenable_type text,tokenable_id bigint,team_id varchar(255),token text,abilities text,scopes json,expires_at timestamp,paused_at timestamp,
+ name text DEFAULT 'client', last_used_at timestamp, updated_at timestamp);
  INSERT INTO users VALUES (0);
  INSERT INTO teams VALUES (0),(1);
  INSERT INTO team_user VALUES (0,0,'owner',null),(1,0,'owner',null);
@@ -70,12 +74,14 @@ func TestReadGuard(t *testing.T) {
  INSERT INTO environments VALUES (6,'child');`)
 	const fixture = "synthetic"
 	exec(`INSERT INTO personal_access_tokens VALUES (21,$1,0,0,$2,'["read"]',null,null,null)`, `App\Models\User`, fmt.Sprintf("%x", sha256.Sum256([]byte(fixture))))
+	var effects *Effects
 	check := func(auth string, cloud bool, status int, message string) Principal {
 		t.Helper()
 		r := httptest.NewRequest("GET", "/api/v1/version", nil)
 		r.Header.Set("Authorization", auth)
+		r.Header.Set("User-Agent", strings.Repeat("a", 220))
 		w := httptest.NewRecorder()
-		p, ok := Authenticate(w, r, db, cloud, func(int64) bool { return true })
+		p, ok := Authenticate(w, r, db, cloud, func(int64) bool { return true }, effects)
 		if ok != (status == 200) || w.Code != status {
 			t.Fatalf("expected %d, got %d: %s", status, w.Code, w.Body.String())
 		}
@@ -139,6 +145,76 @@ func TestReadGuard(t *testing.T) {
 	check(auth, false, 403, exceeds)
 	exec("DELETE FROM pg_temp.team_user WHERE team_id=0")
 	check(auth, false, 401, "Invalid token.")
+	exec("INSERT INTO pg_temp.team_user VALUES (0,0,'owner',null)")
+	exec(`UPDATE pg_temp.personal_access_tokens SET scopes=null;
+ CREATE TEMP TABLE audit_events(id bigserial,team_id bigint,event text,source text,action text,level text,
+ actor_type text,actor_id bigint,actor_name text,actor_email text,actor_token_id bigint,actor_token_name text,
+ resource_type text,description text,metadata json,ip_address text,user_agent text);`)
+	count := func(query string, want int) {
+		t.Helper()
+		var got int
+		if err := db.QueryRowContext(t.Context(), query).Scan(&got); err != nil || got != want {
+			t.Fatalf("%s: got %d want %d, err=%v", query, got, want, err)
+		}
+	}
+	check(auth, false, 200, "")
+	check("", false, 401, unauthorized)
+	count("SELECT count(*) FROM pg_temp.audit_events", 0)
+	count("SELECT count(last_used_at) FROM pg_temp.personal_access_tokens", 0)
+	effects = &Effects{Writer: db}
+	check("Bearer 21|wrong", false, 401, unauthorized)
+	count("SELECT count(last_used_at) FROM pg_temp.personal_access_tokens", 0)
+	count(`SELECT count(*) FROM pg_temp.audit_events WHERE event='api.auth.unauthenticated' AND actor_type='system'
+ AND actor_id IS NULL AND actor_token_id IS NULL AND team_id IS NULL AND ip_address='192.0.2.1' AND length(user_agent)=200
+ AND metadata::jsonb='{"guards":["sanctum"],"reason":"Unauthenticated."}'`, 1)
+	check(auth, false, 200, "")
+	count("SELECT count(*) FROM pg_temp.personal_access_tokens WHERE last_used_at=updated_at AND last_used_at > now() - interval '1 minute'", 1)
+	// A delayed update must never replace a newer usage timestamp.
+	exec(`UPDATE pg_temp.personal_access_tokens SET last_used_at=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')+interval '1 minute',updated_at=NULL`)
+	check(auth, false, 200, "")
+	count("SELECT count(updated_at) FROM pg_temp.personal_access_tokens", 0)
+	exec(`UPDATE pg_temp.personal_access_tokens SET abilities='["deploy"]',last_used_at=NULL`)
+	check(auth, false, 403, "Missing required permissions: read")
+	count("SELECT count(last_used_at) FROM pg_temp.personal_access_tokens", 1)
+	count(`SELECT count(*) FROM pg_temp.audit_events WHERE event='api.auth.ability_denied' AND actor_type='api_token'
+ AND actor_id=0 AND actor_token_id=21 AND team_id=0 AND actor_name='Alice' AND actor_email='alice@example.test' AND actor_token_name='client'
+ AND metadata::jsonb='{"token_id":21,"required_abilities":["read"],"reason":"Invalid ability provided."}'`, 1)
+	exec(`UPDATE pg_temp.team_user SET role='member'; UPDATE pg_temp.personal_access_tokens SET abilities='["root"]'`)
+	check(auth, false, 403, exceeds)
+	count(`SELECT count(*) FROM pg_temp.audit_events WHERE event='api.auth.token_exceeds_access'
+ AND metadata::jsonb='{"token_id":21,"team_id":0,"abilities":["root"]}'`, 1)
+	count("SELECT count(*) FROM pg_temp.audit_events", 3)
+	if url := os.Getenv("TEST_REDIS_URL"); url != "" {
+		options, err := redis.ParseURL(url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client := redis.NewClient(options)
+		defer client.Close()
+		effects.Redis = client
+		effects.Prefix = fmt.Sprintf("access-test-%d:", time.Now().UnixNano())
+		// Fingerprints from PHP shouldRecordAuditEvent for the test IP and token.
+		keys := []string{
+			effects.Prefix + "audit-failure-dedup:a58d59c7179016ffa3bc5d652968532ca7aebfa4d37db67e911bf5d8c5df4b89",
+			effects.Prefix + "audit-failure-dedup:cca069b68567ddd58349f00ca8dc16a21d255bbc0e7ca2576658589f8d2633e5",
+		}
+		defer client.Del(t.Context(), keys...)
+		check("", false, 401, unauthorized)
+		check("", false, 401, unauthorized)
+		check(auth, false, 403, exceeds)
+		check(auth, false, 403, exceeds)
+		exec(`UPDATE pg_temp.team_user SET role='owner'; UPDATE pg_temp.personal_access_tokens SET abilities='["deploy"]'`)
+		check(auth, false, 403, "Missing required permissions: read")
+		check(auth, false, 403, "Missing required permissions: read")
+		count("SELECT count(*) FROM pg_temp.audit_events", 7)
+		for _, key := range keys {
+			ttl, err := client.TTL(t.Context(), key).Result()
+			if err != nil || ttl < 4*time.Minute || ttl > 5*time.Minute {
+				t.Fatalf("unexpected PHP audit window %v: %v", ttl, err)
+			}
+		}
+		effects.Redis = nil
+	}
 	exec("DELETE FROM pg_temp.personal_access_tokens")
 	check(auth, false, 401, unauthorized)
 }

@@ -62,7 +62,8 @@ def benchmark(work, containers):
                     "until pg_isready -qh 127.0.0.1 -U postgres; do sleep 1; done; "
                     "psql -U postgres -d postgres -c 'CREATE EXTENSION pg_stat_statements'"],
                    check=True, timeout=60, stdout=sys.stderr)
-    php = [*net, "-v", f"{app}:/var/www/html", "-v", f"{TOOLS}:/bench:ro",
+    prefixes = ["-e", "REDIS_PREFIX=pilot_database_", "-e", "CACHE_PREFIX=pilot_cache_"]
+    php = [*net, *prefixes, "-v", f"{app}:/var/www/html", "-v", f"{TOOLS}:/bench:ro",
            "-v", f"{app}/docker/production/etc/php/conf.d/zzz-custom-php.ini:/usr/local/etc/php/conf.d/zzz-custom-php.ini:ro",
            "-e", "APP_ENV=production", "-e", "APP_DEBUG=false", "-e", "APP_KEY",
            "-e", "DB_CONNECTION=pgsql", "-e", "DB_HOST=127.0.0.1", "-e", "DB_DATABASE=coolify_benchmark",
@@ -76,10 +77,19 @@ def benchmark(work, containers):
                     "php artisan migrate --force -q && php /bench/seed.php && "
                     "php artisan config:cache -q && php artisan route:cache -q"],
                    check=True, stdout=sys.stderr)
+    subprocess.run(["docker", "exec", pg, "psql", "-U", "postgres", "-d", "coolify_benchmark",
+                    "-v", "ON_ERROR_STOP=1", "-c", """
+                    CREATE ROLE pilot LOGIN;
+                    GRANT SELECT ON ALL TABLES IN SCHEMA public TO pilot;
+                    GRANT UPDATE(last_used_at, updated_at) ON personal_access_tokens TO pilot;
+                    GRANT INSERT ON audit_events TO pilot;
+                    GRANT USAGE ON SEQUENCE audit_events_id_seq TO pilot;
+                    """], check=True, stdout=sys.stderr)
     fpm = start(*php, "--entrypoint", "php-fpm", image, "-F")
-    go = start(*net, "-v", f"{app}:/app:ro", "-v", f"{work}/pilot:/pilot:ro",
-               "-e", "COOLIFY_ROOT=/app", "-e", "API_RATE_LIMIT=100000000",
-               "-e", "DATABASE_URL=postgres://postgres@127.0.0.1/coolify_benchmark?sslmode=disable",
+    go = start(*net, *prefixes, "-v", f"{app}:/var/www/html:ro", "-v", f"{work}/pilot:/pilot:ro",
+               "-e", "COOLIFY_ROOT=/var/www/html", "-e", "API_RATE_LIMIT=100000000",
+               "-e", "COOLIFY_API_EFFECTS=true", "-e", "COOLIFY_CACHE_URL=redis://127.0.0.1:6379/1",
+               "-e", "DATABASE_URL=postgres://pilot@127.0.0.1/coolify_benchmark?sslmode=disable",
                "--entrypoint", "/pilot", image, "--port", "8081")
     nginx = start(*net, "-v", f"{TOOLS}:/bench:ro", "--entrypoint", "nginx",
                   image, "-c", "/bench/nginx.conf", "-g", "daemon off;")

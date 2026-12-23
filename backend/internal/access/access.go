@@ -29,8 +29,8 @@ const (
 )
 
 // Authenticate applies the Sanctum, membership, instance and read-ability checks in PHP order.
-// The pilot database role cannot write token usage timestamps or audit events.
-func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool, allow func(int64) bool) (Principal, bool) {
+// Pass nil effects to keep the pilot read-only.
+func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool, allow func(int64) bool, effects *Effects) (Principal, bool) {
 	deny := func(code int, msg string) (Principal, bool) {
 		body := map[string]any{"message": msg}
 		if msg == disabledMessage || msg == ipDeniedMessage {
@@ -43,18 +43,26 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 		return Principal{}, false
 	}
 	const unavailable = "Service unavailable."
-	digest, id, ok := bearer(r.Header.Get("Authorization"))
+	unauthenticated := func() (Principal, bool) {
+		effects.audit(r, db, cloud, nil, "unauthenticated", "Auth Unauthenticated", map[string]any{
+			"reason": "Unauthenticated.", "guards": []string{"sanctum"},
+		})
+		return deny(http.StatusUnauthorized, "Unauthenticated.")
+	}
+	digest, id, ok := Bearer(r.Header.Get("Authorization"))
 	if !ok {
-		return deny(401, "Unauthenticated.")
+		return unauthenticated()
 	}
 
 	var p Principal
 	var team sql.NullInt64
+	var touch bool
 	var role sql.NullString
 	var abilities, tokenScopes, memberAccess []byte
 	// Sanctum stores team_id as varchar. Match it to the canonical numeric ID.
 	err := db.QueryRowContext(r.Context(), `
- SELECT t.id, u.id, team.id, member.role, t.abilities, t.scopes, member.access
+ SELECT t.id, u.id, team.id, member.role, t.abilities, t.scopes, member.access,
+ t.last_used_at IS NULL OR t.last_used_at < date_trunc('second', CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
  FROM personal_access_tokens t
  JOIN users u ON u.id = t.tokenable_id
  LEFT JOIN teams team ON team.id::text = t.team_id
@@ -63,12 +71,24 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
  AND t.tokenable_type = $3 AND t.paused_at IS NULL
  AND (t.expires_at IS NULL OR t.expires_at > (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))`,
 		digest, id, `App\Models\User`).Scan(
-		&p.TokenID, &p.UserID, &team, &role, &abilities, &tokenScopes, &memberAccess)
+		&p.TokenID, &p.UserID, &team, &role, &abilities, &tokenScopes, &memberAccess, &touch)
 	if errors.Is(err, sql.ErrNoRows) {
-		return deny(401, "Unauthenticated.")
+		return unauthenticated()
 	}
 	if err != nil {
 		return deny(503, unavailable)
+	}
+	if touch && effects != nil && effects.Writer != nil {
+		// Sanctum touches the token before throttling. Avoid repeat writes in the same second.
+		_, err = effects.Writer.ExecContext(r.Context(), `
+ UPDATE personal_access_tokens
+ SET last_used_at = date_trunc('second', CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
+     updated_at = date_trunc('second', CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+ WHERE id=$1 AND token=$2
+ AND (last_used_at IS NULL OR last_used_at < date_trunc('second', CURRENT_TIMESTAMP AT TIME ZONE 'UTC'))`, p.TokenID, digest)
+		if err != nil {
+			return deny(503, unavailable)
+		}
 	}
 	// PHP throttles authenticated requests before checking membership and abilities.
 	if !allow(p.UserID) {
@@ -88,6 +108,9 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 		return deny(503, unavailable)
 	}
 	if !allowed {
+		effects.audit(r, db, cloud, &p, "token_exceeds_access", "Auth Token Exceeds Access", map[string]any{
+			"token_id": p.TokenID, "team_id": p.TeamID, "abilities": levels,
+		})
 		return deny(403, exceedsMessage)
 	}
 
@@ -108,13 +131,16 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 		}
 	}
 	if !slices.Contains(levels, "read") && !slices.Contains(levels, "root") && !slices.Contains(levels, "*") {
+		effects.audit(r, db, cloud, &p, "ability_denied", "Auth Ability Denied", map[string]any{
+			"token_id": p.TokenID, "required_abilities": []string{"read"}, "reason": "Invalid ability provided.",
+		})
 		return deny(403, "Missing required permissions: read")
 	}
 	return p, true
 }
 
-// Sanctum accepts a token alone or an ID and token separated by a pipe.
-func bearer(header string) (string, *int64, bool) {
+// Bearer returns the digest and optional ID. Sanctum accepts a token alone or an ID and token separated by a pipe.
+func Bearer(header string) (string, *int64, bool) {
 	scheme, secret, ok := strings.Cut(header, " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") || secret == "" {
 		return "", nil, false

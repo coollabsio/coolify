@@ -17,6 +17,8 @@ import (
 )
 
 type api struct {
+	effects        *access.Effects
+	root           string
 	db             *sql.DB
 	version        string
 	migrations     []string
@@ -53,7 +55,7 @@ func (a *api) health(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/api/health" {
 		limit = 1000
 	}
-	if a.limits.allow(w, a.client(r), limit, time.Now().Unix()) {
+	if a.limits.allow(r.Context(), w, a.client(r), limit, time.Now().Unix()) {
 		other.Health(w, r, a.db, a.enabled, a.migrations)
 	}
 }
@@ -77,18 +79,22 @@ func (a *api) protected(w http.ResponseWriter, r *http.Request) {
 	} else {
 		key = a.client(r)
 	}
-	if a.limits.checkBlock(w, key, now) {
+	if a.failed > 0 && a.limits.checkBlock(r.Context(), w, key, now) {
 		return
 	}
 	response := &statusWriter{w, http.StatusOK}
-	defer func() { a.limits.record(key, response.code, a.failed, now) }()
+	defer func() {
+		if a.limits.record(r.Context(), key, response.code, a.failed, now) && a.effects != nil {
+			a.notifyFailure(r, response.code)
+		}
+	}()
 	p, ok := access.Authenticate(response, r, a.db, a.cloud, func(userID int64) bool {
 		client := "user:" + strconv.FormatInt(userID, 10)
 		if userID == 0 {
 			client = a.client(r)
 		}
-		return a.limits.allow(response, client, a.rate, now)
-	})
+		return a.limits.allow(r.Context(), response, client, a.rate, now)
+	}, a.effects)
 	if !ok {
 		return
 	}

@@ -40,6 +40,10 @@ var client = &http.Client{
 }
 
 func (t target) read(buf *bytes.Buffer) error {
+	return t.request(buf, nil)
+}
+
+func (t target) request(buf *bytes.Buffer, remaining *int) error {
 	req, err := http.NewRequest("GET", t.url, nil)
 	if err != nil {
 		return err
@@ -56,6 +60,12 @@ func (t target) read(buf *bytes.Buffer) error {
 	if res.StatusCode != 200 {
 		return fmt.Errorf("%s returned %d", t.runtime, res.StatusCode)
 	}
+	if remaining != nil {
+		*remaining, err = strconv.Atoi(res.Header.Get("X-RateLimit-Remaining"))
+		if err != nil {
+			return fmt.Errorf("%s missing rate limit", t.runtime)
+		}
+	}
 	buf.Reset()
 	if _, err = buf.ReadFrom(res.Body); err != nil {
 		return err
@@ -64,6 +74,44 @@ func (t target) read(buf *bytes.Buffer) error {
 		return fmt.Errorf("%s response changed", t.runtime)
 	}
 	return nil
+}
+
+// Check Go first, before PHP can touch this token or start its rate window.
+func verifyEffects(f fixture) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	db, err := pgx.Connect(ctx, "postgres://postgres@127.0.0.1/coolify_benchmark?sslmode=disable")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close(ctx)
+	id, _, _ := strings.Cut(f.Token, "|")
+	used := func() bool {
+		var value bool
+		if err := db.QueryRow(ctx, "SELECT last_used_at IS NOT NULL FROM personal_access_tokens WHERE id=$1", id).Scan(&value); err != nil {
+			log.Fatal("cannot read fixture usage")
+		}
+		return value
+	}
+	read := func(runtime, port string) int {
+		t := target{runtime: runtime, url: "http://127.0.0.1:" + port + "/api/v1/version", token: f.Token}
+		var remaining int
+		if err := t.request(new(bytes.Buffer), &remaining); err != nil {
+			log.Fatal(err)
+		}
+		return remaining
+	}
+	if used() {
+		log.Fatal("fixture token already used")
+	}
+	remaining := read("go", "8082")
+	if !used() {
+		log.Fatal("Go did not update token usage")
+	}
+	if read("php", "8080") != remaining-1 {
+		log.Fatal("rate limits are not shared")
+	}
+	log.Print("Go token usage and shared rate limits verified")
 }
 
 func equivalent(left, right []byte) bool {
@@ -263,6 +311,7 @@ func main() {
 		baseline[runtime] = target{runtime: runtime}.memory()
 	}
 	verify("health", fixtures[0])
+	verifyEffects(fixtures[0])
 	var version bytes.Buffer
 	if err := (target{url: "http://127.0.0.1:8080/check-opcache", runtime: "php-fpm"}).read(&version); err != nil {
 		log.Fatal(err)

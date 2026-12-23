@@ -11,6 +11,7 @@ on:
       - database/**
       - routes/api.php
       - tests/Feature/LaravelGoApiParityTest.php
+      - tests/Feature/ApiTokenFailureNotificationTest.php
       - composer.lock
       - release.json
       - .github/workflows/laravel-go.yaml
@@ -44,5 +45,5 @@ jobs:
           ini-values: memory_limit=-1
           coverage: none
       - run: composer install --no-interaction --no-progress --prefer-dist
-      - name: Run Go race tests and compare both APIs on PostgreSQL 15
+      - name: Run Go race tests and compare both APIs on PostgreSQL 15 and Redis 7
         run: scripts/test-laravel-go

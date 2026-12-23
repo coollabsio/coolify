@@ -45,7 +45,7 @@ func TestPilotUsesReadOnlyConnections(t *testing.T) {
 	if url == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
-	db, err := openDB(url)
+	db, err := openDB(url, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestConcurrentTeams(t *testing.T) {
  CREATE TEMP TABLE users(id bigint);
  CREATE TEMP TABLE teams(id bigint);
  CREATE TEMP TABLE team_user(team_id bigint,user_id bigint,role text,access json);
- CREATE TEMP TABLE personal_access_tokens(id bigint,tokenable_type text,tokenable_id bigint,team_id varchar,token text,abilities text,scopes json,expires_at timestamp,paused_at timestamp);
+ CREATE TEMP TABLE personal_access_tokens(id bigint,tokenable_type text,tokenable_id bigint,team_id varchar,token text,abilities text,scopes json,expires_at timestamp,paused_at timestamp,last_used_at timestamp);
  CREATE TEMP TABLE projects(id bigint,uuid text,name text,description text,team_id bigint);
  INSERT INTO users VALUES (1);
  INSERT INTO teams VALUES (0),(7);

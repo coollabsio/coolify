@@ -2,10 +2,13 @@ package access
 
 import (
 	"context"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
+	"time"
 )
 
 // Same edge ranges as isCloudflareIp in bootstrap/helpers/shared.php.
@@ -20,7 +23,7 @@ const cloudflare = "173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/2
 func ClientIP(r *http.Request, trustedProxies string, cloud bool) netip.Addr {
 	peer := parseIP(r.RemoteAddr)
 	hop := peer
-	if header := r.Header.Get("X-Forwarded-For"); header != "" && trusted(r.Context(), peer.Unmap(), trustedProxies) {
+	if header := r.Header.Get("X-Forwarded-For"); header != "" && proxyHosts.trusted(r.Context(), peer.Unmap(), trustedProxies) {
 		chain := strings.Split(header, ",")
 		for i := len(chain) - 1; i >= 0; i-- {
 			value := strings.TrimSpace(chain[i])
@@ -54,7 +57,54 @@ func parseIP(value string) netip.Addr {
 	return ip
 }
 
-func trusted(ctx context.Context, peer netip.Addr, settings string) bool {
+type proxyEntry struct {
+	addresses []netip.Addr
+	expires   time.Time
+}
+
+type proxyCache struct {
+	mu      sync.Mutex
+	entries map[string]proxyEntry
+	now     func() time.Time
+	lookup  func(context.Context, string, string) ([]netip.Addr, error)
+}
+
+var proxyHosts = proxyCache{now: time.Now, lookup: net.DefaultResolver.LookupNetIP}
+
+// Like trustedProxySubnets, cache both resolved and empty answers for ten seconds.
+func (c *proxyCache) resolve(ctx context.Context, host string) []netip.Addr {
+	key := strings.ToLower(host)
+	c.mu.Lock()
+	entry, ok := c.entries[key]
+	c.mu.Unlock()
+	if ok && c.now().Before(entry.expires) {
+		return entry.addresses
+	}
+
+	// DNS may block. Do not hold up requests for other proxies.
+	ips, _ := c.lookup(ctx, "ip", host)
+	if ctx.Err() != nil {
+		return nil
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.now()
+	if current, ok := c.entries[key]; ok && now.Before(current.expires) {
+		return current.addresses
+	}
+	if c.entries == nil {
+		c.entries = make(map[string]proxyEntry)
+	}
+	maps.DeleteFunc(c.entries, func(_ string, entry proxyEntry) bool { return !now.Before(entry.expires) })
+	// A single trusted_proxies setting is limited to 2,000 characters.
+	if len(c.entries) < 1024 {
+		c.entries[key] = proxyEntry{addresses: ips, expires: now.Add(10 * time.Second)}
+	}
+	return ips
+}
+
+func (c *proxyCache) trusted(ctx context.Context, peer netip.Addr, settings string) bool {
 	if !peer.IsValid() {
 		return false
 	}
@@ -81,7 +131,13 @@ func trusted(ctx context.Context, peer netip.Addr, settings string) bool {
 			}
 			continue
 		}
-		ips, _ := net.DefaultResolver.LookupNetIP(ctx, "ip", item)
+		if ip, err := netip.ParseAddr(item); err == nil {
+			if ip.Unmap() == peer {
+				return true
+			}
+			continue
+		}
+		ips := c.resolve(ctx, item)
 		for _, ip := range ips {
 			if ip.Unmap() == peer {
 				return true

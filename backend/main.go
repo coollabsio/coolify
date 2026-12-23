@@ -34,7 +34,7 @@ func main() {
 	}
 }
 
-func openDB(url string) (*sql.DB, error) {
+func openDB(url string, readOnly bool) (*sql.DB, error) {
 	if url == "" {
 		return nil, errors.New("DATABASE_URL is required")
 	}
@@ -42,7 +42,9 @@ func openDB(url string) (*sql.DB, error) {
 	if err != nil {
 		return nil, errors.New("invalid PostgreSQL DATABASE_URL")
 	}
-	cfg.RuntimeParams["default_transaction_read_only"] = "on"
+	if readOnly {
+		cfg.RuntimeParams["default_transaction_read_only"] = "on"
+	}
 	cfg.RuntimeParams["statement_timeout"] = "5000"
 	cfg.ConnectTimeout = 3 * time.Second
 	db := stdlib.OpenDB(*cfg)
@@ -51,7 +53,7 @@ func openDB(url string) (*sql.DB, error) {
 }
 
 func run(port int) error {
-	db, err := openDB(os.Getenv("DATABASE_URL"))
+	db, err := openDB(os.Getenv("DATABASE_URL"), true)
 	if err != nil {
 		return err
 	}
@@ -80,14 +82,22 @@ func run(port int) error {
 			}
 		}
 	}
+	var effects bool
 	a.enabled = true
-	for key, value := range map[string]*bool{"MIGRATION_ENABLED": &a.enabled, "COOLIFY_CLOUD": &a.cloud} {
+	for key, value := range map[string]*bool{"COOLIFY_API_EFFECTS": &effects, "MIGRATION_ENABLED": &a.enabled, "COOLIFY_CLOUD": &a.cloud} {
 		if raw := os.Getenv(key); raw != "" {
 			*value, err = strconv.ParseBool(raw)
 			if err != nil {
 				return fmt.Errorf("invalid %s", key)
 			}
 		}
+	}
+	if effects {
+		if err := a.enableEffects(root); err != nil {
+			return err
+		}
+		defer a.effects.Redis.Close()
+		defer a.effects.Writer.Close()
 	}
 	if a.enabled {
 		a.migrations, err = other.MigrationNames(root)
