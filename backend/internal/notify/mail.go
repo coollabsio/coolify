@@ -1,0 +1,457 @@
+package notify
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/md5"
+	"crypto/rand"
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"mime/quotedprintable"
+	"net"
+	"net/http"
+	"net/smtp"
+	"net/textproto"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"app/internal/apiwrite"
+	"app/internal/live"
+	"app/internal/outbound"
+	"golang.org/x/net/idna"
+)
+
+// Mail is a rendered MailMessage.
+type Mail struct {
+	Subject string
+	HTML    string
+}
+
+// Provider is enabled_email_provider(): resend, smtp or empty.
+func Provider(settings *apiwrite.Record) string {
+	switch {
+	case apiwrite.Bool(settings.Get("resend_enabled")):
+		return "resend"
+	case apiwrite.Bool(settings.Get("smtp_enabled")):
+		return "smtp"
+	}
+	return ""
+}
+
+type address struct{ name, email string }
+
+func trim(value string) string { return strings.Trim(value, " \t\n\r\x00\x0B") }
+
+// sender is mail_from_identity().
+func sender(settings *apiwrite.Record, asNotification bool) (address, error) {
+	provider := func(field string) string {
+		if apiwrite.Bool(settings.Get("resend_enabled")) {
+			if value := trim(settings.Text("resend_" + field)); value != "" {
+				return value
+			}
+		}
+		return trim(settings.Text("smtp_" + field))
+	}
+	from := address{}
+	if email := settings.Text("notification_from_address"); asNotification && trim(email) != "" {
+		from = address{trim(settings.Text("notification_from_name")), email}
+	} else if from.email = provider("from_address"); from.email == "" {
+		return from, errors.New("Transactional email sender address is not configured.")
+	}
+	if from.name == "" {
+		from.name = provider("from_name")
+	}
+	if from.name == "" {
+		from.name = "Coolify"
+	}
+	return from, from.check()
+}
+
+var (
+	controls = regexp.MustCompile(`[\x00-\x08\x0A-\x1F\x7F]`)
+	addrSpec = regexp.MustCompile(`^(?:"(?:[^"\\]|\\.)*"|[^\x00-\x20"()<>\[\]@,;:\\\x7F]+)@(?:\[[^\[\]\\]*\]|[^\x00-\x20"()<>\[\]@,;:\\\x7F]+)$`)
+)
+
+// check stops an address that could add a header or an SMTP command.
+func (a *address) check() error {
+	a.email, a.name = trim(a.email), trim(controls.ReplaceAllString(a.name, ""))
+	if !addrSpec.MatchString(a.email) {
+		return errors.New("The email address does not comply with addr-spec of RFC 2822.")
+	}
+	return nil
+}
+
+func (a address) encoded() string {
+	local, domain, _ := strings.Cut(a.email, "@")
+	if ascii, err := idna.ToASCII(domain); err == nil {
+		return local + "@" + ascii
+	}
+	return a.email
+}
+
+// String is Address::toString() of Symfony.
+func (a address) String() string {
+	if a.name == "" {
+		return a.encoded()
+	}
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(a.name) + `" <` + a.encoded() + ">"
+}
+
+// SendInstance is send_user_an_email(): an email through the settings of the instance.
+func SendInstance(ctx context.Context, d *live.Deps, settings *apiwrite.Record, mail Mail, asNotification bool, to, cc string) error {
+	from, err := sender(settings, asNotification)
+	if err != nil {
+		return err
+	}
+	switch Provider(settings) {
+	case "resend":
+		list := func(email string) []any {
+			if email == "" {
+				return []any{}
+			}
+			return []any{address{email: email}.encoded()}
+		}
+		replyTo := ""
+		if cc != "" {
+			replyTo = to
+		}
+		_, err := sendResend(ctx, d, settings.Text("resend_api_key"), apiwrite.M(
+			"from", from.String(), "to", list(to), "cc", list(cc), "bcc", []any{}, "reply_to", list(replyTo),
+			"headers", []any{}, "subject", mail.Subject, "html", mail.HTML, "text", nil, "attachments", []any{}, "tags", []any{},
+		))
+		if err != nil {
+			return fmt.Errorf("Request to Resend API failed. Reason: %w.", err)
+		}
+		return nil
+	case "smtp":
+		return sendSMTP(ctx, settings, "", envelope{from: from, to: []string{to}, cc: cc, mail: mail, now: d.Now()})
+	}
+	return errors.New("No email settings found.")
+}
+
+// ResendError is an error that Resend sent as JSON.
+type ResendError struct {
+	Status  int64
+	Name    string
+	Message string
+}
+
+func (e *ResendError) Error() string { return e.Message }
+
+// errTransport means that Resend gave no usable answer.
+type errTransport struct{ error }
+
+var resendErrors = map[string]bool{
+	"application_error": true, "concurrent_idempotent_requests": true, "daily_quota_exceeded": true, "internal_server_error": true,
+	"invalid_access": true, "invalid_api_key": true, "invalid_attachment": true, "invalid_from_address": true, "invalid_idempotency_key": true,
+	"invalid_idempotent_request": true, "invalid_parameter": true, "invalid_region": true, "method_not_allowed": true, "missing_api_key": true,
+	"missing_required_field": true, "monthly_quota_exceeded": true, "not_found": true, "rate_limit_exceeded": true, "restricted_api_key": true,
+	"security_error": true, "validation_error": true,
+}
+
+// sendResend posts to the Resend API like resend-php. It returns the body of an accepted request.
+func sendResend(ctx context.Context, d *live.Deps, key string, payload *apiwrite.Map) (*apiwrite.Map, error) {
+	base := env("RESEND_BASE_URL", "")
+	if base == "" {
+		base = "api.resend.com"
+	}
+	if !strings.HasPrefix(base, "http://") && !strings.HasPrefix(base, "https://") {
+		base = "https://" + base
+	}
+	body, err := apiwrite.Encode(payload)
+	if err != nil {
+		return nil, err
+	}
+	response, err := d.HTTP.Do(ctx, outbound.Request{
+		Method: http.MethodPost, URL: strings.TrimRight(base, "/") + "/emails", Token: key, Body: body, Redirects: outbound.NoRedirects,
+		Header: map[string]string{"Content-Type": "application/json", "User-Agent": "resend-php/" + resendVersion},
+	})
+	if err != nil {
+		return nil, errTransport{err}
+	}
+	if !strings.Contains(response.Header.Get("Content-Type"), "application/json") {
+		return nil, fmt.Errorf("Unexpected Content-Type '%s'.", response.Header.Get("Content-Type"))
+	}
+	decoded, err := apiwrite.Decode(response.Body)
+	if err != nil {
+		return nil, errors.New("Resend sent invalid JSON")
+	}
+	content, _ := decoded.(*apiwrite.Map)
+	if response.Status < 400 {
+		return content, nil
+	}
+	if failure := content.Get("error"); failure != nil {
+		if inner, ok := failure.(*apiwrite.Map); ok {
+			return nil, resendError(inner)
+		}
+		return nil, &ResendError{Message: apiwrite.String(failure)}
+	}
+	if name := apiwrite.String(content.Get("name")); resendErrors[name] {
+		return nil, resendError(content)
+	}
+	return content, nil
+}
+
+const resendVersion = "1.19.0"
+
+func resendError(content *apiwrite.Map) *ResendError {
+	status := content.Get("code")
+	if status == nil {
+		status = content.Get("statusCode")
+	}
+	return &ResendError{Status: apiwrite.Int(status), Name: apiwrite.String(content.Get("name")), Message: apiwrite.String(content.Get("message"))}
+}
+
+type envelope struct {
+	from address
+	to   []string
+	cc   string
+	mail Mail
+	now  time.Time
+}
+
+// SMTPError has the reply code that Symfony uses as the code of its exception.
+type SMTPError struct {
+	Code int
+	Text string
+}
+
+func (e *SMTPError) Error() string { return e.Text }
+
+// sendSMTP connects to connect, or to the host of the settings when it is empty. TLS checks the name of the host.
+func sendSMTP(ctx context.Context, settings *apiwrite.Record, connect string, message envelope) error {
+	host := normalizeHost(settings.Text("smtp_host"))
+	port := int(apiwrite.Int(settings.Get("smtp_port")))
+	encryption := strings.ToLower(settings.Text("smtp_encryption"))
+	implicit := encryption == "tls" || encryption != "none" && port == 465
+	if port == 0 {
+		port = 25
+		if implicit {
+			port = 465
+		}
+	}
+	timeout := time.Minute
+	if raw := settings.Get("smtp_timeout"); raw != nil {
+		if seconds := apiwrite.Int(raw); seconds > 0 {
+			timeout = time.Duration(seconds) * time.Second
+		}
+	}
+	if connect == "" {
+		connect = host
+	}
+	conn, err := (&net.Dialer{Timeout: timeout}).DialContext(ctx, "tcp", net.JoinHostPort(connect, strconv.Itoa(port)))
+	if err != nil {
+		return fmt.Errorf("Connection could not be established with host %q", host)
+	}
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	conn = &deadlineConn{conn, timeout}
+	config := &tls.Config{ServerName: host}
+	if implicit {
+		conn = tls.Client(conn, config)
+	}
+	client, err := smtp.NewClient(conn, host)
+	if err != nil {
+		conn.Close()
+		return smtpError(err)
+	}
+	defer client.Close()
+	domain := settings.Text("smtp_ehlo_domain")
+	if domain == "" {
+		domain = os.Getenv("MAIL_EHLO_DOMAIN")
+	}
+	if domain == "" {
+		domain = "[127.0.0.1]"
+	}
+	if err := client.Hello(domain); err != nil {
+		return smtpError(err)
+	}
+	if found, _ := client.Extension("STARTTLS"); found && !implicit && encryption != "none" {
+		if err := client.StartTLS(config); err != nil {
+			return smtpError(err)
+		}
+	}
+	if err := login(client, settings.Text("smtp_username"), settings.Text("smtp_password")); err != nil {
+		return err
+	}
+	recipients := message.to
+	if message.cc != "" {
+		recipients = append(recipients[:len(recipients):len(recipients)], message.cc)
+	}
+	if err := client.Mail(message.from.encoded()); err != nil {
+		return smtpError(err)
+	}
+	for _, email := range recipients {
+		recipient := address{email: email}
+		if err := recipient.check(); err != nil {
+			return err
+		}
+		if err := client.Rcpt(recipient.encoded()); err != nil {
+			return smtpError(err)
+		}
+	}
+	writer, err := client.Data()
+	if err != nil {
+		return smtpError(err)
+	}
+	if _, err := writer.Write(message.bytes()); err != nil {
+		return smtpError(err)
+	}
+	if err := writer.Close(); err != nil {
+		return smtpError(err)
+	}
+	client.Quit() // The server has the message, so an error here is not a failed email.
+	return nil
+}
+
+// normalizeHost is SafeSmtpHost::normalizeHost().
+func normalizeHost(host string) string {
+	host = trim(host)
+	if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil {
+		return ip.String()
+	}
+	return strings.TrimSuffix(strings.ToLower(host), ".")
+}
+
+// deadlineConn gives each read and write its own timeout, as PHP streams do.
+type deadlineConn struct {
+	net.Conn
+	timeout time.Duration
+}
+
+func (c *deadlineConn) Read(p []byte) (int, error) {
+	c.SetReadDeadline(time.Now().Add(c.timeout))
+	return c.Conn.Read(p)
+}
+
+func (c *deadlineConn) Write(p []byte) (int, error) {
+	c.SetWriteDeadline(time.Now().Add(c.timeout))
+	return c.Conn.Write(p)
+}
+
+func smtpError(err error) error {
+	if reply, ok := errors.AsType[*textproto.Error](err); ok {
+		return &SMTPError{reply.Code, fmt.Sprintf("Expected another reply but got code \"%d\", with message \"%d %s\".", reply.Code, reply.Code, reply.Msg)}
+	}
+	return &SMTPError{0, "The SMTP connection failed: " + err.Error()}
+}
+
+// mechanism is one way to log in. smtp.Client.Auth ends the connection after a failure, so it cannot try the next one.
+type mechanism struct {
+	name    string
+	initial string
+	answers []func(challenge []byte) string
+}
+
+func (m mechanism) run(client *smtp.Client) error {
+	command := "AUTH " + m.name
+	if m.initial != "" {
+		command += " " + base64.StdEncoding.EncodeToString([]byte(m.initial))
+	}
+	code, reply, err := exchange(client, command)
+	for _, answer := range m.answers {
+		if err != nil || code != 334 {
+			break
+		}
+		challenge, _ := base64.StdEncoding.DecodeString(reply)
+		code, reply, err = exchange(client, base64.StdEncoding.EncodeToString([]byte(answer(challenge))))
+	}
+	if err == nil && code != 235 {
+		err = &textproto.Error{Code: code, Msg: reply}
+	}
+	return err
+}
+
+func exchange(client *smtp.Client, line string) (int, string, error) {
+	id, err := client.Text.Cmd("%s", line)
+	if err != nil {
+		return 0, "", err
+	}
+	client.Text.StartResponse(id)
+	defer client.Text.EndResponse(id)
+	return client.Text.ReadResponse(0)
+}
+
+// login tries the mechanisms in the order of EsmtpTransport.
+func login(client *smtp.Client, username, password string) error {
+	found, modes := client.Extension("AUTH")
+	if !found || username == "" || username == "0" {
+		return nil
+	}
+	text := func(value string) func([]byte) string { return func([]byte) string { return value } }
+	mechanisms := []mechanism{
+		{name: "CRAM-MD5", answers: []func([]byte) string{func(challenge []byte) string {
+			mac := hmac.New(md5.New, []byte(password))
+			mac.Write(challenge)
+			return username + " " + hex.EncodeToString(mac.Sum(nil))
+		}}},
+		{name: "LOGIN", answers: []func([]byte) string{text(username), text(password)}},
+		{name: "PLAIN", initial: username + "\x00" + username + "\x00" + password},
+		{name: "XOAUTH2", initial: "user=" + username + "\x01auth=Bearer " + password + "\x01\x01"},
+	}
+	supported := " " + strings.ToUpper(modes) + " "
+	code, tried := 0, false
+	for _, m := range mechanisms {
+		if !strings.Contains(supported, " "+m.name+" ") {
+			continue
+		}
+		tried = true
+		err := m.run(client)
+		if err == nil {
+			return nil
+		}
+		reply, ok := errors.AsType[*textproto.Error](err)
+		if !ok {
+			return smtpError(err)
+		}
+		code = reply.Code
+		client.Reset()
+	}
+	if !tried {
+		return &SMTPError{504, fmt.Sprintf("Failed to find an authenticator supported by the SMTP server, which currently supports: %q.", strings.ToLower(modes))}
+	}
+	// The replies of the server can repeat the credentials, so they stay out.
+	return &SMTPError{code, "Failed to authenticate on SMTP server."}
+}
+
+func (e envelope) bytes() []byte {
+	var out bytes.Buffer
+	header := func(name, value string) { fmt.Fprintf(&out, "%s: %s\r\n", name, value) }
+	from := `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(e.from.name) + `"`
+	if encoded := mime.QEncoding.Encode("utf-8", e.from.name); encoded != e.from.name {
+		from = encoded
+	}
+	header("From", from+" <"+e.from.encoded()+">")
+	to := make([]string, len(e.to))
+	for i, email := range e.to {
+		to[i] = address{email: email}.encoded()
+	}
+	header("To", strings.Join(to, ",\r\n "))
+	if e.cc != "" {
+		header("Reply-To", to[0])
+		header("Cc", address{email: e.cc}.encoded())
+	}
+	header("Subject", mime.QEncoding.Encode("utf-8", strings.NewReplacer("\r", "", "\n", "").Replace(e.mail.Subject)))
+	id := make([]byte, 16)
+	rand.Read(id)
+	_, domain, _ := strings.Cut(e.from.encoded(), "@")
+	header("Message-ID", "<"+hex.EncodeToString(id)+"@"+domain+">")
+	header("MIME-Version", "1.0")
+	header("Date", e.now.UTC().Format(time.RFC1123Z))
+	header("Content-Type", "text/html; charset=utf-8")
+	header("Content-Transfer-Encoding", "quoted-printable")
+	out.WriteString("\r\n")
+	body := quotedprintable.NewWriter(&out)
+	io.WriteString(body, e.mail.HTML)
+	body.Close()
+	return out.Bytes()
+}

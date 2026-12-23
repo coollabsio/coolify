@@ -137,7 +137,7 @@ final class OutsideWorld
             return;
         }
         $this->redirectedHttp = $http;
-        Http::allowStrayRequests(["$this->url/*"]);
+        Http::allowStrayRequests([$this->url, "$this->url/*"]);
         // The last global middleware is next to the handler, so a request that the application repeats is recorded again.
         Http::globalMiddleware(fn (callable $handler) => function (RequestInterface $request, array $options) use ($handler) {
             $original = $request->getUri();

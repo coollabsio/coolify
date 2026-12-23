@@ -19,6 +19,12 @@ const (
 
 // CheckSMTPHost is the check in SafeSmtpHost::validate().
 func (c *Client) CheckSMTPHost(ctx context.Context, host string) HostStatus {
+	_, status := c.SMTPAddress(ctx, host)
+	return status
+}
+
+// SMTPAddress is SafeSmtpHost::connectionAddress(): the address to connect to when the host is allowed.
+func (c *Client) SMTPAddress(ctx context.Context, host string) (string, HostStatus) {
 	host = strings.Trim(host, phpSpace)
 	if ip, ok := parseIP(strings.Trim(host, "[]")); ok && ip.Is6() {
 		host = ip.String()
@@ -26,26 +32,31 @@ func (c *Client) CheckSMTPHost(ctx context.Context, host string) HostStatus {
 		host = strings.TrimSuffix(strings.ToLower(host), ".")
 	}
 	if !validHost(host) {
-		return HostInvalid
+		return "", HostInvalid
 	}
 	rule, s := c.SMTPHost(), c.loadSettings(ctx)
 	if blockedHost(rule, host) && !s.allowedHost(rule, host) {
-		return HostBlocked
+		return "", HostBlocked
 	}
 	ips := []netip.Addr(nil)
 	if ip, ok := parseIP(host); ok {
 		ips = []netip.Addr{ip}
 	} else if ips = c.lookup(ctx, s, rule, host); len(ips) == 0 {
-		return HostUnresolved
+		return "", HostUnresolved
 	}
 	for _, ip := range ips {
 		if s.allowedIP(rule, ip, host) {
 			continue
 		}
 		if linkLocal(ip) {
-			return HostLinkLocal
+			return "", HostLinkLocal
 		}
-		return HostBlocked
+		return "", HostBlocked
 	}
-	return HostAllowed
+	for _, ip := range ips {
+		if ip.Is4() {
+			return ip.String(), HostAllowed
+		}
+	}
+	return ips[0].String(), HostAllowed
 }
