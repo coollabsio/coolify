@@ -2,7 +2,8 @@
 
 namespace App\Livewire\Project\Shared;
 
-use App\Models\Application;
+use App\Actions\Shared\LoadResourceMetrics;
+use App\Support\ResourceMetricsContainers;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -49,14 +50,12 @@ class Metrics extends Component
                 $container = $this->container;
             }
 
-            $this->resource->prefetchMetrics(['cpu', 'memory'], $this->interval, $container);
-            $cpuMetrics = $this->resource->getCpuMetrics($this->interval, container: $container);
-            $memoryMetrics = $this->resource->getMemoryMetrics($this->interval, container: $container);
+            $metrics = LoadResourceMetrics::run($this->resource, $this->interval, $container);
             $this->dispatch("refreshChartData-{$this->chartId}-cpu", [
-                'seriesData' => $cpuMetrics,
+                'seriesData' => $metrics['cpu'],
             ]);
             $this->dispatch("refreshChartData-{$this->chartId}-memory", [
-                'seriesData' => $memoryMetrics,
+                'seriesData' => $metrics['memory'],
             ]);
         } catch (\Throwable $e) {
             return handleError($e, $this);
@@ -116,38 +115,22 @@ class Metrics extends Component
         return $this->interval <= 60 ? 5 : 60;
     }
 
-    /**
-     * Docker Compose containers are recreated on every deployment, so a refresh can briefly find
-     * none of them running, and a status check in that gap can mark the application exited.
-     * Compose applications count as running unless their status is exited and no deployment is
-     * queued or in progress, which keeps the charts and the live refresh in place until the
-     * containers are back.
-     */
     public function isRunning(): bool
     {
-        if ($this->isDockerCompose()) {
-            return ! str($this->resource->status)->startsWith('exited') || $this->resource->isDeploymentInprogress();
-        }
-
-        return str($this->resource->status)->contains('running');
+        return ResourceMetricsContainers::isRunning($this->resource);
     }
 
     private function isDockerCompose(): bool
     {
-        return $this->resource instanceof Application && $this->resource->build_pack === 'dockercompose';
+        return ResourceMetricsContainers::isDockerCompose($this->resource);
     }
 
     private function loadContainers(): void
     {
-        $server = $this->resource->destination->server;
-        $containers = $server->isFunctional()
-            ? getCurrentApplicationContainerStatus($server, $this->resource, 0)
-            : collect();
-
-        $this->containers = mapComposeContainersToMetricsNames($containers);
+        $this->containers = ResourceMetricsContainers::running($this->resource);
         $this->containersLoaded = true;
-        if ($this->containers !== [] && ! array_key_exists($this->container ?? '', $this->containers)) {
-            $this->container = array_key_first($this->containers);
+        if ($this->containers !== []) {
+            $this->container = ResourceMetricsContainers::choose($this->containers, $this->container);
         }
     }
 

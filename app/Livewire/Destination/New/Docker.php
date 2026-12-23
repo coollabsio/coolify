@@ -2,9 +2,8 @@
 
 namespace App\Livewire\Destination\New;
 
+use App\Actions\Destination\CreateDockerDestination;
 use App\Models\Server;
-use App\Models\StandaloneDocker;
-use App\Models\SwarmDocker;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Validate;
@@ -20,10 +19,10 @@ class Docker extends Component
     #[Locked]
     public Server $selectedServer;
 
-    #[Validate(['required', 'string'])]
+    #[Validate(CreateDockerDestination::NAME_RULES)]
     public string $name;
 
-    #[Validate(['required', 'string', 'max:255', 'regex:/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/'])]
+    #[Validate(CreateDockerDestination::NETWORK_RULES)]
     public string $network;
 
     #[Validate(['required', 'string'])]
@@ -64,47 +63,15 @@ class Docker extends Component
 
     public function generateName(): void
     {
-        $name = data_get($this->selectedServer, 'name', new_public_id());
-        $this->name = str("{$name}-{$this->network}")->kebab();
+        $this->name = CreateDockerDestination::defaultName($this->selectedServer, $this->network);
     }
 
     public function submit(): mixed
     {
         try {
-            $isSwarm = $this->selectedServer->isSwarm();
             $this->authorize('update', $this->selectedServer);
             $this->validate();
-            if ($isSwarm) {
-                $found = $this->selectedServer->swarmDockers()->where('network', $this->network)->first();
-                if ($found) {
-                    throw new \Exception('Network already added to this server.');
-                } else {
-                    $docker = SwarmDocker::create([
-                        'name' => $this->name,
-                        'network' => $this->network,
-                        'server_id' => $this->selectedServer->id,
-                    ]);
-                }
-            } else {
-                $found = $this->selectedServer->standaloneDockers()->where('network', $this->network)->first();
-                if ($found) {
-                    throw new \Exception('Network already added to this server.');
-                } else {
-                    $docker = StandaloneDocker::create([
-                        'name' => $this->name,
-                        'network' => $this->network,
-                        'server_id' => $this->selectedServer->id,
-                    ]);
-                }
-            }
-
-            auditLog('ui.destination.created', [
-                'team_id' => $this->selectedServer->team_id,
-                'destination_uuid' => $docker->uuid,
-                'destination_name' => $docker->name,
-                'destination_type' => $isSwarm ? 'swarm' : 'standalone',
-                'server_uuid' => $this->selectedServer->uuid,
-            ]);
+            $docker = CreateDockerDestination::run($this->selectedServer, $this->name, $this->network);
 
             return redirectRoute($this, 'destination.show', [$docker->uuid]);
         } catch (\Throwable $e) {

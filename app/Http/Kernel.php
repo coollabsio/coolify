@@ -18,7 +18,9 @@ use App\Http\Middleware\EnsureTeamMcpEnabled;
 use App\Http\Middleware\EnsureTeamTerminalApiEnabled;
 use App\Http\Middleware\EnsureTeamWideAccess;
 use App\Http\Middleware\EnsureTokenBelongsToCurrentTeamMember;
+use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\KeepConcurrentTeamSwitch;
+use App\Http\Middleware\KeepSvelteUiOnRedirect;
 use App\Http\Middleware\PreventHtmlTransform;
 use App\Http\Middleware\PreventRequestsDuringMaintenance;
 use App\Http\Middleware\RedirectIfAuthenticated;
@@ -78,6 +80,7 @@ class Kernel extends HttpKernel
      */
     protected $middlewareGroups = [
         'web' => [
+            KeepSvelteUiOnRedirect::class,
             EncryptCookies::class,
             AddQueuedCookiesToResponse::class,
             StartSession::class,
@@ -90,6 +93,7 @@ class Kernel extends HttpKernel
             DecideWhatToDoWithUser::class,
             RequireTeamTwoFactor::class,
             PreventHtmlTransform::class,
+            HandleInertiaRequests::class,
         ],
 
         'api' => [

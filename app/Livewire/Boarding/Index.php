@@ -2,6 +2,9 @@
 
 namespace App\Livewire\Boarding;
 
+use App\Actions\Boarding\DockerNotFound;
+use App\Actions\Boarding\FinishBoarding;
+use App\Actions\Boarding\ValidateBoardingServer;
 use App\Enums\ProxyTypes;
 use App\Models\PrivateKey;
 use App\Models\Project;
@@ -177,10 +180,7 @@ class Index extends Component
         if (auth()->user()?->isMember()) {
             return redirect()->route('dashboard');
         }
-        Team::find(currentTeam()->id)->update([
-            'show_boarding' => false,
-        ]);
-        refreshSession();
+        FinishBoarding::run(currentTeam());
 
         return redirect()->route('dashboard');
     }
@@ -340,41 +340,23 @@ class Index extends Component
     public function validateServer()
     {
         $this->authorizeCreatedServer();
+        $actions = ValidateBoardingServer::make();
 
         try {
-            Server::throttleValidation($this->createdServer->team_id, $this->createdServer->ip);
-            ['uptime' => $reachable, 'error' => $error] = $this->createdServer->validateConnection();
-            if (! $reachable) {
-                throw new \RuntimeException($error ?: 'The server is not reachable.');
-            }
-
-            $this->createdServer->settings()->update([
-                'is_reachable' => true,
-            ]);
+            $actions->connect($this->createdServer);
             $this->serverReachable = true;
         } catch (\Throwable $e) {
             $this->serverReachable = false;
-            $this->createdServer->settings()->update([
-                'is_reachable' => false,
-            ]);
 
             return handleError(error: $e, livewire: $this);
         }
 
         try {
-            // Check prerequisites
-            $validationResult = $this->createdServer->validatePrerequisites();
-            if (! $validationResult['success']) {
-                // Check if we've exceeded max attempts
-                if ($this->prerequisiteInstallAttempts >= $this->maxPrerequisiteInstallAttempts) {
-                    $missingCommands = implode(', ', $validationResult['missing']);
-                    throw new \Exception("Prerequisites ({$missingCommands}) could not be installed after {$this->maxPrerequisiteInstallAttempts} attempts. Please install them manually.");
-                }
-
-                // Start async installation and wait for completion via ActivityMonitor
-                $activity = $this->createdServer->installPrerequisites();
+            // Check prerequisites; a missing one starts an async installation that ActivityMonitor waits for.
+            $activityId = $actions->prerequisites($this->createdServer, $this->prerequisiteInstallAttempts);
+            if ($activityId !== null) {
                 $this->prerequisiteInstallAttempts++;
-                $this->dispatch('activityMonitor', $activity->id, 'prerequisitesInstalled');
+                $this->dispatch('activityMonitor', $activityId, 'prerequisitesInstalled');
 
                 // Return early - handlePrerequisitesInstalled() will be called when installation completes
                 return;
@@ -396,20 +378,11 @@ class Index extends Component
         }
 
         try {
-            // Revalidate prerequisites after installation completes
-            $validationResult = $this->createdServer->validatePrerequisites();
-            if (! $validationResult['success']) {
-                // Installation completed but prerequisites still missing - retry
-                $missingCommands = implode(', ', $validationResult['missing']);
-
-                if ($this->prerequisiteInstallAttempts >= $this->maxPrerequisiteInstallAttempts) {
-                    throw new \Exception("Prerequisites ({$missingCommands}) could not be installed after {$this->maxPrerequisiteInstallAttempts} attempts. Please install them manually.");
-                }
-
-                // Try again
-                $activity = $this->createdServer->installPrerequisites();
+            // Revalidate prerequisites after installation completes; still missing ones are installed again.
+            $activityId = ValidateBoardingServer::make()->prerequisites($this->createdServer, $this->prerequisiteInstallAttempts);
+            if ($activityId !== null) {
                 $this->prerequisiteInstallAttempts++;
-                $this->dispatch('activityMonitor', $activity->id, 'prerequisitesInstalled');
+                $this->dispatch('activityMonitor', $activityId, 'prerequisitesInstalled');
 
                 return;
             }
@@ -424,16 +397,12 @@ class Index extends Component
     private function continueValidation()
     {
         try {
-            $dockerVersion = instant_remote_process(["docker version|head -2|grep -i version| awk '{print $2}'"], $this->createdServer, true);
-            $dockerVersion = checkMinimumDockerEngineVersion($dockerVersion);
-            if (is_null($dockerVersion)) {
-                $this->currentState = 'validate-server';
-                throw new \Exception('Docker not found or old version is installed.');
-            }
-            $this->createdServer->settings()->update([
-                'is_usable' => true,
-            ]);
-            $this->getProxyType();
+            ValidateBoardingServer::make()->docker($this->createdServer);
+            $this->getProjects();
+        } catch (DockerNotFound $e) {
+            $this->currentState = 'validate-server';
+
+            return handleError(error: $e, livewire: $this);
         } catch (\Throwable $e) {
             $this->createdServer->settings()->update([
                 'is_usable' => false,
@@ -450,11 +419,7 @@ class Index extends Component
         if (! $proxyType) {
             return $this->getProjects();
         }
-        $this->createdServer->proxy->type = $proxyType;
-        $this->createdServer->proxy->status = 'exited';
-        $this->createdServer->proxy->last_saved_settings = null;
-        $this->createdServer->proxy->last_applied_settings = null;
-        $this->createdServer->save();
+        ValidateBoardingServer::make()->selectProxy($this->createdServer, $proxyType);
         $this->getProjects();
     }
 

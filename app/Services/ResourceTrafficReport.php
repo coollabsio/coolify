@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Data\Traffic\TrafficOverviewData;
 use App\Enums\TrafficIpMode;
-use App\Livewire\Project\Shared\ResourceTrafficAnalytics;
 use App\Models\Server;
 
 /**
@@ -42,7 +41,7 @@ final class ResourceTrafficReport
      */
     public static function build(TrafficResource $resource, Server $server, string $range, bool $includeVisitorData): array
     {
-        $dimensions = TrafficIpMode::forServer($server)->breakdownDimensions(ResourceTrafficAnalytics::BREAKDOWN_DIMENSIONS);
+        $dimensions = TrafficIpMode::forServer($server)->breakdownDimensions(TrafficAnalyticsAggregator::BREAKDOWN_DIMENSIONS);
         if (! $includeVisitorData) {
             $dimensions = array_values(array_diff($dimensions, self::SENSITIVE_DIMENSIONS));
         }

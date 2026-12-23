@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project;
 
+use App\Actions\Project\DeleteProject as DeleteProjectAction;
 use App\Models\Project;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;
@@ -35,13 +36,12 @@ class DeleteProject extends Component
             $project = Project::ownedByCurrentTeam()->findOrFail($this->project_id);
             $this->authorize('delete', $project);
 
-            if ($project->isEmpty()) {
-                $project->delete();
-
+            $error = DeleteProjectAction::run($project);
+            if ($error === null) {
                 return redirectRoute($this, 'project.index');
             }
 
-            return $this->dispatch('error', "<strong>Project {$project->name}</strong> has resources defined, please delete them first.");
+            return $this->dispatch('error', $error);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }

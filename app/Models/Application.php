@@ -17,6 +17,7 @@ use App\Services\DeploymentConfiguration\ApplicationConfigurationSnapshot;
 use App\Services\DeploymentConfiguration\ConfigurationDiff;
 use App\Services\DeploymentConfiguration\ConfigurationDiffer;
 use App\Services\ImageScan\ResourceScans;
+use App\Services\ProjectConfig\ManagedResources;
 use App\Support\DomainPortOverrides;
 use App\Support\DomainUrlParts;
 use App\Support\StaticSiteArchive;
@@ -163,6 +164,28 @@ use Symfony\Component\Yaml\Yaml;
 
 class Application extends BaseModel
 {
+    /**
+     * The history list never loads logs or configuration payloads.
+     */
+    public const DEPLOYMENT_HISTORY_COLUMNS = [
+        'id',
+        'application_id',
+        'deployment_uuid',
+        'pull_request_id',
+        'status',
+        'commit',
+        'commit_message',
+        'is_webhook',
+        'is_api',
+        'is_mcp',
+        'rollback',
+        'server_id',
+        'server_name',
+        'created_at',
+        'updated_at',
+        'finished_at',
+    ];
+
     public const MAX_REPLICAS = 20;
 
     public const STICKY_SESSION_COOKIE_NAME_PATTERN = '/^[a-z][a-z0-9_-]{0,63}$/';
@@ -981,6 +1004,17 @@ class Application extends BaseModel
     public function statusContainerName(): string
     {
         return $this->runsReplicas() ? "Replicas ({$this->replicas})" : 'Container';
+    }
+
+    /**
+     * A Docker Compose application cannot deploy before its Compose file is loaded. Nobody can load the Compose
+     * file of an application that coolify.json manages, so its deployment loads it.
+     */
+    public function needsComposeFile(): bool
+    {
+        return $this->build_pack === 'dockercompose'
+            && is_null($this->docker_compose_raw)
+            && ! ManagedResources::isManaged($this);
     }
 
     public function loadBalancer(): ApplicationLoadBalancer

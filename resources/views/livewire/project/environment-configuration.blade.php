@@ -1,5 +1,5 @@
 <div>
-    @if ($link && (($status['state'] ?? null) === 'applying' || $awaitingPlanAfter !== null || (($status['state'] ?? null) === 'waiting_first' && $link->created_at?->gt(now()->subMinutes(5)))))
+    @if ($polls)
         <div wire:poll.3s wire:key="config-sync-poll" class="hidden"></div>
     @endif
     <x-slot:title>{{ data_get_str($environment, 'name')->limit(10) }} > Config as code | Coolify</x-slot>

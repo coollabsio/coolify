@@ -57,6 +57,20 @@ class CreateIntegrationToken
     }
 
     /**
+     * The messages of the "New token" form (Livewire\Security\IntegrationTokenForm and its Svelte version).
+     *
+     * @return array<string, string>
+     */
+    public static function messages(): array
+    {
+        return [
+            'capabilities.required' => 'Select at least one capability.',
+            'capabilities.min' => 'Select at least one capability.',
+            'token.regex' => 'Use a Doppler service token (dp.st.*) or service account token (dp.sa.*).',
+        ];
+    }
+
+    /**
      * @param  array<int, string>  $capabilities
      * @param  array<string, mixed>  $metadata  Provider settings (base URL, client ID, ...); empty values are dropped.
      *

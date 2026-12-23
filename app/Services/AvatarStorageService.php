@@ -11,6 +11,9 @@ use RuntimeException;
 
 class AvatarStorageService
 {
+    /** The validation rules of an uploaded profile or team picture. */
+    public const UPLOAD_RULES = ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120', 'dimensions:max_width=6000,max_height=6000'];
+
     public function store(User $user, UploadedFile $upload): void
     {
         $settings = instanceSettings();

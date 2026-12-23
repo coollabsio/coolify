@@ -5,6 +5,7 @@ use App\Models\GiteaApp;
 use App\Models\InstanceSettings;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\GitSourceSetupState;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -101,8 +102,8 @@ describe('Gitea source setup view', function () {
             'state' => $state,
         ])->and($query['redirect_uri'])->toEndWith('/webhooks/source/gitea/redirect');
 
-        expect(Change::oauthStateCacheKey($state))->toBe('gitea-app-oauth-state:'.hash('sha256', $state))
-            ->and(Cache::get(Change::oauthStateCacheKey($state)))->toBe([
+        expect(GitSourceSetupState::giteaStateKey($state))->toBe('gitea-app-oauth-state:'.hash('sha256', $state))
+            ->and(Cache::get(GitSourceSetupState::giteaStateKey($state)))->toBe([
                 'gitea_app_id' => $this->giteaApp->id,
                 'team_id' => $this->team->id,
                 'user_id' => $this->user->id,

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Server;
 
+use App\Actions\Server\StartServerTransfer;
 use App\Models\Server;
 use App\Services\ServerTransfer\ServerTransferMigrator;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -99,25 +100,11 @@ class Transfer extends Component
         $this->lastWarnings = array_values((array) data_get($this->migration, 'warnings', $this->lastWarnings));
     }
 
-    public function migrateServer(ServerTransferMigrator $migrator): void
+    public function migrateServer(StartServerTransfer $transfer): void
     {
         try {
             $this->authorize('transfer', $this->server);
-            if ($this->isLocalhost) {
-                throw new \RuntimeException('The Coolify host (localhost) cannot be transferred.');
-            }
-
-            $migrator->start(
-                server: $this->server,
-                targetUrl: $this->targetUrl,
-                targetToken: $this->targetToken,
-            );
-
-            auditLog('ui.server.migrate', [
-                'team_id' => $this->server->team_id,
-                'server_uuid' => $this->server->uuid,
-                'target_url' => auditUrl($this->targetUrl),
-            ]);
+            $transfer->handle($this->server, $this->targetUrl, $this->targetToken);
 
             $this->server->refresh();
             $this->lastWarnings = [];
@@ -132,17 +119,11 @@ class Transfer extends Component
         }
     }
 
-    public function transferBack(ServerTransferMigrator $migrator): void
+    public function transferBack(StartServerTransfer $transfer): void
     {
         try {
             $this->authorize('update', $this->server);
-            $migrator->requestTransferBack($this->server, auth()->user(), $this->managerUrl, $this->managerToken, $this->thisInstanceUrl);
-
-            auditLog('ui.server.transfer_back', [
-                'team_id' => $this->server->team_id,
-                'server_uuid' => $this->server->uuid,
-                'from' => auditUrl($this->managerUrl),
-            ]);
+            $transfer->back($this->server, auth()->user(), $this->managerUrl, $this->managerToken, $this->thisInstanceUrl);
 
             $this->server->refresh();
             $this->dispatch('success', 'The other instance started the transfer back.');

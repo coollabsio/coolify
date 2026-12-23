@@ -2,15 +2,15 @@
 
 namespace App\Livewire\Project\New;
 
+use App\Actions\Project\NewResource\BrowseGitApp;
+use App\Actions\Project\NewResource\PersistNewApplication;
 use App\Models\Application;
 use App\Models\GithubApp;
 use App\Models\Project;
 use App\Rules\ValidGitBranch;
-use App\Services\Dns\ResourceDnsRecords;
 use App\Support\ValidationPatterns;
 use App\Traits\HasRepositoryDetection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -64,11 +64,6 @@ class GithubPrivateRepository extends Component
 
     public ?string $docker_compose_location = '/docker-compose.yaml';
     // End of docker compose
-
-    // Safety limit, same as GithubController::load_repositories(): the GitHub host must not decide how many pages one request loads.
-    private const MAX_PAGES = 100;
-
-    protected int $page = 1;
 
     public $build_pack = 'railpack';
 
@@ -134,30 +129,16 @@ class GithubPrivateRepository extends Component
         $this->repositories = collect();
         $this->branches = collect();
         $this->total_branches_count = 0;
-        $this->page = 1;
         $this->selected_github_app_id = $github_app_id;
         $this->github_app = $this->getGithubApp();
         try {
-            $token = generateGithubInstallationToken($this->github_app);
-            $repositories = loadRepositoryByPage($this->github_app, $token, $this->page);
-            $this->total_repositories_count = $repositories['total_count'];
-            $this->repositories = $this->repositories->concat(collect($repositories['repositories']));
-            while ($this->repositories->count() < $this->total_repositories_count && $this->page < self::MAX_PAGES) {
-                $this->page++;
-                $repositories = loadRepositoryByPage($this->github_app, $token, $this->page);
-                $this->total_repositories_count = $repositories['total_count'];
-                if (empty($repositories['repositories'])) {
-                    break; // No more repositories to load
-                }
-                $this->repositories = $this->repositories->concat(collect($repositories['repositories']));
-            }
+            ['repositories' => $this->repositories, 'total_count' => $this->total_repositories_count] = BrowseGitApp::make()->githubRepositories($this->github_app);
         } catch (\Throwable $e) {
             $this->repositories = collect();
             handleError($e, $this);
 
             return;
         }
-        $this->repositories = $this->repositories->sortBy('name');
         if ($this->repositories->count() > 0) {
             $this->selected_repository_id = data_get($this->repositories->first(), 'id');
         }
@@ -180,12 +161,9 @@ class GithubPrivateRepository extends Component
         $this->selected_repository_owner = data_get($repository, 'owner.login');
         $this->selected_repository_repo = data_get($repository, 'name');
         $this->branches = collect();
-        $this->page = 1;
         try {
-            do {
-                $this->loadBranchByPage();
-                $this->page++;
-            } while ($this->total_branches_count === 100 && $this->page <= self::MAX_PAGES);
+            $this->branches = BrowseGitApp::make()->githubBranches($this->github_app, $this->selected_repository_owner, $this->selected_repository_repo);
+            $this->total_branches_count = $this->branches->count() % 100;
         } catch (\Throwable $e) {
             $this->branches = collect();
             $this->total_branches_count = 0;
@@ -193,7 +171,6 @@ class GithubPrivateRepository extends Component
 
             return;
         }
-        $this->branches = sortBranchesByPriority($this->branches);
         $defaultBranch = data_get($repository, 'default_branch', 'main');
         $this->selected_branch_name = $this->branches->contains('name', $defaultBranch)
             ? $defaultBranch
@@ -201,28 +178,6 @@ class GithubPrivateRepository extends Component
 
         // The scan runs in its own request, so the branch shows at once and the scan shows its loading state.
         $this->js('$wire.detectRepository()');
-    }
-
-    protected function loadBranchByPage(): void
-    {
-        $token = generateGithubInstallationToken($this->github_app);
-
-        $response = Http::GitHub($this->github_app->api_url, $token)
-            ->timeout(20)
-            ->retry(3, 200, throw: false)
-            ->get("/repos/{$this->selected_repository_owner}/{$this->selected_repository_repo}/branches", [
-                'per_page' => 100,
-                'page' => $this->page,
-            ]);
-        $json = $response->json();
-        if ($response->status() !== 200) {
-            $error = data_get($json, 'message', "HTTP {$response->status()}");
-
-            throw new \RuntimeException("Failed to load branches of {$this->selected_repository_owner}/{$this->selected_repository_repo} with error: ".$error);
-        }
-
-        $this->total_branches_count = count($json);
-        $this->branches = $this->branches->concat(collect($json));
     }
 
     protected function applicationForDetection(): Application
@@ -304,17 +259,12 @@ class GithubPrivateRepository extends Component
                 $application_init['docker_compose_location'] = $this->docker_compose_location;
             }
 
-            $application = new Application($application_init);
-            $application->save();
-            $application->settings->is_static = $this->is_static;
-            $application->settings->save();
-
-            $fqdn = generateUrl(server: $destination->server, random: $application->uuid);
-            $application->fqdn = $fqdn;
-
-            $application->name = generate_application_name($this->selected_repository_owner.'/'.$this->selected_repository_repo, $this->selected_branch_name, $application->uuid);
-            $application->save();
-            app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
+            $application = PersistNewApplication::run(
+                $application_init,
+                $destination->server,
+                $this->is_static,
+                fn (Application $application): string => generate_application_name($this->selected_repository_owner.'/'.$this->selected_repository_repo, $this->selected_branch_name, $application->uuid),
+            );
 
             $this->importDetectedEnvironmentVariables($application);
 

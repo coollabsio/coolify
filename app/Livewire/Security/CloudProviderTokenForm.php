@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Security;
 
+use App\Actions\CloudProviderToken\CreateCloudProviderToken;
 use App\Livewire\Concerns\CreatesInMountedTeam;
 use App\Livewire\Server\CloudProviderToken\Show as ServerCloudProviderTokenShow;
 use App\Livewire\Server\New\ByDigitalOcean;
@@ -9,7 +10,6 @@ use App\Livewire\Server\New\ByHetzner;
 use App\Livewire\Server\New\ByHostinger;
 use App\Models\CloudProviderToken;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Facades\Http;
 use Livewire\Component;
 
 class CloudProviderTokenForm extends Component
@@ -43,65 +43,12 @@ class CloudProviderTokenForm extends Component
 
     protected function rules(): array
     {
-        return [
-            'provider' => 'required|string|in:hetzner,digitalocean,vultr,hostinger',
-            'token' => 'required|string',
-            'name' => 'required|string|max:255',
-            'description' => 'nullable|string|max:1000',
-        ];
+        return CreateCloudProviderToken::rules();
     }
 
     protected function messages(): array
     {
-        return [
-            'provider.required' => 'Please select a cloud provider.',
-            'provider.in' => 'Invalid cloud provider selected.',
-            'token.required' => 'API token is required.',
-            'name.required' => 'Token name is required.',
-        ];
-    }
-
-    private function validateToken(string $provider, string $token): bool
-    {
-        try {
-            if ($provider === 'hetzner') {
-                $response = Http::withHeaders([
-                    'Authorization' => 'Bearer '.$token,
-                ])->timeout(10)->get('https://api.hetzner.cloud/v1/servers');
-
-                return $response->successful();
-            }
-
-            if ($provider === 'digitalocean') {
-                $response = Http::withToken($token)
-                    ->acceptJson()
-                    ->timeout(10)
-                    ->get('https://api.digitalocean.com/v2/account');
-
-                return $response->successful();
-            }
-
-            if ($provider === 'vultr') {
-                $response = Http::withHeaders([
-                    'Authorization' => 'Bearer '.$token,
-                ])->timeout(10)->get('https://api.vultr.com/v2/account');
-
-                return $response->successful();
-            }
-
-            if ($provider === 'hostinger') {
-                $response = Http::withToken($token)
-                    ->acceptJson()
-                    ->timeout(10)
-                    ->get('https://developers.hostinger.com/api/vps/v1/virtual-machines');
-
-                return $response->successful();
-            }
-
-            return false;
-        } catch (\Throwable $e) {
-            return false;
-        }
+        return CreateCloudProviderToken::messages();
     }
 
     public function addToken()
@@ -112,27 +59,15 @@ class CloudProviderTokenForm extends Component
         try {
             $teamId = $this->mountedTeamId();
 
-            // Validate the token with the provider's API
-            if (! $this->validateToken($this->provider, $this->token)) {
-                return $this->dispatch('error', 'Invalid API token. Please check your token and try again.');
-            }
-
-            $description = trim($this->description ?? '');
-
-            $savedToken = CloudProviderToken::create([
-                'team_id' => $teamId,
+            $savedToken = CreateCloudProviderToken::run([
                 'provider' => $this->provider,
                 'token' => $this->token,
                 'name' => $this->name,
-                'description' => $description === '' ? null : $description,
-            ]);
-
-            auditLog('ui.cloud_token.created', [
-                'team_id' => $teamId,
-                'cloud_token_uuid' => $savedToken->uuid,
-                'cloud_token_name' => $savedToken->name,
-                'provider' => $savedToken->provider,
-            ]);
+                'description' => $this->description,
+            ], $teamId);
+            if ($savedToken === null) {
+                return $this->dispatch('error', 'Invalid API token. Please check your token and try again.');
+            }
 
             $this->reset(['token', 'name', 'description']);
 

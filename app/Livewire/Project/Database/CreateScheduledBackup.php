@@ -2,9 +2,9 @@
 
 namespace App\Livewire\Project\Database;
 
+use App\Actions\Database\CreateDatabaseBackupSchedule;
 use App\Livewire\Concerns\ManagesDatabaseBackup;
 use App\Models\Application;
-use App\Models\ScheduledDatabaseBackup;
 use App\Models\Service;
 use App\Models\ServiceDatabase;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -69,43 +69,7 @@ class CreateScheduledBackup extends Component
                 return;
             }
 
-            $payload = [
-                'enabled' => true,
-                'frequency' => $this->frequency,
-                'save_s3' => false,
-                's3_storage_id' => null,
-                'database_id' => $database->id,
-                'database_type' => $database->getMorphClass(),
-                'team_id' => $database->team()->id,
-            ];
-
-            if ($database->type() === 'standalone-postgresql') {
-                $payload['databases_to_backup'] = $database->postgres_db;
-            } elseif ($database->type() === 'standalone-mysql') {
-                $payload['databases_to_backup'] = $database->mysql_database;
-            } elseif ($database->type() === 'standalone-mariadb') {
-                $payload['databases_to_backup'] = $database->mariadb_database;
-            } elseif ($database->type() === 'standalone-clickhouse') {
-                $payload['databases_to_backup'] = $database->clickhouse_db;
-            } elseif ($database->type() === 'standalone-influxdb') {
-                $payload['databases_to_backup'] = $database->influxdb_bucket;
-            }
-
-            // Odoo keeps its data in databases that the user creates in Odoo, so the database
-            // that the container env names (POSTGRES_DB=postgres) stays empty.
-            if ($database instanceof ServiceDatabase && $database->service?->service_type === 'odoo') {
-                $payload['dump_all'] = true;
-            }
-
-            $databaseBackup = ScheduledDatabaseBackup::create($payload);
-            auditLog('ui.database.backup_schedule_created', [
-                'team_id' => $database->team()?->id,
-                'database_uuid' => $database->uuid,
-                'database_name' => $database->name,
-                'backup_uuid' => $databaseBackup->uuid,
-                'frequency' => $databaseBackup->frequency,
-                'save_s3' => (bool) $databaseBackup->save_s3,
-            ]);
+            $databaseBackup = CreateDatabaseBackupSchedule::run($database, $this->frequency);
             if ($database instanceof ServiceDatabase && $database->isOfApplication()) {
                 $this->redirectRoute('project.application.backup.index', $this->applicationBackupsRouteParameters($database->application, $databaseBackup->uuid), navigate: true);
             } elseif ($database->getMorphClass() === ServiceDatabase::class) {

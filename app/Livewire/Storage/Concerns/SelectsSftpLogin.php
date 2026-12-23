@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Storage\Concerns;
 
+use App\Actions\Storage\CreateS3Storage;
 use App\Models\PrivateKey;
 
 /**
@@ -24,18 +25,7 @@ trait SelectsSftpLogin
      */
     protected function withSftpLoginRules(array $rules): array
     {
-        if (! array_key_exists('private_key_id', $rules)) {
-            return $rules;
-        }
-
-        $usesKey = $this->sftpAuth === 'key';
-        $keyRules = $rules['private_key_id'];
-        unset($rules['private_key_id']);
-        $rules['sftpAuth'] = ['required', 'in:password,key'];
-        $rules['privateKeyId'] = [$usesKey ? 'required' : 'nullable', ...array_slice($keyRules, 1)];
-        $rules['secret'] = [$usesKey ? 'nullable' : 'required', 'string', 'max:255'];
-
-        return $rules;
+        return CreateS3Storage::sftpLoginRules($rules, $this->sftpAuth === 'key');
     }
 
     /**

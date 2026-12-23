@@ -2,11 +2,7 @@
 
 namespace App\Livewire\Project\Database;
 
-use App\Models\ServiceDatabase;
-use App\Models\StandaloneClickhouse;
-use App\Models\StandaloneDragonfly;
-use App\Models\StandaloneKeydb;
-use App\Models\StandaloneRedis;
+use App\Actions\Database\Import\ResolveDatabaseImportTarget;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Model;
@@ -67,7 +63,7 @@ class Import extends Component
         $resource->refresh();
         $this->resourceUuid = $resource->uuid;
         $this->resourceStatus = $resource->status ?? '';
-        $this->unsupported = $this->isUnsupportedResource($resource);
+        $this->unsupported = ResolveDatabaseImportTarget::unsupported($resource);
     }
 
     public function render(): View
@@ -80,28 +76,5 @@ class Import extends Component
     private function resolveStoredResource(): Model
     {
         return $this->resourceType::find($this->resourceId) ?? abort(404);
-    }
-
-    private function isUnsupportedResource(object $resource): bool
-    {
-        if (
-            $resource instanceof StandaloneRedis ||
-            $resource instanceof StandaloneKeydb ||
-            $resource instanceof StandaloneDragonfly ||
-            $resource instanceof StandaloneClickhouse
-        ) {
-            return true;
-        }
-
-        if ($resource instanceof ServiceDatabase) {
-            $dbType = $resource->databaseType();
-
-            return str_contains($dbType, 'redis') ||
-                str_contains($dbType, 'keydb') ||
-                str_contains($dbType, 'dragonfly') ||
-                str_contains($dbType, 'clickhouse');
-        }
-
-        return false;
     }
 }

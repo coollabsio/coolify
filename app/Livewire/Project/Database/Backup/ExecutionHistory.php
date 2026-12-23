@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Project\Database\Backup;
 
+use App\Actions\Database\CleanupDatabaseExecutionHistory;
+use App\Actions\Database\DeleteDatabaseBackupExecution;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledDatabaseBackupExecution;
 use App\Traits\ListensToTeamChannel;
@@ -121,17 +123,11 @@ class ExecutionHistory extends Component
         abort_unless($execution, 404);
 
         try {
-            if ($execution->filename && ! $execution->local_storage_deleted) {
-                $server = $execution->scheduledDatabaseBackup->server();
-                if (! $server) {
-                    throw new \RuntimeException('The backup server is unavailable.');
-                }
-                deleteBackupsLocally($execution->filename, $server, throwError: true);
-            }
-            if (in_array('delete_backup_s3', $selectedActions, true)) {
-                $execution->deleteS3Copies();
-            }
-            $execution->delete();
+            DeleteDatabaseBackupExecution::run(
+                $execution,
+                $execution->filename && ! $execution->local_storage_deleted ? $execution->scheduledDatabaseBackup->server() : null,
+                in_array('delete_backup_s3', $selectedActions, true),
+            );
         } catch (\Throwable $e) {
             $this->dispatch('error', 'Failed to delete backup: '.$e->getMessage());
 
@@ -151,14 +147,14 @@ class ExecutionHistory extends Component
     public function cleanupFailed(): void
     {
         $this->authorize('delete', $this->database);
-        $this->executionsOfDatabase()->where('status', 'failed')->delete();
+        CleanupDatabaseExecutionHistory::run($this->database);
         $this->dispatch('success', 'Failed backups cleaned up.');
     }
 
     public function cleanupDeleted(): void
     {
         $this->authorize('delete', $this->database);
-        $deletedCount = $this->executionsOfDatabase()->where('local_storage_deleted', true)->withoutLiveS3Copies()->delete();
+        $deletedCount = CleanupDatabaseExecutionHistory::deletedLocally($this->database);
         if ($deletedCount === 0) {
             $this->dispatch('info', 'No backup entries found that are deleted from local storage.');
 
@@ -216,8 +212,7 @@ class ExecutionHistory extends Component
 
     private function executionsOfDatabase(): Builder
     {
-        return ScheduledDatabaseBackupExecution::query()
-            ->whereIn('scheduled_database_backup_id', $this->database->scheduledBackups()->select('id'));
+        return CleanupDatabaseExecutionHistory::executions($this->database);
     }
 
     private function formatExecution(ScheduledDatabaseBackupExecution $execution): array

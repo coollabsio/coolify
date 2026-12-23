@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Terminal;
 
+use App\Actions\Terminal\ListTerminalTargets;
 use App\Models\Server;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\On;
@@ -22,9 +23,7 @@ class Index extends Component
     public function mount()
     {
         $this->authorize('canAccessTerminal');
-        $this->servers = Server::isReachable()->get()->filter(function ($server) {
-            return $server->isTerminalEnabled();
-        });
+        $this->servers = ListTerminalTargets::servers();
     }
 
     /**
@@ -53,27 +52,7 @@ class Index extends Component
 
     private function getAllActiveContainers()
     {
-        return collect($this->servers)->flatMap(function ($server) {
-            if (! $server->isFunctional()) {
-                return [];
-            }
-
-            return $server->loadAllContainers()->map(function ($container) use ($server) {
-                $state = data_get_str($container, 'State')->lower();
-                if ($state->contains('running')) {
-                    return [
-                        'name' => data_get($container, 'Names'),
-                        'connection_name' => data_get($container, 'Names'),
-                        'uuid' => $server->uuid.':'.data_get($container, 'Names'),
-                        'status' => data_get_str($container, 'State')->lower(),
-                        'server' => $server,
-                        'server_uuid' => $server->uuid,
-                    ];
-                }
-
-                return null;
-            })->filter();
-        })->sortBy('name');
+        return ListTerminalTargets::containers($this->servers);
     }
 
     public function updatedSelectedUuid()

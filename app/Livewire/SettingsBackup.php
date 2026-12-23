@@ -2,11 +2,11 @@
 
 namespace App\Livewire;
 
+use App\Actions\Settings\ConfigureInstanceBackup;
 use App\Models\InstanceSettings;
 use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\Server;
-use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;
@@ -45,16 +45,7 @@ class SettingsBackup extends Component
         $s3s = S3Storage::whereTeamId(0)->get() ?? [];
         if ($this->database) {
             $this->description = $this->database->description;
-
-            if ($this->database->status !== 'running') {
-                $this->database->status = 'running';
-                $this->database->save();
-            }
-            $this->backup = $this->database->scheduledBackups->first();
-            if ($this->backup && ! $this->server->isFunctional()) {
-                $this->backup->enabled = false;
-                $this->backup->save();
-            }
+            $this->backup = ConfigureInstanceBackup::syncState($this->server, $this->database);
         }
         $this->settings = $settings;
         $this->is_backup_before_update_enabled = $settings->is_backup_before_update_enabled;
@@ -65,46 +56,8 @@ class SettingsBackup extends Component
     {
         try {
             $this->authorize('update', $this->settings);
-            $this->database = StandalonePostgresql::find(0);
-            if (! $this->database) {
-                $server = Server::findOrFail(0);
-                $out = instant_remote_process(['docker inspect coolify-db'], $server);
-                $envs = format_docker_envs_to_json($out);
-                $this->database = new StandalonePostgresql;
-                $this->database->forceFill([
-                    'id' => 0,
-                    'name' => 'coolify-db',
-                    'description' => 'Coolify database',
-                    'postgres_user' => $envs['POSTGRES_USER'],
-                    'postgres_password' => $envs['POSTGRES_PASSWORD'],
-                    'postgres_db' => $envs['POSTGRES_DB'],
-                    'status' => 'running',
-                    'destination_type' => StandaloneDocker::class,
-                    'destination_id' => 0,
-                ]);
-                $this->database->save();
-            }
-            $this->backup = $this->database->scheduledBackups()->first()
-                ?? ScheduledDatabaseBackup::create([
-                    'enabled' => true,
-                    'save_s3' => false,
-                    'frequency' => '0 0 * * *',
-                    'database_id' => $this->database->id,
-                    'database_type' => StandalonePostgresql::class,
-                    'team_id' => 0,
-                ]);
-            $this->database->refresh();
-            $this->backup->refresh();
-            if ($this->backup->wasRecentlyCreated) {
-                auditLog('ui.database.backup_schedule_created', [
-                    'team_id' => $this->backup->team_id,
-                    'database_uuid' => $this->database->uuid,
-                    'database_name' => $this->database->name,
-                    'backup_uuid' => $this->backup->uuid,
-                    'frequency' => $this->backup->frequency,
-                    'save_s3' => (bool) $this->backup->save_s3,
-                ]);
-            }
+            $this->backup = ConfigureInstanceBackup::run();
+            $this->database = $this->backup->database;
             $this->s3s = S3Storage::whereTeamId(0)->get();
 
             $this->description = $this->database->description;

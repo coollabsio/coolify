@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Project\Database;
 
+use App\Actions\Database\CleanupDatabaseBackupExecutions;
+use App\Actions\Database\DeleteDatabaseBackupExecution;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledDatabaseBackupExecution;
 use App\Models\ServiceDatabase;
@@ -58,7 +60,7 @@ class BackupExecutions extends Component
         try {
             $this->authorize('delete', $this->database);
             if ($this->backup) {
-                $this->backup->executions()->where('status', 'failed')->delete();
+                CleanupDatabaseBackupExecutions::run($this->backup);
                 $this->refreshBackupExecutions();
                 $this->dispatch('success', 'Failed backups cleaned up.');
             }
@@ -72,7 +74,7 @@ class BackupExecutions extends Component
         try {
             $this->authorize('delete', $this->database);
             if ($this->backup) {
-                $deletedCount = $this->backup->executions()->where('local_storage_deleted', true)->withoutLiveS3Copies()->delete();
+                $deletedCount = CleanupDatabaseBackupExecutions::deletedLocally($this->backup);
                 if ($deletedCount > 0) {
                     $this->refreshBackupExecutions();
                     $this->dispatch('success', "Cleaned up {$deletedCount} backup entries deleted from local storage.");
@@ -107,20 +109,7 @@ class BackupExecutions extends Component
         try {
             $deleteFromS3 = in_array('delete_backup_s3', $selectedActions, true);
 
-            if ($execution->filename && ! $execution->local_storage_deleted) {
-                $server = $this->backup->server();
-                if (! $server) {
-                    throw new \RuntimeException('The backup server is unavailable.');
-                }
-
-                deleteBackupsLocally($execution->filename, $server, throwError: true);
-            }
-
-            if ($deleteFromS3) {
-                $execution->deleteS3Copies();
-            }
-
-            $execution->delete();
+            DeleteDatabaseBackupExecution::run($execution, $this->backup->server(), $deleteFromS3);
             $this->delete_backup_s3 = false;
             $this->dispatch('success', 'Backup deleted.');
             $this->refreshBackupExecutions();

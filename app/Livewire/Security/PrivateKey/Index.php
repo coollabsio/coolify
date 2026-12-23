@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Security\PrivateKey;
 
+use App\Actions\PrivateKey\GeneratePrivateKey;
 use App\Models\PrivateKey;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
@@ -47,19 +48,11 @@ class Index extends Component
         try {
             $this->authorize('create', PrivateKey::class);
 
-            if (! in_array($type, PrivateKey::GENERATABLE_TYPES, true)) {
+            if (GeneratePrivateKey::run($type, currentTeam()->id) === null) {
                 $this->dispatch('error', 'Invalid private key type.');
 
                 return;
             }
-
-            $keyData = PrivateKey::generateNewKeyPair($type);
-            $privateKey = PrivateKey::createAndStore([
-                'name' => $keyData['name'],
-                'description' => $keyData['description'],
-                'private_key' => $keyData['private_key'],
-                'team_id' => currentTeam()->id,
-            ]);
 
             $this->dispatch('success', 'Private key generated successfully.');
         } catch (\Throwable $e) {

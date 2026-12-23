@@ -1,7 +1,7 @@
 <?php
 
+use App\Actions\ApiToken\ResolveApiTokenAccess;
 use App\Jobs\ApplicationDeploymentJob;
-use App\Livewire\Forms\ApiTokenForm;
 use App\Livewire\Security\ApiTokens;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
@@ -84,7 +84,7 @@ function scopedTokenTestToken(User $user, Team $team, array $abilities, ?array $
  */
 function scopedTokenTestEdit($component, PersonalAccessToken $token)
 {
-    $values = collect(ApiTokenForm::valuesOf($token))->except(['id', 'keepLabel']);
+    $values = collect(ResolveApiTokenAccess::valuesOf($token))->except(['id', 'keepLabel']);
 
     return $component->set($values->mapWithKeys(fn ($value, $field) => ["editForm.{$field}" => $value])->all());
 }
@@ -432,7 +432,7 @@ describe('token form', function () {
         $token = PersonalAccessToken::query()->sole();
         $this->actingAs($this->admin);
 
-        expect(ApiTokenForm::valuesOf($token))->toMatchArray([
+        expect(ResolveApiTokenAccess::valuesOf($token))->toMatchArray([
             'description' => 'scoped-test',
             'permissions' => ['read'],
             'scopeMode' => 'team',

@@ -1,4 +1,5 @@
 {
+    "repository.url.examples": "Esempi",
     "auth.login": "Accedi",
     "auth.login.authentik": "Accedi con Authentik",
     "auth.login.azure": "Accedi con Microsoft",
@@ -35,7 +36,6 @@
     "input.code": "Codice monouso",
     "input.recovery_code": "Codice di recupero",
     "button.save": "Salva",
-    "repository.url": "<span class='text-helper'>Esempi</span><br>Per i repository pubblici, utilizza <span class='text-helper'>https://...</span>.<br>Per i repository privati, utilizza <span class='text-helper'>git@...</span>.<br><br>https://github.com/coollabsio/coolify-examples verrà selezionato il branch <span class='text-helper'>main</span><br>https://github.com/coollabsio/coolify-examples/tree/nodejs-fastify verrà selezionato il branch <span class='text-helper'>nodejs-fastify</span>.<br>https://gitea.com/sedlav/expressjs.git verrà selezionato il branch <span class='text-helper'>main</span>.<br>https://gitlab.com/andrasbacsai/nodejs-example.git verrà selezionato il branch <span class='text-helper'>main</span>.",
     "service.stop": "Questo servizio verrà arrestato.",
     "resource.docker_cleanup": "Esegui pulizia Docker (rimuove immagini non utilizzate e cache del builder).",
     "resource.non_persistent": "Tutti i dati non persistenti verranno eliminati.",

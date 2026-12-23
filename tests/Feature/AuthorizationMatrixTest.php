@@ -8,6 +8,10 @@ use App\Livewire\Upgrade;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
+use App\Models\EnvironmentConfigLink;
+use App\Models\EnvironmentConfigRevision;
+use App\Models\GiteaApp;
+use App\Models\GitlabApp;
 use App\Models\InstanceSettings;
 use App\Models\IntegrationToken;
 use App\Models\LocalPersistentVolume;
@@ -32,6 +36,7 @@ use Illuminate\Queue\CallQueuedClosure;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
@@ -79,20 +84,25 @@ beforeEach(function () {
     Queue::fake();
     Bus::fake();
     Notification::fake();
+    Mail::fake();
     Http::fake();
     fakeRemoteProcesses([]);
 });
 
 it('gives the expected result', function (int $index, string $actorName, string $expected) {
     $operation = authzMatrix()['operations'][$index];
+    if ($operation['instance']['transactional_email'] ?? false) {
+        InstanceSettings::find(0)->forceFill(['smtp_enabled' => true, 'smtp_host' => 'smtp.matrix.invalid', 'smtp_port' => 587, 'smtp_from_address' => 'coolify@matrix.invalid', 'smtp_from_name' => 'Coolify'])->save();
+    }
     $world = authzMatrixBuildFixture(authzMatrix()['fixture']);
     $actor = authzMatrixActor($actorName, $world);
 
     [$verb, $target] = explode(' ', $operation['operation'], 2);
+    $body = authzMatrixBody($operation['body'] ?? [], $actor);
     $actual = match (true) {
         $verb === 'ui' => authzMatrixRunUiAction($target, $actor, $world),
-        str_starts_with($target, '/api/') => authzMatrixResult(authzMatrixSendApi($verb, authzMatrixPath($target, $world), $operation['body'] ?? [], $actor), $operation, 'api'),
-        default => authzMatrixResult(authzMatrixSendPage($verb, authzMatrixPath($target, $world), $actor), $operation, 'page'),
+        str_starts_with($target, '/api/') => authzMatrixResult(authzMatrixSendApi($verb, authzMatrixPath($target, $world), $body, $actor), $operation, 'api'),
+        default => authzMatrixResult(authzMatrixSendPage($verb, authzMatrixPath($target, $world), $body, $actor), $operation, 'page'),
     };
 
     expect($actual)->toBe($expected);
@@ -260,8 +270,41 @@ function authzMatrixBuildRecord(string $name, array $record, array $world): mixe
                 : ['type' => 'server', 'server_id' => $world[$record['server']]->id, 'team_id' => $world[$record['server']]->team_id];
 
             return SharedEnvironmentVariable::create(['key' => $record['name'], 'value' => 'matrix', ...$scope]);
+        case 'gitlab_app':
+        case 'gitea_app':
+            $model = $record['type'] === 'gitlab_app' ? GitlabApp::class : GiteaApp::class;
+
+            return $model::forceCreate([
+                'uuid' => $record['uuid'],
+                'name' => $name,
+                'api_url' => $record['type'] === 'gitlab_app' ? 'https://gitlab.com/api/v4' : 'https://gitea.com/api/v1',
+                'html_url' => $record['type'] === 'gitlab_app' ? 'https://gitlab.com' : 'https://gitea.com',
+                'custom_user' => 'git',
+                'custom_port' => 22,
+                'team_id' => $world["team:{$record['team']}"]->id,
+            ]);
         case 'route_value':
             return $record['value'];
+        case 'config_link':
+            return EnvironmentConfigLink::forceCreate([
+                'uuid' => $record['uuid'],
+                'environment_id' => $world[$record['environment']]->id,
+                'mode' => EnvironmentConfigLink::MODE_API,
+                'file_path' => 'coolify.json',
+                'auto_apply' => true,
+            ]);
+        case 'config_revision':
+            return EnvironmentConfigRevision::forceCreate([
+                'uuid' => $record['uuid'],
+                'link_id' => $world[$record['link']]->id,
+                'trigger' => 'api',
+                'status' => $record['status'],
+                'file_hash' => 'matrix',
+                'state_hash' => 'matrix',
+                'format_version' => 1,
+                'file_contents' => '{"version":1,"resources":{}}',
+                'plan' => ['changes' => [['key' => 'old', 'kind' => 'remove']]],
+            ]);
     }
 
     throw new InvalidArgumentException("Unknown fixture type {$record['type']}");
@@ -284,6 +327,24 @@ function authzMatrixPath(string $path, array $world): string
 
         return (string) $record->getAttribute($records[$match[1]]['key'] ?? 'uuid');
     }, $path);
+}
+
+/**
+ * Replaces `{session_team}` in the body with the id of the session team of the actor.
+ *
+ * @param  array<string, mixed>  $body
+ * @param  array{user: ?User, team: ?Team, token: ?string}  $actor
+ * @return array<string, mixed>
+ */
+function authzMatrixBody(array $body, array $actor): array
+{
+    array_walk_recursive($body, function (mixed &$value) use ($actor): void {
+        if ($value === '{session_team}') {
+            $value = $actor['team']?->id;
+        }
+    });
+
+    return $body;
 }
 
 /**
@@ -360,16 +421,17 @@ function authzMatrixSendApi(string $method, string $path, array $body, array $ac
 }
 
 /**
+ * @param  array<string, mixed>  $body
  * @param  array{user: ?User, team: ?Team, token: ?string}  $actor
  */
-function authzMatrixSendPage(string $method, string $path, array $actor): TestResponse
+function authzMatrixSendPage(string $method, string $path, array $body, array $actor): TestResponse
 {
     if ($actor['user'] !== null) {
         test()->actingAs($actor['user']);
         session(['currentTeam' => $actor['team']]);
     }
 
-    return test()->call($method, $path);
+    return test()->call($method, $path, $body);
 }
 
 /**

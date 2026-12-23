@@ -2,28 +2,21 @@
 
 namespace App\Traits;
 
+use App\Actions\Project\NewResource\PersistNewApplication;
+use App\Actions\Project\NewResource\RepositoryConfigFile;
+use App\Actions\Project\NewResource\ScanRepository;
 use App\Data\RepositoryDetectionResult;
-use App\Jobs\PlanEnvironmentConfigJob;
 use App\Models\Application;
-use App\Models\ApplicationSetting;
 use App\Models\Environment;
-use App\Models\EnvironmentConfigLink;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
 use App\Models\GitlabApp;
 use App\Models\PrivateKey;
 use App\Models\Project;
-use App\Policies\ResourceCreatePolicy;
-use App\Rules\ValidGitBranch;
-use App\Services\ProjectConfig\ConfigLinkPreview;
-use App\Services\ProjectConfig\ConfigLinks;
-use App\Services\ProjectConfig\ConfigTemplate;
-use App\Services\RepositoryDetector;
 use App\Support\ValidationPatterns;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 
 /**
@@ -119,13 +112,7 @@ trait HasRepositoryDetection
 
             return;
         }
-        Validator::make([
-            'branch' => $application->git_branch,
-            'base_directory' => $this->base_directory ?? '/',
-        ], [
-            'branch' => ['required', new ValidGitBranch],
-            'base_directory' => ['required', 'string', 'regex:~^/?(?:[a-zA-Z0-9_.-]+/)*[a-zA-Z0-9_.-]*$~', 'not_regex:~(^|/)\.\.?(/|$)~'],
-        ])->validate();
+        ScanRepository::validate($application->git_branch, $this->base_directory ?? '/');
 
         $destination = find_resource_destination_for_current_team(data_get($this->query, 'destination'));
         if (! $destination) {
@@ -144,8 +131,7 @@ trait HasRepositoryDetection
         $this->detectionFailed = false;
         $this->applyDetectionResult(RepositoryDetectionResult::none());
         try {
-            $detector = new RepositoryDetector($application, $this->base_directory ?? '/', $destination->server);
-            $this->applyDetectionResult($detector->detect());
+            $this->applyDetectionResult(ScanRepository::run($application, $this->base_directory ?? '/', $destination->server));
         } catch (\Throwable $e) {
             // The exception can contain the clone command with a Git token, so do not log the message.
             Log::debug('Repository detection failed', ['exception' => $e::class]);
@@ -177,11 +163,8 @@ trait HasRepositoryDetection
      */
     public function canCreateFromConfigFile(): bool
     {
-        if ($this->configSource !== 'template') {
-            return $this->canLinkConfigFile();
-        }
         try {
-            return app(ResourceCreatePolicy::class)->createAny(auth()->user(), $this->detectionEnvironment());
+            return RepositoryConfigFile::canCreate(auth()->user(), $this->detectionEnvironment(), $this->configSource);
         } catch (\Throwable) {
             return false;
         }
@@ -190,7 +173,7 @@ trait HasRepositoryDetection
     public function canLinkConfigFile(): bool
     {
         try {
-            return auth()->user()->isAdminOfTeam((int) $this->detectionEnvironment()->project->team_id);
+            return RepositoryConfigFile::canLink(auth()->user(), $this->detectionEnvironment());
         } catch (\Throwable) {
             return false;
         }
@@ -208,21 +191,11 @@ trait HasRepositoryDetection
             $data = $this->configLinkData();
             $cacheKey = $this->configSource.':'.hash('sha256', json_encode($data));
             if (! $fromScan || ! isset($this->configPlans[$cacheKey])) {
-                $link = $this->unsavedConfigLink($data);
-                $result = $this->configSource === 'template'
-                    ? app(ConfigTemplate::class)->plan($link, auth()->user())
-                    : app(ConfigLinkPreview::class)->plan($link, auth()->user());
-                $this->configPlans[$cacheKey] = [
-                    'plan' => $result['plan'] === null ? null
-                        : $result['plan'] + ['link' => ['repository' => $data['repository'], 'branch' => $data['branch'], 'file_path' => $data['file_path']]],
-                    'error' => $result['error'],
-                ];
+                $this->configPlans[$cacheKey] = RepositoryConfigFile::plan(auth()->user(), $this->detectionEnvironment(), data_get($this->query, 'destination'), $data, $this->configSource);
             }
             ['plan' => $this->configPlan, 'error' => $this->configPlanError] = $this->configPlans[$cacheKey];
         } catch (\Throwable $e) {
-            $this->configPlanError = $e instanceof \RuntimeException || $e instanceof AuthorizationException || $e instanceof ValidationException
-                ? $e->getMessage()
-                : 'Coolify could not read coolify.json.';
+            $this->configPlanError = RepositoryConfigFile::planErrorMessage($e);
         }
     }
 
@@ -233,34 +206,12 @@ trait HasRepositoryDetection
     {
         try {
             $environment = $this->detectionEnvironment();
-            $created = app(ConfigTemplate::class)->create($this->unsavedConfigLink($this->configLinkData()), auth()->user(), $this->configPlan['commit'] ?? null);
-
-            $parameters = ['project_uuid' => $environment->project->uuid, 'environment_uuid' => $environment->uuid];
-            if (count($created) === 1 && $created[0] instanceof Application) {
-                $this->redirectRoute('project.application.configuration', $parameters + ['application_uuid' => $created[0]->uuid]);
-
-                return;
-            }
-            $this->redirectRoute('project.resource.index', $parameters);
+            $created = RepositoryConfigFile::createFromTemplate(auth()->user(), $environment, data_get($this->query, 'destination'), $this->configLinkData(), $this->configPlan['commit'] ?? null);
+            [$route, $parameters] = RepositoryConfigFile::createdRoute($environment, $created);
+            $this->redirectRoute($route, $parameters);
         } catch (\Throwable $e) {
             handleError($e, $this);
         }
-    }
-
-    /**
-     * A link that is not saved, to read and plan the file of the form.
-     *
-     * @param  array{repository: string, branch: string, file_path: string, source_type: string, source_uuid: ?string}  $data
-     */
-    private function unsavedConfigLink(array $data): EnvironmentConfigLink
-    {
-        $destination = find_resource_destination_for_current_team(data_get($this->query, 'destination'))
-            ?? throw new \RuntimeException('Destination not found.');
-
-        return app(ConfigLinks::class)->unsavedGitLink(auth()->user(), $this->detectionEnvironment(), $data + [
-            'server_uuid' => $destination->server->uuid,
-            'destination_uuid' => $destination->uuid,
-        ]);
     }
 
     /**
@@ -270,19 +221,7 @@ trait HasRepositoryDetection
     {
         try {
             $environment = $this->detectionEnvironment();
-            $teamId = (int) $environment->project->team_id;
-            abort_unless(auth()->user()->isAdminOfTeam($teamId), 403, 'Only a team admin can link coolify.json.');
-            $destination = find_resource_destination_for_current_team(data_get($this->query, 'destination'))
-                ?? throw new \RuntimeException('Destination not found.');
-
-            $link = app(ConfigLinks::class)->create(auth()->user(), $teamId, $this->configLinkData() + [
-                'project' => $environment->project->name,
-                'environment' => $environment->name,
-                'mode' => EnvironmentConfigLink::MODE_GIT,
-                'server_uuid' => $destination->server->uuid,
-                'destination_uuid' => $destination->uuid,
-            ]);
-            PlanEnvironmentConfigJob::dispatch($link, 'link');
+            RepositoryConfigFile::link(auth()->user(), $environment, data_get($this->query, 'destination'), $this->configLinkData());
 
             $this->redirectRoute('project.environment.configuration', [
                 'project_uuid' => $environment->project->uuid,
@@ -300,24 +239,7 @@ trait HasRepositoryDetection
      */
     private function configLinkData(): array
     {
-        $application = $this->applicationForDetection();
-        $source = $application->getRelation('source');
-        [$type, $uuid] = match (true) {
-            $application->private_key_id !== null => ['deploy_key', PrivateKey::query()->find($application->private_key_id)?->uuid],
-            $source instanceof GitlabApp => ['gitlab_app', $source->uuid],
-            $source instanceof GiteaApp => ['gitea_app', $source->uuid],
-            $source instanceof GithubApp && (int) $source->id !== 0 => ['github_app', $source->uuid],
-            default => ['public', null],
-        };
-        $directory = trim((string) ($this->base_directory ?? '/'), '/');
-
-        return [
-            'repository' => (string) $application->git_repository,
-            'branch' => (string) $application->git_branch,
-            'file_path' => ltrim(($directory === '' ? '' : $directory.'/').($this->detectedConfigFile ?? 'coolify.json'), '/'),
-            'source_type' => $type,
-            'source_uuid' => $uuid,
-        ];
+        return RepositoryConfigFile::linkData($this->applicationForDetection(), $this->base_directory ?? '/', $this->detectedConfigFile);
     }
 
     private function detectionEnvironment(): Environment
@@ -332,20 +254,7 @@ trait HasRepositoryDetection
      */
     protected function unsavedApplicationForDetection(string $repository, string $branch, GithubApp|GitlabApp|GiteaApp|null $source = null, ?PrivateKey $privateKey = null): Application
     {
-        $application = (new Application)->forceFill([
-            'git_repository' => $repository,
-            'git_branch' => $branch,
-            'git_commit_sha' => 'HEAD',
-            'private_key_id' => $privateKey?->id,
-        ]);
-        $application->setRelation('settings', (new ApplicationSetting)->forceFill([
-            'is_git_shallow_clone_enabled' => true,
-            'is_git_submodules_enabled' => false,
-        ]));
-        $application->setRelation('source', $source);
-        $application->setRelation('private_key', $privateKey);
-
-        return $application;
+        return ScanRepository::unsavedApplication($repository, $branch, $source, $privateKey);
     }
 
     protected function importDetectedEnvironmentVariables(Application $application): void
@@ -353,24 +262,7 @@ trait HasRepositoryDetection
         if (! $this->envImported || empty($this->envExampleVars)) {
             return;
         }
-        Validator::make(['variables' => $this->envExampleVars], [
-            'variables' => ['array'],
-            'variables.*' => ['nullable', 'string'],
-        ])->validate();
-        $application->getConnection()->transaction(function () use ($application): void {
-            foreach ($this->envExampleVars as $key => $value) {
-                if (! preg_match('/^[A-Z_][A-Z0-9_]*$/i', (string) $key)) {
-                    continue;
-                }
-                // The created hook of the application can already have added a default for this key.
-                $application->environment_variables()->updateOrCreate(['key' => $key], [
-                    'value' => $value,
-                    'resourceable_type' => $application->getMorphClass(),
-                    'resourceable_id' => $application->id,
-                    'is_preview' => false,
-                ]);
-            }
-        });
+        PersistNewApplication::importEnvironmentVariables($application, $this->envExampleVars);
     }
 
     protected function applyDetectionResult(RepositoryDetectionResult $result): void
@@ -412,15 +304,7 @@ trait HasRepositoryDetection
 
         if ($result->hasEnvFiles()) {
             $this->detectedEnvFiles = array_keys($result->envFiles);
-            $this->parsedEnvFiles = [];
-            foreach ($result->envFiles as $filename => $content) {
-                $parsed = $content !== null ? parseEnvFormatToArray($content) : [];
-                // parseEnvFormatToArray returns ['KEY' => ['value' => ..., 'comment' => ...]].
-                // Flatten to a plain ['KEY' => 'value'] map for the import form.
-                $this->parsedEnvFiles[$filename] = collect($parsed)
-                    ->map(fn ($item) => is_array($item) ? (string) ($item['value'] ?? '') : (string) $item)
-                    ->all();
-            }
+            $this->parsedEnvFiles = ScanRepository::parsedEnvFiles($result);
             $this->selectedEnvFile = $this->detectedEnvFiles[0];
             $this->envExampleVars = $this->parsedEnvFiles[$this->selectedEnvFile] ?? [];
         }

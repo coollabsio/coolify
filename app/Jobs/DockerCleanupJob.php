@@ -104,6 +104,8 @@ class DockerCleanupJob implements ShouldBeEncrypted, ShouldQueue
                 'server_id' => $this->server->id,
             ]);
             $this->rememberExecution();
+            // The open execution lists show the running execution without waiting for their safety poll.
+            rescue(fn () => event(new DockerCleanupDone($this->execution_log)));
 
             if (! $this->server->isFunctional()) {
                 $this->execution_log->update([
@@ -111,6 +113,7 @@ class DockerCleanupJob implements ShouldBeEncrypted, ShouldQueue
                     'message' => 'Server is not functional (unreachable, unusable, or disabled)',
                     'finished_at' => Carbon::now()->toImmutable(),
                 ]);
+                rescue(fn () => event(new DockerCleanupDone($this->execution_log)));
 
                 return;
             }

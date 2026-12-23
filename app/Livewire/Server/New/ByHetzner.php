@@ -2,9 +2,7 @@
 
 namespace App\Livewire\Server\New;
 
-use App\Enums\ProxyTypes;
-use App\Exceptions\CloudProviderApiException;
-use App\Jobs\ValidateNewCloudServerJob;
+use App\Actions\Server\NewServer\ProvisionHetznerServer;
 use App\Livewire\Server\New\Concerns\AuthorizesCloudProviderAccess;
 use App\Livewire\Server\New\Concerns\SetsImageScanning;
 use App\Models\CloudInitScript;
@@ -12,9 +10,6 @@ use App\Models\CloudProviderToken;
 use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\Team;
-use App\Rules\ValidCloudInitYaml;
-use App\Rules\ValidHostname;
-use App\Services\HetznerService;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
@@ -98,8 +93,6 @@ class ByHetzner extends Component
 
     #[Locked]
     public Collection $saved_cloud_init_scripts;
-
-    public bool $from_onboarding = false;
 
     public function mount(?string $selectedTokenUuid = null)
     {
@@ -191,27 +184,7 @@ class ByHetzner extends Component
         ];
 
         if ($this->current_step === 2) {
-            $rules = array_merge($rules, [
-                'server_name' => ['required', 'string', 'max:253', new ValidHostname],
-                'selected_location' => 'required|string',
-                'selected_image' => 'required|integer',
-                'selected_server_type' => 'required|string',
-                'private_key_id' => 'required|integer|exists:private_keys,id,team_id,'.currentTeam()->id,
-                'selectedHetznerSshKeyIds' => 'nullable|array',
-                'selectedHetznerSshKeyIds.*' => 'integer',
-                'selectedHetznerFirewallIds' => 'nullable|array',
-                'selectedHetznerFirewallIds.*' => 'integer',
-                'selectedHetznerNetworkIds' => 'nullable|array',
-                'selectedHetznerNetworkIds.*' => 'integer',
-                'enable_ipv4' => 'required|boolean',
-                'enable_ipv6' => 'required|boolean',
-                'enable_backups' => 'required|boolean',
-                'show_cloud_init_script' => 'boolean',
-                'cloud_init_script' => ['nullable', 'string', new ValidCloudInitYaml],
-                'save_cloud_init_script' => 'boolean',
-                'cloud_init_script_name' => 'nullable|string|max:255',
-                'selected_cloud_init_script_id' => ['nullable', 'integer', Rule::exists('cloud_init_scripts', 'id')->where('team_id', currentTeam()->id)],
-            ]);
+            $rules = array_merge($rules, ProvisionHetznerServer::rules(currentTeam()->id));
         }
 
         return $rules;
@@ -326,47 +299,17 @@ class ByHetzner extends Component
         $this->selectedHetznerNetworkIds = [];
 
         try {
-            $hetznerService = new HetznerService($token);
-
-            $this->locations = $hetznerService->getLocations();
-            $this->serverTypes = $hetznerService->getServerTypes(includeOutOfStock: true);
-
-            // Get images and sort by name
-            $images = $hetznerService->getImages();
-
-            $this->images = collect($images)
-                ->filter(function ($image) {
-                    // Only system images
-                    if (! isset($image['type']) || $image['type'] !== 'system') {
-                        return false;
-                    }
-
-                    // Filter out deprecated images
-                    if (isset($image['deprecated']) && $image['deprecated'] === true) {
-                        return false;
-                    }
-
-                    return true;
-                })
-                ->sortBy('name')
-                ->values()
-                ->toArray();
-            // Load SSH keys from Hetzner
-            $this->hetznerSshKeys = $hetznerService->getSshKeys();
-            $this->hetznerFirewalls = collect($hetznerService->getFirewalls())
-                ->sortBy('name')
-                ->values()
-                ->toArray();
-            $this->hetznerNetworks = collect($hetznerService->getNetworks())
-                ->sortBy('name')
-                ->values()
-                ->toArray();
+            $providerData = ProvisionHetznerServer::providerData($token);
+            $this->locations = $providerData['locations'];
+            $this->serverTypes = $providerData['serverTypes'];
+            $this->images = $providerData['images'];
+            $this->hetznerSshKeys = $providerData['sshKeys'];
+            $this->hetznerFirewalls = $providerData['firewalls'];
+            $this->hetznerNetworks = $providerData['networks'];
             $this->loading_data = false;
         } catch (\Throwable $e) {
             $this->loading_data = false;
-            $this->provider_data_error = $e instanceof CloudProviderApiException
-                ? $e->getMessage()
-                : 'Hetzner API error: '.$e->getMessage();
+            $this->provider_data_error = ProvisionHetznerServer::providerDataError($e);
             $this->dispatch('error', $this->provider_data_error);
         }
     }
@@ -419,9 +362,7 @@ class ByHetzner extends Component
 
     private function isServerTypeOutOfStock(array $serverType): bool
     {
-        $typeLocation = collect($serverType['locations'] ?? [])->firstWhere('name', $this->selected_location);
-
-        return ($typeLocation['available'] ?? true) === false;
+        return ProvisionHetznerServer::isServerTypeOutOfStock($serverType, $this->selected_location);
     }
 
     public function getAvailableImagesProperty()
@@ -603,84 +544,6 @@ class ByHetzner extends Component
         $this->show_cloud_init_script = false;
     }
 
-    private function createHetznerServer(HetznerService $hetznerService): array
-    {
-        // Get the private key and extract public key
-        $privateKey = PrivateKey::ownedByCurrentTeam()->findOrFail($this->private_key_id);
-
-        $publicKey = $privateKey->getPublicKey();
-        $md5Fingerprint = PrivateKey::generateMd5Fingerprint($privateKey->private_key);
-
-        // Check if SSH key already exists on Hetzner by comparing MD5 fingerprints
-        $existingSshKeys = $hetznerService->getSshKeys();
-        $existingKey = null;
-
-        foreach ($existingSshKeys as $key) {
-            if ($key['fingerprint'] === $md5Fingerprint) {
-                $existingKey = $key;
-                break;
-            }
-        }
-
-        // Upload SSH key if it doesn't exist
-        if ($existingKey) {
-            $sshKeyId = $existingKey['id'];
-        } else {
-            $sshKeyName = $privateKey->name;
-            $uploadedKey = $hetznerService->uploadSshKey($sshKeyName, $publicKey);
-            $sshKeyId = $uploadedKey['id'];
-        }
-
-        // Normalize server name to lowercase for RFC 1123 compliance
-        $normalizedServerName = strtolower(trim($this->server_name));
-
-        // Prepare SSH keys array: Coolify key + user-selected Hetzner keys
-        $sshKeys = array_merge(
-            [$sshKeyId], // Coolify key (always included)
-            $this->selectedHetznerSshKeyIds // User-selected Hetzner keys
-        );
-
-        // Remove duplicates in case the Coolify key was also selected
-        $sshKeys = array_unique($sshKeys);
-        $sshKeys = array_values($sshKeys); // Re-index array
-
-        // Prepare server creation parameters
-        $params = [
-            'name' => $normalizedServerName,
-            'server_type' => $this->selected_server_type,
-            'image' => $this->selected_image,
-            'location' => $this->selected_location,
-            'start_after_create' => true,
-            'ssh_keys' => $sshKeys,
-            'public_net' => [
-                'enable_ipv4' => $this->enable_ipv4,
-                'enable_ipv6' => $this->enable_ipv6,
-            ],
-        ];
-
-        $firewallIds = array_values(array_unique($this->selectedHetznerFirewallIds));
-        if ($firewallIds !== []) {
-            $params['firewalls'] = array_map(function (int $firewallId): array {
-                return ['firewall' => $firewallId];
-            }, $firewallIds);
-        }
-
-        $networkIds = array_values(array_unique($this->selectedHetznerNetworkIds));
-        if ($networkIds !== []) {
-            $params['networks'] = $networkIds;
-        }
-
-        // Add cloud-init script if provided
-        if (! empty($this->cloud_init_script)) {
-            $params['user_data'] = $this->cloud_init_script;
-        }
-
-        // Create server on Hetzner
-        $hetznerServer = $hetznerService->createServer($params);
-
-        return $hetznerServer;
-    }
-
     public function submit()
     {
         $this->validate();
@@ -706,104 +569,43 @@ class ByHetzner extends Component
                 return $this->dispatch('error', 'You have reached the server limit for your subscription.');
             }
 
-            // Save cloud-init script if requested
-            if ($this->save_cloud_init_script && ! empty($this->cloud_init_script) && ! empty($this->cloud_init_script_name)) {
-                $this->authorize('create', CloudInitScript::class);
-
-                $cloudInitScript = CloudInitScript::create([
-                    'team_id' => currentTeam()->id,
-                    'name' => $this->cloud_init_script_name,
-                    'script' => $this->cloud_init_script,
-                ]);
-
-                auditLog('ui.cloud_init_script.created', [
-                    'team_id' => currentTeam()->id,
-                    'cloud_init_script_id' => $cloudInitScript->id,
-                    'cloud_init_script_name' => $cloudInitScript->name,
-                ]);
-            }
-
-            $hetznerToken = $this->getHetznerToken();
-            $hetznerService = new HetznerService($hetznerToken);
-
-            // Create server on Hetzner
-            $hetznerServer = $this->createHetznerServer($hetznerService);
-
-            // Determine IP address to use (prefer IPv4, fallback to IPv6)
-            $ipAddress = null;
-            if ($this->enable_ipv4 && isset($hetznerServer['public_net']['ipv4']['ip'])) {
-                $ipAddress = $hetznerServer['public_net']['ipv4']['ip'];
-            } elseif ($this->enable_ipv6 && isset($hetznerServer['public_net']['ipv6']['ip'])) {
-                $ipAddress = hetznerServerIpv6($hetznerServer['public_net']['ipv6']['ip']);
-            }
-
-            // Create server in Coolify database immediately so the Hetzner
-            // server is always tracked, even when no IP is assigned yet —
-            // the server page polling backfills the placeholder IP later.
-            $server = Team::createServerWithinLimit(currentTeam()->id, [
-                'name' => $this->server_name,
-                'ip' => $ipAddress ?? Server::PLACEHOLDER_IP,
-                'user' => 'root',
-                'port' => 22,
-                'team_id' => currentTeam()->id,
+            $input = [
+                'server_name' => $this->server_name,
+                'selected_location' => $this->selected_location,
+                'selected_image' => $this->selected_image,
+                'selected_server_type' => $this->selected_server_type,
                 'private_key_id' => $this->private_key_id,
-                'cloud_provider_token_id' => $this->selected_token_id,
-                'hetzner_server_id' => $hetznerServer['id'],
-                'hetzner_server_status' => $hetznerServer['status'] ?? null,
-            ]);
-
-            $server->proxy->set('status', 'exited');
-            $server->proxy->set('type', ProxyTypes::TRAEFIK->value);
-            $server->save();
-            $this->applyImageScanning($server);
-
-            if ($this->enable_backups) {
-                try {
-                    $hetznerService->enableServerBackup((int) $hetznerServer['id']);
-                } catch (\Throwable $e) {
-                    report($e);
-                }
+                'selectedHetznerSshKeyIds' => $this->selectedHetznerSshKeyIds,
+                'selectedHetznerFirewallIds' => $this->selectedHetznerFirewallIds,
+                'selectedHetznerNetworkIds' => $this->selectedHetznerNetworkIds,
+                'enable_ipv4' => $this->enable_ipv4,
+                'enable_ipv6' => $this->enable_ipv6,
+                'enable_backups' => $this->enable_backups,
+                'cloud_init_script' => $this->cloud_init_script,
+                'save_cloud_init_script' => $this->save_cloud_init_script,
+                'cloud_init_script_name' => $this->cloud_init_script_name,
+            ];
+            if (ProvisionHetznerServer::savesCloudInitScript($input)) {
+                $this->authorize('create', CloudInitScript::class);
             }
 
-            ValidateNewCloudServerJob::dispatch($server);
-
-            if ($this->from_onboarding) {
-                // Complete the boarding when server is successfully created via Hetzner
-                currentTeam()->update([
-                    'show_boarding' => false,
-                ]);
-                refreshSession();
-
-                return redirectRoute($this, 'server.show', [$server->uuid]);
-            }
+            $server = ProvisionHetznerServer::run(
+                $input,
+                $this->selected_token_id,
+                $this->getHetznerToken(),
+                currentTeam()->id,
+                $this->scan_images === 'on',
+            );
 
             return redirectRoute($this, 'server.show', [$server->uuid]);
         } catch (ValidationException $e) {
             if (! isset($e->errors()['server'])) {
                 throw $e;
             }
-            $this->deleteUntrackedHetznerServer($hetznerService ?? null, $hetznerServer['id'] ?? null);
 
             return $this->dispatch('error', 'You have reached the server limit for your subscription.');
         } catch (\Throwable $e) {
-            if (! isset($server)) {
-                $this->deleteUntrackedHetznerServer($hetznerService ?? null, $hetznerServer['id'] ?? null);
-            }
-
             return handleError($e, $this);
-        }
-    }
-
-    private function deleteUntrackedHetznerServer(?HetznerService $hetznerService, ?int $hetznerServerId): void
-    {
-        if (! $hetznerService || ! $hetznerServerId) {
-            return;
-        }
-
-        try {
-            $hetznerService->deleteServer($hetznerServerId);
-        } catch (\Throwable $e) {
-            report($e);
         }
     }
 

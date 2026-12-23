@@ -341,7 +341,7 @@
                                         <div
                                             class="flex shrink-0 items-center justify-center overflow-hidden border border-neutral-200 bg-neutral-50 dark:border-white/[0.08] dark:bg-white/[0.04]"
                                         :class="viewClasses.logo">
-                                            <img class="h-full w-full object-contain p-2" :src="service.logo"
+                                            <img class="h-full w-full object-contain p-2" alt="" :src="service.logo"
                                                 x-on:error="if (!$el.dataset.cdnTried) { $el.dataset.cdnTried = 'true'; $el.src = service.logo_cdn_url; } else if (!$el.dataset.defaultTried) { $el.dataset.defaultTried = 'true'; $el.src = service.logo_default_url; }" />
                                         </div>
                                         <div class="min-w-0 flex-1">

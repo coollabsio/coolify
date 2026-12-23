@@ -533,7 +533,7 @@ describe('legacy parsers', function () {
             ->and($service->composeVolumeWarnings()[0])->toStartWith("Volume 'shared-data' is declared as external")
             ->toContain("Coolify still uses '{$uuid}_shared-data'");
     })->with([
-        'short syntax' => [EXTERNAL_VOLUME_SHORT_COMPOSE, '{uuid}_shared-data:/data'],
+        'short syntax' => [EXTERNAL_VOLUME_SHORT_COMPOSE, '{uuid}_shared-data:/data:ro'],
         'long syntax' => [EXTERNAL_VOLUME_LONG_COMPOSE, '{uuid}_shared-data'],
     ]);
 

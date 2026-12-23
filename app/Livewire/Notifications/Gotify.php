@@ -2,10 +2,11 @@
 
 namespace App\Livewire\Notifications;
 
+use App\Actions\Notifications\SaveNotificationSettings;
+use App\Actions\Notifications\SendTestNotification;
 use App\Livewire\Notifications\Concerns\TogglesNotificationEvents;
 use App\Models\GotifyNotificationSettings;
 use App\Models\Team;
-use App\Notifications\Test;
 use App\Rules\SafeWebhookUrl;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;
@@ -122,9 +123,7 @@ class Gotify extends Component
             $this->settings->traefik_outdated_gotify_notifications = $this->traefikOutdatedGotifyNotifications;
             $this->settings->image_vulnerabilities_gotify_notifications = $this->imageVulnerabilitiesGotifyNotifications;
 
-            $changedFields = array_keys($this->settings->getDirty());
-            $this->settings->save();
-            $this->auditNotificationSettings($changedFields);
+            SaveNotificationSettings::run($this->settings, $this->team, 'gotify');
             refreshSession();
         } else {
             $this->gotifyEnabled = $this->settings->gotify_enabled;
@@ -241,8 +240,8 @@ class Gotify extends Component
     {
         try {
             $this->authorize('sendTest', $this->settings);
-            $this->team->notify(new Test(channel: 'gotify'));
-            $this->dispatch('success', 'Test notification sent.');
+            $result = SendTestNotification::run($this->team, $this->settings, 'gotify');
+            $this->dispatch($result['event'], ...$result['messages']);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
@@ -251,12 +250,5 @@ class Gotify extends Component
     public function render()
     {
         return view('livewire.notifications.gotify');
-    }
-
-    private function auditNotificationSettings(array $changedFields): void
-    {
-        if ($changedFields !== []) {
-            auditLog('ui.notifications.gotify.updated', ['team_id' => $this->team->id, 'changed_fields' => $changedFields]);
-        }
     }
 }

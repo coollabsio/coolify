@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\ValidateNewCloudServerJob;
 use App\Livewire\Server\New\ByHetzner;
 use App\Models\CloudProviderToken;
 use App\Models\InstanceSettings;
@@ -8,6 +9,7 @@ use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 use Livewire\Livewire;
 
@@ -163,33 +165,53 @@ describe('Boarding Flow Integration', function () {
         session(['currentTeam' => $this->team]);
     });
 
-    test('completes boarding when server is created from onboarding', function () {
-        // Verify boarding is initially enabled
-        expect((bool) $this->team->fresh()->show_boarding)->toBeTrue();
+    test('a Hetzner server that a team in onboarding creates ends the onboarding', function () {
+        Bus::fake([ValidateNewCloudServerJob::class]);
+        Http::fake([
+            'https://api.hetzner.cloud/v1/ssh_keys' => Http::response(['ssh_key' => ['id' => 123]], 201),
+            'https://api.hetzner.cloud/v1/ssh_keys*' => Http::response([
+                'ssh_keys' => [],
+                'meta' => ['pagination' => ['next_page' => null]],
+            ], 200),
+            'https://api.hetzner.cloud/v1/servers' => Http::response([
+                'server' => ['id' => 456, 'public_net' => ['ipv4' => ['ip' => '203.0.113.10']]],
+            ], 201),
+        ]);
+        $token = CloudProviderToken::factory()->create(['team_id' => $this->team->id, 'provider' => 'hetzner']);
 
-        // Mount the component with from_onboarding flag
-        $component = Livewire::test(ByHetzner::class)
-            ->set('from_onboarding', true);
+        Livewire::test(ByHetzner::class, ['selectedTokenUuid' => $token->uuid])
+            ->set('server_name', 'test-server')
+            ->set('selected_location', 'nbg1')
+            ->set('selected_server_type', 'cx11')
+            ->set('selected_image', 15512617)
+            ->set('private_key_id', PrivateKey::factory()->create(['team_id' => $this->team->id])->id)
+            ->call('submit')
+            ->assertRedirect(route('server.show', [Server::query()->where('hetzner_server_id', 456)->sole()->uuid]));
 
-        // Verify the from_onboarding property is set
-        expect($component->get('from_onboarding'))->toBeTrue();
-
-        // After successful server creation in the actual component,
-        // the boarding should be marked as complete
-        // Note: We can't fully test the createServer method without mocking Hetzner API
-        // but we can verify the boarding completion logic is in place
+        expect($this->team->fresh()->show_boarding)->toBeFalse();
     });
 
-    test('boarding flag remains unchanged when not from onboarding', function () {
-        // Verify boarding is initially enabled
-        expect((bool) $this->team->fresh()->show_boarding)->toBeTrue();
+    test('a Hetzner server that Hetzner does not create keeps the team in onboarding', function () {
+        Http::fake([
+            'https://api.hetzner.cloud/v1/ssh_keys' => Http::response(['ssh_key' => ['id' => 123]], 201),
+            'https://api.hetzner.cloud/v1/ssh_keys*' => Http::response([
+                'ssh_keys' => [],
+                'meta' => ['pagination' => ['next_page' => null]],
+            ], 200),
+            'https://api.hetzner.cloud/v1/servers' => Http::response(['error' => ['code' => 'server_error', 'message' => 'Hetzner is down']], 500),
+        ]);
+        $token = CloudProviderToken::factory()->create(['team_id' => $this->team->id, 'provider' => 'hetzner']);
 
-        // Mount the component without from_onboarding flag (default false)
-        Livewire::test(ByHetzner::class)
-            ->set('from_onboarding', false);
+        Livewire::test(ByHetzner::class, ['selectedTokenUuid' => $token->uuid])
+            ->set('server_name', 'test-server')
+            ->set('selected_location', 'nbg1')
+            ->set('selected_server_type', 'cx11')
+            ->set('selected_image', 15512617)
+            ->set('private_key_id', PrivateKey::factory()->create(['team_id' => $this->team->id])->id)
+            ->call('submit');
 
-        // Boarding should still be enabled since it wasn't created from onboarding
-        expect((bool) $this->team->fresh()->show_boarding)->toBeTrue();
+        expect(Server::query()->where('team_id', $this->team->id)->exists())->toBeFalse()
+            ->and($this->team->fresh()->show_boarding)->toBeTrue();
     });
 
     test('lists account SSH keys and firewalls as listbox options', function () {

@@ -99,6 +99,20 @@ class NtfyNotificationSettings extends Model
         return $this->ntfy_enabled;
     }
 
+    /**
+     * Keep only the credentials of the selected authentication method (the Ntfy notification pages save all fields).
+     */
+    public function clearUnusedCredentials(): void
+    {
+        if ($this->ntfy_auth_method !== 'token') {
+            $this->ntfy_token = null;
+        }
+        if ($this->ntfy_auth_method !== 'basic') {
+            $this->ntfy_username = null;
+            $this->ntfy_password = null;
+        }
+    }
+
     public function getPriorityForLevel(string $level): int
     {
         return match ($level) {

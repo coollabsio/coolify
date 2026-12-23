@@ -3,11 +3,14 @@
 namespace App\Providers;
 
 use App\Http\Controllers\ReiconSpriteController;
+use App\Http\Controllers\Web\UiPageController;
+use App\Support\UiStack;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
+use Livewire\Component;
 
 class RouteServiceProvider extends ServiceProvider
 {
@@ -26,6 +29,7 @@ class RouteServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureRateLimiting();
+        $this->registerUiRouteMacro();
 
         $this->routes(function () {
             Route::middleware('api')
@@ -41,6 +45,24 @@ class RouteServiceProvider extends ServiceProvider
 
             Route::middleware('web')
                 ->group(base_path('routes/web.php'));
+        });
+    }
+
+    /**
+     * Route::ui('/storages', Livewire\Storage\Index::class, [StorageController::class, 'index'])
+     * registers a GET page with a Livewire and a Svelte (Inertia) version. UiStack chooses one per request.
+     *
+     * @param  class-string<Component>  $livewire
+     * @param  array{0: class-string, 1: string}  $inertia
+     * @param  'livewire'|'svelte'  $default
+     */
+    protected function registerUiRouteMacro(): void
+    {
+        Route::macro('ui', function (string $uri, string $livewire, array $inertia, string $default = UiStack::LIVEWIRE) {
+            return Route::get($uri, [
+                'uses' => UiPageController::class.'@__invoke',
+                'ui' => ['livewire' => $livewire, 'inertia' => $inertia, 'default' => $default],
+            ]);
         });
     }
 

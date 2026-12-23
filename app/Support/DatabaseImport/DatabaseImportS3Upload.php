@@ -136,6 +136,16 @@ class DatabaseImportS3Upload
     }
 
     /**
+     * The upload of this database in the team of the database, or null.
+     */
+    public static function findFor(Model $resource, ?string $uploadId): ?self
+    {
+        $upload = self::find((int) $resource->team()?->id, $uploadId);
+
+        return $upload?->belongsTo($resource) ? $upload : null;
+    }
+
+    /**
      * @return list<self>
      */
     public static function staleUploads(int $olderThanTimestamp): array

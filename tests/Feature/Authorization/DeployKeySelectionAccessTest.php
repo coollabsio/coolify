@@ -201,3 +201,23 @@ test('saving a source page that was opened before a key change keeps the new dep
         ->git_branch->toBe('other-branch')
         ->private_key_id->toBe($this->otherDeployKey->id);
 });
+
+test('member cannot scan a repository with the key of the Coolify host', function () {
+    deployKeySelectionActAs($this->member);
+
+    $this->postJson("/project/{$this->project->uuid}/environment/{$this->environment->uuid}/new/scan", [
+        'flow' => 'private-deploy-key',
+        'repository_url' => 'git@git.example.com:acme/web.git',
+        'git_branch' => 'main',
+        'private_key_id' => $this->hostKey->id,
+    ])->assertForbidden();
+
+    Livewire::test(GithubPrivateRepositoryDeployKey::class, ['type' => 'private-deploy-key'])
+        ->set('parameters', ['project_uuid' => $this->project->uuid, 'environment_uuid' => $this->environment->uuid])
+        ->set('query', ['destination' => $this->destination->uuid])
+        ->set('private_key_id', $this->hostKey->id)
+        ->set('repository_url', 'git@git.example.com:acme/web.git')
+        ->set('branch', 'main')
+        ->call('detectRepository')
+        ->assertForbidden();
+});

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Security;
 
+use App\Actions\CloudInitScript\DeleteCloudInitScript;
 use App\Models\CloudInitScript;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
@@ -46,15 +47,8 @@ class CloudInitScripts extends Component
             $script = CloudInitScript::ownedByCurrentTeam()->findOrFail($scriptId);
             $this->authorize('delete', $script);
 
-            $scriptName = $script->name;
-            $script->delete();
+            DeleteCloudInitScript::run($script, currentTeam()->id);
             $this->loadScripts();
-
-            auditLog('ui.cloud_init_script.deleted', [
-                'team_id' => currentTeam()->id,
-                'cloud_init_script_id' => $scriptId,
-                'cloud_init_script_name' => $scriptName,
-            ]);
 
             $this->dispatch('success', 'Cloud-init script deleted successfully.');
         } catch (\Throwable $e) {

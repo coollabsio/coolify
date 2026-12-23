@@ -33,7 +33,30 @@ The main checkout serves its branch at `localhost:8000` (Reverb `6001`, terminal
 
 ## Testing the Self-Hosted Upgrade Process
 
-Use the following workflow to test a self-hosted upgrade:
+### Test a branch or published PR in a disposable VM
+
+Use `scripts/upgrade-test` from the repository root on Linux x86-64 with KVM. Read [the upgrade test guide](docs/upgrade-test.md) for dependencies, disk space and browser setup. The VM has internet access. Use only synthetic data. For an offline migration test with a real backup, use `scripts/restore-backup-vm.sh`.
+
+**Local mode tests committed HEAD.** Check `git status --short` and `git rev-parse HEAD` first. The build excludes uncommitted changes.
+
+```bash
+scripts/upgrade-test create    # Install the current stable release in a new Ubuntu VM
+scripts/upgrade-test seed      # Create test data and deploy Nginx
+scripts/upgrade-test snapshot  # Save the stable installation for repeat runs
+scripts/upgrade-test run local # Build or reuse the production image, upgrade and verify
+```
+
+For a published PR image, replace the last command with `scripts/upgrade-test run pr-12345` using the actual PR number. Local mode checks the Git revision. PR mode checks the tag, which can change.
+
+Wait for the command to exit successfully. It checks migrations, container health, Nginx continuity, saved data, team access records, API access, redeployment and a VM restart. Chromium signs in and opens the project list in Classic, Svelte and Classic again.
+
+- Use `scripts/upgrade-test verify` to repeat the checks and redeploy Nginx, or `scripts/upgrade-test restart` to repeat the restart checks.
+- Before another upgrade, run `scripts/upgrade-test reset`. This discards changes since the snapshot and verifies the stable installation.
+- When finished, run `scripts/upgrade-test destroy` to delete the VM, snapshot and generated credentials. Keep credentials out of reports.
+
+### Test the update button
+
+The VM tool calls the published shell updater directly. To test release discovery, the **Upgrade** button or the backup that the UI starts, use the following procedure inside a disposable self-hosted installation. Never run these commands on the development host.
 
 1. Install the source version with the upgrade script:
 
@@ -323,6 +346,7 @@ Coolify seeds **instance-owned** rows at primary key `0`. That value is a sentin
 - Blade templates in `resources/views/livewire/`
 - Tailwind CSS v4 with `@tailwindcss/forms` and `@tailwindcss/typography`
 - Vite for asset bundling
+- Two UIs exist at the same time: Livewire (Blade in `resources/views/livewire/`) and Svelte 5 with Inertia (`resources/js/inertia/`). The user switches between them with the `Livewire · switch` / `Svelte · switch` pill (`?ui=livewire` or `?ui=svelte`). Until the Livewire UI is deleted, make each UI change in both: change the Blade view and the Svelte component, and check both views.
 
 ### Laravel 10 Structure (NOT Laravel 11+ slim structure)
 - Middleware in `app/Http/Middleware/` — custom middleware includes `CheckForcePasswordReset`, `DecideWhatToDoWithUser`, `ApiAbility`, `ApiSensitiveData`
@@ -357,7 +381,7 @@ The persistent-storage implementation is the reference pattern: `Project\Service
 - Every change must have tests — write or update tests, then run them. For bug fixes, follow TDD: write a failing test first, then fix the bug (see [Writing tests](#writing-tests) and Test Enforcement below)
 - Check sibling files for conventions before creating new files
 - Nixpacks is deprecated. Never recommend it to users (issue replies, docs, UI copy, workarounds). Recommend the Dockerfile build pack, or Railpack where it fits.
-- When you add a feature or change one that users can use, also update the REST API (`app/Http/Controllers/Api/`, with its OpenAPI attributes) and the MCP server (tools in `app/Mcp/Tools/`, registered in `app/Mcp/Servers/CoolifyServer.php`) in the same change. Agentic users must be able to use the feature immediately. If a feature cannot go into the API or MCP, give the reason in the PR description.
+- When you add a feature or change one that users can use, also update the REST API (`app/Http/Controllers/Api/`, with its OpenAPI attributes) and the MCP server (tools in `app/Mcp/Tools/`, registered in `app/Mcp/Servers/CoolifyServer.php`) in the same change. Agentic users must be able to use the feature immediately. A change that exists only in the browser, such as a display preference, needs no API or MCP change and no note. Write a note in the PR description only when the change belongs in the API or MCP but this PR does not add it, and give the reason.
 - When adding remote shell commands, account for servers using non-root SSH users: commands pass through `parseCommandsByLineForSudo()`, so test pipelines, redirects, substitutions, and `sh -c`/`bash -c` scripts with the non-root sudo parser.
 
 ## Git Workflow

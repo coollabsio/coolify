@@ -2,12 +2,11 @@
 
 namespace App\Livewire\Notifications;
 
-use App\Jobs\SendMessageToTelegramJob;
-use App\Livewire\Notifications\Concerns\ThrottlesTestNotifications;
+use App\Actions\Notifications\SaveNotificationSettings;
+use App\Actions\Notifications\SendTestNotification;
 use App\Livewire\Notifications\Concerns\TogglesNotificationEvents;
 use App\Models\Team;
 use App\Models\TelegramNotificationSettings;
-use App\Notifications\Test;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Validate;
@@ -15,7 +14,7 @@ use Livewire\Component;
 
 class Telegram extends Component
 {
-    use AuthorizesRequests, ThrottlesTestNotifications, TogglesNotificationEvents;
+    use AuthorizesRequests, TogglesNotificationEvents;
 
     protected $listeners = ['refresh' => '$refresh'];
 
@@ -192,9 +191,7 @@ class Telegram extends Component
             $this->settings->telegram_notifications_traefik_outdated_thread_id = $this->telegramNotificationsTraefikOutdatedThreadId;
             $this->settings->telegram_notifications_image_vulnerabilities_thread_id = $this->telegramNotificationsImageVulnerabilitiesThreadId;
 
-            $changedFields = array_keys($this->settings->getDirty());
-            $this->settings->save();
-            $this->auditNotificationSettings($changedFields);
+            SaveNotificationSettings::run($this->settings, $this->team, 'telegram');
         } else {
             $this->telegramEnabled = $this->settings->telegram_enabled;
             if (auth()->user()->can('update', $this->settings)) {
@@ -329,27 +326,8 @@ class Telegram extends Component
         try {
             $this->authorize('sendTest', $this->settings);
 
-            $this->throttleTestNotification('telegram', function () {
-                // Send synchronously so that the user sees the error from Telegram (a queued test always "succeeds").
-                $message = (new Test(channel: 'telegram'))->toTelegram();
-                $response = (new SendMessageToTelegramJob(
-                    text: $message['message'],
-                    buttons: $message['buttons'],
-                    token: (string) $this->settings->telegram_token,
-                    chatId: (string) $this->settings->telegram_chat_id,
-                ))->sendMessage();
-
-                if ($response->failed()) {
-                    $reason = in_array($response->status(), [401, 404], true)
-                        ? 'The Bot API token is not valid. Copy it again from @BotFather.'
-                        : ($response->json('description') ?? "HTTP {$response->status()}");
-                    $this->dispatch('error', 'Telegram rejected the test notification.', e($reason));
-
-                    return;
-                }
-
-                $this->dispatch('success', 'Test notification sent.');
-            });
+            $result = SendTestNotification::run($this->team, $this->settings, 'telegram');
+            $this->dispatch($result['event'], ...$result['messages']);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
@@ -358,12 +336,5 @@ class Telegram extends Component
     public function render()
     {
         return view('livewire.notifications.telegram');
-    }
-
-    private function auditNotificationSettings(array $changedFields): void
-    {
-        if ($changedFields !== []) {
-            auditLog('ui.notifications.telegram.updated', ['team_id' => $this->team->id, 'changed_fields' => $changedFields]);
-        }
     }
 }

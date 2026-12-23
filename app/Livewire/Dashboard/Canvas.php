@@ -2,7 +2,7 @@
 
 namespace App\Livewire\Dashboard;
 
-use App\Livewire\Concerns\RemembersCanvasView;
+use App\Support\RemembersCanvasView;
 use Illuminate\Contracts\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Component;

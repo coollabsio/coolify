@@ -10,11 +10,11 @@ use App\Http\Controllers\Webhook\Concerns\MatchesManualWebhookApplications;
 use App\Http\Controllers\Webhook\Concerns\ReadsWebhookPushPayload;
 use App\Http\Controllers\Webhook\Concerns\RoutesConfigPushes;
 use App\Http\Controllers\Webhook\Concerns\ValidatesPreviewDeploymentRepository;
-use App\Livewire\Source\Gitea\Change as GiteaSource;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
 use App\Models\GiteaApp;
 use App\Services\ServerTransfer\TransferFinishChecklist;
+use App\Support\GitSourceSetupState;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -41,7 +41,7 @@ class Gitea extends Controller
 
             // Validate the one-time state (not a guessable source UUID) to stop forged callbacks from overwriting a source's tokens.
             // It is bound to the team and to the user who started the authorization, so another user's state is not accepted.
-            $payload = Cache::pull(GiteaSource::oauthStateCacheKey($state));
+            $payload = Cache::pull(GitSourceSetupState::giteaStateKey($state));
             $team_id = $request->user()?->currentTeam()?->id;
             $user_id = data_get($payload, 'user_id');
             if (! is_array($payload) || is_null($team_id) || (int) data_get($payload, 'team_id') !== (int) $team_id

@@ -2,10 +2,10 @@
 
 namespace App\Livewire\Dashboard;
 
-use App\Livewire\Concerns\BuildsTrafficChartPayload;
+use App\Actions\Dashboard\LoadDashboardTraffic;
 use App\Models\Server;
 use App\Services\SentinelTrafficClient;
-use App\Services\TrafficAnalyticsAggregator;
+use App\Traits\BuildsTrafficChartPayload;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Lazy;
@@ -50,7 +50,7 @@ class TrafficAnalytics extends Component
 
     public function setRange(string $range): void
     {
-        $this->range = in_array($range, ['24h', '7d', '30d'], true) ? $range : '24h';
+        $this->range = in_array($range, LoadDashboardTraffic::RANGES, true) ? $range : '24h';
         $this->loadData();
     }
 
@@ -66,45 +66,16 @@ class TrafficAnalytics extends Component
             return;
         }
 
-        [$from, $to] = $this->window();
-
-        $aggregator = new TrafficAnalyticsAggregator;
-
-        foreach ($this->servers as $server) {
-            try {
-                $client = $this->trafficClient($server);
-
-                $overview = $client->overview(null, $from, $to);
-                // Per-bucket status series, summed across servers, for the sparklines.
-                $series = $client->series(null, $this->range);
-
-                $aggregator->addOverview($overview);
-                $aggregator->addSeries($series);
-            } catch (\Throwable $e) {
-                // Skip unreachable/failed servers so one bad server doesn't break the whole summary.
-                \Log::debug('Traffic overview fetch failed', ['server' => $server->uuid, 'error' => $e->getMessage()]);
-
-                continue;
-            }
-        }
-
-        if (! $aggregator->hasOverview()) {
+        $result = LoadDashboardTraffic::run($this->servers, $this->range, fn (Server $server) => $this->trafficClient($server));
+        if ($result['overview'] === null) {
             // Every server's fetch failed; don't present an all-zero KPI panel as if it were real data.
-            $this->overview = null;
-            $this->latencyApproximate = false;
-            $this->uniquesApproximate = false;
-            $this->series = [];
-
             return;
         }
 
-        $result = $aggregator->overview();
-
-        $this->overview = $result['overview']->toArray();
+        $this->overview = $result['overview'];
         $this->latencyApproximate = $result['latencyApproximate'];
         $this->uniquesApproximate = $result['uniquesApproximate'];
-
-        $this->series = $aggregator->series();
+        $this->series = $result['series'];
 
         $this->dispatch("refreshChartData-{$this->chartId}-status", [
             'requestsSpark' => $this->requestsSpark(),
@@ -138,14 +109,6 @@ class TrafficAnalytics extends Component
     protected function trafficClient(Server $server): SentinelTrafficClient
     {
         return app(SentinelTrafficClient::class, ['server' => $server]);
-    }
-
-    /**
-     * @return array{0: string, 1: string}
-     */
-    private function window(): array
-    {
-        return SentinelTrafficClient::rangeWindow($this->range);
     }
 
     public function placeholder(): View

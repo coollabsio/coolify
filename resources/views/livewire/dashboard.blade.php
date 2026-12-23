@@ -3,9 +3,7 @@
         Dashboard | Coolify
     </x-slot>
 
-    @if (session('error'))
-        <span x-data x-init="$wire.dispatch('error', @js(session('error')))" />
-    @endif
+    <x-session-toasts />
 
     @php
         $dashboardItemLimit = \App\Livewire\Dashboard::ITEM_LIMIT;
@@ -129,7 +127,8 @@
         <livewire:dashboard.active-deployments />
 
         @if ($hasTrafficAnalytics)
-            <livewire:dashboard.traffic-analytics />
+            {{-- on-load: the placeholder is display:contents, so x-intersect would never fire. --}}
+            <livewire:dashboard.traffic-analytics lazy="on-load" />
         @endif
         </div>
 

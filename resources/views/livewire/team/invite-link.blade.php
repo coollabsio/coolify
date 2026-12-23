@@ -36,7 +36,7 @@
                         </div>
                         <div x-show="$wire.role === 'member'" class="shrink-0">
                             <x-forms.button type="button" defaultClass="button button-highlighted"
-                                title="{{ \App\Livewire\Team\Member\Access::summary($grants) }}"
+                                title="{{ \App\Services\Access\MemberAccess::summary($grants) }}"
                                 wire:click="$dispatch('open-invitation-access', { access: {{ Js::from($grants) }} })">
                                 <x-reicon name="keys" class="size-3.5" />
                                 Scopes
@@ -44,7 +44,7 @@
                         </div>
                     </div>
                     <p x-show="$wire.role === 'member'" class="text-[12px] text-neutral-500 lg:col-span-2 dark:text-fg-faint">
-                        Scopes: <span class="text-neutral-700 dark:text-fg-dim">{{ \App\Livewire\Team\Member\Access::summary($grants) }}</span>
+                        Scopes: <span class="text-neutral-700 dark:text-fg-dim">{{ \App\Services\Access\MemberAccess::summary($grants) }}</span>
                     </p>
                 </div>
             </x-application.settings-section>
