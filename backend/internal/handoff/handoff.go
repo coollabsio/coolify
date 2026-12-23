@@ -138,7 +138,7 @@ func (q *Queue) Push(ctx context.Context, job Job) error {
 
 // RunsInGo reports whether COOLIFY_GO_JOBS selects the class.
 func (q *Queue) RunsInGo(class string) bool {
-	return q.goJobs[ShortName(class)] && strings.HasPrefix(class, `App\Jobs\`)
+	return q.goJobs[ShortName(class)] && (strings.HasPrefix(class, `App\Jobs\`) || strings.HasPrefix(class, `App\Actions\`))
 }
 
 // InboxName and ReadyName are queues that only the Go worker reads. Their keys

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"strings"
 	"sync"
 	"time"
 
@@ -125,7 +124,7 @@ func (w *Worker) open(ctx context.Context, r queue.Reserved) (*delivery, bool) {
 	}
 	d.name = handoff.ShortName(d.Class)
 	var found bool
-	if d.registration, found = registry[d.name]; !found || d.Class != `App\Jobs\`+d.name {
+	if d.registration, found = registry[d.name]; !found || d.Class != d.class {
 		log.Printf("live: %s has no Go handler, PHP runs it", d.name)
 		w.unlockUnique(ctx, d) // PHP takes the lock itself.
 		if w.Queue.PushPHP(ctx, d.Envelope) == nil {
@@ -237,6 +236,12 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 	case err == nil:
 		w.unlockUnique(ctx, d)
 		w.check(r.Delete(ctx))
+	case errors.Is(err, ErrRunInPHP):
+		log.Printf("live: PHP runs %s%s", d.name, w.detail(err))
+		w.unlockUnique(ctx, d) // PHP takes the lock itself.
+		if w.Queue.PushPHP(ctx, d.Envelope) == nil {
+			w.check(r.Delete(ctx))
+		}
 	case errors.As(err, &release):
 		log.Printf("live: %s runs again in %.0f seconds", d.name, time.Duration(release).Seconds())
 		w.check(r.Release(ctx, time.Duration(release)))
@@ -388,7 +393,6 @@ func (w *Worker) check(owned bool, err error) {
 
 // Handles reports whether a class has a Go handler.
 func Handles(class string) bool {
-	name, ok := strings.CutPrefix(class, `App\Jobs\`)
-	_, found := registry[name]
-	return ok && found
+	r, found := registry[handoff.ShortName(class)]
+	return found && r.class == class
 }

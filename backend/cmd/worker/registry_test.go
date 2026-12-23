@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -33,8 +34,8 @@ func TestLiveJobCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range live.Names() {
-		if !names[name] {
-			t.Errorf("%s is not a PHP job", name)
+		if action, _ := filepath.Glob("../../../app/Actions/*/" + name + ".php"); !names[name] && action == nil {
+			t.Errorf("%s is not a PHP job or action", name)
 		}
 		if !strings.Contains(string(allowed), " "+name+"::class") {
 			t.Errorf("add %s to GoHandoff::ALLOWED, because PHP runs it when the Go worker cannot", name)

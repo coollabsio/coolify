@@ -20,11 +20,14 @@ d.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\RestartProxyJob`, Args: handoff.A
 2. Add the package to `backend/cmd/worker/imports.go` and the class to `GoHandoff::ALLOWED`.
 3. Add cases to `tests/Support/LaravelGoLiveJobs/<area>.php` and run `scripts/test-laravel-go-live-jobs <area>`.
 
+A queued action uses `live.RegisterAction("Database\\StartDatabase", ...)` with its class below `App\Actions`. Its arguments are the parameters of `asJob()` or `handle()`.
+
 Rules for a handler:
 
 - Read a model argument into a `handoff.ModelRef`. Return `live.ErrMissingModel` when the model is gone.
 - Use `d.Now()`, `d.Remote`, `d.HTTP`, and `d.Write.InTx` for model writes. Do not hold a transaction open during SSH or HTTP calls.
 - `live.Attempt(ctx)` is `attempts()`, `live.Release(delay)` is `release()`, and `live.Fail(err)` is `fail()`. Any other error counts as an exception.
+- Return `live.ErrRunInPHP` before the first change when the job needs a feature that Go does not have. Horizon then runs it.
 - Stop when `ctx` ends. The worker cannot stop a handler that ignores it.
 - A job can run again after a crash if it has tries left, as in PHP.
 

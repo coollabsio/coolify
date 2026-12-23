@@ -83,6 +83,10 @@ type Overlap struct {
 // fails such a job before handle() runs.
 var ErrMissingModel = errors.New("a model of the job no longer exists")
 
+// ErrRunInPHP hands the job to Horizon. Return it only before the job changed
+// anything, for a job whose data needs a feature that Go does not have.
+var ErrRunInPHP = errors.New("PHP runs this job")
+
 type attemptKey struct{}
 
 // Attempt is $this->attempts(): 1 for the first run.
@@ -108,7 +112,8 @@ func (e failError) Unwrap() error { return e.error }
 func Fail(err error) error { return failError{err} }
 
 type registration struct {
-	job Job
+	job   Job
+	class string
 	Options
 }
 
@@ -116,10 +121,21 @@ var registry = map[string]registration{}
 
 // Register adds a job by the short name of its class in App\Jobs. Call it from init().
 func Register(name string, job Job, options ...Options) {
+	register(`App\Jobs\`+name, job, options...)
+}
+
+// RegisterAction adds a queued action by its class below App\Actions, for example
+// `Database\StartDatabase`. args holds the parameters of asJob() or handle() by name.
+func RegisterAction(name string, job Job, options ...Options) {
+	register(`App\Actions\`+name, job, options...)
+}
+
+func register(class string, job Job, options ...Options) {
+	name := handoff.ShortName(class)
 	if _, found := registry[name]; found || name == "" || job == nil || len(options) > 1 {
-		panic("live: invalid or duplicate job " + name)
+		panic("live: invalid or duplicate job " + class)
 	}
-	r := registration{job: job}
+	r := registration{job: job, class: class}
 	if len(options) == 1 {
 		r.Options = options[0]
 	}
