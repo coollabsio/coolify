@@ -26,7 +26,8 @@ func parseModels(raw []byte) (map[string]*Model, error) {
 type Record struct {
 	Model    *Model
 	Exists   bool
-	Changed  []string // getChanges() of the last Save.
+	Changed  []string       // getChanges() of the last Save.
+	Extra    map[string]any // PHP properties that are not columns, for the hooks.
 	unit     *Unit
 	raw      *Map
 	original *Map
@@ -200,7 +201,15 @@ func (u *Unit) query(m *Model, where, suffix string, args []any) ([]*Record, err
 		rec.sync()
 		out = append(out, rec)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, rec := range out {
+		if err := u.fire(rec, "retrieved"); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // pdo gives the PHP type that PDO returns for a column.
@@ -401,6 +410,11 @@ func (u *Unit) Delete(rec *Record) error { return u.remove(rec, rec.Model.SoftDe
 func (u *Unit) ForceDelete(rec *Record) error { return u.remove(rec, false) }
 
 func (u *Unit) remove(rec *Record, soft bool) error {
+	if !soft && rec.Model.SoftDeletes {
+		if err := u.fire(rec, "forceDeleting"); err != nil {
+			return err
+		}
+	}
 	if err := u.fire(rec, "deleting"); err != nil {
 		return err
 	}
