@@ -47,8 +47,9 @@ $host = $program === 'ssh' ? ($operands[0] ?? '') : (preg_match('/(?:^| )(\S+@[^
 $normalize = static fn (string $text): string => preg_replace([
     '~[^\s\'"=]*/app/ssh/(keys|mux|known_hosts)/~',
     '~[^\s\'"=]*/ssh_key@~',
-    '~(scan_[A-Za-z0-9]+)_[A-Za-z0-9]{8}~',
-], ['<ssh>/$1/', '<ssh>/keys/ssh_key@', '$1_<random>'], $text);
+    '~(scan_[A-Za-z0-9-]+)_[A-Za-z0-9]{8}~',
+    '~(-clones/|clone/hostpath-)(?!data)[A-Za-z0-9-]+~',
+], ['<ssh>/$1/', '<ssh>/keys/ssh_key@', '$1_<random>', '$1<random>'], $text);
 
 $lock = fopen("$directory/ssh.lock", 'c');
 flock($lock, LOCK_EX);
@@ -74,7 +75,7 @@ file_put_contents("$directory/ssh.jsonl", json_encode([
     'host' => $host,
     'timeout' => $timeout === false ? null : (int) $timeout,
     'argv' => array_map($normalize, $arguments),
-    'stdin' => $stdin,
+    'stdin' => preg_replace('~(clone/hostpath-)(?!data)[A-Za-z0-9-]+~', '$1<random>', $stdin),
 ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)."\n", FILE_APPEND);
 file_put_contents("$directory/ssh-state.json", json_encode($state));
 

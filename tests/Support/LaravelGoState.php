@@ -12,8 +12,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class LaravelGoState
 {
-    /** Columns that authentication changes on each request, in the real time. */
-    private const IGNORED = ['personal_access_tokens' => ['last_used_at', 'updated_at'], 'migrations' => ['*']];
+    /** Columns that authentication changes on each request, in the real time, and the runtime-specific data of a failed job. */
+    private const IGNORED = ['personal_access_tokens' => ['last_used_at', 'updated_at'], 'migrations' => ['*'], 'failed_jobs' => ['uuid', 'payload', 'exception']];
 
     /**
      * All rows by table and primary key. Encrypted values are decrypted and JSON is decoded.
@@ -32,6 +32,7 @@ final class LaravelGoState
             $rows = [];
             foreach (json_decode($table->rows, true, flags: JSON_THROW_ON_ERROR) as $row) {
                 $row = array_diff_key($row, array_flip(self::IGNORED[$table->name] ?? []));
+                $row = $table->name === 'activity_log' ? self::activity($row) : $row;
                 $rows[$row['id'] ?? json_encode($row)] = array_map(self::readable(...), $row);
             }
             ksort($rows);
@@ -86,7 +87,7 @@ final class LaravelGoState
 
         return self::walk(self::sorted($value), function (string $text) use (&$ids, $known, $now, $replace): string {
             $text = $replace === [] ? $text : strtr($text, $replace);
-            $text = preg_replace_callback('/(?<![A-Za-z0-9])[a-z0-9]{24}(?![A-Za-z0-9])/', function (array $match) use (&$ids, $known): string {
+            $text = preg_replace_callback('/(?<![A-Za-z0-9])(?:[a-z0-9]{24}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?![A-Za-z0-9])/', function (array $match) use (&$ids, $known): string {
                 if (in_array($match[0], $known, true)) {
                     return $match[0];
                 }
@@ -120,6 +121,24 @@ final class LaravelGoState
     private static function tables(): array
     {
         return array_column(DB::select('SELECT tablename FROM pg_tables WHERE schemaname = current_schema() ORDER BY tablename'), 'tablename');
+    }
+
+    /**
+     * The properties of a remote process hold its encrypted command and the id of a local process, and each part of
+     * its output has a time of the system clock.
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    private static function activity(array $row): array
+    {
+        $row['properties'] = is_array($row['properties']) ? array_map(self::readable(...), $row['properties']) : $row['properties'];
+        if (isset($row['properties']['process_id'])) {
+            $row['properties']['process_id'] = '<process>';
+        }
+        $row['description'] = preg_replace('/"timestamp":\d+/', '"timestamp":0', $row['description']);
+
+        return $row;
     }
 
     private static function readable(mixed $value): mixed

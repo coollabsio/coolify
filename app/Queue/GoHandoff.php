@@ -9,11 +9,13 @@ use App\Actions\Database\StartDatabaseProxy;
 use App\Actions\Database\StopDatabase;
 use App\Actions\Database\StopDatabaseProxy;
 use App\Actions\Server\CleanupDocker;
+use App\Actions\Server\DeleteServer;
 use App\Actions\Server\StopSentinel;
 use App\Actions\Service\RestartServiceApplication;
 use App\Actions\Service\StopService;
 use App\Actions\Service\StopServiceApplication;
 use App\Events\ApplicationStopFailed;
+use App\Events\BackupCreated;
 use App\Events\CloudflareTunnelChanged;
 use App\Events\DatabaseImportFinished;
 use App\Events\DatabaseStatusChanged;
@@ -21,35 +23,62 @@ use App\Events\DeploymentLogUpdated;
 use App\Events\DeploymentQueueChanged;
 use App\Events\DnsRecordConfigurationFinished;
 use App\Events\ProxyStatusChanged;
+use App\Events\ScheduledTaskDone;
 use App\Events\ServerPackagesUpdateFinished;
 use App\Events\ServiceStartFinished;
 use App\Events\ServiceStatusChanged;
 use App\Jobs\ApplicationDeploymentJob;
 use App\Jobs\CancelSupersededDeploymentJob;
 use App\Jobs\CheckDomainDnsJob;
+use App\Jobs\CheckMissingDatabaseBackupsJob;
+use App\Jobs\CheckMissingVolumeBackupsJob;
 use App\Jobs\CheckTransferFinishStepsJob;
+use App\Jobs\CleanupGithubRunnerJob;
 use App\Jobs\CloseServerDataDirectoryJob;
+use App\Jobs\CommentConfigPlanJob;
 use App\Jobs\ConfigureDnsRecordJob;
 use App\Jobs\CoolifyTask;
 use App\Jobs\DeleteResourceJob;
+use App\Jobs\DeregisterGithubRunnerJob;
 use App\Jobs\DockerCleanupJob;
 use App\Jobs\GithubAppPermissionJob;
+use App\Jobs\HostPathCloneJob;
+use App\Jobs\PlanEnvironmentConfigJob;
+use App\Jobs\ProcessGithubPullRequestWebhook;
+use App\Jobs\ProvisionGithubRunnerJob;
 use App\Jobs\ReleaseManagedDnsRecordsJob;
 use App\Jobs\ReleaseRemovedDnsHostnamesJob;
 use App\Jobs\RemoveContainerJob;
 use App\Jobs\RestartProxyJob;
+use App\Jobs\ScheduledTaskJob;
+use App\Jobs\SendMessageToDiscordJob;
+use App\Jobs\SendMessageToGotifyJob;
+use App\Jobs\SendMessageToNtfyJob;
+use App\Jobs\SendMessageToPushoverJob;
+use App\Jobs\SendMessageToSlackJob;
+use App\Jobs\SendMessageToTelegramJob;
+use App\Jobs\SendWebhookJob;
 use App\Jobs\ServerConnectionCheckJob;
 use App\Jobs\ServerStorageCheckJob;
+use App\Jobs\StripeProcessJob;
 use App\Jobs\SyncGithubDeploymentJob;
+use App\Jobs\VolumeCloneJob;
 use App\Models\ApplicationDeploymentQueue;
 use App\Notifications\Application\DeploymentFailed;
+use App\Notifications\Database\BackupMissing;
 use App\Notifications\Internal\GeneralNotification;
+use App\Notifications\ScheduledJobRecovered;
+use App\Notifications\ScheduledTask\TaskFailed;
+use App\Notifications\ScheduledTask\TaskSuccess;
 use App\Notifications\Server\ForceDisabled;
+use App\Notifications\Server\HetznerDeletionFailed;
 use App\Notifications\Server\HighDiskUsage;
 use App\Notifications\Server\HostKeyChanged;
 use App\Notifications\Server\Reachable;
 use App\Notifications\Server\Unreachable;
+use App\Notifications\VolumeBackup\BackupMissing as VolumeBackupMissing;
 use BackedEnum;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -65,6 +94,7 @@ use ReflectionNamedType;
 use ReflectionParameter;
 use ReflectionUnionType;
 use Spatie\Activitylog\Models\Activity;
+use Stripe\Event;
 use Throwable;
 
 /**
@@ -93,6 +123,7 @@ final class GoHandoff
         StopService::class,
         StopServiceApplication::class,
         CleanupDocker::class,
+        DeleteServer::class,
         ApplicationStopFailed::class,
         CloudflareTunnelChanged::class,
         DatabaseImportFinished::class,
@@ -106,29 +137,56 @@ final class GoHandoff
         ApplicationDeploymentJob::class,
         CancelSupersededDeploymentJob::class,
         CheckTransferFinishStepsJob::class,
+        CleanupGithubRunnerJob::class,
         CloseServerDataDirectoryJob::class,
+        CommentConfigPlanJob::class,
         CoolifyTask::class,
         DeleteResourceJob::class,
         CheckDomainDnsJob::class,
         ConfigureDnsRecordJob::class,
+        HostPathCloneJob::class,
+        PlanEnvironmentConfigJob::class,
+        ProcessGithubPullRequestWebhook::class,
+        ProvisionGithubRunnerJob::class,
         ReleaseManagedDnsRecordsJob::class,
         ReleaseRemovedDnsHostnamesJob::class,
         DnsRecordConfigurationFinished::class,
+        DeregisterGithubRunnerJob::class,
         DockerCleanupJob::class,
         GithubAppPermissionJob::class,
         RemoveContainerJob::class,
         RestartProxyJob::class,
+        SendMessageToDiscordJob::class,
+        SendMessageToGotifyJob::class,
+        SendMessageToNtfyJob::class,
+        SendMessageToPushoverJob::class,
+        SendMessageToSlackJob::class,
+        SendMessageToTelegramJob::class,
+        SendWebhookJob::class,
         ServerConnectionCheckJob::class,
         SyncGithubDeploymentJob::class,
+        VolumeCloneJob::class,
         DeploymentFailed::class,
         GeneralNotification::class,
         ForceDisabled::class,
         ServerStorageCheckJob::class,
+        StripeProcessJob::class,
+        HetznerDeletionFailed::class,
         HighDiskUsage::class,
         HostKeyChanged::class,
         Reachable::class,
         Unreachable::class,
         StopSentinel::class,
+        ScheduledTaskJob::class,
+        CheckMissingDatabaseBackupsJob::class,
+        CheckMissingVolumeBackupsJob::class,
+        ScheduledTaskDone::class,
+        BackupCreated::class,
+        ScheduledJobRecovered::class,
+        TaskFailed::class,
+        TaskSuccess::class,
+        BackupMissing::class,
+        VolumeBackupMissing::class,
     ];
 
     /**
@@ -241,18 +299,52 @@ final class GoHandoff
 
     private function value(ReflectionParameter $parameter, mixed $value): mixed
     {
+        if ($parameter->getDeclaringClass()?->getName() === StripeProcessJob::class) {
+            return Event::constructFrom($value);
+        }
         if (is_array($value) && count($value) === 2 && isset($value['model'], $value['id'])) {
             return $this->model($value['model'], $value['id']);
+        }
+        if (is_array($value)) {
+            foreach ($this->types($parameter) as $type) {
+                if (str_starts_with($type, 'App\\Notifications\\Dto\\')) {
+                    return $this->message($type, $value);
+                }
+            }
         }
         if (is_string($value) || is_int($value)) {
             foreach ($this->types($parameter) as $type) {
                 if (is_subclass_of($type, BackedEnum::class)) {
                     return $type::from($value);
                 }
+                if (is_a($type, CarbonInterface::class, true)) {
+                    return $type::parse($value, 'UTC');
+                }
             }
         }
 
         return $value;
+    }
+
+    /**
+     * Build the message of a notification channel from its public properties. Discord keeps its fields private.
+     *
+     * @param  class-string  $class
+     * @param  array<string, mixed>  $values
+     */
+    private function message(string $class, array $values): object
+    {
+        $names = array_map(fn (ReflectionParameter $parameter) => $parameter->getName(), $this->parameters($class));
+        $message = new $class(...array_intersect_key($values, array_flip($names)));
+        foreach (array_diff_key($values, array_flip($names)) as $name => $value) {
+            if ($name === 'fields') {
+                array_map(fn (array $field) => $message->addField(...$field), $value ?? []);
+            } elseif (property_exists($message, $name)) {
+                $message->{$name} = $value;
+            }
+        }
+
+        return $message;
     }
 
     private function model(string $model, int $id): Model
