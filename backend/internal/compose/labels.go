@@ -34,6 +34,7 @@ type proxyRoute struct {
 	certificateResolver string
 	analytics           bool
 	logAppend           bool
+	application         *applicationRoute // nil for a Compose service
 }
 
 // addProxyLabels adds the labels for the proxies of the server.
@@ -129,6 +130,9 @@ func (r *proxyRoute) traefikLabels(serviceLabels *php.Array) *php.Array {
 		labels.Append("traefik.http.middlewares.redirect-to-https-permanent.redirectscheme.permanent=true")
 	}
 	custom := customMiddlewares(serviceLabels)
+	if r.application != nil {
+		custom = append(custom, r.application.traefikMiddlewares(labels, r.uuid)...)
+	}
 	for i, domain := range r.domains {
 		if url, err := php.NewURL(domain); err == nil {
 			for _, label := range r.traefikDomain(strconv.Itoa(i), domain, url, redirectToHTTPS, custom) {
@@ -176,6 +180,9 @@ func (r *proxyRoute) traefikDomain(index, domain string, url *php.URL, redirectT
 		if port != "" {
 			add(services, router, ".loadbalancer.server.port=", port)
 			add(routers, router, ".service=", router)
+			if r.application != nil {
+				labels = append(labels, r.application.traefikLoadBalancer(router)...)
+			}
 		}
 	}
 	use := func(router string, names []string) {
@@ -184,7 +191,8 @@ func (r *proxyRoute) traefikDomain(index, domain string, url *php.URL, redirectT
 		}
 	}
 
-	var names []string
+	allowlist := r.application.allowlistMiddleware(r.uuid)
+	names := slices.Clone(allowlist)
 	if url.Path != "/" && r.stripPrefix && !isGhost {
 		add(middlewares, router, "-stripprefix.stripprefix.prefixes=", url.Path)
 		names = append(names, router+"-stripprefix")
@@ -196,6 +204,9 @@ func (r *proxyRoute) traefikDomain(index, domain string, url *php.URL, redirectT
 		names = append(names, ghost)
 	}
 	redirect := func(name, pattern, replacement string) {
+		if r.application != nil {
+			replacement = strings.ReplaceAll(replacement, "$$", "$")
+		}
 		add(middlewares, name, ".redirectregex.regex=", pattern)
 		add(middlewares, name, ".redirectregex.replacement=", replacement)
 		add(middlewares, name, ".redirectregex.permanent=", strconv.FormatBool(r.permanentRedirect))
@@ -206,6 +217,9 @@ func (r *proxyRoute) traefikDomain(index, domain string, url *php.URL, redirectT
 		redirect(index+"-"+r.uuid+"-to-non-www", `^(http|https)://www\.(.+)`, "$${1}://$${2}")
 	case r.redirect == "www" && !hasWWW:
 		redirect(index+"-"+r.uuid+"-to-www", `^(http|https)://(?:www\.)?(.+)`, "$${1}://www.$${2}")
+	}
+	if r.application.hasBasicAuth() {
+		names = append(names, "http-basic-auth-"+r.uuid)
 	}
 	if isNoindex {
 		names = append(names, noindex)
@@ -225,7 +239,7 @@ func (r *proxyRoute) traefikDomain(index, domain string, url *php.URL, redirectT
 	}
 	route(httpRouter, "http")
 	if r.forceHTTPS {
-		names = nil
+		names = slices.Clone(allowlist)
 		if isNoindex {
 			names = append(names, noindex)
 		}
@@ -236,7 +250,11 @@ func (r *proxyRoute) traefikDomain(index, domain string, url *php.URL, redirectT
 }
 
 func (r *proxyRoute) caddyLabels() *php.Array {
-	labels := php.List("caddy_ingress_network=" + r.uuid)
+	network := r.uuid
+	if r.application != nil {
+		network = r.application.network
+	}
+	labels := php.List("caddy_ingress_network=" + network)
 	add := func(parts ...string) { labels.Append(strings.Join(parts, "")) }
 	for i, domain := range r.domains {
 		url := parseURL(domain)
@@ -264,6 +282,9 @@ func (r *proxyRoute) caddyLabels() *php.Array {
 		}
 		add(handle, ".", index, "_reverse_proxy=", upstream)
 		add(handle, ".", index, "_reverse_proxy.stream_close_delay=", caddyStreamDelay)
+		if r.application != nil {
+			r.application.caddyUpstream(add, site, handle, index)
+		}
 		add(handle, "=", url.Path, "*")
 		if r.gzip {
 			add(site, ".encode=zstd gzip")
@@ -281,6 +302,9 @@ func (r *proxyRoute) caddyLabels() *php.Array {
 		}
 		if r.redirect == "non-www" && hasWWW {
 			add(site, ".redir=", scheme, "://", strings.ReplaceAll(url.Host, "www.", ""), "{uri}", code)
+		}
+		if r.application != nil {
+			r.application.caddyBasicAuth(add, site)
 		}
 		if r.analytics {
 			add(site, ".log.output=file /traffic/access.log")
