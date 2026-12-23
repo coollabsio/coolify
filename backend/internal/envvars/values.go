@@ -278,3 +278,9 @@ func (o *Owner) ReferencedValue(variable *apiwrite.Record) (*string, error) {
 	}
 	return other, nil
 }
+
+// IsShared is $variable->is_shared: the value is only references to shared variables.
+func IsShared(u *apiwrite.Unit, variable *apiwrite.Record) (bool, error) {
+	value, err := Value(u, variable)
+	return isShared(value), err
+}

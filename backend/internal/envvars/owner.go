@@ -132,11 +132,6 @@ func (o *Owner) where(preview bool) (string, []any) {
 func (o *Owner) New(attributes *apiwrite.Map) (*apiwrite.Record, error) {
 	variable := o.unit.New(variables)
 	o.adopt(variable)
-	if o.isApplication() && !attributes.Has("is_preview") {
-		if err := variable.Set("is_preview", false); err != nil {
-			return nil, err
-		}
-	}
 	if err := variable.Fill(attributes); err != nil {
 		return nil, err
 	}
@@ -196,3 +191,6 @@ func ReachesContainer(key string) bool {
 		"NIXPACKS_PHP_ROOT_DIR", "NIXPACKS_PHP_FALLBACK_PATH", "NIXPACKS_SPA_OUTPUT_DIR", "RAILPACK_SKIP_MIGRATIONS",
 	}, key)
 }
+
+// Save is $variable->save().
+func (o *Owner) Save(variable *apiwrite.Record) error { return o.unit.Save(variable) }

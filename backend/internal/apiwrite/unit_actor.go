@@ -40,3 +40,6 @@ func (e *ValidationError) Unwrap() error {
 
 // OriginalRaw is getRawOriginal(): the stored column value before the changes since the last save.
 func (r *Record) OriginalRaw(field string) any { return r.original.Get(field) }
+
+// Fields are the names of the attributes that the instance has, as in getAttributes().
+func (r *Record) Fields() []string { return r.raw.Keys() }
