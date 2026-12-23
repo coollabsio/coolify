@@ -24,7 +24,7 @@ type Querier interface {
 func Dev() bool { return os.Getenv("APP_ENV") == "local" }
 
 // HelperImage is coolifyHelperImage() with the tag of getHelperVersion(). root is
-// Laravel's base_path().
+// Laravel's base_path(), and by default the parent directory as in internal/live.
 func HelperImage(ctx context.Context, db Querier, root string) (string, error) {
 	version, err := pinnedHelper(root)
 	if err != nil {
@@ -52,7 +52,7 @@ func filled(s string) bool { return s != "" && s != "0" }
 
 // pinnedHelper is the version of the first helper in upstream.json.
 func pinnedHelper(root string) (string, error) {
-	file, err := os.Open(filepath.Join(root, "upstream.json"))
+	file, err := os.Open(filepath.Join(cmp.Or(root, ".."), "upstream.json"))
 	if err != nil {
 		return "", err
 	}

@@ -2,6 +2,7 @@
 
 use App\Queue\GoHandoff;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
 use Tests\Support\LaravelGoDatabases;
@@ -33,7 +34,7 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
     $this->travelTo('2026-03-04 05:06:07');
     LaravelGoWorker::connect();
     ['seed' => $seed, 'cases' => $cases] = require $file;
-    $case = $cases[$name] + ['args' => [], 'before' => null, 'ssh' => [], 'http' => [], 'env' => [], 'check' => null];
+    $case = $cases[$name] + ['args' => [], 'before' => null, 'ssh' => [], 'http' => [], 'env' => [], 'cache' => [], 'check' => null, 'runtimes' => ['php', 'go']];
     $short = class_basename($case['job']);
     expect(GoHandoff::ALLOWED)->toContain($case['job']);
 
@@ -56,7 +57,7 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
     });
 
     $results = [];
-    foreach (['php', 'go'] as $runtime) {
+    foreach ($case['runtimes'] as $runtime) {
         $databases[] = $database = LaravelGoDatabases::clone($seeded[$file]);
         LaravelGoDatabases::use($database);
         LaravelGoWorker::connect();
@@ -79,15 +80,38 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
             'rows' => LaravelGoState::diff($before, LaravelGoState::snapshot()),
             'queued' => LaravelGoQueue::jobs($retry),
             'outside' => $world->transcript(),
+            'cache' => cacheEntries($case['cache']),
         ]);
     }
 
+    if ($case['runtimes'] === ['go']) {
+        expect($results['go']['outcome'])->toBe($case['outcome'], "The log of the Go worker:\n$log");
+        $case['check']($results['go']);
+
+        return;
+    }
     expect($results['php']['outcome'])->toBe($case['outcome'], 'The outcome in PHP is not the one that the case expects.')
         ->and($results['go'])->toEqual($results['php'], "The log of the Go worker:\n$log");
     if ($case['check']) {
         $case['check']($results['php']);
     }
 })->with('live jobs')->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-live-jobs.');
+
+/**
+ * The value of each cache key, and its remaining time in steps of 30 seconds, because it counts down in the real time.
+ *
+ * @param  list<string>  $keys
+ * @return array<string, array{mixed, int}>
+ */
+function cacheEntries(array $keys): array
+{
+    $entries = [];
+    foreach ($keys as $key) {
+        $entries[$key] = [Cache::get($key), (int) ceil(Redis::connection('cache')->ttl(config('cache.prefix').$key) / 30)];
+    }
+
+    return $entries;
+}
 
 /**
  * One attempt with Laravel's worker. The outcome is done, failed, retried, or dropped by the unique lock.

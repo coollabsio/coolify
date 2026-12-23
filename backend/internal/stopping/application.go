@@ -133,14 +133,14 @@ func (d Deps) Application(ctx context.Context, a *Application, o ApplicationOpti
 	return errs, nil
 }
 
-// applicationExited is one update() in PHP. The restart columns change only with reset.
+// applicationExited is one update() in PHP. The status setter adds the health. The restart columns change only with reset.
 func (d Deps) applicationExited(ctx context.Context, id int64, present, reset bool) error {
-	_, err := d.DB.ExecContext(ctx, `UPDATE applications SET status='exited', container_present=$2::boolean,
- last_online_at=CASE WHEN status IS DISTINCT FROM 'exited' THEN $4::timestamp ELSE last_online_at END,
+	_, err := d.DB.ExecContext(ctx, `UPDATE applications SET status='exited:unhealthy', container_present=$2::boolean,
+ last_online_at=CASE WHEN status IS DISTINCT FROM 'exited:unhealthy' THEN $4::timestamp ELSE last_online_at END,
  restart_count=CASE WHEN $3::boolean THEN 0 ELSE restart_count END, last_restart_at=CASE WHEN $3::boolean THEN NULL ELSE last_restart_at END,
  last_restart_type=CASE WHEN $3::boolean THEN NULL ELSE last_restart_type END,
  restart_limit_reached=CASE WHEN $3::boolean THEN false ELSE restart_limit_reached END, updated_at=$4::timestamp
- WHERE id=$1 AND (status IS DISTINCT FROM 'exited' OR container_present IS DISTINCT FROM $2::boolean OR $3::boolean AND
+ WHERE id=$1 AND (status IS DISTINCT FROM 'exited:unhealthy' OR container_present IS DISTINCT FROM $2::boolean OR $3::boolean AND
  (restart_count IS DISTINCT FROM 0 OR last_restart_at IS NOT NULL OR last_restart_type IS NOT NULL OR restart_limit_reached IS DISTINCT FROM false))`,
 		id, present, reset, d.Now().UTC().Format(time.DateTime))
 	return err

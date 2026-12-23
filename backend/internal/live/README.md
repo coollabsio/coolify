@@ -16,7 +16,7 @@ d.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\RestartProxyJob`, Args: handoff.A
 
 ## Add a live job
 
-1. Write the handler in `backend/internal/jobs/<area>` and register it in `init()`. Copy every queue property of the PHP class into `live.Options`: `$tries`, `$timeout`, `backoff()`, `retryUntil()`, `$maxExceptions`, `ShouldBeUnique`, `WithoutOverlapping`, `$deleteWhenMissingModels` and `failed()`. `internal/jobs/basic` has examples for SSH, HTTP and database writes.
+1. Write the handler in `backend/internal/jobs/<area>` and register it in `init()`. Copy every queue property of the PHP class into `live.Options`: `$tries`, `$timeout`, `backoff()`, `retryUntil()`, `$maxExceptions`, `ShouldBeUnique`, `WithoutOverlapping`, `$deleteWhenMissingModels` and `failed()`. When the arguments set the timeout or the lock time, use `Limits`. `internal/jobs/basic` has examples for SSH, HTTP and database writes.
 2. Add the package to `backend/cmd/worker/imports.go` and the class to `GoHandoff::ALLOWED`.
 3. Add cases to `tests/Support/LaravelGoLiveJobs/<area>.php` and run `scripts/test-laravel-go-live-jobs <area>`.
 
@@ -26,7 +26,7 @@ Rules for a handler:
 
 - Read a model argument into a `handoff.ModelRef`. Return `live.ErrMissingModel` when the model is gone.
 - Use `d.Now()`, `d.Remote`, `d.HTTP`, and `d.Write.InTx` for model writes. Do not hold a transaction open during SSH or HTTP calls.
-- `live.Attempt(ctx)` is `attempts()`, `live.Release(delay)` is `release()`, and `live.Fail(err)` is `fail()`. Any other error counts as an exception.
+- `live.Attempt(ctx)` is `attempts()`, `live.ID(ctx)` is the uuid of the job, `live.Release(delay)` is `release()`, and `live.Fail(err)` is `fail()`. Any other error counts as an exception.
 - Return `live.ErrRunInPHP` before the first change when the job needs a feature that Go does not have. Horizon then runs it.
 - Stop when `ctx` ends. The worker cannot stop a handler that ignores it.
 - A job can run again after a crash if it has tries left, as in PHP.
@@ -41,8 +41,10 @@ A file returns `seed`, a closure that runs once, and `cases` by name. The test c
 | `outcome` | `done`, `failed`, `retried`, or `dropped` (another job holds the unique lock) |
 | `before` | Closure that changes the database or Redis before each run |
 | `ssh`, `http` | Rules for the fake servers, see `Tests\Support\LaravelGoStubs\OutsideWorld` |
+| `cache` | Cache keys whose value and time to live must be equal |
 | `env` | More variables for the Go process |
 | `check` | Closure with the PHP result. Use it to show that the case does real work. |
+| `runtimes` | `['go']` for a case that PHP cannot run in the test, for example a worker timeout. `check` then gets the Go result and must prove it alone. |
 
 ## Run the worker
 
