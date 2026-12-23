@@ -1,4 +1,4 @@
-name: Laravel Go API pilot
+name: Laravel Go migration checks
 
 on:
   pull_request:
@@ -10,9 +10,11 @@ on:
       - config/**
       - database/**
       - routes/api.php
-      - tests/Feature/LaravelGoApiParityTest.php
+      - routes/web.php
+      - tests/Feature/LaravelGo*Test.php
+      - tests/Fixtures/golden/**
+      - tests/Fixtures/parser/**
       - tests/Feature/ApiTokenFailureNotificationTest.php
-      - tests/Feature/LaravelGoProjectPatchTest.php
       - tests/Feature/EncodeProjectChangesTest.php
       - composer.lock
       - release.json
@@ -39,7 +41,7 @@ jobs:
         run: |
           go mod tidy -diff
           go vet ./...
-          CGO_ENABLED=0 GOARCH=arm64 go build -o "$RUNNER_TEMP/coolify-go-arm64" .
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o "$RUNNER_TEMP/coolify-go-arm64/" . ./cmd/...
       - uses: shivammathur/setup-php@2.40.0
         with:
           php-version: '8.4'
@@ -47,5 +49,5 @@ jobs:
           ini-values: memory_limit=-1
           coverage: none
       - run: composer install --no-interaction --no-progress --prefer-dist
-      - name: Run Go race tests and compare both APIs on PostgreSQL 15 and Redis 7
+      - name: Run Go race tests and compare PHP and Go on PostgreSQL 15 and Redis 7
         run: scripts/test-laravel-go

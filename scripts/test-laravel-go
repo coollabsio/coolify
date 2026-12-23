@@ -17,9 +17,11 @@ cleanup() {
     if [[ -n "$container" ]]; then
         docker stop "$container" >/dev/null
     fi
-    if [[ -f "$work/coolify-go" ]]; then
-        unlink "$work/coolify-go"
-    fi
+    for binary in coolify-go maintenance web-projects; do
+        if [[ -f "$work/$binary" ]]; then
+            unlink "$work/$binary"
+        fi
+    done
     rmdir "$work"
 }
 trap cleanup EXIT
@@ -41,11 +43,17 @@ done
 port=$(docker port "$container" 5432/tcp)
 export DB_HOST=127.0.0.1 DB_PORT="${port##*:}" DB_USERNAME=postgres DB_PASSWORD=postgres
 export LARAVEL_GO_BINARY="$work/coolify-go"
+export LARAVEL_GO_MAINTENANCE="$work/maintenance"
+export COOLIFY_TEST_WEB_PROJECTS="$work/web-projects"
 (
     cd backend
     export TEST_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:$DB_PORT/coolify_testing?sslmode=disable"
     go test -race -count=1 ./...
     go build -o "$LARAVEL_GO_BINARY" .
+    go build -o "$LARAVEL_GO_MAINTENANCE" ./cmd/maintenance
+    go build -o "$COOLIFY_TEST_WEB_PROJECTS" ./cmd/web-projects
 )
 vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoApiParityTest.php tests/Feature/ApiTokenFailureNotificationTest.php \
-    tests/Feature/LaravelGoProjectPatchTest.php tests/Feature/EncodeProjectChangesTest.php
+    tests/Feature/LaravelGoProjectPatchTest.php tests/Feature/EncodeProjectChangesTest.php \
+    tests/Feature/LaravelGoMaintenanceTest.php tests/Feature/LaravelGoWebProjectsTest.php \
+    tests/Feature/LaravelGoNotificationTest.php tests/Feature/LaravelGoEventTest.php

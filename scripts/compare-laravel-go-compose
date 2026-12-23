@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Compare the Go storage planner with PHP for all Compose templates.
+
+PHP source and templates come from HEAD. Go and the checked-in reference
+fixtures come from the working tree. Requires Composer dependencies in vendor.
+No template is deployed. PHP writes snapshots only in a temporary copy.
+"""
+
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def generate(work, names):
+    # Pest gives each case a quoted data set name. Match whole names so each
+    # worker owns distinct snapshots. Each process has its own in-memory DB.
+    pattern = 'template (?:' + '|'.join(map(re.escape, names)) + ')"'
+    subprocess.run([
+        'php', '-d', 'pcov.enabled=0', '-d', 'memory_limit=1G', 'vendor/bin/pest',
+        '--compact', '--filter', pattern, 'tests/Feature/ServiceParserReferenceTest.php',
+    ], cwd=work, check=True, env={
+        **os.environ, 'TMPDIR': str(work), 'APP_ENV': 'testing', 'DB_CONNECTION': 'testing',
+    })
+
+
+def compare(work):
+    archive = work / 'source.tar'
+    subprocess.run([
+        'git', 'archive', '--output', archive, 'HEAD', '.env.testing', 'app', 'artisan',
+        'bootstrap', 'config', 'database', 'lang', 'phpunit.xml', 'release.json',
+        'resources/views', 'routes', 'storage', 'templates/compose', 'tests',
+        'upstream.json', 'composer.json', 'composer.lock',
+    ], cwd=ROOT, check=True)
+    subprocess.run(['tar', '-xf', archive], cwd=work, check=True)
+    archive.unlink()
+    shutil.copytree(ROOT / 'vendor', work / 'vendor', symlinks=True)
+
+    names = sorted(p.stem for p in (work / 'templates/compose').glob('*.y*ml'))
+    if not names or len(set(names)) != len(names):
+        raise SystemExit('Expected unique Compose template names.')
+    workers = min(6, os.cpu_count() or 1, len(names))
+    print(f'Generating PHP storage references for {len(names)} templates', flush=True)
+    with ThreadPoolExecutor(workers) as pool:
+        tasks = [pool.submit(generate, work, names[i::workers]) for i in range(workers)]
+        for task in tasks:
+            task.result()
+    subprocess.run(
+        ['go', 'test', '-count=1', './internal/compose'], cwd=ROOT / 'backend', check=True,
+        env={**os.environ, 'COOLIFY_COMPOSE_REFERENCE': str(work), 'TMPDIR': str(work)},
+    )
+    print(f'Storage matches for the reference fixtures and all {len(names)} templates.')
+
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory(prefix='coolify-compose.') as directory:
+        compare(Path(directory))
