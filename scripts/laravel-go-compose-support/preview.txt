@@ -1,0 +1,9 @@
+    public function generate_preview_fqdn_compose(bool $generateWithoutApplicationDomain = false, bool $keepExistingDomains = false)
+    {
+        return composeTracePreviewDomains(
+            $this, $generateWithoutApplicationDomain, $keepExistingDomains,
+            fn () => $this->recordedPreviewDomains($generateWithoutApplicationDomain, $keepExistingDomains),
+        );
+    }
+
+    private function recordedPreviewDomains(bool $generateWithoutApplicationDomain, bool $keepExistingDomains)

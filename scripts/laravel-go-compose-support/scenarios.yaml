@@ -1,0 +1,537 @@
+# Inputs for ComposeScenarioTest.php. A step changes rows, then PHP parses the file and trace.php records it.
+# Step keys: compose, attributes, settings, server, proxy, variables, parts, domains (saved with updateCompose),
+# preview, pull_request.
+
+legacy escaping in volume paths:
+  - compose: |
+      services:
+        app:
+          image: nginx
+          environment:
+            - OTHER=${QUOTED}
+            - NESTED=${UNSET:-${TABBED}}
+            - PLAIN_OTHER=$BARE
+            - BAD=$1x
+          volumes:
+            - ${QUOTED}/data:/quoted
+            - ${TABBED}/data:/tabbed
+            - ${JSON}/data:/json
+            - ${LITERAL}/data:/literal
+            - ${MULTI}/data:/multi
+            - ${LINES}/data:/lines
+            - ${SPACES}/data:/spaces
+            - ${BARE}/data:/bare
+            - ${LITERAL_QUOTE}/data:/literal-quote
+    variables: &legacy
+      - {key: QUOTED, value: /srv/a"b, uses_legacy_escaping: true}
+      - {key: TABBED, value: "/srv/a\tb", uses_legacy_escaping: true}
+      - {key: JSON, value: '{"a":1}', uses_legacy_escaping: true}
+      - {key: LITERAL, value: /srv/literal, uses_legacy_escaping: true, is_literal: true}
+      - {key: MULTI, value: /srv/multi, uses_legacy_escaping: true, is_multiline: true}
+      - {key: LINES, value: "/srv/a\nb", uses_legacy_escaping: true}
+      - {key: SPACES, value: ' /srv/spaces ', uses_legacy_escaping: true}
+      - {key: BARE, value: '/srv/a\b', uses_legacy_escaping: true}
+      - {key: LITERAL_QUOTE, value: "/srv/it's", uses_legacy_escaping: true, is_literal: true}
+  - {}
+application legacy escaping:
+  - application: true
+    compose: |
+      services:
+        app:
+          image: nginx
+          environment:
+            OTHER: ${QUOTED}
+          volumes:
+            - ${QUOTED}/data:/quoted
+            - ${LITERAL}/data:/literal
+            - ${NIXPACKS_X}/data:/nixpacks
+            - ${BUILD_ONLY}/data:/build
+            - ${VAULTED}/data:/vault
+            - ${REFERS}/data:/refers
+            - ${TEAM}/data:/team
+    variables:
+      - {key: QUOTED, value: /srv/a"b, uses_legacy_escaping: true}
+      - {key: LITERAL, value: /srv/literal, uses_legacy_escaping: true, is_literal: true}
+      - {key: NIXPACKS_X, value: /srv/nixpacks}
+      - {key: BUILD_ONLY, value: /srv/build, is_runtime: false}
+      - {key: VAULTED, value: '{{vault.PATH}}'}
+      - {key: REFERS, value: /srv/$OTHER}
+      - {key: TEAM, value: '{{environment.SHARED_KEY}}'}
+  - pull_request: 7
+application in raw compose mode:
+  - application: true
+    settings: {is_raw_compose_deployment_enabled: true}
+    compose: |
+      services:
+        app:
+          image: nginx
+          volumes:
+            - ${QUOTED}/data:/quoted
+    variables:
+      - {key: QUOTED, value: /srv/a"b, uses_legacy_escaping: true}
+
+application container names:
+  - application: true
+    settings: {is_consistent_container_name_enabled: true}
+    compose: &two |
+      services:
+        web:
+          image: nginx
+          environment:
+            - SERVICE_FQDN_WEB=/api
+            - SERVICE_URL_WEB_8080
+        api:
+          image: nginx
+          environment:
+            - SERVICE_FQDN_API_3000
+  - settings: {is_consistent_container_name_enabled: true, custom_internal_name: my-internal}
+  - settings: {is_consistent_container_name_enabled: false, custom_internal_name: '', custom_container_name_prefix: prefix}
+  - pull_request: 7
+  - attributes: {fqdn: 'https://app.example.com:8080,https://b.example.com'}
+  - attributes: {build_pack: dockerfile}
+  - attributes: {docker_compose_domains: 'not json'}
+application database types:
+  - application: true
+    compose: |
+      services:
+        db: {image: 'postgres:${TAG:-16}'}
+        timescale: {image: 'timescale/timescaledb:latest-pg16'}
+        supabase: {image: 'supabase/postgres:15'}
+        maria: {image: 'mariadb@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}
+        mongo: {image: 'mongo:7', ports: ['27017:27017'], healthcheck: {test: [CMD, mongo, ping]}}
+        redis: {image: 'redis:7', depends_on: {postgres: {condition: service_started}}}
+        cassandra: {image: 'cassandra:${CASSANDRA?}'}
+        neo: {image: 'neo4j:${NEO:+5}'}
+        dollars: {image: 'mysql:$$x'}
+        web: {image: 'postgres:16', environment: [APP_X=1], depends_on: {mysql: {condition: x}}}
+        curl: {image: 'mysql:8', healthcheck: {test: 'curl http://localhost'}}
+        password: {image: 'mysql:8', environment: ['X=MYSQL_ROOT_PASSWORD'], depends_on: {redis: {}}}
+  - pull_request: 7
+  - compose: |
+      services:
+        db: {image: mysql}
+        maria: {image: 'postgres:17'}
+  - compose: "services: {}\n"
+
+preview domains with old names:
+  - application: true
+    compose: |
+      services:
+        my-web: {image: nginx}
+        my.api: {image: nginx}
+        other_app: {image: nginx}
+    attributes:
+      docker_compose_domains: '{"my_web":{"domain":"https://web.example.com:3000,,HTTP://Other.Example.com/Path"},"my-web":{"domain":""},"my_api":"https://api.example.com","other_app":{"domain":"https://o.example.com/x?y=1#z","redirect":"www"},"gone_app":{"domain":"https://gone.example.com"},"gone-app":{"domain":"https://gone2.example.com"}}'
+    preview: {pull_request_id: 7}
+  - preview: {pull_request_id: 8, docker_compose_domains: '{"my_web":{"domain":"https://kept.example.com:81"},"my-web":{"domain":"https://web.example.com"},"old_app":{"domain":""},"old-app":{"domain":"https://old.example.com"}}', keep: true, without: true}
+    pull_request: 8
+  - attributes: {preview_url_template: '{{random}}.{{domain}}'}
+    preview: {pull_request_id: 9, without: true}
+    pull_request: 9
+  - compose: "services: [\n"
+    preview: {pull_request_id: 10}
+    pull_request: 10
+  - compose: "networks:\n  default:\n    external: true\nservices:\n  my-web: {image: nginx}\n"
+    preview: {pull_request_id: 11}
+    pull_request: 11
+
+endpoints of a compose service:
+  - compose: &multi |
+      services:
+        app:
+          image: example/app
+          environment:
+            - SERVICE_URL_FRONT_3000
+            - SERVICE_FQDN_BACK_4000=/api
+            - READS=${SERVICE_URL_BACK_4000}
+        reader:
+          image: example/reader
+          environment:
+            - SERVICE_URL_FRONT_3000
+    parts:
+      app: {fqdn: 'https://a.example.com:4000, https://b.example.com', image: example/app}
+  - domains: {app: 'https://www.a.example.com,https://b.example.com,https://c.example.com,https://d.example.com:4000'}
+  - domains: {app: 'https://c.example.com:9999'}
+  - domains: {app: ''}
+  - domains: {app: 'HTTPS://User:pw@Mixed.Example.com:3000/Path?q=1#f'}
+endpoints with an unknown port:
+  - compose: *multi
+    parts:
+      app: {fqdn: 'https://a.example.com:5555', image: example/app}
+endpoints with port overrides:
+  - compose: *multi
+    parts:
+      app: {fqdn: 'https://a.example.com,https://b.example.com', image: example/app, domain_port_overrides: {'https://a.example.com': 4000}}
+endpoints of minio:
+  - compose: &minio |
+      services:
+        minio:
+          image: minio/minio:latest
+          environment:
+            - MINIO_SERVER_URL=$MINIO_SERVER_URL
+            - MINIO_BROWSER_REDIRECT_URL=$MINIO_BROWSER_REDIRECT_URL
+        second:
+          image: minio/minio:latest
+          environment:
+            - MINIO_SERVER_URL=$MINIO_SERVER_URL
+  - domains: {minio: 'https://s3.example.com,https://console.example.com'}
+  - domains: {minio: 'https://s3.example.com:9000'}
+  - variables: [{key: MINIO_SERVER_URL, value: 'https://edited.example.com:9000'}]
+  - domains: {minio: ''}
+  - compose: &default |
+      services:
+        minio:
+          image: minio/minio:latest
+          environment:
+            - MINIO_SERVER_URL=$MINIO_SERVER_URL
+            - MINIO_BROWSER_REDIRECT_URL=$MINIO_BROWSER_REDIRECT_URL
+            - COPY=${MINIO_SERVER_URL:-https://default.example.com}
+    variables: [{key: MINIO_SERVER_URL, value: null}]
+  - domains: {minio: 'https://one.example.com,https://default.example.com'}
+    variables: [{key: MINIO_SERVER_URL, value: null}]
+endpoints of minio with one variable:
+  - compose: |
+      services:
+        minio:
+          image: minio/minio:latest
+          environment:
+            - MINIO_SERVER_URL=https://same.example.com
+            - MINIO_BROWSER_REDIRECT_URL=https://same.example.com
+
+comments:
+  - compose: |
+      services:
+        app: # comment of the service
+          image: nginx # image
+          environment:
+            # a whole line
+            PLAIN: value # plain comment
+            ANCHOR: &a value # anchor comment
+            TAG: !!str 5 # tag comment
+            DOUBLE: "a \" # b" # double comment
+            SINGLE: 'it''s # x' # single comment
+            OPEN: "a # in
+              b" # second
+            EMPTY: # only a comment
+            HASH: a#b
+            NOTHING: "x"
+            BLOCK: |
+              PLAIN2: x # text
+              # text
+            FOLDED: >-
+              one # two
+            INVALID KEY: x # y
+        list:
+          image: nginx
+          environment:
+            - LISTED=value # listed comment
+            - 'QUOTED=value' # quoted item
+            - =broken # nothing
+            - LISTED_EMPTY= # empty
+            - BARE # bare
+  - {}
+comments in invalid yaml:
+  - compose: "services:\n  app:\n    environment:\n      - A=1 # x\n   broken\n"
+
+interpolation:
+  - compose: |
+      services:
+        app:
+          image: nginx
+          environment:
+            - A=${B:-${C:-d}}
+            - D=${E:?message}
+            - F=${G?}
+            - H=${I:+${J}}
+            - K=${L+x}
+            - M=${N-}
+            - O=$${P}
+            - Q=${unclosed
+            - R=${}
+            - S=$1
+            - T=${U:-a}b${V:-c}
+            - W={X}
+            - Y={Z:-1}
+            - $AA
+            - ${AB}
+            - ${AC:-default}
+            - AD=$AE
+            - AF=${AE:-one}
+            - AG=${AE:-one}
+            - AH=$AI
+            - AJ=${AI:-one}
+            - AK=${AI:-two}
+            - AL=$AM
+            - AN=${AM:?needed}
+            - AO=$AP
+            - AQ=${AP:+alt}
+            - AR=${AP-x}
+            - AS=${SERVICE_PASSWORD_X:-${SERVICE_USER_Y}}
+            - AT=$SERVICE_BASE64_64_Zé
+            - AU=${SERVICE_NAME_APP}
+            - AV=${AW:-{"a":"b"}}
+            - AX=${AY:-$AZ}
+            - BA=${BB:-${BC:-${BD:-deep}}}
+            - 1INVALID=x
+            - DOT.TED=x
+            - BE==x=
+            - "BF=a\nb"
+          volumes:
+            - ${VA:-/srv/${VB:-b}}:/a
+            - ${VC:-./rel}:/c
+            - ${VD}:/d
+            - ${VE:-}:/e
+            - $VF:/f
+            - named-${VG:-g}:/g
+            - ~/home:/h
+            - ../up:/i
+            - .:/j
+            - /abs/:/k/:ro
+            - /anonymous
+            - 'C:\data:/l'
+            - data:/m:rw,z
+            - {type: bind, source: './${VH:-h}', target: '/n/${VI:-i}'}
+            - {type: volume, source: data, target: /o, volume: {nocopy: true}}
+            - {type: tmpfs, target: /p}
+            - {type: volume, target: /q}
+            - {type: bind, source: ./file.txt, target: /r, content: "x ${VJ}\n"}
+            - {type: bind, source: ./dir, target: /s, is_directory: true}
+            - {type: bind, source: ./dir2, target: /t, isDirectory: false, bind: {create_host_path: false}}
+      volumes:
+        data:
+        unused: {driver: local, driver_opts: {type: none, o: bind, device: /x}}
+  - variables:
+      - {key: VA, value: /srv/changed}
+      - {key: VC, value: ./other}
+      - {key: AE, value: null, preserve_compose_null: true}
+      - {key: B, value: null, preserve_compose_null: true}
+  - compose: |
+      services:
+        app:
+          image: nginx
+          environment: {A: null, B: '${B}', B2: '${B}x', AE: $AE, C: "${C:-x}"}
+          volumes:
+            - ${VA:-/srv/moved}:/a
+            - ./renamed:/c
+  - compose: |
+      services:
+        app: {image: nginx, environment: {B: null, AE: 1, KEY: true, F: 1.50, E: 1e3, D: 2024-01-01, N: ~, L: [1]}}
+magic variables:
+  - compose: |
+      services:
+        app:
+          image: nginx
+          environment:
+            - A=${SERVICE_PASSWORD_A}
+            - B=${SERVICE_PASSWORD_64_B}
+            - C=${SERVICE_PASSWORDWITHSYMBOLS_C}
+            - D=${SERVICE_PASSWORDWITHSYMBOLS_64_D}
+            - E=${SERVICE_USER_E}
+            - F=${SERVICE_LOWERCASEUSER_F}
+            - G=${SERVICE_BASE64_G}
+            - H=${SERVICE_BASE64_128_H}
+            - I=${SERVICE_REALBASE64_64_I}
+            - J=${SERVICE_HEX_32_J}
+            - K=${SERVICE_HEX_128_K}
+            - L=${SERVICE_UNKNOWN_L}
+            - M=${SERVICE_}
+            - N=${SERVICE_URL_OTHER_1234}
+            - O=${SERVICE_FQDN_APP}
+            - P=${SERVICE_URL_APP_ABC}
+            - Q=${SERVICE_NAME_OTHER}
+            - SERVICE_PASSWORD_GIVEN=mine
+            - SERVICE_FQDN_APP_81=/
+            - SERVICE_URL_APP=/x
+            - SERVICE_URL_MISSING_82=/y
+        db:
+          image: postgres
+          environment: ['SERVICE_FQDN_DB_5432', 'POSTGRES_PASSWORD=$SERVICE_PASSWORD_A']
+  - domains: {app: 'https://app.example.com:81/x,http://second.example.com'}
+  - domains: {app: 'https://app.example.com/base'}
+application magic variables:
+  - application: true
+    compose: |
+      services:
+        app:
+          image: nginx
+          environment:
+            - A=${SERVICE_PASSWORD_A}
+            - N=${SERVICE_URL_OTHER_1234}
+            - O=${SERVICE_FQDN_APP}
+            - Q=${SERVICE_NAME_OTHER}
+            - R=${SERVICE_URL_MY_OTHER_90}
+            - SERVICE_FQDN_APP_81=/
+            - SERVICE_URL_APP=/x
+        my-other: {image: nginx, build: {context: ., args: {X: '${SERVICE_USER_X}'}}}
+  - pull_request: 7
+  - settings: {is_preview_deployments_enabled: true, is_pr_deployments_public_enabled: true}
+    pull_request: 7
+  - settings: {use_production_values_in_previews: false}
+    preview: {pull_request_id: 12, without: true}
+    pull_request: 12
+supabase tokens without a key:
+  - compose: "services:\n  app:\n    image: nginx\n    environment: ['A=${SERVICE_SUPABASEANON_KEY}']\n"
+supabase tokens with an empty key:
+  - compose: &jwt "services:\n  app:\n    image: nginx\n    environment: ['A=${SERVICE_SUPABASEANON_KEY}', 'B=${SERVICE_SUPABASESERVICE_KEY}']\n"
+    variables: [{key: SERVICE_PASSWORD_JWT, value: ''}]
+supabase tokens with a short key:
+  - compose: *jwt
+    variables: [{key: SERVICE_PASSWORD_JWT, value: short}]
+supabase tokens with a key:
+  - compose: *jwt
+    variables: [{key: SERVICE_PASSWORD_JWT, value: abcdefghijklmnopqrstuvwxyz0123456789}]
+
+labels and ports:
+  - proxy: TRAEFIK
+    compose: &labels |
+      services:
+        list:
+          image: nginx
+          environment: [SERVICE_URL_LIST]
+          expose: ['53/udp', 8081]
+          labels:
+            - traefik.http.middlewares.auth.basicauth.users=a:$$apr1$$x
+            - coolify.traefik.middlewares=one,two
+            - {traefik.http.middlewares.map.headers: 1}
+            - plain
+            - escaped=${LABEL}$x
+            - 5
+        map:
+          image: nginx
+          environment: {SERVICE_URL_MAP: ''}
+          ports: [{target: 53, protocol: udp}, {target: 90}, '127.0.0.1:91:91']
+          labels: {traefik.http.middlewares.other.stripprefix: /x, coolify.traefik.middlewares: x, 'null': ~, bool: true}
+        "a__b": {image: nginx, environment: [SERVICE_URL_A], ports: ['80-90:80-90']}
+        ranges: {image: nginx, environment: [SERVICE_URL_RANGES], ports: ['${PORT:-80}:80', 'abc']}
+    parts: {}
+  - domains: {list: 'https://list.example.com,https://www.list.example.com/path/,http://plain.example.com:8082'}
+    parts: {list: {redirect: www, is_permanent_redirect_enabled: true}, map: {redirect: non-www, is_gzip_enabled: false, is_stripprefix_enabled: false}}
+  - parts: {list: {noindex_domains: ['https://LIST.example.com']}}
+    attributes: {is_container_label_escape_enabled: false}
+  - server: {generate_exact_labels: true}
+  - proxy: CADDY
+  - proxy: NONE
+    server: {generate_exact_labels: true, wildcard_domain: 'https://wild.example.com/base'}
+application labels:
+  - application: true
+    proxy: CADDY
+    compose: *labels
+    attributes: {docker_compose_domains: '{"list":{"domain":"https://list.example.com:99/x","redirect":"both"},"map":{"domain":"https://www.map.example.com,https://map.example.com","redirect":"non-www"}}'}
+  - settings: {is_force_https_enabled: false, is_permanent_redirect_enabled: true}
+    pull_request: 7
+
+section types:
+  - compose: |
+      services:
+        app: {image: nginx, volumes: ~, ports: ~, environment: ~, networks: ~, labels: ~, depends_on: ~, logging: ~}
+        only: ~
+        env: {image: nginx, env_file: [.env, {path: a.env, required: false}, .env]}
+        env2: {image: nginx, env_file: {path: b.env}}
+        env3: {image: nginx, env_file: c.env}
+        net: {image: nginx, networks: {default: {aliases: [x]}, other: ~}}
+        net2: {image: nginx, networks: [other, default]}
+        mode: {image: nginx, network_mode: host, ports: ['80:80']}
+        num: {image: 5}
+        html: {image: '<b>nginx</b> "x"'}
+        restart: {image: nginx, restart: 'no', exclude_from_hc: true, scale: 1, deploy: {replicas: 1}}
+        12: {image: nginx}
+      networks: {default: ~, other: {name: '${NET:-other}'}}
+      configs: {c: {content: x}}
+      secrets: {s: {file: ./s}}
+      x-extra: 1
+  - {}
+services is a text: [{compose: "services: text\n"}]
+services is missing: [{compose: "version: '3'\n"}]
+service is a text: [{compose: "services:\n  app: text\n"}]
+service is a number: [{compose: "services:\n  app: 5\n"}]
+service is a boolean: [{compose: "services:\n  app: true\n"}]
+service is a float: [{compose: "services:\n  app: 1.5\n"}]
+service has two replicas: [{compose: "services:\n  app: {image: nginx, deploy: {replicas: 2}}\n"}]
+service has a scale: [{compose: "services:\n  app: {image: nginx, scale: '3'}\n"}]
+environment is a text: [{compose: "services:\n  app: {image: nginx, environment: A=1}\n"}]
+environment has a list: [{compose: "services:\n  app: {image: nginx, environment: [[a], {b: c}]}\n"}]
+volumes is a text: [{compose: "services:\n  app: {image: nginx, volumes: 'a:/b'}\n"}]
+volume without target: [{compose: "services:\n  app: {image: nginx, volumes: [{type: volume, source: a}]}\n"}]
+volume without type: [{compose: "services:\n  app: {image: nginx, volumes: [{source: a, target: /b}]}\n"}]
+volume is a number: [{compose: "services:\n  app: {image: nginx, volumes: [5]}\n"}]
+volume with unsafe target: [{compose: "services:\n  app: {image: nginx, volumes: [{type: bind, source: /a, target: '/b;c'}]}\n"}]
+volume with a backtick: [{compose: "services:\n  app: {image: nginx, volumes: ['/a`b:/c']}\n"}]
+volume with a control character: [{compose: "services:\n  app: {image: nginx, volumes: [{type: bind, source: \"/a\\tb\", target: /c}]}\n"}]
+volume with a malformed variable: [{compose: "services:\n  app: {image: nginx, volumes: [{type: bind, source: '/a${b', target: /c}]}\n"}]
+volume with a lone dollar: [{compose: "services:\n  app: {image: nginx, volumes: [{type: bind, source: '/a$/b', target: /c}]}\n"}]
+volume with an escaped dollar: [{compose: "services:\n  app: {image: nginx, volumes: [{type: bind, source: '/a$$b/$c', target: /c}]}\n"}]
+volume content without source: [{compose: "services:\n  app: {image: nginx, volumes: [{type: bind, target: /c, content: x}]}\n"}]
+volume with an unknown mode: [{compose: "services:\n  app: {image: nginx, volumes: ['a:/b:nope;x']}\n"}]
+external volume with a bad key: [{compose: "services:\n  app: {image: nginx, volumes: ['a b:/b']}\nvolumes: {'a b': {external: true}}\n"}]
+external volume with a bad name: [{compose: "services:\n  app: {image: nginx, volumes: ['a:/b']}\nvolumes: {a: {external: true, name: '-x'}}\n"}]
+external volumes:
+  - compose: |
+      services:
+        app: {image: nginx, volumes: ['a:/a', 'b:/b', 'c:/c', {type: volume, source: d, target: /d}]}
+      volumes: {a: {external: true}, b: {external: {name: legacy}}, c: {external: true, name: 'x-${N:-n}'}, d: {external: 'true', name: d}}
+  - {}
+external volumes of an application:
+  - application: true
+    compose: |
+      services:
+        app: {image: nginx, volumes: ['a:/a', 'b:/b', 'nfs:/n']}
+      volumes: {a: {external: true}, b: {external: {name: legacy}}, nfs: {driver_opts: {type: nfs, o: addr=1.2.3.4, device: ':/x'}}}
+  - pull_request: 7
+network with a bad name: [{compose: "services:\n  app: {image: nginx, networks: ['a b']}\n"}]
+network key with a bad name: [{compose: "services:\n  app: {image: nginx, networks: {'-a': ~}}\n"}]
+top network with a bad name: [{compose: "services:\n  app: {image: nginx}\nnetworks: {'a b': ~}\n"}]
+network name with a bad variable: [{compose: "services:\n  app: {image: nginx}\nnetworks: {a: {name: '${A:-b c}'}}\n"}]
+network name with variables: [{compose: "services:\n  app: {image: nginx, networks: ['${A:-b}', 5]}\nnetworks: {a: {name: 'x-${A:?some text}-${B-c}'}, b: {name: '${A}'}}\n"}]
+anchors on their own line:
+  - compose: |
+      x-env:
+        &common
+        A: 1
+      services:
+        app:
+          image: nginx
+          environment:
+            <<: *common
+            B: 2
+content of files:
+  - compose: |
+      # keeps the comments
+      services:
+        app: # one
+          image: nginx
+          volumes:
+            - type: bind
+              source: ./a.conf
+              target: /a.conf
+              content: |
+                line # 1
+
+                line 2
+            # between
+            - {type: bind, source: ./b.conf, target: /b.conf, content: "b"}
+            - type: bind
+              source: ./dir
+              target: /dir
+              is_directory: true
+              read_only: true
+  - {}
+custom image:
+  - compose: "services:\n  app: {image: 'nginx:1'}\n  pocketbase: {image: 'example/pocketbase'}\n"
+  - parts: {app: {image: 'nginx:<2>'}}
+    domains: {app: 'https://app.example.com'}
+renamed services:
+  - compose: "services:\n  one: {image: 'example/a:1', environment: [SERVICE_URL_ONE_80]}\n  keep: {image: nginx}\n"
+  - domains: {one: 'https://one.example.com'}
+  - compose: "services:\n  two: {image: 'example/a:2', environment: [SERVICE_URL_TWO_80]}\n  keep: {image: nginx}\n"
+  - compose: "services:\n  one: {image: 'example/a:2'}\n"
+odd domains:
+  - compose: "services:\n  app: {image: nginx, environment: [SERVICE_URL_APP_80]}\n"
+  - domains: {app: ' https://a.example.com , ,https://A.example.com:81,not a url,ftp://x.example.com,//y.example.com/z'}
+  - domains: {app: 'https://user:pass@a.example.com:80/x?q=1#frag'}
+  - domains: {app: 'https://'}
+service name with a hyphen first: [{compose: "services:\n  -app: {image: nginx}\n"}]
+service name with a space: [{compose: "services:\n  'a b': {image: nginx}\n"}]
+service name with a command: [{compose: "services:\n  'a;b': {image: nginx}\n"}]
+volume with an unsafe mode: [{compose: "services:\n  app: {image: nginx, volumes: ['a:/b:r;w']}\n"}]
+volume with four parts: [{compose: "services:\n  app: {image: nginx, volumes: ['a:/b:ro:x']}\n"}]
+volume with an empty part: [{compose: "services:\n  app: {image: nginx, volumes: ['a::ro']}\n"}]
