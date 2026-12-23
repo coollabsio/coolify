@@ -108,10 +108,29 @@ Host load and CPU use varied between runs. The difference from baseline cannot i
 
 The [80 measurements](benchmarks/laravel-go-phase-2.csv) use [the Phase 2 benchmark revision](https://github.com/coollabsio/coolify/commit/045447c8c9d23e845240ca9bccef8bc5d18a42be) and the default `--phase2` matrix. Go completed more requests per second in all 32 read pairs and fewer in all eight PATCH pairs. This is one run on a host shared with builds, tests and a VM. Use an idle host and multiple repetitions before setting performance budgets.
 
-At eight clients with 1,000 projects, the server summary read completed about nine times as many requests per second in Go. Audited updates took much longer. That revision started PHP CLI for each change and allowed two concurrent PHP processes. The test measures the entire path, so it cannot isolate the cost of the bridge. Keep public writes on PHP while investigating this result.
+At eight clients with 1,000 projects, the server summary read completed about nine times as many requests per second in Go. Audited updates took much longer. That revision started PHP CLI for each change and allowed two concurrent PHP processes. The test measures the entire path, so it cannot isolate the cost of the bridge. The [follow-up comparison](#project-writes-with-native-laravel-go-encryption) measures the change after removing that bridge.
 
 | Request | PHP requests/s | Go requests/s | PHP p95 ms | Go p95 ms |
 | --- | ---: | ---: | ---: | ---: |
 | Project environments | 169.52 | 1088.98 | 78.22 | 23.68 |
 | Server resources | 86.31 | 789.39 | 143.46 | 45.41 |
 | Project PATCH | 145.24 | 7.09 | 85.34 | 1233.39 |
+
+## Project writes with native Laravel Go encryption
+
+Run `scripts/benchmark-laravel-go --phase2 --patch-only` for the focused comparison. The same load generator measured [the original writer](https://github.com/coollabsio/coolify/commit/a8ef0b32e950d3fe5449b4e92d9990b272f144a9) and [the native writer](https://github.com/coollabsio/coolify/commit/8184ec1b453f788547f9d226e00405edb6cee782) in separate disposable environments on the same host. The original started PHP CLI for each audit entry. The new writer uses Laravel Go crypt in process. The PHP implementation also gained redaction on audit names and descriptions. The benchmark alternates two ordinary project names.
+
+Each revision had one run with one second of warmup and five seconds of measurement per row, plus drain time. The [before CSV](benchmarks/laravel-go-patch-before.csv) and [after CSV](benchmarks/laravel-go-patch-after.csv) include PHP-FPM measurements from both runs. The table shows requests per second and uses the PHP results from the second run.
+
+| Projects | Clients | Go with PHP CLI | Go with native encryption | PHP-FPM |
+| ---: | ---: | ---: | ---: | ---: |
+| 10 | 1 | 4.50 | 346.11 | 33.74 |
+| 10 | 2 | 7.49 | 677.18 | 56.89 |
+| 10 | 4 | 8.11 | 902.92 | 133.36 |
+| 10 | 8 | 8.43 | 797.27 | 238.23 |
+| 1,000 | 1 | 4.20 | 410.16 | 43.69 |
+| 1,000 | 2 | 8.61 | 892.36 | 89.13 |
+| 1,000 | 4 | 8.69 | 1041.72 | 152.12 |
+| 1,000 | 8 | 8.38 | 894.39 | 221.57 |
+
+At 1,000 projects and eight clients, Go p95 latency fell from 1,103.31 ms to 23.45 ms. PHP p95 was 58.78 ms. Sampled peak memory for the Go container fell from 118.4 MiB to 17.0 MiB. The native writer reached its highest throughput at four clients in both datasets. Each client updated a separate project. These short runs on a shared host do not measure contention on a single project, denied requests or other write endpoints. Repeat the matrix on an idle host before setting rollout targets.
