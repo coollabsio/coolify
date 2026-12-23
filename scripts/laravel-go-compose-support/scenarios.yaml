@@ -11,17 +11,11 @@ legacy escaping in volume paths:
             - OTHER=${QUOTED}
             - NESTED=${UNSET:-${TABBED}}
             - PLAIN_OTHER=$BARE
-            - BAD=$1x
           volumes:
-            - ${QUOTED}/data:/quoted
-            - ${TABBED}/data:/tabbed
-            - ${JSON}/data:/json
             - ${LITERAL}/data:/literal
             - ${MULTI}/data:/multi
-            - ${LINES}/data:/lines
             - ${SPACES}/data:/spaces
             - ${BARE}/data:/bare
-            - ${LITERAL_QUOTE}/data:/literal-quote
     variables: &legacy
       - {key: QUOTED, value: /srv/a"b, uses_legacy_escaping: true}
       - {key: TABBED, value: "/srv/a\tb", uses_legacy_escaping: true}
@@ -44,10 +38,6 @@ application legacy escaping:
           volumes:
             - ${QUOTED}/data:/quoted
             - ${LITERAL}/data:/literal
-            - ${NIXPACKS_X}/data:/nixpacks
-            - ${BUILD_ONLY}/data:/build
-            - ${VAULTED}/data:/vault
-            - ${REFERS}/data:/refers
             - ${TEAM}/data:/team
     variables:
       - {key: QUOTED, value: /srv/a"b, uses_legacy_escaping: true}
@@ -246,15 +236,7 @@ interpolation:
             - K=${L+x}
             - M=${N-}
             - O=$${P}
-            - Q=${unclosed
-            - R=${}
-            - S=$1
             - T=${U:-a}b${V:-c}
-            - W={X}
-            - Y={Z:-1}
-            - $AA
-            - ${AB}
-            - ${AC:-default}
             - AD=$AE
             - AF=${AE:-one}
             - AG=${AE:-one}
@@ -267,14 +249,11 @@ interpolation:
             - AQ=${AP:+alt}
             - AR=${AP-x}
             - AS=${SERVICE_PASSWORD_X:-${SERVICE_USER_Y}}
-            - AT=$SERVICE_BASE64_64_Zé
             - AU=${SERVICE_NAME_APP}
             - AV=${AW:-{"a":"b"}}
             - AX=${AY:-$AZ}
             - BA=${BB:-${BC:-${BD:-deep}}}
-            - 1INVALID=x
             - DOT.TED=x
-            - BE==x=
             - "BF=a\nb"
           volumes:
             - ${VA:-/srv/${VB:-b}}:/a
@@ -315,7 +294,7 @@ interpolation:
             - ./renamed:/c
   - compose: |
       services:
-        app: {image: nginx, environment: {B: null, AE: 1, KEY: true, F: 1.50, E: 1e3, D: 2024-01-01, N: ~, L: [1]}}
+        app: {image: nginx, environment: {B: null, AE: 1, KEY: true, F: 1.50, E: 1e3, D: 2024-01-01, N: ~}}
 magic variables:
   - compose: |
       services:
@@ -535,3 +514,64 @@ service name with a command: [{compose: "services:\n  'a;b': {image: nginx}\n"}]
 volume with an unsafe mode: [{compose: "services:\n  app: {image: nginx, volumes: ['a:/b:r;w']}\n"}]
 volume with four parts: [{compose: "services:\n  app: {image: nginx, volumes: ['a:/b:ro:x']}\n"}]
 volume with an empty part: [{compose: "services:\n  app: {image: nginx, volumes: ['a::ro']}\n"}]
+legacy escaping of QUOTED: [{compose: "services:\n  app: {image: nginx, environment: {OTHER: '${QUOTED}'}, volumes: ['${QUOTED}/data:/x']}\n", variables: *legacy}]
+legacy escaping of TABBED: [{compose: "services:\n  app: {image: nginx, environment: {OTHER: '${QUOTED}'}, volumes: ['${TABBED}/data:/x']}\n", variables: *legacy}]
+legacy escaping of JSON: [{compose: "services:\n  app: {image: nginx, environment: {OTHER: '${QUOTED}'}, volumes: ['${JSON}/data:/x']}\n", variables: *legacy}]
+legacy escaping of MULTI: [{compose: "services:\n  app: {image: nginx, environment: {OTHER: '${QUOTED}'}, volumes: ['${MULTI}/data:/x']}\n", variables: *legacy}]
+legacy escaping of LINES: [{compose: "services:\n  app: {image: nginx, environment: {OTHER: '${QUOTED}'}, volumes: ['${LINES}/data:/x']}\n", variables: *legacy}]
+legacy escaping of SPACES: [{compose: "services:\n  app: {image: nginx, environment: {OTHER: '${QUOTED}'}, volumes: ['${SPACES}/data:/x']}\n", variables: *legacy}]
+legacy escaping of BARE: [{compose: "services:\n  app: {image: nginx, environment: {OTHER: '${QUOTED}'}, volumes: ['${BARE}/data:/x']}\n", variables: *legacy}]
+legacy escaping of LITERAL_QUOTE: [{compose: "services:\n  app: {image: nginx, environment: {OTHER: '${QUOTED}'}, volumes: ['${LITERAL_QUOTE}/data:/x']}\n", variables: *legacy}]
+application volume with NIXPACKS_X: [{application: true, compose: "services:\n  app: {image: nginx, environment: {OTHER: '${QUOTED}'}, volumes: ['${NIXPACKS_X}/data:/x']}\n", variables: [{key: NIXPACKS_X, value: /srv/x}]}]
+application volume with BUILD_ONLY: [{application: true, compose: "services:\n  app: {image: nginx, environment: {OTHER: '${QUOTED}'}, volumes: ['${BUILD_ONLY}/data:/x']}\n", variables: [{key: BUILD_ONLY, value: /srv/x, is_runtime: false}]}]
+application volume with VAULTED: [{application: true, compose: "services:\n  app: {image: nginx, environment: {OTHER: '${QUOTED}'}, volumes: ['${VAULTED}/data:/x']}\n", variables: [{key: VAULTED, value: '{{vault.PATH}}'}]}]
+application volume with REFERS: [{application: true, compose: "services:\n  app: {image: nginx, environment: {OTHER: '${QUOTED}'}, volumes: ['${REFERS}/data:/x']}\n", variables: [{key: REFERS, value: /srv/$OTHER}]}]
+variable name with a digit first: [{compose: "services:\n  app: {image: nginx, environment: [1INVALID=x]}\n"}]
+variable with a list: [{compose: "services:\n  app: {image: nginx, environment: {L: [1]}}\n"}]
+relative path above the root: [{compose: "services:\n  app: {image: nginx, volumes: ['../../../../../../x:/x']}\n"}]
+bare references with defaults:
+  - compose: |
+      services:
+        app:
+          image: nginx
+          environment: [A=$ONE, B=$TWO, C=$THREE, D=$FOUR, E=$FIVE, F=$SIX, G=$SEVEN]
+        other:
+          image: nginx
+          environment:
+            - A=${ONE:-one}
+            - A2=${ONE-one}
+            - B=${TWO:-a}
+            - B2=${TWO:-b}
+            - C=${THREE:?x}
+            - C2=${THREE:-c}
+            - D=${FOUR:+x}
+            - E=$${FIVE:-e}
+            - F=${SIX:-$ONE}
+            - G=${SEVENTH:-x}
+            - G2=${SEVEN
+  - {}
+endpoint variable with a default:
+  - compose: *default
+    parts:
+      minio:
+        image: minio/minio:latest
+        fqdn: 'https://a.example.com,https://b.example.com'
+        domain_endpoints: {'https://a.example.com': s3, 'https://b.example.com': console}
+  - {}
+endpoint variable with the default of another endpoint:
+  - compose: *default
+    parts:
+      minio:
+        image: minio/minio:latest
+        fqdn: 'https://default.example.com'
+        domain_endpoints: {'https://default.example.com': console}
+odd environment item 1: [{compose: "services:\n  app: {image: nginx, environment: ['Q=${unclosed']}\n"}]
+odd environment item 2: [{compose: "services:\n  app: {image: nginx, environment: ['R=${}']}\n"}]
+odd environment item 3: [{compose: "services:\n  app: {image: nginx, environment: ['S=$1']}\n"}]
+odd environment item 4: [{compose: "services:\n  app: {image: nginx, environment: ['W={X}']}\n"}]
+odd environment item 5: [{compose: "services:\n  app: {image: nginx, environment: ['Y={Z:-1}']}\n"}]
+odd environment item 6: [{compose: "services:\n  app: {image: nginx, environment: ['${AC:-default}']}\n"}]
+odd environment item 7: [{compose: "services:\n  app: {image: nginx, environment: ['BE==x=']}\n"}]
+odd environment item 8: [{compose: "services:\n  app: {image: nginx, environment: ['$AA']}\n"}]
+odd environment item 9: [{compose: "services:\n  app: {image: nginx, environment: ['${AB}']}\n"}]
+odd environment item 10: [{compose: "services:\n  app: {image: nginx, environment: ['AT=$SERVICE_BASE64_64_Zé']}\n"}]
