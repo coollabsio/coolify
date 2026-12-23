@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Build committed HEAD or check a locally built mixed image. All services share
+# one private loopback network, with no published ports or host data mounts.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if (( $# > 1 )) || [[ ${1:-} == -* ]]; then
+    echo "Usage: scripts/test-laravel-go-image [local-mixed-image]" >&2
+    exit 2
+fi
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/coolify-mixed.XXXXXXXX")
+app='' redis='' postgres='' built=''
+cleanup() {
+    for id in "$app" "$redis" "$postgres"; do
+        if [[ -n "$id" ]]; then docker rm -fv "$id" >/dev/null 2>&1 || true; fi
+    done
+    if [[ -n "$built" ]]; then docker image rm "$built" >/dev/null 2>&1 || true; fi
+    if [[ -f "$work/.env" ]]; then unlink "$work/.env"; fi
+    rmdir "$work"
+}
+trap cleanup EXIT
+trap 'echo "Mixed image check failed on line $LINENO" >&2' ERR
+
+image=${1:-}
+if [[ -z "$image" ]]; then
+    revision=$(git rev-parse HEAD)
+    echo "Building mixed image from $revision"
+    built="coolify-mixed-test:$(openssl rand -hex 10)"
+    git archive "$revision" | docker build -f docker/production/Dockerfile --target mixed \
+        --build-arg "GIT_SHA=$revision" --build-arg COOLIFY_VERSION=4.99.0-test -t "$built" -
+    image=$built
+fi
+if [[ $(docker image inspect -f '{{index .Config.Labels "io.coolify.image.variant"}}' "$image") != mixed ]]; then
+    echo 'Expected a local --target mixed image' >&2
+    exit 1
+fi
+
+postgres=$(docker run -d --network none -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=coolify_testing postgres:15)
+net=(--network "container:$postgres")
+redis=$(docker run -d "${net[@]}" redis:7-alpine redis-server --save '' --appendonly no)
+deadline=$((SECONDS + 60))
+until docker exec "$postgres" pg_isready -qh 127.0.0.1 -U postgres && docker exec "$redis" redis-cli ping | grep -q PONG; do
+    if (( SECONDS >= deadline )); then echo 'Database startup failed' >&2; exit 1; fi
+    sleep 1
+done
+
+APP_KEY="base64:$(openssl rand -base64 32)"
+export APP_KEY
+app=$(docker create --pull never "${net[@]}" -e APP_KEY -e APP_ENV=production \
+    -e DB_CONNECTION=pgsql -e DB_HOST=127.0.0.1 -e DB_DATABASE=coolify_testing -e DB_USERNAME=postgres \
+    -e REDIS_HOST=127.0.0.1 -e CACHE_DRIVER=redis -e QUEUE_CONNECTION=redis \
+    -e COOLIFY_PROJECT_WRITES=true -e COOLIFY_API_EFFECTS=true "$image")
+unset APP_KEY
+# The synthetic installation has no SSH target or job consumers. Use the same
+# switches as self-hosted installs to leave the generated jobs queued.
+printf 'HORIZON_ENABLED=false\nSCHEDULER_ENABLED=false\n' > "$work/.env"
+chmod 644 "$work/.env"
+docker cp "$work/.env" "$app:/var/www/html/.env"
+docker start "$app" >/dev/null
+
+# Health alone can return OK during a database outage. Check the actual seed,
+# an authenticated lookup and the listener address as well.
+wait_ready() {
+    local deadline=$((SECONDS + 150))
+    until docker exec "$app" sh -ec '
+        test "$(id -u)" != 0
+        test -x /usr/local/bin/coolify-web-projects
+        test "$(curl -fsS --max-time 3 http://127.0.0.1:8080/api/health)" = OK
+        test "$(curl -fsS --max-time 3 http://127.0.0.1:8081/api/v1/health)" = OK
+        curl -fsS --max-time 3 http://127.0.0.1:6001/up >/dev/null
+        curl -fsS --max-time 3 http://127.0.0.1:6002/ready >/dev/null
+    ' 2>/dev/null; do
+        if (( SECONDS >= deadline )) || [[ $(docker inspect -f '{{.State.Running}}' "$app") != true ]]; then
+            echo 'PHP, Go, Reverb or terminal did not become ready' >&2
+            exit 1
+        fi
+        sleep 1
+    done
+}
+wait_ready
+docker exec "$postgres" psql -U postgres -d coolify_testing -Atc 'SELECT id FROM instance_settings WHERE id=0' | grep -qx 0
+docker exec "$app" sh -ec '
+    # /proc/net/tcp uses little-endian IPv4 and hex ports. Check 127.0.0.1:8081.
+    grep -Eq "[[:space:]]0100007F:1F91 [^ ]+ 0A " /proc/net/tcp
+    test "$(curl -sS -X PATCH -o /dev/null -w "%{http_code}" http://127.0.0.1:8081/api/v1/projects/store)" = 405
+'
+docker exec -i "$app" php <<'PHP'
+<?php
+require 'vendor/autoload.php';
+$app = require 'bootstrap/app.php';
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+App\Models\InstanceSettings::findOrFail(0)->forceFill(['is_api_enabled' => true])->save();
+$user = App\Models\User::forceCreate([
+    'name' => 'Mixed image', 'email' => 'mixed@example.invalid', 'password' => bcrypt(bin2hex(random_bytes(32))),
+]);
+$team = $user->teams()->firstOrFail();
+$token = $user->createToken('image test', ['read'], teamId: $team->id);
+$context = stream_context_create(['http' => ['timeout' => 5, 'follow_location' => 0,
+    'header' => ['Accept: application/json', 'Authorization: Bearer '.$token->plainTextToken]]]);
+$result = file_get_contents('http://127.0.0.1:8081/api/v1/team', false, $context);
+if (json_decode($result, true)['id'] !== $team->id || $token->accessToken->fresh()->last_used_at !== null) {
+    exit(1);
+}
+// The PHP reader must use the configured helper with real, scoped rows.
+session(['currentTeam' => $team]);
+$project = App\Models\Project::forceCreate(['name' => 'Empty', 'team_id' => $team->id]);
+$projects = App\Models\Project::whereKey($project->id)->with('environments')->get();
+$summaries = app(App\Services\GoProjectSummaries::class)->read(config('ui.go_web_projects'), $user, $projects);
+if (($summaries[$project->uuid]['count'] ?? null) !== 0 || $summaries[$project->uuid]['servers'] !== []) {
+    exit(1);
+}
+PHP
+
+# s6 must recover a failed Go process. PHP must also work during a Go drain.
+docker exec "$app" sh -ec '
+    export PATH=/command:$PATH
+    cd /run/service/coolify-go
+    old=$(s6-svstat -o pid .)
+    s6-svc -wr -T 15000 -t .
+    test "$(s6-svstat -o pid .)" != "$old"
+    s6-svc -wd -T 10000 -d .
+    test "$(curl -fsS --max-time 3 http://127.0.0.1:8080/api/health)" = OK
+    s6-svc -u .
+'
+wait_ready
+docker stop -t 30 "$app" >/dev/null
+test "$(docker inspect -f '{{.State.ExitCode}}' "$app")" = 0
+echo 'Mixed image passed startup, read-only API, supervision, PHP fallback and shutdown checks.'

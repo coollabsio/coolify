@@ -153,6 +153,7 @@ reset() {
     stop_vm
     qemu-img snapshot -a seeded "$work/disk.qcow2"
     if [[ -f $work/target ]]; then unlink "$work/target"; fi
+    if [[ -f $work/mixed ]]; then unlink "$work/mixed"; fi
     boot
     healthy
     compare_baseline
@@ -160,22 +161,32 @@ reset() {
 }
 
 # The guest uses a private registry because upgrade.sh always pulls both images.
-stage_local() {
-    local revision=$1 helper=$2 image="coolify-upgrade-test:$1"
+load_local() {
+    local revision=$1 image=$2
+    local -a target=()
+    if [[ $image == coolify-upgrade-test:mixed-* ]]; then
+        target=(--target mixed)
+    fi
     if ! docker image inspect "$image" >/dev/null 2>&1; then
-        git archive "$revision" | docker build -f docker/production/Dockerfile \
+        git archive "$revision" | docker build "${target[@]}" -f docker/production/Dockerfile \
             --build-arg COOLIFY_VERSION=4.99.0-test --build-arg "GIT_SHA=$revision" \
             --build-arg "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct "$revision")" \
             --build-arg "CREATED=$(git log -1 --format=%cI "$revision")" -t "$image" -
     fi
     [[ $(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image") == "$revision" ]] || fail 'Wrong build revision'
     docker save "$image" | guest 'docker load'
-    guest "bash -se -- $revision $helper" <<'GUEST'
+}
+
+stage_local() {
+    local revision=$1 helper=$2 image="coolify-upgrade-test:$1"
+    if [[ $3 == mixed ]]; then image="coolify-upgrade-test:mixed-$revision"; fi
+    load_local "$revision" "$image"
+    guest "bash -se -- $revision $helper $image" <<'GUEST'
 registry=127.0.0.1:5000
 docker run -d --restart unless-stopped --name upgrade-registry -p "$registry:5000" registry:2
 curl -fsS --retry 10 --retry-connrefused "http://$registry/v2/" >/dev/null
 docker image inspect "coollabsio/coolify-helper:$2" >/dev/null 2>&1 || docker pull "coollabsio/coolify-helper:$2"
-docker tag "coolify-upgrade-test:$1" "$registry/coollabsio/coolify:sha-$1"
+docker tag "$3" "$registry/coollabsio/coolify:sha-$1"
 docker tag "coollabsio/coolify-helper:$2" "$registry/coollabsio/coolify-helper:$2"
 docker push -q "$registry/coollabsio/coolify:sha-$1"
 docker push -q "$registry/coollabsio/coolify-helper:$2"
@@ -195,18 +206,19 @@ run_upgrade() {
     before=$(workload)
     [[ $before == *" /$(jq -r .app "$work/data.json")-"* ]] || fail 'Fixture container is missing'
     case $1 in
-        local)
+        local|mixed)
             revision=$(git rev-parse HEAD)
             registry=127.0.0.1:5000
             tag=sha-$revision
-            stage_local "$revision" "$helper"
+            stage_local "$revision" "$helper" "$1"
+            if [[ $1 == mixed ]]; then touch "$work/mixed"; fi
             ;;
         pr-*)
             [[ $1 =~ ^pr-[1-9][0-9]*$ ]] || fail 'Expected pr-<number>'
             registry=ghcr.io
             tag=$1
             ;;
-        *) fail 'Expected local or pr-<number>' ;;
+        *) fail 'Expected local, mixed or pr-<number>' ;;
     esac
     echo "$registry/coollabsio/coolify:$tag" >"$work/target"
     guest "bash -se -- $tag $helper $registry" <<'GUEST'
@@ -228,6 +240,20 @@ GUEST
     restart
 }
 
+# Exercise the private listener from inside the container. A healthy PHP
+# process alone cannot establish that Go started or can read the upgraded DB.
+check_mixed() {
+    [[ -e $work/mixed ]] || return 0
+    guest 'docker exec -u www-data coolify curl -fsS --noproxy "*" --retry 10 --retry-connrefused --max-time 5 http://127.0.0.1:8081/api/v1/health' |
+        grep -qx OK || fail 'Go did not become ready'
+    # Feed the synthetic authorization header through stdin, never argv or logs.
+    jq -er '"Authorization: Bearer " + .token' "$work/data.json" |
+        guest 'docker exec -i -u www-data coolify curl -fsS --noproxy "*" --max-time 10 --header @- http://127.0.0.1:8081/api/v1/projects' |
+        jq -e --arg uuid "$(jq -r .project_uuid "$work/data.json")" 'any(.[]; .uuid == $uuid and .name == "Upgrade fixture")' >/dev/null ||
+        fail 'Go could not read the upgraded project with the original API token'
+    echo 'Go readiness and project read verified on the container loopback interface'
+}
+
 restart() {
     [[ -s $work/target ]] || fail 'Upgrade first'
     echo 'Checking the upgraded installation after a VM restart'
@@ -237,6 +263,7 @@ restart() {
     compare_baseline
     [[ $(guest 'docker inspect -f "{{.Config.Image}}" coolify') == "$(cat "$work/target")" ]] || fail 'Wrong image after restart'
     [[ $(workload) == *" /$(jq -r .app "$work/data.json")-"* ]] || fail 'Application did not restart'
+    check_mixed
     check restart
 }
 
@@ -252,8 +279,37 @@ verify() {
     compare_baseline
     guest 'docker exec -u www-data coolify php artisan migrate:status --no-ansi' >"$work/migrations"
     if grep -q Pending "$work/migrations"; then fail 'Pending migrations'; fi
+    check_mixed
     check verify
     echo "Verified $actual"
+}
+
+# Change only the application image. Keep the upgraded database and volumes.
+rollback() {
+    local target revision before image
+    [[ -s $work/target && -f $work/mixed ]] || fail 'Run a mixed upgrade first'
+    target=$(cat "$work/target")
+    [[ $target =~ ^127\.0\.0\.1:5000/coollabsio/coolify:sha-([0-9a-f]{40})$ ]] || fail 'Expected a local mixed image'
+    revision=${BASH_REMATCH[1]}
+    image="127.0.0.1:5000/coollabsio/coolify:php-$revision"
+    [[ $(guest 'docker inspect -f "{{.Config.Image}}" coolify') == "$target" ]] || fail 'Wrong rollback source'
+    before=$(workload)
+    [[ $before == *" /$(jq -r .app "$work/data.json")-"* ]] || fail 'Fixture container is missing'
+    load_local "$revision" "coolify-upgrade-test:$revision"
+    guest "bash -se -- $revision $image" <<'GUEST'
+cd /data/coolify/source
+docker tag "coolify-upgrade-test:$1" "$2"
+REGISTRY_URL=127.0.0.1:5000 LATEST_IMAGE=php-$1 docker compose --env-file .env \
+    -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps --pull never --wait --wait-timeout 180 coolify
+[[ $(docker inspect -f '{{.Config.Image}}' coolify) == "$2" ]]
+docker exec coolify test ! -x /usr/local/bin/coolify-go
+docker exec coolify test ! -x /usr/local/bin/coolify-web-projects
+GUEST
+    echo "$image" >"$work/target"
+    unlink "$work/mixed"
+    [[ $(workload) == "$before" ]] || fail 'Rollback replaced or stopped the fixture container'
+    verify
+    restart
 }
 
 destroy() {
@@ -266,9 +322,10 @@ case ${1:-} in
     seed) seed ;;
     snapshot) snapshot ;;
     run) run_upgrade "${2:-local}" ;;
+    rollback) rollback ;;
     verify) verify ;;
     restart) restart ;;
     reset) reset ;;
     destroy) destroy ;;
-    *) fail 'Usage: scripts/upgrade-test create|seed|snapshot|run [local|pr-N]|verify|restart|reset|destroy' ;;
+    *) fail 'Usage: scripts/upgrade-test create|seed|snapshot|run [local|mixed|pr-N]|rollback|verify|restart|reset|destroy' ;;
 esac
