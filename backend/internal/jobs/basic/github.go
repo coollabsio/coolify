@@ -2,17 +2,10 @@ package basic
 
 import (
 	"context"
-	"crypto"
-	"crypto/rsa"
-	"crypto/sha256"
-	"crypto/x509"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"os"
 	"strconv"
@@ -20,6 +13,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
+	"app/internal/gitsource"
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/outbound"
@@ -71,7 +65,11 @@ func refreshPermissions(ctx context.Context, d *live.Deps, id int64) error {
 	if err != nil {
 		return err
 	}
-	token, err := githubJWT(pemKey, appID, d.Now())
+	issuer := ""
+	if appID.Valid {
+		issuer = strconv.FormatInt(appID.Int64, 10)
+	}
+	token, err := gitsource.SignGithubJWT(pemKey, issuer, d.Now())
 	if err != nil {
 		return err
 	}
@@ -87,7 +85,7 @@ func refreshPermissions(ctx context.Context, d *live.Deps, id int64) error {
 		return err
 	}
 	if !response.Successful() {
-		if err := clockInSync(response, d.Now()); err != nil {
+		if err := gitsource.GithubClockInSync(response, d.Now()); err != nil {
 			return err
 		}
 		return errors.New("Failed to fetch GitHub app permissions: " + string(response.Body))
@@ -141,48 +139,4 @@ func object(response *outbound.Response) *apiwrite.Map {
 	value, _ := apiwrite.Decode(response.Body)
 	m, _ := value.(*apiwrite.Map)
 	return m
-}
-
-// clockInSync is assertGithubClockInSync().
-func clockInSync(response *outbound.Response, now time.Time) error {
-	github, err := http.ParseTime(response.Header.Get("Date"))
-	if err != nil {
-		return nil
-	}
-	difference := math.Abs(github.Sub(now).Seconds())
-	if difference <= 50 {
-		return nil
-	}
-	return fmt.Errorf("System time is out of sync with GitHub API time:<br>- System time: %s UTC<br>- GitHub time: %s UTC<br>- Difference: %s seconds<br>Please synchronize your system clock.",
-		now.UTC().Format(time.DateTime), github.UTC().Format(time.DateTime), strconv.FormatFloat(difference, 'f', -1, 64))
-}
-
-// githubJWT is generateGithubJwt(). RS256 has no randomness, so PHP makes the same token.
-func githubJWT(pemKey string, appID sql.NullInt64, now time.Time) (string, error) {
-	block, _ := pem.Decode([]byte(pemKey))
-	if block == nil {
-		return "", errors.New("The private key of this GitHub App is not valid.")
-	}
-	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
-	if err != nil {
-		parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-		rsaKey, ok := parsed.(*rsa.PrivateKey)
-		if err != nil || !ok {
-			return "", errors.New("The private key of this GitHub App is not valid.")
-		}
-		key = rsaKey
-	}
-	issuer := ""
-	if appID.Valid {
-		issuer = strconv.FormatInt(appID.Int64, 10)
-	}
-	encode := base64.RawURLEncoding.EncodeToString
-	signed := encode([]byte(`{"typ":"JWT","alg":"RS256"}`)) + "." +
-		encode(fmt.Appendf(nil, `{"iss":%q,"iat":%d,"exp":%d}`, issuer, now.Unix()-60, now.Unix()+480))
-	digest := sha256.Sum256([]byte(signed))
-	signature, err := rsa.SignPKCS1v15(nil, key, crypto.SHA256, digest[:])
-	if err != nil {
-		return "", errors.New("The private key of this GitHub App cannot sign.")
-	}
-	return signed + "." + encode(signature), nil
 }

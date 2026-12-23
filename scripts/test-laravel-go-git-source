@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Compare backend/internal/gitsource (GitHub App tokens, GitLab and Gitea tokens, repository lookups) with PHP.
+# Arguments go to Pest.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/laravel-go-containers.sh
+export LARAVEL_GO_PROBE="$work/probe"
+go -C backend build -p 2 -race -o "$LARAVEL_GO_PROBE" ./internal/gitsource/probe
+vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoGitSourceTest.php "$@"
