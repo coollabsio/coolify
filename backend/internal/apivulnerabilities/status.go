@@ -1,0 +1,458 @@
+package apivulnerabilities
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"app/internal/apiwrite"
+	"app/internal/phpvalue"
+)
+
+const (
+	defaultStaleDays   = 2
+	databaseMaxAgeDays = 5
+	iso8601            = "2006-01-02T15:04:05-07:00"
+)
+
+// The order decides which reason is shown.
+var checkReasons = []string{"images_unchecked", "truncated", "stale", "db_outdated", "image_changed", "versions_unchecked"}
+
+// counts are the relevant findings of the images of a resource.
+type counts struct {
+	signalFixed, signalUnfixed, kevFixed, kevUnfixed     int64
+	criticalFixed, highFixed, mediumFixed, relevantFixed int64
+	builderUnfixed                                       int64
+}
+
+func (c *counts) add(other counts) {
+	c.signalFixed += other.signalFixed
+	c.signalUnfixed += other.signalUnfixed
+	c.kevFixed += other.kevFixed
+	c.kevUnfixed += other.kevUnfixed
+	c.criticalFixed += other.criticalFixed
+	c.highFixed += other.highFixed
+	c.mediumFixed += other.mediumFixed
+	c.relevantFixed += other.relevantFixed
+	c.builderUnfixed += other.builderUnfixed
+}
+
+// entry is an action with the findings that it fixes.
+type entry struct {
+	action
+	owner, ownerType               string
+	signal, critical, high, medium int64
+}
+
+type endOfLife struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Fixed   bool   `json:"fixed"`
+}
+
+// part has the facts of one image, or the combined facts of a resource.
+type part struct {
+	entries   []entry
+	counts    counts
+	reasons   []string
+	eol       *endOfLife
+	checkedAt *time.Time
+	staleDays int
+}
+
+// security is ResourceSecurity, with the fields that the API uses.
+type security struct {
+	part
+	status, reason                              string
+	checked, total                              int
+	problems, exploited, critical, high, medium int64
+	anyExploited, builderImage                  bool
+}
+
+func notChecked(reason string) security { return security{status: "not_checked", reason: reason} }
+
+func (l *loader) scanSecurity(s *scan, rules relevance) (security, error) {
+	result, err := l.scanActions(s, rules)
+	if err != nil {
+		return security{}, err
+	}
+	p := part{checkedAt: s.scannedAt, staleDays: max(defaultStaleDays, s.rescanDays+1)}
+	for _, action := range result.actions {
+		p.entries = append(p.entries, entry{action: action, owner: s.owner.displayName(), ownerType: s.owner.model})
+	}
+	seen := map[string]bool{}
+	for _, f := range s.findings {
+		key := strings.ToLower(f.id)
+		if seen[key] || !rules.relevant(f) {
+			continue
+		}
+		seen[key] = true
+		signal := f.signal()
+		index, fixed := result.byFinding[f.id]
+		if !fixed {
+			if signal != "" {
+				p.counts.signalUnfixed++
+			}
+			if signal == "exploited" {
+				p.counts.kevUnfixed++
+			}
+			if signal != "" && s.imageKind() == "builder" && f.isOSPackage() && f.fixState == "fixed" && deref(f.fixedIn) != "" {
+				p.counts.builderUnfixed++
+			}
+			continue
+		}
+		e := &p.entries[index]
+		p.counts.relevantFixed++
+		if signal != "" {
+			e.signal++
+			p.counts.signalFixed++
+		}
+		if signal == "exploited" {
+			p.counts.kevFixed++
+		}
+		switch apiwrite.Lower(f.severity) {
+		case "critical":
+			e.critical++
+			p.counts.criticalFixed++
+		case "high":
+			e.high++
+			p.counts.highFixed++
+		case "medium":
+			e.medium++
+			p.counts.mediumFixed++
+		}
+	}
+	// Leaving an end-of-life system counts as one critical fix.
+	if result.eol >= 0 {
+		p.entries[result.eol].critical++
+		p.counts.criticalFixed++
+		p.counts.relevantFixed++
+	}
+	if distro := get(s.summary, "eol_distro"); isArray(distro) {
+		p.eol = &endOfLife{apiwrite.String(get(distro, "name")), apiwrite.String(get(distro, "version")), result.eol >= 0}
+	}
+	if s.truncated() {
+		p.reasons = append(p.reasons, "truncated")
+	}
+	if s.databaseBuiltAt != nil && s.scannedAt != nil && s.databaseBuiltAt.Before(s.scannedAt.AddDate(0, 0, -databaseMaxAgeDays)) {
+		p.reasons = append(p.reasons, "db_outdated")
+	}
+	changed, err := l.runsOtherImage(s)
+	if err != nil {
+		return security{}, err
+	}
+	if changed {
+		p.reasons = append(p.reasons, "image_changed")
+	}
+	if (len(seen) > 0 || p.eol != nil) && !s.versionsChecked() {
+		p.reasons = append(p.reasons, "versions_unchecked")
+	}
+	return resolve([]part{p}, 0, 0, false), nil
+}
+
+func (s *scan) truncated() bool { return apiwrite.Bool(get(s.summary, "truncated")) }
+
+func (s *scan) versionsChecked() bool {
+	settled := func(status, failure any) bool {
+		return status == "ok" || status == "no_better" || status == "cannot_compare" || status == "auth_required" ||
+			status == "failed" && (failure == "daily_limit" || failure == "registry_tls")
+	}
+	app := s.owner.app
+	if (app == nil || app.buildPack == "dockerimage" || app.buildPack == "dockercompose" && !s.buildsImage) &&
+		!settled(s.candidateStatus(), get(s.candidates, "error")) {
+		return false
+	}
+	if from := deref(s.baseImage); app != nil && app.buildPack == "dockerfile" && phpvalue.Filled(from) {
+		base := get(s.candidates, "base")
+		_, counted := get(base, "attributable").(int64)
+		return counted && get(base, "image") == from && settled(get(base, "status"), get(base, "error"))
+	}
+	return true
+}
+
+// storedSecurity reads the part that PHP saved with the scan.
+func (s *scan) storedSecurity() *part {
+	data := get(s.summary, "security")
+	if !isArray(data) {
+		return nil
+	}
+	facts := get(data, "facts")
+	count := func(key string) int64 { return apiwrite.Int(getPath(facts, "counts", key)) }
+	p := &part{staleDays: defaultStaleDays, counts: counts{
+		signalFixed: count("signal_fixed"), signalUnfixed: count("signal_unfixed"), kevFixed: count("kev_fixed"), kevUnfixed: count("kev_unfixed"),
+		criticalFixed: count("critical_fixed"), highFixed: count("high_fixed"), mediumFixed: count("medium_fixed"),
+		relevantFixed: count("relevant_fixed"), builderUnfixed: count("builder_unfixed"),
+	}}
+	if days := get(facts, "stale_after_days"); days != nil {
+		p.staleDays = int(apiwrite.Int(days))
+	}
+	for i, data := range items(get(data, "actions")) {
+		kind := apiwrite.String(get(data, "type"))
+		if !slices.Contains(actionTypes, kind) {
+			continue
+		}
+		stats := getPath(facts, "action_stats", fmt.Sprint(i))
+		number := func(key string) int64 { return apiwrite.Int(get(stats, key)) }
+		p.entries = append(p.entries, entry{
+			action: action{kind, apiwrite.String(get(data, "sentence")), nullable(get(data, "target")), nullable(get(data, "copy")),
+				nullable(get(data, "image")), nullable(get(data, "ref"))},
+			owner: apiwrite.String(get(stats, "owner")), ownerType: apiwrite.String(get(stats, "owner_type")),
+			signal: number("signal"), critical: number("critical"), high: number("high"), medium: number("medium"),
+		})
+	}
+	for _, reason := range items(get(facts, "reasons")) {
+		if reason, ok := reason.(string); ok {
+			p.reasons = append(p.reasons, reason)
+		}
+	}
+	if eol := get(data, "eol"); isArray(eol) {
+		p.eol = &endOfLife{apiwrite.String(get(eol, "name")), apiwrite.String(get(eol, "version")), apiwrite.Bool(get(eol, "fixed"))}
+	}
+	if text, ok := get(data, "checked_at").(string); ok {
+		if at, err := time.Parse(time.RFC3339, text); err == nil {
+			p.checkedAt = &at
+		}
+	}
+	return p
+}
+
+// image has the scans of one owner. A nil part has no stored security.
+type image struct {
+	parts     []*part
+	unchecked int
+}
+
+func combine(images []image, isService bool) security {
+	total := 0
+	var parts []part
+	for _, image := range images {
+		total += max(1, len(image.parts)) + image.unchecked
+		for _, p := range image.parts {
+			if p != nil {
+				parts = append(parts, *p)
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return notChecked("not_scanned")
+	}
+	return resolve(parts, len(parts), total, isService)
+}
+
+func resolve(parts []part, checked, total int, isService bool) security {
+	s := security{checked: checked, total: total}
+	s.staleDays = defaultStaleDays
+	var staleAt *time.Time
+	unknownTime := false
+	for _, p := range parts {
+		s.entries = append(s.entries, p.entries...)
+		s.counts.add(p.counts)
+		s.reasons = append(s.reasons, p.reasons...)
+		if p.eol != nil && (s.eol == nil || s.eol.Fixed && !p.eol.Fixed) {
+			s.eol = p.eol
+		}
+		if p.checkedAt == nil {
+			unknownTime = true
+			continue
+		}
+		if s.checkedAt == nil || p.checkedAt.Before(*s.checkedAt) {
+			s.checkedAt = p.checkedAt
+		}
+		if at := p.checkedAt.AddDate(0, 0, p.staleDays); staleAt == nil || at.Before(*staleAt) {
+			staleAt, s.staleDays = &at, p.staleDays
+		}
+	}
+	if unknownTime {
+		s.checkedAt = nil
+	}
+	if isService {
+		s.entries = mergeUpdates(s.entries)
+	}
+	slices.SortStableFunc(s.entries, func(a, b entry) int {
+		return cmp.Or(cmp.Compare(b.signal, a.signal), cmp.Compare(b.critical+b.high, a.critical+a.high), cmp.Compare(b.medium, a.medium),
+			slices.Index(actionTypes, a.Type)-slices.Index(actionTypes, b.Type))
+	})
+	c := s.counts
+	switch {
+	case c.signalFixed > 0:
+		s.status, s.problems, s.anyExploited = "update_now", c.signalFixed, c.kevFixed > 0
+	case c.relevantFixed > 0:
+		s.status, s.problems = "update_available", c.criticalFixed+c.highFixed+c.mediumFixed
+	case c.signalUnfixed > 0:
+		s.status, s.problems, s.anyExploited = "no_fix", c.signalUnfixed, c.kevUnfixed > 0
+	default:
+		s.status = "ok"
+	}
+	found := slices.Clone(s.reasons)
+	if s.checkedAt == nil || staleAt.Before(time.Now()) {
+		found = append(found, "stale")
+	}
+	if checked < total {
+		found = append(found, "images_unchecked")
+	}
+	for _, reason := range checkReasons {
+		if slices.Contains(found, reason) {
+			s.status, s.reason = "check_needed", reason
+			break
+		}
+	}
+	s.exploited = c.signalFixed + c.signalUnfixed
+	s.critical, s.high, s.medium = c.criticalFixed, c.highFixed, c.mediumFixed
+	s.builderImage = c.signalUnfixed > 0 && c.builderUnfixed == c.signalUnfixed
+	return s
+}
+
+// mergeUpdates joins the same update of more than one image of a service.
+func mergeUpdates(entries []entry) []entry {
+	groups := map[string][]entry{}
+	var keys []string
+	for i, e := range entries {
+		key := e.updateKey()
+		if key == "" {
+			key = fmt.Sprint("single:", i)
+		}
+		if groups[key] == nil {
+			keys = append(keys, key)
+		}
+		groups[key] = append(groups[key], e)
+	}
+	var merged []entry
+	for _, key := range keys {
+		group := groups[key]
+		var names []string
+		for _, e := range group {
+			if !slices.Contains(names, e.owner) {
+				names = append(names, e.owner)
+			}
+		}
+		if len(names) < 2 {
+			merged = append(merged, group...)
+			continue
+		}
+		first := group[0]
+		last := len(names) - 1
+		joined := entry{action: action{
+			Type: "update_image", Sentence: "Update " + strings.Join(names[:last], ", ") + " and " + names[last] + " to " + deref(first.Target) + ".",
+			Target: first.Target, Image: first.Image, Ref: first.Ref,
+		}}
+		for _, e := range group {
+			joined.signal += e.signal
+			joined.critical += e.critical
+			joined.high += e.high
+			joined.medium += e.medium
+		}
+		merged = append(merged, joined)
+	}
+	return merged
+}
+
+func (e entry) updateKey() string {
+	if e.Type != "update_image" || e.Sentence == coolifyText || !phpvalue.Filled(deref(e.Target)) || !phpvalue.Filled(deref(e.Image)) ||
+		!phpvalue.Filled(e.owner) || !phpvalue.Filled(e.ownerType) {
+		return ""
+	}
+	current, err := parseImage(*e.Image)
+	if err != nil || current.digest != "" {
+		return ""
+	}
+	return current.effectiveTag() + "|" + *e.Target
+}
+
+var statusLabels = map[string]string{
+	"update_now": "Update now", "update_available": "Security update", "no_fix": "No fix yet",
+	"check_needed": "Check needed", "ok": "No action needed", "not_checked": "Not checked",
+}
+
+// actionText is the text of TeamVulnerabilities::action().
+func (s security) actionText() any {
+	switch s.status {
+	case "no_fix":
+		if s.builderImage {
+			return "Needs a builder update in a Coolify release."
+		}
+		return "No fix released yet. Coolify checks daily."
+	case "update_now", "update_available":
+		if len(s.entries) > 0 && phpvalue.Filled(s.entries[0].Sentence) {
+			return s.entries[0].Sentence
+		}
+	case "check_needed":
+		return "Check again: " + s.reasonText() + "."
+	case "not_checked":
+		return s.reasonText()
+	}
+	return nil
+}
+
+func (s security) reasonText() string {
+	switch s.reason {
+	case "images_unchecked":
+		return fmt.Sprintf("%d of %d images were checked", s.checked, s.total)
+	case "truncated":
+		return "the scan result was too large to read completely"
+	case "stale":
+		if s.checkedAt == nil {
+			return "the last check was a while ago"
+		}
+		return "the last check was " + ago(*s.checkedAt, time.Now())
+	case "db_outdated":
+		return "the vulnerability database is out of date"
+	case "image_changed":
+		return "the running image is not the checked image"
+	case "versions_unchecked":
+		return "Coolify has not checked for newer versions yet"
+	case "server":
+		return "Image scanning is off for this server."
+	case "application":
+		return "Image scanning is off for this app."
+	}
+	return "This image has not been scanned yet."
+}
+
+// ago is Carbon's diffForHumans(). A stale check is always older than a day.
+func ago(at, now time.Time) string {
+	at, now = at.UTC(), now.UTC()
+	months := (now.Year()-at.Year())*12 + int(now.Month()-at.Month())
+	if at.AddDate(0, months, 0).After(now) {
+		months--
+	}
+	rest := now.Sub(at.AddDate(0, months, 0))
+	days := int(rest / (24 * time.Hour))
+	for _, unit := range []struct {
+		name  string
+		count int
+	}{{"year", months / 12}, {"month", months}, {"week", days / 7}, {"day", days}} {
+		if unit.count == 1 {
+			return "1 " + unit.name + " ago"
+		}
+		if unit.count > 1 {
+			return fmt.Sprintf("%d %ss ago", unit.count, unit.name)
+		}
+	}
+	return "a while ago"
+}
+
+func isoTime(at *time.Time) any {
+	if at == nil {
+		return nil
+	}
+	return at.Format(iso8601)
+}
+
+func (s security) response() map[string]any {
+	actions := make([]action, len(s.entries))
+	for i, e := range s.entries {
+		actions[i] = e.action
+	}
+	var reason any
+	if s.reason != "" {
+		reason = s.reason
+	}
+	return map[string]any{
+		"status": s.status, "label": statusLabels[s.status], "action": s.actionText(), "check_reason": reason,
+		"problem_count": s.problems, "exploited_count": s.exploited, "any_exploited": s.anyExploited,
+		"critical_count": s.critical, "high_count": s.high, "medium_count": s.medium,
+		"eol": s.eol, "checked_at": isoTime(s.checkedAt), "actions": actions,
+	}
+}

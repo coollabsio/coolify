@@ -84,6 +84,7 @@ func (a *api) router() (*routing.Router, error) {
 		a.registerTasks(routes)
 		a.registerTeams(routes)
 		a.registerTransfer(routes)
+		a.registerVulnerabilities(routes)
 	}
 	if a.writes && a.effects != nil {
 		// Coolify fixes the cipher in config/app.php. Only new audit rows are

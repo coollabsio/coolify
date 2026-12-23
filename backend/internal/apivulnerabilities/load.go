@@ -1,0 +1,560 @@
+package apivulnerabilities
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"app/internal/apiwrite"
+	"app/internal/compose"
+	"app/internal/compose/php"
+	"app/internal/compose/yaml"
+	"app/internal/cryptreader"
+	"app/internal/phpvalue"
+	"app/internal/redaction"
+
+	"go.laravel.com/crypt"
+)
+
+const (
+	morph          = `App\Models\`
+	composeAliases = 256
+)
+
+// The databases in the order of STANDALONE_DATABASE_MODELS.
+var models = []struct{ kind, model, table string }{
+	{"application", "Application", "applications"},
+	{"service", "Service", "services"},
+	{"database", "StandalonePostgresql", "standalone_postgresqls"},
+	{"database", "StandaloneRedis", "standalone_redis"},
+	{"database", "StandaloneMongodb", "standalone_mongodbs"},
+	{"database", "StandaloneMysql", "standalone_mysqls"},
+	{"database", "StandaloneMariadb", "standalone_mariadbs"},
+	{"database", "StandaloneKeydb", "standalone_keydbs"},
+	{"database", "StandaloneDragonfly", "standalone_dragonflies"},
+	{"database", "StandaloneClickhouse", "standalone_clickhouses"},
+	{"database", "StandaloneInfluxdb", "standalone_influxdbs"},
+	{"database", "StandaloneSqlite", "standalone_sqlites"},
+}
+
+type loader struct {
+	ctx   context.Context
+	tx    *sql.Tx
+	crypt *crypt.Encrypter
+	team  int64
+}
+
+type resource struct {
+	kind, model                string
+	id                         int64
+	uuid, name                 string
+	project, environment, host string
+	server                     sql.NullInt64
+	scanned                    bool
+	image                      string
+	app                        *application
+	owners                     []*owner
+}
+
+// off is the reason why Coolify does not scan the resource.
+func (r *resource) off() string {
+	switch {
+	case !r.scanned:
+		return "server"
+	case r.app != nil && !r.app.scanned:
+		return "application"
+	}
+	return ""
+}
+
+type application struct {
+	scanned, rawCompose                  bool
+	buildPack, imageName, imageTag       string
+	compose, source, overrides           string
+	parsingVersion                       string
+	customBuildCommand, customRunCommand string
+}
+
+// owner is a resource, or a part of a service, that has its own scans.
+type owner struct {
+	model                 string
+	id                    int64
+	uuid, name, humanName string
+	image                 string
+	excluded              bool
+	app                   *application
+	service               *resource
+	scans                 []*scan
+}
+
+func (o *owner) displayName() string {
+	if o.service != nil && apiwrite.Bool(o.humanName) {
+		return o.humanName
+	}
+	return o.name
+}
+
+func (o *owner) isTarget() bool  { return !o.excluded && phpvalue.Filled(o.image) }
+func (o *owner) isCompose() bool { return o.app != nil && o.app.buildPack == "dockercompose" }
+func (o *owner) isCoolify() bool { return o.id == 0 || o.service != nil && o.service.id == 0 }
+
+type scan struct {
+	id                         int64
+	uuid, imageRef             string
+	errorCode, baseImage       *string
+	deployment                 sql.NullInt64
+	commit                     string
+	summary, candidates        any
+	findings                   []finding
+	buildsImage                bool
+	rescanDays                 int
+	databaseBuiltAt, scannedAt *time.Time
+	owner                      *owner
+}
+
+// resources gives the resources of the team, or the one with the UUID.
+func (l *loader) resources(kind, uuid string) ([]*resource, error) {
+	var found []*resource
+	for _, m := range models {
+		if kind != "" && kind != m.kind {
+			continue
+		}
+		columns, join, server := "r.image,NULL::text", "", "NULL::bigint"
+		switch m.kind {
+		case "application":
+			columns = `NULL,jsonb_build_array(COALESCE(a.is_image_scan_enabled,false),COALESCE(a.is_raw_compose_deployment_enabled,false),
+ r.build_pack,r.docker_registry_image_name,r.docker_registry_image_tag,CASE WHEN r.build_pack='dockercompose' THEN r.docker_compose END,
+ CASE WHEN r.build_pack='dockercompose' THEN r.docker_compose_raw END,r.docker_compose_image_overrides::text,r.compose_parsing_version,
+ r.docker_compose_custom_build_command,r.docker_compose_custom_start_command)`
+			join = "LEFT JOIN application_settings a ON a.application_id=r.id"
+		case "service":
+			columns, server = "NULL,NULL::text", "r.server_id"
+		}
+		rows, err := l.tx.QueryContext(l.ctx, `
+ SELECT r.id,r.uuid,COALESCE(r.name,''),p.uuid,e.uuid,COALESCE(s.uuid,''),s.id,COALESCE(t.is_image_scan_enabled,false),`+columns+`
+ FROM `+m.table+` r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
+ LEFT JOIN standalone_dockers d ON d.id=r.destination_id AND r.destination_type='App\Models\StandaloneDocker'
+ LEFT JOIN swarm_dockers w ON w.id=r.destination_id AND r.destination_type='App\Models\SwarmDocker'
+ LEFT JOIN servers ds ON ds.id=COALESCE(d.server_id,w.server_id) AND ds.deleted_at IS NULL
+ LEFT JOIN servers s ON s.id=COALESCE(ds.id,`+server+`) AND s.deleted_at IS NULL
+ LEFT JOIN server_settings t ON t.server_id=s.id `+join+`
+ WHERE p.team_id=$1 AND r.deleted_at IS NULL AND ($2='' OR r.uuid=$2) ORDER BY r.id`, l.team, uuid)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			r := &resource{kind: m.kind, model: m.model}
+			var image sql.NullString
+			var app []byte
+			if err := rows.Scan(&r.id, &r.uuid, &r.name, &r.project, &r.environment, &r.host, &r.server, &r.scanned, &image, &app); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			r.image = image.String
+			if app != nil {
+				if r.app, err = readApplication(app); err != nil {
+					rows.Close()
+					return nil, err
+				}
+			}
+			found = append(found, r)
+		}
+		if err := rows.Close(); err != nil {
+			return nil, err
+		}
+		if uuid != "" && len(found) > 0 {
+			break
+		}
+	}
+	return found, nil
+}
+
+func readApplication(raw []byte) (*application, error) {
+	decoded, err := apiwrite.Decode(raw)
+	if err != nil {
+		return nil, err
+	}
+	text := func(i int) string { return apiwrite.String(decoded.([]any)[i]) }
+	return &application{
+		scanned: text(0) == "1", rawCompose: text(1) == "1", buildPack: text(2), imageName: text(3), imageTag: text(4),
+		compose: text(5), source: text(6), overrides: text(7), parsingVersion: text(8), customBuildCommand: text(9), customRunCommand: text(10),
+	}, nil
+}
+
+// owners fills the owners and their current scans. It skips resources without scanning.
+func (l *loader) owners(resources []*resource, withFindings bool) error {
+	services := map[int64]*resource{}
+	owners := map[string]*owner{}
+	ids := map[string][]int64{}
+	add := func(r *resource, o *owner) {
+		r.owners = append(r.owners, o)
+		owners[fmt.Sprint(o.model, ":", o.id)] = o
+		ids[o.model] = append(ids[o.model], o.id)
+	}
+	var serviceIDs []int64
+	for _, r := range resources {
+		switch {
+		case r.off() != "":
+		case r.kind == "service":
+			services[r.id] = r
+			serviceIDs = append(serviceIDs, r.id)
+		default:
+			add(r, &owner{model: r.model, id: r.id, uuid: r.uuid, name: r.name, image: r.image, app: r.app})
+		}
+	}
+	for _, part := range []struct{ model, table string }{{"ServiceApplication", "service_applications"}, {"ServiceDatabase", "service_databases"}} {
+		if len(serviceIDs) == 0 {
+			break
+		}
+		rows, err := l.tx.QueryContext(l.ctx, `SELECT service_id,id,uuid,COALESCE(name,''),COALESCE(human_name,''),COALESCE(image,''),COALESCE(exclude_from_status,false)
+ FROM `+part.table+` WHERE service_id=ANY($1) AND deleted_at IS NULL ORDER BY id`, serviceIDs)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			o := &owner{model: part.model}
+			var service int64
+			if err := rows.Scan(&service, &o.id, &o.uuid, &o.name, &o.humanName, &o.image, &o.excluded); err != nil {
+				rows.Close()
+				return err
+			}
+			o.service = services[service]
+			add(o.service, o)
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+	}
+	for model, ids := range ids {
+		if err := l.scans(model, ids, owners, withFindings); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// scans loads the latest completed scan of each owner, or all scans of its latest deployment.
+func (l *loader) scans(model string, ids []int64, owners map[string]*owner, withFindings bool) error {
+	details := "NULL::text,NULL::text"
+	if withFindings {
+		details = "i.findings,i.candidates"
+	}
+	rows, err := l.tx.QueryContext(l.ctx, `
+ WITH latest AS (
+  SELECT DISTINCT ON (i.resource_id) i.resource_id,i.id,i.deployment_queue_id FROM image_scans i
+  LEFT JOIN application_deployment_queues q ON q.id=i.deployment_queue_id
+  WHERE i.resource_type=$1 AND i.resource_id=ANY($2) AND i.status='completed' AND (i.deployment_queue_id IS NULL OR q.pull_request_id=0)
+  ORDER BY i.resource_id,CASE WHEN i.deployment_queue_id IS NULL THEN 1 WHEN q.status='finished' THEN 0 ELSE 2 END,
+  i.deployment_queue_id DESC,i.scanned_at DESC,i.id DESC)
+ SELECT i.resource_id,i.id,i.uuid,i.image_ref,i.error_code,i.base_image_ref,i.deployment_queue_id,COALESCE(q.commit,''),i.summary,`+details+`,
+ i.builds_image,COALESCE(t.image_rescan_days,0),i.grype_db_built_at,i.scanned_at
+ FROM latest l JOIN image_scans i ON i.id=l.id OR i.resource_type=$1 AND i.resource_id=l.resource_id AND i.deployment_queue_id=l.deployment_queue_id AND i.status='completed'
+ LEFT JOIN application_deployment_queues q ON q.id=i.deployment_queue_id
+ LEFT JOIN servers s ON s.id=i.server_id AND s.deleted_at IS NULL LEFT JOIN server_settings t ON t.server_id=s.id
+ ORDER BY i.scanned_at DESC,i.id DESC`, morph+model, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		s := &scan{}
+		var ownerID int64
+		var summary, findings, candidates []byte
+		if err := rows.Scan(&ownerID, &s.id, &s.uuid, &s.imageRef, &s.errorCode, &s.baseImage, &s.deployment, &s.commit, &summary, &findings, &candidates,
+			&s.buildsImage, &s.rescanDays, &s.databaseBuiltAt, &s.scannedAt); err != nil {
+			return err
+		}
+		if s.summary, err = decode(summary); err != nil {
+			return err
+		}
+		if s.candidates, err = decode(candidates); err != nil {
+			return err
+		}
+		if s.findings, err = readFindings(findings); err != nil {
+			return err
+		}
+		s.owner = owners[fmt.Sprint(model, ":", ownerID)]
+		s.owner.scans = append(s.owner.scans, s)
+	}
+	return rows.Err()
+}
+
+func decode(raw []byte) (any, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	return apiwrite.Decode(raw)
+}
+
+func (l *loader) relevance(r *resource, o *owner) (relevance, error) {
+	rules := relevance{}
+	app := int64(-1)
+	if o.app != nil {
+		app = o.id
+	}
+	// The setting of the smallest scope wins.
+	err := l.tx.QueryRowContext(l.ctx, `
+ SELECT count_medium FROM image_scan_policies WHERE count_medium IS NOT NULL AND (
+ id=(SELECT id FROM image_scan_policies WHERE scope_type IS NULL ORDER BY id LIMIT 1) OR scope_type='App\Models\Team' AND scope_id=$1
+ OR scope_type='App\Models\Server' AND scope_id=$2 OR scope_type='App\Models\Application' AND scope_id=$3)
+ ORDER BY CASE scope_type WHEN 'App\Models\Application' THEN 0 WHEN 'App\Models\Server' THEN 1 WHEN 'App\Models\Team' THEN 2 ELSE 3 END LIMIT 1`,
+		l.team, r.server, app).Scan(&rules.countMedium)
+	if err != nil && err != sql.ErrNoRows {
+		return rules, err
+	}
+	rows, err := l.tx.QueryContext(l.ctx, `
+ SELECT COALESCE(vulnerability_id,''),COALESCE(package,''),reason,resource_type IS NULL,expires_at,created_at FROM image_scan_ignores
+ WHERE team_id=$1 AND (expires_at IS NULL OR expires_at>now() AT TIME ZONE 'UTC') AND (resource_type IS NULL OR resource_type=$2 AND resource_id=$3)
+ ORDER BY id`, l.team, morph+o.model, o.id)
+	if err != nil {
+		return rules, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var i ignore
+		if err := rows.Scan(&i.id, &i.pkg, &i.reason, &i.teamWide, &i.expires, &i.made); err != nil {
+			return rules, err
+		}
+		i.id = strings.ToLower(phpvalue.Trim(i.id))
+		rules.ignores = append(rules.ignores, i)
+	}
+	return rules, rows.Err()
+}
+
+// variables gives the production values of the keys.
+func (l *loader) variables(model string, id int64, keys []string) (map[string]string, error) {
+	values := map[string]string{}
+	if len(keys) == 0 {
+		return values, nil
+	}
+	rows, err := l.tx.QueryContext(l.ctx, `SELECT key,COALESCE(value,'') FROM environment_variables
+ WHERE resourceable_type=$1 AND resourceable_id=$2 AND NOT is_preview AND key=ANY($3) ORDER BY id`, morph+model, id, keys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key, value string
+		if err := rows.Scan(&key, &value); err != nil {
+			return nil, err
+		}
+		if value != "" {
+			if value, err = cryptreader.SerializedString(l.crypt, value); err != nil {
+				return nil, err
+			}
+		}
+		values[key] = redaction.WithoutEdgeLineBreaks(value)
+	}
+	return values, rows.Err()
+}
+
+func (l *loader) runsOtherImage(s *scan) (bool, error) {
+	app := s.owner.app
+	switch {
+	case app == nil:
+		image, err := l.configuredImage(s.owner)
+		return !runsImage(image, s.imageRef), err
+	case app.buildPack == "dockercompose":
+		return false, nil
+	case app.buildPack == "dockerimage":
+		return !runsImage(app.registryImage(), s.imageRef), nil
+	}
+	var deployed sql.NullString
+	err := l.tx.QueryRowContext(l.ctx, `SELECT commit FROM application_deployment_queues WHERE application_id=$1 AND pull_request_id=0 AND status='finished'
+ ORDER BY id DESC LIMIT 1`, fmt.Sprint(s.owner.id)).Scan(&deployed)
+	if err != nil && err != sql.ErrNoRows {
+		return false, err
+	}
+	current, scanned := usableCommit(deployed.String), usableCommit(s.commit)
+	if scanned == "" {
+		if image, err := parseImage(s.imageRef); err == nil {
+			scanned = image.tag
+		}
+	}
+	return current != "" && scanned != "" && scanned != "latest" && !strings.HasPrefix(current, scanned) && !strings.HasPrefix(scanned, current), nil
+}
+
+func usableCommit(commit string) string {
+	if commit = phpvalue.Trim(commit); commit == "HEAD" {
+		return ""
+	}
+	return commit
+}
+
+func (a *application) registryImage() string {
+	name, tag := phpvalue.Trim(a.imageName), phpvalue.Trim(a.imageTag)
+	if name == "" {
+		return ""
+	}
+	if !apiwrite.Bool(tag) {
+		tag = "latest"
+	}
+	if digest, found := strings.CutPrefix(tag, "sha256-"); found {
+		return name + "@sha256:" + digest
+	}
+	return name + ":" + tag
+}
+
+func (l *loader) configuredImage(o *owner) (string, error) {
+	image := phpvalue.Trim(o.image)
+	if o.service == nil || !strings.Contains(image, "$") {
+		return image, nil
+	}
+	values, err := l.variables("Service", o.service.id, variableKeys(image))
+	if err != nil {
+		return "", err
+	}
+	if resolved, ok := interpolate(image, values); ok {
+		return resolved, nil
+	}
+	return image, nil
+}
+
+type serviceImage struct{ service, image string }
+
+func serviceImages(document any) ([]serviceImage, bool) {
+	root, _ := document.(*php.Array)
+	services, ok := root.Get("services").(*php.Array)
+	if !ok {
+		return nil, false
+	}
+	var images []serviceImage
+	for _, key := range services.Keys() {
+		service, _ := services.Get(key).(*php.Array)
+		if image, ok := service.Get("image").(string); ok && phpvalue.Filled(image) {
+			images = append(images, serviceImage{php.String(key), image})
+		}
+	}
+	return images, true
+}
+
+// uncheckedImages counts the images of a Compose application that its latest deployment did not scan.
+func (l *loader) uncheckedImages(o *owner) (int, error) {
+	if !o.isCompose() {
+		return 0, nil
+	}
+	unchecked := 0
+	seen := map[string]bool{}
+	for _, s := range o.scans {
+		seen[bareName(s.imageRef)] = true
+	}
+	if len(o.scans) > 0 && o.scans[0].deployment.Valid {
+		rows, err := l.tx.QueryContext(l.ctx, `SELECT image_ref FROM image_scans
+ WHERE resource_type=$1 AND resource_id=$2 AND deployment_queue_id=$3 AND status<>'completed'`, morph+o.model, o.id, o.scans[0].deployment.Int64)
+		if err != nil {
+			return 0, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var ref string
+			if err := rows.Scan(&ref); err != nil {
+				return 0, err
+			}
+			unchecked++
+			seen[bareName(ref)] = true
+		}
+		if err := rows.Err(); err != nil {
+			return 0, err
+		}
+	}
+	text := o.app.compose
+	if !apiwrite.Bool(text) {
+		text = o.app.source
+	}
+	document, _ := yaml.Parse(text, composeAliases)
+	images, _ := serviceImages(document)
+	var keys []string
+	for _, i := range images {
+		keys = append(keys, variableKeys(i.image)...)
+	}
+	values, err := l.variables(o.model, o.id, keys)
+	if err != nil {
+		return 0, err
+	}
+	for _, i := range images {
+		ref, _ := interpolate(i.image, values)
+		if ref = phpvalue.Trim(ref); ref == "" || strings.Contains(ref, "$") || seen[bareName(ref)] {
+			continue
+		}
+		seen[bareName(ref)] = true
+		unchecked++
+	}
+	return unchecked, nil
+}
+
+// updateBlocked is UpdateResourceImage::blockedReason() for a Compose application.
+func (l *loader) updateBlocked(s *scan) (bool, error) {
+	app := s.owner.app
+	if app.rawCompose || apiwrite.Int(app.parsingVersion) < 3 || phpvalue.Filled(app.customBuildCommand) || phpvalue.Filled(app.customRunCommand) {
+		return true, nil
+	}
+	document, err := compose.ParseDocument(app.source)
+	images, valid := serviceImages(document)
+	if err != nil || !valid {
+		return true, nil
+	}
+	overrides, _ := apiwrite.Decode([]byte(app.overrides))
+	for _, i := range images {
+		image := phpvalue.Trim(i.image)
+		if variable := parseImageVariable(image); variable != nil {
+			values, err := l.variables("Application", s.owner.id, []string{variable.key})
+			if err != nil {
+				return false, err
+			}
+			image = variable.resolve(values[variable.key])
+		} else if strings.Contains(image, "$") {
+			continue
+		} else if override := get(overrides, i.service); isArray(override) {
+			from, isText := get(override, "from").(string)
+			to, isText2 := get(override, "to").(string)
+			if isText && isText2 && phpvalue.Trim(from) == image {
+				image = to
+			}
+		}
+		if sameTaggedImage(image, s.imageRef) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// idsBeforeForcedRebuild gives the findings that a rebuild without cache did not remove.
+func (l *loader) idsBeforeForcedRebuild(s *scan) (map[string]bool, error) {
+	survived := map[string]bool{}
+	read := func(where string, id int64) (int64, []finding, error) {
+		var raw []byte
+		err := l.tx.QueryRowContext(l.ctx, `SELECT i.id,i.findings FROM image_scans i LEFT JOIN application_deployment_queues q ON q.id=i.deployment_queue_id
+ WHERE i.resource_type=$1 AND i.resource_id=$2 AND i.status='completed' AND i.id`+where+` ORDER BY i.id DESC LIMIT 1`, morph+s.owner.model, s.owner.id, id).Scan(&id, &raw)
+		if err != nil {
+			return 0, nil, err
+		}
+		found, err := readFindings(raw)
+		return id, found, err
+	}
+	rebuilt, after, err := read(`<=$3 AND q.pull_request_id=0 AND q.force_rebuild`, s.id)
+	if err == nil {
+		var before []finding
+		if _, before, err = read(`<$3 AND (i.deployment_queue_id IS NULL OR q.pull_request_id=0)`, rebuilt); err == nil {
+			old := map[string]bool{}
+			for _, f := range before {
+				for _, id := range f.ids() {
+					old[id] = true
+				}
+			}
+			for _, f := range after {
+				if ids := f.ids(); slices.ContainsFunc(ids, func(id string) bool { return old[id] }) {
+					for _, id := range ids {
+						survived[id] = true
+					}
+				}
+			}
+		}
+	}
+	if err == sql.ErrNoRows {
+		err = nil
+	}
+	return survived, err
+}

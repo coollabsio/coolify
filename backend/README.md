@@ -28,15 +28,20 @@ Keep `COOLIFY_EXTENDED_API` off outside isolated tests. Setting it to true adds 
 
 Known limits of the comparisons include the following.
 
-- Live Sentinel data can return 503. Recorded series cover data conversion. The Go readers can also return 503 when notification settings are absent. PHP can create missing settings.
-- Readers suppress some backup logs, import output, locked values and generated Compose data when they cannot establish which fields are safe to display. Check these differences before moving clients that need the full output.
+- Live Sentinel data can return 503. Recorded series cover data conversion.
+- A read creates missing notification settings, as in PHP, only with `COOLIFY_API_EFFECTS=true`. Without it, the request returns 503.
+- Go hides backup messages and database credentials that need a value from a secret manager. PHP gets these values from the provider.
+- Go looks up DNS records for each request. PHP keeps the result for 60 seconds. Go shows `Error loading private key` as the public key for PuTTY and XML keys and for curves outside the Go standard library.
+- The configuration export reads the service templates from `templates/service-templates-latest.json`. PHP uses the downloaded templates when it has them.
+- For an administrator with sensitive access, PHP can return 500 for `GET /databases` when a listed database has the same numeric ID as an unlisted database of another engine with a backup message. Go returns the list.
+- PHP still handles `GET /servers/{uuid}/registries` and `GET /servers/import/check`, because they connect to a server.
 - The worker records intended effects. It cannot consume Horizon jobs or deliver changes to live providers or servers. The deployment and database start tests use recorded replies.
 
 ## Additional migration checks
 
 - The Svelte project list can use `COOLIFY_GO_WEB_PROJECTS`, the absolute path to the executable built from `./cmd/web-projects`. PHP authenticates the user, resolves access grants and passes the permitted scope through stdin. The reader uses a read-only PostgreSQL connection. The response header `X-Coolify-Project-Summary` identifies the reader when enabled. Unsupported scopes, timeouts and invalid output fall back to PHP.
 - `cmd/maintenance` runs scheduled delivery cleanup only in the isolated test schema. Tests cover ownership, overlapping ticks, cancellation and PHP recovery. The notification and event tests capture token failure webhooks and private deployment broadcasts. PHP owns the production scheduler, queue and delivery.
-- The golden tests compare generated commands and files in memory. They use simulated server responses, certificate placeholders and fixture storage names. They do not execute SSH commands. Run `scripts/compare-laravel-go-compose` from the repository root to compare storage settings for all templates with fresh PHP output. It uses committed PHP code and the current Go working tree.
+- The golden tests compare generated commands and files in memory. They use simulated server responses, certificate placeholders and fixture storage names. They do not execute SSH commands. Run `scripts/compare-laravel-go-compose` from the repository root to compare the Compose parsers in `internal/compose` with PHP. It covers the reference cases, all templates, `scripts/laravel-go-compose-support/scenarios.yaml` and the parser calls of the other Pest tests, and prints one line per difference. It uses committed PHP code and the current Go working tree. Pass a template name, `reference` or `scenarios` to run only that part.
 - Run `scripts/test-laravel-go-image` on Linux with Docker to test the optional mixed image from committed HEAD. The Go API listens on loopback with writes and request effects disabled. Set `COOLIFY_GO_ENABLED=false` to stop the private API. Clear `COOLIFY_GO_WEB_PROJECTS` separately to disable the web reader. See the [disposable upgrade and rollback test](../docs/upgrade-test.md#test-the-laravel-go-pilot-and-recover-the-php-image).
 
 For the [external project journey](../e2e/ui/project-summaries.spec.ts), use a separate disposable installation configured for the [Playwright suite](../e2e/playwright.config.ts). Its setup creates tokens and a team and removes resources with the test prefix. Run it after upgrade and rollback checks because the extra membership changes the VM fingerprint.
