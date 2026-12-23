@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"app/internal/access"
+	"app/internal/metadata"
 	"app/internal/other"
 	"app/internal/projects"
 	"go.laravel.com/routing"
@@ -17,23 +18,45 @@ import (
 )
 
 type api struct {
-	effects        *access.Effects
-	root           string
-	db             *sql.DB
-	version        string
-	migrations     []string
-	enabled, cloud bool
-	rate, failed   int
-	limits         limits
+	effects                *access.Effects
+	root                   string
+	db                     *sql.DB
+	version                string
+	migrations             []string
+	enabled, cloud, writes bool
+	rate, failed           int
+	limits                 limits
 }
 
 func (a *api) routes() (http.Handler, error) {
 	routes := routing.New()
 	routes.Handle("GET /api/health", http.HandlerFunc(a.health))
 	routes.Handle("GET /api/v1/health", http.HandlerFunc(a.health))
-	routes.Handle("GET /api/v1/version", http.HandlerFunc(a.protected))
-	routes.Handle("GET /api/v1/projects", http.HandlerFunc(a.protected))
-	routes.Handle("GET /api/v1/projects/{uuid}", http.HandlerFunc(a.protected))
+	routes.Handle("GET /api/v1/version", a.protected(func(w http.ResponseWriter, r *http.Request, _ access.Principal) {
+		other.Version(w, a.version)
+	}))
+	project := a.protected(func(w http.ResponseWriter, r *http.Request, p access.Principal) {
+		projects.Serve(w, r, a.db, p, r.PathValue("uuid"))
+	})
+	routes.Handle("GET /api/v1/projects", project)
+	routes.Handle("GET /api/v1/projects/{uuid}", project)
+	routes.Handle("GET /api/v1/projects/{uuid}/environments", a.protected(func(w http.ResponseWriter, r *http.Request, p access.Principal) {
+		projects.Environments(w, r, a.db, p, r.PathValue("uuid"))
+	}))
+	routes.Handle("GET /api/v1/servers/{uuid}/resources", a.protected(func(w http.ResponseWriter, r *http.Request, p access.Principal) {
+		metadata.Resources(w, r, a.db, p, r.PathValue("uuid"))
+	}))
+	team := a.protected(func(w http.ResponseWriter, r *http.Request, p access.Principal) {
+		metadata.Serve(w, r, a.db, p)
+	})
+	for _, path := range []string{"tags", "teams", "teams/current", "team"} {
+		routes.Handle("GET /api/v1/"+path, team)
+	}
+	if a.writes && a.effects != nil {
+		routes.Handle("PATCH /api/v1/projects/{uuid}", a.protected(func(w http.ResponseWriter, r *http.Request, p access.Principal) {
+			projects.Patch(w, r, a.db, a.effects, p, r.PathValue("uuid"), a.cloud, a.encodeProjectChanges)
+		}))
+	}
 	handler, err := routes.Handler()
 	if err != nil {
 		return nil, err
@@ -70,37 +93,34 @@ func (w *statusWriter) WriteHeader(code int) {
 	w.ResponseWriter.WriteHeader(code)
 }
 
-func (a *api) protected(w http.ResponseWriter, r *http.Request) {
-	now := time.Now().Unix()
-	key := ""
-	header := r.Header.Get("Authorization")
-	if scheme, token, ok := strings.Cut(header, " "); ok && strings.EqualFold(scheme, "Bearer") && token != "" {
-		key = fmt.Sprintf("token:%x", sha256.Sum256([]byte(token)))
-	} else {
-		key = a.client(r)
-	}
-	if a.failed > 0 && a.limits.checkBlock(r.Context(), w, key, now) {
-		return
-	}
-	response := &statusWriter{w, http.StatusOK}
-	defer func() {
-		if a.limits.record(r.Context(), key, response.code, a.failed, now) && a.effects != nil {
-			a.notifyFailure(r, response.code)
+func (a *api) protected(next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		now := time.Now().Unix()
+		key := ""
+		header := r.Header.Get("Authorization")
+		if scheme, token, ok := strings.Cut(header, " "); ok && strings.EqualFold(scheme, "Bearer") && token != "" {
+			key = fmt.Sprintf("token:%x", sha256.Sum256([]byte(token)))
+		} else {
+			key = a.client(r)
 		}
-	}()
-	p, ok := access.Authenticate(response, r, a.db, a.cloud, func(userID int64) bool {
-		client := "user:" + strconv.FormatInt(userID, 10)
-		if userID == 0 {
-			client = a.client(r)
+		if a.failed > 0 && a.limits.checkBlock(r.Context(), w, key, now) {
+			return
 		}
-		return a.limits.allow(r.Context(), response, client, a.rate, now)
-	}, a.effects)
-	if !ok {
-		return
+		response := &statusWriter{w, http.StatusOK}
+		defer func() {
+			if a.limits.record(r.Context(), key, response.code, a.failed, now) && a.effects != nil {
+				a.notifyFailure(r, response.code)
+			}
+		}()
+		p, ok := access.Authenticate(response, r, a.db, a.cloud, func(userID int64) bool {
+			client := "user:" + strconv.FormatInt(userID, 10)
+			if userID == 0 {
+				client = a.client(r)
+			}
+			return a.limits.allow(r.Context(), response, client, a.rate, now)
+		}, a.effects)
+		if ok {
+			next(response, r, p)
+		}
 	}
-	if r.URL.Path == "/api/v1/version" {
-		other.Version(response, a.version)
-		return
-	}
-	projects.Serve(response, r, a.db, p, r.PathValue("uuid"))
 }

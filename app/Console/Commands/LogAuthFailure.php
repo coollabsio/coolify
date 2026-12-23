@@ -20,7 +20,7 @@ class LogAuthFailure extends ApiPilotCommand
             ->where('source', 'api')
             ->where('resource_type', 'auth')
             ->where('level', 'warning')
-            ->whereIn('event', ['api.auth.unauthenticated', 'api.auth.ability_denied', 'api.auth.token_exceeds_access'])
+            ->whereIn('event', ['api.auth.unauthenticated', 'api.auth.ability_denied', 'api.auth.token_exceeds_access', 'api.auth.policy_denied', 'api.auth.scope_denied'])
             ->find($report['audit_id']);
 
         if (! $event) {
@@ -37,7 +37,7 @@ class LogAuthFailure extends ApiPilotCommand
             'team_id' => $event->team_id,
             'token_id' => $event->actor_token_id,
             'token_name' => $event->actor_token_name,
-            'method' => 'GET',
+            'method' => $report['method'] ?? 'GET',
             'path' => ltrim($report['path'], '/'),
         ] + ($event->metadata ?? [])));
 

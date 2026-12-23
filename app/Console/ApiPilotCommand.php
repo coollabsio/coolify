@@ -8,17 +8,25 @@ use Throwable;
 
 abstract class ApiPilotCommand extends Command
 {
+    protected const MAX_INPUT = 1024;
+
     protected $hidden = true;
 
     public function handle(): int
     {
-        $input = stream_get_contents($this->input->getStream() ?? STDIN, 1025);
-        if ($input === false || strlen($input) > 1024) {
+        $input = stream_get_contents($this->input->getStream() ?? STDIN, static::MAX_INPUT + 1);
+        if ($input === false || strlen($input) > static::MAX_INPUT) {
             return self::INVALID;
         }
 
-        $report = json_decode($input, true, 3);
-        if (! is_string($report['path'] ?? null) || ! preg_match('#\A/api/v1/(?:version|projects(?:/[A-Za-z0-9_-]{1,255})?)\z#', $report['path'])) {
+        $report = json_decode($input, true, 4);
+        $method = $report['method'] ?? 'GET';
+        $pattern = match ($method) {
+            'GET' => '#\A/api/v1/(?:version|tags|servers/[A-Za-z0-9_-]{1,255}/resources|team|teams(?:/current)?|projects(?:/[A-Za-z0-9_-]{1,255}(?:/environments)?)?)\z#',
+            'PATCH' => '#\A/api/v1/projects/[A-Za-z0-9_-]{1,255}\z#',
+            default => null,
+        };
+        if (! $pattern || ! is_string($report['path'] ?? null) || ! preg_match($pattern, $report['path'])) {
             return self::INVALID;
         }
 

@@ -1,4 +1,4 @@
-# Coolify read API pilot
+# Coolify API pilot
 
 This development module uses the [Laravel for Go router](https://github.com/laravel/go-framework/blob/v0.5.0/docs/routing.md) and HTTP kernel. PHP still serves every production request, writes the schema and issues tokens. The Go code reads PostgreSQL through pgx and explicit queries so that zero remains a valid ID.
 
@@ -10,7 +10,11 @@ From the repository root, install the PHP dependencies with Composer. Use Go 1.2
 scripts/test-laravel-go
 ```
 
-The script starts disposable PostgreSQL 15 and Redis 7 containers on automatically assigned loopback ports. It runs Go tests with the race detector, builds the binary, then runs [the PHP comparison](../tests/Feature/LaravelGoApiParityTest.php). The test migrates a private schema, creates synthetic teams and tokens, and compares HTTP status, content type, cache policy, rate limit and response body. It launches the binary with `--request` and sends a request on stdin for each comparison. No HTTP listener or development database is required. The script removes the containers and binary on exit.
+The script starts disposable PostgreSQL 15 and Redis 7 containers on automatically assigned loopback ports. It runs Go tests with the race detector, builds the binary, then runs [the PHP comparison](../tests/Feature/LaravelGoApiParityTest.php). The test migrates a private schema, creates synthetic teams and tokens, and compares HTTP status, content type, cache policy, rate limit and response body. It launches the binary with `--request` and sends a request on stdin for each comparison. The default comparison needs no HTTP listener or development database. The script removes the containers and binary on exit.
+
+The [project update comparison](../tests/Feature/LaravelGoProjectPatchTest.php) uses two independently migrated schemas in the disposable database, with matching fixtures and separate Redis prefixes. It checks validation, grants, stored rows, timestamps, cache eviction and encrypted audit history. It also checks duplicate and concurrent edits, PHP takeover and a forced database disconnect at commit.
+
+Set `COOLIFY_TEST_CLI` to the absolute path of a built Coolify CLI when running the script to include the [CLI check](cli_test.go). It uses a temporary CLI home and a loopback test server for project update and read-back, environments, tags and team metadata. PHP also reads back the result.
 
 The Go tests separately exercise requests in the same process, including concurrent teams, expiry of rate limits and PostgreSQL rejecting a write. Running `go test ./...` alone skips integration cases without TEST_DATABASE_URL and TEST_REDIS_URL. Use the script for a complete check.
 
@@ -24,6 +28,10 @@ For manual development only, provide DATABASE_URL through the environment for a 
 | /api/v1/version | Existing bearer token with read permission. Returns the configured Coolify version. |
 | /api/v1/projects | Projects visible to both the member and the token. |
 | /api/v1/projects/{uuid} | A visible project and its visible environments. Inaccessible projects return 404. |
+| /api/v1/projects/{uuid}/environments | Environment summaries filtered by membership and token grants. |
+| /api/v1/tags | Tags for the token team. Requires whole-team access. |
+| /api/v1/teams, /api/v1/team and /api/v1/teams/current | The token team as a list or a single object. Requires whole-team access. |
+| /api/v1/servers/{uuid}/resources | Application, database and service summaries on an authorized server. A server grant alone gives no access to individual resources. |
 
 COOLIFY_ROOT defaults to the parent directory. COOLIFY_VERSION defaults to the stable entry in release.json. MIGRATION_ENABLED defaults to true. Restart after changing migration files. COOLIFY_CLOUD defaults to false. Enable it only in a controlled cloud test because it changes the API switch and IP rules. API_RATE_LIMIT and API_FAILED_REQUEST_RATE_LIMIT default to 200 and 30 per minute.
 
@@ -41,11 +49,21 @@ By default Go uses local counters and a read-only database connection. Both test
 
 Go records token usage before throttling and shares the [failed request blocks](../app/Http/Middleware/ThrottleFailedApiRequests.php) and normal request limits with PHP. A failed Redis lookup returns 503. A failed write after a denial is logged. Go writes authentication failures to audit_events and uses the PHP cache keys for duplicate suppression. PHP CLI handles the optional daily log and queues team alerts for newly blocked tokens. The commands receive an audit ID or token digest on standard input. No queue worker is needed for the comparison.
 
-Both APIs order projects and nested environments by ascending ID. Trusted proxy DNS answers expire after ten seconds. Each Go process keeps its own DNS cache.
+Both APIs order projects and environments by ascending ID. Server summaries retain the resource type order and sort by ID within each type. Trusted proxy DNS answers expire after ten seconds. Each Go process keeps its own DNS cache.
+
+## Opt in to project updates
+
+`PATCH /api/v1/projects/{uuid}` is disabled by default. On an isolated instance, enable both `COOLIFY_API_EFFECTS=true` and `COOLIFY_PROJECT_WRITES=true`. The latter requires the former. Give the writer role UPDATE permission on only the name, description and updated_at columns of projects in addition to the permissions above. The PHP command must use the same application key and configuration as the PHP instance that reads the audit records.
+
+Use a token with write access to the project. The JSON body accepts name and description. Omitted values stay unchanged. A null name becomes an empty string and a null description clears the description. A successful response returns 201, including for a repeated update. Invalid fields return 422. The pilot rejects malformed query encoding and limits JSON input to 1 MiB.
+
+Go locks the team-owned row before merging changes. It calls PHP for [redaction and encrypted casting](https://laravel.com/docs/12.x/eloquent-mutators#encrypted-casting) and writes the changed row and audit entry in [one transaction](https://go.dev/doc/database/execute-transactions). The pilot rolls back if audit preparation or persistence fails. PHP normally treats audit failures as best effort. Go evicts the team's search cache after commit and also on an uncertain commit result. A cache failure is logged.
+
+If commit fails, Go returns 503 and does not retry. After a timeout or unknown outcome, read the project and check its audit history before deciding whether to submit another change. To roll back, stop sending updates to Go, let outstanding requests finish and restart with project writes disabled. PHP can read and edit the same rows without a database migration. Never automatically replay the original request on PHP.
 
 ## Limits before rollout
 
-Keep public traffic on PHP. The pilot covers only the routes above. Verify deployment-specific proxies and cloud settings separately. The [benchmark](../docs/laravel-go-benchmark.md) measures successful reads. It excludes the cost of PHP CLI on denials, queue delivery and recovery from service failures. The Go process limits PHP CLI work to two concurrent commands with a five-second timeout each. Failures are logged without retry. See the [roadmap](../docs/laravel-go-roadmap.md) for release gates.
+Keep public traffic on PHP. The pilot covers only the routes above. Verify deployment-specific proxies and cloud settings separately. The [benchmark](../docs/laravel-go-benchmark.md) measures successful reads. It excludes project writes, PHP CLI on denials, queue delivery and recovery from service failures. The Go process limits PHP CLI work to two concurrent commands with a five-second timeout each. Failures are logged without retry. See the [roadmap](../docs/laravel-go-roadmap.md) for release gates.
 
 ## Benchmark PHP and Go
 

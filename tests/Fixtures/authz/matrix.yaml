@@ -119,6 +119,8 @@ actors:
   token_write: {token_of: owner, token: [write]}
   token_delete: {token_of: owner, token: [delete]}
   token_scoped_staging: {token_of: owner, token: [root], token_scopes: [{scope: environment, target: staging}]}
+  token_scoped_server: {token_of: owner, token: [read], token_scopes: [{scope: server, target: server}]}
+  token_scoped_additional_server: {token_of: owner, token: [read], token_scopes: [{scope: server, target: additional_server}]}
 
 operations:
   # Public: no login needed.
@@ -200,6 +202,143 @@ operations:
       grant_app_root: 403
       grant_staging_root: 403
       other_team: allow
+      guest: login
+      token_read: 403
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: allow
+      token_delete: 403
+      token_scoped_staging: 403
+  - operation: GET /api/v1/servers/{server}/resources
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 403
+      token_scoped_server: allow
+      token_scoped_additional_server: 403
+  - operation: GET /api/v1/tags
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: allow
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 403
+  - operation: GET /api/v1/teams
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: allow
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 403
+  - operation: GET /api/v1/team
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: allow
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 403
+  - operation: GET /api/v1/teams/current
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: allow
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: 403
+  - operation: GET /api/v1/projects/{project}/environments
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: 403
+      grant_app_root: allow
+      grant_staging_root: allow
+      other_team: 404
+      guest: login
+      token_read: allow
+      token_read_sensitive: 403
+      token_deploy: 403
+      token_write: 403
+      token_delete: 403
+      token_scoped_staging: allow
+  - operation: PATCH /api/v1/projects/{project}
+    allow: 201
+    body: {"name": "matrix-updated"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_env_deploy: 403
+      grant_env_delete: 403
+      grant_project_write: allow
+      grant_app_root: 403
+      grant_staging_root: 403
+      other_team: 404
       guest: login
       token_read: 403
       token_read_sensitive: 403

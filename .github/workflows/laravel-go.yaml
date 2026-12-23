@@ -1,4 +1,4 @@
-name: Laravel Go read pilot
+name: Laravel Go API pilot
 
 on:
   pull_request:
@@ -12,6 +12,8 @@ on:
       - routes/api.php
       - tests/Feature/LaravelGoApiParityTest.php
       - tests/Feature/ApiTokenFailureNotificationTest.php
+      - tests/Feature/LaravelGoProjectPatchTest.php
+      - tests/Feature/EncodeProjectChangesTest.php
       - composer.lock
       - release.json
       - .github/workflows/laravel-go.yaml

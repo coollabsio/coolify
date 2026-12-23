@@ -16,8 +16,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// Keep request queries on the read-only pool. Only the access package gets
-// a writer, and only when the operator opts in to shared bookkeeping.
+// Keep request queries on the read-only pool. Project writes require a separate opt-in.
 func (a *api) enableEffects(root string) error {
 	options, err := redis.ParseURL(os.Getenv("COOLIFY_CACHE_URL"))
 	if err != nil {
@@ -63,11 +62,16 @@ func (a *api) logAudit(r *http.Request, id int64) {
 	a.php(r, "api:log-auth-failure", map[string]any{"audit_id": id})
 }
 
-func (a *api) php(r *http.Request, command string, report map[string]any) {
+func (a *api) encodeProjectChanges(r *http.Request, report map[string]any) ([]byte, error) {
+	return a.php(r, "api:encode-project-changes", report)
+}
+
+func (a *api) php(r *http.Request, command string, report map[string]any) ([]byte, error) {
+	report["method"] = r.Method
 	report["path"] = r.URL.Path
 	data, err := json.Marshal(report)
 	if err != nil {
-		return
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 	defer cancel()
@@ -76,12 +80,14 @@ func (a *api) php(r *http.Request, command string, report map[string]any) {
 		defer func() { <-phpSlots }()
 	case <-ctx.Done():
 		log.Printf("PHP command %s timed out waiting for a slot", command)
-		return
+		return nil, ctx.Err()
 	}
 	cmd := exec.CommandContext(ctx, "php", "artisan", command, "--no-interaction")
 	cmd.Dir = a.root
 	cmd.Stdin = bytes.NewReader(data)
-	if err := cmd.Run(); err != nil {
+	out, err := cmd.Output()
+	if err != nil {
 		log.Printf("PHP command %s failed", command)
 	}
+	return out, err
 }

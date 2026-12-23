@@ -310,6 +310,7 @@ class ServersController extends Controller
         if (is_null($server)) {
             return response()->json(['message' => 'Server not found.'], 404);
         }
+        // Preserve the resource type order and stabilize imported IDs within each type.
         $server['resources'] = $server->definedResources()->map(function ($resource) {
             $payload = [
                 'id' => $resource->id,
@@ -322,7 +323,7 @@ class ServersController extends Controller
             $payload['status'] = $resource->status;
 
             return $payload;
-        });
+        })->groupBy('type')->flatMap(fn ($items) => $items->sortBy('id')->values());
         $server = $this->removeSensitiveData($server);
 
         return response()->json(serializeApiResponse(data_get($server, 'resources')));

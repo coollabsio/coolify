@@ -6,6 +6,9 @@ use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\Service;
+use App\Models\StandalonePostgresql;
+use App\Models\Tag;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\ApiTokenFailingNotification;
@@ -16,6 +19,7 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Once;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
 it('serves the same health, version and team-scoped project responses through PHP and Go', function () {
@@ -76,8 +80,8 @@ it('serves the same health, version and team-scoped project responses through PH
         return $this->getJson($path, $headers($token));
     };
 
-    $goRequest = function (string $path, ?string $token) use ($headers, $dsn, $redis, $schema): array {
-        $result = Process::timeout(15)->env([
+    $goEnvironment = function () use ($dsn, $redis, $schema): array {
+        return [
             'APP_ENV' => 'testing',
             'LARAVEL_GO_TEST_SCHEMA' => $schema,
             'DB_CONNECTION' => 'pgsql',
@@ -98,7 +102,11 @@ it('serves the same health, version and team-scoped project responses through PH
             'COOLIFY_VERSION' => config('constants.coolify.version'),
             'COOLIFY_CLOUD' => isCloud() ? 'true' : 'false',
             'MIGRATION_ENABLED' => config('constants.migration.is_migration_enabled') ? 'true' : 'false',
-        ])->input(json_encode(['method' => 'GET', 'path' => $path, 'headers' => $headers($token)], JSON_THROW_ON_ERROR))
+        ];
+    };
+
+    $goRequest = function (string $path, ?string $token) use ($headers, $goEnvironment): array {
+        $result = Process::timeout(15)->env($goEnvironment())->input(json_encode(['method' => 'GET', 'path' => $path, 'headers' => $headers($token)], JSON_THROW_ON_ERROR))
             ->run([getenv('LARAVEL_GO_BINARY'), '--request']);
 
         $this->assertTrue($result->successful(), "Go request failed for $path");
@@ -138,7 +146,8 @@ it('serves the same health, version and team-scoped project responses through PH
     $project = Project::factory()->create(['team_id' => $team->id, 'name' => 'Store', 'description' => null, 'canvas_position' => ['x' => 42, 'y' => 0]]);
     Environment::factory()->create(['id' => 1000, 'project_id' => $project->id, 'name' => 'preview']);
     $staging = Environment::factory()->create(['project_id' => $project->id, 'name' => 'staging']);
-    $destination = Server::factory()->create(['team_id' => $team->id])->standaloneDockers()->firstOrFail();
+    $server = Server::factory()->create(['team_id' => $team->id]);
+    $destination = $server->standaloneDockers()->firstOrFail();
     $app = Application::factory()->create([
         'environment_id' => $staging->id,
         'destination_id' => $destination->id,
@@ -178,6 +187,15 @@ it('serves the same health, version and team-scoped project responses through PH
     $compare("$projects/$rootProject->uuid", 404, $read->plainTextToken);
     $compare("$projects/unknown", 404, $read->plainTextToken);
     $compare("$projects/$project->uuid", 200, $read->plainTextToken)->assertJsonCount(3, 'environments')->assertJsonPath('environments.1.uuid', $staging->uuid);
+    $environments = "$projects/$project->uuid/environments";
+    $compare($environments, 401);
+    $compare($environments, 403, $deploy->plainTextToken);
+    $compare("$projects/0/environments", 422, $read->plainTextToken)->assertJsonPath('message', 'Project UUID is required.');
+    $compare("$projects/$rootProject->uuid/environments", 404, $read->plainTextToken);
+    $compare($environments, 200, $read->plainTextToken)
+        ->assertJsonCount(3)->assertJsonPath('1.uuid', $staging->uuid);
+    $other->environments()->delete();
+    $compare("$projects/$other->uuid/environments", 200, $read->plainTextToken)->assertExactJson([]);
 
     $member = User::factory()->create();
     $scope = ['scope' => 'project', 'uuid' => $project->uuid];
@@ -188,6 +206,46 @@ it('serves the same health, version and team-scoped project responses through PH
     $compare("$projects/$project->uuid", 200, $limited->plainTextToken)
         ->assertJsonCount(1, 'environments')->assertJsonPath('environments.0.uuid', $staging->uuid);
     $compare("$projects/$other->uuid", 404, $limited->plainTextToken);
+    $compare("$projects/$other->uuid/environments", 404, $limited->plainTextToken);
+    $compare($environments, 200, $limited->plainTextToken)->assertExactJson([
+        ['id' => $staging->id, 'name' => 'staging', 'uuid' => $staging->uuid],
+    ]);
+    foreach (['zulu', 'alpha'] as $name) {
+        Tag::create(['name' => $name, 'team_id' => $team->id]);
+    }
+    $compare('/api/v1/tags', 200, $rootToken)->assertExactJson([]);
+    $compare('/api/v1/tags', 200, $read->plainTextToken)->assertJsonCount(2)->assertJsonPath('0.name', 'alpha')->assertJsonMissingPath('0.team_id');
+    $compare('/api/v1/teams', 200, $read->plainTextToken)->assertJsonCount(1)->assertJsonPath('0.id', $team->id)->assertJsonMissingPath('0.pivot')->assertJsonMissingPath('0.custom_server_limit');
+    $compare('/api/v1/team', 200, $rootToken)->assertJsonPath('id', 0);
+    $compare('/api/v1/teams/current', 200, $read->plainTextToken)->assertJsonPath('id', $team->id);
+    foreach (['tags', 'teams', 'team', 'teams/current'] as $route) {
+        $compare('/api/v1/'.$route, 403, $limited->plainTextToken);
+    }
+    $location = [
+        'environment_id' => $staging->id,
+        'destination_id' => $destination->id,
+        'destination_type' => $destination->getMorphClass(),
+    ];
+    StandalonePostgresql::forceCreate($location + [
+        'name' => 'store-db', 'postgres_password' => Str::random(32), 'postgres_user' => 'postgres', 'postgres_db' => 'store', 'status' => 'exited',
+    ]);
+    Service::factory()->create($location + ['id' => 1000, 'server_id' => $server->id]);
+    $service = Service::factory()->create($location + ['server_id' => $server->id]);
+    $resources = "/api/v1/servers/$server->uuid/resources";
+    $compare($resources, 200, $read->plainTextToken)
+        ->assertJsonCount(4)->assertJsonPath('0.uuid', $app->uuid)
+        ->assertJsonPath('1.type', 'standalone-postgresql')->assertJsonMissingPath('1.postgres_password')
+        ->assertJsonPath('2.type', 'service')->assertJsonPath('2.uuid', $service->uuid)->assertJsonMissingPath('2.docker_compose_raw');
+    $compare($resources, 404, $rootToken);
+    $compare($resources, 403, $limited->plainTextToken);
+    $serverRead = $user->createToken('server', ['read'], teamId: $team->id);
+    $serverScope = ['scope' => 'server', 'uuid' => $server->uuid];
+    $serverRead->accessToken->update(['scopes' => [$serverScope]]);
+    $compare($resources, 200, $serverRead->plainTextToken)->assertExactJson([]);
+    $compare('/api/v1/servers/unknown/resources', 403, $serverRead->plainTextToken);
+    $serverRead->accessToken->update(['scopes' => [$serverScope, ['scope' => 'resource', 'uuid' => $app->uuid]]]);
+    $compare($resources, 200, $serverRead->plainTextToken)->assertJsonCount(1)->assertJsonPath('0.uuid', $app->uuid);
+
     $limited->accessToken->update(['scopes' => null]);
     $compare($projects, 403, $limited->plainTextToken);
     if ($redis) {
@@ -204,8 +262,10 @@ it('serves the same health, version and team-scoped project responses through PH
     $child->accessToken->update(['scopes' => [['scope' => 'resource', 'uuid' => $app->uuid]]]);
     $compare("$projects/$project->uuid", 200, $child->plainTextToken)
         ->assertJsonCount(1, 'environments')->assertJsonPath('environments.0.uuid', $staging->uuid);
+    $compare($environments, 200, $child->plainTextToken)->assertJsonCount(1)->assertJsonPath('0.uuid', $staging->uuid);
     $app->deleteQuietly();
     $compare($projects, 200, $child->plainTextToken)->assertJsonCount(0);
+    $compare($environments, 404, $child->plainTextToken);
 
     $settings->update(['is_api_enabled' => false]);
     $compare($version, 403, $read->plainTextToken);
@@ -267,6 +327,19 @@ it('serves the same health, version and team-scoped project responses through PH
             ->and($last['headers']['x-ratelimit-remaining'])->toBe('0');
         $compare($version, 429, $token)->assertHeader('Retry-After');
         config(['api' => $originalLimits]);
+    }
+
+    if (getenv('COOLIFY_TEST_CLI')) {
+        $cli = $user->createToken('cli', ['read', 'write'], teamId: $team->id);
+        $result = Process::path(base_path('backend'))->timeout(120)->env($goEnvironment() + [
+            'APP_KEY' => config('app.key'),
+            'LARAVEL_GO_CLI_FIXTURE' => json_encode([
+                'token' => $cli->plainTextToken, 'project' => $project->uuid,
+                'team' => $team->name,
+            ], JSON_THROW_ON_ERROR),
+        ])->run(['go', 'test', '-count=1', '-run', '^TestPilotCLI$', '.']);
+        $this->assertTrue($result->successful(), $result->output().$result->errorOutput());
+        $phpRequest("$projects/$project->uuid", $cli->plainTextToken)->assertOk()->assertJsonPath('name', 'CLI store');
     }
 
     DB::table('migrations')->delete();

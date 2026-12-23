@@ -540,7 +540,7 @@ class ProjectController extends Controller
             return response()->json(['message' => 'Project not found.'], 404);
         }
 
-        $environments = $project->environments()->select('id', 'name', 'uuid')->get();
+        $environments = $project->environments()->select('id', 'name', 'uuid')->orderBy('id')->get();
 
         return response()->json(serializeApiResponse($environments));
     }

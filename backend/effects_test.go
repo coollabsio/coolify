@@ -1,10 +1,34 @@
 package main
 
 import (
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+
+	"app/internal/access"
 )
+
+// Sharing token timestamps must never enable project edits.
+func TestProjectWritesRequireSeparateOptIn(t *testing.T) {
+	a := api{effects: &access.Effects{}}
+	h, err := a.routes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	h.ServeHTTP(response, httptest.NewRequest("PATCH", "/api/v1/projects/store", nil))
+	if response.Code != 404 && response.Code != 405 {
+		t.Fatalf("PATCH route available without opt-in: %d", response.Code)
+	}
+	t.Setenv("COOLIFY_ROOT", "..")
+	t.Setenv("DATABASE_URL", "postgres://localhost/example")
+	t.Setenv("COOLIFY_API_EFFECTS", "false")
+	t.Setenv("COOLIFY_PROJECT_WRITES", "true")
+	if err := run(0); err == nil || !strings.Contains(err.Error(), "COOLIFY_API_EFFECTS") {
+		t.Fatalf("expected missing effects error, got %v", err)
+	}
+}
 
 // A typo must not silently switch a compatibility run to private counters.
 func TestEffectsRequireSharedState(t *testing.T) {

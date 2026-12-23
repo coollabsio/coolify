@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -84,13 +85,16 @@ func run(port int) error {
 	}
 	var effects bool
 	a.enabled = true
-	for key, value := range map[string]*bool{"COOLIFY_API_EFFECTS": &effects, "MIGRATION_ENABLED": &a.enabled, "COOLIFY_CLOUD": &a.cloud} {
+	for key, value := range map[string]*bool{"COOLIFY_PROJECT_WRITES": &a.writes, "COOLIFY_API_EFFECTS": &effects, "MIGRATION_ENABLED": &a.enabled, "COOLIFY_CLOUD": &a.cloud} {
 		if raw := os.Getenv(key); raw != "" {
 			*value, err = strconv.ParseBool(raw)
 			if err != nil {
 				return fmt.Errorf("invalid %s", key)
 			}
 		}
+	}
+	if a.writes && !effects {
+		return errors.New("COOLIFY_PROJECT_WRITES requires COOLIFY_API_EFFECTS")
 	}
 	if effects {
 		if err := a.enableEffects(root); err != nil {
@@ -121,17 +125,21 @@ func compare(h http.Handler, in io.Reader, out io.Writer) error {
 	var q struct {
 		Method, Path string
 		Headers      map[string]string
+		Body         json.RawMessage
 	}
 	if err := json.NewDecoder(in).Decode(&q); err != nil {
 		return errors.New("invalid comparison input")
 	}
-	r, err := http.NewRequest(q.Method, q.Path, nil)
+	r, err := http.NewRequest(q.Method, q.Path, bytes.NewReader(q.Body))
 	if err != nil || r.URL.IsAbs() || r.URL.Host != "" {
 		return errors.New("expected a local request path")
 	}
 	r.RemoteAddr = "127.0.0.1:12345"
 	for k, v := range q.Headers {
 		r.Header.Set(k, v)
+	}
+	if len(q.Body) > 0 && r.Header.Get("Content-Type") == "" {
+		r.Header.Set("Content-Type", "application/json")
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)

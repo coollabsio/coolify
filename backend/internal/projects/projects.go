@@ -1,4 +1,4 @@
-// Package projects implements the read-only API project routes.
+// Package projects implements project and environment API routes.
 package projects
 
 import (
@@ -61,9 +61,16 @@ func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principa
 	} else {
 		result, err = detail(r.Context(), db, p, uuid)
 	}
+	writeResponse(w, result, err)
+}
+
+func writeResponse(w http.ResponseWriter, result any, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache, private")
 	switch {
+	case errors.Is(err, errMissingUUID):
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		result = map[string]string{"message": "Project UUID is required."}
 	case errors.Is(err, sql.ErrNoRows):
 		w.WriteHeader(http.StatusNotFound)
 		result = map[string]string{"message": "Project not found."}

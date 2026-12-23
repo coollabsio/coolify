@@ -17,7 +17,7 @@ type grant struct {
 }
 
 // These implications apply to a member's grants. A bearer token still needs
-// the literal read, root or wildcard ability in ApiAbility.
+// the literal route ability, root or wildcard in ApiAbility.
 var includes = map[string][]string{
 	"root":           {"root", "delete", "write", "deploy", "read:sensitive", "read"},
 	"write":          {"write", "deploy", "read:sensitive", "read"},
@@ -32,7 +32,7 @@ func knownLevel(level string) bool {
 	return ok
 }
 
-func visibility(ctx context.Context, db *sql.DB, teamID int64, role string, abilities []string, tokenScopes, memberAccess []byte) ([][]scopes.Location, bool, error) {
+func (p *Principal) visibility(ctx context.Context, db *sql.DB, role string, abilities []string, tokenScopes, memberAccess []byte) ([][]scopes.Location, bool, error) {
 	var layers [][]scopes.Location
 	var members []grant
 	admin := role == "owner" || role == "admin"
@@ -58,7 +58,7 @@ func visibility(ctx context.Context, db *sql.DB, teamID int64, role string, abil
 				wholeTeam = true
 				break
 			}
-			loc, err := scopes.Resolve(ctx, db, teamID, g.Scope, g.UUID)
+			loc, err := scopes.Resolve(ctx, db, p.TeamID, g.Scope, g.UUID)
 			if errors.Is(err, sql.ErrNoRows) {
 				continue
 			}
@@ -85,7 +85,7 @@ func visibility(ctx context.Context, db *sql.DB, teamID int64, role string, abil
 	var layer []scopes.Location
 	wholeTeam := false
 	for _, g := range token {
-		loc, err := scopes.Resolve(ctx, db, teamID, g.Scope, g.UUID)
+		loc, err := scopes.Resolve(ctx, db, p.TeamID, g.Scope, g.UUID)
 		if errors.Is(err, sql.ErrNoRows) {
 			if admin {
 				continue
@@ -101,7 +101,12 @@ func visibility(ctx context.Context, db *sql.DB, teamID int64, role string, abil
 		switch g.Scope {
 		case "team":
 			wholeTeam = true
-		case "server": // Server grants only authorize server endpoints.
+		case "server":
+			// Members cannot hold server grants. Every member layer must
+			// already cover the whole team for a token server grant to apply.
+			if len(layers) == 0 && g.UUID != "" {
+				p.servers = append(p.servers, g.UUID)
+			}
 		default:
 			layer = append(layer, loc)
 		}

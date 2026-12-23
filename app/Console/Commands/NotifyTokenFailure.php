@@ -22,7 +22,7 @@ class NotifyTokenFailure extends ApiPilotCommand
         $token = PersonalAccessToken::query()->where('token', $report['digest'])
             ->when($id, fn ($query) => $query->whereKey($id))->first();
 
-        NotifyFailingApiToken::run($token, 'GET '.$report['path'].' → '.$report['status']);
+        NotifyFailingApiToken::run($token, ($report['method'] ?? 'GET').' '.$report['path'].' → '.$report['status']);
 
         return self::SUCCESS;
     }

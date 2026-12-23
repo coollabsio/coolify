@@ -1,4 +1,4 @@
-// Package access authenticates read-only REST requests against Coolify's Sanctum tables.
+// Package access authenticates REST requests against Coolify's Sanctum tables.
 package access
 
 import (
@@ -19,7 +19,24 @@ import (
 type Principal struct {
 	UserID, TeamID, TokenID int64
 	// Each layer must independently permit a row. An empty layer grants nothing.
-	Layers [][]scopes.Location
+	Layers  [][]scopes.Location
+	write   bool
+	servers []string
+}
+
+// CanWriteProject requires a grant on the project itself in every layer.
+// visibility already checked that the member holds every token ability at
+// each token scope. A child grant only makes its parent visible.
+func (p Principal) CanWriteProject(uuid string) bool {
+	if !p.write || uuid == "" {
+		return false
+	}
+	for _, layer := range p.Layers {
+		if !slices.Contains(layer, scopes.Location{Project: uuid}) {
+			return false
+		}
+	}
+	return true
 }
 
 const (
@@ -28,7 +45,7 @@ const (
 	ipDeniedMessage = "You are not allowed to access the API."
 )
 
-// Authenticate applies the Sanctum, membership, instance and read-ability checks in PHP order.
+// Authenticate applies the Sanctum, membership, instance and ability checks in PHP order.
 // Pass nil effects to keep the pilot read-only.
 func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool, allow func(int64) bool, effects *Effects) (Principal, bool) {
 	deny := func(code int, msg string) (Principal, bool) {
@@ -103,7 +120,7 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 		return deny(401, "Invalid token.")
 	}
 	var allowed bool
-	p.Layers, allowed, err = visibility(r.Context(), db, p.TeamID, role.String, levels, tokenScopes, memberAccess)
+	p.Layers, allowed, err = p.visibility(r.Context(), db, role.String, levels, tokenScopes, memberAccess)
 	if err != nil {
 		return deny(503, unavailable)
 	}
@@ -130,13 +147,52 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 			return deny(403, ipDeniedMessage)
 		}
 	}
-	if !slices.Contains(levels, "read") && !slices.Contains(levels, "root") && !slices.Contains(levels, "*") {
-		effects.audit(r, db, cloud, &p, "ability_denied", "Auth Ability Denied", map[string]any{
-			"token_id": p.TokenID, "required_abilities": []string{"read"}, "reason": "Invalid ability provided.",
-		})
-		return deny(403, "Missing required permissions: read")
+	allowed, err = p.allowsRoute(r, db)
+	if err != nil {
+		return deny(503, unavailable)
 	}
+	if !allowed {
+		effects.audit(r, db, cloud, &p, "scope_denied", "Auth Scope Denied", map[string]any{
+			"token_id": p.TokenID, "path": strings.Trim(r.URL.Path, "/"),
+		})
+		return deny(403, "This API token is limited to selected projects, environments, resources, or servers, so it cannot use this endpoint.")
+	}
+
+	ability := "read"
+	if r.Method == http.MethodPatch {
+		ability = "write"
+	}
+	explicit := slices.Contains(levels, ability) || slices.Contains(levels, "root")
+	if !explicit && !slices.Contains(levels, "*") {
+		effects.audit(r, db, cloud, &p, "ability_denied", "Auth Ability Denied", map[string]any{
+			"token_id": p.TokenID, "required_abilities": []string{ability}, "reason": "Invalid ability provided.",
+		})
+		return deny(403, "Missing required permissions: "+ability)
+	}
+	// A wildcard passes Sanctum but is not a scoped AccessLevel.
+	p.write = ability == "write" && (explicit || tokenScopes == nil)
 	return p, true
+}
+
+// Scoped tokens need an explicit route exception before the ability check.
+func (p Principal) allowsRoute(r *http.Request, db *sql.DB) (bool, error) {
+	section, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/v1/"), "/")
+	if len(p.Layers) == 0 || section == "projects" || section == "version" {
+		return true, nil
+	}
+	if section != "servers" || r.Method != http.MethodGet {
+		return false, nil
+	}
+	uuid, endpoint, _ := strings.Cut(rest, "/")
+	if endpoint != "resources" || !slices.Contains(p.servers, uuid) {
+		return false, nil
+	}
+	// A stale or foreign grant is ignored by PHP before the controller runs.
+	var found bool
+	err := db.QueryRowContext(r.Context(), `SELECT EXISTS (
+        SELECT 1 FROM servers WHERE team_id=$1 AND uuid=$2 AND deleted_at IS NULL
+    )`, p.TeamID, uuid).Scan(&found)
+	return found, err
 }
 
 // Bearer returns the digest and optional ID. Sanctum accepts a token alone or an ID and token separated by a pipe.

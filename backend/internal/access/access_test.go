@@ -60,6 +60,7 @@ func TestReadGuard(t *testing.T) {
 	}
 	exec(`CREATE TEMP TABLE users(id bigint,name text DEFAULT 'Alice', email text DEFAULT 'alice@example.test');
  CREATE TEMP TABLE teams(id bigint);
+ CREATE TEMP TABLE servers(team_id bigint,uuid text,deleted_at timestamp);
  CREATE TEMP TABLE projects(id bigint,team_id bigint,uuid text);
  CREATE TEMP TABLE environments(project_id bigint,uuid text);
  CREATE TEMP TABLE instance_settings(id bigint,is_api_enabled bool,allowed_ips text,trusted_proxies text);
@@ -70,14 +71,15 @@ func TestReadGuard(t *testing.T) {
  INSERT INTO teams VALUES (0),(1);
  INSERT INTO team_user VALUES (0,0,'owner',null),(1,0,'owner',null);
  INSERT INTO instance_settings VALUES (0,true,null,null);
+ INSERT INTO servers VALUES (0,'local',null),(0,'other',null),(0,'gone',now()),(1,'foreign',null);
  INSERT INTO projects VALUES (6,0,'one'),(7,0,'two'),(8,1,'other');
  INSERT INTO environments VALUES (6,'child');`)
 	const fixture = "synthetic"
 	exec(`INSERT INTO personal_access_tokens VALUES (21,$1,0,0,$2,'["read"]',null,null,null)`, `App\Models\User`, fmt.Sprintf("%x", sha256.Sum256([]byte(fixture))))
 	var effects *Effects
-	check := func(auth string, cloud bool, status int, message string) Principal {
+	request := func(method, path, auth string, cloud bool, status int, message string) Principal {
 		t.Helper()
-		r := httptest.NewRequest("GET", "/api/v1/version", nil)
+		r := httptest.NewRequest(method, path, nil)
 		r.Header.Set("Authorization", auth)
 		r.Header.Set("User-Agent", strings.Repeat("a", 220))
 		w := httptest.NewRecorder()
@@ -99,6 +101,10 @@ func TestReadGuard(t *testing.T) {
 			}
 		}
 		return p
+	}
+	check := func(auth string, cloud bool, status int, message string) Principal {
+		t.Helper()
+		return request("GET", "/api/v1/version", auth, cloud, status, message)
 	}
 	const auth = "Bearer 21|" + fixture
 	const exceeds = "This API token has more access than you have in this team. Revoke it and create a new token."
@@ -215,6 +221,52 @@ func TestReadGuard(t *testing.T) {
 		}
 		effects.Redis = nil
 	}
+	const path = "/api/v1/projects/one"
+	exec(`UPDATE pg_temp.team_user SET role='owner'; UPDATE pg_temp.personal_access_tokens SET abilities='["read"]'`)
+	request("PATCH", path, auth, false, 403, "Missing required permissions: write")
+	count(`SELECT count(*) FROM pg_temp.audit_events WHERE event='api.auth.ability_denied' AND metadata::jsonb->'required_abilities'='["write"]'`, 1)
+
+	exec(`UPDATE pg_temp.personal_access_tokens SET abilities='["write"]', scopes='[{"scope":"environment","uuid":"child"}]'`)
+	p = request("PATCH", path, auth, false, 200, "")
+	if p.CanWriteProject("one") {
+		t.Fatal("environment write access must not authorize its parent")
+	}
+	for _, endpoint := range []string{"team", "teams", "teams/current", "tags"} {
+		request("GET", "/api/v1/"+endpoint, auth, false, 403, "This API token is limited to selected projects, environments, resources, or servers, so it cannot use this endpoint.")
+	}
+	count(`SELECT count(*) FROM pg_temp.audit_events WHERE event='api.auth.scope_denied' AND metadata::jsonb='{"token_id":21,"path":"api/v1/tags"}'`, 1)
+
+	exec(`UPDATE pg_temp.personal_access_tokens SET scopes='[{"scope":"project","uuid":"one"}]';
+        UPDATE pg_temp.team_user SET role='member', access='[{"scope":"project","uuid":"one","levels":["write"]}]' WHERE team_id=0`)
+	p = request("PATCH", path, auth, false, 200, "")
+	if !p.CanWriteProject("one") || p.CanWriteProject("two") {
+		t.Fatal("write permission must stay within the project grant")
+	}
+	exec(`UPDATE pg_temp.team_user SET access=null WHERE team_id=0`)
+	request("PATCH", path, auth, false, 403, exceeds)
+	exec(`UPDATE pg_temp.team_user SET role='owner' WHERE team_id=0; UPDATE pg_temp.personal_access_tokens SET abilities='["*", "read"]'`)
+	if request("PATCH", path, auth, false, 200, "").CanWriteProject("one") {
+		t.Fatal("a wildcard must not expand the access levels of a scoped token")
+	}
+	exec(`UPDATE pg_temp.personal_access_tokens SET abilities='["root"]', scopes=null`)
+	if !request("PATCH", path, auth, false, 200, "").CanWriteProject("one") {
+		t.Fatal("the team owner can update a project with an unrestricted root token")
+	}
+	const scoped = "This API token is limited to selected projects, environments, resources, or servers, so it cannot use this endpoint."
+	const resources = "/api/v1/servers/local/resources"
+	request("GET", resources, auth, false, 200, "")
+	exec(`UPDATE pg_temp.personal_access_tokens SET abilities='["read"]', scopes='[{"scope":"server","uuid":"local"},{"scope":"server","uuid":"foreign"},{"scope":"server","uuid":"gone"}]'`)
+	request("GET", resources, auth, false, 200, "")
+	for _, route := range []string{"servers/other/resources", "servers/foreign/resources", "servers/gone/resources", "servers/local/envs", "tags"} {
+		request("GET", "/api/v1/"+route, auth, false, 403, scoped)
+	}
+	request("PATCH", resources, auth, false, 403, scoped)
+	exec(`UPDATE pg_temp.team_user SET role='member', access=null WHERE team_id=0`)
+	request("GET", resources, auth, false, 200, "")
+	exec(`UPDATE pg_temp.team_user SET access='[{"scope":"project","uuid":"one","levels":["read"]}]' WHERE team_id=0`)
+	request("GET", resources, auth, false, 403, exceeds)
+	exec(`UPDATE pg_temp.personal_access_tokens SET scopes='[{"scope":"project","uuid":"one"}]'`)
+	request("GET", resources, auth, false, 403, scoped)
 	exec("DELETE FROM pg_temp.personal_access_tokens")
 	check(auth, false, 401, unauthorized)
 }

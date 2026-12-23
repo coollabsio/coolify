@@ -22,6 +22,13 @@ type Effects struct {
 	LogAudit func(*http.Request, int64)
 }
 
+// AuditPolicyDenied mirrors the API authorization exception handler.
+func (e *Effects) AuditPolicyDenied(r *http.Request, db *sql.DB, cloud bool, p *Principal) {
+	e.audit(r, db, cloud, p, "policy_denied", "Auth Policy Denied", map[string]any{
+		"reason": "This action is unauthorized.", "route": strings.Trim(r.URL.Path, "/"),
+	})
+}
+
 func (e *Effects) audit(r *http.Request, db *sql.DB, cloud bool, p *Principal, action, description string, metadata map[string]any) {
 	if e == nil || e.Writer == nil {
 		return
@@ -36,7 +43,7 @@ func (e *Effects) audit(r *http.Request, db *sql.DB, cloud bool, p *Principal, a
 	if addr := ClientIP(r, trusted, cloud); addr.IsValid() {
 		ip = addr.String()
 	}
-	if e.Redis != nil && action != "token_exceeds_access" {
+	if e.Redis != nil && (action == "unauthenticated" || action == "ability_denied" || action == "scope_denied") {
 		// Match shouldRecordAuditEvent in bootstrap/helpers/audit.php across both runtimes.
 		source := ip
 		if p != nil {

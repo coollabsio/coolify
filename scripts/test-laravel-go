@@ -47,4 +47,5 @@ export LARAVEL_GO_BINARY="$work/coolify-go"
     go test -race -count=1 ./...
     go build -o "$LARAVEL_GO_BINARY" .
 )
-vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoApiParityTest.php tests/Feature/ApiTokenFailureNotificationTest.php
+vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoApiParityTest.php tests/Feature/ApiTokenFailureNotificationTest.php \
+    tests/Feature/LaravelGoProjectPatchTest.php tests/Feature/EncodeProjectChangesTest.php
