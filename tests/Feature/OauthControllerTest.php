@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\SendVerificationEmailJob;
 use App\Models\InstanceSettings;
 use App\Models\OauthIdentity;
 use App\Models\OauthSetting;
@@ -11,6 +12,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Once;
 use Laravel\Fortify\Features;
 use Laravel\Socialite\Facades\Socialite;
@@ -1062,6 +1064,25 @@ it('tells a new user with an unverified provider email that registration is disa
 
     expect(User::count())->toBe(0);
     $this->assertGuest();
+});
+
+it('sends the verification email to a new user of a non-oidc provider on cloud', function () {
+    config()->set('constants.coolify.self_hosted', false);
+    config()->set('app.maintenance.driver', 'file');
+    Queue::fake();
+    User::factory()->create(['email' => 'existing@example.com']);
+    OauthSetting::where('provider', 'google')->update(['allow_registration' => true]);
+    mockGoogleCallbackUser([
+        'id' => 'new-google-id',
+        'email' => 'new@example.com',
+        'name' => 'New User',
+        'user' => ['email_verified' => true, 'hd' => 'example.com'],
+    ]);
+
+    $this->get(route('auth.callback', 'google'))->assertRedirect('/');
+
+    $user = User::whereEmail('new@example.com')->firstOrFail();
+    Queue::assertPushed(SendVerificationEmailJob::class, fn (SendVerificationEmailJob $job) => $job->user->is($user));
 });
 
 it('completes the newest oauth sign-in after an older tab returns first', function (array $olderTabQuery) {

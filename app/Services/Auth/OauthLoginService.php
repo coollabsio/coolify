@@ -5,6 +5,7 @@ namespace App\Services\Auth;
 use App\Actions\User\HandOverAccountToEmailOwner;
 use App\Auth\Oidc\OidcUser;
 use App\Exceptions\OauthLoginException;
+use App\Jobs\SendVerificationEmailJob;
 use App\Models\OauthIdentity;
 use App\Models\OauthSetting;
 use App\Models\Team;
@@ -317,6 +318,8 @@ class OauthLoginService
             'provider' => $oauthSetting->provider,
             'via' => 'oauth',
         ]);
+
+        SendVerificationEmailJob::dispatchForNewAccount($user);
 
         return $user;
     }
