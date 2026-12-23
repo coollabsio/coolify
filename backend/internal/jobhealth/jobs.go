@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strconv"
 	"time"
 
 	"app/internal/jobqueue"
@@ -51,11 +50,10 @@ func Install(ctx context.Context, tx pgx.Tx) error {
 
 // IDs are pointers because both the root team and localhost have ID zero.
 type request struct {
-	Team        *int64          `json:"team_id"`
-	Server      *int64          `json:"server_id"`
-	Volume      *int64          `json:"volume_id"`
-	Percentage  json.RawMessage `json:"percentage"`
-	ClaimedHash string          `json:"claimed_hash"`
+	Team        *int64 `json:"team_id"`
+	Server      *int64 `json:"server_id"`
+	Volume      *int64 `json:"volume_id"`
+	ClaimedHash string `json:"claimed_hash"`
 }
 
 func decode(ctx context.Context, raw json.RawMessage) (request, error) {
@@ -91,7 +89,7 @@ func run(ctx context.Context, tx pgx.Tx, raw json.RawMessage, step transition) e
 		return invalid
 	}
 	s := server{id: *r.Server}
-	err = tx.QueryRow(ctx, `SELECT force_disabled,transferred,'{"disk_threshold":80}'::jsonb || state,observation FROM jobhealth_servers
+	err = tx.QueryRow(ctx, `SELECT force_disabled,transferred,state,observation FROM jobhealth_servers
  WHERE team_id=$1 AND id=$2 FOR UPDATE`, *r.Team, s.id).Scan(&s.disabled, &s.transferred, &s.state, &s.observed)
 	if err != nil {
 		return err
@@ -109,17 +107,11 @@ func run(ctx context.Context, tx pgx.Tx, raw json.RawMessage, step transition) e
 	return capture(ctx, tx, *r.Team, s.id, s.effects...)
 }
 
-func ServerConnectionCheckJob(ctx context.Context, tx pgx.Tx, raw json.RawMessage) error {
-	return run(ctx, tx, raw, (*server).connection)
-}
 func ServerCloudProviderStatusCheckJob(ctx context.Context, tx pgx.Tx, raw json.RawMessage) error {
 	return run(ctx, tx, raw, (*server).cloud)
 }
 func ServerCheckJob(ctx context.Context, tx pgx.Tx, raw json.RawMessage) error {
 	return run(ctx, tx, raw, (*server).check)
-}
-func ServerStorageCheckJob(ctx context.Context, tx pgx.Tx, raw json.RawMessage) error {
-	return run(ctx, tx, raw, (*server).storage)
 }
 func CheckAndStartSentinelJob(ctx context.Context, tx pgx.Tx, raw json.RawMessage) error {
 	return run(ctx, tx, raw, (*server).sentinel)
@@ -203,17 +195,4 @@ func ServerLimitCheckJob(ctx context.Context, tx pgx.Tx, raw json.RawMessage) er
 		}
 	}
 	return nil
-}
-
-// PHP accepts a number or a numeric string. A missing value selects the
-// recorded storage probe. Zero is treated as an unavailable measurement.
-func usage(raw json.RawMessage, probe int) (int, error) {
-	if len(raw) == 0 || string(raw) == "null" {
-		return probe, nil
-	}
-	var n json.Number
-	if json.Unmarshal(raw, &n) != nil {
-		return 0, invalid
-	}
-	return strconv.Atoi(n.String())
 }

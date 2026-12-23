@@ -1,7 +1,6 @@
 package jobhealth
 
 import (
-	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -10,70 +9,6 @@ import (
 var now = time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC)
 
 func online() server { return server{id: 1, state: state{Reachable: true, Usable: true}} }
-
-func TestConnectionFlapsAndRecovery(t *testing.T) {
-	s := online()
-	s.observed.Attempts = []string{"failed", "failed"}
-	if err := s.connection(request{}, now); err != nil || !s.functional() || s.Failures != 1 || len(s.effects) != 0 {
-		t.Fatal("one failed check must leave the server online")
-	}
-	if err := s.connection(request{}, now); err != nil || s.Reachable || s.Usable || s.Failures != 2 || !slices.Equal(s.effects, []string{"ServerReachabilityChanged"}) {
-		t.Fatal("second check must produce a reachability event")
-	}
-	s.Notified = true
-	if err := s.connection(request{}, now); err != nil || s.Failures != 3 || len(s.effects) != 1 {
-		t.Fatal("outage already reported")
-	}
-	s.observed = observation{Attempts: []string{"failed", "connected"}, DockerJSON: `{"Server":{"Version":"28.5.0-ce"}}`, Compose: "v2.39"}
-	if err := s.connection(request{}, now); err != nil || !s.functional() || s.Failures != 0 || s.Docker != "28.5.0" || s.Compose != "2.39.0" || len(s.effects) != 2 {
-		t.Fatal("successful retry must restore reachability and versions")
-	}
-	s.Notified = false
-	s.observed.DockerJSON = `{"Client":{"Version":"28.5.0"}}`
-	if err := s.connection(request{}, now); err != nil || !s.Reachable || s.Usable || s.Docker != "28.5.0" || len(s.effects) != 2 {
-		t.Fatal("missing daemon must leave connectivity intact")
-	}
-}
-
-func TestConnectionGuards(t *testing.T) {
-	s := online()
-	s.Placeholder = true
-	if err := s.connection(request{}, now); err != nil || !s.Reachable {
-		t.Fatal("placeholder must skip probing")
-	}
-	s.Placeholder = false
-	if err := s.connection(request{}, now); err == nil || !s.Reachable || s.Failures != 0 {
-		t.Fatal("missing recording is not an outage")
-	}
-	s.Enforce = true
-	s.observed.Attempts = []string{"host_key_changed", "connected"}
-	if err := s.connection(request{}, now); err != nil || s.Reachable || s.Usable || s.Failures != 0 || !slices.Equal(s.effects, []string{"RecordHostKeyMismatch"}) {
-		t.Fatal("enforced host key mismatch must stop immediately")
-	}
-	s = online()
-	s.observed = observation{Attempts: []string{"connected"}, Released: true}
-	if err := s.connection(request{}, now); err != nil || !s.transferred || !s.disabled {
-		t.Fatal("recorded release must stop management")
-	}
-}
-
-func TestDiskAlertRecoveryAndExpiry(t *testing.T) {
-	s := online()
-	s.DiskThreshold = 80
-	s.observed.Disk = 93
-	for _, c := range []struct {
-		input string
-		delta time.Duration
-		total int
-	}{
-		{"80", 0, 0}, {"null", 0, 1}, {"0", time.Minute, 1}, {"76", time.Hour, 1}, {"93", 24 * time.Hour, 1},
-		{"93", 24*time.Hour + time.Second, 2}, {"75", 25 * time.Hour, 2}, {`"92"`, 26 * time.Hour, 3},
-	} {
-		if err := s.storage(request{Percentage: json.RawMessage(c.input)}, now.Add(c.delta)); err != nil || len(s.effects) != c.total {
-			t.Fatalf("usage %s at %s: %v, captures %v", c.input, c.delta, err, s.effects)
-		}
-	}
-}
 
 func TestServerCheckPreservesProbeState(t *testing.T) {
 	s := online()

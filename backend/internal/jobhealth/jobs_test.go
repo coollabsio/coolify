@@ -25,10 +25,8 @@ func TestQueuedHealthJobs(t *testing.T) {
 	ctx := t.Context()
 	queue, err := jobqueue.Open(ctx, dsn, schema, map[string]jobqueue.Handler{
 		"ServerCloudProviderStatusCheckJob": ServerCloudProviderStatusCheckJob,
-		"ServerStorageCheckJob":             ServerStorageCheckJob,
 		"ServerStorageSaveJob":              ServerStorageSaveJob,
 		"ServerLimitCheckJob":               ServerLimitCheckJob,
-		"ServerConnectionCheckJob":          ServerConnectionCheckJob,
 		"ServerCheckJob":                    ServerCheckJob,
 		"RefreshDefaultRedirectJob":         RefreshDefaultRedirectJob,
 		"CheckAndStartSentinelJob":          CheckAndStartSentinelJob,
@@ -68,8 +66,8 @@ func TestQueuedHealthJobs(t *testing.T) {
 	exec(`
  INSERT INTO jobhealth_teams VALUES (0,1),(3,0);
  INSERT INTO jobhealth_servers(id,team_id,created_at,state,observation) VALUES
- (0,0,'2026-01-01','{"proxy_type":"TRAEFIK","sentinel_enabled":true}',
- '{"attempts":["connected"],"docker_json":"{\u0022Server\u0022:{\u0022Version\u0022:\u002228.0.1\u0022}}","containers":{"/coolify-proxy":"running"},"outdated_redirect_hash":"new","disk_usage":89,"sentinel_status":"running (unhealthy)"}'),
+ (0,0,'2026-01-01','{"is_reachable":true,"is_usable":true,"proxy_type":"TRAEFIK","sentinel_enabled":true}',
+ '{"containers":{"/coolify-proxy":"running"},"outdated_redirect_hash":"new","sentinel_status":"running (unhealthy)"}'),
  (1,0,'2026-01-02','{}','{}'),
  (2,0,'2026-01-03','{}','{}'),
  (3,3,'2026-01-04','{}','{}');
@@ -94,12 +92,8 @@ func TestQueuedHealthJobs(t *testing.T) {
 		}
 	}
 	const root = `{"team_id":0,"server_id":0}`
-	check("ServerConnectionCheckJob", `{"server_id":0}`, "failed")
-	check("ServerConnectionCheckJob", `{"team_id":3,"server_id":0}`, "failed")
-	check("ServerConnectionCheckJob", root, "finished", "ServerReachabilityChanged")
-	assert(`SELECT state->>'docker_version'='28.0.1' AND state->>'disk_threshold'='80' FROM jobhealth_servers WHERE id=0`)
-	check("ServerStorageCheckJob", root, "finished", "HighDiskUsage")
-	check("ServerStorageCheckJob", root, "finished")
+	check("ServerCheckJob", `{"server_id":0}`, "failed")
+	check("ServerCheckJob", `{"team_id":3,"server_id":0}`, "failed")
 	check("ServerCheckJob", root, "finished", "GetContainersStatus", "CheckAndStartSentinelJob", "RefreshDefaultRedirectJob")
 	check("CheckAndStartSentinelJob", root, "finished", "SentinelUnhealthy", "StartSentinel")
 	const redirect = `{"team_id":0,"server_id":0,"claimed_hash":"new"}`

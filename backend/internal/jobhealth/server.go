@@ -1,7 +1,6 @@
 package jobhealth
 
 import (
-	"encoding/json"
 	"regexp"
 	"strconv"
 	"strings"
@@ -18,11 +17,6 @@ type state struct {
 	Reachable       bool                 `json:"is_reachable"`
 	Usable          bool                 `json:"is_usable"`
 	Placeholder     bool                 `json:"placeholder_ip"`
-	Failures        int                  `json:"unreachable_count"`
-	Notified        bool                 `json:"unreachable_notification_sent"`
-	Enforce         bool                 `json:"enforce_host_key"`
-	Docker          string               `json:"docker_version"`
-	Compose         string               `json:"compose_version"`
 	Swarm           bool                 `json:"swarm"`
 	Worker          bool                 `json:"swarm_worker"`
 	Build           bool                 `json:"build_server"`
@@ -32,9 +26,6 @@ type state struct {
 	Stopped         bool                 `json:"proxy_force_stop"`
 	Transition      bool                 `json:"proxy_transition"`
 	ProxyStatus     string               `json:"proxy_status"`
-	DiskThreshold   int                  `json:"disk_threshold"`
-	DiskInterval    *int                 `json:"disk_interval_hours"`
-	DiskSent        *time.Time           `json:"disk_sent_at"`
 	Waiting         *time.Time           `json:"sentinel_waiting_since"`
 	Updated         *time.Time           `json:"sentinel_updated_at"`
 	PushInterval    int                  `json:"sentinel_push_interval_seconds"`
@@ -45,11 +36,6 @@ type state struct {
 // differs from an observed failure or a successful empty container listing.
 type observation struct {
 	Provider       *providerResponse `json:"provider"`
-	Attempts       []string          `json:"attempts"`
-	Released       bool              `json:"released_to_other_instance"`
-	DockerJSON     string            `json:"docker_json"`
-	Compose        string            `json:"compose_output"`
-	Disk           int               `json:"disk_usage"`
 	Containers     map[string]string `json:"containers"`
 	DrainOutdated  bool              `json:"drain_outdated"`
 	ProxyStart     bool              `json:"proxy_should_start"`
@@ -84,77 +70,6 @@ func version(raw string) string {
 		parts[i] = strconv.Itoa(n)
 	}
 	return strings.Join(parts, ".")
-}
-
-func (s *server) connection(_ request, _ time.Time) error {
-	if s.Placeholder {
-		return nil
-	}
-	if s.disabled {
-		s.Reachable = false
-		s.Usable = false
-		return nil
-	}
-	ok := false
-	for i := 0; i < 2; i++ {
-		if len(s.observed.Attempts) <= i {
-			return invalid
-		}
-		attempt := s.observed.Attempts[i]
-		switch attempt {
-		case "connected":
-			ok = true
-		case "failed":
-			continue
-		case "host_key_changed":
-			s.emit("RecordHostKeyMismatch")
-			if s.Enforce {
-				s.Reachable = false
-				s.Usable = false
-				return nil
-			}
-		default:
-			return invalid
-		}
-		break
-	}
-	if !ok {
-		s.Failures++
-		if s.Failures >= 2 {
-			s.Reachable = false
-			s.Usable = false
-			if !s.Notified {
-				s.emit("ServerReachabilityChanged")
-			}
-		}
-		return nil
-	}
-	if s.id != 0 && s.observed.Released {
-		s.transferred = true
-		s.disabled = true
-		s.Sentinel = false
-		s.emit("ServerTransferred")
-		return nil
-	}
-	if !s.Reachable || s.Notified {
-		s.emit("ServerReachabilityChanged")
-	}
-	s.Reachable = true
-	s.Failures = 0
-	s.Usable = false
-	if text := strings.TrimSpace(s.observed.DockerJSON); text != "" {
-		var info struct{ Server struct{ Version *string } }
-		if json.Unmarshal([]byte(text), &info) == nil && info.Server.Version != nil {
-			s.Usable = true
-			if v := version(*info.Server.Version); v != "" {
-				s.Docker = v
-			}
-		}
-		if v := version(s.observed.Compose); v != "" {
-			s.Compose = v
-		}
-	}
-	return nil
 }
 
 func (s *server) check(_ request, now time.Time) error {
@@ -209,32 +124,6 @@ func (s *server) check(_ request, now time.Time) error {
 		}
 		s.RedirectClaims[hash] = now.Add(10 * time.Minute)
 		s.emit("RefreshDefaultRedirectJob")
-	}
-	return nil
-}
-
-func (s *server) storage(r request, now time.Time) error {
-	if !s.functional() {
-		return nil
-	}
-	pct, err := usage(r.Percentage, s.observed.Disk)
-	if err != nil || pct < 0 || pct > 100 || s.DiskThreshold < 0 || s.DiskThreshold > 100 {
-		return invalid
-	}
-	if pct == 0 {
-		return nil
-	}
-	if pct > s.DiskThreshold {
-		hours := 24
-		if s.DiskInterval != nil {
-			hours = max(1, *s.DiskInterval)
-		}
-		if s.DiskSent == nil || s.DiskSent.Before(now.Add(-time.Duration(hours)*time.Hour)) {
-			s.emit("HighDiskUsage")
-			s.DiskSent = &now
-		}
-	} else if pct <= s.DiskThreshold-5 {
-		s.DiskSent = nil
 	}
 	return nil
 }

@@ -2,12 +2,17 @@ package main
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
+
+	// Add the package of a live handler that replaced a synthetic one.
+	_ "app/internal/jobs/servers"
+	"app/internal/live"
 )
 
 // The job registry must use real PHP job names. New job classes must get a
-// handler or an explicit migration decision before the gap can grow.
+// handler, here or in the live worker, before the gap can grow.
 func TestJobRegistryCoverage(t *testing.T) {
 	entries, err := os.ReadDir("../../../app/Jobs")
 	if err != nil {
@@ -21,7 +26,7 @@ func TestJobRegistryCoverage(t *testing.T) {
 		}
 		name := strings.TrimSuffix(f.Name(), ".php")
 		names[name] = true
-		if handlers[name] == nil {
+		if handlers[name] == nil && !slices.Contains(live.Names(), name) {
 			remaining = append(remaining, name)
 		}
 	}
@@ -30,7 +35,7 @@ func TestJobRegistryCoverage(t *testing.T) {
 			t.Errorf("invalid job registration: %s", name)
 		}
 	}
-	t.Logf("%d of %d PHP jobs registered for synthetic execution, %d remaining: %s",
+	t.Logf("%d of %d PHP jobs have a synthetic or a live handler, %d remaining: %s",
 		len(names)-len(remaining), len(names), len(remaining), strings.Join(remaining, ", "))
 	if len(remaining) > 46 {
 		t.Error("unregistered PHP job count increased")
