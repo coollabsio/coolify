@@ -1,0 +1,110 @@
+[
+    {
+        "input": "",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\n"
+    },
+    {
+        "input": "--cap-add SYS_ADMIN --cap-add=NET_ADMIN --cap-add SYS_ADMIN --cap-drop ALL",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\ncap_add:\n    - SYS_ADMIN\n    - NET_ADMIN\ncap_drop:\n    - ALL\n"
+    },
+    {
+        "input": "--ulimit nofile=1024:2048 --ulimit nproc=65535 --ulimit bad --shm-size 1g --shm-size=2g",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: '1024'\n        hard: '2048'\n    nproc: '65535'\nrestart: unless-stopped\nvolumes: {}\nshm_size: 1g\n"
+    },
+    {
+        "input": "--gpus all --init --privileged=false --read-only true",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\ndeploy:\n    resources:\n        reservations:\n            devices:\n                -\n                    driver: nvidia\n                    capabilities:\n                        - gpu\ninit: true\nprivileged: false\nread_only: true\n"
+    },
+    {
+        "input": "--gpus 2",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\ndeploy:\n    resources:\n        reservations:\n            devices:\n                -\n                    driver: nvidia\n                    capabilities:\n                        - gpu\n                    count: 2\n"
+    },
+    {
+        "input": "--gpus '\"device=0,GPU-1\"' --init=FALSE",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\ndeploy:\n    resources:\n        reservations:\n            devices:\n                -\n                    driver: nvidia\n                    capabilities:\n                        - gpu\n                    device_ids:\n                        - '0'\n                        - GPU-1\ninit: false\n"
+    },
+    {
+        "input": "--gpus",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\ndeploy:\n    resources:\n        reservations:\n            devices:\n                -\n                    driver: nvidia\n                    capabilities:\n                        - gpu\n"
+    },
+    {
+        "input": "--ip 10.0.0.5 --ip6 fd00::5 --dns 1.1.1.1 --dns=8.8.8.8",
+        "service": "image: x\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\nnetworks:\n    net:\n        ipv4_address: 10.0.0.5\n        ipv6_address: 'fd00::5'\ndns:\n    - 1.1.1.1\n    - 8.8.8.8\n"
+    },
+    {
+        "input": "--ip 10.0.0.5",
+        "service": "image: x\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\nnetworks:\n    net:\n        ipv4_address: 10.0.0.5\n"
+    },
+    {
+        "input": "--ip 0",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\n"
+    },
+    {
+        "input": "--entrypoint \"sh -c \\\"echo \\$HOME\\\"\" -it",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\nentrypoint: 'sh -c \"echo $HOME\"'\nstdin_open: true\ntty: true\n"
+    },
+    {
+        "input": "--entrypoint 'sh -c x' --tty",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\nentrypoint: 'sh -c x'\ntty: true\n"
+    },
+    {
+        "input": "--entrypoint=/bin/sh --interactive -d",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\nentrypoint: /bin/sh\nstdin_open: true\n"
+    },
+    {
+        "input": "--entrypoint",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\n"
+    },
+    {
+        "input": "--entrypoint 0",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\n"
+    },
+    {
+        "input": "--entrypoint \"",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\n"
+    },
+    {
+        "input": "--pids-limit -1 --hostname my-host --runtime=nvidia",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\npids_limit: -1\nhostname: my-host\nruntime: nvidia\n"
+    },
+    {
+        "input": "--pids-limit abc --hostname \"\" --runtime 0",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\n"
+    },
+    {
+        "input": "--pids-limit 1e2",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\npids_limit: 100\n"
+    },
+    {
+        "input": "--sysctl net.core.somaxconn=1024 --sysctl \"a b=c d\" --tmpfs /run:rw,size=64m --device /dev/a:/dev/b:rwm",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\nsysctls:\n    - net.core.somaxconn=1024\n    - 'a b=c d'\ntmpfs:\n    - '/run:rw,size=64m'\ndevices:\n    - '/dev/a:/dev/b:rwm'\n"
+    },
+    {
+        "input": "--add-host=db:10.0.0.1 --add-host \"x y\" --security-opt seccomp=unconfined",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\nextra_hosts:\n    - 'db:10.0.0.1'\n    - 'x y'\nsecurity_opt:\n    - seccomp=unconfined\n"
+    },
+    {
+        "input": "--cap-add --cap-drop=-ALL --dns -x --add-host key=\"a b\"'c d'e",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\nextra_hosts:\n    - 'key=a bc de'\n"
+    },
+    {
+        "input": "foo--cap-add X --unknown y --label a=b",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\ncap_add:\n    - X\n"
+    },
+    {
+        "input": "--shm-size \"un closed --cap-add Y",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\nshm_size: '\"un'\ncap_add:\n    - 'Y'\n"
+    },
+    {
+        "input": "--cap-add\tA\n--cap-drop\u000bB",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\ncap_add:\n    - A\ncap_drop:\n    - B\n"
+    },
+    {
+        "input": "--entrypoint \"a -it b\" -ti",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile:\n        soft: 262144\n        hard: 262144\nrestart: unless-stopped\nvolumes: {}\nentrypoint: 'a -it b'\nstdin_open: true\ntty: true\n"
+    },
+    {
+        "input": "--ulimit nofile=1:2:3 --ulimit memlock=-1:-1",
+        "service": "image: x\nnetworks:\n    - net\nulimits:\n    nofile: '1:2:3'\n    memlock:\n        soft: '-1'\n        hard: '-1'\nrestart: unless-stopped\nvolumes: {}\n"
+    }
+]
