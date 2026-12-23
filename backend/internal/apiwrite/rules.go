@@ -188,9 +188,12 @@ func init() {
 		"confirmed": func(v *Validation, attribute string, value any, r rule) bool {
 			return identical(value, v.Value(append(r.params, attribute+"_confirmation")[0]))
 		},
-		"same":      func(v *Validation, _ string, value any, r rule) bool { return identical(value, v.Value(r.params[0])) },
-		"different": func(v *Validation, _ string, value any, r rule) bool { return !identical(value, v.Value(r.params[0])) },
-		"digits":    digits(func(n int, p []string) bool { return strconv.Itoa(n) == p[0] }),
+		"same": func(v *Validation, _ string, value any, r rule) bool { return identical(value, v.Value(r.params[0])) },
+		"different": func(v *Validation, _ string, value any, r rule) bool {
+			other, present := v.lookup(r.params[0])
+			return !present || !identical(value, other)
+		},
+		"digits": digits(func(n int, p []string) bool { return strconv.Itoa(n) == p[0] }),
 		"digits_between": digits(func(n int, p []string) bool {
 			low, _ := strconv.Atoi(p[0])
 			high, _ := strconv.Atoi(p[1])
@@ -199,8 +202,8 @@ func init() {
 		"max_digits": digits(func(n int, p []string) bool { limit, _ := strconv.Atoi(p[0]); return n <= limit }),
 		"min_digits": digits(func(n int, p []string) bool { limit, _ := strconv.Atoi(p[0]); return n >= limit }),
 		"distinct": func(v *Validation, attribute string, value any, r rule) bool {
-			for name := range v.rules {
-				if name != attribute && sameWildcard(name, attribute) && v.has(name, "distinct") {
+			for name, pattern := range v.wildcard {
+				if name != attribute && pattern == v.wildcard[attribute] && v.has(name, "distinct") {
 					other := v.Value(name)
 					switch {
 					case slices.Contains(r.params, "ignore_case"):
@@ -229,6 +232,11 @@ func init() {
 			return contained(v, attribute, value, r.params)
 		},
 		"not_in": func(v *Validation, attribute string, value any, r rule) bool {
+			for _, key := range keysOf(value) {
+				if slices.Contains(r.params, String(v.Value(attribute+"."+key))) {
+					return false
+				}
+			}
 			return !contained(v, attribute, value, r.params)
 		},
 		"integer": func(_ *Validation, _ string, value any, r rule) bool {
@@ -254,10 +262,12 @@ func init() {
 		},
 		"list": func(_ *Validation, _ string, value any, _ rule) bool { return isPHPList(value) },
 		"lowercase": func(_ *Validation, _ string, value any, _ rule) bool {
-			return strings.ToLower(String(value)) == String(value)
+			s, ok := value.(string)
+			return ok && strings.ToLower(s) == s
 		},
 		"uppercase": func(_ *Validation, _ string, value any, _ rule) bool {
-			return strings.ToUpper(String(value)) == String(value)
+			s, ok := value.(string)
+			return ok && strings.ToUpper(s) == s
 		},
 		"present": func(v *Validation, attribute string, _ any, _ rule) bool {
 			_, present := v.lookup(attribute)
@@ -347,18 +357,6 @@ func contained(v *Validation, attribute string, value any, params []string) bool
 		})
 	}
 	return slices.Contains(params, String(value))
-}
-
-// sameWildcard reports whether two names differ only in their list indexes.
-func sameWildcard(a, b string) bool {
-	return slices.EqualFunc(strings.Split(a, "."), strings.Split(b, "."), func(x, y string) bool {
-		if x == y {
-			return true
-		}
-		_, errX := strconv.Atoi(x)
-		_, errY := strconv.Atoi(y)
-		return errX == nil && errY == nil
-	})
 }
 
 var (

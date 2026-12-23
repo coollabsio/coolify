@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Application;
 use App\Models\Tag;
 use Tests\Support\LaravelGoWrites\Support\Calls;
 use Tests\Support\LaravelGoWrites\Support\Fixtures;
@@ -9,6 +10,9 @@ return [
         foreach (array_diff(Fixtures::databaseKinds(), ['postgresql']) as $kind) {
             Fixtures::database($f, $kind);
         }
+        // Another application keeps the tag when the first one loses it.
+        $twin = Application::factory()->create($f->location + ['uuid' => 'store-twin', 'name' => 'twin']);
+        $twin->tags()->attach($f->tag);
         $f->application->tags()->attach($f->tag);
     },
     'run' => function (object $f, Calls $call): void {
@@ -65,6 +69,7 @@ return [
 
             $new = Tag::query()->where(['team_id' => $f->team->id, 'name' => "$type a"])->sole()->uuid;
             $call('DELETE', "$tags/{$f->other->tag->uuid}", null, 404);
+            $call('DELETE', "$tags/{$f->tag->uuid}", null, 200, 'scoped');
             $call('DELETE', "$tags/$new", null, 200, 'granted');
             $call('DELETE', "$tags/$new", null, 404);
         }

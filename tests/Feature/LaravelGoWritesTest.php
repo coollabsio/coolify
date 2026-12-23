@@ -8,6 +8,7 @@ use Tests\Support\LaravelGoWorker;
 use Tests\Support\LaravelGoWrites\Support\Calls;
 use Tests\Support\LaravelGoWrites\Support\Fixtures;
 use Tests\Support\LaravelGoWrites\Support\ModelMetadata;
+use Tests\Support\LaravelGoWrites\Support\PhpBehavior;
 use Tests\Support\LaravelGoWrites\Support\StopCase;
 
 /*
@@ -106,4 +107,8 @@ it('has the Eloquent rules of the current models in Go', function () {
         file_put_contents($file, ModelMetadata::json());
     }
     expect(ModelMetadata::json() === file_get_contents($file))->toBeTrue('Run scripts/test-laravel-go-writes --update-models.');
+});
+
+it('records what the PHP validator does for the Go test', function () {
+    expect(file_put_contents(getenv('LARAVEL_GO_BEHAVIOR'), json_encode(PhpBehavior::record(), JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION)))->toBeGreaterThan(0);
 });

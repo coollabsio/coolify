@@ -83,13 +83,13 @@ type Validation struct {
 	errors   *Errors
 	order    []string
 	rules    map[string][]rule
-	wildcard map[string]bool
+	wildcard map[string]string // The pattern that gave an attribute.
 	excluded []string
 }
 
 // Validate runs every rule like Validator::make($request->all(), ...)->errors().
 func (in Input) Validate(messages Messages, fields ...FieldRules) *Errors {
-	v := &Validation{data: in.Map, messages: messages, errors: NewErrors(), rules: map[string][]rule{}, wildcard: map[string]bool{}}
+	v := &Validation{data: in.Map, messages: messages, errors: NewErrors(), rules: map[string][]rule{}, wildcard: map[string]string{}}
 	expanded := map[string][]rule{}
 	var later []string
 	for _, field := range fields {
@@ -100,7 +100,7 @@ func (in Input) Validate(messages Messages, fields ...FieldRules) *Errors {
 		}
 		// The parser appends the attributes of a wildcard after all others.
 		for _, name := range v.expand(field.Name) {
-			v.wildcard[name] = true
+			v.wildcard[name] = field.Name
 			if expanded[name] == nil {
 				later = append(later, name)
 			}
@@ -180,6 +180,12 @@ func (v *Validation) expand(pattern string) []string {
 			}
 		}
 		names = next
+	}
+	if strings.HasSuffix(pattern, "*") {
+		// Laravel finds the elements that are not filled arrays first.
+		slices.SortStableFunc(names, func(a, b string) int {
+			return min(len(keysOf(v.Value(a))), 1) - min(len(keysOf(v.Value(b))), 1)
+		})
 	}
 	return names
 }
@@ -278,7 +284,7 @@ func (v *Validation) run(attribute string) {
 
 // display is the attribute name in a message. Names from a wildcard stay raw.
 func (v *Validation) display(attribute string) string {
-	if v.wildcard[attribute] {
+	if v.wildcard[attribute] != "" {
 		return attribute
 	}
 	return strings.ReplaceAll(snake(attribute), "_", " ")

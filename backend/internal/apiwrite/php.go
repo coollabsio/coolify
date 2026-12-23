@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/url"
 	"regexp"
@@ -33,7 +34,7 @@ func Decode(raw []byte) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := d.ReadToken(); err == nil {
+	if _, err := d.ReadToken(); err != io.EOF {
 		return nil, errors.New("trailing JSON data")
 	}
 	return value, nil
@@ -487,13 +488,14 @@ func StripTags(s string) string {
 func snake(s string) string {
 	var out []rune
 	word := true
+	plain := strings.Trim(s, "abcdefghijklmnopqrstuvwxyz") == ""
 	for _, r := range s {
 		if unicode.IsSpace(r) {
 			word = true
 			continue
 		}
-		if word && s != strings.ToLower(s) {
-			r = unicode.ToUpper(r)
+		if word && !plain && r >= 'a' && r <= 'z' {
+			r -= 'a' - 'A'
 		}
 		word = false
 		if r >= 'A' && r <= 'Z' && len(out) > 0 {
