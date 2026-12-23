@@ -2,33 +2,46 @@
 
 namespace App\Queue;
 
+use App\Actions\Application\LoadComposeFile;
 use App\Actions\Application\StopApplication;
 use App\Actions\Database\RestartDatabase;
 use App\Actions\Database\StartDatabase;
 use App\Actions\Database\StartDatabaseProxy;
 use App\Actions\Database\StopDatabase;
 use App\Actions\Database\StopDatabaseProxy;
+use App\Actions\Proxy\StartProxy;
 use App\Actions\Server\CleanupDocker;
 use App\Actions\Server\DeleteServer;
+use App\Actions\Server\StartLogDrain;
+use App\Actions\Server\StartSentinel;
+use App\Actions\Server\StopLogDrain;
 use App\Actions\Server\StopSentinel;
+use App\Actions\Server\ValidateServer;
+use App\Actions\Service\DeployServiceApplication;
+use App\Actions\Service\RestartService;
 use App\Actions\Service\RestartServiceApplication;
+use App\Actions\Service\StartService;
 use App\Actions\Service\StopService;
 use App\Actions\Service\StopServiceApplication;
 use App\Events\ApplicationStopFailed;
 use App\Events\BackupCreated;
 use App\Events\CloudflareTunnelChanged;
 use App\Events\DatabaseImportFinished;
+use App\Events\DatabaseProxyStopped;
 use App\Events\DatabaseStatusChanged;
 use App\Events\DeploymentLogUpdated;
 use App\Events\DeploymentQueueChanged;
 use App\Events\DnsRecordConfigurationFinished;
+use App\Events\FileStorageChanged;
 use App\Events\ProxyStatusChanged;
 use App\Events\ScheduledTaskDone;
+use App\Events\SentinelSynchronized;
 use App\Events\ServerPackagesUpdateFinished;
 use App\Events\ServiceStartFinished;
 use App\Events\ServiceStatusChanged;
 use App\Jobs\ApplicationDeploymentJob;
 use App\Jobs\CancelSupersededDeploymentJob;
+use App\Jobs\CheckAndStartSentinelJob;
 use App\Jobs\CheckDomainDnsJob;
 use App\Jobs\CheckMissingDatabaseBackupsJob;
 use App\Jobs\CheckMissingVolumeBackupsJob;
@@ -38,18 +51,25 @@ use App\Jobs\CloseServerDataDirectoryJob;
 use App\Jobs\CommentConfigPlanJob;
 use App\Jobs\ConfigureDnsRecordJob;
 use App\Jobs\CoolifyTask;
+use App\Jobs\DatabaseStartJob;
 use App\Jobs\DeleteResourceJob;
 use App\Jobs\DeregisterGithubRunnerJob;
 use App\Jobs\DockerCleanupJob;
 use App\Jobs\GithubAppPermissionJob;
 use App\Jobs\HostPathCloneJob;
 use App\Jobs\PlanEnvironmentConfigJob;
+use App\Jobs\PrepareImageScannerJob;
 use App\Jobs\ProcessGithubPullRequestWebhook;
 use App\Jobs\ProvisionGithubRunnerJob;
+use App\Jobs\PullSentinelReportJob;
+use App\Jobs\PushServerUpdateJob;
+use App\Jobs\RefreshImageScanSummariesJob;
+use App\Jobs\RegenerateSslCertJob;
 use App\Jobs\ReleaseManagedDnsRecordsJob;
 use App\Jobs\ReleaseRemovedDnsHostnamesJob;
 use App\Jobs\RemoveContainerJob;
 use App\Jobs\RestartProxyJob;
+use App\Jobs\ScanResourceImagesJob;
 use App\Jobs\ScheduledTaskJob;
 use App\Jobs\SendMessageToDiscordJob;
 use App\Jobs\SendMessageToGotifyJob;
@@ -59,12 +79,16 @@ use App\Jobs\SendMessageToSlackJob;
 use App\Jobs\SendMessageToTelegramJob;
 use App\Jobs\SendWebhookJob;
 use App\Jobs\ServerConnectionCheckJob;
+use App\Jobs\ServerFilesFromServerJob;
 use App\Jobs\ServerStorageCheckJob;
+use App\Jobs\ServerStorageSaveJob;
 use App\Jobs\StripeProcessJob;
 use App\Jobs\SyncGithubDeploymentJob;
+use App\Jobs\ValidateAndInstallServerJob;
 use App\Jobs\VolumeCloneJob;
 use App\Models\ApplicationDeploymentQueue;
 use App\Notifications\Application\DeploymentFailed;
+use App\Notifications\Container\ContainerRestarted;
 use App\Notifications\Database\BackupMissing;
 use App\Notifications\Internal\GeneralNotification;
 use App\Notifications\ScheduledJobRecovered;
@@ -113,13 +137,17 @@ final class GoHandoff
      * @var list<class-string>
      */
     public const ALLOWED = [
+        LoadComposeFile::class,
         StopApplication::class,
         RestartDatabase::class,
         StartDatabase::class,
         StartDatabaseProxy::class,
         StopDatabase::class,
         StopDatabaseProxy::class,
+        DeployServiceApplication::class,
+        RestartService::class,
         RestartServiceApplication::class,
+        StartService::class,
         StopService::class,
         StopServiceApplication::class,
         CleanupDocker::class,
@@ -127,6 +155,7 @@ final class GoHandoff
         ApplicationStopFailed::class,
         CloudflareTunnelChanged::class,
         DatabaseImportFinished::class,
+        DatabaseProxyStopped::class,
         DatabaseStatusChanged::class,
         DeploymentLogUpdated::class,
         DeploymentQueueChanged::class,
@@ -141,21 +170,27 @@ final class GoHandoff
         CloseServerDataDirectoryJob::class,
         CommentConfigPlanJob::class,
         CoolifyTask::class,
+        DatabaseStartJob::class,
         DeleteResourceJob::class,
         CheckDomainDnsJob::class,
         ConfigureDnsRecordJob::class,
+        GoVolumeTransfer::class,
         HostPathCloneJob::class,
         PlanEnvironmentConfigJob::class,
+        PrepareImageScannerJob::class,
         ProcessGithubPullRequestWebhook::class,
         ProvisionGithubRunnerJob::class,
+        RegenerateSslCertJob::class,
         ReleaseManagedDnsRecordsJob::class,
         ReleaseRemovedDnsHostnamesJob::class,
         DnsRecordConfigurationFinished::class,
+        FileStorageChanged::class,
         DeregisterGithubRunnerJob::class,
         DockerCleanupJob::class,
         GithubAppPermissionJob::class,
         RemoveContainerJob::class,
         RestartProxyJob::class,
+        ScanResourceImagesJob::class,
         SendMessageToDiscordJob::class,
         SendMessageToGotifyJob::class,
         SendMessageToNtfyJob::class,
@@ -166,16 +201,20 @@ final class GoHandoff
         ServerConnectionCheckJob::class,
         SyncGithubDeploymentJob::class,
         VolumeCloneJob::class,
+        ContainerRestarted::class,
         DeploymentFailed::class,
         GeneralNotification::class,
         ForceDisabled::class,
+        ServerFilesFromServerJob::class,
         ServerStorageCheckJob::class,
+        ServerStorageSaveJob::class,
         StripeProcessJob::class,
         HetznerDeletionFailed::class,
         HighDiskUsage::class,
         HostKeyChanged::class,
         Reachable::class,
         Unreachable::class,
+        StopLogDrain::class,
         StopSentinel::class,
         ScheduledTaskJob::class,
         CheckMissingDatabaseBackupsJob::class,
@@ -187,6 +226,16 @@ final class GoHandoff
         TaskSuccess::class,
         BackupMissing::class,
         VolumeBackupMissing::class,
+        StartLogDrain::class,
+        StartProxy::class,
+        StartSentinel::class,
+        ValidateServer::class,
+        RefreshImageScanSummariesJob::class,
+        ValidateAndInstallServerJob::class,
+        SentinelSynchronized::class,
+        CheckAndStartSentinelJob::class,
+        PullSentinelReportJob::class,
+        PushServerUpdateJob::class,
     ];
 
     /**

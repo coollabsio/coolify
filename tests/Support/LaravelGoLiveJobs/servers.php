@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\PullSentinelReportJob;
 use App\Jobs\ServerConnectionCheckJob;
 use App\Jobs\ServerStorageCheckJob;
 use App\Models\InstanceSettings;
@@ -42,6 +43,19 @@ $docker = [
 $changedKey = fn (string $host): string => "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost key verification failed.";
 $claim = fn (string $id, string $at): array => ['claim_id' => $id, 'claimed_at' => $at, 'instance_url' => 'https://a.example.com'];
 $marker = fn (string $id, string $at, mixed $url = 'https://b.example.com'): array => ['match' => 'owner.json', 'stdout' => json_encode(['claim_id' => $id, 'claimed_at' => $at, 'instance_url' => $url])];
+
+$report = [
+    'containers' => [['name' => 'app-1', 'state' => 'running', 'health_status' => 'healthy', 'restart_count' => 0, 'labels' => (object) []]],
+    'filesystem_usage_root' => ['used_percentage' => '41.5'],
+    'summary' => [
+        'cpu' => ['percent' => 12.25], 'memory' => ['used' => 1024, 'total' => 4096], 'load' => ['load1' => 0.5, 'load15' => 2],
+        'disk' => [['mount' => '/data', 'used' => 1, 'total' => 2, 'usedPercent' => 50], ['mount' => '/app/db', 'used' => 3, 'total' => 9, 'usedPercent' => 33.3]],
+    ],
+    'host_usage' => ['window_seconds' => 3600, 'cpu_count' => 4, 'cpu' => ['samples' => 60, 'avg_percent' => 11.5, 'max_percent' => 80], 'memory' => ['samples' => 0, 'avg_used_percent' => 9]],
+];
+$usage = fn (int $server): array => ["server-usage-disk:$server", "server-usage-summary:$server", "server-usage-host:$server", "sentinel:push-problem:$server", "sentinel:reported-version:$server", "sentinel:push-force:$server"];
+$pull = fn (string $body, int $status = 200): array => [['match' => 'api/push-payload', 'stdout' => "$body\n$status"]];
+$reply = fn (array $payload, ?string $version = '1.1.5'): array => $pull(json_encode(['payload' => $payload, 'version' => $version]));
 
 return [
     'seed' => function () use ($hostKey) {
@@ -138,6 +152,35 @@ return [
             'before' => fn () => $metadata(1, ['transfer' => ['status' => 'claimed', 'claim' => $claim('own', '2026-01-02T00:00:00+00:00')]]),
             'ssh' => [$marker('other', '2026-02-01T00:00:00+00:00', 'ftp://b.example.com'), ...$docker],
         ]),
+
+        'pull: starts an update for a changed report' => $on(PullSentinelReportJob::class, 1, [
+            'before' => function () {
+                DB::table('servers')->where('id', 1)->update(['sentinel_updated_at' => now()->subHour(), 'sentinel_waiting_since' => now()->subHour()]);
+                Server::find(1)->rememberSentinelPushProblem('old');
+            },
+            'ssh' => $reply($report), 'cache' => $usage(1),
+            'check' => fn (array $result) => expect(json_encode($result['queued']))->toContain('PushServerUpdateJob', 'SentinelSynchronized')
+                ->not->toContain('CheckAndStartSentinelJob')
+                ->and($result['cache']['server-usage-summary:1'][0])->toContain('"diskUsed":3'),
+        ]),
+        'pull: updates an old Sentinel' => $on(PullSentinelReportJob::class, 0, [
+            'before' => fn () => DB::table('servers')->where('id', 0)->update(['sentinel_updated_at' => now()->subSeconds(60)]),
+            'ssh' => $reply(['snapshot' => ['complete' => false]] + $report, '1.1.4'), 'cache' => [...$usage(0), 'sentinel:update-dispatched:0'],
+            'check' => fn (array $result) => expect(json_encode($result['queued']))->toContain('CheckAndStartSentinelJob')->not->toContain('SentinelSynchronized'),
+        ]),
+        'pull: a malformed usage does not fail the report' => $on(PullSentinelReportJob::class, 1, [
+            'ssh' => $reply(['containers' => [], 'filesystem_usage_root' => ['used_percentage' => 'x'], 'summary' => ['disk' => 'x'], 'host_usage' => []], 'latest'), 'cache' => $usage(1),
+        ]),
+        'pull: a list as the report' => $on(PullSentinelReportJob::class, 1, ['ssh' => $reply([]), 'cache' => $usage(1)]),
+        'pull: a report without containers' => $on(PullSentinelReportJob::class, 1, ['ssh' => $reply(['containers' => null]), 'cache' => $usage(1)]),
+        'pull: a reply without a report' => $on(PullSentinelReportJob::class, 1, ['ssh' => $pull('{"payload":"x"}'), 'cache' => $usage(1)]),
+        'pull: a Sentinel without pull mode' => $on(PullSentinelReportJob::class, 1, ['ssh' => $pull('404 page not found', 404), 'cache' => $usage(1)]),
+        'pull: a refused request' => $on(PullSentinelReportJob::class, 1, ['ssh' => $pull('{"error":"'.str_repeat('no ', 90).'"}', 401), 'cache' => $usage(1)]),
+        'pull: a refused request without a reason' => $on(PullSentinelReportJob::class, 1, ['ssh' => $pull('', 503), 'cache' => $usage(1)]),
+        'pull: a failed command' => $on(PullSentinelReportJob::class, 1, [
+            'ssh' => [['match' => 'api/push-payload', 'exit_code' => 1, 'stderr' => 'Error response from daemon: No such container: coolify-sentinel']], 'cache' => $usage(1),
+        ]),
+        'pull: skips a server that is not usable' => $on(PullSentinelReportJob::class, 1, ['before' => fn () => $settings(1, ['is_usable' => false]), 'cache' => $usage(1)]),
 
         'storage: reports high usage' => $on(ServerStorageCheckJob::class, 0, [
             'ssh' => [['match' => 'df /', 'stdout' => "91\n"]],

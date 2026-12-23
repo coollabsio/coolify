@@ -21,7 +21,7 @@ final class ServerUsage
             return;
         }
 
-        Cache::put(self::diskKey($server), ['percent' => (float) $percent, 'at' => now()->getTimestamp()], self::DISK_TTL_SECONDS);
+        self::store(self::diskKey($server), ['percent' => (float) $percent], self::DISK_TTL_SECONDS);
     }
 
     /**
@@ -29,7 +29,7 @@ final class ServerUsage
      */
     public static function disk(Server $server): ?array
     {
-        $stored = Cache::get(self::diskKey($server));
+        $stored = self::read(self::diskKey($server));
         if (! is_array($stored) || ! isset($stored['percent'], $stored['at'])) {
             return null;
         }
@@ -44,7 +44,7 @@ final class ServerUsage
      */
     public static function rememberSummary(Server $server, array $parsed): void
     {
-        Cache::put(self::summaryKey($server), ['summary' => $parsed, 'at' => now()->getTimestamp()], $server->waitBeforeDoingSshCheck());
+        self::store(self::summaryKey($server), ['summary' => $parsed], $server->waitBeforeDoingSshCheck());
     }
 
     /**
@@ -68,7 +68,7 @@ final class ServerUsage
      */
     public static function rememberHostUsage(Server $server, array $parsed): void
     {
-        Cache::put(self::hostUsageKey($server), ['summary' => $parsed, 'at' => now()->getTimestamp()], $server->waitBeforeDoingSshCheck());
+        self::store(self::hostUsageKey($server), ['summary' => $parsed], $server->waitBeforeDoingSshCheck());
     }
 
     /**
@@ -89,7 +89,7 @@ final class ServerUsage
      */
     private static function fresh(Server $server, string $key): ?array
     {
-        $stored = Cache::get($key);
+        $stored = self::read($key);
         if (! is_array($stored) || ! is_array($stored['summary'] ?? null) || ! isset($stored['at'])) {
             return null;
         }
@@ -100,6 +100,24 @@ final class ServerUsage
         }
 
         return [...$stored['summary'], 'at' => $at];
+    }
+
+    /**
+     * JSON text, because the Go backend also writes these entries and never writes serialized PHP values.
+     *
+     * @param  array<string, mixed>  $values
+     */
+    private static function store(string $key, array $values, int $seconds): void
+    {
+        Cache::put($key, json_encode([...$values, 'at' => now()->getTimestamp()], JSON_THROW_ON_ERROR), $seconds);
+    }
+
+    /** An older Coolify version stored the array itself. */
+    private static function read(string $key): mixed
+    {
+        $stored = Cache::get($key);
+
+        return is_string($stored) ? json_decode($stored, true) : $stored;
     }
 
     /**

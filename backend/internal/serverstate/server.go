@@ -28,6 +28,10 @@ type Env struct {
 	Write  *apiwrite.Service
 	Now    func() time.Time
 	Cloud  bool
+
+	Version string // The version of this Coolify instance.
+	Root    string // base_path()
+	Storage string // storage_path()
 }
 
 // Push starts a PHP job, action, broadcast event or notification.
