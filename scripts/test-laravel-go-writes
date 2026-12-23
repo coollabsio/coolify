@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Compare the write routes of PHP and Go on disposable databases. Pass case file
 # stems from tests/Support/LaravelGoWrites, for example "tags", to run only these.
-# --show          show the values that differ (the fixtures have no real secrets)
-# --validator     check only the validator and the string functions of apiwrite
-# --update-models write backend/internal/apiwrite/models.json from the PHP models
+# --show             show the values that differ (the fixtures have no real secrets)
+# --validator        check only the validator and the string functions of apiwrite
+# --update-metadata  write models.json and patterns.json of apiwrite from PHP
 set -euo pipefail
 cd "$(dirname "$0")/.."
 areas=()
@@ -12,7 +12,7 @@ for argument in "$@"; do
     case "$argument" in
         --show) export LARAVEL_GO_SHOW=1 ;;
         --validator) filter=(--filter='PHP validator') ;;
-        --update-models) export LARAVEL_GO_UPDATE_MODELS=1; filter=(--filter='Eloquent rules') ;;
+        --update-metadata) export LARAVEL_GO_UPDATE_METADATA=1; filter=(--filter='current model and validation') ;;
         -*) echo "Unknown option: $argument" >&2; exit 2 ;;
         *) areas+=("$argument") ;;
     esac

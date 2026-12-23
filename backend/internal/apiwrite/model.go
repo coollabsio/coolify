@@ -15,7 +15,7 @@ import (
 )
 
 // Model is the Eloquent metadata of one class in app/Models. models.json is
-// generated from PHP (scripts/test-laravel-go-writes --update-models), and the
+// generated from PHP (scripts/test-laravel-go-writes --update-metadata), and the
 // harness fails when it is out of date.
 type Model struct {
 	Type               string // Snake case class name, the resource type in audit events.

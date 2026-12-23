@@ -8,8 +8,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
+
+	"app/internal/apiwrite"
 )
 
 // Match ValidationPatterns::nameRules(false) and descriptionRules(). Go's
@@ -18,14 +19,6 @@ var (
 	projectName        = regexp.MustCompile(`^[\pL\pM\pN\pZ\s\v\x{85}_.@/&()#,:+-]+$`)
 	projectDescription = regexp.MustCompile(`^[\pL\pM\pN\pZ\s\v\x{85}_.,!?()'"+=*/@&-]+$`)
 )
-
-// TrimStrings uses Str::trim, which also removes invisible characters.
-func trimProjectValue(value string) string {
-	const invisible = "\x00\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b\u200c\u200d\u200e\u200f" +
-		"\u2060\u2061\u2062\u2063\u2064\u2065\u206a\u206b\u206c\u206d\u206e\u206f\u2800\u3164\ufeff\uffa0" +
-		"\U0001d159\U0001d173\U0001d174\U0001d175\U0001d176\U0001d177\U0001d178\U0001d179\U0001d17a\U000e0020"
-	return strings.TrimFunc(value, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(invisible, r) })
-}
 
 // Omitted fields must stay absent. HasSafeStringAttribute converts a null
 // name to an empty string and preserves a null description.
@@ -103,7 +96,7 @@ func validateFields(w http.ResponseWriter, r *http.Request, requireName, allowDe
 			continue
 		}
 		text, isString := value.(string)
-		text = trimProjectValue(text)
+		text = apiwrite.Trim(text)
 		if value == nil || (isString && text == "") {
 			if key == "name" {
 				fields[key] = &text

@@ -37,6 +37,12 @@ final class PhpBehavior
         [], [1], [1, 'abc'], ['k' => 1], ['k' => 1, 'x' => 2], [[1]], [null], '9223372036854775808', '1,2', "a\0", "\u{A0}",
     ];
 
+    private const PATTERN_VALUES = [
+        "abc\n", 'my-app_1.2', '-rf', 'a b & c (d) #1, 2: +x@y', "it's", '"q"', '/a/b-c.yml', '/', '/a b', '../x', '/~x/@y+z', 'npm run build && echo "a b" || true', 'echo $HOME', 'a; b', 'a | b', 'echo `x`',
+        "echo 'a;b'", '80', '80,443', '80,', '0', '99999', '8080:80', '127.0.0.1:8080:80/tcp', '[::1]::80/udp', '8000-8010:80-90,53:53/udp', '80:80, 81:81', 'ghcr.io/org/app', 'localhost:5000/a/b', 'App/Image',
+        'nginx@sha256', 'v1.2.3', '$TAG', '${TAG:-latest}', '${TAG', '.hidden', 'DB_NAME', '1DB', 'a.b.c', 'p@ss,w0rd!', 'p$ss', '0-3', '0,2', '1.5', '.5', 'my.bucket', 'my-bucket-', '/data:/x', 'größe', "x\u{2028}y", 'a--b', 'a__b', 'a___b',
+    ];
+
     private const TEXTS = [
         '', ' a ', "\u{A0}a\u{200B} ", '<b>x</b>', 'a < b', 'a <b', '<!-- c -->d', '<a href="x>y">z</a>', '<?php echo 1 ?>q', 'x<y>z<', '1 <2 3> 4', "a\r\n\tb", 'ÄÖ ß', '</script>/"\'&', "\u{2028}\u{1F600}\u{7F}\u{1}",
         'fooBar baz_qux', 'HTTPServer', 'myURLName', 'a-b c', 'Über Größe', '0', "tab\there",
@@ -77,6 +83,17 @@ final class PhpBehavior
             $try(['items' => 'array', 'items.*' => 'array:name,port', 'items.*.name' => 'distinct:ignore_case|nullable|string'], ['items' => $list]);
             $try(['items' => 'array', 'items.*' => 'string|distinct:strict'], ['items' => $list]);
             $try(['o' => 'array', 'o.items' => 'required_with:o|array', 'o.items.0.name' => 'required'], ['o' => ['items' => $list]]);
+        }
+        // Every pattern that Go compiles.
+        foreach (Patterns::all() as $call => $rules) {
+            if (is_string($rules)) {
+                $rules = ["regex:$rules"];
+            } elseif (! str_contains($call, 'Rules(')) {
+                continue;
+            }
+            foreach ([...self::VALUES, ...self::PATTERN_VALUES] as $value) {
+                $try(['v' => array_values(array_filter($rules, fn (string $rule): bool => ! str_starts_with($rule, 'closure:')))], ['v' => $value]);
+            }
         }
         $text = [];
         foreach (self::TEXTS as $value) {

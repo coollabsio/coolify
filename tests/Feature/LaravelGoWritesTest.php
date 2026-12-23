@@ -8,6 +8,7 @@ use Tests\Support\LaravelGoWorker;
 use Tests\Support\LaravelGoWrites\Support\Calls;
 use Tests\Support\LaravelGoWrites\Support\Fixtures;
 use Tests\Support\LaravelGoWrites\Support\ModelMetadata;
+use Tests\Support\LaravelGoWrites\Support\Patterns;
 use Tests\Support\LaravelGoWrites\Support\PhpBehavior;
 use Tests\Support\LaravelGoWrites\Support\StopCase;
 
@@ -100,13 +101,15 @@ it('changes the same state through the Go API as through the PHP API', function 
     expect($call->failures)->toBe([]);
 })->with('write areas');
 
-it('has the Eloquent rules of the current models in Go', function () {
+it('has the current model and validation metadata of PHP in Go', function () {
     LaravelGoDatabases::use(LaravelGoDatabases::template());
-    $file = base_path('backend/internal/apiwrite/models.json');
-    if (getenv('LARAVEL_GO_UPDATE_MODELS')) {
-        file_put_contents($file, ModelMetadata::json());
+    foreach (['models.json' => ModelMetadata::json(), 'patterns.json' => Patterns::json()] as $name => $content) {
+        $file = base_path("backend/internal/apiwrite/$name");
+        if (getenv('LARAVEL_GO_UPDATE_METADATA')) {
+            file_put_contents($file, $content);
+        }
+        expect($content === file_get_contents($file))->toBeTrue("$name is old. Run scripts/test-laravel-go-writes --update-metadata.");
     }
-    expect(ModelMetadata::json() === file_get_contents($file))->toBeTrue('Run scripts/test-laravel-go-writes --update-models.');
 });
 
 it('records what the PHP validator does for the Go test', function () {

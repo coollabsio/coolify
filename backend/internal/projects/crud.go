@@ -2,17 +2,16 @@ package projects
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"log"
-	"math/big"
 	"net/http"
 	"strings"
 	"time"
 
 	"app/internal/access"
+	"app/internal/apiwrite"
 	"github.com/jackc/pgx/v5/pgconn"
 	"go.laravel.com/crypt"
 )
@@ -178,23 +177,8 @@ func (m *mutation) run(ctx context.Context, environment bool) (outcome, error) {
 	return m.updateEnvironment(ctx, env)
 }
 
-// Match new_public_id, which lowercases 24 random base62 characters.
-func publicID() (string, error) {
-	const letters = "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz0123456789"
-	limit := big.NewInt(int64(len(letters)))
-	var id [24]byte
-	for i := range id {
-		n, err := rand.Int(rand.Reader, limit)
-		if err != nil {
-			return "", err
-		}
-		id[i] = letters[n.Int64()]
-	}
-	return string(id[:]), nil
-}
-
 func (m *mutation) createProject(ctx context.Context) (outcome, error) {
-	id, err := publicID()
+	id, err := apiwrite.NewPublicID()
 	if err != nil {
 		return outcome{}, err
 	}
@@ -219,7 +203,7 @@ func (m *mutation) createProject(ctx context.Context) (outcome, error) {
 }
 
 func (m *mutation) insertEnvironment(ctx context.Context, name string) (summary, error) {
-	uuid, err := publicID()
+	uuid, err := apiwrite.NewPublicID()
 	if err != nil {
 		return summary{}, err
 	}
@@ -371,7 +355,7 @@ func (m *mutation) modelAudit(ctx context.Context, resource, action string, item
 // The API records a second event for explicit environment requests. Its
 // resource UUID is the project's, but the display name is the environment's.
 func (m *mutation) environmentAudit(ctx context.Context, action string, env summary, fields []string) error {
-	meta := map[string]any{"environment_name": auditText(env.Name), "environment_uuid": env.UUID}
+	meta := map[string]any{"environment_name": apiwrite.StripURLCredentials(env.Name), "environment_uuid": env.UUID}
 	if fields != nil {
 		meta["changed_fields"] = fields
 	}

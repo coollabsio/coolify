@@ -6,27 +6,19 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 
 	"app/internal/access"
+	"app/internal/apiwrite"
 	"go.laravel.com/crypt"
 )
-
-// Match AuditEvent::stripUrlCredentials for the two permitted text fields.
-// The project itself keeps its original values.
-var urlCredentials = regexp.MustCompile(`\b([a-zA-Z][a-zA-Z0-9+.-]*://)[^/?#\s\v]+@`)
-
-func auditText(text string) string {
-	return urlCredentials.ReplaceAllString(text, "$1")
-}
 
 func auditValue(text *string) *string {
 	if text == nil {
 		return nil
 	}
-	value := auditText(*text)
+	value := apiwrite.StripURLCredentials(*text)
 	return &value
 }
 
@@ -35,7 +27,7 @@ func projectEffects(ctx context.Context, tx *sql.Tx, p access.Principal, before,
 	changes := make(map[string]any)
 	if before.Name != after.Name {
 		fields = append(fields, "name")
-		changes["name"] = map[string]string{"old": auditText(before.Name), "new": auditText(after.Name)}
+		changes["name"] = map[string]string{"old": apiwrite.StripURLCredentials(before.Name), "new": apiwrite.StripURLCredentials(after.Name)}
 	}
 	old, next := before.Description, after.Description
 	if !sameDescription(old, next) {
@@ -58,7 +50,7 @@ func writeAudit(ctx context.Context, tx *sql.Tx, p access.Principal, r *http.Req
 		}
 		encrypted = &payload
 	}
-	name := auditText(item.Name)
+	name := apiwrite.StripURLCredentials(item.Name)
 	meta["team_id"] = p.TeamID
 	meta[resource+"_uuid"] = item.UUID
 	if _, ok := meta["environment_name"]; !ok {
