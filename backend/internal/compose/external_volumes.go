@@ -89,7 +89,7 @@ func (p *parser) saveExternalVolume(owner *Storages, key string, declaration *ph
 		}
 		name = resolved
 	}
-	owner.saveVolume(name, mountPath).IsExternal = true
+	p.saveVolume(owner, name, mountPath).IsExternal = true
 }
 
 // renamedVolume is composeRenamedVolumeDeclarationFor(): the declaration of
@@ -123,11 +123,12 @@ func (s *Storages) volume(name string) *Volume {
 }
 
 // saveVolume adds the row of a volume, or changes its mount path.
-func (s *Storages) saveVolume(name, mountPath string) *Volume {
-	volume := s.volume(name)
+func (p *parser) saveVolume(owner *Storages, name, mountPath string) *Volume {
+	volume := owner.volume(name)
 	if volume == nil {
 		volume = &Volume{Name: name, PreviewSuffix: true}
-		s.Volumes = append(s.Volumes, volume)
+		owner.Volumes = append(owner.Volumes, volume)
+		p.record(Created, volume)
 	}
 	volume.MountPath = "/" + strings.TrimLeft(php.StrTrim(mountPath), "/")
 	return volume

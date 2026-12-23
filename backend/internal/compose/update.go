@@ -12,6 +12,7 @@ import (
 // of PHP. Call UpdateCompose after it.
 func SetDomain(s *Service, part *Part, domains *string) (err error) {
 	defer recoverError(&err)
+	s.Changes = nil
 	newServiceParser(s).saveDomain(part, domains)
 	return nil
 }
@@ -23,6 +24,7 @@ func RequiredPort(s *Service, part *Part) *int { return newServiceParser(s).part
 // Compose file, and its domains into the SERVICE_URL_ and SERVICE_FQDN_ variables.
 func UpdateCompose(s *Service, part *Part) error {
 	var err error
+	s.Changes = nil
 	func() {
 		defer recoverError(&err)
 		newServiceParser(s).updateCompose(part)
@@ -52,6 +54,7 @@ func (p *parser) updateCompose(part *Part) {
 	if image != "" && getText(document, "services", part.Name, "image") != image {
 		setImage(document, part.Name, image)
 		p.ComposeRaw = dumpDocument(document)
+		p.record(Updated, Columns{{"docker_compose_raw", ptr(p.ComposeRaw)}})
 		p.saveImage(part, image)
 	}
 	urls := p.declaredURLs(document, part)

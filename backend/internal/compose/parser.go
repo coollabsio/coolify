@@ -202,7 +202,7 @@ func (p *parser) declareVariable(s *composeService, key, value string, isPassthr
 			continue
 		}
 		if variable := p.declare(name, newVariable{}); !p.keepsRows {
-			variable.IsRequired = isRequiredIn(&p.ComposeRaw, name)
+			p.setRequired(variable, isRequiredIn(&p.ComposeRaw, name))
 		}
 	}
 	switch {
@@ -411,7 +411,7 @@ func EnvironmentFile(service string) string {
 
 // finish writes the generated Compose file and drops the Coolify volume fields from the source.
 func (p *parser) finish(document *php.Array) {
-	generated := dumpDocument(document)
+	generated, source := dumpDocument(document), p.ComposeRaw
 	if p.composeForgotten && textOf(p.Compose) == generated {
 		// Eloquent sees no change, so the column stays empty until the next parse.
 		p.Compose = nil
@@ -422,6 +422,11 @@ func (p *parser) finish(document *php.Array) {
 	if cleaned, ok := withoutContentFields(p.ComposeRaw); ok {
 		p.ComposeRaw = cleaned
 	}
+	columns := Columns{{"docker_compose", &generated}}
+	if p.ComposeRaw != source {
+		columns = append(columns, Column{"docker_compose_raw", ptr(p.ComposeRaw)})
+	}
+	p.record(Updated, columns)
 }
 
 // addSections adds the parsed networks, ports, volumes, environment and logging.

@@ -26,6 +26,7 @@ func newApplicationParser(a *Application, options ApplicationParse) *parser {
 // and an empty one for a Compose file that is not valid YAML.
 func ParseApplication(a *Application, options ApplicationParse) (document *php.Array, err error) {
 	defer recoverError(&err)
+	a.Changes = nil
 	return newApplicationParser(a, options).parseApplication(options), nil
 }
 
@@ -178,6 +179,7 @@ func (a *Application) saveDomain(fqdn string) {
 		current = append(current, domainList(domainEntry(entry))...)
 	}
 	a.NoindexDomains = keepNoindex(a.NoindexDomains, current)
+	a.record(Updated, Columns{{"fqdn", copyText(a.FQDN)}, {"domain_port_overrides", a.DomainPortOverrides}, {"noindex_domains", a.NoindexDomains}})
 }
 
 // addDomain gives a Compose service a domain when it has no entry yet.
@@ -193,6 +195,7 @@ func (a *Application) addDomain(services *php.Array, name, domain string) {
 	}
 	putServiceDomain(domains, service, domain, names)
 	a.ComposeDomains = ptr(php.EncodeJSON(domains))
+	a.record(Updated, Columns{{"docker_compose_domains", copyText(a.ComposeDomains)}})
 }
 
 func (p *parser) declareApplicationService(services *php.Array, section any) {
@@ -537,6 +540,7 @@ func (a *Application) database(name string) *Database {
 	}
 	database := &Database{Name: name}
 	a.Databases = append(a.Databases, database)
+	a.record(Created, database)
 	return database
 }
 

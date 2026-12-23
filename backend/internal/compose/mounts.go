@@ -321,7 +321,7 @@ func (p *parser) mountNamed(owner mountOwner, top *topLevel, m *mount) any {
 	if !isShared {
 		name = previewName(name, p.pullRequest)
 	}
-	saved := owner.saveVolume(name, m.target)
+	saved := p.saveVolume(owner.Storages, name, m.target)
 	if isOwn {
 		top.volumes.Set(name, php.Map("name", name))
 	} else {
@@ -456,6 +456,7 @@ func (p *parser) saveFile(owner mountOwner, path string, variableSource *string,
 		file = &File{FsPath: path, MountPath: m.target, PreviewSuffix: true}
 		owner.Files = append(owner.Files, file)
 		file.Pending = p.hasBindFor(owner, m.target)
+		p.record(Created, file)
 	}
 	file.VariableFsPath, file.Content, file.IsDirectory = variableSource, m.content, m.isDirectory
 	p.mounted = append(p.mounted, file)

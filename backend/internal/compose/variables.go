@@ -81,9 +81,12 @@ func (p *parser) addVariable(key string, preview bool, attributes newVariable) *
 	variable := &Variable{Key: key, IsPreview: preview, IsRuntime: true, IsBuildtime: true, IsRequired: attributes.required, Comment: attributes.comment}
 	variable.setValue(attributes.value)
 	p.Variables = append(p.Variables, variable)
+	p.record(Created, variable)
 	if p.application != nil && !preview && p.variable(key, true) == nil &&
 		(p.application.BuildPack != "dockercompose" || !isGeneratedMagic(key)) {
-		p.Variables = append(p.Variables, p.application.previewCopy(variable))
+		preview := p.application.previewCopy(variable)
+		p.Variables = append(p.Variables, preview)
+		p.record(CreatedPreviewCopy, preview)
 	}
 	return variable
 }
@@ -133,6 +136,7 @@ func (p *parser) updateValue(variable *Variable, value *string) {
 	if variable.IsPreview {
 		variable.IsProductionCopy = false
 	}
+	p.record(Updated, variable)
 	if p.service != nil && isEndpointVariable(variable.Key) {
 		for _, part := range p.service.applications() {
 			p.applyEndpointVariable(part, variable.Key, textOf(variable.Value))
@@ -157,14 +161,32 @@ func (p *parser) setVariable(key string, attributes newVariable) {
 		p.addVariable(key, false, attributes)
 		return
 	}
+	changes := len(p.Changes)
+	isCommentChanged := p.service != nil && !sameText(variable.Comment, attributes.comment)
 	if p.service != nil {
 		variable.Comment = attributes.comment
 	}
 	p.updateValue(variable, attributes.value)
+	if isCommentChanged && len(p.Changes) == changes {
+		p.record(Updated, variable)
+	}
 }
 
 func (r *Resource) deleteVariables(remove func(*Variable) bool) {
-	r.Variables = slices.DeleteFunc(r.Variables, remove)
+	r.Variables = slices.DeleteFunc(r.Variables, func(variable *Variable) bool {
+		if !remove(variable) {
+			return false
+		}
+		r.record(Deleted, variable)
+		return true
+	})
+}
+
+func (r *Resource) setRequired(variable *Variable, required bool) {
+	if variable.IsRequired != required {
+		variable.IsRequired = required
+		r.record(Updated, variable)
+	}
 }
 
 // resolveShared replaces the {{team.KEY}} references that have a value.
@@ -340,7 +362,7 @@ func preserveLegacyNulls(environment *php.Array, variables []Variable) {
 // syncRequired is syncDockerComposeEnvironmentVariableRequiredState().
 func (p *parser) syncRequired() {
 	for _, variable := range p.Variables {
-		variable.IsRequired = !(variable.PreserveNull && variable.Value == nil) && isRequiredIn(&p.ComposeRaw, variable.Key)
+		p.setRequired(variable, !(variable.PreserveNull && variable.Value == nil) && isRequiredIn(&p.ComposeRaw, variable.Key))
 	}
 }
 

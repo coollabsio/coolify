@@ -16,7 +16,7 @@ func newServiceParser(s *Service) *parser {
 // empty one for a Compose file that is not valid YAML.
 func ParseService(s *Service) (document *php.Array, err error) {
 	defer recoverError(&err)
-	s.MovedDomains = nil
+	s.MovedDomains, s.Changes = nil, nil
 	return newServiceParser(s).parseService(), nil
 }
 

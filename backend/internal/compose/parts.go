@@ -54,6 +54,7 @@ func (p *parser) resolvePart(name string, isDatabaseImage bool) *Part {
 		part.Redirect = ptr("both")
 	}
 	p.service.Parts = append(p.service.Parts, part)
+	p.record(Created, part)
 	return part
 }
 

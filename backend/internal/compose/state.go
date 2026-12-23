@@ -27,6 +27,7 @@ type Resource struct {
 	Environment     string
 	Network         string // network of the destination
 	Warnings        []string
+	Changes         []Change `json:"-"` // the writes of the last call in the order of PHP
 
 	Version   string // Coolify version
 	Now       time.Time

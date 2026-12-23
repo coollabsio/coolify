@@ -19,6 +19,7 @@ type PreviewDomains struct {
 // application for the pull request first, as PHP does.
 func GeneratePreviewDomains(a *Application, preview *Preview, options PreviewDomains) (err error) {
 	defer recoverError(&err)
+	a.Changes = nil
 	document := newApplicationParser(a, ApplicationParse{PullRequest: preview.PullRequestID}).
 		parseApplication(ApplicationParse{PullRequest: preview.PullRequestID})
 	a.generatePreviewDomains(preview, a.routableServices(document, preview.PullRequestID), options)
