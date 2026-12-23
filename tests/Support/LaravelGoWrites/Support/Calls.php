@@ -41,6 +41,9 @@ final class Calls
     /** @var list<string> */
     private array $watched = [];
 
+    /** @var list<string> */
+    private array $warnings = [];
+
     private readonly string $guard;
 
     /**
@@ -53,7 +56,7 @@ final class Calls
 
     public function start(bool $go, object $fixtures): void
     {
-        [$this->go, $this->fixtures, $this->step, $this->random, $this->watched] = [$go, $fixtures, 0, [], []];
+        [$this->go, $this->fixtures, $this->step, $this->random, $this->watched, $this->warnings] = [$go, $fixtures, 0, [], [], []];
         $this->world->rules([], []);
     }
 
@@ -140,6 +143,14 @@ final class Calls
     }
 
     /**
+     * Texts of warnings that Go logs in the next calls, where PHP also continues after a failure. Any other log fails.
+     */
+    public function mayLog(string ...$texts): void
+    {
+        $this->warnings = $texts;
+    }
+
+    /**
      * @param  array<string, string>  $headers
      * @return array{status: int, headers: array<string, string|null>, body: mixed, raw: string}
      */
@@ -170,6 +181,9 @@ final class Calls
             'COOLIFY_EXTENDED_API' => 'true',
             'COOLIFY_API_EFFECTS' => 'true',
             'COOLIFY_API_WRITES' => 'true',
+            'COOLIFY_GO_WEBHOOKS' => 'true',
+            'STRIPE_API_KEY' => (string) config('subscription.stripe_api_key'),
+            'STRIPE_WEBHOOK_SECRET' => (string) config('subscription.stripe_webhook_secret'),
             'REDIS_PREFIX' => config('database.redis.options.prefix'),
             'CACHE_PREFIX' => config('cache.prefix'),
             'HORIZON_PREFIX' => config('horizon.prefix'),
@@ -181,8 +195,9 @@ final class Calls
             'method' => $method, 'path' => $path, 'headers' => $headers, 'raw' => $body ?? '', 'now' => now()->toRfc3339String(true),
         ], JSON_THROW_ON_ERROR), 60);
         $process->run();
-        if (trim($process->getErrorOutput()) !== '') {
-            $this->failures[] = "$method $path: the log of Go: ".Str::limit(trim($process->getErrorOutput()), 2000);
+        $log = implode("\n", array_filter(explode("\n", trim($process->getErrorOutput())), fn (string $line): bool => $line !== '' && ! Str::contains($line, $this->warnings)));
+        if ($log !== '') {
+            $this->failures[] = "$method $path: the log of Go: ".Str::limit($log, 2000);
         }
         if (! $process->isSuccessful()) {
             throw new StopCase;
@@ -228,11 +243,12 @@ final class Calls
             foreach ((array) $value as $key => $item) {
                 if (isset($this->random[$key])) {
                     // A changed column has [old, new], and an encrypted one has ['encrypted' => value].
-                    array_walk_recursive(...[&$item, function (mixed $text) use (&$generated, $key): void {
+                    $texts = is_array($item) ? $item : [$item];
+                    array_walk_recursive($texts, function (mixed $text) use (&$generated, $key): void {
                         if (is_string($text) && strlen($text) > 5) {
                             $generated[$text] = "<random $key".($this->random[$key] ? ' '.strlen($text) : '').'>';
                         }
-                    }]);
+                    });
                 } elseif (is_array($item) || is_object($item)) {
                     $collect($item);
                 }
