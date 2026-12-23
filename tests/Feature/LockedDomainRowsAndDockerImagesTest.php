@@ -19,6 +19,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
+use Livewire\Exceptions\PublicPropertyNotFoundException;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 
@@ -111,9 +112,15 @@ it('rejects a client update of the application domain rows', function (string $p
 })->with([
     'domain rows' => ['domainRows', [['url' => 'https://app.example.com', 'service' => null, 'dns_status' => 'ok', 'dns_message' => 'faked', 'expected_ip' => null, 'needs_force_add' => true]]],
     'one row flag' => ['domainRows.0.needs_force_add', true],
-    'forced suggestion index' => ['forceAddSuggestedIndex', 0],
     'DNS validation flag' => ['dnsValidationEnabled', false],
 ])->throws(CannotUpdateLockedPropertyException::class);
+
+it('rejects a client attempt to force a suggested application domain', function () {
+    $application = createLockedDomainRowsApplication($this->server, $this->team);
+
+    Livewire::test(ApplicationDomains::class, ['application' => $application->fresh()])
+        ->set('forceAddSuggestedIndex', 0);
+})->throws(PublicPropertyNotFoundException::class);
 
 it('rejects a client update of the preview domain rows', function () {
     $application = createLockedDomainRowsApplication($this->server, $this->team);

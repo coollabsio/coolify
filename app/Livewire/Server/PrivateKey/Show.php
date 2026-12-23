@@ -2,11 +2,13 @@
 
 namespace App\Livewire\Server\PrivateKey;
 
+use App\Actions\Server\CheckServerConnection;
+use App\Actions\Server\GenerateServerPrivateKey;
+use App\Actions\Server\SetServerPrivateKey;
 use App\Models\PrivateKey;
 use App\Models\Server;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
-use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 
 class Show extends Component
@@ -57,20 +59,11 @@ class Show extends Component
             return handleError($e, $this);
         }
         try {
-            DB::transaction(function () use ($ownedPrivateKey) {
-                $this->server->privateKey()->associate($ownedPrivateKey);
-                $this->server->save();
-                ['uptime' => $uptime, 'error' => $error] = $this->server->validateConnection(justCheckingNewKey: true);
-                if (! $uptime) {
-                    throw new \Exception($this->unreachableMessage($error));
-                }
-            });
+            SetServerPrivateKey::run($this->server, $ownedPrivateKey);
             $this->loadPrivateKeys();
             $this->dispatch('success', 'Private key updated successfully.');
             $this->dispatch('refreshServerShow');
         } catch (\Exception $e) {
-            $this->server->refresh();
-            $this->server->validateConnection();
             $this->dispatch('error', $e->getMessage());
         }
     }
@@ -81,19 +74,13 @@ class Show extends Component
             $this->authorize('create', PrivateKey::class);
             $this->authorize('update', $this->server);
 
-            if (! in_array($type, PrivateKey::GENERATABLE_TYPES, true)) {
+            if (! in_array($type, GenerateServerPrivateKey::TYPES, true)) {
                 $this->dispatch('error', 'Invalid private key type.');
 
                 return;
             }
 
-            $keyData = PrivateKey::generateNewKeyPair($type);
-            $privateKey = PrivateKey::createAndStore([
-                'name' => $keyData['name'],
-                'description' => $keyData['description'],
-                'private_key' => $keyData['private_key'],
-                'team_id' => $this->server->team_id,
-            ]);
+            $privateKey = GenerateServerPrivateKey::run($this->server, $type);
 
             $this->loadPrivateKeys();
             $this->dispatch('copyPublicKeyToClipboard', publicKey: $privateKey->public_key);
@@ -107,26 +94,12 @@ class Show extends Component
     {
         try {
             $this->authorize('update', $this->server);
-            Server::throttleValidation($this->server->team_id, $this->server->ip);
-            ['uptime' => $uptime, 'error' => $error] = $this->server->validateConnection();
-            if ($uptime) {
-                $this->dispatch('success', 'Server is reachable.');
-                $this->dispatch('refreshServerShow');
-            } else {
-                $this->dispatch('error', $this->unreachableMessage($error));
-
-                return;
-            }
+            CheckServerConnection::run($this->server);
+            $this->dispatch('success', 'Server is reachable.');
+            $this->dispatch('refreshServerShow');
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
-    }
-
-    private function unreachableMessage(?string $error): string
-    {
-        $sanitizedError = htmlspecialchars($error ?? '', ENT_QUOTES, 'UTF-8');
-
-        return 'Server is not reachable.<br><br>Check this <a target="_blank" class="underline" href="https://coolify.io/docs/knowledge-base/server/openssh">documentation</a> for further help.<br><br>Error: '.$sanitizedError;
     }
 
     public function render()

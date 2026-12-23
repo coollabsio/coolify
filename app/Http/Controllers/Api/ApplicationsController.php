@@ -44,7 +44,6 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use OpenApi\Attributes as OA;
 use Spatie\Url\Url;
@@ -5826,24 +5825,19 @@ class ApplicationsController extends Controller
 
     private function gitSourceRepository(GithubApp|GitlabApp|GiteaApp|null $source, string $gitRepository): array|JsonResponse
     {
-        if ($source instanceof GithubApp && ! $source->isConnected()) {
-            return response()->json(['message' => 'Github App not found.'], 404);
+        if (! $source || ($source instanceof GiteaApp && ! $source->isConnected())) {
+            return response()->json(['message' => 'Gitea App not found.'], 404);
         }
 
         try {
-            $lookup = app(LookupGitAppRepository::class);
-
-            return match (true) {
-                $source instanceof GithubApp => $lookup->github($source, $gitRepository),
-                $source instanceof GitlabApp => $lookup->gitlab($source, $gitRepository),
-                default => $lookup->gitea($source, $gitRepository),
-            };
+            return resolveGitSourceRepository($source, $gitRepository);
+        } catch (\InvalidArgumentException $e) {
+            return response()->json([
+                'message' => 'Validation failed.',
+                'errors' => ['git_repository' => [$e->getMessage()]],
+            ], 422);
         } catch (\RuntimeException $e) {
-            if ($e->getCode() === 422) {
-                return response()->json(['message' => 'Validation failed.', 'errors' => ['git_repository' => [$e->getMessage()]]], 422);
-            }
-
-            return response()->json(['message' => $e->getMessage()], $e->getCode() ?: 400);
+            return response()->json(['message' => $e->getMessage()], $e->getCode() === 404 ? 404 : 400);
         }
     }
 

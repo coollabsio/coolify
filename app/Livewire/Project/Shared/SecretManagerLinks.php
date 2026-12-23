@@ -6,7 +6,6 @@ use App\Livewire\Project\Shared\EnvironmentVariable\All;
 use App\Models\IntegrationToken;
 use App\Models\SecretManagerLink;
 use App\Services\SecretManagers\ResourceSecretManager;
-use App\Support\RemoteSecretReferences;
 use App\Support\ValidationPatterns;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -308,13 +307,7 @@ class SecretManagerLinks extends Component
      */
     private function otherSources(): Collection
     {
-        return $this->resource->secretManagerLinks()
-            ->where('name', '!=', RemoteSecretReferences::DEFAULT_SOURCE)
-            ->with('integrationToken')
-            ->orderBy('name')
-            ->get()
-            ->filter(fn (SecretManagerLink $link) => $link->integrationToken !== null)
-            ->values();
+        return app(ResourceSecretManager::class)->otherSources($this->resource);
     }
 
     public function render(): View

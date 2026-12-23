@@ -2,11 +2,13 @@
 
 namespace App\Livewire\Server;
 
+use App\Actions\Destination\CreateDockerDestination;
+use App\Actions\Server\AddServerNetworkDestination;
+use App\Actions\Server\ScanServerNetworks;
 use App\Models\Server;
-use App\Models\StandaloneDocker;
-use App\Models\SwarmDocker;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Validator;
 use Livewire\Component;
 
 class Destinations extends Component
@@ -30,34 +32,15 @@ class Destinations extends Component
     public function add($name)
     {
         $this->authorize('update', $this->server);
-        if ($this->server->isSwarm()) {
-            $found = $this->server->swarmDockers()->where('network', $name)->first();
-            if ($found) {
-                $this->dispatch('error', 'Network already added to this server.');
+        if (Validator::make(['network' => $name], ['network' => CreateDockerDestination::NETWORK_RULES])->fails()) {
+            $this->dispatch('error', 'Invalid network name.');
 
-                return;
-            } else {
-                $destination = SwarmDocker::create([
-                    'name' => $this->server->name.'-'.$name,
-                    'network' => $name,
-                    'server_id' => $this->server->id,
-                ]);
-                $this->auditDestinationCreated($destination, 'swarm');
-            }
-        } else {
-            $found = $this->server->standaloneDockers()->where('network', $name)->first();
-            if ($found) {
-                $this->dispatch('error', 'Network already added to this server.');
-
-                return;
-            } else {
-                $destination = StandaloneDocker::create([
-                    'name' => $this->server->name.'-'.$name,
-                    'network' => $name,
-                    'server_id' => $this->server->id,
-                ]);
-                $this->auditDestinationCreated($destination, 'standalone');
-            }
+            return;
+        }
+        try {
+            AddServerNetworkDestination::run($this->server, $name);
+        } catch (\DomainException $e) {
+            $this->dispatch('error', $e->getMessage());
         }
     }
 
@@ -74,34 +57,13 @@ class Destinations extends Component
 
             return;
         }
-        if ($this->server->isSwarm()) {
-            $alreadyAddedNetworks = $this->server->swarmDockers;
-        } else {
-            $alreadyAddedNetworks = $this->server->standaloneDockers;
-        }
-        $networks = instant_remote_process(['docker network ls --format "{{json .}}"'], $this->server, false);
-        $this->networks = format_docker_command_output_to_json($networks)->filter(function ($network) {
-            return $network['Name'] !== 'bridge' && $network['Name'] !== 'host' && $network['Name'] !== 'none';
-        })->filter(function ($network) use ($alreadyAddedNetworks) {
-            return ! $alreadyAddedNetworks->contains('network', $network['Name']);
-        });
+        $this->networks = ScanServerNetworks::run($this->server);
         if ($this->networks->count() === 0) {
             $this->dispatch('success', 'No new destinations found on this server.');
 
             return;
         }
         $this->dispatch('success', 'Scan done.');
-    }
-
-    private function auditDestinationCreated(StandaloneDocker|SwarmDocker $destination, string $type): void
-    {
-        auditLog('ui.destination.created', [
-            'team_id' => $this->server->team_id,
-            'destination_uuid' => $destination->uuid,
-            'destination_name' => $destination->name,
-            'destination_type' => $type,
-            'server_uuid' => $this->server->uuid,
-        ]);
     }
 
     public function render()

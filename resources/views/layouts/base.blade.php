@@ -201,72 +201,6 @@
             root.style.setProperty('--theme-accent-foreground', window.themeAccentForeground(localStorage.themeColor));
             document.querySelector('meta[name=theme-color]')?.setAttribute('content', isDark ? '#101010' : '#ffffff');
         };
-        // Time lines for chart tooltips. By default only the browser time zone is shown;
-        // the "Chart times" option on the Appearance page adds the UTC time.
-        window.chartTooltipTime = (timestamp, { seconds = true } = {}) => {
-            const format = (timeZone) => new Date(timestamp).toLocaleString(undefined, {
-                month: 'short',
-                day: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit',
-                ...(seconds ? { second: '2-digit' } : {}),
-                hourCycle: 'h23',
-                ...(timeZone ? { timeZone, timeZoneName: 'short' } : {}),
-            });
-            if (localStorage.getItem('chartTimes') !== 'utc') {
-                return `<div class="apexcharts-tooltip-custom-title">${format()}</div>`;
-            }
-            const localTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-            return `<div class="apexcharts-tooltip-custom-title">Your time: ${format(localTimeZone)}</div>
-                <div class="apexcharts-tooltip-custom-title">UTC: ${format('UTC')}</div>`;
-        };
-        // Shows the tooltip at the same time on every chart of a group while one of them is hovered.
-        // ApexCharts' own chart.group needs equal widths and equal x ranges, so it does not
-        // fit side-by-side cards. Instead, replay the hover as a mouse event at the matching x.
-        // Charts can join a group from separate scripts; charts removed from the page drop out.
-        window.chartSyncGroups ??= {};
-        window.syncChartTooltips = (group, charts) => {
-            const grid = chart => chart.el.querySelector('.apexcharts-grid')?.getBoundingClientRect();
-            const hoverArea = chart => chart.el.querySelector('.apexcharts-svg');
-            const hide = chart => hoverArea(chart)?.dispatchEvent(new MouseEvent('mouseout', { clientX: 0, clientY: -1 }));
-            const peers = source => window.chartSyncGroups[group].filter(chart => chart !== source && chart.el.isConnected);
-
-            window.chartSyncGroups[group] = [
-                ...(window.chartSyncGroups[group] ?? []).filter(chart => chart.el.isConnected),
-                ...charts,
-            ];
-
-            charts.forEach(source => {
-                source.el.addEventListener('mousemove', event => {
-                    // Replayed events are untrusted; skip them so charts do not echo each other.
-                    const rect = grid(source);
-                    const { minX, maxX } = source.w.globals;
-                    if (!event.isTrusted || !rect?.width || !(maxX > minX)) {
-                        return;
-                    }
-                    // ApexCharts hides the source tooltip outside the plot grid; hide the peers too.
-                    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
-                        peers(source).forEach(hide);
-                        return;
-                    }
-                    const timestamp = minX + (event.clientX - rect.left) / rect.width * (maxX - minX);
-
-                    peers(source).forEach(chart => {
-                        const target = grid(chart);
-                        const { minX: min, maxX: max } = chart.w.globals;
-                        if (!target?.width || !(max > min) || timestamp < min || timestamp > max) {
-                            hide(chart);
-                            return;
-                        }
-                        hoverArea(chart)?.dispatchEvent(new MouseEvent('mousemove', {
-                            clientX: target.left + (timestamp - min) / (max - min) * target.width,
-                            clientY: target.top + target.height / 2,
-                        }));
-                    });
-                });
-                source.el.addEventListener('mouseleave', () => peers(source).forEach(hide));
-            });
-        };
         // Alpine state of the Custom theme dialog (components/theme-controls/custom-dialog.blade.php): presets, four
         // colors, the share code, and the iTerm2 import. It edits a draft; a null draft is the built-in Dark theme.
         // The page state adds saveCustomTheme(). Returned as property descriptors, so the draftColors getter survives.
@@ -477,7 +411,79 @@
     <link rel="manifest" href="{{ asset('site.webmanifest') }}" />
     <meta name="apple-mobile-web-app-title" content="Coolify" />
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    @vite(['resources/js/app.js', 'resources/css/app.css'])
+    {{-- Svelte (Inertia) pages set $inertia (inertia.blade.php). They load no Livewire and no Alpine, so they skip
+         app.js and the Alpine parts of this layout. Their bundle has the same toasts, tooltip, and page globals. --}}
+    @php($inertia = $inertia ?? false)
+    <script data-navigate-once>
+        // App\Support\UiStack::preferred(): the stack of a full page load without ?ui= (the interface picked in
+        // Appearance, a HttpOnly cookie, or config('ui.stack')). When it is svelte, nothing adds ?ui=svelte.
+        window.__coolifyUiPreferred = @json(\App\Support\UiStack::preferred(request()));
+    </script>
+@unless ($inertia)
+    <script data-navigate-once>
+        // A history entry that an Inertia visit of the Svelte UI made (its state holds the Inertia page) shows the
+        // Svelte version. Back or Forward to it can load this Livewire page instead: the full load of the entry has
+        // no ?ui= (the default stack), or Chrome keeps it in this document and Livewire ignores its state, which
+        // leaves this page on the screen. Load it again with ?ui=svelte in place of the entry.
+        // keepSvelteUiInHistory() in resources/js/inertia/lib/shell.svelte.ts handles the entry that the user leaves.
+        (function () {
+            const isSvelteEntry = (state) => Boolean(state && state.page && state.page.component);
+            const loadInSvelte = () => {
+                if (window.__coolifyUiPreferred === 'svelte') {
+                    // A full load opens Svelte without ?ui=. Drop the Inertia state first, so a page without a
+                    // Svelte version does not land here again.
+                    window.history.replaceState(null, '');
+                    window.location.reload();
+                    return;
+                }
+                const url = new URL(window.location.href);
+                if (url.searchParams.has('ui')) {
+                    window.location.reload();
+                    return;
+                }
+                url.searchParams.set('ui', 'svelte');
+                window.location.replace(url.href);
+            };
+            if (isSvelteEntry(window.history.state)) {
+                const url = new URL(window.location.href);
+                if (!url.searchParams.has('ui')) {
+                    loadInSvelte();
+                }
+            }
+            window.addEventListener('popstate', (event) => isSvelteEntry(event.state) && loadInSvelte());
+        })();
+    </script>
+@endunless
+@unless ($inertia)
+    <script data-navigate-once>
+        // The handlers of x-resource-logo (components/resource-logo.blade.php). They are here and not in app.js,
+        // because a module script runs after the page is parsed, and a logo can fail to load before that.
+        /** A resource favicon loaded: show it in place of the logo. */
+        window.resourceLogoLoaded = function resourceLogoLoaded(img) {
+          img.closest('[data-resource-logo]')?.querySelector('[data-resource-logo-image]')?.setAttribute('hidden', '');
+          img.removeAttribute('hidden');
+        };
+
+        /** A resource logo failed to load: drop a favicon, try the fallback URL of a logo, then show the resource type icon instead. */
+        window.resourceLogoError = function resourceLogoError(img) {
+          if (img.hasAttribute('data-resource-logo-favicon')) {
+            img.remove();
+            return;
+          }
+          if (img.dataset.fallback && img.src !== img.dataset.fallback) {
+            img.src = img.dataset.fallback;
+            return;
+          }
+          const wrapper = img.closest('[data-resource-logo]');
+          wrapper?.querySelector('[data-resource-logo-image]')?.setAttribute('hidden', '');
+          if (!wrapper?.querySelector('[data-resource-logo-favicon]:not([hidden])')) {
+            wrapper?.querySelector('[data-resource-logo-icon]')?.removeAttribute('hidden');
+          }
+        };
+    </script>
+@endunless
+    @vite([...($inertia ? [] : ['resources/js/app.js']), 'resources/css/app.css'])
+    @yield('head')
     <script>
         // Update theme-color meta tag (non-critical, can run async)
         const isDark = document.documentElement.classList.contains('dark');
@@ -494,19 +500,48 @@
         <script defer data-domain="app.coolify.io" src="https://analytics.coollabs.io/js/plausible.js"></script>
     @endif
     @auth
+@if ($inertia)
+        {{-- Svelte pages bundle Echo, ApexCharts, and DOMPurify (resources/js/inertia/lib/echo.ts, lib/sanitize.ts,
+             components/analytics/apex.ts). lib/echo.ts reads the Reverb settings of the inline setup below from this tag. --}}
+        <meta name="coolify-realtime" data-key="{{ config('constants.pusher.app_key') }}" data-host="{{ config('constants.pusher.host') }}" data-port="{{ getRealtime() }}">
+@else
         <script type="text/javascript" src="{{ URL::asset('js/echo.js') }}"></script>
         <script type="text/javascript" src="{{ URL::asset('js/pusher.js') }}"></script>
         <script type="text/javascript" src="{{ URL::asset('js/apexcharts.js') }}"></script>
         <script type="text/javascript" src="{{ URL::asset('js/purify.min.js') }}"></script>
+@endif
+        {{-- The saved stars of the resource sidebar menus (resources/js/starred-menu.js; Svelte: lib/starredMenu.svelte.ts). --}}
         <script type="application/json" id="starred-menu-items">@json((object) (auth()->user()->starred_menu_items ?? []))</script>
     @endauth
-</head>
+    </head>
 @section('body')
 
 <body class="dark:text-inherit text-black">
-    <x-toast />
-    <x-icon-tooltip />
+    @unless ($inertia)
+        <x-toast />
+    @endunless
+    <x-ui-stack-hint />
+    @unless ($inertia)
+        <x-icon-tooltip />
+    @endunless
     <script data-navigate-once>
+        // Pages that this request shows with Svelte (Inertia) cannot load through wire:navigate.
+        // Load them in full. On an Inertia page, the Inertia router takes every visit (lib/shell.svelte.ts).
+        window.__coolifySvelteUris = @json(\App\Support\UiStack::svelteUris(request()));
+@unless ($inertia)
+        document.addEventListener('livewire:navigate', (event) => {
+            const url = event.detail.url;
+            if (url.origin !== window.location.origin) {
+                return;
+            }
+            const isSveltePage = window.__coolifySvelteUris.some((uri) =>
+                new RegExp('^' + uri.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\/\{[^/}]+\\\?\}/g, '(?:/[^/]+)?').replace(/\{[^/}]+\}/g, '[^/]+') + '/?$').test(url.pathname));
+            if (isSveltePage) {
+                event.preventDefault();
+                window.location.href = url.href;
+            }
+        });
+
         // Global HTML sanitization function using DOMPurify
         window.sanitizeHTML = function (html) {
             if (!html) return '';
@@ -577,7 +612,11 @@
             }
             return DOMPurify.sanitize(html, config);
         };
+@endunless
 
+@unless ($inertia)
+        // Chart and editor colors of the Livewire chart scripts and the Monaco editor. The chart helpers
+        // (chartTooltipTime, syncChartTooltips, renderChartLegend) are in resources/js/charts.js.
         let theme = window.selectedTheme()
         let cpuColor = '#1e90ff'
         let ramColor = '#00ced1'
@@ -604,31 +643,9 @@
                 editorTheme = null
             }
         }
-        // Chart legend in a card header: one entry per series with its last known value.
-        // items: [{ name, color, data: [[timestamp, value], ...], formatter }]
-        function renderChartLegend(element, items) {
-            if (!element) return;
-            element.replaceChildren(...items.map(({ name, color, data, formatter }) => {
-                const last = (data || []).findLast(point => point?.[1] !== null && point?.[1] !== undefined);
-                const item = document.createElement('span');
-                item.className = 'inline-flex items-center gap-1.5';
-                const dot = document.createElement('span');
-                dot.className = 'size-2 shrink-0 rounded-full';
-                dot.style.backgroundColor = color;
-                const label = document.createElement('span');
-                label.className = 'text-neutral-500 dark:text-fg-dim';
-                label.textContent = name;
-                item.append(dot, label);
-                if (last) {
-                    const value = document.createElement('span');
-                    value.className = 'font-medium tabular-nums text-black dark:text-fg';
-                    value.textContent = formatter(last[1]);
-                    item.append(value);
-                }
-                return item;
-            }));
-        }
+@endunless
         @auth
+@unless ($inertia)
             window.Pusher = Pusher;
             const EchoConstructor = typeof Echo === 'function' ? Echo : Echo.default;
             window.Echo = new EchoConstructor({
@@ -657,7 +674,9 @@
                 // Maximum number of reconnection attempts
                 maxAttempts: 15
             });
+@endunless
         @endauth
+        @unless ($inertia)
         let checkHealthInterval = null;
         let checkIfIamDeadInterval = null;
 
@@ -753,6 +772,7 @@
                 }
             })
         });
+        @endunless
     </script>
 </body>
 @show

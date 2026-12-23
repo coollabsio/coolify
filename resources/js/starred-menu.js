@@ -17,20 +17,38 @@ const lastSaveId = {};
  * (#starred-menu-items) once per full page load; after that the store is the source.
  */
 export function initializeStarredMenu() {
-    let menus = {};
-    try {
-        menus = JSON.parse(document.getElementById('starred-menu-items')?.textContent || '{}') || {};
-    } catch (e) {
-        menus = {};
-    }
-    window.Alpine.store('starredMenu', createStarredMenuStore(menus));
+    window.Alpine.store('starredMenu', createStarredMenuStore(readStarredMenus()));
+    registerStarredMenuStore(window.Alpine.store('starredMenu'));
     window.Alpine.data('starredMenuGroup', starredMenuGroup);
 }
 
 /**
+ * The saved stars that the layout renders once per full page load (#starred-menu-items).
+ *
+ * @returns {Record<string, string[]>}
+ */
+export function readStarredMenus() {
+    try {
+        return JSON.parse(document.getElementById('starred-menu-items')?.textContent || '{}') || {};
+    } catch (e) {
+        return {};
+    }
+}
+
+// The store of the page: the Alpine store (Livewire pages) or the Svelte store (lib/starredMenu.svelte.ts).
+let registeredStore = null;
+
+/** Sets the store that starredMenuCommands() uses. */
+export function registerStarredMenuStore(store) {
+    registeredStore = store;
+}
+
+/**
+ * The store without a framework. The caller makes it reactive (Alpine.store, or Svelte $state).
+ *
  * @param {Record<string, string[]>} initialMenus
  */
-function createStarredMenuStore(initialMenus) {
+export function createStarredMenuStore(initialMenus) {
     return {
         menus: initialMenus,
 
@@ -157,7 +175,7 @@ function starredMenuGroup(menu, menuKeys) {
  */
 export function starredMenuCommands() {
     const element = document.querySelector('[data-starred-menu]');
-    const store = window.Alpine?.store('starredMenu');
+    const store = registeredStore;
     if (!element || !store) {
         return [];
     }

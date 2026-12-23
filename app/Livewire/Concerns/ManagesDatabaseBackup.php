@@ -2,7 +2,8 @@
 
 namespace App\Livewire\Concerns;
 
-use App\Jobs\DatabaseBackupJob;
+use App\Actions\Database\QueueDatabaseBackup;
+use App\Actions\Database\ToggleDatabaseBackupSchedule;
 use App\Models\Application;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ServiceDatabase;
@@ -18,18 +19,7 @@ trait ManagesDatabaseBackup
     {
         $this->authorize('manageBackups', $backup->database);
 
-        $backup->enabled = ! $backup->enabled;
-        $changedFields = auditChangedFields($backup);
-        $backup->save();
-
-        $database = $backup->database;
-        auditLog('ui.database.backup_schedule_updated', [
-            'team_id' => $database?->team()?->id,
-            'database_uuid' => $database?->uuid,
-            'database_name' => $database?->name,
-            'backup_uuid' => $backup->uuid,
-            'changed_fields' => $changedFields,
-        ]);
+        ToggleDatabaseBackupSchedule::run($backup);
         $this->dispatch('success', $backup->enabled ? 'Backup enabled.' : 'Backup disabled.');
 
         return $backup->enabled;
@@ -42,20 +32,13 @@ trait ManagesDatabaseBackup
     {
         $this->authorize('manageBackups', $backup->database);
 
-        $database = $backup->database->refresh();
-        if ($database->id !== 0 && ! str($database->status)->startsWith('running')) {
-            $this->dispatch('error', 'The database must be running to start a backup.');
+        $error = QueueDatabaseBackup::run($backup);
+        if ($error !== null) {
+            $this->dispatch('error', $error);
 
             return null;
         }
-
-        DatabaseBackupJob::dispatch($backup);
-        auditLog('ui.database.backup_started', [
-            'team_id' => $database->team()?->id,
-            'database_uuid' => $database->uuid,
-            'database_name' => $database->name,
-            'backup_uuid' => $backup->uuid,
-        ]);
+        $database = $backup->database;
         $this->dispatch('success', 'Backup queued. It will be available in a few minutes.');
 
         if ($database instanceof ServiceDatabase && $database->isOfApplication()) {

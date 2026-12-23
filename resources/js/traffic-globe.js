@@ -100,7 +100,7 @@ function lerpAngle(current, target, t) {
  * @param {Array<{code?: string, lat?: number, lon?: number, requests: number}>} data
  * @param {boolean} dark
  */
-function mountTrafficGlobe(canvas, data, dark) {
+export function mountTrafficGlobe(canvas, data, dark) {
     let globe = null;
     let width = 0;
     let destroyed = false;
@@ -302,5 +302,3 @@ function mountTrafficGlobe(canvas, data, dark) {
         },
     };
 }
-
-window.mountTrafficGlobe = mountTrafficGlobe;

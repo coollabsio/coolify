@@ -169,3 +169,19 @@ it('finishes the background validation when the proxy port is in use', function 
     Event::assertDispatched(ServerReachabilityChanged::class);
     Queue::assertNotPushed(StartProxy::class);
 });
+
+it('reports only the proxy error after successful Svelte validation', function () {
+    Queue::fake();
+    $this->team->update(['show_boarding' => false]);
+    $this->server->settings->update(['is_reachable' => true, 'is_usable' => true]);
+    fakeDockerVersionOutput('{"Server":{"Version":"29.6.2"}}');
+    CheckProxy::shouldRun()->andThrow(new Exception('Port 80 is in use.'));
+    cache()->put('server-validation-connected:'.auth()->id().':'.$this->server->id, true);
+
+    $this->postJson(route('server.show.validation-step', ['server_uuid' => $this->server->uuid]), ['step' => 'version'])
+        ->assertOk()
+        ->assertJsonPath('passed', true)
+        ->assertJsonPath('toasts', [['error', null, 'Server validated, but the proxy cannot start. Port 80 is in use.']]);
+
+    expect($this->server->fresh()->is_validating)->toBeFalsy();
+});

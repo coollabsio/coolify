@@ -1,6 +1,7 @@
 <?php
 
 use App\Livewire\Project\Application\Previews;
+use App\Livewire\Project\Shared\EnvironmentVariable\Add;
 use App\Livewire\Project\Shared\EnvironmentVariable\All;
 use App\Models\Application;
 use App\Models\Environment;
@@ -212,4 +213,23 @@ it('does not let an owner of another team change the setting', function () {
         ->assertForbidden();
 
     expect($this->application->fresh()->settings->use_production_values_in_previews)->toBeTrue();
+});
+
+it('leaves the preview value of a new variable empty when the user selects Leave empty', function () {
+    $saved = null;
+    Livewire::test(Add::class, ['resource' => $this->application, 'showPreview' => true])
+        ->set('key', 'API_TOKEN')
+        ->set('value', 'production-secret')
+        ->set('copy_value_to_preview', false)
+        ->call('submit')
+        ->assertHasNoErrors()
+        ->assertDispatched('saveKey', function (string $event, array $params) use (&$saved) {
+            $saved = $params[0];
+
+            return true;
+        });
+    Livewire::test(All::class, ['resource' => $this->application])->call('submit', $saved);
+
+    expect($this->application->environment_variables()->where('key', 'API_TOKEN')->sole()->value)->toBe('production-secret')
+        ->and(previewProductionValueTestVariable($this->application, 'API_TOKEN')->value)->toBeEmpty();
 });

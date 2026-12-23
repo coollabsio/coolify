@@ -2,12 +2,13 @@
 
 namespace App\Livewire\SharedVariables;
 
-use App\Livewire\Concerns\RemembersCanvasView;
+use App\Actions\Shared\CreateSharedVariable;
 use App\Models\Environment;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\Team;
 use App\Services\SharedVariableCanvas;
+use App\Support\RemembersCanvasView;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;
@@ -81,21 +82,7 @@ class Canvas extends Component
             $owner = $this->owner();
             $this->authorize('update', $owner);
 
-            if ($this->scope === 'server' && in_array($data['key'], ['COOLIFY_SERVER_UUID', 'COOLIFY_SERVER_NAME'])) {
-                throw new \Exception('Cannot create predefined variable.');
-            }
-            if ($owner->environment_variables()->where('key', $data['key'])->exists()) {
-                throw new \Exception('Variable already exists.');
-            }
-            $owner->environment_variables()->create([
-                'key' => $data['key'],
-                'value' => $data['value'],
-                'is_multiline' => $data['is_multiline'],
-                'is_literal' => $data['is_literal'],
-                'comment' => $data['comment'] ?? null,
-                'type' => $this->scope,
-                'team_id' => $this->ownerTeamId($owner),
-            ]);
+            CreateSharedVariable::run($owner, $this->scope, $data);
 
             return $this->redirect($this->canvasUrl(), navigate: true);
         } catch (\Throwable $e) {
@@ -116,15 +103,6 @@ class Canvas extends Component
                 ->whereHas('project', fn ($query) => $query->where('team_id', $teamId)->where('uuid', $this->projectUuid))->with('project')->firstOrFail(),
             'project' => Project::query()->where('team_id', $teamId)->where('uuid', $this->projectUuid)->firstOrFail(),
             default => Team::query()->findOrFail($teamId),
-        };
-    }
-
-    private function ownerTeamId(Team|Project|Environment|Server $owner): int
-    {
-        return match (true) {
-            $owner instanceof Team => $owner->id,
-            $owner instanceof Environment => $owner->project->team_id,
-            default => $owner->team_id,
         };
     }
 

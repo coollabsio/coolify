@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Casts\EncryptedArrayCast;
 use App\Enums\ApplicationDeploymentStatus;
+use App\Events\DeploymentLogUpdated;
+use App\Events\DeploymentQueueChanged;
 use App\Jobs\SyncGithubDeploymentJob;
 use App\Services\Access\AccessResolver;
 use App\Services\Security\SensitiveDataRedactor;
@@ -12,6 +14,7 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use OpenApi\Attributes as OA;
@@ -85,6 +88,16 @@ class ApplicationDeploymentQueue extends Model
 
     protected static function booted(): void
     {
+        static::created(function (ApplicationDeploymentQueue $deployment): void {
+            $deployment->broadcastStatusChanged();
+        });
+
+        static::updated(function (ApplicationDeploymentQueue $deployment): void {
+            if ($deployment->wasChanged('status')) {
+                $deployment->broadcastStatusChanged();
+            }
+        });
+
         static::created(function (ApplicationDeploymentQueue $deployment): void {
             if (! auth()->check() || ! $deployment->rollback) {
                 return;
@@ -353,6 +366,50 @@ class ApplicationDeploymentQueue extends Model
     }
 
     /**
+     * Tells the team's open deployment lists and the open log view of this deployment that it was queued or changed
+     * its status. The query updates of the cancel paths fire no model event, so they call this themselves.
+     */
+    public function broadcastStatusChanged(): void
+    {
+        $this->broadcastSafely(function (): void {
+            $teamId = $this->application?->team()?->id;
+            if ($teamId !== null) {
+                DeploymentQueueChanged::dispatch((int) $teamId);
+            }
+        });
+        $this->broadcastSafely(fn () => DeploymentLogUpdated::dispatch((string) $this->deployment_uuid));
+    }
+
+    /**
+     * Tells the open log view that new lines were written, at most once per second per deployment. The view reads
+     * the lines again shortly after an event, and the final status change sends an event too, so no line stays
+     * unread.
+     */
+    private function broadcastLogUpdated(): void
+    {
+        $this->broadcastSafely(function (): void {
+            if (Cache::add("deployment-log-broadcast:{$this->deployment_uuid}", true, 1)) {
+                DeploymentLogUpdated::dispatch((string) $this->deployment_uuid);
+            }
+        });
+    }
+
+    /**
+     * A live update is only a hint for open pages: a failure must never stop or slow the deployment.
+     */
+    private function broadcastSafely(\Closure $dispatch): void
+    {
+        try {
+            $dispatch();
+        } catch (\Throwable $e) {
+            Log::debug('Failed to broadcast a deployment update.', [
+                'deployment_uuid' => $this->deployment_uuid,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
      * @param  bool  $sensitive  The entry holds output of the application (container logs), which only users who can
      *                           change the application may read (see decode_remote_command_output()).
      */
@@ -414,6 +471,8 @@ class ApplicationDeploymentQueue extends Model
             $this->logs = $logs;
             $this->syncOriginalAttribute('logs');
         });
+
+        $this->broadcastLogUpdated();
     }
 
     /**

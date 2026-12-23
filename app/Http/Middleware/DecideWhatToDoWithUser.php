@@ -28,17 +28,17 @@ class DecideWhatToDoWithUser
             $resolvedTeam = auth()->user()->resolveStoredTeam();
             if ($resolvedTeam) {
                 refreshSession($resolvedTeam);
-            } elseif ($request->routeIs('team.select') || $request->routeIs('*livewire.update')) {
+            } elseif ($request->routeIs('team.select', 'team.select.store') || $request->routeIs('*livewire.update')) {
                 // Ambiguous choice: let the user pick a team on the selection screen.
-                // Livewire's update endpoint must pass through too, otherwise the
-                // selection action's AJAX call is redirected to HTML and never runs.
+                // Livewire's update endpoint (and the form of the Svelte page) must pass through too,
+                // otherwise the selection action's AJAX call is redirected to HTML and never runs.
                 return $next($request);
             } else {
                 return redirect()->route('team.select');
             }
         }
         if (! auth()->user() || ! isCloud()) {
-            if (! isCloud() && showBoarding() && ! in_array($request->path(), allowedPathsForBoardingAccounts())) {
+            if (! isCloud() && showBoarding() && ! $this->allowedDuringBoarding($request)) {
                 return redirect()->route('onboarding');
             }
 
@@ -49,14 +49,14 @@ class DecideWhatToDoWithUser
             return $next($request);
         }
         if (! auth()->user()->hasVerifiedEmail()) {
-            if ($request->path() === 'verify' || in_array($request->path(), allowedPathsForInvalidAccounts()) || $request->routeIs('verify.verify')) {
+            if ($request->path() === 'verify' || $request->is(...allowedPathsForInvalidAccounts()) || $request->routeIs('verify.verify')) {
                 return $next($request);
             }
 
             return redirect()->route('verify.email');
         }
         if (! isSubscriptionActive() && ! isSubscriptionOnGracePeriod()) {
-            if (! in_array($request->path(), allowedPathsForUnsubscribedAccounts())) {
+            if (! $request->is(...allowedPathsForUnsubscribedAccounts())) {
                 if (Str::startsWith($request->path(), 'invitations')) {
                     return $next($request);
                 }
@@ -64,7 +64,7 @@ class DecideWhatToDoWithUser
                 return redirect()->route('subscription.index');
             }
         }
-        if (showBoarding() && ! in_array($request->path(), allowedPathsForBoardingAccounts())) {
+        if (showBoarding() && ! $this->allowedDuringBoarding($request)) {
             if (Str::startsWith($request->path(), 'invitations')) {
                 return $next($request);
             }
@@ -79,5 +79,13 @@ class DecideWhatToDoWithUser
         }
 
         return $next($request);
+    }
+
+    /**
+     * The onboarding page, its actions (onboarding/..., the Svelte version), and the paths of allowedPathsForBoardingAccounts().
+     */
+    private function allowedDuringBoarding(Request $request): bool
+    {
+        return $request->is(...allowedPathsForBoardingAccounts()) || Str::startsWith($request->path(), 'onboarding/');
     }
 }

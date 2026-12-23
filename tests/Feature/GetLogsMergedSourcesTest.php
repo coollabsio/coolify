@@ -184,3 +184,28 @@ it('asks each source only for lines after its own timestamp', function () {
         ->and($helsinki)->toContain('docker logs -n ')
         ->and($helsinki)->not->toContain('--since');
 });
+
+it('reads through the logs route only containers that the resource lists', function () {
+    $commands = [];
+    Process::fake(function (PendingProcess $process) use (&$commands) {
+        $command = remoteProcessScript($process);
+        $commands[] = $command;
+        if (str_contains($command, 'docker ps')) {
+            return Process::result(output: json_encode(['ID' => 'abc', 'Names' => 'web-frankfurt', 'State' => 'running', 'Labels' => '']));
+        }
+
+        return Process::result(output: "2026-01-01T00:00:00.000000000Z hello\n");
+    });
+    $url = "/resources/logs/application/{$this->application->uuid}/read";
+
+    $this->postJson($url, ['server' => $this->server->uuid, 'container' => 'coolify-db'])
+        ->assertOk()->assertJson(['logs' => 'Unauthorized.']);
+    $this->postJson($url, ['sources' => [
+        ['server' => $this->server->uuid, 'container' => 'web-frankfurt', 'label' => 'Frankfurt'],
+        ['server' => $this->edge->uuid, 'container' => 'coolify-db', 'label' => 'Helsinki'],
+    ]])->assertOk()->assertJson(['logs' => 'Unauthorized.']);
+    expect(collect($commands)->filter(fn (string $command): bool => str_contains($command, 'docker logs'))->all())->toBe([]);
+
+    $this->postJson($url, ['server' => $this->server->uuid, 'container' => 'web-frankfurt'])
+        ->assertOk()->assertJsonPath('logs', fn (string $logs): bool => str_contains($logs, 'hello'));
+});

@@ -28,6 +28,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Once;
 use Illuminate\Support\Str;
+use Inertia\Testing\AssertableInertia;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
@@ -861,5 +862,74 @@ describe('export', function () {
 
     it('refuses copying IDs, which a resource list does not have', function () {
         fleetPage($this->admin)->call('copyList', 'ids')->assertStatus(404);
+    });
+});
+
+describe('new interface (Svelte)', function () {
+    it('shows the dashboard tabs and the urgent items on the Overview without the projects section', function () {
+        $now = fleetApplication('now-app');
+        fleetScan($now, 'update_now');
+        fleetScan(fleetApplication('available-app'), 'update_available');
+        session(['currentTeam' => $this->team]);
+
+        $this->actingAs($this->admin)
+            ->withCookie('coolify_ui_stack', 'svelte')
+            ->get('/')
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->component('Dashboard/Index')
+                ->where('dashboardTabs.0.key', 'overview')
+                ->where('dashboardTabs', fn ($tabs): bool => collect($tabs)->firstWhere('key', 'vulnerabilities')['count'] === 1
+                    && collect($tabs)->firstWhere('key', 'vulnerabilities')['href'] === '/dashboard/vulnerabilities')
+                ->where('attention', function ($items) use ($now): bool {
+                    $vulnerabilityItems = collect($items)->filter(fn (array $item): bool => str_starts_with($item['key'], 'vulnerabilities-'))->values();
+                    $item = $vulnerabilityItems->first();
+
+                    return $vulnerabilityItems->count() === 1
+                        && $item['key'] === 'vulnerabilities-'.$now->uuid
+                        && $item['title'] === 'An image needs a security update now'
+                        && $item['subtitle'] === 'now-app'
+                        && $item['badgeType'] === 'error'
+                        && $item['badgeLabel'] === 'Update now'
+                        && $item['actionLabel'] === 'View'
+                        && $item['url'] === "/project/{$this->project->uuid}/environment/{$this->environment->uuid}/application/{$now->uuid}/vulnerabilities"
+                        && $item['resource']['icon'] === 'browser-code';
+                })
+                ->missing('projects')
+                ->missing('projectOrders'));
+    });
+
+    it('shows the dashboard tabs above the dashboard canvas', function () {
+        session(['currentTeam' => $this->team]);
+
+        $this->actingAs($this->admin)
+            ->withCookie('coolify_ui_stack', 'svelte')
+            ->get('/dashboard/canvas')
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->component('Canvas/Dashboard')
+                ->where('dashboardTabs.0.key', 'overview')
+                ->where('dashboardTabs', fn ($tabs): bool => collect($tabs)->contains('key', 'vulnerabilities')));
+    });
+
+    it('opens as the Vulnerabilities tab and counts each status in the filter', function () {
+        fleetScan(fleetApplication('now-app'), 'update_now');
+        fleetScan(fleetApplication('other-now-app'), 'update_now');
+        fleetScan(fleetApplication('available-app'), 'update_available');
+        session(['currentTeam' => $this->team]);
+
+        $this->actingAs($this->admin)
+            ->withCookie('coolify_ui_stack', 'svelte')
+            ->get('/dashboard/vulnerabilities?statuses[0]=update_now')
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->component('Fleet/Vulnerabilities')
+                ->where('title', 'Vulnerabilities | Coolify')
+                ->where('dashboardTabs', fn ($tabs): bool => collect($tabs)->firstWhere('key', 'vulnerabilities')['count'] === 2)
+                ->where('fleet.state.statuses', ['update_now'])
+                ->where('fleet.statusOptions', fn ($options): bool => collect($options)->firstWhere('value', 'update_now') === ['value' => 'update_now', 'label' => 'Update now', 'count' => 2]
+                    && collect($options)->firstWhere('value', 'update_available') === ['value' => 'update_available', 'label' => 'Security update', 'count' => 1]
+                    && collect($options)->firstWhere('value', 'not_checked') === ['value' => 'not_checked', 'label' => 'Not checked', 'count' => 0]));
+
+        $this->getJson('/vulnerabilities/data')
+            ->assertOk()
+            ->assertJsonFragment(['value' => 'update_now', 'label' => 'Update now', 'count' => 2]);
     });
 });

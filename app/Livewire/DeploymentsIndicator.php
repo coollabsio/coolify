@@ -2,7 +2,7 @@
 
 namespace App\Livewire;
 
-use App\Models\ApplicationDeploymentQueue;
+use App\Actions\Application\ListActiveDeployments;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -28,21 +28,7 @@ class DeploymentsIndicator extends Component
     #[Computed]
     public function deployments()
     {
-        return ApplicationDeploymentQueue::with('application')
-            ->ownedByTeam(currentTeam()->id)
-            ->whereIn('status', ['in_progress', 'queued'])
-            ->visibleToCurrentActor()
-            ->orderBy('id')
-            ->get([
-                'id',
-                'application_id',
-                'application_name',
-                'deployment_url',
-                'pull_request_id',
-                'server_name',
-                'server_id',
-                'status',
-            ]);
+        return ListActiveDeployments::run(currentTeam()->id);
     }
 
     #[Computed]

@@ -237,7 +237,7 @@ it('orders and pages deployments with equal timestamps by id in both directions'
         ->each(fn (string $uuid) => ($this->createDeployment)($uuid, '2026-10-01 10:00:00'));
 
     $page = fn (string $sort, int $skip) => $this->application
-        ->deployments(skip: $skip, take: 2, sort: $sort, columns: Index::HISTORY_COLUMNS)['deployments']
+        ->deployments(skip: $skip, take: 2, sort: $sort, columns: Application::DEPLOYMENT_HISTORY_COLUMNS)['deployments']
         ->pluck('deployment_uuid')
         ->all();
 
@@ -248,7 +248,7 @@ it('orders and pages deployments with equal timestamps by id in both directions'
 it('keeps the full deployment payload for callers that do not restrict the columns', function () {
     ($this->createDeployment)('full-deployment', '2026-10-01 10:00:00');
 
-    $listed = $this->application->deployments(columns: Index::HISTORY_COLUMNS)['deployments']->sole();
+    $listed = $this->application->deployments(columns: Application::DEPLOYMENT_HISTORY_COLUMNS)['deployments']->sole();
     $full = $this->application->deployments()['deployments']->sole();
 
     expect($listed->getAttributes())->not->toHaveKeys(['logs', 'configuration_snapshot', 'configuration_diff'])

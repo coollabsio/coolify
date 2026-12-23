@@ -3,6 +3,8 @@
         {{ $name ?: 'GitLab App' }} | Sources | Coolify
     </x-slot>
 
+    <x-session-toasts />
+
     @if ($isConnected)
         <header class="mb-5 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div class="min-w-0">

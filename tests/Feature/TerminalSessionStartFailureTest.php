@@ -380,3 +380,16 @@ describe('ExecuteContainerCommand', function () {
             ->assertSet('containerOptions', []);
     });
 });
+
+describe('terminal connect route', function () {
+    it('connects only to a running container that the server lists', function () {
+        fakeTerminalContainer('running', runningContainers: ['app-container']);
+
+        $this->postJson('/terminal/connect', ['target' => $this->server->uuid.':other-container'])
+            ->assertOk()
+            ->assertJson(['token' => null, 'error' => 'The container is not running.']);
+
+        expect($this->postJson('/terminal/connect', ['target' => $this->server->uuid.':app-container'])->json('token'))
+            ->toBeString()->not->toBeEmpty();
+    });
+});

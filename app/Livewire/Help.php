@@ -2,17 +2,13 @@
 
 namespace App\Livewire;
 
-use DanHarrin\LivewireRateLimiting\WithRateLimiting;
-use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Notifications\Messages\MailMessage;
-use Illuminate\Support\Facades\Http;
+use App\Actions\Help\SendFeedback;
+use App\Support\FormRateLimit;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 
 class Help extends Component
 {
-    use WithRateLimiting;
-
     #[Validate(['required', 'min:10', 'max:1000'])]
     public string $description;
 
@@ -23,36 +19,16 @@ class Help extends Component
     {
         try {
             $this->validate();
-            $this->rateLimit(3, 30);
+            if ($error = FormRateLimit::feedback()) {
+                $this->dispatch('error', $error);
 
-            $settings = instanceSettings();
-            $mail = new MailMessage;
-            $mail->view(
-                'emails.help',
-                [
-                    'description' => $this->description,
-                ]
-            );
-            $mail->subject("[HELP]: {$this->subject}");
-            $type = set_transanctional_email_settings($settings);
+                return;
+            }
 
-            // Sending feedback through Cloud API
-            if (blank($type)) {
-                $url = 'https://app.coolify.io/api/feedback';
-                try {
-                    $response = Http::timeout(10)->post($url, [
-                        'content' => 'User: `'.auth()->user()?->email.'` with subject: `'.$this->subject.'` has the following problem: `'.$this->description.'`',
-                    ]);
-                } catch (ConnectionException) {
-                    $response = null;
-                }
-                if (! $response?->successful()) {
-                    $this->dispatch('error', 'Feedback could not be sent.', 'Please try again later or contact us on Discord.');
+            if (! SendFeedback::run(auth()->user(), $this->subject, $this->description)) {
+                $this->dispatch('error', 'Feedback could not be sent.', 'Please try again later or contact us on Discord.');
 
-                    return;
-                }
-            } else {
-                send_user_an_email($mail, auth()->user()?->email, 'feedback@coollabs.io');
+                return;
             }
             $this->dispatch('success', 'Feedback sent.', 'We will get in touch with you as soon as possible.');
             $this->reset('description', 'subject');

@@ -2,11 +2,12 @@
 
 namespace App\Livewire\Project\New;
 
+use App\Actions\Project\NewResource\BrowseGitApp;
+use App\Actions\Project\NewResource\PersistNewApplication;
 use App\Models\Application;
 use App\Models\GiteaApp;
 use App\Models\Project;
 use App\Rules\ValidGitBranch;
-use App\Services\Dns\ResourceDnsRecords;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Route;
@@ -59,8 +60,6 @@ class GiteaPrivateRepository extends Component
 
     public ?string $docker_compose_location = '/docker-compose.yaml';
 
-    protected int $page = 1;
-
     public $build_pack = 'railpack';
 
     public bool $show_is_static = true;
@@ -108,23 +107,14 @@ class GiteaPrivateRepository extends Component
         $this->repositories = collect();
         $this->branches = collect();
         $this->total_branches_count = 0;
-        $this->page = 1;
         $this->selected_gitea_app_id = $gitea_app_id;
         $this->gitea_app_id = $gitea_app_id;
         $gitea_app = $this->getGiteaApp();
 
         try {
-            $result = loadGiteaRepositories($gitea_app, $this->page);
-            $this->repositories = $this->repositories->concat(collect($result['repositories']));
-
-            while ($result['has_more'] && $this->page < 50) {
-                $this->page++;
-                $result = loadGiteaRepositories($gitea_app, $this->page);
-                $this->repositories = $this->repositories->concat(collect($result['repositories']));
-            }
+            $this->repositories = BrowseGitApp::make()->providerRepositories($gitea_app);
             $this->total_repositories_count = $this->repositories->count();
 
-            $this->repositories = $this->repositories->sortBy('name');
             if ($this->repositories->count() > 0) {
                 $first = $this->repositories->first();
                 $this->selected_project_id = data_get($first, 'id');
@@ -141,22 +131,11 @@ class GiteaPrivateRepository extends Component
         $repo = $this->repositories->where('id', $this->selected_project_id)->first();
         $this->selected_repository_path = data_get($repo, 'full_name', $this->selected_repository_path);
         $this->branches = collect();
-        $this->page = 1;
         $gitea_app = $this->getGiteaApp();
 
         try {
-            $branches = loadGiteaBranches($gitea_app, $this->selected_repository_path, $this->page);
-            $this->total_branches_count = count($branches);
-            $this->branches = $this->branches->concat(collect($branches));
-
-            while ($this->total_branches_count === GITEA_PAGE_SIZE && $this->page < 50) {
-                $this->page++;
-                $branches = loadGiteaBranches($gitea_app, $this->selected_repository_path, $this->page);
-                $this->total_branches_count = count($branches);
-                $this->branches = $this->branches->concat(collect($branches));
-            }
-
-            $this->branches = sortBranchesByPriority($this->branches);
+            $this->branches = BrowseGitApp::make()->providerBranches($gitea_app, $this->selected_repository_path);
+            $this->total_branches_count = $this->branches->count() % GITEA_PAGE_SIZE;
             $defaultBranch = data_get($repo, 'default_branch', 'main');
             $this->selected_branch_name = $this->branches->contains('name', $defaultBranch) ? $defaultBranch : data_get($this->branches, '0.name', 'main');
         } catch (\Throwable $e) {
@@ -201,7 +180,7 @@ class GiteaPrivateRepository extends Component
 
             $gitea_app = $this->getGiteaApp();
 
-            $application = Application::create([
+            $application_init = [
                 'name' => generate_application_name($this->selected_repository_path, $this->selected_branch_name),
                 'repository_project_id' => $this->selected_project_id,
                 'git_repository' => $this->selected_repository_path,
@@ -215,21 +194,19 @@ class GiteaPrivateRepository extends Component
                 'destination_type' => $destination_class,
                 'source_id' => $gitea_app->id,
                 'source_type' => $gitea_app->getMorphClass(),
-            ]);
-            $application->settings->is_static = $this->is_static;
-            $application->settings->save();
-
+            ];
             if ($this->build_pack === 'dockerfile' || $this->build_pack === 'dockerimage') {
-                $application->health_check_enabled = false;
+                $application_init['health_check_enabled'] = false;
             }
             if ($this->build_pack === 'dockercompose') {
-                $application['docker_compose_location'] = $this->docker_compose_location;
+                $application_init['docker_compose_location'] = $this->docker_compose_location;
             }
-            $fqdn = generateUrl(server: $destination->server, random: $application->uuid);
-            $application->fqdn = $fqdn;
-            $application->name = generate_application_name($this->selected_repository_path, $this->selected_branch_name, $application->uuid);
-            $application->save();
-            app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
+            $application = PersistNewApplication::run(
+                $application_init,
+                $destination->server,
+                $this->is_static,
+                fn (Application $application): string => generate_application_name($this->selected_repository_path, $this->selected_branch_name, $application->uuid),
+            );
 
             return redirect()->route('project.application.configuration', [
                 'application_uuid' => $application->uuid,

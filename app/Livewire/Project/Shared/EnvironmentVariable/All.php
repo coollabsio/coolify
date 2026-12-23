@@ -2,11 +2,13 @@
 
 namespace App\Livewire\Project\Shared\EnvironmentVariable;
 
+use App\Actions\EnvironmentVariable\AddEnvironmentVariable;
+use App\Actions\EnvironmentVariable\SyncDevViewEnvironmentVariables;
+use App\Actions\EnvironmentVariable\UpdateEnvironmentVariableAvailability;
 use App\Models\Application;
 use App\Models\EnvironmentVariable;
 use App\Models\Service;
 use App\Services\ProjectConfig\ManagedResources;
-use App\Support\ValidationPatterns;
 use App\Traits\AuditsApplicationSettings;
 use App\Traits\EnvironmentVariableProtection;
 use Illuminate\Database\Eloquent\Builder;
@@ -70,8 +72,6 @@ class All extends Component
     public bool $readyToLoad = false;
 
     public const SELECTION_RESET_EVENT = 'environment-variable-selection-reset';
-
-    private const BULK_AVAILABILITY_FIELDS = ['is_buildtime', 'is_runtime'];
 
     private ?Collection $composeEnvironmentAssignments = null;
 
@@ -558,44 +558,20 @@ class All extends Component
         try {
             $this->authorize('manageEnvironment', $this->resource);
 
-            if (! in_array($field, self::BULK_AVAILABILITY_FIELDS, true)) {
-                throw new \InvalidArgumentException('Only build time and runtime availability can be changed in bulk.');
-            }
+            $this->ensureEnvironmentVariablesLoaded();
+            $visibleIdsBefore = $this->visibleManagedRowIds();
 
-            $ids = collect($ids)
-                ->filter(fn (mixed $id): bool => is_int($id) || (is_string($id) && ctype_digit($id)))
-                ->map(fn (int|string $id): int => (int) $id)
-                ->unique()
-                ->values();
-
-            if ($ids->isEmpty()) {
-                $this->dispatch('error', 'Select at least one environment variable first.');
+            $result = UpdateEnvironmentVariableAvailability::run($this->resource, $field, $value, $ids);
+            if ($result['type'] === 'error') {
+                $this->dispatch('error', $result['message']);
 
                 return;
             }
 
-            $this->ensureEnvironmentVariablesLoaded();
-            $visibleIdsBefore = $this->visibleManagedRowIds();
-
-            $updatedIds = EnvironmentVariable::query()
-                ->where('resourceable_type', $this->resource->getMorphClass())
-                ->where('resourceable_id', $this->resource->id)
-                ->whereIn('id', $ids->all())
-                ->get()
-                ->reject(fn (EnvironmentVariable $environmentVariable): bool => $this->isAvailabilityLocked($environmentVariable))
-                ->filter(fn (EnvironmentVariable $environmentVariable): bool => (bool) $environmentVariable->{$field} !== $value)
-                ->each(function (EnvironmentVariable $environmentVariable) use ($field, $value): void {
-                    $environmentVariable->{$field} = $value;
-                    $environmentVariable->save();
-                })
-                ->map(fn (EnvironmentVariable $environmentVariable): int => (int) $environmentVariable->id)
-                ->values()
-                ->all();
-
             $this->clearEnvironmentVariableCaches();
 
-            if ($updatedIds === []) {
-                $this->dispatch('info', 'The selected environment variables already have this availability.');
+            if ($result['type'] === 'info') {
+                $this->dispatch('info', $result['message']);
 
                 return;
             }
@@ -606,29 +582,12 @@ class All extends Component
                 $this->dispatch('refresh')->to(Show::class);
             }
 
-            $label = $field === 'is_buildtime' ? 'Build time' : 'Runtime';
-            $count = count($updatedIds);
-            $this->dispatch('success', sprintf(
-                '%s availability updated for %d %s.',
-                $label,
-                $count,
-                Str::plural('environment variable', $count),
-            ));
+            $this->dispatch('success', $result['message']);
             $this->dispatch('envsUpdated');
             $this->dispatch('configurationChanged');
         } catch (\Throwable $e) {
             handleError($e, $this);
         }
-    }
-
-    private function isAvailabilityLocked(EnvironmentVariable $environmentVariable): bool
-    {
-        if (str($environmentVariable->key)->startsWith(['SERVICE_FQDN', 'SERVICE_URL', 'SERVICE_NAME'])) {
-            return true;
-        }
-
-        return $this->resource->type() === 'standalone-redis'
-            && in_array($environmentVariable->key, ['REDIS_PASSWORD', 'REDIS_USERNAME'], true);
     }
 
     /** @return list<int> */
@@ -1196,15 +1155,11 @@ class All extends Component
             $this->authorize('manageEnvironment', $this->resource);
             $this->ensureEnvironmentVariablesLoaded();
             if ($data === null) {
-                $composeServiceNames = composeServiceNamesForEnvironmentScope($this->resource);
-                $allowContainers = $composeServiceNames !== [];
-                $variables = $this->normalizeEnvironmentVariables(parseEnvDevView($this->variables, EnvironmentVariable::DEV_VIEW_FLAG_DEFAULTS, $allowContainers));
-                $this->ensureKnownComposeServices($variables, false, $composeServiceNames);
+                $variables = SyncDevViewEnvironmentVariables::parse($this->variables, $this->resource);
                 $previewVariables = [];
                 if ($this->showPreview) {
                     try {
-                        $previewVariables = $this->normalizeEnvironmentVariables(parseEnvDevView($this->variablesPreview, EnvironmentVariable::DEV_VIEW_FLAG_DEFAULTS, $allowContainers));
-                        $this->ensureKnownComposeServices($previewVariables, true, $composeServiceNames);
+                        $previewVariables = SyncDevViewEnvironmentVariables::parse($this->variablesPreview, $this->resource, isPreview: true);
                     } catch (\InvalidArgumentException $e) {
                         throw new \InvalidArgumentException('Preview deployments: '.$e->getMessage(), previous: $e);
                     }
@@ -1232,26 +1187,6 @@ class All extends Component
         }
     }
 
-    /**
-     * A "containers=" flag may name the services of the Compose file, and the names that the variable
-     * already has, so that a service removed from the Compose file does not block the save.
-     *
-     * @param  array<string, array{settings: array<string, mixed>}>  $variables
-     * @param  list<string>  $composeServiceNames
-     */
-    private function ensureKnownComposeServices(array $variables, bool $isPreview, array $composeServiceNames): void
-    {
-        $method = $isPreview ? 'environment_variables_preview' : 'environment_variables';
-        $storedScopes = $this->resource->$method()->whereNotNull('compose_services')->pluck('compose_services', 'key');
-
-        foreach ($variables as $key => $data) {
-            $unknown = array_diff($data['settings']['compose_services'] ?? [], $composeServiceNames, $storedScopes[$key] ?? []);
-            if ($unknown !== []) {
-                throw new \InvalidArgumentException("{$key}: unknown container \"".implode('", "', $unknown).'". Containers in the Compose file: '.implode(', ', $composeServiceNames).'.');
-            }
-        }
-    }
-
     private function ensureEnvironmentVariablesLoaded(): void
     {
         if (! $this->readyToLoad) {
@@ -1261,230 +1196,24 @@ class All extends Component
 
     private function updateOrder()
     {
-        $variables = $this->normalizeEnvironmentVariables(parseEnvFormatToArray($this->variables));
-        $order = 1;
-        foreach ($variables as $key => $value) {
-            $env = $this->resource->environment_variables()->where('key', $key)->first();
-            if ($env) {
-                $env->order = $order;
-                $env->save();
-            }
-            $order++;
-        }
-
-        if ($this->showPreview) {
-            $previewVariables = $this->normalizeEnvironmentVariables(parseEnvFormatToArray($this->variablesPreview));
-            $order = 1;
-            foreach ($previewVariables as $key => $value) {
-                $env = $this->resource->environment_variables_preview()->where('key', $key)->first();
-                if ($env) {
-                    $env->order = $order;
-                    $env->save();
-                }
-                $order++;
-            }
-        }
+        SyncDevViewEnvironmentVariables::updateOrder($this->resource, $this->variables, $this->variablesPreview, $this->showPreview);
     }
 
     private function handleBulkSubmit(array $variables, array $previewVariables)
     {
-        $changesMade = false;
-        $errorOccurred = false;
-
-        // Try to delete removed variables
-        $deletedCount = $this->deleteRemovedVariables(false, $variables);
-        if ($deletedCount > 0) {
-            $changesMade = true;
-        } elseif ($deletedCount < 0) {
-            $errorOccurred = true;
-        }
-
-        // Update or create variables
-        $updatedCount = $this->updateOrCreateVariables(false, $variables);
-        if ($updatedCount > 0) {
-            $changesMade = true;
-        }
-
-        if ($this->showPreview) {
-            // Try to delete removed preview variables
-            $deletedPreviewCount = $this->deleteRemovedVariables(true, $previewVariables);
-            if ($deletedPreviewCount > 0) {
-                $changesMade = true;
-            } elseif ($deletedPreviewCount < 0) {
-                $errorOccurred = true;
-            }
-
-            // Update or create preview variables
-            $updatedPreviewCount = $this->updateOrCreateVariables(true, $previewVariables);
-            if ($updatedPreviewCount > 0) {
-                $changesMade = true;
-            }
-        }
-
-        // Only show success message if changes were actually made and no errors occurred
-        if ($changesMade && ! $errorOccurred) {
-            $this->dispatch('success', 'Environment variables updated.');
+        foreach (SyncDevViewEnvironmentVariables::run($this->resource, $variables, $previewVariables, $this->showPreview) as [$type, $message]) {
+            $this->dispatch($type, $message);
         }
     }
 
     private function handleSingleSubmit($data)
     {
-        $data['key'] = ValidationPatterns::validatedEnvironmentVariableKey($data['key']);
-        $found = EnvironmentVariable::query()
-            ->forResourceKey($this->resource->getMorphClass(), $this->resource->id, (bool) ($data['is_preview'] ?? false), $data['key'])
-            ->exists();
-        if ($found) {
-            $this->dispatch('error', 'Environment variable already exists.');
-
-            return;
+        [$type, $message] = AddEnvironmentVariable::run($this->resource, $data);
+        if ($type === 'success') {
+            $this->clearEnvironmentVariableCaches();
         }
 
-        $maxOrder = $this->resource->environment_variables()->max('order') ?? 0;
-        $environment = $this->createEnvironmentVariable($data);
-        $environment->order = $maxOrder + 1;
-        $environment->save();
-
-        $this->clearEnvironmentVariableCaches();
-
-        $this->dispatch('success', 'Environment variable added.');
-    }
-
-    private function createEnvironmentVariable($data)
-    {
-        $environment = new EnvironmentVariable;
-        $environment->key = $data['key'];
-        $environment->value = $data['value'];
-        $environment->is_multiline = $data['is_multiline'] ?? false;
-        $environment->is_literal = $data['is_literal'] ?? false;
-        $environment->is_runtime = $data['is_runtime'] ?? true;
-        $environment->is_buildtime = $data['is_buildtime'] ?? true;
-        $environment->is_preview = $data['is_preview'] ?? false;
-        $environment->comment = $data['comment'] ?? null;
-        $environment->copyValueToPreview = isset($data['copy_value_to_preview']) ? (bool) $data['copy_value_to_preview'] : null;
-        $environment->resourceable_id = $this->resource->id;
-        $environment->resourceable_type = $this->resource->getMorphClass();
-
-        return $environment;
-    }
-
-    private function deleteRemovedVariables($isPreview, $variables)
-    {
-        $method = $isPreview ? 'environment_variables_preview' : 'environment_variables';
-
-        // Get all environment variables that will be deleted
-        $variablesToDelete = $this->resource->$method()->whereNotIn('key', array_keys($variables))->get();
-
-        // Generated Compose variables are managed by Coolify and must survive a bulk
-        // replacement even when they are omitted from the pasted environment file.
-        $variablesToDelete = $variablesToDelete->reject(
-            fn (EnvironmentVariable $environmentVariable): bool => $this->isProtectedEnvironmentVariable($environmentVariable->key)
-                || in_array($environmentVariable->key, $this->serviceEndpointVariableKeys(), true)
-        );
-
-        // If there are no variables to delete, return 0
-        if ($variablesToDelete->isEmpty()) {
-            return 0;
-        }
-
-        // Check if any of these variables are used in Docker Compose
-        if ($this->resource->type() === 'service' || $this->resource->build_pack === 'dockercompose') {
-            foreach ($variablesToDelete as $envVar) {
-                [$isUsed, $reason] = $this->isEnvironmentVariableUsedInDockerCompose($envVar->key, $this->resource->docker_compose);
-
-                if ($isUsed) {
-                    $this->dispatch('error', "Cannot delete environment variable '{$envVar->key}' <br><br>Please remove it from the Docker Compose file first.");
-
-                    return -1;
-                }
-            }
-        }
-
-        // If we get here, no variables are used in Docker Compose, so we can delete them.
-        // Delete each model, so the audit log records each deletion.
-        $variablesToDelete->each->delete();
-
-        return $variablesToDelete->count();
-    }
-
-    private function normalizeEnvironmentVariables(array $variables): array
-    {
-        $normalizedVariables = [];
-
-        foreach ($variables as $key => $data) {
-            $normalizedKey = ValidationPatterns::validatedEnvironmentVariableKey((string) $key);
-
-            if (array_key_exists($normalizedKey, $normalizedVariables)) {
-                throw new \InvalidArgumentException("Duplicate environment variable key after normalization: {$normalizedKey}.");
-            }
-
-            $normalizedVariables[$normalizedKey] = $data;
-        }
-
-        return $normalizedVariables;
-    }
-
-    private function updateOrCreateVariables($isPreview, $variables)
-    {
-        $count = 0;
-        foreach ($variables as $key => $data) {
-            if (str($key)->startsWith('SERVICE_FQDN') || str($key)->startsWith('SERVICE_URL') || str($key)->startsWith('SERVICE_NAME')) {
-                continue;
-            }
-
-            // Extract value and comment from parsed data
-            // Handle both array format ['value' => ..., 'comment' => ...] and plain string values
-            $value = is_array($data) ? ($data['value'] ?? '') : $data;
-            $comment = is_array($data) ? ($data['comment'] ?? null) : null;
-
-            $method = $isPreview ? 'environment_variables_preview' : 'environment_variables';
-            // A key can have copies from earlier duplicate saves. Each copy gets the saved value,
-            // so that a deployment uses this value whichever copy it reads last.
-            $copies = $this->resource->$method()->where('key', $key)->get();
-
-            foreach ($copies as $found) {
-                if (! $found->is_shown_once && ! $found->is_multiline && formatEnvValueForDevView($found->value) !== null) {
-                    $changed = false;
-
-                    // Update value if it changed
-                    if ($found->value !== $value) {
-                        $found->value = $value;
-                        $changed = true;
-                    }
-
-                    // Only update comment from inline comment if one is provided (overwrites existing)
-                    // If $comment is null, don't touch existing comment field to preserve it
-                    if ($comment !== null && $found->comment !== $comment) {
-                        $found->comment = $comment;
-                        $changed = true;
-                    }
-
-                    // Flags change only when a "# coolify:" line sets them
-                    $found->fill($data['settings']);
-
-                    if ($changed || $found->isDirty()) {
-                        $found->save();
-                        $count++;
-                    }
-                }
-            }
-
-            if ($copies->isEmpty()) {
-                $environment = new EnvironmentVariable;
-                $environment->key = $key;
-                $environment->value = $value;
-                $environment->comment = $comment; // Set comment from inline comment
-                $environment->is_multiline = false;
-                $environment->fill($data['settings']);
-                $environment->is_preview = $isPreview;
-                $environment->resourceable_id = $this->resource->id;
-                $environment->resourceable_type = $this->resource->getMorphClass();
-
-                $environment->save();
-                $count++;
-            }
-        }
-
-        return $count;
+        $this->dispatch($type, $message);
     }
 
     public function refreshEnvs()

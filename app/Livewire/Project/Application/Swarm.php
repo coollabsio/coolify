@@ -2,15 +2,15 @@
 
 namespace App\Livewire\Project\Application;
 
+use App\Actions\Application\SaveApplicationSwarmSettings;
 use App\Models\Application;
-use App\Traits\AuditsApplicationSettings;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 
 class Swarm extends Component
 {
-    use AuditsApplicationSettings, AuthorizesRequests;
+    use AuthorizesRequests;
 
     public Application $application;
 
@@ -36,19 +36,12 @@ class Swarm extends Component
     {
         if ($toModel) {
             $this->validate();
-            $this->application->swarm_replicas = $this->swarmReplicas;
-            $this->application->swarm_placement_constraints = $this->swarmPlacementConstraints ? base64_encode($this->swarmPlacementConstraints) : null;
-            $this->application->settings->is_swarm_only_worker_nodes = $this->isSwarmOnlyWorkerNodes;
-            $this->application->save();
-            $this->saveApplicationSettingsWithAudit($this->application);
+            SaveApplicationSwarmSettings::run($this->application, $this->swarmReplicas, $this->swarmPlacementConstraints, $this->isSwarmOnlyWorkerNodes);
         } else {
-            $this->swarmReplicas = $this->application->swarm_replicas;
-            if ($this->application->swarm_placement_constraints) {
-                $this->swarmPlacementConstraints = base64_decode($this->application->swarm_placement_constraints);
-            } else {
-                $this->swarmPlacementConstraints = null;
-            }
-            $this->isSwarmOnlyWorkerNodes = $this->application->settings->is_swarm_only_worker_nodes;
+            $fields = SaveApplicationSwarmSettings::fields($this->application);
+            $this->swarmReplicas = $fields['swarmReplicas'];
+            $this->swarmPlacementConstraints = $fields['swarmPlacementConstraints'];
+            $this->isSwarmOnlyWorkerNodes = $fields['isSwarmOnlyWorkerNodes'];
         }
     }
 

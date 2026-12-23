@@ -7,35 +7,42 @@ test('pty-ready keeps the console input focused after the 500 ms retry', async (
     const browser = await chromium.launch({ headless: true });
     try {
         const page = await browser.newPage();
-        await page.route('http://terminal.test/', route => route.fulfill({ contentType: 'text/html', body: '<div class="xterm-viewport" tabindex="0">Container output</div><input id="consoleInput" placeholder="Console command">' }));
+        await page.route('http://terminal.test/**', (route) => {
+            const path = new URL(route.request().url()).pathname;
+            if (path.endsWith('.js')) {
+                // terminal-core.js and its imports, as ES modules.
+                return route.fulfill({ contentType: 'text/javascript', body: readFileSync(new URL(`.${path}`, import.meta.url), 'utf8') });
+            }
+
+            return route.fulfill({ contentType: 'text/html', body: '<div class="xterm-viewport" tabindex="0">Container output</div><input id="consoleInput" placeholder="Console command">' });
+        });
         await page.goto('http://terminal.test/');
-        const source = readFileSync(new URL('./terminal.js', import.meta.url), 'utf8')
-            .split('export function initializeTerminalComponent')[1];
-        // terminal.js imports these helpers; load them as plain declarations.
-        const connectionSource = readFileSync(new URL('./terminal-connection.js', import.meta.url), 'utf8')
-            .replace(/^export /gm, '');
-        await page.evaluate(([connectionSource, source]) => {
-            window.Alpine = { data: (_name, factory) => { window.terminalFactory = factory; } };
-            window.applicationTerminalThemes = { system: {} };
-            window.MAX_TERMINAL_SESSION_SECONDS = 28800;
-            window.logTerminal = () => {};
-            // Register the actual Alpine component, without its Vite imports.
-            new Function(`${connectionSource}\nfunction initializeTerminalComponent${source}\ninitializeTerminalComponent();`)();
-            const component = window.terminalFactory();
-            component.$wire = { terminalMode: 'attach', dispatch() {} };
-            component.$refs = { consoleInput: document.querySelector('#consoleInput') };
-            component.term = { _initialized: true, focus: () => document.querySelector('.xterm-viewport').focus() };
-            component.startTerminalSessionCountdown = () => {};
-            component.resizeTerminal = () => {};
-            component.handleSocketMessage({ data: 'pty-ready' });
-            window.terminalComponent = component;
-        }, [connectionSource, source]);
+        await page.evaluate(async () => {
+            const { createTerminalState, TerminalController } = await import('/terminal-core.js');
+            window.terminalHost = { mode: 'attach' };
+            const controller = new TerminalController({
+                state: createTerminalState(),
+                elements: {
+                    root: () => null,
+                    wrapper: () => null,
+                    terminal: () => null,
+                    consoleInput: () => document.querySelector('#consoleInput'),
+                },
+                createXterm: () => null,
+                nextTick: (callback) => queueMicrotask(callback),
+                isConsoleMode: () => window.terminalHost.mode === 'attach',
+            });
+            controller.term = { _initialized: true, write() {}, focus: () => document.querySelector('.xterm-viewport').focus() };
+            controller.startTerminalSessionCountdown = () => {};
+            controller.resizeTerminal = () => {};
+            controller.handleSocketMessage({ data: 'pty-ready' });
+            window.terminalController = controller;
+        });
         await page.waitForTimeout(650);
         assert.equal(await page.locator('#consoleInput').evaluate((input) => document.activeElement === input), true);
-        await page.screenshot({ path: '/tmp/pr11538-console-focus.png' });
         await page.evaluate(() => {
-            window.terminalComponent.$wire.terminalMode = 'shell';
-            window.terminalComponent.handleSocketMessage({ data: 'pty-ready' });
+            window.terminalHost.mode = 'shell';
+            window.terminalController.handleSocketMessage({ data: 'pty-ready' });
         });
         await page.waitForTimeout(650);
         assert.equal(await page.locator('.xterm-viewport').evaluate((terminal) => document.activeElement === terminal), true);

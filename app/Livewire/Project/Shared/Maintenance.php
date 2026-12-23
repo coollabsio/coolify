@@ -2,9 +2,9 @@
 
 namespace App\Livewire\Project\Shared;
 
-use App\Enums\ProxyTypes;
+use App\Actions\Shared\SaveResourceMaintenancePage;
+use App\Actions\Shared\ToggleResourceMaintenance;
 use App\Models\Application;
-use App\Models\Server;
 use App\Models\Service;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
@@ -34,8 +34,7 @@ class Maintenance extends Component
      */
     public function getIsSupportedProperty(): bool
     {
-        return $this->resource->maintenanceServers()->contains(fn (Server $server) => ! $server->isSwarm()
-            && in_array($server->proxyType(), [ProxyTypes::TRAEFIK->value, ProxyTypes::CADDY->value], true));
+        return ToggleResourceMaintenance::isSupported($this->resource);
     }
 
     /**
@@ -45,10 +44,7 @@ class Maintenance extends Component
     {
         try {
             $this->authorize('update', $this->resource);
-            $this->resource->is_maintenance_enabled = ! $this->resource->is_maintenance_enabled;
-            $this->resource->save();
-            $this->resource->syncMaintenancePage();
-            $this->isMaintenanceEnabled = (bool) $this->resource->is_maintenance_enabled;
+            $this->isMaintenanceEnabled = ToggleResourceMaintenance::run($this->resource);
             $this->dispatch('success', $this->isMaintenanceEnabled ? 'Maintenance mode enabled.' : 'Maintenance mode disabled.');
         } catch (\Throwable $e) {
             $this->isMaintenanceEnabled = (bool) $this->resource->fresh()?->is_maintenance_enabled;
@@ -60,14 +56,8 @@ class Maintenance extends Component
     {
         try {
             $this->authorize('update', $this->resource);
-            $this->validate([
-                'maintenancePage' => ['nullable', 'string', proxyPageSizeRule('maintenance page')],
-            ]);
-            $this->resource->maintenance_page = filled($this->maintenancePage) ? $this->maintenancePage : null;
-            $this->resource->save();
-            if ($this->resource->is_maintenance_enabled) {
-                $this->resource->syncMaintenancePage();
-            }
+            $this->validate(SaveResourceMaintenancePage::validationRules());
+            SaveResourceMaintenancePage::run($this->resource, $this->maintenancePage);
             $this->dispatch('success', 'Maintenance page saved.');
         } catch (\Throwable $e) {
             handleError($e, $this);
@@ -78,12 +68,8 @@ class Maintenance extends Component
     {
         try {
             $this->authorize('update', $this->resource);
-            $this->resource->maintenance_page = null;
-            $this->resource->save();
+            SaveResourceMaintenancePage::run($this->resource, null);
             $this->maintenancePage = null;
-            if ($this->resource->is_maintenance_enabled) {
-                $this->resource->syncMaintenancePage();
-            }
             $this->dispatch('success', 'Default maintenance page restored.');
         } catch (\Throwable $e) {
             handleError($e, $this);

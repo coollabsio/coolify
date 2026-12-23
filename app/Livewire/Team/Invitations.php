@@ -2,13 +2,12 @@
 
 namespace App\Livewire\Team;
 
+use App\Actions\Team\RevokeTeamInvitation;
 use App\Enums\Role;
 use App\Models\Team;
 use App\Models\TeamInvitation;
-use App\Models\User;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
@@ -45,21 +44,7 @@ class Invitations extends Component
         try {
             $this->authorize('manageInvitations', $this->team());
 
-            $invitation = TeamInvitation::where('team_id', $this->teamId)->findOrFail($invitation_id);
-            $invitationEmail = $invitation->email;
-            $invitationUuid = $invitation->uuid;
-            DB::transaction(function () use ($invitation): void {
-                $invitation->delete();
-                $user = User::whereEmail($invitation->email)->first();
-                if (filled($user)) {
-                    $user->deleteIfNotVerifiedAndForcePasswordReset();
-                }
-            });
-            auditLog('ui.team_invitation.revoked', [
-                'team_id' => $this->teamId,
-                'invitation_uuid' => $invitationUuid,
-                'invitation_email' => $invitationEmail,
-            ]);
+            RevokeTeamInvitation::run($this->team(), $invitation_id);
             $this->refreshInvitations();
             $this->dispatch('success', 'Invitation revoked.');
         } catch (\Exception) {

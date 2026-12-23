@@ -6,13 +6,15 @@ use App\Actions\Stripe\CancelSubscriptionAtPeriodEnd;
 use App\Actions\Stripe\RefundSubscription;
 use App\Actions\Stripe\ResumeSubscription;
 use App\Actions\Stripe\UpdateSubscriptionQuantity;
+use App\Actions\Subscription\AuditSubscriptionChange;
+use App\Actions\Subscription\CancelTeamSubscriptionNow;
+use App\Actions\Subscription\ChangeTeamServerLimit;
+use App\Actions\Subscription\LoadRefundEligibility;
 use App\Actions\User\DeleteUserAccount;
 use App\Models\Team;
-use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
-use Stripe\StripeClient;
 
 class Actions extends Component
 {
@@ -85,34 +87,15 @@ class Actions extends Component
     {
         $team = $this->authorizedTeam();
 
-        if ($this->quantity < UpdateSubscriptionQuantity::MIN_SERVER_LIMIT) {
-            $this->dispatch('error', 'Minimum server limit is '.UpdateSubscriptionQuantity::MIN_SERVER_LIMIT.'.');
-            $this->quantity = UpdateSubscriptionQuantity::MIN_SERVER_LIMIT;
-
-            return true;
-        }
-
-        if ($this->quantity === (int) $this->server_limits) {
-            return true;
-        }
-
-        $previousServerLimit = (int) $this->server_limits;
-        $result = (new UpdateSubscriptionQuantity)->execute($team, $this->quantity);
-
-        if ($result['success']) {
-            $this->auditSubscriptionChange('quantity_updated', [
-                'from_server_limit' => $previousServerLimit,
-                'to_server_limit' => $this->quantity,
-            ]);
-            $this->server_limits = $this->quantity;
+        $result = ChangeTeamServerLimit::run($team, (int) $this->server_limits, $this->quantity);
+        $this->quantity = $result['quantity'];
+        if ($result['serverLimit'] !== (int) $this->server_limits) {
+            $this->server_limits = $result['serverLimit'];
             $this->pricePreview = null;
-            $this->dispatch('success', 'Server limit updated to '.$this->quantity.'.');
-
-            return true;
         }
-
-        $this->dispatch('error', $result['error'] ?? 'Failed to update server limit.');
-        $this->quantity = (int) $this->server_limits;
+        if ($result['toast'] !== null) {
+            $this->dispatch($result['toast'][0], $result['toast'][1]);
+        }
 
         return true;
     }
@@ -224,51 +207,7 @@ class Actions extends Component
 
     private function cancelSubscriptionNow(Team $team, bool $refund): bool
     {
-        if ($refund) {
-            // Eligibility is re-validated server-side inside RefundSubscription::execute()
-            $result = app(RefundSubscription::class)->execute($team);
-
-            if ($result['success']) {
-                $this->auditSubscriptionChange('refunded');
-            }
-
-            return $result['success'];
-        }
-
-        $subscription = $team->subscription;
-
-        if (! $subscription?->stripe_subscription_id) {
-            return false;
-        }
-
-        // subscriptionEnded() clears the ID on this model, so keep it for the log.
-        $subscriptionId = $subscription->stripe_subscription_id;
-
-        try {
-            $stripe = app(StripeClient::class);
-            $stripe->subscriptions->cancel($subscriptionId);
-
-            $subscription->update([
-                'stripe_cancel_at_period_end' => false,
-                'stripe_invoice_paid' => false,
-                'stripe_trial_already_ended' => false,
-                'stripe_past_due' => false,
-                'stripe_feedback' => 'Cancelled immediately by user',
-                'stripe_comment' => 'Subscription cancelled immediately by user at '.now()->toDateTimeString(),
-            ]);
-
-            $team->subscriptionEnded($subscription);
-
-            $this->auditSubscriptionChange('cancelled', ['cancel_at_period_end' => false]);
-
-            \Log::info("Subscription {$subscriptionId} cancelled immediately for team {$team->name}");
-
-            return true;
-        } catch (\Exception $e) {
-            \Log::error("Immediate cancellation error for team {$team->id}: ".$e->getMessage());
-
-            return false;
-        }
+        return CancelTeamSubscriptionNow::run($team, $refund);
     }
 
     private function deleteAccountAfterCancellation(Team $team): bool
@@ -319,36 +258,17 @@ class Actions extends Component
      */
     private function auditSubscriptionChange(string $action, array $context = []): void
     {
-        $team = $this->authorizedTeam();
-
-        auditLog("ui.subscription.{$action}", [
-            'team_id' => $team?->id,
-            'resource' => 'subscription',
-            'subscription_id' => $team?->subscription?->id,
-            'team_name' => $team?->name,
-            ...$context,
-        ]);
+        AuditSubscriptionChange::run($this->authorizedTeam(), $action, $context);
     }
 
     private function checkRefundEligibility(): void
     {
-        $team = $this->authorizedTeam();
-
-        if (! isCloud() || ! $team->subscription?->stripe_subscription_id) {
-            return;
-        }
-
-        try {
-            $this->refundAlreadyUsed = $team->subscription?->stripe_refunded_at !== null;
-            $result = (new RefundSubscription)->checkEligibility($team);
-            $this->isRefundEligible = $result['eligible'];
-            $this->refundDaysRemaining = $result['days_remaining'];
-
-            if ($result['current_period_end']) {
-                $this->nextBillingDate = Carbon::createFromTimestamp($result['current_period_end'])->format('M j, Y');
-            }
-        } catch (\Exception $e) {
-            \Log::warning('Refund eligibility check failed: '.$e->getMessage());
+        $result = LoadRefundEligibility::run($this->authorizedTeam());
+        $this->refundAlreadyUsed = $result['refundAlreadyUsed'];
+        $this->isRefundEligible = $result['isRefundEligible'];
+        $this->refundDaysRemaining = $result['refundDaysRemaining'];
+        if ($result['nextBillingDate'] !== null) {
+            $this->nextBillingDate = $result['nextBillingDate'];
         }
     }
 }

@@ -1,10 +1,10 @@
 <?php
 
-use App\Livewire\Source\Gitea\Change as GiteaSource;
 use App\Models\GiteaApp;
 use App\Models\Team;
 use App\Models\User;
 use App\Rules\SafeExternalUrl;
+use App\Support\GitSourceSetupState;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Cache;
@@ -40,7 +40,7 @@ beforeEach(function () {
 
 function putGiteaOAuthState(string $state, int $giteaAppId, int $teamId, ?int $userId = null): string
 {
-    $key = GiteaSource::oauthStateCacheKey($state);
+    $key = GitSourceSetupState::giteaStateKey($state);
     Cache::put($key, ['gitea_app_id' => $giteaAppId, 'team_id' => $teamId, 'user_id' => $userId ?? auth()->id()], now()->addMinutes(60));
 
     return $key;

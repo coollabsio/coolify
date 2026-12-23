@@ -2,6 +2,10 @@
 
 namespace App\Livewire\Server;
 
+use App\Actions\Server\ChangeServerRole;
+use App\Actions\Server\RefreshServerProviderStatus;
+use App\Actions\Server\ServerSettingsRejected;
+use App\Actions\Server\UpdateServerGeneralSettings;
 use App\Enums\ServerRole;
 use App\Events\ServerReachabilityChanged;
 use App\Models\CloudProviderToken;
@@ -253,56 +257,36 @@ class Show extends Component
     {
         if ($toModel) {
             $this->validate();
-            $this->ip = Server::normalizeIp($this->ip);
-            if ($this->server->isTransferredAway() && $this->connectionFieldsChanged()) {
-                $this->ip = $this->server->ip;
-                $this->user = $this->server->user;
-                $this->port = $this->server->port;
-                throw new \Exception('The IP address, SSH user, and SSH port of a transferred server cannot be changed.');
-            }
-            // Check only a changed IP or port, so that an old duplicate does not block saving other fields.
-            $endpointChanged = $this->ip !== Server::normalizeIp($this->server->getRawOriginal('ip'))
-                || (int) $this->port !== (int) $this->server->port;
-            if ($endpointChanged && Server::sshEndpointInUse($this->ip, $this->port, $this->server->id)) {
-                $this->ip = $this->server->ip;
-                $this->port = $this->server->port;
-                throw new \Exception('A server with this IP/Domain and SSH port already exists.');
-            }
-
-            $this->server->name = $this->name;
-            $this->server->description = $this->description;
-            $this->server->ip = $this->ip;
-            $this->server->user = $this->user;
-            $this->server->port = $this->port;
-            $this->server->validation_logs = $this->validationLogs;
-            $this->server->save();
-
-            $this->server->settings->connection_timeout = $this->connectionTimeout;
-            $this->server->settings->wildcard_domain = $this->wildcardDomain;
-            if (! $this->server->isLocalhost()) {
-                $this->server->settings->public_ipv4 = $this->publicIpv4;
-                $this->server->settings->public_ipv6 = $this->publicIpv6;
+            try {
+                $this->ip = UpdateServerGeneralSettings::run($this->server, [
+                    'name' => $this->name,
+                    'description' => $this->description,
+                    'ip' => $this->ip,
+                    'user' => $this->user,
+                    'port' => $this->port,
+                    'connectionTimeout' => $this->connectionTimeout,
+                    'wildcardDomain' => $this->wildcardDomain,
+                    'publicIpv4' => $this->publicIpv4,
+                    'publicIpv6' => $this->publicIpv6,
+                    'serverTimezone' => $this->serverTimezone,
+                ], [
+                    'validationLogs' => $this->validationLogs,
+                    'isMetricsEnabled' => $this->isMetricsEnabled,
+                    'sentinelToken' => $this->sentinelToken,
+                    'sentinelMetricsRefreshRateSeconds' => $this->sentinelMetricsRefreshRateSeconds,
+                    'sentinelMetricsHistoryDays' => $this->sentinelMetricsHistoryDays,
+                    'sentinelPushIntervalSeconds' => $this->sentinelPushIntervalSeconds,
+                    'sentinelCustomUrl' => $this->sentinelCustomUrl,
+                    'isSentinelDebugEnabled' => $this->isSentinelDebugEnabled,
+                ]);
+            } catch (ServerSettingsRejected $e) {
+                foreach ($e->reset as $field => $value) {
+                    $this->{$field} = $value;
+                }
+                throw $e;
             }
             // The role is only changed through requestServerRoleChange()/confirmServerRoleChange().
             $this->serverRole = $this->server->settings->effectiveServerRole()->value;
-            $this->server->settings->is_metrics_enabled = $this->isMetricsEnabled;
-            $this->server->settings->sentinel_token = $this->sentinelToken;
-            $this->server->settings->sentinel_metrics_refresh_rate_seconds = $this->sentinelMetricsRefreshRateSeconds;
-            $this->server->settings->sentinel_metrics_history_days = $this->sentinelMetricsHistoryDays;
-            $this->server->settings->sentinel_push_interval_seconds = $this->sentinelPushIntervalSeconds;
-            $this->server->settings->sentinel_custom_url = $this->sentinelCustomUrl;
-            $this->server->settings->is_sentinel_debug_enabled = $this->isSentinelDebugEnabled;
-
-            if (! validate_timezone($this->serverTimezone)) {
-                $this->serverTimezone = config('app.timezone');
-                throw new \Exception('Invalid timezone.');
-            } else {
-                $this->server->settings->server_timezone = $this->serverTimezone;
-            }
-
-            $changedFields = auditChangedFields($this->server->settings);
-            $this->server->settings->save();
-            $this->auditSettingsUpdate($changedFields);
         } else {
             $this->name = $this->server->name;
             $this->description = $this->server->description;
@@ -334,32 +318,6 @@ class Show extends Component
             $this->serverTimezone = $this->server->settings->server_timezone;
             $this->isValidating = $this->server->is_validating ?? false;
         }
-    }
-
-    private function connectionFieldsChanged(): bool
-    {
-        return $this->ip !== Server::normalizeIp($this->server->getRawOriginal('ip'))
-            || (string) $this->user !== (string) $this->server->user
-            || (int) $this->port !== (int) $this->server->port;
-    }
-
-    /**
-     * Server columns are audited by the model. Settings live on ServerSetting, so record their names here.
-     *
-     * @param  array<int, string>  $changedFields
-     */
-    private function auditSettingsUpdate(array $changedFields): void
-    {
-        if ($changedFields === []) {
-            return;
-        }
-
-        auditLog('ui.server.settings_updated', [
-            'team_id' => $this->server->team_id,
-            'server_uuid' => $this->server->uuid,
-            'server_name' => $this->server->name,
-            'changed_fields' => $changedFields,
-        ]);
     }
 
     public function refresh()
@@ -480,7 +438,7 @@ class Show extends Component
             } else {
                 $this->isReachable = $this->server->settings->is_reachable;
                 $this->dispatch('refreshServerShow')->to(Navbar::class);
-                $this->dispatch('error', 'Server is not reachable.', 'Please validate your configuration and connection.<br><br>Check this <a target="_blank" class="underline" href="https://coolify.io/docs/knowledge-base/server/openssh">documentation</a> for further help. <br><br>Error: '.$error);
+                $this->dispatch('error', 'Server is not reachable.', RefreshServerProviderStatus::unreachableHelp($error));
 
                 return;
             }
@@ -529,21 +487,16 @@ class Show extends Component
             $newRole = ServerRole::from($this->serverRole);
             $currentRole = $this->server->settings()->firstOrFail()->effectiveServerRole();
 
-            if ($newRole === ServerRole::DEPLOYMENT && $this->server->hasEnabledGithubRunners()) {
+            try {
+                $next = ChangeServerRole::make()->check($this->server, $newRole);
+            } catch (\RuntimeException $e) {
                 $this->serverRole = $currentRole->value;
-                $this->dispatch('error', 'Disable the GitHub runners before you set this server to deployments only.');
+                $this->dispatch('error', $e->getMessage());
 
                 return;
             }
 
-            if ($newRole === ServerRole::BUILD && ! $this->server->isEmpty()) {
-                $this->serverRole = $currentRole->value;
-                $this->dispatch('error', 'Move or remove the existing resources before you set this server to build only.');
-
-                return;
-            }
-
-            if ($newRole === ServerRole::BOTH && $currentRole !== ServerRole::BOTH) {
+            if ($next === 'confirm') {
                 $this->pendingServerRole = $newRole->value;
                 $this->serverRole = $currentRole->value;
                 $this->dispatch('open-server-role-confirmation');
@@ -571,15 +524,9 @@ class Show extends Component
 
     private function saveServerRole(ServerRole $role): void
     {
-        $settings = $this->server->settings;
-        // Read before the new role is set: the settings model turns Sentinel off when it saves a build server
-        // that does not have Sentinel turned on.
-        $turnsSentinelOff = $role === ServerRole::BUILD && ! $settings->is_build_server_sentinel_enabled;
-        $disablesSentinel = $turnsSentinelOff && ($settings->is_metrics_enabled || $settings->is_sentinel_enabled);
         $this->serverRole = $role->value;
-        $settings->server_role = $role;
-        $settings->is_build_server = $role === ServerRole::BUILD;
-        if ($turnsSentinelOff) {
+        $disablesSentinel = ChangeServerRole::run($this->server, $role);
+        if ($role === ServerRole::BUILD && ! $this->server->settings->is_build_server_sentinel_enabled) {
             $this->isMetricsEnabled = false;
             $this->isSentinelDebugEnabled = false;
         }
@@ -645,11 +592,12 @@ class Show extends Component
                 $this->ip = $this->server->ip;
             }
             if ($manual) {
-                $this->dispatch('success', 'Server status refreshed: '.ucfirst($this->hetznerServerStatus ?? 'unknown'));
+                $this->dispatch('success', 'Server status refreshed: '.e(ucfirst($this->hetznerServerStatus ?? 'unknown')));
             }
 
             // If Hetzner server is off but Coolify thinks it's still reachable, update Coolify's state
             if ($this->hetznerServerStatus === 'off' && $this->server->settings->is_reachable) {
+                Server::throttleValidation($this->server->team_id, $this->server->ip);
                 ['uptime' => $uptime, 'error' => $error] = $this->server->validateConnection();
                 if ($uptime) {
                     $this->dispatch('success', 'Server is reachable.');
@@ -658,7 +606,7 @@ class Show extends Component
                     $this->server->settings->save();
                     ServerReachabilityChanged::dispatch($this->server);
                 } else {
-                    $this->dispatch('error', 'Server is not reachable.', 'Please validate your configuration and connection.<br><br>Check this <a target="_blank" class="underline" href="https://coolify.io/docs/knowledge-base/server/openssh">documentation</a> for further help. <br><br>Error: '.$error);
+                    $this->dispatch('error', 'Server is not reachable.', RefreshServerProviderStatus::unreachableHelp($error));
 
                     return;
                 }
@@ -686,7 +634,7 @@ class Show extends Component
             $this->ip = $this->server->ip;
 
             if ($manual) {
-                $this->dispatch('success', 'Instance status refreshed: '.ucfirst($this->vultrInstanceStatus ?? 'unknown'));
+                $this->dispatch('success', 'Instance status refreshed: '.e(ucfirst($this->vultrInstanceStatus ?? 'unknown')));
             }
         } catch (\Throwable $e) {
             return handleError($e, $this);
@@ -711,7 +659,7 @@ class Show extends Component
             $this->ip = $this->server->ip;
 
             if ($manual) {
-                $this->dispatch('success', 'Droplet status refreshed: '.ucfirst($this->digitalOceanDropletStatus ?? 'unknown'));
+                $this->dispatch('success', 'Droplet status refreshed: '.e(ucfirst($this->digitalOceanDropletStatus ?? 'unknown')));
             }
         } catch (\Throwable $e) {
             return handleError($e, $this);
@@ -736,7 +684,7 @@ class Show extends Component
             $this->ip = $this->server->ip;
 
             if ($manual) {
-                $this->dispatch('success', 'VPS status refreshed: '.ucfirst($this->hostingerVirtualMachineStatus ?? 'unknown'));
+                $this->dispatch('success', 'VPS status refreshed: '.e(ucfirst($this->hostingerVirtualMachineStatus ?? 'unknown')));
             }
 
             return null;

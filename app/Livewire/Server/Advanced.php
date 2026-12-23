@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Server;
 
+use App\Actions\Server\UpdateServerAdvancedSettings;
 use App\Models\Server;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
@@ -12,25 +13,25 @@ class Advanced extends Component
 
     public array $parameters = [];
 
-    #[Validate(['string'])]
+    #[Validate(UpdateServerAdvancedSettings::RULES['serverDiskUsageCheckFrequency'])]
     public string $serverDiskUsageCheckFrequency = '0 23 * * *';
 
-    #[Validate(['required', 'integer', 'min:1', 'max:99'])]
+    #[Validate(UpdateServerAdvancedSettings::RULES['serverDiskUsageNotificationThreshold'])]
     public int|string $serverDiskUsageNotificationThreshold = 50;
 
-    #[Validate(['required', 'integer', 'min:1', 'max:720'])]
+    #[Validate(UpdateServerAdvancedSettings::RULES['serverDiskUsageNotificationIntervalHours'])]
     public int|string $serverDiskUsageNotificationIntervalHours = 24;
 
-    #[Validate(['required', 'integer', 'min:1'])]
+    #[Validate(UpdateServerAdvancedSettings::RULES['concurrentBuilds'])]
     public int|string $concurrentBuilds = 1;
 
-    #[Validate(['required', 'integer', 'min:1'])]
+    #[Validate(UpdateServerAdvancedSettings::RULES['dynamicTimeout'])]
     public int|string $dynamicTimeout = 1;
 
-    #[Validate(['required', 'integer', 'min:1'])]
+    #[Validate(UpdateServerAdvancedSettings::RULES['deploymentQueueLimit'])]
     public int|string $deploymentQueueLimit = 25;
 
-    #[Validate(['required', 'integer', 'in:25,50,75,100'])]
+    #[Validate(UpdateServerAdvancedSettings::RULES['backupCompressionCpuPercentage'])]
     public int|string $backupCompressionCpuPercentage = 25;
 
     public function mount(string $server_uuid)
@@ -49,20 +50,21 @@ class Advanced extends Component
     {
         if ($toModel) {
             $this->validate();
-            if (! validate_cron_expression($this->serverDiskUsageCheckFrequency)) {
+            try {
+                UpdateServerAdvancedSettings::run($this->server, [
+                    'serverDiskUsageCheckFrequency' => $this->serverDiskUsageCheckFrequency,
+                    'serverDiskUsageNotificationThreshold' => $this->serverDiskUsageNotificationThreshold,
+                    'serverDiskUsageNotificationIntervalHours' => $this->serverDiskUsageNotificationIntervalHours,
+                    'concurrentBuilds' => $this->concurrentBuilds,
+                    'dynamicTimeout' => $this->dynamicTimeout,
+                    'deploymentQueueLimit' => $this->deploymentQueueLimit,
+                    'backupCompressionCpuPercentage' => $this->backupCompressionCpuPercentage,
+                ]);
+            } catch (\InvalidArgumentException $e) {
                 $this->serverDiskUsageCheckFrequency = $this->server->settings->getOriginal('server_disk_usage_check_frequency');
-                throw new \Exception('Invalid Cron / Human expression for Disk Usage Check Frequency.');
+
+                throw new \Exception($e->getMessage());
             }
-            $this->server->settings->concurrent_builds = $this->concurrentBuilds;
-            $this->server->settings->dynamic_timeout = $this->dynamicTimeout;
-            $this->server->settings->deployment_queue_limit = $this->deploymentQueueLimit;
-            $this->server->settings->backup_compression_cpu_percentage = $this->backupCompressionCpuPercentage;
-            $this->server->settings->server_disk_usage_notification_threshold = $this->serverDiskUsageNotificationThreshold;
-            $this->server->settings->server_disk_usage_check_frequency = $this->serverDiskUsageCheckFrequency;
-            $this->server->settings->server_disk_usage_notification_interval_hours = $this->serverDiskUsageNotificationIntervalHours;
-            $changedFields = auditChangedFields($this->server->settings);
-            $this->server->settings->save();
-            $this->auditSettingsUpdate($changedFields);
         } else {
             $this->concurrentBuilds = $this->server->settings->concurrent_builds;
             $this->dynamicTimeout = $this->server->settings->dynamic_timeout;
@@ -99,22 +101,5 @@ class Advanced extends Component
     public function render()
     {
         return view('livewire.server.advanced');
-    }
-
-    /**
-     * @param  array<int, string>  $changedFields
-     */
-    private function auditSettingsUpdate(array $changedFields): void
-    {
-        if ($changedFields === []) {
-            return;
-        }
-
-        auditLog('ui.server.settings_updated', [
-            'team_id' => $this->server->team_id,
-            'server_uuid' => $this->server->uuid,
-            'server_name' => $this->server->name,
-            'changed_fields' => $changedFields,
-        ]);
     }
 }

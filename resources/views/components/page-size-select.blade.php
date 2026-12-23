@@ -69,6 +69,7 @@
                 </button>
             @endforeach
             <button type="button" class="listbox-option" role="option"
+                :aria-selected="!@js(array_values($options)).includes(selectedPageSize)"
                 @disabled($disabled)
                 x-on:click="close(); customPageSize = ''; customizingPageSize = true; $nextTick(() => $refs.customPageSize.focus())">
                 Custom…

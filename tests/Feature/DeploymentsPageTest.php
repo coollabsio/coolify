@@ -12,6 +12,7 @@ use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia;
 use Livewire\Livewire;
 use Visus\Cuid2\Cuid2;
 
@@ -103,4 +104,63 @@ it('searches deployments by application name, ignoring case', function () {
         ->set('search', 'BILLING')
         ->assertSee('billing-api')
         ->assertDontSee('storefront');
+});
+
+it('lists only the current team deployments on the Svelte page', function () {
+    config()->set('ui.stack', 'svelte');
+    makeDeploymentForTeam($this->team, 'mine-app', $this->privateKey);
+    makeDeploymentForTeam(Team::factory()->create(), 'theirs-app', $this->privateKey);
+
+    $this->get('/deployments')
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page->component('Deployments/Index')
+            ->where('deployments.total', 1)
+            ->where('deployments.data.0.applicationName', 'mine-app')
+            ->where('deployments.data.0.status', 'Success')
+            ->where('deployments.data.0.statusType', 'success'));
+});
+
+it('filters, searches, and pages the deployments on the Svelte page', function () {
+    config()->set('ui.stack', 'svelte');
+    $first = makeDeploymentForTeam($this->team, 'billing-api', $this->privateKey);
+    makeDeploymentForTeam($this->team, 'storefront', $this->privateKey);
+    $first->update(['status' => 'failed']);
+
+    $this->get('/deployments?status=failed')
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('filters.status', 'failed')
+            ->where('deployments.total', 1)
+            ->where('deployments.data.0.applicationName', 'billing-api')
+            ->where('deployments.data.0.statusType', 'error'));
+
+    $this->get('/deployments?search=STORE')
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('deployments.total', 1)
+            ->where('deployments.data.0.applicationName', 'storefront'));
+
+    $this->get('/deployments?project='.$first->application->environment->project_id)
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('deployments.total', 1)
+            ->where('deployments.data.0.applicationName', 'billing-api')
+            ->where('projectOptions.0.value', 'all'));
+
+    // Ten rows at least, as the Livewire page clamps perPage.
+    $this->get('/deployments?perPage=1&page=2')
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('filters.perPage', 10)
+            ->where('deployments.currentPage', 2)
+            ->where('deployments.data', []));
+});
+
+it('forbids the Svelte page to a member whose access is limited to some projects', function () {
+    config()->set('ui.stack', 'svelte');
+    $deployment = makeDeploymentForTeam($this->team, 'mine-app', $this->privateKey);
+    $member = User::factory()->create();
+    $this->team->members()->attach($member->id, [
+        'role' => 'member',
+        'access' => json_encode([
+            ['scope' => 'project', 'uuid' => $deployment->application->environment->project->uuid, 'levels' => ['read']],
+        ]),
+    ]);
+
+    $this->actingAs($member);
+    session(['currentTeam' => $this->team]);
+
+    $this->get('/deployments')->assertForbidden();
 });

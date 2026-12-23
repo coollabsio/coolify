@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project;
 
+use App\Actions\Project\DeleteEnvironment as DeleteEnvironmentAction;
 use App\Models\Environment;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;
@@ -35,13 +36,12 @@ class DeleteEnvironment extends Component
             $environment = Environment::ownedByCurrentTeam()->findOrFail($this->environment_id);
             $this->authorize('delete', $environment);
 
-            if ($environment->isEmpty()) {
-                $environment->delete();
-
+            $error = DeleteEnvironmentAction::run($environment);
+            if ($error === null) {
                 return redirectRoute($this, 'project.show', ['project_uuid' => $this->parameters['project_uuid']]);
             }
 
-            return $this->dispatch('error', "<strong>Environment {$environment->name}</strong> has defined resources, please delete them first.");
+            return $this->dispatch('error', $error);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }

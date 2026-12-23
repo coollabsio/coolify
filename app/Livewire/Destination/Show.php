@@ -2,8 +2,8 @@
 
 namespace App\Livewire\Destination;
 
-use App\Models\StandaloneDocker;
-use App\Models\SwarmDocker;
+use App\Actions\Destination\DeleteDestination;
+use App\Actions\Destination\UpdateDestination;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;
@@ -17,7 +17,7 @@ class Show extends Component
     #[Locked]
     public $destination;
 
-    #[Validate(['string', 'required'])]
+    #[Validate(UpdateDestination::NAME_RULES)]
     public string $name;
 
     #[Locked]
@@ -48,15 +48,8 @@ class Show extends Component
     {
         if ($toModel) {
             $this->validate();
-            $this->destination->name = $this->name;
-            $changedFields = auditChangedFields($this->destination);
-            $this->destination->save();
+            UpdateDestination::run($this->destination, $this->name);
             $this->dispatch('name-changed', uuid: $this->destination->uuid, name: $this->destination->name);
-            if ($changedFields !== []) {
-                auditLog('ui.destination.updated', $this->auditContext([
-                    'changed_fields' => $changedFields,
-                ]));
-            }
         } else {
             $this->name = $this->destination->name;
             $this->network = $this->destination->network;
@@ -81,37 +74,15 @@ class Show extends Component
         try {
             $this->authorize('delete', $this->destination);
 
-            if ($this->destination->getMorphClass() === StandaloneDocker::class) {
-                if ($this->destination->attachedTo()) {
-                    return $this->dispatch('error', 'You must delete all resources before deleting this destination.');
-                }
-                $safeNetwork = escapeshellarg($this->destination->network);
-                instant_remote_process(["docker network disconnect {$safeNetwork} coolify-proxy"], $this->destination->server, throwError: false);
-                instant_remote_process([dockerNetworkRemoveCommand($this->destination->network)], $this->destination->server);
+            $error = DeleteDestination::run($this->destination);
+            if ($error !== null) {
+                return $this->dispatch('error', $error);
             }
-            $auditContext = $this->auditContext();
-            $this->destination->delete();
-            auditLog('ui.destination.deleted', $auditContext);
 
             return redirectRoute($this, 'destination.index');
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
-    }
-
-    /**
-     * @param  array<string, mixed>  $context
-     * @return array<string, mixed>
-     */
-    private function auditContext(array $context = []): array
-    {
-        return array_merge([
-            'team_id' => $this->destination->server?->team_id,
-            'destination_uuid' => $this->destination->uuid,
-            'destination_name' => $this->destination->name,
-            'destination_type' => $this->destination instanceof SwarmDocker ? 'swarm' : 'standalone',
-            'server_uuid' => $this->destination->server?->uuid,
-        ], $context);
     }
 
     public function render()

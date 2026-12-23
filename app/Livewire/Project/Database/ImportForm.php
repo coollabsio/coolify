@@ -2,25 +2,22 @@
 
 namespace App\Livewire\Project\Database;
 
-use App\Actions\Database\StartDatabaseImport;
-use App\Models\S3Storage;
+use App\Actions\Database\Import\BuildDatabaseImportCommandPreview;
+use App\Actions\Database\Import\CheckDatabaseImportS3File;
+use App\Actions\Database\Import\CheckDatabaseImportServerFile;
+use App\Actions\Database\Import\DatabaseImportUpload;
+use App\Actions\Database\Import\ListDatabaseImportS3Storages;
+use App\Actions\Database\Import\ResolveDatabaseImportTarget;
+use App\Actions\Database\Import\RunDatabaseImport;
 use App\Models\Server;
-use App\Models\ServiceDatabase;
-use App\Models\StandaloneClickhouse;
-use App\Models\StandaloneDragonfly;
-use App\Models\StandaloneKeydb;
-use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
 use App\Services\UploadStorageService;
 use App\Support\DatabaseImport\DatabaseImportCommandBuilder;
 use App\Support\DatabaseImport\DatabaseImportException;
 use App\Support\DatabaseImport\DatabaseImportS3Upload;
 use App\Support\DatabaseImport\DatabaseImportSource;
-use App\Support\ValidationPatterns;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Storage;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -28,91 +25,6 @@ use Livewire\Component;
 class ImportForm extends Component
 {
     use AuthorizesRequests;
-
-    /**
-     * Validate that a string is safe for use as an S3 bucket name.
-     */
-    private function validateBucketName(string $bucket): bool
-    {
-        return ValidationPatterns::isValidS3BucketName($bucket);
-    }
-
-    /**
-     * Validate that a string is safe for use as an S3 path.
-     * Allows alphanumerics, dots, dashes, underscores, slashes, and common file characters.
-     */
-    private function validateS3Path(string $path): bool
-    {
-        // Must not be empty
-        if (empty($path)) {
-            return false;
-        }
-
-        // Must not contain dangerous shell metacharacters or command injection patterns
-        $dangerousPatterns = [
-            '..', // Directory traversal
-            '$(', // Command substitution
-            '`',  // Backtick command substitution
-            '|',  // Pipe
-            ';',  // Command separator
-            '&',  // Background/AND
-            '>',  // Redirect
-            '<',  // Redirect
-            "\n", // Newline
-            "\r", // Carriage return
-            "\0", // Null byte
-            "'",  // Single quote
-            '"',  // Double quote
-            '\\', // Backslash
-        ];
-
-        foreach ($dangerousPatterns as $pattern) {
-            if (str_contains($path, $pattern)) {
-                return false;
-            }
-        }
-
-        // Allow alphanumerics, dots, dashes, underscores, slashes, spaces, plus, equals, at
-        return preg_match('/^[a-zA-Z0-9.\-_\/\s+@=]+$/', $path) === 1;
-    }
-
-    /**
-     * Validate that a string is safe for use as a file path on the server.
-     */
-    private function validateServerPath(string $path): bool
-    {
-        // Must be an absolute path
-        if (! str_starts_with($path, '/')) {
-            return false;
-        }
-
-        // Must not contain dangerous shell metacharacters or command injection patterns
-        $dangerousPatterns = [
-            '..', // Directory traversal
-            '$(', // Command substitution
-            '`',  // Backtick command substitution
-            '|',  // Pipe
-            ';',  // Command separator
-            '&',  // Background/AND
-            '>',  // Redirect
-            '<',  // Redirect
-            "\n", // Newline
-            "\r", // Carriage return
-            "\0", // Null byte
-            "'",  // Single quote
-            '"',  // Double quote
-            '\\', // Backslash
-        ];
-
-        foreach ($dangerousPatterns as $pattern) {
-            if (str_contains($path, $pattern)) {
-                return false;
-            }
-        }
-
-        // Allow alphanumerics, dots, dashes, underscores, slashes, and spaces
-        return preg_match('/^[a-zA-Z0-9.\-_\/\s]+$/', $path) === 1;
-    }
 
     public bool $unsupported = false;
 
@@ -315,15 +227,15 @@ class ImportForm extends Component
      */
     private function refreshRestoreCommandText(): void
     {
-        $commands = app(DatabaseImportCommandBuilder::class);
+        $this->restoreCommandText = BuildDatabaseImportCommandPreview::run($this->resource, $this->restoreOptions('upload'));
+    }
 
-        try {
-            $this->restoreCommandText = $this->resource && $commands->supports($this->resource)
-                ? $commands->buildRestoreCommand($this->resource, '<temp_backup_file>', $this->dumpAll, $this->replaceExisting, $this->keepOwners, $this->sqliteDatabase, $this->restoreMysqlUsers)
-                : '';
-        } catch (\InvalidArgumentException) {
-            $this->restoreCommandText = '';
-        }
+    /**
+     * The import source of the form with the restore options.
+     */
+    private function restoreOptions(string $type, ?string $path = null, ?string $s3StorageUuid = null, ?string $uploadId = null): DatabaseImportSource
+    {
+        return new DatabaseImportSource($type, uploadId: $uploadId, path: $path, s3StorageUuid: $s3StorageUuid, dumpAll: $this->dumpAll, replaceExisting: $this->replaceExisting, keepOwners: $this->keepOwners, sqliteDatabase: $this->sqliteDatabase, restoreMysqlUsers: $this->restoreMysqlUsers);
     }
 
     private function loadResource(Model $resource): void
@@ -339,63 +251,17 @@ class ImportForm extends Component
         // Store view-friendly properties
         $this->resourceStatus = $resource->status ?? '';
 
-        // Handle ServiceDatabase server access differently
-        if ($resource->getMorphClass() === ServiceDatabase::class) {
-            $server = $resource->service?->server;
-            if (! $server) {
-                abort(404, 'Server not found for this service database.');
-            }
-            $this->serverId = $server->id;
-            $this->container = $resource->name.'-'.$resource->service->uuid;
-            $this->resourceUuid = $resource->uuid; // Use ServiceDatabase's own UUID
+        $target = ResolveDatabaseImportTarget::run($resource);
+        $this->serverId = $target->serverId;
+        $this->container = $target->container;
+        $this->resourceUuid = $resource->uuid;
+        $this->resourceDbType = $target->dbType;
 
-            // Determine database type for ServiceDatabase
-            $dbType = $resource->databaseType();
-            if (str_contains($dbType, 'postgres')) {
-                $this->resourceDbType = 'standalone-postgresql';
-            } elseif (str_contains($dbType, 'mysql')) {
-                $this->resourceDbType = 'standalone-mysql';
-            } elseif (str_contains($dbType, 'mariadb')) {
-                $this->resourceDbType = 'standalone-mariadb';
-            } elseif (str_contains($dbType, 'mongo')) {
-                $this->resourceDbType = 'standalone-mongodb';
-            } elseif (str_contains($dbType, 'cassandra')) {
-                $this->resourceDbType = 'standalone-cassandra';
-            } else {
-                $this->resourceDbType = $dbType;
-            }
-        } else {
-            $server = $resource->destination?->server;
-            if (! $server) {
-                abort(404, 'Server not found for this database.');
-            }
-            $this->serverId = $server->id;
-            $this->container = $resource->uuid;
-            $this->resourceUuid = $resource->uuid;
-            $this->resourceDbType = $resource->type();
-        }
-
-        if (str($resource->status)->startsWith('running')) {
+        if ($target->running) {
             $this->containers[] = $this->container;
         }
 
-        if (
-            $resource->getMorphClass() === StandaloneRedis::class ||
-            $resource->getMorphClass() === StandaloneKeydb::class ||
-            $resource->getMorphClass() === StandaloneDragonfly::class ||
-            $resource->getMorphClass() === StandaloneClickhouse::class
-        ) {
-            $this->unsupported = true;
-        }
-
-        // Mark unsupported ServiceDatabase types (Redis, KeyDB, etc.)
-        if ($resource->getMorphClass() === ServiceDatabase::class) {
-            $dbType = $resource->databaseType();
-            if (str_contains($dbType, 'redis') || str_contains($dbType, 'keydb') ||
-                str_contains($dbType, 'dragonfly') || str_contains($dbType, 'clickhouse')) {
-                $this->unsupported = true;
-            }
-        }
+        $this->unsupported = $target->unsupported;
     }
 
     public function checkFile()
@@ -403,37 +269,15 @@ class ImportForm extends Component
         $this->authorize('update', $this->resource);
 
         if (filled($this->customLocation)) {
-            // Validate the custom location to prevent command injection
-            if (! $this->validateServerPath($this->customLocation)) {
-                $this->dispatch('error', 'Invalid file path. Path must be absolute and contain only safe characters (alphanumerics, dots, dashes, underscores, slashes).');
-
-                return;
-            }
-
-            if (! StartDatabaseImport::allowsSourcePath($this->resource, $this->customLocation)) {
-                $this->dispatch('error', StartDatabaseImport::OWN_BACKUPS_ONLY_MESSAGE);
-
-                return;
-            }
-
-            if (! $this->server) {
-                $this->dispatch('error', 'Server not found. Please refresh the page.');
-
-                return;
-            }
-
             try {
-                if (! $this->serverFileExists($this->customLocation)) {
-                    $this->dispatch('error', 'The file does not exist or has been deleted.');
-
-                    return;
-                }
+                CheckDatabaseImportServerFile::run($this->resource, $this->customLocation, $this->server, fn (string $path): bool => $this->serverFileExists($path));
                 $this->filename = $this->customLocation;
                 $this->fileSource = 'server';
-                $this->discardStagedUpload();
                 $this->discardS3Upload();
                 $this->selectSqliteDatabaseFor($this->customLocation);
                 $this->dispatch('success', 'The file exists.');
+            } catch (DatabaseImportException $e) {
+                $this->dispatch('error', $e->getMessage());
             } catch (\Throwable $e) {
                 return handleError($e, $this);
             }
@@ -454,9 +298,11 @@ class ImportForm extends Component
     {
         $this->authorize('update', $this->resource);
 
-        if (! Storage::exists($this->stagedUploadPath())) {
+        try {
+            DatabaseImportUpload::run($this->resource);
+        } catch (DatabaseImportException $e) {
             $this->fileSource = null;
-            $this->dispatch('error', 'The uploaded file was not found. Please upload it again.');
+            $this->dispatch('error', $e->getMessage());
 
             return;
         }
@@ -521,7 +367,7 @@ class ImportForm extends Component
         $this->filesize = formatBytes($upload->marker['size']);
         $this->error = false;
         $this->customLocation = '';
-        $this->discardStagedUpload();
+        DatabaseImportUpload::discard($this->resource);
         $this->selectSqliteDatabaseFor($upload->marker['name']);
 
         return true;
@@ -547,9 +393,7 @@ class ImportForm extends Component
 
     private function currentS3Upload(): ?DatabaseImportS3Upload
     {
-        $upload = DatabaseImportS3Upload::find((int) $this->resourceTeamId(), $this->s3UploadId);
-
-        return $upload?->belongsTo($this->resource) ? $upload : null;
+        return $this->resource ? DatabaseImportS3Upload::findFor($this->resource, $this->s3UploadId) : null;
     }
 
     /**
@@ -561,34 +405,9 @@ class ImportForm extends Component
         $this->s3UploadId = null;
     }
 
-    private function stagedUploadPath(): string
-    {
-        return "upload/{$this->resourceTeamId()}/{$this->resource->uuid}/restore";
-    }
-
-    /**
-     * Delete an upload that was not imported when the user selects another source. Skipped while
-     * an import of this database runs, because that import can still copy the upload.
-     */
-    private function discardStagedUpload(): void
-    {
-        $lock = Cache::lock(StartDatabaseImport::lockKey($this->resource->uuid), 60);
-        if (! $lock->get()) {
-            return;
-        }
-
-        try {
-            Storage::delete($this->stagedUploadPath());
-        } finally {
-            $lock->release();
-        }
-    }
-
     protected function serverFileExists(string $path): bool
     {
-        $escapedPath = escapeshellarg($path);
-
-        return filled(instant_remote_process(["ls -l {$escapedPath}"], $this->server, throwError: false));
+        return CheckDatabaseImportServerFile::fileExists($this->server, $path);
     }
 
     public function runImport(string $password = ''): bool|string
@@ -599,38 +418,29 @@ class ImportForm extends Component
 
         $this->authorize('update', $this->resource);
 
-        if (! ValidationPatterns::isValidContainerName($this->container)) {
-            $this->dispatch('error', 'Invalid container name.');
-
-            return true;
-        }
-
-        if (! in_array($this->fileSource, ['upload', 's3-upload', 'server'], true)) {
-            $this->dispatch('error', 'Please select a file to import.');
-
-            return true;
-        }
-
-        if (! $this->server) {
-            $this->dispatch('error', 'Server not found. Please refresh the page.');
+        try {
+            RunDatabaseImport::assertContainer($this->container);
+            if (! in_array($this->fileSource, ['upload', 's3-upload', 'server'], true)) {
+                throw new DatabaseImportException('Please select a file to import.');
+            }
+            RunDatabaseImport::assertServer($this->server);
+        } catch (DatabaseImportException $e) {
+            $this->dispatch('error', $e->getMessage());
 
             return true;
         }
 
         try {
             $this->importRunning = true;
-            if ($this->fileSource !== 'upload') {
-                $this->discardStagedUpload();
-            }
             if ($this->fileSource !== 's3-upload') {
                 $this->discardS3Upload();
             }
             $source = match ($this->fileSource) {
-                'upload' => new DatabaseImportSource('upload', dumpAll: $this->dumpAll, replaceExisting: $this->replaceExisting, keepOwners: $this->keepOwners, sqliteDatabase: $this->sqliteDatabase, restoreMysqlUsers: $this->restoreMysqlUsers),
-                's3-upload' => new DatabaseImportSource('s3-upload', uploadId: $this->s3UploadId, dumpAll: $this->dumpAll, replaceExisting: $this->replaceExisting, keepOwners: $this->keepOwners, sqliteDatabase: $this->sqliteDatabase, restoreMysqlUsers: $this->restoreMysqlUsers),
-                default => new DatabaseImportSource('server', path: $this->customLocation, dumpAll: $this->dumpAll, replaceExisting: $this->replaceExisting, keepOwners: $this->keepOwners, sqliteDatabase: $this->sqliteDatabase, restoreMysqlUsers: $this->restoreMysqlUsers),
+                'upload' => $this->restoreOptions('upload'),
+                's3-upload' => $this->restoreOptions('s3-upload', uploadId: $this->s3UploadId),
+                default => $this->restoreOptions('server', path: $this->customLocation),
             };
-            $activity = StartDatabaseImport::run($this->resource, $source, (int) $this->resourceTeamId());
+            $activity = RunDatabaseImport::run($this->resource, $source);
             if ($this->fileSource === 's3-upload') {
                 // The import cleanup deletes the file now.
                 $this->s3UploadId = null;
@@ -638,13 +448,6 @@ class ImportForm extends Component
             $this->activityId = $activity->id;
             $this->dispatch('activityMonitor', $activity->id);
             $this->dispatch('databaserestore');
-            auditLog('ui.database.import_started', [
-                'team_id' => $this->resource->team()?->id,
-                'database_uuid' => $this->resource->uuid,
-                'database_name' => $this->resource->name,
-                'source' => $this->fileSource === 's3-upload' ? 's3_upload' : 'file',
-                'replace_existing' => $this->replaceExisting,
-            ]);
         } catch (DatabaseImportException $e) {
             $this->importRunning = false;
             $this->dispatch('error', $e->getMessage());
@@ -665,23 +468,14 @@ class ImportForm extends Component
     public function loadAvailableS3Storages()
     {
         // Updates skip mount(): the database can be deleted, or the access to it revoked, while the form is open.
-        $teamId = $this->resourceTeamId();
-        if ($teamId === null) {
+        if ($this->resourceTeamId() === null) {
             $this->availableS3Storages = [];
 
             return;
         }
         $this->authorize('view', $this->resource);
 
-        try {
-            $this->availableS3Storages = S3Storage::ownedByCurrentTeamAPI($teamId, ['id', 'name', 'description'])
-                ->where('is_usable', true)
-                ->get()
-                ->map(fn ($s) => ['id' => $s->id, 'name' => $s->name, 'description' => $s->description])
-                ->toArray();
-        } catch (\Throwable $e) {
-            $this->availableS3Storages = [];
-        }
+        $this->availableS3Storages = ListDatabaseImportS3Storages::run($this->resource);
     }
 
     public function updatedS3Path($value)
@@ -705,60 +499,13 @@ class ImportForm extends Component
     {
         $this->authorize('update', $this->resource);
 
-        if (! $this->s3StorageId) {
-            $this->dispatch('error', 'Please select a storage.');
-
-            return;
-        }
-
-        if (blank($this->s3Path)) {
-            $this->dispatch('error', 'Please provide a file path.');
-
-            return;
-        }
-
-        // Clean the path (remove leading slash if present)
-        $cleanPath = ltrim($this->s3Path, '/');
-
-        // Validate the S3 path early to prevent command injection in subsequent operations
-        if (! $this->validateS3Path($cleanPath)) {
-            $this->dispatch('error', 'Invalid file path. Path must contain only safe characters (alphanumerics, dots, dashes, underscores, slashes).');
-
-            return;
-        }
-
-        if (! StartDatabaseImport::allowsSourcePath($this->resource, $cleanPath)) {
-            $this->dispatch('error', StartDatabaseImport::OWN_BACKUPS_ONLY_MESSAGE);
-
-            return;
-        }
-
         try {
-            $s3Storage = S3Storage::ownedByCurrentTeamAPI((int) $this->resourceTeamId())->findOrFail($this->s3StorageId);
-
-            // Validate bucket name early
-            if ($s3Storage->isS3() && ! $this->validateBucketName($s3Storage->bucket)) {
-                $this->dispatch('error', 'Invalid S3 bucket name. Bucket name must contain only letters, numbers, dots, and dashes, and must follow S3 bucket naming rules.');
-
-                return;
-            }
-
-            // Before testConnection(), which saves the host key of an SFTP storage in memory only.
-            $disk = $s3Storage->filesystem();
-            $s3Storage->testConnection();
-
-            // Check if file exists
-            if (! $disk->exists($cleanPath)) {
-                $this->dispatch('error', 'File not found in the storage. Please check the path.');
-
-                return;
-            }
-
-            // Get file size
-            $this->s3FileSize = $disk->size($cleanPath);
-            $this->selectSqliteDatabaseFor($cleanPath);
+            $this->s3FileSize = CheckDatabaseImportS3File::run($this->resource, $this->s3StorageId, $this->s3Path);
+            $this->selectSqliteDatabaseFor(ltrim($this->s3Path, '/'));
 
             $this->dispatch('success', 'File found in the storage. Size: '.formatBytes($this->s3FileSize));
+        } catch (DatabaseImportException $e) {
+            $this->dispatch('error', $e->getMessage());
         } catch (\Throwable $e) {
             $this->s3FileSize = null;
 
@@ -774,47 +521,28 @@ class ImportForm extends Component
 
         $this->authorize('update', $this->resource);
 
-        if (! ValidationPatterns::isValidContainerName($this->container)) {
-            $this->dispatch('error', 'Invalid container name.');
-
-            return true;
-        }
-
-        if (! $this->s3StorageId || blank($this->s3Path)) {
-            $this->dispatch('error', 'Please select a storage and provide a path first.');
-
-            return true;
-        }
-
-        if (is_null($this->s3FileSize)) {
-            $this->dispatch('error', 'Please check the file first by clicking "Check File".');
-
-            return true;
-        }
-
-        if (! $this->server) {
-            $this->dispatch('error', 'Server not found. Please refresh the page.');
+        try {
+            RunDatabaseImport::assertContainer($this->container);
+            if (! $this->s3StorageId || blank($this->s3Path)) {
+                throw new DatabaseImportException('Please select a storage and provide a path first.');
+            }
+            if (is_null($this->s3FileSize)) {
+                throw new DatabaseImportException('Please check the file first by clicking "Check File".');
+            }
+            RunDatabaseImport::assertServer($this->server);
+        } catch (DatabaseImportException $e) {
+            $this->dispatch('error', $e->getMessage());
 
             return true;
         }
 
         try {
             $this->importRunning = true;
-            $this->discardStagedUpload();
             $this->discardS3Upload();
-            $source = new DatabaseImportSource('s3', path: $this->s3Path, s3StorageUuid: (string) $this->s3StorageId, dumpAll: $this->dumpAll, replaceExisting: $this->replaceExisting, keepOwners: $this->keepOwners, sqliteDatabase: $this->sqliteDatabase, restoreMysqlUsers: $this->restoreMysqlUsers);
-            $activity = StartDatabaseImport::run($this->resource, $source, (int) $this->resourceTeamId());
+            $activity = RunDatabaseImport::run($this->resource, $this->restoreOptions('s3', path: $this->s3Path, s3StorageUuid: (string) $this->s3StorageId));
             $this->activityId = $activity->id;
             $this->dispatch('activityMonitor', $activity->id);
             $this->dispatch('databaserestore');
-            auditLog('ui.database.restore_started', [
-                'team_id' => $this->resource->team()?->id,
-                'database_uuid' => $this->resource->uuid,
-                'database_name' => $this->resource->name,
-                'source' => 's3',
-                'replace_existing' => $this->replaceExisting,
-                'storage_id' => $this->s3StorageId,
-            ]);
             $this->dispatch('info', 'Restoring database from the storage. Progress will be shown in the activity monitor...');
         } catch (DatabaseImportException $e) {
             $this->importRunning = false;

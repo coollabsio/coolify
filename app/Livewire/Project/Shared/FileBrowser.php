@@ -2,22 +2,15 @@
 
 namespace App\Livewire\Project\Shared;
 
-use App\Exceptions\ContainerShellUnavailableException;
-use App\Http\Controllers\FileBrowserDownloadController;
 use App\Http\Middleware\LimitLivewireUploads;
-use App\Jobs\PrepareFileDownloadJob;
 use App\Models\Application;
 use App\Models\Server;
 use App\Models\Service;
 use App\Services\ContainerFilesystemService;
-use App\Services\FileDownloadStorageService;
-use App\Support\ValidationPatterns;
+use App\Services\ResourceFileBrowser;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
@@ -32,7 +25,7 @@ class FileBrowser extends Component
     public Model $resource;
 
     /** 250 MB in KB, the PHP `post_max_size` of the Coolify container. */
-    private const MAX_UPLOAD_KILOBYTES = 256000;
+    private const MAX_UPLOAD_KILOBYTES = ResourceFileBrowser::MAX_UPLOAD_KILOBYTES;
 
     #[Locked]
     public string $type = '';
@@ -310,45 +303,19 @@ class FileBrowser extends Component
             return;
         }
         try {
-            $path = $this->childPath($name);
-            $target = $this->service()->downloadInfo($path);
-            $downloadName = $target['isDir'] ? $name.'.tar.gz' : $name;
-            $s3Storage = FileDownloadStorageService::configuredStorage();
-            $maxSize = $s3Storage ? FileDownloadStorageService::MAX_SIZE : ContainerFilesystemService::MAX_DOWNLOAD_SIZE;
-            if ($target['size'] > $maxSize) {
-                $this->dispatch('error', ($target['isDir'] ? 'This folder' : 'This file').' is larger than '.formatBytes($maxSize).' and cannot be downloaded here. Use the terminal or a volume backup instead.');
+            $result = $this->browser()->prepareDownload($this->container, $this->useHelper, $this->childPath($name), $name, auth()->id());
+            if ($result['type'] === 'pending') {
+                $this->pendingDownloads[] = $result['id'];
+                $this->dispatch('info', $result['message']);
 
                 return;
             }
-
-            if ($s3Storage) {
-                $downloadId = (string) Str::uuid();
-                if (! FileDownloadStorageService::reserveDownload(auth()->id(), $downloadId)) {
-                    $this->dispatch('error', 'Too many downloads are in progress. Wait for them to finish, then try again.');
-
-                    return;
-                }
-                $this->pendingDownloads[] = $downloadId;
-                PrepareFileDownloadJob::dispatch($downloadId, auth()->id(), $this->server()->id, $this->container, $path, $target['isDir'], $downloadName, $s3Storage->id, $this->useHelper);
-                $this->dispatch('info', 'Preparing '.$downloadName.'. The download starts when it is ready.');
+            if ($result['type'] === 'redirect') {
+                $this->redirect($result['url']);
 
                 return;
             }
-
-            $token = Str::random(64);
-            Cache::put(FileBrowserDownloadController::cacheKey($token), [
-                'user_id' => auth()->id(),
-                'resource_type' => $this->resource::class,
-                'resource_id' => $this->resource->getKey(),
-                'server_id' => $this->server()->id,
-                'container' => $this->container,
-                'path' => $path,
-                'name' => $downloadName,
-                'is_dir' => $target['isDir'],
-                'use_helper' => $this->useHelper,
-            ], FileBrowserDownloadController::TOKEN_TTL_SECONDS);
-
-            $this->redirect(route('project.files.download', $token));
+            $this->dispatch('error', $result['message']);
         } catch (\Throwable $e) {
             handleError($e, $this);
         }
@@ -361,13 +328,12 @@ class FileBrowser extends Component
     {
         $this->authorizeFileAccess();
         foreach ($this->pendingDownloads as $index => $downloadId) {
-            $result = Cache::get(PrepareFileDownloadJob::cacheKey($downloadId));
-            if (! is_array($result) || ($result['user_id'] ?? null) !== auth()->id()) {
+            $result = ResourceFileBrowser::pullDownload($downloadId, auth()->id());
+            if ($result === null) {
                 continue;
             }
 
             unset($this->pendingDownloads[$index]);
-            Cache::forget(PrepareFileDownloadJob::cacheKey($downloadId));
             if ($result['status'] === 'ready') {
                 $this->dispatch('open-file-download', url: $result['url']);
             } else {
@@ -383,60 +349,20 @@ class FileBrowser extends Component
      */
     protected function sanitizeUploadName(string $name): string
     {
-        $name = basename(str_replace('\\', '/', $name));
-        if ($name === '' || preg_match('/^\.+$/', $name) === 1) {
-            throw new \RuntimeException('Invalid file name.');
-        }
-
-        return $name;
+        return ResourceFileBrowser::sanitizeUploadName($name);
     }
 
     /**
-     * Map a filename to a Monaco language id for the editor. Falls back to
-     * well-known whole-file names so extension-less files still highlight.
+     * Map a filename to a Monaco language id for the editor.
      */
     protected function guessLanguage(string $name): string
     {
-        $extMap = [
-            'js' => 'javascript', 'mjs' => 'javascript', 'cjs' => 'javascript', 'ts' => 'typescript',
-            'json' => 'json', 'php' => 'php', 'py' => 'python', 'rb' => 'ruby', 'go' => 'go',
-            'rs' => 'rust', 'java' => 'java', 'sh' => 'shell', 'bash' => 'shell', 'zsh' => 'shell',
-            'yml' => 'yaml', 'yaml' => 'yaml', 'toml' => 'ini', 'ini' => 'ini', 'env' => 'ini',
-            'conf' => 'ini', 'cnf' => 'ini', 'md' => 'markdown', 'markdown' => 'markdown', 'html' => 'html',
-            'htm' => 'html', 'xml' => 'xml', 'svg' => 'xml', 'css' => 'css', 'scss' => 'scss',
-            'sql' => 'sql', 'dockerfile' => 'dockerfile',
-        ];
-
-        $base = strtolower(basename($name));
-
-        // Whole-name matches for common extension-less/dotfiles.
-        $nameMap = [
-            'dockerfile' => 'dockerfile', 'containerfile' => 'dockerfile',
-            '.gitignore' => 'ini', '.dockerignore' => 'ini', '.editorconfig' => 'ini',
-            '.npmrc' => 'ini', '.gitconfig' => 'ini',
-            '.bashrc' => 'shell', '.bash_profile' => 'shell', '.bash_aliases' => 'shell',
-            '.profile' => 'shell', '.zshrc' => 'shell', '.zprofile' => 'shell',
-        ];
-        if (isset($nameMap[$base])) {
-            return $nameMap[$base];
-        }
-        if ($base === '.env' || str_starts_with($base, '.env.')) {
-            return 'ini';
-        }
-
-        $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
-
-        return $extMap[$ext] ?? '';
+        return ResourceFileBrowser::guessLanguage($name);
     }
 
     protected function childPath(string $name): string
     {
-        if ($name === '' || $name === '.' || $name === '..' || str_contains($name, '/') || str_contains($name, '\\') || str_contains($name, "\0")) {
-            throw new \InvalidArgumentException('Invalid file name.');
-        }
-        validateShellSafePath($name, 'file name');
-
-        return rtrim($this->currentPath, '/').'/'.$name;
+        return ResourceFileBrowser::childPath($this->currentPath, $name);
     }
 
     protected function authorizeFileAccess(): void
@@ -463,50 +389,30 @@ class FileBrowser extends Component
      */
     public function breadcrumbs(): array
     {
-        $crumbs = [['label' => '/', 'path' => '/']];
-        $accumulated = '';
-        foreach (array_filter(explode('/', $this->currentPath)) as $segment) {
-            $accumulated .= '/'.$segment;
-            $crumbs[] = ['label' => $segment, 'path' => $accumulated];
-        }
-
-        return $crumbs;
+        return ResourceFileBrowser::breadcrumbs($this->currentPath);
     }
 
     protected function loadEntries(): void
     {
         $this->shellUnavailable = false;
         $this->helperError = null;
-        try {
-            $entries = $this->service()->list($this->currentPath);
-        } catch (ContainerShellUnavailableException $e) {
-            if (! $this->useHelper) {
-                $this->useHelper = true;
-                $this->loadEntries();
+        $listing = $this->browser()->list($this->container, $this->currentPath, $this->useHelper, function (): void {
+            $this->useHelper = true;
+        });
+        $this->useHelper = $listing['useHelper'];
+        $this->shellUnavailable = $listing['shellUnavailable'];
+        $this->helperError = $listing['helperError'];
+        $this->entries = $listing['entries'];
+    }
 
-                return;
-            }
-            Log::warning('File browser helper container failed', ['container' => $this->container, 'error' => $e->getMessage()]);
-            $entries = [];
-            $this->shellUnavailable = true;
-            if (preg_match('/Unable to find image|failed to resolve reference|pull access denied|manifest unknown/i', $e->getMessage())) {
-                $this->helperError = 'The server could not pull the Coolify helper image ('.coolifyHelperImage().':'.getHelperVersion().'). Check that the server can reach the registry.';
-            }
-        }
-        $this->entries = array_map(fn ($e) => [
-            'name' => $e->name,
-            'type' => $e->type,
-            'size' => $e->size,
-            'mtime' => $e->mtime,
-            'perms' => $e->perms,
-            'owner' => $e->owner,
-            'group' => $e->group,
-        ], $entries);
+    protected function browser(): ResourceFileBrowser
+    {
+        return new ResourceFileBrowser($this->resource);
     }
 
     protected function service(): ContainerFilesystemService
     {
-        return new ContainerFilesystemService($this->server(), $this->container, $this->useHelper);
+        return $this->browser()->filesystem($this->container, $this->useHelper);
     }
 
     /**
@@ -526,10 +432,7 @@ class FileBrowser extends Component
 
     protected function server(): Server
     {
-        return match ($this->type) {
-            'service' => $this->resource->server,
-            default => $this->resource->destination->server,
-        };
+        return $this->browser()->server();
     }
 
     protected function resolveResourceFromRoute(): Model
@@ -557,11 +460,7 @@ class FileBrowser extends Component
 
     protected function resolveType(Model $resource): string
     {
-        return match (true) {
-            $resource instanceof Application => 'application',
-            $resource instanceof Service => 'service',
-            default => 'database',
-        };
+        return (new ResourceFileBrowser($resource))->type();
     }
 
     /**
@@ -569,38 +468,7 @@ class FileBrowser extends Component
      */
     protected function resolveContainers(): array
     {
-        if ($this->type === 'service') {
-            $names = [];
-            $this->resource->applications()->get()->each(function ($application) use (&$names) {
-                if ($application->isRunning()) {
-                    $names[] = $application->name.'-'.$this->resource->uuid;
-                }
-            });
-            $this->resource->databases()->get()->each(function ($database) use (&$names) {
-                if ($database->isRunning()) {
-                    $names[] = $database->name.'-'.$this->resource->uuid;
-                }
-            });
-
-            return array_values(array_filter($names, [ValidationPatterns::class, 'isValidContainerName']));
-        }
-
-        if ($this->type === 'application') {
-            $server = $this->server();
-            $names = getCurrentApplicationContainerStatus($server, $this->resource, includePullrequests: false)
-                ->filter(fn ($c) => data_get($c, 'State') === 'running')
-                ->map(fn ($c) => data_get($c, 'Names'))
-                ->filter()
-                ->values()
-                ->all();
-
-            return array_values(array_filter($names, [ValidationPatterns::class, 'isValidContainerName']));
-        }
-
-        // Standalone database: the container name is the resource uuid.
-        $name = $this->resource->uuid;
-
-        return ValidationPatterns::isValidContainerName($name) ? [$name] : [];
+        return $this->browser()->containers();
     }
 
     public function render(): View

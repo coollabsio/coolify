@@ -9,6 +9,9 @@ use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
+/**
+ * Refreshes the Docker cleanup execution lists: sent when a cleanup execution starts and when it ends.
+ */
 class DockerCleanupDone implements ShouldBroadcast
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;

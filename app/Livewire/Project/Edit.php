@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project;
 
+use App\Actions\Project\UpdateProject;
 use App\Models\Project;
 use App\Services\ProjectIconStorageService;
 use App\Support\ValidationPatterns;
@@ -80,8 +81,7 @@ class Edit extends Component
     private function syncData(bool $toModel = false): void
     {
         if ($toModel) {
-            $this->validate();
-            $this->project->update([
+            UpdateProject::run($this->project, [
                 'name' => $this->name,
                 'description' => $this->description,
             ]);

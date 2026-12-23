@@ -3,11 +3,10 @@
 namespace App\Livewire\Project\Shared;
 
 use App\Actions\Database\FlushDatabase;
-use App\Jobs\DeleteResourceJob;
+use App\Actions\Shared\DeleteResource;
 use App\Models\Service;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
-use App\Models\StandaloneSqlite;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
 
@@ -103,8 +102,8 @@ class Danger extends Component
             return 'Resource not found.';
         }
 
-        if ($this->resource instanceof StandaloneSqlite && $this->resource->hasConnectedApplications()) {
-            $this->dispatch('error', 'This database volume is mounted by '.$this->resource->connectedApplicationNames()->implode(', ').'. Remove those mounts before deleting the database.');
+        if ($blocker = DeleteResource::blocker($this->resource)) {
+            $this->dispatch('error', $blocker);
 
             return;
         }
@@ -119,15 +118,13 @@ class Danger extends Component
 
         try {
             $this->authorize('delete', $this->resource);
-            // Soft delete first, so the environment page after the redirect does not list the resource.
-            $this->resource->delete();
-            DeleteResourceJob::dispatch(
+            DeleteResource::run(
                 $this->resource,
                 $this->delete_volumes,
                 $this->delete_connected_networks,
                 $this->delete_configurations,
                 $this->docker_cleanup,
-                deleteBackups: $this->delete_backups,
+                $this->delete_backups,
             );
 
             return redirectRoute($this, 'project.resource.index', [

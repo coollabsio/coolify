@@ -147,3 +147,21 @@ test('admin route has auth middleware applied', function () {
 
     expect($middleware)->toContain('auth');
 });
+
+test('root user gets 403 on the admin search, switch user, and back routes in self-hosted non-dev mode', function () {
+    config()->set('constants.coolify.self_hosted', true);
+    config()->set('app.env', 'production');
+
+    $rootTeam = Team::find(0) ?? Team::factory()->create(['id' => 0]);
+    $rootUser = User::factory()->create(['id' => 0]);
+    $rootTeam->members()->syncWithoutDetaching([$rootUser->id => ['role' => 'admin']]);
+    $targetUser = User::factory()->create();
+
+    $this->actingAs($rootUser);
+    session(['currentTeam' => ['id' => $rootTeam->id]]);
+
+    $this->postJson('/admin/search', ['search' => $targetUser->email])->assertForbidden();
+    $this->postJson('/admin/switch-user', ['userId' => $targetUser->id])->assertForbidden();
+    $this->postJson('/admin/back')->assertForbidden();
+    expect(session('impersonating'))->toBeNull();
+});

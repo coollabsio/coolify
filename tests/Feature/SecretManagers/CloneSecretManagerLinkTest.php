@@ -157,6 +157,6 @@ test('clones omit restricted sources and moves reject them outside the allowlist
 
     Livewire::test(ResourceOperations::class, ['resource' => $this->application])
         ->call('moveTo', $sandbox->id)
-        ->assertHasErrors('environment_id');
+        ->assertDispatched('error', 'Remove incompatible secret manager sources before moving this resource.');
     expect($this->application->fresh()->environment_id)->toBe($this->environment->id);
 });

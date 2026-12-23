@@ -2,17 +2,17 @@
 
 namespace App\Livewire\Source\Github;
 
-use App\Jobs\GithubAppPermissionJob;
+use App\Actions\Source\CheckGithubAppPermissions;
+use App\Actions\Source\DeleteGitSource;
+use App\Actions\Source\GithubAppToast;
+use App\Actions\Source\SaveGithubApp;
+use App\Actions\Source\SyncGithubAppName;
+use App\Actions\Source\TestGithubAppConnection;
 use App\Models\GithubApp;
 use App\Models\PrivateKey;
-use App\Rules\SafeExternalUrl;
-use App\Support\DnsRecordHints;
+use App\Support\GitSourceSetupState;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -96,22 +96,7 @@ class Change extends Component
     protected function rules(): array
     {
         return [
-            'name' => 'required|string',
-            'organization' => ['nullable', 'string', 'regex:/\A[^\s\/?#]+\z/'],
-            'apiUrl' => ['required', 'string', 'url', SafeExternalUrl::forGitSource()],
-            'htmlUrl' => ['required', 'string', 'url', SafeExternalUrl::forGitSource()],
-            'customUser' => 'required|string',
-            'customPort' => 'required|int',
-            'appId' => 'nullable|int',
-            'installationId' => 'nullable|int',
-            'clientId' => 'nullable|string',
-            'clientSecret' => 'nullable|string',
-            'webhookSecret' => 'nullable|string',
-            'isSystemWide' => 'required|bool',
-            'contents' => 'nullable|string',
-            'metadata' => 'nullable|string',
-            'pullRequests' => 'nullable|string',
-            'privateKeyId' => ['nullable', 'integer', Rule::exists('private_keys', 'id')->where('team_id', $this->github_app->team_id)],
+            ...SaveGithubApp::rules($this->github_app),
             'webhook_endpoint' => ['required', 'string', 'url'],
             'custom_webhook_endpoint' => ['nullable', 'string', 'url'],
             'use_custom_webhook_endpoint' => ['required', 'bool'],
@@ -134,28 +119,13 @@ class Change extends Component
     /**
      * Sync data between component properties and model
      *
-     * @param  bool  $toModel  If true, sync FROM properties TO model. If false, sync FROM model TO properties.
+     * @param  bool  $toModel  If true, sync FROM properties TO model and save it. If false, sync FROM model TO properties.
      */
     private function syncData(bool $toModel = false): void
     {
         if ($toModel) {
-            // Sync TO model (before save)
-            $this->github_app->name = $this->name;
-            $this->github_app->organization = $this->organization;
-            $this->github_app->api_url = $this->apiUrl;
-            $this->github_app->html_url = $this->htmlUrl;
-            $this->github_app->custom_user = $this->customUser;
-            $this->github_app->custom_port = $this->customPort;
-            $this->github_app->app_id = $this->appId;
-            $this->github_app->installation_id = $this->installationId;
-            $this->github_app->client_id = $this->clientId;
-            $this->github_app->client_secret = $this->clientSecret;
-            $this->github_app->webhook_secret = $this->webhookSecret;
-            $this->github_app->is_system_wide = $this->isSystemWide;
-            $this->github_app->private_key_id = $this->privateKeyId;
-            $this->github_app->contents = $this->contents;
-            $this->github_app->metadata = $this->metadata;
-            $this->github_app->pull_requests = $this->pullRequests;
+            // Sync TO model and save (the callers normalize the URL fields first)
+            SaveGithubApp::run($this->github_app, $this->only(SaveGithubApp::FIELDS));
         } else {
             // Sync FROM model (on load/refresh)
             $this->name = $this->github_app->name;
@@ -178,70 +148,26 @@ class Change extends Component
         }
     }
 
-    private function githubAppSetupStateCacheKey(string $state): string
-    {
-        return 'github-app-setup-state:'.hash('sha256', $state);
-    }
-
-    private function createGithubAppSetupState(string $action): string
-    {
-        $state = Str::random(64);
-
-        Cache::put($this->githubAppSetupStateCacheKey($state), [
-            'action' => $action,
-            'github_app_id' => $this->github_app->id,
-            'team_id' => $this->github_app->team_id,
-            'user_id' => auth()->id(),
-        ], now()->addMinutes(60));
-
-        return $state;
-    }
-
     public function checkPermissions()
     {
         try {
             $this->authorize('update', $this->github_app);
 
-            // Validate required fields before attempting to fetch permissions
-            $missingFields = [];
-
-            if (! $this->github_app->app_id) {
-                $missingFields[] = 'App ID';
-            }
-
-            if (! $this->github_app->private_key_id) {
-                $missingFields[] = 'Private Key';
-            }
-
-            if (! empty($missingFields)) {
-                $fieldsList = implode(', ', $missingFields);
-                $this->dispatch('error', "Cannot fetch permissions. Please set the following required fields first: {$fieldsList}");
+            [$type, $message] = CheckGithubAppPermissions::run($this->github_app);
+            if ($type === 'error') {
+                $this->dispatch('error', $message);
 
                 return;
             }
-
-            // Verify the private key exists and is accessible
-            if (! $this->github_app->privateKey) {
-                $this->dispatch('error', 'Private Key not found. Please select a valid private key.');
-
-                return;
-            }
-
-            syncGithubAppName($this->github_app);
-
-            GithubAppPermissionJob::dispatchSync($this->github_app);
-            $this->github_app->refresh();
             $this->syncData(false);
             $this->isConnected = $this->github_app->isConnected();
             $this->name = str($this->github_app->name)->kebab();
 
-            $this->dispatch('success', 'Github App permissions updated.');
+            $this->dispatch('success', $message);
         } catch (\Throwable $e) {
             // Provide better error message for unsupported key formats
-            $errorMessage = $e->getMessage();
-            if (str_contains($errorMessage, 'DECODER routines::unsupported') ||
-                str_contains($errorMessage, 'parse your key')) {
-                $this->dispatch('error', 'The selected private key format is not supported for GitHub Apps. <br><br>Please use an RSA private key in PEM format (BEGIN RSA PRIVATE KEY). <br><br>OpenSSH format keys (BEGIN OPENSSH PRIVATE KEY) are not supported.');
+            if ($unsupportedKey = GithubAppToast::unsupportedKey($e)) {
+                $this->dispatch('error', $unsupportedKey);
 
                 return;
             }
@@ -255,43 +181,11 @@ class Change extends Component
         try {
             $this->authorize('update', $this->github_app);
 
-            if (! $this->github_app->isConnected()) {
-                $this->dispatch('error', 'GitHub App is not fully set up. Please complete installation first.');
-
-                return;
-            }
-
-            if (! $this->github_app->private_key_id || ! $this->github_app->privateKey) {
-                $this->dispatch('error', 'Private Key not found. Please select a valid private key.');
-
-                return;
-            }
-
-            $jwt = generateGithubJwt($this->github_app);
-            $appResponse = Http::GitSource($this->github_app->api_url)->withHeaders([
-                'Authorization' => "Bearer $jwt",
-                'Accept' => 'application/vnd.github+json',
-            ])->timeout(10)->get("{$this->github_app->api_url}/app");
-
-            if (! $appResponse->successful()) {
-                assertGithubClockInSync($appResponse);
-                $error = data_get($appResponse->json(), 'message', 'Unknown error');
-                $this->dispatch('error', "Connection failed: {$error}");
-
-                return;
-            }
-
-            // Confirm installation credentials can mint an installation access token.
-            generateGithubInstallationToken($this->github_app);
-
-            $appName = data_get($appResponse->json(), 'name')
-                ?? data_get($appResponse->json(), 'slug', 'unknown');
-            $this->dispatch('success', "Connection successful! Authenticated as GitHub App: {$appName}");
+            [$type, $message] = TestGithubAppConnection::run($this->github_app);
+            $this->dispatch($type, $message);
         } catch (\Throwable $e) {
-            $errorMessage = $e->getMessage();
-            if (str_contains($errorMessage, 'DECODER routines::unsupported') ||
-                str_contains($errorMessage, 'parse your key')) {
-                $this->dispatch('error', 'The selected private key format is not supported for GitHub Apps. <br><br>Please use an RSA private key in PEM format (BEGIN RSA PRIVATE KEY). <br><br>OpenSSH format keys (BEGIN OPENSSH PRIVATE KEY) are not supported.');
+            if ($unsupportedKey = GithubAppToast::unsupportedKey($e)) {
+                $this->dispatch('error', $unsupportedKey);
 
                 return;
             }
@@ -323,7 +217,7 @@ class Change extends Component
             $this->name = str($this->github_app->name)->kebab();
             $this->fqdn = $settings->fqdn;
             if (auth()->user()->can('update', $this->github_app)) {
-                $this->manifestState = $this->createGithubAppSetupState('manifest');
+                $this->manifestState = GitSourceSetupState::github($this->github_app, 'manifest');
             }
 
             // On cloud, the instance IPs are the addresses of the Coolify hosts. Do not send them to the browser.
@@ -347,6 +241,8 @@ class Change extends Component
                     $type = data_get($parameters, 'type');
                     $destination = data_get($parameters, 'destination');
                     session()->forget('from');
+                    // The page that opens shows the message of the GitHub callback.
+                    session()->keep(['error', 'success']);
 
                     return redirect()->route($back, [
                         'environment_uuid' => $environment_uuid,
@@ -383,16 +279,7 @@ class Change extends Component
      */
     public function hasPublicWebhookEndpoint(): bool
     {
-        if (filled($this->fqdn) || filled($this->ipv4) || filled($this->ipv6)) {
-            return true;
-        }
-
-        $host = strtolower(trim((string) parse_url((string) config('app.url'), PHP_URL_HOST), '[]'));
-        if ($host === '' || $host === 'localhost' || str_ends_with($host, '.localhost')) {
-            return false;
-        }
-
-        return filter_var($host, FILTER_VALIDATE_IP) === false || DnsRecordHints::isPublicAddress($host);
+        return GitSourceSetupState::hasPublicWebhookEndpoint($this->fqdn, $this->ipv4, $this->ipv6);
     }
 
     public function getGithubAppNameUpdatePath()
@@ -405,31 +292,11 @@ class Change extends Component
         try {
             $this->authorize('update', $this->github_app);
 
-            if (! $this->appId) {
-                $this->dispatch('error', 'App ID is required before synchronizing the GitHub App name.');
-
-                return;
+            [$type, $message, $name] = SyncGithubAppName::run($this->github_app, $this->appId, $this->privateKeyId);
+            if ($name !== null) {
+                $this->name = $name;
             }
-
-            if (! PrivateKey::where('team_id', $this->github_app->team_id)->find($this->privateKeyId)) {
-                $this->dispatch('error', 'No private key found for this GitHub App.');
-
-                return;
-            }
-
-            // Set the pending values only after the checks: a later call in the same request can save or delete the model.
-            $this->github_app->app_id = $this->appId;
-            $this->github_app->private_key_id = $this->privateKeyId;
-            $this->github_app->unsetRelation('privateKey');
-
-            $appSlug = syncGithubAppName($this->github_app, true);
-
-            if ($appSlug) {
-                $this->name = str($appSlug)->kebab();
-                $this->dispatch('success', 'GitHub App name and private key name synchronized successfully.');
-            } else {
-                $this->dispatch('info', 'Could not find App Name (slug) in GitHub response.');
-            }
+            $this->dispatch($type, $message);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
@@ -440,10 +307,9 @@ class Change extends Component
      */
     private function normalizeUrlFields(): void
     {
-        $this->organization = normalizeGithubOrganization($this->organization);
-        $this->apiUrl = filled($this->apiUrl)
-            ? $this->apiUrl
-            : (githubApiUrlFromHtmlUrlOrNull($this->htmlUrl) ?? '');
+        $values = SaveGithubApp::normalize($this->only(['organization', 'apiUrl', 'htmlUrl']));
+        $this->organization = $values['organization'];
+        $this->apiUrl = $values['apiUrl'];
     }
 
     private function authorizeSystemWideChange(): void
@@ -463,7 +329,6 @@ class Change extends Component
             $this->validate();
 
             $this->syncData(true);
-            $this->github_app->save();
             $this->isConnected = $this->github_app->isConnected();
             $this->dispatch('name-changed', uuid: $this->github_app->uuid, name: $this->github_app->name);
             $this->dispatch('success', 'Github App updated.');
@@ -497,7 +362,6 @@ class Change extends Component
             $this->validate(Arr::only($this->rules(), ['organization', 'apiUrl', 'htmlUrl', 'privateKeyId']));
 
             $this->syncData(true);
-            $this->github_app->save();
             $this->isConnected = $this->github_app->isConnected();
             $this->dispatch('success', 'Github App updated.');
         } catch (ValidationException $e) {
@@ -512,12 +376,11 @@ class Change extends Component
         try {
             $this->authorize('delete', $this->github_app);
 
-            if ($this->github_app->applications->isNotEmpty()) {
-                $this->dispatch('error', 'This source is being used by an application. Please delete all applications first.');
+            if ($error = DeleteGitSource::run($this->github_app)) {
+                $this->dispatch('error', $error);
 
                 return;
             }
-            $this->github_app->delete();
             // Clear so post-delete Livewire re-render / modal $refresh does not re-run
             // @can and canGate checks against a deleted model (null team_id TypeError).
             $this->github_app = null;

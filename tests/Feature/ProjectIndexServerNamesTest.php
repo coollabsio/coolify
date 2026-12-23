@@ -43,8 +43,14 @@ function projectIndexApplication(Environment $environment, StandaloneDocker|Swar
 }
 
 /** @return array<string, list<string>> */
-function projectIndexServerNames(): array
+function projectIndexServerNames(string $ui): array
 {
+    if ($ui === 'svelte') {
+        $projects = test()->withoutVite()->get('/projects?ui=svelte')->assertOk()->viewData('page')['props']['projects'];
+
+        return collect($projects)->pluck('serverNames', 'name')->all();
+    }
+
     $serverNames = [];
     Livewire::test(Index::class)->assertViewHas('projectsJs', function (array $projects) use (&$serverNames): bool {
         $serverNames = collect($projects)->pluck('serverNames', 'name')->all();
@@ -55,7 +61,7 @@ function projectIndexServerNames(): array
     return $serverNames;
 }
 
-it('shows the distinct servers of all resources of each project', function () {
+it('shows the distinct servers of all resources of each project', function (string $ui) {
     $alpha = projectIndexServer($this->team, 'alpha');
     $beta = projectIndexServer($this->team, 'beta');
     $gamma = projectIndexServer($this->team, 'gamma');
@@ -76,18 +82,18 @@ it('shows the distinct servers of all resources of each project', function () {
 
     Project::factory()->create(['team_id' => $this->team->id, 'name' => 'empty']);
 
-    expect(projectIndexServerNames())->toBe([
+    expect(projectIndexServerNames($ui))->toBe([
         'blog' => ['alpha'],
         'empty' => [],
         'shop' => ['alpha', 'beta', 'gamma', 'swarm-1'],
     ]);
-});
+})->with('ui stacks');
 
-it('does not show a server of another team', function () {
+it('does not show a server of another team', function (string $ui) {
     $otherTeam = Team::factory()->create();
     $foreign = projectIndexServer($otherTeam, 'foreign');
     $project = Project::factory()->create(['team_id' => $this->team->id, 'name' => 'shop']);
     projectIndexApplication(Environment::factory()->create(['project_id' => $project->id]), $foreign);
 
-    expect(projectIndexServerNames())->toBe(['shop' => []]);
-});
+    expect(projectIndexServerNames($ui))->toBe(['shop' => []]);
+})->with('ui stacks');

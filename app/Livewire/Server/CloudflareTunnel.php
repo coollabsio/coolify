@@ -3,6 +3,7 @@
 namespace App\Livewire\Server;
 
 use App\Actions\Server\ConfigureCloudflared;
+use App\Actions\Server\DisableCloudflareTunnel;
 use App\Actions\Server\UpdateCloudflared;
 use App\Exceptions\DnsRecordConflictException;
 use App\Models\IntegrationToken;
@@ -88,24 +89,14 @@ class CloudflareTunnel extends Component
     {
         try {
             $this->authorize('update', $this->server);
-            $this->server->assertNotTransferredAway();
-            if (filled($this->server->settings->cloudflare_tunnel_id)) {
-                foreach ($tunnels->tearDown($this->server) as $warning) {
-                    $this->dispatch('warning', $warning);
-                }
-            } else {
-                remote_process(['docker rm -f coolify-cloudflared'], $this->server, false, 10);
-            }
-            $this->isCloudflareTunnelsEnabled = false;
-            $this->server->settings->is_cloudflare_tunnel = false;
-            $this->server->settings->save();
-            auditLog('ui.server.cloudflare_tunnel.disabled', $this->auditContext());
-            if ($this->server->ip_previous) {
-                $this->server->update(['ip' => $this->server->ip_previous]);
-                $this->dispatch('success', 'Cloudflare Tunnel disabled.<br><br>Manually updated the server IP address to its previous IP address.');
-            } else {
-                $this->dispatch('warning', 'Cloudflare Tunnel disabled. Action required: Update the server IP address to its real IP address in the Advanced settings.');
-            }
+            DisableCloudflareTunnel::make()->handle(
+                $this->server,
+                $tunnels,
+                onToast: fn (string $type, string $message) => $this->dispatch($type, $message),
+                beforeSave: function (): void {
+                    $this->isCloudflareTunnelsEnabled = false;
+                },
+            );
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }

@@ -1,10 +1,10 @@
 <?php
 
-use App\Livewire\Source\Gitlab\Change as GitlabSource;
 use App\Models\GitlabApp;
 use App\Models\Team;
 use App\Models\User;
 use App\Rules\SafeExternalUrl;
+use App\Support\GitSourceSetupState;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -62,7 +62,7 @@ describe('GitLab OAuth callback state validation', function () {
         Http::fake();
         $otherTeam = Team::factory()->create();
         $state = 'state-for-other-team';
-        Cache::put(GitlabSource::oauthStateCacheKey($state), [
+        Cache::put(GitSourceSetupState::gitlabStateKey($state), [
             'gitlab_app_id' => $this->gitlabApp->id,
             'team_id' => $otherTeam->id,
             'user_id' => auth()->id(),
@@ -80,7 +80,7 @@ describe('GitLab OAuth callback state validation', function () {
         $member = User::factory()->create();
         $this->team->members()->attach($member->id, ['role' => 'member']);
         $state = 'state-of-another-user';
-        Cache::put(GitlabSource::oauthStateCacheKey($state), [
+        Cache::put(GitSourceSetupState::gitlabStateKey($state), [
             'gitlab_app_id' => $this->gitlabApp->id,
             'team_id' => $this->team->id,
             'user_id' => $member->id,
@@ -103,7 +103,7 @@ describe('GitLab OAuth callback state validation', function () {
         ]);
 
         $state = 'a-valid-server-issued-state';
-        $key = GitlabSource::oauthStateCacheKey($state);
+        $key = GitSourceSetupState::gitlabStateKey($state);
         Cache::put($key, [
             'gitlab_app_id' => $this->gitlabApp->id,
             'team_id' => $this->team->id,
@@ -141,7 +141,7 @@ describe('GitLab OAuth callback state validation', function () {
         session(['currentTeam' => $this->team]);
 
         $state = 'member-state';
-        Cache::put(GitlabSource::oauthStateCacheKey($state), [
+        Cache::put(GitSourceSetupState::gitlabStateKey($state), [
             'gitlab_app_id' => $this->gitlabApp->id,
             'team_id' => $this->team->id,
             'user_id' => auth()->id(),

@@ -286,6 +286,8 @@ class DeployController extends Controller
 
             $deployment->status = ApplicationDeploymentStatus::CANCELLED_BY_USER->value;
             $cancelled = true;
+            // The query update above fires no model event.
+            $deployment->broadcastStatusChanged();
 
             try {
                 // The query update above fires no model event.

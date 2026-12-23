@@ -88,6 +88,38 @@ it('stops sentinel when metrics are disabled on a build server that still has se
     expectSentinelTurnedOff($this->server);
 });
 
+it('rejects sync after the server changes to builds only', function () {
+    $page = Livewire::actingAs($this->user)
+        ->test(Sentinel::class, ['server' => $this->server]);
+
+    $this->server->settings()->update([
+        'server_role' => 'build',
+        'is_build_server' => true,
+        'is_sentinel_enabled' => false,
+        'is_metrics_enabled' => false,
+    ]);
+    Server::flushIdentityMap();
+
+    $page->call('restartSentinel')
+        ->assertNotDispatched('sentinel-restart-requested')
+        ->assertDispatched('error', 'Sentinel is off on this build server.');
+
+    StartSentinel::assertNotPushed();
+});
+
+it('refuses a Svelte Sentinel restart after the server changes to builds only', function () {
+    $this->team->update(['show_boarding' => false]);
+    $this->server->settings()->update(['server_role' => 'build', 'is_build_server' => true]);
+    Server::flushIdentityMap();
+
+    $this->actingAs($this->user)->postJson(route('server.sentinel.command', ['server_uuid' => $this->server->uuid]), ['command' => 'restart'])
+        ->assertOk()
+        ->assertJsonPath('restarting', false)
+        ->assertJsonPath('toasts', [['error', null, 'Sentinel is off on this build server.']]);
+
+    StartSentinel::assertNotPushed();
+});
+
 it('does not start sentinel from the sentinel page of a build server', function () {
     $this->server->settings->forceFill(['server_role' => 'build', 'is_build_server' => true])->saveQuietly();
     Server::flushIdentityMap();
@@ -267,21 +299,28 @@ it('starts the sentinel container on a build server only when sentinel is turned
     'sentinel off' => [false],
 ]);
 
-it('rejects sync after the server changes to builds only', function () {
-    $page = Livewire::actingAs($this->user)
-        ->test(Sentinel::class, ['server' => $this->server]);
+it('lets an owner enable and disable Sentinel on the Svelte build server page', function () {
+    $this->team->update(['show_boarding' => false]);
+    $server = useBuildRole($this->server, false);
+    $this->actingAs($this->user);
+    $url = route('server.sentinel.command', ['server_uuid' => $server->uuid]);
 
-    $this->server->settings()->update([
-        'server_role' => 'build',
-        'is_build_server' => true,
-        'is_sentinel_enabled' => false,
-        'is_metrics_enabled' => false,
-    ]);
-    Server::flushIdentityMap();
+    $this->postJson($url, ['command' => 'toggle-build-server'])->assertOk()->assertJsonPath('restarting', true);
+    expect($server->fresh()->isSentinelEnabled())->toBeTrue();
 
-    $page->call('restartSentinel')
-        ->assertNotDispatched('sentinel-restart-requested')
-        ->assertDispatched('error', 'Sentinel is off on this build server.');
+    $this->postJson($url, ['command' => 'toggle-build-server'])->assertOk()->assertJsonPath('restarting', false);
+    expect($server->fresh()->isSentinelEnabled())->toBeFalse()
+        ->and($server->fresh()->settings->is_metrics_enabled)->toBeFalse();
+});
 
+it('keeps build server Sentinel off when a member requests it in Svelte', function () {
+    $this->team->update(['show_boarding' => false]);
+    $this->team->members()->updateExistingPivot($this->user->id, ['role' => 'member']);
+    $server = useBuildRole($this->server, false);
+    $this->actingAs($this->user)->postJson(route('server.sentinel.command', ['server_uuid' => $server->uuid]), [
+        'command' => 'toggle-build-server',
+    ])->assertForbidden();
+
+    expect($server->fresh()->isSentinelEnabled())->toBeFalse();
     StartSentinel::assertNotPushed();
 });

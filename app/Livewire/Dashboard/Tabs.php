@@ -2,8 +2,7 @@
 
 namespace App\Livewire\Dashboard;
 
-use App\Services\Dashboard\CheckProvider;
-use App\Services\Dashboard\CheckProviders;
+use App\Services\Dashboard\DashboardTabs;
 use Illuminate\Contracts\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -17,27 +16,14 @@ class Tabs extends Component
     #[Locked]
     public string $active = 'overview';
 
-    /** @var list<array{key: string, label: string, route: string, count: int}> */
+    /** @var list<array{key: string, label: string, route: string, href: string, count: int}> */
     #[Locked]
     public array $tabs = [];
 
     public function mount(string $active = 'overview'): void
     {
         $this->active = $active;
-        $checks = app(CheckProviders::class);
-        $team = currentTeam();
-
-        $this->tabs = [
-            ['key' => 'overview', 'label' => 'Overview', 'route' => 'dashboard', 'count' => 0],
-            ...$checks->visible(auth()->user(), $team)
-                ->map(fn (CheckProvider $provider): array => [
-                    'key' => $provider->key(),
-                    'label' => $provider->label(),
-                    'route' => $provider->route(),
-                    'count' => $checks->attention($provider, $team)->count(),
-                ])
-                ->all(),
-        ];
+        $this->tabs = DashboardTabs::for(auth()->user(), currentTeam());
     }
 
     public function render(): View

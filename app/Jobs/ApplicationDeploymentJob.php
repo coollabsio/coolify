@@ -4564,7 +4564,10 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             'hidden' => true,
         ];
         $this->execute_remote_command(...$helperCommands);
-        $this->run_pre_deployment_command();
+        // Refreshing the helper with the resolved commit must not repeat the pre-deployment command.
+        if ($firstTry) {
+            $this->run_pre_deployment_command();
+        }
     }
 
     private function restart_builder_container_with_actual_commit()
@@ -7067,6 +7070,8 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
     }
 
     /**
+     * @param  bool  $stopImmediately  Stop the old containers without a grace period (the proxy already routes to the new ones).
+     *
      * @throws DeploymentException When the new container is not healthy. The old container keeps running, and the
      *                             deployment stops, so the success path (post-deployment command) does not run.
      */
@@ -8356,10 +8361,6 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
     }
 
     /**
-     * A cancelled deployment on an additional server can be the last one of a multi-server
-     * deployment, so it must also trigger the combined notification.
-     */
-    /**
      * Stop when the deployment was cancelled or already ended while its job waited in the queue,
      * for example when app:init marked it failed at a Coolify restart.
      */
@@ -8381,6 +8382,10 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
         return false;
     }
 
+    /**
+     * A cancelled deployment on an additional server can be the last one of a multi-server
+     * deployment, so it must also trigger the combined notification.
+     */
     private function handleCancelledDeployment(): void
     {
         if (filled($this->application_deployment_queue->parent_deployment_uuid)) {

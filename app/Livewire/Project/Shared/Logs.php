@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project\Shared;
 
+use App\Actions\Docker\ListLogContainers;
 use App\Models\Application;
 use App\Models\Service;
 use App\Models\StandaloneClickhouse;
@@ -18,7 +19,6 @@ use App\Support\ContainerLogArchive;
 use App\Support\RuntimeLogTargets;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
@@ -133,55 +133,13 @@ class Logs extends Component
 
     private function getContainersForServer($server)
     {
-        if (! $server->isFunctional()) {
-            return [];
-        }
-
-        try {
-            if ($server->isSwarm()) {
-                $containers = collect([
-                    [
-                        'ID' => $this->resource->uuid,
-                        'Names' => $this->resource->uuid.'_'.$this->resource->uuid,
-                    ],
-                ]);
-
-                return $containers->toArray();
-            }
-
-            // Docker labels differ by resource type:
-            // applications → coolify.applicationUuid, services → coolify.serviceUuid, databases → coolify.databaseUuid
-            $containers = match (true) {
-                $this->resource instanceof Application => getCurrentApplicationContainerStatus(
-                    $server,
-                    $this->resource,
-                    includePullrequests: true
-                ),
-                $this->resource instanceof Service => getCurrentServiceContainerStatus(
-                    $server,
-                    $this->resource
-                ),
-                default => getCurrentDatabaseContainerStatus(
-                    $server,
-                    $this->resource
-                ),
-            };
-
-            if ($containers && $containers->count() > 0) {
-                // The page state goes to the browser, so keep only what the log selection reads.
-                return $containers->sort()
-                    ->filter(fn ($container): bool => is_array($container))
-                    ->map(fn (array $container): array => RuntimeLogTargets::containerFields($container))
-                    ->toArray();
-            }
-
-            return [];
-        } catch (\Exception $e) {
+        $result = ListLogContainers::run($server, $this->resource);
+        if ($result['error'] !== null) {
             // Keep the error for this server so the page does not report it as "no containers".
-            $this->serverErrors[$server->id] = $e->getMessage();
-
-            return [];
+            $this->serverErrors[$server->id] = $result['error'];
         }
+
+        return $result['containers'];
     }
 
     /**
@@ -190,65 +148,15 @@ class Logs extends Component
      */
     private function getArchivesForServer($server, array $containers): array
     {
-        $command = ContainerLogArchive::listCommand((string) $this->resource->uuid);
-        if ($command === null || ! $server->isFunctional() || $server->isSwarm()) {
-            return [];
-        }
-
-        try {
-            $output = (string) instant_remote_process([$command], $server, false);
-        } catch (\Throwable) {
-            return [];
-        }
-
-        $existingIds = collect($containers)->map(fn ($container): string => (string) data_get($container, 'ID'))->filter()->values()->all();
-
-        return ContainerLogArchive::parseList($output, (string) $server->uuid, $existingIds);
+        return ContainerLogArchive::listForServer($server, (string) $this->resource->uuid, $containers);
     }
 
     /**
-     * The chosen archive, or the newest one when no container exists anymore.
-     *
      * @return array{server: string, file: string, container: string, id: string, modifiedAt: int}|null
      */
     private function selectedArchive(bool $hasContainers): ?array
     {
-        foreach ($this->archives as $entry) {
-            if ($this->archive === $entry['server'].'/'.$entry['file']) {
-                return $entry;
-            }
-        }
-
-        return $hasContainers ? null : ($this->archives[0] ?? null);
-    }
-
-    /**
-     * @return list<array{value: string, label: string, description?: string}>
-     */
-    private function archiveOptions(bool $hasContainers): array
-    {
-        $options = $hasContainers ? [['value' => '', 'label' => 'Current containers']] : [];
-        foreach ($this->archives as $entry) {
-            $options[] = [
-                'value' => $entry['server'].'/'.$entry['file'],
-                'label' => $entry['container'],
-                'description' => 'Removed. Last log '.Carbon::createFromTimestamp($entry['modifiedAt'])->diffForHumans().'.',
-            ];
-        }
-
-        return $options;
-    }
-
-    /**
-     * Servers of the resource that do not keep the logs of removed containers, which the user can change.
-     */
-    private function archiveOffServers(): Collection
-    {
-        return $this->servers
-            ->filter(fn ($server): bool => $server->isSentinelEnabled()
-                && ! $server->settings->is_container_log_archive_enabled
-                && (auth()->user()?->can('update', $server) ?? false))
-            ->values();
+        return ContainerLogArchive::select($this->archives, $this->archive, $hasContainers);
     }
 
     public function mount()
@@ -356,8 +264,8 @@ class Logs extends Component
             'targets' => $targets,
             'selectedArchive' => $selectedArchive,
             'archiveServer' => $selectedArchive ? $this->servers->firstWhere('uuid', $selectedArchive['server']) : null,
-            'archiveOptions' => $this->archiveOptions($hasContainers),
-            'archiveOffServers' => $this->containersLoaded ? $this->archiveOffServers() : collect(),
+            'archiveOptions' => ContainerLogArchive::options($this->archives, $hasContainers),
+            'archiveOffServers' => $this->containersLoaded ? ContainerLogArchive::offServers($this->servers, auth()->user()) : collect(),
         ]);
     }
 }

@@ -1,5 +1,7 @@
 <?php
 
+use App\Actions\Database\Import\CheckDatabaseImportS3File;
+use App\Actions\Database\Import\CheckDatabaseImportServerFile;
 use App\Livewire\Project\Database\ImportForm;
 
 test('checkFile validates file exists on server when customLocation is filled', function () {
@@ -21,92 +23,64 @@ test('customLocation can be cleared to allow uploaded file to be used', function
     expect($component->customLocation)->toBe('');
 });
 
-test('validateBucketName accepts valid bucket names', function () {
-    $component = new ImportForm;
-    $method = new ReflectionMethod($component, 'validateBucketName');
+test('accepts valid bucket names', function (string $bucket) {
+    expect(CheckDatabaseImportS3File::isValidBucketName($bucket))->toBeTrue();
+})->with(['my-bucket', 'mybucket123', 'my.bucket.name', 'Legacy-Bucket']);
 
-    // Valid bucket names
-    expect($method->invoke($component, 'my-bucket'))->toBeTrue();
-    expect($method->invoke($component, 'mybucket123'))->toBeTrue();
-    expect($method->invoke($component, 'my.bucket.name'))->toBeTrue();
-    expect($method->invoke($component, 'Legacy-Bucket'))->toBeTrue();
-});
+test('rejects invalid bucket names', function (string $bucket) {
+    expect(CheckDatabaseImportS3File::isValidBucketName($bucket))->toBeFalse();
+})->with([
+    'bucket;rm -rf /',
+    'bucket$(whoami)',
+    'bucket`id`',
+    'bucket|cat /etc/passwd',
+    'bucket&ls',
+    "bucket\nid",
+    'bucket name',
+    'my_bucket',
+    '192.168.1.1',
+]);
 
-test('validateBucketName rejects invalid bucket names', function () {
-    $component = new ImportForm;
-    $method = new ReflectionMethod($component, 'validateBucketName');
+test('accepts valid S3 paths', function (string $path) {
+    expect(CheckDatabaseImportS3File::isSafePath($path))->toBeTrue();
+})->with(['backup.sql', 'folder/backup.sql', 'my-folder/my_backup.sql.gz', 'path/to/deep/file.tar.gz', 'folder with space/file.sql']);
 
-    // Invalid bucket names (command injection attempts)
-    expect($method->invoke($component, 'bucket;rm -rf /'))->toBeFalse();
-    expect($method->invoke($component, 'bucket$(whoami)'))->toBeFalse();
-    expect($method->invoke($component, 'bucket`id`'))->toBeFalse();
-    expect($method->invoke($component, 'bucket|cat /etc/passwd'))->toBeFalse();
-    expect($method->invoke($component, 'bucket&ls'))->toBeFalse();
-    expect($method->invoke($component, "bucket\nid"))->toBeFalse();
-    expect($method->invoke($component, 'bucket name'))->toBeFalse(); // Space not allowed in bucket
-    expect($method->invoke($component, 'my_bucket'))->toBeFalse();
-    expect($method->invoke($component, '192.168.1.1'))->toBeFalse();
-});
+test('rejects invalid S3 paths', function (string $path) {
+    expect(CheckDatabaseImportS3File::isSafePath($path))->toBeFalse();
+})->with([
+    '',
+    '../etc/passwd',
+    'path;rm -rf /',
+    'path$(whoami)',
+    'path`id`',
+    'path|cat /etc/passwd',
+    'path&ls',
+    "path\nid",
+    "path\r\nid",
+    "path\0id",
+    "path'injection",
+    'path"injection',
+    'path\\injection',
+]);
 
-test('validateS3Path accepts valid S3 paths', function () {
-    $component = new ImportForm;
-    $method = new ReflectionMethod($component, 'validateS3Path');
+test('accepts valid server paths', function (string $path) {
+    expect(CheckDatabaseImportServerFile::isSafePath($path))->toBeTrue();
+})->with(['/tmp/backup.sql', '/var/backups/my-backup.sql', '/home/user/data_backup.sql.gz', '/path/to/deep/nested/file.tar.gz']);
 
-    // Valid S3 paths
-    expect($method->invoke($component, 'backup.sql'))->toBeTrue();
-    expect($method->invoke($component, 'folder/backup.sql'))->toBeTrue();
-    expect($method->invoke($component, 'my-folder/my_backup.sql.gz'))->toBeTrue();
-    expect($method->invoke($component, 'path/to/deep/file.tar.gz'))->toBeTrue();
-    expect($method->invoke($component, 'folder with space/file.sql'))->toBeTrue();
-});
-
-test('validateS3Path rejects invalid S3 paths', function () {
-    $component = new ImportForm;
-    $method = new ReflectionMethod($component, 'validateS3Path');
-
-    // Invalid S3 paths (command injection attempts)
-    expect($method->invoke($component, ''))->toBeFalse(); // Empty
-    expect($method->invoke($component, '../etc/passwd'))->toBeFalse(); // Directory traversal
-    expect($method->invoke($component, 'path;rm -rf /'))->toBeFalse();
-    expect($method->invoke($component, 'path$(whoami)'))->toBeFalse();
-    expect($method->invoke($component, 'path`id`'))->toBeFalse();
-    expect($method->invoke($component, 'path|cat /etc/passwd'))->toBeFalse();
-    expect($method->invoke($component, 'path&ls'))->toBeFalse();
-    expect($method->invoke($component, "path\nid"))->toBeFalse();
-    expect($method->invoke($component, "path\r\nid"))->toBeFalse();
-    expect($method->invoke($component, "path\0id"))->toBeFalse(); // Null byte
-    expect($method->invoke($component, "path'injection"))->toBeFalse();
-    expect($method->invoke($component, 'path"injection'))->toBeFalse();
-    expect($method->invoke($component, 'path\\injection'))->toBeFalse();
-});
-
-test('validateServerPath accepts valid server paths', function () {
-    $component = new ImportForm;
-    $method = new ReflectionMethod($component, 'validateServerPath');
-
-    // Valid server paths (must be absolute)
-    expect($method->invoke($component, '/tmp/backup.sql'))->toBeTrue();
-    expect($method->invoke($component, '/var/backups/my-backup.sql'))->toBeTrue();
-    expect($method->invoke($component, '/home/user/data_backup.sql.gz'))->toBeTrue();
-    expect($method->invoke($component, '/path/to/deep/nested/file.tar.gz'))->toBeTrue();
-});
-
-test('validateServerPath rejects invalid server paths', function () {
-    $component = new ImportForm;
-    $method = new ReflectionMethod($component, 'validateServerPath');
-
-    // Invalid server paths
-    expect($method->invoke($component, 'relative/path.sql'))->toBeFalse(); // Not absolute
-    expect($method->invoke($component, '/path/../etc/passwd'))->toBeFalse(); // Directory traversal
-    expect($method->invoke($component, '/path;rm -rf /'))->toBeFalse();
-    expect($method->invoke($component, '/path$(whoami)'))->toBeFalse();
-    expect($method->invoke($component, '/path`id`'))->toBeFalse();
-    expect($method->invoke($component, '/path|cat /etc/passwd'))->toBeFalse();
-    expect($method->invoke($component, '/path&ls'))->toBeFalse();
-    expect($method->invoke($component, "/path\nid"))->toBeFalse();
-    expect($method->invoke($component, "/path\r\nid"))->toBeFalse();
-    expect($method->invoke($component, "/path\0id"))->toBeFalse(); // Null byte
-    expect($method->invoke($component, "/path'injection"))->toBeFalse();
-    expect($method->invoke($component, '/path"injection'))->toBeFalse();
-    expect($method->invoke($component, '/path\\injection'))->toBeFalse();
-});
+test('rejects invalid server paths', function (string $path) {
+    expect(CheckDatabaseImportServerFile::isSafePath($path))->toBeFalse();
+})->with([
+    'relative/path.sql',
+    '/path/../etc/passwd',
+    '/path;rm -rf /',
+    '/path$(whoami)',
+    '/path`id`',
+    '/path|cat /etc/passwd',
+    '/path&ls',
+    "/path\nid",
+    "/path\r\nid",
+    "/path\0id",
+    "/path'injection",
+    '/path"injection',
+    '/path\\injection',
+]);

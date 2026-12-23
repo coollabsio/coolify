@@ -2,15 +2,13 @@
 
 namespace App\Livewire;
 
-use DanHarrin\LivewireRateLimiting\WithRateLimiting;
-use Illuminate\Support\Facades\Hash;
+use App\Actions\User\CompleteForcedPasswordReset;
+use App\Support\FormRateLimit;
 use Illuminate\Validation\Rules\Password;
 use Livewire\Component;
 
 class ForcePasswordReset extends Component
 {
-    use WithRateLimiting;
-
     public string $email;
 
     public string $password;
@@ -45,21 +43,13 @@ class ForcePasswordReset extends Component
         }
 
         try {
-            $this->rateLimit(10);
+            if ($error = FormRateLimit::forcedPasswordReset()) {
+                $this->dispatch('error', $error);
+
+                return;
+            }
             $this->validate();
-            $user = auth()->user();
-            // Changing the password invalidates the session, which clears the current team.
-            $teamId = $user->currentTeam()?->id;
-            $user->fill([
-                'password' => Hash::make($this->password),
-                'force_password_reset' => false,
-            ])->save();
-            auditLog('ui.user.password_changed', [
-                'team_id' => $teamId,
-                'resource' => 'user',
-                'user_name' => $user->name,
-                'reason' => 'forced_reset',
-            ]);
+            CompleteForcedPasswordReset::run(auth()->user(), $this->password);
 
             return redirect()->route('dashboard');
         } catch (\Throwable $e) {

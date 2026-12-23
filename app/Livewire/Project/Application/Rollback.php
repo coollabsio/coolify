@@ -3,15 +3,15 @@
 namespace App\Livewire\Project\Application;
 
 use App\Actions\Application\GetRollbackImages;
+use App\Actions\Application\QueueApplicationRollback;
+use App\Actions\Application\UpdateApplicationImageRetention;
 use App\Models\Application;
-use App\Traits\AuditsApplicationSettings;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
 
 class Rollback extends Component
 {
-    use AuditsApplicationSettings;
     use AuthorizesRequests;
 
     public Application $application;
@@ -40,8 +40,7 @@ class Rollback extends Component
         try {
             $this->authorize('update', $this->application);
             $this->validate();
-            $this->application->settings->docker_images_to_keep = $this->dockerImagesToKeep;
-            $this->saveApplicationSettingsWithAudit($this->application);
+            UpdateApplicationImageRetention::run($this->application, $this->dockerImagesToKeep);
             $this->dispatch('success', 'Settings saved.');
         } catch (\Throwable $e) {
             return handleError($e, $this);
@@ -52,28 +51,18 @@ class Rollback extends Component
     {
         $this->authorize('deploy', $this->application);
 
-        $commit = validateGitRef($commit, 'rollback commit');
-        if (! GetRollbackImages::allowsRollbackTo($this->application, $commit)) {
+        $result = QueueApplicationRollback::run($this->application, (string) $commit);
+        if ($result['status'] === 'rejected') {
             $this->dispatch('error', 'Rollback did not start.', 'The commit is not a rollback image or a successful deployment of this application.');
 
             return;
         }
-
-        $deployment_uuid = new_public_id();
-
-        $result = queue_application_deployment(
-            application: $this->application,
-            deployment_uuid: $deployment_uuid,
-            commit: $commit,
-            rollback: true,
-            force_rebuild: false,
-        );
-
         if ($result['status'] === 'queue_full') {
             $this->dispatch('error', 'Deployment queue full', $result['message']);
 
             return;
         }
+        $deployment_uuid = $result['deployment_uuid'];
 
         return redirectRoute($this, 'project.application.deployment.show', [
             'project_uuid' => $this->parameters['project_uuid'],

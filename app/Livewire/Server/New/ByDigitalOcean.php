@@ -2,8 +2,7 @@
 
 namespace App\Livewire\Server\New;
 
-use App\Enums\ProxyTypes;
-use App\Jobs\ValidateNewCloudServerJob;
+use App\Actions\Server\NewServer\ProvisionDigitalOceanServer;
 use App\Livewire\Server\New\Concerns\AuthorizesCloudProviderAccess;
 use App\Livewire\Server\New\Concerns\SetsImageScanning;
 use App\Models\CloudInitScript;
@@ -11,13 +10,8 @@ use App\Models\CloudProviderToken;
 use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\Team;
-use App\Rules\ValidCloudInitYaml;
-use App\Rules\ValidHostname;
-use App\Services\DigitalOceanService;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -83,8 +77,6 @@ class ByDigitalOcean extends Component
 
     #[Locked]
     public Collection $saved_cloud_init_scripts;
-
-    public bool $from_onboarding = false;
 
     public function mount(?string $selectedTokenUuid = null)
     {
@@ -163,22 +155,7 @@ class ByDigitalOcean extends Component
         ];
 
         if ($this->current_step === 2) {
-            $rules = array_merge($rules, [
-                'server_name' => ['required', 'string', 'max:253', new ValidHostname],
-                'selected_region' => 'required|string',
-                'selected_image' => 'required',
-                'selected_size' => 'required|string',
-                'private_key_id' => 'required|integer|exists:private_keys,id,team_id,'.currentTeam()->id,
-                'selectedDigitalOceanSshKeyIds' => 'nullable|array',
-                'selectedDigitalOceanSshKeyIds.*' => 'integer',
-                'enable_ipv6' => 'required|boolean',
-                'monitoring' => 'required|boolean',
-                'show_cloud_init_script' => 'boolean',
-                'cloud_init_script' => ['nullable', 'string', new ValidCloudInitYaml],
-                'save_cloud_init_script' => 'boolean',
-                'cloud_init_script_name' => 'nullable|string|max:255',
-                'selected_cloud_init_script_id' => ['nullable', 'integer', Rule::exists('cloud_init_scripts', 'id')->where('team_id', currentTeam()->id)],
-            ]);
+            $rules = array_merge($rules, ProvisionDigitalOceanServer::rules(currentTeam()->id));
         }
 
         return $rules;
@@ -277,34 +254,17 @@ class ByDigitalOcean extends Component
         $this->provider_data_error = null;
 
         try {
-            $digitalOceanService = new DigitalOceanService($token);
-
-            $this->regions = $digitalOceanService->getRegions();
-            $this->sizes = $digitalOceanService->getSizes();
-            $this->images = collect($digitalOceanService->getImages())
-                ->sortBy(fn (array $image) => ($image['distribution'] ?? '').' '.($image['name'] ?? ''))
-                ->values()
-                ->toArray();
-            $this->digitalOceanSshKeys = $digitalOceanService->getSshKeys();
+            $providerData = ProvisionDigitalOceanServer::providerData($token);
+            $this->regions = $providerData['regions'];
+            $this->sizes = $providerData['sizes'];
+            $this->images = $providerData['images'];
+            $this->digitalOceanSshKeys = $providerData['sshKeys'];
             $this->loading_data = false;
         } catch (\Throwable $e) {
             $this->loading_data = false;
-            $this->provider_data_error = $this->providerDataErrorMessage('DigitalOcean', $e, 'message');
+            $this->provider_data_error = ProvisionDigitalOceanServer::providerDataError($e);
             $this->dispatch('error', $this->provider_data_error);
         }
-    }
-
-    private function providerDataErrorMessage(string $providerName, \Throwable $e, string $jsonMessageKey): string
-    {
-        $details = $e->getMessage();
-
-        if ($e instanceof RequestException && $e->response) {
-            $details = data_get($e->response->json(), $jsonMessageKey) ?: $e->response->body() ?: $details;
-        }
-
-        $prefix = "{$providerName} API error: ";
-
-        return str_starts_with($details, $prefix) ? $details : $prefix.$details;
     }
 
     public function getAvailableSizesProperty(): array
@@ -410,57 +370,9 @@ class ByDigitalOcean extends Component
         $this->show_cloud_init_script = false;
     }
 
-    /**
-     * Create the droplet on DigitalOcean and return the raw droplet payload.
-     * The public IP may not be assigned yet at this point.
-     */
-    private function createDigitalOceanDroplet(DigitalOceanService $digitalOceanService): array
-    {
-        $privateKey = PrivateKey::ownedByCurrentTeam()->findOrFail($this->private_key_id);
-        $md5Fingerprint = PrivateKey::generateMd5Fingerprint($privateKey->private_key);
-
-        $sshKeyId = null;
-        foreach ($digitalOceanService->getSshKeys() as $key) {
-            if (($key['fingerprint'] ?? null) === $md5Fingerprint) {
-                $sshKeyId = (int) $key['id'];
-                break;
-            }
-        }
-
-        if (! $sshKeyId) {
-            $uploadedKey = $digitalOceanService->uploadSshKey($privateKey->name, $privateKey->getPublicKey());
-            $sshKeyId = (int) $uploadedKey['id'];
-        }
-
-        $sshKeys = array_values(array_unique(array_merge(
-            [$sshKeyId],
-            $this->selectedDigitalOceanSshKeyIds
-        )));
-
-        $params = [
-            'name' => strtolower(trim($this->server_name)),
-            'region' => $this->selected_region,
-            'size' => $this->selected_size,
-            'image' => $this->selected_image,
-            'ssh_keys' => $sshKeys,
-            'ipv6' => $this->enable_ipv6,
-            'monitoring' => $this->monitoring,
-        ];
-
-        if (! empty($this->cloud_init_script)) {
-            $params['user_data'] = $this->cloud_init_script;
-        }
-
-        return $digitalOceanService->createDroplet($params);
-    }
-
     public function submit()
     {
         $this->validate();
-
-        $digitalOceanService = null;
-        $dropletId = null;
-        $server = null;
 
         try {
             $this->authorize('create', Server::class);
@@ -469,90 +381,28 @@ class ByDigitalOcean extends Component
                 return $this->dispatch('error', 'You have reached the server limit for your subscription.');
             }
 
-            if ($this->save_cloud_init_script && ! empty($this->cloud_init_script) && ! empty($this->cloud_init_script_name)) {
+            $input = [
+                'server_name' => $this->server_name,
+                'selected_region' => $this->selected_region,
+                'selected_image' => $this->selected_image,
+                'selected_size' => $this->selected_size,
+                'private_key_id' => $this->private_key_id,
+                'selectedDigitalOceanSshKeyIds' => $this->selectedDigitalOceanSshKeyIds,
+                'enable_ipv6' => $this->enable_ipv6,
+                'monitoring' => $this->monitoring,
+                'cloud_init_script' => $this->cloud_init_script,
+                'save_cloud_init_script' => $this->save_cloud_init_script,
+                'cloud_init_script_name' => $this->cloud_init_script_name,
+            ];
+            if (ProvisionDigitalOceanServer::savesCloudInitScript($input)) {
                 $this->authorize('create', CloudInitScript::class);
-
-                $cloudInitScript = CloudInitScript::create([
-                    'team_id' => currentTeam()->id,
-                    'name' => $this->cloud_init_script_name,
-                    'script' => $this->cloud_init_script,
-                ]);
-
-                auditLog('ui.cloud_init_script.created', [
-                    'team_id' => currentTeam()->id,
-                    'cloud_init_script_id' => $cloudInitScript->id,
-                    'cloud_init_script_name' => $cloudInitScript->name,
-                ]);
             }
 
-            $digitalOceanService = new DigitalOceanService($this->getDigitalOceanToken());
-            $droplet = $this->createDigitalOceanDroplet($digitalOceanService);
-            $dropletId = (int) $droplet['id'];
-
-            // Persist the server immediately so the droplet is always tracked
-            // in Coolify, even if waiting for the public IP fails below.
-            $server = DB::transaction(function () use ($dropletId, $droplet): Server {
-                $server = Team::createServerWithinLimit(currentTeam()->id, [
-                    'name' => strtolower(trim($this->server_name)),
-                    'ip' => Server::PLACEHOLDER_IP,
-                    'user' => 'root',
-                    'port' => 22,
-                    'team_id' => currentTeam()->id,
-                    'private_key_id' => $this->private_key_id,
-                    'cloud_provider_token_id' => $this->selected_token_id,
-                    'digitalocean_droplet_id' => $dropletId,
-                    'digitalocean_droplet_status' => $droplet['status'] ?? null,
-                ]);
-
-                $server->proxy->set('status', 'exited');
-                $server->proxy->set('type', ProxyTypes::TRAEFIK->value);
-                $server->save();
-                $this->applyImageScanning($server);
-
-                return $server;
-            });
-
-            try {
-                $droplet = $digitalOceanService->waitForPublicIp($droplet, true, $this->enable_ipv6);
-                $ipAddress = $digitalOceanService->getPublicIpAddress($droplet, true, $this->enable_ipv6);
-                if ($ipAddress) {
-                    $server->update([
-                        'ip' => $ipAddress,
-                        'digitalocean_droplet_status' => $droplet['status'] ?? $server->digitalocean_droplet_status,
-                    ]);
-                }
-            } catch (\Throwable $e) {
-                // Non-fatal: the server page polling backfills the IP later.
-                report($e);
-            }
-
-            ValidateNewCloudServerJob::dispatch($server);
-
-            if ($this->from_onboarding) {
-                currentTeam()->update([
-                    'show_boarding' => false,
-                ]);
-                refreshSession();
-            }
+            $server = ProvisionDigitalOceanServer::run($input, $this->selected_token_id, $this->getDigitalOceanToken(), currentTeam()->id, $this->scan_images === 'on');
 
             return redirectRoute($this, 'server.show', [$server->uuid]);
         } catch (\Throwable $e) {
-            $this->deleteUntrackedDroplet($digitalOceanService, $dropletId, $server);
-
             return handleError($e, $this);
-        }
-    }
-
-    private function deleteUntrackedDroplet(?DigitalOceanService $digitalOceanService, ?int $dropletId, ?Server $server): void
-    {
-        if (! $digitalOceanService || ! $dropletId || $server) {
-            return;
-        }
-
-        try {
-            $digitalOceanService->deleteDroplet($dropletId);
-        } catch (\Throwable $e) {
-            report($e);
         }
     }
 

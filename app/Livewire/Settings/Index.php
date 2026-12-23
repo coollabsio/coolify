@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Settings;
 
+use App\Actions\Settings\SaveInstanceSettings;
 use App\Models\InstanceSettings;
 use App\Models\Server;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -17,31 +18,31 @@ class Index extends Component
 
     public ?Server $server = null;
 
-    #[Validate('nullable|string|max:255|url')]
+    #[Validate(SaveInstanceSettings::RULES['fqdn'])]
     public ?string $fqdn = null;
 
-    #[Validate('boolean')]
+    #[Validate(SaveInstanceSettings::RULES['is_dashboard_force_https_enabled'])]
     public bool $is_dashboard_force_https_enabled = true;
 
-    #[Validate('required|integer|min:1025|max:65535')]
+    #[Validate(SaveInstanceSettings::RULES['public_port_min'])]
     public int $public_port_min;
 
-    #[Validate('required|integer|min:1025|max:65535')]
+    #[Validate(SaveInstanceSettings::RULES['public_port_max'])]
     public int $public_port_max;
 
-    #[Validate('nullable|string|max:255')]
+    #[Validate(SaveInstanceSettings::RULES['instance_name'])]
     public ?string $instance_name = null;
 
-    #[Validate('nullable|ipv4')]
+    #[Validate(SaveInstanceSettings::RULES['public_ipv4'])]
     public ?string $public_ipv4 = null;
 
-    #[Validate('nullable|ipv6')]
+    #[Validate(SaveInstanceSettings::RULES['public_ipv6'])]
     public ?string $public_ipv6 = null;
 
-    #[Validate('required|string|timezone')]
+    #[Validate(SaveInstanceSettings::RULES['instance_timezone'])]
     public string $instance_timezone;
 
-    #[Validate(['nullable', 'string', 'max:128', 'regex:/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/'])]
+    #[Validate(SaveInstanceSettings::RULES['dev_helper_version'])]
     public ?string $dev_helper_version = null;
 
     public array $domainConflicts = [];
@@ -50,11 +51,7 @@ class Index extends Component
 
     public bool $forceSaveDomains = false;
 
-    protected array $messages = [
-        'fqdn.url' => 'Invalid instance URL.',
-        'fqdn.max' => 'URL must not exceed 255 characters.',
-        'dev_helper_version.regex' => 'Dev helper version must match Docker tag format (alphanumeric, _, ., -; first char cannot be . or -).',
-    ];
+    protected array $messages = SaveInstanceSettings::MESSAGES;
 
     public function render()
     {
@@ -94,15 +91,7 @@ class Index extends Component
     {
         $this->authorize('update', $this->settings);
         $this->validate();
-        $this->settings->fqdn = $this->fqdn ? trim($this->fqdn) : $this->fqdn;
-        $this->settings->is_dashboard_force_https_enabled = $this->is_dashboard_force_https_enabled;
-        $this->settings->public_port_min = $this->public_port_min;
-        $this->settings->public_port_max = $this->public_port_max;
-        $this->settings->instance_name = $this->instance_name;
-        $this->settings->public_ipv4 = $this->public_ipv4;
-        $this->settings->public_ipv6 = $this->public_ipv6;
-        $this->settings->instance_timezone = $this->instance_timezone;
-        $this->settings->dev_helper_version = $this->dev_helper_version;
+        SaveInstanceSettings::make()->fill($this->settings, $this->formValues());
         if ($isSave) {
             $this->saveAndAudit();
             $this->dispatch('success', 'Settings updated!');
@@ -114,19 +103,25 @@ class Index extends Component
      */
     private function saveAndAudit(): void
     {
-        $changedFields = auditChangedFields($this->settings);
-        $this->settings->save();
+        SaveInstanceSettings::saveAndAudit($this->settings);
+    }
 
-        if ($changedFields === []) {
-            return;
-        }
-
-        auditLog('ui.instance.settings.updated', [
-            'team_id' => null,
-            'resource' => 'instance',
-            'section' => 'general',
-            'changed_fields' => $changedFields,
-        ]);
+    /**
+     * @return array<string, mixed>
+     */
+    private function formValues(): array
+    {
+        return [
+            'fqdn' => $this->fqdn,
+            'is_dashboard_force_https_enabled' => $this->is_dashboard_force_https_enabled,
+            'public_port_min' => $this->public_port_min,
+            'public_port_max' => $this->public_port_max,
+            'instance_name' => $this->instance_name,
+            'public_ipv4' => $this->public_ipv4,
+            'public_ipv6' => $this->public_ipv6,
+            'instance_timezone' => $this->instance_timezone,
+            'dev_helper_version' => $this->dev_helper_version,
+        ];
     }
 
     public function confirmDomainUsage()
@@ -164,35 +159,22 @@ class Index extends Component
 
             $this->validate();
 
-            if ($this->settings->is_dns_validation_enabled && $this->fqdn && $this->server) {
-                if (! validateDNSEntry($this->fqdn, $this->server)) {
-                    $target = serverDnsTargetIp($this->server) ?? $this->server->ip;
-                    $guidance = dnsMismatchGuidanceMessage($target, $target);
-                    $this->dispatch('error', "Validating DNS failed.<br><br>{$guidance}<br><br>Check this <a target='_blank' class='underline dark:text-white' href='https://coolify.io/docs/knowledge-base/dns-configuration'>documentation</a> for further help.");
-                    $error_show = true;
-                }
+            $result = SaveInstanceSettings::run($this->settings, $this->server, $this->formValues(), $this->forceSaveDomains);
+            if ($result['dnsError'] !== null) {
+                $this->dispatch('error', $result['dnsError']);
+                $error_show = true;
+            }
+            if (! $result['saved']) {
+                $this->domainConflicts = $result['conflicts'];
+                $this->showDomainConflictModal = true;
+
+                return;
             }
             if ($this->fqdn) {
-                if (! $this->forceSaveDomains) {
-                    $result = checkDomainUsage(domain: $this->fqdn);
-                    if ($result['hasConflicts']) {
-                        $this->domainConflicts = $result['conflicts'];
-                        $this->showDomainConflictModal = true;
-
-                        return;
-                    }
-                } else {
-                    // Reset the force flag after using it
-                    $this->forceSaveDomains = false;
-                }
+                // Reset the force flag after using it
+                $this->forceSaveDomains = false;
             }
 
-            $this->instantSave(isSave: false);
-
-            $this->saveAndAudit();
-            if ($this->server) {
-                $this->server->setupDynamicProxyConfiguration();
-            }
             if (! $error_show) {
                 $this->dispatch('success', 'Instance settings updated successfully!');
             }
@@ -209,15 +191,13 @@ class Index extends Component
         try {
             $this->authorize('update', $this->settings);
 
-            $detected = detect_public_ips();
+            $detected = SaveInstanceSettings::detectPublicIps($this->settings);
             if ($detected === []) {
                 $this->dispatch('error', 'Could not detect a public IP address.');
 
                 return;
             }
 
-            $this->settings->fill($detected);
-            $this->saveAndAudit();
             $this->public_ipv4 = $this->settings->public_ipv4;
             $this->public_ipv6 = $this->settings->public_ipv6;
             $this->dispatch('success', 'Detected '.implode(' and ', $detected).'.');

@@ -3,6 +3,7 @@
 namespace App\Livewire\Project\Database\Mysql;
 
 use App\Models\StandaloneMysql;
+use App\Support\DatabaseGeneralSettings;
 use App\Traits\HasDatabaseStatusInfo;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
@@ -21,17 +22,12 @@ class StatusInfo extends Component
 
     protected function sslModeOptions(): array
     {
-        return [
-            'PREFERRED' => ['title' => 'Prefer secure connections', 'label' => 'Prefer (secure)'],
-            'REQUIRED' => ['title' => 'Require secure connections', 'label' => 'Require (secure)'],
-            'VERIFY_CA' => ['title' => 'Verify CA certificate', 'label' => 'Verify CA (secure)'],
-            'VERIFY_IDENTITY' => ['title' => 'Verify full certificate', 'label' => 'Verify Full (secure)'],
-        ];
+        return DatabaseGeneralSettings::sslModeOptions($this->database);
     }
 
     protected function sslModeHelper(): string
     {
-        return 'Choose the SSL verification mode for MySQL connections';
+        return DatabaseGeneralSettings::sslModeHelper($this->database);
     }
 
     protected function afterRefresh(): void

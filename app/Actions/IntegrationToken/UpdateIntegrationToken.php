@@ -39,6 +39,19 @@ class UpdateIntegrationToken
     }
 
     /**
+     * The messages of the edit form (Livewire\Security\IntegrationTokenEditor and its Svelte version).
+     *
+     * @return array<string, string>
+     */
+    public static function messages(): array
+    {
+        return [
+            'capabilities.required' => 'Select at least one capability.',
+            'capabilities.min' => 'Select at least one capability.',
+        ];
+    }
+
+    /**
      * @param  array<int, string>  $capabilities
      * @param  array<string, mixed>  $metadata  The complete provider settings; empty values are dropped.
      *

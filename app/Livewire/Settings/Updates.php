@@ -2,11 +2,11 @@
 
 namespace App\Livewire\Settings;
 
+use App\Actions\Settings\SaveUpdateSettings;
 use App\Jobs\CheckForUpdatesJob;
 use App\Models\InstanceSettings;
 use App\Models\Server;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
@@ -60,37 +60,19 @@ class Updates extends Component
         try {
             $this->authorize('update', $this->settings);
             if ($this->settings->is_auto_update_enabled === true) {
-                $this->validate([
-                    'auto_update_frequency' => ['required', 'string'],
-                ]);
+                $this->validate(SaveUpdateSettings::autoUpdateFrequencyRules());
             }
-            $validated = $this->validate([
-                'docker_registry_url' => ['required', 'string', 'in:docker.io,ghcr.io'],
-                'update_channel' => ['required', 'string', 'in:stable,preview,nightly,custom'],
-                'update_custom_tag' => ['nullable', 'required_if:update_channel,custom', 'string', 'max:128', 'regex:/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/'],
-            ]);
-            $this->settings->auto_update_frequency = $this->auto_update_frequency;
-            $this->settings->update_check_frequency = $this->update_check_frequency;
-            $this->settings->is_auto_update_enabled = $this->is_auto_update_enabled;
-            $this->settings->docker_registry_url = $validated['docker_registry_url'];
-            $this->settings->switchUpdateChannel($validated['update_channel']);
-            $this->settings->update_custom_tag = $validated['update_custom_tag'];
-            $this->syncRegistryUrlToEnv($validated['docker_registry_url']);
-            $channelChanged = $this->settings->isDirty(['update_channel', 'update_custom_tag']);
-            $changedFields = auditChangedFields($this->settings);
-            $this->settings->save();
+            $validated = $this->validate(SaveUpdateSettings::rules());
+            $channelChanged = SaveUpdateSettings::run($this->settings, [
+                'auto_update_frequency' => $this->auto_update_frequency,
+                'update_check_frequency' => $this->update_check_frequency,
+                'is_auto_update_enabled' => $this->is_auto_update_enabled,
+                'docker_registry_url' => $validated['docker_registry_url'],
+                'update_channel' => $validated['update_channel'],
+                'update_custom_tag' => $validated['update_custom_tag'],
+            ], $this->server, fn (string $url) => $this->syncRegistryUrlToEnv($url));
             if ($channelChanged) {
-                invalidate_versions_cache();
-                (new CheckForUpdatesJob(cdnTries: 1))->handle();
                 $this->dispatch('updateAvailable');
-            }
-            if ($changedFields !== []) {
-                auditLog('ui.instance.settings.updated', [
-                    'team_id' => null,
-                    'resource' => 'instance',
-                    'section' => 'updates',
-                    'changed_fields' => $changedFields,
-                ]);
             }
             $this->dispatch('success', 'Settings updated!');
         } catch (ValidationException $e) {
@@ -102,40 +84,15 @@ class Updates extends Component
 
     protected function syncRegistryUrlToEnv(string $registryUrl): void
     {
-        if (! $this->server) {
-            return;
-        }
-
-        try {
-            instant_remote_process($this->registryEnvSyncCommand($registryUrl), $this->server);
-        } catch (\Exception $e) {
-            Log::warning('Failed to sync REGISTRY_URL to .env', [
-                'error' => $e->getMessage(),
-            ]);
-
-            throw new \RuntimeException('Failed to sync REGISTRY_URL to .env. Settings were not saved.', previous: $e);
-        }
+        SaveUpdateSettings::syncRegistryUrlToEnv($registryUrl, $this->server);
     }
 
     /**
-     * One command per line: the non-root sudo parser adds sudo to line starts, not to `then`/`else` branches,
-     * and a `>>` redirect would be opened by the SSH user.
-     *
      * @return list<string>
      */
     private function registryEnvSyncCommand(string $registryUrl): array
     {
-        $envFile = '/data/coolify/source/.env';
-        $sedExpression = escapeshellarg("s|^REGISTRY_URL=.*|REGISTRY_URL={$registryUrl}|");
-        $registryLine = escapeshellarg("REGISTRY_URL={$registryUrl}");
-
-        return [
-            "if grep -q '^REGISTRY_URL=' {$envFile}; then",
-            "    sed -i {$sedExpression} {$envFile}",
-            'else',
-            "    printf '%s\\n' {$registryLine} | tee -a {$envFile} > /dev/null",
-            'fi',
-        ];
+        return SaveUpdateSettings::registryEnvSyncCommand($registryUrl);
     }
 
     public function submit()

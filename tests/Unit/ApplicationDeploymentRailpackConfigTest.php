@@ -41,6 +41,7 @@ function makeRailpackDeploymentJob(array $applicationAttributes = [], array $sav
         'force_rebuild' => false,
         'addHosts' => '',
         'secrets_hash_key' => 'testing-app-key',
+        'pull_request_id' => 0,
     ] as $property => $value) {
         $reflectionProperty = $reflection->getProperty($property);
         $reflectionProperty->setAccessible(true);
