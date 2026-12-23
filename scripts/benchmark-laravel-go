@@ -25,6 +25,7 @@ def cgroup(container):
 
 
 def benchmark(work, containers):
+    phase2 = any(arg in ("--phase2", "-phase2", "--phase2=true", "-phase2=true") for arg in sys.argv[1:])
     revision = output("git", "rev-parse", "HEAD")
     print(f"Benchmarking {revision}", file=sys.stderr)
     app = work / "app"
@@ -63,7 +64,7 @@ def benchmark(work, containers):
                     "psql -U postgres -d postgres -c 'CREATE EXTENSION pg_stat_statements'"],
                    check=True, timeout=60, stdout=sys.stderr)
     prefixes = ["-e", "REDIS_PREFIX=pilot_database_", "-e", "CACHE_PREFIX=pilot_cache_"]
-    php = [*net, *prefixes, "-v", f"{app}:/var/www/html", "-v", f"{TOOLS}:/bench:ro",
+    php = [*net, "-e", f"BENCHMARK_PHASE2={int(phase2)}", *prefixes, "-v", f"{app}:/var/www/html", "-v", f"{TOOLS}:/bench:ro",
            "-v", f"{app}/docker/production/etc/php/conf.d/zzz-custom-php.ini:/usr/local/etc/php/conf.d/zzz-custom-php.ini:ro",
            "-e", "APP_ENV=production", "-e", "APP_DEBUG=false", "-e", "APP_KEY",
            "-e", "DB_CONNECTION=pgsql", "-e", "DB_HOST=127.0.0.1", "-e", "DB_DATABASE=coolify_benchmark",
@@ -77,17 +78,19 @@ def benchmark(work, containers):
                     "php artisan migrate --force -q && php /bench/seed.php && "
                     "php artisan config:cache -q && php artisan route:cache -q"],
                    check=True, stdout=sys.stderr)
+    project_grant = "GRANT UPDATE(name, description, updated_at) ON projects TO pilot;" if phase2 else ""
     subprocess.run(["docker", "exec", pg, "psql", "-U", "postgres", "-d", "coolify_benchmark",
-                    "-v", "ON_ERROR_STOP=1", "-c", """
+                    "-v", "ON_ERROR_STOP=1", "-c", f"""
                     CREATE ROLE pilot LOGIN;
                     GRANT SELECT ON ALL TABLES IN SCHEMA public TO pilot;
                     GRANT UPDATE(last_used_at, updated_at) ON personal_access_tokens TO pilot;
                     GRANT INSERT ON audit_events TO pilot;
+                    {project_grant}
                     GRANT USAGE ON SEQUENCE audit_events_id_seq TO pilot;
                     """], check=True, stdout=sys.stderr)
     fpm = start(*php, "--entrypoint", "php-fpm", image, "-F")
     go = start(*net, *prefixes, "-v", f"{app}:/var/www/html:ro", "-v", f"{work}/pilot:/pilot:ro",
-               "-e", "COOLIFY_ROOT=/var/www/html", "-e", "API_RATE_LIMIT=100000000",
+               "-e", f"COOLIFY_PROJECT_WRITES={int(phase2)}", "-e", "COOLIFY_ROOT=/var/www/html", "-e", "API_RATE_LIMIT=100000000",
                "-e", "COOLIFY_API_EFFECTS=true", "-e", "COOLIFY_CACHE_URL=redis://127.0.0.1:6379/1",
                "-e", "DATABASE_URL=postgres://pilot@127.0.0.1/coolify_benchmark?sslmode=disable",
                "--entrypoint", "/pilot", image, "--port", "8081")

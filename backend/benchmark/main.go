@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -22,8 +23,11 @@ import (
 )
 
 type fixture struct {
-	Projects    int
-	UUID, Token string
+	Projects                int
+	UUID, Token             string
+	Team                    int64
+	Server, Service, Writer string
+	Targets                 []string
 }
 
 type target struct {
@@ -31,6 +35,7 @@ type target struct {
 	url     string
 	token   string
 	body    []byte
+	patch   *patchWork
 }
 
 var client = &http.Client{
@@ -40,15 +45,24 @@ var client = &http.Client{
 }
 
 func (t target) read(buf *bytes.Buffer) error {
-	return t.request(buf, nil)
+	return t.request(buf, nil, "")
 }
 
-func (t target) request(buf *bytes.Buffer, remaining *int) error {
-	req, err := http.NewRequest("GET", t.url, nil)
+func (t target) request(buf *bytes.Buffer, remaining *int, patch string) error {
+	method, status := "GET", 200
+	var payload io.Reader
+	if patch != "" {
+		method, status = "PATCH", 201
+		payload = strings.NewReader(patch)
+	}
+	req, err := http.NewRequest(method, t.url, payload)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Accept", "application/json")
+	if patch != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	if t.token != "" {
 		req.Header.Set("Authorization", "Bearer "+t.token)
 	}
@@ -57,7 +71,7 @@ func (t target) request(buf *bytes.Buffer, remaining *int) error {
 		return err
 	}
 	defer res.Body.Close()
-	if res.StatusCode != 200 {
+	if res.StatusCode != status {
 		return fmt.Errorf("%s returned %d", t.runtime, res.StatusCode)
 	}
 	if remaining != nil {
@@ -96,7 +110,7 @@ func verifyEffects(f fixture) {
 	read := func(runtime, port string) int {
 		t := target{runtime: runtime, url: "http://127.0.0.1:" + port + "/api/v1/version", token: f.Token}
 		var remaining int
-		if err := t.request(new(bytes.Buffer), &remaining); err != nil {
+		if err := t.request(new(bytes.Buffer), &remaining, ""); err != nil {
 			log.Fatal(err)
 		}
 		return remaining
@@ -124,15 +138,28 @@ func equivalent(left, right []byte) bool {
 
 func verify(endpoint string, f fixture) []target {
 	path := "/api/v1/" + endpoint
-	if endpoint == "detail" {
-		path = "/api/v1/projects/" + f.UUID
-	}
-	if endpoint == "health" {
+	switch endpoint {
+	case "health":
 		f.Token = ""
+	case "detail":
+		path = "/api/v1/projects/" + f.UUID
+	case "environments":
+		path = "/api/v1/projects/" + f.UUID + "/environments"
+	case "resources":
+		path = "/api/v1/servers/" + f.Server + "/resources"
+	case "patch":
+		path = "/api/v1/projects/"
+		f.Token = f.Writer
 	}
 	pair := []target{
 		{runtime: "php", url: "http://127.0.0.1:8080" + path, token: f.Token},
 		{runtime: "go", url: "http://127.0.0.1:8082" + path, token: f.Token},
+	}
+	if endpoint == "patch" {
+		for i := range pair {
+			pair[i].patch = &patchWork{fixture: f}
+		}
+		return pair
 	}
 	for i, t := range pair {
 		var buf bytes.Buffer
@@ -154,6 +181,10 @@ func verify(endpoint string, f fixture) []target {
 		var item struct{ UUID string }
 		if json.Unmarshal(pair[0].body, &item) != nil || item.UUID != f.UUID {
 			log.Fatal("unexpected project")
+		}
+	case "tags", "teams", "team", "teams/current", "environments", "resources":
+		if !matchesFixture(endpoint, pair[0].body, f) {
+			log.Fatalf("unexpected %s response", endpoint)
 		}
 	case "health":
 		if string(pair[0].body) != "OK" {
@@ -219,7 +250,13 @@ func (t target) load(n int, duration time.Duration) ([]time.Duration, time.Durat
 			buf := bytes.NewBuffer(make([]byte, 0, len(t.body)+512))
 			for {
 				before := time.Now()
-				if err := t.read(buf); err != nil {
+				var err error
+				if t.patch == nil {
+					err = t.read(buf)
+				} else {
+					err = t.update(buf, i)
+				}
+				if err != nil {
 					log.Fatal(err)
 				}
 				samples[i] = append(samples[i], time.Since(before))
@@ -235,7 +272,14 @@ func (t target) load(n int, duration time.Duration) ([]time.Duration, time.Durat
 }
 
 func (t target) measure(db *pgx.Conn, run, size int, endpoint string, n int, warm, duration time.Duration, baseline float64) {
+	if t.patch != nil {
+		t.patch.prepare(n)
+	}
 	t.load(n, warm)
+	if t.patch != nil {
+		t.patch.check()
+		t.patch.prepare(n)
+	}
 	before := queries(db)
 	idle := t.memory()
 	stop := make(chan struct{})
@@ -259,6 +303,9 @@ func (t target) measure(db *pgx.Conn, run, size int, endpoint string, n int, war
 	used := t.counter("cpu.stat", "usage_usec") - cpu
 	close(stop)
 	calls := queries(db) - before
+	if t.patch != nil {
+		t.patch.check()
+	}
 	if calls <= 0 {
 		log.Fatal("no application queries measured")
 	}
@@ -275,19 +322,26 @@ func (t target) measure(db *pgx.Conn, run, size int, endpoint string, n int, war
 }
 
 func main() {
+	phase2 := flag.Bool("phase2", false, "use --phase2 for metadata reads and audited PATCH, default concurrency 1,2,4,8 (max 10)")
 	duration := flag.Duration("duration", 5*time.Second, "measured time per case before draining")
 	warm := flag.Duration("warmup", time.Second, "warmup per case")
 	runs := flag.Int("runs", 1, "matrix repetitions, reversing runtime order each repeat")
-	concurrency := flag.String("concurrency", "1,10,50,100", "comma-separated in-flight request counts (1-100)")
+	concurrency := flag.String("concurrency", "", "comma-separated in-flight request counts (1-100, default 1,10,50,100)")
 	flag.Parse()
 	if *runs < 1 || *duration <= 0 || *warm <= 0 || flag.NArg() != 0 {
 		flag.Usage()
 		os.Exit(2)
 	}
+	if *concurrency == "" {
+		*concurrency = "1,10,50,100"
+		if *phase2 {
+			*concurrency = "1,2,4,8"
+		}
+	}
 	var levels []int
 	for s := range strings.SplitSeq(*concurrency, ",") {
 		n, err := strconv.Atoi(s)
-		if err != nil || n < 1 || n > 100 {
+		if err != nil || n < 1 || n > 100 || (*phase2 && n > 10) {
 			log.Fatal("invalid concurrency")
 		}
 		levels = append(levels, n)
@@ -323,6 +377,12 @@ func main() {
 			endpoints := []string{"projects", "detail"}
 			if i == 0 {
 				endpoints = append([]string{"health", "version"}, endpoints...)
+			}
+			if *phase2 {
+				endpoints = []string{"environments", "resources", "patch"}
+				if i == 0 {
+					endpoints = append([]string{"team", "teams", "teams/current", "tags"}, endpoints...)
+				}
 			}
 			for _, endpoint := range endpoints {
 				log.Printf("run %d: %s (%d projects)", run, endpoint, f.Projects)
