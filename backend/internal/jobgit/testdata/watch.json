@@ -1,0 +1,13 @@
+[
+  [["src/**"],["src/sub/file.go"],"Ready","fix"],
+  [["src/**","!src/tests/**"],["src/tests/file.go"],"Ready","fix"],
+  [["src/**","!src/tests/**","src/tests/file.go"],["src/tests/file.go"],"Ready","fix"],
+  [["!docs/*"],["api/file.go"],"Ready","fix"],
+  [["!docs/*"],["docs/example"],"Ready","fix"],
+  [["**/*.go"],["root.go"],"[SKIP ci] refactor",""],
+  [["*.go"],["nested/file.go"],"Ready","More detail [skip CD]"],
+  [["src/[!ab]?.go"],["src/c1.go"],"skip cd",""],
+  [["docs/[z-a]"],["docs/a"],"Ready",""],
+  [["docs/[unclosed"],["docs/[unclosed"],"Ready",""],
+  [["src/**"],[],"Ready",""]
+]

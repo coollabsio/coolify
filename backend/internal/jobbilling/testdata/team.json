@@ -1,0 +1,32 @@
+{
+  "cloud": true,
+  "members": [
+    {"id": 41, "role": "owner"},
+    {"id": 42, "role": "admin"},
+    {"id": 43, "role": "member"}
+  ],
+  "subscriptions": [
+    {
+      "id": 3,
+      "stripe_customer_id": "customer",
+      "stripe_subscription_id": "current",
+      "stripe_invoice_paid": false,
+      "created_at": "2026-01-01T11:57:00Z"
+    }
+  ],
+  "customers": {
+    "customer": {
+      "email": "owner@example.test",
+      "portal_url": "https://billing.example.test",
+      "subscriptions": [
+        {"id": "former", "status": "canceled"},
+        {"id": "current", "status": "past_due", "cancel_at_period_end": true}
+      ],
+      "invoices": [
+        {"subscription": "former", "created": 1767268790, "paid": true}
+      ]
+    }
+  },
+  "payment_intents": {"pending": "processing", "declined": "requires_payment_method"},
+  "excluded_plans": ["excluded"]
+}

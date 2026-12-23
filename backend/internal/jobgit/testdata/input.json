@@ -1,0 +1,8 @@
+[
+  [1, "SyncGithubDeploymentJob", {"deployments":"write","repository":"acme/shop","branch":"main","name":"web","status":"in_progress","commit":"HEAD","created_id":555,"log_url":"https://coolify.example.com/deployment/1","domains":"https://shop.example.com,https://www.shop.example.com"}, {}],
+  [2, "GithubAppPermissionJob", {"app":{"permissions":{"contents":"read","deployments":"write"},"events":["push"]},"installation_id":55,"installation":{"account":{"login":"shop"},"permissions":{"deployments":"read"}}}, {}],
+  [3, "ProcessGithubPullRequestWebhook", {"action":"opened","deployable":true,"title":"feature","commit":"aaa111","pull_request_id":7,"fork":true,"watch_paths":["src/**"],"changed_files":["src/main.go"]}, {}],
+  [4, "ApplicationPullRequestUpdateJob", {"status":"finished","name":"web","pull_request_id":7,"log_url":"https://example.test/deploy","application_log_url":"https://example.test/logs","preview_url":"https://example.test","scan":"passed","comment_missing":true,"created_id":123}, {"comment_id":51}],
+  [5, "SyncGithubDeploymentJob", {"deployments":"write","deactivate":true}, {}],
+  [6, "SyncGithubDeploymentJob", {"deployments":"write","branch":"main","status":"in_progress","created_id":556,"status_error":true}, {}]
+]

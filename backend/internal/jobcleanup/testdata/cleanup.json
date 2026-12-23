@@ -1,0 +1,67 @@
+{
+  "invitations": [
+    {"email":"old@example.test","created_at":"2026-02-01T11:59:59Z"},
+    {"email":"pending@example.test","created_at":"2026-01-30T12:00:00Z"},
+    {"email":"pending@example.test","created_at":"2026-02-01T12:00:00Z"},
+    {"email":"shared@example.test","created_at":"2026-01-29T12:00:00Z"},
+    {"email":"verified@example.test","created_at":"2026-01-29T12:00:00Z"}
+  ],
+  "users": [
+    {"email":"old@example.test","force_password_reset":true},
+    {"email":"pending@example.test","force_password_reset":true},
+    {"email":"shared@example.test","force_password_reset":true,"shared_team":true,"pending_email":"next@example.test","email_change_code":"fixture","email_change_code_expires_at":"2026-02-04T11:59:59Z"},
+    {"email":"verified@example.test","force_password_reset":true,"verified":true,"pending_email":"next@example.test","email_change_code":"fixture","email_change_code_expires_at":"2026-02-04T12:00:00Z"}
+  ],
+  "throttles": [{"id":1,"subject_exists":false},{"id":2,"subject_exists":true}],
+  "deployments": [
+    {"uuid":"failed-job","status":"in_progress","updated_at":"2026-02-04T10:49:59Z","horizon_job_id":"job","server_id":8,"build_server_id":9,"application_exists":true,"can_sync_github":true},
+    {"uuid":"still-running","status":"in_progress","updated_at":"2026-02-04T10:50:00Z","horizon_job_worker":"worker"},
+    {"uuid":"long-job","status":"in_progress","updated_at":"2026-02-04T10:00:00Z","horizon_job_id":"long","dynamic_timeout":7200},
+    {"uuid":"unreserved","status":"in_progress","updated_at":"2026-02-04T06:00:00Z"},
+    {"uuid":"child","status":"in_progress","updated_at":"2026-02-04T11:00:00Z","dynamic_timeout":60,"horizon_job_worker":"worker","parent_deployment_uuid":"parent","application_exists":true,"server_id":8,"build_server_id":8}
+  ],
+  "uploads": [
+    {"name":"livewire-tmp/a/expired","modified":"2026-02-04T10:59:59Z"},
+    {"name":"livewire-tmp/current","modified":"2026-02-04T11:00:00Z"},
+    {"name":"outside","modified":"2026-02-02T11:00:00Z"},
+    {"name":"livewire-tmp/../outside","modified":"2026-02-02T11:00:00Z"}
+  ],
+  "key_files": [
+    {"name":"ssh_key@unused","modified":"2026-02-02T12:00:00Z"},
+    {"name":"ssh_key@absent","modified":"2026-02-02T12:00:00Z"},
+    {"name":"ssh_key@current","modified":"2026-02-03T12:00:00Z"},
+    {"name":"ssh_key@locked","modified":"2026-02-02T12:00:00Z","locked":true},
+    {"name":"ssh_key@referenced","modified":"2026-02-02T12:00:00Z"},
+    {"name":"ssh_key@source","modified":"2026-02-02T12:00:00Z"},
+    {"name":"ssh_key@replacement","modified":"2026-02-02T12:00:00Z"},
+    {"name":"ssh_key@unused.lock","modified":"2026-02-02T12:00:00Z"}
+  ],
+  "keys": [
+    {"id":1,"uuid":"unused"},
+    {"id":2,"uuid":"referenced","in_use":true},
+    {"id":3,"uuid":"source","rotation":"running","new_private_key_id":4},
+    {"id":4,"uuid":"replacement"}
+  ],
+  "downloads": [
+    {"s3_storage_id":4,"key":"coolify-file-downloads/file"},
+    {"s3_storage_id":5,"key":"coolify-file-downloads/file"},
+    {"s3_storage_id":4,"key":"backups/file"}
+  ],
+  "transfers": [
+    {"kind":"database_import","uuid":"import","status":"queued"},
+    {"kind":"volume_backup","uuid":"volume","status":"running"},
+    {"kind":"database_backup","uuid":"db","status":"running"}
+  ],
+  "containers": [
+    {"id":"1","server_id":0,"name":"failed-job","image":"ghcr.io/coollabsio/coolify-helper:latest"},
+    {"id":"2","server_id":0,"name":"still-running","image":"coollabsio/coolify-helper:latest"},
+    {"id":"3","server_id":0,"name":"backup-of-ended","image":"coollabsio/coolify-helper@digest"},
+    {"id":"4","server_id":0,"name":"backup-of-db","image":"coollabsio/coolify-helper:latest"},
+    {"id":"5","server_id":0,"name":"backup-of-ended","image":"other/helper:latest"},
+    {"id":"6","server_id":7,"name":"failed-job","image":"coollabsio/coolify-helper:latest"},
+    {"id":"7","server_id":0,"name":"volume-upload-volume","rclone_label":true,"created_at":"2026-02-04T11:20:00Z"},
+    {"id":"8","server_id":0,"name":"s3-restore-import","rclone_label":true,"created_at":"2026-02-04T11:20:00Z"},
+    {"id":"9","server_id":0,"name":"volume-upload-ended","rclone_label":true,"created_at":"2026-02-04T11:45:00Z"},
+    {"id":"10","server_id":0,"name":"volume-upload-recent","rclone_label":true,"created_at":"2026-02-04T11:45:01Z"}
+  ]
+}
