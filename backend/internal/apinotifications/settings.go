@@ -112,7 +112,22 @@ func (s settings) create(ctx context.Context, db *sql.DB, p access.Principal) (m
 	return map[string]json.RawMessage{"id": number(id), "team_id": number(p.TeamID)}, nil
 }
 
-func (s settings) read(ctx context.Context, db *sql.DB, team int64, sensitive bool) (map[string]json.RawMessage, error) {
+// Row is a database or a transaction.
+type Row interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// Read gives the settings as the GET route of the path does, for example
+// "/api/v1/notifications/email". The caller checks the access.
+func Read(ctx context.Context, db Row, path string, team int64, sensitive bool) (map[string]json.RawMessage, error) {
+	s, ok := channels[path]
+	if !ok {
+		return nil, errors.New("unknown notification settings")
+	}
+	return s.read(ctx, db, team, sensitive)
+}
+
+func (s settings) read(ctx context.Context, db Row, team int64, sensitive bool) (map[string]json.RawMessage, error) {
 	fields := strings.Join(s.public, ",")
 	if sensitive {
 		fields += "," + strings.Join(s.encrypted, ",")

@@ -155,7 +155,7 @@ func TestReadGuard(t *testing.T) {
 	exec(`UPDATE pg_temp.personal_access_tokens SET scopes=null;
  CREATE TEMP TABLE audit_events(id bigserial,team_id bigint,event text,source text,action text,level text,
  actor_type text,actor_id bigint,actor_name text,actor_email text,actor_token_id bigint,actor_token_name text,
- resource_type text,description text,metadata json,ip_address text,user_agent text);`)
+ resource_type text,description text,metadata json,ip_address text,user_agent text,created_at timestamp);`)
 	count := func(query string, want int) {
 		t.Helper()
 		var got int
@@ -340,7 +340,8 @@ func TestReadGuard(t *testing.T) {
 	exec(`UPDATE pg_temp.instance_settings SET is_api_enabled=false, allowed_ips='203.0.113.1';
 	    UPDATE pg_temp.team_user SET role='admin', access=null WHERE team_id=0;
 	    UPDATE pg_temp.personal_access_tokens SET scopes=null, abilities='["root"]'`)
-	request("GET", "/api/v1/disable", "", false, 403, ipDeniedMessage)
+	request("GET", "/api/v1/disable", "", false, 401, unauthorized)
+	request("GET", "/api/v1/disable", auth, false, 403, ipDeniedMessage)
 	exec("UPDATE pg_temp.instance_settings SET allowed_ips=null")
 	request("GET", "/api/v1/disable", "", false, 401, unauthorized)
 	p = request("GET", "/api/v1/disable", auth, false, 200, "")

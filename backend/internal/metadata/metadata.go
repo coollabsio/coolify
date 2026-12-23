@@ -90,7 +90,9 @@ func tags(ctx context.Context, db *sql.DB, teamID int64) ([]tag, error) {
 }
 
 // TokenTeam rechecks membership and returns the public fields of the token team.
-func TokenTeam(ctx context.Context, db *sql.DB, p access.Principal) (team, error) {
+func TokenTeam(ctx context.Context, db interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}, p access.Principal) (team, error) {
 	var t team
 	err := db.QueryRowContext(ctx, `SELECT t.id,t.name,t.description,t.personal_team,t.show_boarding,
         t.is_mcp_server_enabled,t.is_terminal_api_enabled,t.is_build_server_fallback_enabled,

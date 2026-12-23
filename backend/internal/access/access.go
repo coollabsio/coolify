@@ -57,15 +57,11 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 		})
 		return deny(http.StatusUnauthorized, "Unauthenticated.")
 	}
-	// The API and MCP switches use ApiIpAllowed before Sanctum. They
-	// remain reachable with the API off and still require a write token.
+	// The API and MCP switches use ApiIpAllowed, which Laravel runs after
+	// Sanctum and the throttle. They remain reachable with the API off and
+	// still require a write token.
 	ipOnly := r.URL.Path == "/api/v1/disable" ||
 		(r.Method == http.MethodPost && (r.URL.Path == "/api/v1/mcp/disable" || r.URL.Path == "/api/v1/mcp/enable"))
-	if !cloud && ipOnly {
-		if code, message := instanceDenial(r, db, false); code != 0 {
-			return deny(code, message)
-		}
-	}
 	digest, id, ok := Bearer(r.Header.Get("Authorization"))
 	if !ok {
 		return unauthenticated()
@@ -110,6 +106,11 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 	// PHP throttles authenticated requests before checking membership and abilities.
 	if !allow(p.UserID) {
 		return Principal{}, false
+	}
+	if !cloud && ipOnly {
+		if code, message := instanceDenial(r, db, false); code != 0 {
+			return deny(code, message)
+		}
 	}
 	if !team.Valid || !role.Valid {
 		return deny(401, "Invalid token.")
