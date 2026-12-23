@@ -273,6 +273,11 @@ class ServerTransferBundle
                         self::checkComposeDomains($errors, "{$at}.applications.{$a}.previews.{$r}.docker_compose_domains", $preview['docker_compose_domains'] ?? null);
                         self::checkStorages($errors, "{$at}.applications.{$a}.previews.{$r}", $preview);
                     }
+                    foreach (self::items($application['databases'] ?? null) as $d => $applicationDatabase) {
+                        self::checkServiceName($errors, "{$at}.applications.{$a}.databases.{$d}.name", $applicationDatabase);
+                        self::checkStorages($errors, "{$at}.applications.{$a}.databases.{$d}", $applicationDatabase);
+                        self::checkScheduledBackups($errors, "{$at}.applications.{$a}.databases.{$d}", $applicationDatabase);
+                    }
                 }
 
                 foreach (self::items($environment['databases'] ?? null) as $d => $database) {

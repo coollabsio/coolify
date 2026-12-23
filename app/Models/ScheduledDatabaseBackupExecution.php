@@ -72,7 +72,7 @@ class ScheduledDatabaseBackupExecution extends BaseModel
     public static function messageRedactionSecretsFor(mixed $database): array
     {
         return EnvironmentVariable::logRedactionSecretsFor(
-            $database instanceof ServiceDatabase ? $database->service : $database,
+            $database instanceof ServiceDatabase ? $database->owner() : $database,
             resolveRemoteSecrets: false,
         );
     }

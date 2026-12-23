@@ -46,7 +46,7 @@ $spark = 'refreshChartData-'.$chartId.'-status';
     {{-- Sparkline KPI cards. Each links through to the full analytics page. --}}
         <div class="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-neutral-200 bg-neutral-200 @xs:grid-cols-2 @3xl:grid-cols-4 dark:border-white/[0.08] dark:bg-white/[0.07]">
             <a href="{{ route('analytics') }}" {{ wireNavigate() }}
-                class="group flex flex-col bg-white px-4 py-3 transition-colors hover:bg-neutral-50 dark:bg-[color-mix(in_srgb,var(--color-app)_95%,white)] dark:hover:bg-[color-mix(in_srgb,var(--color-app)_93%,white)]">
+                class="group flex flex-col bg-white px-4 py-3 transition-colors hover:bg-neutral-50 dark:bg-[var(--color-card)] dark:hover:bg-[color-mix(in_srgb,var(--color-card)_96%,white)]">
                 <span class="text-[11px] font-medium tracking-wide text-neutral-500 uppercase dark:text-fg-dim">Requests</span>
                 <span class="mt-1 text-xl font-semibold text-black tabular-nums dark:text-fg" title="{{ number_format($overview['requests'] ?? 0) }} requests">{{ compactNumber($overview['requests'] ?? 0) }}</span>
                 <div class="mt-auto pt-3">
@@ -60,7 +60,7 @@ $spark = 'refreshChartData-'.$chartId.'-status';
                 </div>
             </a>
             <a href="{{ route('analytics') }}" {{ wireNavigate() }}
-                class="group flex flex-col bg-white px-4 py-3 transition-colors hover:bg-neutral-50 dark:bg-[color-mix(in_srgb,var(--color-app)_95%,white)] dark:hover:bg-[color-mix(in_srgb,var(--color-app)_93%,white)]">
+                class="group flex flex-col bg-white px-4 py-3 transition-colors hover:bg-neutral-50 dark:bg-[var(--color-card)] dark:hover:bg-[color-mix(in_srgb,var(--color-card)_96%,white)]">
                 <span class="flex items-center text-[11px] font-medium tracking-wide text-neutral-500 uppercase dark:text-fg-dim">
                     Unique visitors
                     @if ($uniquesApproximate)
@@ -79,7 +79,7 @@ $spark = 'refreshChartData-'.$chartId.'-status';
                 </div>
             </a>
             <a href="{{ route('analytics') }}" {{ wireNavigate() }}
-                class="group flex flex-col bg-white px-4 py-3 transition-colors hover:bg-neutral-50 dark:bg-[color-mix(in_srgb,var(--color-app)_95%,white)] dark:hover:bg-[color-mix(in_srgb,var(--color-app)_93%,white)]">
+                class="group flex flex-col bg-white px-4 py-3 transition-colors hover:bg-neutral-50 dark:bg-[var(--color-card)] dark:hover:bg-[color-mix(in_srgb,var(--color-card)_96%,white)]">
                 <span class="text-[11px] font-medium tracking-wide text-neutral-500 uppercase dark:text-fg-dim">Bandwidth</span>
                 <span class="mt-1 text-xl font-semibold text-black tabular-nums dark:text-fg">{{ formatBytes($this->bandwidthBytes()) }}</span>
                 <div class="mt-auto pt-3">
@@ -93,7 +93,7 @@ $spark = 'refreshChartData-'.$chartId.'-status';
                 </div>
             </a>
             <a href="{{ route('analytics') }}" {{ wireNavigate() }}
-                class="group flex flex-col bg-white px-4 py-3 transition-colors hover:bg-neutral-50 dark:bg-[color-mix(in_srgb,var(--color-app)_95%,white)] dark:hover:bg-[color-mix(in_srgb,var(--color-app)_93%,white)]">
+                class="group flex flex-col bg-white px-4 py-3 transition-colors hover:bg-neutral-50 dark:bg-[var(--color-card)] dark:hover:bg-[color-mix(in_srgb,var(--color-card)_96%,white)]">
                 <span class="text-[11px] font-medium tracking-wide text-neutral-500 uppercase dark:text-fg-dim">Error rate</span>
                 <span class="mt-1 text-xl font-semibold text-black tabular-nums dark:text-fg">{{ $this->errorRate() }}%</span>
                 <div class="mt-auto pt-3">

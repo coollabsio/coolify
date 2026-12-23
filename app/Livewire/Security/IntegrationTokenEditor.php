@@ -2,9 +2,10 @@
 
 namespace App\Livewire\Security;
 
+use App\Actions\IntegrationToken\DeleteIntegrationToken;
 use App\Actions\IntegrationToken\UpdateIntegrationToken;
 use App\Models\IntegrationToken;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\IntegrationTokenValidator;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Client\ConnectionException;
@@ -74,10 +75,7 @@ class IntegrationTokenEditor extends Component
 
     protected function messages(): array
     {
-        return [
-            'capabilities.required' => 'Select at least one capability.',
-            'capabilities.min' => 'Select at least one capability.',
-        ];
+        return UpdateIntegrationToken::messages();
     }
 
     public function save(IntegrationTokenValidator $validator): void
@@ -125,37 +123,25 @@ class IntegrationTokenEditor extends Component
     {
         $this->authorize('delete', $this->integrationToken);
 
-        if ($blocker = $this->integrationToken->deletionBlocker()) {
+        if ($blocker = DeleteIntegrationToken::run($this->integrationToken, $this->integrationToken->team_id)) {
             $this->dispatch('error', $blocker);
 
             return;
         }
-
-        $uuid = $this->integrationToken->uuid;
-        $name = $this->integrationToken->name;
-        $provider = $this->integrationToken->provider;
-        $this->integrationToken->delete();
-
-        auditLog('ui.integration_token.deleted', [
-            'team_id' => $this->integrationToken->team_id,
-            'integration_token_uuid' => $uuid,
-            'integration_token_name' => $name,
-            'provider' => $provider,
-        ]);
 
         $this->dispatch('integration-token-deleted', uuid: $this->integrationToken->uuid);
         $this->dispatch('close-modal');
         $this->dispatch('success', 'Integration token deleted successfully.');
     }
 
-    public function refreshZones(CloudflareDnsProvider $cloudflare): void
+    public function refreshZones(DnsRecordManager $dnsRecords): void
     {
         $this->authorize('update', $this->integrationToken);
         try {
-            $cloudflare->syncZones($this->integrationToken);
+            $dnsRecords->syncZones($this->integrationToken);
             $this->integrationToken->refresh();
             $this->loadZones();
-            $this->dispatch('success', "Cloudflare zones refreshed. {$this->zoneCount} accessible zones found.");
+            $this->dispatch('success', "{$this->integrationToken->providerName()} zones refreshed. {$this->zoneCount} accessible zones found.");
         } catch (\Throwable $e) {
             handleError($e, $this);
         }

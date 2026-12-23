@@ -46,5 +46,20 @@ export default defineConfig({
             dependencies: ['setup'],
             use: { ...devices['Desktop Chrome'], storageState: authFile('owner.json') },
         },
+        // Livewire/Svelte parity screenshots: only with UI_PARITY=1 (scripts/ui-parity sets it), because they need
+        // the VisualFixtureSeeder data. Their own login creates no tokens or teams.
+        ...(process.env.UI_PARITY === '1'
+            ? [
+                  { name: 'visual-auth', testDir: './visual', testMatch: /auth\.setup\.ts$/, use: { ...devices['Desktop Chrome'] } },
+                  {
+                      name: 'visual',
+                      testDir: './visual',
+                      testMatch: /parity\.spec\.ts$/,
+                      dependencies: ['visual-auth'],
+                      snapshotPathTemplate: `{testDir}/output/.baseline/${process.env.VISUAL_ACTOR && process.env.VISUAL_ACTOR !== 'root' ? `${process.env.VISUAL_ACTOR}/` : ''}{arg}{ext}`,
+                      use: { ...devices['Desktop Chrome'] },
+                  },
+              ]
+            : []),
     ],
 });

@@ -2,23 +2,23 @@
 
 namespace App\Livewire\Project\Application;
 
+use App\Actions\Application\DeployStaticArchiveVersion;
+use App\Actions\Application\FillApplicationGeneralSettings;
+use App\Actions\Application\GenerateApplicationLabels;
+use App\Actions\Application\ReadApplicationGeneralSettings;
+use App\Actions\Application\ValidateApplicationGeneralSettings;
 use App\Enums\HttpBasicAuthHashAlgorithm;
-use App\Enums\StaticImageTypes;
-use App\Jobs\ApplicationDeploymentJob;
 use App\Livewire\Project\Service\Storage;
 use App\Livewire\Project\Shared\EnvironmentVariable\All;
 use App\Models\Application;
-use App\Rules\ValidGitBranch;
-use App\Rules\ValidGitRepositoryUrl;
 use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Services\Dns\ResourceDnsRecords;
+use App\Services\ProjectConfig\ManagedResources;
 use App\Support\ValidationPatterns;
 use App\Traits\AuditsApplicationSettings;
-use Exception;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Livewire\Features\SupportEvents\Event;
@@ -88,6 +88,8 @@ class General extends Component
 
     public ?string $customDockerRunOptions = null;
 
+    public ?string $customDockerBuildOptions = null;
+
     // Security: pre/post deployment commands are intentionally arbitrary shell — users need full
     // flexibility (e.g. "php artisan migrate"). Access is gated by team authentication/authorization.
     // Commands execute inside the application's own container, not on the host.
@@ -139,6 +141,8 @@ class General extends Component
 
     public int $httpBasicAuthArgon2idTimeCost = 4;
 
+    public ?string $ipAllowlist = null;
+
     public ?string $watchPaths = null;
 
     public string $redirect;
@@ -172,163 +176,24 @@ class General extends Component
 
     protected function rules(): array
     {
-        return [
-            'name' => ValidationPatterns::nameRules(),
-            'description' => ValidationPatterns::descriptionRules(),
-            'fqdn' => isset($this->application) && $this->fqdn === $this->application->fqdn
-                ? ['nullable']
-                : ValidationPatterns::applicationDomainRules(),
-            'parsedServiceDomains.*.domain' => ValidationPatterns::applicationDomainRules(),
-            'gitRepository' => isset($this->application) && $this->gitRepository === $this->application->getOriginal('git_repository')
-                ? ['required']
-                : ['required', 'string', new ValidGitRepositoryUrl(allowRepositoryPath: true)],
-            'gitBranch' => ['required', 'string', new ValidGitBranch],
-            'gitCommitSha' => ['nullable', 'string', 'regex:/^[a-zA-Z0-9][a-zA-Z0-9._\-\/]*$/'],
-            'installCommand' => $this->changedCommandRules('installCommand', 'install_command'),
-            'buildCommand' => $this->changedCommandRules('buildCommand', 'build_command'),
-            'startCommand' => $this->changedCommandRules('startCommand', 'start_command'),
-            'buildPack' => 'required',
-            'staticImage' => ['required', Rule::enum(StaticImageTypes::class)],
-            'baseDirectory' => array_merge(['required'], array_slice(ValidationPatterns::directoryPathRules(), 1)),
-            'publishDirectory' => ValidationPatterns::directoryPathRules(),
-            'portsExposes' => ['nullable', ...ValidationPatterns::exposedPortsRules()],
-            'portsMappings' => ValidationPatterns::portMappingRules(),
-            'customNetworkAliases' => 'nullable',
-            'dockerfile' => 'nullable',
-            'dockerRegistryImageName' => ValidationPatterns::dockerImageNameRules(),
-            'dockerRegistryImageTag' => ValidationPatterns::dockerImageTagRules(),
-            'dockerfileLocation' => ValidationPatterns::filePathRules(),
-            'dockerComposeLocation' => ValidationPatterns::filePathRules(),
-            'dockerCompose' => 'nullable',
-            'dockerComposeRaw' => 'nullable',
-            'dockerfileTargetBuild' => ValidationPatterns::dockerTargetRules(),
-            'dockerComposeCustomStartCommand' => ValidationPatterns::shellSafeCommandRules(),
-            'dockerComposeCustomBuildCommand' => ValidationPatterns::shellSafeCommandRules(),
-            'customLabels' => 'nullable',
-            'customDockerRunOptions' => ValidationPatterns::shellSafeCommandRules(2000),
-            'preDeploymentCommand' => 'nullable',
-            'preDeploymentCommandContainer' => ['nullable', ...ValidationPatterns::containerNameRules()],
-            'postDeploymentCommand' => 'nullable',
-            'postDeploymentCommandContainer' => ['nullable', ...ValidationPatterns::containerNameRules()],
-            'customNginxConfiguration' => 'nullable',
-            'isStatic' => 'boolean|required',
-            'isSpa' => 'boolean|required',
-            'isBuildServerEnabled' => 'boolean|required',
-            'isContainerLabelEscapeEnabled' => 'boolean|required',
-            'isContainerLabelReadonlyEnabled' => 'boolean|required',
-            'isPreserveRepositoryEnabled' => 'boolean|required',
-            'isHttpBasicAuthEnabled' => 'boolean|required',
-            'httpBasicAuthUsername' => 'string|nullable',
-            // bcrypt ignores everything after 72 bytes. Labels for Traefik always use bcrypt and are also generated on
-            // Caddy servers when "Labels for all supported proxies" is selected, so that the proxy can be switched easily.
-            'httpBasicAuthPassword' => 'string|nullable|max:72',
-            'httpBasicAuthHashAlgorithm' => ['required', Rule::enum(HttpBasicAuthHashAlgorithm::class)],
-            'httpBasicAuthBcryptCost' => 'required|integer|min:4|max:14',
-            'httpBasicAuthArgon2idMemoryCost' => 'required|integer|min:8192|max:262144',
-            'httpBasicAuthArgon2idTimeCost' => 'required|integer|min:1|max:12',
-            'watchPaths' => 'nullable',
-            'redirect' => 'string|required',
-        ];
-    }
-
-    /**
-     * Commands saved before they were validated stay valid until they change. The deployment escapes them as one
-     * argument, and the fields are hidden for build packs other than Nixpacks and Railpack, so a user cannot fix them.
-     */
-    private function changedCommandRules(string $property, string $column): array
-    {
-        if (isset($this->application) && (string) $this->{$property} === (string) $this->application->getOriginal($column)) {
-            return ['nullable'];
-        }
-
-        return ValidationPatterns::shellSafeCommandRules();
+        return ValidateApplicationGeneralSettings::rules($this->application ?? null, [
+            'fqdn' => $this->fqdn,
+            'gitRepository' => $this->gitRepository ?? null,
+            'installCommand' => $this->installCommand,
+            'buildCommand' => $this->buildCommand,
+            'startCommand' => $this->startCommand,
+        ]);
     }
 
     protected function messages(): array
     {
-        return array_merge(
-            ValidationPatterns::combinedMessages(),
-            [
-                ...ValidationPatterns::filePathMessages('dockerfileLocation', 'Dockerfile'),
-                ...ValidationPatterns::filePathMessages('dockerComposeLocation', 'Docker Compose'),
-                'baseDirectory.regex' => 'The base directory must be a valid path starting with / and containing only safe characters.',
-                'publishDirectory.regex' => 'The publish directory must be a valid path starting with / and containing only safe characters.',
-                'dockerfileTargetBuild.regex' => 'The Dockerfile target build must contain only alphanumeric characters, dots, hyphens, and underscores.',
-                'dockerComposeCustomStartCommand.regex' => 'The Docker Compose start command contains invalid characters. Allowed: alphanumerics, && / || chaining, balanced quotes, globs (*, ?), !, and safe path/arg chars. Blocked: bare &, bare |, ;, $, backtick, (, ), <, >, \\, newlines.',
-                'dockerComposeCustomBuildCommand.regex' => 'The Docker Compose build command contains invalid characters. Allowed: alphanumerics, && / || chaining, balanced quotes, globs (*, ?), !, and safe path/arg chars. Blocked: bare &, bare |, ;, $, backtick, (, ), <, >, \\, newlines.',
-                'customDockerRunOptions.regex' => 'The custom Docker run options contain invalid characters. Allowed: alphanumerics, && / || chaining, balanced quotes, globs (*, ?), !, and safe path/arg chars. Blocked: bare &, bare |, ;, $, backtick, (, ), <, >, \\, newlines.',
-                'installCommand.regex' => 'The install command contains invalid characters. Allowed: alphanumerics, && / || chaining, balanced quotes, globs (*, ?), !, and safe path/arg chars. Blocked: bare &, bare |, ;, $, backtick, (, ), <, >, \\, newlines.',
-                'buildCommand.regex' => 'The build command contains invalid characters. Allowed: alphanumerics, && / || chaining, balanced quotes, globs (*, ?), !, and safe path/arg chars. Blocked: bare &, bare |, ;, $, backtick, (, ), <, >, \\, newlines.',
-                'startCommand.regex' => 'The start command contains invalid characters. Allowed: alphanumerics, && / || chaining, balanced quotes, globs (*, ?), !, and safe path/arg chars. Blocked: bare &, bare |, ;, $, backtick, (, ), <, >, \\, newlines.',
-                'preDeploymentCommandContainer.regex' => 'The pre-deployment command container name must contain only alphanumeric characters, dots, hyphens, and underscores.',
-                'postDeploymentCommandContainer.regex' => 'The post-deployment command container name must contain only alphanumeric characters, dots, hyphens, and underscores.',
-                'name.required' => 'The Name field is required.',
-                'gitRepository.required' => 'The Git Repository field is required.',
-                'gitBranch.required' => 'The Git Branch field is required.',
-                'buildPack.required' => 'The Build Pack field is required.',
-                'staticImage.required' => 'The Static Image field is required.',
-                'baseDirectory.required' => 'The Base Directory field is required.',
-                'portsExposes.regex' => 'Ports exposes must be a comma-separated list of port numbers (e.g. 3000,3001).',
-                ...ValidationPatterns::portMappingMessages(),
-                'isStatic.required' => 'The Static setting is required.',
-                'isStatic.boolean' => 'The Static setting must be true or false.',
-                'isSpa.required' => 'The SPA setting is required.',
-                'isSpa.boolean' => 'The SPA setting must be true or false.',
-                'isBuildServerEnabled.required' => 'The Build Server setting is required.',
-                'isBuildServerEnabled.boolean' => 'The Build Server setting must be true or false.',
-                'isContainerLabelEscapeEnabled.required' => 'The Container Label Escape setting is required.',
-                'isContainerLabelEscapeEnabled.boolean' => 'The Container Label Escape setting must be true or false.',
-                'isContainerLabelReadonlyEnabled.required' => 'The Container Label Readonly setting is required.',
-                'isContainerLabelReadonlyEnabled.boolean' => 'The Container Label Readonly setting must be true or false.',
-                'isPreserveRepositoryEnabled.required' => 'The Preserve Repository setting is required.',
-                'isPreserveRepositoryEnabled.boolean' => 'The Preserve Repository setting must be true or false.',
-                'isHttpBasicAuthEnabled.required' => 'The HTTP Basic Auth setting is required.',
-                'isHttpBasicAuthEnabled.boolean' => 'The HTTP Basic Auth setting must be true or false.',
-                'redirect.required' => 'The Redirect setting is required.',
-                'redirect.string' => 'The Redirect setting must be a string.',
-            ]
-        );
+        return ValidateApplicationGeneralSettings::messages();
     }
 
-    protected $validationAttributes = [
-        'name' => 'name',
-        'description' => 'description',
-        'fqdn' => 'FQDN',
-        'gitRepository' => 'Git repository',
-        'gitBranch' => 'Git branch',
-        'gitCommitSha' => 'Git commit SHA',
-        'installCommand' => 'Install command',
-        'buildCommand' => 'Build command',
-        'startCommand' => 'Start command',
-        'buildPack' => 'Build pack',
-        'staticImage' => 'Static image',
-        'baseDirectory' => 'Base directory',
-        'publishDirectory' => 'Publish directory',
-        'portsExposes' => 'Ports exposes',
-        'portsMappings' => 'Ports mappings',
-        'dockerfile' => 'Dockerfile',
-        'dockerRegistryImageName' => 'Docker registry image name',
-        'dockerRegistryImageTag' => 'Docker registry image tag',
-        'dockerfileLocation' => 'Dockerfile location',
-        'dockerComposeLocation' => 'Docker compose location',
-        'dockerCompose' => 'Docker compose',
-        'dockerComposeRaw' => 'Docker compose raw',
-        'customLabels' => 'Custom labels',
-        'dockerfileTargetBuild' => 'Dockerfile target build',
-        'customDockerRunOptions' => 'Custom docker run commands',
-        'customNetworkAliases' => 'Custom docker network aliases',
-        'dockerComposeCustomStartCommand' => 'Docker compose custom start command',
-        'dockerComposeCustomBuildCommand' => 'Docker compose custom build command',
-        'customNginxConfiguration' => 'Custom Nginx configuration',
-        'isStatic' => 'Is static',
-        'isSpa' => 'Is SPA',
-        'isBuildServerEnabled' => 'Is build server enabled',
-        'isContainerLabelEscapeEnabled' => 'Is container label escape enabled',
-        'isContainerLabelReadonlyEnabled' => 'Is container label readonly',
-        'isPreserveRepositoryEnabled' => 'Is preserve repository enabled',
-        'watchPaths' => 'Watch paths',
-        'redirect' => 'Redirect',
-    ];
+    protected function validationAttributes(): array
+    {
+        return ValidateApplicationGeneralSettings::attributes();
+    }
 
     public function mount()
     {
@@ -346,7 +211,7 @@ class General extends Component
             // Still sync data even on error, so form fields are populated
             $this->syncData();
         }
-        if (isset($this->parsedServices) && ! auth()->user()?->can('update', $this->application)) {
+        if (isset($this->parsedServices) && ! ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->application)) {
             $this->parsedServices = collect([
                 'services' => collect(data_get($this->parsedServices, 'services', []))->map(fn () => []),
             ]);
@@ -372,9 +237,7 @@ class General extends Component
             // Only update custom labels if user has permission
             try {
                 $this->authorize('update', $this->application);
-                $this->customLabels = str(implode('|coolify|', generateLabelsApplication($this->application)))->replace('|coolify|', "\n");
-                $this->application->custom_labels = base64_encode($this->customLabels);
-                $this->application->save();
+                $this->customLabels = GenerateApplicationLabels::run($this->application);
             } catch (AuthorizationException $e) {
                 // User doesn't have update permission, just use existing labels
                 // $this->customLabels = str(implode('|coolify|', generateLabelsApplication($this->application)))->replace('|coolify|', "\n");
@@ -390,170 +253,85 @@ class General extends Component
         $this->syncData();
     }
 
-    /**
-     * The Compose field is read-only in the UI, but a Livewire request can still change it. A changed value
-     * must pass the same injection checks as a Compose file from the repository before the model gets it.
-     *
-     * @throws Exception If the changed Compose content is not safe to use (the message is HTML-escaped)
-     */
-    private function validateChangedDockerComposeRaw(): void
-    {
-        if (blank($this->dockerComposeRaw) || $this->dockerComposeRaw === $this->application->docker_compose_raw) {
-            return;
-        }
-
-        try {
-            validateDockerComposeForInjection($this->dockerComposeRaw);
-        } catch (Exception $e) {
-            throw new Exception(e($e->getMessage()), 0, $e);
-        }
-    }
-
     private function syncData(bool $toModel = false): void
     {
         if ($toModel) {
             $this->validate();
-            $this->validateChangedDockerComposeRaw();
-            if ($this->httpBasicAuthHashAlgorithm === HttpBasicAuthHashAlgorithm::ARGON2ID->value && ! $this->application->destination->server->caddySupportsArgon2idBasicAuth()) {
-                throw new Exception('Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.');
+            try {
+                FillApplicationGeneralSettings::run($this->application, $this->formValues(), auth()->user());
+            } catch (ValidationException $e) {
+                foreach ($e->validator->errors()->messages() as $field => $messages) {
+                    $this->addError($field, $messages[0]);
+                }
+
+                throw $e;
             }
-            // Check before any assignment, so a denied request leaves no unsaved change that a later call could save.
-            if ($this->isBuildServerEnabled && ! $this->application->settings->is_build_server_enabled) {
-                $this->authorize('useBuildServers', $this->application);
-            }
-
-            // Application properties
-            $this->application->name = $this->name;
-            $this->application->description = $this->description;
-            $this->application->fqdn = $this->fqdn;
-            $this->application->git_repository = $this->gitRepository;
-            $this->application->git_branch = $this->gitBranch;
-            $this->application->git_commit_sha = $this->gitCommitSha;
-            $this->application->install_command = $this->installCommand;
-            $this->application->build_command = $this->buildCommand;
-            $this->application->start_command = $this->startCommand;
-            $this->application->build_pack = $this->buildPack;
-            $this->application->static_image = $this->staticImage;
-            $this->application->base_directory = $this->baseDirectory;
-            $this->application->publish_directory = $this->publishDirectory;
-            $this->application->ports_exposes = $this->portsExposes;
-            $this->application->ports_mappings = $this->portsMappings;
-            $this->application->custom_network_aliases = $this->customNetworkAliases;
-            $this->application->dockerfile = $this->dockerfile;
-            $this->application->dockerfile_location = $this->dockerfileLocation;
-            $this->application->dockerfile_target_build = $this->dockerfileTargetBuild;
-            $this->application->docker_registry_image_name = $this->dockerRegistryImageName;
-            $this->application->docker_registry_image_tag = $this->dockerRegistryImageTag;
-            $this->application->docker_compose_location = $this->dockerComposeLocation;
-            // docker_compose is generated by the parser; the property holds a redacted display copy.
-            $this->application->docker_compose_raw = $this->dockerComposeRaw;
-            $this->application->docker_compose_custom_start_command = $this->dockerComposeCustomStartCommand;
-            $this->application->docker_compose_custom_build_command = $this->dockerComposeCustomBuildCommand;
-            $this->application->custom_labels = is_null($this->customLabels)
-                ? null
-                : base64_encode($this->customLabels);
-            $this->application->custom_docker_run_options = $this->customDockerRunOptions;
-            $this->application->pre_deployment_command = $this->preDeploymentCommand;
-            $this->application->pre_deployment_command_container = $this->preDeploymentCommandContainer;
-            $this->application->post_deployment_command = $this->postDeploymentCommand;
-            $this->application->post_deployment_command_container = $this->postDeploymentCommandContainer;
-            $this->application->custom_nginx_configuration = $this->customNginxConfiguration;
-            $this->application->is_http_basic_auth_enabled = $this->isHttpBasicAuthEnabled;
-            $this->application->http_basic_auth_username = $this->httpBasicAuthUsername;
-            $this->application->http_basic_auth_password = $this->httpBasicAuthPassword;
-            $this->application->http_basic_auth_hash_algorithm = $this->httpBasicAuthHashAlgorithm;
-            $this->application->http_basic_auth_bcrypt_cost = $this->httpBasicAuthBcryptCost;
-            $this->application->http_basic_auth_argon2id_memory_cost = $this->httpBasicAuthArgon2idMemoryCost;
-            $this->application->http_basic_auth_argon2id_time_cost = $this->httpBasicAuthArgon2idTimeCost;
-            $this->application->watch_paths = $this->watchPaths;
-            $this->application->redirect = $this->redirect;
-
-            // Application settings properties
-            $this->application->settings->is_static = $this->isStatic;
-            $this->application->settings->is_spa = $this->isSpa;
-            $this->application->settings->is_build_server_enabled = $this->isBuildServerEnabled;
-            $this->application->settings->is_preserve_repository_enabled = $this->isPreserveRepositoryEnabled;
-            $this->application->settings->is_container_label_escape_enabled = $this->isContainerLabelEscapeEnabled;
-            $this->application->settings->is_container_label_readonly_enabled = $this->isContainerLabelReadonlyEnabled;
-
-            if ($this->application->isDirty(['docker_registry_image_name', 'build_pack'])) {
-                $this->ensureImageNameIsNotShared();
-            }
-
-            $this->saveApplicationSettingsWithAudit($this->application);
         } else {
             // From model to properties. Commands, configuration, and secrets can embed credentials, so only users who can update the application get them.
-            $canViewSecrets = auth()->user()?->can('update', $this->application) ?? false;
-            $this->name = $this->application->name;
-            $this->description = $this->application->description;
-            $this->fqdn = $this->application->fqdn;
-            $this->gitRepository = $canViewSecrets ? $this->application->git_repository : gitUrlWithoutCredentials($this->application->git_repository);
-            $this->gitBranch = $this->application->git_branch;
-            $this->gitCommitSha = $this->application->git_commit_sha;
-            $this->installCommand = $canViewSecrets ? $this->application->install_command : null;
-            $this->buildCommand = $canViewSecrets ? $this->application->build_command : null;
-            $this->startCommand = $canViewSecrets ? $this->application->start_command : null;
-            $this->buildPack = $this->application->build_pack;
-            $this->staticImage = $this->application->static_image;
-            $this->baseDirectory = $this->application->base_directory;
-            $this->publishDirectory = $this->application->publish_directory;
-            $this->portsExposes = $this->application->ports_exposes;
-            $this->portsMappings = $this->application->ports_mappings;
-            $this->customNetworkAliases = $this->application->custom_network_aliases;
-            $this->dockerfile = $canViewSecrets ? $this->application->dockerfile : null;
-            $this->dockerfileLocation = $this->application->dockerfile_location ?? ($this->buildPack === 'dockerfile' ? '/Dockerfile' : null);
-            $this->dockerfileTargetBuild = $this->application->dockerfile_target_build;
-            $this->dockerRegistryImageName = $this->application->docker_registry_image_name;
-            $this->dockerRegistryImageTag = $this->application->docker_registry_image_tag;
-            $this->dockerComposeLocation = $this->application->docker_compose_location;
-            $this->dockerCompose = $canViewSecrets ? redactLockedValuesInGeneratedCompose($this->application->docker_compose, $this->application) : null;
-            $this->dockerComposeRaw = $canViewSecrets ? $this->application->docker_compose_raw : null;
-            $this->dockerComposeCustomStartCommand = $canViewSecrets ? $this->application->docker_compose_custom_start_command : null;
-            $this->dockerComposeCustomBuildCommand = $canViewSecrets ? $this->application->docker_compose_custom_build_command : null;
-            $this->customLabels = $canViewSecrets ? $this->application->parseContainerLabels() : null;
-            $this->customDockerRunOptions = $canViewSecrets ? $this->application->custom_docker_run_options : null;
-            $this->preDeploymentCommand = $canViewSecrets ? $this->application->pre_deployment_command : null;
-            $this->preDeploymentCommandContainer = $this->application->pre_deployment_command_container;
-            $this->postDeploymentCommand = $canViewSecrets ? $this->application->post_deployment_command : null;
-            $this->postDeploymentCommandContainer = $this->application->post_deployment_command_container;
-            $this->customNginxConfiguration = $canViewSecrets ? $this->application->custom_nginx_configuration : null;
-            $this->isHttpBasicAuthEnabled = $this->application->is_http_basic_auth_enabled;
-            $this->httpBasicAuthUsername = $this->application->http_basic_auth_username;
-            $this->httpBasicAuthPassword = $canViewSecrets ? $this->application->http_basic_auth_password : null;
-            $this->httpBasicAuthHashAlgorithm = ($this->application->usesArgon2idBasicAuth() ? HttpBasicAuthHashAlgorithm::ARGON2ID : HttpBasicAuthHashAlgorithm::BCRYPT)->value;
-            $this->httpBasicAuthBcryptCost = $this->application->http_basic_auth_bcrypt_cost;
-            $this->httpBasicAuthArgon2idMemoryCost = $this->application->http_basic_auth_argon2id_memory_cost;
-            $this->httpBasicAuthArgon2idTimeCost = $this->application->http_basic_auth_argon2id_time_cost;
-            $this->watchPaths = $this->application->watch_paths;
-            $this->redirect = $this->application->redirect;
-
-            // Application settings properties
-            $this->isStatic = $this->application->settings->is_static;
-            $this->isSpa = $this->application->settings->is_spa;
-            $this->siteType = $this->isStatic ? ($this->isSpa ? 'spa' : 'static') : 'dynamic';
-            $this->isBuildServerEnabled = $this->application->settings->is_build_server_enabled;
-            $this->isPreserveRepositoryEnabled = $this->application->settings->is_preserve_repository_enabled;
-            $this->isContainerLabelEscapeEnabled = $this->application->settings->is_container_label_escape_enabled;
-            $this->isContainerLabelReadonlyEnabled = $this->application->settings->is_container_label_readonly_enabled;
+            foreach (ReadApplicationGeneralSettings::run($this->application, auth()->user()) as $property => $value) {
+                $this->{$property} = $value;
+            }
         }
     }
 
     /**
-     * Every save path checks the image name, because instantSave can also save the application.
+     * The form values, keyed by the property names (FillApplicationGeneralSettings).
+     *
+     * @return array<string, mixed>
      */
-    private function ensureImageNameIsNotShared(): void
+    private function formValues(): array
     {
-        $otherApplication = $this->application->otherApplicationBuildingSameImage();
-        $message = match (true) {
-            $this->application->resourceUsingSameImageOutsideAccess(auth()->user()) !== null => $this->application->imageOutsideAccessMessage(),
-            $otherApplication !== null => $this->application->sharedImageNameMessage($otherApplication),
-            default => null,
-        };
-        if ($message !== null) {
-            $this->addError('dockerRegistryImageName', $message);
-
-            throw ValidationException::withMessages(['dockerRegistryImageName' => $message]);
-        }
+        return [
+            'name' => $this->name,
+            'description' => $this->description,
+            'fqdn' => $this->fqdn,
+            'gitRepository' => $this->gitRepository,
+            'gitBranch' => $this->gitBranch,
+            'gitCommitSha' => $this->gitCommitSha,
+            'installCommand' => $this->installCommand,
+            'buildCommand' => $this->buildCommand,
+            'startCommand' => $this->startCommand,
+            'buildPack' => $this->buildPack,
+            'staticImage' => $this->staticImage,
+            'baseDirectory' => $this->baseDirectory,
+            'publishDirectory' => $this->publishDirectory,
+            'portsExposes' => $this->portsExposes,
+            'portsMappings' => $this->portsMappings,
+            'customNetworkAliases' => $this->customNetworkAliases,
+            'dockerfile' => $this->dockerfile,
+            'dockerfileLocation' => $this->dockerfileLocation,
+            'dockerfileTargetBuild' => $this->dockerfileTargetBuild,
+            'dockerRegistryImageName' => $this->dockerRegistryImageName,
+            'dockerRegistryImageTag' => $this->dockerRegistryImageTag,
+            'dockerComposeLocation' => $this->dockerComposeLocation,
+            'dockerComposeRaw' => $this->dockerComposeRaw,
+            'dockerComposeCustomStartCommand' => $this->dockerComposeCustomStartCommand,
+            'dockerComposeCustomBuildCommand' => $this->dockerComposeCustomBuildCommand,
+            'customLabels' => is_null($this->customLabels) ? null : (string) $this->customLabels,
+            'customDockerRunOptions' => $this->customDockerRunOptions,
+            'customDockerBuildOptions' => $this->customDockerBuildOptions,
+            'preDeploymentCommand' => $this->preDeploymentCommand,
+            'preDeploymentCommandContainer' => $this->preDeploymentCommandContainer,
+            'postDeploymentCommand' => $this->postDeploymentCommand,
+            'postDeploymentCommandContainer' => $this->postDeploymentCommandContainer,
+            'customNginxConfiguration' => $this->customNginxConfiguration,
+            'isHttpBasicAuthEnabled' => $this->isHttpBasicAuthEnabled,
+            'httpBasicAuthUsername' => $this->httpBasicAuthUsername,
+            'httpBasicAuthPassword' => $this->httpBasicAuthPassword,
+            'httpBasicAuthHashAlgorithm' => $this->httpBasicAuthHashAlgorithm,
+            'httpBasicAuthBcryptCost' => $this->httpBasicAuthBcryptCost,
+            'httpBasicAuthArgon2idMemoryCost' => $this->httpBasicAuthArgon2idMemoryCost,
+            'httpBasicAuthArgon2idTimeCost' => $this->httpBasicAuthArgon2idTimeCost,
+            'ipAllowlist' => $this->ipAllowlist,
+            'watchPaths' => $this->watchPaths,
+            'redirect' => $this->redirect,
+            'isStatic' => $this->isStatic,
+            'isSpa' => $this->isSpa,
+            'isBuildServerEnabled' => $this->isBuildServerEnabled,
+            'isPreserveRepositoryEnabled' => $this->isPreserveRepositoryEnabled,
+            'isContainerLabelEscapeEnabled' => $this->isContainerLabelEscapeEnabled,
+            'isContainerLabelReadonlyEnabled' => $this->isContainerLabelReadonlyEnabled,
+        ];
     }
 
     public function setSiteType(): void
@@ -756,6 +534,46 @@ class General extends Component
         }
     }
 
+    /**
+     * Returns a presigned URL that uploads a new version of this archive site straight to the upload storage of the instance.
+     *
+     * @return array{upload_id: string, url: string, headers: array<string, string>, expires_at: string}|null
+     */
+    public function prepareS3ArchiveUpload(): ?array
+    {
+        try {
+            return DeployStaticArchiveVersion::prepareS3Upload(auth()->user(), $this->application);
+        } catch (\Throwable $e) {
+            handleError($e, $this);
+
+            return null;
+        }
+    }
+
+    /**
+     * Deploys an archive that the dropzone staged as a new version of this archive site.
+     */
+    public function deployUpload(string $uploadId)
+    {
+        try {
+            $result = DeployStaticArchiveVersion::run(auth()->user(), $this->application, $uploadId);
+            if (blank($result['deployment_uuid'])) {
+                $this->dispatch('error', $result['message'] ?? 'The deployment could not be queued.');
+
+                return;
+            }
+
+            return redirectRoute($this, 'project.application.deployment.show', [
+                'project_uuid' => $this->application->environment->project->uuid,
+                'environment_uuid' => $this->application->environment->uuid,
+                'application_uuid' => $this->application->uuid,
+                'deployment_uuid' => $result['deployment_uuid'],
+            ]);
+        } catch (\Throwable $e) {
+            return handleError($e, $this);
+        }
+    }
+
     public function generateNginxConfiguration($type = 'static')
     {
         try {
@@ -781,13 +599,7 @@ class General extends Component
             return false;
         }
 
-        $domainHosts = collect($this->application->fqdns)
-            ->map(fn (string $url) => strtolower((string) parse_url(trim($url), PHP_URL_HOST)))
-            ->all();
-        $lost = collect($this->application->proxyLabelUrls() ?? [])
-            ->reject(fn (string $url) => in_array(strtolower((string) parse_url($url, PHP_URL_HOST)), $domainHosts, true))
-            ->values()
-            ->all();
+        $lost = ReadApplicationGeneralSettings::labelHostsLostOnManagedLabels($this->application);
         if ($lost === []) {
             return false;
         }
@@ -820,9 +632,7 @@ class General extends Component
             if (! $this->isContainerLabelReadonlyEnabled && ! $manualReset) {
                 return;
             }
-            $this->customLabels = str(implode('|coolify|', generateLabelsApplication($this->application)))->replace('|coolify|', "\n");
-            $this->application->custom_labels = base64_encode($this->customLabels);
-            $this->application->save();
+            $this->customLabels = GenerateApplicationLabels::run($this->application);
             $this->application->refresh();
             $this->syncData();
             // The labels come from the saved Compose file, so parse it again. Reading it from the repository
@@ -998,9 +808,7 @@ class General extends Component
 
             $this->application->save();
             if (! $this->customLabels && $this->application->destination->server->proxyType() !== 'NONE' && ! $this->application->settings->is_container_label_readonly_enabled) {
-                $this->customLabels = str(implode('|coolify|', generateLabelsApplication($this->application)))->replace('|coolify|', "\n");
-                $this->application->custom_labels = base64_encode($this->customLabels);
-                $this->application->save();
+                $this->customLabels = GenerateApplicationLabels::run($this->application);
             }
 
             if ($oldPortsExposes !== $this->portsExposes || $oldIsContainerLabelEscapeEnabled !== $this->isContainerLabelEscapeEnabled) {
@@ -1083,79 +891,17 @@ class General extends Component
 
     public function getDetectedPortInfoProperty(): ?array
     {
-        // With readonly labels disabled, Ports Exposes is read-only and custom labels control proxy routing.
-        if (! $this->application->settings->is_container_label_readonly_enabled) {
-            return null;
-        }
-
-        $detectedPort = $this->application->detectPortFromEnvironment();
-
-        if (! $detectedPort) {
-            return null;
-        }
-
-        $portsExposesArray = $this->application->ports_exposes_array;
-        $isMatch = in_array($detectedPort, $portsExposesArray);
-        $isEmpty = empty($portsExposesArray);
-
-        return [
-            'port' => $detectedPort,
-            'matches' => $isMatch,
-            'isEmpty' => $isEmpty,
-        ];
+        return ReadApplicationGeneralSettings::detectedPortInfo($this->application);
     }
 
     public function getDockerComposeBuildCommandPreviewProperty(): string
     {
-        if (! $this->dockerComposeCustomBuildCommand) {
-            return '';
-        }
-
-        // Normalize baseDirectory to prevent double slashes (e.g., when baseDirectory is '/')
-        $normalizedBase = $this->baseDirectory === '/' ? '' : rtrim($this->baseDirectory, '/');
-
-        // Use relative path for clarity in preview (e.g., ./backend/docker-compose.yaml)
-        // Actual deployment uses absolute path: /artifacts/{deployment_uuid}{base_directory}{docker_compose_location}
-        // Build-time env path references ApplicationDeploymentJob::BUILD_TIME_ENV_PATH as source of truth
-        $command = injectDockerComposeFlags(
-            $this->dockerComposeCustomBuildCommand,
-            ".{$normalizedBase}{$this->dockerComposeLocation}",
-            ApplicationDeploymentJob::BUILD_TIME_ENV_PATH
-        );
-
-        // Inject build args if not using build secrets
-        if (! $this->application->settings->use_build_secrets) {
-            $buildTimeEnvs = $this->application->environment_variables()
-                ->where('is_buildtime', true)
-                ->get();
-
-            if ($buildTimeEnvs->isNotEmpty()) {
-                $buildArgs = generateDockerBuildArgs($buildTimeEnvs);
-                $buildArgsString = $buildArgs->implode(' ');
-
-                $command = injectDockerComposeBuildArgs($command, $buildArgsString);
-            }
-        }
-
-        return $command;
+        return ReadApplicationGeneralSettings::composeBuildCommandPreview($this->application, $this->dockerComposeCustomBuildCommand, $this->baseDirectory, $this->dockerComposeLocation);
     }
 
     public function getDockerComposeStartCommandPreviewProperty(): string
     {
-        if (! $this->dockerComposeCustomStartCommand) {
-            return '';
-        }
-
-        // Normalize baseDirectory to prevent double slashes (e.g., when baseDirectory is '/')
-        $normalizedBase = $this->baseDirectory === '/' ? '' : rtrim($this->baseDirectory, '/');
-
-        // Use relative path for clarity in preview (e.g., ./backend/docker-compose.yaml)
-        // Placeholder {workdir}/.env shows it's the workdir .env file (runtime env, not build-time)
-        return injectDockerComposeFlags(
-            $this->dockerComposeCustomStartCommand,
-            ".{$normalizedBase}{$this->dockerComposeLocation}",
-            '{workdir}/.env'
-        );
+        return ReadApplicationGeneralSettings::composeStartCommandPreview($this->dockerComposeCustomStartCommand, $this->baseDirectory, $this->dockerComposeLocation);
     }
 
     private function composeDomainsForStorage(): array
@@ -1168,47 +914,12 @@ class General extends Component
 
     /**
      * Collapse domain map keys to underscore form keys for Livewire/HTML binding.
-     * When twin keys exist, prefer a filled domain over a blank one.
      *
      * @param  array<string, mixed>  $domains
      * @return array<string, mixed>
      */
     private function sanitizeParsedServiceDomainsForForm(array $domains): array
     {
-        $sanitizedDomains = [];
-
-        foreach ($domains as $serviceName => $domain) {
-            $sanitizedKey = normalizeComposeServiceName((string) $serviceName);
-            if (! array_key_exists($sanitizedKey, $sanitizedDomains)) {
-                $sanitizedDomains[$sanitizedKey] = $domain;
-
-                continue;
-            }
-
-            $existing = $sanitizedDomains[$sanitizedKey];
-            if (is_object($existing)) {
-                $existing = (array) $existing;
-            }
-            if (is_object($domain)) {
-                $domain = (array) $domain;
-            }
-            if (! is_array($existing)) {
-                $existing = ['domain' => $existing];
-            }
-            if (! is_array($domain)) {
-                $domain = ['domain' => $domain];
-            }
-
-            $merged = array_merge($existing, $domain);
-            $merged['domain'] = preferComposeDomainValue(
-                $existing['domain'] ?? null,
-                false,
-                $domain['domain'] ?? null,
-                false,
-            );
-            $sanitizedDomains[$sanitizedKey] = $merged;
-        }
-
-        return $sanitizedDomains;
+        return ReadApplicationGeneralSettings::composeDomainsForForm($domains);
     }
 }

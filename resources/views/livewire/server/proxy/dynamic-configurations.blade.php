@@ -36,13 +36,7 @@
                         @foreach ($contents as $fileName => $value)
                             @php
                                 $displayName = str_replace('|', '.', $fileName);
-                                $isManagedConfiguration = in_array($displayName, [
-                                    'coolify.yaml',
-                                    'Caddyfile',
-                                    'coolify.caddy',
-                                    'default_redirect_503.yaml',
-                                    'default_redirect_503.caddy',
-                                ]);
+                                $isManagedConfiguration = \App\Actions\Proxy\ListDynamicConfigurations::isManaged($displayName);
                             @endphp
                             <x-application.settings-section :title="$displayName"
                                 wire:key="proxy-dynamic-configuration-{{ $fileName }}">

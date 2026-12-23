@@ -33,7 +33,7 @@ function hostDockerPullServer(string $user): Server
     return $server;
 }
 
-function hostDockerPullJob(Server $server, string $buildPack = 'dockerfile'): array
+function hostDockerPullJob(Server $server, string $buildPack = 'dockerfile', bool $isAdditionalServer = true): array
 {
     $job = new HostDockerPullRecordingJob;
     $reflection = new ReflectionClass(ApplicationDeploymentJob::class);
@@ -45,6 +45,7 @@ function hostDockerPullJob(Server $server, string $buildPack = 'dockerfile'): ar
     $application->docker_registry_image_name = 'ghcr.io/org/app';
     $application->setRelation('settings', new ApplicationSetting(['is_raw_compose_deployment_enabled' => false]));
     $application->setRelation('fileStorages', new Collection);
+    $application->shouldReceive('fileStorages->get')->andReturn(new Collection);
     $application->shouldReceive('workdir')->andReturn('/data/coolify/applications/application-uuid');
 
     $queue = Mockery::mock(ApplicationDeploymentQueue::class)->makePartial();
@@ -62,7 +63,7 @@ function hostDockerPullJob(Server $server, string $buildPack = 'dockerfile'): ar
         'build_server' => hostDockerPullServer('root'),
         'mainServer' => $server,
         'use_build_server' => true,
-        'is_this_additional_server' => true,
+        'is_this_additional_server' => $isAdditionalServer,
         'preserveRepository' => true,
         'workdir' => '/artifacts/deployment-uuid',
         'configuration_dir' => '/data/coolify/applications/application-uuid',
@@ -166,7 +167,7 @@ it('keeps the pull commands unchanged on a root server', function (string $metho
 
 it('checks the registry for a missing image with the SSH user Docker config on a non-root server', function () {
     $server = hostDockerPullServer('administrator');
-    [$job, $reflection] = hostDockerPullJob($server);
+    [$job, $reflection] = hostDockerPullJob($server, isAdditionalServer: false);
     $reflection->getProperty('saved_outputs')->setValue($job, new Collection);
 
     $reflection->getMethod('check_image_locally_or_remotely')->invoke($job);

@@ -3,12 +3,7 @@
         {{ $github_app->name ?: 'GitHub App' }} | Sources | Coolify
     </x-slot>
 
-    @if (session('error'))
-        <span x-data x-init="$wire.dispatch('error', @js(session('error')))" />
-    @endif
-    @if (session('success'))
-        <span x-data x-init="$wire.dispatch('success', @js(session('success')))" />
-    @endif
+    <x-session-toasts />
 
     @if (data_get($github_app, 'app_id'))
         @php

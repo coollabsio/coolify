@@ -45,7 +45,7 @@ class S3Storage extends BaseModel
      * Endpoint host suffixes of providers that reject path-style URLs: Alibaba Cloud OSS, Tencent Cloud COS
      * (buckets created after 2024-01-01), and Volcengine / BytePlus TOS.
      */
-    private const VIRTUAL_HOSTED_STYLE_HOST_SUFFIXES = ['aliyuncs.com', 'myqcloud.com', 'volces.com', 'bytepluses.com'];
+    public const VIRTUAL_HOSTED_STYLE_HOST_SUFFIXES = ['aliyuncs.com', 'myqcloud.com', 'volces.com', 'bytepluses.com'];
 
     /**
      * Parts of the errors that these providers return for a path-style request.

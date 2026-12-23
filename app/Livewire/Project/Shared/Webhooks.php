@@ -2,11 +2,11 @@
 
 namespace App\Livewire\Project\Shared;
 
+use App\Actions\Shared\SaveManualWebhookSecrets;
 use App\Models\Application;
 use App\Models\GitlabApp;
-use App\Rules\ManualWebhookSecret;
+use App\Services\ProjectConfig\ManagedResources;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Spatie\Url\Url;
@@ -55,12 +55,7 @@ class Webhooks extends Component
      *
      * @var array<string, array{property: string, attribute: string, label: string}>
      */
-    private const SECRET_FIELDS = [
-        'github' => ['property' => 'githubManualWebhookSecret', 'attribute' => 'manual_webhook_secret_github', 'label' => 'GitHub webhook secret'],
-        'gitlab' => ['property' => 'gitlabManualWebhookSecret', 'attribute' => 'manual_webhook_secret_gitlab', 'label' => 'GitLab webhook secret'],
-        'bitbucket' => ['property' => 'bitbucketManualWebhookSecret', 'attribute' => 'manual_webhook_secret_bitbucket', 'label' => 'Bitbucket webhook secret'],
-        'gitea' => ['property' => 'giteaManualWebhookSecret', 'attribute' => 'manual_webhook_secret_gitea', 'label' => 'Gitea webhook secret'],
-    ];
+    private const SECRET_FIELDS = SaveManualWebhookSecrets::SECRET_FIELDS;
 
     public function mount()
     {
@@ -86,20 +81,16 @@ class Webhooks extends Component
 
     public function canViewSecrets(): bool
     {
-        return auth()->user()->can('update', $this->resource);
+        return ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->resource);
     }
 
     public function submit()
     {
         try {
             $this->authorize('update', $this->resource);
-            $this->validate($this->changedSecretRules(), [], $this->secretAttributeNames());
-            $this->resource->update([
-                'manual_webhook_secret_github' => $this->githubManualWebhookSecret,
-                'manual_webhook_secret_gitlab' => $this->gitlabManualWebhookSecret,
-                'manual_webhook_secret_bitbucket' => $this->bitbucketManualWebhookSecret,
-                'manual_webhook_secret_gitea' => $this->giteaManualWebhookSecret,
-            ]);
+            $secrets = $this->secretValues();
+            $this->validate(SaveManualWebhookSecrets::changedSecretRules($this->resource, $secrets), [], SaveManualWebhookSecrets::attributeNames());
+            SaveManualWebhookSecrets::run($this->resource, $secrets);
             $this->syncSavedSecrets();
             $this->dispatch('success', 'Webhook secrets saved.');
         } catch (ValidationException $e) {
@@ -118,13 +109,8 @@ class Webhooks extends Component
         try {
             $this->authorize('update', $this->resource);
 
-            if (! array_key_exists($provider, self::SECRET_FIELDS)) {
-                throw new \InvalidArgumentException('Unknown webhook provider.');
-            }
-
+            $secret = SaveManualWebhookSecrets::generate($this->resource, $provider);
             $field = self::SECRET_FIELDS[$provider];
-            $secret = Str::random(40);
-            $this->resource->update([$field['attribute'] => $secret]);
             $this->{$field['property']} = $secret;
             $this->savedSecrets[$field['property']] = $secret;
             $this->dispatch('success', "New {$field['label']} generated and saved.");
@@ -141,31 +127,10 @@ class Webhooks extends Component
     }
 
     /**
-     * Rules only for secrets that differ from the stored value, so existing short
-     * secrets keep saving until they are changed.
-     *
-     * @return array<string, array<int, mixed>>
+     * @return array<string, string|null>
      */
-    private function changedSecretRules(): array
+    private function secretValues(): array
     {
-        $rules = [];
-        foreach (self::SECRET_FIELDS as $field) {
-            $currentValue = data_get($this->resource, $field['attribute']);
-            if ($this->{$field['property']} !== $currentValue) {
-                $rules[$field['property']] = ['nullable', 'string', new ManualWebhookSecret($currentValue)];
-            }
-        }
-
-        return $rules;
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private function secretAttributeNames(): array
-    {
-        return collect(self::SECRET_FIELDS)
-            ->mapWithKeys(fn (array $field) => [$field['property'] => $field['label']])
-            ->all();
+        return collect(self::SECRET_FIELDS)->mapWithKeys(fn (array $field) => [$field['property'] => $this->{$field['property']}])->all();
     }
 }

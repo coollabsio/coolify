@@ -2,7 +2,9 @@
 
 namespace App\Livewire\Project\Shared;
 
-use App\Helpers\SshMultiplexingHelper;
+use App\Actions\Docker\ReadContainerLogs;
+use App\Actions\Docker\ReadMergedContainerLogs;
+use App\Actions\Shared\SaveLogTimestamps;
 use App\Models\Application;
 use App\Models\EnvironmentVariable;
 use App\Models\Server;
@@ -11,6 +13,7 @@ use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -18,10 +21,10 @@ use App\Models\StandaloneMysql;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
+use App\Services\ProjectConfig\ManagedResources;
+use App\Support\ContainerLogArchive;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Process;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Renderless;
 use Livewire\Component;
@@ -30,19 +33,19 @@ class GetLogs extends Component
 {
     use AuthorizesRequests;
 
-    public const MAX_LOG_LINES = 50000;
+    public const MAX_LOG_LINES = ReadContainerLogs::MAX_LOG_LINES;
 
-    public const MAX_DISPLAY_SIZE_BYTES = 5 * 1024 * 1024;
+    public const MAX_DISPLAY_SIZE_BYTES = ReadContainerLogs::MAX_DISPLAY_SIZE_BYTES;
 
-    public const MAX_DOWNLOAD_SIZE_BYTES = 50 * 1024 * 1024; // 50MB
+    public const MAX_DOWNLOAD_SIZE_BYTES = ReadContainerLogs::MAX_DOWNLOAD_SIZE_BYTES;
 
     /** Docker log timestamp accepted by `--since`, for example 2026-09-28T10:15:30.123456789Z. */
-    private const DOCKER_TIMESTAMP_PATTERN = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/';
+    private const DOCKER_TIMESTAMP_PATTERN = ReadContainerLogs::DOCKER_TIMESTAMP_PATTERN;
 
     public string $errors = '';
 
     #[Locked]
-    public Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneSqlite|null $resource = null;
+    public Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneInfluxdb|StandaloneSqlite|null $resource = null;
 
     #[Locked]
     public ServiceApplication|ServiceDatabase|null $servicesubtype = null;
@@ -60,6 +63,12 @@ class GetLogs extends Component
      */
     #[Locked]
     public array $sources = [];
+
+    /**
+     * Sentinel archive file of a removed container. Set, it replaces `docker logs` for $container.
+     */
+    #[Locked]
+    public ?string $archiveFile = null;
 
     public ?string $displayName = null;
 
@@ -104,24 +113,7 @@ class GetLogs extends Component
                 return;
             }
 
-            if ($this->resource->getMorphClass() === Application::class) {
-                $this->resource->settings->is_include_timestamps = $this->showTimeStamps;
-                $this->resource->settings->save();
-            }
-            if ($this->resource->getMorphClass() === Service::class) {
-                $serviceName = str($this->container)->beforeLast('-')->value();
-                $subType = $this->resource->applications()->where('name', $serviceName)->first();
-                if ($subType) {
-                    $subType->is_include_timestamps = $this->showTimeStamps;
-                    $subType->save();
-                } else {
-                    $subType = $this->resource->databases()->where('name', $serviceName)->first();
-                    if ($subType) {
-                        $subType->is_include_timestamps = $this->showTimeStamps;
-                        $subType->save();
-                    }
-                }
-            }
+            SaveLogTimestamps::run($this->resource, $this->container, (bool) $this->showTimeStamps);
         }
     }
 
@@ -180,13 +172,13 @@ class GetLogs extends Component
         return $this->runLogCommand($this->logCommand($options), self::MAX_DISPLAY_SIZE_BYTES, '5MB');
     }
 
-    public function copyLogs(): string
+    /**
+     * @param  bool  $hideSecrets  False returns the same raw output as the live view.
+     */
+    public function copyLogs(bool $hideSecrets = true): string
     {
         if ($this->sources !== []) {
-            return sanitizeLogsForExport(
-                $this->mergedLogs(null, self::MAX_DISPLAY_SIZE_BYTES, '5MB', export: false, stripTimestamps: ! $this->showTimeStamps),
-                $this->logRedactionSecrets(),
-            );
+            return $this->exportText($this->mergedLogs(null, self::MAX_DISPLAY_SIZE_BYTES, '5MB', export: false, stripTimestamps: ! $this->showTimeStamps), $hideSecrets);
         }
         if (! $this->canReadSingleContainer()) {
             return '';
@@ -194,13 +186,16 @@ class GetLogs extends Component
 
         $options = "-n {$this->resolveLogTail()}".($this->showTimeStamps ? ' -t' : '');
 
-        return sanitizeLogsForExport($this->runLogCommand($this->logCommand($options), self::MAX_DISPLAY_SIZE_BYTES, '5MB', $this->showTimeStamps), $this->logRedactionSecrets());
+        return $this->exportText($this->runLogCommand($this->logCommand($options), self::MAX_DISPLAY_SIZE_BYTES, '5MB', $this->showTimeStamps), $hideSecrets);
     }
 
-    public function downloadAllLogs(): string
+    /**
+     * @param  bool  $hideSecrets  False returns the same raw output as the live view.
+     */
+    public function downloadAllLogs(bool $hideSecrets = true): string
     {
         if ($this->sources !== []) {
-            return sanitizeLogsForExport($this->mergedLogs(null, self::MAX_DOWNLOAD_SIZE_BYTES, '50MB', export: true, all: true), $this->logRedactionSecrets());
+            return $this->exportText($this->mergedLogs(null, self::MAX_DOWNLOAD_SIZE_BYTES, '50MB', export: true, all: true), $hideSecrets);
         }
         if (! $this->canReadSingleContainer()) {
             return '';
@@ -208,7 +203,25 @@ class GetLogs extends Component
 
         $command = $this->logCommand($this->showTimeStamps ? '-t' : '');
 
-        return sanitizeLogsForExport($this->runLogCommand($command, self::MAX_DOWNLOAD_SIZE_BYTES, '50MB', $this->showTimeStamps), $this->logRedactionSecrets());
+        return $this->exportText($this->runLogCommand($command, self::MAX_DOWNLOAD_SIZE_BYTES, '50MB', $this->showTimeStamps), $hideSecrets);
+    }
+
+    /**
+     * Exported logs are often shared, so only team admins and owners can turn off redaction.
+     * Other users always get the redacted copy.
+     */
+    private function exportText(string $logs, bool $hideSecrets): string
+    {
+        if (! $hideSecrets && $this->canExportRawLogs()) {
+            return $logs;
+        }
+
+        return sanitizeLogsForExport($logs, $this->logRedactionSecrets());
+    }
+
+    private function canExportRawLogs(): bool
+    {
+        return ReadContainerLogs::canExportRaw(auth()->user(), $this->resource ?? $this->servicesubtype?->service ?? $this->server);
     }
 
     /**
@@ -265,190 +278,28 @@ class GetLogs extends Component
      */
     private function mergedLogs(?array $since, int $maxBytes, string $limitLabel, bool $export, bool $all = false, ?bool $stripTimestamps = null): string
     {
-        $sources = $this->authorizedSources();
+        $sources = $this->canReadLogs() && $this->resource !== null
+            ? ReadMergedContainerLogs::authorizedSources($this->resource, $this->sources)
+            : null;
         if ($sources === null) {
             return $export ? '' : 'Unauthorized.';
         }
-        if ($sources === []) {
-            return '';
-        }
 
-        $tail = $this->resolveLogTail();
-        $groups = [];
-        $truncated = false;
-        foreach ($sources as $source) {
-            $sinceValue = $this->dockerSince($since, $source['label']);
-            if ($all) {
-                $options = '-t';
-            } elseif ($sinceValue !== null) {
-                $options = $this->sinceOptions($sinceValue);
-            } else {
-                $options = "-n {$tail} -t";
-            }
-            $fetched = $this->executeLogCommand(
-                $source['server'],
-                $this->logCommand($options, $source['server'], $source['container']),
-                $maxBytes,
-            );
-            $truncated = $truncated || $fetched['truncated'];
-            $groups[] = ['label' => $source['label'], 'logs' => $fetched['logs']];
-        }
-
-        $stripTimestamps ??= $export && ! $this->showTimeStamps;
-        $merged = $this->joinMergedLines($groups, $stripTimestamps, $export);
-        if (strlen($merged) > $maxBytes) {
-            $merged = rtrim(mb_strcut($merged, 0, $maxBytes, 'UTF-8'), "\n");
-            $truncated = true;
-        }
-        if ($truncated && $merged !== '') {
-            $merged .= "\n\n[... Output truncated at {$limitLabel} limit ...]";
-        }
-
-        return $merged;
+        return ReadMergedContainerLogs::run(
+            $sources,
+            $since,
+            $sources === [] ? 1000 : $this->resolveLogTail(),
+            $maxBytes,
+            $limitLabel,
+            $export,
+            $all,
+            $stripTimestamps ?? ($export && ! $this->showTimeStamps),
+        );
     }
 
-    /**
-     * @param  array<string, mixed>|null  $since
-     */
-    private function dockerSince(?array $since, string $label): ?string
-    {
-        $value = $since[$label] ?? null;
-        if (! is_string($value) || preg_match(self::DOCKER_TIMESTAMP_PATTERN, $value) !== 1) {
-            return null;
-        }
-
-        return $value;
-    }
-
-    /**
-     * @param  list<array{label: string, logs: string}>  $groups
-     */
-    private function joinMergedLines(array $groups, bool $stripTimestamp, bool $export): string
-    {
-        $rows = [];
-        foreach ($groups as $group) {
-            if ($group['logs'] === '') {
-                continue;
-            }
-            foreach (explode("\n", $group['logs']) as $line) {
-                if (trim($line) === '') {
-                    continue;
-                }
-                $rows[] = [
-                    'timestamp' => explode(' ', $line, 2)[0],
-                    'label' => $group['label'],
-                    'line' => $line,
-                ];
-            }
-        }
-
-        usort($rows, function (array $left, array $right): int {
-            $byTime = $left['timestamp'] <=> $right['timestamp'];
-
-            return $byTime !== 0 ? $byTime : strcmp($left['label'], $right['label']);
-        });
-
-        $lines = [];
-        foreach ($rows as $row) {
-            $text = $stripTimestamp ? $this->stripDockerTimestamp($row['line']) : $row['line'];
-            $lines[] = $export ? $row['label'].' | '.$text : $row['label']."\t".$text;
-        }
-
-        return implode("\n", $lines);
-    }
-
-    private function stripDockerTimestamp(string $line): string
-    {
-        if (preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z (.*)$/s', $line, $matches) === 1) {
-            return $matches[1];
-        }
-
-        return $line;
-    }
-
-    /**
-     * @return list<array{server: Server, container: string, label: string}>|null
-     */
-    private function authorizedSources(): ?array
-    {
-        if (! $this->canReadLogs() || $this->resource === null) {
-            return null;
-        }
-
-        $teamId = $this->resourceTeamId();
-        if ($teamId === null) {
-            return null;
-        }
-
-        $allowed = $this->serversForResource()->keyBy(fn (Server $server): string => (string) $server->uuid);
-        $resolved = [];
-        $labels = [];
-        foreach ($this->sources as $source) {
-            if (! is_array($source)) {
-                return null;
-            }
-            $uuid = (string) ($source['server'] ?? '');
-            $container = (string) ($source['container'] ?? '');
-            $label = (string) ($source['label'] ?? '');
-            if ($label === '' || str_contains($label, "\t") || str_contains($label, "\n") || isset($labels[$label])) {
-                return null;
-            }
-            $server = $allowed->get($uuid);
-            if (! $server instanceof Server || (int) $server->team_id !== $teamId) {
-                return null;
-            }
-            if (! ValidationPatterns::isValidContainerName($container)) {
-                return null;
-            }
-            if (! $server->isFunctional()) {
-                continue;
-            }
-            $labels[$label] = true;
-            $resolved[] = [
-                'server' => $server,
-                'container' => $container,
-                'label' => $label,
-            ];
-        }
-
-        return $resolved;
-    }
-
-    private function resourceTeamId(): ?int
-    {
-        if (! is_object($this->resource) || ! method_exists($this->resource, 'team')) {
-            return null;
-        }
-        $team = $this->resource->team();
-        $id = is_object($team) ? ($team->id ?? null) : null;
-
-        return is_numeric($id) ? (int) $id : null;
-    }
-
-    private function serversForResource(): Collection
-    {
-        $resource = $this->resource;
-        if ($resource instanceof Application) {
-            return $resource->maintenanceServers();
-        }
-        if ($resource instanceof Service) {
-            return collect([$resource->server])->filter();
-        }
-        if (is_object($resource) && method_exists($resource, 'destination')) {
-            return collect([$resource->destination?->server])->filter();
-        }
-
-        return collect();
-    }
-
-    /**
-     * `--since` without `-n` makes dockerd decode the complete log file of the container on each
-     * stream tick, which keeps it at full CPU for large logs. With `-n`, dockerd reads from the end.
-     * The viewer keeps at most MAX_LOG_LINES lines, so a stream tick never needs more.
-     */
     private function sinceOptions(string $since): string
     {
-        return "--since {$since} -n ".self::MAX_LOG_LINES.' -t';
+        return ReadContainerLogs::sinceOptions($since);
     }
 
     private function resolveLogTail(): int|string
@@ -469,74 +320,41 @@ class GetLogs extends Component
     private function logCommand(string $options, ?Server $server = null, ?string $container = null): string
     {
         $server ??= $this->server;
-        $container ??= (string) $this->container;
-        $options = trim($options);
-        $options = $options === '' ? '' : "{$options} ";
-        $command = $server->isSwarm()
-            ? "docker service logs {$options}{$container}"
-            : "docker logs {$options}{$container}";
-        $command = remoteCommandWithTimeout($command, 30);
-
-        if ($server->isNonRoot()) {
-            $command = parseCommandsByLineForSudo(collect($command), $server)[0];
+        if ($this->archiveFile === null) {
+            return ReadContainerLogs::command($server, $container ?? (string) $this->container, $options);
         }
 
-        return $command;
+        return ContainerLogArchive::serverReadCommand($server, (string) $this->resource?->uuid, $this->archiveFile, $options);
     }
 
     private function runLogCommand(string $command, int $maxBytes, string $limitLabel, bool $timestamped = true): string
     {
-        $fetched = $this->executeLogCommand($this->server, $command, $maxBytes);
-        $logs = $fetched['logs'];
-        if ($timestamped) {
-            // Docker writes stdout and stderr separately, so sort timestamped lines back into order.
-            $logs = str($logs)->split('/\n/')->sort(function ($a, $b) {
-                return explode(' ', $a)[0] <=> explode(' ', $b)[0];
-            })->join("\n");
-        }
-
-        if ($fetched['truncated']) {
-            $logs .= "\n\n[... Output truncated at {$limitLabel} limit ...]";
-        }
-
-        return $logs;
-    }
-
-    /**
-     * @return array{logs: string, truncated: bool}
-     */
-    private function executeLogCommand(Server $server, string $command, int $maxBytes): array
-    {
-        // boundedLogCommand() caps the output at $maxBytes + 1, so one extra byte means truncation.
-        $output = Process::timeout(DOCKER_LOGS_LOCAL_TIMEOUT)
-            ->input(SshMultiplexingHelper::sshBatchInput($this->boundedLogCommand($command, $maxBytes)))
-            ->run(SshMultiplexingHelper::generateSshBatchCommand($server))
-            ->output();
-        $truncated = strlen($output) > $maxBytes;
-        // Invalid UTF-8 from a container would make the JSON response fail, so the viewer would stay empty.
-        $logs = rtrim(sanitize_utf8_text(removeAnsiColors($truncated ? substr($output, 0, $maxBytes) : $output)), "\n");
-
-        return ['logs' => $logs, 'truncated' => $truncated];
+        return ReadContainerLogs::run($this->server, $command, $maxBytes, $limitLabel, $timestamped);
     }
 
     private function boundedLogCommand(string $command, int $maxBytes): string
     {
-        return "({$command}) 2>&1 | head -c ".($maxBytes + 1);
+        return ReadContainerLogs::bounded($command, $maxBytes);
     }
 
     /**
      * Container output can contain secrets, so only users who can edit the resource (or the server,
-     * for server-level containers) may read it.
+     * for server-level containers) may read it. The coolify.json read-only lock does not hide logs.
      */
     private function canReadLogs(): bool
     {
-        return auth()->user()?->can('update', $this->resource ?? $this->server) ?? false;
+        if ($this->resource !== null) {
+            return ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->resource);
+        }
+
+        return auth()->user()?->can('update', $this->server) ?? false;
     }
 
     public function render()
     {
         return view('livewire.project.shared.get-logs', [
             'canReadLogs' => $this->canReadLogs(),
+            'canExportRawLogs' => $this->canExportRawLogs(),
         ]);
     }
 }

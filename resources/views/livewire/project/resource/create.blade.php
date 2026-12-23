@@ -2,6 +2,7 @@
     <x-slot:title>
         {{ data_get_str($project, 'name')->limit(10) }} > New | Coolify
     </x-slot>
+    <x-session-toasts />
     @if ($pendingType)
         <div @if ($createOnLoad) wire:init="createChosenResource" @endif class="mx-auto flex max-w-md flex-col items-center pt-24 text-center">
             @if ($pendingLogo)
@@ -38,6 +39,8 @@
         <livewire:project.new.docker-compose :type="$type" />
     @elseif ($type === 'docker-image')
         <livewire:project.new.docker-image :type="$type" />
+    @elseif ($type === 'static-archive')
+        <livewire:project.new.static-archive />
     @else
         <livewire:project.new.select />
     @endif

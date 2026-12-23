@@ -1,5 +1,5 @@
 <script>
-  // Environment canvas (Beta): a read-mostly diagram of one environment.
+  // Environment canvas (experimental): a read-mostly diagram of one environment.
   // Server zones hold resource cards; admins can move cards and draw
   // visual-only links. Positions and links are stored through /canvas/api.
   //
@@ -46,7 +46,9 @@
   import Zone from './Zone.svelte';
 
   // The page's [data-environment-canvas] element; it does not change while the canvas is mounted.
-  let { container } = $props();
+  // navigate(href) opens a page (double-click on a card): a full load on the Livewire page; the Svelte page
+  // (resources/js/inertia/components/canvas/CanvasHost.svelte) passes an Inertia visit for Svelte pages.
+  let { container, navigate = href => window.location.assign(href) } = $props();
 
   // svelte-ignore state_referenced_locally
   const ds = container.dataset;
@@ -691,7 +693,7 @@
     if (again) {
       e.preventDefault();
       e.stopPropagation();
-      window.location.assign(lastOpen.href);
+      navigate(lastOpen.href);
       lastOpen = null;
       return;
     }

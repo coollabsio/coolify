@@ -3,14 +3,14 @@
 namespace App\Actions\IntegrationToken;
 
 use App\Models\IntegrationToken;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\IntegrationTokenValidator;
 use Illuminate\Support\Facades\DB;
 use Lorisleiva\Actions\Concerns\AsAction;
 use RuntimeException;
 
 /**
- * Creates an integration token after the provider accepted it. A Cloudflare token also gets its zones in the same
+ * Creates an integration token after the provider accepted it. A DNS provider token also gets its zones in the same
  * transaction, so a token without zone access is never stored. The security page and the API use this action.
  */
 class CreateIntegrationToken
@@ -19,7 +19,7 @@ class CreateIntegrationToken
 
     public function __construct(
         private IntegrationTokenValidator $validator,
-        private CloudflareDnsProvider $cloudflare,
+        private DnsRecordManager $dnsRecords,
     ) {}
 
     /**
@@ -57,10 +57,24 @@ class CreateIntegrationToken
     }
 
     /**
+     * The messages of the "New token" form (Livewire\Security\IntegrationTokenForm and its Svelte version).
+     *
+     * @return array<string, string>
+     */
+    public static function messages(): array
+    {
+        return [
+            'capabilities.required' => 'Select at least one capability.',
+            'capabilities.min' => 'Select at least one capability.',
+            'token.regex' => 'Use a Doppler service token (dp.st.*) or service account token (dp.sa.*).',
+        ];
+    }
+
+    /**
      * @param  array<int, string>  $capabilities
      * @param  array<string, mixed>  $metadata  Provider settings (base URL, client ID, ...); empty values are dropped.
      *
-     * @throws RuntimeException when the provider rejects the token or Cloudflare zones cannot be read
+     * @throws RuntimeException when the provider rejects the token or its DNS zones cannot be read
      */
     public function handle(
         int $teamId,
@@ -73,7 +87,8 @@ class CreateIntegrationToken
         bool $proxiedDns = false,
     ): IntegrationToken {
         $metadata = array_filter($metadata, fn ($value) => filled($value));
-        if ($provider === 'cloudflare' && ! $automaticDns) {
+        $isDnsProvider = in_array($provider, IntegrationToken::DNS_PROVIDERS, true);
+        if ($isDnsProvider && ! $automaticDns) {
             $metadata['automatic_dns'] = false;
         }
         if ($provider === 'cloudflare' && $proxiedDns) {
@@ -84,13 +99,13 @@ class CreateIntegrationToken
             throw new RuntimeException($this->validator->errorMessage($provider));
         }
 
-        return DB::transaction(function () use ($teamId, $provider, $name, $token, $capabilities, $metadata): IntegrationToken {
+        return DB::transaction(function () use ($teamId, $provider, $name, $token, $capabilities, $metadata, $isDnsProvider): IntegrationToken {
             $integrationToken = IntegrationToken::query()->create([
                 'team_id' => $teamId, 'provider' => $provider, 'name' => $name, 'token' => $token,
                 'capabilities' => $capabilities, 'metadata' => $metadata ?: null,
             ]);
-            if ($provider === 'cloudflare') {
-                $this->cloudflare->syncZones($integrationToken);
+            if ($isDnsProvider) {
+                $this->dnsRecords->syncZones($integrationToken);
             }
 
             return $integrationToken;

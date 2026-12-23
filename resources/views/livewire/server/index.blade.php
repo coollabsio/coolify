@@ -16,71 +16,6 @@
         </div>
     </div>
 
-    @php
-        $resourceCounts = \App\Models\Server::definedResourceCounts($servers);
-        $serverRows = $servers->map(function ($server) use ($resourceCounts) {
-            $isTransferredAway = $server->isTransferredAway();
-            $isReady = $server->settings->is_reachable
-                && $server->settings->is_usable
-                && ! $server->settings->force_disabled
-                && ! $isTransferredAway;
-            $proxyNeedsAttention = $isReady && $server->proxySet()
-                && ($server->proxy->status !== 'running' || $server->hasCurrentTraefikOutdatedInfo());
-            $sentinelNeedsAttention = $isReady && $server->isSentinelEnabled() && $server->sentinelStatus() === 'out_of_sync';
-
-            $status = match (true) {
-                $isTransferredAway => 'Transferred away',
-                $server->settings->force_disabled => 'Disabled',
-                $proxyNeedsAttention || $sentinelNeedsAttention => 'Attention required',
-                $isReady => 'Ready',
-                default => 'Validation required',
-            };
-
-            $statusType = match (true) {
-                $proxyNeedsAttention || $sentinelNeedsAttention => 'warning',
-                $isReady => 'success',
-                $isTransferredAway || $server->settings->force_disabled => 'error',
-                default => 'error',
-            };
-
-            $patchStatus = auth()->user()?->can('viewSecurity', $server) ? $server->settings->patchStatus() : null;
-            $patchBadges = [];
-            if ($patchStatus !== null) {
-                $patchBadges[] = match (true) {
-                    $patchStatus['error'] !== null => ['label' => 'Patch check failed', 'type' => 'error'],
-                    $patchStatus['security'] > 0 => ['label' => $patchStatus['security'].' security '.str('update')->plural($patchStatus['security']), 'type' => 'error'],
-                    $patchStatus['updates'] > 0 => ['label' => $patchStatus['updates'].' '.str('update')->plural($patchStatus['updates']), 'type' => 'warning'],
-                    default => ['label' => 'Up to date', 'type' => 'success'],
-                };
-                if ($patchStatus['error'] === null && $patchStatus['reboot_required']) {
-                    $patchBadges[] = ['label' => 'Reboot required', 'type' => 'warning'];
-                }
-            }
-
-            return [
-                'uuid' => $server->uuid,
-                'name' => $server->name,
-                'description' => $server->description,
-                'href' => route('server.show', ['server_uuid' => $server->uuid]),
-                'patchesHref' => route('server.security.patches', ['server_uuid' => $server->uuid]),
-                'status' => $status,
-                'statusType' => $statusType,
-                'resourceCount' => $resourceCounts[$server->id] ?? 0,
-                'patchStatus' => $patchStatus === null ? null : [
-                    'failed' => $patchStatus['error'] !== null,
-                    'updates' => $patchStatus['error'] === null ? $patchStatus['updates'] : 0,
-                    'security' => $patchStatus['error'] === null ? $patchStatus['security'] : 0,
-                    'rebootRequired' => $patchStatus['error'] === null && $patchStatus['reboot_required'],
-                ],
-                'patchBadges' => $patchBadges,
-                'patchCheckedAt' => $patchStatus === null ? null : 'Patches checked '.$patchStatus['checked_at']->diffForHumans(),
-            ];
-        })->values();
-
-        $patchStatuses = $serverRows->pluck('patchStatus')->filter();
-        $showPatches = $patchStatuses->isNotEmpty();
-    @endphp
-
     <div x-data="{
         search: '',
         viewMode: @js($this->listView('servers', 'table')),
@@ -92,6 +27,23 @@
                 [server.name, server.description, server.status, ...server.patchBadges.map(badge => badge.label)]
                     .some(value => String(value || '').toLowerCase().includes(query))
             );
+        },
+        revealedAddresses: {},
+        isAddressRevealed(uuid) {
+            return uuid in this.revealedAddresses;
+        },
+        async serverAddress(uuid) {
+            return this.isAddressRevealed(uuid)
+                ? this.revealedAddresses[uuid]
+                : await this.$wire.loadServerAddress(uuid);
+        },
+        async toggleAddress(uuid) {
+            if (this.isAddressRevealed(uuid)) {
+                const { [uuid]: hidden, ...revealed } = this.revealedAddresses;
+                this.revealedAddresses = revealed;
+                return;
+            }
+            this.revealedAddresses = { ...this.revealedAddresses, [uuid]: await this.$wire.loadServerAddress(uuid) };
         },
         openPatches(url) {
             window.Livewire.navigate(url);
@@ -168,11 +120,16 @@
                             @endif
                         </div>
 
+                        <div class="relative z-10 mt-auto flex items-center gap-1.5 pt-3">
+                            <span class="shrink-0 text-[11px] text-neutral-400 dark:text-fg-faint">Address</span>
+                            @include('livewire.server.partials.address-cell', ['uuid' => \Illuminate\Support\Js::from($server->uuid)])
+                        </div>
+
                         @php
                             $cardPatchBadges = array_filter($serverRow['patchBadges'], fn ($badge) => $badge['type'] !== 'success');
                         @endphp
                         @if ($cardPatchBadges !== [])
-                            <div class="relative z-10 mt-auto flex cursor-pointer flex-wrap gap-1.5 pt-3"
+                            <div class="relative z-10 flex cursor-pointer flex-wrap gap-1.5 pt-2"
                                 role="link" tabindex="0" aria-label="Open patches"
                                 @click.prevent.stop="openPatches(@js($serverRow['patchesHref']))"
                                 @keydown.enter.prevent.stop="openPatches(@js($serverRow['patchesHref']))"
@@ -189,10 +146,11 @@
             <div x-show="viewMode === 'table'"
                 class="overflow-x-auto rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-white/[0.05]">
                 <div @class([
-                    'grid min-w-[480px] grid-cols-[minmax(0,1fr)_9.5rem] border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 md:min-w-[560px] md:grid-cols-[minmax(0,1fr)_6rem_9.5rem] dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint',
-                    'lg:min-w-[760px] lg:grid-cols-[minmax(0,1fr)_6rem_12rem_9.5rem]' => $showPatches,
+                    'grid min-w-[480px] grid-cols-[minmax(0,1fr)_9.5rem] border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[11px] font-medium text-neutral-500 md:min-w-[756px] md:grid-cols-[minmax(0,1fr)_12rem_6rem_9.5rem] dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint',
+                    'lg:min-w-[956px] lg:grid-cols-[minmax(0,1fr)_12rem_6rem_12rem_9.5rem]' => $showPatches,
                 ])>
                     <div>Server</div>
+                    <div class="hidden md:block">Address</div>
                     <div class="hidden md:block">Resources</div>
                     @if ($showPatches)
                         <div class="hidden lg:block">Patches</div>
@@ -202,8 +160,8 @@
                 <template x-for="server in filteredServers" :key="server.uuid">
                     <a :href="server.href" {{ wireNavigate() }}
                         @class([
-                            'grid min-h-14 min-w-[480px] grid-cols-[minmax(0,1fr)_9.5rem] items-center border-b border-neutral-200 px-4 py-2.5 text-[12px] transition-colors last:border-b-0 hover:bg-neutral-50 hover:no-underline md:min-w-[560px] md:grid-cols-[minmax(0,1fr)_6rem_9.5rem] dark:border-white/[0.07] dark:hover:bg-white/[0.025]',
-                            'lg:min-w-[760px] lg:grid-cols-[minmax(0,1fr)_6rem_12rem_9.5rem]' => $showPatches,
+                            'grid min-h-14 min-w-[480px] grid-cols-[minmax(0,1fr)_9.5rem] items-center border-b border-neutral-200 px-4 py-2.5 text-[12px] transition-colors last:border-b-0 hover:bg-neutral-50 hover:no-underline md:min-w-[756px] md:grid-cols-[minmax(0,1fr)_12rem_6rem_9.5rem] dark:border-white/[0.07] dark:hover:bg-white/[0.025]',
+                            'lg:min-w-[956px] lg:grid-cols-[minmax(0,1fr)_12rem_6rem_12rem_9.5rem]' => $showPatches,
                         ])>
                         <div class="flex min-w-0 items-center gap-3">
                             <div
@@ -223,7 +181,10 @@
                                 <x-reicon name="alert-triangle" class="size-4" />
                             </span>
                         </div>
-                        <div class="hidden text-[12px] font-medium text-neutral-600 md:block dark:text-fg-dim">
+                        <div class="hidden min-w-0 md:block">
+                            @include('livewire.server.partials.address-cell', ['uuid' => 'server.uuid'])
+                        </div>
+                        <div class="hidden items-center text-[12px] font-medium text-neutral-600 md:flex dark:text-fg-dim">
                             <span class="inline-flex items-center gap-1" :title="`${server.resourceCount} ${server.resourceCount === 1 ? 'resource' : 'resources'}`">
                                 <x-reicon name="grid" class="size-3.5 text-neutral-400 dark:text-fg-faint" />
                                 <span x-text="server.resourceCount"></span>

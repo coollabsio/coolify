@@ -445,7 +445,7 @@
                                         x-on:click="downloadLogs(); open = false">
                                         <span class="flex-1 text-left">Download visible logs</span>
                                     </button>
-                                    @can('update', $application)
+                                    @if ($this->canDownloadAllLogs())
                                         <button type="button" role="menuitem" x-on:click="
                                             downloadingAllLogs = true;
                                             $wire.downloadAllLogs().then(logs => {
@@ -476,7 +476,7 @@
                                                 Downloading...
                                             </span>
                                         </button>
-                                    @endcan
+                                    @endif
                                 </div>
                             </x-table.dropdown>
                             </div>
@@ -487,7 +487,7 @@
                             </div>
                         </div>
                     </div>
-                    <div id="logsContainer" @scroll="handleScroll" @wheel="handleWheel"
+                    <div id="logsContainer" role="region" aria-label="Deployment logs" @scroll="handleScroll" @wheel="handleWheel"
                         @touchstart="handleTouchStart" @touchmove="handleTouchMove" @keydown="handleKeyScroll" tabindex="0"
                         class="logs-viewer-viewport flex min-h-40 flex-1 flex-col overflow-y-auto overflow-x-hidden scrollbar">
                         <div id="logs" class="flex min-w-0 flex-col font-logs text-[11px] leading-relaxed sm:text-xs">

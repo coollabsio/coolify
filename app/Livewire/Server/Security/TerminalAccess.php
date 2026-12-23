@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Server\Security;
 
+use App\Actions\Server\ToggleServerTerminalAccess;
 use App\Models\Server;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Validate;
@@ -41,19 +42,9 @@ class TerminalAccess extends Component
                 return 'The provided password is incorrect.';
             }
 
-            // Toggle the terminal setting
-            $this->server->settings->is_terminal_enabled = ! $this->server->settings->is_terminal_enabled;
-            $this->server->settings->save();
-
-            // Update the local property
-            $this->isTerminalEnabled = $this->server->settings->is_terminal_enabled;
+            $this->isTerminalEnabled = ToggleServerTerminalAccess::run($this->server);
 
             $status = $this->isTerminalEnabled ? 'enabled' : 'disabled';
-            auditLog("ui.server.terminal_access.{$status}", [
-                'team_id' => $this->server->team_id,
-                'server_uuid' => $this->server->uuid,
-                'server_name' => $this->server->name,
-            ]);
             $this->dispatch('success', "Terminal access has been {$status}.");
 
             return true;

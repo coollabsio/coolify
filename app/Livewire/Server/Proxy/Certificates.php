@@ -6,6 +6,7 @@ use App\Actions\Proxy\DeleteTraefikAcmeBackup;
 use App\Actions\Proxy\DeleteTraefikCertificate;
 use App\Actions\Proxy\GetTraefikCertificates;
 use App\Actions\Proxy\ListTraefikAcmeBackups;
+use App\Actions\Proxy\RenewTraefikCertificateAsP384;
 use App\Actions\Proxy\RestoreTraefikAcmeBackup;
 use App\Jobs\RestartProxyJob;
 use App\Models\Server;
@@ -147,6 +148,28 @@ class Certificates extends Component
         } catch (\Throwable $e) {
             handleError($e, $this);
         }
+    }
+
+    public function renewAsP384(string $certificateId, string $password = ''): void
+    {
+        try {
+            $this->authorize('manageProxy', $this->server);
+            $message = RenewTraefikCertificateAsP384::run($this->server, $certificateId);
+            if ($message === null) {
+                $this->dispatch('error', RenewTraefikCertificateAsP384::CANNOT_RENEW);
+
+                return;
+            }
+            $this->dispatch('success', $message);
+        } catch (\Throwable $e) {
+            handleError($e, $this);
+        }
+    }
+
+    /** @param array{resolver: string, in_use: ?bool, key_type: ?string} $certificate */
+    public function canRenewAsP384(array $certificate): bool
+    {
+        return RenewTraefikCertificateAsP384::canRenew($this->server, $certificate);
     }
 
     /** @param array<int, array{main_domain: string, resolver: string}> $certificates */

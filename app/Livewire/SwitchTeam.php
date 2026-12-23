@@ -2,7 +2,7 @@
 
 namespace App\Livewire;
 
-use App\Models\Team;
+use App\Actions\Team\SwitchCurrentTeam;
 use Livewire\Component;
 
 class SwitchTeam extends Component
@@ -30,11 +30,9 @@ class SwitchTeam extends Component
 
     public function switch_to(int $team_id)
     {
-        $team_to_switch_to = auth()->user()->teams->firstWhere('id', $team_id);
-        if (! $team_to_switch_to instanceof Team) {
+        if (! app(SwitchCurrentTeam::class)->handle(auth()->user(), $team_id)) {
             return;
         }
-        refreshSession($team_to_switch_to);
 
         return redirect()->route('dashboard');
     }

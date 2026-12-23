@@ -6,8 +6,8 @@ use App\Actions\Database\StartDatabaseProxy;
 use App\Actions\Database\StopDatabaseProxy;
 use App\Models\Server;
 use App\Models\StandaloneMongodb;
-use App\Rules\DockerImageFormat;
-use App\Support\ValidationPatterns;
+use App\Services\ProjectConfig\ManagedResources;
+use App\Support\DatabaseGeneralSettings;
 use Exception;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
@@ -50,64 +50,18 @@ class General extends Component
 
     protected function rules(): array
     {
-        return [
-            'name' => ValidationPatterns::nameRules(),
-            'description' => ValidationPatterns::descriptionRules(),
-            'mongoConf' => 'nullable',
-            'mongoInitdbRootUsername' => ValidationPatterns::databaseIdentifierRules(
-                enforcePattern: $this->mongoInitdbRootUsername !== $this->database->mongo_initdb_root_username,
-            ),
-            'mongoInitdbRootPassword' => ValidationPatterns::databasePasswordRules(
-                enforcePattern: $this->mongoInitdbRootPassword !== $this->database->mongo_initdb_root_password,
-            ),
-            'mongoInitdbDatabase' => ValidationPatterns::databaseIdentifierRules(
-                enforcePattern: $this->mongoInitdbDatabase !== $this->database->mongo_initdb_database,
-            ),
-            'image' => ['required', 'string', 'max:255', new DockerImageFormat],
-            'portsMappings' => ValidationPatterns::portMappingRules(),
-            'isPublic' => 'nullable|boolean',
-            'publicPort' => 'nullable|required_if:isPublic,true|integer|min:1|max:65535',
-            'publicPortTimeout' => 'nullable|integer|min:1',
-            'isLogDrainEnabled' => 'nullable|boolean',
-            'customDockerRunOptions' => 'nullable',
-        ];
+        return DatabaseGeneralSettings::rules($this->database, $this->all());
     }
 
     protected function messages(): array
     {
-        return array_merge(
-            ValidationPatterns::combinedMessages(),
-            ValidationPatterns::portMappingMessages(),
-            [
-                'name.required' => 'The Name field is required.',
-                ...ValidationPatterns::databaseIdentifierMessages('mongoInitdbRootUsername', 'Root Username'),
-                ...ValidationPatterns::databasePasswordMessages('mongoInitdbRootPassword', 'Root Password'),
-                ...ValidationPatterns::databaseIdentifierMessages('mongoInitdbDatabase', 'MongoDB Database'),
-                'image.required' => 'The Docker Image field is required.',
-                'publicPort.required_if' => 'The Public Port is required when the database is public.',
-                'publicPort.integer' => 'The Public Port must be an integer.',
-                'publicPort.min' => 'The Public Port must be at least 1.',
-                'publicPort.max' => 'The Public Port must not exceed 65535.',
-                'publicPortTimeout.integer' => 'The Public Port Timeout must be an integer.',
-                'publicPortTimeout.min' => 'The Public Port Timeout must be at least 1.',
-            ]
-        );
+        return DatabaseGeneralSettings::messages($this->database);
     }
 
-    protected $validationAttributes = [
-        'name' => 'Name',
-        'description' => 'Description',
-        'mongoConf' => 'Mongo Configuration',
-        'mongoInitdbRootUsername' => 'Root Username',
-        'mongoInitdbRootPassword' => 'Root Password',
-        'mongoInitdbDatabase' => 'Database',
-        'image' => 'Image',
-        'portsMappings' => 'Port Mapping',
-        'isPublic' => 'Is Public',
-        'publicPort' => 'Public Port',
-        'publicPortTimeout' => 'Public Port Timeout',
-        'customDockerRunOptions' => 'Custom Docker Run Options',
-    ];
+    protected function validationAttributes(): array
+    {
+        return DatabaseGeneralSettings::attributes($this->database);
+    }
 
     public function mount()
     {
@@ -124,30 +78,17 @@ class General extends Component
             return handleError($e, $this);
         }
 
-        $this->isPasswordHiddenForMember = ! (auth()->user()?->can('update', $this->database) ?? false);
+        $this->isPasswordHiddenForMember = ! ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->database);
     }
 
     private function syncData(bool $toModel = false): void
     {
         if ($toModel) {
             $this->validate();
-            $this->database->name = $this->name;
-            $this->database->description = $this->description;
-            $this->database->mongo_conf = $this->mongoConf;
-            $this->database->mongo_initdb_root_username = $this->mongoInitdbRootUsername;
-            $this->database->mongo_initdb_root_password = $this->mongoInitdbRootPassword;
-            $this->database->mongo_initdb_database = $this->mongoInitdbDatabase;
-            $this->database->image = $this->image;
-            $this->database->ports_mappings = $this->portsMappings;
-            $this->database->is_public = $this->isPublic;
-            $this->database->public_port = $this->publicPort ?: null;
-            $this->database->public_port_timeout = $this->publicPortTimeout ?: null;
-            $this->database->is_log_drain_enabled = $this->isLogDrainEnabled;
-            $this->database->custom_docker_run_options = $this->customDockerRunOptions;
-            $this->database->save();
+            DatabaseGeneralSettings::write($this->database, $this->all());
             $this->dispatch('name-changed', uuid: $this->database->uuid, name: $this->database->name);
         } else {
-            $canSeeCredentials = auth()->user()?->can('update', $this->database) ?? false;
+            $canSeeCredentials = ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->database);
             $this->name = $this->database->name;
             $this->description = $this->database->description;
             $this->mongoConf = $canSeeCredentials ? $this->database->mongo_conf : null;

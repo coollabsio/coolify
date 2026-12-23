@@ -209,6 +209,7 @@ class GetContainersStatus implements ShouldBeUnique
                                 ?? data_get($labels, 'com.docker.stack.namespace');
                         }
                         if ($containerName) {
+                            $containerName = composeContainerStatusKey($containerName, data_get($labels, 'com.docker.compose.container-number'));
                             $this->applicationContainerStatuses->get($applicationId)->put($containerName, $containerStatus);
                         }
 
@@ -557,6 +558,11 @@ class GetContainersStatus implements ShouldBeUnique
                     }
                 }
             }
+        }
+
+        // An empty list can mean that the Docker query failed, so it does not mark databases as exited.
+        if ($this->containers->isNotEmpty()) {
+            ServiceDatabase::syncApplicationDatabaseStatuses($this->applications->pluck('id'), $this->applicationContainerStatuses ?? collect());
         }
 
         // Aggregate multi-container service statuses

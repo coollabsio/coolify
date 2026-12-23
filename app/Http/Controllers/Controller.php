@@ -6,11 +6,13 @@ use App\Events\TestEvent;
 use App\Models\TeamInvitation;
 use App\Models\User;
 use App\Providers\RouteServiceProvider;
+use App\Support\UiStack;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Foundation\Validation\ValidatesRequests;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller as BaseController;
@@ -19,7 +21,10 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Inertia\Inertia;
+use Inertia\Response as InertiaResponse;
 use Laravel\Fortify\Contracts\SuccessfulPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Fortify;
 
@@ -37,9 +42,46 @@ class Controller extends BaseController
         return 'Look at your other tab.';
     }
 
-    public function verify()
+    public function verify(Request $request): View|InertiaResponse
     {
-        return view('auth.verify-email');
+        $request->attributes->set(UiStack::HAS_TWO_STACKS_ATTRIBUTE, true);
+        if (UiStack::forRequest($request) !== UiStack::SVELTE) {
+            return view('auth.verify-email');
+        }
+
+        return Inertia::render('Auth/VerifyEmail', ['title' => 'Coolify']);
+    }
+
+    /**
+     * The "Resend verification email" button of the Svelte page (Livewire\VerifyEmail::again()):
+     * one email for each user every 5 minutes.
+     */
+    public function resendVerificationEmail(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        // One email per 5 minutes per user and per IP (Livewire\VerifyEmail limits per component and IP).
+        $keys = ['verify-email-resend:'.$user->id, 'verify-email-resend-ip:'.client_ip($request)];
+        foreach ($keys as $key) {
+            if (RateLimiter::tooManyAttempts($key, 1)) {
+                $seconds = RateLimiter::availableIn($key);
+
+                return response()->json(['toast' => ['type' => 'error', 'title' => "Too many requests. Please try again in {$seconds} seconds."]], 429);
+            }
+        }
+        foreach ($keys as $key) {
+            RateLimiter::hit($key, 300);
+        }
+
+        try {
+            $user->sendVerificationEmail();
+        } catch (\Throwable $e) {
+            report($e);
+
+            // handleError(): the message of the exception.
+            return response()->json(['toast' => ['type' => 'error', 'title' => $e->getMessage()]], 500);
+        }
+
+        return response()->json(['toast' => ['type' => 'success', 'title' => 'Email verification link sent!']]);
     }
 
     public function email_verify(Request $request)
@@ -93,7 +135,7 @@ class Controller extends BaseController
         return response()->json(['message' => 'Transactional emails are not active'], 400);
     }
 
-    public function link(): View|RedirectResponse
+    public function link(): View|InertiaResponse|RedirectResponse
     {
         $token = request()->get('token');
         $credentials = is_string($token) ? $this->magicLinkCredentials($token) : null;
@@ -103,13 +145,12 @@ class Controller extends BaseController
 
         [$user, $invitation] = $credentials;
 
-        return view('invitation.accept', [
-            'invitation' => $invitation,
-            'team' => $invitation->team,
-            'alreadyMember' => $user->teams()->where('team_id', $invitation->team_id)->exists(),
-            'formAction' => route('auth.link.accept'),
-            'token' => $token,
-        ]);
+        return $this->invitationPage(
+            $invitation,
+            $user->teams()->where('team_id', $invitation->team_id)->exists(),
+            route('auth.link.accept'),
+            $token,
+        );
     }
 
     public function acceptLink(Request $request): RedirectResponse
@@ -261,12 +302,40 @@ class Controller extends BaseController
 
         $alreadyMember = $user->teams()->where('team_id', $invitation->team->id)->exists();
 
-        return view('invitation.accept', [
-            'invitation' => $invitation,
-            'team' => $invitation->team,
+        return $this->invitationPage(
+            $invitation,
+            $alreadyMember,
+            route('team.invitation.accept', $invitation->uuid),
+            $user->created_by_invitation ? request()->query('token') : null,
+        );
+    }
+
+    /**
+     * The invitation page: invitation/accept.blade.php, or its Svelte version (Invitation/Accept) when the request
+     * uses that stack. Both forms post natively to $formAction.
+     */
+    private function invitationPage(TeamInvitation $invitation, bool $alreadyMember, string $formAction, mixed $token): View|InertiaResponse
+    {
+        $token = is_string($token) && $token !== '' ? $token : null;
+        $request = request();
+        $request->attributes->set(UiStack::HAS_TWO_STACKS_ATTRIBUTE, true);
+        if (UiStack::forRequest($request) !== UiStack::SVELTE) {
+            return view('invitation.accept', [
+                'invitation' => $invitation,
+                'team' => $invitation->team,
+                'alreadyMember' => $alreadyMember,
+                'formAction' => $formAction,
+                'token' => $token,
+            ]);
+        }
+
+        return Inertia::render('Invitation/Accept', [
+            'title' => 'Coolify',
+            'teamName' => $invitation->team->name,
+            'role' => ucfirst($invitation->role),
             'alreadyMember' => $alreadyMember,
-            'formAction' => route('team.invitation.accept', $invitation->uuid),
-            'token' => $user->created_by_invitation ? request()->query('token') : null,
+            'formAction' => $formAction,
+            'token' => $token,
         ]);
     }
 

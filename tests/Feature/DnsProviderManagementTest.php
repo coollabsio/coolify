@@ -20,7 +20,7 @@ use App\Models\ServiceApplication;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Models\User;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -55,7 +55,7 @@ test('cloudflare zones are discovered and cached for a token', function () {
         'result_info' => ['page' => 1, 'total_pages' => 1],
     ])]);
 
-    app(CloudflareDnsProvider::class)->syncZones($token);
+    app(DnsRecordManager::class)->syncZones($token);
 
     expect($token->dnsZones()->orderBy('name')->pluck('name')->all())->toBe(['example.com', 'example.org'])
         ->and($token->fresh()->metadata['zones_synced_at'])->not->toBeNull();
@@ -69,7 +69,7 @@ test('all credentials for the most specific zone are returned without suffix fal
     DnsProviderZone::factory()->for($secondToken)->create(['name' => 'example.com']);
     DnsProviderZone::factory()->for($firstToken)->create(['name' => 'customer.example.com']);
 
-    $provider = app(CloudflareDnsProvider::class);
+    $provider = app(DnsRecordManager::class);
 
     expect($provider->findZones($team->id, 'api.customer.example.com'))->toHaveCount(1)
         ->and($provider->findZones($team->id, 'app.example.com'))->toHaveCount(2)
@@ -84,7 +84,7 @@ test('team cloudflare zones are queried once per provider instance', function ()
     DnsProviderZone::factory()->for($token)->create(['name' => 'example.com']);
     DnsProviderZone::factory()->for($otherToken)->create(['name' => 'other.com']);
 
-    $provider = app(CloudflareDnsProvider::class);
+    $provider = app(DnsRecordManager::class);
 
     DB::flushQueryLog();
     DB::enableQueryLog();
@@ -111,7 +111,7 @@ test('a cloudflare record is created and tracked as managed by coolify', functio
         'https://api.cloudflare.com/client/v4/zones/zone-1/dns_records' => Http::response(['success' => true, 'result' => ['id' => 'record-1']]),
     ]);
 
-    $record = app(CloudflareDnsProvider::class)->createRecord($zone, 'app.example.com', '203.0.113.10');
+    $record = app(DnsRecordManager::class)->createRecord($zone, 'app.example.com', '203.0.113.10');
 
     expect($record->provider_record_id)->toBe('record-1')->and($record->content)->toBe('203.0.113.10')
         ->and($record->owned)->toBeTrue();
@@ -130,7 +130,7 @@ test('cloudflare records are created proxied only when the credential enables pr
         'https://api.cloudflare.com/client/v4/zones/zone-1/dns_records' => Http::response(['success' => true, 'result' => ['id' => 'record-1']]),
     ]);
 
-    app(CloudflareDnsProvider::class)->createRecord($zone, 'app.example.com', '203.0.113.10');
+    app(DnsRecordManager::class)->createRecord($zone, 'app.example.com', '203.0.113.10');
 
     Http::assertSent(fn ($request) => $request->method() === 'POST' && $request->data()['proxied'] === $proxied);
 })->with([
@@ -155,7 +155,7 @@ test('queued dns configuration creates the record and broadcasts completion', fu
         hostname: 'app.example.com',
         content: '203.0.113.10',
     );
-    $job->handle(app(CloudflareDnsProvider::class));
+    $job->handle(app(DnsRecordManager::class));
 
     expect(ManagedDnsRecord::query()->where('name', 'app.example.com')->exists())->toBeTrue();
     Event::assertDispatched(DnsRecordConfigurationFinished::class, fn ($event) => $event->successful
@@ -178,7 +178,7 @@ test('queued dns configuration creates no record for a hostname that another res
 
     (new ConfigureDnsRecordJob(
         $application->team()->id, $zone->id, $application->getMorphClass(), $application->id, 'app.example.com', '203.0.113.10', $onlyUnusedHostname,
-    ))->handle(app(CloudflareDnsProvider::class));
+    ))->handle(app(DnsRecordManager::class));
 
     expect(ManagedDnsRecord::query()->where('name', 'app.example.com')->exists())->toBe($created);
     if ($created) {
@@ -186,7 +186,7 @@ test('queued dns configuration creates no record for a hostname that another res
     } else {
         Http::assertNotSent(fn ($request) => $request->method() === 'POST');
         Event::assertDispatched(DnsRecordConfigurationFinished::class, fn ($event) => $event->successful === false
-            && $event->message === CloudflareDnsProvider::TEAM_WIDE_ACCESS_MESSAGE);
+            && $event->message === DnsRecordManager::TEAM_WIDE_ACCESS_MESSAGE);
     }
 })->with([
     'without team-wide access' => [true, false],
@@ -207,7 +207,7 @@ test('queued dns configuration refuses a private record address without calling 
         hostname: 'app.example.com',
         content: $address,
     );
-    $job->handle(app(CloudflareDnsProvider::class));
+    $job->handle(app(DnsRecordManager::class));
 
     Http::assertNothingSent();
     expect(ManagedDnsRecord::query()->where('name', 'app.example.com')->exists())->toBeFalse();
@@ -229,7 +229,7 @@ test('missing zone throws from handle without broadcasting completion', function
         content: '203.0.113.10',
     );
 
-    expect(fn () => $job->handle(app(CloudflareDnsProvider::class)))
+    expect(fn () => $job->handle(app(DnsRecordManager::class)))
         ->toThrow(ModelNotFoundException::class);
 
     Event::assertNotDispatched(DnsRecordConfigurationFinished::class);
@@ -274,7 +274,7 @@ test('an existing matching remote record is tracked without creating a new one',
         ]),
     ]);
 
-    $record = app(CloudflareDnsProvider::class)->createRecord($zone, 'app.example.com', '203.0.113.10');
+    $record = app(DnsRecordManager::class)->createRecord($zone, 'app.example.com', '203.0.113.10');
 
     expect($record->provider_record_id)->toBe('record-1')
         ->and($record->content)->toBe('203.0.113.10')
@@ -307,7 +307,7 @@ test('queued dns configuration treats a matching existing record as success', fu
         hostname: 'app.example.com',
         content: '203.0.113.10',
     );
-    $job->handle(app(CloudflareDnsProvider::class));
+    $job->handle(app(DnsRecordManager::class));
 
     expect(ManagedDnsRecord::query()->where('name', 'app.example.com')->exists())->toBeTrue();
     Event::assertDispatched(DnsRecordConfigurationFinished::class, fn ($event) => $event->successful
@@ -331,7 +331,7 @@ test('an existing remote record with different content remains a conflict', func
         ]),
     ]);
 
-    expect(fn () => app(CloudflareDnsProvider::class)->createRecord($zone, 'app.example.com', '203.0.113.10'))
+    expect(fn () => app(DnsRecordManager::class)->createRecord($zone, 'app.example.com', '203.0.113.10'))
         ->toThrow(DnsRecordConflictException::class);
     expect(ManagedDnsRecord::query()->where('name', 'app.example.com')->exists())->toBeFalse();
     Http::assertNotSent(fn ($request) => $request->method() === 'POST');
@@ -347,7 +347,7 @@ test('a managed record changed outside coolify is not deleted', function () {
         'result' => ['id' => 'record-1', 'type' => 'A', 'name' => 'app.example.com', 'content' => '203.0.113.99', 'comment' => $record->ownershipComment()],
     ])]);
 
-    expect(app(CloudflareDnsProvider::class)->deleteRecord($record))->toBe(ManagedDnsDeletionResult::ChangedExternally)
+    expect(app(DnsRecordManager::class)->deleteRecord($record))->toBe(ManagedDnsDeletionResult::ChangedExternally)
         ->and($record->fresh())->not->toBeNull();
     Http::assertNotSent(fn ($request) => $request->method() === 'DELETE');
 });
@@ -358,7 +358,7 @@ test('a record coolify did not create is never deleted', function () {
     ]);
     Http::fake();
 
-    expect(app(CloudflareDnsProvider::class)->deleteRecord($record))->toBe(ManagedDnsDeletionResult::NotOwned)
+    expect(app(DnsRecordManager::class)->deleteRecord($record))->toBe(ManagedDnsDeletionResult::NotOwned)
         ->and($record->fresh())->not->toBeNull();
     Http::assertNothingSent();
 });
@@ -372,7 +372,7 @@ test('an unchanged managed record is deleted from cloudflare and coolify', funct
         ->push(['success' => true, 'result' => ['id' => 'record-1', 'type' => 'A', 'name' => 'app.example.com', 'content' => '203.0.113.10', 'comment' => $record->ownershipComment()]])
         ->push(['success' => true, 'result' => ['id' => 'record-1']])]);
 
-    expect(app(CloudflareDnsProvider::class)->deleteRecord($record))->toBe(ManagedDnsDeletionResult::Deleted)
+    expect(app(DnsRecordManager::class)->deleteRecord($record))->toBe(ManagedDnsDeletionResult::Deleted)
         ->and(ManagedDnsRecord::query()->find($record->id))->toBeNull();
 });
 
@@ -729,7 +729,7 @@ test('replaceRecord updates the cloudflare record when the conflict still matche
         ]),
     ]);
 
-    $record = app(CloudflareDnsProvider::class)->replaceRecord(
+    $record = app(DnsRecordManager::class)->replaceRecord(
         $zone, 'record-1', 'app.example.com', '203.0.113.10', expectedCurrent: '198.51.100.50',
     );
 
@@ -752,7 +752,7 @@ test('replaceRecord rejects a stale or tampered conflict without updating dns', 
         'https://api.cloudflare.com/client/v4/zones/zone-1/dns_records/*' => Http::response(['success' => true, 'result' => ['id' => 'record-other']]),
     ]);
 
-    expect(fn () => app(CloudflareDnsProvider::class)->replaceRecord(
+    expect(fn () => app(DnsRecordManager::class)->replaceRecord(
         $zone, $recordId, 'app.example.com', '203.0.113.10', expectedCurrent: $current,
     ))->toThrow(RuntimeException::class, 'The DNS conflict is no longer available. Check the record again.');
 
@@ -1005,7 +1005,7 @@ test('cloudflare dns reads are retried after a connection failure but record cre
         'https://api.cloudflare.com/client/v4/zones/zone-1/dns_records' => Http::failedConnection(),
     ]);
 
-    expect(fn () => app(CloudflareDnsProvider::class)->createRecord($zone, 'app.example.com', '203.0.113.10'))
+    expect(fn () => app(DnsRecordManager::class)->createRecord($zone, 'app.example.com', '203.0.113.10'))
         ->toThrow(ConnectionException::class);
 
     Http::assertSequencesAreEmpty();

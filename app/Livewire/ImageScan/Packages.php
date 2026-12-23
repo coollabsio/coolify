@@ -2,15 +2,13 @@
 
 namespace App\Livewire\ImageScan;
 
-use App\Models\ImageSbom;
-use App\Models\ImageScan;
+use App\Services\ImageScan\ResourcePackages;
 use App\Services\ImageScan\ResourceScans;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Collection;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -127,60 +125,11 @@ class Packages extends Component
         return $this->loadedResource = $resource;
     }
 
-    /**
-     * @return array{routeName: string, parameters: array<string, string>}
-     */
-    private function downloadRoute(Model $resource): array
-    {
-        $environment = $resource->getAttribute('environment');
-
-        return [
-            'routeName' => "project.{$this->resourceType}.vulnerabilities.sbom",
-            'parameters' => [
-                'project_uuid' => (string) data_get($environment, 'project.uuid'),
-                'environment_uuid' => (string) data_get($environment, 'uuid'),
-                "{$this->resourceType}_uuid" => $this->resourceUuid,
-            ],
-        ];
-    }
-
     public function render(): View
     {
-        $resource = $this->resource();
-        $scans = ResourceScans::current($resource, null, ['id', 'uuid', 'resource_type', 'resource_id', 'deployment_queue_id', 'image_sbom_id', 'image_ref', 'scanned_at'])
-            ->filter(fn (ImageScan $scan): bool => $scan->image_sbom_id !== null)
-            ->values();
-
-        $sboms = ImageSbom::query()->whereIn('id', $scans->pluck('image_sbom_id')->unique())->get()->keyBy('id');
-
-        /** @var Collection<int, array{key: string, name: string, version: string, type: string, licenses: list<string>, purl: string, image: string}> $packages */
-        $packages = $scans->flatMap(function (ImageScan $scan) use ($sboms): array {
-            $sbom = $sboms->get($scan->image_sbom_id);
-
-            return collect((array) $sbom?->packages)
-                ->filter(fn ($row): bool => is_array($row))
-                ->map(fn (array $row, int $index): array => [
-                    'key' => $scan->uuid.'-'.$index,
-                    'name' => (string) ($row['name'] ?? ''),
-                    'version' => (string) ($row['version'] ?? ''),
-                    'type' => (string) ($row['type'] ?? ''),
-                    'licenses' => array_values(array_map('strval', (array) ($row['licenses'] ?? []))),
-                    'purl' => (string) ($row['purl'] ?? ''),
-                    'image' => (string) $scan->image_ref,
-                ])
-                ->all();
-        })->values();
-
-        $typeOptions = $packages->pluck('type')->filter()->unique()->sort()->values()->all();
-        $imageOptions = $scans->pluck('image_ref')->map(fn ($ref): string => (string) $ref)->unique()->values()->all();
-        $this->images = array_values(array_intersect($this->images, $imageOptions));
-        $search = mb_strtolower(trim($this->search));
-        $filtered = $packages
-            ->when($this->types !== [], fn (Collection $rows) => $rows->filter(fn (array $row): bool => in_array($row['type'], $this->types, true)))
-            ->when($this->images !== [], fn (Collection $rows) => $rows->filter(fn (array $row): bool => in_array($row['image'], $this->images, true)))
-            ->when($search !== '', fn (Collection $rows) => $rows->filter(fn (array $row): bool => str_contains(mb_strtolower($row['name'].' '.$row['version'].' '.$row['purl']), $search)))
-            ->sortBy([['name', 'asc'], ['version', 'asc']])
-            ->values();
+        $list = ResourcePackages::for($this->resource(), $this->resourceType, $this->search, $this->types, $this->images);
+        $this->images = $list['images'];
+        $filtered = $list['filtered'];
 
         $this->perPage = max(1, min(100, $this->perPage));
         $lastPage = max(1, (int) ceil($filtered->count() / $this->perPage));
@@ -189,21 +138,15 @@ class Packages extends Component
             $this->setPage($page, self::PAGE_NAME);
         }
 
-        $route = $this->downloadRoute($resource);
-
         return view('livewire.image-scan.packages', [
-            'scans' => $scans,
-            'total' => $packages->count(),
+            'scans' => $list['scans'],
+            'total' => $list['total'],
             'items' => new LengthAwarePaginator($filtered->forPage($page, $this->perPage)->values(), $filtered->count(), $this->perPage, $page, ['pageName' => self::PAGE_NAME]),
-            'typeOptions' => $typeOptions,
-            'imageOptions' => count($imageOptions) > 1 ? $imageOptions : [],
-            'showsImage' => $scans->pluck('image_ref')->unique()->count() > 1,
-            'truncated' => $sboms->contains(fn (ImageSbom $sbom): bool => (bool) $sbom->packages_truncated),
-            'downloads' => $scans->map(fn (ImageScan $scan): array => [
-                'image' => (string) $scan->image_ref,
-                'cyclonedx' => route($route['routeName'], [...$route['parameters'], 'scan_uuid' => $scan->uuid, 'format' => 'cyclonedx']),
-                'spdx' => route($route['routeName'], [...$route['parameters'], 'scan_uuid' => $scan->uuid, 'format' => 'spdx']),
-            ])->all(),
+            'typeOptions' => $list['typeOptions'],
+            'imageOptions' => $list['imageOptions'],
+            'showsImage' => $list['showsImage'],
+            'truncated' => $list['truncated'],
+            'downloads' => $list['downloads'],
         ]);
     }
 }

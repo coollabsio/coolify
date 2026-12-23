@@ -2,6 +2,8 @@
 
 use App\Livewire\Notifications\Discord as DiscordNotification;
 use App\Livewire\Notifications\Email as EmailNotification;
+use App\Livewire\Notifications\Gotify as GotifyNotification;
+use App\Livewire\Notifications\Ntfy as NtfyNotification;
 use App\Livewire\Notifications\Pushover as PushoverNotification;
 use App\Livewire\Notifications\Slack as SlackNotification;
 use App\Livewire\Notifications\Telegram as TelegramNotification;
@@ -261,6 +263,125 @@ test('member cannot send test notification on pushover', function () {
         ->assertDispatched('error');
 });
 
+// --- Gotify ---
+
+test('member cannot send test notification on gotify', function () {
+    $this->actingAs($this->member);
+    session(['currentTeam' => $this->team]);
+
+    $this->team->gotifyNotificationSettings->update([
+        'gotify_enabled' => true,
+        'gotify_url' => 'https://gotify.example.com',
+        'gotify_token' => 'test-token',
+    ]);
+
+    Livewire::test(GotifyNotification::class)
+        ->call('sendTestNotification')
+        ->assertDispatched('error');
+});
+
+test('a member who owns another team cannot save gotify settings after switching teams', function () {
+    $ownTeam = Team::factory()->create();
+    $this->member->teams()->attach($ownTeam, ['role' => 'owner']);
+
+    $this->actingAs($this->member);
+    session(['currentTeam' => $this->team]);
+
+    $component = Livewire::test(GotifyNotification::class);
+
+    session(['currentTeam' => $ownTeam]);
+
+    $component
+        ->set('gotifyUrl', 'https://1.1.1.1')
+        ->set('gotifyToken', 'stolen-token')
+        ->call('submit')
+        ->assertDispatched('error');
+
+    expect($this->team->gotifyNotificationSettings->fresh()->gotify_token)->toBeNull()
+        ->and($ownTeam->gotifyNotificationSettings->fresh()->gotify_token)->toBeNull();
+});
+
+// --- Ntfy ---
+
+test('member cannot send test notification on ntfy', function () {
+    $this->actingAs($this->member);
+    session(['currentTeam' => $this->team]);
+
+    $settings = $this->team->ntfyNotificationSettings;
+    $settings->update([
+        'ntfy_enabled' => true,
+        'ntfy_url' => 'https://ntfy.sh',
+        'ntfy_topic' => 'coolify-alerts',
+    ]);
+
+    Livewire::test(NtfyNotification::class)
+        ->call('sendTestNotification')
+        ->assertDispatched('error');
+});
+
+test('admin can update ntfy notification settings', function () {
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+
+    $settings = $this->team->ntfyNotificationSettings;
+
+    expect($this->admin->can('update', $settings))->toBeTrue();
+});
+
+test('admin saves ntfy settings from the settings page', function () {
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(NtfyNotification::class)
+        ->set('ntfyUrl', 'https://1.1.1.1')
+        ->set('ntfyTopic', 'coolify-alerts')
+        ->set('ntfyAuthMethod', 'token')
+        ->set('ntfyToken', 'tk_admin')
+        ->set('ntfyPriorityErrorEvents', 4)
+        ->call('submit')
+        ->assertHasNoErrors()
+        ->assertDispatched('success');
+
+    $settings = $this->team->ntfyNotificationSettings->fresh();
+    expect($settings->ntfy_topic)->toBe('coolify-alerts')
+        ->and($settings->ntfy_token)->toBe('tk_admin')
+        ->and($settings->ntfy_priority_error_events)->toBe(4);
+});
+
+test('the ntfy settings page rejects a topic with a trailing newline', function () {
+    $this->actingAs($this->admin);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(NtfyNotification::class)
+        ->set('ntfyUrl', 'https://1.1.1.1')
+        ->set('ntfyTopic', "coolify-alerts\n")
+        ->call('submit')
+        ->assertDispatched('error', 'The ntfy topic field format is invalid.');
+
+    expect($this->team->ntfyNotificationSettings->fresh()->ntfy_topic)->toBeNull();
+});
+
+test('a member who owns another team cannot save ntfy settings after switching teams', function () {
+    $ownTeam = Team::factory()->create();
+    $this->member->teams()->attach($ownTeam, ['role' => 'owner']);
+
+    $this->actingAs($this->member);
+    session(['currentTeam' => $this->team]);
+
+    $component = Livewire::test(NtfyNotification::class);
+
+    session(['currentTeam' => $ownTeam]);
+
+    $component
+        ->set('ntfyUrl', 'https://1.1.1.1')
+        ->set('ntfyTopic', 'stolen-alerts')
+        ->call('submit')
+        ->assertDispatched('error');
+
+    expect($this->team->ntfyNotificationSettings->fresh()->ntfy_topic)->toBeNull()
+        ->and($ownTeam->ntfyNotificationSettings->fresh()->ntfy_topic)->toBeNull();
+});
+
 // --- Webhook ---
 
 test('member cannot send test notification on webhook', function () {
@@ -289,6 +410,8 @@ test('admin can send test on all notification channels', function () {
     expect($this->admin->can('sendTest', $this->team->telegramNotificationSettings))->toBeTrue();
     expect($this->admin->can('sendTest', $this->team->emailNotificationSettings))->toBeTrue();
     expect($this->admin->can('sendTest', $this->team->pushoverNotificationSettings))->toBeTrue();
+    expect($this->admin->can('sendTest', $this->team->ntfyNotificationSettings))->toBeTrue();
+    expect($this->admin->can('sendTest', $this->team->gotifyNotificationSettings))->toBeTrue();
     expect($this->admin->can('sendTest', $this->team->webhookNotificationSettings))->toBeTrue();
 });
 
@@ -301,6 +424,8 @@ test('member cannot send test on any notification channel', function () {
     expect($this->member->can('sendTest', $this->team->telegramNotificationSettings))->toBeFalse();
     expect($this->member->can('sendTest', $this->team->emailNotificationSettings))->toBeFalse();
     expect($this->member->can('sendTest', $this->team->pushoverNotificationSettings))->toBeFalse();
+    expect($this->member->can('sendTest', $this->team->ntfyNotificationSettings))->toBeFalse();
+    expect($this->member->can('sendTest', $this->team->gotifyNotificationSettings))->toBeFalse();
     expect($this->member->can('sendTest', $this->team->webhookNotificationSettings))->toBeFalse();
 });
 
@@ -336,6 +461,17 @@ test('member cannot view notification secrets', function (string $component, str
     'pushover credentials' => [PushoverNotification::class, 'pushoverNotificationSettings', [
         'pushover_user_key' => 'pushover-secret-user',
         'pushover_api_token' => 'pushover-secret-token',
+    ]],
+    'gotify server and token' => [GotifyNotification::class, 'gotifyNotificationSettings', [
+        'gotify_url' => 'https://gotify-secret-member.example.com',
+        'gotify_token' => 'gotify-secret-token',
+    ]],
+    'ntfy server, topic and credentials' => [NtfyNotification::class, 'ntfyNotificationSettings', [
+        'ntfy_url' => 'https://ntfy.example.com/secret-member',
+        'ntfy_topic' => 'ntfy-secret-topic',
+        'ntfy_username' => 'ntfy-secret-user',
+        'ntfy_password' => 'ntfy-secret-password',
+        'ntfy_token' => 'ntfy-secret-token',
     ]],
     'generic webhook' => [WebhookNotification::class, 'webhookNotificationSettings', [
         'webhook_url' => 'https://example.com/secret-webhook',
@@ -374,6 +510,17 @@ test('admin can view notification secrets', function (string $component, string 
     'pushover credentials' => [PushoverNotification::class, 'pushoverNotificationSettings', [
         'pushover_user_key' => 'pushover-admin-user',
         'pushover_api_token' => 'pushover-admin-token',
+    ]],
+    'gotify server and token' => [GotifyNotification::class, 'gotifyNotificationSettings', [
+        'gotify_url' => 'https://gotify-admin.example.com',
+        'gotify_token' => 'gotify-admin-token',
+    ]],
+    'ntfy server, topic and credentials' => [NtfyNotification::class, 'ntfyNotificationSettings', [
+        'ntfy_url' => 'https://ntfy.example.com/admin',
+        'ntfy_topic' => 'ntfy-admin-topic',
+        'ntfy_username' => 'ntfy-admin-user',
+        'ntfy_password' => 'ntfy-admin-password',
+        'ntfy_token' => 'ntfy-admin-token',
     ]],
     'generic webhook' => [WebhookNotification::class, 'webhookNotificationSettings', [
         'webhook_url' => 'https://example.com/admin-webhook',

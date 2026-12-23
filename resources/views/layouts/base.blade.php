@@ -98,6 +98,9 @@
             return color;
         };
         window.customThemeKeys = ['sidebar', 'selected', 'accent', 'background'];
+        // The default Custom theme of the instance (Settings > Advanced), normalized on the server. Users
+        // who never chose a theme (no "theme" key in localStorage) see it.
+        window.instanceCustomTheme = @js(rescue(fn () => \App\Rules\ValidCustomTheme::normalize(instanceSettings()->custom_theme), null, false));
         window.serializeCustomTheme = (theme) => window.customThemeKeys.map((key) => theme[key]).join(',');
         // A theme from a share code, or null when the text is not four hex colors.
         window.parseCustomTheme = (code) => {
@@ -124,9 +127,20 @@
             { name: 'Slate', theme: { sidebar: '#2b3038', selected: '#4a5361', accent: '#6cc4f5', background: '#353b45' } },
             { name: 'Nord', theme: { sidebar: '#2e3440', selected: '#4c566a', accent: '#88c0d0', background: '#3b4252' } },
             { name: 'Dracula', theme: { sidebar: '#21222c', selected: '#44475a', accent: '#bd93f9', background: '#282a36' } },
+            { name: 'Catppuccin Mocha', theme: { sidebar: '#181825', selected: '#45475a', accent: '#cba6f7', background: '#1e1e2e' } },
+            { name: 'Gruvbox Dark', theme: { sidebar: '#282828', selected: '#504945', accent: '#fe8019', background: '#32302f' } },
+            { name: 'One Dark', theme: { sidebar: '#21252b', selected: '#3e4451', accent: '#61afef', background: '#282c34' } },
+            { name: 'Rosé Pine', theme: { sidebar: '#1f1d2e', selected: '#403d52', accent: '#c4a7e7', background: '#26233a' } },
+            { name: 'Solarized Dark', theme: { sidebar: '#002b36', selected: '#144956', accent: '#268bd2', background: '#073642' } },
+            { name: 'Tokyo Night', theme: { sidebar: '#1a1b26', selected: '#414868', accent: '#7aa2f7', background: '#1f2335' } },
             { name: 'GitHub Dark', theme: { sidebar: '#010409', selected: '#21262d', accent: '#2f81f7', background: '#0d1117' } },
             { name: 'Aubergine', theme: { sidebar: '#3f0e40', selected: '#1164a3', accent: '#1164a3', background: '#ffffff' } },
             { name: 'GitHub Light', theme: { sidebar: '#f6f8fa', selected: '#dde4ec', accent: '#0969da', background: '#ffffff' } },
+            { name: 'Catppuccin Latte', theme: { sidebar: '#e6e9ef', selected: '#bcc0cc', accent: '#8839ef', background: '#eff1f5' } },
+            { name: 'Gruvbox Light', theme: { sidebar: '#fbf1c7', selected: '#d5c4a1', accent: '#af3a03', background: '#f2e5bc' } },
+            { name: 'Rosé Pine Dawn', theme: { sidebar: '#fffaf3', selected: '#dfdad9', accent: '#907aa9', background: '#f2e9e1' } },
+            // Selected is base2 (#eee8d5) mixed 30% toward base1 (#93a1a1); Solarized has no color between them.
+            { name: 'Solarized Light', theme: { sidebar: '#eee8d5', selected: '#d3d3c5', accent: '#268bd2', background: '#fdf6e3' } },
             { name: 'Paper', theme: { sidebar: '#ebe6da', selected: '#d9d1bf', accent: '#c2410c', background: '#f7f4ec' } },
             { name: 'Blossom', theme: { sidebar: '#fde8f1', selected: '#f9c4dc', accent: '#d61f69', background: '#fff7fa' } },
         ];
@@ -159,17 +173,23 @@
             }
             document.querySelector('meta[name=theme-color]')?.setAttribute('content', theme.background);
         };
+        window.instanceTheme = () => window.parseCustomTheme(window.instanceCustomTheme);
+        window.usesInstanceTheme = () => !localStorage.getItem('theme') && window.instanceTheme() !== null;
+        // The theme in use: the user's own choice, else the instance theme as "custom", else "dark".
+        window.selectedTheme = () => {
+            if (localStorage.getItem('theme') === 'purple') localStorage.setItem('theme', 'custom');
+            return localStorage.getItem('theme') || (window.instanceTheme() ? 'custom' : 'dark');
+        };
         window.storedUiScale = () => ['80', '90', '100'].includes(localStorage.uiScale) ? localStorage.uiScale : '100';
         window.applyStoredTheme = () => {
             const root = document.documentElement;
-            const theme = localStorage.theme === 'purple' ? 'custom' : (localStorage.theme || 'dark');
+            const theme = window.selectedTheme();
             root.dataset.navStyle = localStorage.navStyle === 'floating' ? 'floating' : 'default';
             root.dataset.navItems = localStorage.navItems === 'flat' ? 'flat' : '3d';
             root.dataset.uiScale = window.storedUiScale();
-            localStorage.theme = theme;
             if (localStorage.themeColor) localStorage.themeColor = window.normalizeThemeColor(localStorage.themeColor);
             if (theme === 'custom') {
-                window.applyCustomTheme(window.storedCustomTheme());
+                window.applyCustomTheme(window.usesInstanceTheme() ? window.instanceTheme() : window.storedCustomTheme());
                 return;
             }
 
@@ -181,83 +201,11 @@
             root.style.setProperty('--theme-accent-foreground', window.themeAccentForeground(localStorage.themeColor));
             document.querySelector('meta[name=theme-color]')?.setAttribute('content', isDark ? '#101010' : '#ffffff');
         };
-        // Time lines for chart tooltips. By default only the browser time zone is shown;
-        // the "Chart times" option on the Appearance page adds the UTC time.
-        window.chartTooltipTime = (timestamp, { seconds = true } = {}) => {
-            const format = (timeZone) => new Date(timestamp).toLocaleString(undefined, {
-                month: 'short',
-                day: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit',
-                ...(seconds ? { second: '2-digit' } : {}),
-                hourCycle: 'h23',
-                ...(timeZone ? { timeZone, timeZoneName: 'short' } : {}),
-            });
-            if (localStorage.getItem('chartTimes') !== 'utc') {
-                return `<div class="apexcharts-tooltip-custom-title">${format()}</div>`;
-            }
-            const localTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-            return `<div class="apexcharts-tooltip-custom-title">Your time: ${format(localTimeZone)}</div>
-                <div class="apexcharts-tooltip-custom-title">UTC: ${format('UTC')}</div>`;
-        };
-        // Shows the tooltip at the same time on every chart of a group while one of them is hovered.
-        // ApexCharts' own chart.group needs equal widths and equal x ranges, so it does not
-        // fit side-by-side cards. Instead, replay the hover as a mouse event at the matching x.
-        // Charts can join a group from separate scripts; charts removed from the page drop out.
-        window.chartSyncGroups ??= {};
-        window.syncChartTooltips = (group, charts) => {
-            const grid = chart => chart.el.querySelector('.apexcharts-grid')?.getBoundingClientRect();
-            const hoverArea = chart => chart.el.querySelector('.apexcharts-svg');
-            const hide = chart => hoverArea(chart)?.dispatchEvent(new MouseEvent('mouseout', { clientX: 0, clientY: -1 }));
-            const peers = source => window.chartSyncGroups[group].filter(chart => chart !== source && chart.el.isConnected);
-
-            window.chartSyncGroups[group] = [
-                ...(window.chartSyncGroups[group] ?? []).filter(chart => chart.el.isConnected),
-                ...charts,
-            ];
-
-            charts.forEach(source => {
-                source.el.addEventListener('mousemove', event => {
-                    // Replayed events are untrusted; skip them so charts do not echo each other.
-                    const rect = grid(source);
-                    const { minX, maxX } = source.w.globals;
-                    if (!event.isTrusted || !rect?.width || !(maxX > minX)) {
-                        return;
-                    }
-                    // ApexCharts hides the source tooltip outside the plot grid; hide the peers too.
-                    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
-                        peers(source).forEach(hide);
-                        return;
-                    }
-                    const timestamp = minX + (event.clientX - rect.left) / rect.width * (maxX - minX);
-
-                    peers(source).forEach(chart => {
-                        const target = grid(chart);
-                        const { minX: min, maxX: max } = chart.w.globals;
-                        if (!target?.width || !(max > min) || timestamp < min || timestamp > max) {
-                            hide(chart);
-                            return;
-                        }
-                        hoverArea(chart)?.dispatchEvent(new MouseEvent('mousemove', {
-                            clientX: target.left + (timestamp - min) / (max - min) * target.width,
-                            clientY: target.top + target.height / 2,
-                        }));
-                    });
-                });
-                source.el.addEventListener('mouseleave', () => peers(source).forEach(hide));
-            });
-        };
-        // Alpine state for the theme controls on the Appearance page (x-data="themeControls()").
-        window.themeControls = () => ({
-            theme: localStorage.getItem('theme') === 'purple' ? 'custom' : (localStorage.getItem('theme') || 'dark'),
-            customTheme: window.storedCustomTheme(),
-            pageWidth: localStorage.getItem('pageWidth') || 'centered',
-            navStyle: localStorage.getItem('navStyle') === 'floating' ? 'floating' : 'default',
-            navItems: localStorage.getItem('navItems') === 'flat' ? 'flat' : '3d',
-            chartTimes: localStorage.getItem('chartTimes') === 'utc' ? 'utc' : 'local',
-            uiScale: window.storedUiScale(),
+        // Alpine state of the Custom theme dialog (components/theme-controls/custom-dialog.blade.php): presets, four
+        // colors, the share code, and the iTerm2 import. It edits a draft; a null draft is the built-in Dark theme.
+        // The page state adds saveCustomTheme(). Returned as property descriptors, so the draftColors getter survives.
+        window.customThemeEditor = (state) => Object.defineProperties(state, Object.getOwnPropertyDescriptors({
             presets: window.customThemePresets,
-            // The custom theme dialog edits a draft; Save applies it. A null draft is the built-in Dark theme.
             dialogOpen: false,
             draft: null,
             get draftColors() {
@@ -266,13 +214,8 @@
             shareCode: '',
             shareCodeInvalid: false,
             shareCodeCopied: false,
-            setTheme(type) {
-                this.theme = type;
-                localStorage.setItem('theme', type);
-                window.applyStoredTheme();
-            },
-            openCustomDialog() {
-                this.setDraft(this.theme === 'custom' ? { ...this.customTheme } : null);
+            openDialogWith(theme) {
+                this.setDraft(theme && { ...theme });
                 this.dialogOpen = true;
             },
             setDraft(theme) {
@@ -286,13 +229,21 @@
                     this.setDraft(theme);
                 }
             },
+            // A share code, or the content of an iTerm2 .itermcolors file.
             readShareCode(code) {
-                const theme = window.parseCustomTheme(code);
+                const theme = window.parseCustomTheme(code) ?? window.parseItermColors?.(code);
                 if (theme) {
                     this.setDraft(theme);
                     return;
                 }
                 this.shareCodeInvalid = code.trim() !== '';
+            },
+            async importItermFile(input) {
+                const file = input.files?.[0];
+                input.value = '';
+                if (file) {
+                    this.readShareCode(file.size > 1024 * 1024 ? 'too large' : await file.text());
+                }
             },
             async copyShareCode() {
                 try {
@@ -316,6 +267,35 @@
             },
             accentTextOn(color) {
                 return window.themeAccentForeground(color);
+            },
+        }));
+        // Alpine state for the theme controls on the Appearance page (x-data="themeControls()").
+        window.themeControls = () => window.customThemeEditor({
+            theme: window.selectedTheme(),
+            customTheme: window.usesInstanceTheme() ? window.instanceTheme() : window.storedCustomTheme(),
+            instanceTheme: window.instanceTheme(),
+            usesInstanceTheme: window.usesInstanceTheme(),
+            pageWidth: localStorage.getItem('pageWidth') || 'centered',
+            navStyle: localStorage.getItem('navStyle') === 'floating' ? 'floating' : 'default',
+            navItems: localStorage.getItem('navItems') === 'flat' ? 'flat' : '3d',
+            chartTimes: localStorage.getItem('chartTimes') === 'utc' ? 'utc' : 'local',
+            uiScale: window.storedUiScale(),
+            setTheme(type) {
+                this.theme = type;
+                this.usesInstanceTheme = false;
+                localStorage.setItem('theme', type);
+                window.applyStoredTheme();
+            },
+            // Forgets the user's own theme choice, so the instance theme applies again.
+            useInstanceTheme() {
+                localStorage.removeItem('theme');
+                this.theme = 'custom';
+                this.customTheme = window.instanceTheme();
+                this.usesInstanceTheme = true;
+                window.applyStoredTheme();
+            },
+            openCustomDialog() {
+                this.openDialogWith(this.theme === 'custom' ? this.customTheme : null);
             },
             saveCustomTheme() {
                 this.dialogOpen = false;
@@ -352,6 +332,23 @@
             setChartTimes(value) {
                 this.chartTimes = value;
                 localStorage.setItem('chartTimes', value);
+            },
+        });
+        // Alpine state of the instance theme on Settings > Advanced (livewire/settings/custom-theme.blade.php).
+        // Save stores the draft on the server; the "Coolify" preset removes the instance theme.
+        window.instanceThemeControls = (wire) => window.customThemeEditor({
+            customTheme: window.instanceTheme(),
+            openCustomDialog() {
+                this.openDialogWith(this.customTheme);
+            },
+            async saveCustomTheme() {
+                const code = this.draft && window.serializeCustomTheme(this.draft);
+                const saved = await wire.saveCustomTheme(code);
+                if (saved === undefined || saved !== code) return;
+                this.dialogOpen = false;
+                window.instanceCustomTheme = saved;
+                this.customTheme = window.instanceTheme();
+                window.applyStoredTheme();
             },
         });
 
@@ -414,7 +411,79 @@
     <link rel="manifest" href="{{ asset('site.webmanifest') }}" />
     <meta name="apple-mobile-web-app-title" content="Coolify" />
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    @vite(['resources/js/app.js', 'resources/css/app.css'])
+    {{-- Svelte (Inertia) pages set $inertia (inertia.blade.php). They load no Livewire and no Alpine, so they skip
+         app.js and the Alpine parts of this layout. Their bundle has the same toasts, tooltip, and page globals. --}}
+    @php($inertia = $inertia ?? false)
+    <script data-navigate-once>
+        // App\Support\UiStack::preferred(): the stack of a full page load without ?ui= (the interface picked in
+        // Appearance, a HttpOnly cookie, or config('ui.stack')). When it is svelte, nothing adds ?ui=svelte.
+        window.__coolifyUiPreferred = @json(\App\Support\UiStack::preferred(request()));
+    </script>
+@unless ($inertia)
+    <script data-navigate-once>
+        // A history entry that an Inertia visit of the Svelte UI made (its state holds the Inertia page) shows the
+        // Svelte version. Back or Forward to it can load this Livewire page instead: the full load of the entry has
+        // no ?ui= (the default stack), or Chrome keeps it in this document and Livewire ignores its state, which
+        // leaves this page on the screen. Load it again with ?ui=svelte in place of the entry.
+        // keepSvelteUiInHistory() in resources/js/inertia/lib/shell.svelte.ts handles the entry that the user leaves.
+        (function () {
+            const isSvelteEntry = (state) => Boolean(state && state.page && state.page.component);
+            const loadInSvelte = () => {
+                if (window.__coolifyUiPreferred === 'svelte') {
+                    // A full load opens Svelte without ?ui=. Drop the Inertia state first, so a page without a
+                    // Svelte version does not land here again.
+                    window.history.replaceState(null, '');
+                    window.location.reload();
+                    return;
+                }
+                const url = new URL(window.location.href);
+                if (url.searchParams.has('ui')) {
+                    window.location.reload();
+                    return;
+                }
+                url.searchParams.set('ui', 'svelte');
+                window.location.replace(url.href);
+            };
+            if (isSvelteEntry(window.history.state)) {
+                const url = new URL(window.location.href);
+                if (!url.searchParams.has('ui')) {
+                    loadInSvelte();
+                }
+            }
+            window.addEventListener('popstate', (event) => isSvelteEntry(event.state) && loadInSvelte());
+        })();
+    </script>
+@endunless
+@unless ($inertia)
+    <script data-navigate-once>
+        // The handlers of x-resource-logo (components/resource-logo.blade.php). They are here and not in app.js,
+        // because a module script runs after the page is parsed, and a logo can fail to load before that.
+        /** A resource favicon loaded: show it in place of the logo. */
+        window.resourceLogoLoaded = function resourceLogoLoaded(img) {
+          img.closest('[data-resource-logo]')?.querySelector('[data-resource-logo-image]')?.setAttribute('hidden', '');
+          img.removeAttribute('hidden');
+        };
+
+        /** A resource logo failed to load: drop a favicon, try the fallback URL of a logo, then show the resource type icon instead. */
+        window.resourceLogoError = function resourceLogoError(img) {
+          if (img.hasAttribute('data-resource-logo-favicon')) {
+            img.remove();
+            return;
+          }
+          if (img.dataset.fallback && img.src !== img.dataset.fallback) {
+            img.src = img.dataset.fallback;
+            return;
+          }
+          const wrapper = img.closest('[data-resource-logo]');
+          wrapper?.querySelector('[data-resource-logo-image]')?.setAttribute('hidden', '');
+          if (!wrapper?.querySelector('[data-resource-logo-favicon]:not([hidden])')) {
+            wrapper?.querySelector('[data-resource-logo-icon]')?.removeAttribute('hidden');
+          }
+        };
+    </script>
+@endunless
+    @vite([...($inertia ? [] : ['resources/js/app.js']), 'resources/css/app.css'])
+    @yield('head')
     <script>
         // Update theme-color meta tag (non-critical, can run async)
         const isDark = document.documentElement.classList.contains('dark');
@@ -431,18 +500,48 @@
         <script defer data-domain="app.coolify.io" src="https://analytics.coollabs.io/js/plausible.js"></script>
     @endif
     @auth
+@if ($inertia)
+        {{-- Svelte pages bundle Echo, ApexCharts, and DOMPurify (resources/js/inertia/lib/echo.ts, lib/sanitize.ts,
+             components/analytics/apex.ts). lib/echo.ts reads the Reverb settings of the inline setup below from this tag. --}}
+        <meta name="coolify-realtime" data-key="{{ config('constants.pusher.app_key') }}" data-host="{{ config('constants.pusher.host') }}" data-port="{{ getRealtime() }}">
+@else
         <script type="text/javascript" src="{{ URL::asset('js/echo.js') }}"></script>
         <script type="text/javascript" src="{{ URL::asset('js/pusher.js') }}"></script>
         <script type="text/javascript" src="{{ URL::asset('js/apexcharts.js') }}"></script>
         <script type="text/javascript" src="{{ URL::asset('js/purify.min.js') }}"></script>
+@endif
+        {{-- The saved stars of the resource sidebar menus (resources/js/starred-menu.js; Svelte: lib/starredMenu.svelte.ts). --}}
+        <script type="application/json" id="starred-menu-items">@json((object) (auth()->user()->starred_menu_items ?? []))</script>
     @endauth
-</head>
+    </head>
 @section('body')
 
 <body class="dark:text-inherit text-black">
-    <x-toast />
-    <x-icon-tooltip />
+    @unless ($inertia)
+        <x-toast />
+    @endunless
+    <x-ui-stack-hint />
+    @unless ($inertia)
+        <x-icon-tooltip />
+    @endunless
     <script data-navigate-once>
+        // Pages that this request shows with Svelte (Inertia) cannot load through wire:navigate.
+        // Load them in full. On an Inertia page, the Inertia router takes every visit (lib/shell.svelte.ts).
+        window.__coolifySvelteUris = @json(\App\Support\UiStack::svelteUris(request()));
+@unless ($inertia)
+        document.addEventListener('livewire:navigate', (event) => {
+            const url = event.detail.url;
+            if (url.origin !== window.location.origin) {
+                return;
+            }
+            const isSveltePage = window.__coolifySvelteUris.some((uri) =>
+                new RegExp('^' + uri.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\/\{[^/}]+\\\?\}/g, '(?:/[^/]+)?').replace(/\{[^/}]+\}/g, '[^/]+') + '/?$').test(url.pathname));
+            if (isSveltePage) {
+                event.preventDefault();
+                window.location.href = url.href;
+            }
+        });
+
         // Global HTML sanitization function using DOMPurify
         window.sanitizeHTML = function (html) {
             if (!html) return '';
@@ -513,13 +612,12 @@
             }
             return DOMPurify.sanitize(html, config);
         };
+@endunless
 
-        // Initialize theme if not set
-        if (!('theme' in localStorage)) {
-            localStorage.theme = 'dark';
-        }
-
-        let theme = localStorage.theme
+@unless ($inertia)
+        // Chart and editor colors of the Livewire chart scripts and the Monaco editor. The chart helpers
+        // (chartTooltipTime, syncChartTooltips, renderChartLegend) are in resources/js/charts.js.
+        let theme = window.selectedTheme()
         let cpuColor = '#1e90ff'
         let ramColor = '#00ced1'
         // Chart text follows the CSS text color, so it stays readable after a theme change without a re-render
@@ -529,7 +627,7 @@
         let editorTheme = 'blackboard'
 
         function checkTheme() {
-            theme = localStorage.theme
+            theme = window.selectedTheme()
             if (theme == 'system') {
                 theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
             }
@@ -545,31 +643,9 @@
                 editorTheme = null
             }
         }
-        // Chart legend in a card header: one entry per series with its last known value.
-        // items: [{ name, color, data: [[timestamp, value], ...], formatter }]
-        function renderChartLegend(element, items) {
-            if (!element) return;
-            element.replaceChildren(...items.map(({ name, color, data, formatter }) => {
-                const last = (data || []).findLast(point => point?.[1] !== null && point?.[1] !== undefined);
-                const item = document.createElement('span');
-                item.className = 'inline-flex items-center gap-1.5';
-                const dot = document.createElement('span');
-                dot.className = 'size-2 shrink-0 rounded-full';
-                dot.style.backgroundColor = color;
-                const label = document.createElement('span');
-                label.className = 'text-neutral-500 dark:text-fg-dim';
-                label.textContent = name;
-                item.append(dot, label);
-                if (last) {
-                    const value = document.createElement('span');
-                    value.className = 'font-medium tabular-nums text-black dark:text-fg';
-                    value.textContent = formatter(last[1]);
-                    item.append(value);
-                }
-                return item;
-            }));
-        }
+@endunless
         @auth
+@unless ($inertia)
             window.Pusher = Pusher;
             const EchoConstructor = typeof Echo === 'function' ? Echo : Echo.default;
             window.Echo = new EchoConstructor({
@@ -598,7 +674,9 @@
                 // Maximum number of reconnection attempts
                 maxAttempts: 15
             });
+@endunless
         @endauth
+        @unless ($inertia)
         let checkHealthInterval = null;
         let checkIfIamDeadInterval = null;
 
@@ -694,6 +772,7 @@
                 }
             })
         });
+        @endunless
     </script>
 </body>
 @show

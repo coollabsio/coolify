@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from "vite";
 import laravel from "laravel-vite-plugin";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
+import { fileURLToPath } from "node:url";
 
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, process.cwd(), "");
@@ -39,16 +40,22 @@ export default defineConfig(({ mode }) => {
                 protocol: viteProtocol === "https" ? "wss" : "ws",
             },
         },
+        resolve: {
+            alias: {
+                "@": fileURLToPath(new URL("./resources/js/inertia", import.meta.url)),
+            },
+        },
         plugins: [
             laravel({
                 input: [
                     "resources/css/app.css",
                     "resources/js/app.js",
                     "resources/js/passkeys.js",
+                    "resources/js/inertia/app.ts",
                 ],
                 refresh: true,
             }),
-            // Svelte 5 (runes) for the canvases: resources/js/canvas/.
+            // Svelte 5 (runes) for the canvases (resources/js/canvas/) and the Inertia pages (resources/js/inertia/).
             svelte(),
         ],
     };

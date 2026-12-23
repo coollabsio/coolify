@@ -215,8 +215,8 @@ class ScannerCommands
             $this->removeContainer(),
             ...$this->sbomDirectory(),
             ...array_map(
-                fn (string $tool) => $this->step("pull-{$tool}", 'timeout -k 10 '.self::TIMEOUT_PULL.' docker pull '.escapeshellarg($this->image($tool)).' >/dev/null 2>&1'),
-                ['syft', 'grype', 'regctl', 'init'],
+                fn (string $tool) => $this->step("pull-{$tool}", 'timeout -k 10 '.self::TIMEOUT_PULL.' docker pull '.escapeshellarg(self::image($tool)).' >/dev/null 2>&1'),
+                ['syft', 'grype', 'regctl'],
             ),
             $this->databaseVolume(),
         ];
@@ -229,7 +229,7 @@ class ScannerCommands
      */
     public function scannerImages(): array
     {
-        $images = implode(' ', array_map(fn (string $tool) => escapeshellarg($this->image($tool)), ['syft', 'grype', 'regctl', 'init']));
+        $images = implode(' ', array_map(fn (string $tool) => escapeshellarg(self::image($tool)), ['syft', 'grype', 'regctl']));
 
         return [$this->removeContainer(), $this->step('scanner-images', "docker image inspect {$images} >/dev/null 2>&1")];
     }
@@ -511,7 +511,8 @@ class ScannerCommands
             $this->removeContainer(),
             'rm -rf '.escapeshellarg(self::BASE_DIR).' || true',
             'docker volume rm -f '.self::DB_VOLUME.' >/dev/null 2>&1 || true',
-            'docker image rm '.implode(' ', array_map(fn (string $tool) => escapeshellarg($this->image($tool)), ['syft', 'grype', 'regctl'])).' >/dev/null 2>&1 || true',
+            // Both registries: images pulled before the Docker registry setting changed stay on the server.
+            'docker image rm '.implode(' ', array_map(fn (string $tool) => escapeshellarg(self::image($tool, 'docker.io')).' '.escapeshellarg(self::image($tool, 'ghcr.io')), ['syft', 'grype', 'regctl'])).' >/dev/null 2>&1 || true',
         ];
     }
 
@@ -640,13 +641,21 @@ class ScannerCommands
         return "if [ \"\$(docker inspect -f '{{.State.OOMKilled}}' {$name} 2>/dev/null)\" = true ]; then echo '".self::OOM_MARKER." {$step}'; fi; docker rm -f {$name} >/dev/null 2>&1";
     }
 
-    private function image(string $tool): string
+    /**
+     * `repo@digest` of a scanner image. Images that are also on ghcr.io come from there when the Docker registry
+     * setting (`Settings` > `Updates`) is ghcr.io; the digest stays the same.
+     */
+    public static function image(string $tool, ?string $registry = null): string
     {
         $repo = config("constants.image_scan.images.{$tool}.repo");
         $digest = config("constants.image_scan.images.{$tool}.digest");
 
         if (! is_string($repo) || ! is_string($digest) || ! ValidationPatterns::isValidDockerImageName($repo) || $repo === '' || ! ImageRef::isValidDigest($digest)) {
             throw new InvalidArgumentException("The {$tool} scanner image is not pinned to a sha256 digest.");
+        }
+
+        if (config("constants.image_scan.images.{$tool}.ghcr") === true && ($registry ?? coolifyRegistryUrl()) === 'ghcr.io') {
+            $repo = 'ghcr.io/'.$repo;
         }
 
         return $repo.'@'.$digest;
@@ -707,7 +716,11 @@ class ScannerCommands
         foreach ($mounts as $mount) {
             $parts[] = '--mount '.escapeshellarg($mount);
         }
-        $parts[] = escapeshellarg($this->image($tool));
+        $parts[] = escapeshellarg(self::image($tool));
+        // The Alpine variant of regctl has no entrypoint.
+        if ($tool === 'regctl') {
+            $args = ['regctl', ...$args];
+        }
         foreach ($args as $arg) {
             $parts[] = escapeshellarg($arg);
         }
@@ -888,7 +901,7 @@ class ScannerCommands
             '--security-opt no-new-privileges --read-only --pids-limit 64',
             '--user 0:0 --cpus 0.5 --memory 64m --memory-swap 64m --log-driver none',
             '--mount type=volume,src='.self::DB_VOLUME.',dst=/db',
-            escapeshellarg($this->image('init')),
+            escapeshellarg(self::image('regctl')),
             'sh -c '.escapeshellarg($script),
         ]);
 

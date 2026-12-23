@@ -670,6 +670,14 @@ function deployGateScanWithServerLock(): void
     });
 }
 
+/**
+ * A deployment with 30 minutes for the lock wait after the time that the gate keeps for its own scan.
+ */
+function deployGateLockWaitJob(): DeploymentGateTestJob
+{
+    return deployGateJob(['timeout' => ScanImage::gateScanReserveSeconds(test()->server) + 1800]);
+}
+
 it('waits for a background scan that holds the server lock longer than one lock wait', function () {
     deployGatePolicy(onScanError: 'block');
     deployGateScanWithServerLock();
@@ -683,7 +691,7 @@ it('waits for a background scan that holds the server lock longer than one lock 
         }
     });
 
-    expect(deployGateReachesStart(deployGateJob()))->toBeTrue()
+    expect(deployGateReachesStart(deployGateLockWaitJob()))->toBeTrue()
         ->and(test()->queue->fresh()->scan_gate_result)->toMatchArray(['blocked' => false, 'error' => null])
         ->and(deployGateLogs())->toContain('Another image scan is running on main-server.');
 });
@@ -694,7 +702,7 @@ it('stops waiting for the server lock before the deployment times out', function
     expect(ScanImage::serverLock($this->server)->get())->toBeTrue();
     $startedAt = now();
     Sleep::fake(syncWithCarbon: true);
-    $job = deployGateJob();
+    $job = deployGateLockWaitJob();
 
     expect(deployGateBlocked($job)->getMessage())->toBe('Deploy blocked: '.ImageScanErrorCode::LockBusy->message(['server' => 'main-server']))
         ->and((int) $startedAt->diffInSeconds(now()))->toBeLessThanOrEqual($job->timeout - ScanImage::gateScanReserveSeconds($this->server) + 1);
@@ -712,7 +720,7 @@ it('stops waiting for the server lock when the deployment is cancelled', functio
         }
     });
 
-    expect(deployGateBlocked(deployGateJob())->getCode())->toBe(69420)
+    expect(deployGateBlocked(deployGateLockWaitJob())->getCode())->toBe(69420)
         ->and(test()->queue->fresh()->scan_gate_result)->toBeNull();
 });
 

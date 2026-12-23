@@ -5,6 +5,7 @@ use App\Jobs\CheckTransferFinishStepsJob;
 use App\Livewire\Server\TransferFinish;
 use App\Models\Application;
 use App\Models\DnsProviderZone;
+use App\Models\EnvironmentConfigLink;
 use App\Models\GithubApp;
 use App\Models\GithubRunnerConfig;
 use App\Models\GitlabApp;
@@ -301,3 +302,47 @@ test('a GitHub App link that is not a web URL, or a saved link to another host, 
         ->and($this->checklist->linkOf(['type' => 'git_source', 'link' => '//evil.example/x']))->toBeNull()
         ->and($this->checklist->linkOf(['type' => 'git_source', 'link' => 'javascript:alert(1)']))->toBeNull();
 });
+
+test('an environment with coolify.json resources gets a step to link the file again', function () {
+    $project = Project::factory()->create(['team_id' => $this->team->id]);
+    $environment = $project->environments()->first();
+    $application = finishTestApplication($this, ['source_type' => GithubApp::class, 'source_id' => $this->githubApp->id, 'environment_id' => $environment->id]);
+    $application->forceFill(['config_key' => 'api'])->save();
+
+    $keys = array_column($this->checklist->start($this->server), 'key');
+    expect($keys)->toContain("project_config:{$environment->uuid}");
+
+    $this->checklist->check($this->server, "project_config:{$environment->uuid}");
+    expect(finishTestItem($this->server, "project_config:{$environment->uuid}")['status'])->toBe('action');
+
+    EnvironmentConfigLink::factory()->create(['environment_id' => $environment->id]);
+    $this->checklist->check($this->server->fresh(), "project_config:{$environment->uuid}");
+    expect(finishTestItem($this->server, "project_config:{$environment->uuid}")['status'])->toBe('ok');
+});
+
+test('the DNS record step takes ownership of a Hetzner or DigitalOcean record with one click', function (string $provider, string $expectedMark) {
+    $application = finishTestApplication($this, ['fqdn' => 'https://app.example.com']);
+    $token = IntegrationToken::factory()->for($this->team)->create(['provider' => $provider, 'capabilities' => ['dns']]);
+    $zone = DnsProviderZone::factory()->create(['integration_token_id' => $token->id, 'name' => 'example.com', 'provider_zone_id' => 'example.com']);
+    // The take back could not confirm the record, so this instance does not own it yet.
+    $record = ManagedDnsRecord::factory()->create([
+        'dns_provider_zone_id' => $zone->id, 'provider_record_id' => dnsProviderAppRecordId($provider, '10.0.0.1'),
+        'name' => 'app.example.com', 'type' => 'A', 'content' => '10.0.0.1',
+    ]);
+    $record->addReference($application);
+    $this->checklist->start($this->server);
+    $key = "dns_record:{$record->uuid}";
+    $state = fakeDnsProviderAppRecord($provider, '10.0.0.1', "managed-by: coolify other-instance/{$record->uuid}");
+
+    expect($this->checklist->check($this->server, $key)['status'])->toBe('action')
+        ->and(sentDnsProviderWrites())->toBe(0);
+
+    $item = $this->checklist->fix($this->server, $key);
+
+    expect($item['status'])->toBe('ok')
+        ->and($record->fresh()->owned)->toBeTrue()
+        ->and(dnsProviderAppOwnershipMark($provider, $state))->toBe(str_replace('{comment}', $record->ownershipComment(), $expectedMark));
+})->with([
+    'Hetzner' => ['hetzner', '{comment}'],
+    'DigitalOcean' => ['digitalocean', '{comment} id=1001'],
+]);

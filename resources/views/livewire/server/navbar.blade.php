@@ -46,7 +46,7 @@
                 'route' => 'server.proxy',
                 'active' => request()->routeIs('server.proxy', 'server.proxy.*'),
                 'visible' => $server->isFunctional() && ! $server->isSwarmWorker() && $server->canHostResources(),
-                'warning' => $this->hasTraefikOutdated || $this->hasPendingProxyConfiguration,
+                'warning' => $this->hasTraefikOutdated || $this->hasPendingProxyConfiguration || $server->proxyRequestsP384Certificates() === false,
             ],
             [
                 'label' => 'Sentinel',
@@ -54,7 +54,7 @@
                 'active' => request()->routeIs('server.sentinel', 'server.sentinel.*'),
                 'visible' => $server->isFunctional()
                     && ! $server->isSwarm()
-                    && $server->canHostResources()
+                    && ($server->canHostResources() || $server->isBuildServer())
                     && auth()->user()?->can('viewSentinel', $server),
                 'warning' => $sentinelWarningOverride ?? ($server->isSentinelEnabled() && $server->sentinelStatus() === 'out_of_sync'),
             ],

@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Application\LoadDeploymentHistoryFilters;
 use App\Enums\ApplicationDeploymentStatus;
 use App\Livewire\Project\Application\Deployment\Index;
 use App\Models\Application;
@@ -15,8 +16,21 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 uses(RefreshDatabase::class);
 
 it('moves deployment history pagination by one page per action', function () {
-    expect((new ReflectionMethod(Index::class, 'nextPage'))->getNumberOfParameters())->toBe(0)
-        ->and((new ReflectionMethod(Index::class, 'previousPage'))->getNumberOfParameters())->toBe(0);
+    $component = new Index;
+    $component->deployments_count = 35;
+    $component->defaultTake = 10;
+
+    $component->nextPage();
+    $component->nextPage();
+    expect($component->currentPage)->toBe(3)->and($component->skip)->toBe(20)->and($component->showPrev)->toBeTrue();
+
+    $component->previousPage();
+    expect($component->currentPage)->toBe(2)->and($component->skip)->toBe(10);
+
+    $component->nextPage();
+    $component->nextPage();
+    $component->nextPage();
+    expect($component->currentPage)->toBe(4)->and($component->skip)->toBe(30);
 });
 
 it('filters deployment history by server', function () {
@@ -64,18 +78,13 @@ it('filters deployment history by server', function () {
 
 it('keeps a pull request filter from the URL when it has no deployment records yet', function () {
     $application = Application::factory()->create();
-    $component = new Index;
-    $component->application = $application;
-    $component->pull_request_id = '41';
 
-    $method = new ReflectionMethod(Index::class, 'loadPullRequestOptions');
-    $method->invoke($component);
+    $options = LoadDeploymentHistoryFilters::run($application, '41')['pullRequestOptions'];
 
-    expect($component->pull_request_id)->toBe('41')
-        ->and($component->pullRequestOptions)->toContain([
-            'value' => '41',
-            'label' => 'Pull request #41',
-        ]);
+    expect($options)->toContain([
+        'value' => '41',
+        'label' => 'Pull request #41',
+    ]);
 });
 
 it('includes every configured preview in the pull request filter options', function () {
@@ -88,13 +97,7 @@ it('includes every configured preview in the pull request filter options', funct
         ]);
     }
 
-    $component = new Index;
-    $component->application = $application;
-
-    $method = new ReflectionMethod(Index::class, 'loadPullRequestOptions');
-    $method->invoke($component);
-
-    expect($component->pullRequestOptions)->toBe([
+    expect(LoadDeploymentHistoryFilters::run($application)['pullRequestOptions'])->toBe([
         ['value' => '', 'label' => 'All deployments'],
         ['value' => '72', 'label' => 'Pull request #72'],
         ['value' => '41', 'label' => 'Pull request #41'],

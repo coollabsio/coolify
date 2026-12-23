@@ -17,6 +17,9 @@
 #          current UI code and checks the `effect`. A new stack maps the same keys to its own UI.
 #
 # `{name}` in a path is the route key of the fixture record `name` (its uuid, or its `key`).
+# `{session_team}` in a body is the id of the session team of the actor.
+# `instance: {transactional_email: true}` gives the instance an email provider for the operation. The runner does
+# not deliver the emails.
 #
 # Add a row when you add a protected route or UI action. Derive the result from the access rules:
 #   - Owner and admin of the team have every level. A member without stored grants has team-wide `read`.
@@ -25,6 +28,7 @@
 #   - A token needs each ability of the route (`root` has all). A token never exceeds its user.
 #   - Records of another team are not found (404). A refused level is 403.
 #   - A page GET of a record of another team of the user switches the session to that team first.
+#   - A new team record (a source, a key, ...) is created in the session team of the actor.
 
 fixture:
   teams:
@@ -49,12 +53,16 @@ fixture:
     database: {type: postgresql, environment: production, server: server, uuid: mxdatabase000000000000001, status: running:healthy}
     database_volume: {type: volume, resource: database, uuid: mxvolume00000000000000001, backup_schedule: true}
     service: {type: service, environment: production, server: server, uuid: mxservice0000000000000001}
-    service_application: {type: service_application, service: service, uuid: mxserviceapp0000000000001, status: running:healthy, fqdn: https://app.matrix.example.com}
+    service_application: {type: service_application, service: service, key: id, uuid: mxserviceapp0000000000001, status: running:healthy, fqdn: https://app.matrix.example.com}
     service_database: {type: service_database, service: service, uuid: mxservicedb00000000000001, status: exited}
     service_volume: {type: volume, resource: service_application, uuid: mxvolume00000000000000002, backup_schedule: true}
     service_hostname: {type: route_value, value: app.matrix.example.com}
     production_variable: {type: shared_variable, environment: production, key: id, name: MATRIX_ENV_VAR}
     server_variable: {type: shared_variable, server: server, key: id, name: MATRIX_SERVER_VAR}
+    gitlab_source: {type: gitlab_app, team: main, uuid: mxgitlab00000000000000001}
+    gitea_source: {type: gitea_app, team: main, uuid: mxgitea000000000000000001}
+    production_config: {type: config_link, environment: production, uuid: mxconfiglink0000000000001}
+    production_config_revision: {type: config_revision, link: production_config, uuid: mxconfigrevision000000001, status: waiting_approval}
 
 # Every actor has its own user. `team` and `role` give the membership, `grants` the stored member grants
 # (none = the default for the role), `token` the abilities of the API token of the actor, and
@@ -750,8 +758,121 @@ operations:
       member_other_session: allow
       other_team: allow
       guest: login
+  # The interface of the browser of the user (a cookie): every signed-in user, in any team.
+  - operation: POST /profile/appearance/interface
+    body: {"interface": "svelte"}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_staging_root: allow
+      member_other_session: allow
+      other_team: allow
+      instance_admin: allow
+      instance_member: allow
+      guest: login
+  # A trusted publisher of the API token page belongs to the user in the session team, like an own API token. Every
+  # signed-in user may create one; the access check then refuses more access than the user has (an error, status 200).
+  - operation: POST /security/api-tokens/publishers
+    body: {"description": "matrix-publisher", "permissions": ["read"], "scopeMode": "team", "issuerPreset": "github", "audience": "https://coolify.example.com", "subject": "repo:acme/shop:ref:refs/heads/main", "tokenTtlMinutes": 15}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  # Only the own publishers of the user in the session team are found.
+  - operation: POST /security/api-tokens/publishers/999999/delete
+    expect:
+      owner: 404
+      member: 404
+      other_team: 404
+      guest: login
   # Needs access to the whole team
   - operation: GET /dashboard/canvas
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  # The Security tab of the dashboard and its list read: admin data of the session team; needs the admin role and
+  # access to the whole team
+  - operation: GET /dashboard/security
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  - operation: GET /dashboard/security/data
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  # The Backups tab of the dashboard and its list read: every member, who sees the resources of the grants
+  - operation: GET /dashboard/backups
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_app_root: allow
+      grant_staging_root: allow
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  - operation: GET /dashboard/backups/data
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_app_root: allow
+      grant_staging_root: allow
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  # The Usage tab of the dashboard and its live read: the servers of the session team; needs access to the whole team
+  - operation: GET /dashboard/usage
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  - operation: GET /dashboard/usage/live
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  # Lists the deployments of the session team; needs access to the whole team
+  - operation: GET /deployments
     expect:
       owner: allow
       admin: allow
@@ -783,6 +904,97 @@ operations:
       grant_app_root: allow
       grant_staging_root: 404
       member_other_session: allow
+      other_team: 404
+      guest: login
+  - operation: GET /project/{project}/environment/{production}/application/{application}/scaling
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_app_root: allow
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+  # Changing the replicas, a recommendation, or a preview setting of an application needs write access to it.
+  # A POST does not switch the session team, so a member whose session is on another team does not find it (404).
+  - operation: POST /project/{project}/environment/{production}/application/{application}/scaling
+    body: {"replicas": 1, "loadBalancerStrategy": "round_robin", "isStickySessionEnabled": false, "stickySessionCookieName": "coolify_replica", "stickySessionMaxAge": ""}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_app_root: allow
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/application/{application}/general/recommendations/dismiss
+    body: {"recommendation": "use-railpack"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_app_root: allow
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/application/{application}/preview-deployments/fork-approval
+    body: {"isPrDeploymentsPublicApprovalRequired": true}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_app_root: allow
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # The Docker volumes of the server for the volume dialog of the persistent storage need write access to the resource.
+  - operation: POST /project/{project}/environment/{production}/application/{application}/persistent-storage/existing-volumes
+    body: {"target": "self"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_app_root: allow
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/application/{application}/persistent-storage/volume-usage
+    body: {"target": "self"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_app_root: allow
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/service/{service}/persistent-storage/volume-usage?target=application:{service_application}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
       other_team: 404
       guest: login
   # Shows the status of the database. A refused user is sent to the dashboard (403)
@@ -844,6 +1056,180 @@ operations:
       member_other_session: 403
       other_team: 404
       guest: login
+  # Config as code (coolify.json) of an environment: the page needs `view` (an environment that the actor cannot
+  # see is not found); the link actions need a team admin.
+  - operation: GET /project/{project}/environment/{production}/configuration
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_app_root: allow
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+  - operation: GET /project/{project}/environment/{production}/configuration/export
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/configuration/connect/preview
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/configuration/connect
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/configuration/server/preview
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/configuration/server
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/configuration/auto-apply
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/configuration/suspend
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/configuration/resume/preview
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/configuration/resume
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+  - operation: DELETE /project/{project}/environment/{production}/configuration
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/configuration/revisions/{production_config_revision}/release
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+  # A retry needs `update` on the environment.
+  - operation: POST /project/{project}/environment/{production}/configuration/revisions/{production_config_revision}/retry
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+  # An approval needs `delete` on the environment and the password.
+  - operation: POST /project/{project}/environment/{production}/configuration/revisions/{production_config_revision}/approve
+    body: {"password": "password"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_delete: allow
+      grant_project_write: 403
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
   - operation: GET /project/{project}/environment/{production}/edit
     expect:
       owner: allow
@@ -875,6 +1261,533 @@ operations:
       member_other_session: 403
       other_team: 404
       guest: login
+  # Proxy and SSH settings of a server need update access to the whole team. A POST does not switch the session team (404). An invalid status passes the authorization and answers an error toast (200) without a remote command.
+  - operation: POST /server/{server}/proxy/unknown-host-status
+    body: {"unknownHostStatus": 418}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # A saved proxy version of the server needs update access. The unknown version is looked up after the authorization (404), a refused user gets 403 first.
+  - operation: POST /server/{server}/proxy/configuration/versions/mxmissingversion00000001/diff
+    expect:
+      owner: 404
+      admin: 404
+      member: 403
+      grant_env_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  - operation: POST /server/{server}/proxy/configuration/versions/mxmissingversion00000001/restore
+    expect:
+      owner: 404
+      admin: 404
+      member: 403
+      grant_env_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # Renewing a certificate needs proxy management. Without a certificate the request answers an error toast (200).
+  - operation: POST /server/{server}/proxy/certificates/renew
+    body: {}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # Reads the SSH software of the server again; only when unknown and the server is reachable.
+  - operation: POST /server/{server}/security/post-quantum/check
+    body: {"onlyWhenUnknown": true}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # The automatic update log needs the security view. The fixture server is not managed here, so it answers an error toast (200).
+  - operation: POST /server/{server}/security/patches/auto-updates/log
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # The server list loads one address on reveal or copy. Servers need access to the whole team; a member has read.
+  - operation: GET /servers/address/{server}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # Team pages need access to the whole team
+  - operation: GET /sources
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  # Creating a source needs admin in the session team. A member who owns a personal team creates it there.
+  - operation: POST /sources/github
+    body: {"teamId": "{session_team}", "name": "matrix-github", "html_url": "https://github.com", "api_url": "", "custom_user": "git", "custom_port": 22, "is_system_wide": false, "use_for_pull_request_previews": true, "use_for_github_runners": false}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  - operation: POST /sources/gitlab
+    body: {"teamId": "{session_team}", "name": "matrix-gitlab", "html_url": "https://gitlab.com", "api_url": "", "custom_user": "git", "custom_port": 22, "is_system_wide": false}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  - operation: POST /sources/gitea
+    body: {"teamId": "{session_team}", "name": "matrix-gitea", "html_url": "https://gitea.com", "api_url": "", "custom_user": "git", "custom_port": 22, "is_system_wide": false}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  # Testing the connection of a source needs admin of the team of the source (the source is found in the session team).
+  - operation: POST /source/gitlab/{gitlab_source}/test-connection
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  - operation: POST /source/gitea/{gitea_source}/test-connection
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # The create dialogs of the global search load their form only for users who may create the record in the session team.
+  - operation: GET /shell/search/create-form/source
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  - operation: GET /shell/search/create-form/storage
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  - operation: GET /shell/search/create-form/private-key
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  # Every signed-in user can resend the verification email to their own address
+  - operation: POST /verify
+    instance: {transactional_email: true}
+    expect:
+      owner: allow
+      member: allow
+      grant_env_root: allow
+      member_other_session: allow
+      other_team: allow
+      instance_member: allow
+      guest: login
+  # The repository check and the scan of the new resource forms need write access on the environment of the page.
+  # A grant on another environment does not see it (404). The empty URL is refused after the authorization (422).
+  - operation: POST /project/{project}/environment/{production}/new/public
+    body: {"repository_url": ""}
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/new/scan
+    body: {"flow": "public", "repository_url": ""}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/new/config-plan
+    body: {"flow": "public", "repository_url": "", "config_file": "coolify.json", "config_source": "template"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # An empty repository fails after authorization with an error toast.
+  - operation: POST /project/{project}/environment/{production}/new/config-create
+    body: {"flow": "public", "repository_url": "", "config_file": "coolify.json", "config_source": "template"}
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # Static Site (Upload): creating a site from a staged archive needs write access on the environment of the page. An
+  # upload that is not staged fails after the authorization with an error toast (422).
+  - operation: POST /project/{project}/environment/{production}/new/application
+    body: {"flow": "static-archive", "uploadId": "00000000-0000-4000-8000-000000000000", "destination": "mxdestination000000000002"}
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # The presigned upload of a new site fails after the authorization when the instance has no upload storage (422).
+  - operation: POST /project/{project}/environment/{production}/new/static-archive/prepare-s3
+    allow: 422
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 403
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # A new version of an archive site (General page) needs update and deploy on the application. The fixture
+  # application is not an archive site: an allowed user gets an error toast (200).
+  - operation: POST /project/{project}/environment/{production}/application/{application}/general/archive/deploy
+    body: {"uploadId": "00000000-0000-4000-8000-000000000000"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: allow
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/application/{application}/general/archive/prepare-s3
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: allow
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # The onboarding is for owners and admins of the session team; members go to the dashboard.
+  - operation: POST /onboarding/explanation
+    allow: 302
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      member_other_session: allow
+      other_team: allow
+      instance_member: 403
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/service/{service}/secret-manager/import
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # The proxy logs of a public service database need write access on the service (copy and download use the same check).
+  - operation: POST /project/{project}/environment/{production}/service/{service}/configuration/stack/{service_database}/proxy-logs
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # The Template page of a service (Svelte section): reading and the editor seed need view access, changes need write access.
+  - operation: GET /project/{project}/environment/{production}/service/{service}/template
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: allow
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/service/{service}/template/seed
+    body: {"accepted": []}
+    expect:
+      owner: allow
+      admin: allow
+      member: allow
+      grant_env_root: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/service/{service}/template/dismiss
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/service/{service}/template/apply
+    body: {"reviewedHash": "matrix-stale"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/service/{service}/template/replace-all
+    body: {"reviewedHash": "matrix-stale"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/service/{service}/template/apply-editor
+    body: {"reviewedHash": "matrix-stale"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  - operation: POST /project/{project}/environment/{production}/service/{service}/template/restore
+    body: {"revisionId": 0}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 404
+      other_team: 404
+      guest: login
+  # An upload of a backup to the upload storage of the instance (Svelte database import) needs write access on the database.
+  - operation: POST /resources/database-import/database/{database}/s3-upload/start
+    body: {"filename": "backup.sql", "size": 100}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+  - operation: POST /resources/database-import/database/{database}/s3-upload/complete
+    body: {"uploadId": "f4c1d3a2-0000-4000-8000-000000000001"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+  - operation: POST /resources/database-import/database/{database}/s3-upload/abort
+    body: {"uploadId": "f4c1d3a2-0000-4000-8000-000000000001"}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: allow
+      grant_env_deploy: 403
+      grant_project_write: allow
+      grant_app_root: 404
+      grant_staging_root: 404
+      member_other_session: 403
+      other_team: 404
+      guest: login
+  # A new SMTP server of the team email notifications needs admin in the session team.
+  - operation: POST /notifications/email/smtp-server/add
+    body: {"name": "matrix-smtp", "template": ""}
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      grant_app_root: 403
+      grant_staging_root: 403
+      member_other_session: allow
+      other_team: allow
+      guest: login
+  # A new SMTP server of the instance email settings is for instance admins only.
+  - operation: POST /settings/email/smtp-server/add
+    body: {"name": "matrix-smtp", "template": ""}
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+      guest: login
+  # The default Custom theme of the instance (Settings > Advanced) is for instance admins only.
+  - operation: POST /settings/advanced/custom-theme
+    body: {"code": "#111111,#222222,#333333,#444444"}
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+      guest: login
   # UI actions without a route of their own.
   - operation: ui instance.upgrade
     effect: the Coolify upgrade starts
@@ -890,6 +1803,16 @@ operations:
       owner: allow
       member: allow
       other_team: allow
+  # The Sentinel page gives the server to this action; the server is set to builds only first.
+  - operation: ui server.sentinel.toggle-build-server
+    effect: Sentinel is turned on for the build server
+    expect:
+      owner: allow
+      admin: allow
+      member: 403
+      grant_env_root: 403
+      member_other_session: 403
+      other_team: 403
   # The database actions get their record from the database page; the page row covers other teams.
   - operation: ui database.stop
     effect: the database stops

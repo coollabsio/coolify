@@ -3,11 +3,14 @@
 namespace App\Providers;
 
 use App\Http\Controllers\ReiconSpriteController;
+use App\Http\Controllers\Web\UiPageController;
+use App\Support\UiStack;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
+use Livewire\Component;
 
 class RouteServiceProvider extends ServiceProvider
 {
@@ -26,6 +29,7 @@ class RouteServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureRateLimiting();
+        $this->registerUiRouteMacro();
 
         $this->routes(function () {
             Route::middleware('api')
@@ -45,6 +49,24 @@ class RouteServiceProvider extends ServiceProvider
     }
 
     /**
+     * Route::ui('/storages', Livewire\Storage\Index::class, [StorageController::class, 'index'])
+     * registers a GET page with a Livewire and a Svelte (Inertia) version. UiStack chooses one per request.
+     *
+     * @param  class-string<Component>  $livewire
+     * @param  array{0: class-string, 1: string}  $inertia
+     * @param  'livewire'|'svelte'  $default
+     */
+    protected function registerUiRouteMacro(): void
+    {
+        Route::macro('ui', function (string $uri, string $livewire, array $inertia, string $default = UiStack::LIVEWIRE) {
+            return Route::get($uri, [
+                'uses' => UiPageController::class.'@__invoke',
+                'ui' => ['livewire' => $livewire, 'inertia' => $inertia, 'default' => $default],
+            ]);
+        });
+    }
+
+    /**
      * Configure the rate limiters for the application.
      */
     protected function configureRateLimiting(): void
@@ -56,8 +78,25 @@ class RouteServiceProvider extends ServiceProvider
 
             return Limit::perMinute((int) config('api.rate_limit'))->by($request->user()?->id ?: client_ip($request));
         });
+
+        RateLimiter::for('terminal-api-exec', function (Request $request) {
+            $token = $request->user()?->currentAccessToken();
+            $teamId = data_get($token, 'team_id', 'unknown');
+            $tokenId = $token?->getKey() ?: $request->user()?->id ?: $request->ip();
+
+            return Limit::perMinute(30)
+                ->by("terminal-api-exec:team:{$teamId}:token:{$tokenId}")
+                ->response(fn (Request $request, array $headers) => response()->json([
+                    'message' => 'Too many terminal command requests. Please retry in '.($headers['Retry-After'] ?? 60).' seconds.',
+                    'retry_after' => (int) ($headers['Retry-After'] ?? 60),
+                ], 429, $headers));
+        });
         RateLimiter::for('5', function (Request $request) {
             return Limit::perMinute(5)->by($request->user()?->id ?: client_ip($request));
+        });
+
+        RateLimiter::for('trusted-publisher', function (Request $request) {
+            return Limit::perMinute(30)->by('trusted-publisher:'.client_ip($request));
         });
 
         RateLimiter::for('feedback', function (Request $request) {

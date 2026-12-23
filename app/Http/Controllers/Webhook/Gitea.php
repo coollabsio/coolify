@@ -8,12 +8,13 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Webhook\Concerns\DetectsSkipDeployCommits;
 use App\Http\Controllers\Webhook\Concerns\MatchesManualWebhookApplications;
 use App\Http\Controllers\Webhook\Concerns\ReadsWebhookPushPayload;
+use App\Http\Controllers\Webhook\Concerns\RoutesConfigPushes;
 use App\Http\Controllers\Webhook\Concerns\ValidatesPreviewDeploymentRepository;
-use App\Livewire\Source\Gitea\Change as GiteaSource;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
 use App\Models\GiteaApp;
 use App\Services\ServerTransfer\TransferFinishChecklist;
+use App\Support\GitSourceSetupState;
 use Exception;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -25,6 +26,7 @@ class Gitea extends Controller
     use DetectsSkipDeployCommits;
     use MatchesManualWebhookApplications;
     use ReadsWebhookPushPayload;
+    use RoutesConfigPushes;
     use ValidatesPreviewDeploymentRepository;
 
     public function redirect(Request $request)
@@ -39,7 +41,7 @@ class Gitea extends Controller
 
             // Validate the one-time state (not a guessable source UUID) to stop forged callbacks from overwriting a source's tokens.
             // It is bound to the team and to the user who started the authorization, so another user's state is not accepted.
-            $payload = Cache::pull(GiteaSource::oauthStateCacheKey($state));
+            $payload = Cache::pull(GitSourceSetupState::giteaStateKey($state));
             $team_id = $request->user()?->currentTeam()?->id;
             $user_id = data_get($payload, 'user_id');
             if (! is_array($payload) || is_null($team_id) || (int) data_get($payload, 'team_id') !== (int) $team_id
@@ -151,6 +153,7 @@ class Gitea extends Controller
                     ]);
                 }
                 $commit = $this->webhookCommitSha($payload, 'after');
+                $this->beginConfigPush($gitea_app, data_get($payload, 'repository.full_name'), $branch, $commit);
 
                 $applications = $applications->where('git_branch', $branch)->get();
                 $changed_files = $this->webhookPushChangedFiles($payload);
@@ -312,10 +315,12 @@ class Gitea extends Controller
                             }
                         }
 
-                        ($found ?? $pr_app)->recordSameRepository($this->isPreviewFromSameRepository(
+                        $isFork = $this->isForkPreviewRepository(
                             $this->pullRequestHeadRepository($payload),
                             data_get($payload, 'pull_request.base.repo.id'),
-                        ));
+                        );
+                        ($found ?? $pr_app)->recordSameRepository(! $isFork);
+                        ($found ?? $pr_app)->markForkPullRequest($isFork, $commit ?? null);
 
                         $result = queue_application_deployment(
                             application: $application,
@@ -409,6 +414,9 @@ class Gitea extends Controller
             $full_name = $this->manualWebhookRepositoryFullName($full_name);
             if ($full_name === null) {
                 return response('Nothing to do. Invalid repository.');
+            }
+            if ($x_gitea_event === 'push') {
+                $this->beginConfigPush(null, $full_name, $branch, $commit, fn (string $secret): bool => hash_equals(hash_hmac('sha256', $request->getContent(), $secret), $x_hub_signature_256));
             }
             // A redelivery of the same signed payload is one guess.
             $failure_attempt = $this->manualWebhookSignedPayloadAttempt($request, $x_hub_signature_256);
@@ -583,10 +591,12 @@ class Gitea extends Controller
                                     $pr_app->generate_preview_fqdn();
                                 }
                             }
-                            ($found ?? $pr_app)->recordSameRepository($this->isPreviewFromSameRepository(
+                            $isFork = $this->isForkPreviewRepository(
                                 $this->pullRequestHeadRepository($payload),
                                 data_get($payload, 'pull_request.base.repo.id'),
-                            ));
+                            );
+                            ($found ?? $pr_app)->recordSameRepository(! $isFork);
+                            ($found ?? $pr_app)->markForkPullRequest($isFork, $commit ?? null);
 
                             $result = queue_application_deployment(
                                 application: $application,

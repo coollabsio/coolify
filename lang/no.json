@@ -1,4 +1,5 @@
 {
+    "repository.url.examples": "Eksempler",
     "auth.login": "Logg inn",
     "auth.login.authentik": "Logg inn med Authentik",
     "auth.login.azure": "Logg inn med Microsoft",
@@ -35,7 +36,6 @@
     "input.code": "Engangskode",
     "input.recovery_code": "Gjenopprettingskode",
     "button.save": "Lagre",
-    "repository.url": "<span class='text-helper'>Eksempler</span><br>For offentlige repositorier, bruk <span class='text-helper'>https://...</span>.<br>For private repositorier, bruk <span class='text-helper'>git@...</span>.<br><br>https://github.com/coollabsio/coolify-examples <span class='text-helper'>main</span> gren vil bli valgt<br>https://github.com/coollabsio/coolify-examples/tree/nodejs-fastify <span class='text-helper'>nodejs-fastify</span> gren vil bli valgt.<br>https://gitea.com/sedlav/expressjs.git <span class='text-helper'>main</span> gren vil bli valgt.<br>https://gitlab.com/andrasbacsai/nodejs-example.git <span class='text-helper'>main</span> gren vil bli valgt.",
     "service.stop": "Denne tjenesten vil bli stoppet.",
     "resource.docker_cleanup": "Kjør Docker-opprydding (fjern ubrukte bilder og byggebuffer).",
     "resource.non_persistent": "Alle ikke-persistente data vil bli slettet.",

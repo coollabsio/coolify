@@ -26,7 +26,7 @@ use App\Models\StandalonePostgresql;
 use App\Models\StandaloneSqlite;
 use App\Models\Team;
 use App\Models\User;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\Dns\ManagedDnsRecordCleanup;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -298,7 +298,7 @@ test('connecting and unlinking a sqlite volume records application storage event
     $this->server->settings()->update(['is_reachable' => true, 'is_usable' => true]);
     $sqlite = StandaloneSqlite::create([
         'name' => 'app-sqlite',
-        'image' => 'peakimages/sqlite:3.54.1-v0.2.0',
+        'image' => 'peakimages/sqlite:3.55.0-v0.4.0',
         'environment_id' => $this->environment->id,
         'destination_id' => $this->destination->id,
         'destination_type' => $this->destination->getMorphClass(),
@@ -473,7 +473,7 @@ test('forgetting an owned dns record that is already gone at the provider is aud
     $record = ManagedDnsRecord::factory()->owned()->for($zone, 'zone')->create(['name' => 'gone.example.com']);
     Http::fake(['api.cloudflare.com/*' => Http::response(['success' => false], 404)]);
 
-    app(CloudflareDnsProvider::class)->deleteRecord($record);
+    app(DnsRecordManager::class)->deleteRecord($record);
 
     expect($record->fresh())->toBeNull()
         ->and(storageServiceAuditEvent('ui.dns_record.already_deleted')->metadata)->toMatchArray([

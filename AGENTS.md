@@ -33,7 +33,30 @@ The main checkout serves its branch at `localhost:8000` (Reverb `6001`, terminal
 
 ## Testing the Self-Hosted Upgrade Process
 
-Use the following workflow to test a self-hosted upgrade:
+### Test a branch or published PR in a disposable VM
+
+Use `scripts/upgrade-test` from the repository root on Linux x86-64 with KVM. Read [the upgrade test guide](docs/upgrade-test.md) for dependencies, disk space and browser setup. The VM has internet access. Use only synthetic data. For an offline migration test with a real backup, use `scripts/restore-backup-vm.sh`.
+
+**Local mode tests committed HEAD.** Check `git status --short` and `git rev-parse HEAD` first. The build excludes uncommitted changes.
+
+```bash
+scripts/upgrade-test create    # Install the current stable release in a new Ubuntu VM
+scripts/upgrade-test seed      # Create test data and deploy Nginx
+scripts/upgrade-test snapshot  # Save the stable installation for repeat runs
+scripts/upgrade-test run local # Build or reuse the production image, upgrade and verify
+```
+
+For a published PR image, replace the last command with `scripts/upgrade-test run pr-12345` using the actual PR number. Local mode checks the Git revision. PR mode checks the tag, which can change.
+
+Wait for the command to exit successfully. It checks migrations, container health, Nginx continuity, saved data, team access records, API access, redeployment and a VM restart. Chromium signs in and opens the project list in Classic, Svelte and Classic again.
+
+- Use `scripts/upgrade-test verify` to repeat the checks and redeploy Nginx, or `scripts/upgrade-test restart` to repeat the restart checks.
+- Before another upgrade, run `scripts/upgrade-test reset`. This discards changes since the snapshot and verifies the stable installation.
+- When finished, run `scripts/upgrade-test destroy` to delete the VM, snapshot and generated credentials. Keep credentials out of reports.
+
+### Test the update button
+
+The VM tool calls the published shell updater directly. To test release discovery, the **Upgrade** button or the backup that the UI starts, use the following procedure inside a disposable self-hosted installation. Never run these commands on the development host.
 
 1. Install the source version with the upgrade script:
 
@@ -64,8 +87,8 @@ scripts/test-ratchet                                # CI check: Feature + Unit +
 vendor/bin/pint --dirty --format agent              # format changed files
 
 # Frontend
-npm run dev                     # vite dev server
-npm run build                   # production build
+aube run dev                    # vite dev server
+aube run build                  # production build
 ```
 
 ## Writing tests
@@ -191,7 +214,7 @@ function loginAsRoot(): mixed
 
 `visit()` does NOT hit the dev app on `localhost:8000`. Instead the Pest Browser Plugin:
 
-1. Starts a local Playwright server (`node node_modules/.bin/playwright run-server`) and launches a **headless Chromium** from `~/.cache/ms-playwright` (install once with `npm install && npx playwright install chromium`).
+1. Starts a local Playwright server (`node node_modules/.bin/playwright run-server`) and launches a **headless Chromium** from `~/.cache/ms-playwright` (install once with `aube install && aube exec playwright install chromium`).
 2. Boots an **in-process amphp HTTP server** on a random port that serves the Laravel app from the test process itself.
 
 Because the "server" and the test share one PHP process, they share the phpunit env (sqlite `:memory:`, array cache) — so `config()->set(...)`, model writes, and `Cache` calls in the test are visible to browser-issued requests, and `RefreshDatabase` never touches the dev Postgres.
@@ -246,7 +269,7 @@ Because the "server" and the test share one PHP process, they share the phpunit 
 - Apply authorization consistently across Livewire actions, API and web controllers, actions, downloads, exports, search, event listeners, and any other path that exposes or changes protected data.
 - Default to denying access when a policy or ownership relationship is missing or ambiguous. Members must not gain access to administrative, credential, security, billing, or instance-wide data merely because they belong to the team.
 - Add authorization regression tests for protected changes. Cover permitted access, member restrictions where applicable, and cross-team access; verify unauthorized reads and writes return `403` or otherwise reveal no protected data.
-- Do not add a `TRUSTED_PROXIES` setting or change `TrustProxies` (it stays `'*'`). This caused problems in supported Coolify deployments. Get the client IP for rate limits, allow-lists, and audit logs only from `client_ip()`. It uses forwarded headers only from loopback and the Docker networks of the Coolify container.
+- Do not add a `TRUSTED_PROXIES` env setting or change `TrustProxies` (it stays `'*'`). This caused problems in supported Coolify deployments. Get the client IP for rate limits, allow-lists, and audit logs only from `client_ip()`. It uses forwarded headers only from the proxies in the `Trusted proxies` instance setting (`Settings` > `Advanced`), or, when that is empty, from loopback and the Docker networks of the Coolify container.
 
 ### Security threat model (read before you report or rate a vulnerability)
 
@@ -323,6 +346,7 @@ Coolify seeds **instance-owned** rows at primary key `0`. That value is a sentin
 - Blade templates in `resources/views/livewire/`
 - Tailwind CSS v4 with `@tailwindcss/forms` and `@tailwindcss/typography`
 - Vite for asset bundling
+- Two UIs exist at the same time: Livewire (Blade in `resources/views/livewire/`) and Svelte 5 with Inertia (`resources/js/inertia/`). The user switches between them with the `Livewire · switch` / `Svelte · switch` pill (`?ui=livewire` or `?ui=svelte`). Until the Livewire UI is deleted, make each UI change in both: change the Blade view and the Svelte component, and check both views.
 
 ### Laravel 10 Structure (NOT Laravel 11+ slim structure)
 - Middleware in `app/Http/Middleware/` — custom middleware includes `CheckForcePasswordReset`, `DecideWhatToDoWithUser`, `ApiAbility`, `ApiSensitiveData`
@@ -357,7 +381,7 @@ The persistent-storage implementation is the reference pattern: `Project\Service
 - Every change must have tests — write or update tests, then run them. For bug fixes, follow TDD: write a failing test first, then fix the bug (see [Writing tests](#writing-tests) and Test Enforcement below)
 - Check sibling files for conventions before creating new files
 - Nixpacks is deprecated. Never recommend it to users (issue replies, docs, UI copy, workarounds). Recommend the Dockerfile build pack, or Railpack where it fits.
-- When you add a feature or change one that users can use, also update the REST API (`app/Http/Controllers/Api/`, with its OpenAPI attributes) and the MCP server (tools in `app/Mcp/Tools/`, registered in `app/Mcp/Servers/CoolifyServer.php`) in the same change. Agentic users must be able to use the feature immediately. If a feature cannot go into the API or MCP, give the reason in the PR description.
+- When you add a feature or change one that users can use, also update the REST API (`app/Http/Controllers/Api/`, with its OpenAPI attributes) and the MCP server (tools in `app/Mcp/Tools/`, registered in `app/Mcp/Servers/CoolifyServer.php`) in the same change. Agentic users must be able to use the feature immediately. A change that exists only in the browser, such as a display preference, needs no API or MCP change and no note. Write a note in the PR description only when the change belongs in the API or MCP but this PR does not add it, and give the reason.
 - When adding remote shell commands, account for servers using non-root SSH users: commands pass through `parseCommandsByLineForSudo()`, so test pipelines, redirects, substitutions, and `sh -c`/`bash -c` scripts with the non-root sudo parser.
 
 ## Git Workflow
@@ -379,11 +403,19 @@ Write a file with `scripts/change.sh` and its flags:
 ```bash
 scripts/change.sh --type fixed --summary 'Ignored concurrent build limit of build servers' --detail 'Each build counts on the server that runs it'
 scripts/change.sh --type changed --breaking --summary 'Required the `delete` ability for every delete through the API'
+scripts/change.sh --type security --prerelease --summary 'Updated cloudflared from `2026.12.0` to `2026.12.2`'   # only in the next prerelease
 scripts/change.sh --notes   # the entries of the next release
 ```
 
 - Write one file for each change. When a commit changes something that an unreleased change file describes, edit that file instead of adding a second one.
+- A file with a `version:` line was published in that prerelease. Keep the line. When a later change updates what the file says, edit it to the final state, which the stable release lists. Describe the change since the prerelease in a new file with `--prerelease`, which only the next prerelease lists. For example, a version bump changes `from 1.0 to 1.1` to `from 1.0 to 1.2` in the published file, and a new `--prerelease` file says `from 1.1 to 1.2`.
+- Never describe again what a released version lists. A fix released on `main` loses its file with the release, and the merge of `main` removes it from `next`. Do not add it back to `next`, also not as a version bump in another file.
+- Each item that a release bumps (an image, a package, a tool) has one `from <old> to <new>` line in its notes. In the files that the stable release lists, `<old>` is the version of the last stable release in `CHANGELOG.md`. In a `--prerelease` file, `<old>` is the version of the last prerelease.
+- Use `--prerelease` only on `next` and `release/v*`. `main` publishes no prerelease, so a release on `main` leaves such a file out.
+- `CHANGELOG.md` on `next` and `release/v*` has the released sections of `main`. A merge of `main` can move the notes under `## [Unreleased]` into the section of the new version. Take the file from `main` then: `git checkout origin/main -- CHANGELOG.md`.
+- `scripts/release.sh` stops when the notes repeat a released version bump or bump one item twice, and when `CHANGELOG.md` on `next` has other released sections than `main`.
 - Pass `--commit <commit>` only to describe a commit that exists already.
+- Pass `--order <number>` only when the user asks to put a change at the top of its section. The lowest number comes first.
 - Tests, documentation, refactors, and CI, scripts, or release tooling that users do not see need no file. Use `maintenance` only for a change that matters to people who build or release Coolify.
 
 | Type | For | Next release |
@@ -436,6 +468,16 @@ The summary reads as one sentence with the heading of its section, never in the 
 - `upstream.json` pins the helper, Sentinel, and Traefik versions. A change of `upstream.json` releases nothing. `RELEASE.md` tells how to ship it.
 - The helper image is in [coollabsio/coolify-helper](https://github.com/coollabsio/coolify-helper). Change it there, not in this repository. The releases of the helper and Sentinel set their versions on the CDN.
 
+### Image scanning pins
+
+`image_scan.images` in `config/constants.php` pins the Syft, Grype, and regctl images that image scanning runs on managed servers. Each pin has the vendor `repo`, the `version` shown in the UI, the vendor `tag`, and the `digest`. With `'ghcr' => true`, the image also comes from `ghcr.io/<repo>` when `Settings` > `Updates` > `Docker registry` is `ghcr.io`, so the digest must be the same on both registries. regctl uses the `-alpine` tag, because its shell also sets up the scanner storage.
+
+To change a pin:
+
+1. Set the new `version` and `tag`, and copy the digest that the tag gives (`regctl image digest <repo>:<tag>`, or `docker buildx imagetools inspect <repo>:<tag>`).
+2. Run `scripts/verify-scanner-images.sh`. It checks that the tag gives the pinned digest on Docker Hub and, for `ghcr` images, on GHCR. For images with a signer in its `SIGNERS` list (today regctl, signed by `github.com/regclient/regclient`), it also checks the cosign keyless signature at the digest. It exits 1 when a check fails. It needs `curl`, `python3`, and `cosign` or Docker.
+3. Do not ship a pin that fails. A pin whose image is not on GHCR must not have `'ghcr' => true`.
+
 <laravel-boost-guidelines>
 === foundation rules ===
 
@@ -470,7 +512,7 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 ## Frontend Bundling
 
-- If a frontend change doesn't show in the UI or you get a "Unable to locate file in Vite manifest" error, run `npm run build` or ask the user to run `npm run dev`.
+- If a frontend change doesn't show in the UI or you get a "Unable to locate file in Vite manifest" error, run `aube run build` or ask the user to run `aube run dev`.
 
 ## Documentation Files
 

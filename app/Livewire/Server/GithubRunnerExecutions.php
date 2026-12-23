@@ -2,21 +2,32 @@
 
 namespace App\Livewire\Server;
 
-use App\Enums\GithubRunnerStatus;
-use App\Jobs\CleanupGithubRunnerJob;
-use App\Models\GithubRunnerExecution;
+use App\Actions\Server\GithubRunners\CancelGithubRunnerExecution;
+use App\Actions\Server\GithubRunners\ListGithubRunnerExecutions;
 use App\Models\Server;
+use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Livewire\Attributes\Computed;
+use Livewire\Attributes\Url;
 use Livewire\Component;
+use Livewire\WithPagination;
 
 class GithubRunnerExecutions extends Component
 {
     use AuthorizesRequests;
+    use WithPagination;
+
+    public const PAGE_NAME = 'runnersPage';
 
     public Server $server;
+
+    public string $search = '';
+
+    public string $status = 'all';
+
+    /** In the URL, so a reload of a later page keeps the page size that the page number refers to. */
+    #[Url(as: 'runnersPerPage', except: 25)]
+    public int $perPage = 25;
 
     public function mount(Server $server): void
     {
@@ -24,13 +35,26 @@ class GithubRunnerExecutions extends Component
         $this->server = $server;
     }
 
-    /**
-     * Runners of this server, plus queued jobs of its GitHub App that wait for free capacity.
-     */
-    #[Computed]
-    public function executions(): Collection
+    public function updatedSearch(): void
     {
-        return $this->query()->latest('id')->limit(25)->get();
+        $this->resetPage(self::PAGE_NAME);
+    }
+
+    public function updatedStatus(): void
+    {
+        $this->status = ListGithubRunnerExecutions::status($this->status);
+        $this->resetPage(self::PAGE_NAME);
+    }
+
+    public function updatedPerPage(): void
+    {
+        $this->resetPage(self::PAGE_NAME);
+    }
+
+    public function resetFilters(): void
+    {
+        $this->reset('search', 'status');
+        $this->resetPage(self::PAGE_NAME);
     }
 
     public function cancel(int $executionId)
@@ -38,39 +62,42 @@ class GithubRunnerExecutions extends Component
         $this->authorize('update', $this->server);
 
         try {
-            $execution = $this->query()->whereKey($executionId)->firstOrFail();
-            if (! $execution->isActive()) {
+            if (! CancelGithubRunnerExecution::run($this->server, $executionId)) {
                 return;
             }
-            $hadServer = $execution->server_id !== null;
-            $execution->finish(GithubRunnerStatus::Cancelled, 'Cancelled by a user.');
-            if ($hadServer) {
-                CleanupGithubRunnerJob::dispatch($execution->id);
-            }
-            unset($this->executions);
             $this->dispatch('success', 'Runner cancelled.');
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
     }
 
-    private function query(): Builder
+    public function render(): View
     {
-        $githubAppId = $this->server->githubRunnerConfig()->value('github_app_id');
+        $this->perPage = ListGithubRunnerExecutions::perPage($this->perPage);
+        $executions = $this->filteredQuery()->paginate($this->perPage, pageName: self::PAGE_NAME);
+        if ($executions->currentPage() > $executions->lastPage()) {
+            $this->setPage($executions->lastPage(), self::PAGE_NAME);
+            $executions = $this->filteredQuery()->paginate($this->perPage, pageName: self::PAGE_NAME);
+        }
 
-        return GithubRunnerExecution::query()->where(function (Builder $query) use ($githubAppId) {
-            $query->where('server_id', $this->server->id);
-            if ($githubAppId) {
-                $query->orWhere(fn (Builder $queued) => $queued
-                    ->whereNull('server_id')
-                    ->where('status', GithubRunnerStatus::Queued)
-                    ->where('github_app_id', $githubAppId));
-            }
-        });
+        $isFiltered = ListGithubRunnerExecutions::isFiltered($this->search, $this->status);
+
+        return view('livewire.server.github-runner-executions', [
+            'executions' => $executions,
+            'hasAnyRunner' => $isFiltered ? $this->query()->exists() : $executions->total() > 0,
+        ]);
     }
 
-    public function render()
+    /**
+     * Runners of this server, plus queued jobs of its GitHub App that wait for free capacity.
+     */
+    private function query(): Builder
     {
-        return view('livewire.server.github-runner-executions');
+        return CancelGithubRunnerExecution::query($this->server);
+    }
+
+    private function filteredQuery(): Builder
+    {
+        return ListGithubRunnerExecutions::query($this->server, $this->search, $this->status);
     }
 }

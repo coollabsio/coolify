@@ -2,15 +2,11 @@
 
 namespace App\Livewire\Project\Application;
 
-use App\Actions\Shared\CheckDomainDns;
-use App\Jobs\CheckDomainDnsJob;
+use App\Actions\Application\Preview\PreviewDomainEditor;
 use App\Models\ApplicationPreview;
-use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Support\DomainPortOverrides;
 use App\Support\DomainUrlParts;
-use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
@@ -111,16 +107,7 @@ class PreviewDomains extends Component
         $this->dispatch('close-preview-domain-add', previewId: $this->preview->id);
 
         try {
-            $server = $this->preview->application->destination?->server;
-            CheckDomainDnsJob::dispatch(
-                $this->preview,
-                $this->statusKey($domain, $this->domainRows[$index]['service']),
-                $domain,
-                $server,
-                $server ? serverDnsTargetIp($server) ?? $server->ip : null,
-                $checkId,
-                $this->preview->application->additional_servers->count() > 0,
-            );
+            $this->editor()->queueDnsCheck($domain, $this->domainRows[$index]['service'], $checkId);
             $this->dispatch('success', 'Domain added. DNS check started.');
         } catch (\Throwable) {
             $this->domainRows[$index]['dns_status'] = 'skipped';
@@ -224,16 +211,7 @@ class PreviewDomains extends Component
         }
 
         try {
-            $server = $this->preview->application->destination?->server;
-            CheckDomainDnsJob::dispatch(
-                $this->preview,
-                $this->statusKey($domain, $this->domainRows[$index]['service']),
-                $domain,
-                $server,
-                $server ? serverDnsTargetIp($server) ?? $server->ip : null,
-                $checkId,
-                $this->preview->application->additional_servers->count() > 0,
-            );
+            $this->editor()->queueDnsCheck($domain, $this->domainRows[$index]['service'], $checkId);
             $this->dispatch('success', 'Domain updated. DNS check started.');
         } catch (\Throwable) {
             $this->domainRows[$index]['dns_status'] = 'skipped';
@@ -251,19 +229,17 @@ class PreviewDomains extends Component
             return;
         }
 
-        $server = $this->preview->application->destination?->server;
-        if (! $server) {
+        $host = $this->editor()->regeneratedHost((string) $this->editingDomainParts['host']);
+        if ($host === null) {
             $this->dispatch('error', 'No server found for this preview.');
 
             return;
         }
-
-        $host = parse_url(generateUrl(server: $server, random: new_public_id()), PHP_URL_HOST);
-        if (! is_string($host) || $host === '') {
+        if ($host === '') {
             return;
         }
 
-        $this->editingDomainParts['host'] = str_starts_with(strtolower((string) $this->editingDomainParts['host']), 'www.') ? 'www.'.$host : $host;
+        $this->editingDomainParts['host'] = $host;
     }
 
     public function cancelEdit(): void
@@ -360,16 +336,7 @@ class PreviewDomains extends Component
         $this->persistDnsStatuses([$statusKey]);
 
         try {
-            $server = $this->preview->application->destination?->server;
-            CheckDomainDnsJob::dispatch(
-                $this->preview,
-                $statusKey,
-                $row['url'],
-                $server,
-                $server ? serverDnsTargetIp($server) ?? $server->ip : null,
-                $checkId,
-                $this->preview->application->additional_servers->count() > 0,
-            );
+            $this->editor()->queueDnsCheck($row['url'], $row['service'], $checkId);
         } catch (\Throwable) {
             $this->domainRows[$index]['dns_status'] = 'skipped';
             $this->domainRows[$index]['dns_message'] = 'DNS check could not be started.';
@@ -420,36 +387,20 @@ class PreviewDomains extends Component
         $this->domainRows[$index]['dns_message'] = $result['message'];
     }
 
+    private function editor(): PreviewDomainEditor
+    {
+        return new PreviewDomainEditor($this->preview);
+    }
+
     private function checkUrlDns(string $url, string $key = 'domain'): array
     {
-        $server = $this->preview->application->destination?->server;
-
-        return CheckDomainDns::run(
-            [$key => $url],
-            $server,
-            $server ? serverDnsTargetIp($server) ?? $server->ip : null,
-            $this->preview->application->additional_servers->count() > 0,
-        )[$key];
+        return $this->editor()->checkUrlDns($url, $key);
     }
 
     private function refreshDomains(): void
     {
         $editingRow = $this->editingIndex !== null ? ($this->domainRows[$this->editingIndex] ?? null) : null;
-        $this->preview->refresh();
-        $statuses = $this->preview->domain_dns_statuses ?? [];
-        $rows = [];
-        if ($this->preview->application->build_pack === 'dockercompose') {
-            foreach (json_decode($this->preview->docker_compose_domains ?: '[]', true) ?: [] as $service => $entry) {
-                foreach ($this->splitDomains(composeDomainEntryString($entry)) as $url) {
-                    $rows[] = $this->makeRow($url, (string) $service, $statuses);
-                }
-            }
-        } else {
-            foreach ($this->splitDomains($this->preview->fqdn) as $url) {
-                $rows[] = $this->makeRow($url, null, $statuses);
-            }
-        }
-        $this->domainRows = $rows;
+        $this->domainRows = $this->editor()->rows();
         if ($editingRow !== null) {
             $index = collect($this->domainRows)->search(fn (array $row): bool => $row['url'] === $editingRow['url']
                 && $row['service'] === $editingRow['service']);
@@ -459,65 +410,18 @@ class PreviewDomains extends Component
 
     private function persistDomains(): bool
     {
-        $dnsCleanup = app(ManagedDnsRecordCleanup::class);
-        $previousDnsHostnames = $dnsCleanup->hostnamesOf($this->preview->fresh() ?? $this->preview);
-        if ($this->preview->application->build_pack === 'dockercompose') {
-            try {
-                $composeServices = $this->composeServices(failOnError: true);
-                $this->composeServices = $composeServices;
-            } catch (\Throwable) {
-                $this->refreshDomains();
-                $this->dispatch('error', 'Compose configuration could not be parsed. Preview domains were not changed.');
+        $editor = $this->editor();
+        $rows = $editor->persist($this->domainRows);
+        if ($rows === null) {
+            $this->refreshDomains();
+            $this->dispatch('error', 'Compose configuration could not be parsed. Preview domains were not changed.');
 
-                return false;
-            }
-            $existingDomains = json_decode($this->preview->docker_compose_domains ?: '[]', true) ?: [];
-            $domains = [];
-            foreach ($composeServices as $service) {
-                $domains[$service] = is_array($existingDomains[$service] ?? null) ? $existingDomains[$service] : [];
-                $domains[$service]['domain'] = '';
-            }
-            $validRows = collect($this->domainRows)
-                ->filter(fn (array $row): bool => in_array($row['service'] ?? null, $composeServices, true));
-            foreach ($validRows->groupBy('service') as $service => $rows) {
-                $domains[$service]['domain'] = $rows->pluck('url')->implode(',');
-            }
-            $this->preview->docker_compose_domains = json_encode($domains);
-            $this->preview->fqdn = $validRows->pluck('url')->implode(',') ?: null;
-        } else {
-            $this->preview->fqdn = collect($this->domainRows)->pluck('url')->implode(',') ?: null;
+            return false;
         }
-        $normalized = DomainPortOverrides::normalize($this->preview->fqdn, $this->preview->domain_port_overrides);
-        $this->preview->fqdn = $normalized['fqdn'];
-        $this->preview->domain_port_overrides = $normalized['overrides'];
-        if ($this->preview->application->build_pack === 'dockercompose' && is_array($domains ?? null)) {
-            foreach ($domains as $service => $entry) {
-                $serviceDomains = $this->splitDomains(composeDomainEntryString($entry));
-                $domains[$service]['domain'] = collect($serviceDomains)
-                    ->map(fn (string $url): string => DomainPortOverrides::withoutPort($url))
-                    ->implode(',');
-            }
-            $this->preview->docker_compose_domains = json_encode($domains);
+        if ($editor->lastComposeServices !== null) {
+            $this->composeServices = $editor->lastComposeServices;
         }
-        foreach ($this->domainRows as $index => $row) {
-            $this->domainRows[$index]['url'] = DomainPortOverrides::withoutPort($row['url']);
-        }
-        $changedFields = array_values(array_intersect(
-            auditChangedFields($this->preview),
-            ['fqdn', 'docker_compose_domains', 'domain_port_overrides'],
-        ));
-        $this->preview->save();
-        if ($changedFields !== []) {
-            auditLog('ui.application.preview_updated', [
-                'team_id' => $this->preview->application->team()?->id,
-                'application_uuid' => $this->preview->application->uuid,
-                'application_name' => $this->preview->application->name,
-                'pull_request_id' => $this->preview->pull_request_id,
-                'changed_fields' => $changedFields,
-            ]);
-        }
-        $dnsCleanup->queueReleaseOfRemovedHostnames($this->preview, $previousDnsHostnames, $this->preview->application->team()->id);
-        $this->persistDnsStatuses();
+        $this->domainRows = $rows;
         $this->refreshDomains();
         $this->dispatch('update_links');
         $this->dispatch('previewDomainsChanged');
@@ -531,80 +435,24 @@ class PreviewDomains extends Component
      */
     private function persistDnsStatuses(array $startingCheckKeys = []): void
     {
-        $statuses = [];
-        foreach ($this->domainRows as $row) {
-            $statuses[$this->statusKey($row['url'], $row['service'])] = [
-                'status' => $row['dns_status'],
-                'message' => $row['dns_message'],
-                'check_id' => $row['check_id'] ?? null,
-            ];
-        }
-
-        DB::transaction(function () use (&$statuses, $startingCheckKeys): void {
-            $preview = ApplicationPreview::query()->lockForUpdate()->findOrFail($this->preview->id);
-            $storedStatuses = $preview->domain_dns_statuses ?? [];
-
-            foreach ($statuses as $key => $status) {
-                $storedStatus = $storedStatuses[$key] ?? null;
-                if (! is_array($storedStatus) || in_array($key, $startingCheckKeys, true)) {
-                    continue;
-                }
-
-                $localCheckId = $status['check_id'] ?? null;
-                $storedCheckId = $storedStatus['check_id'] ?? null;
-
-                if (($storedCheckId !== null && $localCheckId !== $storedCheckId)
-                    || ($status['status'] === 'checking' && ($storedStatus['status'] ?? null) !== 'checking')) {
-                    $statuses[$key] = $storedStatus;
-                }
-            }
-
-            $preview->domain_dns_statuses = $statuses ?: null;
-            $preview->save();
-        });
-
-        $this->preview->domain_dns_statuses = $statuses ?: null;
+        $this->editor()->persistDnsStatuses($this->domainRows, $startingCheckKeys);
     }
 
     private function validatedDomain(array $parts, string $errorKey): ?string
     {
-        $domain = DomainUrlParts::compose(...$parts);
-        $validator = validator(['domain' => $domain], ['domain' => ValidationPatterns::applicationDomainRules()]);
-        if ($validator->fails()) {
-            $this->addError($errorKey, $validator->errors()->first('domain'));
+        [$domain, $error] = $this->editor()->validatedDomain($parts);
+        if ($error !== null) {
+            $this->addError($errorKey, $error);
 
             return null;
         }
 
-        return ValidationPatterns::normalizeApplicationDomains($domain);
+        return $domain;
     }
 
     private function makeRow(string $url, ?string $service, array $statuses = []): array
     {
-        $status = $statuses[$this->statusKey($url, $service)] ?? [];
-        $port = $this->effectiveDomainInternalPort($url, $service);
-        $redirect = 'both';
-        if ($this->preview->application->build_pack === 'dockercompose' && $service !== null) {
-            $usesPreviewRedirect = (int) $this->preview->application->compose_parsing_version >= 3;
-            $domains = json_decode(($usesPreviewRedirect
-                ? $this->preview->docker_compose_domains
-                : $this->preview->application->docker_compose_domains) ?: '[]', true) ?: [];
-            $storedRedirect = $usesPreviewRedirect
-                ? ($domains[$service]['redirect'] ?? null)
-                : data_get($domains, "$service.redirect");
-            $redirect = in_array($storedRedirect, ['www', 'non-www', 'both'], true) ? $storedRedirect : 'both';
-        }
-
-        return [
-            'url' => $url,
-            'service' => $service,
-            'redirect' => $redirect,
-            'internal_port' => $port['internal_port'],
-            'has_port_override' => $port['has_port_override'],
-            'dns_status' => $status['status'] ?? 'pending',
-            'dns_message' => $status['message'] ?? 'DNS has not been checked yet.',
-            'check_id' => $status['check_id'] ?? null,
-        ];
+        return $this->editor()->makeRow($url, $service, $statuses);
     }
 
     /**
@@ -612,37 +460,21 @@ class PreviewDomains extends Component
      */
     private function portFromParts(array $parts): ?int
     {
-        $port = trim((string) ($parts['port'] ?? ''));
-        if ($port === '' || ! ctype_digit($port) || (int) $port <= 0) {
-            return null;
-        }
-
-        return (int) $port;
+        return $this->editor()->portFromParts($parts);
     }
 
     private function currentRowPort(string $url): ?int
     {
-        $canonical = DomainPortOverrides::withoutPort($url);
-        $override = ($this->preview->domain_port_overrides ?? [])[$canonical] ?? null;
-        if (filled($override) && (int) $override > 0) {
-            return (int) $override;
-        }
-
-        $legacy = DomainUrlParts::split($url)['port'] ?? '';
-
-        return $legacy !== '' && ctype_digit($legacy) ? (int) $legacy : null;
+        return $this->editor()->currentRowPort($url);
     }
 
     private function shouldConfirmPort(?int $port, ?int $currentPort = null, ?string $serviceName = null): bool
     {
-        if ($this->forceUseUnknownPort || $port === null) {
-            return false;
-        }
-        if ($currentPort !== null && $port === $currentPort) {
+        if ($this->forceUseUnknownPort) {
             return false;
         }
 
-        return $this->preview->application->portRequiresConfirmation($port, $serviceName);
+        return $this->editor()->portNeedsConfirmation($port, $currentPort, $serviceName);
     }
 
     private function openPortWarning(?int $port, string $action): void
@@ -652,128 +484,18 @@ class PreviewDomains extends Component
         $this->showPortWarningModal = true;
     }
 
-    /**
-     * @return array{internal_port: ?int, has_port_override: bool}
-     */
-    private function effectiveDomainInternalPort(string $url, ?string $service = null): array
-    {
-        $canonical = DomainPortOverrides::withoutPort($url);
-        $overrides = $this->preview->domain_port_overrides ?? [];
-        $legacyPortPart = DomainUrlParts::split($url)['port'] ?? '';
-        $legacyPort = $legacyPortPart !== '' ? (int) $legacyPortPart : null;
-        $hasMapEntry = array_key_exists($canonical, $overrides);
-
-        if ($hasMapEntry) {
-            return [
-                'internal_port' => (int) $overrides[$canonical],
-                'has_port_override' => true,
-            ];
-        }
-
-        if ($legacyPort !== null) {
-            return [
-                'internal_port' => $legacyPort,
-                'has_port_override' => true,
-            ];
-        }
-
-        $composePort = dockerComposeServicePort($this->preview->application->docker_compose_raw, $service);
-        if ($composePort !== null) {
-            return [
-                'internal_port' => $composePort,
-                'has_port_override' => false,
-            ];
-        }
-
-        if ($this->preview->application->build_pack === 'dockercompose' && $service !== null) {
-            return [
-                'internal_port' => null,
-                'has_port_override' => false,
-            ];
-        }
-
-        if ($this->preview->application->settings?->is_static) {
-            return [
-                'internal_port' => 80,
-                'has_port_override' => false,
-            ];
-        }
-
-        $exposed = $this->preview->application->ports_exposes_array;
-        $defaultPort = isset($exposed[0]) && is_numeric($exposed[0]) && (int) $exposed[0] > 0
-            ? (int) $exposed[0]
-            : null;
-
-        return [
-            'internal_port' => $defaultPort,
-            'has_port_override' => false,
-        ];
-    }
-
     private function statusKey(string $url, ?string $service): string
     {
-        return hash('sha256', $url.'|'.($service ?? ''));
-    }
-
-    private function splitDomains(?string $domains): array
-    {
-        return str($domains)->explode(',')->map(fn ($domain) => trim((string) $domain))->filter()->values()->all();
+        return $this->editor()->statusKey($url, $service);
     }
 
     private function generateComposeDomains(string $service): array
     {
-        $applicationDomains = json_decode($this->preview->application->docker_compose_domains ?: '[]', true) ?: [];
-        $domainString = getComposeServiceDomainString($applicationDomains, $service);
-
-        if (empty($domainString)) {
-            $domainString = generateUrl(
-                server: $this->preview->application->destination->server,
-                random: str($service)->slug().'-'.$this->preview->application->uuid,
-            );
-        }
-
-        return collect($this->splitDomains($domainString))->map(function (string $domain): string {
-            $generated = $this->preview->generatedPreviewDomain($domain);
-            if (filled($generated['port'])) {
-                $overrides = $this->preview->domain_port_overrides ?? [];
-                $overrides[$generated['url']] = $generated['port'];
-                $this->preview->domain_port_overrides = $overrides;
-            }
-
-            return $generated['url'];
-        })->all();
+        return $this->editor()->generateComposeDomains($service);
     }
 
     private function composeServices(bool $failOnError = false): array
     {
-        try {
-            $parsedCompose = $this->preview->application->parse(pull_request_id: $this->preview->pull_request_id);
-            $services = data_get($parsedCompose, 'services', []);
-            if (! is_iterable($services)) {
-                return [];
-            }
-
-            $previewSuffix = '-pr-'.$this->preview->pull_request_id;
-            $serviceNames = [];
-            foreach ($services as $serviceName => $service) {
-                if (isDatabaseImage(data_get($service, 'image'))) {
-                    continue;
-                }
-
-                $serviceName = (string) $serviceName;
-                if ($this->preview->application->renamesPreviewComposeServices() && str_ends_with($serviceName, $previewSuffix)) {
-                    $serviceName = substr($serviceName, 0, -strlen($previewSuffix));
-                }
-                $serviceNames[] = $serviceName;
-            }
-
-            return array_values(array_unique($serviceNames));
-        } catch (\Throwable $exception) {
-            if ($failOnError) {
-                throw $exception;
-            }
-
-            return [];
-        }
+        return $this->editor()->composeServices($failOnError);
     }
 }

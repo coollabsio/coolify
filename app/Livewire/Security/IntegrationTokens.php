@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Security;
 
+use App\Actions\IntegrationToken\DeleteIntegrationToken;
 use App\Models\IntegrationToken;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\On;
@@ -31,22 +32,11 @@ class IntegrationTokens extends Component
         $token = IntegrationToken::ownedByCurrentTeam()->findOrFail($tokenId);
         $this->authorize('delete', $token);
 
-        if ($blocker = $token->deletionBlocker()) {
+        if ($blocker = DeleteIntegrationToken::run($token, currentTeam()->id)) {
             $this->dispatch('error', $blocker);
 
             return;
         }
-
-        $tokenUuid = $token->uuid;
-        $tokenName = $token->name;
-        $provider = $token->provider;
-        $token->delete();
-        auditLog('ui.integration_token.deleted', [
-            'team_id' => currentTeam()->id,
-            'integration_token_uuid' => $tokenUuid,
-            'integration_token_name' => $tokenName,
-            'provider' => $provider,
-        ]);
         $this->loadTokens();
         $this->dispatch('success', 'Integration token deleted successfully.');
     }

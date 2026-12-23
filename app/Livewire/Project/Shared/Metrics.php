@@ -2,7 +2,10 @@
 
 namespace App\Livewire\Project\Shared;
 
+use App\Actions\Shared\LoadResourceMetrics;
+use App\Support\ResourceMetricsContainers;
 use Illuminate\Support\Facades\RateLimiter;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class Metrics extends Component
@@ -19,17 +22,40 @@ class Metrics extends Component
 
     public bool $live = true;
 
+    /**
+     * Running containers of a Docker Compose application: compose service names keyed by Sentinel container name.
+     *
+     * @var array<string, string>
+     */
+    #[Locked]
+    public array $containers = [];
+
+    #[Locked]
+    public bool $containersLoaded = false;
+
+    public ?string $container = null;
+
     public function loadData()
     {
         try {
-            $this->resource->prefetchMetrics(['cpu', 'memory'], $this->interval);
-            $cpuMetrics = $this->resource->getCpuMetrics($this->interval);
-            $memoryMetrics = $this->resource->getMemoryMetrics($this->interval);
+            $container = null;
+            if ($this->isDockerCompose()) {
+                if (! $this->isRunning()) {
+                    return;
+                }
+                $this->loadContainers();
+                if (! array_key_exists($this->container ?? '', $this->containers)) {
+                    return;
+                }
+                $container = $this->container;
+            }
+
+            $metrics = LoadResourceMetrics::run($this->resource, $this->interval, $container);
             $this->dispatch("refreshChartData-{$this->chartId}-cpu", [
-                'seriesData' => $cpuMetrics,
+                'seriesData' => $metrics['cpu'],
             ]);
             $this->dispatch("refreshChartData-{$this->chartId}-memory", [
-                'seriesData' => $memoryMetrics,
+                'seriesData' => $metrics['memory'],
             ]);
         } catch (\Throwable $e) {
             return handleError($e, $this);
@@ -89,8 +115,32 @@ class Metrics extends Component
         return $this->interval <= 60 ? 5 : 60;
     }
 
+    public function isRunning(): bool
+    {
+        return ResourceMetricsContainers::isRunning($this->resource);
+    }
+
+    private function isDockerCompose(): bool
+    {
+        return ResourceMetricsContainers::isDockerCompose($this->resource);
+    }
+
+    private function loadContainers(): void
+    {
+        $this->containers = ResourceMetricsContainers::running($this->resource);
+        $this->containersLoaded = true;
+        if ($this->containers !== []) {
+            $this->container = ResourceMetricsContainers::choose($this->containers, $this->container);
+        }
+    }
+
     public function render()
     {
-        return view('livewire.project.shared.metrics');
+        return view('livewire.project.shared.metrics', [
+            'containerOptions' => collect($this->containers)
+                ->map(fn ($service, $container) => ['value' => $container, 'label' => $service])
+                ->values()
+                ->all(),
+        ]);
     }
 }

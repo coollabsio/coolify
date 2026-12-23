@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Actions\Settings\SaveOauthSetting;
 use App\Models\InstanceSettings;
 use App\Models\OauthSetting;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -33,19 +34,7 @@ class SettingsOauth extends Component
                 return $carry;
             }
 
-            $carry["oauth_settings_map.$setting->provider.enabled"] = 'required|boolean';
-            $carry["oauth_settings_map.$setting->provider.client_id"] = 'nullable|string';
-            $carry["oauth_settings_map.$setting->provider.client_secret"] = 'nullable|string';
-            $carry["oauth_settings_map.$setting->provider.redirect_uri"] = ['nullable', 'string', 'max:2048', 'url:http,https', $this->callbackPathRule($setting->provider)];
-            $carry["oauth_settings_map.$setting->provider.tenant"] = 'nullable|string';
-            $carry["oauth_settings_map.$setting->provider.base_url"] = 'nullable|string|max:2048|url:http,https';
-            $carry["oauth_settings_map.$setting->provider.custom_label"] = 'nullable|string|max:255';
-            $carry["oauth_settings_map.$setting->provider.scopes"] = 'nullable|string|max:1000';
-            $carry["oauth_settings_map.$setting->provider.allow_registration"] = 'boolean';
-            $carry["oauth_settings_map.$setting->provider.auto_join_root_team"] = 'boolean';
-            $carry["oauth_settings_map.$setting->provider.require_email_verified"] = 'boolean';
-            $carry["oauth_settings_map.$setting->provider.use_pkce"] = 'boolean';
-            $carry["oauth_settings_map.$setting->provider.clock_skew_seconds"] = 'nullable|integer|min:0|max:600';
+            $carry = [...$carry, ...SaveOauthSetting::rules($setting->provider, "oauth_settings_map.$setting->provider.")];
 
             return $carry;
         }, []);
@@ -55,23 +44,6 @@ class SettingsOauth extends Component
         }
 
         return $rules;
-    }
-
-    /**
-     * The provider sends the browser back to the redirect URI. Only the callback route can
-     * finish the login; any other path falls through to the catch-all route, which sends
-     * the user to the login page without an error.
-     */
-    private function callbackPathRule(string $provider): \Closure
-    {
-        return function (string $attribute, mixed $value, \Closure $fail) use ($provider): void {
-            $expectedPath = route('auth.callback', $provider, false);
-            $path = rtrim((string) parse_url((string) $value, PHP_URL_PATH), '/');
-
-            if ($path !== $expectedPath) {
-                $fail("The redirect URI must end with {$expectedPath}.");
-            }
-        };
     }
 
     public function mount(?string $provider = null): ?Redirector
@@ -110,11 +82,7 @@ class SettingsOauth extends Component
                 throw new \Exception('OAuth setting for '.$provider.' not found. It may have been deleted.');
             }
 
-            $this->fillOauthSetting($oauth, $oauthData);
-            $this->ensureProviderCanBeEnabled($oauth);
-            $oauth->save();
-
-            $this->auditOauthSettings($oauth, 'updated');
+            SaveOauthSetting::run($oauth, $oauthData);
 
             $this->oauth_settings_map[$provider] = $this->oauthSettingToArray($oauth);
 
@@ -133,7 +101,7 @@ class SettingsOauth extends Component
                 continue;
             }
 
-            $this->fillOauthSetting($oauth, $settingData);
+            SaveOauthSetting::fill($oauth, $settingData);
 
             if ($oauth->enabled && ! $oauth->couldBeEnabled()) {
                 $oauth->enabled = false;
@@ -146,7 +114,7 @@ class SettingsOauth extends Component
             }
 
             $oauth->save();
-            $this->auditOauthSettings($oauth, 'updated');
+            SaveOauthSetting::audit($oauth, 'updated');
             $this->oauth_settings_map[$oauth->provider] = $this->oauthSettingToArray($oauth);
         }
 
@@ -164,82 +132,14 @@ class SettingsOauth extends Component
         }
     }
 
-    private function fillOauthSetting(OauthSetting $oauth, array $data): void
-    {
-        $oauth->fill([
-            'enabled' => (bool) ($data['enabled'] ?? false),
-            'client_id' => $data['client_id'] ?? null,
-            'client_secret' => $data['client_secret'] ?? null,
-            'redirect_uri' => $this->nullableString($data['redirect_uri'] ?? null),
-            'tenant' => $data['tenant'] ?? null,
-            'base_url' => $this->nullableString($data['base_url'] ?? null),
-            'custom_label' => $data['custom_label'] ?? null,
-            'scopes' => $data['scopes'] ?? null,
-            'allow_registration' => (bool) ($data['allow_registration'] ?? false),
-            'auto_join_root_team' => (bool) ($data['auto_join_root_team'] ?? false),
-            'require_email_verified' => (bool) ($data['require_email_verified'] ?? true),
-            'use_pkce' => (bool) ($data['use_pkce'] ?? true),
-            'clock_skew_seconds' => (int) ($data['clock_skew_seconds'] ?? 60),
-        ]);
-    }
-
-    private function nullableString(mixed $value): ?string
-    {
-        if ($value === null) {
-            return null;
-        }
-
-        $value = trim((string) $value);
-
-        return $value === '' ? null : $value;
-    }
-
-    private function ensureProviderCanBeEnabled(OauthSetting $oauth): void
-    {
-        if (! $oauth->enabled) {
-            return;
-        }
-
-        if (! $oauth->couldBeEnabled()) {
-            $oauth->update(['enabled' => false]);
-            throw new \Exception('OAuth settings are not complete for '.$oauth->provider.'.<br/>Please fill in all required fields.');
-        }
-
-        if ($oauth->isOidc() && ! in_array('openid', $oauth->scopeList(), true)) {
-            $oauth->update(['enabled' => false]);
-            throw new \Exception("OIDC scopes must include 'openid'.");
-        }
-    }
-
     private function oauthSettingToArray(OauthSetting $setting): array
     {
-        return [
-            'id' => $setting->id,
-            'provider' => $setting->provider,
-            'enabled' => $setting->enabled,
-            'client_id' => $setting->client_id,
-            'client_secret' => $setting->client_secret,
-            'redirect_uri' => $setting->redirect_uri,
-            'tenant' => $setting->tenant,
-            'base_url' => $setting->base_url,
-            'custom_label' => $setting->custom_label,
-            'scopes' => $setting->scopes ?: 'openid email profile',
-            'allow_registration' => $setting->allow_registration,
-            'auto_join_root_team' => $setting->auto_join_root_team,
-            'require_email_verified' => $setting->require_email_verified ?? true,
-            'use_pkce' => $setting->use_pkce ?? true,
-            'clock_skew_seconds' => $setting->clock_skew_seconds ?? 60,
-            'label' => $this->providerLabel($setting->provider),
-        ];
+        return SaveOauthSetting::toArray($setting);
     }
 
     public function providerLabel(string $provider): string
     {
-        return match ($provider) {
-            'oidc' => 'OpenID Connect',
-            'gitlab' => 'GitLab',
-            default => str($provider)->headline()->toString(),
-        };
+        return SaveOauthSetting::label($provider);
     }
 
     public function instantSave(string $provider)
@@ -287,7 +187,7 @@ class SettingsOauth extends Component
             throw new \Exception('OAuth setting for '.$provider.' not found. It may have been deleted.');
         }
 
-        $this->fillOauthSetting($oauth, [
+        SaveOauthSetting::fill($oauth, [
             ...$this->oauth_settings_map[$provider],
             'enabled' => true,
         ]);
@@ -342,17 +242,5 @@ class SettingsOauth extends Component
 
             handleError($e, $this);
         }
-    }
-
-    private function auditOauthSettings(OauthSetting $oauth, string $action): void
-    {
-        auditLog("ui.oauth_setting.{$action}", [
-            'team_id' => null,
-            'resource' => 'oauth_setting',
-            'oauth_setting_name' => $oauth->provider,
-            'provider' => $oauth->provider,
-            'enabled' => $oauth->enabled,
-            'changed_fields' => array_values(array_diff(array_keys($oauth->getChanges()), ['client_secret', 'updated_at'])),
-        ]);
     }
 }

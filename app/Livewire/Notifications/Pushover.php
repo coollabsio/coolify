@@ -2,11 +2,11 @@
 
 namespace App\Livewire\Notifications;
 
-use App\Livewire\Notifications\Concerns\ThrottlesTestNotifications;
+use App\Actions\Notifications\SaveNotificationSettings;
+use App\Actions\Notifications\SendTestNotification;
 use App\Livewire\Notifications\Concerns\TogglesNotificationEvents;
 use App\Models\PushoverNotificationSettings;
 use App\Models\Team;
-use App\Notifications\Test;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Validate;
@@ -14,7 +14,7 @@ use Livewire\Component;
 
 class Pushover extends Component
 {
-    use AuthorizesRequests, ThrottlesTestNotifications, TogglesNotificationEvents;
+    use AuthorizesRequests, TogglesNotificationEvents;
 
     protected $listeners = ['refresh' => '$refresh'];
 
@@ -76,6 +76,9 @@ class Pushover extends Component
     public bool $serverPatchPushoverNotifications = false;
 
     #[Validate(['boolean'])]
+    public bool $serverAutoUpdatePushoverNotifications = true;
+
+    #[Validate(['boolean'])]
     public bool $traefikOutdatedPushoverNotifications = true;
 
     #[Validate(['boolean'])]
@@ -115,12 +118,11 @@ class Pushover extends Component
             $this->settings->server_reachable_pushover_notifications = $this->serverReachablePushoverNotifications;
             $this->settings->server_unreachable_pushover_notifications = $this->serverUnreachablePushoverNotifications;
             $this->settings->server_patch_pushover_notifications = $this->serverPatchPushoverNotifications;
+            $this->settings->server_auto_update_pushover_notifications = $this->serverAutoUpdatePushoverNotifications;
             $this->settings->traefik_outdated_pushover_notifications = $this->traefikOutdatedPushoverNotifications;
             $this->settings->image_vulnerabilities_pushover_notifications = $this->imageVulnerabilitiesPushoverNotifications;
 
-            $changedFields = array_keys($this->settings->getDirty());
-            $this->settings->save();
-            $this->auditNotificationSettings($changedFields);
+            SaveNotificationSettings::run($this->settings, $this->team, 'pushover');
             refreshSession();
         } else {
             $this->pushoverEnabled = $this->settings->pushover_enabled;
@@ -146,6 +148,7 @@ class Pushover extends Component
             $this->serverReachablePushoverNotifications = $this->settings->server_reachable_pushover_notifications;
             $this->serverUnreachablePushoverNotifications = $this->settings->server_unreachable_pushover_notifications;
             $this->serverPatchPushoverNotifications = $this->settings->server_patch_pushover_notifications;
+            $this->serverAutoUpdatePushoverNotifications = $this->settings->server_auto_update_pushover_notifications;
             $this->traefikOutdatedPushoverNotifications = $this->settings->traefik_outdated_pushover_notifications;
             $this->imageVulnerabilitiesPushoverNotifications = $this->settings->image_vulnerabilities_pushover_notifications;
         }
@@ -236,10 +239,8 @@ class Pushover extends Component
     {
         try {
             $this->authorize('sendTest', $this->settings);
-            $this->throttleTestNotification('pushover', function () {
-                $this->team->notify(new Test(channel: 'pushover'));
-                $this->dispatch('success', 'Test notification sent.');
-            });
+            $result = SendTestNotification::run($this->team, $this->settings, 'pushover');
+            $this->dispatch($result['event'], ...$result['messages']);
         } catch (\Throwable $e) {
             return handleError($e, $this);
         }
@@ -248,12 +249,5 @@ class Pushover extends Component
     public function render()
     {
         return view('livewire.notifications.pushover');
-    }
-
-    private function auditNotificationSettings(array $changedFields): void
-    {
-        if ($changedFields !== []) {
-            auditLog('ui.notifications.pushover.updated', ['team_id' => $this->team->id, 'changed_fields' => $changedFields]);
-        }
     }
 }

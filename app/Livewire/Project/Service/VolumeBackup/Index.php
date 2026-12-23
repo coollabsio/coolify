@@ -2,8 +2,8 @@
 
 namespace App\Livewire\Project\Service\VolumeBackup;
 
+use App\Actions\VolumeBackup\QueueVolumeBackup;
 use App\Jobs\DatabaseBackupJob;
-use App\Jobs\VolumeBackupJob;
 use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledVolumeBackup;
@@ -65,7 +65,7 @@ class Index extends Component
 
     public function openSchedule(string $backupUuid): void
     {
-        $this->authorize('update', $this->service);
+        $this->authorize('manageBackups', $this->service);
         $this->loadSelectedSchedule($backupUuid);
         $this->s3s = S3Storage::query()
             ->where('team_id', $this->service->team()?->id)
@@ -100,8 +100,8 @@ class Index extends Component
                 abort_unless($type === 'storage', 404);
                 $this->loadSelectedSchedule($backupUuid);
                 abort_unless($this->selectedVolumeBackup, 404);
-                $this->authorize('update', $this->selectedVolumeBackup->targetResource());
-                VolumeBackupJob::dispatch($this->selectedVolumeBackup);
+                $this->authorize('manageBackups', $this->service);
+                QueueVolumeBackup::run($this->selectedVolumeBackup, $this->service, audit: false);
             }
 
             $this->selectedDatabaseBackup = null;

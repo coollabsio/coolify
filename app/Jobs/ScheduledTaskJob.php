@@ -14,6 +14,7 @@ use App\Models\Team;
 use App\Notifications\ScheduledJobRecovered;
 use App\Notifications\ScheduledTask\TaskFailed;
 use App\Notifications\ScheduledTask\TaskSuccess;
+use App\Services\HorizonNodeDrainer;
 use App\Services\ScheduledJobDeliveryService;
 use App\Services\Security\SensitiveDataRedactor;
 use Carbon\Carbon;
@@ -166,6 +167,10 @@ class ScheduledTaskJob implements ShouldBeEncrypted, ShouldQueue
                 'started_at' => $startTime,
                 'retry_count' => $this->attempts() - 1,
             ]);
+            // The open execution lists show the running execution without waiting for their safety poll.
+            if ($this->team) {
+                rescue(fn () => ScheduledTaskDone::dispatch($this->team->id));
+            }
 
             if ($this->resource->type() === 'application') {
                 // `docker ps -a` also lists stopped containers, for example the old container of a rolling update.
@@ -178,6 +183,8 @@ class ScheduledTaskJob implements ShouldBeEncrypted, ShouldQueue
                     // serves from a single container, even while a rolling update keeps two running, so the task
                     // runs in the serving one unless it names a running container exactly.
                     $containers = collect([selectServingContainer($containers)])->filter();
+                } elseif (! $namesExactly) {
+                    $containers = oneContainerPerComposeService($containers);
                 }
                 $containers->each(function ($container) {
                     $this->containers[] = str_replace('/', '', $container['Names']);
@@ -209,7 +216,7 @@ class ScheduledTaskJob implements ShouldBeEncrypted, ShouldQueue
             }
 
             foreach ($this->containers as $containerName) {
-                if (count($this->containers) == 1 || $containerName === $this->task->container || str_starts_with($containerName, $this->task->container.'-'.$this->resource->uuid)) {
+                if (count($this->containers) == 1 || $containerName === $this->task->container || containerNameMatchesComposeService($containerName, (string) $this->task->container, $this->resource->uuid)) {
                     $dockerCommand = $this->server->isNonRoot() ? 'sudo docker' : 'docker';
                     $execCommand = "{$dockerCommand} exec ".escapeshellarg($containerName).' '.$this->task->containerCommand();
                     $exec = $this->boundedTaskCommand($execCommand);
@@ -333,6 +340,10 @@ class ScheduledTaskJob implements ShouldBeEncrypted, ShouldQueue
     {
         if ($this->occurrenceUuid) {
             app(ScheduledJobDeliveryService::class)->fail($this->occurrenceUuid, $this->job?->uuid() ?? $this->occurrenceUuid);
+        }
+
+        if (HorizonNodeDrainer::wasMoved(HorizonNodeDrainer::SCHEDULED_TASK, $this->task->id)) {
+            return;
         }
 
         $this->team ??= Team::find($this->task->team_id);

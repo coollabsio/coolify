@@ -2,13 +2,12 @@
 
 namespace App\Livewire\Server\Security;
 
-use App\Actions\Server\ConfigureAutomaticSecurityUpdates;
+use App\Actions\Server\Patching\SaveServerPatchSettings;
 use App\Jobs\ServerPatchCheckJob;
 use App\Livewire\Concerns\ManagesServerPackageUpdates;
 use App\Models\Server;
 use App\Notifications\Server\ServerPatchCheck;
 use App\Traits\ListensToTeamChannel;
-use Cron\CronExpression;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Cache;
@@ -43,6 +42,10 @@ class Patches extends Component
     public bool $autoSecurityUpdates = false;
 
     public string $autoSecurityUpdatesTime = '03:00';
+
+    /** Output of ConfigureAutomaticSecurityUpdates::logCommand(), loaded on request. */
+    #[Locked]
+    public ?string $automaticUpdatesLog = null;
 
     /** Package names are short, so a longer search can match nothing. */
     private const SEARCH_MAX_LENGTH = 100;
@@ -185,28 +188,7 @@ class Patches extends Component
     {
         try {
             $this->authorize('update', $this->server);
-            $settings = $this->server->settings;
-
-            $frequency = trim($this->patchCheckFrequency);
-            if ($frequency !== '' && ! self::isValidPatchCheckFrequency($frequency)) {
-                throw new \Exception('Invalid check frequency. Use a cron expression or a preset (daily, weekly, monthly) that runs at most once per hour.');
-            }
-            $time = trim($this->autoSecurityUpdatesTime);
-            if (preg_match(ConfigureAutomaticSecurityUpdates::TIME_PATTERN, $time) !== 1) {
-                throw new \Exception('Invalid time. Use the 24-hour format HH:MM, for example 03:00.');
-            }
-
-            if ($settings->is_auto_security_updates_enabled && $time !== $settings->auto_security_updates_time) {
-                $this->applyAutomaticSecurityUpdates(true, $time);
-            }
-
-            $settings->patch_check_frequency = $frequency === '' ? null : $frequency;
-            $settings->auto_security_updates_time = $time;
-            $changedFields = auditChangedFields($settings);
-            $settings->save();
-            if ($changedFields !== []) {
-                $this->auditPatchAction('patch_settings_updated', ['changed_fields' => $changedFields]);
-            }
+            SaveServerPatchSettings::run($this->server, $this->patchCheckFrequency, $this->autoSecurityUpdatesTime);
             $this->syncSettings();
             $this->dispatch('success', 'Patch settings saved.');
         } catch (\Throwable $e) {
@@ -224,17 +206,7 @@ class Patches extends Component
     {
         try {
             $this->authorize('update', $this->server);
-            $settings = $this->server->settings;
-            $enabled = ! $settings->is_auto_security_updates_enabled;
-            $time = trim($this->autoSecurityUpdatesTime);
-            if (preg_match(ConfigureAutomaticSecurityUpdates::TIME_PATTERN, $time) !== 1) {
-                throw new \Exception('Invalid time. Use the 24-hour format HH:MM, for example 03:00.');
-            }
-
-            $this->applyAutomaticSecurityUpdates($enabled, $time);
-            $settings->is_auto_security_updates_enabled = $enabled;
-            $settings->auto_security_updates_time = $time;
-            $settings->save();
+            $enabled = SaveServerPatchSettings::toggleAutomaticSecurityUpdates($this->server, $this->autoSecurityUpdatesTime);
             $this->syncSettings();
             $this->dispatch('success', $enabled ? 'Automatic security updates turned on.' : 'Automatic security updates turned off.');
         } catch (\Throwable $e) {
@@ -245,23 +217,18 @@ class Patches extends Component
         }
     }
 
-    private function applyAutomaticSecurityUpdates(bool $enabled, string $time): void
+    /**
+     * Reads the timers, the journal, and the log of the automatic updates from the server.
+     */
+    public function loadAutomaticUpdatesLog()
     {
-        $this->ensureManagedHere();
-        $packageManager = data_get($this->server->settings->patch_check_result, 'package_manager');
-        if (! ConfigureAutomaticSecurityUpdates::supportFor($packageManager)) {
-            throw new \Exception('Automatic security updates are supported only on Debian, Ubuntu, and RHEL-family servers. Run "Check for updates" first, so Coolify knows the package manager.');
-        }
-
-        $auditContext = ['enabled' => $enabled, 'time' => $time, 'package_manager' => $packageManager];
         try {
-            ConfigureAutomaticSecurityUpdates::run($this->server, $packageManager, $enabled, $time);
+            $this->authorize('viewSecurity', $this->server);
+            $this->ensureManagedHere();
+            $this->automaticUpdatesLog = SaveServerPatchSettings::automaticUpdatesLog($this->server);
         } catch (\Throwable $e) {
-            $this->auditPatchAction('auto_security_updates_updated', [...$auditContext, 'result' => 'failed', 'error' => class_basename($e)], 'error');
-
-            throw $e;
+            return handleError($e, $this);
         }
-        $this->auditPatchAction('auto_security_updates_updated', [...$auditContext, 'result' => 'success']);
     }
 
     /**
@@ -269,17 +236,7 @@ class Patches extends Component
      */
     public static function isValidPatchCheckFrequency(string $frequency): bool
     {
-        if (! validate_cron_expression($frequency)) {
-            return false;
-        }
-        $runs = (new CronExpression(VALID_CRON_STRINGS[$frequency] ?? $frequency))->getMultipleRunDates(5);
-        for ($i = 1; $i < count($runs); $i++) {
-            if ($runs[$i]->getTimestamp() - $runs[$i - 1]->getTimestamp() < 3600) {
-                return false;
-            }
-        }
-
-        return true;
+        return SaveServerPatchSettings::isValidPatchCheckFrequency($frequency);
     }
 
     public function sendTestEmail()

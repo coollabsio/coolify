@@ -11,6 +11,9 @@ calls:
     script: "docker buildx version >/dev/null 2>&1 && echo 'available' || echo 'not-available'"
   - via: batch
     host: golden-server
+    script: "docker build --help 2>&1 | grep -q 'secret' && echo 'supported' || echo 'not-supported'"
+  - via: batch
+    host: golden-server
     script: "docker stop --time=30 'goldendeploy000000000001'"
 files: []
 http: []

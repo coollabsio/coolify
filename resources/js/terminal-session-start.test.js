@@ -7,7 +7,7 @@ import {
 } from './terminal-connection.js';
 
 /**
- * Builds the smallest host that the terminal Alpine component gives to the mixin.
+ * Builds the smallest host that the terminal controller gives to the mixin.
  */
 function createTerminalHost(overrides = {}) {
     const host = {
@@ -19,10 +19,8 @@ function createTerminalHost(overrides = {}) {
         sessionStartTimeoutId: null,
         toasts: [],
         websocketStarts: 0,
-        $wire: {
-            dispatch(name, message) {
-                host.toasts.push([name, message]);
-            },
+        notifyError(message) {
+            host.toasts.push(['error', message]);
         },
         ensureWebSocketConnection() {
             host.websocketStarts++;
@@ -34,7 +32,7 @@ function createTerminalHost(overrides = {}) {
     return host;
 }
 
-/** Same steps as `init()` in terminal.js for `data-auto-start="true"`. */
+/** Same steps as `mount()` in terminal-core.js for an auto-start terminal. */
 function autoStart(host) {
     host.starting = true;
     host.armTerminalSessionStartTimeout();

@@ -2,12 +2,13 @@
 
 namespace App\Livewire\Project\Service;
 
+use App\Actions\Service\SaveServiceStack;
 use App\Livewire\Project\Shared\EnvironmentVariable\All;
 use App\Models\Service;
+use App\Services\ProjectConfig\ManagedResources;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 
 class StackForm extends Component
@@ -86,7 +87,7 @@ class StackForm extends Component
             // Sync FROM model (on load/refresh)
             $this->name = $this->service->name;
             $this->description = $this->service->description;
-            $canViewCompose = auth()->user()?->can('update', $this->service) ?? false;
+            $canViewCompose = ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->service);
             $this->dockerComposeRaw = $canViewCompose ? $this->service->docker_compose_raw : null;
             $this->dockerCompose = $canViewCompose ? redactLockedValuesInGeneratedCompose($this->service->docker_compose, $this->service) : null;
             $this->connectToDockerNetwork = $this->service->connect_to_docker_network;
@@ -118,30 +119,7 @@ class StackForm extends Component
      */
     private function serviceFields(): Collection
     {
-        $lockedKeys = $this->lockedFieldKeys()->map(fn ($key) => (string) $key)->all();
-        $fields = collect();
-        foreach ($this->service->extraFields() as $serviceName => $serviceFields) {
-            foreach ($serviceFields as $fieldName => $field) {
-                $key = (string) data_get($field, 'key');
-                $fields->push([
-                    'serviceName' => $serviceName,
-                    'key' => $key,
-                    'name' => $fieldName,
-                    'value' => data_get($field, 'value'),
-                    'isPassword' => data_get($field, 'isPassword', false),
-                    'rules' => data_get($field, 'rules', 'nullable'),
-                    'customHelper' => data_get($field, 'customHelper', false),
-                    'sortOrder' => data_get($field, 'sortOrder'),
-                    'isLocked' => in_array($key, $lockedKeys, true),
-                ]);
-            }
-        }
-
-        return $fields->groupBy('serviceName')
-            ->flatMap(fn (Collection $group) => $group->sortBy(
-                fn (array $field) => $field['sortOrder'] ?? ($field['isPassword'] ? 1 : 0)
-            ))
-            ->keyBy('key');
+        return SaveServiceStack::fields($this->service);
     }
 
     /**
@@ -159,20 +137,6 @@ class StackForm extends Component
 
                 return $field;
             });
-    }
-
-    /**
-     * Keys of the extra fields that are locked (shown once), directly or through a referenced variable.
-     */
-    private function lockedFieldKeys(): Collection
-    {
-        $referencingLockedKeys = collect($this->service->extraFields())
-            ->flatMap(fn ($fields) => collect($fields))
-            ->filter(fn ($field) => data_get($field, 'isLocked'))
-            ->pluck('key');
-
-        return $this->service->environment_variables()->where('is_shown_once', true)->pluck('key')
-            ->merge($referencingLockedKeys);
     }
 
     public function saveCompose($raw)
@@ -201,25 +165,7 @@ class StackForm extends Component
             $this->authorize('update', $this->service);
             $this->validate();
             $this->syncData(true);
-            $isComposeChanged = $this->service->isDirty('docker_compose_raw');
-
-            // Validate for command injection BEFORE any database operations
-            validateDockerComposeForInjection($this->service->docker_compose_raw);
-
-            // Use transaction to ensure atomicity - if parse or the Compose check fails, save is rolled back
-            DB::transaction(function () use ($isComposeChanged) {
-                $this->service->save();
-                if (auth()->user()->can('manageEnvironment', $this->service)) {
-                    $this->service->saveExtraFields($this->submittedFields());
-                }
-                $this->service->parse();
-                if ($isComposeChanged) {
-                    $this->service->ensureDockerComposeAccepted();
-                }
-            });
-            // Refresh and write files after a successful commit
-            $this->service->refresh();
-            $this->service->saveComposeConfigs();
+            SaveServiceStack::run($this->service, auth()->user()->can('manageEnvironment', $this->service), $this->submittedFields());
             $this->dispatch('name-changed', uuid: $this->service->uuid, name: $this->service->name);
 
             $this->dispatch('refreshEnvs')->to(EditCompose::class);

@@ -10,7 +10,7 @@ class ReleaseOrphanedManagedDnsRecords extends Command
 {
     protected $signature = 'dns:release-orphaned-records';
 
-    protected $description = 'Release managed DNS records whose resources no longer exist (owned records are deleted in Cloudflare)';
+    protected $description = 'Release managed DNS records whose resources no longer exist (owned records are deleted at the DNS provider)';
 
     public function handle(ManagedDnsRecordCleanup $cleanup): int
     {

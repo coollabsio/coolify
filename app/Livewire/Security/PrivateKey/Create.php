@@ -2,9 +2,9 @@
 
 namespace App\Livewire\Security\PrivateKey;
 
+use App\Actions\PrivateKey\CreatePrivateKey;
 use App\Livewire\Concerns\CreatesInMountedTeam;
 use App\Models\PrivateKey;
-use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
 
@@ -27,22 +27,12 @@ class Create extends Component
 
     protected function rules(): array
     {
-        return [
-            'name' => ValidationPatterns::nameRules(),
-            'description' => ValidationPatterns::descriptionRules(),
-            'value' => 'required|string',
-        ];
+        return CreatePrivateKey::rules();
     }
 
     protected function messages(): array
     {
-        return array_merge(
-            ValidationPatterns::combinedMessages(),
-            [
-                'value.required' => 'The Private Key field is required.',
-                'value.string' => 'The Private Key must be a valid string.',
-            ]
-        );
+        return CreatePrivateKey::messages();
     }
 
     public function updated($property)

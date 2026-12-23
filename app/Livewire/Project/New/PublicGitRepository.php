@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Project\New;
 
+use App\Actions\Project\NewResource\PersistNewApplication;
+use App\Actions\Project\NewResource\ResolveGitRepository;
 use App\Models\Application;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
@@ -9,23 +11,15 @@ use App\Models\GitlabApp;
 use App\Models\Project;
 use App\Rules\ValidGitBranch;
 use App\Rules\ValidGitRepositoryUrl;
-use App\Services\Dns\ResourceDnsRecords;
 use App\Support\ValidationPatterns;
 use App\Traits\HasRepositoryDetection;
-use Carbon\Carbon;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
-use Spatie\Url\Url;
 
 class PublicGitRepository extends Component
 {
     use AuthorizesRequests;
     use HasRepositoryDetection;
-
-    /**
-     * The path after /tree/ holds the branch name and the base directory, and each possible split costs one GitHub request.
-     */
-    private const MAX_BRANCH_LOOKUPS = 10;
 
     public string $repository_url;
 
@@ -56,8 +50,6 @@ class PublicGitRepository extends Component
     public int $rate_limit_remaining = 0;
 
     public $rate_limit_reset = 0;
-
-    private object $repository_url_parsed;
 
     public GithubApp|GitlabApp|GiteaApp|string $git_source = 'other';
 
@@ -136,66 +128,21 @@ class PublicGitRepository extends Component
 
     public function loadBranch()
     {
-        try {
-            // Validate repository URL
-            $validator = validator(['repository_url' => $this->repository_url], [
-                'repository_url' => ['required', 'string', new ValidGitRepositoryUrl],
-            ]);
-
-            if ($validator->fails()) {
-                throw new \RuntimeException('Invalid repository URL: '.$validator->errors()->first('repository_url'));
-            }
-
-            $httpsRepositoryUrl = sshGitUrlToHttps($this->repository_url);
-            if (is_string($httpsRepositoryUrl)) {
-                $this->repository_url = $httpsRepositoryUrl;
-            }
-            if (
-                (str($this->repository_url)->startsWith('https://') ||
-                    str($this->repository_url)->startsWith('http://')) &&
-                ! str($this->repository_url)->endsWith('.git') &&
-                (! str($this->repository_url)->contains('github.com') ||
-                    ! str($this->repository_url)->contains('git.sr.ht')) &&
-                    ! str($this->repository_url)->contains('tangled')
-            ) {
-
-                $this->repository_url = $this->repository_url.'.git';
-            }
-            if (str($this->repository_url)->contains('github.com') && str($this->repository_url)->endsWith('.git')) {
-                $this->repository_url = str($this->repository_url)->beforeLast('.git')->value();
-            }
-
-        } catch (\Throwable $e) {
-            return handleError($e, $this);
+        $keys = ['repository_url', 'rate_limit_remaining', 'rate_limit_reset', 'git_branch', 'base_directory', 'branchFound', 'selectedBranch', 'git_source', 'git_host', 'git_repository'];
+        $state = [];
+        foreach ($keys as $key) {
+            $state[$key] = $this->{$key} ?? null;
         }
-        try {
-            $this->branchFound = false;
-            $this->getGitSource();
-            $this->getBranch();
-            if (str($this->repository_url)->contains('tangled')) {
-                $this->git_branch = 'master';
+        ['state' => $state, 'error' => $error] = ResolveGitRepository::make()->loadPublicBranch($state);
+        foreach ($keys as $key) {
+            if ($state[$key] !== null) {
+                $this->{$key} = $state[$key];
             }
-            $this->selectedBranch = $this->git_branch;
-
-        } catch (\Throwable $e) {
-            if ($this->rate_limit_remaining == 0) {
-                $this->selectedBranch = $this->git_branch;
-                $this->branchFound = true;
-
-            } elseif (! $this->branchFound && $this->git_branch === 'main') {
-                try {
-                    $this->git_branch = 'master';
-                    $this->getBranch();
-
-                } catch (\Throwable $e) {
-                    return handleError($e, $this);
-                }
-            } else {
-                return handleError($e, $this);
-            }
+        }
+        if ($error) {
+            return handleError($error, $this);
         }
         if ($this->branchFound) {
-            $this->selectedBranch = $this->git_branch;
             // The scan runs in its own request, so the branch shows at once and the scan shows its loading state.
             $this->js('$wire.detectRepository()');
         }
@@ -210,80 +157,13 @@ class PublicGitRepository extends Component
         );
     }
 
-    private function getGitSource()
-    {
-        $this->git_branch = 'main';
-        $this->base_directory = '/';
-
-        // Validate repository URL before parsing
-        $validator = validator(['repository_url' => $this->repository_url], [
-            'repository_url' => ['required', 'string', new ValidGitRepositoryUrl],
-        ]);
-
-        if ($validator->fails()) {
-            throw new \RuntimeException('Invalid repository URL: '.$validator->errors()->first('repository_url'));
-        }
-
-        $this->repository_url_parsed = Url::fromString($this->repository_url);
-        $this->git_host = $this->repository_url_parsed->getHost();
-        $this->git_repository = $this->repository_url_parsed->getSegment(1).'/'.$this->repository_url_parsed->getSegment(2);
-
-        if ($this->repository_url_parsed->getSegment(3) === 'tree') {
-            $path = str($this->repository_url_parsed->getPath())->trim('/');
-            $this->git_branch = str($path)->after('tree/')->value();
-            $this->base_directory = '/';
-        } else {
-            $this->git_branch = 'main';
-        }
-        if ($this->git_host === 'github.com') {
-            $this->git_source = GithubApp::query()->whereKey(0)->where('is_public', true)->first();
-
-            return;
-        }
-        $this->git_repository = $this->repository_url;
-        $this->git_source = 'other';
-    }
-
-    private function getBranch()
-    {
-        if ($this->git_source === 'other') {
-            $this->branchFound = true;
-
-            return;
-        }
-        if ($this->git_source->getMorphClass() === GithubApp::class) {
-            $originalBranch = $this->git_branch;
-            $branchToTry = $originalBranch;
-
-            for ($lookup = 1; ; $lookup++) {
-                try {
-                    $encodedBranch = urlencode($branchToTry);
-                    ['rate_limit_remaining' => $this->rate_limit_remaining, 'rate_limit_reset' => $this->rate_limit_reset] = githubApi(source: $this->git_source, endpoint: "/repos/{$this->git_repository}/branches/{$encodedBranch}");
-                    $this->rate_limit_reset = Carbon::parse((int) $this->rate_limit_reset)->format('Y-M-d H:i:s');
-                    $this->git_branch = $branchToTry;
-
-                    $remaining = str($originalBranch)->after($branchToTry)->trim('/')->value();
-                    $this->base_directory = filled($remaining) ? '/'.$remaining : '/';
-
-                    $this->branchFound = true;
-
-                    return;
-                } catch (\Throwable $e) {
-                    // Only a missing branch means that the split was wrong. A rate limit or an outage fails for every split.
-                    if ($e->getCode() === 404 && $lookup < self::MAX_BRANCH_LOOKUPS && str_contains($branchToTry, '/')) {
-                        $branchToTry = str($branchToTry)->beforeLast('/')->value();
-
-                        continue;
-                    }
-
-                    throw $e;
-                }
-            }
-        }
-    }
-
     public function submit()
     {
+        if ($this->usesConfigFile()) {
+            $this->previewConfigFile();
+
+            return;
+        }
         try {
             $this->base_directory = ValidationPatterns::normalizeDirectoryPath($this->base_directory);
             $this->publish_directory = filled($this->publish_directory) ? ValidationPatterns::normalizeDirectoryPath($this->publish_directory) : null;
@@ -363,15 +243,7 @@ class PublicGitRepository extends Component
             if ($this->build_pack === 'dockercompose') {
                 $application_init['docker_compose_location'] = $this->docker_compose_location;
             }
-            $application = new Application($application_init);
-            $application->save();
-
-            $application->settings->is_static = $this->isStatic;
-            $application->settings->save();
-            $fqdn = generateUrl(server: $destination->server, random: $application->uuid);
-            $application->fqdn = $fqdn;
-            $application->save();
-            app(ResourceDnsRecords::class)->queueAutomaticRecords($application, []);
+            $application = PersistNewApplication::run($application_init, $destination->server, $this->isStatic);
 
             $this->importDetectedEnvironmentVariables($application);
 

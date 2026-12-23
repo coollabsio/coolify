@@ -3,7 +3,7 @@
 namespace App\Actions\IntegrationToken;
 
 use App\Models\IntegrationToken;
-use App\Services\Dns\CloudflareDnsProvider;
+use App\Services\Dns\DnsRecordManager;
 use App\Services\IntegrationTokenValidator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -12,7 +12,7 @@ use RuntimeException;
 
 /**
  * Updates an integration token. The provider checks the token again when the secret, the capabilities, or the
- * settings change; a Cloudflare token gets its zones again when the secret or the capabilities change.
+ * settings change; a DNS provider token gets its zones again when the secret or the capabilities change.
  * The security page and the API use this action.
  */
 class UpdateIntegrationToken
@@ -21,7 +21,7 @@ class UpdateIntegrationToken
 
     public function __construct(
         private IntegrationTokenValidator $validator,
-        private CloudflareDnsProvider $cloudflare,
+        private DnsRecordManager $dnsRecords,
     ) {}
 
     /**
@@ -39,11 +39,24 @@ class UpdateIntegrationToken
     }
 
     /**
+     * The messages of the edit form (Livewire\Security\IntegrationTokenEditor and its Svelte version).
+     *
+     * @return array<string, string>
+     */
+    public static function messages(): array
+    {
+        return [
+            'capabilities.required' => 'Select at least one capability.',
+            'capabilities.min' => 'Select at least one capability.',
+        ];
+    }
+
+    /**
      * @param  array<int, string>  $capabilities
      * @param  array<string, mixed>  $metadata  The complete provider settings; empty values are dropped.
      *
      * @throws ValidationException when a connection setting changes without a new secret
-     * @throws RuntimeException when the provider rejects the token or Cloudflare zones cannot be read
+     * @throws RuntimeException when the provider rejects the token or its DNS zones cannot be read
      */
     public function handle(
         IntegrationToken $integrationToken,
@@ -58,14 +71,15 @@ class UpdateIntegrationToken
         $provider = $integrationToken->provider;
         $newToken = filled($newToken) ? $newToken : null;
         $metadata = array_filter($metadata, fn ($value) => filled($value));
-        if ($provider === 'cloudflare') {
-            // Cloudflare has no user settings in metadata; keep system keys such as zones_synced_at.
+        $isDnsProvider = $integrationToken->isDnsProvider();
+        if ($isDnsProvider) {
+            // DNS providers have no user settings in metadata; keep system keys such as zones_synced_at.
             $metadata = $integrationToken->metadata ?? [];
             unset($metadata['automatic_dns'], $metadata['proxied_dns']);
             if (! $automaticDns) {
                 $metadata['automatic_dns'] = false;
             }
-            if ($proxiedDns) {
+            if ($provider === 'cloudflare' && $proxiedDns) {
                 $metadata['proxied_dns'] = true;
             }
         }
@@ -88,10 +102,10 @@ class UpdateIntegrationToken
             $updates['token'] = $newToken;
         }
 
-        DB::transaction(function () use ($integrationToken, $updates, $provider, $newToken, $capabilitiesChanged): void {
+        DB::transaction(function () use ($integrationToken, $updates, $isDnsProvider, $newToken, $capabilitiesChanged): void {
             $integrationToken->update($updates);
-            if ($provider === 'cloudflare' && ($newToken !== null || $capabilitiesChanged)) {
-                $this->cloudflare->syncZones($integrationToken);
+            if ($isDnsProvider && ($newToken !== null || $capabilitiesChanged)) {
+                $this->dnsRecords->syncZones($integrationToken);
             }
         });
 

@@ -1,6 +1,6 @@
 <?php
 
-use App\Livewire\Dashboard;
+use App\Livewire\Dashboard\NeedsAttention;
 use App\Livewire\GlobalSearch;
 use App\Livewire\ImageScan\FleetVulnerabilities;
 use App\Models\Application;
@@ -28,6 +28,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Once;
 use Illuminate\Support\Str;
+use Inertia\Testing\AssertableInertia;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
@@ -255,9 +256,9 @@ describe('page', function () {
             ->assertSet('perPage', 25)
             ->assertSee('now-app')
             ->assertDontSee('available-app')
-            ->assertSee('Update now (2)')
-            ->assertSee('Security update (1)')
-            ->assertSee('Not checked (0)');
+            ->assertViewHas('statusOptions', fn (array $options): bool => $options['update_now'] === ['label' => 'Update now', 'count' => 2]
+                && $options['update_available'] === ['label' => 'Security update', 'count' => 1]
+                && $options['not_checked'] === ['label' => 'Not checked', 'count' => 0]);
     });
 
     it('ignores malformed status filters in the URL', function (mixed $statuses, array $expected) {
@@ -396,7 +397,7 @@ describe('page', function () {
         fleetPage($this->admin, query: ['showNotChecked' => true])
             ->assertSee('2 resources on 2 servers were not scanned, so Coolify cannot tell.')
             ->assertSeeInOrder(['scanned-app', 'Security update', 'off-app', 'Not checked'])
-            ->assertDontSeeHtml('<span class="truncate">Update now</span>')
+            ->assertViewHas('statusOptions', fn (array $options): bool => $options['update_now']['count'] === 0)
             ->set('search', 'openssl')
             ->assertSee('scanned-app')
             ->assertDontSee('off-app')
@@ -620,39 +621,34 @@ describe('markers', function () {
 });
 
 describe('dashboard and search', function () {
-    it('shows the dashboard callout only for resources that need an update now', function () {
+    it('lists only the resources that need an update now under Needs attention', function () {
         $this->actingAs($this->admin);
         session(['currentTeam' => $this->team]);
         fleetScan(fleetApplication('available-app'), 'update_available');
         fleetScan(fleetApplication('nofix-app'), 'no_fix');
 
-        Livewire::test(Dashboard::class)->assertDontSee('a security update now.');
+        Livewire::test(NeedsAttention::class)->assertDontSee('An image needs a security update now');
 
-        $scan = fleetScan(fleetApplication('now-app'), 'update_now');
+        fleetScan(fleetApplication('now-app'), 'update_now');
 
         $now = Application::query()->where('name', 'now-app')->firstOrFail();
-        Livewire::test(Dashboard::class)
-            ->assertSee('1 resource needs a security update now.')
-            ->assertSee('Review')
-            ->assertSeeHtml($now->uuid)
-            ->assertSeeHtml('coolify.image-scan.dashboard-update-now-dismissed.'.$this->team->id)
-            ->assertSeeHtml('href="'.e(route('vulnerabilities', ['statuses' => ['update_now']])).'"');
-
-        fleetScan(fleetApplication('other-now-app'), 'update_now');
-
-        Livewire::test(Dashboard::class)->assertSee('2 resources need a security update now.');
-
-        expect(Dashboard::securityCalloutTitle(1))->toBe('1 resource needs a security update now.')
-            ->and(Dashboard::securityCalloutTitle(3))->toBe('3 resources need a security update now.');
+        // CheckProviders is scoped to the request; a new render is a new request.
+        app()->forgetScopedInstances();
+        Livewire::test(NeedsAttention::class)
+            ->assertSee('An image needs a security update now')
+            ->assertSee('now-app')
+            ->assertSeeHtml(e(TeamVulnerabilities::vulnerabilitiesUrl($now)))
+            ->assertDontSee('available-app')
+            ->assertDontSee('nofix-app');
     });
 
-    it('offers the Security page and a search for a vulnerability ID', function () {
+    it('offers the Vulnerabilities page and a search for a vulnerability ID', function () {
         $this->actingAs($this->admin);
         session(['currentTeam' => $this->team]);
 
         $search = Livewire::test(GlobalSearch::class)->call('openSearchModal');
         $entry = collect($search->get('allSearchableItems'))->firstWhere('link', route('vulnerabilities'));
-        expect($entry['name'])->toBe('Security');
+        expect($entry['name'])->toBe('Vulnerabilities');
     });
 });
 
@@ -789,7 +785,7 @@ function fleetExpectNotScannedEverywhere(mixed $test, Application $application):
 
     fleetPage($test->admin, query: ['showNotChecked' => true])
         ->assertSeeInOrder(['marked-app', 'Not checked'])
-        ->assertDontSeeHtml('<span class="truncate">Update now</span>')
+        ->assertViewHas('statusOptions', fn (array $options): bool => $options['update_now']['count'] === 0)
         ->assertSee('1 resource on 1 server was not scanned, so Coolify cannot tell.');
 }
 
@@ -866,5 +862,74 @@ describe('export', function () {
 
     it('refuses copying IDs, which a resource list does not have', function () {
         fleetPage($this->admin)->call('copyList', 'ids')->assertStatus(404);
+    });
+});
+
+describe('new interface (Svelte)', function () {
+    it('shows the dashboard tabs and the urgent items on the Overview without the projects section', function () {
+        $now = fleetApplication('now-app');
+        fleetScan($now, 'update_now');
+        fleetScan(fleetApplication('available-app'), 'update_available');
+        session(['currentTeam' => $this->team]);
+
+        $this->actingAs($this->admin)
+            ->withCookie('coolify_ui_stack', 'svelte')
+            ->get('/')
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->component('Dashboard/Index')
+                ->where('dashboardTabs.0.key', 'overview')
+                ->where('dashboardTabs', fn ($tabs): bool => collect($tabs)->firstWhere('key', 'vulnerabilities')['count'] === 1
+                    && collect($tabs)->firstWhere('key', 'vulnerabilities')['href'] === '/dashboard/vulnerabilities')
+                ->where('attention', function ($items) use ($now): bool {
+                    $vulnerabilityItems = collect($items)->filter(fn (array $item): bool => str_starts_with($item['key'], 'vulnerabilities-'))->values();
+                    $item = $vulnerabilityItems->first();
+
+                    return $vulnerabilityItems->count() === 1
+                        && $item['key'] === 'vulnerabilities-'.$now->uuid
+                        && $item['title'] === 'An image needs a security update now'
+                        && $item['subtitle'] === 'now-app'
+                        && $item['badgeType'] === 'error'
+                        && $item['badgeLabel'] === 'Update now'
+                        && $item['actionLabel'] === 'View'
+                        && $item['url'] === "/project/{$this->project->uuid}/environment/{$this->environment->uuid}/application/{$now->uuid}/vulnerabilities"
+                        && $item['resource']['icon'] === 'browser-code';
+                })
+                ->missing('projects')
+                ->missing('projectOrders'));
+    });
+
+    it('shows the dashboard tabs above the dashboard canvas', function () {
+        session(['currentTeam' => $this->team]);
+
+        $this->actingAs($this->admin)
+            ->withCookie('coolify_ui_stack', 'svelte')
+            ->get('/dashboard/canvas')
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->component('Canvas/Dashboard')
+                ->where('dashboardTabs.0.key', 'overview')
+                ->where('dashboardTabs', fn ($tabs): bool => collect($tabs)->contains('key', 'vulnerabilities')));
+    });
+
+    it('opens as the Vulnerabilities tab and counts each status in the filter', function () {
+        fleetScan(fleetApplication('now-app'), 'update_now');
+        fleetScan(fleetApplication('other-now-app'), 'update_now');
+        fleetScan(fleetApplication('available-app'), 'update_available');
+        session(['currentTeam' => $this->team]);
+
+        $this->actingAs($this->admin)
+            ->withCookie('coolify_ui_stack', 'svelte')
+            ->get('/dashboard/vulnerabilities?statuses[0]=update_now')
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->component('Fleet/Vulnerabilities')
+                ->where('title', 'Vulnerabilities | Coolify')
+                ->where('dashboardTabs', fn ($tabs): bool => collect($tabs)->firstWhere('key', 'vulnerabilities')['count'] === 2)
+                ->where('fleet.state.statuses', ['update_now'])
+                ->where('fleet.statusOptions', fn ($options): bool => collect($options)->firstWhere('value', 'update_now') === ['value' => 'update_now', 'label' => 'Update now', 'count' => 2]
+                    && collect($options)->firstWhere('value', 'update_available') === ['value' => 'update_available', 'label' => 'Security update', 'count' => 1]
+                    && collect($options)->firstWhere('value', 'not_checked') === ['value' => 'not_checked', 'label' => 'Not checked', 'count' => 0]));
+
+        $this->getJson('/vulnerabilities/data')
+            ->assertOk()
+            ->assertJsonFragment(['value' => 'update_now', 'label' => 'Update now', 'count' => 2]);
     });
 });

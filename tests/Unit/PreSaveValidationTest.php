@@ -338,7 +338,25 @@ YAML;
     expect(fn () => validateDockerComposeForInjection($compose))
         ->toThrow(Exception::class, 'Service updater: Invalid Docker volume definition');
 })->with([
-    'variable in the container path' => ['"${REPO_DIR:-${PWD}}:${REPO_DIR:-${PWD}}"'],
-    'variable in the container path (array syntax)' => ['{ type: bind, source: /srv/repo, target: "${REPO_DIR:-/repo}" }'],
+    'shell metacharacter in the default of the container path' => ['"data:${DATA_DIR:-/a;b}"'],
+    'shell metacharacter in the default of the container path (array syntax)' => ['{ type: bind, source: /srv/repo, target: "${REPO_DIR:-/a|b}" }'],
+    'unsupported variable syntax in the container path' => ['"data:${DATA_DIR:?required}"'],
     'shell metacharacter in the host path' => ["'/tmp/a;b:/app'"],
+]);
+
+test('validateDockerComposeForInjection allows variables in the container path of a volume', function (string $volume) {
+    $compose = <<<YAML
+services:
+  web:
+    image: nginx:latest
+    volumes:
+      - {$volume}
+YAML;
+
+    expect(fn () => validateDockerComposeForInjection($compose))->not->toThrow(Exception::class);
+})->with([
+    'variable without a default' => ['"data:${DATA_DIR}"'],
+    'variable with a default' => ['"data:${DATA_DIR:-/app/data}"'],
+    'nested default with a variable that has no value' => ['"${REPO_DIR:-${PWD}}:${REPO_DIR:-${PWD}}"'],
+    'array syntax' => ['{ type: bind, source: /srv/repo, target: "${REPO_DIR:-/repo}" }'],
 ]);

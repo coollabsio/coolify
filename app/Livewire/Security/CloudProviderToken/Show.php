@@ -2,10 +2,12 @@
 
 namespace App\Livewire\Security\CloudProviderToken;
 
+use App\Actions\CloudProviderToken\CheckCloudProviderToken;
+use App\Actions\CloudProviderToken\DeleteCloudProviderToken;
+use App\Actions\CloudProviderToken\UpdateCloudProviderToken;
 use App\Models\CloudProviderToken;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Facades\Http;
 use Livewire\Component;
 
 class Show extends Component
@@ -22,17 +24,12 @@ class Show extends Component
 
     protected function rules(): array
     {
-        return [
-            'name' => 'required|string|max:255',
-            'description' => 'nullable|string|max:1000',
-        ];
+        return UpdateCloudProviderToken::rules();
     }
 
     protected function messages(): array
     {
-        return [
-            'name.required' => 'Token name is required.',
-        ];
+        return UpdateCloudProviderToken::messages();
     }
 
     public function mount(string $cloud_token_uuid, bool $modalMode = false): void
@@ -59,19 +56,7 @@ class Show extends Component
         $this->authorize('update', $this->cloudProviderToken);
         $this->validate();
 
-        $description = trim($this->description ?? '');
-
-        $this->cloudProviderToken->update([
-            'name' => $this->name,
-            'description' => $description === '' ? null : $description,
-        ]);
-
-        auditLog('ui.cloud_token.updated', [
-            'team_id' => $this->cloudProviderToken->team_id,
-            'cloud_token_uuid' => $this->cloudProviderToken->uuid,
-            'cloud_token_name' => $this->cloudProviderToken->name,
-            'provider' => $this->cloudProviderToken->provider,
-        ]);
+        UpdateCloudProviderToken::run($this->cloudProviderToken, $this->name, $this->description);
 
         $this->dispatch('success', 'Cloud provider token updated.');
         $this->dispatch('securityResourceChanged');
@@ -81,51 +66,21 @@ class Show extends Component
     {
         $this->authorize('view', $this->cloudProviderToken);
 
-        $isValid = match ($this->cloudProviderToken->provider) {
-            'hetzner' => $this->validateHetznerToken($this->cloudProviderToken->token),
-            'digitalocean' => $this->validateDigitalOceanToken($this->cloudProviderToken->token),
-            'vultr' => $this->validateVultrToken($this->cloudProviderToken->token),
-            'hostinger' => $this->validateHostingerToken($this->cloudProviderToken->token),
-            default => false,
-        };
+        $isValid = CheckCloudProviderToken::run($this->cloudProviderToken);
 
-        $providerName = $this->providerName();
-
-        $this->dispatch(
-            $isValid ? 'success' : 'error',
-            $isValid
-                ? "{$providerName} token is valid."
-                : "{$providerName} token validation failed. Please check the token."
-        );
-
-        auditLog('ui.cloud_token.validated', [
-            'team_id' => $this->cloudProviderToken->team_id,
-            'cloud_token_uuid' => $this->cloudProviderToken->uuid,
-            'cloud_token_name' => $this->cloudProviderToken->name,
-            'provider' => $this->cloudProviderToken->provider,
-            'valid' => $isValid,
-        ]);
+        $this->dispatch(...CheckCloudProviderToken::resultToast($this->cloudProviderToken->provider, $isValid));
     }
 
     public function delete(): mixed
     {
         $this->authorize('delete', $this->cloudProviderToken);
 
-        if ($this->cloudProviderToken->hasServers()) {
-            $serverCount = $this->cloudProviderToken->serverCount();
-            $this->dispatch('error', "Cannot delete this token. It is used by {$serverCount} server(s), or a server delete that uses it is still running. Reassign those servers to a different token, or try again when the delete is done.");
+        $error = DeleteCloudProviderToken::run($this->cloudProviderToken);
+        if ($error !== null) {
+            $this->dispatch('error', $error);
 
             return null;
         }
-
-        auditLog('ui.cloud_token.deleted', [
-            'team_id' => $this->cloudProviderToken->team_id,
-            'cloud_token_uuid' => $this->cloudProviderToken->uuid,
-            'cloud_token_name' => $this->cloudProviderToken->name,
-            'provider' => $this->cloudProviderToken->provider,
-        ]);
-
-        $this->cloudProviderToken->delete();
 
         if ($this->modalMode) {
             $this->dispatch('securityResourceChanged');
@@ -139,61 +94,7 @@ class Show extends Component
 
     public function providerName(): string
     {
-        return match ($this->cloudProviderToken->provider) {
-            'digitalocean' => 'DigitalOcean',
-            'vultr' => 'Vultr',
-            'hostinger' => 'Hostinger',
-            default => 'Hetzner',
-        };
-    }
-
-    private function validateHetznerToken(string $token): bool
-    {
-        try {
-            return Http::withToken($token)
-                ->timeout(10)
-                ->get('https://api.hetzner.cloud/v1/servers?per_page=1')
-                ->successful();
-        } catch (\Throwable) {
-            return false;
-        }
-    }
-
-    private function validateDigitalOceanToken(string $token): bool
-    {
-        try {
-            return Http::withToken($token)
-                ->timeout(10)
-                ->get('https://api.digitalocean.com/v2/account')
-                ->successful();
-        } catch (\Throwable) {
-            return false;
-        }
-    }
-
-    private function validateVultrToken(string $token): bool
-    {
-        try {
-            return Http::withToken($token)
-                ->timeout(10)
-                ->get('https://api.vultr.com/v2/account')
-                ->successful();
-        } catch (\Throwable) {
-            return false;
-        }
-    }
-
-    private function validateHostingerToken(string $token): bool
-    {
-        try {
-            return Http::withToken($token)
-                ->acceptJson()
-                ->timeout(10)
-                ->get('https://developers.hostinger.com/api/vps/v1/virtual-machines')
-                ->successful();
-        } catch (\Throwable) {
-            return false;
-        }
+        return CheckCloudProviderToken::providerName($this->cloudProviderToken->provider);
     }
 
     public function render()

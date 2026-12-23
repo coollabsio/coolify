@@ -16,6 +16,7 @@ use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -163,6 +164,15 @@ class CleanupStuckedResources extends Command
             }
         } catch (\Throwable $e) {
             echo "Error in cleaning stuck clickhouse: {$e->getMessage()}\n";
+        }
+        try {
+            $influxdbs = StandaloneInfluxdb::withTrashed()->whereNotNull('deleted_at')->lazyById();
+            foreach ($influxdbs as $influxdb) {
+                echo "Deleting stuck influxdb: {$influxdb->name}\n";
+                DeleteResourceJob::dispatch($influxdb);
+            }
+        } catch (\Throwable $e) {
+            echo "Error in cleaning stuck influxdb: {$e->getMessage()}\n";
         }
         try {
             $mongodbs = StandaloneMongodb::withTrashed()->whereNotNull('deleted_at')->lazyById();
@@ -454,9 +464,13 @@ class CleanupStuckedResources extends Command
             echo "Error in serviceApplications: {$e->getMessage()}\n";
         }
         try {
-            $serviceDatabases = ServiceDatabase::query()->whereDoesntHave('service')->lazyById();
+            // A database of a Compose application has no service; it goes when its application is gone.
+            $serviceDatabases = ServiceDatabase::query()
+                ->whereDoesntHave('service')
+                ->whereDoesntHave('application', fn ($query) => $query->withTrashed())
+                ->lazyById();
             foreach ($serviceDatabases as $service) {
-                echo 'ServiceDatabase without service: '.$service->name.'\n';
+                echo 'ServiceDatabase without service or application: '.$service->name.'\n';
                 $service->forceDelete();
             }
         } catch (\Throwable $e) {

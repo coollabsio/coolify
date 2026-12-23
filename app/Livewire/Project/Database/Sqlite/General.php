@@ -4,8 +4,8 @@ namespace App\Livewire\Project\Database\Sqlite;
 
 use App\Models\Server;
 use App\Models\StandaloneSqlite;
-use App\Rules\DockerImageFormat;
-use App\Support\ValidationPatterns;
+use App\Services\ProjectConfig\ManagedResources;
+use App\Support\DatabaseGeneralSettings;
 use Exception;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
@@ -47,48 +47,27 @@ class General extends Component
             return handleError($e, $this);
         }
 
-        $this->isPasswordHiddenForMember = ! (auth()->user()?->can('update', $this->database) ?? false);
+        $this->isPasswordHiddenForMember = ! ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->database);
     }
 
     protected function rules(): array
     {
-        return [
-            'name' => ValidationPatterns::nameRules(),
-            'description' => ValidationPatterns::descriptionRules(),
-            'sqliteDatabases' => ['required', 'string', 'max:255', 'regex:'.StandaloneSqlite::DATABASES_PATTERN],
-            'image' => ['required', 'string', 'max:255', new DockerImageFormat],
-            'customDockerRunOptions' => 'nullable|string',
-            'isLogDrainEnabled' => 'nullable|boolean',
-        ];
+        return DatabaseGeneralSettings::rules($this->database, $this->all());
     }
 
     protected function messages(): array
     {
-        return array_merge(
-            ValidationPatterns::combinedMessages(),
-            [
-                'sqliteDatabases.required' => 'The Database Files field is required.',
-                'sqliteDatabases.regex' => 'The Database Files must be comma-separated file names containing only letters, numbers, dots, dashes and underscores.',
-                'image.required' => 'The Docker Image field is required.',
-                'image.string' => 'The Docker Image must be a string.',
-            ]
-        );
+        return DatabaseGeneralSettings::messages($this->database);
     }
 
     private function syncData(bool $toModel = false): void
     {
         if ($toModel) {
             $this->validate();
-            $this->database->name = $this->name;
-            $this->database->description = $this->description;
-            $this->database->sqlite_databases = $this->sqliteDatabases;
-            $this->database->image = $this->image;
-            $this->database->custom_docker_run_options = $this->customDockerRunOptions;
-            $this->database->is_log_drain_enabled = $this->isLogDrainEnabled;
-            $this->database->save();
+            DatabaseGeneralSettings::write($this->database, $this->all());
             $this->dispatch('name-changed', uuid: $this->database->uuid, name: $this->database->name);
         } else {
-            $canSeeCredentials = auth()->user()?->can('update', $this->database) ?? false;
+            $canSeeCredentials = ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->database);
             $this->name = $this->database->name;
             $this->description = $this->database->description;
             $this->sqliteDatabases = $this->database->sqlite_databases;

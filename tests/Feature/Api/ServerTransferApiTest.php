@@ -370,6 +370,12 @@ describe('POST /api/v1/servers/import with an unsafe bundle', function () {
         'service application name with shell syntax' => [function (array &$bundle) {
             $bundle['projects'][0]['environments'][0]['services'] = [['uuid' => 'svc-uuid', 'name' => 'svc', 'applications' => [['uuid' => 'svc-app-uuid', 'name' => 'app;id']]]];
         }, 'services.0.applications.0.name'],
+        'application database backup with an invalid cron' => [function (array &$bundle) {
+            $bundle['projects'][0]['environments'][0]['applications'][0]['databases'] = [['uuid' => 'app-db-uuid', 'attributes' => ['name' => 'postgres'], 'scheduled_backups' => [['uuid' => 'app-db-backup', 'frequency' => 'not-a-cron']]]];
+        }, 'applications.0.databases.0.scheduled_backups.0.frequency is not a valid cron expression'],
+        'application database name with nginx syntax' => [function (array &$bundle) {
+            $bundle['projects'][0]['environments'][0]['applications'][0]['databases'] = [['uuid' => 'app-db-uuid', 'attributes' => ['name' => "db;}\nserver {"]]];
+        }, 'applications.0.databases.0.name'],
         'certificate that is a file path' => [function (array &$bundle) {
             $bundle['ssl_certificates'] = [['ssl_certificate' => 'file:///var/www/html/.env', 'ssl_private_key' => 'key', 'common_name' => 'Coolify CA', 'is_ca_certificate' => true]];
         }, 'ssl_certificates.0.ssl_certificate'],

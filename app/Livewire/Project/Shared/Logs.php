@@ -2,10 +2,12 @@
 
 namespace App\Livewire\Project\Shared;
 
+use App\Actions\Docker\ListLogContainers;
 use App\Models\Application;
 use App\Models\Service;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -13,6 +15,7 @@ use App\Models\StandaloneMysql;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
+use App\Support\ContainerLogArchive;
 use App\Support\RuntimeLogTargets;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -27,7 +30,7 @@ class Logs extends Component
 
     public ?string $type = null;
 
-    public Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneSqlite $resource;
+    public Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneInfluxdb|StandaloneSqlite $resource;
 
     public Collection $servers;
 
@@ -59,6 +62,18 @@ class Logs extends Component
     #[Url(as: 'service', except: '')]
     public string $service = '';
 
+    /**
+     * Sentinel log archives of removed containers, newest first.
+     *
+     * @var list<array{server: string, file: string, container: string, id: string, modifiedAt: int}>
+     */
+    #[Locked]
+    public array $archives = [];
+
+    /** `<server uuid>/<archive file>` of the selected removed container. */
+    #[Url(as: 'archive', except: '')]
+    public string $archive = '';
+
     private bool $syncingSelection = false;
 
     public function getListeners()
@@ -71,12 +86,18 @@ class Logs extends Component
     public function loadAllContainers()
     {
         try {
+            $archives = [];
             foreach ($this->servers as $server) {
                 unset($this->serverErrors[$server->id]);
                 $this->serverContainers[$server->id] = $this->getContainersForServer($server);
+                $archives = [...$archives, ...$this->getArchivesForServer($server, $this->serverContainers[$server->id])];
             }
+            usort($archives, fn (array $left, array $right): int => $right['modifiedAt'] <=> $left['modifiedAt']);
+            $this->archives = $archives;
             $this->containersLoaded = true;
             $this->syncLogSelection();
+            $selectedArchive = $this->selectedArchive($this->selectionTargets()['sources'] !== []);
+            $this->archive = $selectedArchive ? $selectedArchive['server'].'/'.$selectedArchive['file'] : '';
         } catch (\Exception $e) {
             $this->containersLoaded = true;
             $this->syncLogSelection();
@@ -112,55 +133,30 @@ class Logs extends Component
 
     private function getContainersForServer($server)
     {
-        if (! $server->isFunctional()) {
-            return [];
-        }
-
-        try {
-            if ($server->isSwarm()) {
-                $containers = collect([
-                    [
-                        'ID' => $this->resource->uuid,
-                        'Names' => $this->resource->uuid.'_'.$this->resource->uuid,
-                    ],
-                ]);
-
-                return $containers->toArray();
-            }
-
-            // Docker labels differ by resource type:
-            // applications → coolify.applicationUuid, services → coolify.serviceUuid, databases → coolify.databaseUuid
-            $containers = match (true) {
-                $this->resource instanceof Application => getCurrentApplicationContainerStatus(
-                    $server,
-                    $this->resource,
-                    includePullrequests: true
-                ),
-                $this->resource instanceof Service => getCurrentServiceContainerStatus(
-                    $server,
-                    $this->resource
-                ),
-                default => getCurrentDatabaseContainerStatus(
-                    $server,
-                    $this->resource
-                ),
-            };
-
-            if ($containers && $containers->count() > 0) {
-                // The page state goes to the browser, so keep only what the log selection reads.
-                return $containers->sort()
-                    ->filter(fn ($container): bool => is_array($container))
-                    ->map(fn (array $container): array => RuntimeLogTargets::containerFields($container))
-                    ->toArray();
-            }
-
-            return [];
-        } catch (\Exception $e) {
+        $result = ListLogContainers::run($server, $this->resource);
+        if ($result['error'] !== null) {
             // Keep the error for this server so the page does not report it as "no containers".
-            $this->serverErrors[$server->id] = $e->getMessage();
-
-            return [];
+            $this->serverErrors[$server->id] = $result['error'];
         }
+
+        return $result['containers'];
+    }
+
+    /**
+     * @param  array<int|string, mixed>  $containers
+     * @return list<array{server: string, file: string, container: string, id: string, modifiedAt: int}>
+     */
+    private function getArchivesForServer($server, array $containers): array
+    {
+        return ContainerLogArchive::listForServer($server, (string) $this->resource->uuid, $containers);
+    }
+
+    /**
+     * @return array{server: string, file: string, container: string, id: string, modifiedAt: int}|null
+     */
+    private function selectedArchive(bool $hasContainers): ?array
+    {
+        return ContainerLogArchive::select($this->archives, $this->archive, $hasContainers);
     }
 
     public function mount()
@@ -260,8 +256,16 @@ class Logs extends Component
 
     public function render()
     {
+        $targets = $this->containersLoaded ? $this->selectionTargets() : null;
+        $hasContainers = ($targets['sources'] ?? []) !== [];
+        $selectedArchive = $this->containersLoaded ? $this->selectedArchive($hasContainers) : null;
+
         return view('livewire.project.shared.logs', [
-            'targets' => $this->containersLoaded ? $this->selectionTargets() : null,
+            'targets' => $targets,
+            'selectedArchive' => $selectedArchive,
+            'archiveServer' => $selectedArchive ? $this->servers->firstWhere('uuid', $selectedArchive['server']) : null,
+            'archiveOptions' => ContainerLogArchive::options($this->archives, $hasContainers),
+            'archiveOffServers' => $this->containersLoaded ? ContainerLogArchive::offServers($this->servers, auth()->user()) : collect(),
         ]);
     }
 }

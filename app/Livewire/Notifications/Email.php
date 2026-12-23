@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Notifications;
 
+use App\Actions\Notifications\SaveNotificationSettings;
 use App\Livewire\Concerns\ManagesSmtpServers;
 use App\Livewire\Notifications\Concerns\TogglesNotificationEvents;
 use App\Models\EmailNotificationSettings;
@@ -131,6 +132,9 @@ class Email extends Component
     public bool $serverPatchEmailNotifications = false;
 
     #[Validate(['boolean'])]
+    public bool $serverAutoUpdateEmailNotifications = true;
+
+    #[Validate(['boolean'])]
     public bool $traefikOutdatedEmailNotifications = true;
 
     #[Validate(['boolean'])]
@@ -187,6 +191,7 @@ class Email extends Component
             $this->settings->server_reachable_email_notifications = $this->serverReachableEmailNotifications;
             $this->settings->server_unreachable_email_notifications = $this->serverUnreachableEmailNotifications;
             $this->settings->server_patch_email_notifications = $this->serverPatchEmailNotifications;
+            $this->settings->server_auto_update_email_notifications = $this->serverAutoUpdateEmailNotifications;
             $this->settings->traefik_outdated_email_notifications = $this->traefikOutdatedEmailNotifications;
             $this->settings->image_vulnerabilities_email_notifications = $this->imageVulnerabilitiesEmailNotifications;
             $this->saveEmailSettings();
@@ -234,6 +239,7 @@ class Email extends Component
             $this->serverReachableEmailNotifications = $this->settings->server_reachable_email_notifications;
             $this->serverUnreachableEmailNotifications = $this->settings->server_unreachable_email_notifications;
             $this->serverPatchEmailNotifications = $this->settings->server_patch_email_notifications;
+            $this->serverAutoUpdateEmailNotifications = $this->settings->server_auto_update_email_notifications;
             $this->traefikOutdatedEmailNotifications = $this->settings->traefik_outdated_email_notifications;
             $this->imageVulnerabilitiesEmailNotifications = $this->settings->image_vulnerabilities_email_notifications;
         }
@@ -555,15 +561,7 @@ class Email extends Component
      */
     protected function saveEmailSettings(): void
     {
-        $changedFields = array_keys($this->settings->getDirty());
-        $this->settings->save();
+        SaveNotificationSettings::run($this->settings, $this->team, 'email', ['smtp_password', 'resend_api_key']);
         $this->emailProvider = $this->activeEmailProvider();
-
-        if ($changedFields !== []) {
-            auditLog('ui.notifications.email.updated', [
-                'team_id' => $this->team->id,
-                'changed_fields' => array_values(array_diff($changedFields, ['smtp_password', 'resend_api_key'])),
-            ]);
-        }
     }
 }

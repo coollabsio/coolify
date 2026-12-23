@@ -2,10 +2,10 @@
 
 namespace App\Livewire\Project;
 
+use App\Actions\Project\ListProjectEnvironments;
 use App\Livewire\Concerns\CreatesEnvironments;
-use App\Livewire\Concerns\RemembersCanvasView;
-use App\Models\Environment;
 use App\Models\Project;
+use App\Support\RemembersCanvasView;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
@@ -21,26 +21,7 @@ class Show extends Component
     public function mount(string $project_uuid)
     {
         try {
-            $this->project = Project::where('team_id', currentTeam()->id)
-                ->where('uuid', $project_uuid)
-                ->with([
-                    'environments' => fn ($query) => $query
-                        ->withCount([
-                            'applications',
-                            'services',
-                            'postgresqls',
-                            'redis',
-                            'keydbs',
-                            'dragonflies',
-                            'clickhouses',
-                            'mongodbs',
-                            'mysqls',
-                            'mariadbs',
-                            'sqlites',
-                        ])
-                        ->orderBy('created_at'),
-                ])
-                ->firstOrFail();
+            $this->project = ListProjectEnvironments::run($project_uuid, currentTeam()->id);
 
             if ($this->prefersCanvasView('project')) {
                 return $this->redirectRoute('project.canvas', ['project_uuid' => $this->project->uuid], navigate: true);
@@ -60,47 +41,8 @@ class Show extends Component
 
     public function render(): View
     {
-        $user = auth()->user();
-
         return view('livewire.project.show', [
-            'environmentsJs' => $this->project->environments->sort(fn (Environment $first, Environment $second): int => Environment::compareNames($first->name, $second->name))->values()->map(function (Environment $environment) use ($user): array {
-                $resourceCount = collect([
-                    $environment->applications_count,
-                    $environment->services_count,
-                    $environment->postgresqls_count,
-                    $environment->redis_count,
-                    $environment->keydbs_count,
-                    $environment->dragonflies_count,
-                    $environment->clickhouses_count,
-                    $environment->mongodbs_count,
-                    $environment->mysqls_count,
-                    $environment->mariadbs_count,
-                    $environment->sqlites_count,
-                ])->sum();
-
-                return [
-                    'uuid' => $environment->uuid,
-                    'name' => $environment->name,
-                    'description' => $environment->description,
-                    'resourceCount' => $resourceCount,
-                    'href' => route('project.resource.index', [
-                        'project_uuid' => $this->project->uuid,
-                        'environment_uuid' => $environment->uuid,
-                    ]),
-                    'settingsHref' => $user->can('update', $environment)
-                        ? route('project.environment.edit', [
-                            'project_uuid' => $this->project->uuid,
-                            'environment_uuid' => $environment->uuid,
-                        ])
-                        : null,
-                    'addResourceHref' => $user->can('createAnyResource', [$environment])
-                        ? route('project.resource.create', [
-                            'project_uuid' => $this->project->uuid,
-                            'environment_uuid' => $environment->uuid,
-                        ])
-                        : null,
-                ];
-            })->values()->toArray(),
+            'environmentsJs' => ListProjectEnvironments::rows($this->project, auth()->user()),
         ]);
     }
 }

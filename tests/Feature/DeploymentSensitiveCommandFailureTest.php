@@ -549,9 +549,13 @@ it('mounts the Docker config with the registry logins into the helper', function
 ]);
 
 it('shows the helper container command when no build secrets are passed', function () {
-    [$job, $reflection] = makeSensitiveCommandFailureJob();
+    [$job, $reflection, $queue, $application] = makeSensitiveCommandFailureJob();
+    $application->settings()->update(['use_build_secrets' => false]);
     $server = readSensitiveFailureJobProperty($job, $reflection, 'server');
-    setSensitiveFailureJobProperties($job, $reflection, ['destination' => $server->standaloneDockers()->firstOrFail()]);
+    setSensitiveFailureJobProperties($job, $reflection, [
+        'application' => $application->fresh(),
+        'destination' => $server->standaloneDockers()->firstOrFail(),
+    ]);
 
     Process::fake(function (PendingProcess $process) {
         if (str_contains(remoteProcessScript($process), 'docker run -d')) {
@@ -715,7 +719,7 @@ it('redacts fetched remote secrets in log entries the deployment adds before its
     linkSensitiveFailureSecretManager($application);
     Http::fake(['https://api.doppler.com/*' => Http::response(['DB_PASS' => 'fetched-remote-secret-5521'])]);
 
-    invokeSensitiveFailureJobMethod($job, $reflection, 'remote_secrets');
+    invokeSensitiveFailureJobMethod($job, $reflection, 'remote_secrets', ['default']);
     $queue->addLogEntry('Resolved DB_PASS=fetched-remote-secret-5521');
 
     $storedLogs = (string) $queue->fresh()->logs;

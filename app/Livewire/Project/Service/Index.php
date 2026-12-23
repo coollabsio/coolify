@@ -4,7 +4,11 @@ namespace App\Livewire\Project\Service;
 
 use App\Actions\Database\StartDatabaseProxy;
 use App\Actions\Database\StopDatabaseProxy;
-use App\Actions\Service\DeleteService;
+use App\Actions\Service\AuditServiceSubResource;
+use App\Actions\Service\ConvertServiceSubResource;
+use App\Actions\Service\DeleteServiceSubResource;
+use App\Actions\Service\SaveServiceSubResource;
+use App\Actions\Service\UpdateServiceDatabasePublicAccess;
 use App\Enums\ProxyTypes;
 use App\Models\S3Storage;
 use App\Models\Server;
@@ -17,7 +21,6 @@ use App\Services\Dns\ResourceDnsRecords;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 
 class Index extends Component
@@ -265,9 +268,7 @@ class Index extends Component
                 return 'The provided password is incorrect.';
             }
 
-            $containerRemoved = app(DeleteService::class)->removeSubresourceContainer($this->serviceDatabase);
-            $this->serviceDatabase->delete();
-            $this->auditServiceSubResource('deleted', $this->serviceDatabase, ['container_removed' => $containerRemoved]);
+            $containerRemoved = DeleteServiceSubResource::run($this->serviceDatabase);
             $containerRemoved
                 ? $this->dispatch('success', 'Database deleted.')
                 : $this->dispatch('warning', 'Database deleted from Coolify. The server does not respond, so its container is removed when the service starts again.');
@@ -309,42 +310,13 @@ class Index extends Component
     {
         try {
             $this->authorize('update', $this->serviceDatabase);
-            $service = $this->serviceDatabase->service;
-            $serviceDatabase = $this->serviceDatabase;
-
-            // Check if application with same name already exists
-            if ($service->applications()->where('name', $serviceDatabase->name)->exists()) {
-                throw new \Exception('An application with this name already exists.');
-            }
 
             // Create new parameters removing database_uuid
             $redirectParams = collect($this->parameters)
                 ->except('database_uuid')
                 ->all();
 
-            // The application has no public port, so the proxy of a public database must not keep forwarding to it.
-            if ($serviceDatabase->is_public) {
-                StopDatabaseProxy::run($serviceDatabase);
-            }
-
-            $serviceApplication = DB::transaction(function () use ($service, $serviceDatabase) {
-                $serviceApplication = $service->applications()->create([
-                    'name' => $serviceDatabase->name,
-                    'human_name' => $serviceDatabase->human_name,
-                    'description' => $serviceDatabase->description,
-                    'exclude_from_status' => $serviceDatabase->exclude_from_status,
-                    'is_log_drain_enabled' => $serviceDatabase->is_log_drain_enabled,
-                    'image' => $serviceDatabase->image,
-                    'service_id' => $service->id,
-                    'is_migrated' => true,
-                ]);
-                $serviceDatabase->delete();
-
-                return $serviceApplication;
-            });
-            $this->auditServiceSubResource('converted_to_application', $serviceDatabase, [
-                'service_application_uuid' => $serviceApplication->uuid,
-            ]);
+            ConvertServiceSubResource::run($this->serviceDatabase);
 
             return redirectRoute($this, 'project.service.configuration', $redirectParams);
         } catch (\Throwable $e) {
@@ -407,17 +379,7 @@ class Index extends Component
 
     private function persistPublicAccess(): void
     {
-        $this->serviceDatabase->fill([
-            'is_public' => $this->isPublic,
-            'public_port' => $this->publicPort ?: null,
-            'public_port_timeout' => $this->publicPortTimeout ?: null,
-        ]);
-        $changedFields = auditChangedFields($this->serviceDatabase);
-        $this->serviceDatabase->save();
-        $this->auditServiceSubResourceUpdate($this->serviceDatabase, $changedFields, [
-            'is_public' => (bool) $this->serviceDatabase->is_public,
-            'public_port' => $this->serviceDatabase->public_port,
-        ]);
+        UpdateServiceDatabasePublicAccess::run($this->serviceDatabase, $this->isPublic, $this->publicPort, $this->publicPortTimeout);
     }
 
     public function submitDatabase()
@@ -426,12 +388,8 @@ class Index extends Component
             $this->authorize('update', $this->serviceDatabase);
             $this->validate($this->rulesFor($this->serviceDatabase));
             $this->syncDatabaseData(true);
-            $changedFields = auditChangedFields($this->serviceDatabase);
-            $this->serviceDatabase->save();
-            $this->auditServiceSubResourceUpdate($this->serviceDatabase, $changedFields);
-            $this->serviceDatabase->refresh();
+            SaveServiceSubResource::run($this->serviceDatabase);
             $this->syncDatabaseData(false);
-            updateCompose($this->serviceDatabase);
             $this->dispatch('success', 'Database saved.');
         } catch (\Throwable $e) {
             return handleError($e, $this);
@@ -557,9 +515,7 @@ class Index extends Component
                 return 'The provided password is incorrect.';
             }
 
-            $containerRemoved = app(DeleteService::class)->removeSubresourceContainer($this->serviceApplication);
-            $this->serviceApplication->delete();
-            $this->auditServiceSubResource('deleted', $this->serviceApplication, ['container_removed' => $containerRemoved]);
+            $containerRemoved = DeleteServiceSubResource::run($this->serviceApplication);
             $containerRemoved
                 ? $this->dispatch('success', 'Application deleted.')
                 : $this->dispatch('warning', 'Application deleted from Coolify. The server does not respond, so its container is removed when the service starts again.');
@@ -574,34 +530,12 @@ class Index extends Component
     {
         try {
             $this->authorize('update', $this->serviceApplication);
-            $service = $this->serviceApplication->service;
-            $serviceApplication = $this->serviceApplication;
-
-            if ($service->databases()->where('name', $serviceApplication->name)->exists()) {
-                throw new \Exception('A database with this name already exists.');
-            }
 
             $redirectParams = collect($this->parameters)
                 ->except('database_uuid')
                 ->all();
-            $serviceDatabase = DB::transaction(function () use ($service, $serviceApplication) {
-                $serviceDatabase = $service->databases()->create([
-                    'name' => $serviceApplication->name,
-                    'human_name' => $serviceApplication->human_name,
-                    'description' => $serviceApplication->description,
-                    'exclude_from_status' => $serviceApplication->exclude_from_status,
-                    'is_log_drain_enabled' => $serviceApplication->is_log_drain_enabled,
-                    'image' => $serviceApplication->image,
-                    'service_id' => $service->id,
-                    'is_migrated' => true,
-                ]);
-                $serviceApplication->delete();
 
-                return $serviceDatabase;
-            });
-            $this->auditServiceSubResource('converted_to_database', $serviceApplication, [
-                'service_database_uuid' => $serviceDatabase->uuid,
-            ]);
+            ConvertServiceSubResource::run($this->serviceApplication);
 
             return redirectRoute($this, 'project.service.configuration', $redirectParams);
         } catch (\Throwable $e) {
@@ -689,14 +623,8 @@ class Index extends Component
             }
 
             $this->validate($this->rulesFor($persistedApplication));
-            $changedFields = auditChangedFields($this->serviceApplication);
-            $this->serviceApplication->save();
-            $this->auditServiceSubResourceUpdate($this->serviceApplication, $changedFields);
-            $this->serviceApplication->refresh();
-            app(ManagedDnsRecordCleanup::class)->queueReleaseOfRemovedHostnames($this->serviceApplication, $previousDnsHostnames, $this->service->team()->id);
-            app(ResourceDnsRecords::class)->queueAutomaticRecords($this->service, $previousServiceDnsHostnames);
+            SaveServiceSubResource::run($this->serviceApplication, $previousDnsHostnames, $previousServiceDnsHostnames);
             $this->syncApplicationData(false);
-            updateCompose($this->serviceApplication);
             if (str($this->serviceApplication->fqdn)->contains(',')) {
                 $this->dispatch('warning', 'Some services do not support multiple domains, which can lead to problems and is NOT RECOMMENDED.<br><br>Only use multiple domains if you know what you are doing.');
             } else {
@@ -732,30 +660,6 @@ class Index extends Component
      */
     private function auditServiceSubResourceUpdate(ServiceApplication|ServiceDatabase $resource, array $changedFields, array $extra = []): void
     {
-        if ($changedFields === []) {
-            return;
-        }
-
-        $this->auditServiceSubResource('updated', $resource, ['changed_fields' => $changedFields, ...$extra]);
-    }
-
-    /**
-     * Mirrors the context of `api.service_database.updated` for service applications and databases.
-     *
-     * @param  array<string, mixed>  $extra
-     */
-    private function auditServiceSubResource(string $action, ServiceApplication|ServiceDatabase $resource, array $extra = []): void
-    {
-        $resourceKey = $resource instanceof ServiceApplication ? 'service_application' : 'service_database';
-        $service = $resource->service ?? $this->service;
-
-        auditLog("ui.{$resourceKey}.{$action}", [
-            'team_id' => $service?->team()?->id,
-            'service_uuid' => $service?->uuid,
-            'service_name' => $service?->name,
-            "{$resourceKey}_uuid" => $resource->uuid,
-            "{$resourceKey}_name" => $resource->name,
-            ...$extra,
-        ]);
+        AuditServiceSubResource::updated($resource, $changedFields, $extra);
     }
 }

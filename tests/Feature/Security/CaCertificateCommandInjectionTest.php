@@ -59,7 +59,7 @@ test('saveCaCertificate sanitizes injected commands after certificate marker', f
 
     Livewire::test(Show::class, ['server_uuid' => $this->server->uuid])
         ->set('certificateContent', $maliciousContent)
-        ->call('saveCaCertificate')
+        ->call('saveCaCertificate', 'password')
         ->assertDispatched('success');
 
     // After save, the certificate should be the clean re-exported PEM, not the malicious input
@@ -82,7 +82,7 @@ test('saveCaCertificate rejects completely invalid certificate', function () {
 
     Livewire::test(Show::class, ['server_uuid' => $this->server->uuid])
         ->set('certificateContent', "not-a-cert'; rm -rf /; echo '")
-        ->call('saveCaCertificate')
+        ->call('saveCaCertificate', 'password')
         ->assertDispatched('error');
 });
 
@@ -98,7 +98,7 @@ test('saveCaCertificate rejects empty certificate content', function () {
 
     Livewire::test(Show::class, ['server_uuid' => $this->server->uuid])
         ->set('certificateContent', '')
-        ->call('saveCaCertificate')
+        ->call('saveCaCertificate', 'password')
         ->assertDispatched('error');
 });
 
@@ -117,10 +117,32 @@ test('saveCaCertificate rejects a certificate that does not match the CA private
 
     Livewire::test(Show::class, ['server_uuid' => $this->server->uuid])
         ->set('certificateContent', $otherCert)
-        ->call('saveCaCertificate')
+        ->call('saveCaCertificate', 'password')
         ->assertDispatched('error')
         ->assertNotDispatched('success');
 
     expect($caCert->refresh()->ssl_certificate)->toBe($storedCert);
     Queue::assertNothingPushed();
+});
+
+test('saveCaCertificate refuses a wrong confirmation password', function () {
+    [$validCert, $validKey] = generateSelfSignedCert();
+
+    $caCert = SslCertificate::create([
+        'server_id' => $this->server->id,
+        'is_ca_certificate' => true,
+        'ssl_certificate' => $validCert,
+        'ssl_private_key' => $validKey,
+        'common_name' => 'Coolify CA Certificate',
+        'valid_until' => now()->addYears(10),
+    ]);
+    $updatedAt = $caCert->updated_at;
+    $this->travel(1)->minutes();
+
+    Livewire::test(Show::class, ['server_uuid' => $this->server->uuid])
+        ->set('certificateContent', $validCert)
+        ->call('saveCaCertificate', 'wrong-password')
+        ->assertNotDispatched('success');
+
+    expect($caCert->refresh()->updated_at->equalTo($updatedAt))->toBeTrue();
 });

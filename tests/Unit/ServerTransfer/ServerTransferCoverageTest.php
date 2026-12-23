@@ -35,6 +35,7 @@ use App\Models\SslCertificate;
 use App\Models\StandaloneClickhouse;
 use App\Models\StandaloneDocker;
 use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
 use App\Models\StandaloneKeydb;
 use App\Models\StandaloneMariadb;
 use App\Models\StandaloneMongodb;
@@ -164,6 +165,7 @@ beforeEach(function () {
     transferCoverageRecord(GithubRunnerConfig::class, ['server_id' => $this->server->id, 'github_app_id' => $githubApp->id, 'labels' => ['coverage']]);
     transferCoverageRecord(ServiceApplication::class, ['service_id' => $service->id]);
     transferCoverageRecord(ServiceDatabase::class, ['service_id' => $service->id]);
+    $applicationDatabase = transferCoverageRecord(ServiceDatabase::class, ['application_id' => $application->id, 'image' => 'postgres:16']);
 
     $databases = collect(ServerTransferCoverage::TRANSFERRED)->keys()
         ->filter(fn (string $class) => str_starts_with(class_basename($class), 'Standalone') && ! in_array($class, [StandaloneDocker::class], true))
@@ -175,6 +177,7 @@ beforeEach(function () {
     transferCoverageRecord(ScheduledTask::class, [...$teamId, 'application_id' => $application->id]);
     transferCoverageRecord(ScheduledTask::class, [...$teamId, 'service_id' => $service->id]);
     transferCoverageRecord(ScheduledDatabaseBackup::class, [...$teamId, 'database_type' => $databases->first()->getMorphClass(), 'database_id' => $databases->first()->id, 's3_storage_id' => $s3->id]);
+    transferCoverageRecord(ScheduledDatabaseBackup::class, [...$teamId, 'database_type' => $applicationDatabase->getMorphClass(), 'database_id' => $applicationDatabase->id, 's3_storage_id' => $s3->id]);
 
     $tag = transferCoverageRecord(Tag::class, $teamId);
     foreach ([$application, $databases->first(), $service] as $tagged) {
@@ -240,7 +243,7 @@ test('every exported value arrives unchanged on the target', function () {
         Environment::class => ['canvas_positions'],
     ];
     $values = [
-        Server::class => ['proxy' => ['type' => 'TRAEFIK', 'status' => 'running', 'redirect_enabled' => false, 'redirect_url' => 'https://fuzz.example.test']],
+        Server::class => ['proxy' => ['type' => 'TRAEFIK', 'status' => 'running', 'redirect_enabled' => false, 'redirect_url' => 'https://fuzz.example.test', 'unknown_host_status' => 404]],
         // The import accepts only valid host key lines and cron expressions.
         ServerSetting::class => ['ssh_host_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKgKlP9E2JBLjQ8DDxZUaI5vOJlvo8Uv06UAyqDbyC2I', 'docker_cleanup_frequency' => '0 5 * * *', 'server_disk_usage_check_frequency' => '0 6 * * *', 'patch_check_frequency' => '0 7 * * 1'],
         Application::class => ['fqdn' => 'https://fuzz-a.example.test,https://fuzz-b.example.test', 'domain_port_overrides' => null, 'noindex_domains' => ['https://fuzz-b.example.test'], 'http_basic_auth_bcrypt_cost' => 11, 'http_basic_auth_argon2id_memory_cost' => 16384, 'http_basic_auth_argon2id_time_cost' => 3],
@@ -265,6 +268,7 @@ test('every exported value arrives unchanged on the target', function () {
         StandaloneMysql::class => ['mysql_user' => 'fuzz_user', 'mysql_database' => 'fuzz_db', 'ports_mappings' => '13306:3306', 'public_port' => 13306],
         StandaloneMariadb::class => ['mariadb_user' => 'fuzz_user', 'mariadb_database' => 'fuzz_db', 'ports_mappings' => '13307:3306', 'public_port' => 13307],
         StandaloneClickhouse::class => ['clickhouse_admin_user' => 'fuzz_user', 'ports_mappings' => '18123:8123', 'public_port' => 18123],
+        StandaloneInfluxdb::class => ['influxdb_admin_user' => 'fuzz_user', 'influxdb_org' => 'fuzz_org', 'influxdb_bucket' => 'fuzz_bucket', 'ports_mappings' => '18086:8086', 'public_port' => 18086],
         StandaloneRedis::class => ['ports_mappings' => '16379:6379', 'public_port' => 16379],
         StandaloneKeydb::class => ['ports_mappings' => '16380:6379', 'public_port' => 16380],
         StandaloneDragonfly::class => ['ports_mappings' => '16381:6379', 'public_port' => 16381],
@@ -276,7 +280,7 @@ test('every exported value arrives unchanged on the target', function () {
             ->each(fn (Model $record) => ServerTransferFuzzer::fill($record, $keep[$class] ?? [], $values[$class] ?? []));
     }
     $s3 = S3Storage::query()->firstOrFail();
-    ScheduledDatabaseBackup::query()->firstOrFail()->s3Storages()->attach($s3->id);
+    ScheduledDatabaseBackup::query()->get()->each(fn (ScheduledDatabaseBackup $backup) => $backup->s3Storages()->attach($s3->id));
     ScheduledVolumeBackup::query()->firstOrFail()->s3Storages()->attach($s3->id);
     // Coolify sets is_shared when it saves a variable.
     EnvironmentVariable::query()->get()->each(fn (EnvironmentVariable $variable) => $variable->forceFill(['is_shared' => $variable->is_shared])->saveQuietly());
@@ -314,6 +318,7 @@ test('every exported value arrives unchanged on the target', function () {
         'last_online_at' => 'The import sets the status, which sets the time.',
         'GithubRunnerConfig.is_enabled' => 'The target disables the runners until the user enables them.',
         'ServerSetting.ssh_host_key_source' => 'The import marks a moved host key as transfer.',
+        'LocalFileVolume.compose_status' => 'The import keeps only a known Compose status, and the fixture has a random one.',
         'S3Storage.is_usable' => 'The target tests the storage connection before it uses the storage.',
     ];
     expect(ServerTransferSnapshot::diff($before, ServerTransferSnapshot::take($this->server->uuid), $changedOnPurpose)['unexplained'])->toBe([]);
