@@ -2,16 +2,53 @@
 
 namespace App\Queue;
 
+use App\Actions\Application\StopApplication;
+use App\Actions\Database\RestartDatabase;
+use App\Actions\Database\StartDatabase;
 use App\Actions\Database\StartDatabaseProxy;
+use App\Actions\Database\StopDatabase;
+use App\Actions\Database\StopDatabaseProxy;
+use App\Actions\Server\CleanupDocker;
+use App\Actions\Server\StopSentinel;
+use App\Actions\Service\RestartServiceApplication;
+use App\Actions\Service\StopService;
+use App\Actions\Service\StopServiceApplication;
+use App\Events\ApplicationStopFailed;
+use App\Events\CloudflareTunnelChanged;
+use App\Events\DatabaseImportFinished;
+use App\Events\DatabaseStatusChanged;
+use App\Events\DeploymentLogUpdated;
+use App\Events\DeploymentQueueChanged;
+use App\Events\DnsRecordConfigurationFinished;
+use App\Events\ProxyStatusChanged;
+use App\Events\ServerPackagesUpdateFinished;
+use App\Events\ServiceStartFinished;
+use App\Events\ServiceStatusChanged;
+use App\Jobs\ApplicationDeploymentJob;
+use App\Jobs\CancelSupersededDeploymentJob;
+use App\Jobs\CheckDomainDnsJob;
 use App\Jobs\CheckTransferFinishStepsJob;
 use App\Jobs\CloseServerDataDirectoryJob;
+use App\Jobs\ConfigureDnsRecordJob;
+use App\Jobs\CoolifyTask;
+use App\Jobs\DeleteResourceJob;
 use App\Jobs\DockerCleanupJob;
 use App\Jobs\GithubAppPermissionJob;
+use App\Jobs\ReleaseManagedDnsRecordsJob;
+use App\Jobs\ReleaseRemovedDnsHostnamesJob;
 use App\Jobs\RemoveContainerJob;
 use App\Jobs\RestartProxyJob;
 use App\Jobs\ServerConnectionCheckJob;
+use App\Jobs\ServerStorageCheckJob;
+use App\Jobs\SyncGithubDeploymentJob;
+use App\Models\ApplicationDeploymentQueue;
+use App\Notifications\Application\DeploymentFailed;
 use App\Notifications\Internal\GeneralNotification;
 use App\Notifications\Server\ForceDisabled;
+use App\Notifications\Server\HighDiskUsage;
+use App\Notifications\Server\HostKeyChanged;
+use App\Notifications\Server\Reachable;
+use App\Notifications\Server\Unreachable;
 use BackedEnum;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Database\Eloquent\Model;
@@ -27,6 +64,8 @@ use ReflectionMethod;
 use ReflectionNamedType;
 use ReflectionParameter;
 use ReflectionUnionType;
+use Spatie\Activitylog\Models\Activity;
+use Throwable;
 
 /**
  * Dispatches a job that the Go backend queued (backend/internal/handoff).
@@ -44,16 +83,52 @@ final class GoHandoff
      * @var list<class-string>
      */
     public const ALLOWED = [
+        StopApplication::class,
+        RestartDatabase::class,
+        StartDatabase::class,
         StartDatabaseProxy::class,
+        StopDatabase::class,
+        StopDatabaseProxy::class,
+        RestartServiceApplication::class,
+        StopService::class,
+        StopServiceApplication::class,
+        CleanupDocker::class,
+        ApplicationStopFailed::class,
+        CloudflareTunnelChanged::class,
+        DatabaseImportFinished::class,
+        DatabaseStatusChanged::class,
+        DeploymentLogUpdated::class,
+        DeploymentQueueChanged::class,
+        ProxyStatusChanged::class,
+        ServerPackagesUpdateFinished::class,
+        ServiceStartFinished::class,
+        ServiceStatusChanged::class,
+        ApplicationDeploymentJob::class,
+        CancelSupersededDeploymentJob::class,
         CheckTransferFinishStepsJob::class,
         CloseServerDataDirectoryJob::class,
+        CoolifyTask::class,
+        DeleteResourceJob::class,
+        CheckDomainDnsJob::class,
+        ConfigureDnsRecordJob::class,
+        ReleaseManagedDnsRecordsJob::class,
+        ReleaseRemovedDnsHostnamesJob::class,
+        DnsRecordConfigurationFinished::class,
         DockerCleanupJob::class,
         GithubAppPermissionJob::class,
         RemoveContainerJob::class,
         RestartProxyJob::class,
         ServerConnectionCheckJob::class,
+        SyncGithubDeploymentJob::class,
+        DeploymentFailed::class,
         GeneralNotification::class,
         ForceDisabled::class,
+        ServerStorageCheckJob::class,
+        HighDiskUsage::class,
+        HostKeyChanged::class,
+        Reachable::class,
+        Unreachable::class,
+        StopSentinel::class,
     ];
 
     /**
@@ -82,7 +157,18 @@ final class GoHandoff
             return;
         }
 
-        $pending = $class::dispatch(...$arguments);
+        try {
+            $pending = $class::dispatch(...$arguments);
+        } catch (Throwable $e) {
+            if ($class !== ApplicationDeploymentJob::class) {
+                throw $e;
+            }
+            // The constructor refused the deployment, as in queue_application_deployment(). It must not stay in progress.
+            fail_undispatchable_deployment(ApplicationDeploymentQueue::query()->findOrFail($arguments[0]), $e);
+            $job->delete();
+
+            return;
+        }
         if ($pending instanceof PendingDispatch) {
             if (isset($data['queue'])) {
                 $pending->onQueue($data['queue']);
@@ -171,7 +257,7 @@ final class GoHandoff
 
     private function model(string $model, int $id): Model
     {
-        $class = 'App\\Models\\'.$model;
+        $class = $model === 'Activity' ? Activity::class : 'App\\Models\\'.$model;
         if (preg_match('/^[A-Za-z]+$/', $model) !== 1 || ! is_subclass_of($class, Model::class)) {
             throw new InvalidArgumentException("Unknown model [{$model}].");
         }

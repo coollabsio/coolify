@@ -108,6 +108,13 @@ func Load(ctx context.Context, db Queryer, model string, id int64) (*Resource, e
 	if err := json.Unmarshal(attributes, &r.attributes); err != nil {
 		return nil, err
 	}
+	if name == "Application" {
+		var redactAll sql.NullBool
+		if err := db.QueryRowContext(ctx, "SELECT (SELECT redact_all_env_values_in_logs FROM application_settings WHERE application_id=$1 ORDER BY id LIMIT 1)", id).Scan(&redactAll); err != nil {
+			return nil, err
+		}
+		r.attributes["redact_all_env_values_in_logs"] = !redactAll.Valid || redactAll.Bool
+	}
 	if err := r.loadVariables(ctx, db); err != nil {
 		return nil, err
 	}
@@ -233,8 +240,17 @@ type Secrets struct{ Known, Locked []string }
 
 func (s Secrets) Redact(text string) string { return remote.Redact(text, s.Known, s.Locked) }
 
-// LogSecrets is EnvironmentVariable::logRedactionSecretsFor() of a database.
-func (r *Resource) LogSecrets() (Secrets, error) {
+// LogSecrets is EnvironmentVariable::logRedactionSecretsFor() without the preview variables.
+func (r *Resource) LogSecrets() (Secrets, error) { return r.LogSecretsWith(LogOptions{}) }
+
+// LogOptions are the arguments of logRedactionSecretsFor().
+type LogOptions struct {
+	Preview bool // includePreview, for an application.
+	// SkipRemote is resolveRemoteSecrets: false. The caller redacts the values of the secret manager itself.
+	SkipRemote bool
+}
+
+func (r *Resource) LogSecretsWith(o LogOptions) (Secrets, error) {
 	secrets := Secrets{}
 	locked, err := r.credentials()
 	if err != nil {
@@ -243,11 +259,14 @@ func (r *Resource) LogSecrets() (Secrets, error) {
 	secrets.Locked = locked
 	redactAll := r.attributes["redact_all_env_values_in_logs"] != false
 	for _, v := range r.variables {
+		if v.preview && r.Model == "Application" && !o.Preview {
+			continue
+		}
 		values, err := r.logValues(v)
 		if err != nil {
 			return secrets, err
 		}
-		if slices.ContainsFunc(values, remoteReference.MatchString) && (!v.literal || r.remoteLinks) {
+		if !o.SkipRemote && slices.ContainsFunc(values, remoteReference.MatchString) && (!v.literal || r.remoteLinks) {
 			if r.remoteLinks {
 				return secrets, ErrRemoteSecrets
 			}

@@ -1,0 +1,487 @@
+// Package deployqueue ports bootstrap/helpers/applications.php: it admits
+// deployments to the queue, applies the limits of applications and servers, and
+// starts the next ones. API routes, live jobs and webhooks share it.
+//
+// Admission and start decide under row locks on the application and then the
+// server, as PHP does, so PHP and Go can run at the same time. Queue, Advance,
+// Start and Fail commit the open transaction of the unit before they lock and
+// again before they return, so locks never pile up over several applications.
+package deployqueue
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log"
+	"regexp"
+	"strings"
+	"time"
+
+	"app/internal/apiwrite"
+	"app/internal/handoff"
+	"app/internal/phpvalue"
+)
+
+// Request holds the arguments of queue_application_deployment().
+type Request struct {
+	Application *apiwrite.Record
+	UUID        string // From apiwrite.NewPublicID.
+	PullRequest int64
+	Commit      string
+
+	Webhook, API, MCP bool // Who asks. None of them is the UI.
+
+	Force          bool // force_rebuild
+	RestartOnly    bool
+	Rollback       bool
+	SkipLimits     bool // no_questions_asked: also starts when the server is busy.
+	OnlyThisServer bool
+	RejectBusy     bool // reject_if_server_busy
+	GitType        any  // nil or string
+	ImageTag       any  // docker_registry_image_tag, nil or string
+	Destination    *apiwrite.Record
+	Server         *apiwrite.Record
+	ParentUUID     any // nil or string
+	CancelPrevious Cancel
+	BypassedBy     any    // scan_gate_bypassed_by, nil or int64
+	PinnedImage    string // scan_gate_pinned_image
+	WaitsForConfig func(*apiwrite.Unit, *apiwrite.Record) (bool, error)
+}
+
+// Cancel is CancelPreviousDeployments. The empty value cancels nothing.
+type Cancel string
+
+const (
+	CancelNone     Cancel = "none"
+	CancelQueued   Cancel = "queued"
+	CancelBuilding Cancel = "building"
+)
+
+// Status is the outcome of Queue.
+type Status string
+
+const (
+	StatusQueued  Status = "queued"
+	StatusSkipped Status = "skipped"
+	StatusFull    Status = "queue_full"
+	StatusBusy    Status = "server_busy"
+)
+
+// Result is the answer of queue_application_deployment(). UUID is the existing
+// deployment when Queue skipped a duplicate, and empty when none exists.
+type Result struct {
+	Status  Status
+	Message string
+	UUID    string
+}
+
+// Queue admits one deployment and starts it when the limits allow it. The
+// returned error means that the deployment is not running.
+func Queue(u *apiwrite.Unit, r Request) (Result, error) {
+	app := r.Application
+	if r.Webhook && r.PullRequest == 0 && !r.Rollback && app.Raw("config_key") != nil {
+		if r.WaitsForConfig == nil {
+			return Result{}, errors.New("a webhook deployment of a managed application needs WaitsForConfig")
+		}
+		if waits, err := r.WaitsForConfig(u, app); err != nil || waits {
+			return Result{Status: StatusSkipped, Message: "The deployment waits until coolify.json of this push is applied."}, err
+		}
+	}
+	commit := r.Commit
+	if r.RestartOnly && apiwrite.Blank(commit) && r.PullRequest == 0 {
+		var err error
+		if commit, err = restartCommit(u, app); err != nil {
+			return Result{}, err
+		}
+	}
+	if !apiwrite.Bool(commit) {
+		if commit = app.Text("git_commit_sha"); !apiwrite.Bool(commit) {
+			commit = "HEAD"
+		}
+	}
+	commit, err := GitRef(commit, "deployment commit")
+	if err != nil {
+		return Result{}, err
+	}
+	place, err := placement(u, r)
+	if err != nil {
+		return Result{}, err
+	}
+	r.API = r.API && !r.MCP
+
+	if err := u.Commit(); err != nil {
+		return Result{}, err
+	}
+	if err := lockApplicationAndServer(u, app.ID(), place.server); err != nil {
+		return Result{}, err
+	}
+	if refused, err := admission(u, r, commit, place.server); err != nil || refused != nil {
+		if err == nil {
+			err = u.Commit()
+			return *refused, err
+		}
+		return Result{}, err
+	}
+	var pinned any
+	if r.PinnedImage != "" {
+		pinned = apiwrite.M("repo_digest", r.PinnedImage)
+	}
+	deployment, err := u.Create(kind, apiwrite.M(
+		"application_id", app.ID(), "application_name", app.Get("name"), "server_id", place.server, "server_name", place.serverName,
+		"destination_id", place.destination, "deployment_uuid", r.UUID, "deployment_url", place.url, "pull_request_id", r.PullRequest,
+		"docker_registry_image_tag", r.ImageTag, "force_rebuild", r.Force, "is_webhook", r.Webhook, "is_api", r.API, "is_mcp", r.MCP,
+		"restart_only", r.RestartOnly, "commit", commit, "rollback", r.Rollback, "git_type", r.GitType, "only_this_server", r.OnlyThisServer,
+		"parent_deployment_uuid", r.ParentUUID, "scan_gate_bypassed_by", r.BypassedBy, "scan_gate_result", pinned,
+	))
+	if err != nil {
+		return Result{}, err
+	}
+	old, err := cancelSuperseded(u, deployment, r.CancelPrevious)
+	if err != nil {
+		return Result{}, err
+	}
+	// After a cancelled build, CancelSupersededDeploymentJob starts the deployment once the build is stopped.
+	start := len(old.building) == 0
+	if start && !r.SkipLimits {
+		if start, err = queuable(u, deployment); err != nil {
+			return Result{}, err
+		}
+	}
+	if start {
+		if err := deployment.Set("status", InProgress); err != nil {
+			return Result{}, err
+		}
+		if err := u.Save(deployment); err != nil {
+			return Result{}, err
+		}
+	}
+	if err := old.report(u, app, r.UUID, commit); err != nil {
+		return Result{}, err
+	}
+	if u.HasActor() && !r.Webhook && !r.API && !r.MCP && !r.Rollback {
+		event := "ui.application.deployed"
+		if r.RestartOnly {
+			event = "ui.application.restarted"
+		}
+		if err := u.Audit(event, apiwrite.M("application_uuid", app.UUID(), "application_name", app.Get("name"), "deployment_uuid", r.UUID, "force_rebuild", r.Force)); err != nil {
+			return Result{}, err
+		}
+	}
+	started := &dispatch{}
+	if start {
+		started.after(u, deployment)
+	}
+	if err := u.Commit(); err != nil {
+		return Result{}, err
+	}
+	return Result{StatusQueued, "Deployment queued.", r.UUID}, started.err
+}
+
+// dispatch starts ApplicationDeploymentJob as soon as the status is saved. The
+// client can disconnect at that moment, and a deployment that stays in progress
+// without a job would block every later one.
+type dispatch struct{ err error }
+
+func (d *dispatch) after(u *apiwrite.Unit, deployment *apiwrite.Record) {
+	u.AfterCommit(func(ctx context.Context) error {
+		if u.Queue == nil {
+			d.err = errors.New("no queue")
+		} else {
+			d.err = u.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\ApplicationDeploymentJob`, Args: handoff.Args{"application_deployment_queue_id": deployment.ID()}})
+		}
+		if d.err == nil {
+			return nil
+		}
+		return u.InTx(ctx, func(u *apiwrite.Unit) error {
+			_, err := Fail(u, deployment.ID(), "Deployment could not be started: "+d.err.Error())
+			return err
+		})
+	})
+}
+
+type place struct {
+	server      int64
+	serverName  any
+	destination int64
+	url         string
+}
+
+func placement(u *apiwrite.Unit, r Request) (p place, err error) {
+	destination, server := r.Destination, r.Server
+	if destination == nil {
+		if destination, err = destinationOf(u, r.Application); err != nil {
+			return p, err
+		}
+	}
+	if server == nil {
+		own := destination
+		if r.Destination != nil {
+			if own, err = destinationOf(u, r.Application); err != nil {
+				return p, err
+			}
+		}
+		if server, err = one(u, "server", own.Raw("server_id")); err != nil {
+			return p, err
+		}
+	}
+	var project, environment string
+	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT p.uuid,e.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", r.Application.Raw("environment_id")).Scan(&project, &environment); err != nil {
+		return p, err
+	}
+	return place{server.ID(), server.Get("name"), destination.ID(),
+		"/project/" + project + "/environment/" + environment + "/application/" + r.Application.UUID() + "/deployment/" + r.UUID}, nil
+}
+
+func destinationOf(u *apiwrite.Unit, app *apiwrite.Record) (*apiwrite.Record, error) {
+	kind := "standalone_docker"
+	if app.Text("destination_type") == `App\Models\SwarmDocker` {
+		kind = "swarm_docker"
+	}
+	return one(u, kind, app.Raw("destination_id"))
+}
+
+// one reads a record without a row lock.
+func one(u *apiwrite.Unit, kind string, id any) (*apiwrite.Record, error) {
+	found, err := u.List(kind, "id", "id=$1", id)
+	if err == nil && len(found) == 0 {
+		err = fmt.Errorf("no %s with ID %v", kind, id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return found[0], nil
+}
+
+// lockApplicationAndServer locks stable rows, because an empty deployment queue
+// has no row to lock. The order is the same everywhere.
+func lockApplicationAndServer(u *apiwrite.Unit, app, server int64) error {
+	var id int64
+	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT id FROM applications WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", app).Scan(&id); err != nil {
+		return err
+	}
+	return u.Tx.QueryRowContext(u.Ctx, "SELECT id FROM servers WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", server).Scan(&id)
+}
+
+// admission applies the limits of the queue and finds duplicates.
+func admission(u *apiwrite.Unit, r Request, commit string, server int64) (*Result, error) {
+	var full bool
+	err := u.Tx.QueryRowContext(u.Ctx, `SELECT (SELECT count(*) FROM application_deployment_queues WHERE server_id=$1 AND status='queued')
+ >=COALESCE((SELECT deployment_queue_limit FROM server_settings WHERE server_id=$1 ORDER BY id LIMIT 1),25)`, server).Scan(&full)
+	if err != nil {
+		return nil, err
+	}
+	if full {
+		return &Result{Status: StatusFull, Message: "Deployment queue is full. Please wait for existing deployments to complete."}, nil
+	}
+	app := apiwrite.String(r.Application.ID())
+	if r.RejectBusy {
+		busy, err := u.Exists("application_deployment_queues WHERE application_id=$1 AND pull_request_id=$2 AND server_id=$3 AND status IN ('in_progress','queued')", app, r.PullRequest, server)
+		if err != nil {
+			return nil, err
+		}
+		if busy {
+			return &Result{Status: StatusBusy, Message: "A deployment of this application is already queued or in progress on this server."}, nil
+		}
+	}
+	if r.Force || r.Rollback || r.SkipLimits {
+		return nil, nil
+	}
+	// A deployment with finished_at only cleans up, so it does not deploy this commit anymore.
+	existing, err := u.List(kind, "id", `application_id=$1 AND commit=$2 AND pull_request_id=$3 AND docker_registry_image_tag IS NOT DISTINCT FROM $4
+ AND (status='queued' OR status='in_progress' AND finished_at IS NULL)`, app, commit, r.PullRequest, r.ImageTag)
+	if err != nil || len(existing) == 0 {
+		return nil, err
+	}
+	return &Result{StatusSkipped, "Deployment already queued for this commit.", existing[0].Text("deployment_uuid")}, nil
+}
+
+// Start starts a queued deployment when the limits allow it, or always with
+// force (force_start_deployment). It reports false when the deployment waits, is
+// not queued anymore, or could not be dispatched.
+func Start(u *apiwrite.Unit, id int64, force bool) (bool, error) {
+	if err := u.Commit(); err != nil {
+		return false, err
+	}
+	var app string
+	var server int64
+	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT application_id,COALESCE(server_id,-1) FROM application_deployment_queues WHERE id=$1", id).Scan(&app, &server); err != nil {
+		return false, err
+	}
+	// Both rows can be in the trash. The deployment then stays in the queue.
+	if err := lockApplicationAndServer(u, apiwrite.Int(app), server); err != nil && !(force && errors.Is(err, sql.ErrNoRows)) {
+		if errors.Is(err, sql.ErrNoRows) {
+			err = nil
+		}
+		return false, err
+	}
+	deployment, err := u.Load(kind, "id=$1", id)
+	if err != nil || deployment == nil || deployment.Get("status") != Queued {
+		return false, err
+	}
+	if !force {
+		if ok, err := queuable(u, deployment); err != nil || !ok {
+			return false, err
+		}
+	}
+	if err := deployment.Set("status", InProgress); err != nil {
+		return false, err
+	}
+	if err := u.Save(deployment); err != nil {
+		return false, err
+	}
+	started := &dispatch{}
+	// PHP refuses such a commit when it creates the job.
+	if _, invalid := GitRef(deployment.Text("commit"), "deployment commit"); invalid != nil {
+		if err := u.Commit(); err != nil {
+			return false, err
+		}
+		_, err := Fail(u, id, "Deployment could not be started: "+invalid.Error())
+		return false, err
+	}
+	started.after(u, deployment)
+	err = u.Commit()
+	return err == nil && started.err == nil, err
+}
+
+// Advance is queue_next_deployment(): it starts the queued deployments that can
+// run now on the server of the application, on server (the one of the deployment
+// that ended, or nil), and on every server where this application waits. A
+// deployment that cannot start does not stop the others.
+func Advance(u *apiwrite.Unit, app *apiwrite.Record, server any) error {
+	var primary any
+	destination, err := destinationOf(u, app)
+	if err == nil {
+		primary = destination.Raw("server_id")
+	}
+	servers := []int64{}
+	for _, id := range []any{primary, server} {
+		if id != nil {
+			servers = append(servers, apiwrite.Int(id))
+		}
+	}
+	// A build on a build server frees a slot that deployments on other servers of the team can wait for.
+	team := int64(-1)
+	if primary != nil {
+		builders, err := BuildServers(u, app, apiwrite.Int(primary))
+		if err != nil {
+			return err
+		}
+		if len(builders) > 0 {
+			if err := u.Tx.QueryRowContext(u.Ctx, "SELECT team_id FROM servers WHERE id=$1", primary).Scan(&team); err != nil {
+				return err
+			}
+		}
+	}
+	return advance(u, `server_id=ANY($1) OR server_id IN (SELECT server_id FROM application_deployment_queues WHERE application_id=$2 AND status='queued')
+ OR server_id IN (SELECT id FROM servers WHERE team_id=$3 AND deleted_at IS NULL)`, servers, apiwrite.String(app.ID()), team)
+}
+
+func advance(u *apiwrite.Unit, where string, args ...any) error {
+	ids := []int64{}
+	rows, err := u.Tx.QueryContext(u.Ctx, "SELECT id FROM application_deployment_queues WHERE status='queued' AND ("+where+") ORDER BY created_at,id", args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	for _, id := range ids {
+		if _, err := Start(u, id, false); err != nil {
+			log.Print("cannot start a queued deployment")
+			if err := u.Restart(); err != nil {
+				return err
+			}
+		}
+	}
+	return u.Commit()
+}
+
+// Fail ends an in-progress deployment that no job runs, and starts the ones that
+// it blocked. It reports false when the deployment is no longer in progress.
+func Fail(u *apiwrite.Unit, id int64, reason string) (bool, error) {
+	result, err := u.Tx.ExecContext(u.Ctx, "UPDATE application_deployment_queues SET status='failed',finished_at=$2,updated_at=$2 WHERE id=$1 AND status='in_progress'", id, stamp(u.Now()))
+	if err != nil {
+		return false, err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return false, err
+	}
+	deployment, err := one(u, kind, id)
+	if err != nil {
+		return false, err
+	}
+	if err := SyncGithub(u, deployment); err != nil {
+		return false, err
+	}
+	line := strings.Repeat("=", 40)
+	entries := LogOf(deployment)
+	for _, text := range []string{line, reason, line} {
+		if err := entries.Add(u, Entry{Text: text, Error: true}); err != nil {
+			return false, err
+		}
+	}
+	apps, err := u.List("application", "id", "id=$1", apiwrite.Int(deployment.Raw("application_id")))
+	if err != nil || len(apps) == 0 {
+		return true, err
+	}
+	if err := notifyFailure(u, apps[0], deployment); err != nil {
+		return true, err
+	}
+	if err := u.Commit(); err != nil {
+		return true, err
+	}
+	return true, Advance(u, apps[0], deployment.Raw("server_id"))
+}
+
+func notifyFailure(u *apiwrite.Unit, app, deployment *apiwrite.Record) error {
+	if !apiwrite.Blank(deployment.Get("parent_deployment_uuid")) {
+		return nil
+	}
+	args := handoff.Args{"application": handoff.Model("Application", app.ID()), "deployment_uuid": deployment.Text("deployment_uuid")}
+	if pr := apiwrite.Int(deployment.Raw("pull_request_id")); pr != 0 {
+		previews, err := u.List("application_preview", "id", "application_id=$1 AND pull_request_id=$2", app.ID(), pr)
+		if err != nil || len(previews) == 0 {
+			return err
+		}
+		args["preview"] = handoff.Model("ApplicationPreview", previews[0].ID())
+	}
+	team, err := teamOf(u, app)
+	if err != nil {
+		return err
+	}
+	args["notifiable"] = handoff.Model("Team", team)
+	u.AfterCommit(func(ctx context.Context) error {
+		if u.Queue == nil || u.Queue.Push(ctx, handoff.Job{Class: `App\Notifications\Application\DeploymentFailed`, Args: args}) != nil {
+			log.Print("cannot queue the notification of a failed deployment")
+		}
+		return nil
+	})
+	return nil
+}
+
+func stamp(t time.Time) string { return t.Format("2006-01-02 15:04:05") }
+
+var gitRef = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._\-/]*$`)
+
+// GitRef is validateGitRef(). name is the text in the error, for example
+// "rollback commit".
+func GitRef(input, name string) (string, error) {
+	input = phpvalue.Trim(input)
+	switch {
+	case input == "" || input == "HEAD" || gitRef.MatchString(input):
+		return input, nil
+	case strings.HasPrefix(input, "-"):
+		return "", fmt.Errorf("Invalid %s: must not start with a hyphen.", name)
+	}
+	return "", fmt.Errorf("Invalid %s: contains disallowed characters. Only alphanumeric characters, dots, hyphens, underscores, and slashes are allowed.", name)
+}
