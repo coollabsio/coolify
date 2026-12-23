@@ -4,7 +4,7 @@ Audit date 2026-12-23 · [Coolify baseline](https://github.com/coollabsio/coolif
 
 ## Pilot status
 
-The [development pilot](../backend/README.md) implements the four Phase 1 reads, including both health paths. Run `scripts/test-laravel-go` to compare them against PHP. The audit below describes the original baseline. Public ownership remains unchanged. Shared counters, audit and token usage effects, and performance measurements remain release gates.
+The [development pilot](../backend/README.md) implements the four Phase 1 reads, including both health paths. Run `scripts/test-laravel-go` to compare them against PHP. The audit below describes the original baseline. Public ownership remains unchanged. The isolated comparison enables shared Redis counters, token usage, authentication audits and PHP notification dispatch. The [benchmark](laravel-go-benchmark.md) measures successful reads with those settings. Validate denial costs and deployment configuration before any traffic change.
 
 ## Decision
 

@@ -32,7 +32,8 @@ Progress and the measured revision go to stderr. Keep results only on exit code 
 - PostgreSQL 15 starts in a new network namespace with only loopback. Redis, PHP-FPM, Go, Nginx, setup and load clients join that namespace. No host ports, Docker socket mounts, production environment files, agents or SSH targets are needed. Normal exit removes the containers, database and temporary files.
 - PHP migrates an empty database. [The seed script](../backend/benchmark/seed.php) creates two teams with 10 and 1,000 projects, distinct users and read tokens. One project in each team uses the normal model hooks and production environment. The other rows supply list data only. This tests team size in one installation. It does not simulate thousands of running workloads.
 - Both runtimes use the same [Nginx instance](../backend/benchmark/nginx.conf) and HTTP keep-alive without TLS or compression. Nginx uses FastCGI for PHP and HTTP for Go. Neither runtime receives traffic while measuring the other. Container health probes are disabled.
-- PHP uses the production Dockerfile's pinned PHP base, production mode, cached routes and config, Redis and the production OPcache settings. The runner verifies the FPM SAPI and that PHP cached public/index.php. This is an API-only deployment without the production worker fleet. The Go pilot uses a read-only PostgreSQL connection pool. Both limits are raised for the load test.
+- PHP uses the production Dockerfile's pinned PHP base, production mode, cached routes and config, Redis and the production OPcache settings. The runner verifies the FPM SAPI and that PHP cached public/index.php. This is an API-only deployment without the production worker fleet. Go uses a read-only PostgreSQL pool and a second pool for token and audit writes, each limited to eight connections. The benchmark role can update only the two token timestamps and insert audit events. Both runtimes use the same Redis cache and raised request limit.
+- Before PHP uses the first token, the runner verifies that Go changes its usage timestamp from null and that PHP consumes the next request in the same rate window.
 - The two servers must agree on each response before timing starts. JSON object key order is ignored. The client also checks the expected project count or UUID. Every timed request must return HTTP 200 and the same body as its own preflight. A timeout, mismatch or non-200 stops the run. The separate [compatibility test](../tests/Feature/LaravelGoApiParityTest.php) covers denied requests and response headers.
 
 | CSV endpoint | Request | Fixture |
@@ -55,7 +56,7 @@ Each client issues the next request when the last response is complete. Concurre
 | idle_mib, warm_mib, peak_mib | Container anonymous memory plus shared memory before the first request, after warmup and at the highest sample during the row. Sampling every 20 ms can miss brief peaks. Workers and pools can persist across rows. |
 | sql_per_request | Delta in [pg_stat_statements](https://www.postgresql.org/docs/15/pgstatstatements.html) calls in the application database, divided by completed requests. Utility statements are excluded. The observer uses another database. |
 
-CPU and memory use [cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html) per application container. These exclude Nginx, Redis, PostgreSQL, the load generator and background jobs. The results describe these two implementations on this host. PHP still performs work such as updating token usage and sharing rate limits in Redis. Go has process-local counters and omits those writes. Keep PHP in charge of production until [the migration gates](laravel-go-roadmap.md) pass and measure again after the missing effects are implemented.
+CPU and memory use [cgroup v2](https://docs.kernel.org/admin-guide/cgroup-v2.html) per application container. These exclude Nginx, Redis, PostgreSQL, the load generator and background jobs. The results describe these two implementations on this host. Only the original baseline used Go process-local limits without token writes. Current runs enable shared request effects. The timed requests all succeed, so the results exclude PHP CLI audit logging and queue dispatch on failures. Keep PHP in charge of production until [the migration gates](laravel-go-roadmap.md) pass.
 
 ## Phase 1 baseline
 
@@ -72,4 +73,23 @@ At 50 concurrent clients the project list showed the effect of response size.
 | 1,000 | PHP | 141 | 478.7 | 598.3 | 155.2 | 7.04 |
 | 1,000 | Go | 1,565 | 62.6 | 85.0 | 36.1 | 3.00 |
 
-Throughput for Go was 33.4 times the PHP throughput on the smaller list and 11.1 times on the larger one. Both results include differences in database work, connection management and request bookkeeping. Treat them as a baseline for this pilot. Repeat with equivalent token tracking and rate-limit storage before estimating production capacity.
+Throughput for Go was 33.4 times the PHP throughput on the smaller list and 11.1 times on the larger one. Both results include differences in database work, connection management and request bookkeeping. Treat them as a baseline for this pilot. The comparison below repeats the matrix with shared token tracking and rate limits.
+
+## Phase 1 with shared request effects
+
+[All 48 measurements](benchmarks/laravel-go-phase-1-compatibility.csv) · [Measured revision](https://github.com/coollabsio/coolify/commit/0957f98922b738d9c8e90462ba7c7292cb0b78ec) · 2026-12-23
+
+One default run on the same shared host completed 964,252 timed requests. Every response passed validation. The preflight verified token usage, a shared Redis window and PHP-FPM 8.4.29 with OPcache. PHP now specifies the same ascending ID order as Go for projects and nested environments.
+
+### Project list at 50 concurrent clients
+
+| Projects | Runtime | Baseline requests/s | New requests/s | New p95 ms | New p99 ms | New peak MiB | New SQL calls/request |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | PHP | 400 | 433 | 150.3 | 197.8 | 101.6 | 7.01 |
+| 10 | Go | 13,352 | 14,374 | 6.3 | 8.9 | 27.7 | 3.00 |
+| 1,000 | PHP | 141 | 217 | 277.7 | 298.8 | 192.0 | 7.01 |
+| 1,000 | Go | 1,565 | 3,535 | 25.8 | 33.0 | 50.2 | 3.00 |
+
+Go handled 33.2 times the PHP throughput for 10 projects and 16.3 times for 1,000 projects. The large-list Go container used 5.29 CPU cores on average, up from 2.93. PHP used 8.30, up from 5.40. Peak Go memory rose from 15.5 to 27.7 MiB for the small list and from 36.1 to 50.2 MiB for the large list.
+
+Host load and CPU use varied between runs. The difference from baseline cannot isolate the cost of the new behavior. Each team also reuses one token, so most requests can skip the timestamp update within a second. Repeat on an idle host with fixed CPU limits and a wider mix of tokens before estimating production capacity.
