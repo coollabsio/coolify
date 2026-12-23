@@ -1,0 +1,70 @@
+<?php
+
+namespace Tests\Support;
+
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Redis;
+use RuntimeException;
+use Symfony\Component\Process\Process;
+
+/**
+ * Runs the Go worker binary with the settings of this PHP process.
+ */
+final class LaravelGoWorker
+{
+    /**
+     * Use the disposable Redis for the PHP queue and cache, as in production. The test configuration has fakes.
+     */
+    public static function connect(): void
+    {
+        if (! getenv('LARAVEL_GO_PG_CONTAINER') || config('database.redis.default.port') !== getenv('REDIS_PORT')) {
+            throw new RuntimeException('Run this through scripts/test-laravel-go-live-jobs.');
+        }
+        config(['queue.default' => 'redis', 'cache.default' => 'redis', 'app.maintenance.store' => 'array']);
+        Cache::forgetDriver('redis');
+        Redis::connection()->flushall();
+    }
+
+    /**
+     * @param  array<string, mixed>  $job
+     * @param  array<string, string>  $env
+     */
+    public static function push(array $job, array $env = []): void
+    {
+        self::run(['--push'], $env, json_encode(['args' => (object) ($job['args'] ?? [])] + $job, JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * Run the jobs that are ready.
+     *
+     * @param  array<string, string>  $env
+     */
+    public static function drain(array $env = []): string
+    {
+        return self::run(['--drain'], $env + ['COOLIFY_GO_WORKER' => 'true']);
+    }
+
+    /**
+     * Symfony's process, because TestCase refuses unfaked SSH commands of Laravel's process.
+     *
+     * @param  list<string>  $arguments
+     * @param  array<string, string>  $env
+     */
+    private static function run(array $arguments, array $env, ?string $input = null): string
+    {
+        $process = new Process([getenv('LARAVEL_GO_WORKER'), ...$arguments], base_path(), $env + [
+            'APP_ENV' => 'testing',
+            'APP_KEY' => config('app.key'),
+            'DATABASE_URL' => LaravelGoDatabases::url(config('database.connections.pgsql.database')),
+            'COOLIFY_ROOT' => base_path(),
+            'COOLIFY_VERSION' => config('constants.coolify.version'),
+            'COOLIFY_CLOUD' => isCloud() ? 'true' : 'false',
+            'REDIS_PREFIX' => config('database.redis.options.prefix'),
+            'CACHE_PREFIX' => config('cache.prefix'),
+            'HORIZON_PREFIX' => config('horizon.prefix'),
+        ], $input, 60);
+        $process->mustRun();
+
+        return $process->getErrorOutput();
+    }
+}

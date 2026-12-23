@@ -1,0 +1,246 @@
+// Package handoff starts background jobs after a Go request or job commits.
+//
+// A job goes to Laravel Horizon by default. Go pushes the string payload that
+// Queue::push('App\Queue\GoHandoff@handle', $data) writes, and that PHP class
+// dispatches the real job. PHP therefore applies the queue, tries, timeout,
+// afterCommit and ShouldBeUnique rules of the job class itself.
+//
+// Jobs named in COOLIFY_GO_JOBS go to the Go worker (internal/live) instead.
+package handoff
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"app/internal/cryptreader"
+	"github.com/redis/go-redis/v9"
+	"go.laravel.com/crypt"
+	"go.laravel.com/queue"
+	"go.laravel.com/queue/redisqueue"
+)
+
+const (
+	handler = `App\Queue\GoHandoff`
+	// Self-hosted and Cloud Horizon supervisors both work on this queue.
+	handoffQueue = "high"
+	// Horizon expires the record of a pending job after horizon.trim.pending minutes.
+	pendingExpiry = 30 * time.Minute
+)
+
+// Args holds the arguments by PHP parameter name. Use Model for a model.
+type Args map[string]any
+
+// ModelRef names an Eloquent model that PHP loads again, like SerializesModels.
+type ModelRef struct {
+	Model string `json:"model"`
+	ID    int64  `json:"id"`
+}
+
+// Model refers to App\Models\<class>. ID 0 is a valid record.
+func Model(class string, id int64) ModelRef { return ModelRef{class, id} }
+
+// Job is one dispatch of a PHP job class or action.
+type Job struct {
+	Class string        // Full PHP class, for example App\Jobs\RestartProxyJob.
+	Args  Args          // Omit an argument to use the PHP default.
+	Queue string        // Only when the PHP call has ->onQueue().
+	Delay time.Duration // Only when the PHP call has ->delay(), in whole seconds.
+}
+
+// Envelope is the stored form of a job. Args are encrypted with APP_KEY,
+// because most Coolify jobs implement ShouldBeEncrypted.
+type Envelope struct {
+	Class string `json:"class"`
+	Args  string `json:"args"`
+	Queue string `json:"queue,omitempty"`
+	Delay int64  `json:"delay,omitempty"`
+
+	// Only for the Go worker.
+	ID        string `json:"id,omitempty"`
+	CreatedAt int64  `json:"created_at,omitempty"`
+	Lock      string `json:"lock,omitempty"` // The unique lock that the job holds.
+}
+
+// Config locates the queues of one Coolify instance.
+type Config struct {
+	Redis         redis.UniversalClient // Laravel's default Redis connection, not the cache one.
+	Prefix        string                // REDIS_PREFIX
+	HorizonPrefix string                // HORIZON_PREFIX
+	Key           *crypt.Encrypter
+	GoJobs        []string // Short class names that the Go worker runs.
+	Now           func() time.Time
+}
+
+// Queue pushes jobs. It is safe for concurrent use.
+type Queue struct {
+	Config
+	goJobs map[string]bool
+	goPush queue.Driver
+}
+
+func New(c Config) (*Queue, error) {
+	if c.Redis == nil || c.Key == nil || c.Prefix == "" || c.HorizonPrefix == "" {
+		return nil, errors.New("handoff requires Redis, APP_KEY, REDIS_PREFIX and HORIZON_PREFIX")
+	}
+	if c.Now == nil {
+		c.Now = time.Now
+	}
+	q := &Queue{Config: c, goJobs: map[string]bool{}, goPush: redisqueue.New(c.Redis, 0)}
+	for _, name := range c.GoJobs {
+		if name = strings.TrimSpace(name); name != "" {
+			q.goJobs[name] = true
+		}
+	}
+	return q, nil
+}
+
+// FromEnv uses COOLIFY_QUEUE_URL (the Laravel queue database), REDIS_PREFIX,
+// HORIZON_PREFIX, APP_KEY and COOLIFY_GO_JOBS. Close q.Redis at shutdown.
+func FromEnv() (*Queue, error) {
+	options, err := redis.ParseURL(os.Getenv("COOLIFY_QUEUE_URL"))
+	if err != nil {
+		return nil, errors.New("set COOLIFY_QUEUE_URL to the Laravel queue database")
+	}
+	key, err := cryptreader.New()
+	if err != nil {
+		return nil, err
+	}
+	return New(Config{
+		Redis: redis.NewClient(options), Key: key,
+		Prefix: os.Getenv("REDIS_PREFIX"), HorizonPrefix: os.Getenv("HORIZON_PREFIX"),
+		GoJobs: strings.Split(os.Getenv("COOLIFY_GO_JOBS"), ","),
+	})
+}
+
+// Push starts a job. Call it only after the transaction of the caller commits.
+func (q *Queue) Push(ctx context.Context, job Job) error {
+	e, err := q.Seal(job)
+	if err != nil {
+		return err
+	}
+	if q.RunsInGo(job.Class) {
+		e.ID, e.CreatedAt = uuid(), q.Now().Unix()
+		payload, err := json.Marshal(e)
+		if err != nil {
+			return err
+		}
+		return q.goPush.Push(ctx, q.InboxName(), payload, 0)
+	}
+	return q.PushPHP(ctx, e)
+}
+
+// RunsInGo reports whether COOLIFY_GO_JOBS selects the class.
+func (q *Queue) RunsInGo(class string) bool {
+	return q.goJobs[ShortName(class)] && strings.HasPrefix(class, `App\Jobs\`)
+}
+
+// InboxName and ReadyName are queues that only the Go worker reads. Their keys
+// are "queues:{go-queues:...}", so they never equal a prefixed Horizon key.
+func (q *Queue) InboxName() string { return "go-queues:" + q.Prefix + "inbox" }
+func (q *Queue) ReadyName() string { return "go-queues:" + q.Prefix + "ready" }
+
+// ShortName removes the namespace of a class.
+func ShortName(class string) string { return class[strings.LastIndexByte(class, '\\')+1:] }
+
+// Seal validates a job and encrypts its arguments.
+func (q *Queue) Seal(job Job) (Envelope, error) {
+	if !strings.HasPrefix(job.Class, `App\`) || job.Delay < 0 || job.Delay%time.Second != 0 {
+		return Envelope{}, fmt.Errorf("invalid job %q", job.Class)
+	}
+	if job.Args == nil {
+		job.Args = Args{}
+	}
+	args, err := json.Marshal(job.Args)
+	if err != nil {
+		return Envelope{}, fmt.Errorf("cannot encode the arguments of %s", job.Class)
+	}
+	return Envelope{Class: job.Class, Args: q.Key.EncryptString(string(args)), Queue: job.Queue, Delay: int64(job.Delay / time.Second)}, nil
+}
+
+// Open returns the JSON arguments of an envelope.
+func (q *Queue) Open(e Envelope) (json.RawMessage, error) {
+	args, err := cryptreader.String(q.Key, e.Args)
+	if err != nil || !json.Valid([]byte(args)) {
+		return nil, fmt.Errorf("cannot read the arguments of %s", e.Class)
+	}
+	return json.RawMessage(args), nil
+}
+
+type payload struct {
+	UUID          string   `json:"uuid"`
+	DisplayName   string   `json:"displayName"`
+	Job           string   `json:"job"`
+	MaxTries      *int     `json:"maxTries"`
+	MaxExceptions *int     `json:"maxExceptions"`
+	FailOnTimeout bool     `json:"failOnTimeout"`
+	Backoff       *int     `json:"backoff"`
+	Timeout       *int     `json:"timeout"`
+	Data          Envelope `json:"data"`
+	CreatedAt     int64    `json:"createdAt"`
+	ID            string   `json:"id"`
+	Attempts      int      `json:"attempts"`
+	Delay         *int     `json:"delay"`
+	Type          string   `json:"type"`
+	Tags          []string `json:"tags"`
+	Silenced      bool     `json:"silenced"`
+	PushedAt      string   `json:"pushedAt"`
+}
+
+// Payload returns the uuid and the exact payload that Horizon's RedisQueue
+// writes for a string job. A failed_jobs row with it can use queue:retry.
+func (q *Queue) Payload(e Envelope) (string, []byte, error) {
+	now, id := q.Now(), uuid()
+	e.ID, e.CreatedAt, e.Lock = "", 0, ""
+	data, err := json.Marshal(payload{
+		UUID: id, DisplayName: handler, Job: handler + "@handle", Data: e, CreatedAt: now.Unix(),
+		ID: id, Type: "job", Tags: []string{}, PushedAt: microtime(now),
+	})
+	return id, data, err
+}
+
+// The first two commands are LuaScripts::push(). The rest is Horizon's
+// RedisJobRepository::pushed(), which the JobPending event would run in PHP.
+var push = redis.NewScript(`
+redis.call('zadd', KEYS[3], ARGV[3], ARGV[2])
+redis.call('zadd', KEYS[4], ARGV[3], ARGV[2])
+redis.call('hset', KEYS[5], 'id', ARGV[2], 'connection', 'redis', 'queue', ARGV[4], 'name', ARGV[5],
+    'status', 'pending', 'payload', ARGV[1], 'created_at', ARGV[6], 'updated_at', ARGV[6])
+redis.call('expireat', KEYS[5], ARGV[7])
+redis.call('rpush', KEYS[1], ARGV[1])
+redis.call('rpush', KEYS[2], 1)
+`)
+
+// PushPHP hands an envelope to Horizon, regardless of COOLIFY_GO_JOBS.
+func (q *Queue) PushPHP(ctx context.Context, e Envelope) error {
+	id, data, err := q.Payload(e)
+	if err != nil {
+		return err
+	}
+	now := q.Now()
+	list := q.Prefix + "queues:" + handoffQueue
+	err = push.Run(ctx, q.Redis,
+		[]string{list, list + ":notify", q.HorizonPrefix + "recent_jobs", q.HorizonPrefix + "pending_jobs", q.HorizonPrefix + id},
+		data, id, "-"+microtime(now), handoffQueue, handler, microtime(now), now.Add(pendingExpiry).Unix()).Err()
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return fmt.Errorf("cannot queue %s", e.Class)
+	}
+	return nil
+}
+
+func microtime(t time.Time) string {
+	return strconv.FormatFloat(float64(t.UnixMicro())/1e6, 'f', -1, 64)
+}
+
+func uuid() string {
+	var b [16]byte
+	rand.Read(b[:])
+	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}

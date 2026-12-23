@@ -1,0 +1,380 @@
+package live
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"strings"
+	"sync"
+	"time"
+
+	"app/internal/handoff"
+	"github.com/redis/go-redis/v9"
+	"go.laravel.com/queue"
+	"go.laravel.com/queue/redisqueue"
+)
+
+// Worker runs the jobs of the Go queues. Each job moves from the inbox to the
+// ready queue once its unique lock is held, and then to one of the slots.
+// Redis holds a lease per running job, so a crashed worker loses no job.
+type Worker struct {
+	*Deps
+	Concurrency int
+	Grace       time.Duration // How long running jobs may continue after shutdown starts.
+}
+
+var errShutdown = errors.New("the worker stopped before the job finished")
+
+// Run works until ctx ends, then waits for running jobs up to Grace.
+func (w *Worker) Run(ctx context.Context) {
+	running, stop := context.WithCancelCause(context.WithoutCancel(ctx))
+	defer stop(nil)
+	defer context.AfterFunc(ctx, func() {
+		time.AfterFunc(w.Grace, func() { stop(errShutdown) })
+	})()
+	driver := redisqueue.New(w.Queue.Redis, time.Second)
+	var group sync.WaitGroup
+	group.Go(func() { w.loop(ctx, running, driver, w.Queue.InboxName(), w.admit) })
+	for range max(1, w.Concurrency) {
+		group.Go(func() { w.loop(ctx, running, driver, w.Queue.ReadyName(), w.process) })
+	}
+	group.Wait()
+}
+
+// Drain runs the jobs that are ready now, one at a time. It leaves delayed jobs.
+func (w *Worker) Drain(ctx context.Context) error {
+	driver := redisqueue.New(w.Queue.Redis, 0)
+	for {
+		inbox, err := driver.Reserve(ctx, []string{w.Queue.InboxName()})
+		if err != nil {
+			return err
+		}
+		if inbox != nil {
+			w.admit(ctx, driver, inbox)
+			continue
+		}
+		job, err := driver.Reserve(ctx, []string{w.Queue.ReadyName()})
+		if job == nil || err != nil {
+			return err
+		}
+		w.process(ctx, driver, job)
+	}
+}
+
+type step func(context.Context, *redisqueue.Driver, queue.Reserved)
+
+func (w *Worker) loop(ctx, running context.Context, driver *redisqueue.Driver, name string, next step) {
+	for ctx.Err() == nil {
+		if w.down(running) {
+			pause(ctx, time.Second)
+			continue
+		}
+		// A canceled call could leave a claimed job without a runner.
+		// The driver waits one second at most, so shutdown stays fast.
+		job, err := driver.Reserve(running, []string{name})
+		if err != nil {
+			log.Print("live: cannot read the Go queue")
+			pause(ctx, time.Second)
+			continue
+		}
+		if job != nil {
+			next(running, driver, job)
+		}
+	}
+}
+
+func pause(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}
+
+// down reports maintenance mode, in which Horizon also starts no job.
+func (w *Worker) down(ctx context.Context) bool {
+	n, err := w.Redis.Exists(ctx, w.CachePrefix+"illuminate:foundation:down").Result()
+	return err != nil || n > 0
+}
+
+// settling lets a job record its result after its own context ended.
+func settling(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+}
+
+type delivery struct {
+	handoff.Envelope
+	registration
+	name string
+	args json.RawMessage
+	queue.Reserved
+}
+
+// open returns false when it settled the delivery itself.
+func (w *Worker) open(ctx context.Context, r queue.Reserved) (*delivery, bool) {
+	d := &delivery{Reserved: r}
+	if json.Unmarshal(r.Payload(), &d.Envelope) != nil || d.ID == "" {
+		log.Print("live: dropped a job with an invalid payload")
+		w.check(r.Delete(ctx))
+		return nil, false
+	}
+	d.name = handoff.ShortName(d.Class)
+	var found bool
+	if d.registration, found = registry[d.name]; !found || d.Class != `App\Jobs\`+d.name {
+		log.Printf("live: %s has no Go handler, PHP runs it", d.name)
+		w.unlockUnique(ctx, d) // PHP takes the lock itself.
+		if w.Queue.PushPHP(ctx, d.Envelope) == nil {
+			w.check(r.Delete(ctx))
+		}
+		return nil, false
+	}
+	var err error
+	if d.args, err = w.Queue.Open(d.Envelope); err != nil {
+		w.fail(ctx, d, err)
+		return nil, false
+	}
+	return d, true
+}
+
+// admit does what dispatch() does in PHP: it takes the unique lock, or drops the job.
+func (w *Worker) admit(ctx context.Context, driver *redisqueue.Driver, r queue.Reserved) {
+	d, ok := w.open(ctx, r)
+	if !ok {
+		return
+	}
+	if d.Unique != nil {
+		id := ""
+		var err error
+		if d.Unique.ID != nil {
+			id, err = d.Unique.ID(ctx, w.Deps, d.args)
+		}
+		if errors.Is(err, ErrMissingModel) {
+			w.missing(ctx, d)
+			return
+		}
+		if err != nil {
+			w.fail(ctx, d, err)
+			return
+		}
+		key := "laravel_unique_job:" + d.Class + ":" + id
+		got, err := w.lock(ctx, key, d.ID, d.Unique.For)
+		if err != nil {
+			log.Printf("live: cannot lock %s, trying again", d.name)
+			w.check(r.Release(ctx, time.Second))
+			return
+		}
+		if !got {
+			w.check(r.Delete(ctx))
+			return
+		}
+		d.Envelope.Lock = key
+	}
+	payload, err := json.Marshal(d.Envelope)
+	if err != nil {
+		w.fail(ctx, d, err)
+		return
+	}
+	if err := driver.Push(ctx, w.Queue.ReadyName(), payload, time.Duration(d.Delay)*time.Second); err != nil {
+		log.Printf("live: cannot admit %s, trying again", d.name)
+		return // The lease ends and another admission finds its own lock.
+	}
+	w.check(r.Delete(ctx))
+}
+
+func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Reserved) {
+	d, ok := w.open(ctx, r)
+	if !ok {
+		return
+	}
+	if d.RetryUntil == 0 && r.Attempts() > d.Tries {
+		w.fail(ctx, d, fmt.Errorf(`%s has been attempted too many times.`, d.Class))
+		return
+	}
+	if w.expired(d) {
+		w.fail(ctx, d, fmt.Errorf(`%s has been attempted too many times.`, d.Class))
+		return
+	}
+	jobCtx, cancel := context.WithTimeoutCause(ctx, d.Timeout, fmt.Errorf("%s has timed out", d.Class))
+	defer cancel()
+	jobCtx, lose := context.WithCancelCause(jobCtx)
+	defer lose(nil)
+	var heartbeat sync.WaitGroup
+	done := make(chan struct{})
+	heartbeat.Go(func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-time.After(queue.Heartbeat):
+				if owned, err := r.Renew(context.WithoutCancel(ctx)); err == nil && !owned {
+					lose(errors.New("another worker took the job"))
+					return
+				}
+			}
+		}
+	})
+	err := w.handle(jobCtx, d)
+	if err != nil && jobCtx.Err() != nil {
+		err = errors.Join(context.Cause(jobCtx), err)
+	}
+	close(done)
+	heartbeat.Wait()
+
+	ctx, cancel = settling(ctx)
+	defer cancel()
+	if owned, renewErr := r.Renew(ctx); renewErr != nil || !owned {
+		log.Printf("live: %s no longer holds its lease; another worker settles it", d.name)
+		return
+	}
+	var release releaseError
+	switch {
+	case err == nil:
+		w.unlockUnique(ctx, d)
+		w.check(r.Delete(ctx))
+	case errors.As(err, &release):
+		w.check(r.Release(ctx, time.Duration(release)))
+	case errors.Is(err, ErrMissingModel):
+		w.missing(ctx, d)
+	case w.final(ctx, d, err):
+		w.fail(ctx, d, err)
+	default:
+		log.Printf("live: %s failed attempt %d and runs again", d.name, r.Attempts())
+		var backoff time.Duration
+		if n := len(d.Backoff); n > 0 {
+			backoff = d.Backoff[min(r.Attempts(), n)-1]
+		}
+		w.check(r.Release(ctx, backoff))
+	}
+}
+
+// handle applies the middleware of the job and turns a panic into an error.
+func (w *Worker) handle(ctx context.Context, d *delivery) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("panic: %v", p)
+		}
+	}()
+	if d.Overlap != nil {
+		key, err := d.Overlap.Key(ctx, w.Deps, d.args)
+		if err != nil {
+			return err
+		}
+		if !d.Overlap.Shared {
+			key = d.Class + ":" + key
+		}
+		key, owner := "laravel-queue-overlap:"+key, fmt.Sprintf("%s:%d", d.ID, d.Attempts())
+		got, err := w.lock(ctx, key, owner, d.Overlap.ExpireAfter)
+		if err != nil {
+			return err
+		}
+		if !got && d.Overlap.Release {
+			return Release(d.Overlap.ReleaseAfter)
+		}
+		if !got {
+			return nil
+		}
+		defer func() {
+			ctx, cancel := settling(ctx)
+			defer cancel()
+			if unlock.Run(ctx, w.Queue.Redis, []string{w.CachePrefix + key}, owner).Err() != nil {
+				log.Printf("live: cannot release the overlap lock of %s", d.name)
+			}
+		}()
+	}
+	if d.Unique != nil && d.Unique.UntilProcessing {
+		w.unlockUnique(ctx, d)
+	}
+	return d.job(ctx, w.Deps, d.args)
+}
+
+func (w *Worker) expired(d *delivery) bool {
+	return d.RetryUntil > 0 && w.Now().After(time.Unix(d.CreatedAt, 0).Add(d.RetryUntil))
+}
+
+// final reports whether the job must not run again after err.
+func (w *Worker) final(ctx context.Context, d *delivery, err error) bool {
+	if errors.As(err, new(failError)) || w.expired(d) || d.RetryUntil == 0 && d.Attempts() >= d.Tries {
+		return true
+	}
+	if d.MaxExceptions == 0 {
+		return false
+	}
+	key := w.CachePrefix + "job-exceptions:" + d.ID
+	n, countErr := w.Redis.Incr(ctx, key).Result()
+	w.Redis.Expire(ctx, key, 24*time.Hour)
+	return countErr != nil || n >= int64(d.MaxExceptions)
+}
+
+func (w *Worker) missing(ctx context.Context, d *delivery) {
+	if !d.DeleteWhenMissingModels {
+		w.fail(ctx, d, ErrMissingModel)
+		return
+	}
+	w.unlockUnique(ctx, d)
+	w.check(d.Delete(ctx))
+}
+
+// fail records the job in failed_jobs with the payload of the PHP handoff, so
+// `php artisan queue:retry` runs it in PHP.
+func (w *Worker) fail(ctx context.Context, d *delivery, cause error) {
+	log.Printf("live: %s failed", d.name)
+	id, payload, err := w.Queue.Payload(d.Envelope)
+	if err == nil {
+		_, err = w.DB.ExecContext(ctx, `INSERT INTO failed_jobs (uuid, connection, queue, payload, exception, failed_at) VALUES ($1, 'redis', 'high', $2, $3, $4)`,
+			id, string(payload), cause.Error(), w.Now().UTC().Format(time.DateTime))
+	}
+	if err != nil {
+		// Keep the lease. The job comes back when it ends and is recorded then.
+		log.Printf("live: cannot record the failure of %s", d.name)
+		return
+	}
+	if d.Failed != nil && d.args != nil {
+		if err := d.Failed(ctx, w.Deps, d.args, cause); err != nil {
+			log.Printf("live: the failed hook of %s returned an error", d.name)
+		}
+	}
+	w.unlockUnique(ctx, d)
+	w.check(d.Delete(ctx))
+}
+
+// unlockUnique removes the lock only while this job still owns it.
+func (w *Worker) unlockUnique(ctx context.Context, d *delivery) {
+	if d.Lock != "" && unlock.Run(ctx, w.Queue.Redis, []string{w.CachePrefix + d.Lock}, d.ID).Err() != nil {
+		log.Printf("live: cannot release the unique lock of %s", d.name)
+	}
+}
+
+// lock is RedisLock::acquire(). The same owner may take its own lock again.
+func (w *Worker) lock(ctx context.Context, key, owner string, ttl time.Duration) (bool, error) {
+	locks := w.Queue.Redis // The lock_connection of the redis store in config/cache.php.
+	got, err := locks.SetNX(ctx, w.CachePrefix+key, owner, ttl).Result()
+	if got || err != nil {
+		return got, err
+	}
+	held, err := locks.Get(ctx, w.CachePrefix+key).Result()
+	if errors.Is(err, redis.Nil) {
+		return locks.SetNX(ctx, w.CachePrefix+key, owner, ttl).Result()
+	}
+	return held == owner, err
+}
+
+var unlock = redis.NewScript(`
+if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end
+return 0
+`)
+
+func (w *Worker) check(owned bool, err error) {
+	if err != nil {
+		log.Print("live: cannot settle a job; its lease ends in a minute")
+	} else if !owned {
+		log.Print("live: another worker already took a settled job")
+	}
+}
+
+// Handles reports whether a class has a Go handler.
+func Handles(class string) bool {
+	name, ok := strings.CutPrefix(class, `App\Jobs\`)
+	_, found := registry[name]
+	return ok && found
+}

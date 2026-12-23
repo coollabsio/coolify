@@ -1,0 +1,90 @@
+// Command worker runs the Go jobs of internal/live. It never reads Horizon queues.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"log"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	"app/internal/handoff"
+	"app/internal/live"
+)
+
+func main() {
+	drain := flag.Bool("drain", false, "run the jobs that are ready now, then exit")
+	push := flag.Bool("push", false, "queue one JSON job from stdin, then exit")
+	flag.Parse()
+	if err := run(*drain, *push); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run(drain, push bool) error {
+	if push {
+		return pushJob()
+	}
+	if enabled, err := strconv.ParseBool(os.Getenv("COOLIFY_GO_WORKER")); err != nil || !enabled {
+		return errors.New("the Go worker is off; set COOLIFY_GO_WORKER=true")
+	}
+	concurrency, err := positive("COOLIFY_GO_WORKER_CONCURRENCY", 4)
+	if err != nil {
+		return err
+	}
+	grace, err := positive("COOLIFY_GO_WORKER_GRACE", 60)
+	if err != nil {
+		return err
+	}
+	deps, err := live.FromEnv()
+	if err != nil {
+		return err
+	}
+	defer deps.Close()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	w := live.Worker{Deps: deps, Concurrency: concurrency, Grace: time.Duration(grace) * time.Second}
+	if drain {
+		return w.Drain(ctx)
+	}
+	log.Printf("Go worker started with %d slots and %d jobs", concurrency, len(live.Names()))
+	w.Run(ctx)
+	return nil
+}
+
+func positive(key string, fallback int) (int, error) {
+	raw := os.Getenv(key)
+	if raw == "" {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 {
+		return 0, errors.New(key + " must be a positive number")
+	}
+	return n, nil
+}
+
+// pushJob reads {"class","args","queue","delay"}, with the delay in seconds.
+func pushJob() error {
+	var in struct {
+		Class, Queue string
+		Args         handoff.Args
+		Delay        int
+	}
+	if err := json.NewDecoder(os.Stdin).Decode(&in); err != nil {
+		return errors.New("invalid job on stdin")
+	}
+	q, err := handoff.FromEnv()
+	if err != nil {
+		return err
+	}
+	defer q.Redis.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return q.Push(ctx, handoff.Job{Class: in.Class, Args: in.Args, Queue: in.Queue, Delay: time.Duration(in.Delay) * time.Second})
+}

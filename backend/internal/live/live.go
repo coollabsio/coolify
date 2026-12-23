@@ -1,0 +1,122 @@
+// Package live runs real jobs in Go. README.md explains how to add one.
+package live
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"app/internal/handoff"
+	"github.com/redis/go-redis/v9"
+	"go.laravel.com/crypt"
+)
+
+// Deps is shared by all jobs of a worker. Every field is safe for concurrent use.
+type Deps struct {
+	DB          *sql.DB       // Writer connection with a UTC session.
+	Redis       *redis.Client // Laravel's cache connection.
+	CachePrefix string        // REDIS_PREFIX + CACHE_PREFIX, for every key in Redis.
+	Queue       *handoff.Queue
+	Key         *crypt.Encrypter
+	Now         func() time.Time
+	Instance    Instance
+}
+
+// Instance holds the configuration that PHP reads with config() and isCloud().
+type Instance struct {
+	Version string
+	Cloud   bool
+	Root    string // Laravel's base_path().
+}
+
+// Job handles one run. args holds the constructor arguments by PHP parameter
+// name; read a model argument into handoff.ModelRef. Stop when ctx ends.
+type Job func(ctx context.Context, d *Deps, args json.RawMessage) error
+
+// KeyFunc returns the part of a lock key that depends on the arguments.
+type KeyFunc func(ctx context.Context, d *Deps, args json.RawMessage) (string, error)
+
+// Options mirrors the queue properties of the PHP job class.
+type Options struct {
+	Tries         int             // $tries. 0 means 1, the default of Coolify's Horizon workers.
+	Timeout       time.Duration   // $timeout. 0 means the Horizon default of 11 hours.
+	Backoff       []time.Duration // backoff(), one entry per attempt; the last one repeats.
+	RetryUntil    time.Duration   // retryUntil(), counted from the dispatch. It replaces Tries.
+	MaxExceptions int             // $maxExceptions
+	Unique        *Unique         // ShouldBeUnique
+	Overlap       *Overlap        // WithoutOverlapping middleware
+	// DeleteWhenMissingModels applies to ErrMissingModel.
+	DeleteWhenMissingModels bool
+	// Failed is failed(). It runs once, after the last attempt.
+	Failed func(ctx context.Context, d *Deps, args json.RawMessage, cause error) error
+}
+
+// Unique uses the lock of Illuminate\Bus\UniqueLock, so a queued PHP job
+// blocks the same Go job and the reverse.
+type Unique struct {
+	ID              KeyFunc       // uniqueId(). Nil means an empty ID.
+	For             time.Duration // $uniqueFor. 0 means no expiry.
+	UntilProcessing bool          // ShouldBeUniqueUntilProcessing
+}
+
+// Overlap uses the lock of the WithoutOverlapping middleware.
+type Overlap struct {
+	Key          KeyFunc
+	Shared       bool          // ->shared()
+	ExpireAfter  time.Duration // ->expireAfter()
+	Release      bool          // False means ->dontRelease(): the job is dropped.
+	ReleaseAfter time.Duration // ->releaseAfter()
+}
+
+// ErrMissingModel means that a model argument no longer exists. PHP deletes or
+// fails such a job before handle() runs.
+var ErrMissingModel = errors.New("a model of the job no longer exists")
+
+type releaseError time.Duration
+
+func (e releaseError) Error() string {
+	return fmt.Sprintf("job released for %s", time.Duration(e))
+}
+
+// Release puts the job back on the queue, like $this->release($delay).
+func Release(delay time.Duration) error { return releaseError(delay) }
+
+type failError struct{ error }
+
+func (e failError) Unwrap() error { return e.error }
+
+// Fail ends the job without another attempt, like $this->fail($e).
+func Fail(err error) error { return failError{err} }
+
+type registration struct {
+	job Job
+	Options
+}
+
+var registry = map[string]registration{}
+
+// Register adds a job by the short name of its class in App\Jobs. Call it from init().
+func Register(name string, job Job, options ...Options) {
+	if _, found := registry[name]; found || name == "" || job == nil || len(options) > 1 {
+		panic("live: invalid or duplicate job " + name)
+	}
+	r := registration{job: job}
+	if len(options) == 1 {
+		r.Options = options[0]
+	}
+	if r.Tries == 0 {
+		r.Tries = 1
+	}
+	if r.Timeout == 0 {
+		r.Timeout = 11 * time.Hour
+	}
+	registry[name] = r
+}
+
+// Names returns the registered jobs in order.
+func Names() []string { return slices.Sorted(maps.Keys(registry)) }

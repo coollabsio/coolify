@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Compare jobs between PHP and the Go worker on disposable databases, and check
+# the handoff from Go to Horizon. Pass case file stems from
+# tests/Support/LaravelGoLiveJobs to run only these, or "handoff" for the handoff.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tests=(tests/Feature/LaravelGoHandoffTest.php tests/Feature/LaravelGoLiveJobsTest.php)
+if (( $# > 0 )); then
+    printf -v selected '%s,' "$@"
+    export LARAVEL_GO_CASES="${selected%,}"
+    tests=(tests/Feature/LaravelGoLiveJobsTest.php)
+    if [[ "$*" == handoff ]]; then tests=(tests/Feature/LaravelGoHandoffTest.php); fi
+fi
+source scripts/laravel-go-containers.sh
+export LARAVEL_GO_WORKER="$work/worker"
+(
+    cd backend
+    go build -p 2 -o "$LARAVEL_GO_WORKER" ./cmd/worker
+    if (( $# == 0 )); then go test -p 2 -race -count=1 ./internal/handoff ./internal/live ./cmd/worker; fi
+)
+for test in "${tests[@]}"; do
+    vendor/bin/pest -c phpunit.pgsql.xml --compact "$test"
+done

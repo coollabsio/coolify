@@ -1,0 +1,6 @@
+package main
+
+// Each import registers its jobs with live.Register. Add one line per package.
+import (
+	_ "app/internal/jobs/instance"
+)

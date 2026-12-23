@@ -1,0 +1,131 @@
+<?php
+
+use App\Actions\Database\StartDatabaseProxy;
+use App\Jobs\CheckTransferFinishStepsJob;
+use App\Jobs\CloseServerDataDirectoryJob;
+use App\Jobs\DockerCleanupJob;
+use App\Jobs\RestartProxyJob;
+use App\Jobs\ServerConnectionCheckJob;
+use App\Models\InstanceSettings;
+use App\Models\Project;
+use App\Models\Server;
+use App\Models\StandaloneDocker;
+use App\Models\StandalonePostgresql;
+use App\Models\Team;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
+use Laravel\Horizon\Contracts\JobRepository;
+use Tests\Support\LaravelGoDatabases;
+use Tests\Support\LaravelGoQueue;
+use Tests\Support\LaravelGoWorker;
+
+beforeEach(function () {
+    if (! getenv('LARAVEL_GO_WORKER')) {
+        $this->markTestSkipped('Run scripts/test-laravel-go-live-jobs.');
+    }
+    LaravelGoWorker::connect();
+    $database = LaravelGoDatabases::clone(LaravelGoDatabases::template());
+    LaravelGoDatabases::use($database);
+    $this->beforeApplicationDestroyed(function () use ($database) {
+        DB::purge('pgsql');
+        LaravelGoDatabases::drop($database);
+    });
+    InstanceSettings::forceCreate(['id' => 0]);
+    $team = Team::factory()->create(['id' => 0]);
+    $this->server = Server::factory()->create(['id' => 0, 'team_id' => $team->id]);
+    $project = Project::factory()->create(['team_id' => $team->id]);
+    $this->database = StandalonePostgresql::create([
+        'name' => 'shop', 'postgres_password' => 'secret',
+        'environment_id' => $project->environments()->first()->id,
+        'destination_id' => StandaloneDocker::query()->where('server_id', 0)->first()->id,
+        'destination_type' => StandaloneDocker::class,
+    ]);
+    LaravelGoQueue::clear();
+    $this->handOver = function (array $job, int $jobs = 1): void {
+        for ($i = 0; $i < $jobs; $i++) {
+            LaravelGoWorker::push($job);
+        }
+        for ($i = 0; $i < $jobs; $i++) {
+            // The real worker of the queue. The dispatched jobs wait behind the handoffs.
+            expect(Artisan::call('queue:work', ['--once' => true, '--queue' => 'high', '--tries' => 1]))->toBe(0);
+        }
+    };
+});
+
+it('queues the same job from Go as PHP does', function (string $class, Closure $php, array $args, array $options = []) {
+    $php->call($this);
+    $expected = LaravelGoQueue::jobs();
+    expect($expected)->toHaveCount(1)->and($expected[0]['class'])->toBe($class);
+    LaravelGoQueue::clear();
+    // The unique lock of the PHP dispatch.
+    Redis::connection()->del(...array_map(fn (string $key) => substr($key, strlen(config('database.redis.options.prefix'))), Redis::connection()->keys('*laravel_unique_job*')) ?: ['none']);
+
+    ($this->handOver)(['class' => $class, 'args' => $args] + $options);
+
+    expect(LaravelGoQueue::jobs())->toBe($expected)
+        ->and(DB::table('failed_jobs')->count())->toBe(0);
+})->with([
+    'model with id 0' => [ServerConnectionCheckJob::class, fn () => ServerConnectionCheckJob::dispatch($this->server), ['server' => ['model' => 'Server', 'id' => 0]]],
+    'queue chosen by the constructor' => [RestartProxyJob::class, fn () => RestartProxyJob::dispatch($this->server), ['server' => ['model' => 'Server', 'id' => 0]]],
+    'scalars and defaults' => [DockerCleanupJob::class, fn () => DockerCleanupJob::dispatch($this->server, true, false, true), ['server' => ['model' => 'Server', 'id' => 0], 'manualCleanup' => true, 'deleteUnusedVolumes' => false, 'deleteUnusedNetworks' => true]],
+    'action' => [StartDatabaseProxy::class, fn () => StartDatabaseProxy::dispatch($this->database), ['database' => ['model' => 'StandalonePostgresql', 'id' => 1]]],
+    'queue and delay of the caller' => [ServerConnectionCheckJob::class, fn () => ServerConnectionCheckJob::dispatch($this->server)->onQueue('crons')->delay(90), ['server' => ['model' => 'Server', 'id' => 0]], ['queue' => 'crons', 'delay' => 90]],
+    'unique job' => [CheckTransferFinishStepsJob::class, fn () => CheckTransferFinishStepsJob::dispatch($this->server), ['server' => ['model' => 'Server', 'id' => 0]]],
+]);
+
+it('keeps one unique job when Go and PHP dispatch it', function () {
+    CheckTransferFinishStepsJob::dispatch($this->server);
+    $first = LaravelGoQueue::jobs();
+
+    LaravelGoWorker::push(['class' => CheckTransferFinishStepsJob::class, 'args' => ['server' => ['model' => 'Server', 'id' => 0]]]);
+    LaravelGoQueue::settle();
+
+    expect(LaravelGoQueue::jobs())->toBe($first);
+});
+
+it('treats a missing model like a queued PHP job', function (string $class, int $failures) {
+    $server = Server::factory()->create(['team_id' => 0]);
+    $class::dispatch($server);
+    $id = $server->id;
+    DB::table('servers')->where('id', $id)->delete();
+    $queue = LaravelGoQueue::queueNames()[0];
+    Artisan::call('queue:work', ['--once' => true, '--queue' => $queue, '--tries' => 1]);
+    expect(DB::table('failed_jobs')->count())->toBe($failures);
+    DB::table('failed_jobs')->delete();
+    LaravelGoQueue::clear();
+
+    ($this->handOver)(['class' => $class, 'args' => ['server' => ['model' => 'Server', 'id' => $id]]]);
+
+    expect(DB::table('failed_jobs')->count())->toBe($failures)
+        ->and(LaravelGoQueue::jobs())->toBe([]);
+})->with([
+    'the job fails' => [ServerConnectionCheckJob::class, 1],
+    'the job is deleted' => [CloseServerDataDirectoryJob::class, 0],
+]);
+
+it('refuses a handoff that Go must not send', function (array $job) {
+    ($this->handOver)($job);
+
+    expect(LaravelGoQueue::jobs())->toBe([])
+        ->and(DB::table('failed_jobs')->count())->toBe(1);
+})->with([
+    'class outside the list' => [['class' => 'App\Jobs\UpdateCoolifyJob']],
+    'unknown argument' => [['class' => RestartProxyJob::class, 'args' => ['server' => ['model' => 'Server', 'id' => 0], 'force' => true]]],
+    'missing argument' => [['class' => RestartProxyJob::class]],
+]);
+
+it('shows a handoff in Horizon without its arguments', function () {
+    LaravelGoWorker::push(['class' => ServerConnectionCheckJob::class, 'args' => ['server' => ['model' => 'Server', 'id' => 0]]]);
+    $jobs = app(JobRepository::class);
+    $pending = $jobs->getPending();
+
+    expect($pending)->toHaveCount(1)
+        ->and($pending[0]->status)->toBe('pending')
+        ->and($pending[0]->queue)->toBe('high')
+        ->and($pending[0]->payload)->not->toContain('"model"')
+        ->and(json_decode($pending[0]->payload, true))->toHaveKeys(['id', 'uuid', 'attempts', 'maxTries', 'timeout', 'backoff', 'delay', 'tags', 'type', 'silenced', 'pushedAt']);
+
+    Artisan::call('queue:work', ['--once' => true, '--queue' => 'high', '--tries' => 1]);
+    expect($jobs->getCompleted())->toHaveCount(1);
+});
