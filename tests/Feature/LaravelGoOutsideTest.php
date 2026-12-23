@@ -116,6 +116,8 @@ function outsideServers(): void
     Server::whereKey(8)->update(['private_key_id' => 999]);
     $server(9, ['ip' => '10.0.0.10']);
     Server::whereKey(9)->update(['user' => '-oProxyCommand=x']);
+    $server(10, ['ip' => '10.0.0.11', 'server_metadata' => ['transfer' => ['status' => 'transferred']]], ['force_disabled' => true]);
+    $server(11, ['ip' => '10.0.0.12', 'server_metadata' => ['transfer' => ['status' => 'exported']]]);
 }
 
 function outsidePhp(array $operation): mixed
@@ -132,6 +134,7 @@ function outsidePhp(array $operation): mixed
         'upload' => instant_scp($operation['path'], $operation['to'], $server, $throw),
         'download' => instant_scp_from_server($operation['path'], $operation['to'], $server, $throw),
         'probe' => array_map(strval(...), array_values(SshMultiplexingHelper::probeConnection($server))),
+        'assert managed here' => $server->assertNotTransferredAway(),
         'stop master' => SshMultiplexingHelper::removeMuxFile($server),
     };
 }
@@ -240,11 +243,13 @@ it('sends the same SSH and SCP calls as PHP', function (bool $mux) {
             ['op' => 'upload', 'server' => 3, 'path' => '/tmp/a', 'to' => '/missing'], ['op' => 'upload', 'server' => 3, 'path' => '/tmp/a', 'to' => '/missing', 'opts' => ['ignoreErrors' => true]],
             ['op' => 'download', 'server' => 1, 'path' => '/data/x', 'to' => $download], ['op' => 'download', 'server' => 2, 'path' => '/data/x', 'to' => $download],
             ['op' => 'probe', 'server' => 0], ['op' => 'stop master', 'server' => 0], $run(0, 'docker ps'),
+            ['op' => 'assert managed here', 'server' => 10], $run(10, 'docker ps'), ['op' => 'assert managed here', 'server' => 11], $run(11, 'docker ps'),
         ];
         $run = outsideCompare($world, outsideDatabase(outsideServers(...)), $operations, outsidePhp(...),
             state: fn () => DB::table('server_settings')->orderBy('server_id')->get(['server_id', 'ssh_host_key', 'ssh_host_key_source', 'ssh_host_key_pending'])->toArray() |> json_encode(...));
 
         // The comparison is not empty: errors, retries and stdin are there.
+        expect(array_column(array_slice($run['results'], -4, 2), 'error'))->toBe(['This server is managed by another Coolify instance.', 'Server is disabled.']);
         expect($run['results'][11])->toBe(['error' => 'Server is disabled.', 'value' => null])
             ->and($run['results'][22]['value'])->toBe('back')
             ->and(collect($run['transcript']['ssh'])->where('kind', 'batch')->where('stdin', "refused handshake\n"))->toHaveCount(7)

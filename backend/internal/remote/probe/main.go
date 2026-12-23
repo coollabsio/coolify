@@ -160,6 +160,16 @@ func (p *probe) do(ctx context.Context, o operation) (any, error) {
 		}
 		pathStyle, err := p.http.TestStorage(ctx, storage, o.To)
 		return map[string]any{"path_style": pathStyle}, err
+	case "s3":
+		storage, err := outbound.LoadStorage(ctx, p.db, p.runner.Key, o.Storage)
+		if err != nil {
+			return nil, err
+		}
+		response, err := p.http.S3(ctx, storage, o.Method, o.Path, nil, []byte(o.Content))
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"status": response.Status, "body": string(response.Body), "length": response.Header.Get("Content-Length")}, nil
 	}
 	server, err := remote.LoadServer(ctx, p.db, o.Server)
 	if err != nil {
@@ -190,6 +200,8 @@ func (p *probe) do(ctx context.Context, o operation) (any, error) {
 	case "probe":
 		software, algorithm, err := p.runner.Probe(ctx, server)
 		return []string{software, algorithm}, err
+	case "assert managed here":
+		return nil, server.AssertNotTransferredAway()
 	case "stop master":
 		p.runner.StopMaster(ctx, server)
 		return nil, nil
