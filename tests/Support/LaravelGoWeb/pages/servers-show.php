@@ -77,6 +77,28 @@ describe('server general', function () {
         });
     })->with([['owner', 'Node 10'], ['owner', 'node 2'], ['member', 'Node 10']]);
 
+    it('check a confirmed role like an unconfirmed one', function (string $role, bool $runners, bool $confirmed, bool $saved) {
+        // An intended difference: Go checks the role for each request.
+        inGo(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($role, $runners, $confirmed, $saved) {
+            $uuid = richWebServer(settings: ['server_role' => 'deployment']);
+            $server = Server::where('uuid', $uuid)->value('id');
+            if ($runners) {
+                sourceApp($lab, 'github', sourceRegistered($lab));
+                DB::table('server_settings')->where('server_id', $server)->update(['server_role' => 'both']);
+                DB::table('github_runner_configs')->insert(['uuid' => 'runner-config', 'server_id' => $server, 'github_app_id' => runnerApp('github-one'), 'is_enabled' => true, 'labels' => '[]', 'created_at' => '2026-01-01', 'updated_at' => '2026-01-01']);
+            }
+            $stored = fn () => DB::table('server_settings')->where('server_id', $server)->value('server_role');
+            $before = $stored();
+            $browser->login();
+            $reply = serverJson($browser, "/server/$uuid/general/role", ['role' => $role, 'confirmed' => $confirmed, 'form' => ['name' => 'Node 10'] + WEB_SERVER_GENERAL]);
+            expect($reply->status)->toBe(200)->and($stored())->toBe($saved ? $role : $before);
+        });
+    })->with([
+        'build with resources' => ['build', false, false, false], 'confirmed build with resources' => ['build', false, true, false],
+        'confirmed deployment with runners' => ['deployment', true, true, false],
+        'both' => ['both', false, false, false], 'confirmed both' => ['both', false, true, true],
+    ]);
+
     it('validate step by step', function (array $steps, array $ssh, array $server = [], array $settings = [], string $user = 'owner') {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($steps, $ssh, $server, $settings, $user) {
             $uuid = richWebServer(['validation_logs' => 'old', ...$server], $settings, ['status' => 'exited']);

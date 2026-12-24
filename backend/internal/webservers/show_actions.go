@@ -215,15 +215,14 @@ var ShowRole = ownAction(func(c *webauth.Context, s *Server) (*webauth.Response,
 	if !slices.Contains([]string{"deployment", "build", "both"}, role) {
 		return c.JSON(http.StatusUnprocessableEntity, inertia.P("message", "The selected server role is invalid."))
 	}
-	if !in.Boolean("confirmed", false) {
-		if problem, err := s.roleProblem(c, role); err != nil {
-			return nil, err
-		} else if problem != "" {
-			return c.JSON(http.StatusOK, inertia.P("toasts", toastRows([]toast{{kind: "error", html: serversetup.EscapeHTML(problem)}}), "saved", false))
-		}
-		if role == "both" && s.Role != "both" {
-			return toasts(c, inertia.P("confirm", true))
-		}
+	// A confirmation answers only the question about "both".
+	if problem, err := s.roleProblem(c, role); err != nil {
+		return nil, err
+	} else if problem != "" {
+		return c.JSON(http.StatusOK, inertia.P("toasts", toastRows([]toast{{kind: "error", html: serversetup.EscapeHTML(problem)}}), "saved", false))
+	}
+	if role == "both" && s.Role != "both" && !in.Boolean("confirmed", false) {
+		return toasts(c, inertia.P("confirm", true))
 	}
 	var before []toast
 	if role == "build" && !s.BuildSentinel && (s.Is("is_metrics_enabled") || s.Is("is_sentinel_enabled")) {
