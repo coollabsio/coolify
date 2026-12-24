@@ -55,7 +55,7 @@ describe('configuration page', function () {
             if ($grant !== []) {
                 grantInBakery($lab, $grant);
             }
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->visit(CONFIG_PAGE);
             $browser->visit('/project/project-cars/environment/env-cars/configuration');
@@ -82,7 +82,7 @@ describe('configuration page', function () {
                 ['match' => 'coolify.json', 'status' => 200, 'body' => json_encode(['type' => 'file', 'encoding' => 'base64', 'size' => 10, 'content' => base64_encode(configFile('nginx:2'))])],
                 ['match' => '/commits/', 'status' => 200, 'body' => json_encode(['sha' => str_repeat('a', 40)])], ['match' => '/branches/', 'status' => 200, 'body' => json_encode(['commit' => ['sha' => str_repeat('a', 40)]])],
             ]);
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             if ($elsewhere) {
                 $lab->writeSession($browser->sessionId(), [...$lab->rawSession($browser->sessionId()), 'currentTeam' => $lab->ids['teams']['garage']]);

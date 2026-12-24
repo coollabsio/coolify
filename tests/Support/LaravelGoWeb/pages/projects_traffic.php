@@ -60,7 +60,7 @@ describe('traffic pages', function () {
                 'empty' => [['match' => 'traffic/', 'stdout' => '{"overview":[],"paths":[],"series":[],"breakdowns":[],"apps":[]}']],
                 'down' => [['match' => 'traffic/', 'exit_code' => 1, 'stderr' => 'No such container']],
             });
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->visit('/analytics');
             $browser->get("/analytics/data$query", TRAFFIC_JSON);
@@ -95,7 +95,7 @@ describe('traffic pages', function () {
             trafficFleet($lab, ['Node 10' => 'full', 'node 2' => 'off']);
             $bundle = trafficBundle(3);
             $browser->outside(ssh: $answer === 'values' ? [['match' => 'overview?', 'stdout' => json_encode($bundle['overview'])], ['match' => 'series?', 'stdout' => json_encode($bundle['series'])]] : [['match' => 'overview?', 'stdout' => json_encode($bundle['overview'])], ['match' => 'series?', 'exit_code' => 1]]);
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->get("/dashboard/traffic$query", TRAFFIC_JSON);
         });

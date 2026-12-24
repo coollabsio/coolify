@@ -29,7 +29,7 @@ function linkEnvironment(string $environment, ?string $status, array $revision =
 describe('project settings pages', function () {
     it('have the same props for each access', function (string $user, string $path) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $path) {
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->get("$path?ui=svelte");
             $browser->visit($path);
         });
@@ -60,7 +60,7 @@ describe('project settings pages', function () {
 describe('project forms', function () {
     it('create a project', function (string $user, array $form, array $headers = []) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $form, $headers) {
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->post('/projects', $form, ['X-Inertia' => 'true', 'Referer' => 'http://coolify.test/projects?ui=svelte', ...$headers]);
             $browser->visit('/projects');
@@ -82,7 +82,7 @@ describe('project forms', function () {
 
     it('create an environment', function (string $user, string $project, array $form) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $project, $form) {
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->post("/project/$project/environments", $form, ['X-Inertia' => 'true', 'Referer' => "http://coolify.test/project/$project?ui=svelte&view=table"]);
         });
@@ -102,7 +102,7 @@ describe('project forms', function () {
 
     it('save a project', function (string $user, string $project, array $form) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($user, $project, $form) {
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->post("/project/$project/edit", $form, ['X-Inertia' => 'true', 'Referer' => "http://coolify.test/project/$project/edit?ui=svelte"]);
             $browser->visit("/project/$project/edit");
@@ -120,7 +120,7 @@ describe('project forms', function () {
 
     it('save an environment', function (string $user, string $path, array $form) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($user, $path, $form) {
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->post("/project/$path/edit", $form, ['X-Inertia' => 'true', 'Referer' => "http://coolify.test/project/$path/edit?ui=svelte"]);
             $browser->visit("/project/$path/edit");
@@ -143,7 +143,7 @@ describe('project forms', function () {
             if ($grant !== null) {
                 grantInBakery($lab, $grant);
             }
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->send('DELETE', "/project/$path", [], ['X-XSRF-TOKEN' => rawurldecode($browser->cookies['XSRF-TOKEN-HTTP']), 'Accept' => 'application/json']);
             $browser->visit('/projects');
@@ -174,7 +174,7 @@ describe('project forms', function () {
 
     it('change the icon', function (string $user, string $project, ?string $file) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $project, $file) {
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $picture = accountPicture();
             foreach ([$file === 'picture' ? $picture : $file, null] as $contents) {
@@ -190,4 +190,15 @@ describe('project forms', function () {
         ['owner', 'project-shop', 'picture'], ['owner', 'project-shop', 'not a picture'], ['member', 'project-shop', 'picture'], ['owner', 'project-cars', 'picture'],
         ['granted', 'project-shop', 'picture'], ['member', 'project-cars', 'picture'],
     ]);
+
+    it('shows the icon only to a member who can open the project', function (string $user, int $status) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $status) {
+            $browser->login();
+            $browser->visit('/projects');
+            accountUpload($browser, '/project/project-blog/icon', [], accountPicture(), 'icon.jpg', 'icon');
+            $browser->cookies = [];
+            accountLogin($browser, $user);
+            expect($browser->get('/project/project-blog/icon', ['Accept' => 'application/json'])->status)->toBe($status);
+        });
+    })->with([['member', 200], ['granted', 404]]);
 });

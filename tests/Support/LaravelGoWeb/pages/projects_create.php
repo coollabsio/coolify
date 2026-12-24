@@ -56,7 +56,7 @@ function createIn(Closure $request, string $user = 'owner', array $http = [], ar
         $browser->random(['uuid', 'redirect', 'name', 'custom_labels', 'fqdn', 'config_hash', 'container_name', 'postgres_password', 'redis_password', 'mysql_password', 'mysql_root_password', 'mongo_initdb_root_password', 'encrypted', 'docker_compose',
             'manual_webhook_secret_github', 'manual_webhook_secret_gitlab', 'manual_webhook_secret_bitbucket', 'manual_webhook_secret_gitea'], false);
         $browser->outside(ssh: $ssh, http: $http);
-        $browser->login($user);
+        accountLogin($browser, $user);
         $browser->visit('/projects');
         $request($browser);
     });

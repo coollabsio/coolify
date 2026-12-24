@@ -5,7 +5,7 @@ use Illuminate\Support\Facades\DB;
 describe('project pages', function () {
     it('have the same props for each access', function (string $user, string $path) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $path) {
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->get("$path?ui=svelte");
             $browser->visit($path);
         });
@@ -27,7 +27,7 @@ describe('project pages', function () {
 
     it('answer 404 for a project of another team', function (string $user, string $uuid, array $headers) {
         $status = inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $uuid, $headers) {
-            $browser->login($user);
+            accountLogin($browser, $user);
 
             return $browser->visit("/project/$uuid", $headers)->status;
         });

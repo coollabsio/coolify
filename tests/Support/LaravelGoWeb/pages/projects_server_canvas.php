@@ -4,7 +4,7 @@ describe('server canvas', function () {
     it('has the same props', function (string $user, string $server) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $server) {
             richWebServer();
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->visit('/server/'.webServerUuid($server).'/canvas');
             $browser->visit('/server/'.webServerUuid($server).'/resources');

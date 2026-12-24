@@ -133,7 +133,7 @@ describe('dashboard', function () {
             foreach (['garage' => 1, 'bakery' => 2] as $team => $days) {
                 DB::table('team_invitations')->insert(['uuid' => "invite-$team", 'team_id' => $browser->lab->ids['teams'][$team], 'email' => DB::table('users')->where('id', $id)->value('email'), 'role' => 'admin', 'link' => 'x', 'created_at' => fixtureNow()->subDays($days)]);
             }
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->visit('/');
             $browser->visit('/', ['X-Inertia-Partial-Component' => 'Dashboard/Index', 'X-Inertia-Partial-Data' => 'deployments']);
@@ -155,7 +155,7 @@ describe('dashboard', function () {
 
     it('shows the error of a failed project', function (string $user, array $form) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $form) {
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->post('/projects', $form, ['X-Inertia' => 'true', 'Referer' => 'http://coolify.test/?ui=svelte']);
         });
@@ -182,7 +182,7 @@ describe('backups page', function () {
     it('has the same rows', function (string $user, string $query) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $query) {
             backUpShop();
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->visit("/dashboard/backups$query");
             $browser->get("/dashboard/backups/data$query", ['Accept' => 'application/json']);
@@ -198,7 +198,7 @@ describe('security page', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $query) {
             backUpShop();
             troubleFleet();
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->visit("/dashboard/security$query");
             $browser->get("/dashboard/security/data$query", ['Accept' => 'application/json']);
@@ -212,7 +212,7 @@ describe('usage page', function () {
     it('has the same rows', function (string $user, string $query) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $query) {
             troubleFleet();
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->visit("/dashboard/usage$query");
         });
@@ -276,7 +276,7 @@ describe('metrics page', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user) {
             troubleFleet();
             if ($user !== 'guest') {
-                $browser->login($user);
+                accountLogin($browser, $user);
                 $browser->visit('/projects');
             }
             $browser->visit('/metrics');
@@ -290,7 +290,7 @@ describe('metrics page', function () {
             troubleFleet();
             DB::table('server_settings')->update(['is_metrics_enabled' => false]);
             DB::table('server_settings')->whereIn('server_id', DB::table('servers')->where('team_id', 1)->orderBy('id')->limit($off)->pluck('id'))->update(['is_reachable' => true, 'is_usable' => true, 'force_disabled' => false]);
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->get('/metrics/data', ['Accept' => 'application/json']);
             $browser->post('/metrics/enable', ['range' => '7d'], ['Accept' => 'application/json']);
@@ -339,7 +339,7 @@ describe('fleet vulnerabilities page', function () {
     it('has the same resources', function (string $user, string $query) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $query) {
             scanShop();
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->visit("/dashboard/vulnerabilities$query");
             $browser->get("/vulnerabilities/data$query", ['Accept' => 'application/json']);

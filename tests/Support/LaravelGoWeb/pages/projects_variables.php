@@ -65,7 +65,7 @@ describe('shared variable pages', function () {
     it('have the same props for each access', function (string $user) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user) {
             shareVariables();
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             foreach (['', '/projects', '/environments', '/servers', '/project/project-blog', '/project/project-cars', '/project/none', '/environments/project/project-shop/environment/env-production',
                 '/environments/project/project-blog/environment/env-staging', '/server/none'] as $path) {
@@ -98,7 +98,7 @@ describe('shared variable pages', function () {
     it('create a variable', function (string $user, string $scope, array $form, array $headers = []) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $scope, $form, $headers) {
             shareVariables();
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->post(sharedPage($scope), $form, ['Accept' => 'application/json', 'Content-Type' => 'application/json', ...$headers]);
             $browser->post(sharedPage($scope).'/canvas', $form, ['X-Inertia' => 'true', 'Referer' => 'http://coolify.test'.sharedPage($scope).'/canvas?ui=svelte', 'Content-Type' => 'application/json', ...$headers]);
@@ -115,7 +115,7 @@ describe('shared variable pages', function () {
     it('save the developer view', function (string $user, string $scope, mixed $text) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $scope, $text) {
             shareVariables();
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->post(sharedPage($scope).'/dev-view', ['variables' => $text], ['Accept' => 'application/json', 'Content-Type' => 'application/json']);
         });
@@ -131,7 +131,7 @@ describe('shared variable pages', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $scope, $key, $form) {
             shareVariables();
             $id = sharedVariableId($scope, $key);
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             foreach (['values', 'copy', 'update', 'values', 'lock', 'copy', 'delete', 'delete'] as $action) {
                 $browser->post("/shared-variables/variables/$id/$action", $action === 'update' ? $form : [], ['Accept' => 'application/json', 'Content-Type' => 'application/json']);
@@ -149,7 +149,7 @@ describe('shared variable pages', function () {
 describe('canvas pages', function () {
     it('have the same props for each access', function (string $user) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user) {
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             foreach (['/canvas', '/canvas/tags', '/projects/canvas', '/projects', '/project/project-shop/canvas', '/project/project-shop', '/project/project-blog/canvas', '/project/project-cars/canvas',
                 '/project/project-shop/environment/env-staging/canvas', '/project/project-shop/environment/env-production/canvas', '/project/project-shop/environment/env-production', '/project/project-shop/environment/none/canvas',
@@ -161,7 +161,7 @@ describe('canvas pages', function () {
 
     it('answer the forms', function (string $user, string $path, array $form) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $path, $form) {
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->post($path, $form, ['X-Inertia' => 'true', 'Referer' => 'http://coolify.test/projects/canvas?ui=svelte']);
         });

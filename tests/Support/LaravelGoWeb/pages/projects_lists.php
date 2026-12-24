@@ -100,7 +100,7 @@ describe('project resources', function () {
                 linkEnvironment('env-staging', 'applied');
             }
             DB::table('servers')->where('name', 'Node 10')->update(['ip' => '1.2.3.4']);
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->visit('/project/project-shop/environment/env-production');
 
@@ -130,7 +130,7 @@ describe('tag pages', function () {
             stockShop();
             tagShop();
             deployShop();
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             foreach (['/tags', '/tags/web', '/tags/010', '/tags/9', '/tags/a&b', '/tags/WEB', '/tags/garage', '/tags/none', '/tags?view=table', '/tags'] as $path) {
                 $browser->visit($path);
@@ -148,7 +148,7 @@ describe('tag pages', function () {
     it('create a tag', function (string $user, array $form, array $headers = []) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $form, $headers) {
             DB::table('tags')->insert(['uuid' => 'tag-taken', 'name' => 'web', 'team_id' => $browser->lab->ids['teams']['bakery']]);
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->post('/tags', $form, ['X-Inertia' => 'true', 'Referer' => 'http://coolify.test/tags?ui=svelte', ...$headers]);
             $browser->visit('/tags');
@@ -166,7 +166,7 @@ describe('tag pages', function () {
             stockShop();
             tagShop();
             linkEnvironment('env-staging', 'applied');
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             foreach ([1, 2] as $_) {
                 $browser->post("/tags/$tag/resources", ['uuid' => $uuid], ['Accept' => 'application/json', 'Content-Type' => 'application/json']);
@@ -182,7 +182,7 @@ describe('tag pages', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $tag) {
             stockShop();
             tagShop();
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->send('DELETE', "/tags/$tag", [], ['X-XSRF-TOKEN' => rawurldecode($browser->cookies['XSRF-TOKEN-HTTP']), 'Accept' => 'application/json']);
         });
@@ -196,7 +196,7 @@ describe('tag pages', function () {
             DB::table('taggables')->where('taggable_type', Service::class)->delete();
             deploymentRow('more-app-3', ['status' => 'queued', 'commit' => 'HEAD']);
             $browser->random(['deployment_uuid']);
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->post("/tags/$tag/redeploy", [], ['Accept' => 'application/json']);
         });
@@ -211,7 +211,7 @@ describe('deployments page', function () {
             foreach (range(1, 16) as $i) {
                 deploymentRow('app-shop', ['commit_message' => "Bulk $i"]);
             }
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->visit("/deployments$query");
         });

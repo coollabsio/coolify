@@ -34,7 +34,7 @@ describe('clone pages', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user) {
             stockShop();
             $browser->random(['newName']);
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             foreach (['project-shop/environment/env-staging', 'project-shop/environment/env-production', 'project-blog/environment/env-staging', 'project-cars/environment/env-none', 'project-none/environment/env-staging'] as $path) {
                 $browser->visit("/project/$path/clone");
@@ -50,7 +50,7 @@ describe('clone pages', function () {
             }
             $browser->random(['uuid', 'redirect', 'custom_labels', 'fqdn', 'fs_path', 'config_hash', 'container_name', 'manual_webhook_secret_github', 'manual_webhook_secret_gitlab', 'manual_webhook_secret_bitbucket', 'manual_webhook_secret_gitea'], false);
             $browser->outside(ssh: [['match' => 'docker volume inspect', 'stdout' => $answer]]);
-            $browser->login($user);
+            accountLogin($browser, $user);
             $browser->visit('/projects');
             $destination = $form['selectedDestination'] ?? DB::table('standalone_dockers')->where('server_id', DB::table('servers')->where('name', 'node 2')->value('id'))->value('uuid');
             $browser->post('/project/project-shop/environment/'.($form['environment'] ?? 'env-staging').'/clone', [...$form, 'selectedDestination' => $destination], ['Accept' => 'application/json', 'Content-Type' => 'application/json']);
