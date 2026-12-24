@@ -44,13 +44,18 @@ const (
 
 func key(uuid string) string { return "database-operation-pending:" + uuid }
 
-// Acquire reserves a database for one operation. The token is empty when
-// another operation holds the reservation.
-func Acquire(ctx context.Context, cache remote.Cache, uuid string) (string, error) {
+// UUID is Str::uuid().
+func UUID() string {
 	var b [16]byte
 	rand.Read(b[:])
 	b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
-	token := fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// Acquire reserves a database for one operation. The token is empty when
+// another operation holds the reservation.
+func Acquire(ctx context.Context, cache remote.Cache, uuid string) (string, error) {
+	token := UUID()
 	ok, err := cache.Add(ctx, key(uuid), token, reservationTTL)
 	if err != nil || !ok {
 		return "", err
@@ -93,17 +98,11 @@ func Busy(u *apiwrite.Unit, uuid, token string) (bool, error) {
 	}
 	live := false
 	for _, operation := range []string{Start, Import} {
-		activities, err := list(u, `properties->>'operation'=$2 AND properties->>'status' IN ('queued','in_progress') ORDER BY id`, uuid, operation)
+		found, err := failStale(u, `properties->>'operation'=$2`, uuid, operation)
 		if err != nil {
 			return false, err
 		}
-		for _, a := range activities {
-			if !a.stale(u) {
-				live = true
-			} else if err := a.fail(u); err != nil {
-				return false, err
-			}
-		}
+		live = live || found
 	}
 	if live {
 		return true, nil

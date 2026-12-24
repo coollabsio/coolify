@@ -144,6 +144,11 @@ final class LaravelGoState
         if (isset($row['properties']['process_id'])) {
             $row['properties']['process_id'] = '<process>';
         }
+        // A script of a database import. Its temporary databases have a random suffix.
+        if (is_string($command = $row['properties']['command']['encrypted'] ?? null)) {
+            $row['properties']['command']['encrypted'] = preg_replace_callback("/^(sudo )?echo '([A-Za-z0-9+\/=]+)' (\| (?:sudo )?base64 -d)/m",
+                fn (array $match): string => $match[1].'echo '.preg_replace('/(coolify_restore_(?:new|old)_)[0-9a-f]{32}/', '$1<random>', base64_decode($match[2])).$match[3], $command);
+        }
         $row['description'] = preg_replace('/"timestamp":\d+/', '"timestamp":0', $row['description']);
 
         return $row;
