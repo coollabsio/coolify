@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/apiwrite"
+	"app/internal/databaseops"
 	"app/internal/dbstart"
 	"app/internal/handoff"
 	"app/internal/live"
@@ -21,6 +23,7 @@ import (
 func init() {
 	live.Register("DatabaseStartJob", databaseStart, live.Options{Tries: 1, Timeout: 600 * time.Second, Failed: databaseStartFailed})
 	live.RegisterAction(`Database\StartDatabase`, startDatabase)
+	live.RegisterAction(`Database\StopDatabase`, stopDatabase)
 	live.RegisterAction(`Database\StartDatabaseProxy`, startDatabaseProxy)
 	live.RegisterAction(`Database\StopDatabaseProxy`, stopDatabaseProxy)
 }
@@ -97,6 +100,49 @@ func startDatabase(ctx context.Context, d *live.Deps, raw json.RawMessage) error
 		return err
 	}
 	return starts(d).Start(ctx, db, args.Reservation)
+}
+
+func stopDatabase(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
+	args := struct {
+		Database                                                                   handoff.ModelRef
+		DockerCleanup, ResetRestartCount, RemoveContainer, KeepAnonymousDataVolume bool
+	}{DockerCleanup: true, ResetRestartCount: true, RemoveContainer: true, KeepAnonymousDataVolume: true}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return err
+	}
+	database, err := stopping.LoadResource(ctx, d.DB, args.Database.Model, args.Database.ID, nil)
+	if err != nil {
+		return err
+	}
+	if database == nil {
+		return live.ErrMissingModel
+	}
+	if args.RemoveContainer && args.KeepAnonymousDataVolume && args.Database.Model == "StandaloneClickhouse" {
+		// A removed container loses the link to the unnamed volume that holds the data.
+		unnamed, err := unnamedVolume(ctx, d, args.Database.ID)
+		if err != nil {
+			return err
+		}
+		args.RemoveContainer = !unnamed
+	}
+	// The action returns the message of a failed stop, so the job succeeds.
+	_, err = stopping.Deps{Env: envOf(d)}.Database(ctx, database, stopping.DatabaseOptions{
+		DockerCleanup: args.DockerCleanup, KeepRestartCount: !args.ResetRestartCount, KeepContainer: !args.RemoveContainer,
+	})
+	return err
+}
+
+func unnamedVolume(ctx context.Context, d *live.Deps, id int64) (found bool, err error) {
+	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+		rows, err := u.List("standalone_clickhouse", "id", "id=$1", id)
+		if err != nil || len(rows) == 0 {
+			return err
+		}
+		name, err := databaseops.AnonymousDataVolume(u, rows[0])
+		found = name != ""
+		return err
+	})
+	return found, err
 }
 
 func startDatabaseProxy(ctx context.Context, d *live.Deps, raw json.RawMessage) error {

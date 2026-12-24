@@ -2,6 +2,7 @@
 
 use App\Actions\Database\StartDatabase;
 use App\Actions\Database\StartDatabaseProxy;
+use App\Actions\Database\StopDatabase;
 use App\Actions\Database\StopDatabaseProxy;
 use App\Helpers\SslHelper;
 use App\Jobs\DatabaseStartJob;
@@ -135,14 +136,6 @@ return (function (): array {
             return is_string($value) ? $text($value) : (is_array($value) ? array_map($walk, $value) : $value);
         };
 
-        // OpenSSL signs at the real time, so the end is compared with the certificate itself. The row is written up to two seconds later.
-        foreach ($result['rows']['ssl_certificates']['added'] ?? [] as $id => $row) {
-            $end = openssl_x509_parse($row['ssl_certificate']['encrypted'] ?? $row['ssl_certificate'])['validTo_time_t'];
-            if (abs(strtotime($row['valid_until']) - $end) <= 2) {
-                $result['rows']['ssl_certificates']['added'][$id]['valid_until'] = 'the end of the certificate';
-            }
-        }
-
         return $walk($result);
     };
 
@@ -150,8 +143,11 @@ return (function (): array {
     $case = fn (string $job, array $args, array $fixture, array $more = []): array => $more + [
         'job' => $job, 'args' => $args, 'outcome' => 'done', 'ssh' => $fixture['server_replies'] ?? [], 'normalize' => $describe,
         'before' => function () use ($place, $fixture) {
-            test()->travelTo('2026-03-01 00:00:00', fn () => $place($fixture));
-            ($fixture['then'] ?? fn () => null)();
+            test()->travelTo('2026-03-01 00:00:00', function () use ($place, $fixture) {
+                $place($fixture);
+                ($fixture['then'] ?? fn () => null)();
+            });
+            test()->travelTo('2026-03-04 05:06:07');
         },
     ];
     $start = fn (array $fixture, array $more = [], array $args = []): array => $case(DatabaseStartJob::class, $args + [
@@ -193,6 +189,9 @@ return (function (): array {
         $cases["starts $type as another user"] = $start($with($type, [], ['server' => $user]), ['check' => $started]);
         $cases["queues a start of $type"] = $action(StartDatabase::class, $with($type, [], ['activity' => ['status' => 'finished']]), [
             'check' => fn (array $result) => expect(json_encode($result['queued']))->toContain('DatabaseStartJob'),
+        ]);
+        $cases["stops $type"] = $action(StopDatabase::class, $with($type, ['status' => 'running (healthy)', 'restart_count' => 3]), [
+            'check' => fn (array $result) => expect(json_encode($result['outside']))->toContain('docker stop'),
         ]);
     }
 
@@ -350,7 +349,7 @@ return (function (): array {
         'refuses an expired reservation' => $queue('redis', more: ['check' => $refused('waited too long in the queue')], args: ['reservation' => 'token']),
         'refuses a lost reservation' => $queue('redis', fixture: ['then' => fn () => Cache::put($reservation, 'other', 60)], args: ['reservation' => 'token']),
         'refuses a reserved database' => $queue('redis', fixture: ['then' => fn () => Cache::put($reservation, 'other', 60)]),
-        'refuses a second queued start' => $queue('redis', fixture: ['activity' => ['status' => 'queued'], 'then' => fn () => DB::table('activity_log')->update(['updated_at' => '2026-03-04 05:00:00'])]),
+        'refuses a second queued start' => $queue('redis', fixture: ['activity' => ['status' => 'queued'], 'then' => fn () => DB::table('activity_log')->update(['updated_at' => '2026-03-04 05:00:00'])], more: ['check' => fn (array $result) => expect(json_encode($result['queued']))->not->toContain('DatabaseStartJob')]),
         'fails a stale start first' => $queue('redis', fixture: ['activity' => ['status' => 'in_progress']], more: ['check' => $queued]),
         'refuses a server that is not usable' => $queue('redis', fixture: ['server' => ['settings' => ['is_usable' => false]]], more: ['check' => $refused('Server is not functional')]),
         'checks the CA certificate' => $queue('postgresql', ['enable_ssl' => true], more: ['check' => $queued]),
@@ -358,6 +357,23 @@ return (function (): array {
         'refuses clickhouse data in an unnamed volume' => $queue('clickhouse', more: ['ssh' => $unnamed, 'check' => $refused('unnamed Docker volume 0a1b2c')]),
         'accepts a known clickhouse volume' => $queue('clickhouse', more: ['ssh' => [['match' => 'docker inspect --format', 'stdout' => "volume clickhouse-data-$uuid\n"]], 'check' => $queued]),
         'queues a start as another user' => $queue('clickhouse', fixture: ['server' => $user], more: ['check' => $queued]),
+    ];
+
+    // StopDatabase.
+    $stop = fn (string $type, array $fields = [], array $fixture = [], array $more = [], array $args = []): array => $action(StopDatabase::class, $with($type, $fields + ['status' => 'running:healthy', 'restart_count' => 3, 'last_restart_at' => '2026-02-01 00:00:00', 'last_restart_type' => 'crash'], $fixture), $more, $args);
+    $exited = fn (array $result) => expect($database($result)['status'][1])->toStartWith('exited');
+    $cases += [
+        'stops as another user' => $stop('redis', fixture: ['server' => $user], more: ['check' => $exited]),
+        'stops with a new docker' => $stop('redis', fixture: ['server' => ['settings' => ['docker_version' => '29.0.0']]]),
+        'stops a public database' => $stop('redis', ['is_public' => true, 'public_port' => 6400], more: ['check' => fn (array $result) => expect(json_encode($result['queued']))->toContain('DatabaseProxyStopped')]),
+        'stops a stopped database' => $stop('redis', ['status' => 'exited', 'restart_count' => 0, 'last_restart_at' => null, 'last_restart_type' => null]),
+        'stops with other options' => $stop('redis', args: ['dockerCleanup' => false, 'resetRestartCount' => false, 'removeContainer' => false], more: ['check' => $exited]),
+        'reports a failed stop' => $stop('redis', more: ['ssh' => [$more('docker stop', 'permission denied', 1)], 'check' => fn (array $result) => expect($database($result))->toBe([])]),
+        'keeps the status when the removal fails' => $stop('redis', more: ['ssh' => [['match' => 'docker stop'], $more('docker rm', 'device busy', 1)], 'check' => $exited]),
+        'does not stop on a server that is not usable' => $stop('redis', fixture: ['server' => ['settings' => ['is_reachable' => false]]]),
+        'does not stop clickhouse on a server that is not usable' => $stop('clickhouse', fixture: ['server' => ['settings' => ['is_reachable' => false]]]),
+        'keeps the container of an unnamed clickhouse volume' => $stop('clickhouse', more: ['ssh' => $unnamed, 'check' => fn (array $result) => expect(json_encode($result['outside']))->not->toContain('docker rm')]),
+        'removes the container of an unnamed clickhouse volume' => $stop('clickhouse', more: ['ssh' => $unnamed, 'check' => fn (array $result) => expect(json_encode($result['outside']))->toContain('docker rm')], args: ['keepAnonymousDataVolume' => false]),
     ];
 
     // StartDatabaseProxy and StopDatabaseProxy, also for the databases of a service.
