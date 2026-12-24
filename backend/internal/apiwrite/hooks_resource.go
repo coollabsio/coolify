@@ -64,3 +64,10 @@ func (r *Record) SetComputed(field string, value any) {
 	r.raw.Set(field, value)
 	r.original.Set(field, value)
 }
+
+// SetObject sets a text as a Stringable. Eloquent compares it with === and
+// saves it as a change also when the text stays the same.
+func (r *Record) SetObject(field, value string) error {
+	r.objects = append(r.objects, field)
+	return r.Set(field, value)
+}

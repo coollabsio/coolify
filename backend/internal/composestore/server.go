@@ -67,34 +67,44 @@ func LoadServer(u *apiwrite.Unit, id int64) (*compose.Server, error) {
 }
 
 func caddySupportsLogAppend(proxy *php.Array, kind string) bool {
+	major, _ := CaddyVersion(proxy, kind)
+	return major > 0
+}
+
+// CaddyVersion is the version of caddy-docker-proxy that Server::caddyRunsCurrentVersion()
+// accepts (2.9 or newer), and 0 for an older or unknown version.
+func CaddyVersion(proxy *php.Array, kind string) (major, minor int) {
 	if kind != "CADDY" {
-		return false
+		return 0, 0
 	}
 	if proxy.Get("status") == "running" {
 		saved, applied := proxy.Get("last_saved_settings"), proxy.Get("last_applied_settings")
 		if php.Truthy(proxy.Get("certificates_restart_required")) || !php.Blank(saved) && !php.Blank(applied) && !php.Identical(saved, applied) {
-			return false
+			return 0, 0
 		}
 	}
 	document, err := compose.ParseDocument(php.String(proxy.Get("last_saved_proxy_configuration")))
 	if err != nil {
-		return false
+		return 0, 0
 	}
 	for _, key := range []string{"services", "caddy", "image"} {
 		values, _ := document.(*php.Array)
 		if values == nil {
-			return false
+			return 0, 0
 		}
 		document = values.Get(key)
 	}
 	image, _ := document.(string)
 	version := caddyImage.FindStringSubmatch(image)
 	if version == nil {
-		return false
+		return 0, 0
 	}
-	major, _ := strconv.Atoi(version[1])
-	minor, _ := strconv.Atoi(version[2])
-	return major > 2 || major == 2 && minor >= 9
+	major, _ = strconv.Atoi(version[1])
+	minor, _ = strconv.Atoi(version[2])
+	if major < 2 || major == 2 && minor < 9 {
+		return 0, 0
+	}
+	return major, minor
 }
 
 // logDrain is generate_log_drain_configuration().

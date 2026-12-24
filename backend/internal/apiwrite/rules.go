@@ -117,6 +117,9 @@ func (v *Validation) dependent(params []string) bool {
 	return false
 }
 
+// LooseEqual is == between column values.
+func LooseEqual(a, b any) bool { return looseEqual(a, b) }
+
 // looseEqual is == between scalars.
 func looseEqual(a, b any) bool {
 	if isNumeric(a) && isNumeric(b) {

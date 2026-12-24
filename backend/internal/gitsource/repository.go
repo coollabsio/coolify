@@ -169,12 +169,13 @@ func resolved(path string, id any) (Resolved, error) {
 	if n, ok := id.(int64); ok && n > 0 {
 		return Resolved{path, n}, nil
 	}
-	return Resolved{}, errors.New("The Git source did not return a valid repository ID.")
+	return Resolved{}, fail(0, "The Git source did not return a valid repository ID.")
 }
 
 var errNotConnected = fail(http.StatusNotFound, "Git source is not connected.")
 
-// ResolveGithub is resolveGitSourceRepository() for a GitHub App.
+// ResolveGithub is resolveGitSourceRepository() for a GitHub App. An error that
+// is no *Error is the InvalidArgumentException about the repository path.
 func (c *Client) ResolveGithub(ctx context.Context, g *Github, repository string) (Resolved, error) {
 	if !g.Connected() {
 		return Resolved{}, errNotConnected
@@ -185,7 +186,7 @@ func (c *Client) ResolveGithub(ctx context.Context, g *Github, repository string
 	}
 	body, _, err := c.GithubAPI(ctx, g, "repos/"+path, http.MethodGet, nil, true, 20*time.Second)
 	if err != nil {
-		return Resolved{}, errors.New("GitHub API call failed. Check the Git source and repository path.")
+		return Resolved{}, fail(0, "GitHub API call failed. Check the Git source and repository path.")
 	}
 	return resolved(path, field(body, "id", nil))
 }
@@ -211,7 +212,7 @@ func (c *Client) ResolveOAuth(ctx context.Context, s *OAuth, repository string) 
 	}
 	body, err := c.OAuthAPI(ctx, s, "/projects/"+rawURLEncode(path), http.MethodGet, nil)
 	if err != nil {
-		return Resolved{}, errors.New("GitLab API call failed. Check the Git source and repository path.")
+		return Resolved{}, fail(0, "GitLab API call failed. Check the Git source and repository path.")
 	}
 	return resolved(path, field(body, "id", nil))
 }

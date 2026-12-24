@@ -143,6 +143,8 @@ func (a *api) compare(h http.Handler, in io.Reader, out io.Writer) error {
 		Body         json.RawMessage
 		// Raw is a body that need not be JSON.
 		Raw string
+		// Bytes is a body that is not UTF-8, in base64.
+		Bytes []byte
 		// Now freezes the clock of the write routes and audit events, so stored times are equal in PHP and Go.
 		Now *time.Time
 	}
@@ -161,6 +163,9 @@ func (a *api) compare(h http.Handler, in io.Reader, out io.Writer) error {
 	}
 	if q.Raw != "" {
 		q.Body = []byte(q.Raw)
+	}
+	if len(q.Bytes) > 0 {
+		q.Body = q.Bytes
 	}
 	r, err := http.NewRequest(q.Method, q.Path, bytes.NewReader(q.Body))
 	if err != nil || r.URL.IsAbs() || r.URL.Host != "" {

@@ -31,6 +31,7 @@ type Record struct {
 	unit     *Unit
 	raw      *Map
 	original *Map
+	objects  []string // See SetObject.
 }
 
 // ID is the primary key. 0 is a valid ID.
@@ -102,7 +103,7 @@ func (r *Record) Fill(attributes *Map) error {
 func (r *Record) Dirty() []string {
 	var out []string
 	for _, field := range r.raw.Keys() {
-		if !r.original.Has(field) || !r.Model.unchanged(r.unit.Crypt, field, r.raw.Get(field), r.original.Get(field)) {
+		if slices.Contains(r.objects, field) || !r.original.Has(field) || !r.Model.unchanged(r.unit.Crypt, field, r.raw.Get(field), r.original.Get(field)) {
 			out = append(out, field)
 		}
 	}
@@ -124,7 +125,7 @@ func (r *Record) ChangedFields() []string {
 	return out
 }
 
-func (r *Record) sync() { r.original = copyMap(r.raw) }
+func (r *Record) sync() { r.original, r.objects = copyMap(r.raw), nil }
 
 func copyMap(m *Map) *Map {
 	out := M()
@@ -261,10 +262,12 @@ func (u *Unit) Refresh(rec *Record) error {
 // Save is $model->save(): hooks, dirty check, timestamps, audit event and search
 // cache. It writes nothing for a clean record.
 func (u *Unit) Save(rec *Record) error {
+	// The trait looks at the changes before the hooks of the model add theirs.
+	clears := rec.Model.ClearsSearchCache && rec.searchable()
 	if err := u.fire(rec, "saving"); err != nil {
 		return err
 	}
-	if rec.Model.ClearsSearchCache && rec.searchable() {
+	if clears {
 		if err := u.clearSearchCache(rec); err != nil {
 			return err
 		}

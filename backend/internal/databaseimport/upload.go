@@ -72,7 +72,7 @@ func Upload(c *apiwrite.Call, database *apiwrite.Record) (_ *apiwrite.Response, 
 	}
 	path := file.Path
 	if chunked {
-		complete, percentage, err := receive(file.Path, chunkID(c, name, uploadID), index+1, chunks)
+		complete, percentage, err := ReceiveChunk(c, file.Path, name, uploadID, index, chunks)
 		if err != nil {
 			return nil, err
 		}
@@ -94,6 +94,12 @@ func Upload(c *apiwrite.Call, database *apiwrite.Record) (_ *apiwrite.Response, 
 		return nil, err
 	}
 	return apiwrite.JSON(http.StatusCreated, apiwrite.M("upload_id", uploadID, "filename", name, "mime_type", mimeType(sample), "size", size))
+}
+
+// ReceiveChunk keeps a DropZone chunk where PHP keeps it. index starts at 0. With all chunks, it returns the whole file, else
+// the percentage of the chunks.
+func ReceiveChunk(c *apiwrite.Call, file, name, uploadID string, index, total int64) (complete string, percentage int64, err error) {
+	return receive(file, chunkID(c, name, uploadID), index+1, total)
 }
 
 // chunkID is the name of the upload in the chunk folder of PHP.
