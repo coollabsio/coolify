@@ -66,6 +66,7 @@ type Envelope struct {
 	ID        string `json:"id,omitempty"`
 	CreatedAt int64  `json:"created_at,omitempty"`
 	Lock      string `json:"lock,omitempty"` // The unique lock that the job holds.
+	Copy      string `json:"copy,omitempty"` // Tells apart two admissions of one job.
 }
 
 // Config locates the queues of one Coolify instance.
@@ -217,7 +218,7 @@ type payload struct {
 // writes for a string job. A failed_jobs row with it can use queue:retry.
 func (q *Queue) Payload(e Envelope) (string, []byte, error) {
 	now, id := q.Now(), uuid()
-	e.ID, e.CreatedAt, e.Lock = "", 0, ""
+	e.ID, e.CreatedAt, e.Lock, e.Copy = "", 0, "", ""
 	data, err := json.Marshal(payload{
 		UUID: id, DisplayName: handler, Job: handler + "@handle", Data: e, CreatedAt: now.Unix(),
 		ID: id, Type: "job", Tags: []string{}, PushedAt: microtime(now),

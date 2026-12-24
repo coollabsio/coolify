@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -106,6 +107,10 @@ func settling(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 }
 
+// copyFor is how long a second copy of a job is recognized. A worker that stops between the push to the ready queue and
+// the delete from the inbox leaves the job in both, and the next admission makes the copy about a minute later.
+const copyFor = 24 * time.Hour
+
 type delivery struct {
 	handoff.Envelope
 	registration
@@ -174,6 +179,7 @@ func (w *Worker) admit(ctx context.Context, driver *redisqueue.Driver, r queue.R
 		}
 		d.Envelope.Lock = key
 	}
+	d.Copy = rand.Text()
 	payload, err := json.Marshal(d.Envelope)
 	if err != nil {
 		w.fail(ctx, d, err)
@@ -181,7 +187,7 @@ func (w *Worker) admit(ctx context.Context, driver *redisqueue.Driver, r queue.R
 	}
 	if err := driver.Push(ctx, w.Queue.ReadyName(), payload, max(d.Wait, time.Duration(d.Delay)*time.Second)); err != nil {
 		log.Printf("live: cannot admit %s, trying again", d.name)
-		return // The lease ends and another admission finds its own lock.
+		return // The lease ends and another admission finds its own lock. See copyFor.
 	}
 	w.check(r.Delete(ctx))
 }
@@ -189,6 +195,12 @@ func (w *Worker) admit(ctx context.Context, driver *redisqueue.Driver, r queue.R
 func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Reserved) {
 	d, ok := w.open(ctx, r)
 	if !ok {
+		return
+	}
+	// The other copy owns the unique lock and the result, so this one only goes away.
+	if first, err := w.lock(ctx, "go-job-copy:"+d.ID, d.Copy, copyFor); err == nil && !first {
+		log.Printf("live: dropped a second copy of %s", d.name)
+		w.check(r.Delete(ctx))
 		return
 	}
 	if d.RetryUntil == 0 && r.Attempts() > d.Tries {

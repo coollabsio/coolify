@@ -233,6 +233,40 @@ func TestCrashedWorker(t *testing.T) {
 	}
 }
 
+// A worker can stop between the two steps of an admission, and the next one admits the job again.
+func TestJobAdmittedTwiceRunsOnce(t *testing.T) {
+	for name, options := range map[string]Options{"plain": {Tries: 2}, "unique": {Tries: 2, Unique: &Unique{For: time.Minute}}} {
+		t.Run(name, func(t *testing.T) {
+			f := start(t, "ExampleJob")
+			runs := 0
+			define(t, "ExampleJob", func(context.Context, *Deps, json.RawMessage) error {
+				if runs++; runs == 1 {
+					return errors.New("the second attempt must still run")
+				}
+				return nil
+			}, options)
+			f.push("ExampleJob")
+			driver := redisqueue.New(f.Queue.Redis, 0)
+			first, err := driver.Reserve(t.Context(), []string{f.Queue.InboxName()})
+			if err != nil || first == nil {
+				t.Fatal(first, err)
+			}
+			reserved := "queues:{" + f.Queue.InboxName() + "}:reserved"
+			f.Queue.Redis.ZAdd(t.Context(), reserved, redis.Z{Score: 1, Member: f.Queue.Redis.ZRange(t.Context(), reserved, 0, 0).Val()[0]})
+			second, err := driver.Reserve(t.Context(), []string{f.Queue.InboxName()})
+			if err != nil || second == nil {
+				t.Fatal(second, err)
+			}
+			f.admit(t.Context(), driver, first) // It no longer holds the lease, so the job stays in the inbox.
+			f.admit(t.Context(), driver, second)
+			f.drain()
+			if runs != 2 || f.left() != 0 || len(f.failures()) != 0 {
+				t.Fatalf("%d runs instead of a failed one and its retry, %d jobs left, failures %v", runs, f.left(), f.failures())
+			}
+		})
+	}
+}
+
 func TestUniqueLockIsSharedWithLaravel(t *testing.T) {
 	f := start(t, "ExampleJob")
 	runs := 0
