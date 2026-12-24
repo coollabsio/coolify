@@ -44,13 +44,13 @@ func (c *Context) forgotPassword() (*Response, error) {
 	}
 	// The answer comes first. Its time and an error of the email do not tell whether the account exists.
 	background, email := context.WithoutCancel(c), asciiLower(c.Input.String("email"))
-	go func() {
+	Background("send a password reset link", func() {
 		ctx, cancel := context.WithTimeout(background, 2*time.Minute)
 		defer cancel()
 		if err := c.App.sendResetLink(ctx, email); err != nil {
 			logError("send a password reset link", err)
 		}
-	}()
+	})
 	if c.wantsJSON() {
 		return c.JSON(http.StatusOK, map[string]string{"message": resetSent})
 	}

@@ -83,10 +83,10 @@ func startUpgrade(c *webauth.Context) (*webauth.Response, error) {
 	}
 	c.Audit("ui.instance.upgrade_started", "info", apiwrite.M("team_id", nil, "resource", "instance", "from_version", c.App.Version, "to_version", target))
 	background, deps := context.WithoutCancel(c), jobs(c)
-	go func() {
+	webauth.Background("start the upgrade", func() {
 		ctx, cancel := context.WithTimeout(background, upgradeLimit)
 		defer cancel()
 		instanceupdate.Start(ctx, deps)
-	}()
+	})
 	return c.Empty(http.StatusNoContent), nil
 }
