@@ -1,10 +1,12 @@
 package main
 
 import (
+	"errors"
 	"net/http"
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/pictures"
 	"app/internal/serversetup"
 	"app/internal/webauth"
 )
@@ -22,6 +24,9 @@ func init() {
 		})
 		app.Handle("project.edit.update", updateProject)
 		app.Handle("project.destroy", destroyPlace)
+		app.HandleUpload("project.icon.store", 32<<20, storeProjectIcon)
+		app.Handle("project.icon.destroy", deleteProjectIcon)
+		app.Handle("project.icon", showProjectIcon)
 		app.Handle("project.environment.edit", func(c *webauth.Context) (*webauth.Response, error) {
 			p, err := findPlace(c, false)
 			if err != nil {
@@ -75,11 +80,11 @@ func storeProject(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if c.RefererPath() == c.Path("dashboard") {
-		// Nothing was written, so PHP gives the same error on its dashboard.
-		return webauth.Unported("the dashboard after an error"), nil
-	}
 	flashToast(c, toast("error", text))
+	if c.RefererPath() == c.Path("dashboard") {
+		c.RenderAs(c.Path("dashboard"))
+		return dashboardPage(c)
+	}
 	c.RenderAs(c.Path("project.index"))
 	return projectList(c)
 }
@@ -161,6 +166,93 @@ func editPage(c *webauth.Context, p *place, values inertia.Props) (*webauth.Resp
 		"urls", inertia.P("update", c.Path("project.edit.update", p.params()...), "icon", c.Path("project.icon.store", p.params()...),
 			"destroy", c.Path("project.destroy", p.params()...)),
 		"breadcrumbs", breadcrumbs))
+}
+
+func showProjectIcon(c *webauth.Context) (*webauth.Response, error) {
+	var contents []byte
+	err := c.Write(func(u *apiwrite.Unit) error {
+		project, err := u.Load("project", "team_id=$1 AND uuid=$2", c.Team.ID, c.Params["project_uuid"])
+		if err == nil && project == nil {
+			err = webauth.Missing("Project")
+		}
+		if err != nil {
+			return err
+		}
+		contents, err = pictures.Contents(u, project, "icon")
+		return err
+	})
+	if err == nil && contents == nil {
+		err = webauth.NotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &webauth.Response{Status: http.StatusOK, Body: contents, Header: http.Header{"Content-Type": {"image/jpeg"}, "Cache-Control": {"immutable, max-age=31536000, private"}}}, nil
+}
+
+func storeProjectIcon(c *webauth.Context) (*webauth.Response, error) {
+	return changeProjectIcon(c, "Project icon updated.", func(p *place) (func(u *apiwrite.Unit, project *apiwrite.Record) error, error) {
+		var icon *apiwrite.File
+		if file, sent := c.Files["icon"]; sent {
+			icon = &apiwrite.File{Path: file.Path, Size: file.Size, Name: file.Name}
+		}
+		contents, errs, err := pictures.Check("icon", icon)
+		if err == nil && errs.Any() {
+			err = webauth.Errors(errs)
+		}
+		return func(u *apiwrite.Unit, project *apiwrite.Record) error {
+			return pictures.Store(u, project, "icon", "project-icons/"+p.project.uuid+"/icon.jpg", "project icon", contents)
+		}, err
+	})
+}
+
+func deleteProjectIcon(c *webauth.Context) (*webauth.Response, error) {
+	return changeProjectIcon(c, "Project icon removed.", func(*place) (func(u *apiwrite.Unit, project *apiwrite.Record) error, error) {
+		return func(u *apiwrite.Unit, project *apiwrite.Record) error {
+			return pictures.Delete(u, project, "icon", true)
+		}, nil
+	})
+}
+
+func changeProjectIcon(c *webauth.Context, done string, prepare func(*place) (func(*apiwrite.Unit, *apiwrite.Record) error, error)) (*webauth.Response, error) {
+	p, err := findPlace(c, true)
+	if err != nil {
+		return nil, err
+	}
+	c.RenderAs(c.Path("project.edit", p.params()...))
+	err = webauth.Forbidden
+	if p.allows("write") {
+		var change func(*apiwrite.Unit, *apiwrite.Record) error
+		if change, err = prepare(p); err == nil {
+			err = c.Write(func(u *apiwrite.Unit) error {
+				project, err := u.Load("project", "id=$1", p.project.id)
+				if err != nil {
+					return err
+				}
+				return change(u, project)
+			})
+		}
+	}
+	if errors.Is(err, pictures.ErrCompress) {
+		return webauth.Unported("PHP compresses pictures"), nil
+	}
+	var refused pictures.Text
+	if errors.As(err, &refused) {
+		err = plainText(refused)
+	}
+	if err != nil {
+		text, err := errorText(c, err)
+		if err != nil {
+			return nil, err
+		}
+		flashToast(c, toast("error", text))
+		return editPage(c, p, nil)
+	}
+	if p, err = findPlace(c, true); err != nil {
+		return nil, err
+	}
+	flashToast(c, toast("success", done))
+	return editPage(c, p, nil)
 }
 
 func orNull(props inertia.Props) any {

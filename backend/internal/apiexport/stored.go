@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 
+	"app/internal/access"
 	"app/internal/phpvalue"
 
 	"go.laravel.com/crypt"
@@ -16,6 +17,15 @@ type Reader struct{ x exporter }
 // NewReader reads through a transaction. root is the directory of the PHP application.
 func NewReader(ctx context.Context, tx *sql.Tx, enc *crypt.Encrypter, root string) Reader {
 	return Reader{exporter{ctx: ctx, tx: tx, crypt: enc, root: root}}
+}
+
+// File is the coolify.json of an environment. The caller must be allowed to read the secrets of the team.
+func (r Reader) File(environment int64, p access.Principal) (*phpvalue.Map, error) {
+	var s scope
+	if err := s.read(r.x.ctx, r.x.tx, p.TeamID, "e.id=$2", environment); err != nil {
+		return nil, err
+	}
+	return r.x.export(s, p, "")
 }
 
 // Stored is one resource of an environment.

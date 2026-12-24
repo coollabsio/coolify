@@ -33,31 +33,7 @@ func CreateLink(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	if !c.P.Allows("write", "", "", "") {
-		return nil, apiwrite.FailMessage(403, "Linking coolify.json needs write access to the whole team.")
-	}
-	environment, err := findOrCreateEnvironment(c, in.Text("project"), in.Text("environment"))
-	if err != nil {
-		return nil, err
-	}
-	if linked, err := c.Exists("environment_config_links WHERE environment_id=$1", environment.ID()); err != nil {
-		return nil, err
-	} else if linked {
-		return nil, apiwrite.FailMessage(409, "This environment already has a coolify.json link.")
-	}
-	attributes := apiwrite.M("environment_id", environment.ID(), "mode", in.Get("mode"), "auto_apply", in.Boolean("auto_apply", true), "created_by", c.P.UserID)
-	place := projectconfig.Placement
-	if in.Get("mode") == "git" {
-		place = projectconfig.GitAttributes
-	}
-	more, err := place(c, in)
-	if err != nil {
-		return nil, err
-	}
-	for _, key := range more.Keys() {
-		attributes.Set(key, more.Get(key))
-	}
-	record, err := c.Create("environment_config_link", attributes)
+	record, err := Link(c, in)
 	if err != nil {
 		return nil, err
 	}
@@ -83,6 +59,35 @@ func CreateLink(c *apiwrite.Call) (*apiwrite.Response, error) {
 		body.Set("webhook_urls", urls)
 	}
 	return apiwrite.JSON(201, body)
+}
+
+// Link is ConfigLinks::create(): it saves the link of an environment that the names of data select.
+func Link(c *apiwrite.Call, in apiwrite.Input) (*apiwrite.Record, error) {
+	if !c.P.Allows("write", "", "", "") {
+		return nil, apiwrite.FailMessage(403, "Linking coolify.json needs write access to the whole team.")
+	}
+	environment, err := findOrCreateEnvironment(c, in.Text("project"), in.Text("environment"))
+	if err != nil {
+		return nil, err
+	}
+	if linked, err := c.Exists("environment_config_links WHERE environment_id=$1", environment.ID()); err != nil {
+		return nil, err
+	} else if linked {
+		return nil, apiwrite.FailMessage(409, "This environment already has a coolify.json link.")
+	}
+	attributes := apiwrite.M("environment_id", environment.ID(), "mode", in.Get("mode"), "auto_apply", in.Boolean("auto_apply", true), "created_by", c.P.UserID)
+	place := projectconfig.Placement
+	if in.Get("mode") == "git" {
+		place = projectconfig.GitAttributes
+	}
+	more, err := place(c, in)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range more.Keys() {
+		attributes.Set(key, more.Get(key))
+	}
+	return c.Create("environment_config_link", attributes)
 }
 
 // The caller has write access to the whole team, so it can create both.
@@ -203,34 +208,45 @@ var SuspendLink = links(func(r *linkRequest) (*apiwrite.Response, error) {
 	if err := r.admin(suspendMessage); err != nil {
 		return nil, err
 	}
-	if err := r.link.Fill(apiwrite.M("suspended_at", r.Now(), "suspended_by", r.P.UserID)); err != nil {
-		return nil, err
-	}
-	if err := r.Save(r.link.Record); err != nil {
-		return nil, err
-	}
-	if err := r.link.Audit(r.Unit, "suspended", r.P.UserID); err != nil {
+	if err := Suspend(r.Call, r.link); err != nil {
 		return nil, err
 	}
 	return r.showLink()
 })
+
+// Suspend is ConfigLinks::suspend().
+func Suspend(c *apiwrite.Call, link *projectconfig.Link) error {
+	if err := link.Fill(apiwrite.M("suspended_at", c.Now(), "suspended_by", c.P.UserID)); err != nil {
+		return err
+	}
+	if err := c.Save(link.Record); err != nil {
+		return err
+	}
+	return link.Audit(c.Unit, "suspended", c.P.UserID)
+}
 
 // ReleaseRevision fails an apply that hangs.
 var ReleaseRevision = revisions(func(r *linkRequest) (*apiwrite.Response, error) {
 	if err := r.admin("Only a team admin can release an apply."); err != nil {
 		return nil, err
 	}
-	if r.revision.Raw("status") == projectconfig.Applying {
-		var name string
-		if err := r.Tx.QueryRowContext(r.Ctx, "SELECT name FROM users WHERE id=$1", r.P.UserID).Scan(&name); err != nil {
-			return nil, err
-		}
-		if err := r.link.Fail(r.Unit, r.revision, "Released by "+name+"."); err != nil {
-			return nil, err
-		}
+	if err := Release(r.Call, r.link, r.revision); err != nil {
+		return nil, err
 	}
 	return r.showRevision(200)
 })
+
+// Release is ConfigLinks::release().
+func Release(c *apiwrite.Call, link *projectconfig.Link, revision *apiwrite.Record) error {
+	if revision.Raw("status") != projectconfig.Applying {
+		return nil
+	}
+	var name string
+	if err := c.Tx.QueryRowContext(c.Ctx, "SELECT name FROM users WHERE id=$1", c.P.UserID).Scan(&name); err != nil {
+		return err
+	}
+	return link.Fail(c.Unit, revision, "Released by "+name+".")
+}
 
 // ApproveRevision applies a plan that waits for approval.
 var ApproveRevision = revisions(func(r *linkRequest) (*apiwrite.Response, error) {
@@ -248,30 +264,44 @@ var ApproveRevision = revisions(func(r *linkRequest) (*apiwrite.Response, error)
 	if in.Validate(nil, apiwrite.F("delete_data", "array"), apiwrite.F("delete_data.*", "string")).Any() {
 		return nil, refused
 	}
-	var removed []string
-	if plan, ok := r.revision.Get("plan").(*apiwrite.Map); ok {
-		changes, _ := plan.Get("changes").([]any)
-		for _, change := range changes {
-			if change, ok := change.(*apiwrite.Map); ok && change.Get("kind") == "remove" {
-				removed = append(removed, apiwrite.String(change.Get("key")))
-			}
-		}
-	}
-	keys := values(in.Get("delete_data"))
+	removed, keys := Removed(r.revision), values(in.Get("delete_data"))
 	for _, key := range keys {
 		if !slices.Contains(removed, apiwrite.String(key)) {
 			return nil, refused
 		}
 	}
-	if err := r.revision.Fill(apiwrite.M("status", projectconfig.Planned, "approved_by", r.P.UserID, "approved_at", r.Now(), "delete_data", keys)); err != nil {
+	if err := Approve(r.Call, r.revision, keys); err != nil {
 		return nil, err
 	}
-	if err := r.Save(r.revision); err != nil {
-		return nil, err
-	}
-	projectconfig.QueueApply(r.Unit, r.revision)
 	return r.showRevision(200)
 })
+
+// Removed are the keys of the resources that the plan of a revision removes.
+func Removed(revision *apiwrite.Record) (keys []string) {
+	plan, _ := revision.Get("plan").(*apiwrite.Map)
+	if plan == nil {
+		return nil
+	}
+	changes, _ := plan.Get("changes").([]any)
+	for _, change := range changes {
+		if change, ok := change.(*apiwrite.Map); ok && change.Get("kind") == "remove" {
+			keys = append(keys, apiwrite.String(change.Get("key")))
+		}
+	}
+	return keys
+}
+
+// Approve is ConfigLinks::approve() for a revision that waits for approval. deleteData has keys of Removed.
+func Approve(c *apiwrite.Call, revision *apiwrite.Record, deleteData []any) error {
+	if err := revision.Fill(apiwrite.M("status", projectconfig.Planned, "approved_by", c.P.UserID, "approved_at", c.Now(), "delete_data", deleteData)); err != nil {
+		return err
+	}
+	if err := c.Save(revision); err != nil {
+		return err
+	}
+	projectconfig.QueueApply(c.Unit, revision)
+	return nil
+}
 
 // values is array_values((array) $value).
 func values(value any) []any {

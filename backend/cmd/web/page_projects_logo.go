@@ -18,12 +18,16 @@ func assetURL(c *webauth.Context, name string) string {
 	return c.URL("/" + strings.TrimLeft(name, "/"))
 }
 
+// publicDirectory is public_path().
+func publicDirectory() string {
+	return webauth.Setting("COOLIFY_PUBLIC", filepath.Join(webauth.Setting("COOLIFY_ROOT", ".."), "public"))
+}
+
 // logoURL is resource_logo_url().
 func logoURL(c *webauth.Context, name string) string {
 	file := "svgs/resources/" + name + ".svg"
-	public := webauth.Setting("COOLIFY_PUBLIC", filepath.Join(webauth.Setting("COOLIFY_ROOT", ".."), "public"))
 	url := assetURL(c, file)
-	if info, err := os.Stat(filepath.Join(public, file)); err == nil && info.Mode().IsRegular() {
+	if info, err := os.Stat(filepath.Join(publicDirectory(), file)); err == nil && info.Mode().IsRegular() {
 		url += "?v=" + strconv.FormatInt(info.ModTime().Unix(), 10)
 	}
 	return url

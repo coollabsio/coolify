@@ -2,7 +2,11 @@ package composestore
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
@@ -15,7 +19,7 @@ type Entry struct {
 	Data *phpvalue.Map
 }
 
-// Catalog is get_service_templates() with every field, in the order of the file.
+// Catalog is get_service_templates() with every field, sorted by key.
 func Catalog(u *apiwrite.Unit) ([]Entry, error) {
 	source, raw, err := templateSource(u)
 	if err != nil || source == "" {
@@ -43,6 +47,7 @@ func Catalog(u *apiwrite.Unit) ([]Entry, error) {
 			all = append(all, Entry{key, data})
 		}
 	}
+	slices.SortStableFunc(all, func(a, b Entry) int { return phpvalue.Compare(a.Key, b.Key) })
 	catalogCache.source, catalogCache.all = source, all
 	return all, nil
 }
@@ -56,4 +61,24 @@ func TypeOf(serviceType, name string) string {
 		return name[:at]
 	}
 	return name
+}
+
+// LastUpdated is get_service_templates_fetched_at(). ok is false without any templates.
+func LastUpdated(u *apiwrite.Unit) (at time.Time, ok bool, err error) {
+	source, _, err := templateSource(u)
+	if err != nil {
+		return at, false, err
+	}
+	at, err = time.Parse(time.RFC3339Nano, source[strings.LastIndexByte(source, ' ')+1:])
+	return at, err == nil, nil
+}
+
+// TemplateFile is the time of the last change of the Compose file of a template. ok is false without a file.
+func TemplateFile(key string) (at time.Time, ok bool) {
+	for _, extension := range []string{"yaml", "yml"} {
+		if file, err := os.Stat(filepath.Join(filepath.Dir(templatesFile()), "compose", key+"."+extension)); err == nil {
+			return file.ModTime(), true
+		}
+	}
+	return at, false
 }

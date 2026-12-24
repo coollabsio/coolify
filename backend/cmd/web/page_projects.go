@@ -288,10 +288,10 @@ func environmentsPage(c *webauth.Context, at *place) (*webauth.Response, error) 
 }
 
 // projectBreadcrumbs is ProjectBreadcrumbs::forProject(). Pass all projects of the team in the order of their id.
-func projectBreadcrumbs(c *webauth.Context, all []*project, current *project) inertia.Props {
+func projectBreadcrumbs(c *webauth.Context, all []*project, current *project, route string) inertia.Props {
 	items := []inertia.Props{}
 	for _, p := range all {
-		items = append(items, inertia.P("label", p.name, "uuid", p.uuid, "href", c.Path("project.show", "project_uuid", p.uuid), "active", p.uuid == current.uuid))
+		items = append(items, inertia.P("label", p.name, "uuid", p.uuid, "href", c.Path(route, "project_uuid", p.uuid), "active", p.uuid == current.uuid))
 	}
 	return inertia.P("context", nil, "switchers", []inertia.Props{inertia.P("title", "Projects", "label", current.name, "uuid", current.uuid, "items", items, "status", nil)})
 }

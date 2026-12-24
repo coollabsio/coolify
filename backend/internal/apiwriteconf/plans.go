@@ -73,20 +73,52 @@ var RetryRevision = revisions(func(r *linkRequest) (*apiwrite.Response, error) {
 	if r.revision.Raw("file_contents") == nil {
 		return nil, apiwrite.FailMessage(422, "This revision has no file.")
 	}
-	next := projectconfig.File{Raw: r.revision.Text("file_contents"), Trigger: "retry", Commit: r.revision.Raw("commit_sha"), Held: projectconfig.HeldOf(r.revision)}
-	if err := r.record(next); err != nil {
+	var err error
+	if r.revision, err = Retry(r.Call, r.link, r.revision); err != nil {
 		return nil, err
 	}
 	return r.showRevision(202)
 })
 
+// Retry is ConfigLinks::retry(). It returns the new revision.
+func Retry(c *apiwrite.Call, link *projectconfig.Link, revision *apiwrite.Record) (*apiwrite.Record, error) {
+	return record(c, link, projectconfig.File{Raw: revision.Text("file_contents"), Trigger: "retry", Commit: revision.Raw("commit_sha"), Held: projectconfig.HeldOf(revision)})
+}
+
 // record plans a file, and queues its apply when the plan is safe.
-func (r *linkRequest) record(f projectconfig.File) error {
-	var err error
-	if r.revision, err = projectconfig.ForActor(r.Call, r.link).Record(f); err != nil {
-		return err
+func record(c *apiwrite.Call, link *projectconfig.Link, f projectconfig.File) (*apiwrite.Record, error) {
+	revision, err := projectconfig.ForActor(c, link).Record(f)
+	if err != nil {
+		return nil, err
 	}
-	return r.link.Settle(r.Unit, r.revision)
+	return revision, link.Settle(c.Unit, revision)
+}
+
+func (r *linkRequest) record(f projectconfig.File) (err error) {
+	r.revision, err = record(r.Call, r.link, f)
+	return err
+}
+
+// Resume is ConfigLinks::resume() with a confirmation. The new revision is nil without a file.
+func Resume(c *apiwrite.Call, link *projectconfig.Link) (*apiwrite.Record, error) {
+	raw, found, err := link.LatestFile(c.Unit)
+	if err != nil {
+		return nil, err
+	}
+	if err := link.Fill(apiwrite.M("suspended_at", nil, "suspended_by", nil)); err != nil {
+		return nil, err
+	}
+	if err := c.Save(link.Record); err != nil {
+		return nil, err
+	}
+	if err := link.Audit(c.Unit, "resumed", c.P.UserID); err != nil || !found {
+		return nil, err
+	}
+	commit, err := link.LatestCommit(c.Unit)
+	if err != nil {
+		return nil, err
+	}
+	return record(c, link, projectconfig.File{Raw: raw, Trigger: "retry", Commit: commit})
 }
 
 // ResumeLink shows the plan of the newest file. With "confirm" it resumes the link and applies the plan.
@@ -119,23 +151,10 @@ var ResumeLink = links(func(r *linkRequest) (*apiwrite.Response, error) {
 	}
 	body := apiwrite.M("link", nil)
 	if confirm {
-		if err := r.link.Fill(apiwrite.M("suspended_at", nil, "suspended_by", nil)); err != nil {
+		if r.revision, err = Resume(r.Call, r.link); err != nil {
 			return nil, err
 		}
-		if err := r.Save(r.link.Record); err != nil {
-			return nil, err
-		}
-		if err := r.link.Audit(r.Unit, "resumed", r.P.UserID); err != nil {
-			return nil, err
-		}
-		if found {
-			commit, err := r.link.LatestCommit(r.Unit)
-			if err != nil {
-				return nil, err
-			}
-			if err := r.record(projectconfig.File{Raw: raw, Trigger: "retry", Commit: commit}); err != nil {
-				return nil, err
-			}
+		if r.revision != nil {
 			body.Set("revision", projectconfig.RevisionView(r.revision, r.P.Sensitive))
 		}
 	}
@@ -180,41 +199,48 @@ var UpdateLink = links(func(r *linkRequest) (*apiwrite.Response, error) {
 		}
 	}
 	if changesServer {
-		if err := r.changeServer(in); err != nil {
+		if err := ChangeServer(r.Call, r.link, in); err != nil {
 			return nil, err
 		}
 	}
 	return r.showLink()
 })
 
-func (r *linkRequest) changeServer(in apiwrite.Input) error {
-	place, err := projectconfig.Placement(r.Call, in)
-	if err != nil {
+// ChangeServer is ConfigLinks::changeServer().
+func ChangeServer(c *apiwrite.Call, link *projectconfig.Link, in apiwrite.Input) error {
+	if err := PlaceOn(c, link, in); err != nil {
 		return err
 	}
-	// Like PHP, the link loses its destination, and a destination in the request is only checked.
-	if err := r.link.Fill(apiwrite.M("destination_type", nil, "destination_id", nil, "read_server_id", place.Get("read_server_id"))); err != nil {
+	if err := c.Save(link.Record); err != nil {
 		return err
 	}
-	if err := r.Save(r.link.Record); err != nil {
+	if err := link.Audit(c.Unit, "server_changed", c.P.UserID, "server_uuid", in.Text("server_uuid")); err != nil {
 		return err
 	}
-	if err := r.link.Audit(r.Unit, "server_changed", r.P.UserID, "server_uuid", in.Text("server_uuid")); err != nil {
-		return err
-	}
-	if r.link.IsGit() {
-		r.link.QueuePlan(r.Unit, "link")
+	if link.IsGit() {
+		link.QueuePlan(c.Unit, "link")
 		return nil
 	}
-	raw, found, err := r.link.LatestFile(r.Unit)
+	raw, found, err := link.LatestFile(c.Unit)
 	if err != nil || !found {
 		return err
 	}
-	if r.revision, err = projectconfig.ForActor(r.Call, r.link).Record(projectconfig.File{Raw: raw, Trigger: "retry"}); err != nil {
+	revision, err := projectconfig.ForActor(c, link).Record(projectconfig.File{Raw: raw, Trigger: "retry"})
+	if err != nil {
 		return err
 	}
-	if err := projectconfig.SupersedeOlder(r.Unit, r.revision); err != nil {
+	if err := projectconfig.SupersedeOlder(c.Unit, revision); err != nil {
 		return err
 	}
-	return r.link.Settle(r.Unit, r.revision)
+	return link.Settle(c.Unit, revision)
+}
+
+// PlaceOn gives the link another server, without a save. Like PHP, the link loses its destination, and a destination in
+// the request is only checked.
+func PlaceOn(c *apiwrite.Call, link *projectconfig.Link, in apiwrite.Input) error {
+	place, err := projectconfig.Placement(c, in)
+	if err != nil {
+		return err
+	}
+	return link.Fill(apiwrite.M("destination_type", nil, "destination_id", nil, "read_server_id", place.Get("read_server_id")))
 }

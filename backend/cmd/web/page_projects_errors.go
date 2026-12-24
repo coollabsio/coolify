@@ -19,7 +19,10 @@ const duplicateEntry = "Duplicate entry found. Please use a different name."
 func errorText(c *webauth.Context, err error) (string, error) {
 	var invalid *webauth.Invalid
 	var abort *webauth.Abort
+	var plain plainText
 	switch {
+	case errors.As(err, &plain):
+		return string(plain), nil
 	case errors.As(err, &invalid):
 		return summary(invalid.Errors), nil
 	case errors.As(err, &abort) && abort.Status == http.StatusNotFound:

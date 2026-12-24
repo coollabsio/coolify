@@ -58,15 +58,7 @@ func (h Handler) serve(w http.ResponseWriter, r *http.Request, p access.Principa
 	defer tx.Rollback()
 	// The link names the server that resources use when the file does not name one.
 	var s scope
-	err = tx.QueryRowContext(r.Context(), `
- SELECT e.id,e.name,e.uuid,p.uuid,l.mode,l.branch,s.name,
- CASE WHEN COALESCE(d.server_id,w.server_id)=s.id AND `+destinationCount("s.id")+`>1 THEN COALESCE(d.network,w.network) END
- FROM environments e JOIN projects p ON p.id=e.project_id
- LEFT JOIN environment_config_links l ON l.environment_id=e.id
- LEFT JOIN servers s ON s.id=l.read_server_id AND s.deleted_at IS NULL
- LEFT JOIN standalone_dockers d ON d.id=l.destination_id AND l.destination_type='App\Models\StandaloneDocker'
- LEFT JOIN swarm_dockers w ON w.id=l.destination_id AND l.destination_type='App\Models\SwarmDocker'
- WHERE p.team_id=$1 AND `+where, p.TeamID, r.PathValue("uuid")).Scan(&s.environment, &s.name, &s.environmentUUID, &s.projectUUID, &s.mode, &s.branch, &s.linkServer, &s.linkNetwork)
+	err = s.read(r.Context(), tx, p.TeamID, where, r.PathValue("uuid"))
 	visible := err == nil && (only == "" && p.CanReadEnvironment(s.projectUUID, s.environmentUUID) ||
 		only != "" && p.CanReadResource(s.projectUUID, s.environmentUUID, only))
 	switch {
@@ -92,6 +84,18 @@ func (h Handler) serve(w http.ResponseWriter, r *http.Request, p access.Principa
 		return
 	}
 	reply(200, file)
+}
+
+func (s *scope) read(ctx context.Context, tx *sql.Tx, team int64, where string, value any) error {
+	return tx.QueryRowContext(ctx, `
+ SELECT e.id,e.name,e.uuid,p.uuid,l.mode,l.branch,s.name,
+ CASE WHEN COALESCE(d.server_id,w.server_id)=s.id AND `+destinationCount("s.id")+`>1 THEN COALESCE(d.network,w.network) END
+ FROM environments e JOIN projects p ON p.id=e.project_id
+ LEFT JOIN environment_config_links l ON l.environment_id=e.id
+ LEFT JOIN servers s ON s.id=l.read_server_id AND s.deleted_at IS NULL
+ LEFT JOIN standalone_dockers d ON d.id=l.destination_id AND l.destination_type='App\Models\StandaloneDocker'
+ LEFT JOIN swarm_dockers w ON w.id=l.destination_id AND l.destination_type='App\Models\SwarmDocker'
+ WHERE p.team_id=$1 AND `+where, team, value).Scan(&s.environment, &s.name, &s.environmentUUID, &s.projectUUID, &s.mode, &s.branch, &s.linkServer, &s.linkNetwork)
 }
 
 func destinationCount(server string) string {

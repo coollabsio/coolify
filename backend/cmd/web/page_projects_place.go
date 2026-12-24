@@ -102,6 +102,11 @@ func openEnvironments(c *webauth.Context, p *place) ([]environment, error) {
 // placeBreadcrumbs is ProjectBreadcrumbs::forProject() or forEnvironment(). The project switcher has the projects of the
 // current team.
 func placeBreadcrumbs(c *webauth.Context, p *place) (inertia.Props, error) {
+	return placeBreadcrumbsTo(c, p, "project.show")
+}
+
+// placeBreadcrumbsTo opens the other projects on the page with the name route.
+func placeBreadcrumbsTo(c *webauth.Context, p *place, route string) (inertia.Props, error) {
 	access, err := c.AccessTo(c.Team.ID)
 	if err != nil {
 		return nil, err
@@ -110,7 +115,7 @@ func placeBreadcrumbs(c *webauth.Context, p *place) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	breadcrumbs := projectBreadcrumbs(c, all, p.project)
+	breadcrumbs := projectBreadcrumbs(c, all, p.project, route)
 	if p.environment == nil {
 		return breadcrumbs, nil
 	}

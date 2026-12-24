@@ -3,9 +3,10 @@ package apimetrics
 import (
 	"cmp"
 	"math"
-	"net/url"
 	"slices"
 	"strings"
+
+	"app/internal/phpvalue"
 )
 
 // Read only the fields used by ResourceTrafficReport. Visitor dimensions
@@ -188,7 +189,7 @@ func mergeBreakdown(dim string, sources []trafficCapture) []breakdown {
 		}
 		for _, row := range source.Breakdowns[dim] {
 			if dim == "referer" {
-				row.Value = refererHost(row.Value)
+				row.Value = cmp.Or(RefererHost(row.Value), row.Value)
 			}
 			if dim != "city" || row.Lat == nil || row.Lon == nil {
 				row.Lat = nil
@@ -211,13 +212,15 @@ func mergeBreakdown(dim string, sources []trafficCapture) []breakdown {
 	return rows[:min(50, len(rows))]
 }
 
-func refererHost(value string) string {
-	raw := strings.TrimSpace(value)
-	if !strings.Contains(raw, "://") {
-		raw = "http://" + raw
+// RefererHost is refererHost(). It is empty for a value without a host.
+func RefererHost(value string) string {
+	value = phpvalue.Trim(value)
+	if !strings.Contains(value, "://") {
+		value = "http://" + value
 	}
-	if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
-		return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+	parsed, ok := phpvalue.ParseURL(value)
+	if !ok || parsed.Host == "0" {
+		return ""
 	}
-	return value
+	return strings.TrimPrefix(strings.ToLower(parsed.Host), "www.")
 }

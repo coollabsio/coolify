@@ -255,6 +255,9 @@ final class LaravelGoWebBrowser
     /** @var list<array<string, mixed>> */
     private array $transcripts = [];
 
+    /** Compare the order of the commands of each server only, for a page that reads the servers at the same time. */
+    public bool $groupServers = false;
+
     public function __construct(public readonly LaravelGoWebLab $lab, public string $runtime) {}
 
     public function on(string $runtime): self
@@ -300,6 +303,19 @@ final class LaravelGoWebBrowser
             array_walk_recursive($transcript, function (mixed &$value): void {
                 $value = is_string($value) ? str_replace("{$this->lab->world->directory}/storage", getenv('LARAVEL_GO_WEB_DIR').'/storage', $value) : $value;
             });
+            // A script of a Git check names its files after a random id.
+            array_walk_recursive($transcript['ssh'], function (mixed &$value): void {
+                if (is_string($value)) {
+                    $value = preg_replace_callback('#[A-Za-z0-9+/]{60,}={0,2}#', function (array $match): string {
+                        $script = preg_replace('/(coolify_git_)[a-z0-9-]+/', '$1<random>', (string) base64_decode($match[0]), count: $found);
+
+                        return $found > 0 ? $script : $match[0];
+                    }, $value);
+                }
+            });
+            if ($this->groupServers) {
+                usort($transcript['ssh'], fn (array $a, array $b): int => $a['host'] <=> $b['host']);
+            }
             foreach ($transcript['http'] as &$request) {
                 if (isset($request['headers']['x-amz-date'])) {
                     $request['headers'] = Arr::except($request['headers'], ['amz-sdk-invocation-id', 'amz-sdk-request', 'authorization', 'user-agent', 'x-amz-date', 'x-amz-user-agent']);

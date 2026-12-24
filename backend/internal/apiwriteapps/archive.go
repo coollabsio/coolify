@@ -64,6 +64,14 @@ func UploadArchive(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := authorizeUpload(c, in); err != nil {
 		return nil, err
 	}
+	file, sent := files["file"]
+	return ReceiveArchive(c, in, file, sent)
+}
+
+// ReceiveArchive is StaticSiteArchive::receiveUpload(): it keeps an archive, or one DropZone chunk of it, for the team of
+// c.P. The caller checked that the user can upload for the team. The file is in the storage directory.
+func ReceiveArchive(c *apiwrite.Call, in apiwrite.Input, file apiwrite.File, sent bool) (*apiwrite.Response, error) {
+	store := sitearchive.New(c.Unit)
 	if storage, err := store.Configured(); err != nil {
 		return nil, err
 	} else if storage != 0 {
@@ -74,7 +82,6 @@ func UploadArchive(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	uploadID := in.Text("upload_id")
 	errs := in.Validate(nil, apiwrite.F("upload_id", "required|uuid"))
-	file, sent := files["file"]
 	if !sent && in.Get("file") == nil {
 		errs.Add("file", "The file field is required.")
 	} else if !sent {
@@ -306,6 +313,18 @@ func (r *creation) archiveDomains() (any, error) {
 
 // saveArchiveSite is StaticSiteArchive::createApplication() with its DNS records.
 func (r *creation) saveArchiveSite(domains any) (*apiwrite.Record, error) {
+	app, err := r.createArchiveSite(domains)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := dnsOf(r.c, app).QueueAutomatic(nil); err != nil {
+		return nil, err
+	}
+	return app, application.MarkConfigurationApplied(r.c.Unit, app)
+}
+
+// createArchiveSite is StaticSiteArchive::createApplication().
+func (r *creation) createArchiveSite(domains any) (*apiwrite.Record, error) {
 	c, in := r.c, r.in
 	name, isSPA := in.Get("name"), in.Boolean("is_spa", false)
 	if apiwrite.Blank(name) {
@@ -340,13 +359,7 @@ func (r *creation) saveArchiveSite(domains any) (*apiwrite.Record, error) {
 			return nil, err
 		}
 	}
-	if err := c.Refresh(app); err != nil {
-		return nil, err
-	}
-	if _, err := dnsOf(c, app).QueueAutomatic(nil); err != nil {
-		return nil, err
-	}
-	return app, application.MarkConfigurationApplied(c.Unit, app)
+	return app, c.Refresh(app)
 }
 
 // DeployArchive is deploy().

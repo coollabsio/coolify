@@ -171,4 +171,23 @@ describe('project forms', function () {
             $browser->send('DELETE', '/project/project-blog', [], ['X-XSRF-TOKEN' => rawurldecode($browser->cookies['XSRF-TOKEN-HTTP']), 'Accept' => 'application/json']);
         });
     });
+
+    it('change the icon', function (string $user, string $project, ?string $file) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $project, $file) {
+            $browser->login($user);
+            $browser->visit('/projects');
+            $picture = accountPicture();
+            foreach ([$file === 'picture' ? $picture : $file, null] as $contents) {
+                accountUpload($browser, "/project/$project/icon", ['a' => 'b'], $contents, 'icon.jpg', 'icon');
+            }
+            $shown = $browser->get("/project/$project/icon", ['Accept' => 'application/json']);
+            expect($shown->body === $picture)->toBe($file === 'picture' && $shown->status === 200);
+            $browser->visit("/project/$project/edit");
+            $browser->send('DELETE', "/project/$project/icon", [], ['X-XSRF-TOKEN' => rawurldecode($browser->cookies['XSRF-TOKEN-HTTP']), 'X-Inertia' => 'true', 'Referer' => LaravelGoWebLab::ORIGIN."/project/$project/edit?ui=svelte"]);
+            $browser->visit("/project/$project/edit");
+        });
+    })->with([
+        ['owner', 'project-shop', 'picture'], ['owner', 'project-shop', 'not a picture'], ['member', 'project-shop', 'picture'], ['owner', 'project-cars', 'picture'],
+        ['granted', 'project-shop', 'picture'], ['member', 'project-cars', 'picture'],
+    ]);
 });
