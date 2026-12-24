@@ -43,6 +43,7 @@ type provider interface {
 	find(z *Zone, id string) (*Remote, error)
 	create(z *Zone, kind, hostname, content string, proxied bool, comment string) (string, error)
 	update(z *Zone, remote Remote, kind, content string, proxied bool) (string, error)
+	comment(z *Zone, remote Remote, comment string) error
 	// remove returns false when the record was already gone.
 	remove(z *Zone, remote Remote) (bool, error)
 }
