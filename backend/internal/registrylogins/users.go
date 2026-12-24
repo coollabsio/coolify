@@ -1,4 +1,4 @@
-package apiwriteops
+package registrylogins
 
 import (
 	"fmt"
@@ -14,22 +14,22 @@ var (
 	htmlSpecial = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;")
 )
 
-// registryUser is a resource that pulls or pushes an image of a registry.
-type registryUser struct {
+// User is a resource that pulls or pushes an image of a registry.
+type User struct {
 	registry string
 	row      *apiwrite.Map
 }
 
-func newRegistryUser(c *apiwrite.Call, image, label, name, path, project, environment, uuid string) registryUser {
+func newUser(by *By, image, label, name, path, project, environment, uuid string) User {
 	var link any
 	if project != "" {
-		link = c.URL("/project/" + project + "/environment/" + environment + "/" + path + "/" + uuid)
+		link = by.URL("/project/" + project + "/environment/" + environment + "/" + path + "/" + uuid)
 	}
-	return registryUser{registryFromImage(image), apiwrite.M("type", label, "name", name, "link", link)}
+	return User{fromImage(image), apiwrite.M("type", label, "name", name, "link", link)}
 }
 
-// registryUsers is DockerRegistryLogins::usersOf() without the builds.
-func registryUsers(c *apiwrite.Call, server int64) ([]registryUser, error) {
+// users is DockerRegistryLogins::usersOf() without the builds.
+func users(u *apiwrite.Unit, by *By, server int64) ([]User, error) {
 	const onServer = `(r.destination_type='App\Models\StandaloneDocker' AND r.destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$1)
  OR r.destination_type='App\Models\SwarmDocker' AND r.destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$1))`
 	var parts []string
@@ -51,12 +51,12 @@ func registryUsers(c *apiwrite.Call, server int64) ([]registryUser, error) {
 	add("Service", "service", "i.image", "i.part,i.id", `services r JOIN (SELECT 0 AS part,id,service_id,image FROM service_applications WHERE deleted_at IS NULL
  UNION ALL SELECT 1,id,service_id,image FROM service_databases WHERE deleted_at IS NULL) i ON i.service_id=r.id`, "r.server_id=$1")
 
-	rows, err := c.Tx.QueryContext(c.Ctx, strings.Join(parts, " UNION ALL ")+" ORDER BY position,id,part,item", server)
+	rows, err := u.Tx.QueryContext(u.Ctx, strings.Join(parts, " UNION ALL ")+" ORDER BY position,id,part,item", server)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var users []registryUser
+	var list []User
 	seen := map[[2]string]bool{} // A service is listed once per registry.
 	for rows.Next() {
 		var position, id, part, item int64
@@ -65,7 +65,7 @@ func registryUsers(c *apiwrite.Call, server int64) ([]registryUser, error) {
 		if err := rows.Scan(&position, &label, &path, &id, &image, &name, &uuid, &project, &environment, &part, &item); err != nil {
 			return nil, err
 		}
-		if image == nil || !servers.InGrants(&c.P, project, environment, uuid) {
+		if image == nil || !servers.InGrants(by.Principal, project, environment, uuid) {
 			continue
 		}
 		if label != "Application" { // BaseModel::image() is sanitize_string().
@@ -74,22 +74,22 @@ func registryUsers(c *apiwrite.Call, server int64) ([]registryUser, error) {
 		if apiwrite.Blank(*image) {
 			continue
 		}
-		user := newRegistryUser(c, *image, label, name, path, project, environment, uuid)
-		if key := [2]string{user.registry, uuid}; label == "Service" {
+		found := newUser(by, *image, label, name, path, project, environment, uuid)
+		if key := [2]string{found.registry, uuid}; label == "Service" {
 			if seen[key] {
 				continue
 			}
 			seen[key] = true
 		}
-		users = append(users, user)
+		list = append(list, found)
 	}
-	return users, rows.Err()
+	return list, rows.Err()
 }
 
 // buildUsers is applicationsBuiltOnBuildServers(): a build server builds and pushes
 // for any application of its team, because a deployment picks a random build server.
-func buildUsers(c *apiwrite.Call, server *apiwrite.Resource) ([]registryUser, error) {
-	rows, err := c.Tx.QueryContext(c.Ctx, `SELECT a.docker_registry_image_name,a.name,a.uuid,p.uuid,e.uuid,s.id,COALESCE(t.is_build_server_enabled,false)
+func buildUsers(u *apiwrite.Unit, by *By, server *apiwrite.Record) ([]User, error) {
+	rows, err := u.Tx.QueryContext(u.Ctx, `SELECT a.docker_registry_image_name,a.name,a.uuid,p.uuid,e.uuid,s.id,COALESCE(t.is_build_server_enabled,false)
  FROM applications a JOIN environments e ON e.id=a.environment_id JOIN projects p ON p.id=e.project_id
  LEFT JOIN application_settings t ON t.application_id=a.id
  LEFT JOIN standalone_dockers d ON a.destination_type='App\Models\StandaloneDocker' AND d.id=a.destination_id
@@ -102,7 +102,7 @@ func buildUsers(c *apiwrite.Call, server *apiwrite.Resource) ([]registryUser, er
 	}
 	defer rows.Close()
 	type candidate struct {
-		user   registryUser
+		user   User
 		server int64
 		wanted bool
 	}
@@ -113,8 +113,8 @@ func buildUsers(c *apiwrite.Call, server *apiwrite.Resource) ([]registryUser, er
 		if err := rows.Scan(&image, &name, &uuid, &project, &environment, &found.server, &found.wanted); err != nil {
 			return nil, err
 		}
-		if servers.InGrants(&c.P, project, environment, uuid) {
-			found.user = newRegistryUser(c, image, "Build", name, "application", project, environment, uuid)
+		if servers.InGrants(by.Principal, project, environment, uuid) {
+			found.user = newUser(by, image, "Build", name, "application", project, environment, uuid)
 			candidates = append(candidates, found)
 		}
 	}
@@ -122,19 +122,19 @@ func buildUsers(c *apiwrite.Call, server *apiwrite.Resource) ([]registryUser, er
 		return nil, err
 	}
 	rows.Close()
-	var users []registryUser
+	var list []User
 	builds := map[int64]bool{} // The servers that can build themselves.
 	for _, found := range candidates {
 		if _, known := builds[found.server]; !known {
-			settings, err := c.ServerSettings(found.server)
+			settings, err := u.ServerSettings(found.server)
 			if err != nil {
 				return nil, err
 			}
 			builds[found.server] = apiwrite.ServerRole(settings) != "deployment"
 		}
 		if found.wanted || !builds[found.server] {
-			users = append(users, found.user)
+			list = append(list, found.user)
 		}
 	}
-	return users, nil
+	return list, nil
 }
