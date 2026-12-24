@@ -200,6 +200,8 @@ func (u *Unit) recordAudit(event string, context, changes *Map, level string) er
 	actorType := "system"
 	if slices.Contains([]string{"mcp", "webhook", "system", "scheduler"}, source) {
 		actorType = source
+	} else if u.actor != nil && u.actor.session {
+		actorType = "user"
 	} else if u.actor != nil {
 		actorType = "api_token"
 	}
@@ -207,7 +209,17 @@ func (u *Unit) recordAudit(event string, context, changes *Map, level string) er
 	var user, token any
 	// A queue worker has the request that Laravel makes for the console.
 	var ip, agent any = "127.0.0.1", "Symfony"
-	if u.actor != nil {
+	if u.actor != nil && u.actor.session {
+		user = u.actor.P.UserID
+		if !context.Has("team_id") {
+			if team, err = u.contextTeam(context); err == nil && team == nil {
+				team = u.actor.P.TeamID
+			}
+			if err != nil {
+				return err
+			}
+		}
+	} else if u.actor != nil {
 		team, user, token = u.actor.P.TeamID, u.actor.P.UserID, u.actor.P.TokenID
 	} else if !context.Has("team_id") {
 		if team, err = u.contextTeam(context); err != nil {
@@ -268,9 +280,10 @@ func (u *Unit) clientIP() (any, error) {
 
 // actor is the user and token of the request.
 type actor struct {
-	R  *http.Request
-	P  access.Principal
-	ip *string
+	R       *http.Request
+	P       access.Principal
+	ip      *string
+	session bool // A browser session has no token.
 }
 
 func (u *Unit) clearSearchCache(rec *Record) error {

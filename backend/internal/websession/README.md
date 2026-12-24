@@ -28,16 +28,18 @@ Go answers `501` with `X-Coolify-Runtime: unported` and changes nothing when PHP
 3. Look the record up in the teams of the user, not in the session team, when the PHP action does so: the user can switch teams in another tab.
 4. Return `webauth.Fail("field", "message")` for a validation error. It goes back to the form with the errors and the old input, or answers `422` to JSON.
 5. Many PHP controllers answer a failed form with the page itself. Call `c.Flash("toast", ...)`, then `c.RenderAs(path)`, then the function of the page.
-6. After the write, call `c.Audit(...)`, then return `c.Redirect(c.Path(...))` or `c.Back()`. Never redirect to a URL from the input.
-7. After a password change, call `c.SignOutEverywhere(userID)`.
-8. Return `webauth.Unported("reason")` only before the first write.
+6. Write with `c.Write(func(u *apiwrite.Unit) error {...})`: one transaction with the model audits, queued jobs and cleared caches of the API routes. Audit events get the actor type `user`. `webauth.Keep(err)` commits and then returns the error. `c.Acting()` is the service for a shared action that opens its own transactions. `c.Form()` is the input for the validator of `apiwrite`, and `webauth.Errors(errs)` its result for the form.
+7. Then return `c.Redirect(c.Path(...))` or `c.Back()`. Never redirect to a URL from the input. Outside a transaction, `c.Audit(...)` adds an audit event.
+8. After a password change, call `c.SignOutEverywhere(userID)`.
+9. Return `webauth.Unported("reason")` only before the first write.
 
 ## Prove it
 
-Add `tests/Support/LaravelGoWeb/pages/<area>.php`. `inBothRuntimes()` runs a scenario in PHP and in Go from the same rows. It compares every response, the props, the cookies, the session, the audit events and the users. Compare other tables that an action changes in the scenario itself.
+Add `tests/Support/LaravelGoWeb/pages/<area>.php`. `inBothRuntimes()` runs a scenario in PHP and in Go from the same rows. It compares every response, the props, the cookies, the session, the rows of all tables, the audit events, the queued jobs, the SSH commands and the HTTP requests. `$browser->outside(ssh: [...], http: [...])` sets the replies of servers and providers, and `$browser->random(['network'])` names fields with a generated value.
 
 ```bash
 scripts/test-laravel-go-web --filter='project pages'
+LARAVEL_GO_WEB_FILES="backend/cmd/web/page_x.go backend/internal/webx" scripts/test-laravel-go-web --filter='x pages'   # HEAD with only these uncommitted paths
 UPDATE_LARAVEL_GO_WEB=1 scripts/test-laravel-go-web --filter='generated files'   # after a change of routes/web.php or layouts/base.blade.php
 ```
 

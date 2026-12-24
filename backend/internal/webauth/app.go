@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/apiwrite"
 	"app/internal/cryptreader"
 	"app/internal/inertia"
 	"app/internal/websession"
@@ -110,6 +111,8 @@ type App struct {
 	Sessions *websession.Store
 	Table    *Table
 	Now      func() time.Time
+	// Write saves what form actions change. Use it through Context.Write.
+	Write *apiwrite.Service
 
 	// Shared returns the props of HandleInertiaRequests::share() without errors.
 	Shared func(*Context) inertia.Props

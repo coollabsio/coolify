@@ -100,11 +100,13 @@ describe('shared props', function () {
             'cached changelog count' => ['owner', fn (LaravelGoWebLab $lab) => $lab->redis()->set('pilot_database_pilot_cache_user_unread_changelog_count_1', '12')],
             'cached weak keys' => ['owner', fn (LaravelGoWebLab $lab) => $lab->redis()->set('pilot_database_pilot_cache_team:1:has-weak-private-keys', 'b:1;')],
             'weak key' => ['owner', function (LaravelGoWebLab $lab) {
-                openssl_pkey_export(openssl_pkey_new(['private_key_bits' => 2048]), $key);
+                static $key = null;
+                $key === null && openssl_pkey_export(openssl_pkey_new(['private_key_bits' => 2048]), $key);
                 DB::table('private_keys')->insert(['uuid' => 'weak', 'name' => 'weak', 'team_id' => 1, 'private_key' => $lab->encrypter()->encrypt($key, false), 'is_git_related' => false]);
             }],
             'weak GitHub App key' => ['owner', function (LaravelGoWebLab $lab) {
-                openssl_pkey_export(openssl_pkey_new(['private_key_bits' => 2048]), $key);
+                static $key = null;
+                $key === null && openssl_pkey_export(openssl_pkey_new(['private_key_bits' => 2048]), $key);
                 $id = DB::table('private_keys')->insertGetId(['uuid' => 'weak', 'name' => 'weak', 'team_id' => 1, 'private_key' => $lab->encrypter()->encrypt($key, false), 'is_git_related' => true]);
                 DB::table('github_apps')->insert(['uuid' => 'app', 'name' => 'app', 'team_id' => 1, 'private_key_id' => $id, 'api_url' => 'x', 'html_url' => 'x']);
             }],

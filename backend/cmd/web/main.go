@@ -83,6 +83,11 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	queue, err := enableWrites(handler, db, client)
+	if err != nil {
+		return err
+	}
+	defer queue.Redis.Close()
 	server := &http.Server{Addr: address, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
 		WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
 	go func() {

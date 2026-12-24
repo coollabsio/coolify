@@ -41,7 +41,7 @@ final class OutsideWorld
     private function __construct(
         public readonly string $directory,
         private readonly SymfonyProcess $server,
-        private readonly string $url,
+        public readonly string $url,
         private readonly bool $mux,
     ) {}
 
@@ -83,6 +83,14 @@ final class OutsideWorld
         }
 
         return $world;
+    }
+
+    /**
+     * The world of another process, for a PHP server that a test starts. Only usePhp() works on it.
+     */
+    public static function attach(string $directory, string $url): self
+    {
+        return new self($directory, new SymfonyProcess(['false']), $url, false);
     }
 
     /**

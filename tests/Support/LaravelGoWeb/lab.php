@@ -15,6 +15,10 @@ use Illuminate\Support\Str;
 use Illuminate\Support\ViewErrorBag;
 use Psr\Http\Message\ResponseInterface;
 use Symfony\Component\Process\Process;
+use Tests\Support\LaravelGoQueue;
+use Tests\Support\LaravelGoState;
+use Tests\Support\LaravelGoStubs\OutsideWorld;
+use Tests\Support\LaravelGoWorker;
 
 /**
  * A PHP server and a Go server of one instance. Each test starts from the same rows.
@@ -38,6 +42,12 @@ final class LaravelGoWebLab
     /** @var array<string, mixed> */
     public array $ids;
 
+    /** Stubs of all servers and providers. Use LaravelGoWebBrowser::outside(). */
+    public readonly OutsideWorld $world;
+
+    /** @var list<string> public IDs of the fixtures */
+    public readonly array $known;
+
     private Redis $redis;
 
     public static function get(): self
@@ -48,14 +58,20 @@ final class LaravelGoWebLab
     private function __construct()
     {
         $directory = getenv('LARAVEL_GO_WEB_DIR');
-        foreach (['public/build', 'storage/app', 'storage/logs', 'storage/framework/cache', 'storage/framework/sessions', 'storage/framework/views'] as $path) {
+        foreach (['public/build', 'views'] as $path) {
             @mkdir("$directory/$path", 0700, true);
         }
         file_put_contents("$directory/public/build/manifest.json", self::BUILD);
 
         Artisan::call('migrate:fresh', ['--force' => true]);
+        $queue = Queue::getFacadeRoot();
         Queue::fake();
         $this->ids = laravelGoWebFixtures();
+        Queue::swap($queue);
+        $this->known = collect(LaravelGoState::snapshot())->flatMap(fn (array $rows): array => array_filter(array_column($rows, 'uuid')))->values()->all();
+        $this->world = OutsideWorld::start();
+        // Each reset() empties the storage directory.
+        symlink("{$this->world->directory}/storage", "$directory/storage");
         DB::statement('DROP SCHEMA IF EXISTS snapshot CASCADE');
         DB::statement('CREATE SCHEMA snapshot');
         foreach ($this->tables() as $table) {
@@ -72,7 +88,7 @@ final class LaravelGoWebLab
         $common = [
             'APP_ENV' => 'production', 'APP_DEBUG' => 'false', 'APP_NAME' => 'Coolify', 'APP_KEY' => config('app.key'), 'APP_URL' => self::ORIGIN,
             'SELF_HOSTED' => 'true', 'COOLIFY_VERSION' => '4.7.13', 'BCRYPT_ROUNDS' => '4', 'PUSHER_APP_KEY' => 'realtime-key', 'PUSHER_HOST' => '', 'PUSHER_PORT' => '',
-            'CACHE_PREFIX' => 'pilot_cache_', 'REDIS_PREFIX' => 'pilot_database_', 'SESSION_DRIVER' => 'database', 'UI_STACK' => '', 'DATABASE_URL' => false,
+            'CACHE_PREFIX' => 'pilot_cache_', 'REDIS_PREFIX' => 'pilot_database_', 'HORIZON_PREFIX' => 'pilot_horizon:', 'SESSION_DRIVER' => 'database', 'UI_STACK' => '', 'DATABASE_URL' => false,
         ];
         foreach (['php', 'go'] as $runtime) {
             $socket = stream_socket_server('tcp://127.0.0.1:0');
@@ -80,11 +96,12 @@ final class LaravelGoWebLab
             fclose($socket);
         }
         $php = new Process([PHP_BINARY, '-q', '-S', "127.0.0.1:{$this->ports['php']}", '-t', "$directory/public", base_path('tests/Support/LaravelGoWeb/server.php')], base_path(), [
-            ...$common, 'LARAVEL_GO_WEB_DIR' => $directory, 'LOG_CHANNEL' => 'single', 'DB_CONNECTION' => 'pgsql', 'DB_DATABASE' => $db['database'],
-            'CACHE_STORE' => 'redis', 'CACHE_DRIVER' => 'redis', 'QUEUE_CONNECTION' => 'sync', 'BROADCAST_DRIVER' => 'null', 'MAIL_MAILER' => 'array',
+            ...$common, 'LARAVEL_GO_WEB_DIR' => $directory, 'LARAVEL_GO_WEB_WORLD' => $this->world->directory, 'LARAVEL_GO_WEB_WORLD_URL' => $this->world->url, 'VIEW_COMPILED_PATH' => "$directory/views", 'LOG_CHANNEL' => 'single', 'DB_CONNECTION' => 'pgsql', 'DB_DATABASE' => $db['database'],
+            'CACHE_STORE' => 'redis', 'CACHE_DRIVER' => 'redis', 'QUEUE_CONNECTION' => 'redis', 'BROADCAST_DRIVER' => 'null', 'MAIL_MAILER' => 'array',
         ]);
+        // The jobs stay on the queue. Go sends its requests to the stub only when APP_ENV is testing.
         $go = new Process([getenv('LARAVEL_GO_WEB_BINARY')], base_path(), [
-            ...$common, 'COOLIFY_GO_WEB_LISTEN' => "127.0.0.1:{$this->ports['go']}", 'COOLIFY_ROOT' => base_path(),
+            ...$common, ...$this->world->goEnvironment(), 'COOLIFY_QUEUE_URL' => 'redis://127.0.0.1:'.getenv('REDIS_PORT').'/0', 'COOLIFY_GO_WEB_LISTEN' => "127.0.0.1:{$this->ports['go']}", 'COOLIFY_ROOT' => base_path(),
             'COOLIFY_STORAGE' => "$directory/storage", 'COOLIFY_PUBLIC' => "$directory/public",
             'COOLIFY_CACHE_URL' => 'redis://127.0.0.1:'.getenv('REDIS_PORT').'/1',
             'DATABASE_URL' => sprintf('postgres://%s:%s@%s:%s/%s?sslmode=disable', $db['username'], $db['password'], $db['host'], $db['port'], $db['database']),
@@ -101,7 +118,7 @@ final class LaravelGoWebLab
             }
             fclose($connection);
         }
-        register_shutdown_function(fn () => array_map(fn (Process $process) => $process->stop(2), $this->servers));
+        register_shutdown_function(fn () => [array_map(fn (Process $process) => $process->stop(2), $this->servers), $this->world->stop()]);
     }
 
     public function errors(): string
@@ -130,7 +147,18 @@ final class LaravelGoWebLab
             $sql .= "DELETE FROM public.\"$table\"; INSERT INTO public.\"$table\" SELECT * FROM snapshot.\"$table\";\n";
         }
         DB::unprepared("BEGIN;\n$sql CLUSTER public.environments USING environments_pkey;\nSET session_replication_role = DEFAULT;\nCOMMIT;");
-        $this->redis->flushAll();
+        LaravelGoWorker::connect();
+        LaravelGoState::resetSequences();
+        $this->world->rules([], []);
+    }
+
+    /** @return array<string, mixed> the rows of all tables. state() has the random parts of users and sessions. */
+    public function rows(): array
+    {
+        $rows = Arr::except(LaravelGoState::snapshot(), 'sessions');
+        $rows['users'] = array_map(fn (array $user): array => Arr::except($user, ['password', 'remember_token', 'two_factor_recovery_codes']), $rows['users']);
+
+        return $rows;
     }
 
     public function encrypter(): Encrypter
@@ -195,8 +223,6 @@ final class LaravelGoWebLab
         return [
             'users' => $users,
             'sessions' => DB::table('sessions')->orderBy('user_id')->pluck('user_id')->all(),
-            'audit' => DB::table('audit_events')->whereNotIn('id', DB::table('snapshot.audit_events')->select('id'))->orderBy('id')->get()
-                ->map(fn (object $event): array => Arr::except((array) $event, ['id', 'created_at']))->all(),
         ];
     }
 
@@ -217,6 +243,12 @@ final class LaravelGoWebBrowser
     /** @var list<array<string, mixed>> */
     public array $log = [];
 
+    /** @var array<string, bool> field => compare the length */
+    public array $random = [];
+
+    /** @var list<array<string, mixed>> */
+    private array $transcripts = [];
+
     public function __construct(public readonly LaravelGoWebLab $lab, public string $runtime) {}
 
     public function on(string $runtime): self
@@ -224,6 +256,48 @@ final class LaravelGoWebBrowser
         $this->runtime = $runtime;
 
         return $this;
+    }
+
+    /**
+     * Fields with a generated value, in a prop, a row or a job. Their text is replaced everywhere, and only the length is compared.
+     */
+    public function random(array $fields, bool $sameLength = true): self
+    {
+        $this->random = array_fill_keys($fields, $sameLength) + $this->random;
+
+        return $this;
+    }
+
+    /**
+     * Replies of servers and providers for the next requests. OutsideWorld describes the rules.
+     *
+     * @param  list<array<string, mixed>>  $ssh
+     * @param  list<array<string, mixed>>  $http
+     */
+    public function outside(array $ssh = [], array $http = []): self
+    {
+        $this->transcripts[] = $this->lab->world->transcript();
+        foreach (['ssh' => $ssh, 'http' => $http] as $name => $rules) {
+            file_put_contents("{$this->lab->world->directory}/$name-rules.json", json_encode($rules, JSON_THROW_ON_ERROR));
+        }
+        array_map(unlink(...), [...glob("{$this->lab->world->directory}/*.jsonl"), ...glob("{$this->lab->world->directory}/*-state.json")]);
+
+        return $this;
+    }
+
+    /** @return list<array<string, mixed>> the SSH commands and HTTP requests, in one entry for each outside() */
+    public function transcripts(): array
+    {
+        $transcripts = [...$this->transcripts, $this->lab->world->transcript()];
+        foreach ($transcripts as &$transcript) {
+            foreach ($transcript['http'] as &$request) {
+                if (isset($request['headers']['x-amz-date'])) {
+                    $request['headers'] = Arr::except($request['headers'], ['amz-sdk-invocation-id', 'amz-sdk-request', 'authorization', 'user-agent', 'x-amz-date', 'x-amz-user-agent']);
+                }
+            }
+        }
+
+        return $transcripts;
     }
 
     public function get(string $path, array $headers = []): LaravelGoWebReply
@@ -439,9 +513,35 @@ final class LaravelGoWebReply
     }
 }
 
+/** Replaces generated and current values, so that both runs are equal. The same generated ID must still be at the same places. */
+function comparableWebRun(array $run, LaravelGoWebBrowser $browser): array
+{
+    $generated = [];
+    $collect = function (mixed $value) use (&$collect, &$generated, $browser): void {
+        foreach ((array) $value as $key => $item) {
+            if (isset($browser->random[$key])) {
+                $texts = is_array($item) ? $item : [$item];
+                array_walk_recursive($texts, function (mixed $text) use (&$generated, $key, $browser): void {
+                    if (is_string($text) && strlen($text) > 5) {
+                        $generated[$text] = "<random $key".($browser->random[$key] ? ' '.strlen($text) : '').'>';
+                    }
+                });
+            } elseif (is_array($item) || is_object($item)) {
+                $collect($item);
+            }
+        }
+    };
+    $collect($run);
+    preg_match_all('/\.coolify-write-test-[a-z0-9]{12}/', (string) json_encode($run, JSON_PARTIAL_OUTPUT_ON_ERROR), $files);
+    $generated += array_fill_keys($files[0], '.coolify-write-test-<random>');
+
+    return LaravelGoState::normalize($run, $browser->lab->known, $generated);
+}
+
 /**
- * Runs a scenario in PHP and in Go from the same rows and compares every response, the session, and the database.
- * The scenario returns what the test wants to assert by itself.
+ * Runs a scenario in PHP and in Go from the same rows and compares every response, the session, the rows of all tables, the
+ * audit events, the queued jobs, the SSH commands and the HTTP requests. The scenario returns what the test wants to assert by
+ * itself.
  */
 function inBothRuntimes(Closure $scenario): mixed
 {
@@ -449,17 +549,23 @@ function inBothRuntimes(Closure $scenario): mixed
     $seen = $results = [];
     foreach (['php', 'go'] as $runtime) {
         $lab->reset();
+        $before = $lab->rows();
         $browser = new LaravelGoWebBrowser($lab, $runtime);
         $results[$runtime] = $scenario($browser, $lab);
-        $seen[$runtime] = ['log' => $browser->log, 'session' => $browser->session(), 'state' => $lab->state()];
+        LaravelGoQueue::settle();
+        $seen[$runtime] = comparableWebRun([
+            'log' => $browser->log, 'session' => $browser->session(), 'state' => $lab->state(), 'rows' => LaravelGoState::diff($before, $lab->rows()),
+            'jobs' => LaravelGoQueue::jobs(), 'outside' => $browser->transcripts(),
+        ], $browser);
     }
     try {
         foreach ($seen['php']['log'] as $i => $reply) {
             expect($seen['go']['log'][$i] ?? null)->toEqual($reply, "Response $i");
         }
         expect(count($seen['go']['log']))->toBe(count($seen['php']['log']));
-        expect($seen['go']['session'])->toEqual($seen['php']['session']);
-        expect($seen['go']['state'])->toEqual($seen['php']['state']);
+        foreach (['session', 'state', 'rows', 'jobs', 'outside'] as $part) {
+            expect($seen['go'][$part])->toEqual($seen['php'][$part], $part);
+        }
     } catch (Throwable $e) {
         fwrite(STDERR, $lab->errors());
         throw $e;
