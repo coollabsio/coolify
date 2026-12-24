@@ -183,6 +183,10 @@ func (p *Page) applicationForm(settings *apiwrite.Record, labels any, argon2id b
 			return nil, err
 		}
 	}
+	aliases, err := p.Unit.Attribute(app, "custom_network_aliases")
+	if err != nil {
+		return nil, err
+	}
 	location := app.Get("dockerfile_location")
 	if location == nil && app.Text("build_pack") == "dockerfile" {
 		location = "/Dockerfile"
@@ -213,7 +217,7 @@ func (p *Page) applicationForm(settings *apiwrite.Record, labels any, argon2id b
 		"publishDirectory", app.Get("publish_directory"),
 		"portsExposes", app.Get("ports_exposes"),
 		"portsMappings", app.Get("ports_mappings"),
-		"customNetworkAliases", app.Get("custom_network_aliases"),
+		"customNetworkAliases", aliases,
 		"dockerfile", secret("dockerfile"),
 		"dockerfileLocation", location,
 		"dockerfileTargetBuild", app.Get("dockerfile_target_build"),

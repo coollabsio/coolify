@@ -725,7 +725,7 @@ describe('application form', function () {
     it('saves the form', function (string $user, array $requests, ?Closure $prepare = null) {
         resourceGeneralRequests($user, $requests, $prepare);
     })->with([
-        'plain' => ['owner', [['', ['name' => 'New <b>', 'description' => 'About']], ['', ['name' => 'New <b>', 'watchPaths' => "a/**\n!b", 'customNetworkAliases' => 'one, two', 'ipAllowlist' => '10.0.0.0/8, 1.1.1.1']]]],
+        'plain' => ['owner', [['', ['name' => 'New name', 'description' => 'About']], ['', ['name' => 'New <b>']], ['', ['name' => 'Newer', 'watchPaths' => "a/**\n!b", 'customNetworkAliases' => 'one, two', 'ipAllowlist' => '10.0.0.0/8, 1.1.1.1']]]],
         'with a grant' => ['granted', [['', ['name' => 'Other', 'isBuildServerEnabled' => true]], ['/instant-save', ['isBuildServerEnabled' => true]], ['/instant-save', ['isStatic' => true]]]],
         'without the right' => ['member', [['', ['name' => 'Other']], ['/instant-save'], ['/build-pack'], ['/nginx', [], ['type' => 'spa']], ['/reset-labels'], ['/internal-hostname'], ['/recommendations/apply', [], ['recommendation' => 'use-railpack']]]],
         'invalid values' => ['owner', [['', ['name' => 'x', 'installCommand' => 'a; b']], ['', ['name' => null]], ['', ['portsExposes' => '80, x', 'baseDirectory' => 'x', 'staticImage' => 'x']], ['', ['portsExposes' => '70000']], ['', ['portsMappings' => 'x']],
