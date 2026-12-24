@@ -371,7 +371,11 @@ func (d *delivery) comparedFiles(source int64, name string) (files []string, kno
 	if err != nil {
 		return nil, false, err
 	}
-	files, known = CommitRangeFiles(d.Ctx, client, source, name, before, after)
+	app, err := client.Github(d.Ctx, source)
+	if err != nil {
+		return nil, false, nil
+	}
+	files, known = CommitRangeFiles(d.Ctx, client, app, name, before, after)
 	return files, known, nil
 }
 
