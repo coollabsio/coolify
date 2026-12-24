@@ -83,6 +83,14 @@ func Register(app *webauth.App) {
 	app.Handle("server.docker-images.list", dockerImagesList)
 	app.Handle("server.docker-images.delete", dockerImagesDelete)
 
+	app.Handle("server.cloudflare-tunnel", tunnelPage)
+	app.Handle("server.cloudflare-tunnel.manual", serverAction(tunnelManual))
+	app.Handle("server.cloudflare-tunnel.disable", serverAction(tunnelDisable))
+	app.Handle("server.cloudflare-tunnel.update", serverAction(tunnelUpdate))
+	app.Handle("server.cloudflare-tunnel.automated", serverAction(tunnelAutomated))
+	app.Handle("server.cloudflare-tunnel.api", tunnelAPI)
+	app.Handle("server.cloudflare-tunnel.replace-dns", tunnelReplaceDNS)
+	app.Handle("server.cloudflare-tunnel.tokens", tunnelToken)
 
 	app.Handle("registries.index", registriesPage)
 	app.Handle("registries.login", registriesLogin)

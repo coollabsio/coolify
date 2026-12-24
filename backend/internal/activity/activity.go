@@ -40,6 +40,7 @@ var ErrMissing = errors.New("the activity no longer exists")
 // Options are the optional arguments of remote_process().
 type Options struct {
 	Type         string // Inline by default.
+	Untyped      bool   // An empty type. The job then fails, as in PHP.
 	TypeUUID     string
 	Subject      *apiwrite.Record // The resource that the activity belongs to.
 	IgnoreErrors bool
@@ -68,7 +69,7 @@ func Start(u *apiwrite.Unit, server *remote.Server, commands []string, o Options
 		causer, causerType = user.UserID, `App\Models\User`
 	}
 	kind := o.Type
-	if kind == "" {
+	if kind == "" && !o.Untyped {
 		kind = Inline
 	}
 	properties := apiwrite.M()
