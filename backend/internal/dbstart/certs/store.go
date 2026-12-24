@@ -1,6 +1,7 @@
 package certs
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -86,14 +87,22 @@ func store(u *apiwrite.Unit, pair *Pair, server int64, days int, fields *apiwrit
 // ErrScheduled stops the removal of a file with a backup schedule. The changes before it stay, as in PHP.
 var ErrScheduled = errors.New("Delete this directory backup schedule and its archives before deleting the directory.")
 
+var errGone = errors.New("the database is deleted")
+
+func blank(text string) bool { return text == "" || text == "0" }
+
 // Database is a database that gets a certificate.
 type Database struct {
 	Class     string // App\Models\StandaloneRedis
 	ID        int64
 	UUID      string
-	Directory string // Its directory on the server.
-	Mount     string // The directory of the certificate in the container.
-	PEM       bool   // One server.pem with the certificate and the key.
+	Directory string   // Its directory on the server.
+	Mount     string   // The directory of the certificate in the container.
+	PEM       bool     // One server.pem with the certificate and the key.
+	Name      string   // The common name of the certificate. The default is the UUID.
+	Names     []string // More subject alternative names.
+
+	gone bool // The certificate is left from a deleted database.
 }
 
 // Has tells if the database has a certificate.
@@ -108,11 +117,13 @@ func (d Database) Create(u *apiwrite.Unit, server *remote.Server, ca *Pair) erro
 	if err != nil {
 		return failed(err)
 	}
-	names := []string{"DNS:" + d.UUID}
+	common := cmp.Or(d.Name, d.UUID)
+	names := append([]string{"DNS:" + common}, d.Names...)
 	if address != "" && address != "0" {
-		names = uniqueNames(names[0], serverName(address))
+		names = append(names, serverName(address))
 	}
-	pair, err := generate(d.UUID, names, databaseDays, ca)
+	names = uniqueNames(names...)
+	pair, err := generate(common, names, databaseDays, ca)
 	if err != nil {
 		return failed(err)
 	}
@@ -121,8 +132,14 @@ func (d Database) Create(u *apiwrite.Unit, server *remote.Server, ca *Pair) erro
 		list[i] = name
 	}
 	if err := store(u, pair, server.ID, databaseDays, apiwrite.M("resource_type", d.Class, "resource_id", d.ID, "configuration_dir", d.Directory,
-		"mount_path", d.Mount, "is_ca_certificate", false, "common_name", d.UUID, "subject_alternative_names", list)); err != nil {
+		"mount_path", d.Mount, "is_ca_certificate", false, "common_name", common, "subject_alternative_names", list)); err != nil {
 		return failed(err)
+	}
+	if blank(d.Directory) || blank(d.Mount) || blank(d.Class) || d.ID == 0 {
+		return nil
+	}
+	if d.gone {
+		return failed(errGone)
 	}
 	if err := d.removeFiles(u, "server.crt", "server.key", "server.pem"); err != nil {
 		return failed(err)

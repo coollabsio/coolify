@@ -25,6 +25,10 @@ $after = static function (string $flag) use ($arguments): ?string {
     return $index === false ? null : ($arguments[$index + 1] ?? null);
 };
 
+if ($program === 'ssh' && in_array('-s', $arguments, true) && end($arguments) === 'sftp') {
+    require "$directory/fake-sftp.php";
+}
+
 $end = array_search('--', $arguments, true);
 $operands = $end === false ? [] : array_slice($arguments, $end + 1);
 $command = $program === 'ssh' ? ($operands[1] ?? '') : implode(' ', $operands);
@@ -79,7 +83,7 @@ file_put_contents("$directory/ssh.jsonl", json_encode([
     'argv' => array_map($normalize, $arguments),
     'stdin' => preg_replace(['~(clone/hostpath-)(?!data)[A-Za-z0-9-]+~', '~/tmp/coolify-upload-[0-9a-f]{16}~'], ['$1<random>', '/tmp/coolify-upload-<random>'], $stdin),
     // A file of the proxy or of an import, with its content and its mode, which scp gives to the remote file.
-    ...($program === 'scp' && preg_match('~/coolify-proxy-file-|/app/upload/~', $operands[0] ?? '') === 1 ? ['file' => [decoct(fileperms($operands[0]) & 0777), file_get_contents($operands[0])]] : []),
+    ...($program === 'scp' && preg_match('~/coolify-proxy-file-|/coolify-acme-|/app/upload/~', $operands[0] ?? '') === 1 ? ['file' => [decoct(fileperms($operands[0]) & 0777), file_get_contents($operands[0])]] : []),
 ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)."\n", FILE_APPEND);
 file_put_contents("$directory/ssh-state.json", json_encode($state));
 

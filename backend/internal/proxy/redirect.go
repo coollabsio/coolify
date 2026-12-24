@@ -132,7 +132,7 @@ func (f Files) setupPages(ctx context.Context) error {
 	if !used {
 		return f.run(ctx, "docker rm -f "+pageContainer+" >/dev/null 2>&1 || true")
 	}
-	path := basePath + "/proxy/error-pages"
+	path := BasePath + "/proxy/error-pages"
 	if err := f.run(ctx, "mkdir -p "+path, "mkdir -p "+path+"/cgi-bin"); err != nil {
 		return err
 	}
@@ -162,22 +162,22 @@ func (f Files) setupPages(ctx context.Context) error {
 		// Without --init, httpd ignores SIGTERM. A helper from an older version is made again.
 		"docker inspect -f '{{.HostConfig.Init}}' "+pageContainer+" 2>/dev/null | grep -qx true || docker rm -f "+pageContainer+" >/dev/null 2>&1 || true",
 		"docker start "+pageContainer+" >/dev/null 2>&1 || docker run -d --init --name "+pageContainer+" --network coolify --restart "+restartMode+
-			" --label coolify.managed=true -v "+f.hostPath(path)+":/www:ro "+pageImage+" httpd -f -p 80 -h /www",
+			" --label coolify.managed=true -v "+HostPath(f.Server, path)+":/www:ro "+pageImage+" httpd -f -p 80 -h /www",
 		"docker network connect coolify coolify-proxy >/dev/null 2>&1 || true",
 	)
 }
 
-// hostPath is devHostDockerPath() for a path below base_configuration_dir(): the testing host of a development
+// HostPath is devHostDockerPath() for a path below base_configuration_dir(): the testing host of a development
 // instance uses the Docker daemon of its host.
-func (f Files) hostPath(path string) string {
-	if !dockerconf.Dev() || f.Server.IP != testingHost {
+func HostPath(server *serverstate.Server, path string) string {
+	if !dockerconf.Dev() || server.IP != testingHost {
 		return path
 	}
 	volume := os.Getenv("DEV_COOLIFY_DATA_VOLUME")
 	if !dockerNetwork.MatchString(volume) {
 		volume = "coolify_dev_coolify_data"
 	}
-	return "/var/lib/docker/volumes/" + volume + "/_data" + path[len(basePath):]
+	return "/var/lib/docker/volumes/" + volume + "/_data" + path[len(BasePath):]
 }
 
 // upload is uploadProxyFile(): a page can be larger than a shell command. The file gets its mode before it replaces
