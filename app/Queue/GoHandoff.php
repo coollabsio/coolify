@@ -25,6 +25,7 @@ use App\Actions\Service\RestartServiceApplication;
 use App\Actions\Service\StartService;
 use App\Actions\Service\StopService;
 use App\Actions\Service\StopServiceApplication;
+use App\Actions\Shared\DeleteScheduledVolumeBackup;
 use App\Events\ApplicationConfigurationChanged;
 use App\Events\ApplicationStatusChanged;
 use App\Events\ApplicationStopFailed;
@@ -55,14 +56,18 @@ use App\Events\TestEvent;
 use App\Events\TransferFinishChanged;
 use App\Jobs\ApplicationDeploymentJob;
 use App\Jobs\ApplicationPullRequestUpdateJob;
+use App\Jobs\ApplyEnvironmentConfigJob;
 use App\Jobs\CancelSupersededDeploymentJob;
 use App\Jobs\CheckAndStartSentinelJob;
 use App\Jobs\CheckDomainDnsJob;
 use App\Jobs\CheckMissingDatabaseBackupsJob;
 use App\Jobs\CheckMissingVolumeBackupsJob;
+use App\Jobs\CheckTraefikVersionForServerJob;
+use App\Jobs\CheckTraefikVersionJob;
 use App\Jobs\CheckTransferFinishStepsJob;
 use App\Jobs\CleanupGithubRunnerJob;
 use App\Jobs\CleanupHelperContainersJob;
+use App\Jobs\CleanupInstanceStuffsJob;
 use App\Jobs\CleanupOrphanedPreviewContainersJob;
 use App\Jobs\CloseServerDataDirectoryJob;
 use App\Jobs\CommentConfigPlanJob;
@@ -70,6 +75,7 @@ use App\Jobs\ConfigureDnsRecordJob;
 use App\Jobs\CoolifyTask;
 use App\Jobs\DatabaseBackupJob;
 use App\Jobs\DatabaseStartJob;
+use App\Jobs\DeleteFileDownloadJob;
 use App\Jobs\DeleteResourceJob;
 use App\Jobs\DeregisterGithubRunnerJob;
 use App\Jobs\DockerCleanupJob;
@@ -95,6 +101,7 @@ use App\Jobs\RemoveContainerJob;
 use App\Jobs\RestartProxyJob;
 use App\Jobs\RevalidateUnusableS3StoragesJob;
 use App\Jobs\ScanResourceImagesJob;
+use App\Jobs\ScheduledJobManager;
 use App\Jobs\ScheduledTaskJob;
 use App\Jobs\SendMessageToDiscordJob;
 use App\Jobs\SendMessageToGotifyJob;
@@ -233,9 +240,12 @@ final class GoHandoff
         ServerPackagesUpdateFinished::class,
         ServiceStartFinished::class,
         ServiceStatusChanged::class,
+        ApplyEnvironmentConfigJob::class,
         ApplicationDeploymentJob::class,
         ApplicationPullRequestUpdateJob::class,
         CancelSupersededDeploymentJob::class,
+        CheckTraefikVersionForServerJob::class,
+        CheckTraefikVersionJob::class,
         CheckTransferFinishStepsJob::class,
         CleanupGithubRunnerJob::class,
         CleanupHelperContainersJob::class,
@@ -369,6 +379,10 @@ final class GoHandoff
         ServerPatchCheckFinished::class,
         ServerValidated::class,
         TransferFinishChanged::class,
+        CleanupInstanceStuffsJob::class,
+        DeleteFileDownloadJob::class,
+        ScheduledJobManager::class,
+        DeleteScheduledVolumeBackup::class,
     ];
 
     /**
