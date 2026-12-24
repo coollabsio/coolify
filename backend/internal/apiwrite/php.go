@@ -306,8 +306,15 @@ func Int(value any) int64 {
 		if n, err := strconv.ParseInt(text, 10, 64); err == nil {
 			return n
 		}
-		f, _ := strconv.ParseFloat(text, 64)
-		return int64(f)
+		// PHP stops at the limits of int64.
+		switch f, _ := strconv.ParseFloat(text, 64); {
+		case f >= math.MaxInt64:
+			return math.MaxInt64
+		case f <= math.MinInt64:
+			return math.MinInt64
+		default:
+			return int64(f)
+		}
 	}
 	if Bool(value) {
 		return 1

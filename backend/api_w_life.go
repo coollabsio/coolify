@@ -23,6 +23,7 @@ func init() {
 		a.handleWrite(routes, "GET "+app+"/logs", apiwritelife.Logs)
 		a.handleWrite(routes, "GET "+app+"/previews/{pull_request_id}/logs", apiwritelife.PreviewLogs)
 		a.handleTerminal(routes, "POST "+app+"/exec", apiwritelife.Exec)
+		a.handleWrite(routes, "POST /api/v1/deploy", apiwritelife.Deploy)
 		a.handleWrite(routes, "POST /api/v1/deployments/{uuid}/cancel", apiwritelife.Cancel)
 	})
 }
