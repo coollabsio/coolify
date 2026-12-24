@@ -14,6 +14,14 @@ function accountLogin(LaravelGoWebBrowser $browser, string $user): void
     expect($browser->login($user)->location())->not->toContain('two-factor');
 }
 
+/** The server that runs Coolify, with a key of its own team. Without the key, no command reaches it. */
+function accountLocalhost(): void
+{
+    richWebServer();
+    settingsLocalhost();
+    DB::table('private_keys')->where('uuid', 'server-key')->update(['team_id' => 0]);
+}
+
 /** Two entries of the changelog, which a checkout does not have. */
 function accountChangelog(): void
 {
@@ -185,6 +193,7 @@ describe('account changelog', function () {
 describe('account upgrade status', function () {
     it('reads the status file of the instance server', function (string $user, string $content, array $settings = []) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $content, $settings) {
+            accountLocalhost();
             DB::table('instance_settings')->update(['new_version_available' => true, ...$settings]);
             $browser->login($user);
             $browser->outside([['match' => '.upgrade-status', 'stdout' => $content]]);
@@ -201,4 +210,48 @@ describe('account upgrade status', function () {
         'bad time' => ['root', '3|Pulling images|never'],
         'custom' => ['root', '6|Done|'.gmdate('c'), ['update_channel' => 'custom', 'update_custom_tag' => 'pr-12']],
     ]);
+});
+
+describe('account upgrade start', function () {
+    it('starts after the answer', function (string $user, bool $starts, array $settings = [], array $ssh = [], array $http = [], bool $server = true) {
+        $started = inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $settings, $ssh, $http, $server) {
+            if ($server) {
+                accountLocalhost();
+            }
+            instanceSettingsRow(['new_version_available' => true, ...$settings]);
+            $browser->login($user);
+            $browser->outside($ssh, [...$http, ['match' => 'versions.json', 'body' => ['stable' => ['coolify' => ['version' => '99.1.0'], 'helper' => ['version' => '1.0.20']]]]]);
+            $browser->post('/shell/upgrade/start', [], ACCOUNT_JSON);
+            // The update runs after the answer. It is over when it does nothing more for a second.
+            $seen = null;
+            for ($quiet = 0, $i = 0; $quiet < 10 && $i < 100; $i++) {
+                $now = json_encode([$browser->lab->world->transcript(), DB::table('activity_log')->count(), DB::table('instance_settings')->value('new_version_available')]);
+                $quiet = $now === $seen ? $quiet + 1 : 0;
+                $seen = $now;
+                usleep(100_000);
+            }
+
+            return DB::table('activity_log')->exists();
+        });
+        expect($started)->toBe($starts);
+    })->with([
+        'no admin' => ['owner', false],
+        'new version' => ['root', true],
+        'other registry' => ['root', true, ['docker_registry_url' => 'ghcr.io', 'helper_version' => '1.0.9']],
+        'nightly' => ['root', true, ['update_channel' => 'nightly']],
+        'custom image' => ['root', true, ['update_channel' => 'custom', 'update_custom_tag' => 'pr-12']],
+        'custom image without a tag' => ['root', false, ['update_channel' => 'custom', 'update_custom_tag' => null]],
+        'running upgrade' => ['root', false, [], [['match' => '.upgrade-status', 'stdout' => '3|Pulling images|'.gmdate('c')]]],
+        'stopped upgrade' => ['root', true, [], [['match' => '.upgrade-status', 'stdout' => '3|Pulling images|2020-01-01T00:00:00+00:00']]],
+        'older version' => ['root', false, [], [], [['match' => 'versions.json', 'body' => ['stable' => ['coolify' => ['version' => '4.0.0'], 'helper' => ['version' => '1.0.1']]]]]],
+        'no CDN' => ['root', true, [], [], [['match' => 'versions.json', 'status' => 500]]],
+        'no server' => ['root', false, [], [], [], false],
+    ]);
+
+    it('needs a user', function () {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) {
+            $browser->get('/login?ui=svelte');
+            $browser->post('/shell/upgrade/start', [], ACCOUNT_JSON);
+        });
+    });
 });

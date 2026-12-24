@@ -103,15 +103,9 @@ func update(ctx context.Context, d *live.Deps, settings *apiwrite.Record) error 
 		return nil
 	}
 	running := d.Instance.Version
-	channels, latest, err := fetch(ctx, d, 3)
-	if err != nil || channels == nil {
-		if latest, err = Load(ctx, d); err != nil {
-			latest = Versions{Coolify: "0.0.0"}
-		}
-		if phpvalue.CompareVersions(latest.Coolify, running) < 0 {
-			return errors.New("Cannot determine latest version: CDN unavailable and cache version (" + latest.Coolify + ") is older than running version (" + running + ")")
-		}
-		log.Print("instanceupdate: the CDN has no versions.json, so the stored version is used")
+	latest, err := newest(ctx, d, 3)
+	if err != nil {
+		return err
 	}
 	if !apiwrite.Bool(settings.Get("is_auto_update_enabled")) || phpvalue.CompareVersions(latest.Coolify, running) <= 0 {
 		return nil
@@ -134,31 +128,103 @@ func update(ctx context.Context, d *live.Deps, settings *apiwrite.Record) error 
 	if err != nil {
 		return err
 	}
-	if settings, err = notify.InstanceSettings(ctx, d); err != nil {
+	if err := startScript(ctx, d, server, latest, ""); err != nil {
+		return err
+	}
+	notifyRoot(ctx, d, "Automatic update started: Coolify "+running+" to "+latest.Coolify+".", true)
+	return change(ctx, d, func(*apiwrite.Record) *apiwrite.Map { return apiwrite.M("new_version_available", false) })
+}
+
+// newest is the version of the CDN, or the stored one when the CDN does not answer.
+func newest(ctx context.Context, d *live.Deps, tries int) (Versions, error) {
+	running := d.Instance.Version
+	channels, latest, err := fetch(ctx, d, tries)
+	if err != nil || channels == nil {
+		if latest, err = Load(ctx, d); err != nil {
+			latest = Versions{Coolify: "0.0.0"}
+		}
+		if phpvalue.CompareVersions(latest.Coolify, running) < 0 {
+			return latest, errors.New("Cannot determine latest version: CDN unavailable and cache version (" + latest.Coolify + ") is older than running version (" + running + ")")
+		}
+		log.Print("instanceupdate: the CDN has no versions.json, so the stored version is used")
+	}
+	return latest, nil
+}
+
+// startScript is UpdateCoolify::update(). An empty registry is the one of the instance settings.
+func startScript(ctx context.Context, d *live.Deps, server *remote.Server, target Versions, registry string) error {
+	settings, err := notify.InstanceSettings(ctx, d)
+	if err != nil {
 		return err
 	}
 	helper, err := helperVersion(d, settings)
 	if err != nil {
 		return err
 	}
-	registry := settings.Text("docker_registry_url")
+	if registry == "" {
+		registry = settings.Text("docker_registry_url")
+	}
 	if registry == "" || registry == "0" {
 		registry = "docker.io"
 	}
-	script := latest.Script
+	script := target.Script
 	if script == "" {
 		script = defaultScriptURL()
 	}
-	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		_, err := activity.Start(u, server, []string{
 			"curl -fsSL " + script + " -o /data/coolify/source/upgrade.sh",
-			"bash /data/coolify/source/upgrade.sh " + remote.Quote(latest.Coolify) + " " + remote.Quote(helper) + " " + remote.Quote(registry),
+			"bash /data/coolify/source/upgrade.sh " + remote.Quote(target.Coolify) + " " + remote.Quote(helper) + " " + remote.Quote(registry),
 		}, activity.Options{})
 		return err
 	})
+}
+
+// Start is the update that an admin starts, after the answer of the request. A failure goes to the status file, which the
+// dialog reads.
+func Start(ctx context.Context, d *live.Deps) {
+	if err := manual(ctx, d); err != nil {
+		logged(err, "cannot start the update")
+		logged(writeError(ctx, d, err.Error()), "cannot write the upgrade status")
+	}
+}
+
+// manual is UpdateCoolify::handle(manual_update: true).
+func manual(ctx context.Context, d *live.Deps) error {
+	if os.Getenv("APP_ENV") == "local" {
+		return backups.BeforeUpdate(ctx, d)
+	}
+	settings, err := notify.InstanceSettings(ctx, d)
 	if err != nil {
 		return err
 	}
-	notifyRoot(ctx, d, "Automatic update started: Coolify "+running+" to "+latest.Coolify+".", true)
+	server, err := host(ctx, d)
+	if err != nil || server == nil {
+		return err
+	}
+	custom, target, registry := settings.Text("update_channel") == "custom", Versions{}, ""
+	if custom {
+		target.Coolify, registry = settings.Text("update_custom_tag"), "ghcr.io"
+		if target.Coolify == "" {
+			return nil
+		}
+	} else if target, err = newest(ctx, d, 1); err != nil {
+		return err
+	} else if phpvalue.CompareVersions(target.Coolify, d.Instance.Version) < 0 {
+		return errors.New("Cannot downgrade from " + d.Instance.Version + " to " + target.Coolify + ". If you need to downgrade, please do so manually via Docker commands.")
+	}
+	if err := backups.BeforeUpdate(ctx, d); err != nil {
+		return err
+	}
+	status, err := readStatus(ctx, d, server)
+	if err != nil {
+		return err
+	}
+	if isRunning(status, d.Now()) {
+		return errAlreadyRunning
+	}
+	if err := startScript(ctx, d, server, target, registry); err != nil || custom {
+		return err
+	}
 	return change(ctx, d, func(*apiwrite.Record) *apiwrite.Map { return apiwrite.M("new_version_available", false) })
 }

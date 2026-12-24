@@ -40,5 +40,6 @@ func init() {
 			return c.Empty(http.StatusNoContent), nil
 		})
 		app.Handle("shell.upgrade.status", upgradeStatus)
+		app.Handle("shell.upgrade.start", startUpgrade)
 	})
 }

@@ -306,11 +306,11 @@ final class LaravelGoWebBrowser
             array_walk_recursive($transcript, function (mixed &$value): void {
                 $value = is_string($value) ? str_replace("{$this->lab->world->directory}/storage", getenv('LARAVEL_GO_WEB_DIR').'/storage', $value) : $value;
             });
-            // A script of a Git check names its files after a random id.
+            // A script of a Git check names its files after a random id. The status of an upgrade has the time.
             array_walk_recursive($transcript['ssh'], function (mixed &$value): void {
                 if (is_string($value)) {
                     $value = preg_replace_callback('#[A-Za-z0-9+/]{60,}={0,2}#', function (array $match): string {
-                        $script = preg_replace('/(coolify_git_)[a-z0-9-]+/', '$1<random>', (string) base64_decode($match[0]), count: $found);
+                        $script = preg_replace(['/(coolify_git_)[a-z0-9-]+/', '/(?<=\|)\d{4}-\d\d-\d\dT[\d:+]+$/'], ['$1<random>', '<time>'], (string) base64_decode($match[0]), count: $found);
 
                         return $found > 0 ? $script : $match[0];
                     }, $value);
