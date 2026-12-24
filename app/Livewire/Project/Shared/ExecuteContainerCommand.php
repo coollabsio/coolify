@@ -149,7 +149,7 @@ class ExecuteContainerCommand extends Component
         $this->containers = ListTerminalContainers::run($this->resource, $this->servers);
         $this->containerOptions = $this->containers->map(fn (array $container) => [
             'value' => $this->containerTarget($container),
-            'label' => (data_get($container, 'service') ?? data_get($container, 'container.Names')).' · '.data_get($container, 'server.name'),
+            'label' => ListTerminalContainers::label($container),
         ])->values()->all();
 
         if ($this->containers->count() === 1) {
@@ -281,16 +281,8 @@ class ExecuteContainerCommand extends Component
      */
     private function connectToClusterContainer(array $container): void
     {
-        $node = $container['server'];
-        $workload = $this->type === 'stack'
-            ? $this->resource->workloads()->where('uuid', $container['workload_uuid'])->firstOrFail()
-            : $this->resource;
-        $this->authorize('update', $workload);
-        if (! $workload->nodes()->whereKey($node->id)->exists()) {
-            throw new \RuntimeException('Server ownership verification failed.');
-        }
-
-        $this->dispatch('send-terminal-command', true, $container['container']['Names'], $node->uuid, null, 'node');
+        ListTerminalContainers::authorizeClusterContainer($this->resource, $container);
+        $this->dispatch('send-terminal-command', true, $container['container']['Names'], $container['server']->uuid, null, 'node');
         $this->dispatch('terminal-should-focus');
     }
 

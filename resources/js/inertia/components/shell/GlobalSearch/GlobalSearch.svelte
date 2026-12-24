@@ -29,6 +29,8 @@
         postJson,
         searchResults as findResults,
         typeBadge,
+        type ClusterPages,
+        type ClusterTarget,
         type CreatableItem,
         type DestinationOption,
         type NamedOption,
@@ -46,10 +48,13 @@
     type Selection = {
         type: string;
         servers: ServerOption[];
+        clusterTargets: ClusterTarget[];
         destinations: DestinationOption[];
         projects: NamedOption[];
         environments: NamedOption[];
         serverId: number | null;
+        /** The chosen cluster or cluster server, instead of a Docker server and its destination. */
+        clusterTarget: ClusterTarget | null;
         destinationUuid: string | null;
         projectUuid: string | null;
         flow: number;
@@ -62,6 +67,7 @@
     let isPaletteTransitioning = $state(false);
     let allSearchableItems = $state<SearchItem[]>([]);
     let creatableItems = $state<CreatableItem[]>([]);
+    let clusterPages = $state<ClusterPages>({});
     let urls = $state<SearchIndex['urls'] | null>(null);
     let developerCommandsEnabled = $state(false);
     let searchQuery = $state('');
@@ -106,7 +112,7 @@
     });
 
     const searchResults = $derived(
-        scope === 'page' || searchQuery.length < 1 || isLoadingInitialData ? [] : findResults(allSearchableItems, searchQuery, urls?.vulnerabilities ?? null),
+        scope === 'page' || searchQuery.length < 1 || isLoadingInitialData ? [] : findResults(allSearchableItems, clusterPages, searchQuery, urls?.vulnerabilities ?? null),
     );
 
     const filteredCreatableItems = $derived(
@@ -190,6 +196,7 @@
             .then((index) => {
                 allSearchableItems = index.searchable;
                 creatableItems = index.creatable;
+                clusterPages = index.clusterPages;
                 urls = index.urls;
                 developerCommandsEnabled = index.developerCommands;
                 clearTimeout(spinnerTimer);
@@ -280,8 +287,17 @@
         if (result.items.length === 1) await chooseDestination(draft, result.items[0].uuid);
     }
 
-    async function chooseDestination(draft: Selection, destinationUuid: string): Promise<void> {
+    function chooseClusterTarget(draft: Selection, target: ClusterTarget): Promise<void> {
+        draft.clusterTarget = target;
+        return chooseProjects(draft);
+    }
+
+    function chooseDestination(draft: Selection, destinationUuid: string): Promise<void> {
         draft.destinationUuid = destinationUuid;
+        return chooseProjects(draft);
+    }
+
+    async function chooseProjects(draft: Selection): Promise<void> {
         const result = await step(loadProjects);
         if ('error' in result) return stepError(result.error);
         draft.projects = result.items;
@@ -298,13 +314,14 @@
 
     async function chooseEnvironment(draft: Selection, environmentUuid: string): Promise<void> {
         if (draft.flow !== flow || !modalOpen) return;
-        if (draft.serverId === null || !draft.destinationUuid || !draft.projectUuid) return;
+        if (!draft.projectUuid || (draft.clusterTarget === null && (draft.serverId === null || !draft.destinationUuid))) return;
         const current = flow;
         try {
             const result = await postJson('/choose', {
                 type: draft.type,
-                server: draft.serverId,
-                destination: draft.destinationUuid,
+                ...(draft.clusterTarget
+                    ? { clusterTarget: { kind: draft.clusterTarget.kind, uuid: draft.clusterTarget.uuid } }
+                    : { server: draft.serverId, destination: draft.destinationUuid }),
                 project: draft.projectUuid,
                 environment: environmentUuid,
             });
@@ -331,18 +348,22 @@
         const draft: Selection = {
             type,
             servers: [],
+            clusterTargets: [],
             destinations: [],
             projects: [],
             environments: [],
             serverId: null,
+            clusterTarget: null,
             destinationUuid: null,
             projectUuid: null,
             flow,
         };
         await advance(draft, async (draft) => {
-            const result = await step(loadServers);
-            draft.servers = 'items' in result ? result.items : [];
-            if (draft.servers.length === 1) await chooseServer(draft, draft.servers[0].id);
+            const result = await loadServers(type).catch(() => ({ items: [], clusterTargets: [] }));
+            draft.servers = result.items;
+            draft.clusterTargets = result.clusterTargets;
+            // Auto-select if only one server, and no cluster can be chosen instead
+            if (draft.servers.length === 1 && draft.clusterTargets.length === 0) await chooseServer(draft, draft.servers[0].id);
         });
     }
 
@@ -402,7 +423,7 @@
         // A page-based quick action
         if (item.route) {
             closeModal();
-            return openUrl(urls.canvas);
+            return openUrl(type === 'cluster-server' ? urls.clusterServerCreate : urls.canvas);
         }
         // A dialog-based quick action
         if (item.component) {
@@ -428,6 +449,11 @@
             selection.projectUuid = null;
             if (selection.projects.length > 1) return;
         }
+        // From Project Selection after a cluster target → go back to the target list
+        if (selection.clusterTarget !== null) {
+            selection.clusterTarget = null;
+            return;
+        }
         // From Project Selection → go back to Destination (if multiple) or further
         if (selection.destinationUuid !== null) {
             selection.destinationUuid = null;
@@ -439,7 +465,7 @@
             selection.serverId = null;
             selection.destinationUuid = null;
             selection.projectUuid = null;
-            if (selection.servers.length > 1) return;
+            if (selection.servers.length > 1 || selection.clusterTargets.length > 0) return;
         }
         // All previous steps were auto-selected, cancel entirely
         cancelResourceSelection();
@@ -741,12 +767,16 @@
                     <!-- Resource selection flow -->
                     <div class="relative min-h-32">
                         <div class={['command-palette-section transition-all', selecting && 'pointer-events-none opacity-40 blur-[2px]']}>
-                            {#if current.serverId === null}
+                            {#if current.serverId === null && current.clusterTarget === null}
+                                {@const hasClusterTargets = current.clusterTargets.length > 0}
                                 <div use:preselectFirstResult>
-                                    {@render stepHeader('Select server')}
-                                    {#if current.servers.length > 0}
+                                    {@render stepHeader(hasClusterTargets ? 'Select a deployment target' : 'Select server')}
+                                    {#if current.servers.length > 0 || hasClusterTargets}
+                                        {#each current.clusterTargets as target (`${target.kind}-${target.uuid}`)}
+                                            {@render option(target.name, target.description, () => select((draft) => chooseClusterTarget(draft, target)))}
+                                        {/each}
                                         {#each current.servers as server (server.id)}
-                                            {@render option(server.name, server.description, () => select((draft) => chooseServer(draft, server.id)))}
+                                            {@render option(server.name, hasClusterTargets ? `Docker server${server.description ? ` · ${server.description}` : ''}` : server.description, () => select((draft) => chooseServer(draft, server.id)))}
                                         {/each}
                                     {:else}
                                         <div class="command-palette-status is-error">No servers available</div>
@@ -767,7 +797,7 @@
                                 </div>
                             {/if}
 
-                            {#if current.destinationUuid !== null && current.projectUuid === null}
+                            {#if (current.destinationUuid !== null || current.clusterTarget !== null) && current.projectUuid === null}
                                 <div use:preselectFirstResult>
                                     {@render stepHeader('Select project')}
                                     {#if current.projects.length > 0}

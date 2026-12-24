@@ -2,10 +2,12 @@
 
 namespace App\Livewire\Node;
 
-use App\Actions\Node\ConfigureSentinelMetrics;
+use App\Actions\Server\LoadServerMetrics;
 use App\Models\Node;
+use App\Support\NodePageActions;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Livewire\Component;
 
@@ -32,14 +34,8 @@ class Metrics extends Component
     {
         $this->authorize('update', $this->node);
         try {
-            $this->node->refresh();
-            $enabled = ! $this->node->isMetricsEnabled();
-            ConfigureSentinelMetrics::run($this->node, $enabled);
-            $this->node->refresh();
-            $settings = $this->node->settings ?? [];
-            $settings['is_metrics_enabled'] = $enabled;
-            $this->node->update(['settings' => $settings]);
-            $this->dispatch('success', $enabled ? 'Metrics enabled. Starting Sentinel.' : 'Metrics disabled. Restarting Sentinel.');
+            [$type, $message] = (new NodePageActions($this->node, auth()->user()))->toggleMetrics();
+            $this->dispatch($type, $message);
             $this->redirect(route('node.metrics', ['node_uuid' => $this->node->uuid]), navigate: true);
         } catch (\Throwable $e) {
             handleError($e, $this);
@@ -53,39 +49,11 @@ class Metrics extends Component
         if (! $this->node->isMetricsEnabled()) {
             return;
         }
-        $this->validate(['interval' => 'required|integer|in:5,10,30,60,720,10080,43200']);
+        $this->validate(['interval' => ['required', 'integer', Rule::in(LoadServerMetrics::INTERVALS)]]);
         try {
-            $this->node->prefetchMetrics(['cpu', 'memory', 'disk', 'load', 'network'], $this->interval);
-            $cpuMetrics = $this->node->getCpuMetrics($this->interval);
-            $memoryMetrics = $this->node->getMemoryMetrics($this->interval);
-            // Disk/network/load arrived in a later Sentinel; fetch each optionally so an
-            // older Sentinel (which 404s them) still shows CPU and memory.
-            $diskMetrics = $this->optionalMetric(fn () => $this->node->getDiskMetrics($this->interval));
-            $loadMetrics = $this->optionalMetric(fn () => $this->node->getLoadMetrics($this->interval));
-            $networkMetrics = $this->optionalMetric(fn () => $this->node->getNetworkMetrics($this->interval)) ?? [];
-            $this->dispatch("refreshChartData-{$this->chartId}-metrics", [
-                'cpuSeries' => $cpuMetrics,
-                'memorySeries' => $memoryMetrics,
-                'diskSeries' => $diskMetrics,
-                'loadSeries' => $loadMetrics,
-                'networkRxSeries' => $networkMetrics['rx'] ?? [],
-                'networkTxSeries' => $networkMetrics['tx'] ?? [],
-            ]);
+            $this->dispatch("refreshChartData-{$this->chartId}-metrics", LoadServerMetrics::run($this->node, $this->interval));
         } catch (\Throwable $e) {
             return handleError($e, $this);
-        }
-    }
-
-    /**
-     * Fetch a metric that may not exist on an older Sentinel; a failure yields null
-     * rather than breaking the whole chart refresh.
-     */
-    private function optionalMetric(callable $fetch): mixed
-    {
-        try {
-            return $fetch();
-        } catch (\Throwable) {
-            return null;
         }
     }
 

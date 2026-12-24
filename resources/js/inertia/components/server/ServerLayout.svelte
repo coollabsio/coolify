@@ -259,7 +259,7 @@
             onclick={() => (mobile ? (warningOpenMobile = !warningOpenMobile) : (warningOpen = !warningOpen))}
             class="flex h-8 items-center justify-center gap-1.5 rounded-lg px-2 text-amber-700 transition-colors hover:bg-amber-100 dark:text-warning dark:hover:bg-warning/10">
             <Reicon name="alert-triangle" />
-            <span class="hidden text-xs font-medium lg:inline">Changes pending</span>
+            <span class="hidden text-xs font-medium 2xl:inline">Changes pending</span>
         </button>
         {#if mobile ? warningOpenMobile : warningOpen}
             <div transition:alpineFade={{ duration: 150 }} role="dialog"
@@ -469,7 +469,13 @@
                                 {/snippet}
                             </ModalConfirmation>
                             <ModalConfirmation title="Confirm Proxy Stopping?" buttonTitle="Stop Proxy" bind:open={stopConfirmOpen}
-                                actions={['The Coolify proxy will be stopped.', 'All resources hosted on Coolify will be unavailable.']}
+                                actions={[
+                                    'The Coolify proxy will be stopped.',
+                                    'All resources hosted on Coolify will be unavailable.',
+                                    ...(layout.forwardedHosts.length > 0
+                                        ? [`The proxy forwards domains of resources that moved to a cluster: ${layout.forwardedHosts.join(', ')}. Clients with an old DNS answer get an error.`]
+                                        : []),
+                                ]}
                                 confirmWithText={false} confirmWithPassword={false} step2ButtonText="Stop Proxy" onsubmit={stopProxy}>
                                 {#snippet trigger()}
                                     <button id="server-mobile-stop-proxy-trigger" type="button">Stop Proxy</button>

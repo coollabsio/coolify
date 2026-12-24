@@ -1,6 +1,5 @@
 @php
     use App\Enums\HttpBasicAuthHashAlgorithm;
-    use App\Enums\ProxyTypes;
 
     $canUpdate = auth()->user()->can('update', $application);
 @endphp
@@ -43,7 +42,6 @@
                                     autocomplete="new-password" canGate="update" :canResource="$application" />
                             </form>
                             @php
-                                $supportsArgon2id = $server->caddySupportsArgon2idBasicAuth();
                                 $usesArgon2id = $httpBasicAuthHashAlgorithm === HttpBasicAuthHashAlgorithm::ARGON2ID->value;
                             @endphp
                             <div class="mt-5 border-t border-neutral-200 pt-5 dark:border-white/[0.07]">
@@ -53,11 +51,7 @@
                                         helper="Algorithm that hashes the password for the proxy labels.<br><br>Traefik supports only bcrypt. Argon2id needs the Caddy proxy, version 2.11 or newer. With Argon2id, labels generated for Traefik use bcrypt."
                                         :options="[
                                             ['value' => HttpBasicAuthHashAlgorithm::BCRYPT->value, 'label' => 'bcrypt', 'description' => 'Works with every proxy'],
-                                            ['value' => HttpBasicAuthHashAlgorithm::ARGON2ID->value, 'label' => 'Argon2id', 'disabled' => ! $supportsArgon2id, 'description' => match (true) {
-                                                $supportsArgon2id => 'Memory-hard, more resistant to cracking',
-                                                $server->proxyType() === ProxyTypes::CADDY->value => 'Needs Caddy 2.11 or newer on this server',
-                                                default => 'Only supported by the Caddy proxy',
-                                            }],
+                                            ['value' => HttpBasicAuthHashAlgorithm::ARGON2ID->value, 'label' => 'Argon2id', 'disabled' => ! $supportsArgon2id, 'description' => $argon2idDescription],
                                         ]" :disabled="! $canUpdate" />
                                     @if ($usesArgon2id)
                                         <div wire:key="http-basic-auth-argon2id-memory-cost" class="min-w-0">

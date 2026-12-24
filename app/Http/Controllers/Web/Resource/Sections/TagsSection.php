@@ -14,14 +14,14 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 
 /**
- * The Tags section (Livewire Project\Shared\Tags) of applications, databases, and services:
+ * The Tags section (Livewire Project\Shared\Tags) of applications, databases, services, and cluster resources:
  * components/resource/sections/Tags.svelte. The reference implementation of a section with mutation routes.
  */
 class TagsSection extends Controller implements ResourceSection, SectionRoutes
 {
     public static function routeNames(): array
     {
-        return ['project.application.tags', 'project.database.tags', 'project.service.tags'];
+        return ['project.application.tags', 'project.database.tags', 'project.service.tags', 'project.cluster-application.tags', 'project.cluster-stack.tags'];
     }
 
     public static function component(): string
@@ -34,13 +34,13 @@ class TagsSection extends Controller implements ResourceSection, SectionRoutes
         $canUpdate = Gate::allows('update', $resource);
         // In the order of the relation, like data_get($resource, 'tags') in the Livewire view.
         $assigned = $resource->tags()->get();
-        $teamTags = Tag::query()->where('team_id', $resource->team()?->id)->orderBy('name')->get();
+        $teamTags = Tag::query()->where('team_id', AddResourceTags::resourceTeamId($resource))->orderBy('name')->get();
         $parameters = $request->route()->parameters();
         $type = str($request->route()->getName())->after('project.')->before('.')->value();
 
         return [
             'canUpdate' => $canUpdate,
-            'canCreateTags' => $request->user()?->can('create', [Tag::class, $resource->team()]) ?? false,
+            'canCreateTags' => $request->user() !== null && AddResourceTags::canCreateTags($resource, $request->user()),
             'assigned' => $assigned->map(fn (Tag $tag): array => ['id' => $tag->id, 'name' => $tag->name])->values()->all(),
             // Livewire $filteredTags: the team tags that are not assigned. Only users who may update see them.
             'available' => $canUpdate
@@ -84,7 +84,7 @@ class TagsSection extends Controller implements ResourceSection, SectionRoutes
         $this->authorize('update', $resource);
         $request->validate(['id' => ['required', 'integer']]);
 
-        $tag = Tag::query()->where('team_id', $resource->team()?->id)->findOrFail($request->integer('id'));
+        $tag = Tag::query()->where('team_id', AddResourceTags::resourceTeamId($resource))->findOrFail($request->integer('id'));
         if ($resource->tags()->whereKey($tag->id)->exists()) {
             return SectionResponse::toasts([['error', 'Duplicate tags.', 'Tag <span class=\'dark:text-warning\'>'.e($tag->name).'</span> already added.']]);
         }

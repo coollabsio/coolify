@@ -34,7 +34,7 @@
     import EnvVarInput from './EnvVarInput.svelte';
     import EnvVarWarning from './EnvVarWarning.svelte';
     import FlagCell from './FlagCell.svelte';
-    import { buildtimeHelper, LITERAL_HELPER } from './FlagHelpers.svelte';
+    import { buildtimeHelper, CLUSTER_BUILDTIME_HELPER, LITERAL_HELPER } from './FlagHelpers.svelte';
     import type { EnvVarAutocomplete, EnvVarRowData, ProblematicVariables } from './types';
 
     let {
@@ -74,6 +74,10 @@
         isRuntime: string;
         allContainers: boolean;
         composeServices: string[];
+        isFileSecret: string;
+        secretFileUid: string;
+        secretFileGid: string;
+        secretFileMode: string;
     };
 
     const isShared = $derived(variant === 'shared');
@@ -116,6 +120,10 @@
             isRuntime: String(env.isRuntime),
             allContainers: (env.containers?.saved ?? []).length === 0,
             composeServices: [...(env.containers?.saved ?? [])],
+            isFileSecret: String(env.fileSecret?.enabled ?? false),
+            secretFileUid: env.fileSecret?.uid ?? '',
+            secretFileGid: env.fileSecret?.gid ?? '',
+            secretFileMode: env.fileSecret?.mode ?? '',
         };
     }
 
@@ -170,6 +178,12 @@
             is_buildtime: form.isBuildtime === 'true',
             is_runtime: form.isRuntime === 'true',
             ...(containers ? { allContainers: form.allContainers, compose_services: form.allContainers ? [] : form.composeServices } : {}),
+            ...(env.fileSecret ? {
+                is_file_secret: form.isFileSecret === 'true',
+                secret_file_uid: form.secretFileUid,
+                secret_file_gid: form.secretFileGid,
+                secret_file_mode: form.secretFileMode,
+            } : {}),
         });
         busy = null;
         errors = result.errors;
@@ -276,7 +290,8 @@
             {#if !env.isLocked && !env.isValueHidden}
                 <CopyButton value={copyValue} label="Copy value" />
             {/if}
-            <ModalInput bind:open title="Edit environment variable" closeOutside={false} contentClicks={false}>
+            <!-- Livewire renders the fields after the dialog opens, so its focus stays on the close button. -->
+            <ModalInput bind:open title="Edit environment variable" closeOutside={false} contentClicks={false} focusFirstField={false}>
                 {#snippet content()}
                     <button type="button" data-env-settings-trigger class="icon-button shrink-0" title="Edit environment variable"
                         aria-label="Edit environment variable" onclick={openEditor}>
@@ -422,13 +437,39 @@
                 {#if showResourceFlags}
                     <Listbox id="env-{env.id}-is_literal" label="Interpolation" bind:value={form.isLiteral} helper={LITERAL_HELPER} disabled={!env.canUpdate}
                         options={[{ value: 'false', label: 'Interpolate $VARIABLES' }, { value: 'true', label: 'Literal (keep $ characters as-is)' }]} />
-                    <Listbox id="env-{env.id}-is_buildtime" label="Build time" bind:value={form.isBuildtime} helper={buildtimeHelper} disabled={!env.canUpdate}
+                    <Listbox id="env-{env.id}-is_buildtime" label="Build time" bind:value={form.isBuildtime} helper={env.fileSecret ? CLUSTER_BUILDTIME_HELPER : buildtimeHelper} disabled={!env.canUpdate}
                         options={[{ value: 'true', label: 'Available during build (a change needs a rebuild)' }, { value: 'false', label: 'Not available during build' }]} />
                     <Listbox id="env-{env.id}-is_runtime" label="Runtime" bind:value={form.isRuntime} disabled={!env.canUpdate}
                         helper="Make this variable available in the running container at runtime."
                         options={[{ value: 'true', label: 'Available in the container' }, { value: 'false', label: 'Not available in the container' }]} />
                 {/if}
+                {#if env.fileSecret}
+                    <Listbox id="env-{env.id}-is_file_secret" label="Delivery" bind:value={form.isFileSecret} disabled={!env.canUpdate}
+                        helper="A file is safer for passwords and keys: the value is not in the environment of the container, so child processes, crash reports, and container details do not show it. The application reads /run/secrets/NAME. Takes effect after the next deploy."
+                        options={[{ value: 'false', label: 'Environment variable' }, { value: 'true', label: 'File in /run/secrets' }]} />
+                {/if}
             </div>
+        {/if}
+
+        {#if env.fileSecret && form.isFileSecret === 'true'}
+            <div class="grid gap-4 sm:grid-cols-3" data-secret-file-owner>
+                <Input id="secret_file_uid" label="Owner UID" placeholder="0" inputmode="numeric" bind:value={form.secretFileUid} error={errors.secret_file_uid}
+                    helper={`The user ID that owns /run/secrets/${env.key}. Empty means root (0). Use the user ID of the image, for example 999 for postgres, so that only this user can read a file with mode 0400.`}
+                    disabled={!env.canUpdate} />
+                <Input id="secret_file_gid" label="Group GID" placeholder="0" inputmode="numeric" bind:value={form.secretFileGid} error={errors.secret_file_gid}
+                    helper="The group ID of the file. Empty means root (0)." disabled={!env.canUpdate} />
+                <Input id="secret_file_mode" label="Mode" placeholder="0444" bind:value={form.secretFileMode} error={errors.secret_file_mode}
+                    helper="The octal permission bits of the file, for example 0400. Empty means 0444: every user in the container can read the file. Some programs refuse a key file that the group or other users can read, for example SSH and the ssl_key_file of PostgreSQL. Set the owner and 0400 or 0600 for such a file. Takes effect after the next deploy."
+                    disabled={!env.canUpdate} />
+            </div>
+        {/if}
+
+        {#if env.fileSecret && form.isBuildtime === 'true' && (env.isLocked || form.isFileSecret === 'true')}
+            <Callout type="info" title="Build secret">
+                The build gets this variable only as a secret mount. Read it in a Dockerfile with
+                <code>RUN --mount=type=secret,id={env.key} cat /run/secrets/{env.key}</code>.
+                An <code>ARG</code> does not receive it.
+            </Callout>
         {/if}
 
         {#if !isShared}

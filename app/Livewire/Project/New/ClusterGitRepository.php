@@ -2,17 +2,13 @@
 
 namespace App\Livewire\Project\New;
 
-use App\Actions\Node\Build\CreateClusterGitApplication;
-use App\Enums\NodeWorkloadSourceType;
-use App\Models\NodeStack;
+use App\Actions\Project\NewResource\CreateClusterResource;
 use App\Models\NodeWorkload;
 use App\Models\Project;
-use App\Rules\ValidGitBranch;
-use App\Rules\ValidGitRepositoryUrl;
 use App\Services\NodeStack\NodeStackGitSource;
-use App\Support\ValidationPatterns;
+use App\Support\ClusterGitForm;
+use App\Support\ClusterTargets;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Validation\Rule;
 use Livewire\Component;
 use RuntimeException;
 
@@ -51,68 +47,39 @@ class ClusterGitRepository extends Component
     {
         abort_unless(nodesEnabled(), 404);
         $this->parameters = get_route_parameters();
-        $query = request()->query();
-        $this->deploymentTargets = DockerImage::clusterDeploymentTargets();
-        $node = $query['server'] ?? null;
-        $cluster = $query['cluster'] ?? null;
-        $this->deploymentTarget = is_string($node) && $node !== '' ? 'node:'.$node
-            : (is_string($cluster) && $cluster !== '' ? 'cluster:'.$cluster : '');
+        $this->deploymentTargets = ClusterTargets::options();
+        $this->deploymentTarget = ClusterTargets::valueFromQuery(request()->query());
     }
 
     public function submit()
     {
         $this->repository = trim($this->repository);
         $this->branch = trim($this->branch);
-        $this->validate([
-            'deploymentTarget' => ['required', 'string', 'regex:/^(cluster|node):.+$/'],
-            'repository' => ['required', 'string', 'max:2048', 'starts_with:https://', new ValidGitRepositoryUrl(allowSSH: false)],
-            'branch' => ['required', 'string', 'max:255', new ValidGitBranch],
-            'buildPack' => ['required', Rule::in(array_column(NodeWorkloadSourceType::gitBuildPackOptions(withCompose: true), 'value'))],
-            'baseDirectory' => ['nullable', 'string', 'max:512', 'regex:/^\/?[A-Za-z0-9._\/-]*$/', 'not_regex:/(^|\/)\.\.(\/|$)/'],
-            'dockerfileLocation' => ['nullable', 'string', 'max:512', 'regex:/^\/?[A-Za-z0-9._\/-]+$/', 'not_regex:/(^|\/)\.\.(\/|$)/'],
-            'publishDirectory' => ['nullable', 'string', 'max:512', 'regex:/^\/?[A-Za-z0-9._\/-]*$/', 'not_regex:/(^|\/)\.\.(\/|$)/'],
-            'composeLocation' => ['nullable', 'string', 'max:512', 'regex:/^\/?[A-Za-z0-9._\/-]+$/', 'not_regex:/(^|\/)\.\.(\/|$)/'],
-            'name' => ValidationPatterns::nameRules(required: false),
-            'stackPlacement' => ['required', Rule::in(['one', 'spread'])],
-        ], [
-            'repository.starts_with' => 'Use the https:// URL of a public repository.',
-        ]);
+        $this->validate(ClusterGitForm::publicRules(), ClusterGitForm::publicMessages());
 
         $project = Project::ownedByCurrentTeam()->where('uuid', $this->parameters['project_uuid'])->firstOrFail();
         $environment = $project->environments()->where('uuid', $this->parameters['environment_uuid'])->firstOrFail();
         $this->authorize('create', [NodeWorkload::class, $environment]);
-        [$targetType, $targetUuid] = explode(':', $this->deploymentTarget, 2);
-        [$cluster, $targetNode] = DockerImage::resolveClusterTarget($project, $targetType, $targetUuid);
+        $target = ClusterTargets::resolve($project, $this->deploymentTarget);
 
         try {
-            $created = CreateClusterGitApplication::run($project, $environment, $cluster, $targetNode, $this->buildPack, $this->repository, $this->branch, auth()->user(), options: [
+            $created = ClusterGitForm::create($project, $environment, $target, auth()->user(), $this->repository, $this->branch, [
                 'name' => $this->name,
+                'build_pack' => $this->buildPack,
                 'base_directory' => $this->baseDirectory,
-                'dockerfile_location' => $this->dockerfileLocation,
-                'publish_directory' => $this->publishDirectory,
-                'compose_location' => $this->composeLocation,
-                'spread' => $this->stackPlacement === 'spread',
+                'dockerfileLocation' => $this->dockerfileLocation,
+                'publishDirectory' => $this->publishDirectory,
+                'composeLocation' => $this->composeLocation,
+                'stackPlacement' => $this->stackPlacement,
             ]);
         } catch (RuntimeException $exception) {
             $this->addError('repository', $exception->getMessage());
 
             return;
         }
-        if ($created instanceof NodeStack) {
-            return redirectRoute($this, 'project.cluster-stack.show', [
-                'environment_uuid' => $environment->uuid,
-                'project_uuid' => $project->uuid,
-                'stack_uuid' => $created->uuid,
-            ]);
-        }
-        $workload = $created;
 
         // Like v4 applications: creating does not deploy. The user deploys from the application page.
-        return redirectRoute($this, 'project.cluster-application.show', [
-            'environment_uuid' => $environment->uuid,
-            'project_uuid' => $project->uuid,
-            'workload_uuid' => $workload->uuid,
-        ]);
+        return redirectRoute($this, ...CreateClusterResource::createdRoute($project, $environment, $created));
     }
 
     public function render()

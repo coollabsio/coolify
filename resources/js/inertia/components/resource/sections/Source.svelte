@@ -2,20 +2,17 @@
     // livewire/project/application/source.blade.php (Sections\SourceSection): the repository, branch, and commit of
     // a git-based application, its SSH host keys, HTTPS credentials, deploy key, and Git source.
     import { untrack } from 'svelte';
-    import AppLink from '@/components/ui/AppLink.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import ExternalLink from '@/components/ui/ExternalLink.svelte';
     import Input from '@/components/ui/Input.svelte';
-    import Loading from '@/components/ui/Loading.svelte';
+    import Listbox, { type ListboxOption, type ListboxValue } from '@/components/ui/Listbox.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
-    import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import Textarea from '@/components/ui/Textarea.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
-    import GitIcon from '../GitIcon.svelte';
     import { sectionRequest, type SectionResource } from '../section';
 
     type SourceForm = {
@@ -43,7 +40,6 @@
             privateKeys: { id: number; name: string }[];
             currentSource: GitSource | null;
             sources: GitSource[];
-            sourcesUrl: string;
             url: string;
         };
     } = $props();
@@ -97,6 +93,18 @@
         }
     }
 
+    // selectSource(): the list value is "<id>:<morph class>".
+    const sourceValue = (source: GitSource): string => `${source.id}:${source.type}`;
+    const sourceOptions = $derived<ListboxOption[]>([...(sectionProps.currentSource ? [sectionProps.currentSource] : []), ...sectionProps.sources]
+        .map((source) => ({ value: sourceValue(source), label: source.name, description: source.subtitle })));
+
+    async function changeSource(value: ListboxValue): Promise<void> {
+        const source = [sectionProps.currentSource, ...sectionProps.sources].find((option) => option && sourceValue(option) === value);
+        if (source) {
+            await run('changeSource', { sourceId: source.id, sourceType: source.type }, true);
+        }
+    }
+
     const fingerprintGrid = 'grid-cols-[minmax(0,1fr)_7rem_minmax(0,2fr)_1.75rem]';
 </script>
 
@@ -129,11 +137,13 @@
             {/snippet}
 
             <div class="grid gap-4 lg:grid-cols-2">
-                <Input placeholder="coollabsio/coolify-example" id="gitRepository" label="Repository" disabled={!canUpdate}
+                <Input placeholder="coollabsio/coolify-example" id="gitRepository" label="Repository" required disabled={!canUpdate}
+                    helper="An https:// URL or an owner/repository path for a public repository or a Git App source, or an SSH URL (git@host:owner/repo.git) for a deploy key."
                     bind:value={form.gitRepository} dirty={isDirty('gitRepository')} error={errors.gitRepository} />
-                <Input placeholder="main" id="gitBranch" label="Branch" disabled={!canUpdate}
+                <Input placeholder="main" id="gitBranch" label="Branch" required disabled={!canUpdate}
                     bind:value={form.gitBranch} dirty={isDirty('gitBranch')} error={errors.gitBranch} />
                 <Input placeholder="HEAD" id="gitCommitSha" label="Commit SHA" disabled={!canUpdate}
+                    helper="A full commit SHA to build on each manual and API deploy. HEAD or empty builds the latest commit of the branch. A push webhook always builds its pushed commit."
                     bind:value={form.gitCommitSha} dirty={isDirty('gitCommitSha')} error={errors.gitCommitSha} />
             </div>
         </SettingsSection>
@@ -247,106 +257,20 @@
     </form>
 
     {#if sectionProps.privateKey}
-        <SettingsSection title="Deploy key" description="The SSH key Coolify uses to clone this private repository." flush>
-            <div class="data-table">
-                <div class="grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-3 border-b border-neutral-200 bg-neutral-50 px-4 py-2.5 text-[13px] font-medium text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.05] dark:text-fg-faint">
-                    <span class="pl-11">Private key</span>
-                    <span class="text-right">Selection</span>
-                </div>
-                <div class="grid min-h-14 w-full grid-cols-[minmax(0,1fr)_7rem] items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-white/[0.025] border-b border-neutral-200 last:border-b-0 dark:border-white/[0.07]">
-                    <div class="flex min-w-0 items-center gap-3">
-                        <div class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim">
-                            <Reicon name="keys" />
-                        </div>
-                        <span class="truncate text-[13px] font-semibold text-black dark:text-fg">{sectionProps.privateKey.name}</span>
-                    </div>
-                    <div class="flex justify-end"><StatusBadge label="Selected" type="success" /></div>
-                </div>
-                {#each sectionProps.privateKeys as key (key.id)}
-                    <div class="grid min-h-14 w-full grid-cols-[minmax(0,1fr)_7rem] items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-white/[0.025] border-b border-neutral-200 last:border-b-0 dark:border-white/[0.07]">
-                        <div class="flex min-w-0 items-center gap-3">
-                            <div class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim">
-                                <Reicon name="keys" />
-                            </div>
-                            <span class="truncate text-[13px] font-semibold text-black dark:text-fg">{key.name}</span>
-                        </div>
-                        <div class="flex justify-end">
-                            <button type="button" onclick={() => run('setPrivateKey', { ...formData(), privateKeyId: key.id }, true)}
-                                disabled={busy === 'setPrivateKey'}
-                                title="Select {key.name}" aria-label="Select {key.name}"
-                                class="icon-button disabled:cursor-wait disabled:opacity-60">
-                                {#if busy === 'setPrivateKey'}
-                                    <span><Loading compact /><span class="sr-only">Applying {key.name}</span></span>
-                                {:else}
-                                    <span><Reicon name="link" class="size-3.5" /></span>
-                                {/if}
-                            </button>
-                        </div>
-                    </div>
-                {/each}
+        <SettingsSection title="Deploy key" description="The SSH key Coolify uses to clone this private repository. A new key applies at once.">
+            <div class="grid gap-4 lg:grid-cols-2">
+                <Listbox id="deployKey" label="Private key" required value={sectionProps.privateKey.id} disabled={!canUpdate}
+                    onchange={(value) => run('setPrivateKey', { ...formData(), privateKeyId: value }, true)}
+                    options={[sectionProps.privateKey, ...sectionProps.privateKeys].map((key) => ({ value: key.id, label: key.name ?? '' }))} />
             </div>
         </SettingsSection>
-    {:else if canUpdate}
-        <SettingsSection title="Git source" description="Switch the Git provider App Coolify uses to clone this repository.">
-            <div class="grid gap-2 sm:grid-cols-2">
-                {#if sectionProps.currentSource}
-                    <div class="relative flex min-h-16 items-center gap-3 rounded-xl border border-coollabs/30 bg-coollabs/[0.06] p-3 ring-1 ring-coollabs/20 dark:border-brand-light/30 dark:bg-brand/[0.12] dark:ring-brand-light/15"
-                        aria-current="true">
-                        <div class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-coollabs/20 bg-white text-coollabs dark:border-brand-light/20 dark:bg-white/[0.04] dark:text-brand-light">
-                            <GitIcon class="w-6 h-6 size-4" git={sectionProps.currentSource.type} />
-                        </div>
-                        <div class="min-w-0 flex-1">
-                            <div class="flex min-w-0 flex-wrap items-center gap-2">
-                                <span class="truncate text-[13px] font-semibold text-black dark:text-fg">{sectionProps.currentSource.name}</span>
-                                <StatusBadge label="Current" type="success" />
-                            </div>
-                            <p class="mt-0.5 truncate text-[11px] text-neutral-500 dark:text-fg-faint">
-                                {sectionProps.currentSource.subtitle}
-                            </p>
-                        </div>
-                    </div>
-                {/if}
-
-                {#each sectionProps.sources as source (`${source.type}-${source.id}`)}
-                    <ModalConfirmation title="Change Git source?" actions={[`Change Git source to ${source.name}`]} buttonFullWidth
-                        confirmWithText confirmationText="Change Git Source"
-                        confirmationLabel="Enter the text below to confirm changing the Git source."
-                        shortConfirmationLabel="Confirmation text" confirmWithPassword={false}
-                        onsubmit={async () => { await run('changeSource', { sourceId: source.id, sourceType: source.type }, true); return true; }}>
-                        {#snippet trigger()}
-                            <button type="button"
-                                class="group flex w-full min-h-16 items-center gap-3 rounded-xl border border-neutral-200 bg-white p-3 text-left shadow-sm transition-all hover:-translate-y-px hover:border-neutral-300 hover:bg-neutral-50 hover:shadow-md focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14] dark:hover:bg-white/[0.05]">
-                                <div class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-neutral-50 text-neutral-500 transition-colors group-hover:border-neutral-300 group-hover:text-neutral-700 dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-fg-dim dark:group-hover:border-white/[0.12] dark:group-hover:text-fg">
-                                    <GitIcon class="w-6 h-6 size-4" git={source.type} />
-                                </div>
-                                <div class="min-w-0 flex-1">
-                                    <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">{source.name}</span>
-                                    <span class="mt-0.5 block truncate text-[11px] text-neutral-500 dark:text-fg-faint">{source.subtitle}</span>
-                                </div>
-                                <Reicon name="arrow-right"
-                                    class="size-3.5 shrink-0 text-neutral-300 opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100 dark:text-fg-faint" />
-                            </button>
-                        {/snippet}
-                    </ModalConfirmation>
-                {:else}
-                    {#if !sectionProps.currentSource}
-                        <div class="col-span-full">
-                            <Empty title="No other sources" description="Connect another Git source before moving this application." iconName="sources" size="sm">
-                                <AppLink href={sectionProps.sourcesUrl} class="button">Connect source</AppLink>
-                            </Empty>
-                        </div>
-                    {/if}
-                {/each}
+    {:else}
+        <SettingsSection title="Source"
+            description="The Git provider App Coolify uses to clone this repository. A new source applies at once. Add more sources in Sources.">
+            <div class="grid gap-4 lg:grid-cols-2">
+                <Listbox id="gitSource" label="Source" required value={sectionProps.currentSource ? sourceValue(sectionProps.currentSource) : null}
+                    disabled={!canUpdate} emptyText="No connected source. Add one in Sources." options={sourceOptions} onchange={changeSource} />
             </div>
-            {#if sectionProps.currentSource && sectionProps.sources.length === 0}
-                <p class="mt-3 text-[12px] leading-5 text-neutral-500 dark:text-fg-dim">
-                    No other sources available.
-                    <AppLink href={sectionProps.sourcesUrl}
-                        class="font-medium text-coollabs underline-offset-2 hover:underline dark:text-brand-light">Connect
-                        another source</AppLink>
-                    to switch providers.
-                </p>
-            {/if}
         </SettingsSection>
     {/if}
 </div>

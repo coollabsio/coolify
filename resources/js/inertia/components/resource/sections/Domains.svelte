@@ -18,6 +18,7 @@
     import { DomainsClient } from './domains/client.svelte';
     import DnsDialogs from './domains/DnsDialogs.svelte';
     import DnsMenu from './domains/DnsMenu.svelte';
+    import IngressOptions from './domains/IngressOptions.svelte';
     import Dialog from './domains/Dialog.svelte';
     import DomainRow from './domains/DomainRow.svelte';
     import { emptyParts, partsForServer, partsUrl, serviceRedirectWireKey, type DomainsSectionProps, type DomainRow as Row } from './domains/types';
@@ -380,11 +381,10 @@
                         </section>
                     {/if}
                 {/each}
-                {#if domainSearch.trim() && !composeGroups.some((group) => matchesDomainSearch(`${group.name} ${group.rows.map((item) => item.url).join(' ')}`))}
-                    <div class="px-4 py-8">
-                        <Empty size="sm" title="No domains found" description="No service or domain matches your search." iconName="search" />
-                    </div>
-                {/if}
+                <!-- Always in the DOM, like x-show: the last group keeps its bottom border. -->
+                <div class="px-4 py-8" style:display={domainSearch.trim() && !composeGroups.some((group) => matchesDomainSearch(`${group.name} ${group.rows.map((item) => item.url).join(' ')}`)) ? null : 'none'}>
+                    <Empty size="sm" title="No domains found" description="No service or domain matches your search." iconName="search" />
+                </div>
             </div>
         {:else}
             <div class="data-table w-full">
@@ -419,6 +419,12 @@
         </SettingsSection>
     {/if}
 
+    {#if sectionProps.ingress}
+        <IngressOptions ingress={sectionProps.ingress} labelsUrl={sectionProps.labelsUrl} />
+    {/if}
+
+    <!-- The dialog wrapper of the Blade view: an empty last row of the column, with its gap. -->
+    <div class="relative h-auto w-auto"></div>
     <!-- One dialog for address edits and automatically saved domain settings. -->
     <Dialog open={editOpen} title="Domain settings" onclose={() => (editOpen = false)}
         class="flex max-h-[calc(100dvh-2rem)] w-full flex-col overflow-hidden lg:w-auto lg:min-w-2xl lg:max-w-4xl">

@@ -2,7 +2,7 @@
 # Compare the Svelte and the Livewire version of each ported page (e2e/visual/routes.ts).
 #
 # Usage:
-#   scripts/ui-parity [route-name] [-- <playwright options>]
+#   scripts/ui-parity [route-name | 'prefix*'] [-- <playwright options>]
 #
 # For each route, theme (light, dark), and viewport (desktop 1440x900, mobile 390x844), the
 # full-page screenshots of `?ui=livewire` and `?ui=svelte` must match pixel for pixel, and the
@@ -79,4 +79,5 @@ cd e2e
 
 export VISUAL_ACTOR="${VISUAL_ACTOR:-root}"
 echo "==> UI parity against ${BASE_URL} as ${VISUAL_ACTOR}${route:+ (route ${route})}"
-exec npx playwright test --project=visual "$@"
+# An output directory for each route, so that parallel runs do not delete each other's files.
+exec npx playwright test --project=visual --fully-parallel --reporter=list --output="test-results/${VISUAL_ACTOR}-${route//[^a-z0-9-]/}" "$@"

@@ -8,9 +8,7 @@
     $clusterRunsBuilds = $cluster->runsBuilds();
     $ingressNodesCount = $nodes->where('is_ingress', true)->count();
     // Sentinel applies ingress, network, and builder changes later, so poll until every row is settled.
-    $nodesPending = $nodes->contains(fn ($node) => $cluster->nodeNetworkState($node) === 'pending'
-        || $cluster->nodeIngressState($node) === 'pending'
-        || ($clusterRunsBuilds && $node->canBuild() && ! data_get($node->metadata, 'builder_running') && ! data_get($node->metadata, 'build_error')));
+    $nodesPending = \App\Support\ClusterPageData::hasPendingNodes($cluster, $nodes, $clusterRunsBuilds);
 @endphp
 
 <x-application.settings-section id="node-cluster-nodes-section" title="Servers"
@@ -90,13 +88,7 @@
                     $networkState = $cluster->nodeNetworkState($node);
                     $ingressState = $cluster->nodeIngressState($node);
                     $buildError = data_get($node->metadata, 'build_error');
-                    $buildState = match (true) {
-                        ! $node->canBuild() => 'off',
-                        filled($buildError) => 'error',
-                        (bool) data_get($node->metadata, 'builder_running') => 'active',
-                        $clusterRunsBuilds => 'pending',
-                        default => 'ready',
-                    };
+                    $buildState = \App\Support\ClusterPageData::nodeBuildState($node, $clusterRunsBuilds);
                     $confirmIngressOff = $node->is_ingress && $routedWorkloadsCount > 0;
                     $ingressClick = $confirmIngressOff
                         ? "document.getElementById('cluster-node-{$node->uuid}-ingress-off-trigger')?.click()"
@@ -240,14 +232,7 @@
             </div>
             @foreach ($sentinelUpgradeLog as $logOperation)
                 @php
-                    [$logLabel, $logType] = match (true) {
-                        $logOperation->status->value === 'running' => ['Installing', 'warning'],
-                        $logOperation->status->value === 'verifying' => ['Waiting for reconnect', 'warning'],
-                        $logOperation->status->value === 'succeeded' => ['Upgraded', 'success'],
-                        data_get($logOperation->result, 'rolled_back') === true => ['Rolled back', 'error'],
-                        $logOperation->status->isFinal() => ['Failed', 'error'],
-                        default => ['Starting', 'warning'],
-                    };
+                    [$logLabel, $logType] = \App\Support\ClusterPageData::upgradeBadge($logOperation);
                 @endphp
                 <div wire:key="sentinel-upgrade-log-{{ $logOperation->id }}"
                     class="grid min-w-[720px] grid-cols-[minmax(0,1fr)_10rem_11rem_9rem] items-center gap-3 border-b border-neutral-200 px-4 py-2.5 text-[12px] last:border-b-0 dark:border-white/[0.06]">

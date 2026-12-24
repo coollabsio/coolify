@@ -7,6 +7,7 @@ use App\Http\Controllers\Web\Resource\EnvironmentVariables\EnvironmentVariableCo
 use App\Http\Controllers\Web\Resource\EnvironmentVariables\SecretManagerController;
 use App\Models\Application;
 use App\Models\EnvironmentVariable;
+use App\Models\NodeWorkload;
 use App\Models\User;
 use App\Support\EnvironmentVariables\ResourceEnvironmentVariableTable;
 use App\Traits\EnvironmentVariableAnalyzer;
@@ -46,30 +47,32 @@ class EnvironmentVariablesSection extends Controller implements ResourceSection,
 
     /**
      * The table of the request's query string (All's state).
+     *
+     * @param  string  $prefix  The prefix of the query parameters: a stack page has one table for each service.
      */
-    public static function table(Model $resource, Request $request): ResourceEnvironmentVariableTable
+    public static function table(Model $resource, Request $request, string $prefix = 'env_'): ResourceEnvironmentVariableTable
     {
-        $filters = array_values(array_intersect(ResourceEnvironmentVariableTable::VARIABLE_FILTERS, array_map('strval', (array) $request->query('env_filters', []))));
+        $filters = array_values(array_intersect(ResourceEnvironmentVariableTable::VARIABLE_FILTERS, array_map('strval', (array) $request->query("{$prefix}filters", []))));
         // All::toggleVariableFilter(): managed and user-defined exclude each other.
         if (in_array('managed', $filters, true) && in_array('user', $filters, true)) {
             $filters = array_values(array_diff($filters, ['user']));
         }
-        $scope = (string) $request->query('env_scope', 'all');
-        $sort = (string) $request->query('env_sort', 'default');
+        $scope = (string) $request->query("{$prefix}scope", 'all');
+        $sort = (string) $request->query("{$prefix}sort", 'default');
 
         $table = new ResourceEnvironmentVariableTable(
             resource: $resource,
             user: $request->user(),
-            search: is_string($request->query('env_search')) ? $request->query('env_search') : '',
+            search: is_string($request->query("{$prefix}search")) ? $request->query("{$prefix}search") : '',
             variableFilters: $filters,
             serviceFilters: [],
             environmentFilter: in_array($scope, ResourceEnvironmentVariableTable::ENVIRONMENT_FILTERS, true) ? $scope : 'all',
             tableSort: in_array($sort, ResourceEnvironmentVariableTable::SORTS, true) ? $sort : 'default',
-            page: max(1, (int) $request->query('env_page', 1)),
-            perPage: max(1, min(100, (int) $request->query('env_per_page', 10))),
+            page: max(1, (int) $request->query("{$prefix}page", 1)),
+            perPage: max(1, min(100, (int) $request->query("{$prefix}per_page", 10))),
         );
         // All::toggleServiceFilter(): only services of the Compose file.
-        $services = array_values(array_intersect($table->serviceFilterOptions(), array_map('strval', (array) $request->query('env_services', []))));
+        $services = array_values(array_intersect($table->serviceFilterOptions(), array_map('strval', (array) $request->query("{$prefix}services", []))));
 
         return $services === [] ? $table : new ResourceEnvironmentVariableTable(
             $resource, $request->user(), $table->search, $table->variableFilters, $services, $table->environmentFilter, $table->tableSort, $table->page, $table->perPage,
@@ -78,13 +81,25 @@ class EnvironmentVariablesSection extends Controller implements ResourceSection,
 
     public static function props(Model $resource, Request $request): array
     {
+        $type = str($request->route()->getName())->after('project.')->before('.')->value();
+
+        return self::panel($resource, $request, $type, $request->route()->parameters());
+    }
+
+    /**
+     * Everything that Livewire All shows for one resource. ClusterEnvironmentVariablesSection renders it for a cluster
+     * application, and for each service of a stack.
+     *
+     * @param  array<string, string>  $parameters  The route parameters of the resource.
+     * @return array<string, mixed>
+     */
+    public static function panel(Model $resource, Request $request, string $type, array $parameters, string $prefix = 'env_'): array
+    {
         /** @var User|null $user */
         $user = $request->user();
-        $type = str($request->route()->getName())->after('project.')->before('.')->value();
-        $parameters = $request->route()->parameters();
         $canManage = Gate::allows('manageEnvironment', $resource);
-        $table = self::table($resource, $request);
-        $view = $canManage && $request->query('env_view') === 'dev' ? 'dev' : 'normal';
+        $table = self::table($resource, $request, $prefix);
+        $view = $canManage && $request->query("{$prefix}view") === 'dev' ? 'dev' : 'normal';
         $isApplication = $resource instanceof Application;
         $settingsOwner = $isApplication ? $resource->settings : $resource;
         $hasLogRedaction = method_exists($resource, 'redactsAllEnvValuesInLogs');
@@ -105,6 +120,8 @@ class EnvironmentVariablesSection extends Controller implements ResourceSection,
             'canManage' => $canManage,
             'canUpdate' => Gate::allows('update', $resource),
             'isApplication' => $isApplication,
+            'isClusterWorkload' => $resource instanceof NodeWorkload,
+            'queryPrefix' => $prefix,
             'isDockerCompose' => data_get($resource, 'build_pack') === 'dockercompose',
             'showPreview' => $table->showPreview(),
             'canLeavePreviewValueEmpty' => self::canLeavePreviewValueEmpty($resource, $table->showPreview()),
@@ -137,7 +154,8 @@ class EnvironmentVariablesSection extends Controller implements ResourceSection,
             ],
             'autocomplete' => self::autocomplete($resource, $user, $type, $parameters),
             'problematicVariables' => self::getProblematicVariablesForFrontend(),
-            'secretManager' => SecretManagerController::props($resource, $type, $parameters),
+            // Cluster applications have no secret manager.
+            'secretManager' => $resource instanceof NodeWorkload ? null : SecretManagerController::props($resource, $type, $parameters),
             'urls' => [
                 'settings' => route("project.{$type}.environment-variables.settings", $parameters, absolute: false),
                 'add' => route("project.{$type}.environment-variables.add", $parameters, absolute: false),
@@ -204,6 +222,13 @@ class EnvironmentVariablesSection extends Controller implements ResourceSection,
                 'names' => $composeServiceNames,
                 'saved' => $savedContainers,
                 'stale' => array_values(array_diff($savedContainers, $composeServiceNames)),
+            ],
+            // Show: a cluster application can get the value as a file in /run/secrets.
+            'fileSecret' => $isMagic || $variable->resourceable_type !== NodeWorkload::class ? null : [
+                'enabled' => (bool) $variable->is_file_secret,
+                'uid' => $variable->secret_file_uid === null ? '' : (string) $variable->secret_file_uid,
+                'gid' => $variable->secret_file_gid === null ? '' : (string) $variable->secret_file_gid,
+                'mode' => (string) $variable->secret_file_mode,
             ],
             'connectLink' => null,
             'urls' => [

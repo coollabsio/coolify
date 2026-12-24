@@ -3,7 +3,8 @@
 namespace App\Livewire\Settings;
 
 use App\Actions\Sentinel\RotateFluxCertificateAuthority;
-use App\Jobs\DistributeFluxTrustBundleJob;
+use App\Actions\Sentinel\RunFluxTrustStep;
+use App\Support\FluxTrustPage;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
@@ -29,27 +30,27 @@ class FluxTrust extends Component
 
     public function startRotation(): void
     {
-        $this->runStep(fn () => RotateFluxCertificateAuthority::make()->start(auth()->user()), 'Flux CA rotation started. Cluster servers are receiving the dual-CA trust bundle.');
+        $this->runStep('start');
     }
 
     public function continueRotation(): void
     {
-        $this->runStep(fn () => RotateFluxCertificateAuthority::make()->advance(), 'Flux CA rotation advanced.');
+        $this->runStep('continue');
     }
 
     public function forceContinueRotation(): void
     {
-        $this->runStep(fn () => RotateFluxCertificateAuthority::make()->advance(force: true), 'Flux CA rotation advanced. Repair trust on cluster servers that had not acknowledged the bundle.');
+        $this->runStep('force-continue');
     }
 
     public function cancelRotation(): void
     {
-        $this->runStep(fn () => RotateFluxCertificateAuthority::make()->cancel(), 'Flux CA rotation cancelled. Cluster servers are receiving a bundle with the old CA only.');
+        $this->runStep('cancel');
     }
 
     public function retryDistribution(): void
     {
-        $this->runStep(fn () => DistributeFluxTrustBundleJob::dispatch(), 'Trust bundle delivery queued for connected cluster servers.');
+        $this->runStep('retry-distribution');
     }
 
     public function refreshStatus(): void
@@ -60,15 +61,14 @@ class FluxTrust extends Component
 
     public function render(): View
     {
-        return view('livewire.settings.flux-trust');
+        return view('livewire.settings.flux-trust', FluxTrustPage::data($this->status));
     }
 
-    private function runStep(callable $step, string $message): void
+    private function runStep(string $step): void
     {
         $this->authorize('update', instanceSettings());
         try {
-            $step();
-            $this->dispatch('success', $message);
+            $this->dispatch('success', RunFluxTrustStep::run($step, auth()->user()));
         } catch (\Throwable $e) {
             handleError($e, $this);
         }

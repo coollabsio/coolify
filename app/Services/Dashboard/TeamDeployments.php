@@ -151,7 +151,7 @@ class TeamDeployments
     }
 
     /**
-     * The deployment operations, like ClusterApplication\Show::deploymentQuery(). Cluster rows have no
+     * The deployment operations, like ClusterDeploymentHistory::deployments(). Cluster rows have no
      * Git source type, so they match only the "All sources" filter.
      *
      * @param  Builder<NodeWorkload>  $workloadIds
@@ -191,7 +191,7 @@ class TeamDeployments
     }
 
     /**
-     * The builds that no deployment uses, like ClusterApplication\Show::buildTimelineQuery(). They
+     * The builds that no deployment uses, like ClusterDeploymentHistory::builds(). They
      * deployed to no server, so a server filter hides them.
      *
      * @param  Builder<NodeWorkload>  $workloadIds

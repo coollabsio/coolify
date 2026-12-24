@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Web\Project;
 
 use App\Actions\Application\CreateStaticArchiveApplication;
+use App\Actions\Node\CreateClusterDockerImageWorkload;
 use App\Actions\Project\NewResource\BrowseGitApp;
+use App\Actions\Project\NewResource\CreateClusterResource;
 use App\Actions\Project\NewResource\CreateComposeService;
 use App\Actions\Project\NewResource\CreateDockerfileApplication;
 use App\Actions\Project\NewResource\CreateDockerImageApplication;
@@ -14,13 +16,17 @@ use App\Actions\Project\NewResource\RepositoryConfigFile;
 use App\Actions\Project\NewResource\ResolveGitRepository;
 use App\Actions\Project\NewResource\ScanRepository;
 use App\Data\RepositoryDetectionResult;
+use App\Enums\NodeDatabaseType;
 use App\Http\Controllers\Controller;
-use App\Http\Controllers\Web\Source\SourceController;
+use App\Http\Controllers\Web\Project\Concerns\AnswersResourceForms;
 use App\Models\Application;
 use App\Models\Environment;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
 use App\Models\GitlabApp;
+use App\Models\Node;
+use App\Models\NodeCluster;
+use App\Models\NodeWorkload;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\Server;
@@ -32,11 +38,10 @@ use App\Rules\ValidGitBranch;
 use App\Rules\ValidGitRepositoryUrl;
 use App\Services\ProjectConfig\ConfigPlanView;
 use App\Services\UploadStorageService;
+use App\Support\ClusterTargets;
 use App\Support\InertiaPrefetch;
 use App\Support\ProjectBreadcrumbs;
 use App\Support\ValidationPatterns;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -63,6 +68,8 @@ use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
  */
 class ResourceCreateController extends Controller
 {
+    use AnswersResourceForms;
+
     /** The application forms that Livewire\Project\Resource\Create embeds for ?type=. */
     private const FLOWS = ['public', 'private-gh-app', 'private-gitlab-app', 'private-gitea-app', 'private-deploy-key', 'dockerfile', 'docker-compose-empty', 'docker-image', 'static-archive'];
 
@@ -117,6 +124,13 @@ class ResourceCreateController extends Controller
             'mode' => 'select',
         ];
 
+        $clusterPage = $this->clusterPage($request, $project, $environment, $type->value(), $databaseImage, $chosenCreation);
+        if ($clusterPage !== null) {
+            return $clusterPage['mode'] === 'select'
+                ? $this->renderSelect($request, $project, $environment, $props)
+                : Inertia::render('Project/Resource/Create', [...$props, ...$clusterPage]);
+        }
+
         if ($destinationUuid !== null) {
             $destination = find_resource_destination_for_current_team($destinationUuid);
             if (! $destination) {
@@ -134,6 +148,8 @@ class ResourceCreateController extends Controller
                     'pending' => [
                         'type' => $pending,
                         'destination' => $destinationUuid,
+                        'target' => null,
+                        'spread' => false,
                         'databaseImage' => $databaseImage,
                         'createOnLoad' => $chosenCreation === CreatePendingResource::creationKey([
                             'project_uuid' => $project->uuid,
@@ -157,6 +173,48 @@ class ResourceCreateController extends Controller
         }
 
         return $this->renderSelect($request, $project, $environment, $props);
+    }
+
+    /**
+     * The page of a `?cluster=` or `?server=` target (Livewire Create::mount()): a cluster form, the confirmation of a
+     * database or a one-click service, or the picker for the image of PostgreSQL. Null without a cluster target.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function clusterPage(Request $request, Project $project, Environment $environment, string $type, ?string $databaseImage, mixed $chosenCreation): ?array
+    {
+        if (! $request->filled('cluster') && ! $request->filled('server')) {
+            return null;
+        }
+        if ($type === 'docker-image') {
+            return ['mode' => $type, 'flow' => $this->flowProps($request, $type)];
+        }
+        if (! nodesEnabled()) {
+            return null;
+        }
+        if (in_array($type, ClusterTargets::BUILD_TYPES, true)) {
+            return ['mode' => 'cluster-'.$type, 'flow' => app(ClusterResourceCreateController::class)->flowProps($request, $project, $type)];
+        }
+        if (NodeDatabaseType::tryFrom($type) === null && ! str_starts_with($type, 'one-click-service-')) {
+            return null;
+        }
+        $target = ClusterTargets::valueFromQuery($request->query());
+        if (! CreateClusterResource::canCreate($type, $project, $environment, $target, $databaseImage)) {
+            return ['mode' => 'select'];
+        }
+
+        return ['mode' => 'pending', 'pending' => [
+            'type' => $type,
+            'target' => $target,
+            'spread' => str_starts_with($target, 'cluster:') && $this->queryString($request, 'placement') === 'spread',
+            'databaseImage' => $databaseImage,
+            'createOnLoad' => $chosenCreation === CreatePendingResource::creationKey([
+                ...$request->query(),
+                'project_uuid' => $project->uuid,
+                'environment_uuid' => $environment->uuid,
+            ]),
+            ...CreatePendingResource::describe($type),
+        ]];
     }
 
     /**
@@ -749,7 +807,7 @@ class ResourceCreateController extends Controller
      */
     private function storeDockerfile(Request $request, string $project_uuid, string $environment_uuid): JsonResponse
     {
-        $input = ['dockerfile' => $this->stringInput($request, 'dockerfile')];
+        $input = ['dockerfile' => $this->rawInput($request, 'dockerfile')];
         if ($invalid = $this->fieldErrors($input, ['dockerfile' => 'required'])) {
             return $invalid;
         }
@@ -771,10 +829,14 @@ class ResourceCreateController extends Controller
             $this->stringInput($request, 'imageTag'),
             $this->stringInput($request, 'imageSha256'),
         );
-        $invalid = $this->fieldErrors($input, [
+        $target = $this->stringInput($request, 'deploymentTarget');
+        $name = $this->stringInput($request, 'name');
+        $invalid = $this->fieldErrors([...$input, 'deploymentTarget' => $target, 'name' => $name], [
+            'deploymentTarget' => ['required', 'string', 'regex:/^(cluster|node|destination):.+$/'],
             'imageName' => ValidationPatterns::dockerImageNameRules(required: true),
             'imageTag' => ValidationPatterns::dockerImageTagRules(),
             'imageSha256' => ['nullable', 'string', 'regex:/^[a-f0-9]{64}$/i'],
+            'name' => ValidationPatterns::nameRules(required: false),
         ], [], $input);
         if ($invalid) {
             return $invalid;
@@ -785,12 +847,37 @@ class ResourceCreateController extends Controller
                 'imageSha256' => ['Provide either a tag or SHA256 digest, not both.'],
             ]], 422);
         }
-        [$project, $environment, $destination] = $this->target($request, $project_uuid, $environment_uuid, abortWhenMissing: true);
+        if (! str_starts_with($target, 'destination:')) {
+            return $this->storeClusterDockerImage($request, $project_uuid, $environment_uuid, $target, $input, $name);
+        }
+        [$project, $environment] = $this->projectAndEnvironment($project_uuid, $environment_uuid);
+        $destination = find_resource_destination_for_current_team(str($target)->after('destination:')->value());
+        abort_unless($destination, 500, 'Destination not found.');
         $this->authorize('create', [Application::class, $environment]);
 
         $application = CreateDockerImageApplication::run($input['imageName'], $input['imageTag'], $input['imageSha256'], $environment, $destination);
 
         return $this->redirectToApplication($project, $environment, $application);
+    }
+
+    /**
+     * The cluster target of DockerImage::submit(). An image, placement, or cluster error shows under the image name.
+     *
+     * @param  array{imageName: string, imageTag: string, imageSha256: string}  $input
+     */
+    private function storeClusterDockerImage(Request $request, string $project_uuid, string $environment_uuid, string $target, array $input, string $name): JsonResponse
+    {
+        abort_unless(nodesEnabled(), 404);
+        [$project, $environment] = $this->projectAndEnvironment($project_uuid, $environment_uuid);
+        $this->authorize('create', [NodeWorkload::class, $environment]);
+        [$cluster, $targetNode] = ClusterTargets::resolve($project, $target);
+        try {
+            $created = CreateClusterDockerImageWorkload::run($project, $environment, $cluster, CreateDockerImageApplication::imageReference(...$input), $request->user(), $targetNode, $name);
+        } catch (\RuntimeException $exception) {
+            return response()->json(['values' => $input, 'errors' => ['imageName' => [$exception->getMessage()]]], 422);
+        }
+
+        return response()->json(['redirect' => route(...CreateClusterResource::createdRoute($project, $environment, $created['workload']))]);
     }
 
     /**
@@ -833,7 +920,7 @@ class ResourceCreateController extends Controller
     private function storeCompose(Request $request, string $project_uuid, string $environment_uuid): JsonResponse
     {
         try {
-            $dockerComposeRaw = $this->stringInput($request, 'dockerComposeRaw');
+            $dockerComposeRaw = $this->rawInput($request, 'dockerComposeRaw');
             Validator::make(['dockerComposeRaw' => $dockerComposeRaw], ['dockerComposeRaw' => 'required'])->validate();
             CreateComposeService::validateCompose($dockerComposeRaw);
 
@@ -864,6 +951,7 @@ class ResourceCreateController extends Controller
         $user = $request->user();
         $servers = Server::isUsable()->get()->filter(fn (Server $server) => Gate::allows('placeResource', $server))->sortBy('name')->values();
         $buildServers = Server::isUsableBuildServer()->get()->sortBy('name')->values();
+        $clusters = ClusterTargets::selectable();
 
         return Inertia::render('Project/Resource/Create', [
             ...$props,
@@ -876,11 +964,57 @@ class ResourceCreateController extends Controller
                     'settingsUrl' => route('server.show', ['server_uuid' => $server->uuid], absolute: false),
                 ])->all(),
                 'onlyBuildServerAvailable' => $servers->isEmpty() && $buildServers->isNotEmpty(),
-                'initialStep' => $this->initialImageStep($request),
+                'clusters' => $this->clusterOptions($clusters),
+                'clusterTypes' => ClusterTargets::BUILD_TYPES,
+                'clusterDatabaseTypes' => array_column(NodeDatabaseType::cases(), 'value'),
+                'initialStep' => $this->initialStep($request, $clusters),
             ],
             // Select::loadServices(), which the Livewire picker loads after its first render.
-            'catalog' => Inertia::defer(fn (): array => $this->catalog()),
+            'catalog' => Inertia::defer(fn (): array => $this->catalog($clusters)),
         ]);
+    }
+
+    /**
+     * The clusters of the target step (select.blade.php).
+     *
+     * @param  Collection<int, NodeCluster>  $clusters
+     * @return list<array<string, mixed>>
+     */
+    private function clusterOptions(Collection $clusters): array
+    {
+        return $clusters->map(fn (NodeCluster $cluster): array => [
+            'uuid' => $cluster->uuid,
+            'name' => $cluster->name,
+            'notReadyReason' => $cluster->nodes->isEmpty() ? ClusterTargets::networkNotReadyReason($cluster) : null,
+            'networkBadge' => $cluster->showsNetworkStatusBadge() ? ['status' => $cluster->networkStatusLabel(), 'type' => $cluster->networkStatusBadgeType()] : null,
+            'nodes' => $cluster->nodes->map(fn (Node $node): array => ['uuid' => $node->uuid, 'name' => $node->name, 'isReachable' => (bool) $node->is_reachable])->values()->all(),
+        ])->values()->all();
+    }
+
+    /**
+     * Select::mount(): the image step of a database link, else the target step of a `?type=` link.
+     *
+     * @param  Collection<int, NodeCluster>  $clusters
+     * @return array{step: string, type: string, serverId: ?int, destination: string, clusterTarget: ?string, unavailable: ?array<string, mixed>}|null
+     */
+    private function initialStep(Request $request, Collection $clusters): ?array
+    {
+        $type = (string) $this->queryString($request, 'type');
+        $clusterTarget = nodesEnabled() && $type === NodeDatabaseType::POSTGRESQL->value ? ClusterTargets::valueFromQuery($request->query()) : '';
+        if ($clusterTarget !== '') {
+            return ['step' => self::DATABASE_IMAGE_STEPS[$type], 'type' => $type, 'serverId' => null, 'destination' => '', 'clusterTarget' => $clusterTarget, 'unavailable' => null];
+        }
+        $imageStep = $this->initialImageStep($request);
+        if ($imageStep !== null) {
+            return [...$imageStep, 'clusterTarget' => null, 'unavailable' => null];
+        }
+        if (! ClusterTargets::isCatalogType($type)) {
+            return null;
+        }
+
+        return ['step' => 'targets', 'type' => $type, 'serverId' => null, 'destination' => '', 'clusterTarget' => null, 'unavailable' => $clusters->isNotEmpty() && str_starts_with($type, 'one-click-service-')
+            ? ClusterTargets::serviceReasons($type, $clusters)
+            : null];
     }
 
     /**
@@ -943,13 +1077,19 @@ class ResourceCreateController extends Controller
     /**
      * The catalog without the Compose files and env files of the templates, which the picker does not show.
      *
+     * @param  Collection<int, NodeCluster>  $clusters
      * @return array<string, mixed>
      */
-    private function catalog(): array
+    private function catalog(Collection $clusters): array
     {
         $catalog = LoadResourceCatalog::run();
+        ['reasons' => $reasons, 'portReasons' => $portReasons] = ClusterTargets::templateReasons($clusters);
         $catalog['services'] = collect($catalog['services'])
-            ->map(fn (array $service): array => collect($service)->except(['compose', 'envs'])->all())
+            ->map(fn (array $service, string|int $key): array => [
+                ...collect($service)->except(['compose', 'envs'])->all(),
+                'nodesUnavailableReason' => $reasons[$key] ?? null,
+                'clusterPortReasons' => $portReasons[$key] ?? null,
+            ])
             ->values()
             ->all();
 
@@ -963,13 +1103,6 @@ class ResourceCreateController extends Controller
      */
     private function flowProps(Request $request, string $flow): array
     {
-        // The "+ Add … App" modal embeds livewire:source.{github,gitlab,gitea}.create.
-        $createSource = function (string $provider) use ($request): array {
-            $forms = app(SourceController::class)->createForms($request);
-
-            return ['teamId' => $forms['teamId'], 'form' => $forms[$provider]];
-        };
-
         return match ($flow) {
             'public' => ['repositoryUrl' => isDev() ? 'https://github.com/coollabsio/coolify-examples/tree/main' : ''],
             'private-gh-app' => [
@@ -982,19 +1115,19 @@ class ResourceCreateController extends Controller
                         'installationUrl' => getInstallationPath($app),
                     ])->values()->all(),
                 'sourcesUrl' => route('source.all', absolute: false),
-                'createSource' => $createSource('github'),
+                'createSource' => $this->createSourceProps($request, 'github'),
             ],
             'private-gitlab-app' => [
                 'apps' => GitlabApp::private()->select(['id', 'name', 'html_url'])->get()
                     ->map(fn (GitlabApp $app): array => ['id' => $app->id, 'name' => $app->name, 'htmlUrl' => $app->html_url])->values()->all(),
                 'sourcesUrl' => route('source.all', absolute: false),
-                'createSource' => $createSource('gitlab'),
+                'createSource' => $this->createSourceProps($request, 'gitlab'),
             ],
             'private-gitea-app' => [
                 'apps' => GiteaApp::private()->select(['id', 'name', 'html_url'])->get()
                     ->map(fn (GiteaApp $app): array => ['id' => $app->id, 'name' => $app->name, 'htmlUrl' => $app->html_url])->values()->all(),
                 'sourcesUrl' => route('source.all', absolute: false),
-                'createSource' => $createSource('gitea'),
+                'createSource' => $this->createSourceProps($request, 'gitea'),
             ],
             'private-deploy-key' => [
                 'repositoryUrl' => isDev() ? 'https://github.com/coollabsio/coolify-examples/tree/main' : '',
@@ -1008,6 +1141,12 @@ class ResourceCreateController extends Controller
                     : [],
                 'privateKeysUrl' => route('security.private-key.index', absolute: false),
             ],
+            'docker-image' => (function () use ($request): array {
+                ['value' => $target, 'options' => $options] = ClusterTargets::imageOptions($request->query());
+
+                // With Nodes off, the target is the Docker server of the URL, as in v4.
+                return ['deploymentTarget' => $target, 'deploymentTargets' => nodesEnabled() ? $options : null];
+            })(),
             'dockerfile' => ['dockerfile' => isDev() ? "FROM nginx\nEXPOSE 80\nCMD [\"nginx\", \"-g\", \"daemon off;\"]\n" : ''],
             'static-archive' => ['toS3' => UploadStorageService::configuredStorage() !== null],
             'docker-compose-empty' => ['dockerComposeRaw' => isDev() ? (string) @file_get_contents(base_path('templates/test-database-detection.yaml')) : ''],
@@ -1026,6 +1165,11 @@ class ResourceCreateController extends Controller
             'page' => route('project.resource.create', $parameters, absolute: false),
             'store' => route('project.resource.create.store', $parameters, absolute: false),
             'choose' => route('project.resource.create.choose', $parameters, absolute: false),
+            'chooseCluster' => route('project.resource.create.cluster.choose', $parameters, absolute: false),
+            'storeCluster' => route('project.resource.create.cluster.store', $parameters, absolute: false),
+            'clusterRepositories' => route('project.resource.create.cluster.repositories', $parameters, absolute: false),
+            'clusterBranches' => route('project.resource.create.cluster.branches', $parameters, absolute: false),
+            'storeClusterApplication' => route('project.resource.create.cluster.application', $parameters, absolute: false),
             'checkPublic' => route('project.resource.create.public', $parameters, absolute: false),
             'scan' => route('project.resource.create.scan', $parameters, absolute: false),
             'configPlan' => route('project.resource.create.config-plan', $parameters, absolute: false),
@@ -1199,19 +1343,6 @@ class ResourceCreateController extends Controller
     }
 
     /**
-     * The project and environment of the session team, as the submit() of the Livewire forms look them up.
-     *
-     * @return array{0: Project, 1: Environment}
-     */
-    private function projectAndEnvironment(string $project_uuid, string $environment_uuid): array
-    {
-        $project = Project::ownedByCurrentTeam()->where('uuid', $project_uuid)->firstOrFail();
-        $environment = $project->environments()->where('uuid', $environment_uuid)->firstOrFail();
-
-        return [$project, $environment];
-    }
-
-    /**
      * The destination of the page (?destination=), then the project and environment, like the Livewire submit().
      *
      * @return array{0: Project, 1: Environment, 2: StandaloneDocker|SwarmDocker}
@@ -1242,77 +1373,5 @@ class ResourceCreateController extends Controller
             'environment_uuid' => $environment->uuid,
             'project_uuid' => $project->uuid,
         ])]);
-    }
-
-    /**
-     * @param  array<string, mixed>  $input
-     * @param  array<string, mixed>  $rules
-     * @param  array<string, string>  $attributes
-     * @param  array<string, mixed>  $values  Field values that the form shows with the errors.
-     */
-    private function fieldErrors(array $input, array $rules, array $attributes = [], array $values = []): ?JsonResponse
-    {
-        $validator = Validator::make($input, $rules, [], $attributes);
-
-        return $validator->fails() ? response()->json(['values' => (object) $values, 'errors' => $validator->errors()->toArray()], 422) : null;
-    }
-
-    /**
-     * handleError() of a Livewire form: a 404 for a missing record, else the message as an error toast.
-     *
-     * @param  array<string, mixed>  $extra
-     */
-    private function errorToast(\Throwable $error, array $extra = []): JsonResponse
-    {
-        if ($error instanceof ModelNotFoundException) {
-            abort(404);
-        }
-
-        return $this->toast($this->errorMessage($error), $extra);
-    }
-
-    private function errorMessage(\Throwable $error): string
-    {
-        return match (true) {
-            $error instanceof UniqueConstraintViolationException => 'Duplicate entry found. Please use a different name.',
-            default => $error->getMessage(),
-        };
-    }
-
-    /**
-     * @param  array<string, mixed>  $extra
-     */
-    private function toast(string $message, array $extra = []): JsonResponse
-    {
-        return response()->json([...$extra, 'toast' => $this->toastBody($message)], 422);
-    }
-
-    /**
-     * @return array{type: string, title: string, description: string}
-     */
-    private function toastBody(string $message): array
-    {
-        return ['type' => 'error', 'title' => 'Error', 'description' => e($message)];
-    }
-
-    private function queryString(Request $request, string $key): ?string
-    {
-        $value = $request->query($key);
-
-        return is_string($value) ? $value : null;
-    }
-
-    private function stringInput(Request $request, string $key): string
-    {
-        $value = $request->input($key);
-
-        return is_string($value) ? $value : '';
-    }
-
-    private function nullableString(Request $request, string $key): ?string
-    {
-        $value = $request->input($key);
-
-        return is_string($value) ? $value : null;
     }
 }

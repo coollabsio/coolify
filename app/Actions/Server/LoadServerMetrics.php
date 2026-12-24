@@ -2,12 +2,14 @@
 
 namespace App\Actions\Server;
 
+use App\Models\Node;
 use App\Models\Server;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
  * The series of the "Metrics" page of a server, read from Sentinel for the last `$minutes`. The Livewire page
- * (Livewire\Server\Charts::loadData()) and its Svelte version (Web\Server\ServerMetricsController::data()) use it.
+ * (Livewire\Server\Charts::loadData()) and its Svelte version (Web\Server\ServerMetricsController::data()) use it, and
+ * the "Metrics" page of a cluster server in both versions.
  */
 class LoadServerMetrics
 {
@@ -19,7 +21,7 @@ class LoadServerMetrics
     /**
      * @return array{cpuSeries: mixed, memorySeries: mixed, diskSeries: mixed, loadSeries: mixed, networkRxSeries: mixed, networkTxSeries: mixed}
      */
-    public function handle(Server $server, int $minutes): array
+    public function handle(Server|Node $server, int $minutes): array
     {
         $server->prefetchMetrics(['cpu', 'memory', 'disk', 'load', 'network'], $minutes);
         $cpuMetrics = $server->getCpuMetrics($minutes);

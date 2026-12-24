@@ -14,6 +14,7 @@ use App\Http\Controllers\Web\Resource\SectionResponse;
 use App\Http\Controllers\Web\Resource\Sections\EnvironmentVariablesSection;
 use App\Models\Application;
 use App\Models\EnvironmentVariable;
+use App\Models\NodeWorkload;
 use App\Models\Service;
 use App\Support\ValidationPatterns;
 use App\Traits\AuditsApplicationSettings;
@@ -63,7 +64,7 @@ class EnvironmentVariableController extends Controller
      */
     public function settings(Request $request): JsonResponse
     {
-        $resource = ConfigurationResource::fromRequest($request)->resource;
+        $resource = self::resource($request);
         $this->authorize('manageEnvironment', $resource);
         $this->authorize('update', $resource);
         $validated = $request->validate([
@@ -75,6 +76,14 @@ class EnvironmentVariableController extends Controller
         switch ($validated['setting']) {
             case 'is_env_sorting_enabled':
             case 'use_build_secrets':
+                if ($resource instanceof NodeWorkload) {
+                    // A cluster build always uses build secrets, so only the order applies.
+                    abort_unless($validated['setting'] === 'is_env_sorting_enabled', 422);
+                    $resource->is_env_sorting_enabled = $value;
+                    $resource->save();
+
+                    return SectionResponse::success('Environment variable settings updated.');
+                }
                 $resource->settings->{$validated['setting']} = $value;
                 if ($resource instanceof Application) {
                     $this->saveApplicationSettingsWithAudit($resource);
@@ -113,7 +122,7 @@ class EnvironmentVariableController extends Controller
      */
     public function add(Request $request): JsonResponse
     {
-        $resource = ConfigurationResource::fromRequest($request)->resource;
+        $resource = self::resource($request);
         $this->authorize('manageEnvironment', $resource);
         $request->merge(['key' => ValidationPatterns::normalizeEnvironmentVariableKey((string) $request->input('key', ''))]);
         $validated = $request->validate([
@@ -125,17 +134,22 @@ class EnvironmentVariableController extends Controller
             'is_buildtime' => 'required|boolean',
             'comment' => 'nullable|string|max:256',
             'copy_value_to_preview' => 'nullable|boolean',
+            'is_preview' => 'nullable|boolean',
         ], ValidationPatterns::environmentVariableKeyMessages('key'), [
             'key' => 'key', 'value' => 'value', 'is_multiline' => 'multiline', 'is_literal' => 'literal',
             'is_runtime' => 'runtime', 'is_buildtime' => 'buildtime', 'comment' => 'comment',
         ]);
         // Add::submit(): only an application that copies production values to new preview variables lets one opt out.
-        $copyValueToPreview = EnvironmentVariablesSection::canLeavePreviewValueEmpty($resource, EnvironmentVariablesSection::table($resource, $request)->showPreview())
+        $showPreview = EnvironmentVariablesSection::table($resource, $request)->showPreview();
+        $copyValueToPreview = EnvironmentVariablesSection::canLeavePreviewValueEmpty($resource, $showPreview)
             ? (bool) ($validated['copy_value_to_preview'] ?? true)
             : null;
 
+        // Add: only a Git cluster application chooses the environment of a new variable.
+        $isPreview = $showPreview && $resource instanceof NodeWorkload && (bool) ($validated['is_preview'] ?? false);
+
         try {
-            [$type, $message] = AddEnvironmentVariable::run($resource, [...$validated, 'value' => $validated['value'] ?? null, 'is_preview' => false, 'copy_value_to_preview' => $copyValueToPreview]);
+            [$type, $message] = AddEnvironmentVariable::run($resource, [...$validated, 'value' => $validated['value'] ?? null, 'is_preview' => $isPreview, 'copy_value_to_preview' => $copyValueToPreview]);
         } catch (\Throwable $e) {
             return SectionResponse::error(e($e->getMessage()));
         }
@@ -148,8 +162,7 @@ class EnvironmentVariableController extends Controller
      */
     public function bulk(Request $request): JsonResponse
     {
-        $resolved = ConfigurationResource::fromRequest($request);
-        $resource = $resolved->resource;
+        $resource = self::resource($request);
         $this->authorize('manageEnvironment', $resource);
         $validated = $request->validate([
             'variables' => ['nullable', 'string'],
@@ -189,7 +202,7 @@ class EnvironmentVariableController extends Controller
      */
     public function availability(Request $request): JsonResponse
     {
-        $resource = ConfigurationResource::fromRequest($request)->resource;
+        $resource = self::resource($request);
         $this->authorize('manageEnvironment', $resource);
         $validated = $request->validate([
             'field' => ['required', 'string', Rule::in(UpdateEnvironmentVariableAvailability::FIELDS)],
@@ -267,9 +280,13 @@ class EnvironmentVariableController extends Controller
             'is_buildtime' => ['required', 'boolean'],
             'allContainers' => ['sometimes', 'boolean'],
             'compose_services' => ['sometimes', 'array'],
+            'is_file_secret' => ['sometimes', 'boolean'],
+            'secret_file_uid' => ['sometimes', 'nullable', 'string'],
+            'secret_file_gid' => ['sometimes', 'nullable', 'string'],
+            'secret_file_mode' => ['sometimes', 'nullable', 'string'],
         ]);
 
-        $input = $request->only(['key', 'value', 'comment', 'newLockedValue', 'is_multiline', 'is_literal', 'is_runtime', 'is_buildtime', 'allContainers', 'compose_services']);
+        $input = $request->only(['key', 'value', 'comment', 'newLockedValue', 'is_multiline', 'is_literal', 'is_runtime', 'is_buildtime', 'allContainers', 'compose_services', 'is_file_secret', 'secret_file_uid', 'secret_file_gid', 'secret_file_mode']);
         if (array_key_exists('allContainers', $input)) {
             $input['allContainers'] = $request->boolean('allContainers');
             $input['compose_services'] = array_values((array) ($input['compose_services'] ?? []));
@@ -323,7 +340,7 @@ class EnvironmentVariableController extends Controller
 
     public function delete(Request $request): JsonResponse
     {
-        $resource = ConfigurationResource::fromRequest($request)->resource;
+        $resource = self::resource($request);
         $environmentVariable = $this->variable($request, $resource);
         $this->authorize('delete', $environmentVariable);
 
@@ -341,7 +358,7 @@ class EnvironmentVariableController extends Controller
      */
     public function hardcodedCopy(Request $request): JsonResponse
     {
-        $resource = ConfigurationResource::fromRequest($request)->resource;
+        $resource = self::resource($request);
         $validated = $request->validate([
             'key' => ['required', 'string'],
             'service' => ['nullable', 'string'],
@@ -373,7 +390,7 @@ class EnvironmentVariableController extends Controller
      */
     public function vaultKeys(Request $request): JsonResponse
     {
-        $this->autocompleteResource = ConfigurationResource::fromRequest($request)->resource;
+        $this->autocompleteResource = self::resource($request);
 
         try {
             return response()->json(['keys' => $this->fetchKeysOfResource()]);
@@ -413,11 +430,22 @@ class EnvironmentVariableController extends Controller
     }
 
     /**
+     * The resource of the route. The variables of a cluster preview come from its parent and are read-only.
+     */
+    private static function resource(Request $request): Model
+    {
+        $resource = ConfigurationResource::fromRequest($request)->resource;
+        abort_if($resource instanceof NodeWorkload && $resource->isPreview(), 404);
+
+        return $resource;
+    }
+
+    /**
      * The variable of the route, only among the variables of the resource of the route (production and preview).
      */
     private function variable(Request $request, ?Model $resource = null): EnvironmentVariable
     {
-        $resource ??= ConfigurationResource::fromRequest($request)->resource;
+        $resource ??= self::resource($request);
 
         return EnvironmentVariable::query()
             ->where('resourceable_type', $resource->getMorphClass())

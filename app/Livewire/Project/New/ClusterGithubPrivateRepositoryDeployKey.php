@@ -4,8 +4,7 @@ namespace App\Livewire\Project\New;
 
 use App\Actions\Node\Build\IssueNodeGitCredential;
 use App\Models\PrivateKey;
-use App\Rules\ValidGitBranch;
-use App\Rules\ValidGitRepositoryUrl;
+use App\Support\ClusterGitForm;
 use App\Traits\CreatesClusterGitApplication;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
@@ -55,25 +54,9 @@ class ClusterGithubPrivateRepositoryDeployKey extends Component
     {
         $this->repository_url = trim($this->repository_url);
         $this->branch = trim($this->branch);
-        $this->validate([
-            'repository_url' => ['required', 'string', 'max:2048', new ValidGitRepositoryUrl],
-            'branch' => ['required', 'string', 'max:255', new ValidGitBranch],
-            ...$this->clusterBuildRules(),
-        ], [], ['repository_url' => 'Repository', 'branch' => 'Branch']);
+        $this->validate(ClusterGitForm::deployKeyRules(), [], ClusterGitForm::deployKeyAttributes());
 
-        return $this->createClusterGitApplication(self::sshUrl($this->repository_url), $this->branch, $this->privateKey(), 'repository_url');
-    }
-
-    /** Like v4, `https://host/owner/repo` becomes `git@host:owner/repo.git`; SSH URLs stay as they are. */
-    public static function sshUrl(string $url): string
-    {
-        if (str_starts_with($url, 'ssh://') || parseScpStyleGitUrl($url) !== null) {
-            return $url;
-        }
-        $host = (string) parse_url($url, PHP_URL_HOST);
-        $segments = array_slice(explode('/', trim((string) parse_url($url, PHP_URL_PATH), '/')), 0, 2);
-
-        return str("git@{$host}:".implode('/', $segments))->finish('.git')->toString();
+        return $this->createClusterGitApplication(ClusterGitForm::sshUrl($this->repository_url), $this->branch, $this->privateKey(), 'repository_url');
     }
 
     public function render()

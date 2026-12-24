@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Actions\Application\ListActiveDeployments;
 use App\Actions\Server\CheckCoolifyUpgrade;
 use App\Actions\Team\LoadLayoutPopups;
 use App\Models\Team;
@@ -65,6 +66,8 @@ class HandleInertiaRequests extends Middleware
             'instance' => fn () => $this->instance(),
             'teams' => fn () => $this->teams($request),
             'breadcrumbs' => fn () => $request->user() ? ShellBreadcrumbs::forRequest($request) : null,
+            // The first list of the deployments indicator, so it shows with the page like Livewire\DeploymentsIndicator. The poll refreshes it.
+            'activeDeployments' => fn () => $request->user() && currentTeam() ? ListActiveDeployments::rows(currentTeam()->id) : [],
             // The upgrade button of the shell (components/shell/Upgrade/UpgradeButton.svelte): instance admins of a self-hosted instance only.
             'upgrade' => fn () => $request->user() && isInstanceAdmin() && ! isCloud() ? [
                 ...CheckCoolifyUpgrade::run(),

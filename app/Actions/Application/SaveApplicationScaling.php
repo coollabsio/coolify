@@ -15,14 +15,6 @@ class SaveApplicationScaling
 {
     use AsAction;
 
-    /** The choices of the "Keep the cookie for" listbox: seconds => label ('' is the browser session). */
-    public const STICKY_SESSION_DURATIONS = [
-        '' => 'Browser session',
-        '3600' => '1 hour',
-        '86400' => '1 day',
-        '2592000' => '30 days',
-    ];
-
     /**
      * @return array<string, list<string>>
      */
@@ -90,13 +82,9 @@ class SaveApplicationScaling
      *
      * @return array<string, mixed>
      */
-    public static function viewData(Application $application, string $stickySessionMaxAge): array
+    public static function viewData(Application $application): array
     {
         $loadBalancer = $application->loadBalancer();
-        $durations = self::STICKY_SESSION_DURATIONS;
-        if (! array_key_exists($stickySessionMaxAge, $durations)) {
-            $durations[$stickySessionMaxAge] = "{$stickySessionMaxAge} seconds";
-        }
 
         return [
             'unavailableReason' => $application->replicasUnavailableReason(),
@@ -111,7 +99,6 @@ class SaveApplicationScaling
                     'disabled' => $reason !== null && $strategy !== $application->load_balancer_strategy,
                 ];
             })->all(),
-            'stickySessionDurations' => collect($durations)->map(fn (string $label, string|int $value): array => ['value' => (string) $value, 'label' => $label])->values()->all(),
             'supportsStickySessionMaxAge' => $loadBalancer->supportsStickySessionMaxAge(),
         ];
     }

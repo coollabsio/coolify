@@ -11,7 +11,7 @@
 </script>
 
 <nav aria-label="Dashboard" class="flex min-w-0 shrink-0">
-    <div class="flex max-w-full min-w-0 items-center gap-0.5 overflow-x-auto rounded-[10px] border border-neutral-200 bg-neutral-100 p-1 dark:border-white/[0.07] dark:bg-white/[0.035]">
+    <div class="flex max-w-full min-w-0 items-center gap-0.5 overflow-x-auto rounded-[10px] border border-neutral-200 bg-neutral-100 p-1 dark:border-white/10 dark:bg-white/[0.035]">
         {#each tabs as tab (tab.key)}
             <AppLink href={tab.href} aria-current={tab.key === active ? 'page' : undefined} class={['app-tab shrink-0', tab.key === active && 'app-tab-active']}>
                 {tab.label}

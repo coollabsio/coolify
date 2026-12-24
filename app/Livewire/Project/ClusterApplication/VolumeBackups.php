@@ -3,20 +3,15 @@
 namespace App\Livewire\Project\ClusterApplication;
 
 use App\Actions\Node\ManageNodeVolumeBackups;
-use App\Actions\Shared\DeleteScheduledVolumeBackup;
-use App\Models\Node;
-use App\Models\NodeVolume;
 use App\Models\NodeWorkload;
-use App\Models\S3Storage;
 use App\Models\ScheduledVolumeBackup;
+use App\Support\ClusterBackups;
 use Illuminate\Contracts\View\View;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Collection;
-use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\WithPagination;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -71,12 +66,12 @@ class VolumeBackups extends Component
         $this->authorize('view', $workload);
         $this->workload = $workload;
         if ($backupUuid !== null) {
-            $backup = $this->schedules()->where('uuid', $backupUuid)->firstOrFail();
+            $backup = ManageNodeVolumeBackups::schedulesOf($workload)->where('uuid', $backupUuid)->firstOrFail();
             $this->backupUuid = $backup->uuid;
-            $this->fillForm($backup);
+            $this->fill(ClusterBackups::volumeForm($backup));
         }
-        $this->newS3StorageId = (string) ($this->storages()->first()?->id ?? '');
-        $this->timezone = instanceSettings()->instance_timezone ?: config('app.timezone');
+        $this->newS3StorageId = ClusterBackups::defaultStorageId($workload);
+        $this->timezone = ClusterBackups::timezone();
     }
 
     public function createSchedule(): void
@@ -88,18 +83,9 @@ class VolumeBackups extends Component
             'newS3StorageId' => ['required', 'integer'],
         ]);
         try {
-            $backup = ManageNodeVolumeBackups::make()->createSchedule(
-                $this->workload,
-                $this->volumes()->firstWhere('uuid', $this->newVolumeUuid),
-                $this->newFrequency,
-                $this->storages()->whereKey((int) $this->newS3StorageId)->first(),
-                auth()->user(),
-            );
-        } catch (ValidationException $exception) {
-            $fields = ['frequency' => 'newFrequency', 'volume' => 'newVolumeUuid', 's3_storage' => 'newS3StorageId'];
-            foreach ($exception->errors() as $key => $messages) {
-                $this->addError($fields[$key] ?? $key, $messages[0]);
-            }
+            $backup = ClusterBackups::createVolumeSchedule($this->workload, $this->newVolumeUuid, $this->newFrequency, (int) $this->newS3StorageId, auth()->user());
+        } catch (RuntimeException $exception) {
+            $this->dispatch('error', $exception->getMessage());
 
             return;
         }
@@ -111,35 +97,7 @@ class VolumeBackups extends Component
     {
         $this->authorize('update', $this->workload);
         $backup = $this->backup();
-        $this->validate([
-            'frequency' => ['required', 'string'],
-            'stopDuringBackup' => ['required', 'boolean'],
-            's3StorageId' => ['required', 'integer'],
-            'retentionAmountS3' => ['required', 'integer', 'min:0', 'max:10000'],
-            'retentionDaysS3' => ['required', 'integer', 'min:0'],
-            'retentionMaxStorageS3' => ['required', 'numeric', 'min:0'],
-            'timeout' => ['required', 'integer', 'min:60', 'max:36000'],
-            'missingBackupNotificationDays' => ['required', 'integer', 'min:0', 'max:365'],
-        ]);
-        try {
-            ManageNodeVolumeBackups::make()->updateSchedule($this->workload, $backup, [
-                'frequency' => $this->frequency,
-                'stop_during_backup' => $this->stopDuringBackup,
-                's3_storage' => $this->storages($backup->s3_storage_id)->whereKey((int) $this->s3StorageId)->first(),
-                'retention_amount_s3' => $this->retentionAmountS3,
-                'retention_days_s3' => $this->retentionDaysS3,
-                'retention_max_storage_s3' => $this->retentionMaxStorageS3,
-                'timeout' => $this->timeout,
-                'missing_backup_notification_days' => $this->missingBackupNotificationDays,
-            ], auth()->user());
-        } catch (ValidationException $exception) {
-            $fields = ['frequency' => 'frequency', 'stop_during_backup' => 'stopDuringBackup', 's3_storage' => 's3StorageId'];
-            foreach ($exception->errors() as $key => $messages) {
-                $this->addError($fields[$key] ?? $key, $messages[0]);
-            }
-
-            return;
-        }
+        ClusterBackups::saveVolumeSchedule($this->workload, $backup, $this->validate(ClusterBackups::volumeRules()), auth()->user());
         $this->dispatch('success', 'Storage backup schedule saved.');
     }
 
@@ -176,25 +134,17 @@ class VolumeBackups extends Component
         if (! verifyPasswordConfirmation($password, $this)) {
             return 'The provided password is incorrect.';
         }
-        $execution = $this->backup()->executions()->whereKey($executionId)->first();
-        if ($execution === null || $execution->status === 'running') {
-            $this->dispatch('error', 'Wait for the backup to finish before deleting it.');
-
-            return false;
-        }
+        $backup = $this->backup();
         try {
-            if (in_array('delete_backup_s3', $selectedActions, true)) {
-                $execution->deleteS3Copies();
-            }
-            $execution->delete();
-            $this->dispatch('success', 'Backup deleted.');
-
-            return true;
-        } catch (Throwable $exception) {
-            $this->dispatch('error', 'Failed to delete backup: '.$exception->getMessage());
+            ClusterBackups::deleteExecution($backup, $executionId, $selectedActions);
+        } catch (RuntimeException $exception) {
+            $this->dispatch('error', $exception->getMessage());
 
             return false;
         }
+        $this->dispatch('success', 'Backup deleted.');
+
+        return true;
     }
 
     public function deleteSchedule(?string $password = null, array $selectedActions = []): bool|string
@@ -205,9 +155,9 @@ class VolumeBackups extends Component
         }
         $backup = $this->backup();
         try {
-            DeleteScheduledVolumeBackup::run($backup, deleteLocalArchives: false, deleteS3Archives: in_array('delete_associated_backups_s3', $selectedActions, true));
-        } catch (Throwable $exception) {
-            $this->dispatch('error', 'Could not delete the backup schedule: '.$exception->getMessage());
+            ClusterBackups::deleteSchedule($this->workload, $backup, $selectedActions);
+        } catch (RuntimeException $exception) {
+            $this->dispatch('error', $exception->getMessage());
 
             return false;
         }
@@ -220,64 +170,24 @@ class VolumeBackups extends Component
     public function render(): View
     {
         $backup = $this->backupUuid === null ? null : $this->backup();
-        $volumes = $this->volumes();
-        $schedules = $this->schedules()->with(['backupable.node', 'latestExecution', 's3'])->withCount('executions')->latest()->get();
+        $volumes = ManageNodeVolumeBackups::volumesOf($this->workload);
+        $schedules = ClusterBackups::volumeSchedules($this->workload)->get();
 
         return view('livewire.project.cluster-application.volume-backups', [
             'backup' => $backup,
             'hasVolumes' => $volumes->isNotEmpty(),
             'schedules' => $schedules,
-            'newVolumeOptions' => $volumes
-                ->reject(fn (NodeVolume $volume): bool => $schedules->contains('backupable_id', $volume->id))
-                ->map(fn (NodeVolume $volume): array => ['value' => $volume->uuid, 'label' => "{$volume->name} ({$volume->mount_path})".($volume->isStackVolume() ? ', shared' : '')])
-                ->values()->all(),
-            's3Options' => $this->storages($backup?->s3_storage_id)->orderBy('name')->get()
-                ->map(fn (S3Storage $s3): array => ['value' => (string) $s3->id, 'label' => $s3->name.($s3->is_usable ? '' : ' (unavailable)')])
-                ->all(),
+            'newVolumeOptions' => ClusterBackups::newVolumeOptions($volumes, $schedules),
+            's3Options' => ClusterBackups::s3Options($this->workload, $backup?->s3_storage_id),
             'executions' => $backup?->executions()->with('s3Replicas.s3')->paginate($this->perPage),
-            'nodeSupportsBackups' => $backup === null || $this->supportsBackups($backup->backupable?->node),
+            'nodeSupportsBackups' => $backup === null || ManageNodeVolumeBackups::supportsBackups($backup->backupable?->node),
             'routeParameters' => $this->routeParameters(),
         ]);
     }
 
     private function backup(): ScheduledVolumeBackup
     {
-        return $this->schedules()->with('backupable.node')->where('uuid', $this->backupUuid)->firstOrFail();
-    }
-
-    /** @return Builder<ScheduledVolumeBackup> */
-    private function schedules(): Builder
-    {
-        return ManageNodeVolumeBackups::schedulesOf($this->workload);
-    }
-
-    /** @return Collection<int, NodeVolume> */
-    private function volumes(): Collection
-    {
-        return ManageNodeVolumeBackups::volumesOf($this->workload);
-    }
-
-    /** @return Builder<S3Storage> */
-    private function storages(?int $currentId = null): Builder
-    {
-        return ManageNodeVolumeBackups::storages($this->workload, $currentId);
-    }
-
-    private function supportsBackups(?Node $node): bool
-    {
-        return ManageNodeVolumeBackups::supportsBackups($node);
-    }
-
-    private function fillForm(ScheduledVolumeBackup $backup): void
-    {
-        $this->frequency = $backup->frequency;
-        $this->stopDuringBackup = $backup->stop_during_backup;
-        $this->s3StorageId = (string) ($backup->s3_storage_id ?? '');
-        $this->retentionAmountS3 = $backup->retention_amount_s3;
-        $this->retentionDaysS3 = $backup->retention_days_s3;
-        $this->retentionMaxStorageS3 = (float) $backup->retention_max_storage_s3;
-        $this->timeout = $backup->timeout;
-        $this->missingBackupNotificationDays = $backup->missing_backup_notification_days;
+        return ManageNodeVolumeBackups::schedulesOf($this->workload)->with('backupable.node')->where('uuid', $this->backupUuid)->firstOrFail();
     }
 
     /** @return array{project_uuid: string, environment_uuid: string, workload_uuid: string} */

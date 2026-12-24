@@ -1,11 +1,14 @@
 <script lang="ts">
     // livewire/server/index.blade.php: the servers of the current team, as a table or a grid of cards.
+    import ClusterGroups, { type ClusterGroupsData } from '@/components/servers/ClusterGroups.svelte';
     import ServerMetricsChart from '@/components/servers/ServerMetricsChart.svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import CopyButton from '@/components/ui/CopyButton.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
+    import SectionHeading from '@/components/ui/SectionHeading.svelte';
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
+    import Dropdown from '@/components/ui/table/Dropdown.svelte';
     import { openPage } from '@/lib/shell.svelte';
 
     type PatchBadge = { label: string; type: StatusBadgeType };
@@ -25,13 +28,25 @@
     };
     type ViewMode = 'table' | 'grid';
 
-    let { servers, showPatches, viewMode: initialViewMode, canCreate, urls }: {
+    let {
+        servers, showPatches, viewMode: initialViewMode, canCreate, canCreateClusterServer, canCreateCluster,
+        clusterServersEnabled, clusterGroups, urls,
+    }: {
         servers: ServerRow[];
         showPatches: boolean;
         viewMode: ViewMode;
         canCreate: boolean;
-        urls: { create: string; list: string; canvas: string; saveView: string };
+        canCreateClusterServer: boolean;
+        canCreateCluster: boolean;
+        /** nodesEnabled(): the page also names and creates cluster servers. */
+        clusterServersEnabled: boolean;
+        /** Null when the instance has no clusters and Nodes are off. */
+        clusterGroups: ClusterGroupsData | null;
+        urls: { create: string; createClusterServer: string; storeCluster: string; list: string; canvas: string; saveView: string };
     } = $props();
+
+    let newClusterOpen = $state(false);
+    const addOption = 'listbox-option items-start! justify-start! gap-2.5! py-2!';
 
     // svelte-ignore state_referenced_locally
     let viewMode = $state<ViewMode>(initialViewMode);
@@ -149,11 +164,55 @@
     </div>
 {/snippet}
 
+{#snippet addOptionContent(icon: string, label: string, description: string)}
+    <Reicon name={icon} class="mt-0.5 size-3.5 shrink-0 opacity-70" />
+    <span class="flex min-w-0 flex-col text-left">
+        <span>{label}</span>
+        <span class="whitespace-normal text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">{description}</span>
+    </span>
+{/snippet}
+
 <div class="application-settings-form w-full">
     <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h1 class="min-w-0 text-[24px]! leading-7! font-semibold! tracking-tight!">Servers</h1>
+        <div class="min-w-0">
+            <h1 class="flex min-w-0 items-center gap-1.5 text-[24px]! leading-7! font-semibold! tracking-tight!">
+                {clusterServersEnabled ? 'Servers & Clusters' : 'Servers'}
+            </h1>
+            {#if clusterServersEnabled}
+                <p class="mt-1 text-[13px] text-neutral-500 dark:text-fg-dim">Cluster servers grouped by cluster, and Docker servers.</p>
+            {/if}
+        </div>
         <div class="flex flex-wrap items-center gap-2">
-            {#if canCreate}
+            {#if canCreateClusterServer}
+                <!-- One dropdown button with the server kinds and New cluster. -->
+                <Dropdown panelClass="w-72!" role="menu">
+                    {#snippet trigger(open)}
+                        <button type="button" id="server-index-add-actions" class="button button-highlighted gap-1.5"
+                            aria-haspopup="menu" aria-expanded={open}>
+                            <Reicon name="plus" class="size-3.5" />
+                            Add
+                            <Reicon name="chevron-down" class={['size-3 transition-transform', open && 'rotate-180']} />
+                        </button>
+                    {/snippet}
+                    {#snippet children(close)}
+                        <AppLink href={urls.createClusterServer} class={addOption} role="menuitem">
+                            {@render addOptionContent('cluster', 'Cluster server', 'Podman host that joins a cluster and runs cluster applications.')}
+                        </AppLink>
+                        {#if canCreate}
+                            <AppLink href={urls.create} class={addOption} role="menuitem">
+                                {@render addOptionContent('servers', 'Docker server', 'Docker host over SSH for applications, databases, and services.')}
+                            </AppLink>
+                        {/if}
+                        {#if canCreateCluster}
+                            <div class="my-1 border-t border-neutral-200 dark:border-white/[0.08]" role="separator"></div>
+                            <button type="button" class={addOption} role="menuitem"
+                                onclick={() => { close(); newClusterOpen = true; }}>
+                                {@render addOptionContent('plus', 'New cluster', 'A private network for cluster servers.')}
+                            </button>
+                        {/if}
+                    {/snippet}
+                </Dropdown>
+            {:else if canCreate}
                 <AppLink href={urls.create}
                     class="button w-fit shrink-0 whitespace-nowrap button-highlighted">
                     <Reicon name="plus" class="size-3.5" />
@@ -163,9 +222,15 @@
         </div>
     </div>
 
+    {#if clusterGroups}
+        <ClusterGroups groups={clusterGroups} canCreate={canCreateCluster} storeUrl={urls.storeCluster} bind:newClusterOpen />
+
+        <SectionHeading title="Docker servers" subtitle="Docker hosts managed over SSH." class="mt-8" />
+    {/if}
+
     <div>
         {#if servers.length === 0}
-            <Empty title="No servers yet"
+            <Empty title={clusterServersEnabled ? 'No Docker servers yet' : 'No servers yet'}
                 description="Add a server to deploy applications, databases, and services."
                 iconName="servers" />
         {:else}

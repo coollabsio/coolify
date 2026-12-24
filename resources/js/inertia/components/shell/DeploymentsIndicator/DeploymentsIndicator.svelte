@@ -7,7 +7,7 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import { clickOutside } from '@/lib/shell.svelte';
     import { alpineFade } from '@/lib/transitions';
-    import { activeDeployments, subscribeToActiveDeployments } from './deployments.svelte';
+    import { activeDeployments, subscribeToActiveDeployments, type ActiveDeployment } from './deployments.svelte';
 
     let {
         variant = 'topbar',
@@ -19,6 +19,12 @@
     } = $props();
 
     let expanded = $state(false);
+
+    // The list of the page load (HandleInertiaRequests), so the counter shows with the page and not after the first poll.
+    const initial = $derived(page.props.activeDeployments as ActiveDeployment[] | undefined);
+    $effect.pre(() => {
+        activeDeployments.list = initial ?? [];
+    });
 
     const teamId = $derived((page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id);
     $effect(() => {

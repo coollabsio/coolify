@@ -2,12 +2,9 @@
 
 namespace App\Livewire\Settings;
 
-use App\Actions\Sentinel\FluxRuntime;
-use App\Actions\Sentinel\RenewFluxCertificate;
-use App\Actions\Sentinel\ResolveFluxPublicUrl;
-use App\Actions\Sentinel\RestartFlux;
+use App\Actions\Settings\SetNodesEnabled;
 use App\Actions\Settings\UpdateAdvancedSettings;
-use App\Models\FluxCertificate;
+use App\Actions\Settings\UpdateFluxUrl;
 use App\Models\InstanceSettings;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Validate;
@@ -244,11 +241,7 @@ class Advanced extends Component
         try {
             $this->authorize('update', $this->settings);
             $this->validateOnly('is_nodes_enabled', ['is_nodes_enabled' => 'boolean']);
-            $this->settings->is_nodes_enabled = $this->is_nodes_enabled;
-            $this->saveAndAudit();
-            if (FluxRuntime::shouldRun()) {
-                rescue(fn () => RestartFlux::run(restart: false));
-            }
+            SetNodesEnabled::run($this->settings, $this->is_nodes_enabled);
             $this->redirectRoute('settings.advanced', navigate: false);
         } catch (\Exception $e) {
             handleError($e, $this);
@@ -263,29 +256,8 @@ class Advanced extends Component
     {
         try {
             $this->authorize('update', $this->settings);
-            $this->flux_host = filled($this->flux_host) ? strtolower(trim($this->flux_host)) : null;
-            $this->validate([
-                'flux_host' => ['nullable', 'string', 'max:253', function (string $attribute, string $value, \Closure $fail): void {
-                    $isHostname = filter_var($value, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false && ! preg_match('/^[\d.]+$/D', $value);
-                    if (filter_var($value, FILTER_VALIDATE_IP) === false && ! $isHostname) {
-                        $fail('Use a DNS name or an IP address without a scheme or port.');
-                    }
-                }],
-                'flux_port' => ['nullable', 'integer', 'min:1', 'max:65535'],
-            ]);
-            $this->settings->flux_host = $this->flux_host;
-            $this->settings->flux_port = filled($this->flux_port) ? (int) $this->flux_port : null;
-            $this->saveAndAudit();
-
-            $identities = (new ResolveFluxPublicUrl)->certificateIdentities();
-            $active = FluxCertificate::query()->where('state', 'active')->first();
-            if ($active !== null && ! in_array($identities[0], $active->identities, true) && FluxRuntime::shouldRun()) {
-                RenewFluxCertificate::run(null, true, null, $identities);
-                $this->dispatch('success', 'Flux URL saved. Flux restarted with a certificate for '.$identities[0].'.');
-
-                return;
-            }
-            $this->dispatch('success', 'Flux URL saved.');
+            $this->flux_host = UpdateFluxUrl::normalizeHost($this->flux_host);
+            $this->dispatch('success', UpdateFluxUrl::run($this->settings, $this->flux_host, $this->flux_port));
         } catch (\Exception $e) {
             handleError($e, $this);
         }
@@ -331,10 +303,6 @@ class Advanced extends Component
 
     public function render()
     {
-        return view('livewire.settings.advanced', [
-            'fluxUrl' => rescue(fn () => (new ResolveFluxPublicUrl)->resolve(), null, report: false),
-            'fluxDefaultHost' => ResolveFluxPublicUrl::defaultHost(),
-            'fluxUrlFromEnvironment' => filled(config('constants.flux.public_url')),
-        ]);
+        return view('livewire.settings.advanced', UpdateFluxUrl::pageData());
     }
 }

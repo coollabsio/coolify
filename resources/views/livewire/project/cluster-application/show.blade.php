@@ -115,11 +115,11 @@
                             </x-slot:content>
                             <form wire:submit="moveWorkload" class="flex flex-col gap-4">
                                 @if (count($moveSourceOptions) > 1)
-                                    <x-forms.listbox id="moveSource" htmlId="cluster-application-move-source"
+                                    <x-forms.listbox id="moveSource" live htmlId="cluster-application-move-source"
                                         label="From server" placeholder="Select a server" :options="$moveSourceOptions"
                                         portal required />
                                 @endif
-                                <x-forms.listbox id="moveTarget" htmlId="cluster-application-move-target"
+                                <x-forms.listbox id="moveTarget" live htmlId="cluster-application-move-target"
                                     label="Target server" placeholder="Select a server" :options="$moveTargetOptions"
                                     portal required />
                                 @if ($moveGroup !== [])

@@ -1,11 +1,6 @@
 {{-- Maintenance mode (decision 0052), with the look of the v4 section in livewire/project/shared/maintenance. --}}
 @php
-    $maintenanceBlockedReason = match (true) {
-        $isMaintenanceEnabled => null,
-        $maintenanceUnsupportedServers !== [] => 'Upgrade Sentinel on '.implode(', ', $maintenanceUnsupportedServers).' first.',
-        ! $workload->hasIngressRoutes() => 'Add a domain first.',
-        default => null,
-    };
+    $maintenanceBlockedReason = \App\Support\ClusterMaintenance::blockedReason($workload, $maintenanceUnsupportedServers);
 @endphp
 <form wire:submit="saveMaintenancePage">
     @can('update', $workload)

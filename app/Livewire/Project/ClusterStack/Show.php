@@ -2,27 +2,15 @@
 
 namespace App\Livewire\Project\ClusterStack;
 
-use App\Actions\Node\DeleteNodeVolumeData;
-use App\Actions\Node\DeployNodeStack;
-use App\Actions\Node\ManageNodeDatabaseBackups;
-use App\Actions\Node\QueueNodeWorkloadLifecycle;
-use App\Actions\Node\RenameNodeStackDnsLabel;
-use App\Actions\Node\ScaleNodeWorkload;
-use App\Actions\Node\SyncNodeStackCompose;
-use App\Actions\Node\UpdateNodeWorkloadDomains;
-use App\Actions\Node\UpdateNodeWorkloadSettings;
-use App\Enums\NodeVolumeCopyState;
 use App\Enums\NodeWorkloadAction;
 use App\Jobs\DeleteNodeStackJob;
-use App\Models\NodeContainer;
 use App\Models\NodeStack;
-use App\Models\NodeStackDeployment;
-use App\Models\NodeVolume;
-use App\Models\NodeVolumeMount;
 use App\Models\NodeWorkload;
 use App\Models\Project;
 use App\Models\ScheduledTask;
-use App\Models\ScheduledVolumeBackup;
+use App\Support\ClusterLifecycle;
+use App\Support\ClusterStackData;
+use App\Support\ClusterStackSettings;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Validation\ValidationException;
@@ -111,13 +99,10 @@ class Show extends Component
     {
         $this->authorize('deploy', $this->stack);
         try {
-            DeployNodeStack::run($this->stack, auth()->user());
+            $this->showToasts(ClusterLifecycle::deployStack($this->stack, auth()->user())['toasts']);
         } catch (RuntimeException $exception) {
             $this->dispatch('error', $exception->getMessage());
-
-            return;
         }
-        $this->dispatch('success', 'Stack deployment queued. Each service deploys after the services it depends on.');
     }
 
     public function restart(): void
@@ -133,47 +118,30 @@ class Show extends Component
     /** Restarts one service of the stack, from the Compose resources table. */
     public function restartService(string $workloadUuid): void
     {
-        $this->authorize('deploy', $this->stack);
-        $workload = $this->stack->workloads()->where('uuid', $workloadUuid)->firstOrFail();
         try {
-            $result = QueueNodeWorkloadLifecycle::run($workload, NodeWorkloadAction::RESTART, auth()->user());
+            $this->dispatch('success', ClusterStackSettings::restartService($this->stack, $workloadUuid, auth()->user()));
         } catch (RuntimeException $exception) {
-            $this->dispatch('error', $exception->getMessage());
-
-            return;
+            handleError($exception, $this);
         }
-        $result['operations'] === []
-            ? $this->dispatch('error', implode(' ', $result['failures']) ?: 'No server accepted the restart.')
-            : $this->dispatch('success', "Restart of {$workload->stack_service} queued.");
     }
 
     public function saveName(): void
     {
-        $this->authorize('update', $this->stack);
-        $this->validate(['name' => ['required', 'string', 'min:1', 'max:255']]);
-        if (trim($this->name) === $this->stack->name) {
-            return;
+        $this->resetErrorBag('name');
+        if (($message = ClusterStackSettings::saveName($this->stack, $this->name, auth()->user())) !== null) {
+            $this->dispatch('success', $message);
         }
-        $this->stack->update(['name' => trim($this->name)]);
-        $this->dispatch('success', 'Stack saved.');
     }
 
-    /**
-     * Changes the DNS label of the stack. The new service addresses work right away; the services
-     * reach each other by their bare names again after a redeploy, which sets the new search domain.
-     */
+    /** See ClusterStackSettings::saveDnsLabel(). */
     public function saveDnsLabel(): void
     {
         try {
-            $this->authorize('update', $this->stack);
             $this->resetErrorBag('dnsLabel');
-            $changed = RenameNodeStackDnsLabel::run($this->stack, $this->dnsLabel, auth()->user(), 'dnsLabel');
-            $this->stack->refresh();
+            $message = ClusterStackSettings::saveDnsLabel($this->stack, $this->dnsLabel, auth()->user());
             $this->dnsLabel = (string) $this->stack->dns_label;
             $this->showDnsLabelModal = false;
-            $changed
-                ? $this->dispatch('success', 'Stack DNS label updated. Redeploy the stack so its services reach each other by their names again.')
-                : $this->dispatch('success', 'The stack DNS label did not change.');
+            $this->dispatch('success', $message);
         } catch (ValidationException $exception) {
             throw $exception;
         } catch (Throwable $exception) {
@@ -185,13 +153,11 @@ class Show extends Component
     public function saveGitOptions(): void
     {
         try {
-            $this->authorize('update', $this->stack);
-            UpdateNodeWorkloadSettings::make()->gitOptions($this->stack, [
+            $this->dispatch('success', ClusterStackSettings::saveGitOptions($this->stack, [
                 'is_git_submodules_enabled' => $this->isGitSubmodulesEnabled,
                 'is_git_lfs_enabled' => $this->isGitLfsEnabled,
                 'is_git_shallow_clone_enabled' => $this->isGitShallowCloneEnabled,
-            ]);
-            $this->dispatch('success', 'Git settings saved. The next deploy uses them.');
+            ], auth()->user()));
         } catch (Throwable $exception) {
             handleError($exception, $this);
         } finally {
@@ -211,9 +177,7 @@ class Show extends Component
     public function saveFailover(): void
     {
         try {
-            $this->authorize('update', $this->stack);
-            UpdateNodeWorkloadSettings::make()->failover($this->stack, $this->isFailoverEnabled);
-            $this->dispatch('success', 'Failover setting saved.');
+            $this->dispatch('success', ClusterStackSettings::saveFailover($this->stack, $this->isFailoverEnabled, auth()->user()));
         } catch (Throwable $exception) {
             handleError($exception, $this);
         } finally {
@@ -224,18 +188,16 @@ class Show extends Component
     /** Saves a new Compose file of a stack without Git (decision 0029); the next deploy applies it. */
     public function saveCompose(): void
     {
-        $this->authorize('update', $this->stack);
-        $this->validate(['composeRaw' => ['required', 'string', 'max:262144']]);
+        $this->resetErrorBag('composeRaw');
         try {
-            $changes = SyncNodeStackCompose::make()->edit($this->stack, $this->composeRaw, auth()->user());
+            $message = ClusterStackSettings::saveCompose($this->stack, $this->composeRaw, auth()->user());
         } catch (RuntimeException $exception) {
             $this->dispatch('error', $exception->getMessage());
 
             return;
         }
-        $this->stack->refresh();
         $this->composeRaw = (string) $this->stack->compose_raw;
-        $this->dispatch('success', $changes === null ? 'The Compose file did not change.' : 'Compose file saved. Deploy the stack to apply it.');
+        $this->dispatch('success', $message);
     }
 
     public function delete(string $password = ''): mixed
@@ -257,13 +219,7 @@ class Show extends Component
     {
         $this->authorize('delete', $this->stack);
         try {
-            $volume = NodeVolume::query()
-                ->where('node_stack_id', $this->stack->id)
-                ->where('team_id', $this->stack->team_id)
-                ->where('uuid', $volumeUuid)
-                ->firstOrFail();
-            DeleteNodeVolumeData::run($volume);
-            $this->dispatch('success', 'Volume deleted.');
+            $this->dispatch('success', ClusterStackSettings::deleteVolume($this->stack, $volumeUuid, auth()->user()));
         } catch (Throwable $exception) {
             handleError($exception, $this);
         }
@@ -272,11 +228,7 @@ class Show extends Component
     public function render(): View
     {
         $this->stack->refresh();
-        $workloads = NodeWorkload::query()
-            ->where('node_stack_id', $this->stack->id)
-            ->with(['nodes', 'revisions' => fn ($query) => $query->latest('id')->limit(1)])
-            ->orderBy('id')
-            ->get();
+        $workloads = ClusterStackData::workloads($this->stack);
         $routeParameters = [
             'project_uuid' => $this->project->uuid,
             'environment_uuid' => $this->environmentUuid,
@@ -290,158 +242,46 @@ class Show extends Component
             'isRunning' => ! in_array($status, ['exited', 'not deployed'], true),
             'services' => $this->services($workloads),
             'workloads' => $workloads,
-            'composeChanges' => $this->composeChanges(),
+            'composeChanges' => ClusterStackData::composeChanges($this->stack),
             ...match ($this->section) {
                 'general' => [],
-                'storages' => ['volumes' => $this->volumes()],
-                'deployments' => ['deployments' => $this->deployments()],
+                'storages' => ['volumes' => ClusterStackData::volumes($this->stack)],
+                'deployments' => ['deployments' => ClusterStackData::deployments($this->stack)],
                 default => [],
             },
         ]);
     }
 
     /**
-     * One row for each service, like the v4 Compose resources table.
+     * One row for each service, with the columns of the current page.
      *
      * @param  Collection<int, NodeWorkload>  $workloads
      * @return list<array<string, mixed>>
      */
     private function services(Collection $workloads): array
     {
-        $containers = NodeContainer::query()
-            ->whereIn('node_workload_id', $workloads->pluck('id'))
-            ->where('is_managed', true)
-            ->get()
-            ->groupBy('node_workload_id');
-        $dependencies = $this->stack->dependencies();
-
-        return $workloads->map(function (NodeWorkload $workload) use ($containers, $dependencies): array {
-            $container = $containers->get($workload->id)?->sortByDesc(fn (NodeContainer $container): int => $container->state === 'running' ? 1 : 0)->first();
-            $statusType = match (true) {
-                $container === null => 'neutral',
-                $container->health_status === 'unhealthy' || ($workload->isRunning() && $container->isRestarting()) => 'error',
-                $container->state === 'running' => $container->health_status === 'starting' ? 'warning' : 'success',
-                $container->exit_code === 0 && $workload->isRunning() => 'success',
-                default => 'error',
-            };
-            $serviceParameters = [
-                'project_uuid' => $this->project->uuid,
-                'environment_uuid' => $this->environmentUuid,
-                'workload_uuid' => $workload->uuid,
-            ];
-
-            return [
-                'uuid' => $workload->uuid,
-                'service' => $workload->stack_service,
-                'name' => $workload->name,
-                'isDatabase' => $workload->isDatabase(),
-                'image' => $workload->revisions->first()?->image,
-                'build' => $workload->buildsFromGit()
-                    ? '/'.ltrim(trim((string) $workload->base_directory, '/').'/'.($workload->dockerfile_location ?: 'Dockerfile'), '/').(filled($workload->build_target) ? " (target {$workload->build_target})" : '')
-                    : null,
-                'server' => $workload->nodes->first()?->name,
-                'placements' => ScaleNodeWorkload::labelledPlacements($workload->nodes),
-                'mountsContainerSocket' => $workload->mountsContainerSocket(),
-                'running' => $container?->state === 'running',
-                'status' => $container === null ? 'not deployed' : trim(($workload->isRunning() && $container->isRestarting() ? 'restarting' : $container->state).' '.($container->health_status && $container->health_status !== 'unknown' ? "({$container->health_status})" : '')),
-                'statusType' => $statusType,
-                'domains' => array_map(UpdateNodeWorkloadDomains::url(...), $workload->domain_routes ?? []),
-                'depends_on' => $dependencies[$workload->stack_service] ?? [],
-                'href' => route('project.cluster-application.show', $serviceParameters),
-                'domainsHref' => route('project.cluster-application.domains', $serviceParameters),
-                'storageHref' => route('project.cluster-application.storage', $serviceParameters),
-                'backupsHref' => route('project.cluster-application.backups', $serviceParameters),
-                ...($this->section === 'storages' ? ['mounts' => $this->mounts($workload)] : []),
-                ...($this->section === 'backups' ? ['backupSchedules' => $this->backupSchedules($workload)] : []),
-            ];
-        })->all();
-    }
-
-    /** @return list<array{name: string, path: string, readOnly: bool, shared: bool}> */
-    private function mounts(NodeWorkload $workload): array
-    {
-        $own = $workload->volumes()->whereNull('detached_at')->get()
-            ->map(fn (NodeVolume $volume): array => ['name' => $volume->name, 'path' => (string) $volume->mount_path, 'readOnly' => false, 'shared' => false]);
-        $shared = $workload->stackVolumes()->get()
-            ->map(fn (NodeVolume $volume): array => ['name' => $volume->name, 'path' => (string) $volume->pivot->mount_path, 'readOnly' => (bool) $volume->pivot->read_only, 'shared' => true]);
-
-        return $own->concat($shared)->sortBy('path')->values()->all();
-    }
-
-    /** The volume backup schedules of the volumes of a service, and the dump schedules of a database. */
-    private function backupSchedules(NodeWorkload $workload): int
-    {
-        $volumes = $workload->volumes()->whereNull('detached_at')->pluck('id')->merge($workload->stackVolumes()->pluck('node_volumes.id'));
-        $count = ScheduledVolumeBackup::query()->where('backupable_type', (new NodeVolume)->getMorphClass())->whereIn('backupable_id', $volumes)->count();
-
-        return $count + ($workload->isDatabase() ? ManageNodeDatabaseBackups::schedulesOf($workload)->count() : 0);
-    }
-
-    /** @return ?array{commit_sha: string, parts: list<array{label: string, services: list<string>}>, kept_volumes: list<string>} */
-    private function composeChanges(): ?array
-    {
-        $changes = $this->stack->compose_changes;
-
-        return $changes === null ? null : [
-            'commit_sha' => (string) ($changes['commit_sha'] ?? ''),
-            'parts' => array_values(array_filter([
-                ['label' => 'added', 'services' => $changes['added'] ?? []],
-                ['label' => 'changed', 'services' => $changes['changed'] ?? []],
-                ['label' => 'removed', 'services' => $changes['removed'] ?? []],
-            ], fn (array $part): bool => $part['services'] !== [])),
-            'kept_volumes' => $changes['kept_volumes'] ?? [],
-        ];
-    }
-
-    /** @return list<array<string, mixed>> The volumes that several services share (decision 0024). */
-    private function volumes(): array
-    {
-        return $this->stack->volumes()
-            ->with(['node', 'copies', 'mounts.workload' => fn ($workloads) => $workloads->withoutGlobalScopes()])
-            ->get()
-            ->map(fn (NodeVolume $volume): array => [
-                'uuid' => $volume->uuid,
-                'name' => $volume->name,
-                'server' => $volume->node?->name,
-                'status' => $volume->inventoryStatus($volume->node?->freshVolumeInventory()),
-                'receiving' => $volume->copies->contains('state', NodeVolumeCopyState::RECEIVING),
-                'mounts' => $volume->mounts->sortBy('node_workload_id')->map(fn (NodeVolumeMount $mount): array => [
-                    'service' => $mount->workload?->stack_service,
-                    'path' => $mount->mount_path,
-                    'readOnly' => $mount->read_only,
-                ])->values()->all(),
-            ])->all();
-    }
-
-    /** @return list<array<string, mixed>> The last deploys of the stack. */
-    private function deployments(): array
-    {
-        return $this->stack->deployments()->with('requestedBy:id,name')->limit(20)->get()->map(fn (NodeStackDeployment $deployment): array => [
-            'uuid' => $deployment->uuid,
-            'status' => $deployment->status,
-            'statusType' => match ($deployment->status) {
-                NodeStackDeployment::DEPLOYED => 'success',
-                NodeStackDeployment::FAILED => 'error',
-                default => 'warning',
-            },
-            'commit' => filled($deployment->commit_sha) ? substr($deployment->commit_sha, 0, 7) : null,
-            'by' => $deployment->requestedBy?->name ?? ($deployment->requested_by_id === null ? 'Automatic' : null),
-            'createdAt' => $deployment->created_at,
-            'duration' => $deployment->finished_at ? calculateDuration($deployment->created_at, $deployment->finished_at) : null,
-            'error' => $deployment->error,
-        ])->all();
+        return collect(ClusterStackData::services($this->stack, $workloads))
+            ->map(fn (array $service, int $index): array => [
+                ...$service,
+                ...match ($this->section) {
+                    'storages' => ['mounts' => ClusterStackData::mounts($workloads[$index])],
+                    'backups' => ['backupSchedules' => ClusterStackData::backupSchedules($workloads[$index])],
+                    default => [],
+                },
+            ])
+            ->all();
     }
 
     private function lifecycle(NodeWorkloadAction $action): void
     {
-        $this->authorize('deploy', $this->stack);
-        ['queued' => $queued, 'failures' => $failures] = QueueNodeWorkloadLifecycle::forStack($this->stack, $action, auth()->user());
-        $label = str($action->value)->title();
-        if (! $queued) {
-            $this->dispatch('error', "No service accepted the {$action->value}.".($failures === [] ? '' : ' '.implode(' ', $failures)));
+        $this->showToasts(ClusterLifecycle::runStack($this->stack, $action, auth()->user())['toasts']);
+    }
 
-            return;
+    /** @param  list<array{0: string, 1: ?string, 2: string}>  $toasts */
+    private function showToasts(array $toasts): void
+    {
+        foreach ($toasts as [$type, $title, $description]) {
+            $title === null ? $this->dispatch($type, $description) : $this->dispatch($type, $title, $description);
         }
-        $this->dispatch('success', "{$label} of {$this->stack->name} queued.".($failures === [] ? '' : ' Some services refused it: '.implode(' ', $failures)));
     }
 }

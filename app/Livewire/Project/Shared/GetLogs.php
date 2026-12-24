@@ -4,6 +4,7 @@ namespace App\Livewire\Project\Shared;
 
 use App\Actions\Docker\ReadContainerLogs;
 use App\Actions\Docker\ReadMergedContainerLogs;
+use App\Actions\Node\ReadClusterContainerLogs;
 use App\Actions\Sentinel\FetchContainerLogs;
 use App\Actions\Shared\SaveLogTimestamps;
 use App\Models\Application;
@@ -203,7 +204,7 @@ class GetLogs extends Component
             return $this->exportText($this->mergedLogs(null, self::MAX_DISPLAY_SIZE_BYTES, '5MB', export: false, stripTimestamps: ! $this->showTimeStamps), $hideSecrets);
         }
         if ($this->server instanceof Node) {
-            return $this->canReadLogs() ? sanitizeLogsForExport($this->exportClusterLogs($this->clusterLogTail(), self::MAX_DISPLAY_SIZE_BYTES), $this->logRedactionSecrets()) : '';
+            return $this->canReadLogs() ? $this->exportClusterLogs($this->clusterLogTail(), self::MAX_DISPLAY_SIZE_BYTES) : '';
         }
         if (! $this->canReadSingleContainer()) {
             return '';
@@ -223,7 +224,7 @@ class GetLogs extends Component
             return $this->exportText($this->mergedLogs(null, self::MAX_DOWNLOAD_SIZE_BYTES, '50MB', export: true, all: true), $hideSecrets);
         }
         if ($this->server instanceof Node) {
-            return $this->canReadLogs() ? sanitizeLogsForExport($this->exportClusterLogs(FetchContainerLogs::MAX_LINES, self::MAX_DOWNLOAD_SIZE_BYTES), $this->logRedactionSecrets()) : '';
+            return $this->canReadLogs() ? $this->exportClusterLogs(FetchContainerLogs::MAX_LINES, self::MAX_DOWNLOAD_SIZE_BYTES) : '';
         }
         if (! $this->canReadSingleContainer()) {
             return '';
@@ -360,19 +361,10 @@ class GetLogs extends Component
         return ReadContainerLogs::run($this->server, $command, $maxBytes, $limitLabel, $timestamped);
     }
 
-    /**
-     * Cluster application logs come from Sentinel (`container.logs.v1`), which always sends timestamps.
-     * A Docker timestamp in `$since` becomes Sentinel's whole-second `since_unix_seconds`; the browser
-     * drops lines it already has.
-     */
     private function getClusterLogs(int $lines, ?string $since = null): string
     {
-        $sinceUnixSeconds = is_string($since) && preg_match(self::DOCKER_TIMESTAMP_PATTERN, $since)
-            ? strtotime(substr($since, 0, 19).'Z')
-            : null;
-
         try {
-            $result = FetchContainerLogs::run($this->server, $this->resource, $lines, $sinceUnixSeconds ?: null, $this->instance);
+            $logs = ReadClusterContainerLogs::read($this->server, $this->resource, $lines, $since, $this->instance);
         } catch (\RuntimeException $exception) {
             $this->logsUnavailableMessage = $exception->getMessage();
 
@@ -381,32 +373,23 @@ class GetLogs extends Component
 
         $this->logsUnavailableMessage = null;
 
-        return $this->formatClusterLogs($result['logs'], $result['truncated'], self::MAX_DISPLAY_SIZE_BYTES, timestamped: true);
+        return $logs;
     }
 
     private function exportClusterLogs(int $lines, int $maxBytes): string
     {
         try {
-            $result = FetchContainerLogs::run($this->server, $this->resource, $lines, instance: $this->instance);
+            return ReadClusterContainerLogs::export($this->server, $this->resource, $lines, $maxBytes, (bool) $this->showTimeStamps, $this->instance);
         } catch (\RuntimeException $exception) {
             $this->dispatch('error', $exception->getMessage());
 
             return '';
         }
-
-        return $this->formatClusterLogs($result['logs'], $result['truncated'], $maxBytes, (bool) $this->showTimeStamps);
     }
 
     private function clusterLogTail(): int
     {
-        if ($this->numberOfLines === -1 || $this->numberOfLines > FetchContainerLogs::MAX_LINES) {
-            $this->numberOfLines = FetchContainerLogs::MAX_LINES;
-        }
-        if (is_null($this->numberOfLines) || $this->numberOfLines <= 0) {
-            $this->numberOfLines = 1000;
-        }
-
-        return $this->numberOfLines;
+        return $this->numberOfLines = ReadClusterContainerLogs::tail($this->numberOfLines);
     }
 
     private function canReadClusterLogs(): bool
@@ -416,28 +399,8 @@ class GetLogs extends Component
         return $team !== null
             && $this->server instanceof Node
             && $this->resource instanceof NodeWorkload
-            && $this->server->team_id === $team->id
             && $this->resource->team_id === $team->id
-            && auth()->user()?->can('update', $this->resource) === true
-            && $this->resource->nodes()->whereKey($this->server->id)->exists();
-    }
-
-    private function formatClusterLogs(string $logs, bool $truncated, int $maxBytes, bool $timestamped): string
-    {
-        $outputTruncated = strlen($logs) > $maxBytes;
-        $logs = removeAnsiColors($outputTruncated ? substr($logs, 0, $maxBytes) : $logs);
-        if (! $timestamped) {
-            $logs = (string) preg_replace('/^\d{4}-\d{2}-\d{2}T\S+ /m', '', $logs);
-        }
-        $logs = rtrim($logs, "\n");
-        if ($truncated) {
-            $logs .= "\n\n[... Output truncated by Sentinel ...]";
-        }
-        if ($outputTruncated) {
-            $logs .= "\n\n[... Output truncated at ".($maxBytes / 1024 / 1024).'MB limit ...]';
-        }
-
-        return $logs;
+            && ReadClusterContainerLogs::canRead(auth()->user(), $this->resource, $this->server);
     }
 
     private function boundedLogCommand(string $command, int $maxBytes): string

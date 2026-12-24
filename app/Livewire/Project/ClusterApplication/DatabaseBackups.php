@@ -2,18 +2,16 @@
 
 namespace App\Livewire\Project\ClusterApplication;
 
-use App\Actions\Node\DumpNodeDatabase;
 use App\Actions\Node\ImportNodeDatabase;
 use App\Actions\Node\ManageNodeDatabaseBackups;
 use App\Actions\Node\RestoreNodeDatabase;
 use App\Models\NodeWorkload;
-use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
+use App\Support\ClusterBackups;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Contracts\View\View;
-use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
@@ -79,7 +77,7 @@ class DatabaseBackups extends Component
     /** Whether `$uuid` names a dump backup schedule of the database. */
     public static function ownsSchedule(NodeWorkload $workload, ?string $uuid): bool
     {
-        return $uuid !== null && self::schedulesOf($workload)->where('uuid', $uuid)->exists();
+        return $uuid !== null && ManageNodeDatabaseBackups::schedulesOf($workload)->where('uuid', $uuid)->exists();
     }
 
     public function mount(NodeWorkload $workload, ?string $backupUuid = null): void
@@ -87,12 +85,12 @@ class DatabaseBackups extends Component
         $this->authorize('view', $workload);
         $this->workload = $workload;
         if ($backupUuid !== null) {
-            $backup = $this->schedules()->where('uuid', $backupUuid)->firstOrFail();
+            $backup = ManageNodeDatabaseBackups::schedulesOf($workload)->where('uuid', $backupUuid)->firstOrFail();
             $this->backupUuid = $backup->uuid;
-            $this->fillForm($backup);
+            $this->fill(ClusterBackups::databaseForm($backup));
         }
-        $this->newS3StorageId = (string) ($this->storages()->first()?->id ?? '');
-        $this->timezone = instanceSettings()->instance_timezone ?: config('app.timezone');
+        $this->newS3StorageId = ClusterBackups::defaultStorageId($workload);
+        $this->timezone = ClusterBackups::timezone();
     }
 
     public function createSchedule(): void
@@ -103,19 +101,7 @@ class DatabaseBackups extends Component
             'newS3StorageId' => ['required', 'integer'],
         ]);
         try {
-            $backup = ManageNodeDatabaseBackups::make()->createSchedule(
-                $this->workload,
-                $this->newFrequency,
-                $this->storages()->whereKey((int) $this->newS3StorageId)->first(),
-                auth()->user(),
-            );
-        } catch (ValidationException $exception) {
-            $fields = ['frequency' => 'newFrequency', 's3_storage' => 'newS3StorageId'];
-            foreach ($exception->errors() as $key => $messages) {
-                $this->addError($fields[$key] ?? $key, $messages[0]);
-            }
-
-            return;
+            $backup = ClusterBackups::createDatabaseSchedule($this->workload, $this->newFrequency, (int) $this->newS3StorageId, auth()->user());
         } catch (RuntimeException $exception) {
             $this->dispatch('error', $exception->getMessage());
 
@@ -129,37 +115,8 @@ class DatabaseBackups extends Component
     {
         $this->authorize('update', $this->workload);
         $backup = $this->backup();
-        $this->validate([
-            'frequency' => ['required', 'string'],
-            'databasesToBackup' => ['nullable', 'string', 'max:2000', 'regex:/^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}(\s*,\s*[A-Za-z0-9_][A-Za-z0-9_-]{0,63})*$/'],
-            'dumpAll' => ['required', 'boolean'],
-            's3StorageId' => ['required', 'integer'],
-            'retentionAmountS3' => ['required', 'integer', 'min:0', 'max:10000'],
-            'retentionDaysS3' => ['required', 'integer', 'min:0'],
-            'retentionMaxStorageS3' => ['required', 'numeric', 'min:0'],
-            'timeout' => ['required', 'integer', 'min:60', 'max:36000'],
-            'missingBackupNotificationDays' => ['required', 'integer', 'min:0', 'max:365'],
-        ], ['databasesToBackup.regex' => 'Enter database names separated by commas. A name has letters, digits, `_`, and `-`.']);
-        try {
-            ManageNodeDatabaseBackups::make()->updateSchedule($this->workload, $backup, [
-                'frequency' => $this->frequency,
-                'databases_to_backup' => $this->databasesToBackup,
-                'dump_all' => $this->dumpAll,
-                's3_storage' => $this->storages($backup->s3_storage_id)->whereKey((int) $this->s3StorageId)->first(),
-                'database_backup_retention_amount_s3' => $this->retentionAmountS3,
-                'database_backup_retention_days_s3' => $this->retentionDaysS3,
-                'database_backup_retention_max_storage_s3' => $this->retentionMaxStorageS3,
-                'timeout' => $this->timeout,
-                'missing_backup_notification_days' => $this->missingBackupNotificationDays,
-            ], auth()->user());
-        } catch (ValidationException $exception) {
-            $fields = ['frequency' => 'frequency', 's3_storage' => 's3StorageId'];
-            foreach ($exception->errors() as $key => $messages) {
-                $this->addError($fields[$key] ?? $key, $messages[0]);
-            }
-
-            return;
-        }
+        $form = $this->validate(ClusterBackups::databaseRules(), ClusterBackups::DATABASE_MESSAGES);
+        ClusterBackups::saveDatabaseSchedule($this->workload, $backup, $form, auth()->user());
         $this->dispatch('success', 'Backup schedule saved.');
     }
 
@@ -191,20 +148,16 @@ class DatabaseBackups extends Component
         if (! verifyPasswordConfirmation($password, $this)) {
             return 'The provided password is incorrect.';
         }
-        $execution = $this->backup()->executions()->whereKey($executionId)->firstOrFail();
+        $backup = $this->backup();
         try {
-            RestoreNodeDatabase::queue($this->workload, $execution, auth()->user());
+            ClusterBackups::restore($this->workload, $backup, $executionId, auth()->user());
+        } catch (ModelNotFoundException $exception) {
+            throw $exception;
         } catch (Throwable $exception) {
             $this->dispatch('error', $exception->getMessage());
 
             return false;
         }
-        auditLog('ui.database.backup_restore_started', [
-            'team_id' => $this->workload->team_id,
-            'database_uuid' => $this->workload->uuid,
-            'backup_uuid' => $execution->scheduledDatabaseBackup?->uuid,
-            'execution_uuid' => $execution->uuid,
-        ]);
         $this->dispatch('success', 'Restore queued.');
 
         return true;
@@ -216,25 +169,17 @@ class DatabaseBackups extends Component
         if (! verifyPasswordConfirmation($password, $this)) {
             return 'The provided password is incorrect.';
         }
-        $execution = $this->backup()->executions()->whereKey($executionId)->first();
-        if ($execution === null || $execution->status === 'running') {
-            $this->dispatch('error', 'Wait for the backup to finish before deleting it.');
-
-            return false;
-        }
+        $backup = $this->backup();
         try {
-            if (in_array('delete_backup_s3', $selectedActions, true)) {
-                $execution->deleteS3Copies();
-            }
-            $execution->delete();
-            $this->dispatch('success', 'Backup deleted.');
-
-            return true;
-        } catch (Throwable $exception) {
-            $this->dispatch('error', 'Failed to delete backup: '.$exception->getMessage());
+            ClusterBackups::deleteExecution($backup, $executionId, $selectedActions);
+        } catch (RuntimeException $exception) {
+            $this->dispatch('error', $exception->getMessage());
 
             return false;
         }
+        $this->dispatch('success', 'Backup deleted.');
+
+        return true;
     }
 
     public function deleteSchedule(?string $password = null, array $selectedActions = []): bool|string
@@ -245,9 +190,9 @@ class DatabaseBackups extends Component
         }
         $backup = $this->backup();
         try {
-            ManageNodeDatabaseBackups::make()->deleteSchedule($this->workload, $backup, in_array('delete_associated_backups_s3', $selectedActions, true));
-        } catch (Throwable $exception) {
-            $this->dispatch('error', 'Could not delete the backup schedule: '.$exception->getMessage());
+            ClusterBackups::deleteSchedule($this->workload, $backup, $selectedActions);
+        } catch (RuntimeException $exception) {
+            $this->dispatch('error', $exception->getMessage());
 
             return false;
         }
@@ -264,19 +209,16 @@ class DatabaseBackups extends Component
     public function render(): View
     {
         $backup = $this->backupUuid === null ? null : $this->backup();
-        $node = $this->workload->nodes()->orderBy('nodes.id')->first();
         $restore = RestoreNodeDatabase::state($this->workload);
 
         return view('livewire.project.cluster-application.database-backups', [
             'backup' => $backup,
-            'schedules' => $this->schedules()->with(['latest_log', 's3'])->withCount('executions')->latest()->get(),
-            's3Options' => $this->storages($backup?->s3_storage_id)->orderBy('name')->get()
-                ->map(fn (S3Storage $s3): array => ['value' => (string) $s3->id, 'label' => $s3->name.($s3->is_usable ? '' : ' (unavailable)')])
-                ->all(),
+            'schedules' => ClusterBackups::databaseSchedules($this->workload)->get(),
+            's3Options' => ClusterBackups::s3Options($this->workload, $backup?->s3_storage_id),
             'executions' => $backup?->executions()->with('s3Replicas.s3')->paginate($this->perPage),
-            'supportsDumps' => $this->supportsDumps(),
+            'supportsDumps' => $this->workload->database_type?->dumpEngine() !== null,
             'hasDatabases' => $this->workload->database_type?->backupDatabaseKey() !== null,
-            'nodeSupportsDumps' => $node !== null && collect(DumpNodeDatabase::CAPABILITIES)->every(fn (string $capability): bool => $node->supportsCapability($capability) === true),
+            'nodeSupportsDumps' => ClusterBackups::nodeSupportsDumps($this->workload),
             'restore' => $restore,
             'restoreActive' => in_array($restore['state'] ?? null, ['queued', 'running'], true),
             'supportsImport' => ImportNodeDatabase::supports($this->workload),
@@ -286,45 +228,9 @@ class DatabaseBackups extends Component
         ]);
     }
 
-    private function supportsDumps(): bool
-    {
-        return $this->workload->database_type?->dumpEngine() !== null;
-    }
-
     private function backup(): ScheduledDatabaseBackup
     {
-        return $this->schedules()->where('uuid', $this->backupUuid)->firstOrFail();
-    }
-
-    /** @return Builder<ScheduledDatabaseBackup> */
-    private function schedules(): Builder
-    {
-        return self::schedulesOf($this->workload);
-    }
-
-    /** @return Builder<ScheduledDatabaseBackup> */
-    private static function schedulesOf(NodeWorkload $workload): Builder
-    {
-        return ManageNodeDatabaseBackups::schedulesOf($workload);
-    }
-
-    /** Usable S3 storages of the team of the database, plus the current one. */
-    private function storages(?int $currentId = null): Builder
-    {
-        return ManageNodeDatabaseBackups::storages($this->workload, $currentId);
-    }
-
-    private function fillForm(ScheduledDatabaseBackup $backup): void
-    {
-        $this->frequency = $backup->frequency;
-        $this->databasesToBackup = (string) $backup->databases_to_backup;
-        $this->dumpAll = (bool) $backup->dump_all;
-        $this->s3StorageId = (string) ($backup->s3_storage_id ?? '');
-        $this->retentionAmountS3 = (int) $backup->database_backup_retention_amount_s3;
-        $this->retentionDaysS3 = (int) $backup->database_backup_retention_days_s3;
-        $this->retentionMaxStorageS3 = (float) $backup->database_backup_retention_max_storage_s3;
-        $this->timeout = (int) ($backup->timeout ?? 3600);
-        $this->missingBackupNotificationDays = (int) $backup->missing_backup_notification_days;
+        return ManageNodeDatabaseBackups::schedulesOf($this->workload)->where('uuid', $this->backupUuid)->firstOrFail();
     }
 
     /** @return array{project_uuid: string, environment_uuid: string, workload_uuid: string} */

@@ -9,12 +9,27 @@ use App\Rules\PrivateIpv4Cidr;
 use DomainException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use InvalidArgumentException;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 class CreateNodeCluster
 {
     use AsAction;
+
+    /**
+     * The validation rules of the "New cluster" form (Livewire\NodeCluster\Index and Web\ServerController).
+     *
+     * @return array<string, array<int, mixed>>
+     */
+    public static function rules(Team $team): array
+    {
+        return [
+            'name' => ['required', 'string', 'max:255', Rule::unique('node_clusters')->where('team_id', $team->id)],
+            'description' => ['nullable', 'string', 'max:1000'],
+            'cidr' => ['nullable', 'string', 'max:64', new PrivateIpv4Cidr],
+        ];
+    }
 
     public function handle(Team $team, User $creator, string $name, ?string $description = null, ?string $cidr = null): NodeCluster
     {

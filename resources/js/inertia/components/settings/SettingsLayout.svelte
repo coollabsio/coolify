@@ -24,20 +24,6 @@
         ],
     };
 
-    // settingsSearchItems() of bootstrap/helpers/shared.php: the pages for the "This page" scope of the
-    // command palette (currentPageSearchItems() of resources/js/page-globals.js reads [data-settings-search-items]).
-    const searchItems = JSON.stringify(
-        Object.entries(settingsMenuSections).flatMap(([group, items]) =>
-            items.map((item) => ({
-                label: item.label,
-                breadcrumb: group,
-                search_text: `${item.label} ${group}`,
-                href: new URL(item.href, window.location.origin).href,
-                navigate: true,
-            })),
-        ),
-    );
-
     /**
      * Livewire's @teleport('#main-nav-active-children'): moves the node into the slot of the active settings
      * entry of the desktop sidebar. The slot exists only there, so without it the node stays hidden.
@@ -66,9 +52,29 @@
 </script>
 
 <script lang="ts">
+    import { page } from '@inertiajs/svelte';
+
     // components/settings/layout.blade.php: the frame of the instance settings pages. The pages are in the
     // Settings submenu of the main sidebar (App\Support\Navigation), so the layout has no own navigation.
     let { children, submenu }: SettingsLayoutProps = $props();
+
+    // settingsSearchItems() of bootstrap/helpers/shared.php: the pages for the "This page" scope of the
+    // command palette (currentPageSearchItems() of resources/js/page-globals.js reads [data-settings-search-items]).
+    // Cluster trust is in the navigation only while Nodes are enabled.
+    const hasClusterTrust = $derived(JSON.stringify(page.props.nav ?? null).includes('/settings/cluster-trust'));
+    const searchItems = $derived(
+        JSON.stringify(
+            Object.entries(settingsMenuSections).flatMap(([group, items]) =>
+                (group === 'Instance' && hasClusterTrust ? [...items, { label: 'Cluster trust', href: '/settings/cluster-trust' }] : items).map((item) => ({
+                    label: item.label,
+                    breadcrumb: group,
+                    search_text: `${item.label} ${group}`,
+                    href: new URL(item.href, window.location.origin).href,
+                    navigate: true,
+                })),
+            ),
+        ),
+    );
 </script>
 
 <section class="application-settings-workspace w-full max-w-none">

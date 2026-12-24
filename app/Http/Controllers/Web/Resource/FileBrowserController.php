@@ -3,7 +3,10 @@
 namespace App\Http\Controllers\Web\Resource;
 
 use App\Http\Controllers\Controller;
+use App\Models\NodeWorkload;
+use App\Services\ContainerFilesystemService;
 use App\Services\ResourceFileBrowser;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,14 +22,15 @@ use Inertia\Response;
  *
  * The page is stateless: each JSON endpoint gets the container, the folder, and the helper mode from the client, checks
  * the access like FileBrowser::authorizeFileAccess() (canAccessTerminal, view, the team of the resource), checks that the
- * container still runs (FileBrowser::guard()), and answers with the new listing.
+ * container still runs (FileBrowser::guard()), and answers with the new listing. A cluster application shows the same
+ * browser as a section (Sections\ClusterFilesSection) and needs `update` and nodesEnabled(), as in Livewire.
  */
 class FileBrowserController extends Controller
 {
     /**
      * Registers the JSON endpoints inside the route group of a resource type.
      *
-     * @param  'application'|'database'|'service'  $type
+     * @param  'application'|'database'|'service'|'cluster-application'  $type
      */
     public static function routes(string $type): void
     {
@@ -61,14 +65,28 @@ class FileBrowserController extends Controller
             'layout' => fn () => ResourceLayout::props($resolved, $request, $routeName),
             'navContext' => [['depth' => 0, 'label' => 'Dashboard', 'backTitle' => 'Back to the main menu', 'name' => $resource->name]],
             'breadcrumbs' => fn () => ResourceLayout::breadcrumbs($resolved),
-            'files' => [
-                'containerRunning' => (bool) $resource->isRunning(),
-                'maxUploadKilobytes' => ResourceFileBrowser::MAX_UPLOAD_KILOBYTES,
-                'urls' => collect(['load', 'list', 'create', 'chmod', 'rename', 'delete', 'read', 'write', 'upload', 'download', 'downloads'])
-                    ->mapWithKeys(fn (string $name): array => [$name => route("project.{$type}.files.{$name}", $parameters, absolute: false)])
-                    ->all(),
-            ],
+            'files' => self::filesProp($resource, $type, $parameters),
         ]);
+    }
+
+    /**
+     * The `files` prop of components/resource/FileBrowser.svelte.
+     *
+     * @param  array<string, string>  $parameters  The route parameters of the resource.
+     * @return array<string, mixed>
+     */
+    public static function filesProp(Model $resource, string $type, array $parameters): array
+    {
+        return [
+            'containerRunning' => (bool) $resource->isRunning(),
+            'maxUploadKilobytes' => ResourceFileBrowser::MAX_UPLOAD_KILOBYTES,
+            'editorLimit' => $resource instanceof NodeWorkload
+                ? ['bytes' => ContainerFilesystemService::MAX_NODE_WRITE_SIZE, 'label' => formatBytes(ContainerFilesystemService::MAX_NODE_WRITE_SIZE)]
+                : null,
+            'urls' => collect(['load', 'list', 'create', 'chmod', 'rename', 'delete', 'read', 'write', 'upload', 'download', 'downloads'])
+                ->mapWithKeys(fn (string $name): array => [$name => route("project.{$type}.files.{$name}", $parameters, absolute: false)])
+                ->all(),
+        ];
     }
 
     /**
@@ -202,11 +220,12 @@ class FileBrowserController extends Controller
                 return $this->symlinkError();
             }
             $target = ResourceFileBrowser::childPath($path, $name);
+            $filesystem = $browser->filesystem($container, $useHelper);
             try {
                 // read() guards binary/oversized files internally and throws.
-                $content = $browser->filesystem($container, $useHelper)->read($target);
+                $content = $filesystem->read($target);
             } catch (\RuntimeException) {
-                return SectionResponse::error("Can't edit this file - it's binary or larger than 5 MB. Download it instead.");
+                return SectionResponse::error("Can't edit this file - it's binary or larger than ".formatBytes($filesystem->editableSize()).'. Download it instead.');
             }
 
             return response()->json(['editor' => ['path' => $target, 'name' => $name, 'content' => $content, 'language' => ResourceFileBrowser::guessLanguage($name)]]);
@@ -262,6 +281,8 @@ class FileBrowserController extends Controller
 
             return match ($result['type']) {
                 'redirect' => response()->json(['redirect' => $result['url']]),
+                // At most ContainerFilesystemService::MAX_NODE_DOWNLOAD_SIZE.
+                'content' => response()->json(['file' => ['name' => $result['name'], 'content' => base64_encode($result['content'])]]),
                 'pending' => SectionResponse::toasts([['info', 'Info', e($result['message'])]], ['pending' => $result['id']]),
                 default => SectionResponse::error(e($result['message'])),
             };
@@ -342,6 +363,7 @@ class FileBrowserController extends Controller
         return [
             'containerRunning' => true,
             'containers' => $containers,
+            'containerLabels' => (object) $browser->containerLabels(),
             'container' => $container,
             'path' => $path,
             'breadcrumbs' => ResourceFileBrowser::breadcrumbs($path),
@@ -362,7 +384,7 @@ class FileBrowserController extends Controller
      */
     private function emptyListing(): array
     {
-        return ['path' => '', 'breadcrumbs' => [], 'useHelper' => false, 'shellUnavailable' => false, 'helperError' => null, 'entries' => []];
+        return ['containerLabels' => (object) [], 'path' => '', 'breadcrumbs' => [], 'useHelper' => false, 'shellUnavailable' => false, 'helperError' => null, 'entries' => []];
     }
 
     /**
@@ -409,6 +431,10 @@ class FileBrowserController extends Controller
         $resolved = ConfigurationResource::fromRequest($request);
         $this->authorize('canAccessTerminal');
         $this->authorize('view', $resolved->resource);
+        if ($resolved->resource instanceof NodeWorkload) {
+            abort_unless(nodesEnabled(), 404);
+            $this->authorize('update', $resolved->resource);
+        }
         abort_unless((int) $resolved->project->team_id === (int) $request->user()->currentTeam()->id, 403);
 
         return $resolved;

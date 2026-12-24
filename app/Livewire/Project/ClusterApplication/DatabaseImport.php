@@ -3,9 +3,9 @@
 namespace App\Livewire\Project\ClusterApplication;
 
 use App\Actions\Node\ImportNodeDatabase;
-use App\Enums\NodeDatabaseType;
 use App\Models\NodeWorkload;
-use App\Models\S3Storage;
+use App\Support\ClusterDatabaseImport;
+use Closure;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;
@@ -57,9 +57,7 @@ class DatabaseImport extends Component
     public function discardUpload(): void
     {
         $this->authorize('update', $this->workload);
-        if (! ImportNodeDatabase::isActive($this->workload)) {
-            ImportNodeDatabase::discardUploads($this->workload);
-        }
+        ClusterDatabaseImport::discardUpload($this->workload);
     }
 
     public function runImport(string $password = '', array $selectedActions = []): bool|string
@@ -68,14 +66,8 @@ class DatabaseImport extends Component
         if (! verifyPasswordConfirmation($password, $this)) {
             return 'The provided password is incorrect.';
         }
-        $upload = ImportNodeDatabase::stagedUpload($this->workload);
-        if ($upload === null) {
-            $this->dispatch('error', 'The uploaded file does not exist anymore. Upload it again.');
 
-            return false;
-        }
-
-        return $this->queue(['type' => 'upload', 'upload_id' => $upload['upload_id'], 'dump_all' => $this->dumpAll], 'upload');
+        return $this->start(fn () => ClusterDatabaseImport::startUpload($this->workload, $this->dumpAll, auth()->user()));
     }
 
     public function updatedS3Path(string $value): void
@@ -96,14 +88,7 @@ class DatabaseImport extends Component
         $this->authorize('update', $this->workload);
         $this->s3FileSize = null;
         try {
-            [$s3, $key] = ImportNodeDatabase::s3Key($this->workload, ['s3_storage_id' => $this->s3StorageId, 'path' => $this->s3Path], auth()->user());
-            $disk = $s3->filesystem();
-            if (! $disk->exists($key)) {
-                $this->dispatch('error', 'File not found in the storage. Please check the path.');
-
-                return;
-            }
-            $this->s3FileSize = (int) $disk->size($key);
+            $this->s3FileSize = ClusterDatabaseImport::s3FileSize($this->workload, $this->s3StorageId, $this->s3Path, auth()->user());
             $this->dispatch('success', 'File found in the storage. Size: '.formatBytes($this->s3FileSize));
         } catch (Throwable $exception) {
             $this->dispatch('error', $exception->getMessage());
@@ -135,7 +120,7 @@ class DatabaseImport extends Component
             return 'The provided password is incorrect.';
         }
 
-        return $this->queue(['type' => 'server', 'path' => $this->serverPath, 'dump_all' => $this->dumpAll], 'server');
+        return $this->start(fn () => ClusterDatabaseImport::start($this->workload, ['type' => 'server', 'path' => $this->serverPath, 'dump_all' => $this->dumpAll], auth()->user()));
     }
 
     public function restoreFromS3(string $password = '', array $selectedActions = []): bool|string
@@ -145,26 +130,19 @@ class DatabaseImport extends Component
             return 'The provided password is incorrect.';
         }
 
-        return $this->queue(['type' => 's3', 's3_storage_id' => (int) $this->s3StorageId, 'path' => $this->s3Path, 'dump_all' => $this->dumpAll], 's3');
+        return $this->start(fn () => ClusterDatabaseImport::start($this->workload, ['type' => 's3', 's3_storage_id' => (int) $this->s3StorageId, 'path' => $this->s3Path, 'dump_all' => $this->dumpAll], auth()->user()));
     }
 
-    /** @param  array{type: string, upload_id?: string, s3_storage_id?: int, path?: string, dump_all?: bool}  $source */
-    private function queue(array $source, string $sourceType): bool
+    /** @param  Closure(): void  $import */
+    private function start(Closure $import): bool
     {
         try {
-            $importId = ImportNodeDatabase::queue($this->workload, $source, auth()->user());
+            $import();
         } catch (Throwable $exception) {
             $this->dispatch('error', $exception->getMessage());
 
             return false;
         }
-        auditLog('ui.database.import_started', [
-            'team_id' => $this->workload->team_id,
-            'database_uuid' => $this->workload->uuid,
-            'database_name' => $this->workload->name,
-            'source' => $sourceType,
-            'import_id' => $importId,
-        ]);
         $this->dispatch('success', 'Import queued.');
         // The Backups page shows the import status and polls it while the import runs.
         $this->dispatch('databaseImportQueued')->to(DatabaseBackups::class);
@@ -175,27 +153,6 @@ class DatabaseImport extends Component
 
     public function render(): View
     {
-        $type = $this->workload->database_type;
-
-        return view('livewire.project.cluster-application.database-import', [
-            'importActive' => ImportNodeDatabase::isActive($this->workload),
-            'upload' => ImportNodeDatabase::stagedUpload($this->workload),
-            'nodeSupportsImport' => ImportNodeDatabase::nodeSupportsImport($this->workload),
-            'nodeSupportsHostFile' => ImportNodeDatabase::nodeSupportsHostFile($this->workload),
-            'canUseServerFile' => auth()->user()?->can('useTeamCredentials', $this->workload) === true,
-            'hasDatabases' => $type->backupDatabaseKey() !== null,
-            'isPostgres' => $type === NodeDatabaseType::POSTGRESQL,
-            'typeLabel' => $type->label(),
-            'accepted' => match ($type) {
-                NodeDatabaseType::POSTGRESQL => 'An SQL file (.sql, .sql.gz) or an archive of pg_dump --format=custom (.dump), plain or gzip.',
-                NodeDatabaseType::MYSQL, NodeDatabaseType::MARIADB => 'An SQL file of mysqldump or mariadb-dump (.sql, .sql.gz, .sql.zst).',
-                NodeDatabaseType::MONGODB => 'An archive of mongodump --archive (.archive, .archive.gz).',
-                default => 'An RDB file (.rdb, .rdb.gz).',
-            },
-            's3Storages' => S3Storage::query()->where('team_id', $this->workload->team_id)->where('is_usable', true)->s3Only()->orderBy('name')->get(['id', 'name', 'description', 'type'])
-                ->map(fn (S3Storage $s3): array => ['value' => $s3->id, 'label' => $s3->name.($s3->description ? ' - '.$s3->description : '')])
-                ->all(),
-            'uploadUrl' => route('upload.cluster-database', ['workloadUuid' => $this->workload->uuid]),
-        ]);
+        return view('livewire.project.cluster-application.database-import', ClusterDatabaseImport::data($this->workload, auth()->user()));
     }
 }

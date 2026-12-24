@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Security;
 
+use App\Actions\RegistryCredential\DeleteRegistryCredential;
 use App\Models\RegistryCredential;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
@@ -33,18 +34,12 @@ class RegistryCredentials extends Component
     {
         $credential = RegistryCredential::ownedByCurrentTeam()->whereUuid($uuid)->firstOrFail();
         $this->authorize('delete', $credential);
-        if ($blocker = $credential->deletionBlocker()) {
+        if ($blocker = DeleteRegistryCredential::run($credential)) {
             $this->dispatch('error', $blocker);
 
             return;
         }
 
-        $credential->delete();
-        auditLog('ui.registry_credential.deleted', [
-            'team_id' => $credential->team_id,
-            'registry_credential_uuid' => $credential->uuid,
-            'registry' => $credential->registry,
-        ]);
         $this->loadCredentials();
         $this->dispatch('success', 'Registry credential deleted.');
     }

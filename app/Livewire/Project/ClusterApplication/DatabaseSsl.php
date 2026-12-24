@@ -2,16 +2,16 @@
 
 namespace App\Livewire\Project\ClusterApplication;
 
-use App\Actions\Node\EnsureNodeDatabaseSslCertificate;
-use App\Actions\Node\UpdateNodeDatabaseSsl;
 use App\Models\NodeWorkload;
-use App\Models\SslCertificate;
+use App\Support\ClusterDatabaseSsl;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
 /**
@@ -45,42 +45,35 @@ class DatabaseSsl extends Component
 
     public function instantSaveSSL(): void
     {
-        $this->save(['enable_ssl' => $this->enableSsl, ...($this->workload->database_type->sslModes() === [] ? [] : ['ssl_mode' => $this->sslMode])]);
+        $this->save(fn (): NodeWorkload => ClusterDatabaseSsl::saveMode($this->workload, $this->enableSsl, $this->sslMode));
     }
 
     public function saveSslHostNames(): void
     {
-        $this->save(['ssl_host_names' => $this->sslHostNames]);
+        $this->save(fn (): NodeWorkload => ClusterDatabaseSsl::save($this->workload, ['ssl_host_names' => $this->sslHostNames]));
     }
 
     public function regenerateSslCertificate(): void
     {
         $this->authorize('update', $this->workload);
-        try {
-            if (! $this->workload->usesDatabaseSsl()) {
-                $this->dispatch('error', 'SSL is off for this database.');
-
-                return;
-            }
-            EnsureNodeDatabaseSslCertificate::run($this->workload, force: true);
-            $this->loadSettings();
-            $this->dispatch('success', 'SSL certificates regenerated. Redeploy the database to apply changes.');
-            $this->dispatch('databaseSslUpdated');
-        } catch (Throwable $exception) {
-            handleError($exception, $this);
-        }
+        $this->regenerate(fn (): string => ClusterDatabaseSsl::regenerate($this->workload));
     }
 
     public function regenerateCaCertificate(): void
     {
-        $cluster = $this->workload->cluster();
-        abort_if($cluster === null, 404);
-        $this->authorize('update', $cluster);
+        $this->regenerate(fn (): string => ClusterDatabaseSsl::regenerateCa($this->workload, auth()->user()));
+    }
+
+    /** @param  callable(): string  $regenerate  Answers the text of the success toast. */
+    private function regenerate(callable $regenerate): void
+    {
         try {
-            $count = UpdateNodeDatabaseSsl::regenerateClusterCa($cluster);
+            $message = $regenerate();
             $this->loadSettings();
-            $this->dispatch('success', "The CA certificate of the cluster is new, and {$count} database certificates of the cluster are new. Redeploy each database with SSL to apply the change.");
+            $this->dispatch('success', $message);
             $this->dispatch('databaseSslUpdated');
+        } catch (AuthorizationException|HttpExceptionInterface $exception) {
+            throw $exception;
         } catch (Throwable $exception) {
             handleError($exception, $this);
         }
@@ -90,7 +83,7 @@ class DatabaseSsl extends Component
     public function downloadCaCertificate(): ?StreamedResponse
     {
         $this->authorize('view', $this->workload);
-        $ca = $this->caCertificate();
+        $ca = ClusterDatabaseSsl::caCertificate($this->workload);
         if ($ca === null) {
             $this->dispatch('error', 'The cluster has no CA certificate yet. Enable SSL to create it.');
 
@@ -103,25 +96,19 @@ class DatabaseSsl extends Component
         }, 'coolify-ca.crt', ['Content-Type' => 'application/x-x509-ca-cert']);
     }
 
-    /** @param array<string, mixed> $input */
-    private function save(array $input): void
+    /** @param  callable(): NodeWorkload  $save */
+    private function save(callable $save): void
     {
         $this->authorize('update', $this->workload);
         try {
             $this->resetErrorBag();
-            $this->workload = UpdateNodeDatabaseSsl::run($this->workload, $input);
+            $this->workload = $save();
             $this->loadSettings();
-            $this->dispatch('success', 'SSL configuration updated. Redeploy the database to apply changes.');
+            $this->dispatch('success', ClusterDatabaseSsl::SAVED);
             $this->dispatch('databaseSslUpdated');
         } catch (ValidationException $exception) {
             $this->loadSettings();
-            foreach ($exception->errors() as $key => $messages) {
-                $this->addError(match ($key) {
-                    'ssl_mode' => 'sslMode',
-                    'ssl_host_names' => 'sslHostNames',
-                    default => 'enableSsl',
-                }, $messages[0]);
-            }
+            throw $exception;
         } catch (Throwable $exception) {
             $this->loadSettings();
             handleError($exception, $this);
@@ -130,35 +117,14 @@ class DatabaseSsl extends Component
 
     private function loadSettings(): void
     {
-        $this->enableSsl = $this->workload->enable_ssl === true;
-        $this->sslMode = $this->workload->databaseSslMode();
-        $this->sslHostNames = implode(', ', $this->workload->sslHostNames());
-        $this->caCertificatePem = (string) $this->caCertificate()?->ssl_certificate;
-    }
-
-    private function caCertificate(): ?SslCertificate
-    {
-        $cluster = $this->workload->cluster();
-
-        return $cluster === null ? null : SslCertificate::query()
-            ->where('node_cluster_id', $cluster->id)
-            ->where('is_ca_certificate', true)
-            ->first();
+        $this->fill(ClusterDatabaseSsl::values($this->workload));
     }
 
     public function render(): View
     {
-        $certificate = $this->workload->sslCertificate();
-        $ca = $this->caCertificate();
-        $cluster = $this->workload->cluster();
-
         return view('livewire.project.cluster-application.database-ssl', [
             'databaseType' => $this->workload->database_type,
-            'certificateValidUntil' => $this->workload->usesDatabaseSsl() ? $certificate?->valid_until : null,
-            'certificateNames' => $this->workload->usesDatabaseSsl() ? ($certificate?->subject_alternative_names ?? []) : [],
-            'caCertificate' => $ca !== null,
-            'caValidUntil' => $ca?->valid_until,
-            'canRegenerateCa' => $cluster !== null && (auth()->user()?->can('update', $cluster) ?? false),
+            ...ClusterDatabaseSsl::viewData($this->workload, auth()->user()),
         ]);
     }
 }

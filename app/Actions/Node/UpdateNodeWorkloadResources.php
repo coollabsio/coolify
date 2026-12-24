@@ -51,6 +51,24 @@ class UpdateNodeWorkloadResources
     }
 
     /**
+     * The resources of a revision as text for the form, the inverse of fromInput(): empty for no limit.
+     *
+     * @return array{cpu_limit: string, cpu_reservation: string, memory_limit_mb: string, memory_reservation_mb: string}
+     */
+    public static function toInput(?NodeWorkloadRevision $revision): array
+    {
+        $resources = $revision?->configuration['resources'] ?? [];
+        $megabytes = fn (string $key): string => isset($resources[$key]) ? (string) ((int) $resources[$key] / 1_048_576) : '';
+
+        return [
+            'cpu_limit' => (string) ($resources['cpu_limit'] ?? ''),
+            'cpu_reservation' => (string) ($resources['cpu_reservation'] ?? ''),
+            'memory_limit_mb' => $megabytes('memory_limit_bytes'),
+            'memory_reservation_mb' => $megabytes('memory_reservation_bytes'),
+        ];
+    }
+
+    /**
      * @param  array{cpu_limit: ?float, cpu_reservation: ?float, memory_limit_bytes: ?int, memory_reservation_bytes: ?int}  $resources
      */
     public function handle(NodeWorkload $workload, array $resources): NodeWorkloadRevision

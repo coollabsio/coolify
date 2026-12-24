@@ -28,7 +28,6 @@
     import type { ConfirmationPayload } from '@/lib/confirmation';
     import { toast, type ToastType } from '@/lib/toast';
     import { sectionRequest, type SectionResource } from '../section';
-    import { scrollToSettingsSection } from '../../../../page-globals.js';
 
     type Form = {
         name: string;
@@ -59,21 +58,13 @@
         postDeploymentCommand: string | null;
         postDeploymentCommandContainer: string | null;
         customNginxConfiguration: string | null;
-        httpBasicAuthUsername: string | null;
-        httpBasicAuthPassword: string | null;
-        httpBasicAuthHashAlgorithm: string;
-        ipAllowlist: string | null;
         watchPaths: string | null;
-        isHttpBasicAuthEnabled: boolean;
         isStatic: boolean;
         isSpa: boolean;
         isBuildServerEnabled: boolean;
         isPreserveRepositoryEnabled: boolean;
         isContainerLabelEscapeEnabled: boolean;
         isContainerLabelReadonlyEnabled: boolean;
-        httpBasicAuthBcryptCost: number;
-        httpBasicAuthArgon2idMemoryCost: number;
-        httpBasicAuthArgon2idTimeCost: number;
         /** Display only. */
         siteType: 'dynamic' | 'static' | 'spa';
         dockerComposeRaw: string | null;
@@ -106,8 +97,7 @@
         configFile: { readonly: boolean; readonlyBranch: string | null; configUrl: string | null; unlinkedHint: boolean };
         recommendations: RecommendationsProps;
         dockerBuildOptions: { options: string; placeholders: string };
-        server: { isSwarm: boolean; canBuildApplications: boolean; supportsArgon2id: boolean; argon2idDescription: string };
-        usesArgon2id: boolean;
+        server: { isSwarm: boolean; canBuildApplications: boolean };
         hasBuildServers: boolean;
         buildServerFallbackPolicy: string;
         publicAccess: { primaryDomain: string | null; domainCount: number };
@@ -132,8 +122,8 @@
         'name', 'description', 'buildPack', 'staticImage', 'baseDirectory', 'dockerComposeLocation', 'dockerComposeCustomBuildCommand',
         'dockerComposeCustomStartCommand', 'watchPaths', 'dockerfileLocation', 'dockerfileTargetBuild', 'publishDirectory', 'installCommand',
         'buildCommand', 'startCommand', 'customNginxConfiguration', 'dockerfile', 'dockerRegistryImageName', 'dockerRegistryImageTag',
-        'portsExposes', 'portsMappings', 'customNetworkAliases', 'customDockerRunOptions', 'customDockerBuildOptions', 'httpBasicAuthUsername', 'httpBasicAuthPassword',
-        'ipAllowlist', 'preDeploymentCommand', 'preDeploymentCommandContainer', 'postDeploymentCommand', 'postDeploymentCommandContainer',
+        'portsExposes', 'portsMappings', 'customNetworkAliases', 'customDockerRunOptions', 'customDockerBuildOptions',
+        'preDeploymentCommand', 'preDeploymentCommandContainer', 'postDeploymentCommand', 'postDeploymentCommandContainer',
         'isContainerLabelReadonlyEnabled', 'isContainerLabelEscapeEnabled', 'customLabels',
     ];
 
@@ -301,7 +291,7 @@
         { value: 'true', label: labelTrue },
     ];
 
-    function booleanField(field: 'isHttpBasicAuthEnabled' | 'isBuildServerEnabled' | 'isContainerLabelReadonlyEnabled' | 'isContainerLabelEscapeEnabled') {
+    function booleanField(field: 'isBuildServerEnabled' | 'isContainerLabelReadonlyEnabled' | 'isContainerLabelEscapeEnabled') {
         return {
             get value(): string {
                 return form[field] ? 'true' : 'false';
@@ -312,17 +302,9 @@
             },
         };
     }
-    const httpBasicAuth = booleanField('isHttpBasicAuthEnabled');
     const buildServer = booleanField('isBuildServerEnabled');
     const labelReadonly = booleanField('isContainerLabelReadonlyEnabled');
     const labelEscape = booleanField('isContainerLabelEscapeEnabled');
-
-    function numberField(field: 'httpBasicAuthBcryptCost' | 'httpBasicAuthArgon2idMemoryCost' | 'httpBasicAuthArgon2idTimeCost') {
-        return (value: ListboxValue): void => {
-            form[field] = Number(value);
-            instantSave();
-        };
-    }
 
     const commandHelp = $derived(`If you modify this, you probably need to have a ${form.buildPack === 'railpack' ? 'railpack.json' : 'nixpacks.toml'}`);
     const domainsLabel = $derived(p.publicAccess.domainCount > 0 ? 'Manage application domains' : 'Add an application domain');
@@ -333,10 +315,6 @@
     const needsRegistry = $derived(p.server.isSwarm || p.application.hasAdditionalServers || p.application.isBuildServerEnabled || !p.server.canBuildApplications);
     const exposedPorts = $derived((p.form.portsExposes ?? '').split(',').map((port) => port.trim()).filter(Boolean).join(', '));
     const networkAliases = $derived((p.form.customNetworkAliases ?? '').split(',').map((alias) => alias.trim()).filter(Boolean).join(', '));
-
-    function scrollToLabels(): void {
-        scrollToSettingsSection('container-labels-section');
-    }
 </script>
 
 <div>
@@ -401,65 +379,12 @@
                 </section>
 
                 {#if !isCompose}
-                    <SettingsSubsection id="security-section" title="Authentication" first class="border-b border-neutral-200 py-5 dark:border-white/[0.07]">
-                        {#if !p.application.isContainerLabelReadonlyEnabled}
-                            <Empty size="sm" title="Access control is managed through labels"
-                                description="Authentication and IP allowlists are managed via manual proxy labels. Switch label management back to Coolify to configure them here."
-                                iconName="admin">
-                                <button type="button" class="button" onclick={scrollToLabels}>Go to Container labels</button>
-                            </Empty>
-                        {:else}
-                            <Listbox id="isHttpBasicAuthEnabled" label="Method" value={httpBasicAuth.value} onchange={httpBasicAuth.set}
-                                helper="HTTP Basic Authentication adds the required authentication labels to the proxy. Coolify currently supports a single username and password."
-                                options={booleanOptions('None', 'HTTP Basic Authentication')} disabled={!canUpdate} />
-                            {#if form.isHttpBasicAuthEnabled}
-                                <div class="mt-5 grid w-full gap-4 border-t border-neutral-200 pt-5 sm:grid-cols-2 dark:border-white/[0.07]">
-                                    <Input id="httpBasicAuthUsername" label="Username" required bind:value={form.httpBasicAuthUsername} disabled={!canUpdate} error={errors.httpBasicAuthUsername} />
-                                    <Input id="httpBasicAuthPassword" type="password" label="Password" required bind:value={form.httpBasicAuthPassword} disabled={!canUpdate} error={errors.httpBasicAuthPassword} />
-                                </div>
-                                <div class="mt-5 border-t border-neutral-200 pt-5 dark:border-white/[0.07]">
-                                    <h3 class="mb-3 text-sm font-semibold text-black dark:text-fg">Password hashing</h3>
-                                    <div class={['grid w-full gap-4', form.httpBasicAuthHashAlgorithm === 'argon2id' ? 'sm:grid-cols-3' : 'sm:grid-cols-2']}>
-                                        <Listbox id="httpBasicAuthHashAlgorithm" label="Algorithm" bind:value={form.httpBasicAuthHashAlgorithm} onchange={instantSave}
-                                            options={[
-                                                { value: 'bcrypt', label: 'bcrypt', description: 'Works with every proxy' },
-                                                { value: 'argon2id', label: 'Argon2id', disabled: !p.server.supportsArgon2id, description: p.server.argon2idDescription },
-                                            ]} disabled={!canUpdate}>
-                                            {#snippet helper()}
-                                                Algorithm that hashes the password for the proxy labels.<br><br>Traefik supports only bcrypt. Argon2id needs the Caddy proxy, version 2.11 or newer. With Argon2id, labels generated for Traefik use bcrypt.
-                                            {/snippet}
-                                        </Listbox>
-                                        {#if form.httpBasicAuthHashAlgorithm === 'argon2id'}
-                                            <div class="min-w-0">
-                                                <Listbox id="httpBasicAuthArgon2idMemoryCost" label="Memory" value={form.httpBasicAuthArgon2idMemoryCost} onchange={numberField('httpBasicAuthArgon2idMemoryCost')}
-                                                    helper="Memory that the proxy needs to check a password. More memory makes the hash harder to crack, but every login attempt that the proxy has not seen before uses this much memory on the server."
-                                                    options={[8, 16, 32, 64, 128, 256].map((mebibytes) => ({ value: mebibytes * 1024, label: `${mebibytes} MiB` }))} disabled={!canUpdate} />
-                                            </div>
-                                            <div class="min-w-0">
-                                                <Listbox id="httpBasicAuthArgon2idTimeCost" label="Iterations" value={form.httpBasicAuthArgon2idTimeCost} onchange={numberField('httpBasicAuthArgon2idTimeCost')}
-                                                    helper="Number of passes over the memory. More iterations make the hash harder to crack and a password check slower."
-                                                    options={Array.from({ length: 12 }, (_, index) => ({ value: index + 1, label: String(index + 1) }))} disabled={!canUpdate} />
-                                            </div>
-                                        {:else}
-                                            <div class="min-w-0">
-                                                <Listbox id="httpBasicAuthBcryptCost" label="Cost factor" value={form.httpBasicAuthBcryptCost} onchange={numberField('httpBasicAuthBcryptCost')}
-                                                    helper="Each step doubles the work to check or crack the password. Traefik checks the password on every request, so a higher cost makes every request slower."
-                                                    options={Array.from({ length: 11 }, (_, index) => ({ value: index + 4, label: String(index + 4) }))} disabled={!canUpdate} />
-                                            </div>
-                                        {/if}
-                                    </div>
-                                </div>
-                            {/if}
-                            <div class="mt-5 border-t border-neutral-200 pt-5 dark:border-white/[0.07]">
-                                <Input id="ipAllowlist" label="IP allowlist" placeholder="203.0.113.5, 10.0.0.0/8, 2001:db8::/32"
-                                    bind:value={form.ipAllowlist} disabled={!canUpdate} error={errors.ipAllowlist}>
-                                    {#snippet helper()}
-                                        Only these IP addresses or CIDR ranges (IPv4 or IPv6, separated by commas or spaces) can reach the application. Other clients get HTTP 403. Leave empty to allow everyone. Redeploy to apply.<br><br>The proxy checks the IP that connects to it. If a CDN or another proxy (for example Cloudflare) is in front of Coolify, restrict access there instead.
-                                    {/snippet}
-                                </Input>
-                            </div>
-                        {/if}
-                    </SettingsSubsection>
+                    <div class="border-b border-neutral-200 py-5 dark:border-white/[0.07]">
+                        <Callout type="info" title="Ingress options">
+                            Basic auth, the IP allowlist, compression, path prefixes, and the certificate resolver are now in Ingress options on the Domains page.
+                            <AppLink class="mt-2 block font-medium underline" href="{p.urls.domains}#application-ingress-options">Go to Ingress options</AppLink>
+                        </Callout>
+                    </div>
 
                     <section id="internal-access-section" class="pt-5">
                         <h3 class="mb-4 text-sm font-semibold text-black dark:text-fg">Internal access</h3>

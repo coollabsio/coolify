@@ -3,6 +3,7 @@
     // The items come from App\Support\Navigation (the `nav` prop).
     import { page } from '@inertiajs/svelte';
     import { tick, untrack } from 'svelte';
+    import ExperimentalIcon from '@/components/ui/ExperimentalIcon.svelte';
     import Icon from '@/components/ui/Reicon.svelte';
     import UserMenu from './UserMenu.svelte';
     import NavbarDeleteTeam from '@/components/subscription/NavbarDeleteTeam.svelte';
@@ -279,6 +280,9 @@
                                         class={['menu-item', item.active && 'menu-item-active', collapsedItem]}>
                                         <Icon name={item.icon ?? ''} class="menu-item-icon" />
                                         <span class={['menu-item-label flex-1', collapsedHidden]}>{item.label}</span>
+                                        {#if item.experimental}
+                                            <ExperimentalIcon class={['shrink-0', collapsedHidden]} />
+                                        {/if}
                                     </a>
                                 {/if}
                             </li>

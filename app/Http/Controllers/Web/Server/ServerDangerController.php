@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Web\Server;
 
+use App\Actions\Server\BuildServerDeleteActions;
 use App\Actions\Server\BuildServerDeleteCheckboxes;
 use App\Actions\Server\RemoveServer;
 use App\Http\Controllers\Controller;
@@ -10,7 +11,6 @@ use App\Models\Server;
 use App\Support\ServerLayout;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -56,7 +56,7 @@ class ServerDangerController extends Controller
                     ])
                     ->values()
                     ->all(),
-                'actions' => $this->deleteActions($server, $detachedApplications),
+                'actions' => BuildServerDeleteActions::run($server, $detachedApplications),
             ],
             'urls' => [
                 'delete' => route('server.delete.destroy', ['server_uuid' => $server->uuid], absolute: false),
@@ -114,21 +114,5 @@ class ServerDangerController extends Controller
         }
 
         return $options;
-    }
-
-    /**
-     * @param  Collection<int, Application>  $detachedApplications
-     * @return list<string>
-     */
-    private function deleteActions(Server $server, $detachedApplications): array
-    {
-        $deleteActions = $server->isTransferredAway()
-            ? ['This server and the records of its resources will be permanently deleted from this Coolify instance. Nothing on the server changes.']
-            : ['This server will be permanently deleted from Coolify.'];
-        foreach ($detachedApplications as $application) {
-            $deleteActions[] = "Application {$application->name} will be removed from this server and will keep running on ".data_get($application, 'destination.server.name').'.';
-        }
-
-        return $deleteActions;
     }
 }

@@ -707,13 +707,7 @@
     @endif
     @if ($current_step === 'targets')
         <x-application.settings-section title="Select a deployment target"
-            description="{{ match (true) {
-                in_array($type, ['public', 'private-gh-app', 'private-gitlab-app', 'private-gitea-app', 'private-deploy-key'], true) => 'Build this Git repository on a cluster, or deploy it to a Docker server.',
-                \App\Enums\NodeDatabaseType::tryFrom((string) $type) !== null => 'Run this database on a cluster server, or on a Docker server.',
-                str_starts_with((string) $type, 'one-click-service-') => 'Run this service as a stack on a cluster server, or on a Docker server.',
-                $type === 'docker-image' => 'Deploy this Docker image to a cluster or a Docker server.',
-                default => 'Choose the cluster or the Docker server that runs this resource.',
-            } }}" flush>
+            description="{{ $targetStepDescription }}" flush>
             <div class="divide-y divide-neutral-200 dark:divide-white/[0.07]">
                 @if ($nodesUnavailableReason !== null)
                     <x-callout type="warning" title="Not available on Nodes" class="m-4">
@@ -740,14 +734,14 @@
                         </span>
                         <span class="min-w-0 flex-1">
                             <span class="block truncate text-[13px] font-semibold text-black dark:text-fg">{{ $cluster->name }}</span>
-                            <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint">{{ $cluster->nodes_count }} available {{ Str::plural('server', $cluster->nodes_count) }}</span>
+                            <span class="block truncate text-[11px] text-neutral-500 dark:text-fg-faint">{{ $cluster->nodes->count() }} available {{ Str::plural('server', $cluster->nodes->count()) }}</span>
                         </span>
                         <x-experimental-icon class="shrink-0" />
                         @if ($cluster->showsNetworkStatusBadge())
                             <x-status-badge :status="$cluster->networkStatusLabel()" :type="$cluster->networkStatusBadgeType()" />
                         @endif
                     </button>
-                    @if (str_starts_with((string) $type, 'one-click-service-') && $cluster->nodes_count > 1)
+                    @if (str_starts_with((string) $type, 'one-click-service-') && $cluster->nodes->count() > 1)
                         <button type="button" wire:click="setClusterSpread('{{ $cluster->uuid }}')"
                             class="group flex min-h-14 w-full items-center gap-3 bg-neutral-50/50 px-4 py-3 pl-10 text-left transition-colors hover:bg-neutral-100 dark:bg-white/[0.015] dark:hover:bg-white/[0.04]">
                             <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-neutral-200 bg-white text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">

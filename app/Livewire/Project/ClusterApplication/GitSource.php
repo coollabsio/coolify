@@ -2,14 +2,11 @@
 
 namespace App\Livewire\Project\ClusterApplication;
 
-use App\Actions\Node\Build\CreateClusterGitWorkload;
-use App\Actions\Node\UpdateNodeWorkloadSettings;
-use App\Enums\NodeGitSourceKind;
 use App\Livewire\Project\Shared\ConfigurationChecker;
 use App\Models\NodeWorkload;
+use App\Support\ClusterGitSource;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -24,14 +21,6 @@ use Throwable;
 class GitSource extends Component
 {
     use AuthorizesRequests;
-
-    /** The property of the selected source of each kind. */
-    private const SOURCE_ID_PROPERTIES = [
-        'github-app' => 'githubAppId',
-        'gitlab-app' => 'gitlabAppId',
-        'gitea-app' => 'giteaAppId',
-        'deploy-key' => 'privateKeyId',
-    ];
 
     #[Locked]
     public NodeWorkload $workload;
@@ -66,21 +55,16 @@ class GitSource extends Component
         $this->resetErrorBag();
         try {
             $this->authorize('update', $this->workload);
-            $kind = NodeGitSourceKind::tryFrom($this->sourceKind);
-            if ($kind === null && $this->sourceKind !== 'public') {
-                throw ValidationException::withMessages(['sourceKind' => 'Choose a source.']);
-            }
-            UpdateNodeWorkloadSettings::make()->gitSource($this->workload, [
-                'git_repository' => $this->gitRepository,
-                'git_branch' => $this->gitBranch,
-                'git_commit_sha' => $this->gitCommitSha,
-                'source_kind' => $kind?->value,
-                'source_id' => $kind === null ? null : $this->{self::SOURCE_ID_PROPERTIES[$kind->value]},
+            ClusterGitSource::save($this->workload, [
+                'gitRepository' => $this->gitRepository,
+                'gitBranch' => $this->gitBranch,
+                'gitCommitSha' => $this->gitCommitSha,
+                'sourceKind' => $this->sourceKind,
+                ...collect(ClusterGitSource::SOURCE_ID_FIELDS)->mapWithKeys(fn (string $field): array => [$field => $this->{$field}])->all(),
             ], auth()->user());
         } catch (ValidationException $exception) {
-            $fields = ['git_repository' => 'gitRepository', 'git_branch' => 'gitBranch', 'git_commit_sha' => 'gitCommitSha', 'source_kind' => 'sourceKind', 'source_id' => self::SOURCE_ID_PROPERTIES[$this->sourceKind] ?? 'sourceKind'];
             foreach ($exception->errors() as $key => $messages) {
-                $this->addError($fields[$key] ?? $key, $messages[0]);
+                $this->addError($key, $messages[0]);
             }
 
             return;
@@ -92,54 +76,20 @@ class GitSource extends Component
         $this->workload->refresh();
         $this->fillFromWorkload();
         $this->dispatch('configurationChanged')->to(ConfigurationChecker::class);
-        $this->dispatch('success', 'Git source saved. Deploy to build it.');
+        $this->dispatch('success', ClusterGitSource::SAVED_MESSAGE);
     }
 
     public function render(): View
     {
         return view('livewire.project.cluster-application.git-source', [
             'ownsSource' => $this->workload->canHavePreviews(),
-            'sourceIdProperties' => self::SOURCE_ID_PROPERTIES,
-            'sourceOptions' => $this->sourceOptions(),
+            'sourceIdProperties' => ClusterGitSource::SOURCE_ID_FIELDS,
+            'sourceOptions' => ClusterGitSource::sourceOptions($this->workload),
         ]);
     }
 
     private function fillFromWorkload(): void
     {
-        $this->gitRepository = (string) $this->workload->git_repository;
-        $this->gitBranch = (string) $this->workload->git_branch;
-        $this->gitCommitSha = (string) $this->workload->git_commit_sha;
-        foreach (NodeGitSourceKind::cases() as $kind) {
-            $this->{self::SOURCE_ID_PROPERTIES[$kind->value]} = $this->workload->{$kind->column()};
-        }
-        $this->sourceKind = NodeGitSourceKind::of($this->workload)?->value ?? 'public';
-    }
-
-    /**
-     * The sources of each kind of the workload's team. A user without `useTeamCredentials` sees
-     * only the credential that the application uses now, like the v4 Source page.
-     *
-     * @return array<string, list<array{value: int, label: string}>>
-     */
-    private function sourceOptions(): array
-    {
-        $teamId = (int) $this->workload->team_id;
-        $mayUseTeamCredentials = Gate::allows('useTeamCredentials', $this->workload);
-        $options = [];
-        foreach (NodeGitSourceKind::cases() as $kind) {
-            $options[$kind->value] = $kind->query($teamId)
-                ->when(! $mayUseTeamCredentials, fn ($query) => $query->whereKey($this->workload->{$kind->column()} ?? -1))
-                ->orderBy('name')
-                ->get()
-                // A cluster build reads a token source over https://, so an http:// source is left out unless it is the current one.
-                ->filter(fn ($source): bool => ! $kind->usesToken()
-                    || CreateClusterGitWorkload::sourceUsesHttps($source)
-                    || $source->id === $this->workload->{$kind->column()})
-                ->map(fn ($source): array => ['value' => $source->id, 'label' => $source->name])
-                ->values()
-                ->all();
-        }
-
-        return $options;
+        $this->fill(ClusterGitSource::form($this->workload));
     }
 }

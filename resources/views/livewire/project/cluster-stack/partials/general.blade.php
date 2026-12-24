@@ -87,10 +87,10 @@
                             <x-reicon :name="$service['isDatabase'] ? 'database' : 'grid'" class="size-4" />
                         </div>
                         <div class="min-w-0">
-                            <div class="truncate text-[13px] font-semibold text-black dark:text-fg">{{ str($service['service'])->headline() }}</div>
-                            @if ($service['depends_on'] !== [])
+                            <div class="truncate text-[13px] font-semibold text-black dark:text-fg">{{ $service['title'] }}</div>
+                            @if ($service['waitsFor'] !== '')
                                 <div class="truncate text-xs text-neutral-500 dark:text-fg-dim">
-                                    Waits for {{ collect($service['depends_on'])->map(fn ($condition, $dependency) => $dependency.' ('.str($condition)->after('service_')->replace('_', ' ').')')->implode(', ') }}
+                                    Waits for {{ $service['waitsFor'] }}
                                 </div>
                             @endif
                         </div>
@@ -98,9 +98,8 @@
                     <div class="min-w-0 truncate font-mono text-xs text-neutral-500 dark:text-fg-faint" title="{{ $service['image'] }}">
                         {{ $service['build'] !== null ? 'Builds '.$service['build'] : $service['image'] }}
                     </div>
-                    @php($placementLabels = collect($service['placements'])->pluck('label')->implode(', '))
-                    <div class="min-w-0 truncate text-xs text-neutral-500 dark:text-fg-dim" title="{{ $placementLabels }}">
-                        {{ $placementLabels !== '' ? $placementLabels : '—' }}
+                    <div class="min-w-0 truncate text-xs text-neutral-500 dark:text-fg-dim" title="{{ $service['placementLabels'] }}">
+                        {{ $service['placementLabels'] !== '' ? $service['placementLabels'] : '—' }}
                     </div>
                     <div class="flex flex-wrap items-center gap-1">
                         <x-status-badge :status="ucfirst($service['status'])" :type="$service['statusType']" />

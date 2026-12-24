@@ -2,11 +2,11 @@
 
 namespace App\Livewire\Project\New;
 
-use App\Actions\Node\Build\CreateClusterGitWorkload;
+use App\Actions\Project\NewResource\BrowseGitApp;
 use App\Enums\NodeGitSourceKind;
 use App\Models\GiteaApp;
 use App\Models\GitlabApp;
-use App\Rules\ValidGitBranch;
+use App\Support\ClusterGitForm;
 use App\Traits\CreatesClusterGitApplication;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
@@ -18,9 +18,6 @@ use Throwable;
 class ClusterGitAppPrivateRepository extends Component
 {
     use AuthorizesRequests, CreatesClusterGitApplication;
-
-    /** The most pages of repositories or branches that the page reads, like v4. */
-    private const MAX_PAGES = 50;
 
     /** `gitlab-app` or `gitea-app`. */
     #[Locked]
@@ -62,9 +59,7 @@ class ClusterGitAppPrivateRepository extends Component
         $this->kind = $kind;
         $this->mountClusterTarget();
         $this->repositories = $this->branches = collect();
-        $sources = $this->sourceKind()->query($this->clusterProject()->team_id)->orderBy('name')->get(['id', 'name', 'html_url']);
-        $this->sources = $sources->filter(fn (GitlabApp|GiteaApp $source): bool => CreateClusterGitWorkload::sourceUsesHttps($source))->values();
-        $this->httpSourceCount = $sources->count() - $this->sources->count();
+        ['sources' => $this->sources, 'httpSourceCount' => $this->httpSourceCount] = ClusterGitForm::appSources($this->sourceKind(), $this->clusterProject()->team_id);
     }
 
     public function updatedSelectedRepositoryId(): void
@@ -91,23 +86,13 @@ class ClusterGitAppPrivateRepository extends Component
         $source = $this->source();
         $this->source_name = $source->name;
         try {
-            $page = 1;
-            do {
-                $result = $source instanceof GitlabApp ? loadGitlabRepositories($source, $page) : loadGiteaRepositories($source, $page);
-                $this->repositories = $this->repositories->concat(collect($result['repositories'])->map(fn (array $repository): array => [
-                    'id' => (int) $repository['id'],
-                    'name' => (string) $repository['name'],
-                    'path' => (string) ($repository['path_with_namespace'] ?? $repository['full_name']),
-                    'default_branch' => (string) ($repository['default_branch'] ?? 'main'),
-                ]));
-            } while ($result['has_more'] && $page++ < self::MAX_PAGES);
+            $this->repositories = ClusterGitForm::repositoryOptions(BrowseGitApp::make()->providerRepositories($source));
         } catch (Throwable $e) {
             $this->repositories = collect();
             handleError($e, $this);
 
             return;
         }
-        $this->repositories = $this->repositories->sortBy('path')->values();
         $this->selected_repository_id = data_get($this->repositories->first(), 'id');
         $this->current_step = 'repository';
     }
@@ -120,21 +105,13 @@ class ClusterGitAppPrivateRepository extends Component
         $this->branches = collect();
         try {
             $source = $this->source();
-            $pageSize = $source instanceof GitlabApp ? 100 : GITEA_PAGE_SIZE;
-            $page = 1;
-            do {
-                $branches = $source instanceof GitlabApp
-                    ? loadGitlabBranches($source, (int) $this->selected_repository_id, $page)
-                    : loadGiteaBranches($source, $this->selected_repository_path, $page);
-                $this->branches = $this->branches->concat($branches);
-            } while (count($branches) === $pageSize && $page++ < self::MAX_PAGES);
+            $this->branches = BrowseGitApp::make()->providerBranches($source, $source instanceof GitlabApp ? (int) $this->selected_repository_id : $this->selected_repository_path);
         } catch (Throwable $e) {
             $this->branches = collect();
             handleError($e, $this);
 
             return;
         }
-        $this->branches = sortBranchesByPriority($this->branches);
         $defaultBranch = data_get($repository, 'default_branch', 'main');
         $this->selected_branch_name = $this->branches->contains('name', $defaultBranch)
             ? $defaultBranch
@@ -143,11 +120,7 @@ class ClusterGitAppPrivateRepository extends Component
 
     public function submit()
     {
-        $this->validate([
-            'selected_repository_path' => ['required', 'string', 'max:512', 'regex:/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)+$/', 'not_regex:/(^|\/)\.\.?(\/|$)/'],
-            'selected_branch_name' => ['required', 'string', 'max:255', new ValidGitBranch],
-            ...$this->clusterBuildRules(),
-        ]);
+        $this->validate(ClusterGitForm::gitAppRules());
         $source = $this->source();
         $repository = rtrim((string) $source->html_url, '/').'/'.$this->selected_repository_path;
 

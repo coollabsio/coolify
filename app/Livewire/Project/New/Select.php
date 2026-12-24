@@ -2,31 +2,22 @@
 
 namespace App\Livewire\Project\New;
 
-use App\Actions\Node\CreateClusterStack;
 use App\Actions\Project\NewResource\CreatePendingResource;
 use App\Actions\Project\NewResource\LoadResourceCatalog;
 use App\Enums\NodeDatabaseType;
-use App\Models\Node;
 use App\Models\NodeCluster;
 use App\Models\Project;
 use App\Models\Server;
-use App\Services\NodeStack\NodeStackCompose;
+use App\Support\ClusterTargets;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
+use RuntimeException;
 
 class Select extends Component
 {
-    /** The Git resource types that can target a cluster: a public repository, and the v4 GitHub App, GitLab, Gitea, and deploy key sources. */
-    private const CLUSTER_GIT_TYPES = ['public', 'private-gh-app', 'private-gitlab-app', 'private-gitea-app', 'private-deploy-key'];
-
-    /** Built on a cluster like a Git type, from a pasted Dockerfile. */
-    private const CLUSTER_BUILD_TYPES = [...self::CLUSTER_GIT_TYPES, 'dockerfile'];
-
-    /** The catalog types that a `?type=` link can reopen at their target step. */
-    private const CATALOG_TYPES = ['public', 'private-deploy-key', 'private-gh-app', 'private-gitlab-app', 'private-gitea-app', 'dockerfile', 'docker-compose-empty', 'docker-image', 'postgresql', 'mysql', 'mariadb', 'redis', 'keydb', 'dragonfly', 'mongodb', 'clickhouse', 'sqlite'];
-
     public $current_step = 'type';
 
     public ?Server $server = null;
@@ -134,7 +125,7 @@ class Select extends Component
                     $this->current_step = $imageStep;
                 }
             }
-            if ($this->current_step === 'type' && is_string($queryType) && $this->isCatalogType($queryType)) {
+            if ($this->current_step === 'type' && is_string($queryType) && ClusterTargets::isCatalogType($queryType)) {
                 $this->type = $queryType;
                 $this->current_step = 'loading-targets';
             }
@@ -147,7 +138,7 @@ class Select extends Component
     public function hydrate(): void
     {
         if ($this->clusters !== null) {
-            $this->clusters = $this->loadClusters();
+            $this->clusters = ClusterTargets::selectable();
         }
     }
 
@@ -155,44 +146,10 @@ class Select extends Component
     {
         return view('livewire.project.new.select', [
             'clusterReasons' => $this->current_step === 'targets'
-                ? collect($this->clusters)->mapWithKeys(fn (NodeCluster $cluster): array => [$cluster->uuid => $this->clusterUnavailableReason($cluster)])->filter()->all()
+                ? collect($this->clusters)->mapWithKeys(fn (NodeCluster $cluster): array => [$cluster->uuid => ClusterTargets::unavailableReason($cluster, $this->type, $this->clusterPortReasons)])->filter()->all()
                 : [],
+            'targetStepDescription' => $this->current_step === 'targets' ? ClusterTargets::stepDescription($this->type) : '',
         ]);
-    }
-
-    private function isCatalogType(string $type): bool
-    {
-        if (str_starts_with($type, 'one-click-service-')) {
-            return resolve_service_template_key(str($type)->after('one-click-service-')->value()) !== null;
-        }
-
-        return in_array($type, self::CATALOG_TYPES, true);
-    }
-
-    /** Clusters run Docker images, build Git repositories and Dockerfiles, databases, and one-click services. */
-    private function typeRunsOnClusters(): bool
-    {
-        $type = $this->type ?? '';
-
-        return in_array($type, ['docker-image', ...self::CLUSTER_BUILD_TYPES], true) || NodeDatabaseType::tryFrom($type) !== null || str_starts_with($type, 'one-click-service-');
-    }
-
-    /** Why the target step shows the cluster as not selectable, or null when the selected type can go there. */
-    private function clusterUnavailableReason(NodeCluster $cluster): ?string
-    {
-        if (! $this->typeRunsOnClusters()) {
-            return 'Not available on clusters yet.';
-        }
-        if ($cluster->nodes->isEmpty()) {
-            return self::networkNotReadyReason($cluster);
-        }
-
-        return isset($this->clusterPortReasons[$cluster->uuid]) ? 'Not available on this cluster. '.$this->clusterPortReasons[$cluster->uuid] : null;
-    }
-
-    private static function networkNotReadyReason(NodeCluster $cluster): string
-    {
-        return 'The cluster network is not ready ('.$cluster->networkStatusLabel().'). Try again when it is active.';
     }
 
     public function updatedSelectedEnvironment()
@@ -208,11 +165,8 @@ class Select extends Component
     public function loadServices()
     {
         $catalog = LoadResourceCatalog::run();
-        $services = get_service_templates();
         // Shown only when a cluster can be the destination (decision 0023).
-        $nodeReasons = nodesEnabled() && $this->clusters?->isNotEmpty() ? NodeStackCompose::templateUnavailableReasons($services, $this->clustersSupportUnderscoreNames(), $this->clustersSupportPublishedPorts(), $this->clustersSupportContainerSocket(), $this->clustersSupportWorkloadUser(), $this->clustersSupportRuntimeOptions(), $this->clustersSupportIsolationOptions()) : [];
-
-        $nodeReasons += $this->templatePortReasons($services, $nodeReasons);
+        $nodeReasons = ClusterTargets::templateReasons($this->clusters)['reasons'];
 
         foreach (array_keys($catalog['services']) as $serviceKey) {
             $catalog['services'][$serviceKey]['nodesUnavailableReason'] = $nodeReasons[$serviceKey] ?? null;
@@ -287,12 +241,7 @@ class Select extends Component
             return;
         }
         if (str_starts_with($type, 'one-click-service-') && $this->clusters?->isNotEmpty()) {
-            $template = resolve_service_template_key(str($type)->after('one-click-service-')->value());
-            $this->nodesUnavailableReason = NodeStackCompose::templateUnavailableReasons(underscoreNames: $this->clustersSupportUnderscoreNames(), publishedPorts: $this->clustersSupportPublishedPorts(), containerSocket: $this->clustersSupportContainerSocket(), workloadUser: $this->clustersSupportWorkloadUser(), runtimeOptions: $this->clustersSupportRuntimeOptions(), isolationOptions: $this->clustersSupportIsolationOptions())[$template] ?? null;
-            $this->clusterPortReasons = $this->nodesUnavailableReason === null ? $this->clusterPortConflicts((string) $template) : [];
-            if ($this->clusterPortReasons !== [] && count($this->clusterPortReasons) === $this->clusters->count()) {
-                $this->nodesUnavailableReason = reset($this->clusterPortReasons);
-            }
+            ['reason' => $this->nodesUnavailableReason, 'portReasons' => $this->clusterPortReasons] = ClusterTargets::serviceReasons($type, $this->clusters);
         }
         // Every type shows the clusters, also a type that no cluster runs, so that a single Docker server is never selected silently.
         if ($this->clusters?->isNotEmpty()) {
@@ -352,82 +301,34 @@ class Select extends Component
             return null;
         }
 
-        $cluster = $this->deployableCluster($clusterUuid);
-
-        return $cluster === null ? null : $this->createOnCluster(['cluster' => $cluster->uuid, 'placement' => 'spread'], $cluster);
+        return $this->openClusterTarget(fn (): array => ['cluster' => ClusterTargets::choosableCluster($clusterUuid, $this->type)->uuid, 'placement' => 'spread']);
     }
 
     public function setCluster(string $clusterUuid)
     {
-        $cluster = $this->deployableCluster($clusterUuid);
-
-        return $cluster === null ? null : $this->createOnCluster(['cluster' => $cluster->uuid], $cluster);
-    }
-
-    /** Null, with an error for the user, while the cluster network cannot take a new resource. */
-    private function deployableCluster(string $clusterUuid): ?NodeCluster
-    {
-        abort_unless(nodesEnabled(), 404);
-
-        $cluster = NodeCluster::query()
-            ->where('team_id', currentTeam()->id)
-            ->where('uuid', $clusterUuid)
-            ->with(['nodes' => fn ($query) => $query
-                ->where('is_usable', true)
-                ->whereIn('role', ['worker', 'controller-worker'])])
-            ->firstOrFail();
-        abort_if(self::withPlaceableNodes($cluster)->nodes->isEmpty(), 403, 'You cannot place resources on a server of this cluster.');
-
-        if (self::withDeployableNodes($cluster)->nodes->isEmpty()) {
-            $this->dispatch('error', self::networkNotReadyReason($cluster));
-
-            return null;
-        }
-
-        return $cluster;
+        return $this->openClusterTarget(fn (): array => ['cluster' => ClusterTargets::choosableCluster($clusterUuid, $this->type ?? '')->uuid]);
     }
 
     public function setNode(string $nodeUuid)
     {
-        abort_unless(nodesEnabled(), 404);
-
-        $node = Node::query()
-            ->where('team_id', currentTeam()->id)
-            ->where('uuid', $nodeUuid)
-            ->where('is_usable', true)
-            ->whereIn('role', ['worker', 'controller-worker'])
-            ->firstOrFail();
-        abort_unless(Gate::allows('placeResource', $node), 403, 'You cannot place resources on this server.');
-
-        $cluster = NodeCluster::query()->findOrFail($node->node_cluster_id);
-        if (Node::query()->whereKey($node->id)->onDeployableClusterNetwork()->doesntExist()) {
-            $this->dispatch('error', self::networkNotReadyReason($cluster));
-
-            return null;
-        }
-
-        return $this->createOnCluster(['server' => $node->uuid], $cluster);
+        return $this->openClusterTarget(fn (): array => ['server' => ClusterTargets::choosableNode($nodeUuid, $this->type ?? '')->uuid]);
     }
 
     /**
      * Opens the create page for the cluster target. A PostgreSQL database first picks its image, like on a Docker server.
      *
-     * @param  array{cluster?: string, server?: string, placement?: string}  $target
+     * @param  \Closure(): array{cluster?: string, server?: string, placement?: string}  $choose
      */
-    private function createOnCluster(array $target, NodeCluster $cluster)
+    private function openClusterTarget(\Closure $choose)
     {
-        if (! $this->typeRunsOnClusters()) {
-            $this->dispatch('error', 'Not available on clusters yet.');
+        try {
+            $target = $choose();
+        } catch (ModelNotFoundException $exception) {
+            throw $exception;
+        } catch (RuntimeException $exception) {
+            $this->dispatch('error', $exception->getMessage());
 
             return null;
-        }
-        if (str_starts_with($this->type ?? '', 'one-click-service-')) {
-            $reason = $this->nodesUnavailableReason ?? $this->clusterPortConflicts(resolve_service_template_key(str($this->type)->after('one-click-service-')->value()) ?? '', $cluster)[$cluster->uuid] ?? null;
-            if ($reason !== null) {
-                $this->dispatch('error', 'Not available on this cluster. '.$reason);
-
-                return null;
-            }
         }
         if (($this->type ?? null) === NodeDatabaseType::POSTGRESQL->value) {
             $this->clusterTarget = $target;
@@ -491,147 +392,15 @@ class Select extends Component
         }
     }
 
-    /** A template with `_` in a service name is offered when a listed cluster resolves such names. The cluster is checked again on create. */
-    private function clustersSupportUnderscoreNames(): bool
-    {
-        return (bool) $this->clusters?->contains(fn (NodeCluster $cluster): bool => $cluster->supportsUnderscoreNames());
-    }
-
-    /** A template with `ports:` is offered when a listed cluster publishes ports (decision 0016). The cluster is checked again on create. */
-    private function clustersSupportPublishedPorts(): bool
-    {
-        return (bool) $this->clusters?->contains(fn (NodeCluster $cluster): bool => $cluster->supportsPublishedPorts());
-    }
-
-    /** A template that mounts the Docker socket is offered when a listed cluster mounts the Podman socket in containers. The cluster is checked again on create. */
-    private function clustersSupportContainerSocket(): bool
-    {
-        return (bool) $this->clusters?->contains(fn (NodeCluster $cluster): bool => $cluster->supportsContainerSocket());
-    }
-
-    /** A template with `user:` is offered when a listed cluster runs containers as that user. The cluster is checked again on create. */
-    private function clustersSupportWorkloadUser(): bool
-    {
-        return (bool) $this->clusters?->contains(fn (NodeCluster $cluster): bool => $cluster->supportsWorkloadUser());
-    }
-
-    /** A template with `shm_size`, `ulimits`, `tmpfs`, `stop_grace_period`, `tty`, or `stdin_open` is offered when a listed cluster sets them. The cluster is checked again on create. */
-    private function clustersSupportRuntimeOptions(): bool
-    {
-        return (bool) $this->clusters?->contains(fn (NodeCluster $cluster): bool => $cluster->supportsRuntimeOptions());
-    }
-
-    /**
-     * The port conflict of a one-click service template on each cluster, by cluster UUID, with
-     * the check of the create (CreateClusterStack::portConflict()). A spread stack and a stack
-     * on one server use the ports of the whole cluster.
-     *
-     * @return array<string, string>
-     */
-    private function clusterPortConflicts(string $template, ?NodeCluster $only = null): array
-    {
-        $ports = NodeStackCompose::templatePublishedPorts()[$template] ?? [];
-        if ($ports === []) {
-            return [];
-        }
-        $reasons = [];
-        foreach ($only !== null ? [$only] : ($this->clusters ?? []) as $cluster) {
-            if (! $cluster->supportsPublishedPorts()) {
-                $reasons[$cluster->uuid] = 'The service '.array_key_first($ports).' publishes ports, which needs Sentinel with network.firewall.published_ports.v1 on every server of the cluster.';
-
-                continue;
-            }
-            $reason = CreateClusterStack::portConflict($cluster, $ports);
-            if ($reason !== null) {
-                $reasons[$cluster->uuid] = $reason;
-            }
-        }
-
-        return $reasons;
-    }
-
-    /**
-     * Templates that every cluster refuses because of their published ports, with the reason of
-     * the first cluster. Templates that are not available for another reason are skipped.
-     *
-     * @param  array<string, string>  $nodeReasons
-     * @return array<string, string>
-     */
-    private function templatePortReasons(Collection $services, array $nodeReasons): array
-    {
-        if (! nodesEnabled() || $this->clusters === null || $this->clusters->isEmpty()) {
-            return [];
-        }
-        $reasons = [];
-        foreach (array_keys(NodeStackCompose::templatePublishedPorts($services)) as $template) {
-            if (isset($nodeReasons[$template])) {
-                continue;
-            }
-            $conflicts = $this->clusterPortConflicts($template);
-            if ($conflicts !== [] && count($conflicts) === $this->clusters->count()) {
-                $reasons[$template] = reset($conflicts);
-            }
-        }
-
-        return $reasons;
-    }
-
-    private function clustersSupportIsolationOptions(): bool
-    {
-        return (bool) $this->clusters?->contains(fn (NodeCluster $cluster): bool => $cluster->supportsIsolationOptions());
-    }
-
     public function loadServers()
     {
         $this->servers = Server::isUsable()->get()->filter(fn (Server $server) => Gate::allows('placeResource', $server))->sortBy('name');
         $this->buildServers = Server::isUsableBuildServer()->get()->sortBy('name');
         $this->allServers = $this->servers->concat($this->buildServers);
         $this->onlyBuildServerAvailable = $this->servers->isEmpty() && $this->buildServers->isNotEmpty();
-        $this->clusters = $this->loadClusters();
+        $this->clusters = ClusterTargets::selectable();
         if ($this->current_step === 'loading-targets') {
             $this->openTargetStep($this->type, autoSelectServer: false);
         }
-    }
-
-    /**
-     * The clusters where the user may place resources. A cluster whose network cannot take a new
-     * resource now stays in the list with no servers, so that the target step can say why.
-     */
-    private function loadClusters(): Collection
-    {
-        if (! nodesEnabled()) {
-            return collect();
-        }
-        $usableWorkers = fn ($query) => $query->where('is_usable', true)->whereIn('role', ['worker', 'controller-worker']);
-
-        return NodeCluster::query()
-            ->where('team_id', currentTeam()->id)
-            ->whereHas('nodes', $usableWorkers)
-            ->with(['nodes' => fn ($query) => $usableWorkers($query)->orderBy('name')])
-            ->orderBy('name')
-            ->get()
-            ->map(fn (NodeCluster $cluster): NodeCluster => self::withPlaceableNodes($cluster))
-            ->filter(fn (NodeCluster $cluster): bool => $cluster->nodes->isNotEmpty())
-            ->map(fn (NodeCluster $cluster): NodeCluster => self::withDeployableNodes($cluster))
-            ->values();
-    }
-
-    /** Keeps only the loaded servers that pass Node::scopeOnDeployableClusterNetwork(). */
-    private static function withDeployableNodes(NodeCluster $cluster): NodeCluster
-    {
-        $deployable = Node::query()->whereKey($cluster->nodes->modelKeys())->onDeployableClusterNetwork()->pluck('id');
-        $cluster->setRelation('nodes', $cluster->nodes->whereIn('id', $deployable)->values());
-        $cluster->nodes_count = $cluster->nodes->count();
-
-        return $cluster;
-    }
-
-    /** Keeps only the loaded servers of the cluster where the user may place resources, as for Docker servers. */
-    private static function withPlaceableNodes(NodeCluster $cluster): NodeCluster
-    {
-        $cluster->setRelation('nodes', $cluster->nodes->filter(fn (Node $node): bool => Gate::allows('placeResource', $node))->values());
-        $cluster->nodes_count = $cluster->nodes->count();
-
-        return $cluster;
     }
 }

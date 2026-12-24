@@ -2,8 +2,8 @@
 
 namespace App\Livewire\Node;
 
-use App\Actions\Node\FetchNodeDiscoveryEndpoints;
 use App\Models\Node;
+use App\Support\NodeDnsRecords;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\View\View;
 use Livewire\Component;
@@ -31,10 +31,7 @@ class InternalDns extends Component
             ->firstOrFail();
         $this->authorize('view', $this->node);
         $this->node->load('cluster.nodes');
-        $this->nodeNamesByAddress = $this->node->cluster?->nodes
-            ->where('team_id', $this->node->team_id)
-            ->pluck('name', 'wireguard_ip')
-            ->all() ?? [];
+        $this->nodeNamesByAddress = NodeDnsRecords::nodeNamesByAddress($this->node);
         $this->loadEndpoints();
     }
 
@@ -57,12 +54,6 @@ class InternalDns extends Component
 
     private function loadEndpoints(): void
     {
-        try {
-            $this->endpoints = FetchNodeDiscoveryEndpoints::run($this->node);
-            $this->loadError = null;
-        } catch (\Throwable) {
-            $this->endpoints = [];
-            $this->loadError = 'Could not read internal DNS records from this Node.';
-        }
+        ['endpoints' => $this->endpoints, 'loadError' => $this->loadError] = NodeDnsRecords::read($this->node);
     }
 }

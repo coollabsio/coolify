@@ -72,52 +72,43 @@
                         <x-forms.input wire:model="clusterName" label="Cluster name" required />
                     @endif
                 </div>
-                <details class="group/technical mt-4 rounded-lg border border-neutral-200 dark:border-white/[0.08]"><summary class="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2.5 text-[12px] font-medium text-neutral-600 hover:text-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coollabs dark:text-fg-dim dark:hover:text-fg dark:focus-visible:outline-brand [&::-webkit-details-marker]:hidden"><x-reicon name="chevron-down" class="size-3.5 shrink-0 -rotate-90 transition-transform group-open/technical:rotate-0" />Technical details</summary><dl class="grid grid-cols-2 gap-3 border-t border-neutral-200 p-3 text-[12px] dark:border-white/[0.08] sm:grid-cols-3">@foreach (['hostname' => 'Hostname', 'os' => 'Operating system', 'arch' => 'Architecture', 'cpus' => 'CPU cores', 'package_manager' => 'Package manager'] as $key => $label)<div><dt class="text-neutral-500 dark:text-fg-faint">{{ $label }}</dt><dd class="mt-0.5 font-medium">{{ data_get($inspection, $key, 'Unknown') }}</dd></div>@endforeach<div><dt class="text-neutral-500 dark:text-fg-faint">Podman</dt><dd class="mt-0.5 font-medium">{{ data_get($inspection, 'podman_installed') ? 'Installed' : 'Will be installed' }}</dd></div></dl></details>
+                <details class="group/technical mt-4 rounded-lg border border-neutral-200 dark:border-white/[0.08]"><summary class="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2.5 text-[12px] font-medium text-neutral-600 hover:text-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coollabs dark:text-fg-dim dark:hover:text-fg dark:focus-visible:outline-brand [&::-webkit-details-marker]:hidden"><x-reicon name="chevron-down" class="size-3.5 shrink-0 -rotate-90 transition-transform group-open/technical:rotate-0" />Technical details</summary><dl class="grid grid-cols-2 gap-3 border-t border-neutral-200 p-3 text-[12px] dark:border-white/[0.08] sm:grid-cols-3">@foreach (\App\Support\NodeOnboarding::hostDetails($inspection) as $label => $value)<div><dt class="text-neutral-500 dark:text-fg-faint">{{ $label }}</dt><dd class="mt-0.5 font-medium">{{ $value }}</dd></div>@endforeach</dl></details>
             </x-application.settings-section>
         </form>
     @else
-        @php
-            $currentStep = data_get($onboarding, 'step', 'queued'); $status = data_get($onboarding, 'status', 'queued');
-            if ($status === 'queued' || $currentStep === 'queued') {
-                $currentStep = 'preparing';
-            }
-            $steps = ['preparing' => ['Preparing server', 'Checking the host and packages'], 'installing' => ['Installing server components', 'Installing Podman and Sentinel'], 'connecting' => ['Connecting to Coolify', 'Starting the secure control channel'], 'networking' => ['Configuring network', 'Joining the private cluster mesh'], 'verifying' => ['Running final checks', 'Checking the server connection']];
-            $keys = array_keys($steps); $currentIndex = array_search($currentStep, $keys, true); $currentIndex = $currentIndex === false ? -1 : $currentIndex;
-        @endphp
+        @php $status = $progress['status']; @endphp
         <div @if (!in_array($status, ['ready', 'failed'])) wire:poll.2s="refreshStatus" @endif>
-            <x-application.settings-section :title="$status === 'ready' ? 'Your server is ready' : ($status === 'failed' ? 'Installation needs attention' : 'Installing your server')">
+            <x-application.settings-section :title="$progress['title']">
                 @if ($status === 'failed')
                     <x-slot:actions><x-forms.button wire:click="retry" isHighlighted wire:loading.attr="disabled">Retry installation</x-forms.button></x-slot:actions>
                 @elseif ($status === 'ready')
                     <x-slot:actions><a href="{{ route('node.show', ['node_uuid' => $node?->uuid]) }}" {{ wireNavigate() }} class="button">View server</a><a href="{{ route('project.index') }}" {{ wireNavigate() }} class="button button-highlighted">Deploy an application</a></x-slot:actions>
                 @endif
-                <p class="mb-4 text-[13px] text-neutral-500 dark:text-fg-dim">{{ $status === 'ready' ? $node?->name.' is connected to '.$node?->cluster?->name.'.' : ($status === 'failed' ? 'Installation stopped at the highlighted step. Review the details and retry.' : 'You can leave this page. Installation continues in the background.') }}</p>
+                <p class="mb-4 text-[13px] text-neutral-500 dark:text-fg-dim">{{ $progress['message'] }}</p>
                 <div class="-mx-4 divide-y divide-neutral-200 dark:divide-white/[0.08]">
-                    @foreach ($steps as $key => [$title, $description])
-                        @php $index = array_search($key, $keys, true); $itemStatus = $status === 'ready' || $index < $currentIndex ? 'success' : ($status === 'failed' && $key === $currentStep ? 'error' : ($key === $currentStep ? 'running' : 'pending')); @endphp
-                        <x-checkpoint-item :title="$title" :description="$description" :status="$itemStatus" />
+                    @foreach ($progress['steps'] as $item)
+                        <x-checkpoint-item :title="$item['title']" :description="$item['description']" :status="$item['status']" />
                     @endforeach
                 </div>
                 @if ($status === 'failed')
-                    <div class="mt-4 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-[12px] text-red-700 dark:text-red-300">{{ data_get($onboarding, 'error') }}</div>
+                    <div class="mt-4 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-[12px] text-red-700 dark:text-red-300">{{ $progress['failure']['error'] }}</div>
                     <details class="group/technical mt-3 rounded-lg border border-neutral-200 dark:border-white/[0.08]">
                         <summary class="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2.5 text-[12px] font-medium text-neutral-600 hover:text-neutral-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coollabs dark:text-fg-dim dark:hover:text-fg dark:focus-visible:outline-brand [&::-webkit-details-marker]:hidden"><x-reicon name="chevron-down" class="size-3.5 shrink-0 -rotate-90 transition-transform group-open/technical:rotate-0" />Technical details</summary>
                         <div class="border-t border-neutral-200 p-3 dark:border-white/[0.08]">
                             <dl class="grid grid-cols-1 gap-3 text-[12px] sm:grid-cols-2">
-                                <div><dt class="text-neutral-500 dark:text-fg-faint">Failed step</dt><dd class="mt-0.5 font-medium">{{ data_get($steps, $currentStep.'.0', str($currentStep)->replace('_', ' ')->title()) }}</dd></div>
-                                <div><dt class="text-neutral-500 dark:text-fg-faint">Server</dt><dd class="mt-0.5 break-all font-medium">{{ $node?->name }} ({{ $node?->ip }})</dd></div>
-                                <div><dt class="text-neutral-500 dark:text-fg-faint">Operating system</dt><dd class="mt-0.5 font-medium">{{ data_get($node?->metadata, 'os', 'Unknown') }}</dd></div>
-                                <div><dt class="text-neutral-500 dark:text-fg-faint">Last update</dt><dd class="mt-0.5 font-medium">{{ data_get($onboarding, 'updated_at', 'Unknown') }}</dd></div>
+                                @foreach ($progress['failure']['details'] as $label => $value)
+                                    <div><dt class="text-neutral-500 dark:text-fg-faint">{{ $label }}</dt><dd @class(['mt-0.5 font-medium', 'break-all' => $label === 'Server'])>{{ $value }}</dd></div>
+                                @endforeach
                             </dl>
                             <div class="mt-3">
                                 <p class="mb-1.5 text-[11px] font-medium text-neutral-500 dark:text-fg-faint">Error output</p>
-                                <pre class="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-neutral-100 p-3 font-mono text-[11px] leading-5 text-neutral-800 select-text dark:bg-black/30 dark:text-fg-dim">{{ data_get($onboarding, 'technical_error', 'No technical error output was recorded.') }}</pre>
+                                <pre class="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-neutral-100 p-3 font-mono text-[11px] leading-5 text-neutral-800 select-text dark:bg-black/30 dark:text-fg-dim">{{ $progress['failure']['output'] }}</pre>
                             </div>
                         </div>
                     </details>
                 @endif
             </x-application.settings-section>
-            @if ($needsImageStorageChoice)
+            @if ($registryCredentialOptions !== null)
                 <form wire:submit="saveImageStorage" class="mt-6">
                     <x-application.settings-section title="Where the cluster stores images"
                         helper="{{ $node->cluster->name }} has more than one server now. By default, builds stay on the servers, and each server copies an image from the server that has it.">

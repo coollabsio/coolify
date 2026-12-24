@@ -63,9 +63,6 @@
 </x-application.settings-section>
 @endif
 
-@php
-    $currentImageStorage = $cluster->imageStorage();
-@endphp
 <x-application.settings-section id="node-cluster-image-storage-section" title="Image storage"
     helper="Where the images of Git applications are stored. By default they stay on the servers: each server copies an image from the server that has it.">
     <form wire:submit="saveImageStorage" class="flex flex-col gap-4">
@@ -73,11 +70,7 @@
             <x-unsaved-bar action="saveImageStorage" targets="imageStorage,imageRepository,imageRegistryCredentialUuid" />
         @endif
         <p class="text-sm text-neutral-600 dark:text-fg-dim">
-            Now: <span class="font-medium text-black dark:text-fg">{{ match ($currentImageStorage) {
-                \App\Enums\NodeImageStorage::EXTERNAL => 'External registry ('.$cluster->image_repository.')',
-                \App\Enums\NodeImageStorage::LOCAL => 'On the servers',
-                null => $cluster->localImageStorageError(),
-            } }}</span>
+            Now: <span class="font-medium text-black dark:text-fg">{{ \App\Support\ClusterPageData::imageStorageLabel($cluster) }}</span>
         </p>
         <x-forms.listbox id="imageStorage" label="Storage" canGate="update" :canResource="$cluster" required
             :options="[
@@ -117,15 +110,7 @@
             </x-slot:actions>
         @endif
         <p class="text-sm text-neutral-600 dark:text-fg-dim">
-            @if ($cluster->isRotatingIngressTlsKey())
-                A rotation is in progress. The certificate issuer is encrypting the certificate keys again with the new key.
-            @elseif (blank($cluster->ingress_tls_key))
-                Coolify creates the key at the next network sync.
-            @elseif (! $cluster->canRotateIngressTlsKey())
-                Rotation needs a Sentinel version with key rotation on every ingress server. Upgrade Sentinel on the cluster first.
-            @else
-                The key is in use. Rotation takes effect without downtime.
-            @endif
+            {{ \App\Support\ClusterPageData::httpsKeySummary($cluster) }}
         </p>
     </x-application.settings-section>
 @endif
@@ -157,25 +142,19 @@
     </div>
     @forelse ($operations as $operation)
         @php
-            $operationStatus = $operation->status->value;
-            $operationStatusType = match ($operationStatus) {
-                'succeeded' => 'success',
-                'failed', 'timed_out' => 'error',
-                'cancelled' => 'neutral',
-                default => 'warning',
-            };
+            $summary = \App\Support\ClusterPageData::operationSummary($operation);
         @endphp
         <div wire:key="cluster-operation-{{ $operation->uuid }}"
             class="flex min-h-12 items-center justify-between gap-3 border-b border-neutral-200 px-4 py-2 last:border-b-0 dark:border-white/[0.07]">
             <div class="min-w-0">
                 <p class="truncate text-[13px] font-medium text-black dark:text-fg">
-                    {{ str($operation->command_type)->replace('.v1', '')->replace('.', ' ')->title() }}
+                    {{ $summary['title'] }}
                 </p>
                 <p class="truncate text-[11px] text-neutral-500 dark:text-fg-dim">
                     {{ $operation->node->name }} · {{ $operation->created_at->diffForHumans() }}
                 </p>
             </div>
-            <x-status-badge :status="str($operationStatus)->replace('_', ' ')->title()" :type="$operationStatusType" />
+            <x-status-badge :status="$summary['status']" :type="$summary['statusType']" />
         </div>
     @empty
         <p class="px-4 py-3 text-[13px] text-neutral-500 dark:text-fg-dim">No operations yet.</p>

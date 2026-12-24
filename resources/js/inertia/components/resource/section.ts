@@ -7,7 +7,7 @@ import { toast, type ToastType } from '@/lib/toast';
  * Server side: ResourceConfigurationController::resourceProp().
  */
 export type SectionResource = {
-    type: 'application' | 'database' | 'service';
+    type: 'application' | 'database' | 'service' | 'cluster-application' | 'cluster-stack';
     uuid: string;
     name: string;
     teamId: number | null;
@@ -16,6 +16,14 @@ export type SectionResource = {
     canUpdate: boolean;
     canDeploy: boolean;
 };
+
+/**
+ * `refresh` of pages/Resource/Configuration.svelte (cluster types only): gets the section props and the heading status again,
+ * now instead of with the next poll. `query` ("?page=2") is the view state of the section, for example a search: props() reads
+ * it from the request, and the polls keep it. `pathname` opens another page that the same section class renders, without a
+ * visit; the URL changes when the answer arrives. Answers false when it failed or a newer request replaced it.
+ */
+export type SectionRefresh = (target?: { pathname?: string; query?: string }) => Promise<boolean>;
 
 /**
  * The props to reload after a change that Livewire answers with `configurationChanged` (persistent storage, environment

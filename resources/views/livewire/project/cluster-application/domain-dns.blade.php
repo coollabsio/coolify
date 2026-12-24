@@ -1,18 +1,5 @@
 @php
-    // Generated sslip.io domains resolve by themselves, so they have no DNS records to manage.
-    $rows = collect($hostnames)->reject(fn (array $row): bool => str_ends_with($row['hostname'], '.sslip.io'))->map(function (array $row) use ($addresses): array {
-        $automatic = count($row['zones']) === 1 && $row['zones'][0]['automatic'];
-        $status = match (true) {
-            $row['zones'] === [] => 'Manual',
-            filled($row['problem']) => 'Failed',
-            $addresses !== [] && $row['missing'] === [] => 'Managed',
-            count($row['zones']) > 1 => 'Choose a provider',
-            $automatic && $addresses !== [] => 'Pending',
-            default => 'Not created',
-        };
-
-        return [...$row, 'status' => $status, 'automatic' => $automatic];
-    })->values();
+    $rows = collect($rows);
     $isPending = $rows->contains('status', 'Pending');
     // Only a domain that a connected DNS provider manages needs a public address.
     $needsAddress = $rows->contains(fn (array $row): bool => $row['zones'] !== []);
@@ -86,8 +73,8 @@
                                     @endif
                                 </td>
                                 <td class="px-4 py-3" style="overflow-wrap: anywhere; white-space: normal">
-                                    <x-dns-domain-status :hostname="$row['hostname']" :status="$dnsStatuses[$row['hostname']]['status']"
-                                        :provider="$dnsStatuses[$row['hostname']]['provider']" :addresses="$addresses" :masked="true"
+                                    <x-dns-domain-status :hostname="$row['hostname']" :status="$row['dns']['status']"
+                                        :provider="$row['dns']['provider']" :addresses="$addresses" :masked="true"
                                         :pulse="$row['status'] === 'Pending'" />
                                     @if ($row['zones'] !== [] && $row['status'] !== 'Failed')
                                         <div class="pt-1 text-[12px] whitespace-normal text-neutral-500 dark:text-fg-dim">

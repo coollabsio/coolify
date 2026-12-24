@@ -4,6 +4,7 @@ namespace App\Livewire\Node;
 
 use App\Actions\Sentinel\FetchNodeLogs;
 use App\Models\Node;
+use App\Support\NodeServiceLogs;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
@@ -12,16 +13,6 @@ use Livewire\Component;
 class Logs extends Component
 {
     use AuthorizesRequests;
-
-    /** @var array<string, string> */
-    public const LEVEL_FILTERS = [
-        'all' => 'All levels',
-        'warn' => 'Warnings and errors',
-        'error' => 'Errors only',
-    ];
-
-    /** @var list<int> */
-    public const LIMITS = [50, 100, 200, 500];
 
     public Node $node;
 
@@ -90,7 +81,7 @@ class Logs extends Component
     public function updatedLevel(): void
     {
         $this->authorize('manageSentinel', $this->node);
-        if (! array_key_exists($this->level, self::LEVEL_FILTERS)) {
+        if (! array_key_exists($this->level, NodeServiceLogs::LEVEL_FILTERS)) {
             $this->level = 'all';
         }
     }
@@ -107,8 +98,8 @@ class Logs extends Component
     {
         return view('livewire.node.logs', [
             'sources' => FetchNodeLogs::SOURCES,
-            'levelFilters' => self::LEVEL_FILTERS,
-            'limits' => self::LIMITS,
+            'levelFilters' => NodeServiceLogs::LEVEL_FILTERS,
+            'limits' => NodeServiceLogs::LIMITS,
             'visibleEvents' => $this->visibleEvents(),
         ]);
     }
@@ -135,24 +126,13 @@ class Logs extends Component
 
     private function loadLogs(): void
     {
-        $this->validate([
-            'source' => ['required', 'string', 'in:'.implode(',', array_keys(FetchNodeLogs::SOURCES))],
-            'limit' => ['required', 'integer', 'in:'.implode(',', self::LIMITS)],
-        ]);
+        $this->validate(NodeServiceLogs::rules());
 
-        try {
-            $result = FetchNodeLogs::run($this->node, $this->source, $this->limit);
-            $this->events = $result['events'];
-            $this->transport = $result['transport'];
-            $this->truncated = $result['truncated'];
-            $this->loadError = null;
-        } catch (\Throwable $e) {
-            $this->events = [];
-            $this->transport = null;
-            $this->truncated = false;
-            $this->loadError = $e instanceof \RuntimeException && str_starts_with($e->getMessage(), 'Flux ')
-                ? $e->getMessage()
-                : 'Could not read logs from this Node.';
-        }
+        [
+            'events' => $this->events,
+            'transport' => $this->transport,
+            'truncated' => $this->truncated,
+            'loadError' => $this->loadError,
+        ] = NodeServiceLogs::read($this->node, $this->source, $this->limit);
     }
 }

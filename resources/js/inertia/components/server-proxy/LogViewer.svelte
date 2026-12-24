@@ -34,7 +34,7 @@
     import TableDropdown from '@/components/ui/table/Dropdown.svelte';
     import { toast } from '@/lib/toast';
 
-    let { container, timezone = null, maxLines = 50000, urls, params = {}, timestamps = true, fill = false, canExportRawLogs = false, streamable = true }: {
+    let { container, timezone = null, maxLines = 50000, urls, params = {}, timestamps = true, fill = false, canExportRawLogs = false, streamable = true, collapsible = null }: {
         container: string;
         timezone?: string | null;
         maxLines?: number;
@@ -50,6 +50,8 @@
         canExportRawLogs?: boolean;
         /** False for the Sentinel archive of a removed container (GetLogs::$archiveFile): no stream button. */
         streamable?: boolean;
+        /** GetLogs::$collapsible: a settings card with this title around the viewer. A closed card reads its logs when it opens. */
+        collapsible?: { title: string; open: boolean } | null;
     } = $props();
 
     const ESTIMATED_ROW_HEIGHT = 30;
@@ -104,6 +106,12 @@
     let totalSize = $state(0);
     let scrollMargin = $state(0);
     let multipleSources = $state(false);
+    // svelte-ignore state_referenced_locally
+    let expanded = $state(collapsible?.open ?? true);
+    // svelte-ignore state_referenced_locally
+    let logsLoaded = expanded;
+    /** GetLogs::$logsUnavailable: why the last read had no answer. */
+    let unavailable = $state<string | null>(null);
 
     let root = $state<HTMLDivElement>();
     let viewport = $state<HTMLDivElement>();
@@ -118,7 +126,9 @@
         logFilters = readLogFilters(localStorage.getItem('coolify-log-filters'));
         mountVirtualizer();
         streamTimer = setInterval(() => streamTick(), STREAM_INTERVAL_MS);
-        refresh();
+        if (expanded) {
+            refresh();
+        }
     });
 
     onDestroy(() => {
@@ -130,6 +140,16 @@
         cleanupVirtualizer?.();
         virtualizer = null;
     });
+
+    function toggleExpanded(): void {
+        expanded = !expanded;
+        if (expanded && !logsLoaded) {
+            logsLoaded = true;
+            refresh();
+        }
+        // The hidden viewer has no size, so measure it again.
+        tick().then(() => updateVirtualizer());
+    }
 
     function mountVirtualizer(): void {
         if (destroyed || virtualizer) {
@@ -248,10 +268,11 @@
     }
 
     async function fetchLogs(data: Record<string, unknown>): Promise<string | null> {
-        const body = await requestJson<{ logs: string; lines: number }>(urls.logs, { method: 'POST', data: { ...params, lines: numberOfLines, ...data } });
+        const body = await requestJson<{ logs: string; lines: number; unavailable?: string | null }>(urls.logs, { method: 'POST', data: { ...params, lines: numberOfLines, ...data } });
         if (!body) {
             return null;
         }
+        unavailable = body.unavailable ?? null;
         if (!('since' in data)) {
             numberOfLines = body.lines;
         }
@@ -334,7 +355,7 @@
     }
 
     async function streamTick(): Promise<void> {
-        if (destroyed || loading || document.hidden || !streamLogs) {
+        if (destroyed || loading || document.hidden || !streamLogs || !expanded) {
             return;
         }
         const since = sinceArgument();
@@ -560,7 +581,7 @@
     // the fullscreen viewer or else the first open viewer takes it. A second Ctrl+F in the search field falls through.
     function ownsFindShortcut(): boolean {
         const active = document.activeElement as HTMLElement | null;
-        if (!root || active === search) {
+        if (!root || !expanded || active === search) {
             return false;
         }
         if (root.contains(active)) {
@@ -649,7 +670,35 @@
 
 <div class={[fill && 'flex min-h-0 min-w-0 flex-1 flex-col']}>
 <div class={['w-full min-w-0', fill && 'runtime-logs-fill flex flex-1 flex-col']}>
-    <div id="screen" bind:this={root} data-runtime-logs={fullscreen ? 'fullscreen' : 'expanded'} class={[fill && 'flex min-h-0 flex-1 flex-col']}>
+    <div id="screen" bind:this={root} data-runtime-logs={fullscreen ? 'fullscreen' : expanded ? 'expanded' : 'collapsed'}
+        class={[fill && 'flex min-h-0 flex-1 flex-col', collapsible && 'application-settings-section logs-settings-section']}>
+        {#if collapsible}
+            <header class={[!expanded && 'is-collapsed']}>
+                <div class="min-w-0 py-0.5">
+                    <h3 class="min-w-0">
+                        <button type="button" class="settings-section-toggle min-w-0 max-w-full" onclick={toggleExpanded} aria-expanded={expanded}>
+                            <Reicon name="chevron-down" class={['size-3.5 shrink-0 transition-transform duration-150', expanded ? 'rotate-0' : '-rotate-90']} />
+                            <span class="truncate">{collapsible.title}</span>
+                        </button>
+                    </h3>
+                </div>
+                {#if streamLogs}
+                    <div class="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+                        <Loading />
+                    </div>
+                {/if}
+            </header>
+            <div class="application-settings-section-body is-flush settings-log-panel" style={expanded ? undefined : 'display: none;'}>
+                {@render panel()}
+            </div>
+        {:else}
+            {@render panel()}
+        {/if}
+    </div>
+</div>
+</div>
+
+{#snippet panel()}
         <div class={['runtime-logs-stream', fill ? 'flex min-h-0 w-full flex-1 flex-col' : 'mx-auto w-full', fullscreen ? 'fullscreen flex flex-col !overflow-visible' : 'relative']}
             style={fullscreen ? 'max-height: none !important; height: 100% !important;' : undefined}>
             <div class={['runtime-log-panel', fullscreen ? 'h-full w-full' : fill && 'flex min-h-0 flex-1 flex-col']}>
@@ -838,8 +887,13 @@
                     {#if !loading && lineCount === 0}
                         <div class="runtime-log-empty" role="status">
                             <div>
-                                <p>No logs yet</p>
-                                <span>Logs will appear here when the container produces output.</span>
+                                {#if unavailable}
+                                    <p>Logs unavailable</p>
+                                    <span>{unavailable}</span>
+                                {:else}
+                                    <p>No logs yet</p>
+                                    <span>Logs will appear here when the container produces output.</span>
+                                {/if}
                             </div>
                         </div>
                     {/if}
@@ -880,6 +934,4 @@
                 </div>
             </div>
         </div>
-    </div>
-</div>
-</div>
+{/snippet}

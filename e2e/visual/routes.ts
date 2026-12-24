@@ -1,3 +1,5 @@
+import { clusterRoutes } from './cluster-routes.js';
+
 /**
  * The pages that have a Livewire and a Svelte version (Route::ui). parity.spec.ts compares the two.
  * Seed the data first: ./scripts/dev exec php artisan db:seed --class=VisualFixtureSeeder
@@ -7,6 +9,16 @@ export type ParityRoute = {
     name: string;
     /** Path without `?ui=`. */
     path: string;
+    /** A Playwright selector to wait for after the load, for a part that Livewire loads with a second request. */
+    waitFor?: string;
+    /** Playwright selectors to click after the load, in order, to compare an open dialog or menu. The same selector must match on both stacks. */
+    clicks?: string[];
+    /** A Playwright selector of a field and the text to type into it, after the `clicks`: the results of a search. */
+    fill?: [selector: string, text: string];
+    /** Waits for these elements (each visible) after the clicks and `fill`, for a state that shows only with an answer of the server. */
+    settled?: string[];
+    /** Opens the command palette with Ctrl+K and types this text, before the `clicks`. */
+    palette?: string;
     /** CSS selectors of dynamic regions (relative times, versions). They are painted over on both stacks. */
     mask?: string[];
     /** Regular expressions of dynamic text in the accessibility tree (random suggestions). Replaced on both stacks. */
@@ -68,6 +80,9 @@ export const fixture = {
     },
 } as const;
 
+/** The target step of the "New resource" page, which Livewire loads after the page. */
+const targetStep = '[data-settings-section-title="Select a deployment target"]';
+
 /** The deployment pages (w4b-deployments): relative start times and the duration of a running deployment. */
 const deploymentMasks = {
     mask: [
@@ -77,6 +92,17 @@ const deploymentMasks = {
     ],
     ariaMask: ['\\d+ (?:second|minute|hour|day|week|month|year)s? ago', '\\d+d \\d+h \\d+m \\d+s', 'link "\\d+(?:s|m|h|d|w|mos|yrs?) '],
 } satisfies Partial<ParityRoute>;
+
+/**
+ * Move to cluster: runs the check for the empty fixture cluster and waits for its result (the click on the text does
+ * nothing). Never for another cluster: the check can ask a Node with old data for its information.
+ */
+const moveCheck = [
+    '#move-to-cluster-cluster-trigger',
+    '[role="option"]:has-text("Visual Empty Cluster")',
+    '#move-to-cluster-section button:has-text("Check")',
+    ':text-matches("^(This resource cannot move|The checks passed)$")',
+];
 
 export const routes: ParityRoute[] = [
     { name: 'storages', path: '/storages' },
@@ -122,6 +148,8 @@ export const routes: ParityRoute[] = [
     // Grid cards draw live Sentinel charts; ?view=table opens the table, which has none.
     { name: 'servers', path: '/servers?view=table', mask: ['[id^="dashboard-server-metrics-"]'] },
     { name: 'servers-grid', path: '/servers?view=grid', mask: ['[id^="dashboard-server-metrics-"]'] },
+    { name: 'servers--add-menu', path: '/servers?view=table', clicks: ['#server-index-add-actions'] },
+    { name: 'servers--new-cluster', path: '/servers?view=table', clicks: ['#server-index-add-actions', 'button[role="menuitem"]'] },
     // The project of the dev seed ("My first project", uuid "project").
     { name: 'project-show', path: '/project/project?view=grid' },
     // The production environment of the dev project (VisualFixtureSeeder gives it the fixed UUID).
@@ -171,8 +199,26 @@ export const routes: ParityRoute[] = [
     // Live Sentinel charts and their legends (last values) are masked; the dev seed has metrics off.
     { name: 'server-metrics', path: '/server/localhost/metrics', mask: ['#server-cpu', '#server-memory', '#server-network', '#server-load', '#server-disk', '[id^="server-"][id$="-legend"]'] },
     // ?view= keeps the dashboard off the remembered canvas. Server cards draw live Sentinel charts.
+    // The dialogs of the registry credentials and of the cluster trust. No dialog is submitted.
+    { name: 'registry-credentials--new', path: '/security/registry-credentials', clicks: ['main button:has-text("New credential")'] },
+    { name: 'registry-credentials--edit', path: '/security/registry-credentials', clicks: ['main button[aria-label^="Edit "]'] },
+    { name: 'registry-credentials--delete', path: '/security/registry-credentials', clicks: ['main button[aria-label^="Delete "]'] },
+    { name: 'cluster-trust--start', path: '/settings/cluster-trust', clicks: ['main button:has-text("Start rotation")'] },
+    // The command palette (GlobalSearch). The aria tree of <main> does not contain it; the screenshot does.
+    { name: 'tags--palette-resources', path: '/tags', palette: 'visual' },
+    { name: 'tags--palette-cluster-pages', path: '/tags', palette: 'visual-node-1' },
+    { name: 'tags--palette-new-cluster-server', path: '/tags', palette: 'cluster server' },
+    { name: 'tags--palette-target', path: '/tags', palette: 'new postgres' },
+    { name: 'tags--palette-target-project', path: '/tags', palette: 'new postgres', clicks: ['.search-result-item:has-text("Coolify picks the server")'] },
+    { name: 'tags--palette-target-back', path: '/tags', palette: 'new postgres', clicks: ['.search-result-item:has-text("Coolify picks the server")', '.command-palette-step-back'] },
+    { name: 'tags--palette-target-image', path: '/tags', palette: 'new docker image' },
+    // The team has a cluster, so the page opens on the map view, which the browser remembers.
     { name: 'dashboard', path: '/?view=table', mask: ['[id^="dashboard-server-metrics-"]', 'div.flex.items-center:has(> span.w-7.shrink-0)', 'time[datetime]'], ariaMask: ['\\d+ (second|minute|hour|day|week|month|year)s? ago'] },
-    { name: 'dashboard-grid', path: '/?view=grid', mask: ['[id^="dashboard-server-metrics-"]', 'div.flex.items-center:has(> span.w-7.shrink-0)', 'time[datetime]'], ariaMask: ['\\d+ (second|minute|hour|day|week|month|year)s? ago'] },
+    { name: 'dashboard-table', path: '/?view=table', clicks: ['main button[aria-label="Table view"]'], mask: ['[id^="dashboard-server-metrics-"]', 'div.flex.items-center:has(> span.w-7.shrink-0)', 'time[datetime]'], ariaMask: ['\\d+ (second|minute|hour|day|week|month|year)s? ago'] },
+    { name: 'dashboard-grid', path: '/?view=grid', clicks: ['main button[aria-label="Grid view"]'], mask: ['[id^="dashboard-server-metrics-"]', 'div.flex.items-center:has(> span.w-7.shrink-0)', 'time[datetime]'], ariaMask: ['\\d+ (second|minute|hour|day|week|month|year)s? ago'] },
+    // The small-screen map is a list without a Traffic button, so there the click goes to a section of the list.
+    { name: 'dashboard-map-traffic', path: '/?view=table', clicks: ['main button:text-is("Traffic"), [data-testid="dashboard-cluster-map"] .sm\\:hidden > section'], mask: ['[id^="dashboard-server-metrics-"]', 'div.flex.items-center:has(> span.w-7.shrink-0)', 'time[datetime]'], ariaMask: ['\\d+ (second|minute|hour|day|week|month|year)s? ago'] },
+    { name: 'dashboard-map-traffic-details', path: '/?view=table', clicks: ['main button:text-is("Traffic"), [data-testid="dashboard-cluster-map"] .sm\\:hidden > section', 'span[data-map-edge], [data-testid="dashboard-cluster-map"] .sm\\:hidden > section'], mask: ['[id^="dashboard-server-metrics-"]', 'div.flex.items-center:has(> span.w-7.shrink-0)', 'time[datetime]'], ariaMask: ['\\d+ (second|minute|hour|day|week|month|year)s? ago'] },
     // Fleet analytics and metrics (w4-imagescan). The dev seed has traffic analytics and metrics off: empty states.
     { name: 'analytics', path: '/analytics' },
     { name: 'metrics', path: '/metrics' },
@@ -267,6 +313,31 @@ export const routes: ParityRoute[] = [
     { name: 'resource-create-redis-image', path: `/project/project/environment/visual-fixture-production/new?type=redis&destination=${fixture.destinations.coolify}&server_id=0` },
     { name: 'resource-create-postgres-image', path: `/project/project/environment/visual-fixture-production/new?type=postgresql&destination=${fixture.destinations.coolify}&server_id=0` },
     { name: 'resource-create-pending', path: `/project/project/environment/visual-fixture-production/new?type=mysql&destination=${fixture.destinations.coolify}` },
+    // New resource on a cluster (Livewire Project\New\Select and the Cluster* forms). `server=` and `cluster=` select the target.
+    ...[
+        ...['public', 'dockerfile', 'docker-image', 'postgresql', 'redis', 'docker-compose-empty', 'one-click-service-uptime-kuma'].map((type) => ({ name: `create-target-${type}`, query: `type=${type}`, waitFor: targetStep })),
+        // No cluster runs the service, and only one of the clusters has a port conflict with it.
+        { name: 'create-target-service-unavailable', query: 'type=one-click-service-airbyte', waitFor: targetStep },
+        { name: 'create-target-service-port-conflict', query: 'type=one-click-service-gitlab', waitFor: targetStep },
+        { name: 'create-postgres-image', query: 'type=postgresql&cluster=visual-fixture-cluster' },
+        { name: 'create-pending-database', query: 'type=redis&cluster=visual-fixture-cluster' },
+        { name: 'create-pending-database-node', query: 'type=postgresql&server=visual-fixture-node-ready&database_image=postgres:17-alpine' },
+        { name: 'create-pending-stack', query: 'type=one-click-service-uptime-kuma&cluster=visual-fixture-cluster&placement=spread' },
+        { name: 'create-image', query: 'type=docker-image&cluster=visual-fixture-cluster' },
+        { name: 'create-image--target-menu', query: 'type=docker-image&server=visual-fixture-node-ready', clicks: ['[id*="deploymentTarget"][id$="-trigger"]'] },
+        { name: 'create-dockerfile', query: 'type=dockerfile&cluster=visual-fixture-cluster', mask: ['.monaco-editor .cursor'] },
+        { name: 'create-dockerfile--target-menu', query: 'type=dockerfile&cluster=visual-fixture-cluster', clicks: ['[id*="deploymentTarget"][id$="-trigger"]'], mask: ['.monaco-editor .cursor'] },
+        { name: 'create-public', query: 'type=public&cluster=visual-fixture-cluster' },
+        { name: 'create-public--build-pack-menu', query: 'type=public&cluster=visual-fixture-cluster', clicks: ['[id*="buildPack"][id$="-trigger"]'] },
+        ...['Static', 'Docker Compose', 'Dockerfile'].map((label) => ({ name: `create-public--${label.toLowerCase().replace(' ', '-')}`, query: 'type=public&cluster=visual-fixture-cluster', clicks: ['[id*="buildPack"][id$="-trigger"]', `[role="option"]:has-text("${label}")`] })),
+        { name: 'create-public--compose-node', query: 'type=public&server=visual-fixture-node-ready', clicks: ['[id*="buildPack"][id$="-trigger"]', '[role="option"]:has-text("Docker Compose")'] },
+        { name: 'create-github', query: 'type=private-gh-app&cluster=visual-fixture-cluster' },
+        { name: 'create-gitlab', query: 'type=private-gitlab-app&cluster=visual-fixture-cluster' },
+        { name: 'create-gitea', query: 'type=private-gitea-app&cluster=visual-fixture-cluster' },
+        { name: 'create-deploy-key', query: 'type=private-deploy-key&cluster=visual-fixture-cluster' },
+        { name: 'create-deploy-key--form', query: 'type=private-deploy-key&cluster=visual-fixture-cluster', clicks: ['.application-settings-section-body > button', 'h2:has-text("Repository configuration")'] },
+        { name: 'create-deploy-key--compose', query: 'type=private-deploy-key&cluster=visual-fixture-cluster', clicks: ['.application-settings-section-body > button', '[id*="build_pack"][id$="-trigger"]', '[role="option"]:has-text("Docker Compose")'] },
+    ].map(({ query, ...route }): ParityRoute => ({ ...route, path: `/project/project/environment/visual-fixture-production/new${query && `?${query}`}` })),
     // Sources: "github-app" is the GitHub App of the dev seed (registered and installed).
     { name: 'sources', path: '/sources' },
     { name: 'source-github', path: '/source/github/github-app', ariaMask: ['state=[A-Za-z0-9]+'] },
@@ -340,6 +411,24 @@ export const routes: ParityRoute[] = [
     { name: 'application-resource-operations', path: `${fixture.resources.applicationPath}/resource-operations` },
     { name: 'database-resource-operations', path: `${fixture.resources.postgresPath}/resource-operations` },
     { name: 'service-resource-operations', path: `${fixture.resources.servicePath}/resource-operations` },
+    // Move to cluster (MoveToCluster.svelte): the states of a move, VisualFixtureSeeder::seedIngressAndMoveVariants().
+    ...['running', 'completed', 'forward', 'failed'].map((state) => ({
+        name: `application-move-${state}`,
+        path: `/project/project/environment/visual-fixture-production/application/visual-fixture-app-move-${state}/resource-operations`,
+    })),
+    { name: 'application-move-stop-forwarding-dialog', path: '/project/project/environment/visual-fixture-production/application/visual-fixture-app-move-forward/resource-operations', clicks: ['#move-to-cluster-section button:has-text("Stop forwarding")'] },
+    { name: 'application-move-back-dialog', path: '/project/project/environment/visual-fixture-production/application/visual-fixture-app-move-completed/resource-operations', clicks: ['#move-to-cluster-section button:has-text("Move back")'] },
+    { name: 'application-move-environment-menu', path: `${fixture.resources.applicationPath}/resource-operations`, clicks: ['#move-to-cluster-environment-trigger'] },
+    { name: 'application-move-checked', path: `${fixture.resources.applicationPath}/resource-operations`, clicks: moveCheck },
+    { name: 'database-move-checked', path: `${fixture.resources.postgresPath}/resource-operations`, clicks: moveCheck },
+    { name: 'service-move-checked', path: `${fixture.resources.servicePath}/resource-operations`, clicks: moveCheck },
+    // Ingress options (IngressOptions.svelte): basic auth, a custom resolver, a Compose application, and manual labels.
+    { name: 'application-domains-ingress', path: '/project/project/environment/visual-fixture-production/application/visual-fixture-app-ingress/domains' },
+    { name: 'application-domains-compose', path: '/project/project/environment/visual-fixture-production/application/visual-fixture-app-compose/domains' },
+    { name: 'application-domains-labels', path: '/project/project/environment/visual-fixture-production/application/visual-fixture-app-labels/domains' },
+    { name: 'application-domains-ingress-auth-menu', path: '/project/project/environment/visual-fixture-production/application/visual-fixture-app-ingress/domains', clicks: ['#httpBasicAuthHashAlgorithm-trigger'] },
+    { name: 'application-scaling-sticky', path: '/project/project/environment/visual-fixture-production/application/visual-fixture-app-ingress/scaling' },
+    { name: 'application-backups-no-volumes', path: '/project/project/environment/visual-fixture-production/application/visual-fixture-app-ingress/backups' },
     // The General page of an application (w4b-app-general): Dockerfile, Compose, and Docker image build packs.
     // The internal hostname loads after the page (a docker ps on the server).
     { name: 'application-general', path: fixture.resources.applicationPath, mask: ['#internal-access-section input[readonly]'] },
@@ -395,15 +484,16 @@ export const routes: ParityRoute[] = [
     { name: 'auth-two-factor-challenge', path: '/two-factor-challenge', session: 'twofactor' },
     { name: 'auth-verify-email', path: '/verify', session: 'unverified' },
     { name: 'auth-confirm-password', path: '/user/confirm-password' },
+    ...clusterRoutes,
 ];
 
-/** The routes of this run: UI_PARITY_ROUTE, or every route (without the `session` routes for a non-root actor). */
+/** The routes of this run: UI_PARITY_ROUTE (a name, or a prefix like `cluster-app-*`), or every route (without the `session` routes for a non-root actor). */
 export function selectedRoutes(actor: string): ParityRoute[] {
     const only = process.env.UI_PARITY_ROUTE;
     if (!only) {
         return actor === 'root' ? routes : routes.filter((route) => !route.session);
     }
-    const match = routes.filter((route) => route.name === only);
+    const match = routes.filter((route) => (only.endsWith('*') ? route.name.startsWith(only.slice(0, -1)) : route.name === only));
     if (match.length === 0) {
         throw new Error(`UI_PARITY_ROUTE=${only} is not in e2e/visual/routes.ts (${routes.map((route) => route.name).join(', ')})`);
     }

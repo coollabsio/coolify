@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project\Application\Backup;
 
+use App\Actions\VolumeBackup\CreateVolumeBackupSchedule;
 use App\Models\Application;
 use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
@@ -107,14 +108,11 @@ class Index extends Component
             fn (ServiceDatabase $database): bool => $database->isBackupSolutionAvailable() && ! $database->is_removed_from_compose,
         );
 
-        $hasBackupTargets = $this->application->persistentStorages()->exists()
-            || $this->application->fileStorages()->where('is_directory', true)->where('is_host_file', false)->exists();
-
         return view('livewire.project.application.backup.index', [
             'backups' => $backups,
             'databaseBackups' => $databaseBackups,
             'databaseTargets' => $databaseTargets,
-            'hasBackupTargets' => $hasBackupTargets,
+            'hasBackupTargets' => CreateVolumeBackupSchedule::hasTargets($this->application),
             'applicationTeamId' => $this->application->team()?->id,
         ]);
     }

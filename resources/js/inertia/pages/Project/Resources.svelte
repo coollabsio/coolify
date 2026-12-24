@@ -142,7 +142,7 @@
         if (['starting', 'restarting', 'degraded'].includes(state)) {
             return 'bg-warning';
         }
-        if (['exited', 'stopped', 'failed'].includes(state)) {
+        if (['exited', 'stopped', 'failed', 'server offline'].includes(state)) {
             return 'bg-red-500';
         }
         return 'bg-neutral-400 dark:bg-neutral-500';
@@ -158,7 +158,7 @@
     const filterGroups = $derived<{ key: FilterKey; label: string; options: Option[] }[]>([
         { key: 'typeFilters', label: 'Resource types', options: uniqueOptions(resources.map((item) => ({ value: item.type, label: item.typeLabel }))) },
         { key: 'tagFilters', label: 'Tags', options: uniqueOptions(resources.flatMap((item) => (item.tags || []).map((tag) => ({ value: tag.name, label: tag.name })))) },
-        { key: 'serverFilters', label: 'Servers', options: uniqueOptions(resources.map((item) => ({ value: serverName(item), label: serverName(item) }))) },
+        { key: 'serverFilters', label: 'Targets', options: uniqueOptions(resources.map((item) => ({ value: serverName(item), label: serverName(item) }))) },
         { key: 'statusFilters', label: 'Statuses', options: uniqueOptions(resources.map((item) => ({ value: statusState(item), label: statusLabel(item) }))) },
     ]);
     const activeFilterCount = $derived(filters.typeFilters.length + filters.tagFilters.length + filters.serverFilters.length + filters.statusFilters.length);
@@ -438,7 +438,7 @@
                                     <path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="1.7"
                                         stroke-linecap="round" />
                                 </svg>
-                                <span class="truncate">{activeFilterCount > 0 ? filterButtonText : 'Filter'}</span>
+                                <span class="truncate normal-case">{activeFilterCount > 0 ? filterButtonText : 'Filter'}</span>
                                 <span style={hidden(activeFilterCount > 0)}
                                     class="shrink-0 rounded-full bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-500 dark:bg-white/[0.07] dark:text-fg-dim">{activeFilterCount}</span>
                             </button>
@@ -518,7 +518,7 @@
                     <SortHeader label="Type" asc="type-asc" desc="type-desc" bind:sortBy then={() => (page_ = 1)} class="resource-type" />
                     <SortHeader label="Status" asc="status-asc" desc="status-desc" bind:sortBy then={() => (page_ = 1)} />
                     <SortHeader label="Domain" asc="domain-asc" desc="domain-desc" bind:sortBy then={() => (page_ = 1)} class="resource-domain" />
-                    <SortHeader label="Server" asc="server-asc" desc="server-desc" bind:sortBy then={() => (page_ = 1)} class="resource-server" />
+                    <SortHeader label="Target" asc="server-asc" desc="server-desc" bind:sortBy then={() => (page_ = 1)} class="resource-server" />
                     <div class="resource-tags">Tags</div>
                 </div>
 

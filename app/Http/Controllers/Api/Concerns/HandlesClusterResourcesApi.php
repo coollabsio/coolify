@@ -12,8 +12,6 @@ use App\Enums\NodeWorkloadAction;
 use App\Enums\NodeWorkloadState;
 use App\Exceptions\NodePlacementDeniedException;
 use App\Jobs\DeleteNodeWorkloadJob;
-use App\Livewire\Project\New\ClusterGithubPrivateRepositoryDeployKey;
-use App\Livewire\Project\New\DockerImage;
 use App\Models\Environment;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
@@ -26,6 +24,8 @@ use App\Models\NodeWorkload;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Rules\ValidGitRepositoryUrl;
+use App\Support\ClusterGitForm;
+use App\Support\ClusterTargets;
 use DomainException;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
@@ -129,8 +129,8 @@ trait HandlesClusterResourcesApi
         }
         try {
             [$cluster, $node] = $request->filled('server_uuid')
-                ? DockerImage::resolveClusterTarget($project, 'node', (string) $request->input('server_uuid'))
-                : DockerImage::resolveClusterTarget($project, 'cluster', (string) $request->input('cluster_uuid'));
+                ? ClusterTargets::resolve($project, 'node:'.$request->input('server_uuid'))
+                : ClusterTargets::resolve($project, 'cluster:'.$request->input('cluster_uuid'));
         } catch (ModelNotFoundException) {
             return response()->json(['message' => $request->filled('server_uuid') ? 'Server not found.' : 'Cluster not found.'], 404);
         }
@@ -186,7 +186,7 @@ trait HandlesClusterResourcesApi
                 return response()->json(['message' => 'Private key not found.'], 404);
             }
 
-            return [ClusterGithubPrivateRepositoryDeployKey::sshUrl($repository), $privateKey];
+            return [ClusterGitForm::sshUrl($repository), $privateKey];
         }
 
         return [$repository, null];

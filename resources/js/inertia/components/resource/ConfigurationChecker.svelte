@@ -11,10 +11,11 @@
     import { clickOutside } from '@/lib/shell.svelte';
     import { alpineFade } from '@/lib/transitions';
     import ConfigurationDiff from './ConfigurationDiff.svelte';
+    import type { ClusterLayoutData } from './clusterTypes';
     import type { ResourceLayoutData, ResourceLive } from './types';
 
     // `live`: the merged live state of ResourceLayout (the 10 s poll and the team events replace `layout.live`).
-    let { layout, live, onrestart }: { layout: ResourceLayoutData; live: ResourceLive; onrestart: () => void } = $props();
+    let { layout, live, onrestart }: { layout: ResourceLayoutData | ClusterLayoutData; live: Pick<ResourceLive, 'checker'>; onrestart: () => void } = $props();
 
     const checker = $derived(live.checker);
     const diff = $derived(checker.diff);
@@ -42,11 +43,11 @@
 
 {#snippet warning(mobile: boolean)}
     <div class="relative" use:clickOutside={() => (mobile ? (warningOpenMobile = false) : (warningOpen = false))}>
-        <button type="button" aria-label="Configuration changes not applied" aria-haspopup="dialog" aria-expanded={mobile ? warningOpenMobile : warningOpen}
+        <button type="button" aria-label="Configuration changes not applied" title="Changes pending" aria-haspopup="dialog" aria-expanded={mobile ? warningOpenMobile : warningOpen}
             onclick={() => (mobile ? (warningOpenMobile = !warningOpenMobile) : (warningOpen = !warningOpen))}
             class="flex h-8 items-center justify-center gap-1.5 rounded-lg px-2 text-amber-700 transition-colors hover:bg-amber-100 dark:text-warning dark:hover:bg-warning/10">
             <Reicon name="alert-triangle" />
-            <span class="hidden text-xs font-medium lg:inline">Changes pending</span>
+            <span class="hidden text-xs font-medium 2xl:inline">Changes pending</span>
         </button>
 
         {#if mobile ? warningOpenMobile : warningOpen}

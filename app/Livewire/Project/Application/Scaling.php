@@ -71,6 +71,6 @@ class Scaling extends Component
 
     public function render()
     {
-        return view('livewire.project.application.scaling', SaveApplicationScaling::viewData($this->application, $this->stickySessionMaxAge));
+        return view('livewire.project.application.scaling', SaveApplicationScaling::viewData($this->application));
     }
 }

@@ -205,6 +205,7 @@ final class Navigation
             'href' => $item['href'] ?? null,
             'active' => (bool) ($item['active'] ?? false),
             'warning' => (bool) ($item['warning'] ?? false),
+            'experimental' => (bool) ($item['experimental'] ?? false),
             'sectionStart' => (bool) ($item['sectionStart'] ?? false),
         ], fn ($value): bool => $value !== null);
 

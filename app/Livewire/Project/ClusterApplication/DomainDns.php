@@ -3,8 +3,7 @@
 namespace App\Livewire\Project\ClusterApplication;
 
 use App\Models\NodeWorkload;
-use App\Services\Dns\DomainDnsStatusDetector;
-use App\Services\Dns\NodeWorkloadDnsRecords;
+use App\Support\ClusterDomainDns;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Locked;
@@ -39,33 +38,12 @@ class DomainDns extends Component
     public function createRecords(string $hostname, int $zoneId): void
     {
         $this->authorize('update', $this->workload);
-        $this->workload->refresh();
-        $hostname = strtolower($hostname);
-        $records = app(NodeWorkloadDnsRecords::class);
-        $zone = in_array($hostname, $this->workload->dnsHostnames(), true)
-            ? $records->zones($this->workload, $hostname)->firstWhere('id', $zoneId)
-            : null;
-        if ($zone === null) {
-            $this->dispatch('error', 'No connected DNS provider of the team manages this domain.');
-
-            return;
-        }
-
-        $problem = $records->create($this->workload, $hostname, $zone);
-        $problem === null
-            ? $this->dispatch('success', "DNS records created for {$hostname}.")
-            : $this->dispatch('error', $problem);
+        $result = ClusterDomainDns::createRecords($this->workload, $hostname, $zoneId);
+        $this->dispatch($result['type'], $result['message']);
     }
 
     public function render(): View
     {
-        $status = app(NodeWorkloadDnsRecords::class)->status($this->workload);
-        $detector = app(DomainDnsStatusDetector::class);
-        $dnsStatuses = collect($status['hostnames'])
-            ->reject(fn (array $row): bool => str_ends_with($row['hostname'], '.sslip.io'))
-            ->mapWithKeys(fn (array $row): array => [$row['hostname'] => $detector->detect((int) $this->workload->team_id, $row['hostname'])])
-            ->all();
-
-        return view('livewire.project.cluster-application.domain-dns', [...$status, 'dnsStatuses' => $dnsStatuses]);
+        return view('livewire.project.cluster-application.domain-dns', ClusterDomainDns::data($this->workload));
     }
 }

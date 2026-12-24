@@ -9,6 +9,8 @@ export type NavItem = {
     href?: string | null;
     active: boolean;
     warning: boolean;
+    /** The flask icon of components/experimental-icon.blade.php after the label. */
+    experimental: boolean;
     sectionStart: boolean;
     children?: NavItem[];
 };

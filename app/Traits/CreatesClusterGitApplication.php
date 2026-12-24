@@ -2,20 +2,18 @@
 
 namespace App\Traits;
 
-use App\Actions\Node\Build\CreateClusterGitApplication;
-use App\Enums\NodeWorkloadSourceType;
-use App\Livewire\Project\New\DockerImage;
+use App\Actions\Project\NewResource\CreateClusterResource;
 use App\Models\Environment;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
 use App\Models\GitlabApp;
-use App\Models\NodeStack;
 use App\Models\NodeWorkload;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Services\NodeStack\NodeStackGitSource;
+use App\Support\ClusterGitForm;
+use App\Support\ClusterTargets;
 use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Validation\Rule;
 use Throwable;
 
 /**
@@ -49,11 +47,8 @@ trait CreatesClusterGitApplication
     {
         abort_unless(nodesEnabled(), 404);
         $this->parameters = get_route_parameters();
-        $this->deploymentTargets = DockerImage::clusterDeploymentTargets();
-        $node = request()->query('server');
-        $cluster = request()->query('cluster');
-        $this->deploymentTarget = is_string($node) && $node !== '' ? 'node:'.$node
-            : (is_string($cluster) && $cluster !== '' ? 'cluster:'.$cluster : '');
+        $this->deploymentTargets = ClusterTargets::options();
+        $this->deploymentTarget = ClusterTargets::valueFromQuery(request()->query());
     }
 
     /** The project of the page, from the team of the session; the source must belong to its team. */
@@ -77,15 +72,7 @@ trait CreatesClusterGitApplication
     /** @return array<string, mixed> */
     protected function clusterBuildRules(): array
     {
-        return [
-            'deploymentTarget' => ['required', 'string', 'regex:/^(cluster|node):.+$/'],
-            'build_pack' => ['required', Rule::in(array_column(NodeWorkloadSourceType::gitBuildPackOptions(withCompose: true), 'value'))],
-            'base_directory' => ['nullable', 'string', 'max:512', 'regex:/^\/?[A-Za-z0-9._\/-]*$/', 'not_regex:/(^|\/)\.\.(\/|$)/'],
-            'dockerfileLocation' => ['nullable', 'string', 'max:512', 'regex:/^\/?[A-Za-z0-9._\/-]+$/', 'not_regex:/(^|\/)\.\.(\/|$)/'],
-            'publishDirectory' => ['nullable', 'string', 'max:512', 'regex:/^\/?[A-Za-z0-9._\/-]*$/', 'not_regex:/(^|\/)\.\.(\/|$)/'],
-            'composeLocation' => ['nullable', 'string', 'max:512', 'regex:/^\/?[A-Za-z0-9._\/-]+$/', 'not_regex:/(^|\/)\.\.(\/|$)/'],
-            'stackPlacement' => ['required', Rule::in(['one', 'spread'])],
-        ];
+        return ClusterGitForm::buildRules();
     }
 
     /**
@@ -98,17 +85,17 @@ trait CreatesClusterGitApplication
         $project = $this->clusterProject();
         $environment = $project->environments()->where('uuid', $this->parameters['environment_uuid'])->firstOrFail();
         $this->authorizeClusterCredentials();
-        [$targetType, $targetUuid] = explode(':', $this->deploymentTarget, 2);
-        [$cluster, $targetNode] = DockerImage::resolveClusterTarget($project, $targetType, $targetUuid);
+        $target = ClusterTargets::resolve($project, $this->deploymentTarget);
 
         try {
-            $created = CreateClusterGitApplication::run($project, $environment, $cluster, $targetNode, $this->build_pack, $repository, $branch, auth()->user(), $credential, [
+            $created = ClusterGitForm::create($project, $environment, $target, auth()->user(), $repository, $branch, [
+                'build_pack' => $this->build_pack,
                 'base_directory' => $this->base_directory,
-                'dockerfile_location' => $this->dockerfileLocation,
-                'publish_directory' => $this->publishDirectory,
-                'compose_location' => $this->composeLocation,
-                'spread' => $this->stackPlacement === 'spread',
-            ]);
+                'dockerfileLocation' => $this->dockerfileLocation,
+                'publishDirectory' => $this->publishDirectory,
+                'composeLocation' => $this->composeLocation,
+                'stackPlacement' => $this->stackPlacement,
+            ], $credential);
         } catch (AuthorizationException $exception) {
             throw $exception;
         } catch (Throwable $exception) {
@@ -116,20 +103,8 @@ trait CreatesClusterGitApplication
 
             return null;
         }
-        if ($created instanceof NodeStack) {
-            return redirectRoute($this, 'project.cluster-stack.show', [
-                'environment_uuid' => $environment->uuid,
-                'project_uuid' => $project->uuid,
-                'stack_uuid' => $created->uuid,
-            ]);
-        }
-        $workload = $created;
 
         // Like v4 applications: creating does not deploy. The user deploys from the application page.
-        return redirectRoute($this, 'project.cluster-application.show', [
-            'environment_uuid' => $environment->uuid,
-            'project_uuid' => $project->uuid,
-            'workload_uuid' => $workload->uuid,
-        ]);
+        return redirectRoute($this, ...CreateClusterResource::createdRoute($project, $environment, $created));
     }
 }

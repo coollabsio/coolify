@@ -1,20 +1,8 @@
 @php
     $canUpdateCluster = auth()->user()->can('update', $cluster);
     $workloadOptions = $workloads->map(fn ($workload) => ['value' => $workload->uuid, 'label' => $workload->name])->values()->all();
-    $sourceOptions = [
-        ['value' => '__group_nodes', 'label' => 'Servers', 'header' => true],
-        ...$nodes->map(fn ($node) => ['value' => 'node:'.$node->uuid, 'label' => $node->name])->all(),
-        ['value' => '__group_workloads', 'label' => 'Applications', 'header' => true],
-        ...$workloads->map(fn ($workload) => ['value' => 'workload:'.$workload->uuid, 'label' => $workload->name])->all(),
-    ];
-    $systemRules = [
-        'WireGuard' => 'UDP / '.$cluster->wireguard_port,
-        'Corrosion gossip' => 'UDP / 8787',
-        'Corrosion local API' => 'TCP / 8080',
-        'Application DNS' => 'TCP + UDP / 53',
-        'Established connections' => 'Stateful',
-        'Other mesh traffic' => 'Denied',
-    ];
+    $sourceOptions = \App\Support\ClusterPageData::firewallSourceOptions($nodes, $workloads);
+    $systemRules = \App\Support\ClusterPageData::systemFirewallRules($cluster);
     $ruleGridClasses = 'grid min-w-[480px] grid-cols-[minmax(0,1fr)_8rem_5rem] items-center gap-3 px-4';
 @endphp
 

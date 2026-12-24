@@ -62,16 +62,7 @@
                         <p>Type the server name in the confirmation dialog to continue.</p>
                         <x-slot:action>
                         @php
-                            $deleteActions = $server->isTransferredAway()
-                                ? ['This server and the records of its resources will be permanently deleted from this Coolify instance. Nothing on the server changes.']
-                                : ['This server will be permanently deleted from Coolify.'];
-                            $forwardedHosts = \App\Services\ClusterMove\ClusterMoveForward::forwardedHostsOn($server);
-                            if ($forwardedHosts !== []) {
-                                $deleteActions[] = 'The proxy of this server forwards domains of resources that moved to a cluster: '.implode(', ', $forwardedHosts).'. Clients with an old DNS answer get an error.';
-                            }
-                            foreach ($detachedApplications as $application) {
-                                $deleteActions[] = "Application {$application->name} will be removed from this server and will keep running on ".data_get($application, 'destination.server.name').'.';
-                            }
+                            $deleteActions = \App\Actions\Server\BuildServerDeleteActions::run($server, $detachedApplications);
                             $deleteWarningMessage = null;
                             if ($server->isTransferredAway()) {
                                 $deleteWarningMessage = '<strong>This removes the option to undo the transfer.</strong><br>'

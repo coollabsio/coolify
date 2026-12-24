@@ -1,40 +1,3 @@
-@php
-    $isConnected = data_get($fluxConnection, 'status') === 'connected';
-    $lastHeartbeat = data_get($fluxConnection, 'last_heartbeat_at');
-    try {
-        $lastHeartbeatLabel = is_string($lastHeartbeat) ? \Illuminate\Support\Carbon::parse($lastHeartbeat)->diffForHumans() : null;
-    } catch (\Throwable) {
-        $lastHeartbeatLabel = $lastHeartbeat;
-    }
-    $sentinelVersion = $node->runningSentinelVersion();
-    $latestSentinelVersion = App\Actions\Node\FetchLatestSentinelRelease::label(data_get($sentinelRelease, 'version'), data_get($sentinelRelease, 'image'));
-    $sentinelUpgradeAvailable = $node->needsSentinelUpgrade($sentinelRelease);
-    $sentinelReconnectTimeout = Carbon\CarbonInterval::seconds(App\Actions\Node\UpgradeSentinel::reconnectTimeoutSeconds())->cascade()->forHumans();
-    $sentinelUpgradeStatus = data_get($sentinelUpgrade, 'status');
-    $sentinelUpgradeActive = in_array($sentinelUpgradeStatus, ['queued', 'dispatched', 'running', 'verifying', 'uncertain'], true);
-    $sentinelUpgradeStatusLabel = match ($sentinelUpgradeStatus) {
-        'queued', 'dispatched' => 'Queued',
-        'running' => 'Installing',
-        'verifying' => 'Waiting for reconnect',
-        'succeeded' => 'Succeeded',
-        'failed', 'timed_out' => 'Failed',
-        'cancelled' => 'Cancelled',
-        'uncertain' => 'Uncertain',
-        default => null,
-    };
-    $sentinelUpgradeStatusType = match ($sentinelUpgradeStatus) {
-        'succeeded' => 'success',
-        'failed', 'timed_out' => 'error',
-        'cancelled' => 'neutral',
-        default => 'warning',
-    };
-    $connectionDetails = [
-        'Last heartbeat' => $lastHeartbeatLabel ?? 'Waiting for heartbeat',
-        'Transport' => $fluxConnection ? strtoupper(data_get($fluxConnection, 'transport', 'unknown')) : 'Not connected',
-        'Running version' => App\Actions\Node\FetchLatestSentinelRelease::label($sentinelVersion, $node->installedSentinelImage()) ?? 'Unknown',
-    ];
-@endphp
-
 <x-application.settings-section id="node-sentinel-connection-section" title="Sentinel"
     helper="Sentinel runs on the server as a systemd service and keeps a secure control connection to Coolify.">
     <x-slot:actions>
@@ -60,17 +23,17 @@
                     Test connection
                 </button>
                 <div class="my-1 border-t border-neutral-200 dark:border-white/[0.08]" role="separator"></div>
-                @if ($sentinelUpgradeAvailable && ! $sentinelUpgradeActive)
+                @if ($sentinel['upgradeAvailable'] && ! $sentinel['upgradeActive'])
                     <x-modal-confirmation title="Upgrade Sentinel?" submitAction="upgradeSentinel" buttonFullWidth :actions="[
-                        'Sentinel ' . $latestSentinelVersion . ' is installed on this server over SSH and the service restarts.',
+                        'Sentinel ' . $sentinel['latestVersion'] . ' is installed on this server over SSH and the service restarts.',
                         'The control connection drops briefly while Sentinel restarts.',
-                        'If Sentinel does not reconnect within ' . $sentinelReconnectTimeout . ', the previous version is restored over SSH.',
+                        'If Sentinel does not reconnect within ' . $sentinel['reconnectTimeout'] . ', the previous version is restored over SSH.',
                     ]" :confirmWithText="false" :confirmWithPassword="false" step2ButtonText="Upgrade Sentinel">
                         <x-slot:content>
                             <button type="button" class="listbox-option justify-start! gap-2.5!" role="menuitem"
                                 x-on:click="close()">
                                 <x-reicon name="server-update" class="size-3.5 shrink-0 opacity-70" />
-                                Upgrade to {{ $latestSentinelVersion }}
+                                Upgrade to {{ $sentinel['latestVersion'] }}
                             </button>
                         </x-slot:content>
                     </x-modal-confirmation>
@@ -87,7 +50,7 @@
                         </button>
                     </x-slot:content>
                 </x-modal-confirmation>
-                @if (! $isConnected || $sentinelVersion === null)
+                @if (! $sentinel['isConnected'] || $sentinel['installedVersion'] === null)
                     <button type="button" class="listbox-option justify-start! gap-2.5!" role="menuitem"
                         wire:click="installSentinel" x-on:click="close()" title="Install Sentinel again over SSH to repair it">
                         <x-reicon name="bandage" class="size-3.5 shrink-0 opacity-70" />
@@ -98,20 +61,20 @@
         </x-table.dropdown>
     </x-slot:actions>
 
-    <div @if ($sentinelUpgradeActive) wire:poll.5s="pollSentinelUpgrade" @elseif ($fluxConnectionPolls > 0) wire:poll.3s="pollFluxConnection" @endif class="flex flex-col gap-5">
+    <div @if ($sentinel['upgradeActive']) wire:poll.5s="pollSentinelUpgrade" @elseif ($fluxConnectionPolls > 0) wire:poll.3s="pollFluxConnection" @endif class="flex flex-col gap-5">
         <dl class="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-5">
             <div>
                 <dt class="text-xs font-medium text-neutral-500 dark:text-fg-dim">Connection</dt>
                 <dd class="mt-1">
-                    <x-status-badge :status="$isConnected ? 'Connected' : 'Disconnected'"
-                        :type="$isConnected ? 'success' : 'warning'" />
+                    <x-status-badge :status="$sentinel['isConnected'] ? 'Connected' : 'Disconnected'"
+                        :type="$sentinel['isConnected'] ? 'success' : 'warning'" />
                 </dd>
             </div>
-            @foreach ($connectionDetails as $detailLabel => $detailValue)
+            @foreach ($sentinel['details'] as $detailLabel => $detailValue)
                 <div class="min-w-0">
                     <dt class="text-xs font-medium text-neutral-500 dark:text-fg-dim">{{ $detailLabel }}</dt>
                     <dd class="mt-1 truncate text-sm font-medium text-neutral-950 dark:text-fg"
-                        @if ($detailLabel === 'Last heartbeat' && is_string($lastHeartbeat)) title="{{ $lastHeartbeat }}" @endif>
+                        @if ($detailLabel === 'Last heartbeat' && $sentinel['lastHeartbeat'] !== null) title="{{ $sentinel['lastHeartbeat'] }}" @endif>
                         {{ $detailValue }}
                     </dd>
                 </div>
@@ -119,12 +82,12 @@
             <div class="min-w-0">
                 <dt class="text-xs font-medium text-neutral-500 dark:text-fg-dim">Latest version</dt>
                 <dd class="mt-1 flex min-w-0 flex-wrap items-center gap-2">
-                    <span class="truncate text-sm font-medium text-neutral-950 dark:text-fg">{{ $latestSentinelVersion ?? 'Unavailable' }}</span>
-                    @if ($sentinelUpgradeActive)
-                        <x-status-badge :status="'Upgrade '.strtolower($sentinelUpgradeStatusLabel)" type="warning" />
-                    @elseif ($sentinelUpgradeAvailable)
+                    <span class="truncate text-sm font-medium text-neutral-950 dark:text-fg">{{ $sentinel['latestVersion'] ?? 'Unavailable' }}</span>
+                    @if ($sentinel['upgradeActive'])
+                        <x-status-badge :status="'Upgrade '.strtolower($sentinel['upgradeStatusLabel'])" type="warning" />
+                    @elseif ($sentinel['upgradeAvailable'])
                         <x-status-badge status="Upgrade available" type="warning" />
-                    @elseif ($latestSentinelVersion !== null && $sentinelVersion !== null)
+                    @elseif ($sentinel['latestVersion'] !== null && $sentinel['installedVersion'] !== null)
                         <x-status-badge status="Up to date" type="success" />
                     @endif
                 </dd>
@@ -135,7 +98,7 @@
             @if ($sentinelUpgrade !== null)
                 <div class="flex flex-wrap items-center gap-2 text-[12px] text-neutral-600 dark:text-fg-dim">
                     <span>Last upgrade to {{ data_get($sentinelUpgrade, 'version') ?? 'unknown' }}</span>
-                    <x-status-badge :status="$sentinelUpgradeStatusLabel" :type="$sentinelUpgradeStatusType" />
+                    <x-status-badge :status="$sentinel['upgradeStatusLabel']" :type="$sentinel['upgradeStatusType']" />
                     @if (filled(data_get($sentinelUpgrade, 'error')))
                         <p class="w-full text-red-600 dark:text-red-400">{{ data_get($sentinelUpgrade, 'error') }}</p>
                     @endif

@@ -40,9 +40,7 @@
                         </div>
                         @foreach ($endpoints as $endpoint)
                             @php
-                                $isExpired = data_get($endpoint, 'expires_at', 0) <= now()->timestamp;
-                                $health = $isExpired ? 'expired' : data_get($endpoint, 'health', 'unknown');
-                                $status = $health === 'unknown' ? data_get($endpoint, 'state', 'unknown') : $health;
+                                $badge = \App\Support\NodeDnsRecords::badge($endpoint);
                                 $ownerNodeIp = data_get($endpoint, 'owner_node_ip');
                                 $updatedAt = \Carbon\Carbon::createFromTimestamp(data_get($endpoint, 'updated_at'));
                             @endphp
@@ -76,11 +74,7 @@
                                     <p class="font-mono text-[10px] text-neutral-500 dark:text-fg-faint"><span x-show="shown" x-cloak>{{ $ownerNodeIp }}</span><span x-show="!shown" class="tracking-widest" aria-hidden="true">••••••••</span></p>
                                 </div>
                                 <div class="justify-self-start">
-                                    <x-status-badge :status="str($status)->title()" :type="match ($status) {
-                                        'healthy', 'running' => 'success',
-                                        'expired', 'unhealthy' => 'error',
-                                        default => 'warning',
-                                    }" />
+                                    <x-status-badge :status="$badge['status']" :type="$badge['type']" />
                                 </div>
                                 <span class="text-neutral-500 dark:text-fg-faint" title="{{ $updatedAt->toIso8601String() }}">
                                     {{ $updatedAt->diffForHumans() }}

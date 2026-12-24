@@ -18,7 +18,8 @@ use Inertia\Response;
 
 /**
  * The Svelte (Inertia) version of the configuration pages of applications, databases, and services
- * (Livewire Project\{Application,Database,Service}\Configuration). Every route of those components points here.
+ * (Livewire Project\{Application,Database,Service}\Configuration), and of the cluster application and cluster stack pages
+ * (Livewire Project\{ClusterApplication,ClusterStack}\Show). Every route of those components points here.
  *
  * It resolves the resource like the Livewire mount(), builds the layout (ResourceLayout: heading, configuration
  * checker, sidebar), and renders pages/Resource/Configuration.svelte with the section of the route name
@@ -29,8 +30,7 @@ class ResourceConfigurationController extends Controller
     public function show(Request $request): Response|RedirectResponse
     {
         $routeName = (string) $request->route()?->getName();
-        $sectionClass = ResourceSections::forRoute($routeName);
-        if ($sectionClass === null) {
+        if (! ResourceSections::has($routeName)) {
             return redirect()->to($this->livewireUrl($request));
         }
 
@@ -39,15 +39,24 @@ class ResourceConfigurationController extends Controller
             return $resolved;
         }
         $resource = $resolved->resource;
+        $sectionClass = ResourceSections::forRoute($routeName, $resource);
+        if ($sectionClass === null) {
+            // Only the General page of a cluster application or of a cluster database can miss here.
+            return redirect()->to($this->livewireUrl($request));
+        }
 
         // The @if conditions of the configuration views: the section renders nothing when they fail.
         $available = $this->sectionAvailable($resolved, $routeName);
 
         return Inertia::render('Resource/Configuration', [
-            'title' => Str::limit((string) $resource->name, 10).' > Configuration | Coolify',
+            'title' => $resolved->isCluster()
+                ? ClusterResourceLayout::title($resolved, $routeName)
+                : Str::limit((string) $resource->name, 10).' > Configuration | Coolify',
             'resource' => $this->resourceProp($resolved),
             'layout' => fn () => ResourceLayout::props($resolved, $request, $routeName),
-            'navContext' => [['depth' => 0, 'label' => 'Dashboard', 'backTitle' => 'Back to the main menu', 'name' => $resource->name]],
+            'navContext' => $resolved->isCluster()
+                ? ClusterResourceLayout::navContext($resolved)
+                : [['depth' => 0, 'label' => 'Dashboard', 'backTitle' => 'Back to the main menu', 'name' => $resource->name]],
             'breadcrumbs' => fn () => ResourceLayout::breadcrumbs($resolved),
             'section' => [
                 'routeName' => $routeName,
@@ -114,6 +123,12 @@ class ResourceConfigurationController extends Controller
         }
 
         $resolved = ConfigurationResource::fromRequest($request);
+        if ($resolved->isCluster()) {
+            $this->authorize('view', $resolved->resource);
+            ClusterResourceLayout::abortUnlessPageExists($resolved, $request, (string) $request->route()?->getName());
+
+            return $resolved;
+        }
 
         if ($resolved->resource instanceof Service) {
             $this->authorize('view', $resolved->resource);

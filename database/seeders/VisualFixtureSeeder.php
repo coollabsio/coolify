@@ -11,6 +11,7 @@ use App\Models\ApplicationPreview;
 use App\Models\ApplicationSetting;
 use App\Models\CloudInitScript;
 use App\Models\CloudProviderToken;
+use App\Models\ClusterMove;
 use App\Models\DockerCleanupExecution;
 use App\Models\Environment;
 use App\Models\EnvironmentVariable;
@@ -24,6 +25,7 @@ use App\Models\ImageScan;
 use App\Models\IntegrationToken;
 use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
+use App\Models\NodeWorkload;
 use App\Models\Project;
 use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
@@ -55,6 +57,7 @@ use App\Models\Tag;
 use App\Models\Team;
 use App\Models\TrustedPublisher;
 use App\Models\User;
+use App\Models\UserChangelogRead;
 use App\Services\ImageScan\Finding;
 use App\Services\ImageScan\IgnoreMatcher;
 use App\Services\ImageScan\ResourceScans;
@@ -117,6 +120,8 @@ class VisualFixtureSeeder extends Seeder
         $this->seedApplicationSourceVariants();
         $this->seedRoleUsers();
         $this->seedAuthUsers();
+        $this->call(ClusterVisualFixtureSeeder::class);
+        $this->seedIngressAndMoveVariants();
     }
 
     /**
@@ -134,6 +139,10 @@ class VisualFixtureSeeder extends Seeder
             $user->forceFill(['email_verified_at' => self::CREATED_AT])->saveQuietly();
             $user->teams()->syncWithoutDetaching([self::TEAM_ID => ['role' => $role]]);
             $user->teams()->updateExistingPivot(self::TEAM_ID, ['role' => $role]);
+        }
+        // The "What's new" dialog of a new version covers the page in every screenshot until the user closes it.
+        if ($announcement = UserChangelogRead::currentAnnouncement()) {
+            User::query()->pluck('id')->each(fn (int $id) => UserChangelogRead::markAsRead($id, $announcement['identifier']));
         }
     }
 
@@ -1277,6 +1286,100 @@ class VisualFixtureSeeder extends Seeder
         $scan->setRelation('resource', $database);
         SecurityStatus::store($scan);
         $scan->saveQuietly();
+    }
+
+    /**
+     * Applications for the Ingress options card (basic auth, allowlist, custom resolver, sticky sessions; and one with
+     * manual labels), and one for each state of the Move to cluster card. After ClusterVisualFixtureSeeder: the completed
+     * move points to one of its applications.
+     */
+    private function seedIngressAndMoveVariants(): void
+    {
+        $environment = Environment::query()->where('uuid', 'visual-fixture-production')->first();
+        if (! $environment) {
+            return;
+        }
+        $variants = [
+            'visual-fixture-app-ingress' => [
+                'name' => 'Visual Fixture Ingress',
+                'fqdn' => 'https://visual-fixture-ingress.example.com',
+                'is_http_basic_auth_enabled' => true,
+                'http_basic_auth_username' => 'visual',
+                'http_basic_auth_password' => 'visual-fixture-password',
+                'http_basic_auth_hash_algorithm' => 'bcrypt',
+                'http_basic_auth_bcrypt_cost' => 10,
+                'ip_allowlist' => '203.0.113.0/24,2001:db8::/32',
+                'replicas' => 2,
+                'is_sticky_session_enabled' => true,
+                'sticky_session_cookie_name' => 'visual_fixture',
+                'sticky_session_max_age' => 3600,
+            ],
+            'visual-fixture-app-labels' => [
+                'name' => 'Visual Fixture Labels',
+                'fqdn' => 'https://visual-fixture-labels.example.com',
+                'custom_labels' => base64_encode('traefik.enable=true'),
+            ],
+            'visual-fixture-app-move-running' => ['name' => 'Visual Fixture Move Running'],
+            'visual-fixture-app-move-completed' => ['name' => 'Visual Fixture Move Completed'],
+            'visual-fixture-app-move-forward' => ['name' => 'Visual Fixture Move Forward'],
+            'visual-fixture-app-move-failed' => ['name' => 'Visual Fixture Move Failed'],
+        ];
+        $applicationSettings = [
+            'visual-fixture-app-ingress' => ['is_gzip_enabled' => false, 'is_stripprefix_enabled' => true, 'is_container_label_readonly_enabled' => true, 'traefik_certificate_resolver' => 'cloudflare'],
+            'visual-fixture-app-labels' => ['is_container_label_readonly_enabled' => false],
+        ];
+        foreach ($variants as $uuid => $attributes) {
+            $application = $this->upsertQuietly(Application::class, $uuid, [
+                'fqdn' => null,
+                'description' => null,
+                ...$attributes,
+                'git_repository' => 'coollabsio/coolify',
+                'git_branch' => 'main',
+                'build_pack' => 'dockerimage',
+                'base_directory' => '/',
+                'docker_registry_image_name' => 'nginx',
+                'docker_registry_image_tag' => 'alpine',
+                'ports_exposes' => '80',
+                'status' => 'exited',
+                'environment_id' => $environment->id,
+                'destination_type' => StandaloneDocker::class,
+                'destination_id' => 0,
+            ]);
+            $settings = ApplicationSetting::query()->firstOrNew(['application_id' => $application->id]);
+            $settings->timestamps = false;
+            $settings->forceFill([...$applicationSettings[$uuid] ?? [], 'created_at' => self::CREATED_AT, 'updated_at' => self::UPDATED_AT])->saveQuietly();
+        }
+
+        // The dates are far in the future, so PurgeMovedV4ResourcesJob deletes nothing, and CheckClusterMoveForwardsJob
+        // neither starts nor ends a forward (it would use SSH). No cluster: an active forward changes its firewall.
+        $completed = ['status' => ClusterMove::COMPLETED, 'step' => null, 'completed_at' => '2099-01-01 09:30:00', 'purge_after' => '2099-01-08 09:30:00', 'forward_started_at' => '2099-01-01 09:30:00'];
+        $moves = [
+            'running' => ['status' => ClusterMove::RUNNING, 'step' => 'copying_again'],
+            'completed' => [
+                ...$completed,
+                'forward_ended_at' => '2099-01-01 09:30:00',
+                'node_workload_id' => NodeWorkload::query()->where('uuid', 'visualfixturecappimage')->value('id'),
+                'lost_settings' => ['Pre-deployment command', 'Resource limits'],
+            ],
+            'forward' => $completed,
+            'failed' => ['status' => ClusterMove::FAILED, 'step' => null, 'error' => 'The copy of the volume data failed.'],
+        ];
+        foreach ($moves as $state => $attributes) {
+            $source = Application::query()->where('uuid', "visual-fixture-app-move-{$state}")->firstOrFail();
+            $this->upsertQuietly(ClusterMove::class, "visual-fixture-move-{$state}", [
+                'node_workload_id' => null,
+                'lost_settings' => [],
+                'error' => null,
+                'forward_ended_at' => null,
+                ...$attributes,
+                'team_id' => self::TEAM_ID,
+                'source_type' => $source->getMorphClass(),
+                'source_id' => $source->id,
+                'source_uuid' => $source->uuid,
+                'source_name' => $source->name,
+                'log' => "09:30:00 Created the cluster resource {$source->name}.\n09:30:05 Copied the data.",
+            ]);
+        }
     }
 
     private function upsertQuietly(string $model, string $uuid, array $attributes): Model

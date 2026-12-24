@@ -46,10 +46,12 @@
     import { visit, openPage } from '@/lib/shell.svelte';
     import { toast } from '@/lib/toast';
     import ConfigurationChecker from './ConfigurationChecker.svelte';
+    import DeployingIndicator from './DeployingIndicator.svelte';
     import ImageScanGate from './ImageScanGate.svelte';
     import LinksMenu from './LinksMenu.svelte';
     import ResourceMenu from './ResourceMenu.svelte';
     import ServiceMissingEnvActions from './ServiceMissingEnvActions.svelte';
+    import StarButton from './StarButton.svelte';
     import type { ResourceLive } from './types';
 
     let {
@@ -273,34 +275,11 @@
     }
 </script>
 
-{#snippet star(key: string)}
-    <button type="button" onclick={toggleStar} data-star={key}
-        title={starred ? 'Remove from the dashboard' : 'Add to the dashboard'}
-        aria-label={starred ? 'Unstar' : 'Star'} aria-pressed={starred ? 'true' : 'false'}
-        class={[
-            'flex size-7 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-neutral-100 dark:hover:bg-white/[0.05]',
-            starred ? 'text-warning' : 'text-neutral-400 hover:text-black dark:text-fg-faint dark:hover:text-fg',
-        ]}>
-        <Reicon name={starred ? 'star-filled' : 'star'} />
-    </button>
-{/snippet}
-
 {#snippet restartLimit()}
     {#if live.restartLimit}
         <StatusBadge status="Restart limit reached" type="warning"
             title={`Container has crashed and Coolify stopped it after ${live.restartLimit.count} restart attempts.`} />
     {/if}
-{/snippet}
-
-{#snippet deployingIndicator(label: string, className: string)}
-    <!-- components/deploying-indicator.blade.php -->
-    <button type="button" onclick={() => runAction('reopen')} title="{label}… View the log" aria-label="{label}… View the log"
-        class={['inline-flex size-7 shrink-0 items-center justify-center rounded-md text-coollabs transition-colors hover:bg-neutral-100 dark:text-brand-light dark:hover:bg-white/[0.06]', className]}>
-        <svg class="size-3.5 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.5" opacity="0.25" />
-            <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" />
-        </svg>
-    </button>
 {/snippet}
 
 {#snippet exitedApplicationMenu(close: () => void)}
@@ -492,7 +471,7 @@
     {/if}
 
     <nav class="w-full max-w-none">
-        <div use:teleport={'resource-star-slot-mobile'}>{@render star('mobile')}</div>
+        <div use:teleport={'resource-star-slot-mobile'}><StarButton {starred} slotKey="mobile" onclick={toggleStar} /></div>
         {#if layout.configLink}
             <!-- The headings teleport components/project-config/hud-chip.blade.php into the top bar. -->
             <div use:teleport={'configuration-warning-hud-slot'}><div><HudChip configLink={layout.configLink} /></div></div>
@@ -509,7 +488,7 @@
                     {/if}
                 </div>
             </div>
-            {@render star('desktop')}
+            <StarButton {starred} slotKey="desktop" onclick={toggleStar} />
         </div>
 
         {#if type !== 'application'}
@@ -546,7 +525,7 @@
                                 <LinksMenu kind="service" links={live.links} compact />
                             {/if}
                             {#if type !== 'application' && live.isDeploymentProgress}
-                                {@render deployingIndicator(type === 'database' ? 'Working' : 'Deploying', '')}
+                                <DeployingIndicator label={type === 'database' ? 'Working' : 'Deploying'} onclick={() => runAction('reopen')} />
                             {/if}
                         </div>
                         <div class="flex w-full flex-wrap gap-1">
@@ -594,7 +573,7 @@
                                 {@render applicationActions('application-desktop-actions')}
                             {:else if type === 'database'}
                                 {#if live.isDeploymentProgress}
-                                    {@render deployingIndicator('Working', 'mr-1')}
+                                    <DeployingIndicator label="Working" class="mr-1" onclick={() => runAction('reopen')} />
                                 {/if}
                                 {#if live.serverStatus}
                                     {@render databaseActions('database-desktop-actions')}
@@ -603,7 +582,7 @@
                                 {/if}
                             {:else}
                                 {#if live.isDeploymentProgress}
-                                    {@render deployingIndicator('Deploying', 'mr-1')}
+                                    <DeployingIndicator class="mr-1" onclick={() => runAction('reopen')} />
                                 {/if}
                                 {#if live.isDeployable}
                                     <div class="resource-heading-menus shrink-0">

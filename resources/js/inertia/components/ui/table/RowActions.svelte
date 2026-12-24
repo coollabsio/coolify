@@ -5,12 +5,18 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import Dropdown from './Dropdown.svelte';
 
-    export type TableRowActionsProps = { label?: string; children?: Snippet; danger?: Snippet };
+    export type TableRowActionsProps = {
+        label?: string;
+        /** Wider menus for items with a description line. */
+        panelClass?: string;
+        children?: Snippet;
+        danger?: Snippet;
+    };
 
-    let { label = 'Actions', children: content, danger }: TableRowActionsProps = $props();
+    let { label = 'Actions', panelClass = 'w-44!', children: content, danger }: TableRowActionsProps = $props();
 </script>
 
-<Dropdown panelClass="w-44!" role="menu">
+<Dropdown {panelClass} role="menu">
     {#snippet trigger(open)}
         <button type="button" class="icon-button" title={label} aria-label={label} aria-haspopup="menu" aria-expanded={open}>
             <Reicon name="dots-horizontal" />

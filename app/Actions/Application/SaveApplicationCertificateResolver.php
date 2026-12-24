@@ -9,7 +9,7 @@ use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
  * Saves the Traefik certificate resolver of an application: the server setting, none, or a custom resolver. Used by
- * Livewire Project\Application\IngressOptions and the Svelte section (Sections\AdvancedSection). The caller
+ * Livewire Project\Application\IngressOptions and the Svelte section (Sections\Domains\IngressOptionsController). The caller
  * authorizes `update` and validates with rules(), messages(), and attributes().
  */
 class SaveApplicationCertificateResolver

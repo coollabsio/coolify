@@ -2,18 +2,13 @@
 
 namespace App\Livewire\Project\Resource;
 
-use App\Actions\Node\CreateClusterDatabaseWorkload;
-use App\Actions\Node\CreateClusterStack;
+use App\Actions\Project\NewResource\CreateClusterResource;
 use App\Actions\Project\NewResource\CreatePendingResource;
 use App\Enums\NodeDatabaseType;
-use App\Livewire\Project\New\DockerImage;
-use App\Models\NodeStack;
-use App\Models\NodeWorkload;
 use App\Rules\DockerImageFormat;
-use App\Services\NodeStack\NodeStackCompose;
+use App\Support\ClusterTargets;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
@@ -38,13 +33,12 @@ class Create extends Component
     #[Locked]
     public ?string $databaseImage = null;
 
-    /**
-     * The cluster target of a pending database or stack: created after the page shows its loading state, like v4.
-     *
-     * @var array{by: string, target: string, spread: bool}|null
-     */
+    /** The cluster target (`cluster:<uuid>` or `node:<uuid>`) of a pending database or stack: created after the page shows its loading state, like v4. */
     #[Locked]
-    public ?array $pendingClusterTarget = null;
+    public ?string $pendingClusterTarget = null;
+
+    #[Locked]
+    public bool $pendingClusterSpread = false;
 
     /** Why a database or a stack from a one-click service could not be created on a cluster. */
     #[Locked]
@@ -91,26 +85,24 @@ class Create extends Component
 
             return;
         }
-        $databaseType = NodeDatabaseType::tryFrom($type->value());
-        if ($databaseType !== null && nodesEnabled() && (request()->filled('cluster') || request()->filled('server'))) {
+        if (nodesEnabled() && (request()->filled('cluster') || request()->filled('server')) && (NodeDatabaseType::tryFrom($type->value()) !== null || $type->startsWith('one-click-service-'))) {
+            $target = ClusterTargets::valueFromQuery(request()->query());
             // PostgreSQL picks its image first, like on a Docker server.
-            if ($databaseType === NodeDatabaseType::POSTGRESQL && ! $database_image) {
+            if (! CreateClusterResource::canCreate($type->value(), $project, $environment, $target, $database_image)) {
                 $this->type = $type->value();
 
                 return;
             }
-            $this->authorize('create', [NodeWorkload::class, $environment]);
-            Validator::make(['image' => $database_image], ['image' => ['nullable', 'string', 'max:255', new DockerImageFormat]])->validate();
-            $this->deferClusterCreate($type->value(), $environment, $database_image, $chosenCreation);
-
-            return;
-        }
-        if ($type->startsWith('one-click-service-') && nodesEnabled() && (request()->filled('cluster') || request()->filled('server'))) {
-            $this->authorize('create', [NodeStack::class, $environment]);
-            $templates = get_service_templates();
-            $template = resolve_service_template_key($type->after('one-click-service-')->value(), $templates);
-            abort_if(NodeStackCompose::templateCompose((string) $template, $templates) === null, 404);
-            $this->deferClusterCreate($type->value(), $environment, null, $chosenCreation);
+            $this->pendingType = $type->value();
+            $this->createOnLoad = $chosenCreation === CreatePendingResource::creationKey([
+                ...request()->query(),
+                'project_uuid' => $project->uuid,
+                'environment_uuid' => $environment->uuid,
+            ]);
+            $this->environment = $environment;
+            $this->databaseImage = $database_image;
+            $this->pendingClusterTarget = $target;
+            $this->pendingClusterSpread = str_starts_with($target, 'cluster:') && request()->query('placement') === 'spread';
 
             return;
         }
@@ -153,73 +145,23 @@ class Create extends Component
         }
     }
 
-    /** Keeps the cluster target from the query for createResource(), which runs after the loading state shows. */
-    private function deferClusterCreate(string $type, $environment, ?string $databaseImage, mixed $chosenCreation): void
-    {
-        $this->pendingType = $type;
-        $this->createOnLoad = $chosenCreation === CreatePendingResource::creationKey([
-            ...request()->query(),
-            'project_uuid' => $this->project->uuid,
-            'environment_uuid' => $environment->uuid,
-        ]);
-        $this->environment = $environment;
-        $this->databaseImage = $databaseImage;
-        $this->pendingClusterTarget = request()->filled('server')
-            ? ['by' => 'node', 'target' => (string) request()->query('server'), 'spread' => false]
-            : ['by' => 'cluster', 'target' => (string) request()->query('cluster'), 'spread' => request()->query('placement') === 'spread'];
-        // An unknown or foreign target fails on the page load, not after the loading state.
-        DockerImage::resolveClusterTarget($this->project, $this->pendingClusterTarget['by'], $this->pendingClusterTarget['target']);
-    }
-
     /** Creates the pending database or stack on its cluster, then opens it. A failure shows its reason above the picker. */
     private function createOnCluster()
     {
-        $type = str($this->pendingType);
-        $project = $this->project;
-        $environment = $this->environment;
+        $type = $this->pendingType;
         $target = $this->pendingClusterTarget;
         $this->pendingType = null;
         $this->pendingClusterTarget = null;
         $this->createOnLoad = false;
-        abort_unless((int) $environment->project_id === (int) $project->id, 403);
-        [$cluster, $targetNode] = DockerImage::resolveClusterTarget($project, $target['by'], $target['target']);
-        $databaseType = NodeDatabaseType::tryFrom($type->value());
-        if ($databaseType !== null) {
-            $this->authorize('create', [NodeWorkload::class, $environment]);
-            try {
-                $workload = CreateClusterDatabaseWorkload::run($project, $environment, $cluster, $databaseType, auth()->user(), $targetNode, $this->databaseImage);
-            } catch (\RuntimeException $exception) {
-                $this->clusterErrorTitle = 'The database could not be created';
-                $this->clusterError = $exception->getMessage();
-
-                return;
-            }
-
-            return redirect()->route('project.cluster-application.show', [
-                'project_uuid' => $project->uuid,
-                'environment_uuid' => $environment->uuid,
-                'workload_uuid' => $workload->uuid,
-            ]);
-        }
-        $this->authorize('create', [NodeStack::class, $environment]);
-        $templates = get_service_templates();
-        $template = resolve_service_template_key($type->after('one-click-service-')->value(), $templates);
-        $compose = NodeStackCompose::templateCompose((string) $template, $templates);
-        abort_if($compose === null, 404);
-        try {
-            $stack = CreateClusterStack::run($project, $environment, $cluster, $compose, auth()->user(), $targetNode, template: $template, spread: $targetNode === null && $target['spread']);
-        } catch (\RuntimeException|ValidationException $exception) {
-            $this->clusterErrorTitle = 'The stack could not be created';
-            $this->clusterError = $exception->getMessage();
+        ['created' => $created, 'error' => $error] = CreateClusterResource::run($type, $this->project, $this->environment, $target, $this->pendingClusterSpread, $this->databaseImage, auth()->user());
+        if ($error !== null) {
+            $this->clusterErrorTitle = $error['title'];
+            $this->clusterError = $error['message'];
 
             return;
         }
 
-        return redirect()->route('project.cluster-stack.show', [
-            'project_uuid' => $project->uuid,
-            'environment_uuid' => $environment->uuid,
-            'stack_uuid' => $stack->uuid,
-        ]);
+        return redirect()->route(...CreateClusterResource::createdRoute($this->project, $this->environment, $created));
     }
 
     /**

@@ -3,7 +3,7 @@
     // inside the build configuration (the build pack, the Dockerfile port, and the env file import). When the scan finds
     // coolify.json, the user chooses between the file and the manual settings, and the file card replaces the scan list.
     import Callout from '@/components/ui/Callout.svelte';
-    import ExperimentalIcon from '@/components/ui/ExperimentalIcon.svelte';
+    import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
     import PlanGroups from '@/components/project-config/PlanGroups.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Input from '@/components/ui/Input.svelte';
@@ -64,7 +64,7 @@
                     <span class="flex items-center gap-2 text-[13px] font-medium text-black dark:text-fg">
                         {source.title}
                         {#if source.value !== 'manual'}
-                            <ExperimentalIcon label="Beta" class="shrink-0" />
+                            <ExperimentalBadge class="shrink-0" />
                         {/if}
                     </span>
                     <span class="text-[12px] text-neutral-500 dark:text-fg-dim">{source.description}</span>

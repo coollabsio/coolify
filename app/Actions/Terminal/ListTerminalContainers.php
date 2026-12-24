@@ -9,8 +9,10 @@ use App\Models\NodeStack;
 use App\Models\NodeWorkload;
 use App\Models\Server;
 use App\Models\Service;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * The running containers of a resource that a terminal can open, on servers with terminal access enabled:
@@ -101,6 +103,35 @@ class ListTerminalContainers
         return $containers->sortBy(function ($container) {
             return data_get($container, 'container.Names');
         });
+    }
+
+    /**
+     * Check a cluster container of run() before a terminal opens it through Flux: it needs `update` on its workload,
+     * and the Node must still run a replica of that workload (decision 0018).
+     *
+     * @param  array{server: Node, container: array{Names: string}, workload_uuid: string, service: ?string}  $container
+     *
+     * @throws AuthorizationException|\RuntimeException
+     */
+    public static function authorizeClusterContainer(NodeWorkload|NodeStack $resource, array $container): void
+    {
+        $workload = $resource instanceof NodeStack
+            ? $resource->workloads()->where('uuid', $container['workload_uuid'])->firstOrFail()
+            : $resource;
+        Gate::authorize('update', $workload);
+        if (! $workload->nodes()->whereKey($container['server']->id)->exists()) {
+            throw new \RuntimeException('Server ownership verification failed.');
+        }
+    }
+
+    /**
+     * The name of a container in the picker: the service of a stack, or the container name, with its server.
+     *
+     * @param  array{server: Server|Node, container: array<string, mixed>, service?: ?string}  $container
+     */
+    public static function label(array $container): string
+    {
+        return (data_get($container, 'service') ?? data_get($container, 'container.Names')).' · '.data_get($container, 'server.name');
     }
 
     /**

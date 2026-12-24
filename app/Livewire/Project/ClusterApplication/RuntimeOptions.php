@@ -2,10 +2,8 @@
 
 namespace App\Livewire\Project\ClusterApplication;
 
-use App\Actions\Node\UpdateNodeWorkloadRuntimeOptions;
-use App\Models\NodeCluster;
 use App\Models\NodeWorkload;
-use App\Support\NodeRuntimeOptions;
+use App\Support\ClusterRuntimeOptions;
 use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Validation\ValidationException;
@@ -41,18 +39,6 @@ class RuntimeOptions extends Component
 
     public int $deploymentCommandTimeout = 300;
 
-    /** The fields of the action and their properties. */
-    private const FIELDS = [
-        'custom_docker_run_options' => 'customDockerRunOptions',
-        'custom_labels' => 'customLabels',
-        'is_gpu_enabled' => 'gpuEnabled',
-        'gpu_count' => 'gpuCount',
-        'gpu_device_ids' => 'gpuDeviceIds',
-        'pre_deployment_command' => 'preDeploymentCommand',
-        'post_deployment_command' => 'postDeploymentCommand',
-        'deployment_command_timeout' => 'deploymentCommandTimeout',
-    ];
-
     public function mount(NodeWorkload $workload): void
     {
         $this->authorize('view', $workload);
@@ -64,55 +50,26 @@ class RuntimeOptions extends Component
     {
         $this->authorize('update', $this->workload);
         $this->resetErrorBag();
-        $input = [];
-        foreach (self::FIELDS as $key => $property) {
-            $input[$key] = $this->{$property};
-        }
         try {
-            $this->workload = UpdateNodeWorkloadRuntimeOptions::run($this->workload, $input, auth()->user());
+            $this->workload = ClusterRuntimeOptions::save($this->workload, $this->only(array_values(ClusterRuntimeOptions::FIELDS)), auth()->user());
         } catch (ValidationException $exception) {
-            foreach ($exception->errors() as $key => $messages) {
-                $this->addError(self::FIELDS[$key] ?? 'customDockerRunOptions', $messages[0]);
-            }
-
-            return;
+            throw $exception;
         } catch (Throwable $exception) {
             handleError($exception, $this);
 
             return;
         }
         $this->loadOptions();
-        $this->dispatch('success', 'Container settings saved. Redeploy to apply the Docker options, labels, and GPU.');
+        $this->dispatch('success', ClusterRuntimeOptions::SAVED);
     }
 
     private function loadOptions(): void
     {
-        $workload = $this->workload;
-        // Livewire sends public properties to the browser, and options, labels, and commands can contain secrets.
-        $sensitive = auth()->user()?->can('viewSensitive', $workload) === true;
-        $this->customDockerRunOptions = $sensitive ? (string) $workload->custom_docker_run_options : '';
-        $this->customLabels = $sensitive ? (string) $workload->custom_labels : '';
-        $this->gpuEnabled = (bool) $workload->is_gpu_enabled;
-        $this->gpuCount = (string) $workload->gpu_count;
-        $this->gpuDeviceIds = (string) $workload->gpu_device_ids;
-        $this->preDeploymentCommand = $sensitive ? (string) $workload->pre_deployment_command : '';
-        $this->postDeploymentCommand = $sensitive ? (string) $workload->post_deployment_command : '';
-        $this->deploymentCommandTimeout = (int) ($workload->deployment_command_timeout ?: 300);
+        $this->fill(ClusterRuntimeOptions::values($this->workload, auth()->user()));
     }
 
     public function render(): View
     {
-        $clusters = NodeCluster::query()->whereKey($this->workload->clusterIds())->with('nodes')->get();
-        $nodes = $clusters->flatMap->nodes;
-        try {
-            $proxyLabels = NodeRuntimeOptions::parseLabels($this->workload->custom_labels)['proxy_labels'];
-        } catch (Throwable) {
-            $proxyLabels = false;
-        }
-
-        return view('livewire.project.cluster-application.runtime-options', [
-            'supported' => $nodes->isNotEmpty() && $nodes->every(fn ($node): bool => $node->supportsCapability('workload.runtime_options.v2') === true),
-            'proxyLabels' => $proxyLabels,
-        ]);
+        return view('livewire.project.cluster-application.runtime-options', ClusterRuntimeOptions::viewData($this->workload));
     }
 }

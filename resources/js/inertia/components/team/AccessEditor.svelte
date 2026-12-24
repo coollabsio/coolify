@@ -50,7 +50,7 @@
         viewer: { label: 'Viewer', description: 'Read the whole team.' },
         developer: { label: 'Developer', description: 'Write and deploy in one project.' },
         operator: { label: 'Operator', description: 'Write, deploy, and delete in the whole team.' },
-        full: { label: 'Full access', description: 'Every level in the whole team.' },
+        full: { label: 'All resources', description: 'Every level on all projects and resources.' },
     };
     const presetCard = 'flex w-full flex-col items-start gap-0.5 rounded-lg border px-3 py-2 text-left transition-colors';
     const presetIdle = 'border-neutral-200 hover:bg-neutral-100/80 dark:border-white/[0.08] dark:hover:bg-white/[0.035]';

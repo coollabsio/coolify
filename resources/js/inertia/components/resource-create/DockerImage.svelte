@@ -4,9 +4,18 @@
     import { tick } from 'svelte';
     import Button from '@/components/ui/Button.svelte';
     import Input from '@/components/ui/Input.svelte';
-    import { firstErrors, openPage, pageDestination, post } from './api';
+    import Listbox, { type ListboxOption } from '@/components/ui/Listbox.svelte';
+    import { firstErrors, openPage, post } from './api';
 
-    let { urls }: { urls: Record<string, string> } = $props();
+    let { flow, urls }: {
+        /** `deploymentTargets` is null with Nodes off: the target is the Docker server of the URL. */
+        flow: { deploymentTarget: string; deploymentTargets: ListboxOption[] | null };
+        urls: Record<string, string>;
+    } = $props();
+
+    // svelte-ignore state_referenced_locally (the value of mount())
+    let deploymentTarget = $state(flow.deploymentTarget);
+    let name = $state('');
 
     let imageName = $state('');
     let imageTag = $state('');
@@ -23,7 +32,7 @@
         event.preventDefault();
         if (submitting) return;
         submitting = true;
-        const answer = await post(urls.storeApplication, { flow: 'docker-image', imageName, imageTag, imageSha256, destination: pageDestination() });
+        const answer = await post(urls.storeApplication, { flow: 'docker-image', imageName, imageTag, imageSha256, deploymentTarget, name });
         if (answer.redirect) {
             openPage(answer.redirect);
             return;
@@ -49,6 +58,11 @@
                 <Button type="submit" isHighlighted loading={submitting}>Create application</Button>
             </div>
             <div class="application-settings-section-body space-y-4">
+                {#if flow.deploymentTargets}
+                    <Listbox id="deploymentTarget" label="Deployment target" required bind:value={deploymentTarget} error={errors.deploymentTarget}
+                        helper="Choose automatic cluster placement, a specific cluster server, or the selected Docker server."
+                        placeholder="Select a deployment target" options={flow.deploymentTargets} />
+                {/if}
                 <Input id="imageName" label="Image name" bind:value={imageName} bind:input={nameInput} error={errors.imageName}
                     placeholder="nginx, ghcr.io/user/app:v1.2.3, or nginx:stable@sha256:…"
                     helper="Paste a complete image reference, or enter a name and use one of the optional fields below."
@@ -64,6 +78,12 @@
                         placeholder="59e02939b1bf39f16c93138a28727aec…"
                         helper="Use the 64-character digest without the sha256: prefix." />
                 </div>
+                {#if flow.deploymentTargets}
+                    <div style={/^(cluster|node):/.test(deploymentTarget) ? undefined : 'display: none;'}>
+                        <Input id="name" label="Name" placeholder="Defaults to the image name, for example nginx" bind:value={name} error={errors.name}
+                            helper="Leave empty to name the application after the image." />
+                    </div>
+                {/if}
             </div>
         </section>
     </form>
