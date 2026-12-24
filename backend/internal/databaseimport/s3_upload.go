@@ -18,7 +18,10 @@ import (
 	"app/internal/phpvalue"
 )
 
-const s3Markers = "upload/s3-imports"
+const (
+	s3Markers = "upload/s3-imports"
+	s3Folder  = "coolify-uploads/database-imports/"
+)
 
 var uuidPattern = regexp.MustCompile(`(?i)^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$`)
 
@@ -31,6 +34,8 @@ type S3Upload struct {
 	Key       string `json:"key"`
 	Multipart string `json:"multipart_upload_id"` // Empty after the upload is complete.
 	Resource  string `json:"resource_uuid"`
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
 	marker    string
 }
 
@@ -55,15 +60,23 @@ func StaleS3Uploads(root *os.Root, before time.Time) ([]S3Upload, error) {
 		if err != nil {
 			return err
 		}
-		upload := S3Upload{marker: file}
-		// The storage has other uploads too, so a marker is valid only for an object of its own team.
-		if json.Unmarshal(raw, &upload) == nil && upload.Team != nil && upload.Storage != nil && uuidPattern.MatchString(upload.ID) &&
-			file == path.Join(s3Markers, fmt.Sprint(*upload.Team), upload.ID+".json") && strings.HasPrefix(upload.Key, fmt.Sprintf("coolify-uploads/database-imports/%d/", *upload.Team)) {
-			stale = append(stale, upload)
+		if upload := readMarker(file, raw); upload != nil {
+			stale = append(stale, *upload)
 		}
 		return nil
 	})
 	return stale, err
+}
+
+// readMarker is nil for a marker that is not valid. The storage has other uploads too, so a marker is valid only for an object of
+// its own team.
+func readMarker(file string, raw []byte) *S3Upload {
+	upload := &S3Upload{marker: file}
+	if json.Unmarshal(raw, upload) != nil || upload.Team == nil || upload.Storage == nil || !uuidPattern.MatchString(upload.ID) ||
+		file != path.Join(s3Markers, fmt.Sprint(*upload.Team), upload.ID+".json") || !strings.HasPrefix(upload.Key, fmt.Sprintf("%s%d/", s3Folder, *upload.Team)) {
+		return nil
+	}
+	return upload
 }
 
 // Discard deletes the object and then the marker. A storage that cannot be reached keeps the marker for the next cleanup.
@@ -78,12 +91,8 @@ func (s S3Upload) Discard(ctx context.Context, d *live.Deps, root *os.Root) {
 }
 
 func (s S3Upload) deleteObject(ctx context.Context, d *live.Deps) error {
-	var found bool
-	if err := d.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM s3_storages WHERE id = $1 AND type = 's3' AND team_id = 0)`, *s.Storage).Scan(&found); err != nil || !found {
-		return err
-	}
-	storage, err := outbound.LoadStorage(ctx, d.DB, d.Key, *s.Storage)
-	if err != nil {
+	storage, found, err := s.storage(ctx, d)
+	if err != nil || !found {
 		return err
 	}
 	if phpvalue.Trim(s.Multipart) != "" {
@@ -93,6 +102,15 @@ func (s S3Upload) deleteObject(ctx context.Context, d *live.Deps) error {
 	}
 	_, err = d.HTTP.S3(ctx, storage, "DeleteObject", s.Key, nil, nil)
 	return err
+}
+
+// storage is the upload storage of the instance that has the object, also when it is not selected any more.
+func (s S3Upload) storage(ctx context.Context, d *live.Deps) (storage outbound.Storage, found bool, err error) {
+	if err := d.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM s3_storages WHERE id = $1 AND type = 's3' AND team_id = 0)`, *s.Storage).Scan(&found); err != nil || !found {
+		return storage, false, err
+	}
+	storage, err = outbound.LoadStorage(ctx, d.DB, d.Key, *s.Storage)
+	return storage, err == nil, err
 }
 
 // ImportLock is the name of the lock that an import holds while it copies an upload to the server.

@@ -23,8 +23,9 @@ import (
 
 // Options are the choices of the import form.
 type Options struct {
-	Kind       string // "upload", "server" or "s3"
+	Kind       string // "upload", "s3-upload", "server" or "s3"
 	Path       string
+	Upload     string // The ID of the upload in the storage of the instance.
 	Storage    int64
 	SQLiteFile *string
 
@@ -35,7 +36,7 @@ type Options struct {
 }
 
 func (o Options) source() source {
-	return source{kind: o.Kind, path: o.Path, storage: strconv.FormatInt(o.Storage, 10), sqliteFile: o.SQLiteFile, anyFile: o.AnyFile,
+	return source{kind: o.Kind, path: o.Path, uploadID: o.Upload, storage: strconv.FormatInt(o.Storage, 10), sqliteFile: o.SQLiteFile, anyFile: o.AnyFile,
 		dumpAll: o.DumpAll, replaceExisting: o.ReplaceExisting, keepOwners: o.KeepOwners, restoreMySQLUsers: o.RestoreMySQLUsers}
 }
 
@@ -78,8 +79,11 @@ func Run(c *apiwrite.Call, t Target, o Options) (int64, error) {
 		return 0, err
 	}
 	event, kind := "ui.database.import_started", "file"
-	if o.Kind == "s3" {
+	switch o.Kind {
+	case "s3":
 		event, kind = "ui.database.restore_started", "s3"
+	case "s3-upload":
+		kind = "s3_upload"
 	}
 	context := apiwrite.M("team_id", c.P.TeamID, "database_uuid", t.Database.UUID(), "database_name", t.Database.Get("name"), "source", kind, "replace_existing", o.ReplaceExisting)
 	if o.Kind == "s3" {

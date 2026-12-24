@@ -263,6 +263,8 @@ func (i *run) fetch() ([]string, error) {
 		return i.fromUpload()
 	case "server":
 		return i.fromServer()
+	case "s3-upload":
+		return i.fromBrowserUpload()
 	}
 	return i.fromStorage()
 }
@@ -417,7 +419,7 @@ func fileSize(files *storageprobe.Files, name string) (int64, error) {
 }
 
 func (i *run) deps() *live.Deps {
-	return &live.Deps{DB: i.DB, Remote: i.Remote, HTTP: i.HTTP, Write: i.Service, Now: i.Now}
+	return &live.Deps{DB: i.DB, Remote: i.Remote, HTTP: i.HTTP, Write: i.Service, Now: i.Now, Key: i.Crypt}
 }
 
 func (i *run) findStorage() (*backupstorage.Storage, error) {

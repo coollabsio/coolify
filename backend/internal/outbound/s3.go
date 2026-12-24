@@ -92,7 +92,8 @@ var throttled = []string{"RequestLimitExceeded", "Throttling", "ThrottlingExcept
 // Pair is one query parameter.
 type Pair struct{ Name, Value string }
 
-var methods = map[string]string{"ListObjectsV2": "GET", "HeadObject": "HEAD", "HeadBucket": "HEAD", "PutObject": "PUT", "GetObject": "GET", "DeleteObject": "DELETE", "AbortMultipartUpload": "DELETE"}
+var methods = map[string]string{"ListObjectsV2": "GET", "HeadObject": "HEAD", "HeadBucket": "HEAD", "PutObject": "PUT", "GetObject": "GET", "DeleteObject": "DELETE", "AbortMultipartUpload": "DELETE",
+	"CreateMultipartUpload": "POST", "ListParts": "GET", "CompleteMultipartUpload": "POST"}
 
 type listResult struct {
 	IsTruncated           bool
@@ -210,6 +211,9 @@ func (c *Client) S3WithHeader(ctx context.Context, s Storage, operation, key str
 	address := target
 	if len(query) > 0 {
 		address += "?" + joinQuery(query)
+	}
+	if operation == "CreateMultipartUpload" { // ?uploads has no value.
+		address = strings.TrimSuffix(address, "=")
 	}
 	canonicalQuery := sortedQuery(query)
 	for attempt := 0; ; attempt++ {

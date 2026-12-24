@@ -239,6 +239,117 @@ describe('the database import', function () {
     });
 });
 
+const DATA_S3_UPLOAD = DATA_IMPORT.'/database/postgres-shop/s3-upload';
+
+/** Selects the storage of the instance for uploads, and answers as S3. */
+function dataUploadStorage(LaravelGoWebBrowser $browser, array $http = [], array $ssh = []): void
+{
+    DB::table('instance_settings')->update(['upload_s3_storage_id' => dataStorage('uploads', ['team_id' => 0, 'endpoint' => 'http://93.184.216.34'])]);
+    $browser->outside([...$ssh, ...dataImportRules()], [
+        ...$http, ['match' => '?uploads', 'body' => '<?xml version="1.0"?><InitiateMultipartUploadResult><Bucket>b</Bucket><UploadId>multi/part+1</UploadId></InitiateMultipartUploadResult>'],
+        ['match' => 'GET ', 'body' => '<?xml version="1.0"?><ListPartsResult><IsTruncated>false</IsTruncated><Part><PartNumber>1</PartNumber><ETag>"a&amp;1"</ETag><Size>1</Size></Part></ListPartsResult>'],
+        ['match' => 'POST ', 'body' => '<?xml version="1.0"?><CompleteMultipartUploadResult><ETag>x</ETag></CompleteMultipartUploadResult>'],
+        ['match' => 'HEAD ', 'status' => 200, 'headers' => ['Content-Length' => 4096]], ['match' => 'DELETE ', 'status' => 204],
+    ]);
+}
+
+/** Starts an upload and returns its ID. The comparison has the URLs of the parts without the time. */
+function dataStartUpload(LaravelGoWebBrowser $browser, array $form = [], string $path = DATA_S3_UPLOAD): ?string
+{
+    $body = json_decode(dataPost($browser, "$path/start", $form + ['filename' => 'dump.sql', 'size' => 4096])->body);
+    $entry = json_decode(json_encode(array_pop($browser->log)));
+    foreach ($entry->body->parts ?? [] as $part) {
+        $part->url = preg_replace('/(X-Amz-(?:Date|Signature)=)[^&]+/', '$1<time>', $part->url);
+    }
+    $browser->log[] = $entry;
+
+    return $body->uploadId ?? null;
+}
+
+/** The markers of the uploads, as a part of the comparison. */
+function dataMarkers(LaravelGoWebBrowser $browser): void
+{
+    $files = glob(getenv('LARAVEL_GO_WEB_DIR').'/storage/app/upload/s3-imports/*/*.json');
+    $browser->log[] = ['markers' => array_map(fn (string $file): array => [basename($file, '.json'), json_decode(file_get_contents($file), true)], $files)];
+}
+
+describe('the upload to the storage of the instance', function () {
+    it('starts, completes and imports', function (string $user, string $database = 'database/postgres-shop', bool $sudo = false) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $database, $sudo) {
+            $browser->random(['uploadId', 'operation_uuid', 'operationUuid']);
+            dataImports();
+            $sudo && DB::table('servers')->update(['user' => 'deploy']);
+            dataImportFile();
+            $browser->login($user);
+            dataUploadStorage($browser);
+            $path = DATA_IMPORT."/$database";
+            $id = dataStartUpload($browser, [], "$path/s3-upload");
+            dataMarkers($browser);
+            $run = ['source' => 's3-upload', 'uploadId' => $id ?? 'none', 'password' => LARAVEL_GO_WEB_PASSWORD];
+            dataPost($browser, "$path/run", $run);
+            dataPost($browser, "$path/s3-upload/complete", ['uploadId' => $id]);
+            dataMarkers($browser);
+            dataStagedFile($browser);
+            dataPost($browser, "$path/run", ['password' => 'x'] + $run);
+            dataPost($browser, "$path/run", $run);
+        });
+    })->with([['owner'], ['owner', 'service-database/import-mysql', true], ['owner', 'database/sqlite-shop'], ['member'], ['granted'], ['undecided'], ['root'], ['granted', 'service-database/import-mysql']]);
+
+    it('refuses other files', function (array $form) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($form) {
+            $browser->random(['uploadId']);
+            dataImports();
+            $browser->login();
+            dataUploadStorage($browser);
+            dataStartUpload($browser, $form);
+            dataMarkers($browser);
+        });
+    })->with([[['filename' => null]], [['filename' => ['a']]], [['size' => 0]], [['size' => -1]], [['size' => 'x']], [['size' => 10 * 1024 ** 3]], [['size' => 10 * 1024 ** 3 + 1]], [['filename' => 'a.exe']], [['filename' => 'a.php.sql']], [['filename' => '.sql']],
+        [['filename' => '../../ä b..$(id)/Dümp  1..sql.GZ']], [['filename' => str_repeat('a', 200).'.sql']], [['filename' => '--.sql/']], [['size' => 64 * 1024 ** 2 + 1, 'previousUploadId' => 'x']]]);
+
+    it('has a limit and removes the last upload', function () {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) {
+            $browser->random(['uploadId']);
+            dataImports();
+            $browser->login();
+            dataStartUpload($browser);
+            dataUploadStorage($browser);
+            $id = null;
+            foreach (range(1, 7) as $i) {
+                $id = dataStartUpload($browser, $i === 3 ? ['previousUploadId' => $id] : []) ?? $id;
+            }
+            foreach ([$id, $id, null, 'x', ['a']] as $upload) {
+                dataPost($browser, DATA_S3_UPLOAD.'/abort', ['uploadId' => $upload]);
+            }
+            // The upload belongs to one database.
+            $other = dataStartUpload($browser);
+            foreach (['abort', 'complete'] as $action) {
+                dataPost($browser, DATA_IMPORT."/database/sqlite-shop/s3-upload/$action", ['uploadId' => $other]);
+            }
+            dataPost($browser, DATA_IMPORT.'/database/sqlite-shop/run', ['source' => 's3-upload', 'uploadId' => $other, 'password' => LARAVEL_GO_WEB_PASSWORD]);
+            $browser->log[] = ['count' => count(glob(getenv('LARAVEL_GO_WEB_DIR').'/storage/app/upload/s3-imports/*/*.json'))];
+        });
+    });
+
+    it('handles a failure of the storage', function (array $http, int $size = 4096) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($http, $size) {
+            $browser->random(['uploadId']);
+            dataImports();
+            $browser->login();
+            dataUploadStorage($browser, $http);
+            $id = dataStartUpload($browser, ['size' => $size]);
+            dataPost($browser, DATA_S3_UPLOAD.'/complete', ['uploadId' => $id]);
+            dataPost($browser, DATA_S3_UPLOAD.'/complete', ['uploadId' => $id]);
+            dataMarkers($browser);
+        });
+    })->with([
+        'other size' => [[], 4097], 'missing part' => [[], 64 * 1024 ** 2 + 1], 'no start' => [[['match' => '?uploads', 'status' => 403, 'body' => '<Error><Code>AccessDenied</Code><Message>No <![CDATA[<b>]]></Message></Error>']]],
+        'no list' => [[['match' => 'GET ', 'status' => 404, 'body' => '<Error><Code>NoSuchUpload</Code><Message>gone</Message></Error>']]], 'no delete' => [[['match' => 'DELETE ', 'status' => 403, 'body' => '<Error><Code>AccessDenied</Code><Message>no</Message></Error>']], 4097],
+        'pages' => [[['match' => 'part-number-marker=1', 'body' => '<ListPartsResult><IsTruncated>false</IsTruncated><Part><PartNumber>2</PartNumber><ETag>"2"</ETag></Part></ListPartsResult>'],
+            ['match' => 'GET ', 'body' => '<ListPartsResult><IsTruncated>true</IsTruncated><NextPartNumberMarker>1</NextPartNumberMarker><Part><PartNumber>1</PartNumber><ETag>"1"</ETag></Part></ListPartsResult>'], ['match' => 'HEAD ', 'status' => 200, 'headers' => ['Content-Length' => 64 * 1024 ** 2 + 1]]], 64 * 1024 ** 2 + 1],
+    ]);
+});
+
 describe('the backup upload', function () {
     it('takes a file', function (string $user, ?string $content, array $fields = [], string $name = 'dump.sql', string $path = DATA_IMPORT_UPLOAD) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $content, $fields, $name, $path) {

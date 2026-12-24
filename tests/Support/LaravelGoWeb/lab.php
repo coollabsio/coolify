@@ -566,6 +566,9 @@ function comparableWebRun(array $run, LaravelGoWebBrowser $browser): array
     $collect($run);
     preg_match_all('/\.coolify-write-test-[a-z0-9]{12}/', (string) json_encode($run, JSON_PARTIAL_OUTPUT_ON_ERROR), $files);
     $generated += array_fill_keys($files[0], '.coolify-write-test-<random>');
+    // The signature of a presigned URL covers the time.
+    preg_match_all('/(?<=X-Amz-Signature=)[0-9a-f]{64}/', (string) json_encode($run, JSON_PARTIAL_OUTPUT_ON_ERROR), $signatures);
+    $generated += array_fill_keys($signatures[0], '<signature>');
 
     return LaravelGoState::normalize($run, $browser->lab->known, $generated);
 }
