@@ -158,7 +158,8 @@ func (e *Env) ProxyTransition(ctx context.Context, s *Server) (bool, error) {
 }
 
 // proxyWithDefault adds redirect_enabled, which the PHP model sets on each server that it reads. So each save of
-// the model writes it. The expression reads the stored value, so a change of another process stays.
+// the model writes it. The expression reads the stored value, so a change of another process stays. An unchanged value
+// keeps its text, because jsonb sorts the keys.
 const proxyWithDefault = `('{"redirect_enabled": true}'::jsonb || CASE WHEN jsonb_typeof(proxy::jsonb) = 'object' THEN
 	CASE WHEN proxy::jsonb ->> 'redirect_enabled' IS NULL THEN proxy::jsonb - 'redirect_enabled' ELSE proxy::jsonb END ELSE '{}'::jsonb END)`
 
@@ -175,7 +176,7 @@ func (e *Env) Save(ctx context.Context, db remote.Querier, s *Server, columns, p
 	for _, key := range proxy.Keys() {
 		s.Proxy.Set(key, proxy.Get(key))
 	}
-	sets, args := []string{"proxy = (" + proxyWithDefault + " || $2::jsonb)::json", "updated_at = $3"}, []any{s.ID, string(patch), e.stamp()}
+	sets, args := []string{"proxy = CASE WHEN proxy::jsonb = " + proxyWithDefault + " || $2::jsonb THEN proxy ELSE (" + proxyWithDefault + " || $2::jsonb)::json END", "updated_at = $3"}, []any{s.ID, string(patch), e.stamp()}
 	for _, name := range columns.Keys() {
 		value := columns.Get(name)
 		switch v := value.(type) {
