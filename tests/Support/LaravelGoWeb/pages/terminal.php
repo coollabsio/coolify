@@ -178,27 +178,28 @@ describe('terminal sessions', function () {
         'stopped' => ['root', null, true, false, 'exited'],
     ]);
 
-    it('open a container of a resource', function (string $type, string $id, ?string $target, array $change = []) {
-        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($type, $id, $target, $change) {
+    it('open a container of a resource', function (string $type, string $id, ?string $target, bool $opens = false, array $change = []) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($type, $id, $target, $opens, $change) {
             $uuid = terminalServer(settings: $change);
             $browser->outside(ssh: terminalReplies());
             $browser->random(['token'])->login();
             terminalJson($browser, "/terminal/$type/$id/containers");
-            terminalJson($browser, "/terminal/$type/$id/connect", ['target' => $target === null ? null : str_replace('NODE', $uuid, $target)]);
+            $reply = terminalJson($browser, "/terminal/$type/$id/connect", ['target' => $target === null ? null : str_replace('NODE', $uuid, $target)]);
+            expect(isset($reply->token))->toBe($opens);
         });
     })->with([
-        'application' => ['application', 'app-shop', 'NODE:zeta'],
-        'preview' => ['application', 'app-shop', 'NODE:beta-1'],
+        'application' => ['application', 'app-shop', 'NODE:zeta', true],
+        'preview' => ['application', 'app-shop', 'NODE:beta-1', true],
         'stopped' => ['application', 'app-shop', 'NODE:alpha'],
         'no target' => ['application', 'app-shop', null],
         'command as name' => ['application', 'app-shop', 'NODE:zeta; id'],
         'other server' => ['application', 'app-shop', 'none:zeta'],
-        'service' => ['service', 'service-shop', 'NODE:web-service-shop'],
+        'service' => ['service', 'service-shop', 'NODE:web-service-shop', true],
         'stopped part' => ['service', 'service-shop', 'NODE:worker-service-shop'],
-        'database' => ['database', 'postgres-shop', 'NODE:postgres-shop'],
+        'database' => ['database', 'postgres-shop', 'NODE:postgres-shop', true],
         'unknown resource' => ['database', 'none', 'NODE:postgres-shop'],
         'wrong type' => ['service', 'app-shop', 'NODE:zeta'],
-        'no terminal access' => ['database', 'postgres-shop', 'NODE:postgres-shop', ['is_terminal_enabled' => false]],
+        'no terminal access' => ['database', 'postgres-shop', 'NODE:postgres-shop', false, ['is_terminal_enabled' => false]],
     ]);
 
     it('answer invalid input', function () {

@@ -110,11 +110,13 @@ describe('server general', function () {
             $uuid = webServerAtProvider($provider, $server);
             $browser->login($user);
             $browser->visit("/server/$uuid");
-            $browser->outside(http: [...$http, WEB_SERVER_CLOUD[$provider]]);
+            $browser->outside(http: [...$http, ...array_map(fn (string $path): array => ['match' => "POST $path", 'status' => 201, 'body' => ['action' => ['id' => 1, 'status' => 'running']]],
+                ['https://api.hetzner.cloud/v1/servers/42/actions/poweron', 'https://api.digitalocean.com/v2/droplets/42/actions', 'https://api.vultr.com/v2/instances/42/start']), WEB_SERVER_CLOUD[$provider]]);
             serverJson($browser, "/server/$uuid/general/provider/status");
             serverJson($browser, "/server/$uuid/general/provider/status", ['manual' => true]);
             serverJson($browser, "/server/$uuid/general/metadata");
-            serverJson($browser, "/server/$uuid/general/provider/power-on");
+            $powered = serverJson($browser, "/server/$uuid/general/provider/power-on");
+            expect(str_contains($powered->body, '"success"'))->toBe($user === 'owner' && ! str_contains($server['server_metadata'] ?? '', 'transferred'));
             serverJson($browser, "/server/$uuid/general/validate");
             serverJson($browser, "/server/$uuid/general/validation-step", ['step' => 'connection']);
         });
