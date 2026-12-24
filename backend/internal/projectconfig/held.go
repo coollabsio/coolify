@@ -1,0 +1,136 @@
+package projectconfig
+
+import (
+	"slices"
+
+	"app/internal/apiwrite"
+	"app/internal/deployqueue"
+	"app/internal/handoff"
+)
+
+// Held is a deployment of a push that waits until the file of the same push is applied.
+type Held struct {
+	Application string
+	Commit      any // nil or string
+}
+
+// HeldOf reads the held deployments of a revision.
+func HeldOf(revision *apiwrite.Record) []Held {
+	list, _ := revision.Get("held_deployments").([]any)
+	var held []Held
+	for _, item := range list {
+		if entry, ok := item.(*apiwrite.Map); ok {
+			held = append(held, Held{apiwrite.String(entry.Get("application_uuid")), entry.Get("commit_sha")})
+		}
+	}
+	return held
+}
+
+// add keeps the position of an application that already waits and takes the newer commit.
+func add(held []Held, next Held) []Held {
+	if i := index(held, next.Application); i >= 0 {
+		held[i] = next
+		return held
+	}
+	return append(held, next)
+}
+
+func index(held []Held, application string) int {
+	return slices.IndexFunc(held, func(h Held) bool { return h.Application == application })
+}
+
+// Deploy is HeldDeployments::deployEach(): it queues each application that is still in the environment of the link.
+func (l *Link) Deploy(u *apiwrite.Unit, held []Held) error {
+	for _, h := range held {
+		app, err := l.application(u, h.Application)
+		if err != nil {
+			return err
+		}
+		if app == nil {
+			continue
+		}
+		uuid, err := apiwrite.NewPublicID()
+		if err != nil {
+			return err
+		}
+		result, err := deployqueue.Queue(u, deployqueue.Request{
+			Application: app, UUID: uuid, Commit: apiwrite.String(h.Commit), Webhook: true,
+			// The file is applied, so no push holds this deployment.
+			WaitsForConfig: func(*apiwrite.Unit, *apiwrite.Record) (bool, error) { return false, nil },
+		})
+		if err != nil {
+			return err
+		}
+		if result.Status == deployqueue.StatusFull {
+			if err := recordFailed(u, app, h.Commit, "The deployment after the coolify.json apply was not queued: "+result.Message); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (l *Link) application(u *apiwrite.Unit, uuid string) (*apiwrite.Record, error) {
+	return u.Load("application", "environment_id=$1 AND uuid=$2", l.Raw("environment_id"), uuid)
+}
+
+func recordFailed(u *apiwrite.Unit, app *apiwrite.Record, commit any, message string) error {
+	uuid, err := apiwrite.NewPublicID()
+	if err != nil {
+		return err
+	}
+	if commit == nil {
+		commit = "HEAD"
+	}
+	table := "standalone_dockers"
+	if app.Raw("destination_type") == `App\Models\SwarmDocker` {
+		table = "swarm_dockers"
+	}
+	servers, err := u.List("server", "id", "id=(SELECT server_id FROM "+table+" WHERE id=$1)", app.Raw("destination_id"))
+	if err != nil {
+		return err
+	}
+	attributes := apiwrite.M("application_id", app.ID(), "application_name", app.Get("name"), "server_id", nil, "server_name", nil,
+		"destination_id", app.Raw("destination_id"), "deployment_uuid", uuid, "commit", commit, "is_webhook", true, "status", deployqueue.Failed)
+	if len(servers) == 1 {
+		attributes.Set("server_id", servers[0].ID())
+		attributes.Set("server_name", servers[0].Get("name"))
+	}
+	deployment, err := u.Create("application_deployment_queue", attributes)
+	if err != nil {
+		return err
+	}
+	return deployqueue.LogOf(deployment).Add(u, deployqueue.Entry{Text: message, Error: true})
+}
+
+// Fail is ConfigRevisions::fail(): it marks the revision failed, fails its held deployments and notifies the team.
+func (l *Link) Fail(u *apiwrite.Unit, revision *apiwrite.Record, reason string) error {
+	if err := revision.Fill(apiwrite.M("status", Failed, "error", reason)); err != nil {
+		return err
+	}
+	if err := u.Save(revision); err != nil {
+		return err
+	}
+	for _, h := range HeldOf(revision) {
+		app, err := l.application(u, h.Application)
+		if err != nil {
+			return err
+		}
+		if app == nil {
+			continue
+		}
+		if err := recordFailed(u, app, h.Commit, "coolify.json was not applied: "+reason); err != nil {
+			return err
+		}
+	}
+	if revision.Raw("trigger") != "api" {
+		l.notify(u, revision, "ConfigApplyFailed")
+	}
+	return nil
+}
+
+func (l *Link) notify(u *apiwrite.Unit, revision *apiwrite.Record, class string) {
+	u.Dispatch(handoff.Job{Class: `App\Notifications\ProjectConfig\` + class, Args: handoff.Args{
+		"notifiable": handoff.Model("Team", l.Team), "revision": handoff.Model("EnvironmentConfigRevision", revision.ID()),
+	}})
+}

@@ -114,6 +114,9 @@ func hidden(domain, kind string) *apiwrite.Map {
 
 // visible is the gate "view" for a resource of the team.
 func visible(c *apiwrite.Call, rec *apiwrite.Record) (bool, error) {
+	if c.R == nil {
+		return true, nil // A job has no user, so nothing is hidden.
+	}
 	var project, environment string
 	err := c.Tx.QueryRowContext(c.Ctx, "SELECT p.uuid,e.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", rec.Raw("environment_id")).Scan(&project, &environment)
 	return c.P.Allows("read", project, environment, rec.UUID()), err

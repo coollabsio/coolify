@@ -99,7 +99,7 @@ func SetSecretSource(kind string) apiwrite.Handler {
 			return nil, apiwrite.FailMessage(404, "Secret manager integration token not found.")
 		}
 		rules := []apiwrite.FieldRules{apiwrite.F("name", "sometimes|string"), apiwrite.F("integration_token_uuid", "required|string"), apiwrite.F("settings", "sometimes|array")}
-		rules = append(rules, settingRules(token)...)
+		rules = append(rules, secretmanager.SettingRules(token)...)
 		if errs := in.Validate(apiwrite.APIMessages(nil), rules...).Extra(in, "name", "integration_token_uuid", "settings"); errs.Any() {
 			return nil, apiwrite.Invalid(errs)
 		}
@@ -156,28 +156,6 @@ func (r *secretRequest) token(uuid any) (*apiwrite.Record, error) {
 		return nil, nil
 	}
 	return tokens[0], nil
-}
-
-func settingRules(token *apiwrite.Record) []apiwrite.FieldRules {
-	required := func(names ...string) []apiwrite.FieldRules {
-		var out []apiwrite.FieldRules
-		for _, name := range names {
-			out = append(out, apiwrite.F("settings."+name, "required|string"))
-		}
-		return out
-	}
-	switch token.Text("provider") {
-	case "doppler":
-		// Other Doppler tokens belong to one config.
-		if strings.HasPrefix(token.Text("token"), "dp.sa.") {
-			return required("project", "config")
-		}
-	case "infisical":
-		return append(required("project_id", "environment"), apiwrite.F("settings.secret_path", "nullable|string"))
-	case "vault":
-		return required("mount", "path")
-	}
-	return nil
 }
 
 // RemoveSecretSource keeps the variables that reference the source.

@@ -3,6 +3,7 @@ package apiwrite
 import (
 	"io"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -133,11 +134,18 @@ func (c *Call) merge(fields *Map) (Input, error) {
 			fields.Set(key, query.Get(key))
 		}
 	}
+	if keepsText.MatchString(strings.Trim(c.R.URL.Path, "/")) {
+		return Input{fields}, nil
+	}
 	for _, key := range fields.Keys() {
 		fields.Set(key, clean(key, fields.Get(key)))
 	}
 	return Input{fields}, nil
 }
+
+// keepsText matches the requests whose stored values arrive unchanged: a server
+// transfer and coolify.json. See AppServiceProvider::configureServerTransferImport().
+var keepsText = regexp.MustCompile(`(?s)^api/v1/(servers/import|environments/.*/config/.*|config/.*)$`)
 
 // clean applies TrimStrings, with its $except list, and ConvertEmptyStringsToNull.
 func clean(path string, value any) any {
