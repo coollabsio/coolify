@@ -1,0 +1,160 @@
+// Package deploydb runs the queued start and stop of standalone databases and of their public port proxies.
+package deploydb
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"app/internal/dbstart"
+	"app/internal/handoff"
+	"app/internal/live"
+	"app/internal/remote"
+	"app/internal/serverstate"
+	"app/internal/stopping"
+	"github.com/redis/go-redis/v9"
+)
+
+func init() {
+	live.Register("DatabaseStartJob", databaseStart, live.Options{Tries: 1, Timeout: 600 * time.Second, Failed: databaseStartFailed})
+	live.RegisterAction(`Database\StartDatabase`, startDatabase)
+	live.RegisterAction(`Database\StartDatabaseProxy`, startDatabaseProxy)
+	live.RegisterAction(`Database\StopDatabaseProxy`, stopDatabaseProxy)
+}
+
+func envOf(d *live.Deps) *serverstate.Env {
+	locks, _ := d.Queue.Redis.(*redis.Client)
+	return &serverstate.Env{
+		DB: d.DB, Cache: remote.RedisCache{Values: d.Redis, Locks: locks, Prefix: d.CachePrefix},
+		Remote: d.Remote, Queue: d.Queue, Write: d.Write, Now: d.Now, Cloud: d.Instance.Cloud,
+	}
+}
+
+func starts(d *live.Deps) dbstart.Deps { return dbstart.Deps{Env: envOf(d)} }
+
+type startArgs struct {
+	DatabaseClass                  string
+	DatabaseID, TeamID, ActivityID int64
+	UserID                         *int64
+}
+
+func databaseStart(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
+	var args startArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return err
+	}
+	db, err := dbstart.Load(ctx, starts(d), strings.TrimPrefix(args.DatabaseClass, `App\Models\`), args.DatabaseID)
+	if err != nil {
+		return err
+	}
+	return inPHP(starts(d).RunQueued(ctx, dbstart.Request{Database: db, Team: args.TeamID, Activity: args.ActivityID, User: args.UserID}))
+}
+
+func databaseStartFailed(ctx context.Context, d *live.Deps, raw json.RawMessage, cause error) error {
+	var args startArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return err
+	}
+	return starts(d).Failed(ctx, args.ActivityID, args.UserID, cause)
+}
+
+func inPHP(err error) error {
+	if errors.Is(err, dbstart.ErrRunInPHP) {
+		return live.ErrRunInPHP
+	}
+	return err
+}
+
+// load reads the database of an action. PHP also finds one in the trash there, which Go leaves to PHP.
+func load(ctx context.Context, d *live.Deps, ref handoff.ModelRef) (*dbstart.Database, error) {
+	db, err := dbstart.Load(ctx, starts(d), ref.Model, ref.ID)
+	if !errors.Is(err, dbstart.ErrMissing) {
+		return db, err
+	}
+	trashed, err := stopping.LoadResource(ctx, d.DB, ref.Model, ref.ID, nil)
+	switch {
+	case err != nil:
+		return nil, err
+	case trashed != nil:
+		return nil, live.ErrRunInPHP
+	}
+	return nil, live.ErrMissingModel
+}
+
+func startDatabase(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
+	var args struct {
+		Database    handoff.ModelRef
+		Reservation *string
+	}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return err
+	}
+	db, err := load(ctx, d, args.Database)
+	if err != nil {
+		return err
+	}
+	return starts(d).Start(ctx, db, args.Reservation)
+}
+
+func startDatabaseProxy(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
+	var args struct{ Database handoff.ModelRef }
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return err
+	}
+	var public *dbstart.Public
+	if args.Database.Model == "ServiceDatabase" {
+		var err error
+		if public, err = dbstart.LoadServiceDatabase(ctx, starts(d), args.Database.ID); errors.Is(err, dbstart.ErrMissing) {
+			return live.ErrMissingModel
+		} else if err != nil {
+			return err
+		}
+	} else {
+		db, err := load(ctx, d, args.Database)
+		if err != nil {
+			return err
+		}
+		public = db.Public()
+	}
+	return inPHP(starts(d).StartProxy(ctx, public))
+}
+
+func stopDatabaseProxy(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
+	var args struct{ Database handoff.ModelRef }
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return err
+	}
+	stops := stopping.Deps{Env: envOf(d)}
+	if args.Database.Model != "ServiceDatabase" {
+		database, err := stopping.LoadResource(ctx, d.DB, args.Database.Model, args.Database.ID, nil)
+		if err != nil {
+			return err
+		}
+		if database == nil {
+			return live.ErrMissingModel
+		}
+		if database.Server == nil {
+			return stopping.ErrNoServer
+		}
+		return stops.DatabaseProxy(ctx, database.UUID, database.Server)
+	}
+	var uuid string
+	var serverID int64
+	if err := d.DB.QueryRowContext(ctx, "SELECT p.uuid, coalesce(s.server_id, -1) FROM service_databases p LEFT JOIN services s ON s.id=p.service_id AND s.deleted_at IS NULL WHERE p.id=$1", args.Database.ID).
+		Scan(&uuid, &serverID); errors.Is(err, sql.ErrNoRows) {
+		return live.ErrMissingModel
+	} else if err != nil {
+		return err
+	}
+	server, err := stopping.LoadServer(ctx, d.DB, serverID, false)
+	if err != nil {
+		return err
+	}
+	if server == nil {
+		return stopping.ErrNoServer
+	}
+	return stops.DatabaseProxy(ctx, uuid, server)
+}

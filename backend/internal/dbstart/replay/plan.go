@@ -1,6 +1,6 @@
-// Package dbstart records database start plans on a fake transport only.
+// Package replay records database start plans on a fake transport only.
 // It has no connection to a database server, Docker, the host or SSH.
-package dbstart
+package replay
 
 import (
 	"errors"

@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"app/internal/dbstart"
+	"app/internal/dbstart/replay"
 	"app/internal/deployment"
 	"app/internal/golden"
 )
@@ -92,7 +92,7 @@ func (c catalog) run(name, uuid string) (outcome, error) {
 	}
 	var plan golden.Transcript
 	if c.resource == "database" {
-		plan = dbstart.Start(tc.Fixture)
+		plan = replay.Start(tc.Fixture)
 	} else {
 		plan, err = deployment.Plan(tc.Fixture, c.pins, c.key)
 		if err != nil {

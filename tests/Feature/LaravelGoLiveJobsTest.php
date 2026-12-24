@@ -34,7 +34,7 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
     $this->travelTo('2026-03-04 05:06:07');
     LaravelGoWorker::connect();
     ['seed' => $seed, 'cases' => $cases] = require $file;
-    $case = $cases[$name] + ['args' => [], 'before' => null, 'ssh' => [], 'http' => [], 'env' => [], 'cache' => [], 'check' => null, 'runtimes' => ['php', 'go']];
+    $case = $cases[$name] + ['args' => [], 'before' => null, 'ssh' => [], 'http' => [], 'env' => [], 'cache' => [], 'check' => null, 'normalize' => null, 'runtimes' => ['php', 'go']];
     $short = class_basename($case['job']);
     expect(GoHandoff::ALLOWED)->toContain($case['job']);
 
@@ -74,14 +74,15 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
             : runInGo($job, $case['env'] + $world->goEnvironment() + ['COOLIFY_GO_JOBS' => $short]);
         LaravelGoQueue::settle();
 
-        $results[$runtime] = LaravelGoState::normalize([
+        $result = [
             'outcome' => $outcome,
             'retry after' => $delay,
             'rows' => LaravelGoState::diff($before, LaravelGoState::snapshot()),
             'queued' => LaravelGoQueue::jobs($retry),
             'outside' => $world->transcript(),
             'cache' => cacheEntries($case['cache']),
-        ]);
+        ];
+        $results[$runtime] = LaravelGoState::normalize($case['normalize'] ? $case['normalize']($result) : $result);
     }
 
     if ($case['runtimes'] === ['go']) {

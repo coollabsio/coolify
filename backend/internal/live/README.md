@@ -43,6 +43,7 @@ A file returns `seed`, a closure that runs once, and `cases` by name. The test c
 | `ssh`, `http` | Rules for the fake servers, see `Tests\Support\LaravelGoStubs\OutsideWorld` |
 | `cache` | Cache keys whose value and time to live must be equal |
 | `env` | More variables for the Go process |
+| `normalize` | Closure that replaces other random text in a result, for example new certificates |
 | `check` | Closure with the PHP result. Use it to show that the case does real work. |
 | `runtimes` | `['go']` for a case that PHP cannot run in the test, for example a worker timeout. `check` then gets the Go result and must prove it alone. |
 
