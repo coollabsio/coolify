@@ -2,57 +2,56 @@ package serverstate
 
 import (
 	"context"
-	"net/url"
 	"strings"
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/compose/php"
 )
 
 // OwnerMarkerPath is ServerTransferClaimer::OWNER_MARKER_PATH.
 const OwnerMarkerPath = "/data/coolify/transfer/owner.json"
 
 // ClaimedElsewhere is the check of ServerTransferClaimer::releaseIfClaimedElsewhere(). It saves a marker that is not
-// trusted as a conflict. True means that another instance owns the server now and this one must release it, which only
-// PHP can do yet.
-func (e *Env) ClaimedElsewhere(ctx context.Context, s *Server, markerJSON string) (bool, error) {
+// trusted as a conflict. An address means that this other instance owns the server now and this one must release it.
+func (e *Env) ClaimedElsewhere(ctx context.Context, s *Server, markerJSON string) (address string, err error) {
 	transfer := s.Metadata.Child("transfer")
 	if s.ID == 0 || transfer.Get("status") != "claimed" {
-		return false, nil
+		return "", nil
 	}
 	marker := object([]byte(markerJSON))
 	claim, _ := marker.Get("claim_id").(string)
 	if claim == "" {
-		return false, nil
+		return "", nil
 	}
 	own := transfer.Child("claim")
 	if claim == own.Get("claim_id") {
 		if transfer.Get("owner_marker_conflict") == nil {
-			return false, nil
+			return "", nil
 		}
-		return false, e.recordConflict(ctx, s, nil)
+		return "", e.recordConflict(ctx, s, nil)
 	}
-	address, _ := marker.Get("instance_url").(string)
-	if parsed, err := url.Parse(address); err == nil && parsed.Host != "" && (strings.EqualFold(parsed.Scheme, "http") || strings.EqualFold(parsed.Scheme, "https")) {
+	address, _ = marker.Get("instance_url").(string)
+	if scheme, _, _ := strings.Cut(address, "://"); php.ValidURL(address) && (strings.EqualFold(scheme, "http") || strings.EqualFold(scheme, "https")) {
 		theirs, isText := marker.Get("claimed_at").(string)
 		ours, isOwnText := own.Get("claimed_at").(string)
 		if isText && isOwnText {
 			a, errA := time.Parse(time.RFC3339, theirs)
 			b, errB := time.Parse(time.RFC3339, ours)
-			if errA != nil || errB != nil || a.After(b) {
-				return true, nil // PHP also decides about a time in another format.
+			if errA == nil && errB == nil && a.After(b) {
+				return strings.TrimRight(address, "/"), nil
 			}
 		}
 	}
 	if transfer.Child("owner_marker_conflict").Get("claim_id") == claim {
-		return false, nil
+		return "", nil
 	}
 	var shown any
 	if text, ok := marker.Get("instance_url").(string); ok {
 		letters := []rune(text)
 		shown = string(letters[:min(len(letters), 255)])
 	}
-	return false, e.recordConflict(ctx, s, apiwrite.M("claim_id", claim, "instance_url", shown, "seen_at", e.Now().UTC().Format("2006-01-02T15:04:05-07:00")))
+	return "", e.recordConflict(ctx, s, apiwrite.M("claim_id", claim, "instance_url", shown, "seen_at", e.Now().UTC().Format("2006-01-02T15:04:05-07:00")))
 }
 
 func (e *Env) recordConflict(ctx context.Context, s *Server, conflict *apiwrite.Map) error {

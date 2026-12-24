@@ -79,8 +79,12 @@ func (d *deployment) generateComposeFile() {
 	if cpus := app.Get("limits_cpuset"); cpus != nil {
 		setPath(file, phpNumber(cpus), append(path, "cpuset")...)
 	}
-	service.Set("labels", php.Strings(labels...))
-	d.addReplicas(service)
+	if d.mainServer.swarm() {
+		d.deployToSwarm(file, path, service, labels)
+	} else {
+		service.Set("labels", php.Strings(labels...))
+		d.addReplicas(service)
+	}
 	if d.mainServer.settings.Raw("logdrain_type") != nil && yes(d.setting, "is_log_drain_enabled") {
 		service.Set("logging", composestore.LogDrain(d.mainServer.settings))
 	}
@@ -167,6 +171,56 @@ func (d *deployment) exposedPorts() *php.Array {
 		return nil
 	}
 	return php.Strings(strings.Split(apiwrite.String(ports), ",")...)
+}
+
+// deployToSwarm gives the service the deploy section of a Swarm service instead of the options of a container.
+func (d *deployment) deployToSwarm(file *php.Array, path []string, service *php.Array, labels []string) {
+	if parent, ok := getPath(file, path...).(*php.Array); ok {
+		for _, key := range []string{"container_name", "expose", "restart", "mem_limit", "memswap_limit", "mem_swappiness", "mem_reservation", "cpus", "cpuset", "cpu_shares"} {
+			parent.Delete(key)
+		}
+	}
+	resources := func() *php.Array {
+		return php.Map("cpus", phpNumber(d.application.Get("limits_cpus")), "memory", phpNumber(d.application.Get("limits_memory")))
+	}
+	replicas := phpNumber(d.application.Get("swarm_replicas"))
+	section := php.Map(
+		"mode", "replicated",
+		"replicas", replicas,
+		"update_config", php.Map("order", "start-first"),
+		"rollback_config", php.Map("order", "start-first"),
+		"labels", php.Strings(labels...),
+		"resources", php.Map("limits", resources(), "reservations", resources()),
+	)
+	if constraints := d.application.Text("swarm_placement_constraints"); php.Truthy(constraints) {
+		decoded, _ := base64.StdEncoding.DecodeString(constraints)
+		parsed, err := yaml.Parse(string(decoded), yaml.DefaultMaxAliases)
+		if err != nil {
+			throw(&exception{class: `Symfony\Component\Yaml\Exception\ParseException`, message: err.Error()})
+		}
+		own, ok := parsed.(*php.Array)
+		if !ok {
+			throw(&exception{class: "TypeError", message: "The placement constraints are not a YAML mapping."})
+		}
+		section = section.Merge(own)
+	}
+	if yes(d.setting, "is_swarm_only_worker_nodes") {
+		placement := section.Array("placement")
+		if placement == nil {
+			placement = php.NewArray()
+			section.Set("placement", placement)
+		}
+		list := placement.Array("constraints")
+		if list == nil {
+			list = php.NewArray()
+			placement.Set("constraints", list)
+		}
+		list.Append("node.role == worker")
+	}
+	if d.pullRequest != 0 {
+		section.Set("replicas", 1)
+	}
+	service.Set("deploy", section)
 }
 
 // addReplicas sets the replicas of the service, or tells why there is only one container.

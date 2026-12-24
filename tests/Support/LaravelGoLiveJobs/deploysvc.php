@@ -1,6 +1,8 @@
 <?php
 
 use App\Actions\Application\StopApplication;
+use App\Actions\Application\StopApplicationOneServer;
+use App\Actions\Application\StopApplicationPreview;
 use App\Actions\Service\RestartServiceApplication;
 use App\Actions\Service\StopService;
 use App\Actions\Service\StopServiceApplication;
@@ -8,6 +10,7 @@ use App\Events\ApplicationStopFailed;
 use App\Jobs\CancelSupersededDeploymentJob;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
+use App\Models\ApplicationPreview;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
@@ -45,6 +48,12 @@ $superseded = fn (int $server, ?int $buildServer = null, string $buildPack = 'ni
         ]));
     }
 };
+$oneServer = fn (int $application, int $server, array $more = []): array => $more + ['job' => StopApplicationOneServer::class, 'args' => ['application' => $ref('Application', $application), 'server' => $ref('Server', $server)], 'ssh' => [$containers], 'outcome' => 'done'];
+$preview = fn (int $application, array $args = [], array $more = []): array => $more + [
+    'job' => StopApplicationPreview::class, 'args' => ['preview' => $ref('ApplicationPreview', 8), ...$args], 'ssh' => [$containers], 'cache' => $expected('ApplicationPreview', 8), 'outcome' => 'done',
+    'before' => fn () => ApplicationPreview::withoutEvents(fn () => ApplicationPreview::forceCreate(['id' => 8, 'uuid' => 'preview-8', 'application_id' => $application, 'pull_request_id' => 7, 'pull_request_html_url' => 'https://example.com/7', 'status' => 'running', 'restart_count' => 4, 'restart_limit_reached' => true, 'last_restart_at' => now(), 'last_restart_type' => 'crash'])),
+    'check' => fn (array $result) => expect($result['rows']['application_previews']['changed'][8]['status'][1])->toBe('exited'),
+];
 $cancel = ['deployment' => $ref('ApplicationDeploymentQueue', 1), 'teamId' => 0];
 $helper = ['match' => 'docker ps -a', 'stdout' => "deployment-1\n"];
 
@@ -100,6 +109,15 @@ return [
     },
 
     'cases' => [
+        'stops an application on one server' => $oneServer(3, 1, ['check' => fn (array $result) => expect(json_encode($result['outside']['ssh']))->toContain('192.0.2.11', 'shop-1')->not->toContain('192.0.2.10')]),
+        'does not stop an application on one server of a swarm' => $oneServer(5, 3, ['check' => fn (array $result) => expect($result['outside']['ssh'])->toBe([])]),
+        'fails to stop an application on a server that is not usable' => $oneServer(4, 2, ['outcome' => 'failed']),
+        'fails to stop a container on one server' => $oneServer(2, 1, ['outcome' => 'failed', 'ssh' => [$containers, ['match' => 'docker stop'] + $refused]]),
+        'stops a preview' => $preview(1),
+        'stops a preview as another user with a new docker' => $preview(2),
+        'stops a preview that reached its restart limit' => $preview(1, ['resetRestartCount' => false, 'removeContainer' => false]),
+        'stops a preview when the container does not stop' => $preview(1, more: ['ssh' => [$containers, ['match' => 'docker stop'] + $refused]]),
+        'stops a preview on a swarm' => $preview(5),
         'stops an application without its previews' => [
             'job' => StopApplication::class,
             'args' => $stopApplication(1),

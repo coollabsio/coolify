@@ -22,12 +22,7 @@ func (d *deployment) onlyPHP() (reason string) {
 }
 
 func (d *deployment) phpReason() string {
-	switch s := d.server.Settings; {
-	case d.server.swarm():
-		return "the server is a Docker Swarm server"
-	case !s.Reachable && !s.ForceDisabled && !d.server.HasPlaceholderIP():
-		return "the server is unreachable, and PHP checks its connection again"
-	case d.buildPack == "dockercompose" && apiwrite.Int(d.application.Raw("compose_parsing_version")) != 5:
+	if d.buildPack == "dockercompose" && apiwrite.Int(d.application.Raw("compose_parsing_version")) != 5 {
 		return "the Compose application uses an old parser"
 	}
 	class, id := d.application.Model.Class, d.application.ID()

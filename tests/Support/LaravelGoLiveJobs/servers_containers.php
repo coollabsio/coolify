@@ -121,6 +121,9 @@ $check = fn (array $containers, array $case = [], string $job = ServerCheckJob::
 ];
 $docker = fn (array $containers, array $case = []): array => $check($containers, $case, GetContainersStatus::class);
 $service = fn (string $name, array $labels, string $id = 'x'): array => ['ID' => $id, 'Spec' => ['Name' => $name, 'Labels' => (object) $labels]];
+// A proxy with a saved file and a free port.
+$free = ['match' => 'port_conflict', 'stdout' => "port_free\n"];
+$saved = fn () => $proxyOf(['last_saved_proxy_configuration' => "services:\n  traefik:\n    container_name: coolify-proxy\n    image: traefik:v3.8\n    ports:\n      - \"80:80\"\n"]);
 $swarm = function () {
     DB::table('server_settings')->where('server_id', 1)->update(['is_swarm_manager' => true]);
 };
@@ -275,14 +278,13 @@ return [
             Cache::put('proxy-transition:server-1', true, 60);
         }]),
         'report: the proxy is stopped by the user' => $push($all(['proxy' => null]), ['before' => fn () => $proxyOf(['force_stop' => true])]),
-        // The checks of the ports and the start are not ported.
-        'report: leaves the start of a missing proxy to PHP' => $push($all(['proxy' => null, 'app-1' => null]), [
-            'runtimes' => ['go'],
-            'check' => fn (array $result) => expect($refs($result))->toHaveCount(1)
-                ->and($result['queued'][0]['class'])->toBe(PushServerUpdateJob::class)
-                ->and($result['queued'][0]['args']['data']['containers'])->toHaveCount(count($all()) - 2)
-                ->and($result['rows'])->toBe([]),
-        ]),
+        'report: starts a missing proxy' => $push($all(['proxy' => null, 'app-1' => null]), ['ssh' => [$free], 'cache' => ['proxy-transition:server-1'], 'before' => $saved,
+            'check' => fn (array $result) => expect(implode("\n", $refs($result)))->toContain('ContainerRestarted', 'ProxyStatusChanged')]),
+        'report: a missing proxy finds its port in use' => $push($all(['proxy' => null]), ['ssh' => [['match' => 'port_conflict', 'stdout' => "port_conflict|LISTEN 0 511 0.0.0.0:80\n"]], 'before' => $saved,
+            'check' => fn (array $result) => expect(implode("\n", $refs($result)))->not->toContain('ContainerRestarted')]),
+        'report: a missing proxy cannot start' => $push($all(['proxy' => null]), ['ssh' => [$free, ['match' => 'up -d --wait', 'exit_code' => 1, 'stderr' => 'no such image']], 'before' => $saved,
+            'check' => fn (array $result) => expect(implode("\n", $refs($result)))->not->toContain('ContainerRestarted')->toContain('ServiceChecked')]),
+        'report: the server of a missing proxy is not usable' => $push($all(['proxy' => null]), ['before' => fn () => DB::table('server_settings')->where('server_id', 1)->update(['is_usable' => false])]),
         'report: the server has no proxy' => $push($all(['proxy' => null]), ['before' => fn () => $proxyOf(['type' => 'NONE'])]),
         ...collect([
             'Traefik answers 404' => ['unknown_host_status' => 404],
@@ -331,10 +333,14 @@ return [
         'check: refreshes the fallback of the proxy' => $check($all(), ['before' => fn () => $proxyOf(['unknown_host_status' => 404, 'status' => 'exited'])]),
         'check: the proxy changes now' => $check($all(['proxy' => null]), ['before' => fn () => Cache::put('proxy-transition:server-1', true, 60)]),
         'check: the proxy is stopped by the user' => $check($all(['proxy' => null]), ['before' => fn () => $proxyOf(['force_stop' => true])]),
-        'check: leaves the start of a missing proxy to PHP' => $check($all(['proxy' => null, 'app-1' => null]), [
-            'runtimes' => ['go'],
-            'check' => fn (array $result) => expect($refs($result))->toBe(['ServerCheckJob Server:1'])->and($result['rows'])->not->toHaveKey('applications'),
-        ]),
+        'check: starts a missing proxy' => $check($all(['proxy' => null, 'app-1' => null]), ['ssh' => [$free], 'cache' => ['proxy-transition:server-1'], 'before' => $saved,
+            'check' => fn (array $result) => expect(implode("\n", $refs($result)))->toContain('ContainerRestarted', 'ProxyStatusChanged')]),
+        'check: a missing proxy cannot start' => $check($all(['proxy' => null]), ['ssh' => [$free, ['match' => 'up -d --wait', 'exit_code' => 1, 'stderr' => 'no such image']], 'before' => $saved]),
+        'check: starts the missing proxy of a swarm' => $check([], ['before' => $swarm, 'ssh' => [
+            ['match' => "name=coolify-proxy_traefik'", 'stdout' => ''],
+            ['match' => 'docker service inspect', 'stdout' => $lines([$service('app-2_web', $application(2, 'web'))])],
+            ['match' => 'docker service ls --format', 'stdout' => $lines([['Name' => 'app-2_web', 'Replicas' => '1/1']])],
+        ]]),
         ...collect([
             'missing' => [], 'stopped' => [$sentinel('coolify-log-drain', $labels(['coolify.logDrainConfigVersion' => '5']), 'exited')],
             'old' => [$sentinel('coolify-log-drain', $labels(['coolify.logDrainConfigVersion' => '4']))], 'current' => [$sentinel('coolify-log-drain', $labels(['coolify.logDrainConfigVersion' => '5']))],

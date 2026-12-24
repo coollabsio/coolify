@@ -15,6 +15,8 @@ import (
 
 func init() {
 	live.RegisterAction(`Application\StopApplication`, stopApplication)
+	live.RegisterAction(`Application\StopApplicationOneServer`, stopOnServer)
+	live.RegisterAction(`Application\StopApplicationPreview`, stopPreview)
 	live.RegisterAction(`Service\StopService`, stopService)
 	live.RegisterAction(`Service\StopServiceApplication`, stopServiceApplication)
 	live.RegisterAction(`Service\RestartServiceApplication`, restartServiceApplication)
@@ -48,6 +50,29 @@ func stopApplication(ctx context.Context, d *live.Deps, raw json.RawMessage) err
 		Previews: args.PreviewDeployments, DockerCleanup: args.DockerCleanup,
 		KeepRestartCount: !args.ResetRestartCount, KeepContainers: !args.RemoveContainers,
 	})
+	return err
+}
+
+func stopOnServer(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
+	var args struct{ Application, Server handoff.ModelRef }
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return err
+	}
+	return stops(d).ApplicationOnServer(ctx, args.Application.ID, args.Server.ID)
+}
+
+func stopPreview(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
+	args := struct {
+		Preview                            handoff.ModelRef
+		ResetRestartCount, RemoveContainer bool
+	}{ResetRestartCount: true, RemoveContainer: true}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return err
+	}
+	found, err := stops(d).Preview(ctx, args.Preview.ID, stopping.PreviewOptions{KeepRestartCount: !args.ResetRestartCount, KeepContainers: !args.RemoveContainer})
+	if err == nil && !found {
+		return live.ErrMissingModel
+	}
 	return err
 }
 

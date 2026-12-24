@@ -161,6 +161,11 @@ return [
             'ssh' => [$marker('other', '2026-01-01T00:00:00+00:00'), ...$docker],
             'check' => fn (array $result) => expect($result['rows']['servers']['changed'][1]['server_metadata'][1]['transfer']['owner_marker_conflict']['claim_id'])->toBe('other'),
         ]),
+        ...collect(['2026-02-01T00:00:00+00:00' => 'releases a server that another instance claimed', '2026-01-01T00:00:00+00:00' => 'keeps a server with an older claim', 'soon' => 'keeps a server with an unreadable claim'])
+            ->mapWithKeys(fn (string $name, string $at): array => ["connection: $name" => $on(ServerConnectionCheckJob::class, 1, [
+                'before' => fn () => $metadata(1, ['os' => 'Debian', 'transfer' => ['status' => 'claimed', 'export_id' => 'export', 'claim' => $claim('own', '2026-01-02T00:00:00+00:00')]]),
+                'ssh' => [$marker('other', $at, 'https://b.example.com/'), ...$docker],
+            ])])->all(),
         'connection: does not trust an owner marker without a web address' => $on(ServerConnectionCheckJob::class, 1, [
             'before' => fn () => $metadata(1, ['transfer' => ['status' => 'claimed', 'claim' => $claim('own', '2026-01-02T00:00:00+00:00')]]),
             'ssh' => [$marker('other', '2026-02-01T00:00:00+00:00', 'ftp://b.example.com'), ...$docker],

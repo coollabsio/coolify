@@ -138,7 +138,15 @@ return (function (): array {
         $row->forceFill(['git_type' => $type])->save();
     };
 
-    $php = ['runtimes' => ['go'], 'check' => fn (array $result) => expect(array_column($result['queued'], 'class'))->toBe([ApplicationDeploymentJob::class])->and($result['outside']['ssh'])->toBe([])];
+    $swarm = fn (array $columns = [], array $settings = []): Closure => function (ApplicationDeploymentQueue $row, Application $application) use ($columns, $settings) {
+        Server::firstOrFail()->settings->forceFill(['is_swarm_manager' => true])->saveQuietly();
+        $swarm = SwarmDocker::forceCreate(['id' => 9, 'uuid' => 'liveswarm000000000000001', 'name' => 'swarm', 'network' => 'coolify-overlay', 'server_id' => Server::firstOrFail()->id]);
+        $application->forceFill(['destination_id' => $swarm->id, 'destination_type' => SwarmDocker::class, ...$columns])->save();
+        $application->settings->forceFill($settings)->save();
+        $row->forceFill(['destination_id' => $swarm->id])->save();
+    };
+    $unreachable = fn () => Server::firstOrFail()->settings->forceFill(['is_reachable' => false])->saveQuietly();
+    $compose = "services:\n  app:\n    image: alpine\n    command: sleep infinity\n";
     $doppler = function (ApplicationDeploymentQueue $row, Application $application) {
         $token = IntegrationToken::forceCreate(['uuid' => 'livetoken000000000000001', 'team_id' => Team::firstOrFail()->id, 'provider' => 'doppler', 'name' => 'Doppler', 'token' => 'dp.st.token', 'capabilities' => ['secrets']]);
         SecretManagerLink::forceCreate(['uuid' => 'livelink0000000000000001', 'name' => 'default', 'integration_token_id' => $token->id, 'resourceable_type' => Application::class, 'resourceable_id' => $application->id, 'settings' => []]);
@@ -260,12 +268,17 @@ return (function (): array {
         'stops after the timeout of the server' => $case($node, [['match' => 'bash /artifacts/build.sh', 'delay_ms' => 6000]], fn () => Server::firstOrFail()->settings->forceFill(['dynamic_timeout' => 3])->saveQuietly(), ['runtimes' => ['go'], 'check' => function (array $result) use ($finished) {
             $finished('failed', 'Deployment failed: Timeout of 3 seconds exceeded.', 'TimeoutExceededException', 'CleanupHelperContainersJob')($result);
         }] + $failed),
-        'leaves a deployment on Swarm to PHP' => $case($nginx, seed: function ($row, $application) {
-            Server::firstOrFail()->settings->forceFill(['is_swarm_manager' => true])->saveQuietly();
-            $swarm = SwarmDocker::forceCreate(['id' => 9, 'uuid' => 'liveswarm000000000000001', 'name' => 'swarm', 'network' => 'coolify-overlay', 'server_id' => Server::firstOrFail()->id]);
-            $application->forceFill(['destination_id' => $swarm->id, 'destination_type' => SwarmDocker::class])->save();
-            $row->forceFill(['destination_id' => $swarm->id])->save();
-        }, more: $php),
-        'leaves an unreachable server to PHP' => $case($nginx, seed: fn () => Server::firstOrFail()->settings->forceFill(['is_reachable' => false])->saveQuietly(), more: $php),
+        'deploys an image to a swarm' => $case($nginx, seed: $swarm(), more: ['check' => $finished('finished', 'docker stack deploy', 'node.role == worker')]),
+        'deploys to a swarm with constraints and limits' => $case(['limits_memory' => '512m', 'limits_cpus' => '1.5', 'limits_cpuset' => '0,1', 'ports_mappings' => '8080:80'] + $nginx, seed: $swarm([
+            'swarm_replicas' => 3, 'swarm_placement_constraints' => base64_encode("placement:\n  constraints:\n    - node.labels.zone == a\n  max_replicas_per_node: 2\nupdate_config:\n  parallelism: 2\nreplicas: 5\n"),
+        ]), more: ['check' => $finished('finished', 'node.labels.zone == a')]),
+        'deploys to every node of a swarm with a GPU' => $case($nginx, seed: $swarm([], ['is_swarm_only_worker_nodes' => false, 'is_gpu_enabled' => true, 'gpu_count' => '1'])),
+        'builds a Dockerfile for a swarm' => $case($node, seed: $swarm()),
+        'deploys a pull request to a swarm' => $case($node, $checkedOut, $pullRequest('github', $git(GithubApp::class, $githubApp + ['uuid' => 'x'])), ['change' => fn () => $swarm(['swarm_replicas' => 3])(ApplicationDeploymentQueue::firstOrFail(), Application::firstOrFail()), 'http' => $github] + $preview),
+        'deploys a Compose application to a swarm' => $case(['build_pack' => 'dockercompose', 'docker_compose_location' => '/docker-compose.yaml', 'domains' => null] + $node, [['match' => 'git ls-tree -r HEAD', 'stdout' => $compose], ['match' => '__COOLIFY_COMPOSE_SYMLINK__', 'stdout' => $compose]], $swarm()),
+        'reports a stack that does not start' => $case($nginx, [['match' => 'docker stack deploy', 'exit_code' => 1, 'stderr' => 'this node is not a swarm manager']], $swarm(), ['check' => $finished('failed', 'Rolling update failed')] + $failed),
+        'stops when the server is still unreachable' => $case($nginx, [['match' => 'owner.json', 'exit_code' => 255, 'stderr' => 'ssh: connect to host 10.0.0.1 port 22: Connection refused']], $unreachable, ['check' => $finished('failed', 'Server is not functional.')] + $failed),
+        'stops on an unreachable server that is disabled' => $case($nginx, seed: fn () => Server::firstOrFail()->settings->forceFill(['is_reachable' => false, 'force_disabled' => true])->saveQuietly(), more: ['check' => $finished('failed', 'Server is not functional.')] + $failed),
+        'deploys to a server that answers again' => $case($nginx, [['match' => 'docker version --format json', 'stdout' => '{"Server":{"Version":"27.0.1"}}'], ['match' => 'docker compose version', 'stdout' => 'v2.35.1']], $unreachable, ['check' => $finished('finished')]),
     ]];
 })();

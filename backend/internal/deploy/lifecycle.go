@@ -120,6 +120,7 @@ func (d *deployment) handle(fresh core) {
 	if d.endedBeforeStart() {
 		return
 	}
+	d.recheckServer()
 	if !d.server.functional() {
 		d.line("Server is not functional.")
 		fail(&exception{class: `Illuminate\Queue\ManuallyFailedException`, message: "Server is not functional."})

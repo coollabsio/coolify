@@ -7,6 +7,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -122,6 +123,13 @@ func parseZypper(output string) (*object, error) {
 	if output == "" {
 		out := result(nil)
 		out.Set("error", "Failed to parse XML output")
+		return out, nil
+	}
+	if text := strings.TrimLeft(output, " \t\r\n"); !strings.HasPrefix(text, "<") {
+		// A message instead of XML, for example of a wrapper script. The text is that of the XML parser of PHP.
+		line := 1 + strings.Count(output[:len(output)-len(text)], "\n")
+		out := result(nil)
+		out.Set("error", "Error parsing zypper output: simplexml_load_string(): Entity: line "+strconv.Itoa(line)+": parser error : Start tag expected, '<' not found")
 		return out, nil
 	}
 	var updates []update

@@ -1,6 +1,8 @@
 <?php
 
+use App\Actions\Server\ValidateServer;
 use App\Jobs\ValidateAndInstallServerJob;
+use App\Models\CloudProviderToken;
 use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
 use App\Models\Server;
@@ -68,6 +70,21 @@ $on = fn (int $server, array $ssh, ?Closure $before = null, array $case = []): a
     },
 ];
 $tried = fn (int $tries): array => ['args' => ['server' => ['model' => 'Server', 'id' => 1], 'numberOfTries' => $tries]];
+// The action of the API checks a server and installs nothing.
+$check = fn (int $server, array $ssh, ?string $refusal = null, ?Closure $before = null, array $case = []): array => $on($server, $ssh, $before, $case + [
+    'job' => ValidateServer::class,
+    'args' => ['server' => ['model' => 'Server', 'id' => $server]],
+    'outcome' => $refusal === null ? 'done' : 'failed',
+    'check' => fn (array $result) => $refusal === null || expect($result['rows']['servers']['changed'][$server]['validation_logs'][1])->toContain($refusal),
+]);
+$cloud = fn (string $provider, array $columns, bool $token = true): Closure => fn () => DB::table('servers')->where('id', 1)->update($columns + [
+    'cloud_provider_token_id' => $token ? CloudProviderToken::forceCreate(['uuid' => 'token-1', 'team_id' => 0, 'provider' => $provider, 'token' => 'secret', 'name' => 'cloud'])->id : null,
+]);
+$provider = fn (string $url, array|int $reply): array => ['http' => [is_int($reply) ? ['match' => "GET $url", 'status' => $reply, 'body' => ['error' => 'no']] : ['match' => "GET $url", 'body' => $reply]]];
+$hetzner = fn (string|int $status): array => $provider('https://api.hetzner.cloud/v1/servers/42', is_int($status) ? $status : ['server' => ['id' => 42, 'status' => $status, 'public_net' => ['ipv4' => ['ip' => '192.0.2.11']]]]);
+$vultr = fn (string|int $status): array => $provider('https://api.vultr.com/v2/instances/abc', is_int($status) ? $status : ['instance' => ['id' => 'abc', 'status' => $status, 'main_ip' => '192.0.2.11']]);
+$droplet = fn (string|int $status): array => $provider('https://api.digitalocean.com/v2/droplets/42', is_int($status) ? $status : ['droplet' => ['id' => 42, 'status' => $status, 'networks' => ['v4' => []]]]);
+$hostinger = fn (string|int $status): array => $provider('https://developers.hostinger.com/api/vps/v1/virtual-machines/42', is_int($status) ? $status : ['id' => 42, 'state' => $status, 'ipv4' => []]);
 $with = fn (string $ports): Closure => $proxy(0, ['last_saved_proxy_configuration' => $ports]);
 
 return [
@@ -138,6 +155,8 @@ return [
 
         'starts the proxy' => $on(0, [$free, ...$ready], $with($ports('"80:80"'))),
         'starts the proxy with a non-root user' => $on(3, [$free, ...$ready], $proxy(3, ['last_saved_proxy_configuration' => $ports('"443:443/tcp"')])),
+        'starts the proxy of a swarm' => $on(0, $ready, $settings(0, ['is_swarm_manager' => true])),
+        'does not start the running proxy of a swarm' => $on(0, [$say('docker service ls', '{"Name":"coolify-proxy_traefik","Replicas":"1/1"}'), ...$ready], $settings(0, ['is_swarm_worker' => true])),
         'starts a stopped proxy' => $on(0, [$free, ...$ready], $proxy(0, ['last_saved_proxy_configuration' => $ports('"80:80"'), 'force_stop' => true])),
         'does not start a running proxy' => $on(0, [$say('docker inspect --format', '{"State":{"Status":"running"}}'), ...$ready], $with($ports('"80:80"'))),
         'starts a proxy that exited' => $on(0, [$say('docker inspect --format', '{"State":{"Status":"exited"}}'), $free, ...$ready], $with($ports('"80:80"'))),
@@ -152,5 +171,30 @@ return [
         'starts a proxy with only variable ports' => $on(0, $ready, $with($ports('"${PORT}:80"'))),
         'does not start a proxy without ports' => $on(0, $ready, $with("services:\n  traefik:\n    container_name: coolify-proxy\n    image: traefik\n")),
         'does not start a proxy with invalid ports' => $on(0, $ready, $with($ports('"99999:80"'))),
+
+        'checks a valid server' => $check(1, $ready),
+        'checks a valid server as root' => $check(0, $ready, before: fn () => DB::table('servers')->where('id', 0)->update(['validation_logs' => 'old'])),
+        'checks a build server' => $check(2, $ready),
+        'does not check a transferred server' => $check(1, [], 'was transferred', fn () => DB::table('servers')->where('id', 1)->update(['is_validating' => true, 'server_metadata' => json_encode(['transfer' => ['status' => 'transferred']])])),
+        'refuses a server that does not answer' => $check(1, [$fail('', 'ssh: connect to host <b>"192.0.2.11"</b> port 22: Connection refused', 255)], 'Server is not reachable'),
+        'refuses an unsupported system' => $check(1, [$os('void')], 'OS type is not supported'),
+        'fails without a readable system' => $check(1, [$fail('cat /etc/os-release', 'gone')], case: ['outcome' => 'failed']),
+        'refuses a server without the commands' => $check(1, [$os('debian'), $tools[1]], 'Prerequisites (git, jq) are not installed'),
+        'refuses a server without Docker' => $check(1, [$os('debian'), ...$tools, $fail('command -v docker')], 'Docker Engine is not installed'),
+        'refuses a server without Docker Compose' => $check(0, [$os('debian'), ...$tools, $docker[0], $fail('docker compose version'), $docker[4]], 'Docker Engine is not installed'),
+        'refuses an old Docker Engine' => $check(1, [$os('debian'), ...$tools, $say('docker version --format json', '{"Server":{"Version":"23.0.6"}}'), ...$docker], 'Docker Engine 23.0.6 is installed'),
+        'refuses a Docker Engine without a readable version' => $check(1, [$os('debian'), ...$tools, $say('docker version --format json', "Welcome!\n{}"), ...$docker], 'could not read the Docker Engine version'),
+        'checks a running Hetzner server' => $check(1, $ready, before: $cloud('hetzner', ['hetzner_server_id' => 42]), case: $hetzner('running')),
+        'refuses a Hetzner server that is off' => $check(1, [], 'Power it on', $cloud('hetzner', ['hetzner_server_id' => 42]), $hetzner('off')),
+        'refuses a Hetzner server that starts' => $check(1, [], 'Wait until it is running', $cloud('hetzner', ['hetzner_server_id' => 42]), $hetzner('starting')),
+        'checks a Hetzner server when Hetzner fails' => $check(1, $ready, before: $cloud('hetzner', ['hetzner_server_id' => 42]), case: $hetzner(401)),
+        'uses the stored status without a token' => $check(1, [], 'Power it on', $cloud('hetzner', ['hetzner_server_id' => 42, 'hetzner_server_status' => 'off'], false)),
+        'checks an active Vultr instance' => $check(1, $ready, before: $cloud('vultr', ['vultr_instance_id' => 'abc']), case: $vultr('active')),
+        'refuses a suspended Vultr instance' => $check(1, [], 'Vultr instance is suspended', $cloud('vultr', ['vultr_instance_id' => 'abc']), $vultr('suspended')),
+        'refuses a deleted Vultr instance' => $check(1, [], 'Relink this server', $cloud('vultr', ['vultr_instance_id' => 'abc']), $vultr(404)),
+        'fails when Vultr fails' => $check(1, $ready, before: $cloud('vultr', ['vultr_instance_id' => 'abc']), case: $vultr(401) + ['outcome' => 'failed']),
+        'refuses a droplet that is off' => $check(1, [], 'droplet is off', $cloud('digitalocean', ['digitalocean_droplet_id' => 42]), $droplet('off')),
+        'refuses a deleted droplet' => $check(1, [], 'Relink this server', $cloud('digitalocean', ['digitalocean_droplet_id' => 42]), $droplet(404)),
+        'refuses a stopped Hostinger VPS' => $check(1, [], 'Hostinger VPS is stopped', $cloud('hostinger', ['hostinger_virtual_machine_id' => 42]), $hostinger('stopped')),
     ],
 ];

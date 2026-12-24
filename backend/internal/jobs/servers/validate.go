@@ -47,9 +47,6 @@ func validateServer(ctx context.Context, d *live.Deps, raw json.RawMessage) erro
 	}
 	if server.ProxyShouldRun() {
 		// The proxy starts at the end, when it is too late to hand the job to PHP.
-		if server.IsSwarm() {
-			return live.ErrRunInPHP
-		}
 		if err := withProxy(ctx, d, server.ID, (*proxy.Proxy).CheckStart); err != nil {
 			return err
 		}

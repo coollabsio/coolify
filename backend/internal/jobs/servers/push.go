@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"strconv"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"app/internal/containerstatus"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/proxy"
 	"app/internal/serverstate"
 )
 
@@ -37,13 +39,6 @@ func pushUpdate(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 		return errors.New("No data provided")
 	}
 	report := containerstatus.NewReport(data)
-	missing, err := report.ProxyMissing(ctx, env, server)
-	if err != nil {
-		return err
-	}
-	if missing && proxyMayStart(env, server) {
-		return runInPHP(ctx, d, "PushServerUpdateJob", handoff.Args{"server": handoff.Model("Server", server.ID), "data": data})
-	}
 	usage, _ := data.Get("filesystem_usage_root").(*apiwrite.Map)
 	if err := diskReported(ctx, env, server, usage.Get("used_percentage")); err != nil {
 		return err
@@ -52,13 +47,31 @@ func pushUpdate(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 	if server.IsBuild() {
 		return nil
 	}
-	return report.Apply(ctx, env, server)
+	return report.Apply(ctx, env, server, func() error { return replaceProxy(ctx, d, env, server) })
 }
 
-// proxyMayStart has the checks of CheckProxy that need no command. The other checks, which look for used ports, and
-// the start of the proxy run in PHP.
-func proxyMayStart(env *serverstate.Env, server *serverstate.Server) bool {
-	return env.Functional(server) && !server.IsBuild() && server.Proxy.Get("type") != nil && server.ProxyType() != "NONE" && !apiwrite.Bool(server.Proxy.Get("force_stop"))
+// replaceProxy starts a proxy whose container is gone, and tells the team. A proxy that cannot start does not stop the
+// other checks.
+func replaceProxy(ctx context.Context, d *live.Deps, env *serverstate.Env, server *serverstate.Server) error {
+	start := false
+	err := withProxy(ctx, d, server.ID, func(p *proxy.Proxy) (err error) {
+		if start, err = p.ShouldStart(false); err != nil || !start {
+			return err
+		}
+		return p.StartNow(false, false)
+	})
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		log.Printf("cannot start the missing proxy of server %d", server.ID)
+		return nil
+	}
+	if !start {
+		return nil
+	}
+	ref := handoff.Model("Server", server.ID)
+	return env.Notify(ctx, server.TeamID, `Container\ContainerRestarted`, handoff.Args{"name": "coolify-proxy", "server": ref, "url": nil, "restartedResource": ref})
 }
 
 // diskReported starts the storage check when the usage is high and changed. It lets the next high usage alert again

@@ -10,6 +10,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
+	"app/internal/connectioncheck"
 	"app/internal/deployqueue"
 	"app/internal/notify"
 	"app/internal/remote"
@@ -319,4 +320,20 @@ func (d *deployment) baseURL() string {
 	settings, err := notify.InstanceSettings(d.ctx, d.Deps)
 	d.check(err)
 	return notify.BaseURL(settings)
+}
+
+// recheckServer is the check of isFunctionalAfterRecheck(): one failed scheduled check can leave a server marked as
+// unreachable, so it tests the connection now.
+func (d *deployment) recheckServer() {
+	s := d.server
+	if s.Settings.Reachable || s.Settings.ForceDisabled || s.HasPlaceholderIP() {
+		return
+	}
+	state, err := serverstate.Load(d.ctx, d.DB, s.ID)
+	d.check(err)
+	d.check(connectioncheck.Run(d.ctx, d.env, state))
+	if s = d.loadHost(s.ID); s == nil {
+		throw(errNoServer)
+	}
+	d.server, d.mainServer = s, s
 }

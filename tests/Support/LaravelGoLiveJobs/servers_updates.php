@@ -119,6 +119,7 @@ return [
         'patches of the newest Amazon Linux' => $on(ServerPatchCheckJob::class, 0, ['ssh' => [$os('"amzn"'), $say('CURRENT|', "CURRENT|2023.7.20250203\nLATEST|\n"), ...$dnf]]),
         'patches of zypper with a non-root user' => $on(ServerPatchCheckJob::class, 1, ['ssh' => [$os('"opensuse-leap"'), ...$zypper]]),
         'patches of zypper without output' => $on(ServerPatchCheckJob::class, 0, ['ssh' => [$os('sles')]]),
+        'patches of zypper with a message instead of XML' => $on(ServerPatchCheckJob::class, 0, ['ssh' => [$os('sles'), $say('zypper -tx', "\n\nSystem management is locked by <1234>.\n")]]),
         'patches of zypper with broken XML go to PHP' => $on(ServerPatchCheckJob::class, 0, ['ssh' => [$os('sles'), $say('zypper -tx', '<stream><update-list>')], 'runtimes' => ['go'],
             'check' => fn (array $result) => expect(array_column($result['queued'], 'class'))->toContain(ServerPatchCheckJob::class)]),
         'patches of pacman' => $on(ServerPatchCheckJob::class, 1, ['ssh' => [$os('manjaro-arm'), ...$pacman]]),

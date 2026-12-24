@@ -53,6 +53,17 @@ func saveMetadata(u *apiwrite.Unit, server *apiwrite.Record, metadata *apiwrite.
 // MarkTransferred is ServerTransferClaimer::markTransferred(): another instance
 // manages the server now, so this one stops all automations for it.
 func MarkTransferred(u *apiwrite.Unit, server *apiwrite.Record, actor *access.Principal, exportID, targetURL any) (*apiwrite.Map, error) {
+	return markTransferred(u, server, actor, exportID, targetURL, false)
+}
+
+// Release marks a server as transferred to the instance that its owner marker names. Anyone who can write files on the
+// host can write the marker, so the address is not trusted.
+func Release(u *apiwrite.Unit, server *apiwrite.Record, targetURL string) error {
+	_, err := markTransferred(u, server, nil, nil, targetURL, true)
+	return err
+}
+
+func markTransferred(u *apiwrite.Unit, server *apiwrite.Record, actor *access.Principal, exportID, targetURL any, byMarker bool) (*apiwrite.Map, error) {
 	if server.ID() == 0 {
 		return nil, Problem("Cannot transfer the Coolify host itself.")
 	}
@@ -82,7 +93,7 @@ func MarkTransferred(u *apiwrite.Unit, server *apiwrite.Record, actor *access.Pr
 		transfer.Set("status", "transferred")
 		transfer.Set("export_id", exportID)
 		transfer.Set("target_instance_url", targetURL)
-		transfer.Set("claimed_by_marker", false)
+		transfer.Set("claimed_by_marker", byMarker)
 		transfer.Set("transferred_at", u.Now().Format(isoTime))
 		for _, key := range []string{"finish", "taken_back_at", "owner_marker_conflict"} {
 			transfer.Delete(key)

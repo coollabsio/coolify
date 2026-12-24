@@ -112,10 +112,12 @@ func (d *deployment) deployCompose() {
 	if d.pullRequest != 0 {
 		network += "-" + php.String(int(d.pullRequest))
 	}
-	d.run(
-		command{text: "docker network inspect '" + network + "' >/dev/null 2>&1 || docker network create --attachable '" + network + "' >/dev/null || true", hidden: true, ignoreErrors: true},
-		command{text: remote.NetworkConnectCommand(network), hidden: true, ignoreErrors: true},
-	)
+	if !d.server.swarm() {
+		d.run(
+			command{text: "docker network inspect '" + network + "' >/dev/null 2>&1 || docker network create --attachable '" + network + "' >/dev/null || true", hidden: true, ignoreErrors: true},
+			command{text: remote.NetworkConnectCommand(network), hidden: true, ignoreErrors: true},
+		)
+	}
 	d.startComposeServices()
 	d.line("New container started.")
 }

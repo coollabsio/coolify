@@ -61,9 +61,6 @@ func checkServer(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 		checkProxy = !changing
 	}
 	proxy := containers.Named("coolify-proxy", "coolify-proxy_traefik")
-	if checkProxy && proxy == nil {
-		return runInPHP(ctx, d, "ServerCheckJob", ref)
-	}
 	if err := containerstatus.Update(ctx, env, server, &containers); ctx.Err() != nil {
 		return ctx.Err()
 	} else if err != nil {
@@ -91,6 +88,9 @@ func checkServer(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 	}
 	if !checkProxy {
 		return nil
+	}
+	if proxy == nil {
+		return replaceProxy(ctx, d, env, server)
 	}
 	return proxyChecked(ctx, env, server, proxy.State())
 }

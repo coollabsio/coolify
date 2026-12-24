@@ -73,12 +73,18 @@ func wrapped(message string, e *exception) *exception {
 	return &exception{class: deploymentException, message: message, code: e.code, previous: e}
 }
 
-// rollingUpdate is rolling_update(). onlyPHP() leaves out Swarm, the scan gate and the start pins.
+// rollingUpdate is rolling_update().
 func (d *deployment) rollingUpdate() {
 	d.ensurePreviewImagesHaveNoReservedLabels()
 	thrown := attempt(func() {
 		d.startDeployPhase()
 		d.writeComposeFileToWorkdir()
+		if d.server.swarm() {
+			d.line("Rolling update started.")
+			d.run(command{text: d.inHelper("docker stack deploy --detach=true --with-registry-auth -c " + d.workdir + d.composeLocation + " " + d.application.UUID())})
+			d.line("Rolling update completed.")
+			return
+		}
 		if d.useBuildServer {
 			d.writeConfigurations(false)
 			d.server = d.mainServer

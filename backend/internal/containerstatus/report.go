@@ -25,15 +25,6 @@ func NewReport(data *apiwrite.Map) Report {
 	return Report{containersOf(data.Get("containers")), sentinelreport.Complete(data)}
 }
 
-// ProxyMissing tells whether the proxy should run, and the report has no running one.
-func (r Report) ProxyMissing(ctx context.Context, env *serverstate.Env, server *serverstate.Server) (bool, error) {
-	if server.IsBuild() || !r.complete || !server.ProxyShouldRun() || r.hasProxy() {
-		return false, nil
-	}
-	changing, err := env.ProxyTransition(ctx, server)
-	return !changing, err
-}
-
 func (r Report) hasProxy() bool {
 	return slices.ContainsFunc(r.containers, func(c Container) bool {
 		l := labelsOf(c.Get("labels"))
@@ -98,8 +89,8 @@ func (g *group) of(r *Resource, compose string) *observed {
 }
 
 // Apply saves the status of each resource on the server and starts the jobs that follow from it. It is the part of
-// PushServerUpdateJob after the disk usage. A missing proxy is not its concern, see ProxyMissing.
-func (r Report) Apply(ctx context.Context, env *serverstate.Env, server *serverstate.Server) error {
+// PushServerUpdateJob after the disk usage. startProxy runs when the proxy should run and the report has no running one.
+func (r Report) Apply(ctx context.Context, env *serverstate.Env, server *serverstate.Server, startProxy func() error) error {
 	if len(r.containers) == 0 && !r.complete {
 		return nil
 	}
@@ -179,7 +170,7 @@ func (r Report) Apply(ctx context.Context, env *serverstate.Env, server *servers
 	if !r.complete {
 		return checkedEvent()
 	}
-	if err := r.proxy(ctx, env, server); err != nil {
+	if err := r.proxy(ctx, env, server, startProxy); err != nil {
 		return err
 	}
 	if err := s.missing(ctx, env, own, found); err != nil {
@@ -311,13 +302,16 @@ func (r Report) database(ctx context.Context, env *serverstate.Env, server *serv
 	return databaseProxy(ctx, env, "StartDatabaseProxy", database)
 }
 
-// proxy is updateProxyStatus() for a proxy that runs.
-func (r Report) proxy(ctx context.Context, env *serverstate.Env, server *serverstate.Server) error {
-	if !server.ProxyShouldRun() || !r.hasProxy() {
+// proxy is updateProxyStatus().
+func (r Report) proxy(ctx context.Context, env *serverstate.Env, server *serverstate.Server, start func() error) error {
+	if !server.ProxyShouldRun() {
 		return nil
 	}
 	if changing, err := env.ProxyTransition(ctx, server); err != nil || changing {
 		return err
+	}
+	if !r.hasProxy() {
+		return start()
 	}
 	if server.Proxy.Get("status") != "running" {
 		if err := env.Save(ctx, env.DB, server, nil, apiwrite.M("status", "running")); err != nil {
