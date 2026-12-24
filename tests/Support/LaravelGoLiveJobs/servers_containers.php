@@ -1,8 +1,10 @@
 <?php
 
 use App\Actions\Application\StopApplication;
+use App\Actions\Docker\GetContainersStatus;
 use App\Jobs\NotifyResourceStoppedJob;
 use App\Jobs\PushServerUpdateJob;
+use App\Jobs\ServerCheckJob;
 use App\Models\Application;
 use App\Models\ApplicationPreview;
 use App\Models\Environment;
@@ -97,6 +99,31 @@ $proxyOf = function (array $values, int $server = 1): void {
 };
 $inspect = fn (string $state, ?string $health = null, array $labels = []): string => json_encode(['State' => ['Status' => $state] + ($health ? ['Health' => ['Status' => $health]] : []), 'Config' => ['Labels' => (object) $labels]]);
 $replica = fn (string ...$containers): array => [['match' => 'app-3', 'stdout' => implode("\n", $containers)]];
+
+/** The same containers in the format of docker inspect. */
+$inspected = fn (array $containers): array => array_map(fn (array $c): array => [
+    'Name' => '/'.$c['name'], 'RestartCount' => (int) $c['restart_count'], 'Config' => ['Labels' => (object) $c['labels']],
+    'State' => ['Status' => $c['state']] + ($c['health_status'] === null ? [] : ['Health' => ['Status' => $c['health_status']]]),
+], $containers);
+$lines = fn (array $values): string => implode("\n", array_map(json_encode(...), $values));
+$check = fn (array $containers, array $case = [], string $job = ServerCheckJob::class): array => [
+    ...$case,
+    'job' => $job,
+    'args' => ['server' => ['model' => 'Server', 'id' => $case['server'] ?? 1]],
+    'outcome' => $case['outcome'] ?? 'done',
+    'normalize' => $sameJobs,
+    'cache' => ['default-redirect-check:server-1', 'database-proxy-refresh:postgres-1', 'database-proxy-refresh:part-db', 'log-drain-refresh:server-1', ...$case['cache'] ?? []],
+    'ssh' => [...$case['ssh'] ?? [], ['match' => 'docker container ls -aq', 'stdout' => $lines($inspected($containers))], ...$replica($inspect('running', 'healthy'))],
+    'before' => function () use ($case) {
+        Cache::flush();
+        ($case['before'] ?? fn () => null)();
+    },
+];
+$docker = fn (array $containers, array $case = []): array => $check($containers, $case, GetContainersStatus::class);
+$service = fn (string $name, array $labels, string $id = 'x'): array => ['ID' => $id, 'Spec' => ['Name' => $name, 'Labels' => (object) $labels]];
+$swarm = function () {
+    DB::table('server_settings')->where('server_id', 1)->update(['is_swarm_manager' => true]);
+};
 
 return [
     'seed' => function () {
@@ -282,6 +309,95 @@ return [
                 $proxyOf(['default_redirect_hash' => md5(Server::find(1)->defaultRedirectConfiguration())]);
             },
             'check' => fn (array $result) => expect($refs($result))->toHaveCount(1),
+        ]),
+
+        'check: a server that works' => $check($all(), [
+            'check' => fn (array $result) => expect(implode("\n", $refs($result)))->toContain('CheckAndStartSentinelJob', 'ServiceChecked')->not->toContain('StartDatabaseProxy'),
+        ]),
+        'check: the containers cannot be read' => $check([], ['before' => fn () => $proxyOf(['type' => 'NONE'])]),
+        'check: one line is not JSON' => $check([], ['ssh' => [['match' => 'docker container ls -aq', 'stdout' => '{"Name":"/coolify-proxy"}'."\nWarning"]], 'before' => fn () => $proxyOf(['type' => 'NONE'])]),
+        'check: only the proxy is left' => $check([$proxy]),
+        'check: an unreachable server has no running resources' => $check($all(), [
+            'before' => function () {
+                DB::table('server_settings')->where('server_id', 1)->update(['is_reachable' => false]);
+                DB::table('applications')->update(['updated_at' => now()->subDay()]);
+            },
+            'check' => fn (array $result) => expect($result['outside']['ssh'])->toBe([])->and($result['rows'])->toHaveKeys(['applications', 'service_databases', 'application_previews', 'standalone_redis']),
+        ]),
+        'check: an unreachable server with the second copy of an application' => $check([], ['server' => 2, 'before' => fn () => DB::table('server_settings')->where('server_id', 2)->update(['is_reachable' => false])]),
+        'check: a server that is not usable' => $check($all(), ['before' => fn () => DB::table('server_settings')->where('server_id', 1)->update(['is_usable' => false])]),
+        'check: a build server' => $check($all(), ['before' => fn () => DB::table('server_settings')->where('server_id', 1)->update(['server_role' => 'build'])]),
+        'check: the proxy stopped' => $check($all(['proxy' => $sentinel('coolify-proxy', $labels([]), 'exited', null)]), ['before' => fn () => $proxyOf(['unknown_host_status' => 404])]),
+        'check: refreshes the fallback of the proxy' => $check($all(), ['before' => fn () => $proxyOf(['unknown_host_status' => 404, 'status' => 'exited'])]),
+        'check: the proxy changes now' => $check($all(['proxy' => null]), ['before' => fn () => Cache::put('proxy-transition:server-1', true, 60)]),
+        'check: the proxy is stopped by the user' => $check($all(['proxy' => null]), ['before' => fn () => $proxyOf(['force_stop' => true])]),
+        'check: leaves the start of a missing proxy to PHP' => $check($all(['proxy' => null, 'app-1' => null]), [
+            'runtimes' => ['go'],
+            'check' => fn (array $result) => expect($refs($result))->toBe(['ServerCheckJob Server:1'])->and($result['rows'])->not->toHaveKey('applications'),
+        ]),
+        ...collect([
+            'missing' => [], 'stopped' => [$sentinel('coolify-log-drain', $labels(['coolify.logDrainConfigVersion' => '5']), 'exited')],
+            'old' => [$sentinel('coolify-log-drain', $labels(['coolify.logDrainConfigVersion' => '4']))], 'current' => [$sentinel('coolify-log-drain', $labels(['coolify.logDrainConfigVersion' => '5']))],
+        ])->mapWithKeys(fn (array $drain, string $name): array => ["check: a log drain that is $name" => $check($all($drain), [
+            'before' => fn () => DB::table('server_settings')->where('server_id', 1)->update(['logdrain_type' => 'newrelic', 'is_sentinel_enabled' => false]),
+        ])])->all(),
+
+        'containers: saves each new status' => $docker($all([
+            'app-1' => $sentinel('app-1-x', $application(1, 'app-1-x'), 'running', 'unhealthy'),
+            'db' => $sentinel('db-app-2', $application(2, 'db'), 'restarting', null),
+            'preview' => $sentinel('app-1-pr-7', $application(1, 'app-1-pr-7', ['coolify.pullRequestId' => '7']), 'running', 'starting'),
+            'api' => $sentinel('api-service-1', $part('application', 'part-api', 'api'), 'restarting', null),
+            'job' => $sentinel('job-service-1', $part('application', 'part-job', 'job')),
+            'service-db' => $sentinel('service-db-service-1', $part('database', 'part-db', 'service-db'), 'dead', null),
+            'redis' => $sentinel('redis-1', $database('redis-1'), 'exited', null),
+        ])),
+        'containers: skips a server that is not usable' => $docker($all(), ['before' => fn () => DB::table('server_settings')->where('server_id', 1)->update(['is_usable' => false])]),
+        'containers: resources without a container' => $docker([$proxy, $tcp('postgres-1')], [
+            'check' => fn (array $result) => expect(implode("\n", $refs($result)))->toContain('NotifyResourceStoppedJob Application:1', 'NotifyResourceStoppedJob StandalonePostgresql:1'),
+        ]),
+        'containers: an application that Docker replaces in a crash loop' => $docker($all(['app-1' => null, 'web' => null, 'db' => null, 'migrate' => null]), ['before' => function () {
+            DB::table('applications')->where('id', 1)->update(['restart_count' => 2, 'last_restart_at' => now()->subSeconds(29)]);
+            DB::table('applications')->where('id', 2)->update(['restart_count' => 2, 'last_restart_at' => now()->subSeconds(30)]);
+        }]),
+        'containers: parts that the restart limit stopped' => $docker($all(['app-1' => null, 'api' => null, 'service-db' => null]), ['before' => function () {
+            DB::table('applications')->where('id', 1)->update(['restart_limit_reached' => true, 'restart_count' => 7, 'status' => 'exited:unhealthy']);
+            DB::table('service_applications')->where('id', 1)->update(['restart_limit_reached' => true, 'restart_count' => 7]);
+        }]),
+        'containers: databases with the same id' => $docker($all(['postgres' => null])),
+        'containers: counts restarts and stops at the limit' => $docker($all([
+            'app-1' => $sentinel('app-1-x', $application(1, 'app-1-x'), 'running', 'healthy', 3),
+            'web' => $sentinel('web-app-2', $application(2, 'web'), 'restarting', null, 5),
+            'preview' => $sentinel('app-1-pr-7', $application(1, 'app-1-pr-7', ['coolify.pullRequestId' => '7']), 'running', 'healthy', 5),
+            'api' => $sentinel('api-service-1', $part('application', 'part-api', 'api'), 'running', 'healthy', 6),
+            'redis' => $sentinel('redis-1', $database('redis-1'), 'running', 'healthy', 2),
+        ])),
+        'containers: starts a missing database proxy' => $docker($all(['postgres-proxy' => null]), [
+            'check' => fn (array $result) => expect(json_encode($result['outside']['ssh']))->toContain('postgres-1-proxy', 'up -d'),
+        ]),
+        'containers: a database proxy that fails' => $docker($all(['postgres-proxy' => null]), ['ssh' => [['match' => 'up -d', 'exit_code' => 1, 'stderr' => 'no such image']], 'outcome' => 'failed']),
+        'check: a database proxy that fails does not stop the check' => $check($all(['postgres-proxy' => null]), ['ssh' => [['match' => 'up -d', 'exit_code' => 1, 'stderr' => 'no such image']]]),
+        'containers: replaces an old database proxy' => $docker($all(['postgres-proxy' => $tcp('postgres-1', '2')])),
+        'containers: stops the proxies of private databases' => $docker($all(['redis-proxy' => $tcp('redis-1', '3', 'exited'), 'part-proxy' => $tcp('part-db')]), [
+            'check' => fn (array $result) => expect(json_encode($result['outside']['ssh']))->toContain('redis-1-proxy', 'part-db-proxy'),
+        ]),
+        'containers: starts the proxy of a public service database' => $docker($all(), ['before' => fn () => DB::table('service_databases')->where('id', 1)->update(['is_public' => true, 'public_port' => 5500, 'image' => 'postgres:16'])]),
+        'containers: the Coolify host with the database of Coolify' => $docker([...$all(['proxy' => $proxy]), $sentinel('coolify-db', ['com.docker.compose.service' => 'postgres'])], ['server' => 0, 'before' => $instance = function () {
+            StandalonePostgresql::forceCreate(['id' => 0, 'uuid' => 'coolify-db', 'name' => 'coolify-db', 'postgres_password' => 'p', 'status' => 'running:healthy', 'environment_id' => null, 'destination_id' => 0, 'destination_type' => StandaloneDocker::class]);
+        }]),
+        'containers: the database of Coolify is not in the list' => $docker([$proxy], ['server' => 0, 'before' => $instance]),
+        'check: an unreachable Coolify host' => $check([], ['server' => 0, 'before' => function () use ($instance) {
+            $instance();
+            DB::table('server_settings')->where('server_id', 0)->update(['is_reachable' => false]);
+        }]),
+        'check: a Swarm manager' => $check([], [
+            'before' => $swarm,
+            'ssh' => [
+                ['match' => 'docker service inspect', 'stdout' => $lines([
+                    $service('coolify-proxy_traefik', []), $service('app-1_x', ['coolify.managed' => 'true', 'coolify.applicationId' => '1', 'coolify.applicationUuid' => 'app-1', 'coolify.pullRequestId' => '0', 'coolify.name' => 'app-1']),
+                    $service('app-2_web', $application(2, 'web')), $service('coolify-proxy_postgres-1', []), $service('postgres-1_x', $database('postgres-1')),
+                ])],
+                ['match' => 'docker service ls --format', 'stdout' => $lines([['Name' => 'coolify-proxy_traefik', 'Replicas' => '1/1'], ['Name' => 'app-1_x', 'Replicas' => '2/2'], ['Name' => 'app-2_web', 'Replicas' => '0/1'], ['Name' => 'postgres-1_x', 'Replicas' => '1/1']])],
+            ],
         ]),
     ],
 ];

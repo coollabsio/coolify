@@ -27,7 +27,6 @@ func TestQueuedHealthJobs(t *testing.T) {
 		"ServerCloudProviderStatusCheckJob": ServerCloudProviderStatusCheckJob,
 		"ServerStorageSaveJob":              ServerStorageSaveJob,
 		"ServerLimitCheckJob":               ServerLimitCheckJob,
-		"ServerCheckJob":                    ServerCheckJob,
 		"RefreshDefaultRedirectJob":         RefreshDefaultRedirectJob,
 		"CheckAndStartSentinelJob":          CheckAndStartSentinelJob,
 	})
@@ -66,8 +65,8 @@ func TestQueuedHealthJobs(t *testing.T) {
 	exec(`
  INSERT INTO jobhealth_teams VALUES (0,1),(3,0);
  INSERT INTO jobhealth_servers(id,team_id,created_at,state,observation) VALUES
- (0,0,'2026-01-01','{"is_reachable":true,"is_usable":true,"proxy_type":"TRAEFIK","sentinel_enabled":true}',
- '{"containers":{"/coolify-proxy":"running"},"outdated_redirect_hash":"new","sentinel_status":"running (unhealthy)"}'),
+ (0,0,'2026-01-01','{"is_reachable":true,"is_usable":true,"proxy_type":"TRAEFIK","proxy_status":"running","redirect_claims":{"new":"2026-09-29T12:10:00Z"},"sentinel_enabled":true}',
+ '{"sentinel_status":"running (unhealthy)"}'),
  (1,0,'2026-01-02','{}','{}'),
  (2,0,'2026-01-03','{}','{}'),
  (3,3,'2026-01-04','{}','{}');
@@ -92,9 +91,8 @@ func TestQueuedHealthJobs(t *testing.T) {
 		}
 	}
 	const root = `{"team_id":0,"server_id":0}`
-	check("ServerCheckJob", `{"server_id":0}`, "failed")
-	check("ServerCheckJob", `{"team_id":3,"server_id":0}`, "failed")
-	check("ServerCheckJob", root, "finished", "GetContainersStatus", "CheckAndStartSentinelJob", "RefreshDefaultRedirectJob")
+	check("CheckAndStartSentinelJob", `{"server_id":0}`, "failed")
+	check("CheckAndStartSentinelJob", `{"team_id":3,"server_id":0}`, "failed")
 	check("CheckAndStartSentinelJob", root, "finished", "SentinelUnhealthy", "StartSentinel")
 	const redirect = `{"team_id":0,"server_id":0,"claimed_hash":"new"}`
 	check("RefreshDefaultRedirectJob", redirect, "failed")

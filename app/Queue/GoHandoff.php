@@ -93,6 +93,7 @@ use App\Jobs\ReleaseManagedDnsRecordsJob;
 use App\Jobs\ReleaseRemovedDnsHostnamesJob;
 use App\Jobs\RemoveContainerJob;
 use App\Jobs\RestartProxyJob;
+use App\Jobs\RevalidateUnusableS3StoragesJob;
 use App\Jobs\ScanResourceImagesJob;
 use App\Jobs\ScheduledTaskJob;
 use App\Jobs\SendMessageToDiscordJob;
@@ -264,6 +265,7 @@ final class GoHandoff
         GithubAppPermissionJob::class,
         RemoveContainerJob::class,
         RestartProxyJob::class,
+        RevalidateUnusableS3StoragesJob::class,
         ScanResourceImagesJob::class,
         SendMessageToDiscordJob::class,
         SendMessageToGotifyJob::class,

@@ -110,9 +110,6 @@ func run(ctx context.Context, tx pgx.Tx, raw json.RawMessage, step transition) e
 func ServerCloudProviderStatusCheckJob(ctx context.Context, tx pgx.Tx, raw json.RawMessage) error {
 	return run(ctx, tx, raw, (*server).cloud)
 }
-func ServerCheckJob(ctx context.Context, tx pgx.Tx, raw json.RawMessage) error {
-	return run(ctx, tx, raw, (*server).check)
-}
 func CheckAndStartSentinelJob(ctx context.Context, tx pgx.Tx, raw json.RawMessage) error {
 	return run(ctx, tx, raw, (*server).sentinel)
 }

@@ -169,10 +169,6 @@ type serverResources struct {
 	services     []*Service
 }
 
-func (s *serverResources) application(id int64) *Resource {
-	return find(s.applications, func(r *Resource) bool { return r.ID == id })
-}
-
 func (s *serverResources) preview(application int64, pullRequest string) *Resource {
 	return find(s.previews, func(r *Resource) bool {
 		return r.application == application && fmt.Sprint(r.pullRequest) == pullRequest

@@ -9,38 +9,28 @@ import (
 
 // These are the synthetic values PHP normally resolves from server relations.
 type state struct {
-	Provider        string               `json:"provider"`
-	ProviderLinked  bool                 `json:"provider_linked"`
-	ProviderStatus  string               `json:"provider_status"`
-	RedirectChecked *time.Time           `json:"redirect_checked_at"`
-	RedirectClaims  map[string]time.Time `json:"redirect_claims"`
-	Reachable       bool                 `json:"is_reachable"`
-	Usable          bool                 `json:"is_usable"`
-	Placeholder     bool                 `json:"placeholder_ip"`
-	Swarm           bool                 `json:"swarm"`
-	Worker          bool                 `json:"swarm_worker"`
-	Build           bool                 `json:"build_server"`
-	Sentinel        bool                 `json:"sentinel_enabled"`
-	Drain           bool                 `json:"fluent_bit_enabled"`
-	Proxy           string               `json:"proxy_type"`
-	Stopped         bool                 `json:"proxy_force_stop"`
-	Transition      bool                 `json:"proxy_transition"`
-	ProxyStatus     string               `json:"proxy_status"`
-	Waiting         *time.Time           `json:"sentinel_waiting_since"`
-	Updated         *time.Time           `json:"sentinel_updated_at"`
-	PushInterval    int                  `json:"sentinel_push_interval_seconds"`
-	LastRestart     *time.Time           `json:"stall_restart_at"`
+	Provider       string               `json:"provider"`
+	ProviderLinked bool                 `json:"provider_linked"`
+	ProviderStatus string               `json:"provider_status"`
+	RedirectClaims map[string]time.Time `json:"redirect_claims"`
+	Reachable      bool                 `json:"is_reachable"`
+	Usable         bool                 `json:"is_usable"`
+	Placeholder    bool                 `json:"placeholder_ip"`
+	Sentinel       bool                 `json:"sentinel_enabled"`
+	Proxy          string               `json:"proxy_type"`
+	Stopped        bool                 `json:"proxy_force_stop"`
+	Transition     bool                 `json:"proxy_transition"`
+	ProxyStatus    string               `json:"proxy_status"`
+	Waiting        *time.Time           `json:"sentinel_waiting_since"`
+	Updated        *time.Time           `json:"sentinel_updated_at"`
+	PushInterval   int                  `json:"sentinel_push_interval_seconds"`
+	LastRestart    *time.Time           `json:"stall_restart_at"`
 }
 
 // Only the outcomes of remote calls enter the worker. A missing recording
-// differs from an observed failure or a successful empty container listing.
+// differs from an observed failure.
 type observation struct {
 	Provider       *providerResponse `json:"provider"`
-	Containers     map[string]string `json:"containers"`
-	DrainOutdated  bool              `json:"drain_outdated"`
-	ProxyStart     bool              `json:"proxy_should_start"`
-	Started        bool              `json:"proxy_started"`
-	OutdatedHash   string            `json:"outdated_redirect_hash"`
 	RedirectSaved  bool              `json:"redirect_saved"`
 	SentinelStatus *string           `json:"sentinel_status"`
 	RunningVersion string            `json:"sentinel_version"`
@@ -70,62 +60,6 @@ func version(raw string) string {
 		parts[i] = strconv.Itoa(n)
 	}
 	return strings.Join(parts, ".")
-}
-
-func (s *server) check(_ request, now time.Time) error {
-	if !s.functional() {
-		if !s.Reachable {
-			s.emit("MarkResourcesAsExited")
-		}
-		return nil
-	}
-	containers := s.observed.Containers
-	if s.Worker || s.Build || containers == nil {
-		return nil
-	}
-	s.emit("GetContainersStatus")
-	if s.Sentinel {
-		s.emit("CheckAndStartSentinelJob")
-	}
-	if s.Drain && (containers["/coolify-log-drain"] != "running" || s.observed.DrainOutdated) {
-		s.emit("StartLogDrain")
-	}
-	if s.Proxy == "" || s.Proxy == "NONE" || s.Stopped || s.Transition {
-		return nil
-	}
-	name := "/coolify-proxy"
-	if s.Swarm {
-		name = "coolify-proxy_traefik"
-	}
-	status, ok := containers[name]
-	if !ok {
-		s.emit("CheckProxy")
-		if s.observed.ProxyStart {
-			s.emit("StartProxy")
-			if s.observed.Started {
-				s.emit("ContainerRestarted")
-			}
-		}
-		return nil
-	}
-	s.ProxyStatus = status
-	if status != "running" || (s.Proxy != "TRAEFIK" && s.Proxy != "CADDY") || (s.RedirectChecked != nil && now.Before(s.RedirectChecked.Add(time.Minute))) {
-		return nil
-	}
-	s.RedirectChecked = &now
-	for key, until := range s.RedirectClaims {
-		if !now.Before(until) {
-			delete(s.RedirectClaims, key)
-		}
-	}
-	if hash := s.observed.OutdatedHash; hash != "" && !now.Before(s.RedirectClaims[hash]) {
-		if s.RedirectClaims == nil {
-			s.RedirectClaims = make(map[string]time.Time)
-		}
-		s.RedirectClaims[hash] = now.Add(10 * time.Minute)
-		s.emit("RefreshDefaultRedirectJob")
-	}
-	return nil
 }
 
 func (s *server) redirect(r request, _ time.Time) error {
