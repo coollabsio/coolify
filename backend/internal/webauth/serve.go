@@ -100,7 +100,7 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 		}
 		return response, nil
 	}
-	handler := a.handlers[c.Route.Name]
+	handler := a.handlers[c.Route.key()]
 	if handler == nil {
 		return Unported("route"), nil
 	}

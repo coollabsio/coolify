@@ -14,6 +14,8 @@ Go answers `501` with `X-Coolify-Runtime: unported` and changes nothing when PHP
 ## Port a page
 
 1. Create `cmd/web/page_<area>.go`. In `init()`, append a function to `pages` that calls `app.Handle("<route name>", handler)`. Start from `page_projects.go`. A form with files needs `app.HandleUpload("<route name>", limit, handler)`. Read them from `c.Files["name"]`.
+   A route without a name is registered with its method and path, for example `"GET security"`.
+   `TestWebRouteInventory` counts the routes that only PHP serves: lower `missingWebRoutes` when you register one.
    `Handle` panics when the route has middleware that Go does not have. Port the middleware in `webauth/serve.go` first.
 2. Load the record. `c.User` and `c.Team` are set. Filter by `c.Team.ID` in the query and return `webauth.Missing("<Model>")` for a record of another team, so that the answer does not tell that it exists.
 3. Get the rights from the team of the record: `access, err := c.AccessTo(teamID)`, then `access.Allows("write", project, environment, resource)`. A member can have grants on single projects, so hide records that `OpensProject` or `OpensEnvironment` refuses. Return `webauth.Forbidden` for a denied policy.

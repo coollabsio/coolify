@@ -39,11 +39,11 @@ func (a *App) HandleSlow(name string, h Handler) {
 
 func (a *App) readInput(w http.ResponseWriter, r *http.Request) (websession.Input, map[string]websession.File, error) {
 	route, _, _ := a.Table.Find(r.Method, r.URL.Path)
-	if route == nil || r.Method != http.MethodPost || a.uploads[route.Name] == 0 {
+	if route == nil || r.Method != http.MethodPost || a.uploads[route.key()] == 0 {
 		input, err := websession.ReadInput(r)
 		return input, nil, err
 	}
-	limit := a.uploads[route.Name]
+	limit := a.uploads[route.key()]
 	// A test recorder has no deadlines.
 	control, until := http.NewResponseController(w), time.Now().Add(uploadTime)
 	if limit == slowRoute {

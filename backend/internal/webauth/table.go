@@ -79,14 +79,21 @@ func ParseTable(raw []byte) (*Table, error) {
 		if route.match, err = regexp.Compile(pattern); err != nil {
 			return nil, fmt.Errorf("route %s: %w", route.URI, err)
 		}
-		if route.Name != "" {
-			t.names[route.Name] = route
-		}
+		t.names[route.key()] = route
 	}
 	return t, nil
 }
 
 func (t *Table) Named(name string) *Route { return t.names[name] }
+
+// key is the name for App.Handle. A route without a name has its first method and its path, for example "GET security".
+func (r *Route) key() string {
+	if r.Name != "" {
+		return r.Name
+	}
+	method, _, _ := strings.Cut(r.Methods, "|")
+	return method + " " + r.URI
+}
 
 // Find returns the first route for a decoded path. known tells whether the path exists with another method.
 func (t *Table) Find(method, path string) (route *Route, params map[string]string, known bool) {

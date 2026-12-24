@@ -159,7 +159,8 @@ func New(config Config, db *sql.DB, client *redis.Client, table *Table) (*App, e
 }
 
 // Handle registers the handler of a PHP route name. The method, the path and the middleware come from the PHP route
-// table. A route with a middleware that Go does not have cannot be registered.
+// table. A route with a middleware that Go does not have cannot be registered. A route without a name is registered with
+// its method and path, for example "GET security".
 func (a *App) Handle(name string, h Handler) {
 	route := a.Table.Named(name)
 	if route == nil {
@@ -172,6 +173,17 @@ func (a *App) Handle(name string, h Handler) {
 		panic("webauth: " + name + " is registered twice")
 	}
 	a.handlers[name] = h
+}
+
+// Missing lists the routes that only PHP serves.
+func (a *App) Missing() []string {
+	var missing []string
+	for _, route := range a.Table.Routes {
+		if a.handlers[route.key()] == nil {
+			missing = append(missing, route.key())
+		}
+	}
+	return missing
 }
 
 // Cached returns a value of the PHP cache in its stored form, or "".
