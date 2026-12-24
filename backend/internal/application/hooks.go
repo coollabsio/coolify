@@ -154,7 +154,12 @@ func applicationSaving(u *apiwrite.Unit, app *apiwrite.Record) error {
 		if !dirty(field) {
 			continue
 		}
-		if err := app.Set(field, apiwrite.Trim(apiwrite.String(app.Raw(field)))); err != nil {
+		// PHP sets the trimmed text as an object, so an empty text that replaces null is a change. The base directory has a mutator.
+		set := app.SetObject
+		if field == "base_directory" {
+			set = func(field, value string) error { return app.Set(field, value) }
+		}
+		if err := set(field, apiwrite.Trim(apiwrite.String(app.Raw(field)))); err != nil {
 			return err
 		}
 	}

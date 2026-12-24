@@ -3,6 +3,7 @@ package stopping
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -190,6 +191,43 @@ func (d Deps) stopApplicationOn(ctx context.Context, a *Application, s *Server, 
 		}
 	}
 	return messages, nil
+}
+
+// ApplicationOnServer is StopApplicationOneServer: it stops the containers of an application on one of its servers. The
+// first container that does not stop is an error.
+func (d Deps) ApplicationOnServer(ctx context.Context, application, server int64) error {
+	app, err := LoadApplication(ctx, d, application)
+	if err != nil || app == nil {
+		return err
+	}
+	if app.Server == nil {
+		return ErrNoServer
+	}
+	if app.Server.IsSwarm() {
+		return nil
+	}
+	target, err := LoadServer(ctx, d.DB, server, false)
+	if err != nil {
+		return err
+	}
+	if target == nil || !d.Functional(target.Server) {
+		return fmt.Errorf("server %d is not functional", server)
+	}
+	containers, err := d.ApplicationContainers(ctx, target, app.UUID, 0, false)
+	if err != nil {
+		return err
+	}
+	for _, container := range containers {
+		if container.Names == "" {
+			continue
+		}
+		if _, err := d.Remote.Run(ctx, target.Server.Server, []string{
+			StopCommand(app.GracePeriod, remote.Quote(container.Names), target.DockerVersion), RemoveCommand(container.Names),
+		}, remote.Opts{}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 var errUnknownResource = errors.New("not a resource with a stop action")

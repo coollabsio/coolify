@@ -2,6 +2,7 @@ package apiwritestorages
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,34 +23,61 @@ type conflict string
 
 func (e conflict) Error() string { return string(e) }
 
-// deleteBackup is DeleteScheduledVolumeBackup: it deletes the archives on the server and on S3, and then the schedule.
-// The archives that were deleted before a failure stay recorded.
-func (t *target) deleteBackup(backup *apiwrite.Record) error {
-	c := t.call
-	cache, err := c.Cache()
+const activeBackup = "Wait for the running storage backup and recovery operations to finish before deleting this schedule."
+
+// lockSchedule stops the backups of a schedule until release.
+func lockSchedule(u *apiwrite.Unit, backup *apiwrite.Record) (release func(), err error) {
+	cache, err := u.Cache()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	timeout := int64(defaultBackupTimeout)
 	if backup.Raw("timeout") != nil {
 		timeout = apiwrite.Int(backup.Raw("timeout"))
 	}
-	release, ok, err := cache.Lock(c.Ctx, "laravel-queue-overlap:volume-backup-"+apiwrite.String(backup.ID()), time.Duration(timeout+300)*time.Second)
+	release, ok, err := cache.Lock(u.Ctx, "laravel-queue-overlap:volume-backup-"+apiwrite.String(backup.ID()), time.Duration(timeout+300)*time.Second)
+	if err == nil && !ok {
+		err = conflict("Wait for the queued or running storage backup to finish before deleting this schedule.")
+	}
+	return release, err
+}
+
+func isActive(execution *apiwrite.Record) bool {
+	return execution.Text("status") == "running" || apiwrite.Bool(execution.Raw("stop_recovery_pending")) || apiwrite.Bool(execution.Raw("s3_cleanup_pending"))
+}
+
+// DeleteSchedule is DeleteScheduledVolumeBackup without the archives. They stay on the server and on S3.
+func DeleteSchedule(u *apiwrite.Unit, backup *apiwrite.Record) error {
+	release, err := lockSchedule(u, backup)
 	if err != nil {
 		return err
 	}
-	if !ok {
-		return conflict("Wait for the queued or running storage backup to finish before deleting this schedule.")
+	defer release()
+	executions, err := u.List("scheduled_volume_backup_execution", "id", "scheduled_volume_backup_id=$1", backup.ID())
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(executions, isActive) {
+		return conflict(activeBackup)
+	}
+	return u.Delete(backup)
+}
+
+// deleteBackup is DeleteScheduledVolumeBackup: it deletes the archives on the server and on S3, and then the schedule.
+// The archives that were deleted before a failure stay recorded.
+func (t *target) deleteBackup(backup *apiwrite.Record) error {
+	c := t.call
+	release, err := lockSchedule(c.Unit, backup)
+	if err != nil {
+		return err
 	}
 	defer release()
 	executions, err := c.List("scheduled_volume_backup_execution", "created_at DESC, id", "scheduled_volume_backup_id=$1", backup.ID())
 	if err != nil {
 		return err
 	}
-	for _, execution := range executions {
-		if execution.Text("status") == "running" || apiwrite.Bool(execution.Raw("stop_recovery_pending")) || apiwrite.Bool(execution.Raw("s3_cleanup_pending")) {
-			return conflict("Wait for the running storage backup and recovery operations to finish before deleting this schedule.")
-		}
+	if slices.ContainsFunc(executions, isActive) {
+		return conflict(activeBackup)
 	}
 	if err := t.refuseFileStorages(backup); err != nil {
 		return err

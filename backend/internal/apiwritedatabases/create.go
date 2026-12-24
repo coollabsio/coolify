@@ -282,23 +282,24 @@ func tagNames(c *apiwrite.Call, in apiwrite.Input) ([]string, error) {
 	return names, nil
 }
 
-// newPassword is Str::password(64, symbols: false).
-func newPassword() string {
+// NewPassword is Str::password($length, symbols: false).
+func NewPassword(length int) string {
 	const letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-	var out [64]byte
-	for i := 0; i < len(out); {
+	out := make([]byte, 0, length)
+	for len(out) < length {
 		var random [96]byte
 		rand.Read(random[:])
 		for _, b := range random {
 			// The limit keeps every letter equally likely.
-			if i < len(out) && int(b) < 256/len(letters)*len(letters) {
-				out[i] = letters[int(b)%len(letters)]
-				i++
+			if len(out) < length && int(b) < 256/len(letters)*len(letters) {
+				out = append(out, letters[int(b)%len(letters)])
 			}
 		}
 	}
-	return string(out[:])
+	return string(out)
 }
+
+func newPassword() string { return NewPassword(64) }
 
 var supabaseImage = regexp.MustCompile(`(^|/)supabase/postgres(:|@|$)`)
 

@@ -10,7 +10,6 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/apiwritetags"
-	"app/internal/compose"
 	"app/internal/composestore"
 )
 
@@ -195,47 +194,23 @@ func createCustom(c *apiwrite.Call, in apiwrite.Input, at place) (*apiwrite.Reco
 	return service, ensureAccepted(c, service)
 }
 
-// createFromTemplate is CreateServiceFromCompose with a one-click template.
+// createFromTemplate creates the service of a request with a one-click template.
 func createFromTemplate(c *apiwrite.Call, in apiwrite.Input, at place, template *composestore.Template) (*apiwrite.Record, error) {
-	if template.HasEnvs {
-		return nil, errors.New("the environment lines of a service template are not ported")
+	attributes := apiwrite.M("description", in.Get("description"))
+	for _, field := range []string{"is_container_label_escape_enabled", "redact_all_env_values_in_logs"} {
+		if in.Has(field) {
+			attributes.Set(field, in.Boolean(field, false))
+		}
 	}
-	attributes := at.attributes(template.Compose)
-	attributes.Set("name", template.Key+"-"+randomText(10))
-	attributes.Set("service_type", template.Key)
-	attributes.Set("template_reference_hash", compose.Fingerprint(template.Compose))
-	if in.Boolean("connect_to_docker_network", false) || slices.Contains(needsPredefinedNetwork, template.Key) {
-		attributes.Set("connect_to_docker_network", true)
-	}
-	service, err := c.Create("service", attributes)
-	if err != nil {
-		return nil, err
-	}
-	name := in.Get("name")
-	if name == nil {
-		name = template.Key + "-" + service.UUID()
-	}
-	if err := service.Set("name", name); err != nil {
-		return nil, err
-	}
-	if err := service.Set("description", in.Get("description")); err != nil {
-		return nil, err
-	}
-	if err := setFlags(service, in, "is_container_label_escape_enabled", "redact_all_env_values_in_logs"); err != nil {
-		return nil, err
-	}
-	if err := c.Save(service); err != nil {
-		return nil, err
-	}
-	if _, err := composestore.ParseService(c.Unit, service); err != nil {
-		return nil, err
-	}
-	return service, applyPrerequisites(c, service)
+	return CreateFromCompose(c.Unit, NewService{
+		Environment: at.environment.ID(), Server: at.server.ID(), Destination: at.destination, Compose: template.Compose, Template: template,
+		Connect: in.Boolean("connect_to_docker_network", false), Name: in.Get("name"), Attributes: attributes,
+	})
 }
 
 // applyPrerequisites is applyServiceApplicationPrerequisites(). PHP takes the
 // template from the name of the service.
-func applyPrerequisites(c *apiwrite.Call, service *apiwrite.Record) error {
+func applyPrerequisites(c *apiwrite.Unit, service *apiwrite.Record) error {
 	name := service.Text("name")
 	if i := strings.LastIndex(name, "-"); i >= 0 {
 		name = name[:i]

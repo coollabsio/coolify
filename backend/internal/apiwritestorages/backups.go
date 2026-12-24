@@ -205,12 +205,16 @@ func (t *target) requestedS3(in apiwrite.Input, errs *apiwrite.Errors) ([]*apiwr
 	return s3, nil
 }
 
-// selectedS3 reads the ids of the S3 storages of the schedule.
 func (t *target) selectedS3(backup *apiwrite.Record) ([]int64, error) {
+	return selectedS3(t.call.Unit, backup)
+}
+
+// selectedS3 reads the ids of the S3 storages of the schedule.
+func selectedS3(u *apiwrite.Unit, backup *apiwrite.Record) ([]int64, error) {
 	if backup.ID() == 0 {
 		return nil, nil
 	}
-	rows, err := t.call.Tx.QueryContext(t.call.Ctx, `SELECT s3_storage_id FROM scheduled_volume_backup_s3_storage WHERE scheduled_volume_backup_id=$1 ORDER BY id`, backup.ID())
+	rows, err := u.Tx.QueryContext(u.Ctx, `SELECT s3_storage_id FROM scheduled_volume_backup_s3_storage WHERE scheduled_volume_backup_id=$1 ORDER BY id`, backup.ID())
 	if err != nil {
 		return nil, err
 	}
@@ -267,21 +271,33 @@ func (t *target) schedule(in apiwrite.Input, s3 []*apiwrite.Record) *apiwrite.Ma
 	return attributes
 }
 
-// syncS3 is syncS3Storages(). The first storage is the primary one, and the schedule already has it.
 func (t *target) syncS3(backup *apiwrite.Record, selected []int64, s3 []*apiwrite.Record) error {
 	ids := make([]int64, len(s3))
 	for i, storage := range s3 {
 		ids[i] = storage.ID()
 	}
-	if _, err := t.call.Tx.ExecContext(t.call.Ctx, `DELETE FROM scheduled_volume_backup_s3_storage WHERE scheduled_volume_backup_id=$1 AND NOT s3_storage_id=ANY($2)`, backup.ID(), ids); err != nil {
+	return syncS3(t.call.Unit, backup, selected, ids)
+}
+
+// SyncS3 is syncS3Storages(). The first storage is the primary one, and the schedule already has it.
+func SyncS3(u *apiwrite.Unit, backup *apiwrite.Record, ids []int64) error {
+	selected, err := selectedS3(u, backup)
+	if err != nil {
+		return err
+	}
+	return syncS3(u, backup, selected, ids)
+}
+
+func syncS3(u *apiwrite.Unit, backup *apiwrite.Record, selected, ids []int64) error {
+	if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM scheduled_volume_backup_s3_storage WHERE scheduled_volume_backup_id=$1 AND NOT s3_storage_id=ANY($2)`, backup.ID(), ids); err != nil {
 		return err
 	}
 	for _, id := range ids {
 		if slices.Contains(selected, id) {
 			continue
 		}
-		if _, err := t.call.Tx.ExecContext(t.call.Ctx, `INSERT INTO scheduled_volume_backup_s3_storage (scheduled_volume_backup_id, s3_storage_id, created_at, updated_at) VALUES ($1, $2, $3, $3)`,
-			backup.ID(), id, t.call.Now().Format("2006-01-02 15:04:05")); err != nil {
+		if _, err := u.Tx.ExecContext(u.Ctx, `INSERT INTO scheduled_volume_backup_s3_storage (scheduled_volume_backup_id, s3_storage_id, created_at, updated_at) VALUES ($1, $2, $3, $3)`,
+			backup.ID(), id, u.Now().Format("2006-01-02 15:04:05")); err != nil {
 			return err
 		}
 	}

@@ -330,6 +330,14 @@ func (u *Unit) insert(rec *Record) error {
 			rec.raw.Set(field, now)
 		}
 	}
+	if rec.Model.Type == "environment_variable" && rec.Raw("resourceable_type") != nil && rec.Raw("resourceable_id") != nil {
+		// EnvironmentVariable::performInsert() has its own transaction.
+		return u.AsSavepoint(func() error { return u.insertRow(rec) })
+	}
+	return u.insertRow(rec)
+}
+
+func (u *Unit) insertRow(rec *Record) error {
 	var columns, marks []string
 	var args []any
 	for i, field := range rec.raw.Keys() {

@@ -61,7 +61,7 @@ func DetachAdditionalApplications(u *apiwrite.Unit, server *apiwrite.Record, act
 			return err
 		}
 		for _, id := range ids {
-			if err := stopOnServer(u, stopping.Deps{Env: env}, id, server.ID()); err != nil {
+			if err := (stopping.Deps{Env: env}).ApplicationOnServer(u.Ctx, id, server.ID()); err != nil {
 				if u.Ctx.Err() != nil {
 					return err
 				}
@@ -71,42 +71,6 @@ func DetachAdditionalApplications(u *apiwrite.Unit, server *apiwrite.Record, act
 	}
 	_, err = u.Tx.ExecContext(u.Ctx, "DELETE FROM additional_destinations WHERE server_id=$1 AND application_id=ANY($2)", server.ID(), ids)
 	return err
-}
-
-// stopOnServer is StopApplicationOneServer.
-func stopOnServer(u *apiwrite.Unit, d stopping.Deps, application, server int64) error {
-	app, err := stopping.LoadApplication(u.Ctx, d, application)
-	if err != nil || app == nil {
-		return err
-	}
-	if app.Server == nil {
-		return stopping.ErrNoServer
-	}
-	if app.Server.IsSwarm() {
-		return nil
-	}
-	target, err := stopping.LoadServer(u.Ctx, d.DB, server, false)
-	if err != nil {
-		return err
-	}
-	if target == nil || !d.Functional(target.Server) {
-		return fmt.Errorf("server %d is not functional", server)
-	}
-	containers, err := d.ApplicationContainers(u.Ctx, target, app.UUID, 0, false)
-	if err != nil {
-		return err
-	}
-	for _, container := range containers {
-		if container.Names == "" {
-			continue
-		}
-		if _, err := d.Remote.Run(u.Ctx, target.Server.Server, []string{
-			stopping.StopCommand(app.GracePeriod, remote.Quote(container.Names), target.DockerVersion), stopping.RemoveCommand(container.Names),
-		}, remote.Opts{}); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // Primary loads $server->primaryResources(): the resources whose main

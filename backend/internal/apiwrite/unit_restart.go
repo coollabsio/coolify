@@ -3,7 +3,9 @@ package apiwrite
 // Restart drops the rows and side effects since the last Commit and starts the
 // next transaction, where PHP catches an exception and goes on.
 func (u *Unit) Restart() error {
-	u.Tx.Rollback()
+	if u.Tx != nil { // Commit leaves none after an error.
+		u.Tx.Rollback()
+	}
 	u.after = nil
 	clear(u.cache)
 	return u.begin()

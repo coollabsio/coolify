@@ -39,7 +39,8 @@ func text(d map[string]any, key string) string {
 	return s
 }
 
-func (rec record) reveal(ctx context.Context, db *sql.DB, p access.Principal) error {
+// decrypt decrypts the secret columns.
+func (rec record) decrypt() error {
 	d := rec.data
 	for _, key := range strings.Split(rec.engine.secrets, ",") {
 		raw, ok := d[key].(string)
@@ -65,12 +66,57 @@ func (rec record) reveal(ctx context.Context, db *sql.DB, p access.Principal) er
 			d[key] = scripts
 		}
 	}
+	return nil
+}
+
+func (rec record) reveal(ctx context.Context, db *sql.DB, p access.Principal) error {
+	if err := rec.decrypt(); err != nil {
+		return err
+	}
+	d := rec.data
 	if rec.engine.name == "sqlite" {
 		return nil
 	}
 	d["internal_db_url"] = nil
 	d["external_db_url"] = nil
-	scheme, port, user, password, path := "", "", "", "", ""
+	prefix, port, path, err := rec.address(func() (string, string, bool, error) {
+		credentials, err := redaction.Load(ctx, db, rec.engine.model, rec.id)
+		if err != nil {
+			return "", "", false, err
+		}
+		if credentials.PasswordIsShared() {
+			if err := rec.addParents(ctx, db); err != nil {
+				return "", "", false, err
+			}
+		}
+		return credentials.Connection(p)
+	})
+	if err != nil || prefix == "" {
+		return err
+	}
+	d["internal_db_url"] = prefix + rec.uuid + ":" + port + path
+	if public, ok := d["public_port"].(json.Number); d["is_public"] == true && ok && public.String() != "0" {
+		server, _ := rec.dest["server"].(map[string]any)
+		ip := text(server, "ip")
+		if server != nil && (rec.server == 0 || ip == "host.docker.internal") {
+			// The host of Coolify itself: base_ip() of PHP.
+			err := db.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(public_ipv4,''),NULLIF(public_ipv6,''),'localhost') FROM instance_settings WHERE id=0`).Scan(&ip)
+			if err != nil {
+				return err
+			}
+		}
+		if ip != "" {
+			d["external_db_url"] = prefix + net.JoinHostPort(ip, public.String()) + path
+		}
+	}
+	return nil
+}
+
+// address gives the parts of the connection URL before and after the host. prefix is empty when the caller cannot read
+// the credentials. connection reads the credentials of a Redis, KeyDB or Dragonfly database.
+func (rec record) address(connection func() (user, password string, hidden bool, err error)) (prefix, port, path string, err error) {
+	d := rec.data
+	scheme, user, password := "", "", ""
 	auth := ""
 	ssl := d["enable_ssl"] == true
 	mode := text(d, "ssl_mode")
@@ -109,18 +155,9 @@ func (rec record) reveal(ctx context.Context, db *sql.DB, p access.Principal) er
 	case "influxdb":
 		scheme, port = "http", "8086"
 	case "redis", "keydb", "dragonfly":
-		credentials, err := redaction.Load(ctx, db, rec.engine.model, rec.id)
-		if err != nil {
-			return err
-		}
-		if credentials.PasswordIsShared() {
-			if err := rec.addParents(ctx, db); err != nil {
-				return err
-			}
-		}
-		username, pass, hidden, err := credentials.Connection(p)
+		username, pass, hidden, err := connection()
 		if err != nil || hidden {
-			return err
+			return "", "", "", err
 		}
 		scheme, port, path = "redis", "6379", "/0"
 		if ssl {
@@ -138,29 +175,14 @@ func (rec record) reveal(ctx context.Context, db *sql.DB, p access.Principal) er
 			}
 		}
 	default:
-		return nil
+		return "", "", "", nil
 	}
-	prefix := scheme + "://" + auth
+	prefix = scheme + "://" + auth
 	if user != "" {
 		encode := func(key string) string { return rawURL(text(d, key)) }
 		prefix += encode(user) + ":" + encode(password) + "@"
 	}
-	d["internal_db_url"] = prefix + rec.uuid + ":" + port + path
-	if public, ok := d["public_port"].(json.Number); d["is_public"] == true && ok && public.String() != "0" {
-		server, _ := rec.dest["server"].(map[string]any)
-		ip := text(server, "ip")
-		if server != nil && (rec.server == 0 || ip == "host.docker.internal") {
-			// The host of Coolify itself: base_ip() of PHP.
-			err := db.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(public_ipv4,''),NULLIF(public_ipv6,''),'localhost') FROM instance_settings WHERE id=0`).Scan(&ip)
-			if err != nil {
-				return err
-			}
-		}
-		if ip != "" {
-			d["external_db_url"] = prefix + net.JoinHostPort(ip, public.String()) + path
-		}
-	}
-	return nil
+	return prefix, port, path, nil
 }
 
 // addParents adds the relations that PHP loads to resolve the password, because it serializes them too.
