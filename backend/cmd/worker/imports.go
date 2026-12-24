@@ -6,4 +6,5 @@ import (
 	_ "app/internal/jobs/cloud"
 	_ "app/internal/jobs/conf"
 	_ "app/internal/jobs/messages"
+	_ "app/internal/jobs/team"
 )
