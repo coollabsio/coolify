@@ -101,11 +101,14 @@ func (u *Unit) auditModel(rec *Record, action string, changed []string) error {
 		if action != "updated" {
 			listed = rec.raw.Keys()
 		}
+		// getOriginal() runs the accessors with the values before the change.
+		stored := *rec
+		stored.raw = rec.original
 		for _, field := range listed {
 			if rec.Model.auditExcluded(field) {
 				continue
 			}
-			before, err := u.auditValue(rec, field, rec.original.Get(field))
+			before, err := u.auditValue(&stored, field, rec.original.Get(field))
 			if err != nil {
 				return err
 			}

@@ -11,7 +11,6 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/backupstorage"
 	"app/internal/databaseops"
-	"app/internal/dockerconf"
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/outbound"
@@ -164,29 +163,8 @@ func backupColumns(in apiwrite.Input, storages []int64, selected bool) *apiwrite
 
 // checkDatabases is validateDatabasesBackupInput(). "|" separates the databases of MongoDB with their collections.
 func checkDatabases(value any) error {
-	if !apiwrite.Bool(value) {
-		return nil
-	}
-	check := func(name, context string) error {
-		if err := dockerconf.ShellSafePath(name, context); err != nil {
-			return apiwrite.InvalidField("databases_to_backup", err.Error())
-		}
-		return nil
-	}
-	for entry := range strings.SplitSeq(apiwrite.String(value), "|") {
-		entry = strings.Trim(entry, " \n\r\t\v\x00")
-		names, context := entry, "database name"
-		if database, collections, ok := strings.Cut(entry, ":"); ok {
-			if err := check(database, context); err != nil {
-				return err
-			}
-			names, context = collections, "collection name"
-		}
-		for name := range strings.SplitSeq(names, ",") {
-			if err := check(strings.Trim(name, " \n\r\t\v\x00"), context); err != nil {
-				return err
-			}
-		}
+	if err := CheckDatabaseNames(value); err != nil {
+		return apiwrite.InvalidField("databases_to_backup", err.Error())
 	}
 	return nil
 }

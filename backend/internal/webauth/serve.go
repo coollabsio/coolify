@@ -29,13 +29,20 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if response.Status == http.StatusOK && r.Method == http.MethodHead {
 		defer func() { response.Body = nil }()
 	}
+	if response.Stream != nil {
+		response.allowTime(w)
+	}
 	header := w.Header()
 	maps.Copy(header, response.Header)
 	if c != nil && c.Session != nil && !response.intact {
 		c.Cookies.Write(w, c.Session, response.Status != statusPageExpired)
 	}
 	w.WriteHeader(response.Status)
-	if r.Method != http.MethodHead {
+	switch {
+	case r.Method == http.MethodHead:
+	case response.Stream != nil:
+		response.copyTo(w)
+	default:
 		_, _ = w.Write(response.Body)
 	}
 }
@@ -258,6 +265,9 @@ func (c *Context) inner(handler Handler) (*Response, error) {
 			return nil, err
 		}
 	}
+	if c.Route.has("CanAccessTerminal") && !c.Team.Admin() {
+		return nil, &Abort{Status: http.StatusForbidden, Message: "Access to terminal functionality is restricted to team administrators"}
+	}
 	return handler(c)
 }
 
@@ -288,6 +298,7 @@ func (c *Context) fail(err error) (*Response, error) {
 		response, err = c.errorPage(abort, c.inside)
 	default:
 		// PHP renders a classic error page here. The status is the same.
+		err = nil
 		response = respond(abort.Status, "text/plain; charset=utf-8", []byte(http.StatusText(abort.Status)+"\n"))
 		maps.Copy(response.Header, abort.Header)
 	}

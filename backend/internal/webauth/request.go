@@ -3,6 +3,7 @@ package webauth
 import (
 	"context"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -256,6 +257,8 @@ type Response struct {
 	Status int
 	Header http.Header
 	Body   []byte
+	// Stream writes the body of a download instead of Body, see stream.go.
+	Stream func(io.Writer) error
 	// intact skips the session, for a request that PHP must serve.
 	intact bool
 }

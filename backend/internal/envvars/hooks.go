@@ -42,9 +42,9 @@ func applying(u *apiwrite.Unit) bool { return u.Ctx.Value(applyingKey{}) != nil 
 func init() {
 	apiwrite.RegisterMutator(variables, "key", validKey)
 	apiwrite.RegisterMutator(variables, "value", func(u *apiwrite.Unit, _ *apiwrite.Record, value any) (any, error) { return encrypt(u, value), nil })
-	// The audit event has the value before and after. The saving hook keeps the column up to date.
-	apiwrite.RegisterAccessor(variables, "is_shared", func(_ *apiwrite.Unit, _ *apiwrite.Record, stored any) (any, error) {
-		return apiwrite.Bool(stored), nil
+	// PHP reads the attribute from the value, not from the column.
+	apiwrite.RegisterAccessor(variables, "is_shared", func(u *apiwrite.Unit, variable *apiwrite.Record, _ any) (any, error) {
+		return IsShared(u, variable)
 	})
 	apiwrite.RegisterHook(variables, "saving", saving)
 	apiwrite.RegisterHook(variables, "creating", creating)

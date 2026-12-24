@@ -24,7 +24,8 @@ func F(name string, rules ...any) FieldRules { return FieldRules{name, rules} }
 // nullable, not null.
 type RuleFunc func(v *Validation, attribute string, value any) []string
 
-// Messages are the custom messages: "name.regex", "items.*.uuid" or "required".
+// Messages are the custom messages: "name.regex", "items.*.uuid" or "required". "attributes.<name>" gives an attribute
+// another name in the messages.
 type Messages map[string]string
 
 // APIMessages are the messages of customApiValidator().
@@ -286,6 +287,9 @@ func (v *Validation) run(attribute string) {
 func (v *Validation) display(attribute string) string {
 	if v.wildcard[attribute] != "" {
 		return attribute
+	}
+	if name, ok := v.messages["attributes."+attribute]; ok {
+		return name
 	}
 	return strings.ReplaceAll(snake(attribute), "_", " ")
 }
