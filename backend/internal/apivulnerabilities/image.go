@@ -13,7 +13,9 @@ import (
 type imageRef struct{ name, tag, digest string }
 
 var (
-	errImage       = errors.New("invalid image reference")
+	errImage       = errors.New("Invalid image reference.") // PHP shows these texts.
+	errTag         = errors.New("Invalid image tag.")
+	errDigest      = errors.New("Invalid image digest.")
 	tagAndDigest   = regexp.MustCompile(`\A([^@]+):([^:/@]+)(@[^@]+)\z`)
 	digestWithTag  = regexp.MustCompile(`(?i):sha256?:`)
 	digestSuffix   = regexp.MustCompile(`(?i)\A(.+)@sha256:([a-f0-9]{64})\z`)
@@ -25,7 +27,7 @@ var (
 func parseImage(ref string) (imageRef, error) {
 	if m := tagAndDigest.FindStringSubmatch(ref); m != nil {
 		if !validTag.MatchString(m[2]) {
-			return imageRef{}, errImage
+			return imageRef{}, errTag
 		}
 		ref = m[1] + m[3]
 	}
@@ -45,13 +47,13 @@ func parseImage(ref string) (imageRef, error) {
 	name = ref
 	if before, digest, found := strings.Cut(ref, "@"); found {
 		if !validDigest.MatchString(digest) {
-			return imageRef{}, errImage
+			return imageRef{}, errDigest
 		}
 		name, image.digest = before, digest
 	} else if colon := tagColon(ref); colon >= 0 {
 		name, image.tag = ref[:colon], ref[colon+1:]
 		if !validTag.MatchString(image.tag) {
-			return imageRef{}, errImage
+			return imageRef{}, errTag
 		}
 	}
 	registry, repository, found := strings.Cut(name, "/")

@@ -123,6 +123,21 @@ func LoadOwners(u *apiwrite.Unit, model string, id int64) ([]*Owner, error) {
 	return owners, nil
 }
 
+// ComposeImageCount is count(ResourceScans::composeServiceNames()): the different images of a Compose application.
+func ComposeImageCount(u *apiwrite.Unit, application int64) (int, error) {
+	l := newLoader(u)
+	_, o, err := l.owner("Application", application)
+	if o == nil || err != nil || !o.isCompose() {
+		return 0, err
+	}
+	refs, err := l.composeImages(o)
+	names := map[string]bool{}
+	for _, ref := range refs {
+		names[bareName(ref)] = true
+	}
+	return len(names), err
+}
+
 // scan reads one completed scan with its owner. It is nil when one of them is gone.
 func (l *loader) scan(id int64) (*resource, *scan, error) {
 	var model string

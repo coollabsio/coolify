@@ -86,6 +86,7 @@ use App\Jobs\FinalizeResourceMigrationJob;
 use App\Jobs\GithubAppPermissionJob;
 use App\Jobs\HostPathCloneJob;
 use App\Jobs\ImageRescanJob;
+use App\Jobs\ImageScanAlertCheckJob;
 use App\Jobs\ImageScanDigestJob;
 use App\Jobs\MigrateServerToInstanceJob;
 use App\Jobs\NotifyResourceStoppedJob;
@@ -98,6 +99,7 @@ use App\Jobs\PullSentinelReportJob;
 use App\Jobs\PullTemplatesFromCDN;
 use App\Jobs\PushServerUpdateJob;
 use App\Jobs\ReconcileGithubRunnersJob;
+use App\Jobs\RefreshCandidatesJob;
 use App\Jobs\RefreshDefaultRedirectJob;
 use App\Jobs\RefreshImageScanSummariesJob;
 use App\Jobs\RegenerateSslCertJob;
@@ -156,6 +158,7 @@ use App\Notifications\Database\BackupFailed as DatabaseBackupFailed;
 use App\Notifications\Database\BackupMissing;
 use App\Notifications\Database\BackupSuccess as DatabaseBackupSuccess;
 use App\Notifications\Database\BackupSuccessWithS3Warning;
+use App\Notifications\ImageScan\ExploitedProblemFound;
 use App\Notifications\ImageScan\VulnerabilityDigest;
 use App\Notifications\Internal\GeneralNotification;
 use App\Notifications\ProjectConfig\ConfigApplyFailed;
@@ -185,6 +188,8 @@ use App\Notifications\VolumeBackup\BackupFailed as VolumeBackupFailed;
 use App\Notifications\VolumeBackup\BackupMissing as VolumeBackupMissing;
 use App\Notifications\VolumeBackup\BackupSuccess as VolumeBackupSuccess;
 use App\Notifications\VolumeBackup\RecoveryFailed;
+use App\Services\ImageScan\Finding;
+use App\Services\ImageScan\SecurityAction;
 use BackedEnum;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Queue\Job;
@@ -342,6 +347,7 @@ final class GoHandoff
         PullSentinelReportJob::class,
         PushServerUpdateJob::class,
         ImageRescanJob::class,
+        ImageScanAlertCheckJob::class,
         ImageScanDigestJob::class,
         ServerAutoSecurityUpdatesCheckJob::class,
         ServerCheckJob::class,
@@ -358,6 +364,7 @@ final class GoHandoff
         PreviewApprovalRequired::class,
         RestartLimitReached::class,
         ApplicationStopped::class,
+        ExploitedProblemFound::class,
         VulnerabilityDigest::class,
         ConfigApplyFailed::class,
         ConfigApprovalNeeded::class,
@@ -379,6 +386,7 @@ final class GoHandoff
         StopApplicationPreview::class,
         MigrateServerToInstanceJob::class,
         NotifyResourceStoppedJob::class,
+        RefreshCandidatesJob::class,
         RefreshDefaultRedirectJob::class,
         ServiceChecked::class,
         GetContainersStatus::class,
@@ -528,6 +536,9 @@ final class GoHandoff
     {
         if ($parameter->getDeclaringClass()?->getName() === StripeProcessJob::class) {
             return Event::constructFrom($value);
+        }
+        if ($parameter->getDeclaringClass()?->getName() === ExploitedProblemFound::class && $parameter->getName() === 'problems') {
+            return array_map(fn (array $problem): array => [...$problem, 'finding' => Finding::fromArray($problem['finding']), 'action' => SecurityAction::fromArray($problem['action'] ?? [])], $value);
         }
         if (is_array($value) && count($value) === 2 && isset($value['model'], $value['id'])) {
             return $this->model($value['model'], $value['id']);

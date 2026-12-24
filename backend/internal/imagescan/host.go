@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
@@ -37,6 +38,29 @@ func fail(code, detail string, context ...any) error {
 	return &failure{code: code, context: apiwrite.M(context...), detail: detail}
 }
 
+// details is ScanFailed::errorContext().
+func (f *failure) details(before ...any) *apiwrite.Map {
+	all := apiwrite.M(before...)
+	if f.context != nil {
+		for _, key := range f.context.Keys() {
+			all.Set(key, f.context.Get(key))
+		}
+	}
+	if f.detail != "" {
+		runes := []rune(f.detail)
+		all.Set("detail", string(runes[:min(len(runes), 1000)]))
+	}
+	return all
+}
+
+// failureOf also covers an error that no step expects.
+func failureOf(err error) (known *failure, expected bool) {
+	if errors.As(err, &known) {
+		return known, true
+	}
+	return &failure{code: "unknown", detail: "RuntimeException: " + err.Error()}, false
+}
+
 // tail is the last part of an output.
 func tail(output string) string {
 	output = strings.Trim(output, " \t\n\r\x00\v")
@@ -68,9 +92,9 @@ func (r result) check(name string) error {
 	switch {
 	case reported && code == 0:
 		return nil
-	case slices.Contains(r.oom, name):
+	case name != "save" && slices.Contains(r.oom, name): // docker save has no memory limit.
 		return fail("out_of_memory", "step "+name+" was killed because it ran out of memory", "step", name)
-	case code == 124 || code == 137:
+	case stopped(code):
 		return fail("timeout", "step "+name+" exited with code "+exited+" (timeout)", "step", name)
 	}
 	codes, err := apiwrite.Encode(r.codes)
@@ -106,7 +130,7 @@ func (s *Scanner) databaseStatus(ctx context.Context) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
-	if code := r.codes.Get("db-status"); code == int64(124) || code == int64(137) {
+	if code := r.code("db-status"); stopped(code) {
 		return time.Time{}, fail("timeout", fmt.Sprintf("step db-status exited with code %d (timeout)", code), "step", "db-status")
 	}
 	return r.builtAt(), nil
@@ -183,15 +207,8 @@ func (s *Scanner) checkDiskSpace(ctx context.Context, size int64) error {
 func (s *Scanner) ScanHost(ctx context.Context, db *sql.DB) error {
 	err := s.scanHost(ctx, db)
 	if ctx.Err() == nil && err != nil {
-		stopped, ok := err.(*failure)
-		if !ok {
-			stopped = &failure{code: "unknown", context: apiwrite.M(), detail: "RuntimeException: " + err.Error()}
-		}
-		if stopped.detail != "" {
-			runes := []rune(stopped.detail)
-			stopped.context.Set("detail", string(runes[:min(len(runes), 1000)]))
-		}
-		err = s.RecordFailure(ctx, db, stopped.code, stopped.context)
+		failed, _ := failureOf(err)
+		err = s.RecordFailure(ctx, db, failed.code, failed.details())
 	}
 	// The containers of a stopped worker must not stay on the server.
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), shortStep)
@@ -232,7 +249,7 @@ func (s *Scanner) scanHost(ctx context.Context, db *sql.DB) error {
 	if err := sbom.check("sbom"); err != nil {
 		return err
 	}
-	commands, err := s.grypeHost()
+	commands, err := s.grypeSBOM(hostSBOM)
 	if err != nil {
 		return err
 	}
@@ -252,11 +269,7 @@ func (s *Scanner) scanHost(ctx context.Context, db *sql.DB) error {
 
 // storeHost stores the relevant findings. The ones of an installed kernel that does not run come last and are only counted.
 func (s *Scanner) storeHost(ctx context.Context, db *sql.DB, grype result, built time.Time, kernel string) error {
-	payload, cut := grype.payload, grype.size("grype") > outputLimit || len(grype.payload) > outputLimit
-	if cut {
-		payload = payload[:min(len(payload), outputLimit)]
-		payload = payload[:max(0, strings.LastIndexByte(payload, '\n'))]
-	}
+	payload, cut := grype.lines("grype")
 	report := parseReport(payload, maxParsedFindings)
 	flag := func(on bool) int64 {
 		if on {

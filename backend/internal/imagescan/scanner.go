@@ -73,9 +73,11 @@ func Enabled(ctx context.Context, db remote.Querier, server int64) (enabled bool
 	return enabled, err
 }
 
+func runID() string { return strings.ToLower(rand.Text())[:24] }
+
 // New reads the scanner settings of a server. The root is the directory of the Coolify installation.
 func New(ctx context.Context, db remote.Querier, server *serverstate.Server, root string) (*Scanner, error) {
-	s := &Scanner{Server: server, Now: time.Now, id: strings.ToLower(rand.Text())[:24], root: root}
+	s := &Scanner{Server: server, Now: time.Now, id: runID(), root: root}
 	var syft, grype, memory sql.NullInt64
 	var cpus sql.NullFloat64
 	err := db.QueryRowContext(ctx, `SELECT image_scan_syft_timeout, image_scan_grype_timeout, image_scan_memory_mb, image_scan_cpus,
@@ -133,13 +135,16 @@ func (s *Scanner) sbomStep() time.Duration {
 	return time.Duration(max(600, s.syft)+s.syft)*time.Second + stepMargin
 }
 
+// LockTime is ScanImage::lockTtl(): the longest scan of one image.
+func (s *Scanner) LockTime() time.Duration { return otherSteps + s.sbomStep() + 4*s.grypeStep() }
+
 // Lock allows one scan at a time on a server. A deployment that waits for the lock goes first.
 func (s *Scanner) Lock(ctx context.Context) (release func(), ok bool, err error) {
 	id := strconv.FormatInt(s.Server.ID, 10)
 	if _, waiting, err := s.Cache.Get(ctx, "image-scan:gate-waiting:"+id); err != nil || waiting {
 		return nil, false, err
 	}
-	return s.Cache.Lock(ctx, "image-scan:"+id, otherSteps+s.sbomStep()+4*s.grypeStep())
+	return s.Cache.Lock(ctx, "image-scan:"+id, s.LockTime())
 }
 
 func (s *Scanner) image(tool string) string {
@@ -182,13 +187,32 @@ func (s *Scanner) finish(before ...string) []string {
 }
 
 // ownWork runs before a container can write to the directory. It copies the CA bundle of the server for the containers with network.
-func (s *Scanner) ownWork() []string {
+func (s *Scanner) ownWork(login *Login) []string {
 	ca := remote.Quote(s.work("/ca"))
-	return []string{
+	commands := []string{
 		shell("mkdir -p -m 0700 " + ca + " && for f in " + caBundles + "; do if [ -f \"$f\" ]; then cp \"$f\" " + remote.Quote(s.work("/ca/host.pem")) + " || true; break; fi; done"),
 		"chown -R " + scannerUser + " " + remote.Quote(s.work("")),
 		"chmod 700 " + remote.Quote(s.work("")),
 	}
+	if login != nil {
+		commands = append(commands, "chmod 600 "+remote.Quote(s.work("/auth/config.json")))
+	}
+	return commands
+}
+
+// writeFile keeps the content out of the argument list of a process and out of the sudo log: only base64 -d and tee run with sudo.
+func writeFile(content []byte, path string) string {
+	return "echo " + remote.Quote(base64.StdEncoding.EncodeToString(content)) + " | base64 -d | tee " + remote.Quote(path) + " >/dev/null"
+}
+
+// Login is a Docker config with the login of one registry.
+type Login struct{ config []byte }
+
+func (s *Scanner) writeLogin(login *Login) []string {
+	if login == nil {
+		return nil
+	}
+	return []string{"mkdir -p -m 0700 " + remote.Quote(s.work("/auth")), writeFile(login.config, s.work("/auth/config.json"))}
 }
 
 // databaseVolume gives the volume to the scanner user from inside a container, so the host never follows a link in it.
@@ -209,6 +233,7 @@ type container struct {
 	env     [][2]string
 	mounts  []string
 	args    []string
+	login   *Login
 }
 
 // docker runs a tool without --rm, so that oomCheck can read why the container stopped.
@@ -223,6 +248,10 @@ func (s *Scanner) docker(c container) string {
 		{"XDG_CACHE_HOME", "/scratch/cache"},
 	}
 	mounts := append([]string{"type=bind,src=" + s.work("/scratch") + ",dst=/scratch"}, c.mounts...)
+	if c.login != nil {
+		c.env = append(c.env, [2]string{"DOCKER_CONFIG", "/auth"})
+		mounts = append(mounts, "type=bind,src="+s.work("/auth")+",dst=/auth,readonly")
+	}
 	if c.network {
 		c.env = append(c.env, [2]string{"SSL_CERT_DIR", caDir})
 		mounts = append(mounts, "type=bind,src="+s.work("/ca")+",dst="+caDir+",readonly")
@@ -250,6 +279,10 @@ func (s *Scanner) docker(c container) string {
 		parts = append(parts, "--mount "+remote.Quote(mount))
 	}
 	parts = append(parts, s.image(c.tool))
+	// This image has no entrypoint.
+	if c.tool == "regctl" {
+		c.args = append([]string{"regctl"}, c.args...)
+	}
 	for _, arg := range c.args {
 		parts = append(parts, remote.Quote(arg))
 	}
@@ -288,13 +321,14 @@ func (s *Scanner) capture(name string, c container, template string, host bool) 
 		if err != nil {
 			return nil, err
 		}
-		commands = append(s.start("scratch", "tpl"), "echo "+remote.Quote(base64.StdEncoding.EncodeToString(content))+" | base64 -d | tee "+remote.Quote(s.work("/tpl/"+template))+" >/dev/null")
+		commands = append(s.start("scratch", "tpl"), writeFile(content, s.work("/tpl/"+template)))
 	}
+	commands = append(commands, s.writeLogin(c.login)...)
 	script := "ulimit -f " + strconv.Itoa(outputBlocks) + "; " + run + "; " + s.oomCheck(name) +
 		"; if grep -q -e 'x509: ' -e 'tls: ' " + stderr + " 2>/dev/null; then echo '" + tlsMarker + " " + name + "'; fi" +
 		"; size=$(wc -c < " + out + " 2>/dev/null | tr -cd 0-9); size=${size:-0}; if [ \"$size\" -ge " + strconv.Itoa(outputBlocks*512) +
 		" ]; then rc=0; fi; echo \"" + marker + " " + name + " $rc $size\""
-	return slices.Concat(commands, s.ownWork(), []string{shell(script)},
+	return slices.Concat(commands, s.ownWork(c.login), []string{shell(script)},
 		s.finish("echo "+payloadStart, "head -c "+strconv.Itoa(outputLimit+1)+" "+out+" 2>/dev/null || true")), nil
 }
 
@@ -307,7 +341,7 @@ func (s *Scanner) prepare() []string {
 }
 
 func (s *Scanner) dbUpdate() []string {
-	return slices.Concat(s.start("scratch"), s.ownWork(), []string{s.databaseVolume(), step("db-update", s.docker(container{
+	return slices.Concat(s.start("scratch"), s.ownWork(nil), []string{s.databaseVolume(), step("db-update", s.docker(container{
 		tool: "grype", timeout: 900, network: true, env: [][2]string{{"GRYPE_DB_CACHE_DIR", "/db"}, {"TMPDIR", "/db/tmp"}},
 		mounts: []string{"type=volume,src=" + dbVolume + ",dst=/db"}, args: []string{"db", "update"},
 	})+" >/dev/null 2>&1")}, s.finish())
@@ -322,10 +356,18 @@ func (s *Scanner) dbStatus() ([]string, error) {
 	return s.capture("db-status", s.grypeContainer(nil, "db", "status", "-o", "json"), "", false)
 }
 
-func (s *Scanner) grypeHost() ([]string, error) {
-	return s.capture("grype", s.grypeContainer([]string{
-		"type=bind,src=" + sbomDir + "/" + hostSBOM + ".json,dst=/sbom/sbom.json,readonly", "type=bind,src=" + s.work("/tpl") + ",dst=/tpl,readonly",
-	}, "sbom:/sbom/sbom.json", "-o", "template", "-t", "/tpl/grype.tmpl", "-q"), "grype.tmpl", true)
+func (s *Scanner) storedSBOM(name string) []string {
+	return []string{"type=bind,src=" + sbomDir + "/" + name + ".json,dst=/sbom/sbom.json,readonly", "type=bind,src=" + s.work("/tpl") + ",dst=/tpl,readonly"}
+}
+
+// grypeSBOM matches a stored SBOM against the database.
+func (s *Scanner) grypeSBOM(name string) ([]string, error) {
+	return s.capture("grype", s.grypeContainer(s.storedSBOM(name), "sbom:/sbom/sbom.json", "-o", "template", "-t", "/tpl/grype.tmpl", "-q"), "grype.tmpl", name == hostSBOM)
+}
+
+func (s *Scanner) packages(name string) ([]string, error) {
+	return s.capture("packages", container{tool: "syft", timeout: 300, mounts: s.storedSBOM(name),
+		args: []string{"convert", "/sbom/sbom.json", "-o", "template", "-t", "/tpl/syft.tmpl", "-q"}}, "syft.tmpl", false)
 }
 
 func (s *Scanner) diskFree() []string {
@@ -373,19 +415,28 @@ func (s *Scanner) sbomFromHost() []string {
 	script += "found=0; for p in " + quoteAll(host, hostDatabases) + "; do if [ -e \"$p\" ]; then found=1; fi; done; if [ $failed -eq 1 ]; then echo '" + marker +
 		" copy 2'; elif [ $found -eq 1 ]; then echo '" + marker + " copy 0'; else echo '" + marker + " copy 1'; fi"
 
-	final := sbomDir + "/" + hostSBOM + ".json"
-	tmp := remote.Quote(final + ".tmp-" + s.id)
-	syft := s.docker(container{tool: "syft", timeout: s.syft, mounts: []string{"type=bind,src=" + s.work("/in") + ",dst=/in,readonly"}, args: []string{
-		"scan", "dir:/in/host", "--override-default-catalogers", "dpkg-db-cataloger,rpm-db-cataloger,apk-db-cataloger,alpm-db-cataloger", "-o", "syft-json", "-q",
-	}})
-	write := shell("ulimit -f " + strconv.Itoa(sbomBlocks) + "; " + syft + " > " + tmp + " 2>/dev/null; rc=$?; " + s.oomCheck("sbom") +
-		"; if [ $rc -eq 0 ]; then chown " + scannerUser + " " + tmp + " && chmod 600 " + tmp + " && mv -f " + tmp + " " + remote.Quote(final) +
-		"; rc=$?; fi; echo \"" + marker + " sbom $rc\"")
+	tmp := s.partialSBOM(hostSBOM)
 	return slices.Concat(
 		[]string{s.removeContainer(), s.removeWork()}, sbomDirectory(),
 		[]string{"rm -f " + tmp + " || true", "mkdir -p -m 0700 " + remote.Quote(host) + " " + remote.Quote(s.work("/scratch")), shell(script)},
-		s.ownWork(), []string{write}, s.finish("rm -f "+tmp+" || true"),
+		s.ownWork(nil), []string{s.writeSBOM(hostSBOM, container{mounts: []string{"type=bind,src=" + s.work("/in") + ",dst=/in,readonly"}, args: []string{
+			"scan", "dir:/in/host", "--override-default-catalogers", "dpkg-db-cataloger,rpm-db-cataloger,apk-db-cataloger,alpm-db-cataloger", "-o", "syft-json", "-q",
+		}})}, s.finish("rm -f "+tmp+" || true"),
 	)
+}
+
+// partialSBOM is quoted. Its name has the run, so that no run moves the unfinished file of another one.
+func (s *Scanner) partialSBOM(name string) string {
+	return remote.Quote(sbomDir + "/" + name + ".json.tmp-" + s.id)
+}
+
+// writeSBOM stores the output of Syft. Only a complete one replaces the last file.
+func (s *Scanner) writeSBOM(name string, c container) string {
+	c.tool, c.timeout = "syft", s.syft
+	tmp := s.partialSBOM(name)
+	return shell("ulimit -f " + strconv.Itoa(sbomBlocks) + "; " + s.docker(c) + " > " + tmp + " 2>/dev/null; rc=$?; " + s.oomCheck("sbom") +
+		"; if [ $rc -eq 0 ]; then chown " + scannerUser + " " + tmp + " && chmod 600 " + tmp + " && mv -f " + tmp + " " + remote.Quote(sbomDir+"/"+name+".json") +
+		"; rc=$?; fi; echo \"" + marker + " sbom $rc\"")
 }
 
 func (s *Scanner) cleanup() []string {
@@ -399,7 +450,7 @@ func (s *Scanner) cleanup() []string {
 // result is the output of a script: the markers before the payload, so that the payload cannot fake one.
 type result struct {
 	codes, sizes *apiwrite.Map
-	oom          []string
+	oom, tls     []string
 	payload      string
 }
 
@@ -418,6 +469,8 @@ func parse(output string) result {
 	for _, line := range lines {
 		if name, ok := strings.CutPrefix(line, oomMarker+" "); ok {
 			r.oom = append(r.oom, name)
+		} else if name, ok := strings.CutPrefix(line, tlsMarker+" "); ok {
+			r.tls = append(r.tls, name)
 		} else if m := markerLine.FindStringSubmatch(line); m != nil {
 			code, _ := strconv.ParseInt(m[2], 10, 64)
 			r.codes.Set(m[1], code)
@@ -431,6 +484,23 @@ func parse(output string) result {
 }
 
 func (r result) succeeded(name string) bool { return r.codes.Get(name) == int64(0) }
+
+func (r result) code(name string) int64 {
+	code, _ := r.codes.Get(name).(int64)
+	return code
+}
+
+func stopped(code int64) bool { return code == 124 || code == 137 }
+
+// lines gives the output of a tool. A cut output keeps its complete lines.
+func (r result) lines(name string) (text string, cut bool) {
+	text = r.payload
+	if cut = r.size(name) > outputLimit || len(text) > outputLimit; cut {
+		text = text[:min(len(text), outputLimit)]
+		text = text[:max(0, strings.LastIndexByte(text, '\n'))]
+	}
+	return text, cut
+}
 
 func (r result) size(name string) int64 {
 	size, _ := r.sizes.Get(name).(int64)

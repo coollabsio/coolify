@@ -490,6 +490,21 @@ func (l *loader) uncheckedImages(o *owner) (int, error) {
 			return 0, err
 		}
 	}
+	refs, err := l.composeImages(o)
+	if err != nil {
+		return 0, err
+	}
+	for _, ref := range refs {
+		if !seen[bareName(ref)] {
+			seen[bareName(ref)] = true
+			unchecked++
+		}
+	}
+	return unchecked, nil
+}
+
+// composeImages gives the images of the stored Compose file that have a value for each variable.
+func (l *loader) composeImages(o *owner) (refs []string, err error) {
 	text := o.app.compose
 	if !apiwrite.Bool(text) {
 		text = o.app.source
@@ -502,17 +517,15 @@ func (l *loader) uncheckedImages(o *owner) (int, error) {
 	}
 	values, err := l.variables(o.model, o.id, keys)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	for _, i := range images {
 		ref, _ := interpolate(i.image, values)
-		if ref = phpvalue.Trim(ref); ref == "" || strings.Contains(ref, "$") || seen[bareName(ref)] {
-			continue
+		if ref = phpvalue.Trim(ref); ref != "" && !strings.Contains(ref, "$") {
+			refs = append(refs, ref)
 		}
-		seen[bareName(ref)] = true
-		unchecked++
 	}
-	return unchecked, nil
+	return refs, nil
 }
 
 // updateBlocked is UpdateResourceImage::blockedReason() for a Compose application.
