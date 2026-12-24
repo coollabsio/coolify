@@ -10,7 +10,8 @@ for dir in /tmp/jean "$TMPDIR"; do
     [[ -O $dir && ! -L $dir ]] || fail 'Unsafe VM directory'
     chmod 700 "$dir"
 done
-work="$TMPDIR/upgrade-test"
+# The guest disk can grow to 32 GiB. Choose a directory on disk when /tmp is tmpfs.
+work="${COOLIFY_UPGRADE_TEST_DIR:-$TMPDIR/upgrade-test}"
 [[ ! -L $work && $work != *,* ]] || fail 'Unsafe VM path'
 exec 9>"$TMPDIR/upgrade-test.lock"
 flock -n 9 || fail 'Another upgrade test is running'
@@ -154,6 +155,7 @@ reset() {
     qemu-img snapshot -a seeded "$work/disk.qcow2"
     if [[ -f $work/target ]]; then unlink "$work/target"; fi
     if [[ -f $work/mixed ]]; then unlink "$work/mixed"; fi
+    if [[ -f $work/routes ]]; then unlink "$work/routes"; fi
     boot
     healthy
     compare_baseline
@@ -207,7 +209,7 @@ run_upgrade() {
     [[ $before == *" /$(jq -r .app "$work/data.json")-"* ]] || fail 'Fixture container is missing'
     case $1 in
         local|mixed)
-            revision=$(git rev-parse HEAD)
+            revision=$(git rev-parse --verify "${UPGRADE_TEST_REVISION:-HEAD}^{commit}")
             registry=127.0.0.1:5000
             tag=sha-$revision
             stage_local "$revision" "$helper" "$1"
@@ -240,18 +242,63 @@ GUEST
     restart
 }
 
-# Exercise the private listener from inside the container. A healthy PHP
-# process alone cannot establish that Go started or can read the upgraded DB.
+# Which runtime answered comes from the route log of Nginx, never from a working page alone: PHP can serve each route.
 check_mixed() {
     [[ -e $work/mixed ]] || return 0
-    guest 'docker exec -u www-data coolify curl -fsS --noproxy "*" --retry 10 --retry-connrefused --max-time 5 http://127.0.0.1:8081/api/v1/health' |
-        grep -qx OK || fail 'Go did not become ready'
+    local groups=''
+    if [[ -s $work/routes ]]; then groups=$(cat "$work/routes"); fi
+    if [[ -z $groups ]]; then
+        guest 'docker exec coolify sh -c "! pgrep -f ^/usr/local/bin/coolify-go && ! ls /etc/nginx/conf.d | grep coolify-go"' >/dev/null ||
+            fail 'Go must be off by default'
+        echo 'PHP serves all routes'
+        return
+    fi
+    guest 'docker exec coolify curl -fsS --retry 30 --retry-connrefused --retry-delay 2 --max-time 5 http://127.0.0.1:8081/api/v1/health' | grep -qx OK || fail 'The Go API is not ready'
+    guest 'docker exec coolify curl -sS --retry 30 --retry-connrefused --retry-delay 2 --max-time 5 -o /dev/null http://127.0.0.1:8082/login' || fail 'The Go web server is not ready'
     # Feed the synthetic authorization header through stdin, never argv or logs.
     jq -er '"Authorization: Bearer " + .token' "$work/data.json" |
-        guest 'docker exec -i -u www-data coolify curl -fsS --noproxy "*" --max-time 10 --header @- http://127.0.0.1:8081/api/v1/projects' |
+        guest 'docker exec -i coolify curl -fsS --max-time 10 --header @- http://127.0.0.1:8080/api/v1/projects' |
         jq -e --arg uuid "$(jq -r .project_uuid "$work/data.json")" 'any(.[]; .uuid == $uuid and .name == "Upgrade fixture")' >/dev/null ||
-        fail 'Go could not read the upgraded project with the original API token'
-    echo 'Go readiness and project read verified on the container loopback interface'
+        fail 'Go could not read the project with the original API token'
+    guest 'docker logs --since 1m coolify 2>&1' | grep -F 'route GET /api/v1/projects 200' | grep -qF 'via=[127.0.0.1:8081]' || fail 'PHP answered for Go'
+    echo "Go serves $groups"
+}
+
+# routes <all|api,web,...|off>: recreate the Coolify container with other runtimes. "off" lets PHP do all the work.
+routes() {
+    [[ -s $work/target && -f $work/mixed ]] || fail 'Run a mixed upgrade first'
+    local groups=$1 before image tag
+    [[ $groups =~ ^[a-z,]+$ ]] || fail 'Expected all, off or a list of groups'
+    if [[ $groups == off ]]; then groups=''; fi
+    image=$(cat "$work/target")
+    tag=${image##*:}
+    before=$(workload)
+    guest "bash -se -- $tag $groups" <<'GUEST'
+cd /data/coolify/source
+sed -i '/^COOLIFY_GO_/d' .env
+if [[ -n ${2:-} ]]; then
+    [[ -z $(tail -c1 .env) ]] || echo >>.env
+    printf 'COOLIFY_GO_ROUTES=%s\nCOOLIFY_GO_JOBS=all\nCOOLIFY_GO_SCHEDULER=true\nCOOLIFY_GO_ROUTE_LOG=true\n' "$2" >>.env
+fi
+REGISTRY_URL=127.0.0.1:5000 LATEST_IMAGE=$1 docker compose --env-file .env \
+    -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps --pull never --wait --wait-timeout 180 coolify
+GUEST
+    echo "$groups" >"$work/routes"
+    [[ $(workload) == "$before" ]] || fail 'The change replaced or stopped the fixture container'
+    healthy
+    check_mixed
+}
+
+# End-to-end suite of e2e/ with a real SSH server inside the guest. Extra arguments go to Playwright.
+run_e2e() {
+    guest 'mkdir -p /root/e2e && cat >/root/e2e/ssh-target.sh && bash /root/e2e/ssh-target.sh start coolify' <e2e/ssh-target.sh >/dev/null
+    guest 'cat /root/e2e/.auth/ssh-target-key' >"$work/ssh-target-key"
+    chmod 600 "$work/ssh-target-key"
+    (
+        cd e2e
+        BASE_URL="http://127.0.0.1:$web_port" ROOT_USER_EMAIL=$(jq -r .email "$work/data.json") ROOT_USER_PASSWORD=$(jq -r .password "$work/data.json") \
+            SSH_TARGET_HOST=coolify-e2e-ssh-target SSH_TARGET_KEY_FILE="$work/ssh-target-key" npx playwright test --reporter=list "$@"
+    )
 }
 
 restart() {
@@ -293,6 +340,8 @@ rollback() {
     revision=${BASH_REMATCH[1]}
     image="127.0.0.1:5000/coollabsio/coolify:php-$revision"
     [[ $(guest 'docker inspect -f "{{.Config.Image}}" coolify') == "$target" ]] || fail 'Wrong rollback source'
+    # PHP cannot read the queue of the Go worker. Without Go jobs, the mixed image gives them to Horizon first.
+    routes off
     before=$(workload)
     [[ $before == *" /$(jq -r .app "$work/data.json")-"* ]] || fail 'Fixture container is missing'
     load_local "$revision" "coolify-upgrade-test:$revision"
@@ -303,7 +352,7 @@ REGISTRY_URL=127.0.0.1:5000 LATEST_IMAGE=php-$1 docker compose --env-file .env \
     -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps --pull never --wait --wait-timeout 180 coolify
 [[ $(docker inspect -f '{{.Config.Image}}' coolify) == "$2" ]]
 docker exec coolify test ! -x /usr/local/bin/coolify-go
-docker exec coolify test ! -x /usr/local/bin/coolify-web-projects
+docker exec coolify test ! -x /usr/local/bin/coolify-go-web
 GUEST
     echo "$image" >"$work/target"
     unlink "$work/mixed"
@@ -323,9 +372,13 @@ case ${1:-} in
     snapshot) snapshot ;;
     run) run_upgrade "${2:-local}" ;;
     rollback) rollback ;;
+    routes) routes "${2:?Expected all, off or a list of groups}" ;;
+    journeys) node scripts/upgrade-test-support/journeys.mjs "$work" "$web_port" "$ssh_port" "${@:2}" ;;
+    e2e) run_e2e "${@:2}" ;;
+    report) guest 'docker logs coolify 2>&1' | node scripts/upgrade-test-support/routes.mjs ;;
     verify) verify ;;
     restart) restart ;;
     reset) reset ;;
     destroy) destroy ;;
-    *) fail 'Usage: scripts/upgrade-test create|seed|snapshot|run [local|mixed|pr-N]|rollback|verify|restart|reset|destroy' ;;
+    *) fail 'Usage: scripts/upgrade-test create|seed|snapshot|run [local|mixed|pr-N]|routes <groups|off>|journeys [name...]|e2e [argument...]|report|rollback|verify|restart|reset|destroy' ;;
 esac
