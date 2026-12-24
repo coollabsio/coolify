@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/apiwrite"
 	"app/internal/live"
 	"app/internal/phpvalue"
 	"app/internal/remote"
@@ -63,6 +64,48 @@ func hasReached(running, target string) bool {
 		return false
 	}
 	return !startsLikeVersion.MatchString(target) || phpvalue.CompareVersions(running, target) >= 0
+}
+
+// Progress is LoadCoolifyUpgradeStatus::handle(): the status of the upgrade to a version for the upgrade dialog.
+func Progress(ctx context.Context, d *live.Deps, target string) *apiwrite.Map {
+	server, err := host(ctx, d)
+	if err != nil || server == nil {
+		return apiwrite.M("status", "none")
+	}
+	out, err := d.Remote.Run(ctx, server, []string{"cat " + statusFile + " 2>/dev/null || echo ''"}, remote.Opts{IgnoreErrors: true})
+	if err != nil {
+		return apiwrite.M("status", "none")
+	}
+	return progress(out.Text, d.Instance.Version, target, d.Now())
+}
+
+// progress is CoolifyUpgradeStatus::fromFile().
+func progress(content, running, target string, now time.Time) *apiwrite.Map {
+	reply := func(pairs ...any) *apiwrite.Map {
+		return apiwrite.M(append(pairs, "running_version", running, "target_version", target)...)
+	}
+	parts := strings.Split(phpvalue.Trim(content), "|")
+	if len(parts) < 3 {
+		return reply("status", "none")
+	}
+	at, ok := parseTime(parts[2])
+	if phpvalue.Trim(parts[2]) == "" {
+		at, ok = now, true
+	}
+	if !ok || now.Sub(at) > 10*time.Minute {
+		return reply("status", "none")
+	}
+	if parts[0] == "error" {
+		return reply("status", "error", "step", 0, "message", parts[1])
+	}
+	step := apiwrite.Int(parts[0])
+	switch {
+	case step >= 6 && !hasReached(running, target):
+		return reply("status", "in_progress", "step", step, "message", "Waiting for Coolify "+target+" to come online...")
+	case step >= 6:
+		return reply("status", "complete", "step", step, "message", parts[1])
+	}
+	return reply("status", "in_progress", "step", step, "message", parts[1])
 }
 
 var lineBreaks = regexp.MustCompile(`[|\r\n]+`)

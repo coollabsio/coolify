@@ -88,7 +88,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer queue.Redis.Close()
-	server := &http.Server{Addr: address, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
+	server := &http.Server{Addr: address, Handler: withSprite(handler), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
 		WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
 	go func() {
 		<-ctx.Done()
@@ -105,6 +105,9 @@ func run(ctx context.Context) error {
 
 // files are directories of the PHP application.
 type files struct{ root, storage, public string }
+
+// directories are set before the first request.
+var directories files
 
 func newApp(config webauth.Config, db *sql.DB, client *redis.Client, dirs files) (*webauth.App, error) {
 	table, err := webauth.ParseTable(generated)
@@ -128,6 +131,7 @@ func newApp(config webauth.Config, db *sql.DB, client *redis.Client, dirs files)
 	}
 	app.Root = document.render
 	app.Shared = shell{dirs}.props
+	directories = dirs
 	for _, register := range pages {
 		register(app)
 	}

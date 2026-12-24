@@ -271,17 +271,12 @@ func (s shell) upgrade(c *webauth.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	latest, err := s.latestVersion(c, settings)
+	latest, err := upgradeTarget(c)
 	if err != nil {
 		return nil, err
 	}
-	local, available := c.App.Env == "local", settings.NewVersionAvailable && compareVersions(latest, c.App.Version) > 0
-	switch {
-	case local:
-		available = true
-	case settings.UpdateChannel == "custom":
-		latest, available = settings.UpdateCustomTag, false
-	}
+	local := c.App.Env == "local"
+	available := local || settings.UpdateChannel != "custom" && settings.NewVersionAvailable && compareVersions(latest, c.App.Version) > 0
 	return inertia.P("currentVersion", c.App.Version, "latestVersion", latest, "devMode", local, "updateChannel", settings.UpdateChannel,
 		"isUpgradeAvailable", available, "statusUrl", c.Path("shell.upgrade.status"), "startUrl", c.Path("shell.upgrade.start"),
 		"settingsUrl", c.Path("settings.updates")), nil

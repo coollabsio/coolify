@@ -55,6 +55,7 @@ describe('generated files', function () {
         $files = [
             'generated.json' => laravelGoWebManifestJson(),
             'root.html' => laravelGoWebRoot($browser->get('/projects?ui=svelte')->body),
+            'reicons.svg' => App\Support\Reicons::sprite(),
         ];
         foreach ($files as $name => $content) {
             if (getenv('UPDATE_LARAVEL_GO_WEB')) {
