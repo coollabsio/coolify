@@ -77,6 +77,7 @@ function stackNodeCapabilities(array $extra = []): array
 
 function stackNode(Team $team, NodeCluster $cluster, string $name, string $ip, array $capabilities): Node
 {
+    $number = $cluster->nodes()->count() + 1;
     $node = Node::factory()->create([
         'team_id' => $team->id,
         'node_cluster_id' => $cluster->id,
@@ -86,8 +87,8 @@ function stackNode(Team $team, NodeCluster $cluster, string $name, string $ip, a
         'is_usable' => true,
         'is_reachable' => true,
         'is_ingress' => true,
-        'workload_cidr' => '10.250.'.random_int(1, 200).'.0/24',
-        'wireguard_ip' => '10.240.0.'.random_int(2, 250),
+        'workload_cidr' => "10.250.{$number}.0/24",
+        'wireguard_ip' => '10.240.0.'.($number + 1),
         'wireguard_public_key' => 'key-'.Str::random(8),
         'network_status' => 'converged',
         'network_applied_revision' => 1,
