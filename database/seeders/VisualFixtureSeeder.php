@@ -1221,7 +1221,7 @@ class VisualFixtureSeeder extends Seeder
         ]);
         $settings = ServerSetting::query()->firstOrNew(['server_id' => $server->id]);
         $settings->timestamps = false;
-        $settings->forceFill(['is_reachable' => true, 'is_usable' => true, 'force_disabled' => false, 'is_image_scan_enabled' => true])->saveQuietly();
+        $settings->forceFill(['is_reachable' => true, 'is_usable' => true, 'force_disabled' => false, 'is_image_scan_enabled' => true, 'created_at' => self::CREATED_AT, 'updated_at' => self::UPDATED_AT])->saveQuietly();
         $destination = $this->upsertQuietly(StandaloneDocker::class, 'visual-fixture-destination-scan', [
             'name' => 'Visual Scanning Network',
             'network' => 'visual-fixture-scan',
