@@ -212,18 +212,28 @@ func plainText(message string) string {
 // confine is resolvedStoragePath(): it refuses a path that a symbolic link takes to another place.
 func (f Files) confine(ctx context.Context, t target) error {
 	if t.directory != "" {
-		out, err := f.run(ctx, true, "sh -c "+remote.Quote(confinement)+" sh "+remote.Quote(t.directory)+" "+remote.Quote(t.path))
-		if err == nil && php.TrimSpace(out) != "OK" {
-			err = errors.New("Invalid storage path: resolved path must stay inside the resource configuration directory.")
-		}
-		return err
+		return f.AssertConfined(ctx, t.directory, t.path)
 	}
 	if t.bind {
 		return nil
 	}
-	out, err := f.run(ctx, false, "test -L "+remote.Quote(t.path)+" && echo LINK || echo OK")
+	return f.AssertNoSymlink(ctx, t.path)
+}
+
+// AssertConfined is LocalFileVolume::assertRemotePathIsConfined().
+func (f Files) AssertConfined(ctx context.Context, directory, path string) error {
+	out, err := f.run(ctx, true, "sh -c "+remote.Quote(confinement)+" sh "+remote.Quote(directory)+" "+remote.Quote(path))
 	if err == nil && php.TrimSpace(out) != "OK" {
-		err = fmt.Errorf("%s is a symbolic link on the server. Coolify does not write a file through a symbolic link. Remove the link or use another path.", t.path)
+		err = errors.New("Invalid storage path: resolved path must stay inside the resource configuration directory.")
+	}
+	return err
+}
+
+// AssertNoSymlink is LocalFileVolume::assertRemotePathIsNotSymlink().
+func (f Files) AssertNoSymlink(ctx context.Context, path string) error {
+	out, err := f.run(ctx, false, "test -L "+remote.Quote(path)+" && echo LINK || echo OK")
+	if err == nil && php.TrimSpace(out) != "OK" {
+		err = fmt.Errorf("%s is a symbolic link on the server. Coolify does not write a file through a symbolic link. Remove the link or use another path.", path)
 	}
 	return err
 }
@@ -260,13 +270,18 @@ func (f Files) write(ctx context.Context, t target) error {
 	}
 	// a+rx does not follow the umask of the server, so a container user that is not root can read the file.
 	commands = append(commands, "chmod a+rx "+quoted)
-	for _, change := range [][2]string{{"chown", t.volume.Text("chown")}, {"chmod", t.volume.Text("chmod")}} {
-		if php.Truthy(change[1]) {
-			commands = append(commands, change[0]+" -- "+remote.Quote(change[1])+" "+quoted)
-		}
-	}
+	commands = append(commands, ownership(t.volume, quoted)...)
 	if _, err := f.run(ctx, false, commands...); err != nil || !replaces {
 		return err
 	}
 	return f.Queue.Push(ctx, handoff.Job{Class: `App\Events\FileStorageChanged`, Args: handoff.Args{"teamId": f.Server.TeamID}})
+}
+
+func ownership(volume *apiwrite.Record, quoted string) (commands []string) {
+	for _, field := range []string{"chown", "chmod"} {
+		if value := volume.Text(field); php.Truthy(value) {
+			commands = append(commands, field+" -- "+remote.Quote(value)+" "+quoted)
+		}
+	}
+	return commands
 }

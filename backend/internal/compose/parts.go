@@ -62,7 +62,7 @@ func (p *parser) resolvePart(name string, isDatabaseImage bool) *Part {
 // image with the text of the Compose file, so the row is always saved.
 func (p *parser) saveImage(part *Part, image string) {
 	p.savingPart, p.storedImage = part, part.Image
-	part.Image = &image
+	part.Image, part.Touched = &image, true
 	p.normalizeEndpoints(part)
 	p.savingPart, p.storedImage = nil, nil
 }

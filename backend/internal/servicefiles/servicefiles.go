@@ -1,0 +1,331 @@
+// Package servicefiles writes the files of a service on its server before a start: the Compose file, the environment
+// files and the mounts. It ports Service::saveComposeConfigs() and Service::isConfigurationChanged().
+package servicefiles
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"log"
+	"slices"
+	"strings"
+
+	"app/internal/apiwrite"
+	"app/internal/compose"
+	"app/internal/compose/php"
+	"app/internal/composestore"
+	"app/internal/dockerconf"
+	"app/internal/envvars"
+	"app/internal/remote"
+)
+
+// ErrRemoteSecrets means that a variable reads a secret manager, which only PHP can do. Nothing changed yet.
+var ErrRemoteSecrets = errors.New("a variable reads a secret manager")
+
+// Files are the files of a parsed service.
+type Files struct {
+	Service *apiwrite.Record
+	Parts   []*apiwrite.Record // The applications, then the databases.
+	Workdir string
+
+	content dockerconf.Files
+	write   *apiwrite.Service
+	names   []string // Of the Compose services.
+	lines   []string // KEY=value
+	scopes  map[string][]string
+}
+
+// Read collects the rows of a service after its parse. The caller holds the lock of the service.
+func Read(u *apiwrite.Unit, service *apiwrite.Record, server *remote.Server) (*Files, error) {
+	f := &Files{Service: service, Workdir: composestore.Workdir(service), write: u.Service, names: compose.ServiceNames(service.Text("docker_compose"))}
+	f.content = dockerconf.Files{Remote: u.Remote, Queue: u.Queue, Server: server, Directories: []string{f.Workdir}, Bind: f.bind}
+	for _, kind := range []string{"service_application", "service_database"} {
+		parts, err := u.List(kind, "ctid", "service_id=$1", service.ID())
+		if err != nil {
+			return nil, err
+		}
+		f.Parts = append(f.Parts, parts...)
+	}
+	return f, f.environment(u)
+}
+
+// environment builds the lines of the .env file. The tables have no order in PHP, so the rows come in the order of the
+// table here too.
+func (f *Files) environment(u *apiwrite.Unit) error {
+	for _, name := range f.names {
+		f.lines = append(f.lines, "SERVICE_NAME_"+php.Upper(strings.NewReplacer("-", "_", ".", "_").Replace(name))+"="+name)
+	}
+	owner, err := envvars.OwnerOf(u, f.Service)
+	if err != nil {
+		return err
+	}
+	rows, err := variables(u, f.Service)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(rows, func(row *apiwrite.Record) bool { return row.Text("key") == "COOLIFY_RESOURCE_UUID" }) {
+		f.lines = append(f.lines, "COOLIFY_RESOURCE_UUID="+f.Service.UUID())
+	}
+	linked, err := u.Exists("secret_manager_links WHERE resourceable_type=$1 AND resourceable_id=$2", f.Service.Model.Class, f.Service.ID())
+	if err != nil {
+		return err
+	}
+	source := f.Service.Text("docker_compose_raw")
+	if f.Service.Raw("docker_compose_raw") == nil {
+		source = f.Service.Text("docker_compose")
+	}
+	f.scopes = scopes(rows)
+	// Magic variables come first and references to them second, so Docker Compose can resolve the others.
+	groups := [3][]string{}
+	for _, row := range rows {
+		key := row.Text("key")
+		value, err := envvars.Value(u, row)
+		if err != nil {
+			return err
+		}
+		resolved, err := owner.Resolve(value, nil, envvars.Everything)
+		if err != nil {
+			return err
+		}
+		if resolved != nil && compose.HasRemoteSecret(*resolved) && (linked || !apiwrite.Bool(row.Raw("is_literal"))) {
+			return ErrRemoteSecrets
+		}
+		if value == nil && !apiwrite.Bool(row.Raw("preserve_compose_null")) && compose.UnsetVariable(source, key) {
+			continue
+		}
+		line := key + "="
+		if resolved != nil {
+			exact, err := owner.UsesExactEscaping(row)
+			if err != nil {
+				return err
+			}
+			if exact {
+				line += dotenv(row, *resolved)
+			} else {
+				line += envvars.LegacyEscaped(row, *resolved)
+			}
+		}
+		group := 2
+		switch {
+		case strings.HasPrefix(key, "SERVICE_"):
+			group = 0
+		case value != nil && (strings.HasPrefix(*value, "$SERVICE_") || strings.HasPrefix(*value, "${SERVICE_")):
+			group = 1
+		}
+		groups[group] = append(groups[group], line)
+	}
+	f.lines = append(f.lines, slices.Concat(groups[:]...)...)
+	return nil
+}
+
+func variables(u *apiwrite.Unit, service *apiwrite.Record) ([]*apiwrite.Record, error) {
+	return u.List("environment_variable", "ctid", "resourceable_type=$1 AND resourceable_id=$2", service.Model.Class, service.ID())
+}
+
+// scopes is composeEnvironmentVariableScopes(): the keys that only some Compose services get.
+func scopes(rows []*apiwrite.Record) map[string][]string {
+	out := map[string][]string{}
+	for _, row := range rows {
+		if services, limited := row.Get("compose_services").([]any); limited {
+			names := []string{}
+			for _, name := range services {
+				names = append(names, apiwrite.String(name))
+			}
+			out[row.Text("key")] = names
+		}
+	}
+	return out
+}
+
+var dotenvEscapes = strings.NewReplacer(`\`, `\\`, `"`, `\"`)
+
+// dotenv is escapeComposeEnvFileValue(). Only plain values allow $VAR of Docker Compose.
+func dotenv(row *apiwrite.Record, value string) string {
+	start := php.TrimLeft(value)
+	document := (strings.HasPrefix(start, "{") || strings.HasPrefix(start, "[")) && php.ValidJSON(value)
+	escaped := dotenvEscapes.Replace(value)
+	if document || apiwrite.Bool(row.Raw("is_literal")) || apiwrite.Bool(row.Raw("is_multiline")) {
+		escaped = strings.ReplaceAll(escaped, "$", `\$`)
+	}
+	return `"` + escaped + `"`
+}
+
+// Save is saveComposeConfigs(forStart: true).
+func (f *Files) Save(ctx context.Context) error {
+	document := f.Service.Text("docker_compose")
+	if !php.Truthy(document) {
+		return nil
+	}
+	server := f.content.Server
+	prepare := []string{"mkdir -p " + f.Workdir}
+	if !server.IsNonRoot() {
+		prepare = []string{"mkdir -p /data/coolify && chmod 700 /data/coolify || true", prepare[0]}
+	}
+	if _, err := f.content.Remote.Run(ctx, server, prepare, remote.Opts{}); err != nil {
+		return err
+	}
+	if err := f.content.Remote.WriteFile(ctx, server, f.Workdir+"/docker-compose.yml", document, remote.Opts{}); err != nil {
+		return err
+	}
+	// Each file gets its name after it is complete, so Docker Compose never reads a part of it.
+	temporary, err := f.temporary(ctx, f.lines)
+	if err != nil {
+		return err
+	}
+	moves := []string{"mv " + temporary + " " + f.Workdir + "/.env"}
+	for _, name := range f.names {
+		temporary, err := f.temporary(ctx, f.linesFor(name))
+		if err != nil {
+			return err
+		}
+		moves = append(moves, "mv "+remote.Quote(temporary)+" "+remote.Quote(f.Workdir+"/"+compose.EnvironmentFile(name)))
+	}
+	if _, err := f.content.Remote.Run(ctx, server, moves, remote.Opts{}); err != nil {
+		return err
+	}
+	return f.saveMounts(ctx)
+}
+
+// temporary writes an environment file with a random name.
+func (f *Files) temporary(ctx context.Context, lines []string) (path string, err error) {
+	id, err := apiwrite.NewPublicID()
+	if err != nil {
+		return "", err
+	}
+	path = f.Workdir + "/" + id + ".env.tmp"
+	return path, f.content.Remote.WriteFile(ctx, f.content.Server, path, strings.Join(lines, "\n"), remote.Opts{})
+}
+
+func (f *Files) linesFor(service string) []string {
+	return slices.DeleteFunc(slices.Clone(f.lines), func(line string) bool {
+		key, _, _ := strings.Cut(line, "=")
+		services, limited := f.scopes[key]
+		return limited && !slices.Contains(services, service)
+	})
+}
+
+// saveMounts writes the new mounts now, so "docker compose up" does not create directories in their place. A mount that
+// cannot be written does not stop the start.
+func (f *Files) saveMounts(ctx context.Context) error {
+	for _, part := range f.Parts {
+		pending, err := f.mounts(ctx, part, " AND pending_initialization")
+		if err != nil {
+			return err
+		}
+		for _, mount := range pending {
+			adopted, err := f.content.Save(ctx, mount)
+			if err == nil {
+				err = f.update(ctx, mount, func(u *apiwrite.Unit, row *apiwrite.Record) error {
+					if adopted != nil {
+						if err := row.Fill(apiwrite.M("content", *adopted, "is_directory", false)); err != nil {
+							return err
+						}
+						if err := u.Save(row); err != nil {
+							return err
+						}
+					}
+					row.SetRaw("pending_initialization", false)
+					return u.SaveQuietly(row)
+				})
+			}
+			if err := f.skipped(ctx, "prepare", mount, err); err != nil {
+				return err
+			}
+		}
+		mounts, err := f.mounts(ctx, part, "")
+		if err != nil {
+			return err
+		}
+		for _, mount := range mounts {
+			if err := f.skipped(ctx, "save the host path of", mount, f.pin(ctx, mount)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (f *Files) skipped(ctx context.Context, action string, mount *apiwrite.Record, err error) error {
+	if err != nil && ctx.Err() == nil {
+		log.Printf("cannot %s storage %v of a service", action, mount.ID())
+	}
+	return ctx.Err()
+}
+
+func (f *Files) mounts(ctx context.Context, part *apiwrite.Record, where string) (mounts []*apiwrite.Record, err error) {
+	err = f.write.InTx(ctx, func(u *apiwrite.Unit) error {
+		mounts, err = u.List("local_file_volume", "id", "resource_type=$1 AND resource_id=$2"+where, part.Model.Class, part.ID())
+		return err
+	})
+	return mounts, err
+}
+
+func (f *Files) update(ctx context.Context, mount *apiwrite.Record, change func(*apiwrite.Unit, *apiwrite.Record) error) error {
+	return f.write.InTx(ctx, func(u *apiwrite.Unit) error {
+		row, err := u.Load("local_file_volume", "id=$1", mount.ID())
+		if err != nil || row == nil {
+			return err
+		}
+		return change(u, row)
+	})
+}
+
+// pin is pinComposeHostPath(). Later starts mount the path that Docker Compose resolved now, also when the variable
+// changes, so the data never moves without the user.
+func (f *Files) pin(ctx context.Context, mount *apiwrite.Record) error {
+	if apiwrite.Bool(mount.Raw("is_host_file")) || !strings.Contains(mount.Text("fs_path"), "$") {
+		return nil
+	}
+	path, isBind, err := f.bind(ctx, mount)
+	if err != nil || !isBind {
+		return err
+	}
+	return f.update(ctx, mount, func(u *apiwrite.Unit, row *apiwrite.Record) error {
+		hash := sha256.Sum256([]byte(path))
+		row.SetRaw("fs_path", path)
+		row.SetRaw("fs_path_hash", hex.EncodeToString(hash[:]))
+		row.SetRaw("variable_fs_path", nil)
+		return u.SaveQuietly(row)
+	})
+}
+
+// bind is composeBindHostPath(). It is false for a storage that the Compose file does not mount.
+func (f *Files) bind(ctx context.Context, mount *apiwrite.Record) (path string, isBind bool, err error) {
+	i := slices.IndexFunc(f.Parts, func(part *apiwrite.Record) bool {
+		return part.Model.Class == mount.Text("resource_type") && part.ID() == mount.Raw("resource_id")
+	})
+	if i < 0 {
+		return "", false, errors.New("the storage has no resource")
+	}
+	name, source, target := f.Parts[i].Text("name"), mount.Text("fs_path"), mount.Text("mount_path")
+	if !compose.MountsBind(f.Service.Text("docker_compose_raw"), name, target) {
+		return "", false, nil
+	}
+	if err := compose.CheckBindSource(source); err != nil {
+		return "", true, err
+	}
+	path, err = f.content.ServiceBind(ctx, f.Service.UUID(), name, source, target)
+	return path, true, err
+}
+
+// EnsureContent writes the content files that are missing on the server and gives the commands that show the result in
+// the log of the start. Without a part, it checks all parts.
+func (f *Files) EnsureContent(ctx context.Context, part *apiwrite.Record) ([]string, error) {
+	var mounts []*apiwrite.Record
+	for _, p := range f.Parts {
+		if part == nil || p.Model.Class == part.Model.Class && p.ID() == part.ID() {
+			rows, err := f.mounts(ctx, p, "")
+			if err != nil {
+				return nil, err
+			}
+			mounts = append(mounts, rows...)
+		}
+	}
+	if part == nil {
+		slices.SortFunc(mounts, func(a, b *apiwrite.Record) int { return int(a.ID() - b.ID()) })
+	}
+	var commands []string
+	_, err := f.content.Ensure(ctx, mounts, func(message, _ string) { commands = append(commands, "echo "+remote.Quote(message)) })
+	return commands, err
+}

@@ -385,7 +385,12 @@ func (p *parser) composeServices(owner mountOwner) []any {
 }
 
 // isMounted is LocalFileVolume::isUsedInCompose().
-func (p *parser) isMounted(owner mountOwner, file *File) (mounted bool) {
+func (p *parser) isMounted(owner mountOwner, file *File) bool {
+	return p.mountedVolume(owner, file) != nil
+}
+
+// mountedVolume is LocalFileVolume::composeVolume(): the volume of the Compose file that mounts the file, or nil.
+func (p *parser) mountedVolume(owner mountOwner, file *File) (mounted any) {
 	previews := []bool{false}
 	if p.application != nil {
 		previews = append(previews, true)
@@ -427,13 +432,16 @@ func (p *parser) isMounted(owner mountOwner, file *File) (mounted bool) {
 					}
 				}
 				if slices.ContainsFunc(sources, func(source string) bool { return p.isMountOf(file, source, target) }) {
-					mounted = true
+					mounted = volume
 					return
 				}
 			}
 		}
 	})
-	return mounted && failure == nil
+	if failure != nil {
+		return nil
+	}
+	return mounted
 }
 
 func (p *parser) isMountOf(file *File, source, target string) bool {
@@ -458,7 +466,7 @@ func (p *parser) saveFile(owner mountOwner, path string, variableSource *string,
 		file.Pending = p.hasBindFor(owner, m.target)
 		p.record(Created, file)
 	}
-	file.VariableFsPath, file.Content, file.IsDirectory = variableSource, m.content, m.isDirectory
+	file.VariableFsPath, file.Content, file.IsDirectory, file.Touched = variableSource, m.content, m.isDirectory, true
 	p.mounted = append(p.mounted, file)
 }
 

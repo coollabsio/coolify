@@ -4,6 +4,7 @@ namespace App\Queue;
 
 use App\Actions\Application\LoadComposeFile;
 use App\Actions\Application\StopApplication;
+use App\Actions\Application\StopApplicationPreview;
 use App\Actions\Database\RestartDatabase;
 use App\Actions\Database\StartDatabase;
 use App\Actions\Database\StartDatabaseProxy;
@@ -32,14 +33,17 @@ use App\Events\DatabaseStatusChanged;
 use App\Events\DeploymentLogUpdated;
 use App\Events\DeploymentQueueChanged;
 use App\Events\DnsRecordConfigurationFinished;
+use App\Events\DockerCleanupDone;
 use App\Events\FileStorageChanged;
 use App\Events\ProxyStatusChanged;
 use App\Events\ScheduledTaskDone;
 use App\Events\SentinelSynchronized;
 use App\Events\ServerPackagesUpdateFinished;
+use App\Events\ServiceChecked;
 use App\Events\ServiceStartFinished;
 use App\Events\ServiceStatusChanged;
 use App\Jobs\ApplicationDeploymentJob;
+use App\Jobs\ApplicationPullRequestUpdateJob;
 use App\Jobs\CancelSupersededDeploymentJob;
 use App\Jobs\CheckAndStartSentinelJob;
 use App\Jobs\CheckDomainDnsJob;
@@ -47,6 +51,8 @@ use App\Jobs\CheckMissingDatabaseBackupsJob;
 use App\Jobs\CheckMissingVolumeBackupsJob;
 use App\Jobs\CheckTransferFinishStepsJob;
 use App\Jobs\CleanupGithubRunnerJob;
+use App\Jobs\CleanupHelperContainersJob;
+use App\Jobs\CleanupOrphanedPreviewContainersJob;
 use App\Jobs\CloseServerDataDirectoryJob;
 use App\Jobs\CommentConfigPlanJob;
 use App\Jobs\ConfigureDnsRecordJob;
@@ -60,12 +66,14 @@ use App\Jobs\GithubAppPermissionJob;
 use App\Jobs\HostPathCloneJob;
 use App\Jobs\ImageRescanJob;
 use App\Jobs\ImageScanDigestJob;
+use App\Jobs\NotifyResourceStoppedJob;
 use App\Jobs\PlanEnvironmentConfigJob;
 use App\Jobs\PrepareImageScannerJob;
 use App\Jobs\ProcessGithubPullRequestWebhook;
 use App\Jobs\ProvisionGithubRunnerJob;
 use App\Jobs\PullSentinelReportJob;
 use App\Jobs\PushServerUpdateJob;
+use App\Jobs\RefreshDefaultRedirectJob;
 use App\Jobs\RefreshImageScanSummariesJob;
 use App\Jobs\RegenerateSslCertJob;
 use App\Jobs\ReleaseManagedDnsRecordsJob;
@@ -86,6 +94,7 @@ use App\Jobs\ServerCheckJob;
 use App\Jobs\ServerCloudProviderStatusCheckJob;
 use App\Jobs\ServerConnectionCheckJob;
 use App\Jobs\ServerFilesFromServerJob;
+use App\Jobs\ServerLimitCheckJob;
 use App\Jobs\ServerManagerJob;
 use App\Jobs\ServerPatchCheckJob;
 use App\Jobs\ServerStorageCheckJob;
@@ -94,6 +103,7 @@ use App\Jobs\StripeProcessJob;
 use App\Jobs\SyncGithubDeploymentJob;
 use App\Jobs\ValidateAndInstallServerJob;
 use App\Jobs\ValidateNewCloudServerJob;
+use App\Jobs\VolumeBackupJob;
 use App\Jobs\VolumeCloneJob;
 use App\Models\ApplicationDeploymentQueue;
 use App\Notifications\ApiTokenExpiringNotification;
@@ -199,13 +209,17 @@ final class GoHandoff
         DeploymentLogUpdated::class,
         DeploymentQueueChanged::class,
         ProxyStatusChanged::class,
+        DockerCleanupDone::class,
         ServerPackagesUpdateFinished::class,
         ServiceStartFinished::class,
         ServiceStatusChanged::class,
         ApplicationDeploymentJob::class,
+        ApplicationPullRequestUpdateJob::class,
         CancelSupersededDeploymentJob::class,
         CheckTransferFinishStepsJob::class,
         CleanupGithubRunnerJob::class,
+        CleanupHelperContainersJob::class,
+        CleanupOrphanedPreviewContainersJob::class,
         CloseServerDataDirectoryJob::class,
         CommentConfigPlanJob::class,
         CoolifyTask::class,
@@ -239,12 +253,14 @@ final class GoHandoff
         SendWebhookJob::class,
         ServerConnectionCheckJob::class,
         SyncGithubDeploymentJob::class,
+        VolumeBackupJob::class,
         VolumeCloneJob::class,
         ContainerRestarted::class,
         DeploymentFailed::class,
         GeneralNotification::class,
         ForceDisabled::class,
         ServerFilesFromServerJob::class,
+        ServerLimitCheckJob::class,
         ServerStorageCheckJob::class,
         ServerStorageSaveJob::class,
         StripeProcessJob::class,
@@ -311,6 +327,10 @@ final class GoHandoff
         VolumeBackupFailed::class,
         VolumeBackupSuccess::class,
         RecoveryFailed::class,
+        StopApplicationPreview::class,
+        NotifyResourceStoppedJob::class,
+        RefreshDefaultRedirectJob::class,
+        ServiceChecked::class,
     ];
 
     /**

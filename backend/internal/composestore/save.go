@@ -11,9 +11,12 @@ import (
 	"app/internal/handoff"
 )
 
+// Workdir is $service->workdir().
+func Workdir(service *apiwrite.Record) string { return "/data/coolify/services/" + service.UUID() }
+
 // Save writes what the last parser call changed.
 func (s *Service) Save() error {
-	directory := "/data/coolify/services/" + s.Record.UUID()
+	directory := Workdir(s.Record)
 	storageOwner := map[any]*compose.Part{}
 	for _, part := range s.State.Parts {
 		for _, volume := range part.Volumes {
@@ -27,10 +30,10 @@ func (s *Service) Save() error {
 	if err != nil {
 		return err
 	}
+	if err := s.saveParts(); err != nil {
+		return err
+	}
 	for _, part := range s.State.Parts {
-		if err := s.update(part); err != nil {
-			return err
-		}
 		if err := s.saveStorages(s.rows[part], &part.Storages); err != nil {
 			return err
 		}
@@ -44,6 +47,15 @@ func (s *Service) Save() error {
 	}
 	s.State.Changes, s.State.MovedDomains = nil, nil
 	return s.forget(s.State.Compose)
+}
+
+func (s *Service) saveParts() error {
+	for _, part := range s.State.Parts {
+		if err := s.update(part); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Save writes what the last parser call changed.
@@ -90,7 +102,12 @@ func (s *store) replay(changes []compose.Change, directory string, owner func(an
 			}
 			err = s.unit.SaveWithoutHooks(s.owner.Record)
 		case *compose.Variable:
-			err = s.saveVariable(change.Kind, row, change.Variable)
+			save := func() error { return s.saveVariable(change.Kind, row, change.Variable) }
+			if change.Kind == compose.Created {
+				err = s.unit.AsSavepoint(save)
+			} else {
+				err = save()
+			}
 		case *compose.Part:
 			kind := "service_application"
 			if row.IsDatabase {
@@ -131,9 +148,10 @@ func (s *store) createStorage(row any, kind string, owner *apiwrite.Record) erro
 
 // update writes the state of one row. It writes nothing for an equal row.
 func (s *store) update(row any) error {
-	rec := s.rows[row]
+	rec, touched := s.rows[row], false
 	switch v := row.(type) {
 	case *compose.Part:
+		touched = v.Touched
 		set(rec, "name", v.Name, "human_name", v.HumanName, "image", v.Image, "is_migrated", v.IsMigrated, "is_removed_from_compose", v.IsRemoved,
 			"exclude_from_status", v.ExcludeFromStatus, "is_log_drain_enabled", v.LogDrain, "ports", v.Ports,
 			"is_gzip_enabled", v.Gzip, "is_stripprefix_enabled", v.StripPrefix)
@@ -151,12 +169,16 @@ func (s *store) update(row any) error {
 		set(rec, "name", v.Name, "mount_path", v.MountPath, "host_path", v.HostPath, "is_external", v.IsExternal,
 			"is_preview_suffix_enabled", v.PreviewSuffix, "ignores_compose_driver_options", v.IgnoreDriverOptions)
 	case *compose.File:
+		touched = v.Touched
 		set(rec, "fs_path", v.FsPath, "fs_path_hash", hash(v.FsPath), "mount_path", v.MountPath, "variable_fs_path", v.VariableFsPath,
 			"is_directory", v.IsDirectory, "is_host_file", v.IsHostFile, "is_preview_suffix_enabled", v.PreviewSuffix,
 			"compose_status", v.ComposeStatus, "pending_initialization", v.Pending)
 		if stored := text(rec, "content"); (stored == nil) != (v.Content == nil) || v.Content != nil && *stored != *v.Content {
 			set(rec, "content", s.encrypted(v.Content))
 		}
+	}
+	if touched && rec.Exists {
+		rec.SetRaw("updated_at", s.unit.Now().Format("2006-01-02 15:04:05"))
 	}
 	return s.unit.SaveWithoutHooks(rec)
 }

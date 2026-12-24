@@ -37,6 +37,10 @@ func NormalizePath(path string) (string, error) {
 	if strings.Contains(path, `\`) {
 		return "", errors.New("Invalid path: backslash directory separators are not allowed.")
 	}
+	return normalize(path)
+}
+
+func normalize(path string) (string, error) {
 	absolute := strings.HasPrefix(path, "/")
 	var segments []string
 	for segment := range strings.SplitSeq(path, "/") {
