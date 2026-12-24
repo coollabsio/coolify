@@ -219,7 +219,7 @@ func (s *store) storages(owner *apiwrite.Record) (out compose.Storages, err erro
 		return out, err
 	}
 	for _, row := range files {
-		backups, err := s.unit.Exists(`scheduled_volume_backups WHERE volume_type='App\Models\LocalFileVolume' AND volume_id=$1`, row.ID())
+		backups, err := s.unit.Exists(`scheduled_volume_backups WHERE backupable_type='App\Models\LocalFileVolume' AND backupable_id=$1`, row.ID())
 		if err != nil {
 			return out, err
 		}
