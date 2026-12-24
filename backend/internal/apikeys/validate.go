@@ -23,6 +23,9 @@ const (
 // Format is formatPrivateKey().
 func Format(private string) string { return phpvalue.Trim(private) + "\n" }
 
+// phpseclib removes the first line of an OpenSSH key only when the line starts with "-".
+var indentedOpenSSH = regexp.MustCompile(`(?m)^[^-\r\n][^\r\n]*BEGIN OPENSSH PRIVATE KEY`)
+
 // ValidationError is PrivateKey::validationError(). It is empty for a valid key.
 func ValidationError(private string) string {
 	d := inspect(private)
@@ -34,6 +37,8 @@ func ValidationError(private string) string {
 		if isOtherFormat(private) {
 			return otherFormat
 		}
+		return invalidKey
+	case indentedOpenSSH.MatchString(private):
 		return invalidKey
 	case d.kind == nil && hasUnsupportedCurve(private):
 		return unsupportedKey

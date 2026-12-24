@@ -26,6 +26,9 @@ var backupFields = []string{
 	"s3_storage_uuid", "s3_storage_uuids", "timeout", "missing_backup_notification_days", "disable_local_backup",
 }
 
+// newFrequency are the rules of a new schedule. The fields of a changed one have another order in the errors.
+const newFrequency = "required|string"
+
 func validateBackup(c *apiwrite.Call, in apiwrite.Input, frequency string) *apiwrite.Errors {
 	exists := func(_ *apiwrite.Validation, _ string, value any) []string {
 		uuid, ok := value.(string)
@@ -37,17 +40,21 @@ func validateBackup(c *apiwrite.Call, in apiwrite.Input, frequency string) *apiw
 		}
 		return nil
 	}
-	rules := []apiwrite.FieldRules{apiwrite.F("frequency", frequency)}
-	for _, field := range []string{"enabled", "save_s3", "disable_local_backup", "dump_all"} {
-		rules = append(rules, apiwrite.F(field, "boolean"))
+	flag := func(field string) apiwrite.FieldRules { return apiwrite.F(field, "boolean") }
+	now, schedule := apiwrite.F("backup_now", "boolean|nullable"), apiwrite.F("frequency", frequency)
+	rules := []apiwrite.FieldRules{flag("save_s3"), flag("disable_local_backup"), now, flag("enabled"), flag("dump_all")}
+	if frequency == newFrequency {
+		rules = []apiwrite.FieldRules{schedule, flag("enabled"), flag("save_s3"), flag("disable_local_backup"), flag("dump_all"), now}
 	}
 	rules = append(rules,
-		apiwrite.F("backup_now", "boolean|nullable"),
 		apiwrite.F("s3_storage_uuid", "string", apiwrite.RuleFunc(exists), "nullable"),
 		apiwrite.F("s3_storage_uuids", "array"),
 		apiwrite.F("s3_storage_uuids.*", "string|distinct"),
 		apiwrite.F("databases_to_backup", "string|nullable"),
 	)
+	if frequency != newFrequency {
+		rules = append(rules, schedule)
+	}
 	for _, place := range []string{"locally", "s3"} {
 		rules = append(rules,
 			apiwrite.F("database_backup_retention_amount_"+place, "integer|min:0"),
@@ -190,7 +197,7 @@ func runBackup(c *apiwrite.Call, backup *apiwrite.Record) {
 }
 
 func CreateBackup(c *apiwrite.Call) (*apiwrite.Response, error) {
-	in, database, now, err := backupRequest(c, "required|string", "manageBackups")
+	in, database, now, err := backupRequest(c, newFrequency, "manageBackups")
 	if err != nil {
 		return nil, err
 	}

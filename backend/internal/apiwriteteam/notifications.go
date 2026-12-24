@@ -58,8 +58,8 @@ func channelRules(c *apiwrite.Call, channel string) []apiwrite.FieldRules {
 		before = []apiwrite.FieldRules{
 			url(),
 			f("ntfy_topic", "sometimes|nullable|string|max:64", `regex:/\A[a-zA-Z0-9_-]+\z/`),
-			secret("ntfy_token"), secret("ntfy_username"), secret("ntfy_password"),
 			f("ntfy_auth_method", "sometimes|string|in:none,token,basic"),
+			secret("ntfy_token"), secret("ntfy_username"), secret("ntfy_password"),
 			f("ntfy_priority_success_events", level), f("ntfy_priority_info_events", level),
 			f("ntfy_priority_warning_events", level), f("ntfy_priority_error_events", level),
 		}
