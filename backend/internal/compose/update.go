@@ -52,7 +52,7 @@ func (p *parser) updateCompose(part *Part) {
 	document := mustParse(p.ComposeRaw)
 	image := textOf(sanitized(part.Image))
 	if image != "" && getText(document, "services", part.Name, "image") != image {
-		setImage(document, part.Name, image)
+		document = setImage(document, part.Name, image)
 		p.ComposeRaw = dumpDocument(document)
 		p.record(Updated, Columns{{"docker_compose_raw", ptr(p.ComposeRaw)}})
 		p.saveImage(part, image)
@@ -73,14 +73,21 @@ func (p *parser) updateCompose(part *Part) {
 	}
 }
 
-func setImage(document any, name, image string) {
-	services := get(document, "services").(*php.Array)
-	service, ok := services.Get(name).(*php.Array)
-	if !ok {
-		service = php.NewArray()
-		services.Set(name, service)
+// setImage is data_set($document, ['services', $name, 'image'], $image), which adds each missing level.
+func setImage(document any, name, image string) *php.Array {
+	level := func(value any) *php.Array {
+		if array, ok := value.(*php.Array); ok {
+			return array
+		}
+		return php.NewArray()
 	}
+	root := level(document)
+	services := level(root.Get("services"))
+	service := level(services.Get(name))
 	service.Set("image", image)
+	services.Set(name, service)
+	root.Set("services", services)
+	return root
 }
 
 func (p *parser) declaredURLs(document any, part *Part) []*declaredURL {

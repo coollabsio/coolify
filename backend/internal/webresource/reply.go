@@ -1,10 +1,13 @@
 package webresource
 
 import (
+	"errors"
 	"html"
 	"net/http"
 	"strings"
 
+	"app/internal/apiwrite"
+	"app/internal/compose"
 	"app/internal/inertia"
 	"app/internal/webauth"
 )
@@ -23,6 +26,25 @@ func Toasts(c *webauth.Context, data inertia.Props, toasts ...Toast) (*webauth.R
 		list = append(list, toast.props())
 	}
 	return c.JSON(http.StatusOK, append(data, inertia.Prop{Name: "toasts", Value: list}))
+}
+
+// refusal is a failed action that shows an error toast. Text is not escaped yet.
+type refusal string
+
+func (r refusal) Error() string { return string(r) }
+
+// thrown is the message of an exception that PHP shows to the user, other than a ValidationException of a form.
+func thrown(err error) (string, bool) {
+	if text, ok := errors.AsType[refusal](err); ok {
+		return string(text), true
+	}
+	if failed, ok := errors.AsType[*compose.Error](err); ok {
+		return failed.Message, true
+	}
+	if invalid, ok := errors.AsType[*apiwrite.ValidationError](err); ok {
+		return invalid.Message, true
+	}
+	return "", false
 }
 
 // Success is SectionResponse::success().

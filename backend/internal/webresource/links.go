@@ -171,12 +171,14 @@ func (p *Page) serviceLinks() ([]string, error) {
 			if state.IsDatabase || int64(state.ID) != part.ID() {
 				continue
 			}
-			urls, special, generates, err := service.State.EndpointLinks(state, apiwrite.Int(p.Record.Raw("compose_parsing_version")))
+			urls, special, err := service.State.EndpointLinks(state, apiwrite.Int(p.Record.Raw("compose_parsing_version")))
 			if err != nil {
 				return nil, err
 			}
-			if generates {
-				return nil, Unported("the links of the service write a new URL")
+			if len(service.State.Changes) > 0 {
+				if err := service.Save(); err != nil {
+					return nil, err
+				}
 			}
 			if special {
 				for _, url := range urls {

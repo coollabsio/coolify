@@ -78,12 +78,15 @@ func (p *Page) set(rec *apiwrite.Record, pairs ...any) error {
 	return nil
 }
 
-// save is $model->save(). A value that the database refuses gives an SQL error in the toast of PHP, so PHP answers.
+// save is $model->save(). PHP shows the SQL error of a value that the database refuses. Go shows its reason only.
 func (p *Page) save(rec *apiwrite.Record) error {
-	err := p.Unit.Save(rec)
+	err := p.Unit.Savepoint(func() error { return p.Unit.Save(rec) })
+	if apiwrite.IsUniqueViolation(err) {
+		return refusal("Duplicate entry found. Please use a different name.")
+	}
 	var refused *pgconn.PgError
 	if errors.As(err, &refused) && (strings.HasPrefix(refused.Code, "22") || strings.HasPrefix(refused.Code, "23")) {
-		return Unported("the database refuses a value")
+		return refusal("The database refuses a value: " + refused.Message + ".")
 	}
 	return err
 }

@@ -3,6 +3,7 @@ package webresource
 import (
 	"encoding/base64"
 	"math"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,26 +28,24 @@ func init() {
 
 func applicationGeneralProps(p *Page) (inertia.Props, error) {
 	app := p.Record
-	if app.Text("build_pack") == "dockercompose" || app.Text("docker_compose_raw") != "" || app.Text("docker_compose") != "" {
-		return nil, Unported("Go does not show the settings of a Compose application yet")
-	}
-	if app.Text("docker_compose_custom_build_command") != "" || app.Text("docker_compose_custom_start_command") != "" {
-		return nil, Unported("Go does not show the preview of a Compose command yet")
-	}
-	update, err := p.Can("update")
+	host, err := p.destinationHost()
 	if err != nil {
 		return nil, err
 	}
-	host, err := p.destinationHost()
+	if host == nil {
+		return nil, &webauth.Abort{Status: http.StatusInternalServerError, Message: string(errNoServer)}
+	}
+	toasts, err := p.mountToasts()
+	if err != nil {
+		return nil, err
+	}
+	update, err := p.Can("update")
 	if err != nil {
 		return nil, err
 	}
 	loaded, err := p.app()
 	if err != nil {
 		return nil, err
-	}
-	if host == nil || loaded.Server == nil || loaded.Destination == nil {
-		return nil, Unported("the application has no server")
 	}
 	settings, err := p.Settings()
 	if err != nil {
@@ -67,7 +66,19 @@ func applicationGeneralProps(p *Page) (inertia.Props, error) {
 		}
 	}
 	argon2id := loaded.Server.SupportsArgon2id()
-	form := p.applicationForm(settings, labels, argon2id)
+	form, err := p.applicationForm(settings, labels, argon2id)
+	if err != nil {
+		return nil, err
+	}
+	domains, build, start := app.Raw("fqdn"), "", ""
+	if composePack(app) {
+		domains = strings.Join(composeDomains(app), ",")
+	}
+	if update {
+		if build, start, err = p.commandPreviews(settings); err != nil {
+			return nil, err
+		}
+	}
 	argonText := "Only supported by the Caddy proxy"
 	if argon2id {
 		argonText = "Memory-hard, more resistant to cracking"
@@ -105,7 +116,7 @@ func applicationGeneralProps(p *Page) (inertia.Props, error) {
 	url := func(name string) string { return p.Link("general." + name) }
 	return inertia.P(
 		"canUpdate", update,
-		"mountToasts", []any{},
+		"mountToasts", toasts,
 		"form", form,
 		"application", facts,
 		"configFile", file,
@@ -117,16 +128,17 @@ func applicationGeneralProps(p *Page) (inertia.Props, error) {
 		"usesArgon2id", form.Get("httpBasicAuthHashAlgorithm") == "argon2id",
 		"hasBuildServers", builders,
 		"buildServerFallbackPolicy", policy,
-		"publicAccess", publicAccess(app.Raw("fqdn")),
+		"publicAccess", publicAccess(domains),
 		"detectedPortInfo", port,
-		"composeBuildCommandPreview", "",
-		"composeStartCommandPreview", "",
+		"composeBuildCommandPreview", build,
+		"composeStartCommandPreview", start,
 		"urls", inertia.P("domains", p.Link("domains"), "save", url("save"), "instantSave", url("instant-save"), "buildPack", url("build-pack"), "nginx", url("nginx"),
 			"resetLabels", url("reset-labels"), "loadCompose", url("load-compose"), "internalHostname", url("internal-hostname"),
 			"recommendationApply", url("recommendations.apply"), "recommendationDismiss", url("recommendations.dismiss"), "recommendationRestore", url("recommendations.restore"))), nil
 }
 
-// storedLabels is Application::parseContainerLabels(): the labels as text. It saves labels that are not encoded once as base64.
+// storedLabels is Application::parseContainerLabels(): the labels as text. It saves labels that are not encoded once as base64,
+// and new labels for stored ones that are not text.
 func (p *Page) storedLabels() (any, error) {
 	stored := p.Record.Text("custom_labels")
 	if !apiwrite.Bool(stored) {
@@ -135,9 +147,16 @@ func (p *Page) storedLabels() (any, error) {
 	labels, ok := dns.DecodeLabels(stored)
 	if !ok {
 		if decoded, err := base64.StdEncoding.DecodeString(stored); err == nil && base64.StdEncoding.EncodeToString(decoded) == stored {
-			return nil, Unported("the labels are not text")
+			app, err := p.app()
+			if err != nil {
+				return nil, err
+			}
+			if labels, err = app.Labels(); err != nil {
+				return nil, err
+			}
+		} else {
+			labels = stored
 		}
-		labels = stored
 	}
 	if err := p.set(p.Record, "custom_labels", base64.StdEncoding.EncodeToString([]byte(labels))); err != nil {
 		return nil, err
@@ -146,7 +165,7 @@ func (p *Page) storedLabels() (any, error) {
 }
 
 // applicationForm is ReadApplicationGeneralSettings with the fields that the client gets.
-func (p *Page) applicationForm(settings *apiwrite.Record, labels any, argon2id bool) inertia.Props {
+func (p *Page) applicationForm(settings *apiwrite.Record, labels any, argon2id bool) (inertia.Props, error) {
 	app, secrets := p.Record, p.CanIgnoringFile()
 	secret := func(column string) any {
 		if !secrets {
@@ -156,6 +175,13 @@ func (p *Page) applicationForm(settings *apiwrite.Record, labels any, argon2id b
 	}
 	if !secrets {
 		labels = nil
+	}
+	generated := any(nil)
+	if secrets {
+		var err error
+		if generated, err = p.generatedCompose(); err != nil {
+			return nil, err
+		}
 	}
 	location := app.Get("dockerfile_location")
 	if location == nil && app.Text("build_pack") == "dockerfile" {
@@ -221,7 +247,7 @@ func (p *Page) applicationForm(settings *apiwrite.Record, labels any, argon2id b
 		"isContainerLabelReadonlyEnabled", settings.Get("is_container_label_readonly_enabled"),
 		"siteType", kind,
 		"dockerComposeRaw", secret("docker_compose_raw"),
-		"dockerCompose", secret("docker_compose"))
+		"dockerCompose", generated), nil
 }
 
 func (p *Page) applicationFacts(settings, destination *apiwrite.Record) (inertia.Props, error) {

@@ -224,3 +224,31 @@ func preferredDomain(existing any, existingIsCanonical bool, incoming any, incom
 	}
 	return existing
 }
+
+// RekeyDomains gives the domains of a form the names of the services: rekeyComposeDomainsToServiceNames().
+func RekeyDomains(domains *php.Array, services []string) *php.Array {
+	return rekeyDomains(domains, services)
+}
+
+// FormDomains is ReadApplicationGeneralSettings::composeDomainsForForm() of docker_compose_domains. Each key has
+// underscores for dots and dashes. Of two keys that become the same, a domain wins over a blank value.
+func FormDomains(domains string) *php.Array {
+	stored, form := decodeDomains(&domains), php.NewArray()
+	entry := func(value any) *php.Array {
+		if array, ok := value.(*php.Array); ok {
+			return array
+		}
+		return php.Map("domain", value)
+	}
+	for _, key := range stored.StringKeys() {
+		name, value := normalizeServiceName(key), stored.Get(key)
+		if form.Has(name) {
+			existing, incoming := entry(form.Get(name)), entry(value)
+			merged := existing.Merge(incoming)
+			merged.Set("domain", preferredDomain(existing.Get("domain"), false, incoming.Get("domain"), false))
+			value = merged
+		}
+		form.Set(name, value)
+	}
+	return form
+}

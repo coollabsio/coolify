@@ -135,10 +135,10 @@ func write(c *webauth.Context, fn func(*apiwrite.Unit) (*webauth.Response, error
 }
 
 // Action is the handler of a mutation route of a section. It opens the resource and checks the ability, then runs fn in one
-// transaction. An error rolls back; webauth.Keep keeps the rows. Pass "" when fn checks the ability itself.
+// transaction. An error rolls back, and a refusal is also an error toast; webauth.Keep keeps the rows. Pass "" when fn checks the ability itself.
 func Action(ability string, fn func(*Page) (*webauth.Response, error)) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
-		return write(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
+		response, err := write(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
 			p, err := Open(c, u)
 			if err != nil {
 				return nil, err
@@ -150,5 +150,9 @@ func Action(ability string, fn func(*Page) (*webauth.Response, error)) webauth.H
 			}
 			return fn(p)
 		})
+		if text, ok := thrown(err); ok {
+			return Error(c, E(text))
+		}
+		return response, err
 	}
 }

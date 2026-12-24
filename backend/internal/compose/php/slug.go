@@ -29,6 +29,9 @@ var asciiReplacements = sync.OnceValue(func() map[rune]string {
 func ascii(text string) string {
 	var b strings.Builder
 	for _, r := range text {
+		if r == '\v' || r == '\f' {
+			continue // Str::ascii() keeps only the tab and the line ends of the control characters.
+		}
 		if r < unicode.MaxASCII+1 {
 			b.WriteRune(r)
 		} else {

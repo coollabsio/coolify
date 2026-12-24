@@ -2,8 +2,12 @@ package webresource
 
 import (
 	"encoding/base64"
+	"log"
 	"math"
+	"reflect"
 	"slices"
+	"strings"
+	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/apiwriteapps"
@@ -11,13 +15,16 @@ import (
 	"app/internal/compose/php"
 	"app/internal/inertia"
 	"app/internal/phptime"
+	"app/internal/servers"
+	"app/internal/serversetup"
+	"app/internal/serverstate"
 	"app/internal/webauth"
 	"app/internal/webplace"
 )
 
 func init() {
 	AddSection(Section{Routes: []string{"project.application.advanced"}, Component: "Advanced", Props: advancedProps})
-	AddAction([]string{"application"}, "advanced.save", Action("", saveAdvanced))
+	AddSlowAction([]string{"application"}, "advanced.save", Action("", saveAdvanced))
 }
 
 // Fields of SaveApplicationAdvancedSettings::SETTINGS_COLUMNS. The ones in advancedTexts are not booleans.
@@ -242,11 +249,6 @@ func advancedForm(app, settings *apiwrite.Record) inertia.Props {
 		"rollingUpdateDrainSeconds", min(max(drain, 0), 300))
 }
 
-// refusal is a failed action that shows an error toast. Text is not escaped yet.
-type refusal string
-
-func (r refusal) Error() string { return string(r) }
-
 var advancedActions = map[string]func(*Page) (string, error){
 	"instantSave":                   saveSwitches,
 	"submit":                        saveGPU,
@@ -256,7 +258,7 @@ var advancedActions = map[string]func(*Page) (string, error){
 	"saveStopGracePeriod":           saveGracePeriod,
 	"saveRollingUpdateDrainSeconds": saveDrain,
 	"saveMaxRestartCount":           saveRestartLimit,
-	"refreshGpus":                   func(*Page) (string, error) { return "", Unported("Go does not read the GPUs for a page yet") },
+	"refreshGpus":                   refreshGPUs,
 }
 
 func saveAdvanced(p *Page) (*webauth.Response, error) {
@@ -271,8 +273,8 @@ func saveAdvanced(p *Page) (*webauth.Response, error) {
 		}
 	}
 	text, err := advancedActions[action](p)
-	if refused, ok := err.(refusal); ok {
-		return Error(p.Context, E(string(refused)))
+	if text, ok := thrown(err); ok {
+		return Error(p.Context, E(text))
 	}
 	if err != nil {
 		return nil, err
@@ -315,7 +317,7 @@ func (p *Page) nameInUse(name string) (bool, error) {
 		return false, err
 	}
 	if host == nil {
-		return false, Unported("the application has no server")
+		return false, errNoServer
 	}
 	return application.NameInUse(p.Unit, name, host.ID, p.Record.ID())
 }
@@ -357,6 +359,20 @@ func (p *Page) saveAdvancedValues(values *apiwrite.Map) error {
 	}
 	p.settings = settings
 	return p.saveSettings(settings, settings.Dirty())
+}
+
+const (
+	// errNoServer is what PHP says when the destination does not exist anymore.
+	errNoServer = refusal(`Attempt to read property "server" on null`)
+	arrayAsText = refusal("Array to string conversion")
+)
+
+func isArray(value any) bool {
+	switch value.(type) {
+	case []any, *apiwrite.Map:
+		return true
+	}
+	return false
 }
 
 func cmpError(err, fallback error) error {
@@ -402,7 +418,7 @@ func saveSwitches(p *Page) (string, error) {
 			return "", err
 		}
 		if host == nil {
-			return "", Unported("the application has no server")
+			return "", errNoServer
 		}
 		enabled, err := p.Unit.Exists("server_settings WHERE server_id=$1 AND logdrain_type IS NOT NULL", host.ID)
 		if err != nil {
@@ -416,9 +432,6 @@ func saveSwitches(p *Page) (string, error) {
 			return "", refusal("Log drain is not enabled on this server.")
 		}
 	}
-	if !apiwrite.Blank(p.Record.Raw("docker_compose_raw")) {
-		return "", Unported("Go does not parse a Compose file for a page yet")
-	}
 	settings, err := p.Settings()
 	if err != nil {
 		return "", err
@@ -427,6 +440,14 @@ func saveSwitches(p *Page) (string, error) {
 	reset := false
 	for _, name := range []string{"isForceHttpsEnabled", "isGzipEnabled", "isStripprefixEnabled"} {
 		reset = reset || before.Get(name) != values.Get(name)
+	}
+	if apiwrite.Bool(settings.Raw("is_raw_compose_deployment_enabled")) {
+		err = p.prepareRawCompose()
+	} else {
+		_, err = p.parseCompose()
+	}
+	if err != nil {
+		return "", err
 	}
 	if err := p.saveAdvancedValues(values); err != nil {
 		return "", err
@@ -447,18 +468,15 @@ func saveGPU(p *Page) (string, error) {
 		return "", err
 	}
 	count, ids, options := values.Get("gpuCount"), values.Get("gpuDeviceIds"), values.Get("gpuOptions")
-	for _, value := range []any{count, ids, options} {
-		if _, text := value.(string); value != nil && !text {
-			return "", Unported("a GPU field is not a text")
-		}
-	}
-	changed := func(value any, column string) bool { return value != settings.Get(column) }
+	changed := func(value any, column string) bool { return !reflect.DeepEqual(value, settings.Get(column)) }
 	switch {
 	case (changed(count, "gpu_count") || changed(ids, "gpu_device_ids")) && !apiwrite.Blank(count) && !apiwrite.Blank(ids):
 		return "", refusal("You cannot set both GPU count and GPU device IDs.")
-	case changed(count, "gpu_count") && !apiwrite.Blank(count) && !apiwrite.Regex(`/^(all|\d+)$/`).Match(php.StrTrim(count.(string))):
+	case changed(count, "gpu_count") && !apiwrite.Blank(count) && isArray(count):
+		return "", refusal("trim(): Argument #1 ($string) must be of type string, array given")
+	case changed(count, "gpu_count") && !apiwrite.Blank(count) && !apiwrite.Regex(`/^(all|\d+)$/`).Match(php.StrTrim(apiwrite.String(count))):
 		return "", refusal(`GPU count must be a number or "all".`)
-	case changed(options, "gpu_options") && !apiwriteapps.ValidGPUOptions(options):
+	case changed(options, "gpu_options") && options != nil && !isArray(options) && !apiwriteapps.ValidGPUOptions(apiwrite.String(options)):
 		return "", refusal("GPU options must be key=value pairs (one per line) or a YAML mapping.")
 	}
 	if values, err = p.advancedValues(true); err != nil {
@@ -469,11 +487,11 @@ func saveGPU(p *Page) (string, error) {
 
 func (p *Page) saveName(field, used, saved string) (string, error) {
 	value := p.Form().Get(field)
-	if _, text := value.(string); value != nil && !text {
-		return "", Unported("the name is not a text")
+	if isArray(value) {
+		return "", arrayAsText
 	}
-	name := any(nil)
-	if slug := php.Slug(apiwrite.String(value)); field == "customInternalName" && value != nil && value != "" || apiwrite.Bool(slug) {
+	name, text := any(nil), apiwrite.String(value)
+	if slug := php.Slug(text); field == "customInternalName" && text != "" || apiwrite.Bool(slug) {
 		name = slug
 	}
 	if name != nil && name != "" {
@@ -498,10 +516,10 @@ func saveNamePrefix(p *Page) (string, error) {
 
 func saveResolver(p *Page) (string, error) {
 	in := p.Form()
-	mode, isText := in.Get("certificateResolverMode").(string)
-	if in.Get("certificateResolverMode") != nil && !isText {
-		return "", Unported("the mode is not a text")
+	if isArray(in.Get("certificateResolverMode")) {
+		return "", arrayAsText
 	}
+	mode := in.Text("certificateResolverMode")
 	values := apiwrite.M("certificateResolverMode", mode, "certificateResolverName", in.Get("certificateResolverName"))
 	rules := []apiwrite.FieldRules{apiwrite.F("certificateResolverMode", "required|in:server,none,custom")}
 	if mode == "custom" {
@@ -572,4 +590,69 @@ func saveRestartLimit(p *Page) (string, error) {
 		return "", err
 	}
 	return "Max restart count saved.", p.save(p.Record)
+}
+
+// refreshGPUs is RefreshApplicationGpus. It needs access to every server of the application.
+func refreshGPUs(p *Page) (string, error) {
+	hosts, err := p.maintenanceHosts()
+	if err != nil {
+		return "", err
+	}
+	for _, host := range hosts {
+		if allowed, err := p.updatesServer(host.ID); err != nil || !allowed {
+			return "", cmpError(err, webauth.Forbidden)
+		}
+	}
+	hosts = slices.DeleteFunc(hosts, func(h *Host) bool { return !h.Functional })
+	if len(hosts) == 0 {
+		return "", refusal("Validate the server connection before you refresh GPUs.")
+	}
+	if err := p.Unit.Commit(); err != nil {
+		return "", err
+	}
+	var failed []string
+	for _, host := range hosts {
+		found, err := p.readServerDetails(host.ID)
+		if err != nil {
+			log.Printf("cannot read the details of server %d: %v", host.ID, err)
+		}
+		if err != nil || !found {
+			failed = append(failed, host.Name)
+		}
+	}
+	if len(failed) > 0 {
+		return "", refusal("Could not collect GPUs from " + strings.Join(failed, ", ") + ". Check the application logs for the remote command output.")
+	}
+	return "GPUs refreshed.", p.Unit.Ctx.Err()
+}
+
+// readServerDetails is $server->gatherServerMetadata(). found is false when the server gave no details.
+func (p *Page) readServerDetails(id int64) (found bool, err error) {
+	env, err := servers.Env(p.Unit)
+	if err != nil {
+		return false, err
+	}
+	server, err := serverstate.Load(p.Unit.Ctx, env.DB, id)
+	if err != nil {
+		return false, err
+	}
+	// Load would lock the row, and the change of the details has its own transaction.
+	before, err := p.Unit.List("server", "id", "id=$1", id)
+	if err != nil || len(before) == 0 {
+		return false, err
+	}
+	start := env.Now().Truncate(time.Second)
+	if err := (serversetup.Setup{Env: env, Server: server}).SaveMetadata(p.Unit.Ctx); err != nil {
+		return false, err
+	}
+	after, err := p.Unit.List("server", "id", "id=$1", id)
+	if err != nil || len(after) == 0 {
+		return false, err
+	}
+	details, _ := after[0].Get("server_metadata").(*apiwrite.Map)
+	collected, err := time.Parse("2006-01-02T15:04:05-07:00", apiwrite.String(details.Get("collected_at")))
+	if err != nil || collected.Before(start) {
+		return false, nil
+	}
+	return true, p.Unit.AuditUpdated(before[0], after[0])
 }

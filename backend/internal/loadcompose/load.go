@@ -3,6 +3,7 @@
 package loadcompose
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -42,9 +43,20 @@ var (
 	ErrOldParser = composestore.ErrOldParser
 )
 
+// Options are the arguments of loadComposeFile() for a record that LoadInto changes.
+type Options struct {
+	// BaseDirectory and Location are the values that the application gets when Coolify cannot use the file. Nil keeps
+	// the ones of the record.
+	BaseDirectory, Location any
+	// PageOpen is a load that no user asked for. It refuses each new reference to a shared variable.
+	PageOpen bool
+}
+
 type load struct {
 	*Deps
+	Options
 	app                 *apiwrite.Record
+	pending             map[string]any // The unsaved changes of the record. The first save of the load has them.
 	shallow, submodules bool
 	server              *remote.Server
 	repository          *repository
@@ -55,45 +67,102 @@ type load struct {
 // Load reads the Compose file of an application, checks it, saves it and parses it. Its errors have the HTML that PHP
 // shows to the user.
 func Load(ctx context.Context, d *Deps, applicationID int64) error {
+	l := &load{Deps: d}
+	_, err := l.load(ctx, applicationID)
+	return err
+}
+
+// LoadInto is $application->loadComposeFile() for a record that can have unsaved changes. The load saves them, also when it
+// refuses the file. It gives the parsed file. The caller has no open transaction with a lock on the application.
+func LoadInto(ctx context.Context, d *Deps, app *apiwrite.Record, o Options) (*php.Array, error) {
+	l := &load{Deps: d, Options: o, app: app, pending: map[string]any{}}
+	for _, column := range app.Dirty() {
+		l.pending[column] = app.Raw(column)
+	}
+	return l.load(ctx, app.ID())
+}
+
+func (l *load) load(ctx context.Context, applicationID int64) (*php.Array, error) {
 	id, err := apiwrite.NewPublicID()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	l := &load{Deps: d, id: id}
+	l.id = id
 	if err := l.read(ctx, applicationID); err != nil {
-		return err
+		return nil, err
 	}
-	l.repository, err = newRepository(ctx, d, l.app, id)
+	l.repository, err = newRepository(ctx, l.Deps, l.app, id)
 	// PHP adds its summary only to a RuntimeException.
 	if clock, connection := (*gitsource.ClockError)(nil), (*outbound.ConnectionError)(nil); errors.As(err, &clock) || errors.As(err, &connection) {
-		return err
+		return nil, err
 	}
 	if err == nil {
 		_, err = l.run(ctx, false, l.repository.probe())
 	}
 	if err != nil {
 		const summary = "Failed to read Git source."
-		return errors.New(summary + " Please verify repository access and try again." + l.reason(summary, err.Error()))
+		return nil, errors.New(summary + " Please verify repository access and try again." + l.reason(summary, err.Error()))
 	}
 	source, err := l.content(ctx)
-	if err != nil {
+	if err == nil {
+		err = l.check(source)
+	}
+	var document *php.Array
+	if err == nil {
+		document, err = l.save(ctx, source)
+	}
+	if refused := (*unusable)(nil); errors.As(err, &refused) {
+		return nil, cmp.Or(l.restore(ctx), refused.error)
+	}
+	return document, err
+}
+
+// unusable is an error of the file, after which PHP restores the application.
+type unusable struct{ error }
+
+// restore saves the application with its earlier place of the file.
+func (l *load) restore(ctx context.Context) error {
+	if len(l.pending) == 0 {
+		return nil
+	}
+	return l.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+		if err := l.lock(u); err != nil {
+			return err
+		}
+		for column, value := range map[string]any{"base_directory": l.BaseDirectory, "docker_compose_location": l.Location} {
+			if value != nil {
+				l.app.SetRaw(column, value)
+			}
+		}
+		return u.Save(l.app)
+	})
+}
+
+// lock locks the application and reads it again. The unsaved changes stay.
+func (l *load) lock(u *apiwrite.Unit) error {
+	if err := lock(u, l.app); err != nil {
 		return err
 	}
-	return l.save(ctx, source)
+	for column, value := range l.pending {
+		l.app.SetRaw(column, value)
+	}
+	return nil
 }
 
 func (l *load) read(ctx context.Context, id int64) error {
 	var server sql.NullInt64
 	err := l.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		// A queued job also gets an application in the trash.
-		rows, err := u.ListTrashed("application", "id", "id=$1", id)
-		if err != nil {
-			return err
+		if l.app == nil {
+			// A queued job also gets an application in the trash.
+			rows, err := u.ListTrashed("application", "id", "id=$1", id)
+			if err != nil {
+				return err
+			}
+			if len(rows) == 0 {
+				return ErrNotFound
+			}
+			l.app = rows[0]
 		}
-		if len(rows) == 0 {
-			return ErrNotFound
-		}
-		l.app = rows[0]
 		if apiwrite.String(l.app.Raw("compose_parsing_version")) != "5" {
 			return ErrOldParser
 		}
@@ -123,9 +192,14 @@ func (l *load) run(ctx context.Context, ignoreErrors bool, commands ...string) (
 }
 
 // content reads the file, and resolves its includes.
-func (l *load) content(ctx context.Context) (string, error) {
+func (l *load) content(ctx context.Context) (source string, err error) {
+	defer func() {
+		if err != nil {
+			err = &unusable{err}
+		}
+	}()
 	folder := "/tmp/" + l.id
-	source, err := l.fetch(ctx, folder)
+	source, err = l.fetch(ctx, folder)
 	// The folder also goes away when the job was cancelled.
 	if _, cleanupErr := l.run(context.WithoutCancel(ctx), true, "rm -rf "+folder); cleanupErr != nil && err == nil {
 		err = cleanupErr
@@ -133,7 +207,7 @@ func (l *load) content(ctx context.Context) (string, error) {
 	if err == nil {
 		return source, nil
 	}
-	place := l.directory + l.file + " (branch: " + l.app.Text("git_branch") + ")"
+	place := l.place()
 	if refused := (*Refused)(nil); errors.As(err, &refused) {
 		return "", &Refused{escape("The Docker Compose file at " + place + " has an include that Coolify cannot use, so Coolify did not load it. " + refused.Message)}
 	}
@@ -202,23 +276,34 @@ func (l *load) checkout(directory, file string, withContents bool) string {
 		` -- "$path" >/dev/null || exit 1 ;; esac; fi; done`
 }
 
-func (l *load) save(ctx context.Context, source string) error {
-	place := l.directory + l.file + " (branch: " + l.app.Text("git_branch") + ")"
+func (l *load) place() string {
+	return l.directory + l.file + " (branch: " + l.app.Text("git_branch") + ")"
+}
+
+func (l *load) check(source string) error {
 	if !php.Truthy(source) {
-		return errors.New("Docker Compose file at " + place + " is empty.<br><br>Check that the file in the repository has content and that your changes are committed and pushed.")
+		return &unusable{errors.New("Docker Compose file at " + l.place() + " is empty.<br><br>Check that the file in the repository has content and that your changes are committed and pushed.")}
 	}
 	if err := compose.Validate(source); err != nil {
-		return &Refused{escape("The Docker Compose file at " + place + " is not safe to use, so Coolify did not load it. " + err.Error())}
+		return &unusable{&Refused{escape("The Docker Compose file at " + l.place() + " is not safe to use, so Coolify did not load it. " + err.Error())}}
 	}
-	return store(ctx, l.Write, l.app, source, func(u *apiwrite.Unit) error {
+	return nil
+}
+
+func (l *load) save(ctx context.Context, source string) (*php.Array, error) {
+	return l.store(ctx, source, func(u *apiwrite.Unit) error {
 		owner, err := envvars.OwnerOf(u, l.app)
 		if err != nil {
 			return err
 		}
 		// A user must load a new reference to a shared variable, a deployment cannot add one.
-		err = owner.AuthorizeComposeReferences(l.app.Text("docker_compose_raw"), source, envvars.DenyWithoutUser)
+		deny := envvars.DenyWithoutUser
+		if l.PageOpen {
+			deny = envvars.DenyAlways
+		}
+		err = owner.AuthorizeComposeReferences(l.app.Text("docker_compose_raw"), source, deny)
 		if invalid := (*apiwrite.ValidationError)(nil); errors.As(err, &invalid) {
-			return &Refused{escape("Coolify did not load the Docker Compose file at " + place + ". " + invalid.Message)}
+			return &unusable{&Refused{escape("Coolify did not load the Docker Compose file at " + l.place() + ". " + invalid.Message)}}
 		}
 		return err
 	})
@@ -226,13 +311,15 @@ func (l *load) save(ctx context.Context, source string) error {
 
 // Store is saveLoadedComposeFile() for a file that the caller checked. It reads the application again.
 func Store(ctx context.Context, write *apiwrite.Service, app *apiwrite.Record, source string) error {
-	return store(ctx, write, app, source, func(*apiwrite.Unit) error { return nil })
+	_, err := (&load{Deps: &Deps{Write: write}, app: app}).store(ctx, source, func(*apiwrite.Unit) error { return nil })
+	return err
 }
 
-func store(ctx context.Context, write *apiwrite.Service, app *apiwrite.Record, source string, check func(u *apiwrite.Unit) error) error {
+func (l *load) store(ctx context.Context, source string, check func(u *apiwrite.Unit) error) (document *php.Array, err error) {
+	app := l.app
 	// PHP keeps the file when the parser fails, so the parser has its own transaction.
-	if err := write.InTx(ctx, func(u *apiwrite.Unit) error {
-		if err := lock(u, app); err != nil {
+	if err := l.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+		if err := l.lock(u); err != nil {
 			return err
 		}
 		if err := check(u); err != nil {
@@ -243,14 +330,13 @@ func store(ctx context.Context, write *apiwrite.Service, app *apiwrite.Record, s
 		}
 		return u.Save(app)
 	}); err != nil {
-		return err
+		return nil, err
 	}
-	return write.InTx(ctx, func(u *apiwrite.Unit) error {
+	err = l.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
 		if err := lock(u, app); err != nil {
 			return err
 		}
-		document, err := composestore.ParseApplication(u, app, compose.ApplicationParse{})
-		if err != nil {
+		if document, err = composestore.ParseApplication(u, app, compose.ApplicationParse{}); err != nil {
 			return err
 		}
 		if err := u.Refresh(app); err != nil {
@@ -270,6 +356,7 @@ func store(ctx context.Context, write *apiwrite.Service, app *apiwrite.Record, s
 		}
 		return u.Save(app)
 	})
+	return document, err
 }
 
 // lock locks the application and reads it again.

@@ -43,6 +43,16 @@ func AddAction(types []string, name string, handler webauth.Handler) {
 // Every resource type, for AddAction.
 var Every = []string{"application", "database", "service"}
 
+var slowActions = map[string]bool{}
+
+// AddSlowAction is AddAction for an action that waits for a server, for example for a clone of a Git repository.
+func AddSlowAction(types []string, name string, handler webauth.Handler) {
+	AddAction(types, name, handler)
+	for _, kind := range types {
+		slowActions["project."+kind+"."+name] = true
+	}
+}
+
 var pages = map[string]webauth.Handler{}
 
 // AddPage registers a page with the frame of a resource outside the sections. It opens the resource in one transaction.
@@ -64,13 +74,21 @@ func Register(app *webauth.App) {
 		app.Handle(route, show)
 	}
 	for route, handler := range actions {
-		app.Handle(route, handler)
+		if slowActions[route] {
+			app.HandleSlow(route, handler)
+		} else {
+			app.Handle(route, handler)
+		}
 	}
 	for route, handler := range pages {
 		app.Handle(route, handler)
 	}
 	for route, handler := range layoutRoutes {
-		app.Handle(route, handler)
+		if route == "resource.layout.action" { // It also loads a Compose file.
+			app.HandleSlow(route, handler)
+		} else {
+			app.Handle(route, handler)
+		}
 	}
 }
 

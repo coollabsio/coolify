@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/databaseops"
@@ -139,9 +140,13 @@ func (p *Page) imageScanGate() (any, error) {
 		stored, _ := result.Get("action").(*apiwrite.Map)
 		sentence := apiwrite.String(stored.Get("sentence"))
 		if !phpvalue.Filled(sentence) {
-			return nil, Unported("the scan result of the deployment has no action")
+			if sentence, err = apivulnerabilities.GateAction(p.Unit, p.Record.ID(), deployment.ID()); err != nil {
+				return nil, err
+			}
 		}
-		action = sentence
+		if sentence != "" {
+			action = sentence
+		}
 	}
 	return inertia.P("result", result, "action", action, "vulnerabilitiesUrl", p.Link("vulnerabilities"),
 		"deploymentUrl", p.Link("deployment.show", "deployment_uuid", deployment.Text("deployment_uuid"))), nil

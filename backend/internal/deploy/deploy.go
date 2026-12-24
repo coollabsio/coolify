@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/application"
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/composestore"
@@ -27,7 +28,7 @@ import (
 )
 
 const (
-	buildTimeEnvPath      = "/artifacts/build-time.env"
+	buildTimeEnvPath      = application.BuildTimeEnvPath
 	buildTimeShellEnvPath = "/artifacts/build-time-shell.env"
 	buildTimeEnvLauncher  = "/artifacts/run-with-build-time-env"
 	buildScriptPath       = "/artifacts/build.sh"

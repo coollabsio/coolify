@@ -67,3 +67,13 @@ func ResourceConflicts(u *apiwrite.Unit, wanted []string, except *apiwrite.Recor
 	}
 	return conflicts, nil
 }
+
+// Of are the domains of an application, also of the services of its Compose file, for ResourceConflicts.
+func Of(u *apiwrite.Unit, app *apiwrite.Record) ([]string, error) {
+	entries, err := applicationEntries(&apiwrite.Call{Unit: u}, app)
+	urls := []string{}
+	for _, entry := range entries {
+		urls = append(urls, entry.domain)
+	}
+	return urls, err
+}

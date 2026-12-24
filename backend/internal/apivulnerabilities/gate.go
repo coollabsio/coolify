@@ -408,3 +408,53 @@ func (l *loader) addAction(stored *apiwrite.Map, s *scan, rules relevance) error
 	stored.Set("action", apiwrite.M("sentence", first.Sentence, "button", slices.Contains(buttons, first.Type)))
 	return nil
 }
+
+// GateAction is the sentence of SecurityCard::gateAction() for a blocked deployment that stored no action: the most
+// urgent action of its scans, or the one of the application without a scan. It is "" without an action.
+func GateAction(u *apiwrite.Unit, application, deployment int64) (string, error) {
+	rows, err := u.List("image_scan", "id", "resource_type=$1 AND resource_id=$2 AND deployment_queue_id=$3 AND status='completed'", morph+"Application", application, deployment)
+	if err != nil {
+		return "", err
+	}
+	l := newLoader(u)
+	if len(rows) == 0 {
+		r, o, err := l.owner("Application", application)
+		if o == nil || err != nil {
+			return "", err
+		}
+		if err := l.owners([]*resource{r}, false); err != nil {
+			return "", err
+		}
+		status, _, _, err := l.stored(r)
+		if err != nil || len(status.entries) == 0 {
+			return "", err
+		}
+		return status.entries[0].Sentence, nil
+	}
+	var best *entry
+	rank := func(e *entry) []int64 { return []int64{e.signal, e.critical + e.high, e.medium} }
+	for _, row := range rows {
+		r, s, err := l.scan(row.ID())
+		if err != nil {
+			return "", err
+		}
+		if s == nil {
+			continue
+		}
+		rules, err := l.relevance(r, s.owner)
+		if err != nil {
+			return "", err
+		}
+		status, err := l.scanSecurity(s, rules)
+		if err != nil {
+			return "", err
+		}
+		if len(status.entries) > 0 && (best == nil || slices.Compare(rank(&status.entries[0]), rank(best)) > 0) {
+			best = &status.entries[0]
+		}
+	}
+	if best == nil {
+		return "", nil
+	}
+	return best.Sentence, nil
+}

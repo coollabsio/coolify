@@ -11,6 +11,8 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/apiwriteapps"
 	"app/internal/application"
+	"app/internal/compose"
+	"app/internal/compose/php"
 	"app/internal/dns"
 	"app/internal/domains"
 	"app/internal/inertia"
@@ -21,13 +23,13 @@ import (
 
 func init() {
 	kinds := []string{"application"}
-	AddAction(kinds, "general.save", Action("update", applicationAction(func(e *applicationEditor) error {
+	AddSlowAction(kinds, "general.save", Action("update", applicationAction(func(e *applicationEditor) error {
 		return e.submit(e.Form().Boolean("forceSaveDomains", false))
 	})))
 	AddAction(kinds, "general.instant-save", Action("update", applicationAction(func(e *applicationEditor) error {
 		return e.instantSave(e.Form().Boolean("confirmManagedLabels", false))
 	})))
-	AddAction(kinds, "general.build-pack", Action("update", applicationAction((*applicationEditor).changeBuildPack)))
+	AddSlowAction(kinds, "general.build-pack", Action("update", applicationAction((*applicationEditor).changeBuildPack)))
 	AddAction(kinds, "general.nginx", Action("update", applicationAction(func(e *applicationEditor) error {
 		in := e.Form()
 		if err := invalid(in.Validate(nil, apiwrite.F("type", "required|string|in:static,spa"))); err != nil {
@@ -39,6 +41,10 @@ func init() {
 		return e.generateNginx(in.Get("type") == "spa")
 	})))
 	AddAction(kinds, "general.reset-labels", Action("update", applicationAction(func(e *applicationEditor) error { return e.resetLabels(true) })))
+	AddSlowAction(kinds, "general.load-compose", Action("update", applicationAction(func(e *applicationEditor) error {
+		_, err := e.loadCompose(true, nil, nil)
+		return err
+	})))
 	AddAction(kinds, "general.internal-hostname", Action("view", internalHostname))
 	AddAction(kinds, "general.recommendations.apply", Action("update", applyRecommendation))
 }
@@ -65,7 +71,7 @@ var (
 		{"httpBasicAuthArgon2idTimeCost", "http_basic_auth_argon2id_time_cost"}}
 )
 
-// applicationEditor is SaveApplicationGeneralSettings for an application without a Compose file. values has what the form
+// applicationEditor is SaveApplicationGeneralSettings. values has what the form
 // shows after the action, also when the action refuses them.
 type applicationEditor struct {
 	*Page
@@ -77,6 +83,12 @@ type applicationEditor struct {
 	conflicts any
 	lost      []string
 	saved     bool
+
+	fqdn any // The domains of the form. They are nil for a Compose application, because its services have the domains.
+	// The place of the Compose file before the request, or after its last load.
+	composeLocation any
+	serviceDomains  *php.Array // The domains of the services. The names have underscores for dots and dashes.
+	services        *php.Array // The parsed Compose file, or nil before the first use.
 }
 
 func applicationAction(fn func(*applicationEditor) error) func(*Page) (*webauth.Response, error) {
@@ -115,30 +127,35 @@ func (e *applicationEditor) open() error {
 	if err := invalid(in.Validate(nil, rules...)); err != nil {
 		return err
 	}
-	form, ok := in.Get("form").(*apiwrite.Map)
-	if !ok {
-		return Unported("the form is a list")
+	form, _ := in.Get("form").(*apiwrite.Map)
+	if composePack(e.Record) || form.Get("buildPack") == "dockercompose" {
+		if err := e.needsNewParser(); err != nil {
+			return err
+		}
 	}
-	if e.Record.Text("build_pack") == "dockercompose" || form.Get("buildPack") == "dockercompose" {
-		return Unported("Go does not change the settings of a Compose application yet")
+	var err error
+	if e.host, err = e.destinationHost(); err != nil {
+		return err
+	}
+	if e.host == nil {
+		return &webauth.Abort{Status: http.StatusInternalServerError, Message: string(errNoServer)}
 	}
 	loaded, err := e.app()
 	if err != nil {
 		return err
 	}
-	if e.host, err = e.destinationHost(); err != nil {
-		return err
-	}
-	if e.host == nil || loaded.Server == nil {
-		return Unported("the application has no server")
-	}
 	if settings, err := e.Settings(); err != nil || settings == nil {
-		return cmp.Or(err, error(Unported("the application has no settings")))
+		return cmp.Or(err, errors.New("the application has no settings"))
 	}
 	e.server = loaded.Server
 	if err := e.read(); err != nil {
 		return err
 	}
+	if composePack(e.Record) {
+		e.fqdn = nil
+	}
+	e.composeLocation = e.Record.Get("docker_compose_location")
+	e.serviceDomains = compose.FormDomains(e.Record.Text("docker_compose_domains"))
 	for _, field := range formTexts {
 		e.values.Set(field[0], form.Get(field[0]))
 	}
@@ -161,9 +178,14 @@ func (e *applicationEditor) read() error {
 	if err != nil {
 		return err
 	}
-	for _, field := range e.applicationForm(settings, labels, e.server.SupportsArgon2id()) {
+	form, err := e.applicationForm(settings, labels, e.server.SupportsArgon2id())
+	if err != nil {
+		return err
+	}
+	for _, field := range form {
 		e.values.Set(field.Name, field.Value)
 	}
+	e.fqdn = e.Record.Get("fqdn")
 	return nil
 }
 
@@ -179,14 +201,17 @@ func (e *applicationEditor) toast(kind, title, text string) {
 
 // message is the text of an exception that errorToast() shows.
 func message(err error) (string, bool) {
-	if text, ok := errors.AsType[refusal](err); ok {
-		return string(text), true
+	if text, ok := thrown(err); ok {
+		return text, true
 	}
 	return summary(err)
 }
 
 // refused shows an error of PHP as a toast. The model loses the changes that are not saved. A failure stays an error.
 func (e *applicationEditor) refused(err error, read bool) error {
+	if err == nil {
+		return nil
+	}
 	text, ok := message(err)
 	if !ok {
 		return err
@@ -208,6 +233,7 @@ const unsafeCommand = " contains invalid characters. Allowed: alphanumerics, && 
 var generalMessages = func() apiwrite.Messages {
 	out := apiwrite.MessagesOf("combinedMessages()", "filePathMessages()", "portMappingMessages()")
 	for key, text := range map[string]string{
+		"dockerComposeLocation.regex":           "The Docker Compose location must be a valid path starting with / and containing only alphanumeric characters, dots, hyphens, underscores, slashes, @, ~, and +.",
 		"baseDirectory.regex":                   "The base directory must be a valid path starting with / and containing only safe characters.",
 		"publishDirectory.regex":                "The publish directory must be a valid path starting with / and containing only safe characters.",
 		"dockerfileTargetBuild.regex":           "The Dockerfile target build must contain only alphanumeric characters, dots, hyphens, and underscores.",
@@ -255,6 +281,13 @@ func (e *applicationEditor) validate() error {
 	for _, name := range e.values.Keys() {
 		in.Set(name, e.values.Get(name))
 	}
+	names := apiwrite.M()
+	for _, name := range e.serviceDomains.StringKeys() {
+		if entry := e.serviceDomains.Array(name); entry != nil {
+			names.Set(name, apiwrite.M("domain", entry.Get("domain")))
+		}
+	}
+	in.Set("parsedServiceDomains", names)
 	// A command that did not change stays valid.
 	command := func(field, column string) apiwrite.FieldRules {
 		if in.Text(field) == e.Record.Text(column) {
@@ -264,6 +297,7 @@ func (e *applicationEditor) validate() error {
 	}
 	return invalid(in.Validate(generalMessages,
 		f("name", call("nameRules()")...), f("description", call("descriptionRules()")...),
+		f("parsedServiceDomains.*.domain", call("applicationDomainRules()")...),
 		f("gitRepository", "required"), f("gitBranch", "required|string", apiwrite.GitBranch),
 		f("gitCommitSha", "nullable|string", `regex:/^[a-zA-Z0-9][a-zA-Z0-9._\-\/]*$/`),
 		command("installCommand", "install_command"), command("buildCommand", "build_command"), command("startCommand", "start_command"),
@@ -312,6 +346,9 @@ func (e *applicationEditor) fill() error {
 			return err
 		}
 	}
+	if err := e.set(e.Record, "fqdn", e.fqdn, "docker_compose_raw", e.values.Get("dockerComposeRaw")); err != nil {
+		return err
+	}
 	if err := e.set(e.Record, "is_http_basic_auth_enabled", e.values.Get("isHttpBasicAuthEnabled"), "custom_labels", encodedLabels(e.values.Get("customLabels"))); err != nil {
 		return err
 	}
@@ -356,18 +393,52 @@ func encodedLabels(labels any) any {
 
 func (e *applicationEditor) flag(name string) bool { return e.values.Get(name) == true }
 
-// resetLabels is resetDefaultLabels(): Coolify writes the labels when it manages them, or on request.
+// resetLabels is resetDefaultLabels(): Coolify writes the labels when it manages them, or on request. Like PHP, it goes on
+// after a refusal.
 func (e *applicationEditor) resetLabels(manual bool) error {
 	if !manual && !e.flag("isContainerLabelReadonlyEnabled") {
 		return nil
 	}
+	err := e.writeLabels()
+	text, refused := message(err)
+	if !refused {
+		return err
+	}
+	e.toast("error", "Error", text)
+	return nil
+}
+
+func (e *applicationEditor) writeLabels() error {
 	if err := e.generateLabels(); err != nil {
 		return err
 	}
+	if err := e.reload(); err != nil {
+		return err
+	}
+	if e.values.Get("buildPack") != "dockercompose" || apiwrite.Blank(e.Record.Raw("docker_compose_raw")) {
+		return nil
+	}
+	services, err := e.parseCompose()
+	if err != nil {
+		return err
+	}
+	e.services = services
+	return e.reloadDomains()
+}
+
+func (e *applicationEditor) reload() error {
 	if err := e.refresh(); err != nil {
 		return err
 	}
 	return e.read()
+}
+
+func (e *applicationEditor) reloadDomains() error {
+	if err := e.reload(); err != nil {
+		return err
+	}
+	e.serviceDomains = compose.FormDomains(e.Record.Text("docker_compose_domains"))
+	return nil
 }
 
 // resource is the application for the changes of its DNS records.
@@ -400,7 +471,8 @@ func (e *applicationEditor) submit(force bool) error {
 	if err != nil {
 		return err
 	}
-	ports, escaped, domains := e.Record.Get("ports_exposes"), settings.Get("is_container_label_escape_enabled"), e.Record.Text("fqdn")
+	ports, escaped, domains := e.Record.Get("ports_exposes"), settings.Get("is_container_label_escape_enabled"), apiwrite.String(e.fqdn)
+	directory, location := e.Record.Get("base_directory"), e.composeLocation
 	warned := slices.ContainsFunc(strings.Split(domains, ","), func(domain string) bool {
 		return strings.Contains(domain, "https") && strings.Contains(domain, "sslip")
 	})
@@ -422,11 +494,24 @@ func (e *applicationEditor) submit(force bool) error {
 	if clear, err := e.checkDomains(domains, force); err != nil || !clear {
 		return err
 	}
-	return e.late(e.store(ports, escaped, hostnames, warned))
+	if err := e.trimPaths(); err != nil {
+		return err
+	}
+	if e.values.Get("buildPack") == "dockercompose" && (location != e.values.Get("dockerComposeLocation") || directory != e.values.Get("baseDirectory")) {
+		loaded, err := e.loadCompose(false, directory, location)
+		if err != nil {
+			return e.late(err)
+		}
+		if !loaded {
+			e.values.Set("baseDirectory", directory)
+			e.values.Set("dockerComposeLocation", location)
+			return e.refresh()
+		}
+	}
+	return e.late(e.store(ports, escaped, hostnames, warned, force))
 }
 
-// store saves the checked form.
-func (e *applicationEditor) store(ports, escaped any, hostnames map[dns.Key][]string, warned bool) error {
+func (e *applicationEditor) trimPaths() error {
 	for _, field := range [][2]string{{"baseDirectory", "base_directory"}, {"publishDirectory", "publish_directory"}} {
 		if path := e.values.Text(field[0]); apiwrite.Bool(path) && path != "/" {
 			path = strings.TrimRight(path, "/")
@@ -436,10 +521,15 @@ func (e *applicationEditor) store(ports, escaped any, hostnames map[dns.Key][]st
 			}
 		}
 	}
+	return nil
+}
+
+// store saves the checked form.
+func (e *applicationEditor) store(ports, escaped any, hostnames map[dns.Key][]string, warned, force bool) error {
 	if err := e.save(e.Record); err != nil {
-		return err
+		return e.refused(err, true)
 	}
-	if err := e.afterSave(ports, escaped); err != nil {
+	if err := e.afterSave(ports, escaped, force); err != nil || e.conflicts != nil {
 		return e.refused(err, true)
 	}
 	if err := e.refresh(); err != nil {
@@ -467,7 +557,7 @@ func (e *applicationEditor) late(err error) error {
 }
 
 // afterSave writes the labels and the values that follow from others.
-func (e *applicationEditor) afterSave(ports, escaped any) error {
+func (e *applicationEditor) afterSave(ports, escaped any, force bool) error {
 	settings, err := e.Settings()
 	if err != nil {
 		return err
@@ -501,6 +591,11 @@ func (e *applicationEditor) afterSave(ports, escaped any) error {
 			}
 		}
 	}
+	if e.values.Get("buildPack") == "dockercompose" {
+		if err := e.saveServiceDomains(force); err != nil || e.conflicts != nil {
+			return err
+		}
+	}
 	if err := e.set(e.Record, "custom_labels", encodedLabels(e.values.Text("customLabels"))); err != nil {
 		return err
 	}
@@ -517,36 +612,55 @@ func (e *applicationEditor) checkDomains(list string, force bool) (bool, error) 
 	if err != nil {
 		return false, err
 	}
-	checks, err := e.Unit.Exists("instance_settings WHERE id=0 AND is_dns_validation_enabled")
-	if err != nil {
+	if len(extra) == 0 {
+		if err := e.checkRecords(wanted); err != nil {
+			return false, err
+		}
+	}
+	if composePack(e.Record) {
+		if wanted, err = domains.Of(e.Unit, e.Record); err != nil {
+			return false, err
+		}
+	}
+	if clear, err := e.unused(wanted, force); err != nil || !clear {
 		return false, err
 	}
-	if checks && len(extra) == 0 {
-		server, err := e.Unit.Load("server", "id=$1", e.host.ID)
-		if err != nil {
-			return false, err
-		}
-		for _, domain := range wanted {
-			problem, err := dns.New(e.Unit).Mismatch(domain, server)
-			if err != nil {
-				return false, err
-			}
-			if problem != "" {
-				e.toast("error", "Validating DNS failed.", problem+"<br><br>Check this <a target='_blank' class='underline dark:text-white' href='https://coolify.io/docs/knowledge-base/dns-configuration'>documentation</a> for further help.")
-			}
-		}
-	}
-	if !force {
-		found, err := domains.ResourceConflicts(e.Unit, wanted, e.Record, e.TeamID, viewer{e.Context})
-		if err != nil {
-			return false, err
-		}
-		if len(found) > 0 {
-			e.conflicts = found
-			return false, nil
-		}
-	}
 	return true, e.late(e.resetLabels(false))
+}
+
+// checkRecords is validateDNSEntry() of each domain. It commits first.
+func (e *applicationEditor) checkRecords(wanted []string) error {
+	checks, err := e.Unit.Exists("instance_settings WHERE id=0 AND is_dns_validation_enabled")
+	if err != nil || !checks {
+		return err
+	}
+	server, err := e.Unit.Load("server", "id=$1", e.host.ID)
+	if err != nil {
+		return err
+	}
+	for _, domain := range wanted {
+		problem, err := dns.New(e.Unit).Mismatch(domain, server)
+		if err != nil {
+			return err
+		}
+		if problem != "" {
+			e.toast("error", "Validating DNS failed.", problem+"<br><br>Check this <a target='_blank' class='underline dark:text-white' href='https://coolify.io/docs/knowledge-base/dns-configuration'>documentation</a> for further help.")
+		}
+	}
+	return nil
+}
+
+// unused fills the dialog when something else uses one of the domains.
+func (e *applicationEditor) unused(wanted []string, force bool) (bool, error) {
+	if force {
+		return true, nil
+	}
+	found, err := domains.ResourceConflicts(e.Unit, wanted, e.Record, e.TeamID, viewer{e.Context})
+	if err != nil || len(found) == 0 {
+		return err == nil, err
+	}
+	e.conflicts = found
+	return false, nil
 }
 
 // viewer describes the user for the conflicts of domains.
@@ -621,7 +735,7 @@ func (e *applicationEditor) instantSave(confirmed bool) error {
 // lostHosts are the hosts that only the labels of the user route.
 func (e *applicationEditor) lostHosts(settings *apiwrite.Record) []string {
 	lost := []string{}
-	if labels := e.Record.Text("custom_labels"); settings.Raw("is_container_label_readonly_enabled") == false && phpvalue.Filled(labels) {
+	if labels := e.Record.Text("custom_labels"); !composePack(e.Record) && settings.Raw("is_container_label_readonly_enabled") == false && phpvalue.Filled(labels) {
 		host := func(url string) string {
 			parsed, _ := phpvalue.ParseURL(url)
 			return strings.ToLower(parsed.Host)
@@ -650,6 +764,12 @@ func (e *applicationEditor) changeBuildPack() error {
 	} else {
 		e.values.Set("isStatic", false)
 		if err := e.SaveSettings("is_static", false); err != nil {
+			return err
+		}
+	}
+	if e.values.Get("buildPack") == "dockercompose" && apiwrite.Blank(e.values.Get("dockerComposeLocation")) {
+		e.values.Set("dockerComposeLocation", "/docker-compose.yaml")
+		if err := e.set(e.Record, "docker_compose_location", "/docker-compose.yaml"); err != nil {
 			return err
 		}
 	}

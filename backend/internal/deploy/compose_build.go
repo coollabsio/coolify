@@ -3,7 +3,6 @@ package deploy
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -150,13 +149,13 @@ func (d *deployment) runComposeBuildCommand(prefix, args string) {
 	if d.hasScopedBuildSecrets() {
 		d.line("Warning: a custom build command builds all services in one call, so Docker Compose gives each build the build secrets of all services, also the ones limited to other containers.")
 	}
-	text := prefix + injectComposeFlags(d.composeBuildCommand, d.workdir+d.composeLocation, buildTimeEnvPath)
-	if injected := injectBuildArgs(text, args); injected != text {
+	text := prefix + application.InjectComposeFlags(d.composeBuildCommand, d.workdir+d.composeLocation, buildTimeEnvPath)
+	if injected := application.InjectBuildArgs(text, args); injected != text {
 		text = injected
 		d.line("Adding build arguments to custom Docker Compose build command.")
 	}
 	if d.forceRebuild && !noCacheFlag.Match(text) {
-		text = injectBuildArgs(text, "--no-cache")
+		text = application.InjectBuildArgs(text, "--no-cache")
 	}
 	d.withShellSyntaxHint("build", d.composeBuildCommand, func() {
 		d.run(composeCall(d.inHelper("cd " + d.basedir + " && " + text)))
@@ -174,57 +173,6 @@ func (d *deployment) withShellSyntaxHint(kind, text string, step func()) {
 		throw(failure("Custom %s command failed due to shell syntax error. Please check your command for special characters (like unmatched quotes): %s", kind, text))
 	}
 	throw(thrown)
-}
-
-var (
-	composeFileFlag = apiwrite.Regex(`/(?:^|\s)(?:-f(?:[=\s]|[.\/~]|$)|--file(?:=|\s))/`)
-	envFileFlag     = apiwrite.Regex(`/(?:^|\s)--env-file(?:=|\s)/`)
-	composeWords    = regexp.MustCompile(`docker[\s\v]+compose`)
-	buildWords      = regexp.MustCompile(`( builder build| buildx build| build)(?:[\s\v]|$)`)
-	groupReference  = regexp.MustCompile(`\\[\\$]|\\[0-9]{1,2}|\$[0-9]{1,2}|\$\{[0-9]{1,2}\}`)
-)
-
-// injectComposeFlags is injectDockerComposeFlags().
-func injectComposeFlags(command, composeFile, envFile string) string {
-	replacement := "docker compose"
-	if !composeFileFlag.Match(command) {
-		replacement += " -f " + composeFile
-	}
-	if !envFileFlag.Match(command) {
-		replacement += " --env-file " + envFile
-	}
-	at := composeWords.FindStringIndex(command)
-	if at == nil {
-		return command
-	}
-	return command[:at[0]] + expandGroups(replacement, command[at[0]:at[1]]) + command[at[1]:]
-}
-
-// injectBuildArgs is injectDockerComposeBuildArgs().
-func injectBuildArgs(command, args string) string {
-	if !php.Truthy(trim(args)) {
-		return command
-	}
-	at := buildWords.FindStringSubmatchIndex(command)
-	if at == nil {
-		return command
-	}
-	word := command[at[2]:at[3]]
-	return command[:at[2]] + word + " " + expandGroups(args, word, word) + command[at[3]:]
-}
-
-// expandGroups is what preg_replace() does with $1, ${1} and \1 in a replacement. PHP also does it with these texts in
-// a build argument.
-func expandGroups(replacement string, groups ...string) string {
-	return groupReference.ReplaceAllStringFunc(replacement, func(reference string) string {
-		if reference == `\\` || reference == `\$` {
-			return reference[1:]
-		}
-		if number := php.Int(strings.Trim(reference, `\${}`)); number < len(groups) {
-			return groups[number]
-		}
-		return ""
-	})
 }
 
 // ensurePreviewImagesHaveNoReservedLabels is ensurePreviewImagesHaveNoReservedLabels(). An image of a pull request can
@@ -413,7 +361,7 @@ func (d *deployment) startComposeServices() {
 		return
 	}
 	if raw {
-		text := injectComposeFlags(d.composeStartCommand, directory+d.composeLocation, directory+"/.env")
+		text := application.InjectComposeFlags(d.composeStartCommand, directory+d.composeLocation, directory+"/.env")
 		d.writeConfigurations(true)
 		d.withShellSyntaxHint("start", d.composeStartCommand, func() {
 			d.run(start(d.inHelper(d.withoutHelperSecrets("cd " + d.workdir + " && " + text))))
@@ -423,7 +371,7 @@ func (d *deployment) startComposeServices() {
 	if !d.preserveRepository {
 		directory = d.workdir
 	}
-	text := injectComposeFlags(d.composeStartCommand, directory+d.composeLocation, directory+"/.env")
+	text := application.InjectComposeFlags(d.composeStartCommand, directory+d.composeLocation, directory+"/.env")
 	d.writeConfigurations(true)
 	if !d.preserveRepository {
 		d.run(start(d.inHelper(d.withoutHelperSecrets("cd " + d.basedir + " && " + text))))

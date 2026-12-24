@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"app/internal/application"
 	"app/internal/compose/php"
 	"app/internal/dockerconf"
 )
@@ -34,8 +35,10 @@ func TestComposeFunctionsMatchPHP(t *testing.T) {
 	}
 	value := func(raw json.RawMessage) any { return php.DecodeJSON(string(raw)) }
 	functions := map[string]func(raw []json.RawMessage, args []string) any{
-		"flags":       func(_ []json.RawMessage, args []string) any { return injectComposeFlags(args[0], args[1], args[2]) },
-		"args":        func(_ []json.RawMessage, args []string) any { return injectBuildArgs(args[0], args[1]) },
+		"flags": func(_ []json.RawMessage, args []string) any {
+			return application.InjectComposeFlags(args[0], args[1], args[2])
+		},
+		"args":        func(_ []json.RawMessage, args []string) any { return application.InjectBuildArgs(args[0], args[1]) },
 		"readsOnly":   func(_ []json.RawMessage, args []string) any { return readsOnlyInjectedFiles(args[0]) },
 		"projectPath": func(_ []json.RawMessage, args []string) any { return projectPath(args[0], args[1]) },
 		"dockerfile":  func(raw []json.RawMessage, _ []string) any { return orNull(composeDockerfile(value(raw[0]))) },

@@ -57,8 +57,9 @@ func toggleMaintenance(p *Page) (*webauth.Response, error) {
 
 func saveMaintenancePage(p *Page) (*webauth.Response, error) {
 	value := p.Form().Get("maintenancePage")
-	if _, ok := value.(string); value != nil && !ok {
-		return nil, Unported("the maintenance page is not text")
+	switch value.(type) {
+	case []any, *apiwrite.Map:
+		return nil, errors.New("Array to string conversion") // PHP fails too.
 	}
 	size := apiwrite.RuleFunc(func(_ *apiwrite.Validation, _ string, value any) []string {
 		if len(apiwrite.String(value)) > maxPageBytes {
