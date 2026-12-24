@@ -2,6 +2,7 @@
 
 use App\Jobs\PullSentinelReportJob;
 use App\Jobs\ServerConnectionCheckJob;
+use App\Jobs\ServerManagerJob;
 use App\Jobs\ServerStorageCheckJob;
 use App\Models\InstanceSettings;
 use App\Models\NotificationThrottle;
@@ -34,6 +35,18 @@ $on = fn (string $job, int $server, array $case = []): array => [
         ($case['before'] ?? fn () => null)();
     },
 ];
+
+/** A run of the manager. The crons of a server run at the minute of its id, and the time of the run is 05:06 on a Wednesday. */
+$managerKeys = ['server-cloud-provider-status-checks', 'server-connection-checks', 'image-scan-digest:0'];
+foreach (range(0, 3) as $id) {
+    array_push($managerKeys, "server-check:$id", "sentinel-version-check-v2:$id", "sentinel:pull-due:$id", "server-storage-check:$id", "server-patch-check-v2:$id", "server-auto-security-updates-check:$id", "image-rescan:$id");
+}
+$manage = fn (Closure $before, array $case = []): array => ['job' => ServerManagerJob::class, 'outcome' => 'done', 'cache' => $managerKeys, 'before' => function () use ($before) {
+    Cache::flush();
+    DB::table('servers')->update(['sentinel_updated_at' => now()->subHour()]);
+    $before();
+}] + $case;
+$names = fn (array $result): array => array_map(fn (array $job): string => class_basename($job['class']).' '.implode($job['args']), $result['queued']);
 
 $down = ['match' => 'owner.json', 'exit_code' => 255, 'stderr' => 'ssh: connect to host 192.0.2.10 port 22: Connection refused'];
 $docker = [
@@ -181,6 +194,63 @@ return [
             'ssh' => [['match' => 'api/push-payload', 'exit_code' => 1, 'stderr' => 'Error response from daemon: No such container: coolify-sentinel']], 'cache' => $usage(1),
         ]),
         'pull: skips a server that is not usable' => $on(PullSentinelReportJob::class, 1, ['before' => fn () => $settings(1, ['is_usable' => false]), 'cache' => $usage(1)]),
+
+        'manager: checks each server that Sentinel does not report' => $manage(fn () => null, [
+            'check' => fn (array $result) => expect($names($result))->toContain('ServerCheckJob Server:0', 'ServerConnectionCheckJob Server:2')->not->toContain('ServerCheckJob Server:2', 'ServerCheckJob Server:3'),
+        ]),
+        'manager: leaves the checks to a Sentinel that reports' => $manage(fn () => DB::table('servers')->update(['sentinel_updated_at' => now()->subSeconds(120)])),
+        'manager: a Sentinel that reports now' => $manage(function () use ($settings) {
+            DB::table('servers')->update(['sentinel_updated_at' => now()->subSeconds(119)]);
+            $settings(1, ['is_usable' => false, 'sentinel_push_interval_seconds' => 60]);
+        }),
+        'manager: runs each schedule that is due in the zone of the server' => $manage(function () use ($settings) {
+            $settings(0, ['server_timezone' => 'Asia/Kolkata', 'server_disk_usage_check_frequency' => '36 10 * * *', 'patch_check_frequency' => '36 10 * * 3', 'is_sentinel_pull_enabled' => true]);
+            $settings(1, ['server_timezone' => 'Asia/Nowhere', 'server_disk_usage_check_frequency' => 'hourly', 'patch_check_frequency' => 'every_minute', 'is_sentinel_pull_enabled' => true, 'sentinel_push_interval_seconds' => 100]);
+        }, ['check' => fn (array $result) => expect($names($result))->toContain('ServerStorageCheckJob Server:0', 'ServerPatchCheckJob Server:0', 'PullSentinelReportJob Server:1')]),
+        'manager: catches up a missed schedule and does not repeat one' => $manage(function () use ($settings) {
+            $settings(0, ['is_auto_security_updates_enabled' => true, 'is_image_scan_enabled' => true]);
+            $settings(1, ['is_auto_security_updates_enabled' => true, 'is_image_scan_enabled' => true]);
+            foreach ([0 => '2026-03-01T03:00:00+00:00', 1 => '2026-03-04T05:06:01+00:00'] as $id => $last) {
+                foreach (['server-check', 'sentinel-version-check-v2', 'server-storage-check', 'server-patch-check-v2', 'server-auto-security-updates-check', 'image-rescan'] as $key) {
+                    Cache::put("$key:$id", $last, 2592000);
+                }
+            }
+            Cache::put('server-connection-checks', '2026-03-04T05:06:00+00:00', 2592000);
+            Cache::put('server-cloud-provider-status-checks', '2026-03-04T05:04:00+00:00', 2592000);
+            Cache::put('image-scan-digest:0', '2026-03-03T06:00:00+00:00', 2592000);
+            DB::table('cloud_provider_tokens')->insert(['id' => 1, 'uuid' => 'token', 'team_id' => 0, 'provider' => 'vultr', 'token' => encrypt('t'), 'created_at' => now(), 'updated_at' => now()]);
+            DB::table('servers')->whereIn('id', [1, 3])->update(['vultr_instance_id' => 'abc', 'cloud_provider_token_id' => 1]);
+        }, ['check' => fn (array $result) => expect($names($result))->toContain('ImageRescanJob Server:0', 'ServerPatchCheckJob Server:0', 'ServerCloudProviderStatusCheckJob Server:3')->not->toContain('ImageRescanJob Server:1', 'ServerConnectionCheckJob Server:0')]),
+        'manager: starts the digest of a team in the zone of the instance' => $manage(function () use ($settings) {
+            DB::table('instance_settings')->update(['instance_timezone' => 'Europe/Budapest']);
+            $settings(1, ['is_image_scan_enabled' => true]);
+            Cache::put('image-scan-digest:0', '2026-03-03T06:00:00+01:00', 2592000);
+        }, ['check' => fn (array $result) => expect($names($result))->toContain('ImageScanDigestJob Team:0')]),
+        'manager: checks an unreachable server less often' => $manage(function () use ($settings) {
+            foreach ([0 => 3, 1 => 6, 2 => 12] as $id => $count) {
+                DB::table('servers')->where('id', $id)->update(['unreachable_count' => $count]);
+                $settings($id, ['is_reachable' => false]);
+            }
+        }),
+        'manager: an impossible schedule stops only the tasks of its server' => $manage(function () use ($settings) {
+            $settings(0, ['patch_check_frequency' => 'no cron', 'is_auto_security_updates_enabled' => true]);
+            $settings(1, ['patch_check_frequency' => '* * * * *']);
+        }),
+        'manager: leaves a transferred, a deleted and a disabled server' => $manage(function () use ($settings, $metadata) {
+            $metadata(0, ['transfer' => ['status' => 'transferred']]);
+            $settings(0, ['is_image_scan_enabled' => true, 'is_sentinel_pull_enabled' => true]);
+            DB::table('servers')->where('id', 1)->update(['deleted_at' => now()]);
+            $settings(2, ['force_disabled' => true, 'is_build_server_sentinel_enabled' => true, 'is_sentinel_pull_enabled' => true]);
+        }),
+        'manager: checks only paid teams on Cloud' => $manage(function () {
+            config(['constants.coolify.self_hosted' => false]);
+            foreach ([1 => true, 2 => false] as $id => $paid) {
+                Team::factory()->create(['id' => $id]);
+                DB::table('servers')->where('id', $id)->update(['team_id' => $id]);
+                DB::table('subscriptions')->insert(['team_id' => $id, 'stripe_invoice_paid' => $paid, 'created_at' => now(), 'updated_at' => now()]);
+            }
+            Cache::put('server-connection-checks', '2026-03-04T05:00:00+00:00', 2592000);
+        }, ['check' => fn (array $result) => expect($names($result))->toContain('ServerConnectionCheckJob Server:1')->not->toContain('ServerConnectionCheckJob Server:2')]),
 
         'storage: reports high usage' => $on(ServerStorageCheckJob::class, 0, [
             'ssh' => [['match' => 'df /', 'stdout' => "91\n"]],

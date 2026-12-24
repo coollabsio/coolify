@@ -93,25 +93,52 @@ use App\Jobs\ServerStorageSaveJob;
 use App\Jobs\StripeProcessJob;
 use App\Jobs\SyncGithubDeploymentJob;
 use App\Jobs\ValidateAndInstallServerJob;
+use App\Jobs\ValidateNewCloudServerJob;
 use App\Jobs\VolumeCloneJob;
 use App\Models\ApplicationDeploymentQueue;
+use App\Notifications\ApiTokenExpiringNotification;
+use App\Notifications\ApiTokenFailingNotification;
 use App\Notifications\Application\DeploymentFailed;
+use App\Notifications\Application\DeploymentSuccess;
+use App\Notifications\Application\PreviewApprovalRequired;
+use App\Notifications\Application\RestartLimitReached;
+use App\Notifications\Application\StatusChanged as ApplicationStatusChanged;
+use App\Notifications\Channels\EmailChannel;
+use App\Notifications\Channels\TransactionalEmailChannel;
 use App\Notifications\Container\ContainerRestarted;
 use App\Notifications\Database\BackupFailed as DatabaseBackupFailed;
 use App\Notifications\Database\BackupMissing;
 use App\Notifications\Database\BackupSuccess as DatabaseBackupSuccess;
 use App\Notifications\Database\BackupSuccessWithS3Warning;
+use App\Notifications\ImageScan\VulnerabilityDigest;
 use App\Notifications\Internal\GeneralNotification;
+use App\Notifications\ProjectConfig\ConfigApplyFailed;
+use App\Notifications\ProjectConfig\ConfigApprovalNeeded;
 use App\Notifications\ScheduledJobRecovered;
 use App\Notifications\ScheduledTask\TaskFailed;
 use App\Notifications\ScheduledTask\TaskSuccess;
+use App\Notifications\Server\AutomaticSecurityUpdatesFinished;
+use App\Notifications\Server\DockerCleanupFailed;
+use App\Notifications\Server\DockerCleanupSuccess;
 use App\Notifications\Server\ForceDisabled;
+use App\Notifications\Server\ForceEnabled;
 use App\Notifications\Server\HetznerDeletionFailed;
 use App\Notifications\Server\HighDiskUsage;
 use App\Notifications\Server\HostKeyChanged;
 use App\Notifications\Server\Reachable;
+use App\Notifications\Server\ServerPatchCheck;
+use App\Notifications\Server\TraefikVersionOutdated;
 use App\Notifications\Server\Unreachable;
+use App\Notifications\SslExpirationNotification;
+use App\Notifications\Test as TestNotification;
+use App\Notifications\TransactionalEmails\EmailChangeVerification;
+use App\Notifications\TransactionalEmails\InvitationLink;
+use App\Notifications\TransactionalEmails\ResetPassword;
+use App\Notifications\TransactionalEmails\Test as TransactionalEmailTest;
+use App\Notifications\VolumeBackup\BackupFailed as VolumeBackupFailed;
 use App\Notifications\VolumeBackup\BackupMissing as VolumeBackupMissing;
+use App\Notifications\VolumeBackup\BackupSuccess as VolumeBackupSuccess;
+use App\Notifications\VolumeBackup\RecoveryFailed;
 use BackedEnum;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Queue\Job;
@@ -120,6 +147,7 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Bus\PendingDispatch;
 use Illuminate\Notifications\Notification;
 use Illuminate\Queue\Attributes\DeleteWhenMissingModels;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Crypt;
 use InvalidArgumentException;
 use Lorisleiva\Actions\Decorators\JobDecorator;
@@ -243,6 +271,7 @@ final class GoHandoff
         ValidateServer::class,
         RefreshImageScanSummariesJob::class,
         ValidateAndInstallServerJob::class,
+        ValidateNewCloudServerJob::class,
         SentinelSynchronized::class,
         CheckAndStartSentinelJob::class,
         PullSentinelReportJob::class,
@@ -258,6 +287,30 @@ final class GoHandoff
         DatabaseBackupSuccess::class,
         BackupSuccessWithS3Warning::class,
         DatabaseBackupJob::class,
+        ApiTokenExpiringNotification::class,
+        ApiTokenFailingNotification::class,
+        DeploymentSuccess::class,
+        PreviewApprovalRequired::class,
+        RestartLimitReached::class,
+        ApplicationStatusChanged::class,
+        VulnerabilityDigest::class,
+        ConfigApplyFailed::class,
+        ConfigApprovalNeeded::class,
+        AutomaticSecurityUpdatesFinished::class,
+        DockerCleanupFailed::class,
+        DockerCleanupSuccess::class,
+        ForceEnabled::class,
+        ServerPatchCheck::class,
+        TraefikVersionOutdated::class,
+        SslExpirationNotification::class,
+        TestNotification::class,
+        EmailChangeVerification::class,
+        InvitationLink::class,
+        ResetPassword::class,
+        TransactionalEmailTest::class,
+        VolumeBackupFailed::class,
+        VolumeBackupSuccess::class,
+        RecoveryFailed::class,
     ];
 
     /**
@@ -271,7 +324,10 @@ final class GoHandoff
         }
 
         try {
-            $arguments = $this->arguments($class, json_decode(Crypt::decryptString($data['args']), true, flags: JSON_THROW_ON_ERROR));
+            $named = json_decode(Crypt::decryptString($data['args']), true, flags: JSON_THROW_ON_ERROR);
+            // Go queued the other channels already, and only the email is left.
+            $onlyEmail = Arr::pull($named, 'onlyChannel') === 'email';
+            $arguments = $this->arguments($class, $named);
         } catch (ModelNotFoundException $e) {
             // The model is gone before the job runs. SerializesModels deletes or fails the job for the same reason.
             $this->deletesWhenModelsAreMissing($class) ? $job->delete() : $job->fail($e);
@@ -280,7 +336,15 @@ final class GoHandoff
         }
 
         if (is_subclass_of($class, Notification::class)) {
-            array_shift($arguments)->notify(new $class(...$arguments));
+            $notifiable = array_shift($arguments);
+            $notification = new $class(...$arguments);
+            if ($onlyEmail) {
+                $channel = str_starts_with($class, 'App\\Notifications\\TransactionalEmails\\') && ! method_exists($notifiable, 'getRecipients')
+                    ? TransactionalEmailChannel::class : EmailChannel::class;
+                $notifiable->notifyNow($notification, [$channel]);
+            } else {
+                $notifiable->notify($notification);
+            }
             $job->delete();
 
             return;
@@ -375,6 +439,16 @@ final class GoHandoff
         }
         if (is_array($value) && count($value) === 2 && isset($value['model'], $value['id'])) {
             return $this->model($value['model'], $value['id']);
+        }
+        if (is_array($value) && array_is_list($value) && isset($value[0]['model'], $value[0]['id'])) {
+            return collect($value)->map(function (array $entry): Model {
+                $model = $this->model($entry['model'], $entry['id']);
+                foreach (Arr::except($entry, ['model', 'id']) as $name => $extra) {
+                    $model->{$name} = $extra;
+                }
+
+                return $model;
+            });
         }
         if (is_array($value)) {
             foreach ($this->types($parameter) as $type) {

@@ -1,4 +1,4 @@
-// Package jobdispatch runs the two manager jobs against synthetic snapshots.
+// Package jobdispatch runs the manager of scheduled jobs against synthetic snapshots.
 // The transaction captures decisions in PostgreSQL. There is no live publisher.
 package jobdispatch
 

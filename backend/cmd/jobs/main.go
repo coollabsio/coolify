@@ -63,7 +63,6 @@ var handlers = map[string]jobqueue.Handler{
 	"ServerCheckJob":                      jobhealth.ServerCheckJob,
 	"ServerCloudProviderStatusCheckJob":   jobhealth.ServerCloudProviderStatusCheckJob,
 	"ServerLimitCheckJob":                 jobhealth.ServerLimitCheckJob,
-	"ServerManagerJob":                    jobdispatch.ServerManager,
 	"ServerStorageSaveJob":                jobhealth.ServerStorageSaveJob,
 	"StripeProcessJob":                    jobbilling.StripeProcessJob,
 	"SubscriptionCheckoutReminderJob":     jobalerts.SubscriptionCheckoutReminder,

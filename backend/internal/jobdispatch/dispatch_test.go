@@ -64,7 +64,7 @@ func setup(t *testing.T, name string) *fixture {
 	rand.Read(id[:])
 	schema := fmt.Sprintf("job_pilot_%x", id)
 	ctx := t.Context()
-	q, err := jobqueue.Open(ctx, dsn, schema, map[string]jobqueue.Handler{"ServerManagerJob": ServerManager, "ScheduledJobManager": ScheduledManager})
+	q, err := jobqueue.Open(ctx, dsn, schema, map[string]jobqueue.Handler{"ScheduledJobManager": ScheduledManager})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,29 +143,6 @@ func TestSeparateTaskManager(t *testing.T) {
 	f := setup(t, "schedules")
 	f.tick("ScheduledJobManager", "tasks", `{"type":"tasks"}`, instant("2026-03-11T06:00:00Z"))
 	f.decisions("ScheduledTaskJob:10:", "ScheduledTaskJob:20:application_not_running", "ScheduledTaskJob:30:")
-}
-
-func TestServerDispatch(t *testing.T) {
-	f := setup(t, "servers")
-	at := instant("2026-03-11T06:00:00Z")
-	f.tick("ServerManagerJob", "start", `{"cloud":true}`, at)
-	f.tick("ServerManagerJob", "duplicate", `{"cloud":true}`, at.Add(30*time.Second))
-	f.decisions("ServerCloudProviderStatusCheckJob:3:", "ServerConnectionCheckJob:5:", "ServerConnectionCheckJob:6:",
-		"ServerConnectionCheckJob:7:", "ServerConnectionCheckJob:30:", "CheckAndStartSentinelJob:0:",
-		"PullSentinelReportJob:0:", "ServerPatchCheckJob:0:", "ServerCheckJob:6:", "ServerStorageCheckJob:6:", "ServerPatchCheckJob:6:",
-		"ServerAutoSecurityUpdatesCheckJob:30:", "ImageScanDigestJob:0:")
-	f.tick("ServerManagerJob", "before", `{"cloud":true}`, at.Add(169*time.Second))
-	f.tick("ServerManagerJob", "boundary", `{"cloud":true}`, at.Add(170*time.Second))
-	f.tick("ServerManagerJob", "catchup", `{"cloud":true}`, at.Add(6*time.Minute))
-	var pulls, checks, provider int
-	if err := f.conn.QueryRow(t.Context(), `SELECT count(*) FILTER(WHERE kind='PullSentinelReportJob'),
-        count(*) FILTER(WHERE kind='ServerConnectionCheckJob' AND target_id=1),
-        count(*) FILTER(WHERE kind='ServerCloudProviderStatusCheckJob') FROM jobdispatch_decisions`).Scan(&pulls, &checks, &provider); err != nil {
-		t.Fatal(err)
-	}
-	if pulls != 3 || checks != 1 || provider != 2 {
-		t.Fatalf("pulls=%d backoff=%d provider=%d", pulls, checks, provider)
-	}
 }
 
 func TestWorkersClaimOneLocalOccurrence(t *testing.T) {
