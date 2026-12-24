@@ -172,15 +172,18 @@ return [
         $send(['bundle' => $with(['github_runner_config.github_app_uuid' => 'nothing', 'server.uuid' => 'store-server', 'server.ip' => '10.0.0.1'], $old), 'dry_run' => true], 200);
 
         // DNS records: the provider still has the comment of the source, or the user changed the record.
+        // The fuzzed bundle has no owned record and an unknown provider, so an import would not ask the provider.
         $comment = data_get($f->bundle, 'managed_dns_records.0.ownership_comment');
-        $record = data_get($f->bundle, 'managed_dns_records.0');
+        $record = ['type' => 'A', 'name' => 'shop.example.com', 'content' => '192.0.2.10', 'owned' => true] + data_get($f->bundle, 'managed_dns_records.0');
+        $token = array_search($record['integration_token_uuid'], array_column($f->bundle['integration_tokens'], 'uuid'), true);
+        $owned = $with(['managed_dns_records.0' => $record, "integration_tokens.$token.provider" => 'cloudflare', "integration_tokens.$token.capabilities" => ['dns']]);
         // Each import has another record, because a zone manages a record once.
         foreach (['match' => $record['content'], 'changed' => '192.0.2.99'] as $name => $content) {
             $call->outside(http: [
                 ['match' => 'GET https://api.cloudflare.com', 'body' => ['success' => true, 'result' => ['id' => "record-$name", 'type' => $record['type'], 'name' => $record['name'], 'content' => $content, 'comment' => $comment]]],
                 ['match' => 'PATCH https://api.cloudflare.com', 'body' => ['success' => true, 'result' => []]],
             ]);
-            $send(['bundle' => $with(["$resource.applications.0.previews" => [], 'managed_dns_records.0.provider_record_id' => "record-$name"], $other($f->bundle, $name === 'match' ? '10.88.0.15' : '10.88.0.16', $name))], 201);
+            $send(['bundle' => $with(["$resource.applications.0.previews" => [], 'managed_dns_records.0.provider_record_id' => "record-$name"], $other($owned, $name === 'match' ? '10.88.0.15' : '10.88.0.16', $name))], 201);
         }
 
         // The claim fails: the import stays
