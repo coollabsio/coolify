@@ -176,3 +176,16 @@ func ContainersWithRemovedVolumes(mounts string, services *php.Array, uuid strin
 
 // HasRemoteSecret is RemoteSecretReferences::containsReference(): the value reads a secret manager.
 func HasRemoteSecret(value string) bool { return remoteReference.MatchString(value) }
+
+// DomainsOfServices is the change of Application::reconcileDockerComposeDomains(): the domains under the names of the
+// Compose services, without the domains of services that are gone. It is nil without a domain.
+func DomainsOfServices(domains string, services []string) *string {
+	kept := rekeyDomains(decodeDomains(&domains), services).Filter(func(name, _ any) bool {
+		_, found := findServiceName(php.String(name), services)
+		return found
+	})
+	if kept.Len() == 0 {
+		return nil
+	}
+	return new(php.EncodeJSON(kept))
+}

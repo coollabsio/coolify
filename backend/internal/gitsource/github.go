@@ -117,6 +117,12 @@ func rsaKey(pemKey string) (*rsa.PrivateKey, error) {
 	return key, nil
 }
 
+// ClockError tells that the clocks of Coolify and GitHub differ. PHP throws a plain Exception for it, so code that
+// catches a RuntimeException does not see it.
+type ClockError struct{ Message string }
+
+func (e *ClockError) Error() string { return e.Message }
+
 // GithubClockInSync is assertGithubClockInSync(). Call it with the failed reply to a JWT request.
 func GithubClockInSync(response *outbound.Response, now time.Time) error {
 	github, err := http.ParseTime(response.Header.Get("Date"))
@@ -127,8 +133,8 @@ func GithubClockInSync(response *outbound.Response, now time.Time) error {
 	if difference <= 50 {
 		return nil
 	}
-	return fmt.Errorf("System time is out of sync with GitHub API time:<br>- System time: %s UTC<br>- GitHub time: %s UTC<br>- Difference: %s seconds<br>Please synchronize your system clock.",
-		now.UTC().Format(time.DateTime), github.UTC().Format(time.DateTime), strconv.FormatFloat(difference, 'f', -1, 64))
+	return &ClockError{fmt.Sprintf("System time is out of sync with GitHub API time:<br>- System time: %s UTC<br>- GitHub time: %s UTC<br>- Difference: %s seconds<br>Please synchronize your system clock.",
+		now.UTC().Format(time.DateTime), github.UTC().Format(time.DateTime), strconv.FormatFloat(difference, 'f', -1, 64))}
 }
 
 // transient is isTransientGithubFailure().

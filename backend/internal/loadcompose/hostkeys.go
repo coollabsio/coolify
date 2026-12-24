@@ -1,0 +1,111 @@
+package loadcompose
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"regexp"
+	"slices"
+	"strings"
+
+	"app/internal/compose/php"
+	"app/internal/remote"
+	"github.com/redis/go-redis/v9"
+)
+
+// publishedHosts are the providers of GIT_PROVIDER_HOST_KEY_SOURCES, as their lines in pinnedHostKeys name them. PHP
+// reads their keys over HTTPS and keeps them in the cache.
+var publishedHosts = []string{"github.com,ssh.github.com,[ssh.github.com]:443", "bitbucket.org,[altssh.bitbucket.org]:443"}
+
+const knownHost = `(?:[A-Za-z0-9._:-]+|\[[A-Za-z0-9._:-]+\]:[0-9]{1,5})`
+
+var (
+	knownHostsLine = regexp.MustCompile(`\A` + knownHost + `(?:,` + knownHost + `)* ` +
+		`(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+={0,2}\z`)
+	bracketedHost  = regexp.MustCompile(`\A\[(.+)\]:[0-9]+\z`)
+	lineBreak      = regexp.MustCompile(`\r\n|[\n\v\f\r]`)
+	whitespace     = regexp.MustCompile(`[\s\v]+`)
+	serializedText = regexp.MustCompile(`s:\d+:"([^"]*)";`)
+)
+
+// lineHosts is gitKnownHostsLineHosts(): the hosts of a known_hosts line without brackets and ports.
+func lineHosts(line string) []string {
+	names, _, _ := strings.Cut(line, " ")
+	hosts := strings.Split(names, ",")
+	for i, host := range hosts {
+		hosts[i] = strings.ToLower(bracketedHost.ReplaceAllString(host, "$1"))
+	}
+	return hosts
+}
+
+func hostsOf(lines []string) []string {
+	var hosts []string
+	for _, line := range lines {
+		for _, host := range lineHosts(line) {
+			if !slices.Contains(hosts, host) {
+				hosts = append(hosts, host)
+			}
+		}
+	}
+	return hosts
+}
+
+// savedHostKeys is gitKnownHostsLines(): the valid lines that a user saved for the application. The keys of the
+// providers in publishedHosts come only from the provider.
+func savedHostKeys(text string) []string {
+	published := hostsOf(publishedHosts)
+	var lines []string
+	for _, line := range lineBreak.Split(text, -1) {
+		line = whitespace.ReplaceAllString(php.TrimSpace(line), " ")
+		if !knownHostsLine.MatchString(line) || slices.Contains(lines, line) ||
+			slices.ContainsFunc(lineHosts(line), func(host string) bool { return slices.Contains(published, host) }) {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+// providerHostKeys is gitProviderHostKeys(): the pinned keys, or the newer ones that a provider published.
+func providerHostKeys(ctx context.Context, cache remote.RedisCache) ([]string, error) {
+	lines := slices.Clone(pinnedHostKeys)
+	for _, hosts := range publishedHosts {
+		raw, err := cache.Values.Get(ctx, cache.Prefix+"git-provider-host-keys:"+hosts).Result()
+		if errors.Is(err, redis.Nil) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		// PHP stores a serialized list of checked known_hosts lines, which have no quotes.
+		published := serializedText.FindAllStringSubmatch(raw, -1)
+		if !strings.HasPrefix(raw, "a:") || len(published) == 0 {
+			continue
+		}
+		lines = slices.DeleteFunc(lines, func(line string) bool { return strings.HasPrefix(line, hosts+" ") })
+		for _, line := range published {
+			lines = append(lines, line[1])
+		}
+	}
+	return lines, nil
+}
+
+func encoded(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }
+
+// sshSetup is gitSshSetupCommand() for the server itself: it writes the SSH configuration and the known hosts of one
+// checkout. An SSH client before 7.6 cannot trust a new host on first use, so it gets a configuration without that.
+func sshSetup(id string, provider, saved []string) string {
+	knownHosts, config := knownHostsFile(id), configFile(id)
+	trust := "Host " + strings.Join(hostsOf(pinnedHostKeys), " ") + "\n    StrictHostKeyChecking yes\nHost *\n    StrictHostKeyChecking accept-new\n" +
+		"    UserKnownHostsFile " + knownHosts + "\n    HashKnownHosts no\n    Include ~/.ssh/config /etc/ssh/ssh_config\n"
+	strict := "Host *\n    StrictHostKeyChecking yes\n    UserKnownHostsFile " + knownHosts + "\n    HashKnownHosts no\n"
+	write := func(content, file string) string {
+		return "echo '" + encoded(content) + "' | base64 -d | tee " + file + " > /dev/null"
+	}
+	return "mkdir -p /root/.ssh && " + write(strings.Join(slices.Concat(provider, saved), "\n")+"\n", knownHosts) +
+		" && if ssh -F /dev/null -G -o StrictHostKeyChecking=accept-new localhost > /dev/null 2>&1; then " + write(trust, config) +
+		"; else { echo '" + encoded(strict) + "' | base64 -d; cat /root/.ssh/config /etc/ssh/ssh_config 2> /dev/null; } | tee " + config + " > /dev/null; fi"
+}
+
+func configFile(id string) string     { return "/root/.ssh/coolify_git_" + id + ".config" }
+func knownHostsFile(id string) string { return "/root/.ssh/coolify_git_" + id + ".known_hosts" }
