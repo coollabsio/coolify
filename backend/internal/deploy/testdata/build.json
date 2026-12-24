@@ -1,0 +1,1457 @@
+{
+ "build": [
+  {
+   "application": {
+    "build_pack": "nixpacks",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": false,
+    "is_spa": false
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": "",
+    "force_rebuild": false,
+    "dockerBuildkitSupported": false,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && docker build --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/.nixpacks/Dockerfile -t app0uuid:abc123 --build-arg 'A' --build-arg 'COOLIFY_URL' /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "nixpacks",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": false,
+    "is_spa": true
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": "",
+    "force_rebuild": true,
+    "dockerBuildkitSupported": false,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && docker build --no-cache --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/.nixpacks/Dockerfile -t app0uuid:abc123 --build-arg 'A' --build-arg 'COOLIFY_URL' /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "nixpacks",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": false,
+    "is_spa": false
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": "",
+    "force_rebuild": false,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/.nixpacks/Dockerfile --progress plain -t app0uuid:abc123 --build-arg 'A' --build-arg 'COOLIFY_URL' /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "nixpacks",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": false,
+    "is_spa": true
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": "",
+    "force_rebuild": true,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": true
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && bash /artifacts/run-with-build-time-env /bin/bash -c 'export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --no-cache --add-host db:10.0.0.2 '\\''--label=a=b c'\\'' '\\''--build-arg=V=abc123-main'\\'' --network host -f /artifacts/dep0uuid/.nixpacks/Dockerfile --progress plain -t app0uuid:abc123 --build-arg '\\''A'\\'' --build-arg '\\''COOLIFY_URL'\\'' /artifacts/dep0uuid'"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "nixpacks",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": false,
+    "is_spa": false
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": "",
+    "force_rebuild": false,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": true,
+    "build_secrets": "--secret id=A,env=A",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/.nixpacks/Dockerfile --secret id=A,env=A --progress plain -t app0uuid:abc123 /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "nixpacks",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": false,
+    "is_spa": true
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": "",
+    "force_rebuild": true,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": true,
+    "build_secrets": "--secret id=A,env=A",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": true
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && bash /artifacts/run-with-build-time-env /bin/bash -c 'export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --no-cache --add-host db:10.0.0.2 '\\''--label=a=b c'\\'' '\\''--build-arg=V=abc123-main'\\'' --network host -f /artifacts/dep0uuid/.nixpacks/Dockerfile --secret id=A,env=A --progress plain -t app0uuid:abc123 /artifacts/dep0uuid'"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "nixpacks",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": true,
+    "is_spa": false
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": "",
+    "force_rebuild": false,
+    "dockerBuildkitSupported": false,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && docker build --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/.nixpacks/Dockerfile -t app0uuid:abc123-build --build-arg 'A' --build-arg 'COOLIFY_URL' /artifacts/dep0uuid",
+    "FROM nginx:alpine\nWORKDIR /usr/share/nginx/html/\nLABEL coolify.deploymentId=dep0uuid\nCOPY --from=app0uuid:abc123-build /app/dist .\nCOPY ./nginx.conf /etc/nginx/conf.d/default.conf\nRUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf",
+    "server {\n    absolute_redirect off;\n\n    location / {\n        root /usr/share/nginx/html;\n        index index.html index.htm;\n        try_files $uri $uri.html $uri/ =404;\n    }\n\n    # Handle 404 errors\n    error_page 404 /404.html;\n    location = /404.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n\n    # Handle server errors (50x)\n    error_page 500 502 503 504 /50x.html;\n    location = /50x.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n}",
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && docker build --add-host db:10.0.0.2 --network host -f /artifacts/dep0uuid/Dockerfile --build-arg 'A' --build-arg 'COOLIFY_URL' -t app0uuid:abc123 /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "nixpacks",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": true,
+    "is_spa": true
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": "",
+    "force_rebuild": true,
+    "dockerBuildkitSupported": false,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && docker build --no-cache --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/.nixpacks/Dockerfile -t app0uuid:abc123-build --build-arg 'A' --build-arg 'COOLIFY_URL' /artifacts/dep0uuid",
+    "FROM nginx:alpine\nWORKDIR /usr/share/nginx/html/\nLABEL coolify.deploymentId=dep0uuid\nCOPY --from=app0uuid:abc123-build /app/dist .\nCOPY ./nginx.conf /etc/nginx/conf.d/default.conf\nRUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf",
+    "server {\n    absolute_redirect off;\n\n    location / {\n        root /usr/share/nginx/html;\n        index index.html;\n        try_files $uri $uri/ /index.html;\n    }\n\n    # Handle 404 errors\n    error_page 404 /404.html;\n    location = /404.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n\n    # Handle server errors (50x)\n    error_page 500 502 503 504 /50x.html;\n    location = /50x.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n}",
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && docker build --add-host db:10.0.0.2 --network host -f /artifacts/dep0uuid/Dockerfile --build-arg 'A' --build-arg 'COOLIFY_URL' -t app0uuid:abc123 /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "nixpacks",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": true,
+    "is_spa": false
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": "",
+    "force_rebuild": false,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/.nixpacks/Dockerfile --progress plain -t app0uuid:abc123-build --build-arg 'A' --build-arg 'COOLIFY_URL' /artifacts/dep0uuid",
+    "FROM nginx:alpine\nWORKDIR /usr/share/nginx/html/\nLABEL coolify.deploymentId=dep0uuid\nCOPY --from=app0uuid:abc123-build /app/dist .\nCOPY ./nginx.conf /etc/nginx/conf.d/default.conf\nRUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf",
+    "server {\n    absolute_redirect off;\n\n    location / {\n        root /usr/share/nginx/html;\n        index index.html index.htm;\n        try_files $uri $uri.html $uri/ =404;\n    }\n\n    # Handle 404 errors\n    error_page 404 /404.html;\n    location = /404.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n\n    # Handle server errors (50x)\n    error_page 500 502 503 504 /50x.html;\n    location = /50x.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n}",
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --add-host db:10.0.0.2 --network host -f /artifacts/dep0uuid/Dockerfile --build-arg 'A' --build-arg 'COOLIFY_URL' --progress plain -t app0uuid:abc123 /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "nixpacks",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": true,
+    "is_spa": true
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": "",
+    "force_rebuild": true,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": true
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && bash /artifacts/run-with-build-time-env /bin/bash -c 'export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --no-cache --add-host db:10.0.0.2 '\\''--label=a=b c'\\'' '\\''--build-arg=V=abc123-main'\\'' --network host -f /artifacts/dep0uuid/.nixpacks/Dockerfile --progress plain -t app0uuid:abc123-build --build-arg '\\''A'\\'' --build-arg '\\''COOLIFY_URL'\\'' /artifacts/dep0uuid'",
+    "FROM nginx:alpine\nWORKDIR /usr/share/nginx/html/\nLABEL coolify.deploymentId=dep0uuid\nCOPY --from=app0uuid:abc123-build /app/dist .\nCOPY ./nginx.conf /etc/nginx/conf.d/default.conf\nRUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf",
+    "server {\n    absolute_redirect off;\n\n    location / {\n        root /usr/share/nginx/html;\n        index index.html;\n        try_files $uri $uri/ /index.html;\n    }\n\n    # Handle 404 errors\n    error_page 404 /404.html;\n    location = /404.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n\n    # Handle server errors (50x)\n    error_page 500 502 503 504 /50x.html;\n    location = /50x.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n}",
+    "cd /artifacts/dep0uuid && bash /artifacts/run-with-build-time-env /bin/bash -c 'export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --add-host db:10.0.0.2 --network host -f /artifacts/dep0uuid/Dockerfile --build-arg '\\''A'\\'' --build-arg '\\''COOLIFY_URL'\\'' --progress plain -t app0uuid:abc123 /artifacts/dep0uuid'"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "nixpacks",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": true,
+    "is_spa": false
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": "",
+    "force_rebuild": false,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": true,
+    "build_secrets": "--secret id=A,env=A",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/.nixpacks/Dockerfile --secret id=A,env=A --progress plain -t app0uuid:abc123-build /artifacts/dep0uuid",
+    "FROM nginx:alpine\nWORKDIR /usr/share/nginx/html/\nLABEL coolify.deploymentId=dep0uuid\nCOPY --from=app0uuid:abc123-build /app/dist .\nCOPY ./nginx.conf /etc/nginx/conf.d/default.conf\nRUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf",
+    "server {\n    absolute_redirect off;\n\n    location / {\n        root /usr/share/nginx/html;\n        index index.html index.htm;\n        try_files $uri $uri.html $uri/ =404;\n    }\n\n    # Handle 404 errors\n    error_page 404 /404.html;\n    location = /404.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n\n    # Handle server errors (50x)\n    error_page 500 502 503 504 /50x.html;\n    location = /50x.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n}",
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --add-host db:10.0.0.2 --network host -f /artifacts/dep0uuid/Dockerfile --build-arg 'A' --progress plain -t app0uuid:abc123 /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "nixpacks",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": true,
+    "is_spa": true
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": "",
+    "force_rebuild": true,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": true,
+    "build_secrets": "--secret id=A,env=A",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": true
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && bash /artifacts/run-with-build-time-env /bin/bash -c 'export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --no-cache --add-host db:10.0.0.2 '\\''--label=a=b c'\\'' '\\''--build-arg=V=abc123-main'\\'' --network host -f /artifacts/dep0uuid/.nixpacks/Dockerfile --secret id=A,env=A --progress plain -t app0uuid:abc123-build /artifacts/dep0uuid'",
+    "FROM nginx:alpine\nWORKDIR /usr/share/nginx/html/\nLABEL coolify.deploymentId=dep0uuid\nCOPY --from=app0uuid:abc123-build /app/dist .\nCOPY ./nginx.conf /etc/nginx/conf.d/default.conf\nRUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf",
+    "server {\n    absolute_redirect off;\n\n    location / {\n        root /usr/share/nginx/html;\n        index index.html;\n        try_files $uri $uri/ /index.html;\n    }\n\n    # Handle 404 errors\n    error_page 404 /404.html;\n    location = /404.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n\n    # Handle server errors (50x)\n    error_page 500 502 503 504 /50x.html;\n    location = /50x.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n}",
+    "cd /artifacts/dep0uuid && bash /artifacts/run-with-build-time-env /bin/bash -c 'export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --add-host db:10.0.0.2 --network host -f /artifacts/dep0uuid/Dockerfile --build-arg '\\''A'\\'' --progress plain -t app0uuid:abc123 /artifacts/dep0uuid'"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": false,
+    "is_spa": false
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": " --target app ",
+    "force_rebuild": false,
+    "dockerBuildkitSupported": false,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && docker build  --target app  --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/Dockerfile --build-arg 'A' --build-arg 'COOLIFY_URL' -t app0uuid:abc123 /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": false,
+    "is_spa": true
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": " --target app ",
+    "force_rebuild": true,
+    "dockerBuildkitSupported": false,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && docker build --no-cache  --target app  --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/Dockerfile --build-arg 'A' --build-arg 'COOLIFY_URL' -t app0uuid:abc123 /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": false,
+    "is_spa": false
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": " --target app ",
+    "force_rebuild": false,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build  --target app  --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/Dockerfile --progress plain -t app0uuid:abc123 --build-arg 'A' --build-arg 'COOLIFY_URL' /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": false,
+    "is_spa": true
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": " --target app ",
+    "force_rebuild": true,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": true
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && bash /artifacts/run-with-build-time-env /bin/bash -c 'export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --no-cache  --target app  --add-host db:10.0.0.2 '\\''--label=a=b c'\\'' '\\''--build-arg=V=abc123-main'\\'' --network host -f /artifacts/dep0uuid/Dockerfile --progress plain -t app0uuid:abc123 --build-arg '\\''A'\\'' --build-arg '\\''COOLIFY_URL'\\'' /artifacts/dep0uuid'"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": false,
+    "is_spa": false
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": " --target app ",
+    "force_rebuild": false,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": true,
+    "build_secrets": "--secret id=A,env=A",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build  --target app  --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/Dockerfile --secret id=A,env=A --progress plain -t app0uuid:abc123 /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": false,
+    "is_spa": true
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": " --target app ",
+    "force_rebuild": true,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": true,
+    "build_secrets": "--secret id=A,env=A",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": true
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && bash /artifacts/run-with-build-time-env /bin/bash -c 'export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --no-cache  --target app  --add-host db:10.0.0.2 '\\''--label=a=b c'\\'' '\\''--build-arg=V=abc123-main'\\'' --network host -f /artifacts/dep0uuid/Dockerfile --secret id=A,env=A --progress plain -t app0uuid:abc123 /artifacts/dep0uuid'"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": true,
+    "is_spa": false
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": " --target app ",
+    "force_rebuild": false,
+    "dockerBuildkitSupported": false,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && docker build  --target app  --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/Dockerfile --build-arg 'A' --build-arg 'COOLIFY_URL' -t app0uuid:abc123-build /artifacts/dep0uuid",
+    "FROM nginx:alpine\nWORKDIR /usr/share/nginx/html/\nLABEL coolify.deploymentId=dep0uuid\nCOPY --from=app0uuid:abc123-build /app/dist .\nCOPY ./nginx.conf /etc/nginx/conf.d/default.conf\nRUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf",
+    "server {\n    absolute_redirect off;\n\n    location / {\n        root /usr/share/nginx/html;\n        index index.html index.htm;\n        try_files $uri $uri.html $uri/ =404;\n    }\n\n    # Handle 404 errors\n    error_page 404 /404.html;\n    location = /404.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n\n    # Handle server errors (50x)\n    error_page 500 502 503 504 /50x.html;\n    location = /50x.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n}",
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && docker build --add-host db:10.0.0.2 --network host -f /artifacts/dep0uuid/Dockerfile --build-arg 'A' --build-arg 'COOLIFY_URL' -t app0uuid:abc123 /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": true,
+    "is_spa": true
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": " --target app ",
+    "force_rebuild": true,
+    "dockerBuildkitSupported": false,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && docker build --no-cache  --target app  --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/Dockerfile --build-arg 'A' --build-arg 'COOLIFY_URL' -t app0uuid:abc123-build /artifacts/dep0uuid",
+    "FROM nginx:alpine\nWORKDIR /usr/share/nginx/html/\nLABEL coolify.deploymentId=dep0uuid\nCOPY --from=app0uuid:abc123-build /app/dist .\nCOPY ./nginx.conf /etc/nginx/conf.d/default.conf\nRUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf",
+    "server {\n    absolute_redirect off;\n\n    location / {\n        root /usr/share/nginx/html;\n        index index.html;\n        try_files $uri $uri/ /index.html;\n    }\n\n    # Handle 404 errors\n    error_page 404 /404.html;\n    location = /404.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n\n    # Handle server errors (50x)\n    error_page 500 502 503 504 /50x.html;\n    location = /50x.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n}",
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && docker build --add-host db:10.0.0.2 --network host -f /artifacts/dep0uuid/Dockerfile --build-arg 'A' --build-arg 'COOLIFY_URL' -t app0uuid:abc123 /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": true,
+    "is_spa": false
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": " --target app ",
+    "force_rebuild": false,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build  --target app  --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/Dockerfile --progress plain -t app0uuid:abc123-build --build-arg 'A' --build-arg 'COOLIFY_URL' /artifacts/dep0uuid",
+    "FROM nginx:alpine\nWORKDIR /usr/share/nginx/html/\nLABEL coolify.deploymentId=dep0uuid\nCOPY --from=app0uuid:abc123-build /app/dist .\nCOPY ./nginx.conf /etc/nginx/conf.d/default.conf\nRUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf",
+    "server {\n    absolute_redirect off;\n\n    location / {\n        root /usr/share/nginx/html;\n        index index.html index.htm;\n        try_files $uri $uri.html $uri/ =404;\n    }\n\n    # Handle 404 errors\n    error_page 404 /404.html;\n    location = /404.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n\n    # Handle server errors (50x)\n    error_page 500 502 503 504 /50x.html;\n    location = /50x.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n}",
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --add-host db:10.0.0.2 --network host -f /artifacts/dep0uuid/Dockerfile --build-arg 'A' --build-arg 'COOLIFY_URL' --progress plain -t app0uuid:abc123 /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": true,
+    "is_spa": true
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": " --target app ",
+    "force_rebuild": true,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": true
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && bash /artifacts/run-with-build-time-env /bin/bash -c 'export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --no-cache  --target app  --add-host db:10.0.0.2 '\\''--label=a=b c'\\'' '\\''--build-arg=V=abc123-main'\\'' --network host -f /artifacts/dep0uuid/Dockerfile --progress plain -t app0uuid:abc123-build --build-arg '\\''A'\\'' --build-arg '\\''COOLIFY_URL'\\'' /artifacts/dep0uuid'",
+    "FROM nginx:alpine\nWORKDIR /usr/share/nginx/html/\nLABEL coolify.deploymentId=dep0uuid\nCOPY --from=app0uuid:abc123-build /app/dist .\nCOPY ./nginx.conf /etc/nginx/conf.d/default.conf\nRUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf",
+    "server {\n    absolute_redirect off;\n\n    location / {\n        root /usr/share/nginx/html;\n        index index.html;\n        try_files $uri $uri/ /index.html;\n    }\n\n    # Handle 404 errors\n    error_page 404 /404.html;\n    location = /404.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n\n    # Handle server errors (50x)\n    error_page 500 502 503 504 /50x.html;\n    location = /50x.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n}",
+    "cd /artifacts/dep0uuid && bash /artifacts/run-with-build-time-env /bin/bash -c 'export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --add-host db:10.0.0.2 --network host -f /artifacts/dep0uuid/Dockerfile --build-arg '\\''A'\\'' --build-arg '\\''COOLIFY_URL'\\'' --progress plain -t app0uuid:abc123 /artifacts/dep0uuid'"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": true,
+    "is_spa": false
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": " --target app ",
+    "force_rebuild": false,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": true,
+    "build_secrets": "--secret id=A,env=A",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build  --target app  --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/Dockerfile --secret id=A,env=A --progress plain -t app0uuid:abc123-build /artifacts/dep0uuid",
+    "FROM nginx:alpine\nWORKDIR /usr/share/nginx/html/\nLABEL coolify.deploymentId=dep0uuid\nCOPY --from=app0uuid:abc123-build /app/dist .\nCOPY ./nginx.conf /etc/nginx/conf.d/default.conf\nRUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf",
+    "server {\n    absolute_redirect off;\n\n    location / {\n        root /usr/share/nginx/html;\n        index index.html index.htm;\n        try_files $uri $uri.html $uri/ =404;\n    }\n\n    # Handle 404 errors\n    error_page 404 /404.html;\n    location = /404.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n\n    # Handle server errors (50x)\n    error_page 500 502 503 504 /50x.html;\n    location = /50x.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n}",
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --add-host db:10.0.0.2 --network host -f /artifacts/dep0uuid/Dockerfile --build-arg 'A' --progress plain -t app0uuid:abc123 /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": null,
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": true,
+    "is_spa": true
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": " --target app ",
+    "force_rebuild": true,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": true,
+    "build_secrets": "--secret id=A,env=A",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": true
+   },
+   "images": [
+    "app0uuid:abc123-build",
+    "app0uuid:abc123"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && bash /artifacts/run-with-build-time-env /bin/bash -c 'export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --no-cache  --target app  --add-host db:10.0.0.2 '\\''--label=a=b c'\\'' '\\''--build-arg=V=abc123-main'\\'' --network host -f /artifacts/dep0uuid/Dockerfile --secret id=A,env=A --progress plain -t app0uuid:abc123-build /artifacts/dep0uuid'",
+    "FROM nginx:alpine\nWORKDIR /usr/share/nginx/html/\nLABEL coolify.deploymentId=dep0uuid\nCOPY --from=app0uuid:abc123-build /app/dist .\nCOPY ./nginx.conf /etc/nginx/conf.d/default.conf\nRUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf",
+    "server {\n    absolute_redirect off;\n\n    location / {\n        root /usr/share/nginx/html;\n        index index.html;\n        try_files $uri $uri/ /index.html;\n    }\n\n    # Handle 404 errors\n    error_page 404 /404.html;\n    location = /404.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n\n    # Handle server errors (50x)\n    error_page 500 502 503 504 /50x.html;\n    location = /50x.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n}",
+    "cd /artifacts/dep0uuid && bash /artifacts/run-with-build-time-env /bin/bash -c 'export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --add-host db:10.0.0.2 --network host -f /artifacts/dep0uuid/Dockerfile --build-arg '\\''A'\\'' --progress plain -t app0uuid:abc123 /artifacts/dep0uuid'"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": "FROM scratch",
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": false,
+    "is_spa": false
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": " --target app ",
+    "force_rebuild": false,
+    "dockerBuildkitSupported": false,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:build",
+    "app0uuid:latest"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && docker build --pull  --target app  --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/Dockerfile --build-arg 'A' --build-arg 'COOLIFY_URL' -t app0uuid:latest /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": "FROM scratch",
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": false,
+    "is_spa": true
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": " --target app ",
+    "force_rebuild": true,
+    "dockerBuildkitSupported": false,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:build",
+    "app0uuid:latest"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && docker build --no-cache --pull  --target app  --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/Dockerfile --build-arg 'A' --build-arg 'COOLIFY_URL' -t app0uuid:latest /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": "FROM scratch",
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": false,
+    "is_spa": false
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": " --target app ",
+    "force_rebuild": false,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:build",
+    "app0uuid:latest"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --pull  --target app  --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/Dockerfile --progress plain -t app0uuid:latest --build-arg 'A' --build-arg 'COOLIFY_URL' /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": "FROM scratch",
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": false,
+    "is_spa": true
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": " --target app ",
+    "force_rebuild": true,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": false,
+    "build_secrets": "",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": true
+   },
+   "images": [
+    "app0uuid:build",
+    "app0uuid:latest"
+   ],
+   "files": [
+    "cd /artifacts/dep0uuid && bash /artifacts/run-with-build-time-env /bin/bash -c 'export DOCKER_CONFIG=/root/.docker && DOCKER_BUILDKIT=1 docker build --no-cache --pull  --target app  --add-host db:10.0.0.2 '\\''--label=a=b c'\\'' '\\''--build-arg=V=abc123-main'\\'' --network host -f /artifacts/dep0uuid/Dockerfile --progress plain -t app0uuid:latest --build-arg '\\''A'\\'' --build-arg '\\''COOLIFY_URL'\\'' /artifacts/dep0uuid'"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": "FROM scratch",
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": false,
+    "is_spa": false
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": " --target app ",
+    "force_rebuild": false,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": true,
+    "build_secrets": "--secret id=A,env=A",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "images": [
+    "app0uuid:build",
+    "app0uuid:latest"
+   ],
+   "files": [
+    "DOCKER_BUILDKIT=1 docker build --pull  --target app  --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/Dockerfile --secret id=A,env=A --progress plain -t app0uuid:latest /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": "FROM scratch",
+    "publish_directory": "/dist/",
+    "limits_cpus": "1.5",
+    "custom_docker_build_options": "--label 'a=b c' --build-arg V={{SOURCE_COMMIT}}-{{COOLIFY_BRANCH}}"
+   },
+   "settings": {
+    "is_static": false,
+    "is_spa": true
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "buildTarget": " --target app ",
+    "force_rebuild": true,
+    "dockerBuildkitSupported": true,
+    "dockerSecretsSupported": true,
+    "build_secrets": "--secret id=A,env=A",
+    "build_args": [
+     "--build-arg 'A'"
+    ],
+    "useBuildtimeEnvironmentLauncher": true
+   },
+   "images": [
+    "app0uuid:build",
+    "app0uuid:latest"
+   ],
+   "files": [
+    "DOCKER_BUILDKIT=1 docker build --no-cache --pull  --target app  --add-host db:10.0.0.2 '--label=a=b c' '--build-arg=V=abc123-main' --network host -f /artifacts/dep0uuid/Dockerfile --secret id=A,env=A --progress plain -t app0uuid:latest /artifacts/dep0uuid"
+   ]
+  }
+ ],
+ "static": [
+  {
+   "application": {
+    "build_pack": "static"
+   },
+   "state": {
+    "dockerBuildkitSupported": true
+   },
+   "files": [
+    "FROM nginx:alpine\n        WORKDIR /usr/share/nginx/html/\n        LABEL coolify.deploymentId=dep0uuid\n        COPY . .\n        RUN rm -f /usr/share/nginx/html/nginx.conf\n        RUN rm -f /usr/share/nginx/html/Dockerfile\n        RUN rm -f /usr/share/nginx/html/docker-compose.yaml\n        RUN rm -f /usr/share/nginx/html/.env\n        COPY ./nginx.conf /etc/nginx/conf.d/default.conf\nRUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf",
+    "server {\n    absolute_redirect off;\n\n    location / {\n        root /usr/share/nginx/html;\n        index index.html index.htm;\n        try_files $uri $uri.html $uri/ =404;\n    }\n\n    # Handle 404 errors\n    error_page 404 /404.html;\n    location = /404.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n\n    # Handle server errors (50x)\n    error_page 500 502 503 504 /50x.html;\n    location = /50x.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n}",
+    "DOCKER_BUILDKIT=1 docker build  --network host -f /artifacts/dep0uuid/Dockerfile --progress plain -t app0uuid:abc123 /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "static"
+   },
+   "state": {
+    "dockerBuildkitSupported": false
+   },
+   "files": [
+    "FROM nginx:alpine\n        WORKDIR /usr/share/nginx/html/\n        LABEL coolify.deploymentId=dep0uuid\n        COPY . .\n        RUN rm -f /usr/share/nginx/html/nginx.conf\n        RUN rm -f /usr/share/nginx/html/Dockerfile\n        RUN rm -f /usr/share/nginx/html/docker-compose.yaml\n        RUN rm -f /usr/share/nginx/html/.env\n        COPY ./nginx.conf /etc/nginx/conf.d/default.conf\nRUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf",
+    "server {\n    absolute_redirect off;\n\n    location / {\n        root /usr/share/nginx/html;\n        index index.html index.htm;\n        try_files $uri $uri.html $uri/ =404;\n    }\n\n    # Handle 404 errors\n    error_page 404 /404.html;\n    location = /404.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n\n    # Handle server errors (50x)\n    error_page 500 502 503 504 /50x.html;\n    location = /50x.html {\n        root /usr/share/nginx/html;\n        internal;\n    }\n}",
+    "docker build  --network host -f /artifacts/dep0uuid/Dockerfile -t app0uuid:abc123 /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "static",
+    "custom_nginx_configuration": "c2VydmVyIHt9Cg=="
+   },
+   "state": {
+    "dockerBuildkitSupported": true
+   },
+   "files": [
+    "FROM nginx:alpine\n        WORKDIR /usr/share/nginx/html/\n        LABEL coolify.deploymentId=dep0uuid\n        COPY . .\n        RUN rm -f /usr/share/nginx/html/nginx.conf\n        RUN rm -f /usr/share/nginx/html/Dockerfile\n        RUN rm -f /usr/share/nginx/html/docker-compose.yaml\n        RUN rm -f /usr/share/nginx/html/.env\n        COPY ./nginx.conf /etc/nginx/conf.d/default.conf\nRUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf",
+    "server {}\n",
+    "DOCKER_BUILDKIT=1 docker build  --network host -f /artifacts/dep0uuid/Dockerfile --progress plain -t app0uuid:abc123 /artifacts/dep0uuid"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "static",
+    "custom_nginx_configuration": "c2VydmVyIHt9Cg=="
+   },
+   "state": {
+    "dockerBuildkitSupported": false
+   },
+   "files": [
+    "FROM nginx:alpine\n        WORKDIR /usr/share/nginx/html/\n        LABEL coolify.deploymentId=dep0uuid\n        COPY . .\n        RUN rm -f /usr/share/nginx/html/nginx.conf\n        RUN rm -f /usr/share/nginx/html/Dockerfile\n        RUN rm -f /usr/share/nginx/html/docker-compose.yaml\n        RUN rm -f /usr/share/nginx/html/.env\n        COPY ./nginx.conf /etc/nginx/conf.d/default.conf\nRUN sed -i 's/^worker_processes.*/worker_processes 2;/' /etc/nginx/nginx.conf",
+    "server {}\n",
+    "docker build  --network host -f /artifacts/dep0uuid/Dockerfile -t app0uuid:abc123 /artifacts/dep0uuid"
+   ]
+  }
+ ],
+ "names": [
+  {
+   "application": {
+    "build_pack": "dockerfile",
+    "dockerfile": "x",
+    "docker_registry_image_name": "ghcr.io/a/b"
+   },
+   "state": {},
+   "images": [
+    "ghcr.io/a/b:build",
+    "ghcr.io/a/b:latest"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerimage"
+   },
+   "state": {
+    "dockerImage": "nginx",
+    "dockerImageTag": "sha256-abc"
+   },
+   "images": [
+    "",
+    "nginx@sha256:abc"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "dockerimage"
+   },
+   "state": {
+    "dockerImage": "nginx",
+    "dockerImageTag": "1"
+   },
+   "images": [
+    "",
+    "nginx:1"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "nixpacks",
+    "docker_registry_image_name": "a/b"
+   },
+   "state": {
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "images": [
+    "a/b:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-build",
+    "a/b:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "nixpacks"
+   },
+   "state": {
+    "commit": "refs/heads/x y",
+    "pull_request_id": 7
+   },
+   "images": [
+    "app0uuid:pr-7-refs-heads-x-y-build",
+    "app0uuid:pr-7-refs-heads-x-y"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "nixpacks"
+   },
+   "state": {
+    "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "pull_request_id": 7
+   },
+   "images": [
+    "app0uuid:pr-7-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-build",
+    "app0uuid:pr-7-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   ]
+  },
+  {
+   "application": {
+    "build_pack": "nixpacks"
+   },
+   "state": {
+    "commit": "HEAD",
+    "pull_request_id": 7
+   },
+   "images": [
+    "app0uuid:pr-7-dep0uuid-build",
+    "app0uuid:pr-7-dep0uuid"
+   ]
+  }
+ ],
+ "healthcheck": [
+  {
+   "application": {
+    "ports_exposes": null
+   },
+   "command": "",
+   "url": ""
+  },
+  {
+   "application": {
+    "ports_exposes": ""
+   },
+   "command": "curl -s -X 'GET' -f 'http://localhost:0/' > /dev/null || wget -q -O- 'http://localhost:0/' > /dev/null || exit 1",
+   "url": "GET: http://localhost:0/"
+  },
+  {
+   "application": {
+    "ports_exposes": "3000,80"
+   },
+   "command": "curl -s -X 'GET' -f 'http://localhost:3000/' > /dev/null || wget -q -O- 'http://localhost:3000/' > /dev/null || exit 1",
+   "url": "GET: http://localhost:3000/"
+  },
+  {
+   "application": {
+    "ports_exposes": "3000",
+    "health_check_port": "8080",
+    "health_check_path": "/up"
+   },
+   "command": "curl -s -X 'GET' -f 'http://localhost:8080/up' > /dev/null || wget -q -O- 'http://localhost:8080/up' > /dev/null || exit 1",
+   "url": "GET: http://localhost:8080/up"
+  },
+  {
+   "application": {
+    "ports_exposes": "3000",
+    "build_pack": "static"
+   },
+   "command": "curl -s -X 'GET' -f 'http://localhost:80/' > /dev/null || wget -q -O- 'http://localhost:80/' > /dev/null || exit 1",
+   "url": "GET: http://localhost:80/"
+  },
+  {
+   "application": {
+    "ports_exposes": "3",
+    "health_check_method": "get",
+    "health_check_scheme": "ftp",
+    "health_check_host": "::1",
+    "health_check_path": "/a b"
+   },
+   "command": "curl -s -X 'GET' -f 'http://[::1]:3/' > /dev/null || wget -q -O- 'http://[::1]:3/' > /dev/null || exit 1",
+   "url": "GET: http://[::1]:3/"
+  },
+  {
+   "application": {
+    "ports_exposes": "3",
+    "health_check_host": "[fe80::1]",
+    "health_check_return_code": 401
+   },
+   "command": "curl -s -o /dev/null -w '%{http_code}' -X 'GET' 'http://[fe80::1]:3/' | grep -qxE '[23][0-9][0-9]|401' || wget -S -O /dev/null 'http://[fe80::1]:3/' 2>&1 | grep -qE 'HTTP/[0-9.]+ (2[0-9][0-9]|401)' || exit 1",
+   "url": "GET: http://[fe80::1]:3/ (or HTTP 401)"
+  },
+  {
+   "application": {
+    "ports_exposes": "3",
+    "health_check_host": "a;b",
+    "health_check_return_code": 399
+   },
+   "command": "curl -s -X 'GET' -f 'http://localhost:3/' > /dev/null || wget -q -O- 'http://localhost:3/' > /dev/null || exit 1",
+   "url": "GET: http://localhost:3/"
+  },
+  {
+   "application": {
+    "ports_exposes": "3",
+    "health_check_response_text": "it's $5",
+    "health_check_return_code": 503,
+    "health_check_scheme": "https"
+   },
+   "command": "{ curl -s -o /dev/null -w '%{http_code}' -X 'GET' -k 'https://localhost:3/' | grep -qxE '[23][0-9][0-9]|503' || wget -S --no-check-certificate -O /dev/null 'https://localhost:3/' 2>&1 | grep -qE 'HTTP/[0-9.]+ (2[0-9][0-9]|503)'; } && { curl -s -X 'GET' -k 'https://localhost:3/' | grep -qF -- 'it'\\''s $$5' || wget -q --no-check-certificate -O- 'https://localhost:3/' 2>/dev/null | grep -qF -- 'it'\\''s $$5' || wget -q --no-check-certificate --content-on-error -O- 'https://localhost:3/' 2>/dev/null | grep -qF -- 'it'\\''s $$5'; } || exit 1",
+   "url": "GET: https://localhost:3/ (or HTTP 503), and the response must contain the expected text"
+  },
+  {
+   "application": {
+    "ports_exposes": "3",
+    "health_check_type": "cmd",
+    "health_check_command": "curl -f\nhttp://x"
+   },
+   "command": "curl -f http://x",
+   "url": "curl -f http://x"
+  },
+  {
+   "application": {
+    "ports_exposes": "3",
+    "health_check_type": "cmd",
+    "health_check_command": ""
+   },
+   "command": "curl -s -X 'GET' -f 'http://localhost:3/' > /dev/null || wget -q -O- 'http://localhost:3/' > /dev/null || exit 1",
+   "url": "GET: http://localhost:3/"
+  }
+ ],
+ "railpackConfig": [
+  {
+   "text": "e30=",
+   "error": "",
+   "code": 0,
+   "file": ""
+  },
+  {
+   "text": "W10=",
+   "error": "",
+   "code": 0,
+   "file": ""
+  },
+  {
+   "text": "NQ==",
+   "error": "Invalid repository railpack.json: expected a JSON object.",
+   "code": 0,
+   "file": ""
+  },
+  {
+   "text": "bnVsbA==",
+   "error": "Invalid repository railpack.json: expected a JSON object.",
+   "code": 0,
+   "file": ""
+  },
+  {
+   "text": "",
+   "error": "Invalid repository railpack.json: Syntax error",
+   "code": 4,
+   "file": ""
+  },
+  {
+   "text": "eyJhIjoxfSB4",
+   "error": "Invalid repository railpack.json: Syntax error",
+   "code": 4,
+   "file": ""
+  },
+  {
+   "text": "eyJhIjoiYgljIn0=",
+   "error": "Invalid repository railpack.json: Control character error, possibly incorrectly encoded",
+   "code": 3,
+   "file": ""
+  },
+  {
+   "text": "eyJhIjoi/yJ9",
+   "error": "Invalid repository railpack.json: Malformed UTF-8 characters, possibly incorrectly encoded",
+   "code": 5,
+   "file": ""
+  },
+  {
+   "text": "WzFd",
+   "error": "",
+   "code": 0,
+   "file": "{\n    \"0\": 1,\n    \"$schema\": \"https://schema.railpack.com\"\n}"
+  },
+  {
+   "text": "eyJkZXBsb3kiOnsiYXB0UGFja2FnZXMiOlsiY3VybCIsImZmbXBlZyJdLCJ4Ijp7fX0sInUiOiJodHRwOi8vw6kvXFwvIn0=",
+   "error": "",
+   "code": 0,
+   "file": "{\n    \"deploy\": {\n        \"aptPackages\": [\n            \"curl\",\n            \"ffmpeg\",\n            \"wget\"\n        ],\n        \"x\": []\n    },\n    \"u\": \"http://\\u00e9/\\\\/\",\n    \"$schema\": \"https://schema.railpack.com\"\n}"
+  },
+  {
+   "text": "eyJkZXBsb3kiOnsiYXB0UGFja2FnZXMiOnsiYSI6ImIifX0sIiRzY2hlbWEiOiJzIiwibiI6MS41MCwiYmlnIjoxMjM0NTY3ODkwMTIzNDU2Nzg5MCwiZSI6MWUzMH0=",
+   "error": "",
+   "code": 0,
+   "file": "{\n    \"deploy\": {\n        \"aptPackages\": {\n            \"a\": \"b\"\n        }\n    },\n    \"$schema\": \"s\",\n    \"n\": 1.5,\n    \"big\": 1.2345678901234567e+19,\n    \"e\": 1.0e+30\n}"
+  },
+  {
+   "text": "eyJkZXBsb3kiOnsiYXB0UGFja2FnZXMiOltdfX0=",
+   "error": "",
+   "code": 0,
+   "file": "{\n    \"deploy\": {\n        \"aptPackages\": [\n            \"curl\",\n            \"wget\"\n        ]\n    },\n    \"$schema\": \"https://schema.railpack.com\"\n}"
+  }
+ ],
+ "packages": [
+  [
+   "",
+   "... curl wget"
+  ],
+  [
+   "",
+   "... curl wget"
+  ],
+  [
+   "ffmpeg",
+   "... ffmpeg curl wget"
+  ],
+  [
+   "0  curl\f...",
+   "curl ... wget"
+  ],
+  [
+   "wget\ncurl x",
+   "... wget curl x"
+  ]
+ ],
+ "railpack": [
+  {
+   "application": {
+    "build_command": "echo 'a'",
+    "start_command": "run",
+    "custom_docker_build_options": "--pull"
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "force_rebuild": false,
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "config": "",
+   "variables": [],
+   "files": [
+    "railpack prepare --build-cmd 'echo '\\''a'\\''' --start-cmd 'run' --plan-out /artifacts/railpack-plan.json /artifacts/dep0uuid",
+    "DOCKER_CONFIG=/root/.docker docker buildx create --name coolify-railpack --driver docker-container 2>/dev/null || true\nexec 9>/root/.docker/buildx/coolify-railpack.lock; if flock -s 9; then :; else exit $?; fi; exec 8>/root/.docker/buildx/coolify-railpack-bootstrap.lock; flock -x 8; DOCKER_CONFIG=/root/.docker docker buildx inspect --bootstrap coolify-railpack >/dev/null 2>&1; flock -u 8; (cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && DOCKER_CONFIG=/root/.docker docker buildx build --builder coolify-railpack --add-host db:10.0.0.2 '--pull' --network host --build-arg BUILDKIT_SYNTAX=\"ghcr.io/railwayapp/railpack-frontend:v${RAILPACK_VERSION:-$(railpack --version | cut -d \" \" -f 3)}\" --build-arg cache-key='app0uuid' -f /artifacts/railpack-plan.json --progress plain --load -t img:1 /artifacts/dep0uuid); status=$?; if flock -n -x 9; then DOCKER_CONFIG=/root/.docker docker buildx stop coolify-railpack >/dev/null 2>&1; fi; exit $status"
+   ]
+  },
+  {
+   "application": {
+    "build_command": "echo 'a'",
+    "start_command": "run",
+    "custom_docker_build_options": "--pull"
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "force_rebuild": false,
+    "useBuildtimeEnvironmentLauncher": false
+   },
+   "config": "",
+   "variables": [
+    [
+     "RAILPACK_DEPLOY_APT_PACKAGES",
+     "... curl"
+    ],
+    [
+     "B",
+     "it's"
+    ],
+    [
+     "DOCKER_CONFIG",
+     "/x"
+    ],
+    [
+     "A",
+     "$COOLIFY_URL"
+    ],
+    [
+     "NIXPACKS_X",
+     "y z"
+    ]
+   ],
+   "files": [
+    "railpack prepare --build-cmd 'echo '\\''a'\\''' --start-cmd 'run' --env 'RAILPACK_DEPLOY_APT_PACKAGES=... curl' --env 'B=it'\\''s' --env 'DOCKER_CONFIG=/x' --env 'A=$COOLIFY_URL' --env 'NIXPACKS_X=y z' --plan-out /artifacts/railpack-plan.json /artifacts/dep0uuid",
+    "DOCKER_CONFIG=/root/.docker docker buildx create --name coolify-railpack --driver docker-container 2>/dev/null || true\nexec 9>/root/.docker/buildx/coolify-railpack.lock; if flock -s 9; then :; else exit $?; fi; exec 8>/root/.docker/buildx/coolify-railpack-bootstrap.lock; flock -x 8; DOCKER_CONFIG=/root/.docker docker buildx inspect --bootstrap coolify-railpack >/dev/null 2>&1; flock -u 8; (cd /artifacts/dep0uuid && set -a && source /artifacts/build-time.env && set +a && export DOCKER_CONFIG=/root/.docker && env 'RAILPACK_DEPLOY_APT_PACKAGES=... curl' 'NIXPACKS_X=y z' DOCKER_CONFIG=/root/.docker docker buildx build --builder coolify-railpack --add-host db:10.0.0.2 '--pull' --network host --build-arg BUILDKIT_SYNTAX=\"ghcr.io/railwayapp/railpack-frontend:v${RAILPACK_VERSION:-$(railpack --version | cut -d \" \" -f 3)}\" --build-arg cache-key='app0uuid' --build-arg secrets-hash=360770bca885bfc8883341b1cff4d7dd393d1b173672a20f3202ed5650941392 --secret 'id=RAILPACK_DEPLOY_APT_PACKAGES,env=RAILPACK_DEPLOY_APT_PACKAGES' --secret 'id=B,env=B' --secret 'id=A,env=A' --secret 'id=NIXPACKS_X,env=NIXPACKS_X' -f /artifacts/railpack-plan.json --progress plain --load -t img:1 /artifacts/dep0uuid); status=$?; if flock -n -x 9; then DOCKER_CONFIG=/root/.docker docker buildx stop coolify-railpack >/dev/null 2>&1; fi; exit $status"
+   ]
+  },
+  {
+   "application": {
+    "build_command": "echo 'a'",
+    "start_command": "run",
+    "custom_docker_build_options": "--pull"
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "force_rebuild": true,
+    "useBuildtimeEnvironmentLauncher": true
+   },
+   "config": ".coolify/railpack.generated.json",
+   "variables": [],
+   "files": [
+    "railpack prepare --build-cmd 'echo '\\''a'\\''' --start-cmd 'run' --config-file '.coolify/railpack.generated.json' --plan-out /artifacts/railpack-plan.json /artifacts/dep0uuid",
+    "DOCKER_CONFIG=/root/.docker docker buildx create --name coolify-railpack --driver docker-container 2>/dev/null || true\nexec 9>/root/.docker/buildx/coolify-railpack.lock; if flock -s 9; then :; else exit $?; fi; exec 8>/root/.docker/buildx/coolify-railpack-bootstrap.lock; flock -x 8; DOCKER_CONFIG=/root/.docker docker buildx inspect --bootstrap coolify-railpack >/dev/null 2>&1; flock -u 8; (cd /artifacts/dep0uuid && bash /artifacts/run-with-build-time-env /bin/bash -c 'export DOCKER_CONFIG=/root/.docker && DOCKER_CONFIG=/root/.docker docker buildx build --builder coolify-railpack --add-host db:10.0.0.2 '\\''--pull'\\'' --network host --build-arg BUILDKIT_SYNTAX=\"ghcr.io/railwayapp/railpack-frontend:v${RAILPACK_VERSION:-$(railpack --version | cut -d \" \" -f 3)}\" --no-cache -f /artifacts/railpack-plan.json --progress plain --load -t img:1 /artifacts/dep0uuid'); status=$?; if flock -n -x 9; then DOCKER_CONFIG=/root/.docker docker buildx stop coolify-railpack >/dev/null 2>&1; fi; exit $status"
+   ]
+  },
+  {
+   "application": {
+    "build_command": "echo 'a'",
+    "start_command": "run",
+    "custom_docker_build_options": "--pull"
+   },
+   "state": {
+    "addHosts": "--add-host db:10.0.0.2",
+    "force_rebuild": true,
+    "useBuildtimeEnvironmentLauncher": true
+   },
+   "config": ".coolify/railpack.generated.json",
+   "variables": [
+    [
+     "RAILPACK_DEPLOY_APT_PACKAGES",
+     "... curl"
+    ],
+    [
+     "B",
+     "it's"
+    ],
+    [
+     "DOCKER_CONFIG",
+     "/x"
+    ],
+    [
+     "A",
+     "$COOLIFY_URL"
+    ],
+    [
+     "NIXPACKS_X",
+     "y z"
+    ]
+   ],
+   "files": [
+    "railpack prepare --build-cmd 'echo '\\''a'\\''' --start-cmd 'run' --env 'RAILPACK_DEPLOY_APT_PACKAGES=... curl' --env 'B=it'\\''s' --env 'DOCKER_CONFIG=/x' --env 'A=$COOLIFY_URL' --env 'NIXPACKS_X=y z' --config-file '.coolify/railpack.generated.json' --plan-out /artifacts/railpack-plan.json /artifacts/dep0uuid",
+    "DOCKER_CONFIG=/root/.docker docker buildx create --name coolify-railpack --driver docker-container 2>/dev/null || true\nexec 9>/root/.docker/buildx/coolify-railpack.lock; if flock -s 9; then :; else exit $?; fi; exec 8>/root/.docker/buildx/coolify-railpack-bootstrap.lock; flock -x 8; DOCKER_CONFIG=/root/.docker docker buildx inspect --bootstrap coolify-railpack >/dev/null 2>&1; flock -u 8; (cd /artifacts/dep0uuid && bash /artifacts/run-with-build-time-env /bin/bash -c 'export DOCKER_CONFIG=/root/.docker && env '\\''RAILPACK_DEPLOY_APT_PACKAGES=... curl'\\'' '\\''NIXPACKS_X=y z'\\'' DOCKER_CONFIG=/root/.docker docker buildx build --builder coolify-railpack --add-host db:10.0.0.2 '\\''--pull'\\'' --network host --build-arg BUILDKIT_SYNTAX=\"ghcr.io/railwayapp/railpack-frontend:v${RAILPACK_VERSION:-$(railpack --version | cut -d \" \" -f 3)}\" --no-cache --build-arg secrets-hash=360770bca885bfc8883341b1cff4d7dd393d1b173672a20f3202ed5650941392 --secret '\\''id=RAILPACK_DEPLOY_APT_PACKAGES,env=RAILPACK_DEPLOY_APT_PACKAGES'\\'' --secret '\\''id=B,env=B'\\'' --secret '\\''id=A,env=A'\\'' --secret '\\''id=NIXPACKS_X,env=NIXPACKS_X'\\'' -f /artifacts/railpack-plan.json --progress plain --load -t img:1 /artifacts/dep0uuid'); status=$?; if flock -n -x 9; then DOCKER_CONFIG=/root/.docker docker buildx stop coolify-railpack >/dev/null 2>&1; fi; exit $status"
+   ]
+  }
+ ]
+}

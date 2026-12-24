@@ -84,9 +84,20 @@ func RailpackBuilder(localhost bool, helperImage, command string) string {
 	if Dev() && localhost {
 		metadata = "coolify-buildx"
 	}
-	script := "exec 9>/root/.docker/buildx/coolify-railpack.lock; if flock -s 9; then :; else exit $?; fi; " +
+	return "docker run --rm -v " + metadata + ":/root/.docker/buildx -v /var/run/docker.sock:/var/run/docker.sock " + helperImage + " bash -c '" + RailpackLocked(command) + "' 2>/dev/null || true"
+}
+
+// RailpackLocked is railpackBuilderLockedScript(): it runs command while it holds the lock of the Railpack
+// builder, then stops the builder when no other process uses it.
+func RailpackLocked(command string) string {
+	return "exec 9>/root/.docker/buildx/coolify-railpack.lock; if flock -s 9; then :; else exit $?; fi; " +
 		command + "; status=$?; " +
 		"if flock -n -x 9; then DOCKER_CONFIG=/root/.docker docker buildx stop coolify-railpack >/dev/null 2>&1; fi; " +
 		"exit $status"
-	return "docker run --rm -v " + metadata + ":/root/.docker/buildx -v /var/run/docker.sock:/var/run/docker.sock " + helperImage + " bash -c '" + script + "' 2>/dev/null || true"
 }
+
+// RailpackBootstrap is railpackBuilderBootstrapScript(): it starts the Railpack builder and waits until it accepts
+// connections. Run it inside RailpackLocked, so that no other process stops the builder after it starts.
+const RailpackBootstrap = "exec 8>/root/.docker/buildx/coolify-railpack-bootstrap.lock; flock -x 8; " +
+	"DOCKER_CONFIG=/root/.docker docker buildx inspect --bootstrap coolify-railpack >/dev/null 2>&1; " +
+	"flock -u 8"
