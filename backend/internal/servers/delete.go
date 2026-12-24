@@ -109,36 +109,56 @@ func stopOnServer(u *apiwrite.Unit, d stopping.Deps, application, server int64) 
 	return nil
 }
 
-// DeleteArchive is ServerTransferClaimer::deleteArchive(). It deletes only
-// records: another instance manages the server, its containers and its DNS records.
-func DeleteArchive(u *apiwrite.Unit, server *apiwrite.Record, actor *access.Principal) error {
+// Primary loads $server->primaryResources(): the resources whose main
+// destination is on the server.
+func Primary(u *apiwrite.Unit, server *apiwrite.Record, actor *access.Principal) ([]*apiwrite.Record, error) {
 	list, err := Resources(u, server.ID(), actor)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	resources, hosts := []*apiwrite.Record{}, []*apiwrite.Record{server}
+	records := []*apiwrite.Record{}
 	for _, r := range list {
 		if r.Additional {
 			continue
 		}
 		rec, err := u.Load(r.Kind, "id=$1", r.ID)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		resources = append(resources, rec)
-		if r.Kind == "application" {
+		records = append(records, rec)
+	}
+	return records, nil
+}
+
+// DNSHosts is ServerTransferClaimer::dnsResources(): the server, which owns the
+// DNS record of its Cloudflare tunnel, and the resources that have domains.
+func DNSHosts(u *apiwrite.Unit, server *apiwrite.Record, primary []*apiwrite.Record) ([]*apiwrite.Record, error) {
+	hosts := []*apiwrite.Record{server}
+	for _, rec := range primary {
+		switch rec.Model.Type {
+		case "application":
 			hosts = append(hosts, rec)
+		case "service":
+			parts, err := u.List("service_application", "id", "service_id=$1", rec.ID())
+			if err != nil {
+				return nil, err
+			}
+			hosts = append(hosts, parts...)
 		}
 	}
-	for _, rec := range resources {
-		if rec.Model.Type != "service" {
-			continue
-		}
-		parts, err := u.List("service_application", "id", "service_id=$1", rec.ID())
-		if err != nil {
-			return err
-		}
-		hosts = append(hosts, parts...)
+	return hosts, nil
+}
+
+// DeleteArchive is ServerTransferClaimer::deleteArchive(). It deletes only
+// records: another instance manages the server, its containers and its DNS records.
+func DeleteArchive(u *apiwrite.Unit, server *apiwrite.Record, actor *access.Principal) error {
+	resources, err := Primary(u, server, actor)
+	if err != nil {
+		return err
+	}
+	hosts, err := DNSHosts(u, server, resources)
+	if err != nil {
+		return err
 	}
 	if err := dns.New(u).ForgetResources(hosts); err != nil {
 		return err

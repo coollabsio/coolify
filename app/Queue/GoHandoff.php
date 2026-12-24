@@ -87,6 +87,7 @@ use App\Jobs\GithubAppPermissionJob;
 use App\Jobs\HostPathCloneJob;
 use App\Jobs\ImageRescanJob;
 use App\Jobs\ImageScanDigestJob;
+use App\Jobs\MigrateServerToInstanceJob;
 use App\Jobs\NotifyResourceStoppedJob;
 use App\Jobs\PlanEnvironmentConfigJob;
 use App\Jobs\PrepareImageScannerJob;
@@ -94,6 +95,7 @@ use App\Jobs\ProcessGithubPullRequestWebhook;
 use App\Jobs\ProvisionGithubRunnerJob;
 use App\Jobs\PullChangelog;
 use App\Jobs\PullSentinelReportJob;
+use App\Jobs\PullTemplatesFromCDN;
 use App\Jobs\PushServerUpdateJob;
 use App\Jobs\ReconcileGithubRunnersJob;
 use App\Jobs\RefreshDefaultRedirectJob;
@@ -102,8 +104,10 @@ use App\Jobs\RegenerateSslCertJob;
 use App\Jobs\ReleaseManagedDnsRecordsJob;
 use App\Jobs\ReleaseRemovedDnsHostnamesJob;
 use App\Jobs\RemoveContainerJob;
+use App\Jobs\RenewTraefikCertificateJob;
 use App\Jobs\RestartProxyJob;
 use App\Jobs\RevalidateUnusableS3StoragesJob;
+use App\Jobs\ScanHostPackagesJob;
 use App\Jobs\ScanResourceImagesJob;
 use App\Jobs\ScheduledJobManager;
 use App\Jobs\ScheduledTaskJob;
@@ -280,8 +284,10 @@ final class GoHandoff
         DockerCleanupJob::class,
         GithubAppPermissionJob::class,
         RemoveContainerJob::class,
+        RenewTraefikCertificateJob::class,
         RestartProxyJob::class,
         RevalidateUnusableS3StoragesJob::class,
+        ScanHostPackagesJob::class,
         ScanResourceImagesJob::class,
         SendMessageToDiscordJob::class,
         SendMessageToGotifyJob::class,
@@ -371,6 +377,7 @@ final class GoHandoff
         VolumeBackupSuccess::class,
         RecoveryFailed::class,
         StopApplicationPreview::class,
+        MigrateServerToInstanceJob::class,
         NotifyResourceStoppedJob::class,
         RefreshDefaultRedirectJob::class,
         ServiceChecked::class,
@@ -395,6 +402,7 @@ final class GoHandoff
         PullChangelog::class,
         SendVerificationEmailJob::class,
         UpdateCoolifyJob::class,
+        PullTemplatesFromCDN::class,
     ];
 
     /**

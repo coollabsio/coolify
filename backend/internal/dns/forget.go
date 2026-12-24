@@ -12,16 +12,9 @@ import (
 // tracking the records that only these resources use. The records stay at the
 // provider, because another instance uses them.
 func (m *Manager) ForgetResources(resources []*apiwrite.Record) error {
-	keys := keysOf(resources)
-	for _, resource := range resources {
-		if resource.Model.Type != "application" {
-			continue
-		}
-		previews, err := m.u.ListTrashed("application_preview", "id", "application_id=$1", resource.ID())
-		if err != nil {
-			return err
-		}
-		keys = append(keys, keysOf(previews)...)
+	keys, err := m.resourceKeys(resources)
+	if err != nil {
+		return err
 	}
 	records, err := m.referencing(keys, "true")
 	if err != nil {
@@ -55,4 +48,58 @@ func Lookup(ctx context.Context, server, host string, timeout time.Duration) ([]
 		all = append(all, addresses...)
 	}
 	return all, nil
+}
+
+// ParkResources is ManagedDnsRecordCleanup::parkResources(). The other instance
+// serves the hostnames, so this one keeps the records without owning them. The
+// result are the records to own again after a take back.
+func (m *Manager) ParkResources(resources []*apiwrite.Record) ([]any, error) {
+	keys, err := m.resourceKeys(resources)
+	if err != nil {
+		return nil, err
+	}
+	records, err := m.referencing(keys, "true")
+	if err != nil {
+		return nil, err
+	}
+	parked := []any{}
+	for _, record := range records {
+		shared, err := m.u.Exists("managed_dns_record_references WHERE managed_dns_record_id=$1 AND NOT resource_type||'|'||resource_id=ANY($2)", record.ID(), keyTexts(keys))
+		if err != nil {
+			return nil, err
+		}
+		if shared {
+			if err := m.deleteReferences(record, keys); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if !apiwrite.Bool(record.Get("owned")) {
+			continue
+		}
+		if err := record.Set("owned", false); err != nil {
+			return nil, err
+		}
+		if err := m.u.Save(record); err != nil {
+			return nil, err
+		}
+		parked = append(parked, record.ID())
+	}
+	return parked, nil
+}
+
+// resourceKeys also has the previews of the applications.
+func (m *Manager) resourceKeys(resources []*apiwrite.Record) ([]Key, error) {
+	keys := keysOf(resources)
+	for _, resource := range resources {
+		if resource.Model.Type != "application" {
+			continue
+		}
+		previews, err := m.u.ListTrashed("application_preview", "id", "application_id=$1", resource.ID())
+		if err != nil {
+			return nil, err
+		}
+		keys = append(keys, keysOf(previews)...)
+	}
+	return keys, nil
 }
