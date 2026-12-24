@@ -267,6 +267,30 @@ func TestJobAdmittedTwiceRunsOnce(t *testing.T) {
 	}
 }
 
+// A panic in a hook must not end the process, because every restart would meet the same job.
+func TestPanicInAHookFailsOnlyTheJob(t *testing.T) {
+	job := func(context.Context, *Deps, json.RawMessage) error { return errors.New("the job failed") }
+	for name, options := range map[string]Options{
+		"unique id": {Unique: &Unique{For: time.Minute, ID: func(context.Context, *Deps, json.RawMessage) (string, error) { panic("hook") }}},
+		"limits":    {Limits: func(context.Context, *Deps, json.RawMessage) (time.Duration, time.Duration, error) { panic("hook") }},
+		"failed":    {Failed: func(context.Context, *Deps, json.RawMessage, error) error { panic("hook") }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := start(t, "ExampleJob")
+			define(t, "ExampleJob", job, options)
+			f.push("ExampleJob")
+			f.drain()
+			want := "panic: hook"
+			if name == "failed" {
+				want = "the job failed"
+			}
+			if got := f.failures(); len(got) != 1 || got[0] != want || f.left() != 0 {
+				t.Fatalf("failures %q instead of %q, %d jobs left", got, want, f.left())
+			}
+		})
+	}
+}
+
 func TestUniqueLockIsSharedWithLaravel(t *testing.T) {
 	f := start(t, "ExampleJob")
 	runs := 0

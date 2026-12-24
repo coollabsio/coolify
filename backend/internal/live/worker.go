@@ -191,7 +191,7 @@ func (w *Worker) admit(ctx context.Context, driver *redisqueue.Driver, r queue.R
 		id := ""
 		var err error
 		if d.Unique.ID != nil {
-			id, err = d.Unique.ID(ctx, w.Deps, d.args)
+			err = caught(func() (err error) { id, err = d.Unique.ID(ctx, w.Deps, d.args); return err })
 		}
 		if errors.Is(err, ErrMissingModel) {
 			w.missing(ctx, d)
@@ -273,7 +273,7 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 	})
 	err := limitsErr
 	if err == nil {
-		err = w.handle(jobCtx, d)
+		err = caught(func() error { return w.handle(jobCtx, d) })
 	}
 	if err != nil && jobCtx.Err() != nil {
 		err = errors.Join(context.Cause(jobCtx), err)
@@ -326,8 +326,8 @@ func (w *Worker) limit(ctx context.Context, d *delivery) error {
 	if d.Limits == nil {
 		return nil
 	}
-	timeout, lock, err := d.Limits(ctx, w.Deps, d.args)
-	if err != nil {
+	var timeout, lock time.Duration
+	if err := caught(func() (err error) { timeout, lock, err = d.Limits(ctx, w.Deps, d.args); return err }); err != nil {
 		return err
 	}
 	d.Timeout = timeout
@@ -343,13 +343,18 @@ func (d *delivery) context(ctx context.Context) context.Context {
 	return context.WithValue(context.WithValue(ctx, attemptKey{}, d.Attempts()), idKey{}, d.ID)
 }
 
-// handle applies the middleware of the job and turns a panic into an error.
-func (w *Worker) handle(ctx context.Context, d *delivery) (err error) {
+// caught turns a panic into an error. A panic that ends the process would come back with the job after each restart.
+func caught(run func() error) (err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			err = fmt.Errorf("panic: %v", p)
 		}
 	}()
+	return run()
+}
+
+// handle applies the middleware of the job.
+func (w *Worker) handle(ctx context.Context, d *delivery) error {
 	if d.Overlap != nil {
 		key, err := d.Overlap.Key(ctx, w.Deps, d.args)
 		if err != nil {
@@ -436,7 +441,7 @@ func (w *Worker) fail(ctx context.Context, d *delivery, cause error) {
 		return
 	}
 	if d.Failed != nil && d.args != nil {
-		if err := d.Failed(d.context(ctx), w.Deps, d.args, cause); err != nil {
+		if err := caught(func() error { return d.Failed(d.context(ctx), w.Deps, d.args, cause) }); err != nil {
 			log.Printf("live: the failed hook of %s returned an error", d.name)
 		}
 	}
