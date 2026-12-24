@@ -21,6 +21,7 @@ return static function (object $f, Closure $get): void {
     foreach (['release.json', 'database'] as $name) {
         symlink(base_path($name), "$root/go/$name");
     }
+    $channel = config('logging.channels.audit');
     config(['logging.channels.audit.path' => "$php/audit.log", 'logging.channels.audit.days' => 2]);
     Log::forgetChannel('audit');
     // PHP logs the same refusal one time in a window. Forget the refusals of the other case files.
@@ -67,6 +68,9 @@ return static function (object $f, Closure $get): void {
         $get('/api/v1/servers', 403, 'project', ['LOG_AUDIT_LEVEL' => 'error', ...$env]);
         Assert::assertSame($before, File::get(last(File::glob("$go/audit-*.log"))));
     } finally {
+        // The later case files must not write to the deleted directory, which would create it again.
+        config(['logging.channels.audit' => $channel]);
+        Log::forgetChannel('audit');
         File::delete(["$root/go/release.json", "$root/go/database"]);
         File::deleteDirectory($root);
     }
