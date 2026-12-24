@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 )
 
 const gateLogLimit = 5
@@ -202,14 +203,9 @@ func (p gateProblem) line(note string) string {
 	}
 	score := ""
 	if p.cvss != nil {
-		score = strconv.FormatFloat(roundTenth(*p.cvss), 'f', 1, 64) + " "
+		score = strconv.FormatFloat(phpvalue.Round(*p.cvss, 1), 'f', 1, 64) + " "
 	}
 	return strings.TrimRight("  "+cleanText(p.displayID, 128)+"  "+score+upperFirst(apiwrite.Lower(cleanText(p.severity, 16)))+"  "+cleanText(p.pkg, 200)+" "+cleanText(p.version, 100)+"  "+note, " \t\n\r\x00\v")
-}
-
-func roundTenth(value float64) float64 {
-	rounded, _ := strconv.ParseFloat(strconv.FormatFloat(value*10, 'f', 6, 64), 64)
-	return float64(int64(rounded+.5)) / 10
 }
 
 func upperFirst(text string) string {

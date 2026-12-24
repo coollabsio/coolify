@@ -1,11 +1,11 @@
 package webservers
 
 import (
-	"math"
 	"strconv"
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/internal/sentinelmetrics"
 	"app/internal/webauth"
 )
@@ -40,7 +40,7 @@ func (s *Server) CanvasUsage(c *webauth.Context) (any, error) {
 		if points, err := metric.read(minutes); err == nil && len(points) > 0 {
 			last, oldest := points[len(points)-1], c.App.Now().Add(-time.Duration(metric.minutes)*time.Minute)
 			if last[0] >= float64(oldest.UnixMilli()) {
-				latest = math.Round(last[1]*10) / 10
+				latest = phpvalue.Round(last[1], 1)
 			}
 		}
 		usage.Set(metric.name, latest)

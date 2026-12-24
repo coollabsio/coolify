@@ -6,12 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"slices"
 	"time"
 
 	"app/internal/apimetrics"
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/internal/sentinelreport"
 	"app/internal/serverstate"
 )
@@ -143,7 +143,7 @@ func (h *Host) History(ctx context.Context, metric, field string) Series {
 	}
 	points := Series{}
 	for _, bucket := range slices.Sorted(maps.Keys(sums)) {
-		points = append(points, [2]float64{float64(bucket), math.Round(sums[bucket]/counts[bucket]*100) / 100})
+		points = append(points, [2]float64{float64(bucket), phpvalue.Round(sums[bucket]/counts[bucket], 2)})
 	}
 	return points
 }

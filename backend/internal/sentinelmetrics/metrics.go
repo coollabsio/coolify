@@ -10,6 +10,7 @@ import (
 
 	"app/internal/apimetrics"
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 	"app/internal/serverstate"
 )
 
@@ -145,7 +146,7 @@ func (s *Source) Memory(minutes int) (Series, error) {
 	}
 	points := series(rows, "used", minutes)
 	for i := range points {
-		points[i][1] = math.Round(points[i][1]*100/(1024*1024)) / 100
+		points[i][1] = phpvalue.Round(points[i][1]/(1024*1024), 2)
 	}
 	return points, err
 }

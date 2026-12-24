@@ -13,7 +13,7 @@ func CompactNumber(n int64) string {
 		suffix string
 	}{{1_000_000_000, "B"}, {1_000_000, "M"}, {1000, "K"}} {
 		if n >= unit.size {
-			text := strconv.FormatFloat(math.Round(float64(n)/float64(unit.size)*100)/100, 'f', 2, 64)
+			text := strconv.FormatFloat(Round(float64(n)/float64(unit.size), 2), 'f', 2, 64)
 			return strings.TrimRight(strings.TrimRight(text, "0"), ".") + unit.suffix
 		}
 	}
@@ -27,12 +27,12 @@ func FormatBytes(bytes float64) string {
 	}
 	units := []string{"B", "KB", "MB", "GB", "TB", "PB"}
 	exponent := min(int(math.Floor(math.Log(bytes)/math.Log(1024))), len(units)-1)
-	return strconv.FormatFloat(math.Round(bytes/math.Pow(1024, float64(exponent))*100)/100, 'f', -1, 64) + " " + units[exponent]
+	return strconv.FormatFloat(Round(bytes/math.Pow(1024, float64(exponent)), 2), 'f', -1, 64) + " " + units[exponent]
 }
 
 // NumberFormat is number_format() with a comma for thousands.
 func NumberFormat(value float64, decimals int) string {
-	text := strconv.FormatFloat(math.Round(value*math.Pow10(decimals))/math.Pow10(decimals), 'f', decimals, 64)
+	text := strconv.FormatFloat(Round(value, decimals), 'f', decimals, 64)
 	whole, fraction, found := strings.Cut(text, ".")
 	sign := ""
 	if rest, negative := strings.CutPrefix(whole, "-"); negative {

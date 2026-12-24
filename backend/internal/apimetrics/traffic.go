@@ -2,7 +2,6 @@ package apimetrics
 
 import (
 	"cmp"
-	"math"
 	"slices"
 	"strings"
 
@@ -163,7 +162,7 @@ func formatTraffic(span string, sensitive bool, sources []trafficCapture) traffi
 		}
 	}
 	if o := report.Overview; o.Requests > 0 {
-		o.ErrorRate = math.Round(float64(o.Status.S4+o.Status.S5)/float64(o.Requests)*10000) / 100
+		o.ErrorRate = phpvalue.Round(float64(o.Status.S4+o.Status.S5)/float64(o.Requests)*100, 2)
 	}
 	slices.SortFunc(report.Series, func(a, b bucket) int { return cmp.Compare(a.Bucket, b.Bucket) })
 	slices.SortStableFunc(report.TopPaths, func(a, b path) int { return cmp.Compare(b.Requests, a.Requests) })

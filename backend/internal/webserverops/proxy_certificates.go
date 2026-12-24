@@ -1,13 +1,13 @@
 package webserverops
 
 import (
-	"math"
 	"slices"
 	"strconv"
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/proxy"
 	"app/internal/webauth"
 	"app/internal/webservers"
@@ -112,7 +112,7 @@ func formatBytes(bytes int64, decimals int) string {
 	for value >= 1024 && unit < len(units)-1 {
 		value, unit = value/1024, unit+1
 	}
-	return strconv.FormatFloat(math.Round(value*math.Pow10(decimals))/math.Pow10(decimals), 'f', -1, 64) + " " + units[unit]
+	return strconv.FormatFloat(phpvalue.Round(value, decimals), 'f', -1, 64) + " " + units[unit]
 }
 
 // readable reads the certificates. An error is one more toast.

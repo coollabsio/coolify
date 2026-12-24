@@ -3,7 +3,6 @@ package webresource
 import (
 	"encoding/base64"
 	"log"
-	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/inertia"
 	"app/internal/phptime"
+	"app/internal/phpvalue"
 	"app/internal/servers"
 	"app/internal/serversetup"
 	"app/internal/serverstate"
@@ -182,7 +182,7 @@ func (p *Page) gpuServer(h *Host) (inertia.Props, error) {
 				return ""
 			}
 			gpus = append(gpus, inertia.P("index", gpu.Get("index"), "name", text("name"),
-				"memoryGb", math.Round(apiwrite.Float(gpu.Get("memory_mb"))/1024*10)/10, "uuid", text("uuid")))
+				"memoryGb", phpvalue.Round(apiwrite.Float(gpu.Get("memory_mb"))/1024, 1), "uuid", text("uuid")))
 		}
 		found = gpus
 	}

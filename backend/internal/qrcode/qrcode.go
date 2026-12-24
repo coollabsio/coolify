@@ -7,6 +7,8 @@ import (
 	"math/bits"
 	"strconv"
 	"strings"
+
+	"app/internal/phpvalue"
 )
 
 // The codewords, the error correction codewords and the blocks of each version at level L.
@@ -386,7 +388,7 @@ func (m *matrix) outlines() [][]point {
 }
 
 func number(value float64) string {
-	return strconv.FormatFloat(math.Round(value*1000)/1000, 'f', -1, 64)
+	return strconv.FormatFloat(phpvalue.Round(value, 3), 'f', -1, 64)
 }
 
 // SVG draws the code in dark gray on white, 192 pixels wide and without a margin.

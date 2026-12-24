@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"math"
 	"slices"
+
+	"app/internal/phpvalue"
 )
 
 // Sentinel uses milliseconds and numeric measurements. A missing capture
@@ -47,7 +49,7 @@ func formatMetrics(w window, server bool, captured map[string]json.RawMessage) (
 			} else {
 				points := series(func(r sample) float64 { return r.Used })
 				for i, p := range points {
-					points[i][1] = math.Round(p[1]*100/(1024*1024)) / 100
+					points[i][1] = phpvalue.Round(p[1]/(1024*1024), 2)
 				}
 				out[kind] = points
 			}

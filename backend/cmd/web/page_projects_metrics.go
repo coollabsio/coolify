@@ -177,15 +177,11 @@ func (f fleetContainer) value(column string) float64 {
 
 var containerColumns = map[string]string{"cpu": "cpu", "memory": "memUsed", "disk": "diskBytes", "network": "net"}
 
-func round(value float64, places int) float64 {
-	return math.Round(value*math.Pow10(places)) / math.Pow10(places)
-}
-
 func share(used, total float64) float64 {
 	if total == 0 {
 		return 0
 	}
-	return round(used/total*100, 1)
+	return phpvalue.Round(used/total*100, 1)
 }
 
 // pressure is PressureLevel: 0 is fine, 1 is a warning and 2 is an error.
@@ -225,7 +221,7 @@ func (s fleetSeries) merged(metric string, average bool) sentinelmetrics.Series 
 		if average {
 			value /= counts[at]
 		}
-		out = append(out, [2]float64{at, round(value, 2)})
+		out = append(out, [2]float64{at, phpvalue.Round(value, 2)})
 	}
 	return out
 }
@@ -396,7 +392,7 @@ func fleetTotals(rows []serverMetrics) inertia.Props {
 	}
 	average := 0.0
 	if cpus > 0 {
-		average = round(sums["cpu"]/cpus, 1)
+		average = phpvalue.Round(sums["cpu"]/cpus, 1)
 	}
 	return inertia.P("serversOnline", online, "serversTotal", len(rows), "serversReporting", reporting, "needsAttention", attention, "cpuApproximate", cpus > 1,
 		"cpu", percentText(average), "memory", percentText(share(sums["memUsed"], sums["memTotal"])), "disk", percentText(share(sums["diskUsed"], sums["diskTotal"])),
@@ -413,7 +409,7 @@ func metricsRows(c *webauth.Context, rows []serverMetrics) []inertia.Props {
 		text, width, level := "-", 0.0, pressure(percent, kind)
 		if percent != nil {
 			value := apiwrite.Float(percent)
-			text, width = percentText(value), min(100, round(value, 1))
+			text, width = percentText(value), min(100, phpvalue.Round(value, 1))
 		}
 		return inertia.P("text", text, "textClass", pressureText[level], "barClass", pressureBar[level], "width", width)
 	}
@@ -540,7 +536,7 @@ func topContainers(c *webauth.Context, top []fleetContainer, column string) (row
 		sorts := inertia.P("name", meta.name, "server", container.server.Name)
 		for _, name := range columns {
 			value := container.value(name)
-			cells = append(cells, inertia.P("key", name, "pct", min(100, round(value/highest[name]*100, 1)), "text", text(container, name)))
+			cells = append(cells, inertia.P("key", name, "pct", min(100, phpvalue.Round(value/highest[name]*100, 1)), "text", text(container, name)))
 			sorts = append(sorts, inertia.P(name, value)...)
 		}
 		rows = append(rows, inertia.P("key", container.server.UUID+"-"+container.ID, "name", meta.name, "image", meta.image, "link", meta.link,

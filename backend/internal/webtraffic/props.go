@@ -3,7 +3,6 @@ package webtraffic
 import (
 	"cmp"
 	"fmt"
-	"math"
 	"net/url"
 	"regexp"
 	"slices"
@@ -17,10 +16,6 @@ import (
 	"app/internal/webauth"
 )
 
-func round(value float64, places int) float64 {
-	return math.Round(value*math.Pow10(places)) / math.Pow10(places)
-}
-
 func number(value float64) string { return strconv.FormatFloat(value, 'f', -1, 64) }
 
 func thousands(value int64) string { return phpvalue.NumberFormat(float64(value), 0) }
@@ -29,7 +24,7 @@ func share(part, total int64, places int) float64 {
 	if total <= 0 {
 		return 0
 	}
-	return round(float64(part)/float64(total)*100, places)
+	return phpvalue.Round(float64(part)/float64(total)*100, places)
 }
 
 func latency(ms float64) string {
@@ -45,7 +40,7 @@ func latency(ms float64) string {
 // bar is the texts of a row and the width of its bar.
 func bar(requests, bytes, highest int64) inertia.Props {
 	return inertia.P("requestsText", phpvalue.CompactNumber(requests), "requestsTitle", thousands(requests)+" requests",
-		"bytesText", phpvalue.FormatBytes(float64(bytes)), "width", min(100, round(float64(requests)/float64(max(1, highest))*100, 1)))
+		"bytesText", phpvalue.FormatBytes(float64(bytes)), "width", min(100, phpvalue.Round(float64(requests)/float64(max(1, highest))*100, 1)))
 }
 
 // list gives a row for each item, with the bar of its volume.
@@ -89,7 +84,7 @@ func props(c *webauth.Context, report apimetrics.Report, mode, span string, apps
 		"errorsSpark", spark(report, func(i int) int64 { return series[i].S4 + series[i].S5 }),
 		"bandwidthSpark", spark(report, func(i int) int64 { return series[i].BytesIn + series[i].BytesOut }),
 		"uniquesSpark", spark(report, func(i int) int64 { return series[i].Visitors }),
-		"latencySpark", spark(report, func(i int) float64 { return round(series[i].P95, 1) }),
+		"latencySpark", spark(report, func(i int) float64 { return phpvalue.Round(series[i].P95, 1) }),
 		"geo", markers(countries, cities), "deviceLabels", labels, "deviceSeries", devices)
 	return inertia.P(
 		"overview", inertia.P("requests", phpvalue.CompactNumber(total.Requests), "requestsTitle", thousands(total.Requests)+" requests",

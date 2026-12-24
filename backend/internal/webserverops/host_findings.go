@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"io"
-	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -267,7 +266,7 @@ func (l *hostList) row(f finding) inertia.Props {
 	}
 	var score any
 	if f.CVSS != nil {
-		score = strconv.FormatFloat(math.Round(*f.CVSS*10)/10, 'f', 1, 64)
+		score = strconv.FormatFloat(phpvalue.Round(*f.CVSS, 1), 'f', 1, 64)
 	}
 	aliases := []string{}
 	for _, alias := range f.Aliases {

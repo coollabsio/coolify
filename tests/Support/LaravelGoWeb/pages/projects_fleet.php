@@ -220,7 +220,10 @@ describe('usage page', function () {
 
     it('reads the usage of the servers now', function (string $answer) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($answer) {
+            $browser->groupServers = true;
             troubleFleet();
+            serverOpsKey();
+            DB::table('server_settings')->update(['sentinel_token' => encrypt('fleet-token', false)]);
             $browser->login();
             $browser->visit('/projects');
             $browser->outside(ssh: [['match' => 'coolify-sentinel', 'stdout' => $answer]]);
@@ -251,7 +254,10 @@ describe('metrics page', function () {
 
     it('has the same state', function (string $answer, string $query) use ($answers) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($answers, $answer, $query) {
+            $browser->groupServers = true;
             troubleFleet();
+            serverOpsKey();
+            DB::table('server_settings')->update(['sentinel_token' => encrypt('fleet-token', false)]);
             $browser->login();
             $browser->visit('/projects');
             $browser->visit('/metrics');
@@ -283,7 +289,7 @@ describe('metrics page', function () {
             $browser->get('/metrics/data?server=x', ['Accept' => 'application/json']);
             $browser->post('/metrics/enable', [], ['Accept' => 'application/json']);
         });
-    })->with(['guest', 'owner', 'admin', 'member', 'granted', 'root']);
+    })->with(['guest', 'owner', 'guarded', 'member', 'granted', 'root']);
 
     it('enables the metrics', function (string $user, int $off) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $off) {

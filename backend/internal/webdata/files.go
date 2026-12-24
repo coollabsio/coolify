@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -251,7 +250,7 @@ func formatBytes(bytes int64) string {
 	for value >= 1024 && unit < len(units)-1 {
 		value, unit = value/1024, unit+1
 	}
-	return strconv.FormatFloat(math.Round(value*100)/100, 'f', -1, 64) + " " + units[unit]
+	return strconv.FormatFloat(phpvalue.Round(value, 2), 'f', -1, 64) + " " + units[unit]
 }
 
 // child is the entry that a field of the request names.

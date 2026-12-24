@@ -3,7 +3,6 @@ package webservers
 import (
 	"cmp"
 	"database/sql"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -179,7 +178,7 @@ func (s *Server) hardware() (details, gpus any, toolkit bool) {
 	return details, inertia.P("list", list), toolkit
 }
 
-func rounded(value float64) float64 { return math.Round(value*10) / 10 }
+func rounded(value float64) float64 { return phpvalue.Round(value, 1) }
 
 func tenths(value float64) string { return strconv.FormatFloat(rounded(value), 'f', -1, 64) }
 

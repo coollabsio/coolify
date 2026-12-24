@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/schedule"
 	"app/internal/stopping"
@@ -139,7 +139,7 @@ func scheduledTask(ctx context.Context, d *live.Deps, raw json.RawMessage) error
 		}
 	}
 	finished := d.Now()
-	seconds := math.Round(finished.Sub(run.started).Seconds()*100) / 100
+	seconds := phpvalue.Round(finished.Sub(run.started).Seconds(), 2)
 	return errors.Join(err, run.update(ctx, apiwrite.M("finished_at", stamp(finished), "duration", seconds)))
 }
 
