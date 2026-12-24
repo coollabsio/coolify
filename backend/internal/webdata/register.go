@@ -25,5 +25,7 @@ func Register(app *webauth.App, jobs func(*webauth.Context) *live.Deps) {
 	registerDownloads(app)
 	registerSBOM(app)
 	registerDatabaseBackups(app, jobs)
+	registerDatabaseImport(app)
+	registerRedirects(app)
 	registerVolumeBackups(app, jobs)
 }

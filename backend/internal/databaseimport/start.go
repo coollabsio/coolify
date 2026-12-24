@@ -61,6 +61,7 @@ type source struct {
 	kind, uploadID, path, storage                           string
 	sqliteFile                                              *string
 	dumpAll, replaceExisting, keepOwners, restoreMySQLUsers bool
+	anyFile                                                 bool // The user can also import files that are no backup of the database.
 }
 
 func fail(message string) error { return apiwrite.FailMessage(http.StatusUnprocessableEntity, message) }
@@ -87,7 +88,7 @@ func parse(c *apiwrite.Call) (source, error) {
 	}
 	s := source{kind: in.Text("source"), uploadID: in.Text("upload_id"), path: in.Text("path"), storage: in.Text("s3_storage_uuid"),
 		dumpAll: apiwrite.Bool(in.Get("dump_all")), replaceExisting: apiwrite.Bool(in.Get("replace_existing")),
-		keepOwners: apiwrite.Bool(in.Get("keep_owners")), restoreMySQLUsers: apiwrite.Bool(in.Get("restore_mysql_users"))}
+		keepOwners: apiwrite.Bool(in.Get("keep_owners")), restoreMySQLUsers: apiwrite.Bool(in.Get("restore_mysql_users")), anyFile: c.P.Allows("write", "", "", "")}
 	if in.Get("sqlite_database") != nil {
 		file := in.Text("sqlite_database")
 		s.sqliteFile = &file
@@ -123,28 +124,7 @@ func Start(c *apiwrite.Call, t Target, statusURL string) (*apiwrite.Response, er
 	if err != nil {
 		return nil, err
 	}
-	kind := kindOf(t.Type)
-	if kind == "" {
-		return nil, fail("Database imports are not supported for this database type.")
-	}
-	if !strings.HasPrefix(t.Database.Text("status"), "running") {
-		return nil, fail("The database must be running before an import can start.")
-	}
-	sqliteFile := ""
-	if t.Kind == "standalone_database" && kind == "sqlite" {
-		if sqliteFile, err = t.sqliteTarget(s); err != nil {
-			return nil, err
-		}
-	}
-	if t.Swarm {
-		return nil, apiwrite.FailMessage(http.StatusNotImplemented, "Database imports are not supported for Swarm servers yet.")
-	}
-	if !apiwrite.PatternOf("CONTAINER_NAME_PATTERN").Match(t.Container) {
-		return nil, apiwrite.FailMessage(http.StatusBadRequest, "The database server or container is invalid.")
-	}
-	c.SlowReply(lockTime)
-	i := &run{Call: c, Target: t, source: s, kind: kind, sqliteFile: sqliteFile, id: databaseops.UUID()}
-	id, err := i.start()
+	id, err := begin(c, t, s)
 	if err != nil {
 		return nil, err
 	}
@@ -156,6 +136,31 @@ func Start(c *apiwrite.Call, t Target, statusURL string) (*apiwrite.Response, er
 	statusURL += strconv.FormatInt(id, 10)
 	return &apiwrite.Response{Status: http.StatusAccepted, Header: http.Header{"Location": {statusURL}},
 		Body: apiwrite.M("id", id, "status", activity.Queued, "message", "Database import queued.", "status_url", statusURL)}, nil
+}
+
+// begin checks the database, prepares the backup and starts the restore. It commits before it runs a command.
+func begin(c *apiwrite.Call, t Target, s source) (id int64, err error) {
+	kind := kindOf(t.Type)
+	if kind == "" {
+		return 0, fail("Database imports are not supported for this database type.")
+	}
+	if !strings.HasPrefix(t.Database.Text("status"), "running") {
+		return 0, fail("The database must be running before an import can start.")
+	}
+	sqliteFile := ""
+	if t.Kind == "standalone_database" && kind == "sqlite" {
+		if sqliteFile, err = t.sqliteTarget(s); err != nil {
+			return 0, err
+		}
+	}
+	if t.Swarm {
+		return 0, apiwrite.FailMessage(http.StatusNotImplemented, "Database imports are not supported for Swarm servers yet.")
+	}
+	if !apiwrite.PatternOf("CONTAINER_NAME_PATTERN").Match(t.Container) {
+		return 0, apiwrite.FailMessage(http.StatusBadRequest, "The database server or container is invalid.")
+	}
+	c.SlowReply(lockTime)
+	return (&run{Call: c, Target: t, source: s, kind: kind, sqliteFile: sqliteFile, id: databaseops.UUID()}).start()
 }
 
 // run is one import before its commands start.
@@ -263,7 +268,10 @@ func (i *run) fetch() ([]string, error) {
 }
 
 func (i *run) fromUpload() ([]string, error) {
-	folder := storage("upload/imports", strconv.FormatInt(i.P.TeamID, 10), i.Database.UUID(), i.uploadID)
+	folder, remove := storage("upload/imports", strconv.FormatInt(i.P.TeamID, 10), i.Database.UUID(), i.uploadID), os.RemoveAll
+	if i.uploadID == "" { // The upload of the import form.
+		folder, remove = storage("upload", strconv.FormatInt(i.P.TeamID, 10), i.Database.UUID()), func(folder string) error { return os.Remove(filepath.Join(folder, "restore")) }
+	}
 	local := filepath.Join(folder, "restore")
 	info, err := os.Lstat(local)
 	if errors.Is(err, os.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
@@ -300,7 +308,7 @@ func (i *run) fromUpload() ([]string, error) {
 	if _, err := i.Remote.Upload(i.Ctx, i.Server, local, onServer, remote.Opts{}); err != nil {
 		return nil, err
 	}
-	_ = os.RemoveAll(folder)
+	_ = remove(folder)
 	commands, err := i.copyIntoContainer(onServer, magic[:n])
 	i.cleanup.Set("serverTmpPath", onServer)
 	return append(commands, "rm -f "+remote.Quote(onServer)), err
@@ -312,7 +320,7 @@ func (i *run) fromServer() ([]string, error) {
 	if !strings.HasPrefix(i.path, "/") || unsafePath(i.path) {
 		return nil, fail("The server path is invalid.")
 	}
-	if !i.allows(i.path) {
+	if !i.allows(i.source, i.P.TeamID, i.path) {
 		return nil, apiwrite.FailMessage(http.StatusForbidden, ownBackupsOnly)
 	}
 	out, err := i.Remote.Run(i.Ctx, i.Server, []string{"stat -c %s -- " + remote.Quote(i.path)}, remote.Opts{})
@@ -343,7 +351,7 @@ func (i *run) fromStorage() ([]string, error) {
 	if key == "" || unsafePath(key) || extensionOf(path.Base(key)) == "" {
 		return nil, fail("The S3 path is invalid.")
 	}
-	if !i.allows(key) {
+	if !i.allows(i.source, i.P.TeamID, key) {
 		return nil, apiwrite.FailMessage(http.StatusForbidden, ownBackupsOnly)
 	}
 	size := int64(-1)
@@ -457,13 +465,13 @@ var shellCharacters = regexp.MustCompile("\\.\\.|[$()`|;&><\r\n\\x00'\"\\\\]")
 func unsafePath(path string) bool { return shellCharacters.MatchString(path) }
 
 // allows is allowsSourcePath(): without write access on the whole team, a user can import only the backups of this database.
-func (i *run) allows(file string) bool {
-	if i.P.Allows("write", "", "", "") {
+func (t Target) allows(s source, team int64, file string) bool {
+	if s.anyFile {
 		return true
 	}
 	parts, ok := strings.CutPrefix("/"+strings.TrimLeft(file, "/"), backupstorage.Root+"/databases/")
 	names := strings.Split(parts, "/")
-	return ok && len(names) == 3 && names[2] != "" && strings.HasSuffix(names[0], "-"+strconv.FormatInt(i.P.TeamID, 10)) && strings.HasSuffix(names[1], "-"+i.BackupName)
+	return ok && len(names) == 3 && names[2] != "" && strings.HasSuffix(names[0], "-"+strconv.FormatInt(team, 10)) && strings.HasSuffix(names[1], "-"+t.BackupName)
 }
 
 var spaces = regexp.MustCompile(`\s`)

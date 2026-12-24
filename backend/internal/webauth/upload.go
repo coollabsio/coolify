@@ -25,6 +25,18 @@ func (a *App) HandleUpload(name string, limit int64, h Handler) {
 	a.uploads[name] = limit
 }
 
+// slowRoute stands in uploads for a route of HandleSlow.
+const slowRoute = -1
+
+// HandleSlow is Handle for a POST route whose answer waits for a server or a storage longer than the server allows.
+func (a *App) HandleSlow(name string, h Handler) {
+	if a.uploads == nil {
+		a.uploads = map[string]int64{}
+	}
+	a.Handle(name, h)
+	a.uploads[name] = slowRoute
+}
+
 func (a *App) readInput(w http.ResponseWriter, r *http.Request) (websession.Input, map[string]websession.File, error) {
 	route, _, _ := a.Table.Find(r.Method, r.URL.Path)
 	if route == nil || r.Method != http.MethodPost || a.uploads[route.Name] == 0 {
@@ -32,11 +44,16 @@ func (a *App) readInput(w http.ResponseWriter, r *http.Request) (websession.Inpu
 		return input, nil, err
 	}
 	limit := a.uploads[route.Name]
+	// A test recorder has no deadlines.
+	control, until := http.NewResponseController(w), time.Now().Add(uploadTime)
+	if limit == slowRoute {
+		_ = control.SetWriteDeadline(until)
+		input, err := websession.ReadInput(r)
+		return input, nil, err
+	}
 	if r.ContentLength > limit {
 		return nil, nil, websession.ErrTooLarge
 	}
-	// A test recorder has no deadlines.
-	control, until := http.NewResponseController(w), time.Now().Add(uploadTime)
 	_ = control.SetReadDeadline(until)
 	_ = control.SetWriteDeadline(until)
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
