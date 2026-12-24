@@ -10,6 +10,9 @@ import (
 	"app/internal/apikeys"
 )
 
+// AllowLegacyKey in Extra is PrivateKey::$allowLegacyKey: the record accepts any key that can be loaded.
+const AllowLegacyKey = "allow legacy key"
+
 func init() {
 	RegisterHook("private_key", "saving", savingPrivateKey)
 	RegisterHook("private_key", "saved", func(u *Unit, rec *Record) error {
@@ -58,7 +61,11 @@ func savingPrivateKey(u *Unit, rec *Record) error {
 	}
 	// Only a new or changed key is checked, so an older key can still be renamed.
 	if !rec.Exists || unixLines(private) != unixLines(apikeys.Format(stored)) {
-		if message := apikeys.ValidationError(private); message != "" {
+		check := apikeys.ValidationError
+		if rec.Extra[AllowLegacyKey] == true {
+			check = apikeys.LoadError
+		}
+		if message := check(private); message != "" {
 			return &ValidationError{"private_key", message}
 		}
 	}

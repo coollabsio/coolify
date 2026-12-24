@@ -17,8 +17,8 @@ import (
 // SchemaVersion is ServerTransferBundle::SCHEMA_VERSION.
 const SchemaVersion = 1
 
-// ImportCheck is one condition for the import of a server.
-type ImportCheck struct{ Label, Problem string }
+// ImportCheck is one condition for the import of a server. Field is the part of the bundle that a problem is about.
+type ImportCheck struct{ Field, Label, Problem string }
 
 func (i ImportCheck) fields() *apiwrite.Map {
 	if i.Problem == "" {
@@ -27,29 +27,30 @@ func (i ImportCheck) fields() *apiwrite.Map {
 	return apiwrite.M("label", i.Label, "ok", false, "message", i.Problem)
 }
 
-// ImportChecks is ServerTransferImporter::importChecks() with preserved uuids.
-func ImportChecks(u *apiwrite.Unit, uuid, ip string, team, port int64) ([]ImportCheck, error) {
+// ImportChecks is ServerTransferImporter::importChecks(). archive is the copy that this instance kept when it
+// transferred the server away, which the import replaces. The uuid is empty for an import with new ones.
+func ImportChecks(u *apiwrite.Unit, uuid, ip string, team, port int64) (checks []ImportCheck, archive *apiwrite.Record, err error) {
 	limit, err := u.ServerLimitReached(team)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	slot := ImportCheck{Label: "the team can have one more server"}
+	slot := ImportCheck{Field: "server", Label: "the team can have one more server"}
 	if limit {
 		slot.Problem = "Server limit reached for your subscription."
 	}
-	name := ImportCheck{Label: "no server with the same UUID exists"}
-	existing, err := u.ListTrashed("server", "id", "uuid=$1", uuid)
+	name := ImportCheck{Field: "server.uuid", Label: "no server with the same UUID exists"}
+	existing, err := u.ListTrashed("server", "id", "uuid=$1 AND uuid<>''", uuid)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var archive *int64
+	var except *int64
 	if len(existing) > 0 {
 		server := existing[0]
 		trashed, away := server.Raw("deleted_at") != nil, apiwrite.TransferredAway(server)
 		switch {
 		case !trashed && away && apiwrite.Int(server.Raw("team_id")) == team:
 			id := server.ID()
-			archive, name.Label = &id, "the archived copy of this server on this instance is replaced"
+			archive, except, name.Label = server, &id, "the archived copy of this server on this instance is replaced"
 		case trashed:
 			name.Problem = "The server with UUID " + uuid + " is still being deleted on this instance. Wait a minute, then transfer again."
 		case away:
@@ -58,15 +59,15 @@ func ImportChecks(u *apiwrite.Unit, uuid, ip string, team, port int64) ([]Import
 			name.Problem = "A server with UUID " + uuid + " already exists on this instance. Delete/transfer it first, or import with preserve_uuids=false."
 		}
 	}
-	address := ImportCheck{Label: "no server with the same IP and SSH port exists"}
-	used, err := servers.EndpointInUse(u, ip, port, archive)
+	address := ImportCheck{Field: "server.ip", Label: "no server with the same IP and SSH port exists"}
+	used, err := servers.EndpointInUse(u, ip, port, except)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if used {
 		address.Problem = fmt.Sprintf("A server with IP/domain %s and SSH port %d already exists on this instance. Remove it first.", ip, port)
 	}
-	return []ImportCheck{slot, name, address}, nil
+	return []ImportCheck{slot, name, address}, archive, nil
 }
 
 // probe opens a TCP connection to the SSH port of the server. On Coolify Cloud
@@ -120,7 +121,7 @@ func CheckImport(c *apiwrite.Call, uuid, ip string, port, version int64) (checks
 		bundle.Problem = fmt.Sprintf("This instance reads transfer bundle version %d, but the source sends version %d. Upgrade both instances to the same Coolify version.", SchemaVersion, version)
 	}
 	connected, allowed := probe(c, ip, port)
-	more, err := ImportChecks(c.Unit, uuid, ip, c.P.TeamID, port)
+	more, _, err := ImportChecks(c.Unit, uuid, ip, c.P.TeamID, port)
 	if err != nil {
 		return nil, nil, err
 	}

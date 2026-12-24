@@ -16,6 +16,7 @@ import (
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const (
@@ -44,8 +45,12 @@ func reasonOf(err error) string {
 	if problem, ok := errors.AsType[Problem](err); ok {
 		return string(problem)
 	}
-	// Other errors can hold SQL and bindings, so the user never sees them.
-	log.Printf("servertransfer: %T", err)
+	// Other errors can hold values of the bundle, so neither the user nor the log gets their text.
+	if database, ok := errors.AsType[*pgconn.PgError](err); ok {
+		log.Printf("servertransfer: database error %s in table %q, column %q, constraint %q", database.Code, database.TableName, database.ColumnName, database.ConstraintName)
+	} else {
+		log.Printf("servertransfer: %T", err)
+	}
 	return "an internal error occurred"
 }
 

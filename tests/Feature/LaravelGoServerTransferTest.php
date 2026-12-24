@@ -11,11 +11,13 @@ use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Services\ServerTransfer\ServerTransferCoverage;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\Support\LaravelGoDatabases;
 use Tests\Support\LaravelGoTransfer\Decisions;
 use Tests\Support\LaravelGoTransfer\Instances;
 use Tests\Support\ServerTransferFixture;
+use Tests\Support\ServerTransferSnapshot;
 use Tests\TestCase;
 
 /*
@@ -85,4 +87,74 @@ it('exports the same bundle in Go as in PHP, with every transferred column', fun
         expect($records)->toBeGreaterThan(0, "Go exports no $class.")
             ->and(array_values(array_diff(Schema::getColumnListing((new $class)->getTable()), $keys, $left)))->toBe([], "Go does not export these columns of $class.");
     }
+})->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-transfer.');
+
+it('gives the target the same rows for each combination of PHP and Go', function () {
+    $instances = transferInstances($this);
+    $source = $instances->snapshot();
+    $random = function (array $rows, string $exportId) use ($instances): array {
+        foreach ([ImageScanPolicy::class, ImageScanIgnore::class] as $class) {
+            $rows[$class] = array_map(fn (array $row): array => ['uuid' => '<random>'] + $row, $rows[$class]);
+        }
+        // The steps have the order of the rows in the database.
+        $finish = &$rows[Server::class][$instances->server]['server_metadata']['transfer']['finish'];
+        $finish['items'] = array_values(Arr::sort($finish['items'], 'key'));
+        array_walk_recursive($rows, function (mixed &$value, int|string $key) use ($exportId) {
+            $value = match (true) {
+                $value === $exportId => '<export>',
+                in_array($key, ['claim_id', 'sentinel_token'], true) && filled($value) => '<random>',
+                default => $value,
+            };
+        });
+
+        return $rows;
+    };
+    $changedOnPurpose = [
+        'last_online_at' => 'The import sets the status, which sets the time.',
+        'GithubRunnerConfig.is_enabled' => 'The target disables the runners until the user enables them.',
+        'ServerSetting.ssh_host_key_source' => 'The import marks a moved host key as transfer.',
+        'LocalFileVolume.compose_status' => 'The import keeps only a known Compose status, and the fixture has a random one.',
+        'S3Storage.is_usable' => 'The target tests the storage connection before it uses the storage.',
+        'Application.publish_directory' => 'The model reads no directory as /, and saves it like this.',
+        'Application.status' => 'The model reads exited as exited:unhealthy, and saves it like this.',
+    ];
+    $expected = null;
+    foreach (['php', 'go'] as $exporter) {
+        $bundle = $instances->export($exporter);
+        foreach (['php', 'go'] as $importer) {
+            $run = "$exporter to $importer";
+            $response = $instances->import($importer, $bundle);
+            expect($response['status'])->toBe(201, "$run: ".json_encode($response['body']))
+                ->and($response['body']['claimed'])->toBeTrue("$run: ".json_encode($response['body']['warnings']));
+            $rows = ServerTransferSnapshot::take($instances->server);
+            expect(ServerTransferSnapshot::diff($source, $rows, $changedOnPurpose)['unexplained'])->toBe([], $run);
+            $actual = json_decode(json_encode($random([...$rows, 'response' => Arr::except($response['body'], 'log')], $bundle['export_id'])), true);
+            $expected ??= $actual;
+            [$before, $after] = [Arr::dot($expected), Arr::dot($actual)];
+            $changed = [];
+            foreach (array_keys($before + $after) as $path) {
+                if (($before[$path] ?? null) !== ($after[$path] ?? null)) {
+                    $changed[] = "$path: ".json_encode($before[$path] ?? null).' => '.json_encode($after[$path] ?? null);
+                }
+            }
+            expect($changed)->toBe([], $run);
+        }
+    }
+})->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-transfer.');
+
+it('keeps nothing of an import that stops on a database error, and does not show its values in Go', function () {
+    $instances = transferInstances($this);
+    $bundle = $instances->export('php');
+    data_set($bundle, 'volume_backups.0.timeout', 'store-secret');
+    foreach (['php', 'go'] as $importer) {
+        $response = $instances->import($importer, $bundle);
+        expect($response['status'])->toBe(422, $importer)
+            ->and(DB::table('servers')->count())->toBe(0, $importer)
+            ->and(DB::table('private_keys')->count())->toBe(0, $importer)
+            ->and(DB::table('projects')->count())->toBe(0, $importer);
+    }
+    expect($response['body']['message'])->toBe('an internal error occurred')
+        ->and(json_encode($response))->not->toContain('store-secret');
+    data_set($bundle, 'volume_backups.0.timeout', 60);
+    expect($instances->send('go', ['bundle' => $bundle])['status'])->toBe(201);
 })->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-transfer.');

@@ -16,6 +16,7 @@ func init() {
 		a.handleWrite(routes, "POST /api/v1/servers/{uuid}/validate", apiwriteservers.Validate)
 		a.handleWrite(routes, "POST /api/v1/servers/{uuid}/host-key/reset", apiwriteservers.ResetHostKey)
 		a.handleWrite(routes, "GET /api/v1/servers/import/check", apiwriteservers.CheckImport)
+		a.handleWrite(routes, "POST /api/v1/servers/import", apiwriteservers.Import)
 		a.handleWrite(routes, "POST /api/v1/servers/{uuid}/transfer/complete", apiwriteservers.CompleteTransfer)
 		a.handleWrite(routes, "POST /api/v1/servers/{uuid}/migrate", apiwriteservers.Migrate)
 		a.handleTerminal(routes, "POST /api/v1/servers/{uuid}/exec", apiwriteservers.Exec)

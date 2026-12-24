@@ -34,6 +34,15 @@ func caught(err *error) {
 	}
 }
 
+// atomic is DB::transaction() for code that uses must.
+func atomic(u *apiwrite.Unit, fn func()) {
+	check1(u.InTransaction(func() (err error) {
+		defer caught(&err)
+		fn()
+		return nil
+	}))
+}
+
 // wrap is ServerTransferBundle::wrap().
 func wrap(u *apiwrite.Unit, version string, payload *apiwrite.Map) *apiwrite.Map {
 	bundle := apiwrite.M("schema_version", int64(SchemaVersion), "coolify_version", version, "exported_at", u.Now().Format(isoTime), "export_id", must(apiwrite.NewPublicID()))

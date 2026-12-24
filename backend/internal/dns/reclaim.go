@@ -10,15 +10,8 @@ import (
 // Reclaim is DnsRecordManager::reclaimRecord(): it takes a record back whose resource came to this instance with a
 // server. The comment at the provider must name this record, from any instance. False means that it did not work.
 func (m *Manager) Reclaim(record *apiwrite.Record) (bool, error) {
-	if record.Raw("dns_provider_zone_id") == nil {
-		return false, nil
-	}
-	zones, err := m.loadZones("z.id=$1 AND t.provider IN ('cloudflare','hetzner','digitalocean')", record.Raw("dns_provider_zone_id"))
-	if err != nil || len(zones) == 0 {
-		return false, err
-	}
-	z := zones[0]
-	if err := m.u.Commit(); err != nil {
+	z, err := m.zoneOf(record)
+	if err != nil || z == nil {
 		return false, err
 	}
 	reclaimed := false
@@ -48,16 +41,7 @@ func (m *Manager) reclaim(z *Zone, record *apiwrite.Record) (bool, error) {
 	if owns(record, remote.Comment) {
 		return true, nil
 	}
-	if remote, err = api.find(z, id); err != nil || remote == nil {
-		return false, err
-	}
-	if remote.Type != record.Text("type") || remote.Name != record.Text("name") || !SameAddress(remote.Content, record.Text("content")) || remote.Comment == nil || *remote.Comment != comment {
-		return false, nil
-	}
-	if err := api.comment(z, *remote, ownershipComment(record.UUID())); err != nil {
-		return false, err
-	}
-	return true, m.audit("ownership_adopted", z.Token, z.Name, record.Text("name"), nil)
+	return m.adopt(z, api, record, comment)
 }
 
 func (c cloudflare) comment(z *Zone, remote Remote, comment string) error {

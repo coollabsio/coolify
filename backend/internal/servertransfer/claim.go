@@ -1,6 +1,5 @@
 // Package servertransfer ports app/Services/ServerTransfer, which moves a server
-// to another Coolify instance. The export and the import of the bundle are not
-// ported.
+// to another Coolify instance: the export, the checks, the import and the claim.
 package servertransfer
 
 import (

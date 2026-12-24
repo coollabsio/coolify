@@ -48,6 +48,10 @@ func Export(u *apiwrite.Unit, server *apiwrite.Record, version string) (bundle *
 		return nil, Problem("Server has no settings to export.")
 	}
 	e.loadResources()
+	// A bundle is for one server, and an additional destination can be on another host.
+	if must(u.Exists("additional_destinations WHERE server_id=$1 OR application_id=ANY($2)", server.ID(), ids(e.applications))) {
+		return nil, Problem("This server cannot be transferred because one or more applications use additional destinations (multi-server / multi-destination deploy). Remove all additional destinations from those applications, then retry the export.")
+	}
 	projects := e.projects()
 	e.loadDependencies(key)
 	dns := e.dnsRecords()
@@ -196,10 +200,6 @@ func (e *exporter) loadResources() {
 	const placed = `(destination_type='App\Models\StandaloneDocker' AND destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$1)
  OR destination_type='App\Models\SwarmDocker' AND destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$1))`
 	e.applications = e.list("application", "id", placed, e.server.ID())
-	// A bundle is for one server, and an additional destination can be on another host.
-	if must(e.Exists("additional_destinations WHERE server_id=$1 OR application_id=ANY($2)", e.server.ID(), ids(e.applications))) {
-		panic(stop{Problem("This server cannot be transferred because one or more applications use additional destinations (multi-server / multi-destination deploy). Remove all additional destinations from those applications, then retry the export.")})
-	}
 	for _, kind := range apiwrite.Databases {
 		condition := placed
 		if kind == "standalone_postgresql" {

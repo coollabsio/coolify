@@ -100,7 +100,7 @@ it('changes the same state through the Go API as through the PHP API', function 
     }
 
     if ($call->failures !== []) {
-        $this->fail(implode("\n", array_slice($call->failures, 0, 60)));
+        $this->fail(implode("\n", array_slice($call->failures, 0, getenv('LARAVEL_GO_SHOW') ? 1000 : 60)));
     }
     expect($call->failures)->toBe([]);
 })->with('write areas');

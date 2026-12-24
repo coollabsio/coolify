@@ -12,12 +12,14 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Once;
 use RuntimeException;
 use Symfony\Component\Process\Process;
 use Tests\Support\LaravelGoDatabases;
 use Tests\Support\LaravelGoQueue;
 use Tests\Support\LaravelGoStubs\OutsideWorld;
 use Tests\Support\LaravelGoWorker;
+use Tests\Support\ServerTransferSnapshot;
 use Tests\TestCase;
 
 /**
@@ -78,6 +80,15 @@ final class Instances
         $prepare && $prepare();
 
         return $instances;
+    }
+
+    /** @return array<string, array<string, array<string, mixed>>> the server on the source, see ServerTransferSnapshot */
+    public function snapshot(): array
+    {
+        $this->useKey($this->sourceKey);
+        LaravelGoDatabases::use($this->source);
+
+        return ServerTransferSnapshot::take($this->server);
     }
 
     /** @return array<string, mixed> the bundle as the target gets it */
@@ -173,6 +184,7 @@ final class Instances
     {
         $this->databases[] = $clone = LaravelGoDatabases::clone($database);
         LaravelGoDatabases::use($clone);
+        Once::flush();
         Server::flushIdentityMap();
 
         return $clone;
