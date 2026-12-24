@@ -387,7 +387,8 @@
                                     </div>
                                 @endif
                                 @if ($canUpdate && !$isDisabled)
-                                    <fieldset disabled wire:dirty.attr.remove="disabled">
+                                    <fieldset wire:key="env-submit-{{ $env->id }}-{{ $this->hasUnsavedLiveFields() ? 'changed' : 'saved' }}"
+                                        @unless ($this->hasUnsavedLiveFields()) disabled wire:dirty.attr.remove="disabled" @endunless>
                                         <x-forms.button type="submit" isHighlighted wire:target="submit">
                                             Update variable
                                         </x-forms.button>

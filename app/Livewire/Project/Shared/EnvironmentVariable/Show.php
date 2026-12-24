@@ -190,6 +190,16 @@ class Show extends Component
     }
 
     /**
+     * A live field is already on the server, so `wire:dirty` sees no change. Keeps "Update variable" enabled for it.
+     */
+    public function hasUnsavedLiveFields(): bool
+    {
+        return $this->is_multiline !== (bool) $this->env->is_multiline
+            || $this->is_file_secret !== (bool) ($this->env->getAttributes()['is_file_secret'] ?? false)
+            || ($this->composeServiceNames !== [] && $this->allContainers !== blank($this->env->compose_services));
+    }
+
+    /**
      * The Compose services that the variable can be limited to. Empty hides the container picker.
      *
      * @return list<string>
