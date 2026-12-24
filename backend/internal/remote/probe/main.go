@@ -151,6 +151,12 @@ func (p *probe) do(ctx context.Context, o operation) (any, error) {
 		return map[string]any{"host": target.Host, "port": target.Port, "ips": ips}, nil
 	case "http":
 		return p.request(ctx, o)
+	case "cleanup keys":
+		now, err := time.Parse(time.RFC3339, o.Content)
+		if err != nil {
+			return nil, err
+		}
+		return nil, p.runner.CleanupKeys(ctx, now)
 	case "mismatches":
 		return p.mismatches, nil
 	case "test storage":

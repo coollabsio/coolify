@@ -2,9 +2,16 @@
 
 use App\Actions\CoolifyTask\RunRemoteProcess;
 use App\Helpers\SshMultiplexingHelper;
+use App\Jobs\CleanupUnusedSshKeys;
+use App\Jobs\RotatePrivateKeyJob;
 use App\Jobs\ServerConnectionCheckJob;
+use App\Models\Application;
+use App\Models\GiteaApp;
+use App\Models\GithubApp;
+use App\Models\GitlabApp;
 use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
+use App\Models\Project;
 use App\Models\S3Storage;
 use App\Models\Server;
 use App\Models\Team;
@@ -461,6 +468,66 @@ it('tests an S3 storage with the same signed requests and errors as PHP', functi
             return $transcript;
         });
         expect($run['transcript']['http'])->not->toBeEmpty();
+    } finally {
+        $world->stop();
+    }
+});
+
+it('deletes the same unused key files as PHP', function () {
+    // Go reads the state of a rotation from the Redis cache of PHP.
+    config(['cache.default' => 'redis']);
+    $this->travelTo('2026-03-04 05:06:07');
+    $world = OutsideWorld::start();
+    try {
+        $world->usePhp();
+        $seeded = outsideDatabase(function () {
+            InstanceSettings::forceCreate(['id' => 0]);
+            $team = Team::factory()->create(['id' => 0]);
+            $key = fn (string $uuid): int => PrivateKey::withoutEvents(fn () => PrivateKey::factory()->create(['uuid' => $uuid, 'team_id' => 0]))->id;
+            Server::factory()->create(['uuid' => 'used', 'team_id' => 0, 'private_key_id' => $key('server')]);
+            Server::factory()->create(['uuid' => 'gone', 'team_id' => 0, 'private_key_id' => $key('deleted-server'), 'deleted_at' => now()]);
+            foreach (['github' => GithubApp::class, 'gitlab' => GitlabApp::class, 'gitea' => GiteaApp::class] as $uuid => $class) {
+                $class::withoutEvents(fn () => $class::forceCreate(['uuid' => $uuid, 'name' => $uuid, 'team_id' => 0, 'api_url' => 'https://git.example.com', 'html_url' => 'https://git.example.com', 'private_key_id' => $key($uuid)]));
+            }
+            $environment = Project::factory()->create(['team_id' => 0])->environments()->sole();
+            foreach (['application' => null, 'deleted-application' => now()] as $uuid => $deleted) {
+                Application::withoutEvents(fn () => Application::factory()->create(['uuid' => $uuid, 'environment_id' => $environment->id, 'private_key_id' => $key($uuid), 'deleted_at' => $deleted]));
+            }
+            array_map($key, ['unused', 'queued', 'running', 'next', 'finished', 'no-status', 'locked', 'fresh']);
+        });
+        $left = [];
+        foreach (['php', 'go'] as $runtime) {
+            $world->reset();
+            LaravelGoDatabases::use($seeded);
+            Redis::connection('cache')->flushdb();
+            $next = PrivateKey::query()->where('uuid', 'next')->value('id');
+            foreach (['queued' => ['status' => 'queued'], 'running' => ['status' => 'running', 'new_private_key_id' => $next], 'finished' => ['status' => 'finished', 'new_private_key_id' => 1], 'no-status' => ['servers' => []]] as $uuid => $state) {
+                Cache::put(RotatePrivateKeyJob::cacheKey($uuid), $state, 86400);
+            }
+            $directory = "$world->directory/storage/app/ssh/keys";
+            foreach ([...PrivateKey::query()->pluck('uuid')->map(fn (string $uuid): string => "ssh_key@$uuid"), 'ssh_key@no-record', 'ssh_key@id.root@server', 'ssh_key@unused.lock', 'known_hosts', 'ssh_key@'] as $file) {
+                file_put_contents("$directory/$file", 'key');
+                touch("$directory/$file", now()->timestamp - 86400 - ($file === 'ssh_key@fresh' ? 0 : 1));
+            }
+            mkdir("$directory/ssh_key@directory");
+            $lock = fopen("$directory/ssh_key@locked.lock", 'c');
+            flock($lock, LOCK_EX);
+            if ($runtime === 'php') {
+                app(CleanupUnusedSshKeys::class)->handle();
+            } else {
+                $results = outsideProbe([['op' => 'cleanup keys', 'content' => now()->toRfc3339String()]], $world->goEnvironment() + [
+                    'APP_KEY' => config('app.key'), 'DATABASE_URL' => LaravelGoDatabases::url($seeded), 'REDIS_PREFIX' => config('database.redis.options.prefix'), 'CACHE_PREFIX' => config('cache.prefix'),
+                ]);
+                expect($results[0])->toBe(['value' => null]);
+            }
+            fclose($lock);
+            $left[$runtime] = array_values(array_diff(scandir($directory), ['.', '..']));
+        }
+        DB::purge('pgsql');
+        LaravelGoDatabases::drop($seeded);
+        $keys = array_values(array_filter($left['php'], fn (string $file): bool => ! str_ends_with($file, '.lock')));
+        expect($left['go'])->toBe($left['php'])
+            ->and($keys)->toBe(['known_hosts', 'ssh_key@', 'ssh_key@application', 'ssh_key@directory', 'ssh_key@fresh', 'ssh_key@gitea', 'ssh_key@github', 'ssh_key@gitlab', 'ssh_key@id.root@server', 'ssh_key@locked', 'ssh_key@next', 'ssh_key@queued', 'ssh_key@running', 'ssh_key@server']);
     } finally {
         $world->stop();
     }
