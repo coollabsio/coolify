@@ -1,6 +1,7 @@
 package apiservers
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -35,7 +36,7 @@ func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principa
 		case "docker-cleanup/executions":
 			result, err = executions(w, r, db, p, uuid)
 		default:
-			result, err = setting(r, db, p, effects, uuid, action)
+			result, err = setting(ctx, db, p, effects, uuid, action)
 		}
 	}
 	switch {
@@ -58,8 +59,18 @@ func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principa
 
 var errForbidden = errors.New("server role required")
 
+type querier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// Setting is the reply of a settings route of one server, for the write routes that show it too.
+// action is the last part of the path, for example "sentinel".
+func Setting(ctx context.Context, tx *sql.Tx, p access.Principal, effects *access.Effects, uuid, action string) (map[string]any, error) {
+	return setting(ctx, tx, p, effects, uuid, action)
+}
+
 // Resolve the team and server before the per-operation policy check.
-func setting(r *http.Request, db *sql.DB, p access.Principal, effects *access.Effects, uuid, action string) (object, error) {
+func setting(ctx context.Context, db querier, p access.Principal, effects *access.Effects, uuid, action string) (object, error) {
 	var fields string
 	switch action {
 	case "docker-cleanup":
@@ -90,7 +101,7 @@ func setting(r *http.Request, db *sql.DB, p access.Principal, effects *access.Ef
 	}
 	var raw []byte
 	var id int64
-	err := db.QueryRowContext(r.Context(), `SELECT s.id,row_to_json(payload) FROM servers s
+	err := db.QueryRowContext(ctx, `SELECT s.id,row_to_json(payload) FROM servers s
  JOIN server_settings t ON t.server_id=s.id CROSS JOIN LATERAL (SELECT `+fields+`) payload
  WHERE s.team_id=$1 AND s.uuid=$2 AND s.deleted_at IS NULL`, p.TeamID, uuid).Scan(&id, &raw)
 	if err != nil {
@@ -109,7 +120,7 @@ func setting(r *http.Request, db *sql.DB, p access.Principal, effects *access.Ef
 		if !p.Admin {
 			return nil, errForbidden
 		}
-		err = scannerState(r.Context(), effects, id, payload)
+		err = scannerState(ctx, effects, id, payload)
 	case "log-drains", "sentinel":
 		if err = decryptSettings(payload); err != nil {
 			return nil, err
