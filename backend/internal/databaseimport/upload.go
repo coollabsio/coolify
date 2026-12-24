@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"net"
 	"net/http"
@@ -125,8 +126,8 @@ func requestIP(r *http.Request) string {
 
 var chunkFile = regexp.MustCompile(`^(\d+)\.part$`)
 
-// merging stops two requests with the last chunks from merging the same file.
-var merging sync.Mutex
+// merging stops two requests with the last chunks from merging the same file. Another upload rarely waits for it.
+var merging [64]sync.Mutex
 
 // receive keeps a chunk in the folder of its upload. With all chunks, it returns the whole file, else the percentage of
 // the chunks. number starts at 1.
@@ -139,8 +140,9 @@ func receive(file, id string, number, total int64) (complete string, percentage 
 	for rest := id[4:]; rest != ""; rest = rest[min(32, len(rest)):] {
 		parts = append(parts, rest[:min(32, len(rest))])
 	}
-	merging.Lock()
-	defer merging.Unlock()
+	lock := &merging[crc32.ChecksumIEEE([]byte(id))%uint32(len(merging))]
+	lock.Lock()
+	defer lock.Unlock()
 	folder, err := makeFolder(parts...)
 	if err != nil {
 		return "", 0, err
