@@ -18,11 +18,14 @@ func (r ImageRef) Registry() string {
 	return registry
 }
 
+// IsOfficial reports an official image of Docker Hub.
+func (r ImageRef) IsOfficial() bool { return (imageRef{name: r.Name}).isOfficial() }
+
 // String is the short form that Docker shows.
 func (r ImageRef) String() string {
 	name := r.Name
 	if rest, hub := strings.CutPrefix(name, "docker.io/"); hub {
-		if name = rest; (imageRef{name: r.Name}).isOfficial() {
+		if name = rest; r.IsOfficial() {
 			name = strings.TrimPrefix(rest, "library/")
 		}
 	}

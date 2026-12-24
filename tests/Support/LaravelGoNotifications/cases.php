@@ -26,7 +26,6 @@ use App\Models\StandaloneRedis;
 use App\Models\Team;
 use App\Models\TeamInvitation;
 use App\Models\User;
-use App\Notifications\ImageScan\ExploitedProblemFound;
 use App\Notifications\Server\DockerCleanupFailed;
 use App\Notifications\Server\HighDiskUsage;
 use Illuminate\Support\Facades\DB;
@@ -71,6 +70,8 @@ $patches = ['osId' => 'ubuntu', 'package_manager' => 'apt', 'total_updates' => 7
 ]];
 $outdated = fn (int $id, array $info): array => $model('Server', $id) + ['outdatedInfo' => $info];
 $why = fn (string $id, ?float $score, string $severity, ?string $signal): array => ['title' => "Overflow in *libpq* $id", 'display_id' => $id, 'link' => null, 'score' => $score, 'severity' => $severity, 'signal' => $signal];
+$problem = fn (string $id, array $more = [], ?string $type = null, string $sentence = ''): array => ['finding' => ['id' => $id, 'aliases' => [], 'severity' => 'high', 'package' => 'openssl', 'version' => '3.0.1', 'type' => 'deb', 'fixedIn' => '3.0.2', 'fixState' => 'fixed',
+    'kev' => false, 'epss' => 0.5, 'risk' => 5.5, 'cvssScore' => 7.5, 'title' => "Overflow in *libpq* $id", 'displayId' => $id, 'namespace' => 'debian', ...$more], ...($type === null ? [] : ['action' => ['type' => $type, 'sentence' => $sentence]])];
 $resource = fn (string $name, ?string $url, ?string $action, array $why = []): array => ['name' => $name, 'uuid' => 'uuid-'.md5($name), 'url' => $url, 'status' => 'update_available', 'badge' => 'Security update', 'action' => $action, 'why' => $why];
 
 // Settings of the team or the instance for the cases in `delivery`.
@@ -117,9 +118,7 @@ $failures = [
 
 return [
     // Classes that stay in PHP, with the reason.
-    'php' => [
-        ExploitedProblemFound::class => 'Its constructor takes findings of a scan, which are objects and not data.',
-    ],
+    'php' => [],
 
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0, 'fqdn' => 'https://coolify.instance.net', 'resend_enabled' => true, 'resend_api_key' => 're_instance', 'resend_from_address' => 'coolify@instance.net', 'resend_from_name' => 'My "Coolify"']);
@@ -222,6 +221,15 @@ return [
         ],
         'Database\BackupSuccess' => $cases($databaseBackup, ['a database' => [], 'a manual backup in a service' => ['args' => $serviceBackup + ['trigger' => 'manual']]]),
         'Database\BackupSuccessWithS3Warning' => $cases($databaseBackup + ['s3_error' => $text], ['a database' => [], 'a database of a service' => ['args' => $serviceBackup]]),
+        'ImageScan\ExploitedProblemFound' => [
+            'problems with a fix' => ['args' => ['owner' => $model('Application', 1), 'problems' => [
+                $problem('CVE-2025-1', ['kev' => true, 'severity' => 'critical'], 'pull_latest', 'Pull the *latest* <build>.'), $problem('GHSA-aaaa-bbbb', ['displayId' => 'GHSA-aaaa-bbbb'], 'update_image', 'Update to 1.4.9.'),
+                $problem('ELSA-1', ['cvssScore' => null], 'update_image', 'Update to 1.4.9.'), $problem('CVE-2025-2'),
+            ]]],
+            'a problem in a part of a service' => ['args' => ['owner' => $model('ServiceDatabase', 1), 'problems' => [$problem('CVE-2025-1')]]],
+            'more problems than the email lists, without a check of the versions' => ['args' => ['owner' => $model('StandalonePostgresql', 1), 'problems' => array_map(fn (int $i): array => $problem("CVE-2025-$i", ['cvssScore' => $i / 2]) + ['incomplete' => $i === 3], range(1, 14))]],
+            'a text that is too long' => ['before' => fn () => DB::table('applications')->where('id', 2)->update(['name' => str_repeat('worker_* ', 28)]), 'args' => ['owner' => $model('Application', 2), 'problems' => [$problem('CVE-2025-1', ['kev' => true], 'rebuild', str_repeat("Rebuild *it* & 'more'. ", 60))]]],
+        ],
         'ImageScan\VulnerabilityDigest' => [
             'all parts' => ['args' => ['digest' => [
                 'resources' => [

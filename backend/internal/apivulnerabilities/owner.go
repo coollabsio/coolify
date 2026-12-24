@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/compose"
@@ -52,15 +53,15 @@ func (l *loader) public(r *resource, o *owner) (*Owner, error) {
 		Off: o.app != nil && !o.app.scanned, Page: Page{r.kind, r.project, r.environment, r.uuid, r.name}}, err
 }
 
-// owner finds a scan owner. It is nil when the owner or its service is gone.
-func (l *loader) owner(model string, id int64) (*resource, *owner, error) {
+// page finds the resource with a page: the service of a part, else the resource itself. It is nil when one of them is gone.
+func (l *loader) page(model string, id int64) (*resource, error) {
 	parent, parentID := strings.TrimPrefix(model, morph), id
 	if table := map[string]string{"ServiceApplication": "service_applications", "ServiceDatabase": "service_databases"}[parent]; table != "" {
 		err := l.tx.QueryRowContext(l.ctx, "SELECT service_id FROM "+table+" WHERE id=$1 AND deleted_at IS NULL", id).Scan(&parentID)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil, nil
+			return nil, nil
 		} else if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		parent = "Service"
 	}
@@ -70,19 +71,38 @@ func (l *loader) owner(model string, id int64) (*resource, *owner, error) {
 		}
 		found, err := l.find(m, "r.id=$1", parentID)
 		if err != nil || len(found) == 0 {
-			return nil, nil, err
+			return nil, err
 		}
-		l.team = found[0].team
-		if err := l.parts(found); err != nil {
-			return nil, nil, err
-		}
-		for _, o := range found[0].owners {
-			if o.id == id && o.model == strings.TrimPrefix(model, morph) {
-				return found[0], o, nil
-			}
+		return found[0], nil
+	}
+	return nil, nil
+}
+
+// owner finds a scan owner. It is nil when the owner or its service is gone.
+func (l *loader) owner(model string, id int64) (*resource, *owner, error) {
+	r, err := l.page(model, id)
+	if r == nil || err != nil {
+		return nil, nil, err
+	}
+	l.team = r.team
+	if err := l.parts([]*resource{r}); err != nil {
+		return nil, nil, err
+	}
+	for _, o := range r.owners {
+		if o.id == id && o.model == strings.TrimPrefix(model, morph) {
+			return r, o, nil
 		}
 	}
 	return nil, nil, nil
+}
+
+// PageName is the name of the resource with the page of an owner, or nil when it is gone.
+func PageName(u *apiwrite.Unit, model string, id int64) (any, error) {
+	r, err := newLoader(u).page(model, id)
+	if r == nil || err != nil {
+		return nil, err
+	}
+	return r.name, nil
 }
 
 // LoadOwner is nil when the owner is gone or has no team.
@@ -199,22 +219,63 @@ func RefreshTeam(u *apiwrite.Unit, team int64, server *int64) error {
 		return err
 	}
 	for _, k := range keys {
-		l := newLoader(u)
-		r, o, err := l.owner(k.model, k.id)
-		if err != nil {
-			return err
-		}
-		if o == nil || r.team != team {
-			continue
-		}
-		if err := l.current(o); err != nil {
-			return err
-		}
-		if err := l.refreshOwner(u, r, o); err != nil {
+		if err := refreshCurrent(u, k.model, k.id, &team); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// refreshCurrent refreshes the current scans of one owner, only when it is in the team.
+func refreshCurrent(u *apiwrite.Unit, model string, id int64, team *int64) error {
+	l := newLoader(u)
+	r, o, err := l.owner(model, id)
+	if o == nil || err != nil || team != nil && r.team != *team {
+		return err
+	}
+	if err := l.current(o); err != nil {
+		return err
+	}
+	return l.refreshOwner(u, r, o)
+}
+
+// EndedIgnores finds the ignores of a team that ended in the last two days: by their end date, or by the age after which
+// an ignore no longer covers a problem that attackers use. refresh counts the findings of their resources again. It is
+// nil when one of them is for the whole team.
+func EndedIgnores(u *apiwrite.Unit, team int64) (found bool, refresh func(*apiwrite.Unit) error, err error) {
+	now := u.Now().UTC()
+	at := func(days int) string { return now.AddDate(0, 0, -days).Format(time.DateTime) }
+	rows, err := u.Tx.QueryContext(u.Ctx, `SELECT DISTINCT COALESCE(resource_type,''),resource_id FROM image_scan_ignores WHERE team_id=$1 AND (expires_at<=$2 AND expires_at>$3
+ OR created_at<=$4 AND created_at>$5 AND (expires_at IS NULL OR expires_at>$3)) ORDER BY 1,2`, team, at(0), at(2), at(signalIgnoreDays), at(signalIgnoreDays+2))
+	if err != nil {
+		return false, nil, err
+	}
+	defer rows.Close()
+	type key struct {
+		model string
+		id    sql.NullInt64
+	}
+	var keys []key
+	forTeam := false
+	for rows.Next() {
+		var k key
+		if err := rows.Scan(&k.model, &k.id); err != nil {
+			return false, nil, err
+		}
+		forTeam = forTeam || !k.id.Valid
+		keys = append(keys, k)
+	}
+	if forTeam || len(keys) == 0 {
+		return len(keys) > 0, nil, rows.Err()
+	}
+	return true, func(u *apiwrite.Unit) error {
+		for _, k := range keys {
+			if err := refreshCurrent(u, k.model, k.id.Int64, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, rows.Err()
 }
 
 // current loads the current scans of one owner, also when its scan is off.

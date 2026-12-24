@@ -1,15 +1,26 @@
 package notify
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
+	"app/internal/handoff"
+	"app/internal/live"
 )
 
-func init() { class(`ImageScan\VulnerabilityDigest`, vulnerabilityDigest) }
+const openSecurity = "Open security status"
+
+func init() {
+	class(`ImageScan\ExploitedProblemFound`, exploitedProblemFound)
+	class(`ImageScan\VulnerabilityDigest`, vulnerabilityDigest)
+}
 
 var (
 	cveID  = regexp.MustCompile(`^CVE-[A-Za-z0-9._:-]{0,60}$`)
@@ -78,7 +89,7 @@ type (
 )
 
 func vulnerabilityDigest(b *builder) *Notification {
-	const title, button = "Daily security digest", "Open security status"
+	const title, button = "Daily security digest", openSecurity
 	digest, page := b.data("digest"), strings.TrimRight(b.base, "/")+"/dashboard/vulnerabilities"
 	n := &Notification{event: "image_vulnerabilities", thread: "image_vulnerabilities", about: &subject{Record: b.notified}}
 
@@ -170,4 +181,110 @@ func vulnerabilityDigest(b *builder) *Notification {
 
 func digestSentence(resource *apiwrite.Map) string {
 	return shorten(trim(apiwrite.String(resource.Get("badge"))+". "+apiwrite.String(resource.Get("action"))), 500)
+}
+
+// exploitedAction is the plain sentence that fixes the most of the problems, or nil.
+func exploitedAction(problems []any) any {
+	order := []string{"update_image", "pull_latest", "change_base", "rebuild", "upgrade_in_dockerfile", "upgrade_package", "rebuild_in_ci"}
+	type tally struct {
+		sentence     string
+		count, order int
+	}
+	var all []tally
+	for _, item := range problems {
+		action, _ := item.(*apiwrite.Map).Get("action").(*apiwrite.Map)
+		if action == nil || apiwrite.String(action.Get("sentence")) == "" {
+			continue
+		}
+		sentence := apiwrite.String(action.Get("sentence"))
+		i := slices.IndexFunc(all, func(t tally) bool { return t.sentence == sentence })
+		if i < 0 {
+			i = len(all)
+			all = append(all, tally{sentence: sentence, order: slices.Index(order, apiwrite.String(action.Get("type")))})
+		}
+		all[i].count++
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	return plainText(slices.MinFunc(all, func(a, b tally) int { return cmp.Or(b.count-a.count, a.order-b.order) }).sentence)
+}
+
+func exploitedProblemFound(b *builder) *Notification {
+	var ref handoff.ModelRef
+	b.read("owner", &ref)
+	owner, err := apivulnerabilities.LoadOwner(b.Unit, ref.Model, ref.ID)
+	check(err)
+	if owner == nil {
+		check(live.ErrMissingModel)
+	}
+	var raw json.RawMessage
+	b.read("problems", &raw)
+	decoded, err := apiwrite.Decode(raw)
+	check(err)
+	problems := items(decoded)
+	findings, incomplete := make([]any, len(problems)), false
+	for i, item := range problems {
+		problem := item.(*apiwrite.Map)
+		findings[i] = problem.Get("finding")
+		incomplete = incomplete || apiwrite.Bool(problem.Get("incomplete"))
+	}
+	why, exploited := apivulnerabilities.AlertReasons(findings, 10)
+	action := exploitedAction(problems)
+
+	title, status := "No fix yet", "no_fix"
+	if action != nil {
+		title, status = "Update now", "update_now"
+	} else if incomplete {
+		title, status = "Check needed", "check_needed"
+	}
+	sentence := func(count string) string {
+		use := "are likely to use"
+		if exploited {
+			use = "are using"
+		}
+		text := count + " that attackers " + use
+		switch {
+		case action != nil:
+			return text + ". " + action.(string)
+		case incomplete:
+			return text + ". Coolify could not check for a fixed version yet."
+		}
+		return text + ", and no fixed version exists yet."
+	}
+	short, long := sentence("problems"), sentence(sprint("%d problems", len(problems)))
+	if len(problems) == 1 {
+		short, long = sentence("a problem"), sentence("1 problem")
+	}
+	page, url := owner.Page, strings.TrimRight(b.base, "/")+owner.Page.Path()
+	size := utf8.RuneCountInString
+	// fit takes the longest name and sentence that fit in the budget of characters.
+	fit := func(budget int, build func(name, text string) string) (text string) {
+		for _, most := range [][2]int{{100, 600}, {60, 200}, {30, 80}} {
+			if text = build(shorten(page.Name, most[0]), shorten(short, most[1])); size(text) <= budget {
+				break
+			}
+		}
+		return text
+	}
+	plain := fit(1000, func(name, text string) string { return plainText(name) + ": " + plainText(text) })
+
+	n := &Notification{event: "image_vulnerabilities", thread: "image_vulnerabilities", about: &subject{Record: b.notified}}
+	n.alert(DiscordError,
+		title, fit(4096, func(name, text string) string {
+			return "[" + discordEscape(name) + "](" + url + "): " + discordEscape(text)
+		}),
+		title, fit(3000, func(name, text string) string { return "<" + url + "|" + slackEscape(name) + ">: " + slackEscape(text) }))
+	n.discord.Critical = true
+	n.cards(title, "error", fit(1024-size("&nbsp;<a href='"+url+"'>"+openSecurity+"</a>"), func(name, text string) string { return htmlEscape(name) + ": " + htmlEscape(text) }), plain, link(openSecurity, url))
+	n.telegram = fit(4096, func(name, text string) string { return "Coolify: " + title + "\n\n" + name + ": " + text })
+	n.webhook = apiwrite.M("success", false, "message", title, "event", "image_exploited_problem", "resource_name", page.Name, "resource_uuid", page.UUID,
+		"url", url, "status", status, "text", plainText(page.Name)+": "+short, "action", action)
+	row := digestResource{Name: markdownEscape(page.Name), URL: url, Summary: markdownEscape(ucfirst(long))}
+	for _, entry := range why {
+		row.Why = append(row.Why, reason(entry.(*apiwrite.Map)))
+	}
+	n.mail = email("Coolify: "+title+": "+plainText(page.Name), "image-vulnerabilities", "intro", "A new check found security problems that attackers are using or are likely to use.",
+		"resources", []digestResource{row}, "ignores", []digestIgnore(nil), "servers", []namedURL(nil), "url", url)
+	return n
 }

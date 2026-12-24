@@ -402,13 +402,3 @@ type VersionCheck struct {
 }
 
 func (v VersionCheck) Needed() bool { return v.Image || v.Base }
-
-func CheckVersions(u *apiwrite.Unit, id int64) (VersionCheck, error) {
-	l := newLoader(u)
-	r, s, err := l.scan(id)
-	if s == nil || err != nil {
-		return VersionCheck{}, err
-	}
-	rules, err := l.relevance(r, s.owner)
-	return VersionCheck{s.needsVersions(rules), s.needsBase(rules), s.isFresh(rules, l.now)}, err
-}

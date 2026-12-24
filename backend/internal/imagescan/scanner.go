@@ -138,6 +138,9 @@ func (s *Scanner) sbomStep() time.Duration {
 // LockTime is ScanImage::lockTtl(): the longest scan of one image.
 func (s *Scanner) LockTime() time.Duration { return otherSteps + s.sbomStep() + 4*s.grypeStep() }
 
+// GateReserve is the time that a deployment keeps for its own scan while it waits for the lock.
+func (s *Scanner) GateReserve() time.Duration { return updateStep + s.sbomStep() + 2*s.grypeStep() }
+
 // Lock allows one scan at a time on a server. A deployment that waits for the lock goes first.
 func (s *Scanner) Lock(ctx context.Context) (release func(), ok bool, err error) {
 	id := strconv.FormatInt(s.Server.ID, 10)
@@ -145,6 +148,31 @@ func (s *Scanner) Lock(ctx context.Context) (release func(), ok bool, err error)
 		return nil, false, err
 	}
 	return s.Cache.Lock(ctx, "image-scan:"+id, s.LockTime())
+}
+
+// Acquire waits for the lock of the server. Background scans leave it to a deployment that waits.
+func (s *Scanner) Acquire(ctx context.Context, wait time.Duration) (release func(), ok bool, err error) {
+	if wait <= 0 {
+		return s.Lock(ctx)
+	}
+	id := strconv.FormatInt(s.Server.ID, 10)
+	take := func() (func(), bool, error) { return s.Cache.Lock(ctx, "image-scan:"+id, s.LockTime()) }
+	if release, ok, err = take(); ok || err != nil {
+		return release, ok, err
+	}
+	waiting := "image-scan:gate-waiting:" + id
+	if err := s.Cache.Put(ctx, waiting, "1", wait+5*time.Second); err != nil {
+		return nil, false, err
+	}
+	defer func() { err = cmp.Or(err, s.Cache.Forget(context.WithoutCancel(ctx), waiting)) }()
+	for end := time.Now().Add(wait); !ok && err == nil && time.Now().Before(end); release, ok, err = take() {
+		select {
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+	return release, ok, err
 }
 
 func (s *Scanner) image(tool string) string {

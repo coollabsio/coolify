@@ -50,9 +50,10 @@ type Request struct {
 	Deployment *int64
 	ImageID    string // The image that a container runs. Its tag can point to another image by now.
 	BaseImage  string
-	Pull       bool // Pull a missing image.
-	Retries    bool // The caller tries again when the lock is busy, so that is no error.
-	NoVersions bool // Do not look for newer versions.
+	Pull       bool          // Pull a missing image.
+	Retries    bool          // The caller tries again when the lock is busy, so that is no error.
+	NoVersions bool          // Do not look for newer versions.
+	Wait       time.Duration // How long to wait for the lock.
 }
 
 // Result is a completed scan with its row, or an error code. Only the first failure of an image has a row.
@@ -186,7 +187,7 @@ func (i *Images) Rescan(ctx context.Context, image string, targets []Target, ret
 }
 
 func (i *Images) locked(ctx context.Context, targets []Target, r Request) ([]Result, error) {
-	release, ok, err := i.Lock(ctx)
+	release, ok, err := i.Acquire(ctx, r.Wait)
 	if err != nil {
 		return nil, err
 	}
@@ -376,8 +377,7 @@ func (i *Images) pullMissing(ctx context.Context, t Target, found *localImage, e
 
 // report reuses the SBOM of the image on this server. It makes a new one when its file is gone.
 func (i *Images) report(ctx context.Context, targets []Target, image localImage) (sbom int64, grype result, err error) {
-	err = i.DB.QueryRowContext(ctx, "SELECT COALESCE(max(id),0) FROM image_sboms WHERE server_id=$1 AND image_id=$2", i.Server.ID, image.id).Scan(&sbom)
-	if err != nil {
+	if sbom, err = i.findSBOM(ctx, image.id); err != nil {
 		return 0, grype, err
 	}
 	match := func() error {
@@ -486,21 +486,29 @@ func (i *Images) createSBOM(ctx context.Context, image localImage, existing int6
 	if err := r.check("packages"); err != nil {
 		return 0, err
 	}
-	text, cut := r.lines("packages")
+	return i.saveSBOM(ctx, existing, image.id, image.platform, r)
+}
+
+func (i *Images) saveSBOM(ctx context.Context, existing int64, image, platform string, output result) (id int64, err error) {
+	text, cut := output.lines("packages")
 	packages, truncated := parsePackages(text)
 	encoded, err := apiwrite.Encode(packages)
 	if err != nil {
 		return 0, err
 	}
 	now := i.Now().UTC().Format(time.DateTime)
-	var id int64
 	if existing > 0 {
 		err = i.DB.QueryRowContext(ctx, "UPDATE image_sboms SET platform=$2,packages=$3,packages_truncated=$4,last_used_at=$5 WHERE id=$1 RETURNING id",
-			existing, image.platform, string(encoded), truncated || cut, now).Scan(&id)
+			existing, platform, string(encoded), truncated || cut, now).Scan(&id)
 	} else {
 		err = i.DB.QueryRowContext(ctx, `INSERT INTO image_sboms(server_id,image_id,platform,packages,packages_truncated,last_used_at) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
-			i.Server.ID, image.id, image.platform, string(encoded), truncated || cut, now).Scan(&id)
+			i.Server.ID, image, platform, string(encoded), truncated || cut, now).Scan(&id)
 	}
+	return id, err
+}
+
+func (i *Images) findSBOM(ctx context.Context, image string) (id int64, err error) {
+	err = i.DB.QueryRowContext(ctx, "SELECT COALESCE(max(id),0) FROM image_sboms WHERE server_id=$1 AND image_id=$2", i.Server.ID, image).Scan(&id)
 	return id, err
 }
 
@@ -752,19 +760,33 @@ func (i *Images) failBeforeRow(ctx context.Context, o *apivulnerabilities.Owner,
 	return result, cmp.Or(i.forgetProgress(ctx, o), i.push(ctx, o, i.id, true))
 }
 
-const versionCheckTime = 3*(3660+360+2*3660)*time.Second + 1800*time.Second
+// VersionCheckTime is the longest check: three scans and the calls to the registry.
+const VersionCheckTime = 3*(3660+360+2*3660)*time.Second + 1800*time.Second
 
 // CheckVersions queues RefreshCandidatesJob when a newer version can fix a problem of the scan.
 func (i *Images) CheckVersions(ctx context.Context, scan int64) error {
-	var check apivulnerabilities.VersionCheck
-	err := i.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		check, err = apivulnerabilities.CheckVersions(u, scan)
-		return err
-	})
-	if err != nil || check.Fresh || !check.Needed() {
+	v, err := i.versions(ctx, scan)
+	if err != nil || v == nil || v.Fresh || !v.Needed() {
 		return err
 	}
-	if err := i.Values.PutValue(ctx, "image-scan:version-check-queued:"+strconv.FormatInt(scan, 10), true, versionCheckTime); err != nil {
+	return i.QueueCheck(ctx, scan)
+}
+
+func (i *Images) versions(ctx context.Context, scan int64) (v *apivulnerabilities.VersionScan, err error) {
+	err = i.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
+		v, err = apivulnerabilities.LoadVersionScan(u, scan)
+		return err
+	})
+	return v, err
+}
+
+func queuedCheckKey(scan int64) string {
+	return "image-scan:version-check-queued:" + strconv.FormatInt(scan, 10)
+}
+
+// QueueCheck queues RefreshCandidatesJob.
+func (i *Images) QueueCheck(ctx context.Context, scan int64) error {
+	if err := i.Values.PutValue(ctx, queuedCheckKey(scan), true, VersionCheckTime); err != nil {
 		return err
 	}
 	return i.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\RefreshCandidatesJob`, Args: handoff.Args{"scan": handoff.Model("ImageScan", scan)}})

@@ -44,9 +44,7 @@ type entry struct {
 	action
 	owner, ownerType               string
 	signal, critical, high, medium int64
-
-	// Only a scan that Coolify evaluates now has these.
-	exploited, relevant, leavesEOL int64
+	exploited, relevant, leavesEOL int64 // Not in a stored status.
 	why                            []reason
 }
 
@@ -59,7 +57,7 @@ type endOfLife struct {
 // part has the facts of one image, or the combined facts of a resource.
 type part struct {
 	entries   []entry
-	unfixed   []reason // The findings with an exploit signal that nothing fixes.
+	unfixed   []reason // The findings with an exploit signal that nothing fixes. A stored status has the first ones.
 	counts    counts
 	reasons   []string
 	eol       *endOfLife
@@ -221,9 +219,10 @@ func (s *scan) storedSecurity() *part {
 			action: action{Type: kind, Sentence: apiwrite.String(get(data, "sentence")), Target: nullable(get(data, "target")),
 				Copy: nullable(get(data, "copy")), Image: nullable(get(data, "image")), Ref: nullable(get(data, "ref"))},
 			owner: apiwrite.String(get(stats, "owner")), ownerType: apiwrite.String(get(stats, "owner_type")),
-			signal: number("signal"), critical: number("critical"), high: number("high"), medium: number("medium"),
+			signal: number("signal"), critical: number("critical"), high: number("high"), medium: number("medium"), why: storedReasons(get(stats, "why")),
 		})
 	}
+	p.unfixed = storedReasons(get(facts, "unfixed_why"))
 	for _, reason := range items(get(facts, "reasons")) {
 		if reason, ok := reason.(string); ok {
 			p.reasons = append(p.reasons, reason)
@@ -366,6 +365,7 @@ func mergeUpdates(entries []entry) []entry {
 			joined.critical += e.critical
 			joined.high += e.high
 			joined.medium += e.medium
+			joined.why = append(joined.why, e.why...)
 		}
 		merged = append(merged, joined)
 	}
@@ -407,6 +407,17 @@ func (s security) actionText() any {
 		return s.reasonText()
 	}
 	return nil
+}
+
+// why are the problems that the primary action fixes, or the ones without a fix.
+func (s security) why() []any {
+	switch {
+	case s.actionStatus == "no_fix":
+		return topReasons(s.unfixed)
+	case (s.actionStatus == "update_now" || s.actionStatus == "update_available") && len(s.entries) > 0:
+		return topReasons(s.entries[0].why)
+	}
+	return []any{}
 }
 
 func (s security) reasonText() string {

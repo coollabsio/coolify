@@ -33,8 +33,36 @@ func (r reason) stored() *apiwrite.Map {
 	return apiwrite.M("title", r.title, "display_id", r.id, "link", link, "score", score, "severity", r.severity, "signal", signal, "package", r.pkg, "version", r.version)
 }
 
+// storedReasons is ResourceSecurity::whyEntry().
+func storedReasons(list any) []reason {
+	var reasons []reason
+	for _, row := range items(list) {
+		text := func(key string) string { return apiwrite.String(get(row, key)) }
+		r := reason{id: text("display_id"), severity: text("severity"), signal: text("signal"), pkg: text("package"), version: text("version")}
+		if get(row, "severity") == nil {
+			r.severity = "unknown"
+		}
+		if score := get(row, "score"); isNumeric(score) {
+			r.score = new(apiwrite.Float(score))
+		}
+		r.title = storedTitle(text("title"), finding{pkg: r.pkg, version: r.version, severity: r.severity})
+		reasons = append(reasons, r)
+	}
+	return reasons
+}
+
 // topReasons is SecurityStatus::topWhy().
 func topReasons(all []reason) []any { return limitedReasons(all, 3) }
+
+// AlertReasons are the most serious problems of an alert, from the findings in its arguments.
+func AlertReasons(findings []any, limit int) (reasons []any, exploited bool) {
+	all := make([]reason, len(findings))
+	for i, row := range findings {
+		all[i] = readFinding(row).reason()
+		exploited = exploited || all[i].signal == "exploited"
+	}
+	return limitedReasons(all, limit), exploited
+}
 
 func limitedReasons(all []reason, limit int) []any {
 	rank := func(order []string, value string) int {
@@ -200,17 +228,14 @@ func (s security) stored(o *owner, buttons []string) *apiwrite.Map {
 		primary = s.entries[0]
 	}
 	c := s.counts
-	why := []any{}
+	why := s.why()
 	var more, fixed int64
 	switch s.actionStatus {
 	case "update_now", "update_available":
-		why = topReasons(primary.why)
 		more = max(0, primary.relevant-primary.leavesEOL-int64(len(why)))
 		if fixed = primary.signal; s.actionStatus == "update_available" {
 			fixed = primary.critical + primary.high + primary.medium
 		}
-	case "no_fix":
-		why = topReasons(s.unfixed)
 	}
 	var check, eol any
 	var context any = []any{}

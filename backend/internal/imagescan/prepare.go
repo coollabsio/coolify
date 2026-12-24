@@ -131,6 +131,9 @@ func (p Preparation) storeDetails(ctx context.Context) error {
 		if err := p.Cache.Put(ctx, key+":built-at", zulu(built), week); err != nil {
 			return err
 		}
+		if err := p.markReady(ctx); err != nil {
+			return err
+		}
 	}
 	if output, err = p.execute(ctx, p.diskUsage(), shortStep); err != nil {
 		return err
@@ -139,4 +142,18 @@ func (p Preparation) storeDetails(ctx context.Context) error {
 		return p.Cache.Put(ctx, key+":disk-used", strconv.FormatInt(usage.size("disk-db")+usage.size("disk-sboms"), 10), week)
 	}
 	return nil
+}
+
+// markReady shows a scanner as ready that has a valid database and its images. A running preparation sets the state itself.
+func (p Preparation) markReady(ctx context.Context) error {
+	state, _, err := p.Cache.Get(ctx, PrepareKey(p.Server.ID))
+	if err != nil || isRunning(state) {
+		return err
+	}
+	images := p.image("syft") + " " + p.image("grype") + " " + p.image("regctl")
+	output, err := p.execute(ctx, []string{p.removeContainer(), step("scanner-images", "docker image inspect "+images+" >/dev/null 2>&1")}, shortStep)
+	if err != nil || !parse(output).succeeded("scanner-images") {
+		return err
+	}
+	return errors.Join(p.Cache.Forget(ctx, PrepareKey(p.Server.ID)+":failed-step"), p.SetState(ctx, "ready", ""))
 }
