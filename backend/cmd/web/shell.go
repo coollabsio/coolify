@@ -1,8 +1,6 @@
 package main
 
 import (
-	"crypto/dsa" //nolint:staticcheck // DSA keys are what this looks for.
-	"crypto/rsa"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -12,12 +10,11 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/apikeys"
 	"app/internal/cryptreader"
 	"app/internal/inertia"
 	"app/internal/phpserialize"
 	"app/internal/webauth"
-
-	"golang.org/x/crypto/ssh"
 )
 
 // shell makes the shared props of HandleInertiaRequests::share() for a self-hosted instance.
@@ -195,16 +192,7 @@ func weakKeys(c *webauth.Context) (bool, error) {
 		if err != nil {
 			continue
 		}
-		key, err := ssh.ParseRawPrivateKey([]byte(text))
-		if err != nil {
-			continue
-		}
-		switch k := key.(type) {
-		case *rsa.PrivateKey:
-			weak = k.N.BitLen() < 3072
-		case *dsa.PrivateKey:
-			weak = true
-		}
+		weak = apikeys.StrengthOf(text).Weak
 	}
 	return weak, rows.Err()
 }

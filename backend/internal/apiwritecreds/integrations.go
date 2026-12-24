@@ -270,36 +270,70 @@ func CreateIntegration(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
 	}
-	secret, capabilities := in.Text("token"), capabilityList(in.Get("capabilities"))
-	metadata := phpArray(in.Get("metadata"))
-	switch provider {
-	case "infisical":
-		metadata = only(apiwrite.Input{Map: metadata}, []string{"base_url", "client_id", "timeout"}).Map
-	case "vault":
-		metadata = only(apiwrite.Input{Map: metadata}, []string{"base_url", "namespace", "timeout"}).Map
-	}
-	metadata = filledOnly(metadata)
-	if forDNS {
-		setFlags(metadata, provider, apiwrite.Bool(inputOr(in, "automatic_dns", true)), apiwrite.Bool(in.Get("proxied_dns")))
-	}
-	if err := c.Commit(); err != nil {
-		return nil, err
-	}
-	if err := checkToken(c, provider, secret, capabilities, metadata); err != nil {
-		return nil, err
-	}
-	token := c.New("integration_token")
-	if err := token.Fill(apiwrite.M("team_id", c.P.TeamID, "provider", provider, "name", in.Get("name"), "token", secret,
-		"capabilities", anyList(capabilities), "metadata", orNull(metadata))); err != nil {
-		return nil, err
-	}
-	if err := saveWithZones(c, token, forDNS); err != nil {
+	token, err := StoreIntegration(c, c.P.TeamID, Integration{Provider: provider, Name: in.Text("name"), Secret: in.Text("token"), Capabilities: capabilityList(in.Get("capabilities")),
+		Metadata: IntegrationSettings(provider, phpArray(in.Get("metadata"))), Automatic: apiwrite.Bool(inputOr(in, "automatic_dns", true)), Proxied: apiwrite.Bool(in.Get("proxied_dns"))})
+	if err != nil {
 		return nil, err
 	}
 	if err := c.Audit("api.integration_token.created", apiwrite.M("team_id", c.P.TeamID, "integration_token_uuid", token.UUID(), "provider", provider)); err != nil {
 		return nil, err
 	}
 	return apiwrite.JSON(201, apiwrite.M("uuid", token.UUID()))
+}
+
+// Integration has the validated fields of an integration token. An empty Secret keeps the saved one.
+type Integration struct {
+	Provider, Name, Secret string
+	Capabilities           []string
+	Metadata               *apiwrite.Map
+	Automatic, Proxied     bool
+}
+
+// IntegrationSettings are the settings in metadata that a provider has a rule for.
+func IntegrationSettings(provider string, metadata *apiwrite.Map) *apiwrite.Map {
+	switch provider {
+	case "infisical":
+		return only(apiwrite.Input{Map: metadata}, []string{"base_url", "client_id", "timeout"}).Map
+	case "vault":
+		return only(apiwrite.Input{Map: metadata}, []string{"base_url", "namespace", "timeout"}).Map
+	}
+	return metadata
+}
+
+// IntegrationRules is CreateIntegrationToken::rules(), and UpdateIntegrationToken::rules() without a provider in the form.
+func IntegrationRules(provider string, update bool) []apiwrite.FieldRules {
+	if update {
+		return tokenRules(provider, "nullable")
+	}
+	return append([]apiwrite.FieldRules{apiwrite.F("provider", "required|in:cloudflare,hetzner,digitalocean,doppler,infisical,vault")}, tokenRules(provider, "required")...)
+}
+
+// IntegrationFlags are automaticDnsEnabled() and proxiedDnsEnabled() of a token.
+func IntegrationFlags(token *apiwrite.Record) (automatic, proxied bool) { return tokenFlags(token) }
+
+// IntegrationProvider is $token->providerName(), and whether the provider is a DNS provider.
+func IntegrationProvider(provider string) (name string, forDNS bool) {
+	return providerNames[provider], isDNSProvider(provider)
+}
+
+// StoreIntegration is CreateIntegrationToken::handle().
+func StoreIntegration(c *apiwrite.Call, team int64, in Integration) (*apiwrite.Record, error) {
+	metadata, forDNS := filledOnly(in.Metadata), isDNSProvider(in.Provider)
+	if forDNS {
+		setFlags(metadata, in.Provider, in.Automatic, in.Proxied)
+	}
+	if err := c.Commit(); err != nil {
+		return nil, err
+	}
+	if err := checkToken(c, in.Provider, in.Secret, in.Capabilities, metadata); err != nil {
+		return nil, err
+	}
+	token := c.New("integration_token")
+	if err := token.Fill(apiwrite.M("team_id", team, "provider", in.Provider, "name", in.Name, "token", in.Secret,
+		"capabilities", anyList(in.Capabilities), "metadata", orNull(metadata))); err != nil {
+		return nil, err
+	}
+	return token, saveWithZones(c, token, forDNS)
 }
 
 // saveWithZones saves a token together with its DNS zones. The provider sends
@@ -360,9 +394,7 @@ func UpdateIntegration(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	provider := token.Text("provider")
-	forDNS := isDNSProvider(provider)
-	stored := phpArray(token.Get("metadata"))
-	metadata := phpArray(stored)
+	metadata := phpArray(token.Get("metadata"))
 	sent := phpArray(in.Get("metadata"))
 	for _, key := range sent.Keys() {
 		metadata.Set(key, sent.Get(key))
@@ -380,13 +412,28 @@ func UpdateIntegration(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs.Any() || flags.Any() {
 		return nil, apiwrite.Invalid(errs.Merge(flags))
 	}
-	name, capabilities := merged.Text("name"), capabilityList(merged.Get("capabilities"))
-	secret, rotated := in.Text("token"), in.Filled("token")
-	metadata = filledOnly(metadata)
 	automatic, proxied := tokenFlags(token)
+	change := Integration{Name: merged.Text("name"), Capabilities: capabilityList(merged.Get("capabilities")), Metadata: metadata,
+		Automatic: apiwrite.Bool(or("automatic_dns", automatic)), Proxied: apiwrite.Bool(or("proxied_dns", proxied))}
+	if in.Filled("token") {
+		change.Secret = in.Text("token")
+	}
+	if err := ChangeIntegration(c, token, change, "api"); err != nil {
+		return nil, err
+	}
+	return tokenData(c, token)
+}
+
+// ChangeIntegration is UpdateIntegrationToken::handle(). source is the first part of the audit events.
+func ChangeIntegration(c *apiwrite.Call, token *apiwrite.Record, in Integration, source string) error {
+	provider := token.Text("provider")
+	forDNS := isDNSProvider(provider)
+	stored := phpArray(token.Get("metadata"))
+	capabilities, secret, rotated := in.Capabilities, in.Secret, in.Secret != ""
+	metadata := filledOnly(in.Metadata)
 	if forDNS {
 		metadata = phpArray(stored)
-		setFlags(metadata, provider, apiwrite.Bool(or("automatic_dns", automatic)), apiwrite.Bool(or("proxied_dns", proxied)))
+		setFlags(metadata, provider, in.Automatic, in.Proxied)
 	}
 	changed := []string{}
 	for _, field := range connectionFields[provider] {
@@ -399,49 +446,49 @@ func UpdateIntegration(c *apiwrite.Call) (*apiwrite.Response, error) {
 		if provider == "infisical" {
 			message = "Enter the client secret again when you change the base URL or the client ID."
 		}
-		return nil, apiwrite.InvalidField("token", message)
+		return apiwrite.InvalidField("token", message)
 	}
 	newCapabilities := !slices.Equal(slices.Sorted(slices.Values(capabilities)), slices.Sorted(slices.Values(capabilityList(token.Get("capabilities")))))
 	if !rotated {
 		secret = token.Text("token")
 	}
 	if err := c.Commit(); err != nil {
-		return nil, err
+		return err
 	}
 	if rotated || newCapabilities || !looselyEqual(metadata, stored) {
 		if err := checkToken(c, provider, secret, capabilities, metadata); err != nil {
 			var refused *invalidURL
 			if errors.As(err, &refused) {
-				return nil, apiwrite.Invalid(refused.errs)
+				return apiwrite.Invalid(refused.errs)
 			}
-			return nil, err
+			return err
 		}
 	}
-	updates := apiwrite.M("name", name, "capabilities", anyList(capabilities), "metadata", orNull(metadata))
+	updates := apiwrite.M("name", in.Name, "capabilities", anyList(capabilities), "metadata", orNull(metadata))
 	if rotated {
 		updates.Set("token", secret)
 	}
 	if err := token.Fill(updates); err != nil {
-		return nil, err
+		return err
 	}
 	if err := saveWithZones(c, token, forDNS && (rotated || newCapabilities)); err != nil {
-		return nil, err
+		return err
 	}
 	context := integrationContext(token)
 	context.Set("rotated", rotated)
 	context.Set("connection_changed_fields", changed)
-	if err := c.Audit("api.integration_token.updated", context); err != nil {
-		return nil, err
+	if err := c.Audit(source+".integration_token.updated", context); err != nil {
+		return err
 	}
 	if slices.Contains(changed, "base_url") {
 		context := integrationContext(token)
 		context.Set("previous_base_url", auditURL(stored.Get("base_url")))
 		context.Set("base_url", auditURL(metadata.Get("base_url")))
-		if err := c.Audit("api.integration_token.base_url_changed", context, "warning"); err != nil {
-			return nil, err
+		if err := c.Audit(source+".integration_token.base_url_changed", context, "warning"); err != nil {
+			return err
 		}
 	}
-	return tokenData(c, token)
+	return nil
 }
 
 func integrationContext(token *apiwrite.Record) *apiwrite.Map {
@@ -533,25 +580,34 @@ func DeleteIntegration(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	blocker, err := RemoveIntegration(c, token, "api")
+	if err != nil {
+		return nil, err
+	}
+	if blocker != "" {
+		return apiwrite.Message(409, blocker)
+	}
+	return apiwrite.Message(200, "Integration token deleted.")
+}
+
+// RemoveIntegration is DeleteIntegrationToken::handle(). It returns why the token was not deleted.
+func RemoveIntegration(c *apiwrite.Call, token *apiwrite.Record, source string) (blocker string, err error) {
 	for _, blocker := range []struct{ table, message string }{
 		{"secret_manager_links", "This token is used by one or more resources as a secret manager source. Remove those links first."},
 		{"managed_dns_records", "This token manages DNS records. Remove those domains or records first."},
 	} {
 		used, err := c.Exists(blocker.table+" WHERE integration_token_id=$1", token.ID())
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		if used {
-			return apiwrite.Message(409, blocker.message)
+			return blocker.message, nil
 		}
 	}
 	if err := c.Delete(token); err != nil {
-		return nil, err
+		return "", err
 	}
-	if err := c.Audit("api.integration_token.deleted", integrationContext(token)); err != nil {
-		return nil, err
-	}
-	return apiwrite.Message(200, "Integration token deleted.")
+	return "", c.Audit(source+".integration_token.deleted", integrationContext(token))
 }
 
 // SyncZones is IntegrationTokensController::syncZones().
