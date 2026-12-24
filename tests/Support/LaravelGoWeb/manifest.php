@@ -50,6 +50,10 @@ function laravelGoWebManifest(): array
             'default' => $ui === null ? null : ($ui['default'] ?? UiStack::LIVEWIRE),
             'svelte' => $ui === null ? in_array($route->getName(), $authPages, true) : $hasSvelteVersion($route),
         ]);
+        if ($route->uri() === 'livewire/livewire.js') {
+            // The name of the file without APP_DEBUG.
+            $routes[] = ['methods' => 'GET|HEAD', 'uri' => 'livewire/livewire.min.js', 'php' => true];
+        }
     }
 
     return [

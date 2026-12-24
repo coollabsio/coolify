@@ -56,6 +56,7 @@
 {"name":"sanctum.csrf-cookie","methods":"GET|HEAD","uri":"sanctum/csrf-cookie"},
 {"name":"default.livewire.update","methods":"POST","uri":"livewire/update"},
 {"methods":"GET|HEAD","uri":"livewire/livewire.js","php":true},
+{"methods":"GET|HEAD","uri":"livewire/livewire.min.js","php":true},
 {"methods":"GET|HEAD","uri":"livewire/livewire.min.js.map","php":true},
 {"name":"livewire.upload-file","methods":"POST","uri":"livewire/upload-file","middleware":["Authenticate","ThrottleRequests:60,1","LimitLivewireUploads"]},
 {"name":"livewire.preview-file","methods":"GET|HEAD","uri":"livewire/preview-file/{filename}"},

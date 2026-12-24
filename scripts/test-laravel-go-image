@@ -46,44 +46,62 @@ done
 
 APP_KEY="base64:$(openssl rand -base64 32)"
 export APP_KEY
-app=$(docker create --pull never "${net[@]}" -e APP_KEY -e APP_ENV=production \
-    -e DB_CONNECTION=pgsql -e DB_HOST=127.0.0.1 -e DB_DATABASE=coolify_testing -e DB_USERNAME=postgres \
-    -e REDIS_HOST=127.0.0.1 -e CACHE_DRIVER=redis -e QUEUE_CONNECTION=redis \
-    -e COOLIFY_PROJECT_WRITES=true -e COOLIFY_API_EFFECTS=true "$image")
-unset APP_KEY
+# start [variable=value...]: replace the application container.
+start() {
+    if [[ -n "$app" ]]; then docker rm -fv "$app" >/dev/null; fi
+    local -a settings=()
+    for setting in "$@"; do settings+=(-e "$setting"); done
+    app=$(docker create --pull never "${net[@]}" -e APP_KEY -e APP_ENV=production -e API_RATE_LIMIT=5000 \
+        -e DB_CONNECTION=pgsql -e DB_HOST=127.0.0.1 -e DB_DATABASE=coolify_testing -e DB_USERNAME=postgres \
+        -e REDIS_HOST=127.0.0.1 -e CACHE_DRIVER=redis -e QUEUE_CONNECTION=redis "${settings[@]}" "$image")
+    docker cp "$work/.env" "$app:/var/www/html/.env"
+    docker start "$app" >/dev/null
+}
 # The synthetic installation has no SSH target or job consumers. Use the same
 # switches as self-hosted installs to leave the generated jobs queued.
 printf 'HORIZON_ENABLED=false\nSCHEDULER_ENABLED=false\n' > "$work/.env"
 chmod 644 "$work/.env"
-docker cp "$work/.env" "$app:/var/www/html/.env"
-docker start "$app" >/dev/null
 
-# Health alone can return OK during a database outage. Check the actual seed,
-# an authenticated lookup and the listener address as well.
+# listening <port>: /proc/net/tcp has little-endian IPv4 and hex ports. Go must listen on loopback only.
+listening() { docker exec "$app" grep -Eq "[[:space:]]0100007F:$(printf %04X "$1") [^ ]+ 0A " /proc/net/tcp; }
 wait_ready() {
-    local deadline=$((SECONDS + 150))
+    local deadline=$((SECONDS + 150)) port
     until docker exec "$app" sh -ec '
         test "$(id -u)" != 0
-        test -x /usr/local/bin/coolify-web-projects
         test "$(curl -fsS --max-time 3 http://127.0.0.1:8080/api/health)" = OK
-        test "$(curl -fsS --max-time 3 http://127.0.0.1:8081/api/v1/health)" = OK
         curl -fsS --max-time 3 http://127.0.0.1:6001/up >/dev/null
         curl -fsS --max-time 3 http://127.0.0.1:6002/ready >/dev/null
-    ' 2>/dev/null; do
+    ' 2>/dev/null && { for port in "$@"; do listening "$port" || false; done; }; do
         if (( SECONDS >= deadline )) || [[ $(docker inspect -f '{{.State.Running}}' "$app") != true ]]; then
-            echo 'PHP, Go, Reverb or terminal did not become ready' >&2
+            echo 'The container did not become ready' >&2
             exit 1
         fi
         sleep 1
     done
 }
+# request <expected status> <expected answers of the runtimes> <curl arguments...>: the route log names who answered.
+request() {
+    local status=$1 answers=$2 path=${*: -1} got line
+    shift 2
+    got=$(docker exec -i "$app" curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "${@:1:$#-1}" "http://127.0.0.1:8080$path")
+    [[ $got == "$status" ]] || { echo "$path gave $got instead of $status" >&2; exit 1; }
+    sleep 0.2
+    line=$(docker logs "$app" 2>&1 | grep -F "route " | grep -F " ${path%%\?*} " | tail -1)
+    [[ $line == *"answers=[$answers]"* ]] || { echo "$path: expected $answers, got: $line" >&2; exit 1; }
+}
+
+echo 'Default: PHP does all the work'
+start
 wait_ready
+for port in 8081 8082 8089; do if listening "$port"; then echo "Port $port is open by default" >&2; exit 1; fi; done
+if docker exec "$app" ls /etc/nginx/conf.d /etc/nginx/server-opts.d | grep -q coolify-go; then echo 'Nginx has Go routes by default' >&2; exit 1; fi
+if docker exec "$app" pgrep -fa '^/usr/local/bin/coolify-go'; then echo 'A Go service runs by default' >&2; exit 1; fi
+
+echo 'All groups in Go'
+start COOLIFY_GO_ROUTES=all COOLIFY_GO_JOBS=all COOLIFY_GO_SCHEDULER=true COOLIFY_GO_ROUTE_LOG=true UI_STACK=svelte
+unset APP_KEY
+wait_ready 8081 8082 8089
 docker exec "$postgres" psql -U postgres -d coolify_testing -Atc 'SELECT id FROM instance_settings WHERE id=0' | grep -qx 0
-docker exec "$app" sh -ec '
-    # /proc/net/tcp uses little-endian IPv4 and hex ports. Check 127.0.0.1:8081.
-    grep -Eq "[[:space:]]0100007F:1F91 [^ ]+ 0A " /proc/net/tcp
-    test "$(curl -sS -X PATCH -o /dev/null -w "%{http_code}" http://127.0.0.1:8081/api/v1/projects/store)" = 405
-'
 docker exec -i "$app" php <<'PHP'
 <?php
 require 'vendor/autoload.php';
@@ -97,32 +115,54 @@ $team = $user->teams()->firstOrFail();
 $token = $user->createToken('image test', ['read'], teamId: $team->id);
 $context = stream_context_create(['http' => ['timeout' => 5, 'follow_location' => 0,
     'header' => ['Accept: application/json', 'Authorization: Bearer '.$token->plainTextToken]]]);
-$result = file_get_contents('http://127.0.0.1:8081/api/v1/team', false, $context);
-if (json_decode($result, true)['id'] !== $team->id || $token->accessToken->fresh()->last_used_at !== null) {
-    exit(1);
-}
-// The PHP reader must use the configured helper with real, scoped rows.
-session(['currentTeam' => $team]);
-$project = App\Models\Project::forceCreate(['name' => 'Empty', 'team_id' => $team->id]);
-$projects = App\Models\Project::whereKey($project->id)->with('environments')->get();
-$summaries = app(App\Services\GoProjectSummaries::class)->read(config('ui.go_web_projects'), $user, $projects);
-if (($summaries[$project->uuid]['count'] ?? null) !== 0 || $summaries[$project->uuid]['servers'] !== []) {
+$result = file_get_contents('http://127.0.0.1:8080/api/v1/team', false, $context);
+if (json_decode($result, true)['id'] !== $team->id || $token->accessToken->fresh()->last_used_at === null) {
     exit(1);
 }
 PHP
 
-# s6 must recover a failed Go process. PHP must also work during a Go drain.
+request 200 200 /api/health
+request 401 401 /api/v1/version
+# Only PHP knows these. It gets the method and the body again, also a body that Nginx keeps in a file.
+request 404 '501 : 404' /api/v1/unknown
+head -c 3000000 /dev/zero | tr '\0' x | docker exec -i "$app" sh -c 'cat > /tmp/large'
+request 404 '501 : 404' -X POST --data-binary @/tmp/large /api/v1/unknown
+request 403 '501 : 403' -X POST /broadcasting/auth
+request 200 '501 : 200' /livewire/livewire.min.js
+request 404 404 -X POST -H 'Content-Type: application/json' -d '{}' /mcp
+request 200 '501 : 200' '/login?ui=livewire'
+request 302 302 /projects
+
+# A client cannot choose its own address: the header of the client is replaced, and the audit log has the peer of Nginx.
+docker exec "$app" curl -sS -o /dev/null -H 'X-Coolify-Peer: 198.51.100.7' -H 'Authorization: Bearer 1|wrong' http://127.0.0.1:8080/api/v1/version
+if docker exec "$postgres" psql -U postgres -d coolify_testing -Atc 'SELECT ip_address FROM audit_events' | grep -q 198.51.100.7; then
+    echo 'A client chose its address' >&2; exit 1
+fi
+
+# s6 must recover a failed Go process. PHP must serve each group while Go is down, also a POST.
 docker exec "$app" sh -ec '
     export PATH=/command:$PATH
-    cd /run/service/coolify-go
-    old=$(s6-svstat -o pid .)
-    s6-svc -wr -T 15000 -t .
-    test "$(s6-svstat -o pid .)" != "$old"
-    s6-svc -wd -T 10000 -d .
-    test "$(curl -fsS --max-time 3 http://127.0.0.1:8080/api/health)" = OK
-    s6-svc -u .
+    for service in coolify-go coolify-go-web coolify-go-worker; do
+        cd "/run/service/$service"
+        old=$(s6-svstat -o pid .)
+        s6-svc -wr -T 25000 -t .
+        test "$(s6-svstat -o pid .)" != "$old"
+    done
+    s6-svc -wd -T 25000 -d /run/service/coolify-go
+    s6-svc -wd -T 25000 -d /run/service/coolify-go-web
 '
-wait_ready
+request 200 '502, 501 : 200' /api/health
+request 302 '502, 501 : 302' /projects
+request 419 '502, 501 : 419' -X POST -d 'email=a' /login
+docker exec "$app" sh -ec 'export PATH=/command:$PATH; s6-svc -u /run/service/coolify-go; s6-svc -u /run/service/coolify-go-web'
+wait_ready 8081 8082
+
+# Keep credentials out of the log.
+key=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$app" | sed -n 's/^APP_KEY=base64://p')
+[[ ${#key} == 44 ]]
+if docker logs "$app" 2>&1 | grep -qF "$key"; then echo 'The log has the application key' >&2; exit 1; fi
+stopping=$SECONDS
 docker stop -t 30 "$app" >/dev/null
 test "$(docker inspect -f '{{.State.ExitCode}}' "$app")" = 0
-echo 'Mixed image passed startup, read-only API, supervision, PHP fallback and shutdown checks.'
+(( SECONDS - stopping < 28 )) || { echo 'The container did not stop in time' >&2; exit 1; }
+echo 'Mixed image passed the default, the Go routes, the PHP fallback, supervision and shutdown checks.'
