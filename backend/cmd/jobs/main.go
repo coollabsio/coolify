@@ -17,7 +17,6 @@ import (
 	"app/internal/jobalerts"
 	"app/internal/jobbilling"
 	"app/internal/jobcleanup"
-	"app/internal/jobdispatch"
 	"app/internal/jobgit"
 	"app/internal/jobhealth"
 	"app/internal/jobmessages"
@@ -47,7 +46,6 @@ var handlers = map[string]jobqueue.Handler{
 	"PullChangelog":                     jobsync.PullChangelog,
 	"PullTemplatesFromCDN":              jobsync.PullTemplatesFromCDN,
 	"RefreshDefaultRedirectJob":         jobhealth.RefreshDefaultRedirectJob,
-	"ScheduledJobManager":               jobdispatch.ScheduledManager,
 	"SendMessageToDiscordJob":           jobmessages.SendMessageToDiscordJob,
 	"SendMessageToGotifyJob":            jobmessages.SendMessageToGotifyJob,
 	"SendMessageToNtfyJob":              jobmessages.SendMessageToNtfyJob,
@@ -71,7 +69,6 @@ var installers = []jobqueue.Installer{
 	jobalerts.Install,
 	jobbilling.Install,
 	jobcleanup.Install,
-	jobdispatch.Install,
 	jobgit.Install,
 	jobhealth.Install,
 	jobmessages.Install,
