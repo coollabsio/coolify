@@ -1,8 +1,10 @@
 package servers
 
 import (
+	"cmp"
 	"fmt"
 	"log"
+	"os"
 
 	"app/internal/access"
 	"app/internal/apiwrite"
@@ -26,8 +28,8 @@ func Env(u *apiwrite.Unit) (*serverstate.Env, error) {
 	if !ok {
 		return nil, fmt.Errorf("no Redis cache")
 	}
-	return &serverstate.Env{DB: u.DB, Cache: redis, Remote: u.Remote, Queue: u.Queue, Write: u.Service, Now: u.Now, Cloud: u.Cloud,
-		Storage: remote.ConfigFromEnv().StorageDir}, nil
+	return &serverstate.Env{DB: u.Effects.Writer, Cache: redis, Remote: u.Remote, Queue: u.Queue, Write: u.Service, Now: u.Now, Cloud: u.Cloud,
+		Version: os.Getenv("COOLIFY_VERSION"), Root: cmp.Or(os.Getenv("COOLIFY_ROOT"), ".."), Storage: remote.ConfigFromEnv().StorageDir}, nil
 }
 
 // DetachAdditionalApplications is $server->detachAdditionalApplications(). It

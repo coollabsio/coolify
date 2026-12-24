@@ -1,0 +1,126 @@
+package apiwriteservers
+
+import (
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"app/internal/apiwrite"
+	"app/internal/cryptreader"
+	"app/internal/handoff"
+	"app/internal/sentinelreport"
+	"app/internal/servers"
+	"app/internal/serverstate"
+)
+
+// PushSentinel receives the report of the Sentinel agent of a server. The token
+// is the only login: it is encrypted with the key of this instance, and it must
+// be the token that the server has now.
+func PushSentinel(c *apiwrite.Call) (*apiwrite.Response, error) {
+	refuse := func(status int, message, reason string, about *apiwrite.Map, wait int) (*apiwrite.Response, error) {
+		if err := c.WebhookFailure("sentinel", reason, about); err != nil {
+			return nil, err
+		}
+		reply := &apiwrite.Response{Status: status, Body: apiwrite.M("message", message)}
+		if wait > 0 {
+			reply.Header = http.Header{"Retry-After": {fmt.Sprint(wait)}}
+		}
+		return reply, nil
+	}
+	header := c.R.Header.Get("Authorization")
+	if !apiwrite.Bool(header) {
+		return refuse(401, "Unauthorized", "token_missing", apiwrite.M(), 0)
+	}
+	token := strings.ReplaceAll(header, "Bearer ", "")
+	payload, err := cryptreader.SerializedString(c.Crypt, token)
+	if err != nil {
+		// Usually a Sentinel of another instance or of an old APP_KEY: it cannot recover, so it waits one hour.
+		return refuse(401, "Invalid token", "decrypt_failed", apiwrite.M(), 3600)
+	}
+	decoded, _ := apiwrite.Decode([]byte(payload))
+	fields, _ := decoded.(*apiwrite.Map)
+	uuid := fields.Get("server_uuid")
+	if !apiwrite.Bool(uuid) {
+		return refuse(401, "Invalid token", "invalid_token_payload", apiwrite.M(), 0)
+	}
+	server, err := c.Load("server", "uuid=$1", apiwrite.String(uuid))
+	if err != nil {
+		return nil, err
+	}
+	if server == nil {
+		// 410 and Retry-After make Sentinel wait one day before it pushes again.
+		return refuse(410, "Server not found", "server_not_found", apiwrite.M("server_uuid", uuid), 86400)
+	}
+	about := apiwrite.M("server_uuid", server.UUID(), "team_id", server.Get("team_id"))
+	env, err := servers.Env(c.Unit)
+	if err != nil {
+		return nil, err
+	}
+	problem := func(text string) error {
+		return sentinelreport.RememberProblem(c.Ctx, env, server.ID(), "Coolify rejected the push: "+text)
+	}
+
+	if c.Cloud && apiwrite.Int(server.Raw("team_id")) != 0 {
+		unpaid := true
+		if err := c.Tx.QueryRowContext(c.Ctx, "SELECT coalesce((SELECT stripe_invoice_paid IS false FROM subscriptions WHERE team_id=$1 ORDER BY id LIMIT 1),true)", server.Raw("team_id")).Scan(&unpaid); err != nil {
+			return nil, err
+		}
+		if unpaid {
+			if err := problem("the subscription of this team is not active."); err != nil {
+				return nil, err
+			}
+			// Remove the Sentinel container of the unpaid server once a day. Server validation starts it again after payment.
+			first, err := env.Cache.Add(c.Ctx, fmt.Sprintf("sentinel:stop-unpaid:%d", server.ID()), "1", 24*time.Hour)
+			if err != nil {
+				return nil, err
+			}
+			if first {
+				c.Dispatch(handoff.Job{Class: `App\Actions\Server\StopSentinel`, Args: handoff.Args{"server": handoff.Model("Server", server.ID())}})
+			}
+			return refuse(402, "Subscription is not active", "subscription_unpaid", about, 3600)
+		}
+	}
+
+	state, err := serverstate.Load(c.Ctx, c.Tx, server.ID())
+	if err != nil {
+		return nil, err
+	}
+	if !env.Functional(state) {
+		if err := problem("the server is marked unreachable, not usable, or disabled. Validate the server connection."); err != nil {
+			return nil, err
+		}
+		// SSH checks mark the server reachable again, so pushes can wait 5 minutes.
+		return refuse(401, "Server is not functional", "server_not_functional", about, 300)
+	}
+	settings, err := c.ServerSettings(server.ID())
+	if err != nil {
+		return nil, err
+	}
+	if subtle.ConstantTimeCompare([]byte(settings.Text("sentinel_token")), []byte(token)) != 1 {
+		if err := problem("the Sentinel token does not match. Sync Sentinel to apply the current token."); err != nil {
+			return nil, err
+		}
+		return refuse(401, "Unauthorized", "token_mismatch", about, 0)
+	}
+
+	in, err := c.All()
+	if err != nil {
+		return nil, err
+	}
+	errs := in.Validate(nil, apiwrite.F("containers", "present|array"))
+	// The report has its own transactions.
+	if err := c.Commit(); err != nil {
+		return nil, err
+	}
+	err = sentinelreport.Process(c.Ctx, env, state, in.Map, c.R.Header.Get("X-Sentinel-Version"))
+	if errors.Is(err, sentinelreport.ErrNoContainers) {
+		return nil, apiwrite.Invalid(errs)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return apiwrite.Message(200, "ok")
+}

@@ -39,7 +39,7 @@ func (u *Unit) WebhookFailure(provider, reason string, context *Map) error {
 	if err != nil {
 		return err
 	}
-	fingerprint, err := Encode([]any{event, String(ip), reason, nil, context.Get("application_uuid"), context.Get("github_app_id"), "", nil, nil, nil, nil})
+	fingerprint, err := Encode([]any{event, String(ip), reason, context.Get("server_uuid"), context.Get("application_uuid"), context.Get("github_app_id"), "", nil, nil, nil, nil})
 	if err != nil {
 		return err
 	}
