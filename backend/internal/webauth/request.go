@@ -325,6 +325,18 @@ func (c *Context) Intended() *Response {
 	return c.Redirect(location)
 }
 
+// RefererPath is the path of the page of this instance that sent the form, or "".
+func (c *Context) RefererPath() string {
+	sender, err := url.Parse(c.R.Header.Get("Referer"))
+	if err != nil || !strings.EqualFold(sender.Hostname(), hostname(c.host)) {
+		return ""
+	}
+	if sender.Path == "" {
+		return "/"
+	}
+	return sender.Path
+}
+
 func (c *Context) previous() string {
 	for _, location := range []string{c.R.Header.Get("Referer"), c.Session.String("_previous.url")} {
 		if c.sameHost(location) {

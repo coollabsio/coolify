@@ -129,11 +129,11 @@ func (r *Route) has(middleware string) bool { return slices.Contains(r.Middlewar
 
 // Middleware that the pipeline in serve.go runs. ConfigurePasskeys changes only the passkey routes.
 var supported = []string{"Authenticate", "Authenticate:web", "EnsureEmailIsVerified", "EnsureTeamWideAccess", "ForgetStaleTwoFactorChallenge",
-	"ConfigurePasskeys", "RedirectIfAuthenticated:web", "RequirePassword", "ThrottleRequests:login", "ThrottleRequests:two-factor"}
+	"CanCreateResources", "CanUpdateResource", "ConfigurePasskeys", "RedirectIfAuthenticated:web", "RequirePassword", "ThrottleRequests:login", "ThrottleRequests:two-factor"}
 
 func (r *Route) unsupported() string {
 	for _, name := range r.Middleware {
-		if !slices.Contains(supported, name) || name == "ConfigurePasskeys" && strings.HasPrefix(r.Name, "passkey.") {
+		if !slices.Contains(supported, name) || name == "ConfigurePasskeys" && strings.HasPrefix(r.Name, "passkey.") || name == "CanUpdateResource" && !r.updatesResource() {
 			return name
 		}
 	}

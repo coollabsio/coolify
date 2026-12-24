@@ -19,22 +19,36 @@ func init() {
 	})
 }
 
-// listView is the trait RemembersCanvasView. It returns the view of a list, or canvas when the user left the list on the
-// canvas.
+func viewCookie(c *webauth.Context, page string) string {
+	return "coolify_" + strconv.FormatInt(c.User.ID, 10) + "_" + page + "_view"
+}
+
+// opensCanvas is RemembersCanvasView::prefersCanvasView(): the user left the list on the canvas. A ?view= link picks the
+// list again.
+func opensCanvas(c *webauth.Context, page string) bool {
+	if asked := c.Query("view"); slices.Contains([]string{"table", "grid", "list"}, asked) {
+		c.Cookies.Forever(viewCookie(c, page), asked)
+		return false
+	}
+	return c.Cookies.Get(viewCookie(c, page)) == "canvas"
+}
+
+// listView is the view of a list, or canvas when the user left the list on the canvas.
 func listView(c *webauth.Context, page, standard string) (view string, canvas bool) {
-	cookie, asked := "coolify_"+strconv.FormatInt(c.User.ID, 10)+"_"+page+"_view", c.Query("view")
-	saved := c.Cookies.Get(cookie)
-	if slices.Contains([]string{"table", "grid", "list"}, asked) {
-		c.Cookies.Forever(cookie, asked)
-	} else if saved == "canvas" {
+	if opensCanvas(c, page) {
 		return "", true
 	}
-	for _, view := range []string{asked, saved} {
+	return shownView(c, page, standard), false
+}
+
+// shownView is RemembersCanvasView::listView().
+func shownView(c *webauth.Context, page, standard string) string {
+	for _, view := range []string{c.Query("view"), c.Cookies.Get(viewCookie(c, page))} {
 		if view == "table" || view == "grid" {
-			return view, false
+			return view
 		}
 	}
-	return standard, false
+	return standard
 }
 
 type project struct {
@@ -152,8 +166,7 @@ func scan(c *webauth.Context, query string, each func(*sql.Rows) error, args ...
 
 // projectList is ProjectController::index().
 func projectList(c *webauth.Context) (*webauth.Response, error) {
-	view, canvas := listView(c, "projects", "grid")
-	if canvas {
+	if opensCanvas(c, "projects") {
 		return c.Redirect(c.Path("project.canvas.index")), nil
 	}
 	access, err := c.AccessTo(c.Team.ID)
@@ -216,7 +229,7 @@ func projectList(c *webauth.Context) (*webauth.Response, error) {
 			"environmentCount", len(p.environments), "resourceCount", p.resources, "serverNames", p.servers, "createdAt", created,
 			"settingsHref", settings, "addResourceHref", add))
 	}
-	return c.Render("Project/Index", inertia.P("title", "Projects | Coolify", "projects", items, "viewMode", view, "canCreate", access.Allows("write", "", "", ""),
+	return c.Render("Project/Index", inertia.P("title", "Projects | Coolify", "projects", items, "viewMode", shownView(c, "projects", "grid"), "canCreate", access.Allows("write", "", "", ""),
 		"urls", inertia.P("store", c.Path("project.index.store"), "saveView", c.Path("shell.list-view", "page", "projects"),
 			"canvas", c.Path("project.canvas.index"), "onboarding", c.Path("onboarding"))))
 }
@@ -224,28 +237,27 @@ func projectList(c *webauth.Context) (*webauth.Response, error) {
 // projectPage is ProjectShowController::show(). SwitchToResourceTeam ran before it, so the project is in the current team
 // or the user is not a member of its team.
 func projectPage(c *webauth.Context) (*webauth.Response, error) {
-	access, err := c.AccessTo(c.Team.ID)
+	at, err := findPlace(c, false)
 	if err != nil {
 		return nil, err
 	}
-	all, err := teamProjects(c, access, "id")
-	if err != nil {
-		return nil, err
+	if opensCanvas(c, "project") {
+		return c.Redirect(c.Path("project.canvas", at.params()...)), nil
 	}
-	at := slices.IndexFunc(all, func(p *project) bool { return p.uuid == c.Params["project_uuid"] })
-	if at < 0 {
-		return nil, webauth.Missing("Project")
-	}
-	p := all[at]
-	view, canvas := listView(c, "project", "grid")
-	if canvas {
-		return c.Redirect(c.Path("project.canvas", "project_uuid", p.uuid)), nil
-	}
+	return environmentsPage(c, at)
+}
+
+func environmentsPage(c *webauth.Context, at *place) (*webauth.Response, error) {
+	p, access := at.project, at.access
 	environments, err := projectEnvironments(c, access, []*project{p}, "ORDER BY created_at")
 	if err != nil {
 		return nil, err
 	}
 	links, err := configLinks(c, environments)
+	if err != nil {
+		return nil, err
+	}
+	breadcrumbs, err := placeBreadcrumbs(c, at)
 	if err != nil {
 		return nil, err
 	}
@@ -271,8 +283,8 @@ func projectPage(c *webauth.Context) (*webauth.Response, error) {
 		"title", limit(p.name, 10)+" > Environments | Coolify",
 		"project", inertia.P("uuid", p.uuid, "name", p.name, "editUrl", edit, "listUrl", c.Path("project.show", "project_uuid", p.uuid),
 			"canvasUrl", c.Path("project.canvas", "project_uuid", p.uuid)),
-		"environments", rows, "viewMode", view, "createEnvironmentUrl", create, "listViewUrl", c.Path("shell.list-view", "page", "project"),
-		"breadcrumbs", projectBreadcrumbs(c, all, p)))
+		"environments", rows, "viewMode", shownView(c, "project", "grid"), "createEnvironmentUrl", create, "listViewUrl", c.Path("shell.list-view", "page", "project"),
+		"breadcrumbs", breadcrumbs))
 }
 
 // projectBreadcrumbs is ProjectBreadcrumbs::forProject(). Pass all projects of the team in the order of their id.

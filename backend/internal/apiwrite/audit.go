@@ -127,7 +127,11 @@ func (u *Unit) auditModel(rec *Record, action string, changed []string) error {
 	if name == nil {
 		name = rec.Raw("key")
 	}
-	return u.recordAudit("api."+kind+"."+action, M("team_id", team, kind+"_uuid", rec.Raw("uuid"), kind+"_name", name, "changed_fields", fields), changes, "info")
+	source := "api."
+	if u.actor.session {
+		source = "ui."
+	}
+	return u.recordAudit(source+kind+"."+action, M("team_id", team, kind+"_uuid", rec.Raw("uuid"), kind+"_name", name, "changed_fields", fields), changes, "info")
 }
 
 func (u *Unit) auditValue(rec *Record, field string, raw any) (any, error) {

@@ -35,6 +35,12 @@ var templateCache struct {
 	all    map[string]*Template
 }
 
+var catalogCache struct {
+	sync.Mutex
+	source string
+	all    []Entry
+}
+
 var (
 	stableRelease  = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 	previewRelease = regexp.MustCompile(`^\d+\.\d+\.\d+-(beta|rc)\.\d+$`)
@@ -64,41 +70,17 @@ func FindTemplate(u *apiwrite.Unit, name string) (*Template, error) {
 // Templates is get_service_templates(): the bundle that Horizon downloaded, or
 // else the file of the release.
 func Templates(u *apiwrite.Unit) (map[string]*Template, error) {
-	version, err := release()
-	if err != nil {
+	source, raw, err := templateSource(u)
+	if err != nil || source == "" {
 		return nil, err
-	}
-	source, raw := "", []byte(nil)
-	if u.Effects != nil && u.Effects.Redis != nil {
-		bundle, err := u.Effects.Redis.Get(u.Ctx, u.Effects.Prefix+"coolify:service-templates-bundle:"+templatesURL(version)).Result()
-		if err != nil && !errors.Is(err, redis.Nil) {
-			return nil, err
-		}
-		fields := serializedStrings(bundle)
-		if fields["json"] != "" {
-			source, raw = "bundle "+fields["fetched_at"], []byte(fields["json"])
-		}
-	}
-	path := filepath.Join(root(), "templates", "service-templates-latest.json")
-	if raw == nil {
-		file, err := os.Stat(path)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		source = path + " " + file.ModTime().Format(time.RFC3339Nano)
 	}
 	templateCache.Lock()
 	defer templateCache.Unlock()
 	if templateCache.source == source {
 		return templateCache.all, nil
 	}
-	if raw == nil {
-		if raw, err = os.ReadFile(path); err != nil {
-			return nil, err
-		}
+	if raw, err = readTemplates(raw); err != nil {
+		return nil, err
 	}
 	all, err := parseTemplates(raw)
 	if err != nil {
@@ -106,6 +88,44 @@ func Templates(u *apiwrite.Unit) (map[string]*Template, error) {
 	}
 	templateCache.source, templateCache.all = source, all
 	return all, nil
+}
+
+func templatesFile() string {
+	return filepath.Join(root(), "templates", "service-templates-latest.json")
+}
+
+// templateSource names the version of the templates, "" without any. raw is nil
+// when the file of the release has them.
+func templateSource(u *apiwrite.Unit) (source string, raw []byte, err error) {
+	version, err := release()
+	if err != nil {
+		return "", nil, err
+	}
+	if u.Effects != nil && u.Effects.Redis != nil {
+		bundle, err := u.Effects.Redis.Get(u.Ctx, u.Effects.Prefix+"coolify:service-templates-bundle:"+templatesURL(version)).Result()
+		if err != nil && !errors.Is(err, redis.Nil) {
+			return "", nil, err
+		}
+		fields := serializedStrings(bundle)
+		if fields["json"] != "" {
+			return "bundle " + fields["fetched_at"], []byte(fields["json"]), nil
+		}
+	}
+	file, err := os.Stat(templatesFile())
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	return templatesFile() + " " + file.ModTime().Format(time.RFC3339Nano), nil, nil
+}
+
+func readTemplates(raw []byte) ([]byte, error) {
+	if raw != nil {
+		return raw, nil
+	}
+	return os.ReadFile(templatesFile())
 }
 
 func parseTemplates(raw []byte) (map[string]*Template, error) {
