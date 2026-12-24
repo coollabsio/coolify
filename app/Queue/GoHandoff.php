@@ -25,9 +25,12 @@ use App\Actions\Service\RestartServiceApplication;
 use App\Actions\Service\StartService;
 use App\Actions\Service\StopService;
 use App\Actions\Service\StopServiceApplication;
+use App\Events\ApplicationConfigurationChanged;
+use App\Events\ApplicationStatusChanged;
 use App\Events\ApplicationStopFailed;
 use App\Events\BackupCreated;
 use App\Events\CloudflareTunnelChanged;
+use App\Events\CloudflareTunnelConfigured;
 use App\Events\DatabaseImportFinished;
 use App\Events\DatabaseProxyStopped;
 use App\Events\DatabaseStatusChanged;
@@ -36,13 +39,20 @@ use App\Events\DeploymentQueueChanged;
 use App\Events\DnsRecordConfigurationFinished;
 use App\Events\DockerCleanupDone;
 use App\Events\FileStorageChanged;
+use App\Events\ImageScanUpdated;
 use App\Events\ProxyStatusChanged;
+use App\Events\ProxyStatusChangedUI;
 use App\Events\ScheduledTaskDone;
+use App\Events\SentinelRestarted;
 use App\Events\SentinelSynchronized;
 use App\Events\ServerPackagesUpdateFinished;
+use App\Events\ServerPatchCheckFinished;
+use App\Events\ServerValidated;
 use App\Events\ServiceChecked;
 use App\Events\ServiceStartFinished;
 use App\Events\ServiceStatusChanged;
+use App\Events\TestEvent;
+use App\Events\TransferFinishChanged;
 use App\Jobs\ApplicationDeploymentJob;
 use App\Jobs\ApplicationPullRequestUpdateJob;
 use App\Jobs\CancelSupersededDeploymentJob;
@@ -63,6 +73,7 @@ use App\Jobs\DatabaseStartJob;
 use App\Jobs\DeleteResourceJob;
 use App\Jobs\DeregisterGithubRunnerJob;
 use App\Jobs\DockerCleanupJob;
+use App\Jobs\FinalizeResourceMigrationJob;
 use App\Jobs\GithubAppPermissionJob;
 use App\Jobs\HostPathCloneJob;
 use App\Jobs\ImageRescanJob;
@@ -74,6 +85,7 @@ use App\Jobs\ProcessGithubPullRequestWebhook;
 use App\Jobs\ProvisionGithubRunnerJob;
 use App\Jobs\PullSentinelReportJob;
 use App\Jobs\PushServerUpdateJob;
+use App\Jobs\ReconcileGithubRunnersJob;
 use App\Jobs\RefreshDefaultRedirectJob;
 use App\Jobs\RefreshImageScanSummariesJob;
 use App\Jobs\RegenerateSslCertJob;
@@ -101,10 +113,15 @@ use App\Jobs\ServerPatchCheckJob;
 use App\Jobs\ServerStorageCheckJob;
 use App\Jobs\ServerStorageSaveJob;
 use App\Jobs\StripeProcessJob;
+use App\Jobs\SubscriptionCheckoutReminderJob;
+use App\Jobs\SubscriptionInvoiceFailedJob;
 use App\Jobs\SyncGithubDeploymentJob;
+use App\Jobs\UpdateStripeCustomerEmailJob;
 use App\Jobs\ValidateAndInstallServerJob;
 use App\Jobs\ValidateNewCloudServerJob;
+use App\Jobs\VerifyStripeSubscriptionStatusJob;
 use App\Jobs\VolumeBackupJob;
+use App\Jobs\VolumeBackupRecoveryJob;
 use App\Jobs\VolumeCloneJob;
 use App\Models\ApplicationDeploymentQueue;
 use App\Notifications\ApiTokenExpiringNotification;
@@ -113,7 +130,7 @@ use App\Notifications\Application\DeploymentFailed;
 use App\Notifications\Application\DeploymentSuccess;
 use App\Notifications\Application\PreviewApprovalRequired;
 use App\Notifications\Application\RestartLimitReached;
-use App\Notifications\Application\StatusChanged as ApplicationStatusChanged;
+use App\Notifications\Application\StatusChanged as ApplicationStopped;
 use App\Notifications\Channels\EmailChannel;
 use App\Notifications\Channels\TransactionalEmailChannel;
 use App\Notifications\Container\ContainerRestarted;
@@ -210,6 +227,7 @@ final class GoHandoff
         DeploymentLogUpdated::class,
         DeploymentQueueChanged::class,
         ProxyStatusChanged::class,
+        ProxyStatusChangedUI::class,
         DockerCleanupDone::class,
         ServerPackagesUpdateFinished::class,
         ServiceStartFinished::class,
@@ -235,10 +253,12 @@ final class GoHandoff
         ProcessGithubPullRequestWebhook::class,
         ProvisionGithubRunnerJob::class,
         RegenerateSslCertJob::class,
+        ReconcileGithubRunnersJob::class,
         ReleaseManagedDnsRecordsJob::class,
         ReleaseRemovedDnsHostnamesJob::class,
         DnsRecordConfigurationFinished::class,
         FileStorageChanged::class,
+        FinalizeResourceMigrationJob::class,
         DeregisterGithubRunnerJob::class,
         DockerCleanupJob::class,
         GithubAppPermissionJob::class,
@@ -265,6 +285,10 @@ final class GoHandoff
         ServerStorageCheckJob::class,
         ServerStorageSaveJob::class,
         StripeProcessJob::class,
+        SubscriptionCheckoutReminderJob::class,
+        SubscriptionInvoiceFailedJob::class,
+        UpdateStripeCustomerEmailJob::class,
+        VerifyStripeSubscriptionStatusJob::class,
         HetznerDeletionFailed::class,
         HighDiskUsage::class,
         HostKeyChanged::class,
@@ -309,7 +333,7 @@ final class GoHandoff
         DeploymentSuccess::class,
         PreviewApprovalRequired::class,
         RestartLimitReached::class,
-        ApplicationStatusChanged::class,
+        ApplicationStopped::class,
         VulnerabilityDigest::class,
         ConfigApplyFailed::class,
         ConfigApprovalNeeded::class,
@@ -333,6 +357,16 @@ final class GoHandoff
         RefreshDefaultRedirectJob::class,
         ServiceChecked::class,
         GetContainersStatus::class,
+        VolumeBackupRecoveryJob::class,
+        ApplicationConfigurationChanged::class,
+        ApplicationStatusChanged::class,
+        CloudflareTunnelConfigured::class,
+        TestEvent::class,
+        ImageScanUpdated::class,
+        SentinelRestarted::class,
+        ServerPatchCheckFinished::class,
+        ServerValidated::class,
+        TransferFinishChanged::class,
     ];
 
     /**

@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"app/internal/jobalerts"
-	"app/internal/jobbackupops"
 	"app/internal/jobbilling"
 	"app/internal/jobcleanup"
 	"app/internal/jobdispatch"
@@ -42,7 +41,6 @@ var handlers = map[string]jobqueue.Handler{
 	"CleanupLivewireTemporaryUploads":     jobcleanup.CleanupLivewireTemporaryUploads,
 	"CleanupOrphanedPreviewContainersJob": jobcleanup.CleanupOrphanedPreviewContainersJob,
 	"CleanupUnusedSshKeys":                jobcleanup.CleanupUnusedSshKeys,
-	"DatabaseBackupJob":                   jobbackupops.DatabaseBackupJob,
 	"DatabaseStartJob":                    jobplans.DatabaseStartJob,
 	"DeleteFileDownloadJob":               jobcleanup.DeleteFileDownloadJob,
 	"GithubAppPermissionJob":              jobgit.GithubAppPermissionJob,
@@ -60,7 +58,6 @@ var handlers = map[string]jobqueue.Handler{
 	"SendMessageToTelegramJob":            jobmessages.SendMessageToTelegramJob,
 	"SendVerificationEmailJob":            jobmessages.SendVerificationEmailJob,
 	"SendWebhookJob":                      jobmessages.SendWebhookJob,
-	"ServerCheckJob":                      jobhealth.ServerCheckJob,
 	"ServerCloudProviderStatusCheckJob":   jobhealth.ServerCloudProviderStatusCheckJob,
 	"ServerLimitCheckJob":                 jobhealth.ServerLimitCheckJob,
 	"ServerStorageSaveJob":                jobhealth.ServerStorageSaveJob,
@@ -70,13 +67,10 @@ var handlers = map[string]jobqueue.Handler{
 	"SyncGithubDeploymentJob":             jobgit.SyncGithubDeploymentJob,
 	"UpdateStripeCustomerEmailJob":        jobbilling.UpdateStripeCustomerEmailJob,
 	"VerifyStripeSubscriptionStatusJob":   jobbilling.VerifyStripeSubscriptionStatusJob,
-	"VolumeBackupJob":                     jobbackupops.VolumeBackupJob,
-	"VolumeBackupRecoveryJob":             jobbackupops.VolumeBackupRecoveryJob,
 }
 
 var installers = []jobqueue.Installer{
 	jobalerts.Install,
-	jobbackupops.Install,
 	jobbilling.Install,
 	jobcleanup.Install,
 	jobdispatch.Install,

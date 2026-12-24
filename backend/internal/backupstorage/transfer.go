@@ -119,12 +119,14 @@ func (t *Transfer) sudo() string {
 }
 
 // SetAlias sets the alias "temporary" of mc in the helper container. The keys go through stdin, so they are in no command line.
-func (t *Transfer) SetAlias(ctx context.Context) error {
+func (t *Transfer) SetAlias(ctx context.Context) error { return t.setAlias(ctx, "temporary") }
+
+func (t *Transfer) setAlias(ctx context.Context, name string) error {
 	pathStyle := ""
 	if !t.Storage.PathStyle {
 		pathStyle = " --path off"
 	}
-	command := t.sudo() + "docker exec -i " + remote.Quote(t.Container) + " mc alias set" + t.Resolve + " --api S3v4" + pathStyle + " temporary " + remote.Quote(t.Storage.Endpoint) + " >/dev/null"
+	command := t.sudo() + "docker exec -i " + remote.Quote(t.Container) + " mc alias set" + t.Resolve + " --api S3v4" + pathStyle + " " + name + " " + remote.Quote(t.Storage.Endpoint) + " >/dev/null"
 	return t.Remote.RunWithInput(ctx, t.Server, command, t.Storage.Key+"\n"+t.Storage.Secret+"\n", remote.Opts{DisableMultiplexing: true})
 }
 
@@ -269,6 +271,12 @@ func HostPath(s *remote.Server, file string) string {
 	return file
 }
 
+// deleteError has the text that PHP shows. Its cause names the reason.
+type deleteError struct{ cause error }
+
+func (e *deleteError) Error() string { return "One or more S3 backup files could not be deleted." }
+func (e *deleteError) Unwrap() error { return e.cause }
+
 // DeleteObjects removes files from the bucket. A file that is gone counts as removed.
 func (s *Storage) DeleteObjects(ctx context.Context, d *live.Deps, files []string) error {
 	for _, file := range files {
@@ -276,7 +284,7 @@ func (s *Storage) DeleteObjects(ctx context.Context, d *live.Deps, files []strin
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return errors.New("One or more S3 backup files could not be deleted.")
+			return &deleteError{err}
 		}
 	}
 	return nil

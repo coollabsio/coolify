@@ -75,13 +75,13 @@ type place struct {
 	project, environment sql.NullString
 }
 
-func (b *databaseSchedule) place(ctx context.Context, class, table string, id int64) (*place, error) {
+func loadPlace(ctx context.Context, db *sql.DB, class, table string, id int64) (*place, error) {
 	p := &place{class: class}
 	own := "NULL::bigint"
 	if class == "Service" {
 		own = "r.server_id"
 	}
-	err := b.DB.QueryRowContext(ctx, `SELECT r.uuid, r.name, s.id, o.id, COALESCE(d.network, w.network), j.uuid, e.uuid FROM `+table+` r
+	err := db.QueryRowContext(ctx, `SELECT r.uuid, r.name, s.id, o.id, COALESCE(d.network, w.network), j.uuid, e.uuid FROM `+table+` r
 		LEFT JOIN standalone_dockers d ON d.id = r.destination_id AND r.destination_type = 'App\Models\StandaloneDocker'
 		LEFT JOIN swarm_dockers w ON w.id = r.destination_id AND r.destination_type = 'App\Models\SwarmDocker'
 		LEFT JOIN servers s ON s.id = COALESCE(d.server_id, w.server_id) AND s.deleted_at IS NULL
@@ -137,7 +137,7 @@ func (b *databaseSchedule) source(ctx context.Context) (*source, error) {
 	var err error
 	if !service {
 		s.kind = strings.ReplaceAll(kind, "_", "-")
-		if s.parent, err = b.place(ctx, b.model, table, b.databaseID); err == nil && s.parent != nil {
+		if s.parent, err = loadPlace(ctx, b.DB, b.model, table, b.databaseID); err == nil && s.parent != nil {
 			s.server = s.parent.server
 		}
 		return s, err
@@ -148,10 +148,10 @@ func (b *databaseSchedule) source(ctx context.Context) (*source, error) {
 		s.kind = compose.DatabaseTypeOfImage(s.Text("image"))
 	}
 	if s.ofApplication() {
-		if s.parent, err = b.place(ctx, "Application", "applications", apiwrite.Int(s.Raw("application_id"))); err == nil && s.parent != nil {
+		if s.parent, err = loadPlace(ctx, b.DB, "Application", "applications", apiwrite.Int(s.Raw("application_id"))); err == nil && s.parent != nil {
 			s.server = s.parent.server
 		}
-	} else if s.parent, err = b.place(ctx, "Service", "services", apiwrite.Int(s.Raw("service_id"))); err == nil && s.parent != nil {
+	} else if s.parent, err = loadPlace(ctx, b.DB, "Service", "services", apiwrite.Int(s.Raw("service_id"))); err == nil && s.parent != nil {
 		s.server = s.parent.ownServer
 	}
 	return s, err
