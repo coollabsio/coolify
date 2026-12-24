@@ -2,7 +2,6 @@ package webaccount
 
 import (
 	"strconv"
-	"strings"
 
 	"app/internal/handoff"
 	"app/internal/inertia"
@@ -53,9 +52,6 @@ func testRealtime(c *webauth.Context) (*webauth.Response, error) {
 
 // unknownPath answers a path without a page.
 func unknownPath(c *webauth.Context) (*webauth.Response, error) {
-	if c.App.Env == "local" && strings.HasPrefix(c.Params["any"], "_") {
-		return webauth.Unported("the previews and tools of a development instance"), nil
-	}
 	if c.User == nil {
 		return c.Redirect(c.Path("login")), nil
 	}

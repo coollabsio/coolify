@@ -101,6 +101,9 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 		}
 		return response, nil
 	}
+	if c.Route.URI == "{any}" && c.unlisted() {
+		return Unported("no route"), nil
+	}
 	handler := a.handlers[c.Route.key()]
 	if handler == nil {
 		return Unported("route"), nil
@@ -153,6 +156,12 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 		response.Status = http.StatusSeeOther
 	}
 	return response, c
+}
+
+// unlisted tells whether PHP can have a route for a path that the route table does not list: the table has no routes of the
+// API, and none of the previews and tools of a development instance.
+func (c *Context) unlisted() bool {
+	return c.path == "api" || strings.HasPrefix(c.path, "api/") || c.App.Env == "local" && strings.HasPrefix(c.path, "_")
 }
 
 // statusPageExpired is the status of Laravel for a wrong CSRF token.

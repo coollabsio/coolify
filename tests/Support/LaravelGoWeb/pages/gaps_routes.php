@@ -90,6 +90,21 @@ describe('routes without a page', function () {
         });
     })->with(['guest', 'owner', 'member', 'undecided', 'new', 'root']);
 
+    it('leaves the other paths of the API to PHP', function (string $user) {
+        inGo(function (LaravelGoWebBrowser $browser) use ($user) {
+            if ($user !== 'guest') {
+                $browser->login($user);
+            }
+            foreach (['livewire', 'svelte'] as $ui) {
+                $browser->setCookie('coolify_ui_stack', $ui);
+                foreach ([['POST', '/api/feedback'], ['GET', '/api/nothing'], ['GET', '/api']] as [$method, $path]) {
+                    expect($browser->send($method, $path, null)->header('X-Coolify-Runtime'))->toBe('unported');
+                }
+            }
+            expect($browser->get('/apis')->header('X-Coolify-Runtime'))->toBeNull();
+        });
+    })->with(['guest', 'owner', 'new']);
+
     it('sends a test event to the root team', function (string $user) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user) {
             if ($user !== 'guest') {
