@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/dns"
 	_ "app/internal/envvars" // the model events of a variable
 	"app/internal/handoff"
 	"app/internal/remote"
@@ -165,13 +166,24 @@ func reference(rec *apiwrite.Record) handoff.ModelRef {
 	return handoff.Model(rec.Model.Class[strings.LastIndexByte(rec.Model.Class, '\\')+1:], rec.ID())
 }
 
+// Request is a clone of one resource. The team owns the source and the destination.
+type Request struct {
+	Team     int64
+	TeamWide bool // The caller has write access on the whole team, see dns.Resource.
+	Source   *apiwrite.Record
+	From     *apiwrite.Record // The server of the source. It can be nil.
+
+	Name        string // Empty means a name after the source.
+	CopyData    bool
+	Destination *Destination
+}
+
 // copier copies the rows of one resource to its clone.
 type copier struct {
 	*apiwrite.Unit
-	team          int64
-	source, clone *apiwrite.Record
-	copyData      bool
-	copies        []Copy
+	Request
+	clone  *apiwrite.Record
+	copies []Copy
 }
 
 func (c *copier) children(kind, morph string, of *apiwrite.Record, order string) ([]*apiwrite.Record, error) {
@@ -187,7 +199,7 @@ func (c *copier) save(rec *apiwrite.Record, values *apiwrite.Map) error {
 
 func (c *copier) tags() error {
 	_, err := c.Tx.ExecContext(c.Ctx, `INSERT INTO taggables (tag_id,taggable_id,taggable_type)
- SELECT tag_id,$3,taggable_type FROM taggables WHERE taggable_type=$1 AND taggable_id=$2 ORDER BY tag_id`, c.source.Model.Class, c.source.ID(), c.clone.ID())
+ SELECT tag_id,$3,taggable_type FROM taggables WHERE taggable_type=$1 AND taggable_id=$2 ORDER BY tag_id`, c.Source.Model.Class, c.Source.ID(), c.clone.ID())
 	return err
 }
 
@@ -207,11 +219,19 @@ func (c *copier) volumes(source, clone *apiwrite.Record, name func(string) strin
 		if !external {
 			target = name(old)
 		}
+		// A mounted volume of a SQLite database stays connected to the source only.
+		sqlite := volume.Raw("standalone_sqlite_id")
+		if source.Model.Type == "application" {
+			if sqlite != nil && !external {
+				target = clone.UUID() + "-" + old
+			}
+			sqlite = nil
+		}
 		copied := c.Replicate(volume, "uuid")
-		if err := c.save(copied, apiwrite.M("name", target, "resource_id", clone.ID())); err != nil {
+		if err := c.save(copied, apiwrite.M("name", target, "resource_id", clone.ID(), "standalone_sqlite_id", sqlite)); err != nil {
 			return err
 		}
-		if c.copyData && !external {
+		if c.CopyData && !external {
 			c.copies = append(c.copies, Copy{old, copied.Text("name"), copied})
 		}
 	}
@@ -224,7 +244,7 @@ func (c *copier) files(source, clone *apiwrite.Record) error {
 	if err != nil {
 		return err
 	}
-	from, to := storages.Workdir(c.source), storages.Workdir(c.clone)
+	from, to := storages.Workdir(c.Source), storages.Workdir(c.clone)
 	for _, file := range list {
 		path := file.Text("fs_path")
 		if path == from || strings.HasPrefix(path, from+"/") {
@@ -248,7 +268,7 @@ func (c *copier) backups(source, clone *apiwrite.Record) error {
 			return err
 		}
 		copied := c.Replicate(backup, "last_execution_at")
-		if err := c.save(copied, apiwrite.M("uuid", uuid, "database_id", clone.ID(), "database_type", clone.Model.Class, "team_id", c.team)); err != nil {
+		if err := c.save(copied, apiwrite.M("uuid", uuid, "database_id", clone.ID(), "database_type", clone.Model.Class, "team_id", c.Team)); err != nil {
 			return err
 		}
 		if err := c.s3Storages("scheduled_database_backup", backup, copied); err != nil {
@@ -266,13 +286,53 @@ func (c *copier) s3Storages(kind string, backup, copied *apiwrite.Record) error 
 	return err
 }
 
-func (c *copier) variables(source, clone *apiwrite.Record) error {
+func (c *copier) tasks(owner string) error {
+	list, err := c.List("scheduled_task", "name,id", owner+"=$1", c.Source.ID())
+	if err != nil {
+		return err
+	}
+	for _, task := range list {
+		if err := c.save(c.Replicate(task, "uuid"), apiwrite.M(owner, c.clone.ID(), "team_id", c.Team)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// secretLinks is cloneSecretManagerLinkTo().
+func (c *copier) secretLinks() error {
+	list, err := c.List("secret_manager_link", "id", `resourceable_type=$1 AND resourceable_id=$2
+ AND integration_token_id IN (SELECT id FROM integration_tokens WHERE team_id=$3)`, c.Source.Model.Class, c.Source.ID(), c.Team)
+	if err != nil {
+		return err
+	}
+	for _, link := range list {
+		if _, err := c.Create("secret_manager_link", apiwrite.M("name", link.Raw("name"), "integration_token_id", link.Raw("integration_token_id"),
+			"settings", link.Get("settings"), "resourceable_id", c.clone.ID(), "resourceable_type", c.clone.Model.Class)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// dnsRecords queues records for the hostnames that the source does not have.
+func (c *copier) dnsRecords() error {
+	manager := dns.New(c.Unit)
+	previous, err := manager.Resource(c.Source, c.Team, c.TeamWide).Hostnames()
+	if err != nil {
+		return err
+	}
+	_, err = manager.Resource(c.clone, c.Team, c.TeamWide).QueueAutomatic(previous)
+	return err
+}
+
+func (c *copier) variables(source, clone *apiwrite.Record, except ...string) error {
 	list, err := c.children("environment_variable", "resourceable", source, "id")
 	if err != nil {
 		return err
 	}
 	for _, variable := range list {
-		if err := c.save(c.Replicate(variable), apiwrite.M("resourceable_id", clone.ID(), "resourceable_type", clone.Model.Class)); err != nil {
+		if err := c.save(c.Replicate(variable, except...), apiwrite.M("resourceable_id", clone.ID(), "resourceable_type", clone.Model.Class)); err != nil {
 			return err
 		}
 	}

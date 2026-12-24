@@ -66,22 +66,10 @@ func init() {
 	mutate("watch_paths", func(_ *apiwrite.Record, value any) any { return watchPaths(value) })
 
 	apiwrite.RegisterAccessor("application", "custom_nginx_configuration", func(_ *apiwrite.Unit, _ *apiwrite.Record, value any) (any, error) {
-		if value == nil {
-			return nil, nil
-		}
-		decoded, _ := base64.StdEncoding.DecodeString(apiwrite.String(value))
-		return string(decoded), nil
+		return decodedNginx(value), nil
 	})
 	apiwrite.RegisterAccessor("application", "custom_network_aliases", func(_ *apiwrite.Unit, _ *apiwrite.Record, value any) (any, error) {
-		list, err := apiwrite.Decode([]byte(apiwrite.String(value)))
-		if items, ok := list.([]any); err == nil && ok {
-			names := make([]string, len(items))
-			for i, item := range items {
-				names[i] = apiwrite.String(item)
-			}
-			return strings.Join(names, ","), nil
-		}
-		return value, nil
+		return shownAliases(value), nil
 	})
 	apiwrite.RegisterAccessor("application", "status", shownStatus)
 
@@ -162,13 +150,17 @@ func applicationSaving(u *apiwrite.Unit, app *apiwrite.Record) error {
 			return err
 		}
 	}
-	for _, field := range []string{"install_command", "build_command", "start_command", "base_directory", "publish_directory", "git_repository", "git_branch", "git_commit_sha"} {
+	for _, field := range []string{"install_command", "build_command", "start_command", "base_directory", "git_repository", "git_branch", "git_commit_sha"} {
 		if !dirty(field) {
 			continue
 		}
 		if err := app.Set(field, apiwrite.Trim(apiwrite.String(app.Raw(field)))); err != nil {
 			return err
 		}
+	}
+	if dirty("publish_directory") {
+		// PHP passes the trimmed text as an object, which is never empty for the mutator: a cleared directory becomes "/".
+		app.SetRaw("publish_directory", "/"+strings.TrimLeft(apiwrite.Trim(apiwrite.String(app.Raw("publish_directory"))), "/"))
 	}
 	if dirty("status") {
 		if err := app.Set("last_online_at", u.Now()); err != nil {
@@ -206,6 +198,28 @@ func applicationSaving(u *apiwrite.Unit, app *apiwrite.Record) error {
 		return app.Set("custom_healthcheck_found", false)
 	}
 	return nil
+}
+
+func decodedNginx(value any) any {
+	if value == nil {
+		return nil
+	}
+	decoded, _ := base64.StdEncoding.DecodeString(apiwrite.String(value))
+	return string(decoded)
+}
+
+// shownAliases is the getter of Application::customNetworkAliases().
+func shownAliases(value any) any {
+	list, err := apiwrite.Decode([]byte(apiwrite.String(value)))
+	items, ok := list.([]any)
+	if err != nil || !ok {
+		return value
+	}
+	names := make([]string, len(items))
+	for i, item := range items {
+		names[i] = apiwrite.String(item)
+	}
+	return strings.Join(names, ",")
 }
 
 func normalizeApplicationDomains(app *apiwrite.Record) error {

@@ -9,6 +9,10 @@ import (
 
 const cloneNeedsDeploy = "Missing required permissions: deploy. Cloning volume data stops and starts the source resource, so it needs a token with the deploy permission."
 
+var cloneFunctions = map[string]func(*apiwrite.Unit, cloneresource.Request) (*apiwrite.Record, error){
+	"application": cloneresource.Application, "database": cloneresource.Database, "service": cloneresource.Service,
+}
+
 // Clone is clone_by_uuid() of the three controllers.
 func Clone(kind string) apiwrite.Handler {
 	label := resourceLabels[kind]
@@ -56,22 +60,24 @@ func Clone(kind string) apiwrite.Handler {
 		if own != nil {
 			from = own.Server
 		}
-		volumes, err := cloneresource.Volumes(c.Unit, source.Record)
-		if err != nil {
-			return nil, err
-		}
-		if err := cloneresource.EnsureVolumes(c.Unit, volumes, from, destination.Server); err != nil {
-			var reason *cloneresource.VolumeError
-			if errors.As(err, &reason) {
-				return apiwrite.Message(422, reason.Message)
+		if kind != "service" {
+			volumes, err := cloneresource.Volumes(c.Unit, source.Record)
+			if err != nil {
+				return nil, err
 			}
-			return nil, err
+			if err := cloneresource.EnsureVolumes(c.Unit, volumes, from, destination.Server); err != nil {
+				var reason *cloneresource.VolumeError
+				if errors.As(err, &reason) {
+					return apiwrite.Message(422, reason.Message)
+				}
+				return nil, err
+			}
 		}
-		o := cloneresource.Options{CopyData: copyData, Destination: destination}
+		r := cloneresource.Request{Team: c.P.TeamID, TeamWide: c.P.Allows("write", "", "", ""), Source: source.Record, From: from, CopyData: copyData, Destination: destination}
 		if in.Filled("name") {
-			o.Name = in.Text("name")
+			r.Name = in.Text("name")
 		}
-		clone, err := cloneresource.Database(c.Unit, c.P.TeamID, source.Record, from, o)
+		clone, err := cloneFunctions[kind](c.Unit, r)
 		if err != nil {
 			var refused *apiwrite.ValidationError
 			if errors.As(err, &refused) {

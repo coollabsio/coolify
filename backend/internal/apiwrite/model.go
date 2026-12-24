@@ -177,6 +177,11 @@ func (m *Model) write(key *crypt.Encrypter, field string, value any) (any, error
 			return nil, err
 		}
 		return at.Format(timeFormat), nil
+	case cast == "":
+		// The query builder formats a date in a column without a cast.
+		if at, ok := value.(time.Time); ok {
+			return at.UTC().Format(timeFormat), nil
+		}
 	case cast == "hashed", strings.Contains(cast, `\`) && !strings.HasPrefix(cast, `App\Enums\`):
 		return nil, fmt.Errorf("cast %s of %s.%s is not ported: use RegisterMutator", cast, m.Type, field)
 	}

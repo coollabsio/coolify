@@ -11,25 +11,19 @@ var databaseVolumes = []string{
 	"mariadb-data-", "mongodb-data-", "keydb-data-", "dragonfly-data-", "sqlite-data-",
 }
 
-// Options are the fields of a clone request.
-type Options struct {
-	Name        string // Empty means a name after the source.
-	CopyData    bool
-	Destination *Destination
-}
-
 // Database is the clone of DatabasesController::clone_by_uuid().
-func Database(u *apiwrite.Unit, team int64, source *apiwrite.Record, from *apiwrite.Record, o Options) (*apiwrite.Record, error) {
+func Database(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 	uuid, err := apiwrite.NewPublicID()
 	if err != nil {
 		return nil, err
 	}
-	if o.Name == "" {
-		o.Name = CloneName(source.Text("name"), uuid)
+	source := r.Source
+	if r.Name == "" {
+		r.Name = CloneName(source.Text("name"), uuid)
 	}
-	c := &copier{Unit: u, team: team, source: source, clone: u.Replicate(source), copyData: o.CopyData}
-	if err := c.save(c.clone, apiwrite.M("uuid", uuid, "name", o.Name, "status", "exited", "started_at", nil,
-		"destination_id", o.Destination.ID(), "destination_type", o.Destination.Model.Class)); err != nil {
+	c := &copier{Unit: u, Request: r, clone: u.Replicate(source)}
+	if err := c.save(c.clone, apiwrite.M("uuid", uuid, "name", r.Name, "status", "exited", "started_at", nil,
+		"destination_id", r.Destination.ID(), "destination_type", r.Destination.Model.Class)); err != nil {
 		return nil, err
 	}
 	if err := c.tags(); err != nil {
@@ -48,10 +42,10 @@ func Database(u *apiwrite.Unit, team int64, source *apiwrite.Record, from *apiwr
 	}); err != nil {
 		return c.clone, err
 	}
-	if from != nil {
+	if r.From != nil {
 		// PHP copies the data on the server of the source, also for a clone on another server: replicate() keeps the
 		// loaded destination of the source, and PHP reads the target server from it.
-		Transfer(u, source, from, from, c.copies, nil)
+		Transfer(u, source, r.From, r.From, c.copies, nil)
 	}
 	if err := c.files(source, c.clone); err != nil {
 		return c.clone, err

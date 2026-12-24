@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 final class LaravelGoState
 {
     /** Columns that authentication changes on each request, in the real time, and the runtime-specific data of a failed job. */
-    private const IGNORED = ['personal_access_tokens' => ['last_used_at', 'updated_at'], 'migrations' => ['*'], 'failed_jobs' => ['uuid', 'payload', 'exception']];
+    private const IGNORED = ['personal_access_tokens' => ['last_used_at', 'updated_at'], 'migrations' => ['*'], 'failed_jobs' => ['uuid', 'queue', 'payload', 'exception']];
 
     /**
      * All rows by table and primary key. Encrypted values are decrypted and JSON is decoded.
@@ -36,6 +36,10 @@ final class LaravelGoState
                 // The path of a new resource has a random ID, so its hash is only checked against the path.
                 if ($table->name === 'local_file_volumes' && $row['fs_path_hash'] === hash('sha256', (string) $row['fs_path'])) {
                     $row['fs_path_hash'] = '<hash of fs_path>';
+                }
+                // Generated labels have the random ID of a new resource.
+                if ($table->name === 'applications' && base64_encode((string) base64_decode((string) $row['custom_labels'], true)) === $row['custom_labels']) {
+                    $row['custom_labels'] = ['base64' => base64_decode($row['custom_labels'])];
                 }
                 $rows[$row['id'] ?? json_encode($row)] = array_map(self::readable(...), $row);
             }

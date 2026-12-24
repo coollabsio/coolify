@@ -35,13 +35,18 @@ func OwnerOf(u *apiwrite.Unit, resource *apiwrite.Record) (*Owner, error) {
 	if resource.Model.Type == "service" {
 		server = "r.server_id"
 	}
+	from, where, args := `"`+resource.Model.Table+`" r`, "r.id=$1", []any{resource.ID()}
+	if !resource.Exists {
+		from, where = "(SELECT $1::bigint AS environment_id,$2::bigint AS destination_id,$3::text AS destination_type,$4::bigint AS server_id) r", "true"
+		args = []any{resource.Raw("environment_id"), resource.Raw("destination_id"), resource.Raw("destination_type"), resource.Raw("server_id")}
+	}
 	err := u.Tx.QueryRowContext(u.Ctx, `SELECT p.team_id,p.id,e.id,p.uuid,e.uuid,COALESCE(own.id,target.id)
- FROM "`+resource.Model.Table+`" r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
+ FROM `+from+` JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
  LEFT JOIN standalone_dockers d ON d.id=r.destination_id AND r.destination_type='App\Models\StandaloneDocker'
  LEFT JOIN swarm_dockers w ON w.id=r.destination_id AND r.destination_type='App\Models\SwarmDocker'
  LEFT JOIN servers own ON own.id=`+server+` AND own.deleted_at IS NULL
  LEFT JOIN servers target ON target.id=COALESCE(d.server_id,w.server_id) AND target.deleted_at IS NULL
- WHERE r.id=$1`, resource.ID()).Scan(&o.Team, &o.Project, &o.Environment, &o.ProjectUUID, &o.EnvironmentUUID, &o.Server)
+ WHERE `+where, args...).Scan(&o.Team, &o.Project, &o.Environment, &o.ProjectUUID, &o.EnvironmentUUID, &o.Server)
 	return o, err
 }
 
