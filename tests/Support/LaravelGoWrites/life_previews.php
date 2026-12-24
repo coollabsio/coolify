@@ -119,8 +119,7 @@ return [
         $call('DELETE', "$path/21", null, 404);
         $call('DELETE', "$path/7", null, 200, 'granted');
         $call('DELETE', "$path/11", null, 200, 'scoped');
-        $call('DELETE', "$path/12", ['uuid' => 'store-image'], 404);
-        $call('DELETE', "$path/1", ['uuid' => 'store-image']);
+        $call->withOtherUuid('DELETE', "$path/12", 'store-image');
         $f->server->settings->update(['is_usable' => false]);
         $call('DELETE', "$path/13");
         $f->server->settings->update(['is_usable' => true]);

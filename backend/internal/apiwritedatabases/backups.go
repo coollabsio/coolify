@@ -61,8 +61,7 @@ func validateBackup(c *apiwrite.Call, in apiwrite.Input, frequency string) *apiw
 	)...)
 }
 
-// backupRequest reads the parts that a new and a changed schedule share. The
-// fields of the request replace the UUIDs in the route, as in find().
+// backupRequest reads the parts that a new and a changed schedule share.
 func backupRequest(c *apiwrite.Call, frequency, ability string) (in apiwrite.Input, database *apiwrite.Resource, now bool, err error) {
 	if in, err = c.Body(); err != nil {
 		return in, nil, false, err
@@ -70,7 +69,7 @@ func backupRequest(c *apiwrite.Call, frequency, ability string) (in apiwrite.Inp
 	if errs := validateBackup(c, in, frequency); errs.Any() {
 		return in, nil, false, apiwrite.Invalid(errs)
 	}
-	if database, err = find(c, in); err != nil {
+	if database, err = c.FindRouted("database"); err != nil {
 		return in, nil, false, err
 	}
 	if err = c.Authorize(ability, database); err != nil {

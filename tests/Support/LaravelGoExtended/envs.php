@@ -73,6 +73,26 @@ return static function (object $f, Closure $get): void {
         $get($path, $kind === 'services' ? 403 : 200, 'member');
     }
 
+    // An old variable keeps the stored value when the Compose file refers to it in this way.
+    $compose = "services:\n  web:\n    image: nginx\n    environment:\n      TARGET: \${LEGACY_STORED:-x}\n      SAME: \$LEGACY_PLAIN\n      LEGACY_OWN: \${LEGACY_OWN}\n";
+    $f->service->forceFill(['docker_compose_raw' => $compose])->saveQuietly();
+    $f->application->forceFill(['docker_compose_raw' => $compose, 'build_pack' => 'dockercompose'])->saveQuietly();
+    foreach (['applications' => $f->application, 'services' => $f->service] as $kind => $resource) {
+        foreach (['LEGACY_STORED', 'LEGACY_PLAIN', 'LEGACY_OWN', 'LEGACY_OTHER'] as $key) {
+            foreach ([false, true] as $literal) {
+                EnvironmentVariable::create(['resourceable_type' => $resource->getMorphClass(), 'resourceable_id' => $resource->id, 'key' => $key.($literal ? '_LITERAL' : ''), 'value' => 'a"b\\c', 'is_literal' => $literal, 'is_preview' => false])
+                    ->forceFill(['uses_legacy_escaping' => true])->saveQuietly();
+            }
+        }
+        $get("/api/v1/$kind/$resource->uuid/envs", 200, 'root')
+            ->assertJsonFragment(['key' => 'LEGACY_STORED', 'real_value' => 'a"b\\c'])
+            ->assertJsonFragment(['key' => 'LEGACY_PLAIN', 'real_value' => 'a"b\\c'])
+            ->assertJsonFragment(['key' => 'LEGACY_OWN', 'real_value' => 'a\\"b\\\\c'])
+            ->assertJsonFragment(['key' => 'LEGACY_OTHER_LITERAL', 'real_value' => "'a\"b\\c'"]);
+    }
+    $f->application->settings->forceFill(['is_raw_compose_deployment_enabled' => true])->saveQuietly();
+    $get("/api/v1/applications/{$f->application->uuid}/envs", 200, 'root')->assertJsonFragment(['key' => 'LEGACY_STORED', 'real_value' => 'a\\"b\\\\c']);
+
     $app = "/api/v1/applications/{$f->application->uuid}/envs";
     $get($app, 200, 'application');
     $f->application->forceFill(['is_archive_source' => true])->saveQuietly();

@@ -34,14 +34,7 @@ func queryBool(query url.Values, name string, fallback bool) (value, ok bool) {
 // Delete deletes a server. The records go at once, and the action DeleteServer
 // deletes the resources and the cloud server.
 func Delete(c *apiwrite.Call) (*apiwrite.Response, error) {
-	in, err := c.All()
-	if err != nil {
-		return nil, err
-	}
-	if in.Has("uuid") && !apiwrite.Bool(in.Get("uuid")) {
-		return nil, apiwrite.FailMessage(422, "Uuid is required.")
-	}
-	server, err := named(c, in)
+	server, err := c.FindRouted("server")
 	if err != nil {
 		return nil, err
 	}

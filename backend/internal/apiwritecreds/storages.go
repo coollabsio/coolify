@@ -173,18 +173,6 @@ func findStorage(c *apiwrite.Call, uuid string) (*apiwrite.Record, error) {
 	return storage, err
 }
 
-// requestUUID is $request->uuid: a field of the request replaces the one in the route.
-func requestUUID(c *apiwrite.Call) (string, error) {
-	in, err := c.All()
-	if err != nil {
-		return "", err
-	}
-	if in.Has("uuid") {
-		return in.Text("uuid"), nil
-	}
-	return c.Param("uuid"), nil
-}
-
 // UpdateStorage is S3StoragesController::update().
 func UpdateStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
 	in, err := c.JSONBody()
@@ -239,14 +227,7 @@ func UpdateStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // DeleteStorage is S3StoragesController::destroy().
 func DeleteStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
-	uuid, err := requestUUID(c)
-	if err != nil {
-		return nil, err
-	}
-	if !apiwrite.Bool(uuid) {
-		return nil, apiwrite.FailMessage(422, "UUID is required.")
-	}
-	storage, err := findStorage(c, uuid)
+	storage, err := findStorage(c, c.Param("uuid"))
 	if err != nil {
 		return nil, err
 	}
@@ -261,11 +242,7 @@ func DeleteStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // ValidateStorage is S3StoragesController::validateStorage().
 func ValidateStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
-	uuid, err := requestUUID(c)
-	if err != nil {
-		return nil, err
-	}
-	storage, err := findStorage(c, uuid)
+	storage, err := findStorage(c, c.Param("uuid"))
 	if err != nil {
 		return nil, err
 	}

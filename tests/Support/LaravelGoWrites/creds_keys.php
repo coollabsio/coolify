@@ -111,12 +111,11 @@ return [
         $call('DELETE', "$path/store-used", null, 422);
         GithubApp::query()->whereKey($source->id)->delete();
         $call('DELETE', "$path/store-used");
-        $call('DELETE', "$path/store-key?uuid=store-dsa");
-        $call('DELETE', "$path/store-key?uuid=", null, 422);
+        $call('DELETE', "$path/store-dsa");
         // A server of another team can still use the key by its id.
         $call('DELETE', "$path/store-key", null, 422);
         DB::table('servers')->where('id', $f->other->server->id)->update(['private_key_id' => 99]);
-        $call('DELETE', "$path/store-key");
+        $call->withOtherUuid('DELETE', "$path/store-key", 'store-used', null);
         $call('DELETE', "$path/store-key", null, 404);
         $call('DELETE', "$path/store-broken");
         $call('DELETE', "$path/root-key", null, 200, 'instance');

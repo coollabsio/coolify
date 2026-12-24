@@ -19,7 +19,8 @@ func trimLines(value string) string {
 var escape = strings.NewReplacer("\\", "\\\\", "\r", "\\r", "\t", "\\t", "\x00", "\\0", "\"", "\\\"", "'", "\\'")
 
 // Old Compose variables use escaping unless it would corrupt an env-file
-// line. Variables saved with exact escaping need no transformation.
+// line or the container got the stored value before (compose.StoredValueKeys).
+// Variables saved with exact escaping need no transformation.
 func displayValue(stored, resolved string, legacy, literal, database bool) string {
 	const whitespace = " \t\r\n\v\x00"
 	if !legacy || (!strings.Contains(stored, "\n") && strings.Trim(stored, whitespace) != stored) {

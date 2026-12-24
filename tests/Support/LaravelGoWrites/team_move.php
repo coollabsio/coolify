@@ -45,8 +45,7 @@ return [
             $call('POST', $url, $to('missing'), 404);
             $call('POST', $url, $to('other-environment'), 404);
             $call('POST', $url, $to('store-environment'), 400);
-            $call('POST', $url, $staging + ['uuid' => 'missing'], 404);
-            $call('POST', $url, $staging + ['uuid' => "store-$kind"], 422);
+            $call->withOtherUuid('POST', $url, 'missing', $staging, 422);
             $call('POST', $url, $to('elsewhere-environment'), 404, 'scoped');
 
             // The token cannot read the variables of the other project, only those of the environment.

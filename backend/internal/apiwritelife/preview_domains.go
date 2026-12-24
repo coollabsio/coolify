@@ -24,7 +24,7 @@ func UpdatePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	app, err := namedApplication(c, in, "update")
+	app, err := routedApplication(c, "update")
 	if err != nil {
 		return nil, err
 	}

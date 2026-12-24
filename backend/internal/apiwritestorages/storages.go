@@ -44,14 +44,9 @@ type storage struct {
 
 func (s *storage) isFile() bool { return s.Model.Type == fileKind }
 
-// find loads the resource and checks the ability. PHP reads $request->uuid in some actions, where a "uuid" field of
-// the request replaces the one of the route.
-func find(c *apiwrite.Call, kind, ability string, in apiwrite.Input) (*target, error) {
-	uuid := c.Param("uuid")
-	if in.Map != nil && in.Has("uuid") {
-		uuid = in.Text("uuid")
-	}
-	resource, err := c.Find(kind, uuid)
+// find loads the resource and checks the ability.
+func find(c *apiwrite.Call, kind, ability string) (*target, error) {
+	resource, err := c.FindRouted(kind)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +189,7 @@ func Create(kind string) apiwrite.Handler {
 		if err != nil {
 			return nil, err
 		}
-		t, err := find(c, kind, "update", in)
+		t, err := find(c, kind, "update")
 		if err != nil {
 			return nil, err
 		}
@@ -393,7 +388,7 @@ func Update(kind string) apiwrite.Handler {
 		if err != nil {
 			return nil, err
 		}
-		t, err := find(c, kind, "update", apiwrite.Input{})
+		t, err := find(c, kind, "update")
 		if err != nil {
 			return nil, err
 		}
@@ -498,11 +493,7 @@ func (t *target) change(in apiwrite.Input, s *storage) error {
 // Delete is delete_storage().
 func Delete(kind string) apiwrite.Handler {
 	return func(c *apiwrite.Call) (*apiwrite.Response, error) {
-		in, err := c.All()
-		if err != nil {
-			return nil, err
-		}
-		t, err := find(c, kind, "delete", in)
+		t, err := find(c, kind, "delete")
 		if err != nil {
 			return nil, err
 		}

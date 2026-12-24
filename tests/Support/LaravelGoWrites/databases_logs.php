@@ -19,7 +19,7 @@ return [
             $call('GET', $path, null, $status, $role);
         }
         $call('GET', '/api/v1/databases/missing/logs', null, 404);
-        $call('GET', "$path?uuid=missing");
+        $call->withOtherUuid('GET', $path, 'missing', null);
         foreach (['', '?lines=5', '?lines=all', '?lines=20000', '?lines=x', '?show_timestamps=1', '?since=2h', '?until=1h30m&lines=7'] as $query) {
             $call('GET', $path.$query);
         }

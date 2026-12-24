@@ -6,6 +6,7 @@ use App\Actions\Search\BuildSearchIndex;
 use App\Models\Server;
 use Carbon\CarbonImmutable;
 use Closure;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
@@ -34,6 +35,8 @@ final class Calls
     private int $step = 0;
 
     private bool $go = false;
+
+    private ?string $label = null;
 
     private ?object $fixtures = null;
 
@@ -82,7 +85,7 @@ final class Calls
      */
     public function __invoke(string $method, string $path, array|string|null $body = null, int $status = 200, string $role = 'root', array $headers = []): mixed
     {
-        $label = '#'.($this->step + 1)." $role $method $path";
+        $label = '#'.($this->step + 1)." $role $method ".($this->label ?? $path);
         $this->test->travelTo(CarbonImmutable::parse('2026-02-03 04:05:06.7', 'UTC')->addMinutes($this->step));
         $headers += ['Accept' => 'application/json', 'Content-Type' => 'application/json', 'User-Agent' => 'CoolifyParity/1'];
         if (! array_key_exists($role, $this->fixtures->tokens)) {
@@ -123,6 +126,31 @@ final class Calls
         $this->compare($label, $result, $status);
 
         return json_decode($response['raw'], true);
+    }
+
+    /**
+     * The path uuid wins in Go, but PHP reads $request->uuid, which prefers the body and the query. So PHP gets the uuid of
+     * the path in the same field, and Go must give the same result with $uuid there. The field is in the body, or in the
+     * query when $body is null.
+     *
+     * @param  array<string, mixed>|null  $body
+     */
+    public function withOtherUuid(string $method, string $path, mixed $uuid, ?array $body = [], int $status = 200, string $role = 'root'): mixed
+    {
+        $own = app('router')->getRoutes()->match(Request::create($path, $method))->parameter('uuid');
+        $sent = $this->go ? $uuid : $own;
+        if ($body === null) {
+            $this->label = $path;
+            $path .= (str_contains($path, '?') ? '&' : '?').http_build_query(['uuid' => $sent]);
+        } else {
+            $body = ['uuid' => $sent] + $body;
+        }
+
+        try {
+            return $this($method, $path, $body, $status, $role);
+        } finally {
+            $this->label = null;
+        }
     }
 
     /**

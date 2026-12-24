@@ -11,17 +11,12 @@ import (
 
 var resourceLabels = map[string]string{"application": "Application", "database": "Database", "service": "Service"}
 
-// routed reads $request->uuid: a field of that name wins over the route.
 func routed(c *apiwrite.Call, kind string) (*apiwrite.Resource, apiwrite.Input, error) {
 	in, err := c.All()
 	if err != nil {
 		return nil, in, err
 	}
-	uuid := c.Param("uuid")
-	if in.Has("uuid") {
-		uuid = in.Text("uuid")
-	}
-	res, err := c.Find(kind, uuid)
+	res, err := c.FindRouted(kind)
 	if err != nil {
 		return nil, in, err
 	}

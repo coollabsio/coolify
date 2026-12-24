@@ -143,8 +143,9 @@ return [
         $call('DELETE', $plain, null, 403, 'server');
         $call('DELETE', $path('missing'), null, 404);
         $call('DELETE', "/api/v1/servers/{$f->other->server->uuid}", null, 404);
-        $call('DELETE', $plain, ['uuid' => null], 422);
-        $call('DELETE', "$plain?uuid=missing", null, 404);
+        $call->withOtherUuid('DELETE', $plain, 'store-off', [], 403, 'server');
+        $call->withOtherUuid('DELETE', $plain, 'store-off', null, 403, 'server');
+        $call->withOtherUuid('DELETE', $path('missing'), 'store-plain', null, 404);
 
         // Options
         foreach (['delete_from_provider', 'remove_ssh_key', 'remove_resources_from_server'] as $option) {
@@ -182,7 +183,7 @@ return [
         $call('DELETE', $plain, null, 200, 'remover');
         $call('DELETE', $plain, null, 404, 'remover');
         $call('DELETE', $path('second'), null, 403, 'server');
-        $call('DELETE', $path('off', '?uuid=store-body'), null, 200);
+        $call->withOtherUuid('DELETE', $path('off'), 'store-body', null);
         $call('DELETE', $path('cloud', '?delete_from_provider=1&remove_ssh_key=1'), null, 200);
         $call('DELETE', $path('droplet', '?force=TRUE'), null, 200, 'root');
         $call('DELETE', $path('kept', '?remove_resources_from_server=0'), null, 200, 'remover');

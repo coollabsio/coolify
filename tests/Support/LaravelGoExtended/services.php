@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\User;
+
 return static function (object $f, Closure $get): void {
     $base = '/api/v1/services';
     $path = "$base/{$f->service->uuid}";
@@ -38,6 +40,14 @@ return static function (object $f, Closure $get): void {
     $get("$path/storages", 404, 'foreign');
     $get("$path/storages", 200)->assertJsonMissingPath('file_storages.0.content');
     $get("$path/storages", 200, 'root')->assertJsonPath('file_storages.0.content', 'synthetic');
+    // The parts of a service have no policy for secrets, so a member needs more than a grant for the service.
+    $token = fn (User $user, ?array $scopes): string => tap($user->createToken('reader', ['read', 'read:sensitive'], teamId: $f->team->id), fn ($token) => $token->accessToken->update(['scopes' => $scopes]))->plainTextToken;
+    $grant = fn (string $scope, string $uuid): array => [['scope' => $scope, 'uuid' => $uuid]];
+    $f->member->teams()->updateExistingPivot($f->team->id, ['access' => json_encode([$grant('project', $f->project->uuid)[0] + ['levels' => ['read', 'write', 'read:sensitive']]])]);
+    foreach ([null, $grant('project', $f->project->uuid), $grant('resource', $f->service->uuid)] as $scopes) {
+        $get("$path/storages", $scopes ? 200 : 403, $token($f->member, $scopes))->assertJsonMissingPath('file_storages.0.content');
+        $get("$path/storages", 200, $token($f->user, $scopes))->assertJsonPath('file_storages.0.content', 'synthetic');
+    }
 
     $activity = static fn (string $uuid, string $status) => DB::table('activity_log')->insertGetId([
         'description' => '[]',

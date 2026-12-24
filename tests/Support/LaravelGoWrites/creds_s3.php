@@ -256,7 +256,7 @@ return [
         $call('DELETE', "$path/store-s3", null, 200);
         $call('DELETE', "$path/store-s3", null, 404);
         $call('DELETE', "$path/store-webdav", null, 200);
-        $call('DELETE', "$path/store-pinned?uuid=store-sftp", null, 200);
+        $call->withOtherUuid('DELETE', "$path/store-pinned", 'store-sftp', null);
         putenv('RESEND_BASE_URL');
         unset($_ENV['RESEND_BASE_URL']);
     },

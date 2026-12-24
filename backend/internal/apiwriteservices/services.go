@@ -14,22 +14,12 @@ const missingDeploy = "Missing required permissions: deploy"
 
 func canDeploy(c *apiwrite.Call) bool { return c.P.HasAbility("deploy") }
 
-// find is whereUuid($request->uuid): a "uuid" field in the request replaces the
-// one in the route.
-func find(c *apiwrite.Call, in apiwrite.Input) (*apiwrite.Resource, error) {
-	uuid := c.Param("uuid")
-	if in.Has("uuid") {
-		uuid = in.Text("uuid")
-	}
-	return c.Find("service", uuid)
-}
-
 func findFor(c *apiwrite.Call, ability string) (*apiwrite.Resource, apiwrite.Input, error) {
 	in, err := c.All()
 	if err != nil {
 		return nil, in, err
 	}
-	service, err := find(c, in)
+	service, err := c.FindRouted("service")
 	if err != nil {
 		return nil, in, err
 	}

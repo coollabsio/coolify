@@ -257,14 +257,8 @@ func ApprovePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
 	return apiwrite.JSON(200, apiwrite.M("message", message, "deployment_uuid", nullable(result.UUID)))
 }
 
-// namedApplication is $request->uuid, where a field of the body replaces the
-// route parameter.
-func namedApplication(c *apiwrite.Call, in apiwrite.Input, ability string) (*apiwrite.Resource, error) {
-	uuid := c.Param("uuid")
-	if in.Has("uuid") {
-		uuid = in.Text("uuid")
-	}
-	app, err := c.Find("application", uuid)
+func routedApplication(c *apiwrite.Call, ability string) (*apiwrite.Resource, error) {
+	app, err := c.FindRouted("application")
 	if err != nil {
 		return nil, err
 	}
@@ -272,11 +266,7 @@ func namedApplication(c *apiwrite.Call, in apiwrite.Input, ability string) (*api
 }
 
 func DeletePreview(c *apiwrite.Call) (*apiwrite.Response, error) {
-	in, err := c.All()
-	if err != nil {
-		return nil, err
-	}
-	app, err := namedApplication(c, in, "delete")
+	app, err := routedApplication(c, "delete")
 	if err != nil {
 		return nil, err
 	}

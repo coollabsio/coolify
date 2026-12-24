@@ -3,7 +3,10 @@ package apienvs
 import (
 	"database/sql"
 	"encoding/json"
+	"slices"
 	"strings"
+
+	"app/internal/compose"
 )
 
 // The morph discriminator matters because every engine has its own ID space.
@@ -23,7 +26,7 @@ var databaseTypes = []struct{ table, model string }{
 func databaseParents() string {
 	var selects []string
 	for _, db := range databaseTypes {
-		query := `SELECT id,environment_id,'App\Models\` + db.model + `' AS model,destination_type,destination_id,NULL::bigint AS server_id,false AS archive
+		query := `SELECT id,environment_id,'App\Models\` + db.model + `' AS model,destination_type,destination_id,NULL::bigint AS server_id,false AS archive,NULL::text AS compose
    FROM ` + db.table + ` WHERE uuid=$1 AND deleted_at IS NULL`
 		if db.model == "StandalonePostgresql" {
 			query += " AND id<>0"
@@ -34,9 +37,10 @@ func databaseParents() string {
 }
 
 var parents = map[string]string{
-	"application": `SELECT id,environment_id,'App\Models\Application' AS model,destination_type,destination_id,NULL::bigint AS server_id,is_archive_source AS archive
+	"application": `SELECT id,environment_id,'App\Models\Application' AS model,destination_type,destination_id,NULL::bigint AS server_id,is_archive_source AS archive,
+ CASE WHEN build_pack='dockercompose' AND NOT EXISTS(SELECT 1 FROM application_settings WHERE application_id=applications.id AND is_raw_compose_deployment_enabled) THEN docker_compose_raw END AS compose
  FROM applications WHERE uuid=$1 AND deleted_at IS NULL`,
-	"service": `SELECT id,environment_id,'App\Models\Service' AS model,destination_type,destination_id,server_id,false AS archive
+	"service": `SELECT id,environment_id,'App\Models\Service' AS model,destination_type,destination_id,server_id,false AS archive,docker_compose_raw AS compose
  FROM services WHERE uuid=$1 AND deleted_at IS NULL`,
 	"database": databaseParents(),
 }
@@ -46,6 +50,8 @@ type parent struct {
 	id, projectID, environmentID int64
 	serverID                     *int64
 	archive                      bool
+	// compose is the Compose file that Coolify parses, or empty.
+	compose string
 }
 
 func (q *reader) lookup(kind, uuid string) (parent, error) {
@@ -55,14 +61,14 @@ func (q *reader) lookup(kind, uuid string) (parent, error) {
 		return target, errDenied
 	}
 	err := q.tx.QueryRowContext(q.ctx, `
- SELECT r.id,r.model,p.id,p.uuid,e.id,e.uuid,s.id,r.archive
+ SELECT r.id,r.model,p.id,p.uuid,e.id,e.uuid,s.id,r.archive,COALESCE(r.compose,'')
  FROM (`+source+`) r
  JOIN environments e ON e.id=r.environment_id
  JOIN projects p ON p.id=e.project_id
  LEFT JOIN standalone_dockers d ON d.id=r.destination_id AND r.destination_type='App\Models\StandaloneDocker'
  LEFT JOIN swarm_dockers sw ON sw.id=r.destination_id AND r.destination_type='App\Models\SwarmDocker'
  LEFT JOIN servers s ON s.id=COALESCE(r.server_id,d.server_id,sw.server_id) AND s.team_id=p.team_id AND s.deleted_at IS NULL
- WHERE p.team_id=$2 LIMIT 1`, uuid, q.user.TeamID).Scan(&target.id, &target.model, &target.projectID, &target.project, &target.environmentID, &target.environment, &target.serverID, &target.archive)
+ WHERE p.team_id=$2 LIMIT 1`, uuid, q.user.TeamID).Scan(&target.id, &target.model, &target.projectID, &target.project, &target.environmentID, &target.environment, &target.serverID, &target.archive, &target.compose)
 	if err != nil {
 		return target, err
 	}
@@ -125,6 +131,7 @@ func (q *reader) resource(kind, uuid string) ([]map[string]any, error) {
 	}
 	items := make([]map[string]any, 0, len(values))
 	refs := make(map[string]*string)
+	storedKeys := compose.StoredValueKeys(target.compose)
 	for _, v := range values {
 		item := v.item
 		key, _ := item["key"].(string)
@@ -147,7 +154,7 @@ func (q *reader) resource(kind, uuid string) ([]map[string]any, error) {
 				if err != nil {
 					return nil, err
 				}
-				resolved = displayValue(value, resolved, v.legacy, item["is_literal"] == true || item["is_multiline"] == true, kind == "database")
+				resolved = displayValue(value, resolved, v.legacy && !slices.Contains(storedKeys, key), item["is_literal"] == true || item["is_multiline"] == true, kind == "database")
 				item["value"], item["real_value"] = value, resolved
 			}
 		}

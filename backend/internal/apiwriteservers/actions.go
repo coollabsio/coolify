@@ -6,25 +6,12 @@ import (
 	"app/internal/servers"
 )
 
-// named finds the server like Server::whereUuid($request->uuid): a uuid field in
-// the body or query replaces the one in the path.
-func named(c *apiwrite.Call, in apiwrite.Input) (*apiwrite.Resource, error) {
-	uuid := c.Param("uuid")
-	if in.Has("uuid") {
-		uuid = in.Text("uuid")
-	}
-	return c.Find("server", uuid)
-}
-
 func Validate(c *apiwrite.Call) (*apiwrite.Response, error) {
 	in, err := c.All()
 	if err != nil {
 		return nil, err
 	}
-	if in.Has("uuid") && !apiwrite.Bool(in.Get("uuid")) {
-		return nil, apiwrite.FailMessage(422, "Uuid is required.")
-	}
-	server, err := named(c, in)
+	server, err := c.FindRouted("server")
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +51,7 @@ func ResetHostKey(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	server, err := named(c, in)
+	server, err := c.FindRouted("server")
 	if err != nil {
 		return nil, err
 	}

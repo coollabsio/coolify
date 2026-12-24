@@ -32,11 +32,7 @@ func Logs(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if name == "" || name == "0" {
 		return nil, apiwrite.FailMessage(400, "Sub service name is required.")
 	}
-	in, err := c.All()
-	if err != nil {
-		return nil, err
-	}
-	service, err := find(c, in)
+	service, err := c.FindRouted("service")
 	if err != nil {
 		return nil, err
 	}

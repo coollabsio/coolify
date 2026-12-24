@@ -133,21 +133,9 @@ func UpdateKey(c *apiwrite.Call) (*apiwrite.Response, error) {
 	return apiwrite.JSON(201, apiwrite.M("uuid", key.UUID()))
 }
 
-// DeleteKey is SecurityController::delete_key(). It reads $request->uuid: a
-// field of that name wins over the route.
+// DeleteKey is SecurityController::delete_key().
 func DeleteKey(c *apiwrite.Call) (*apiwrite.Response, error) {
-	in, err := c.All()
-	if err != nil {
-		return nil, err
-	}
-	var uuid any = c.Param("uuid")
-	if in.Has("uuid") {
-		uuid = in.Get("uuid")
-	}
-	if !apiwrite.Bool(uuid) {
-		return apiwrite.Message(422, "UUID is required.")
-	}
-	key, err := findKey(c, apiwrite.String(uuid))
+	key, err := findKey(c, c.Param("uuid"))
 	if err != nil {
 		return nil, err
 	}

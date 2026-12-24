@@ -53,6 +53,10 @@ func (c *Call) Find(kind, uuid string) (*Resource, error) {
 	return nil, NotFound(labels[kind])
 }
 
+// FindRouted loads the resource of the uuid in the path. PHP reads $request->uuid in many actions, where a "uuid" field in
+// the body or query wins. Go never does that: the grants of a token are checked against the path.
+func (c *Call) FindRouted(kind string) (*Resource, error) { return c.Find(kind, c.Param("uuid")) }
+
 func (c *Call) locate(rec *Record) (*Resource, error) {
 	team, found, err := c.team(rec)
 	if err != nil || !found || team != c.P.TeamID {

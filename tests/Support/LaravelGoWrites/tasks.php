@@ -47,7 +47,7 @@ return [
                 $call($method, $path, '{"name":', 400);
                 $call($method, $path, '[]', 400);
             }
-            $call('PATCH', $one, ['uuid' => 'missing'], 404);
+            $call->withOtherUuid('PATCH', $one, 'missing', ['name' => 'x'], 422);
 
             // Changes
             $call('POST', $tasks, $new, 201);

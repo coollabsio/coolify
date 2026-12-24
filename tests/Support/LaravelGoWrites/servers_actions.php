@@ -25,11 +25,14 @@ return [
             $call('POST', "/api/v1/servers/{$f->other->server->uuid}/$action", [], 404);
             $call('POST', "/api/v1/servers/{$f->away->uuid}/$action", [], 422);
             $call('POST', "$server/$action", '{"install":', $action === 'validate' ? 201 : 200);
-            // The controller reads the uuid of the input first.
-            $call('POST', "$server/$action", ['uuid' => 'missing'], 404);
-            $call('POST', "$server/$action", ['uuid' => $f->other->server->uuid], 404);
-            $call('POST', "$server/$action?uuid={$f->second->uuid}", null, $action === 'validate' ? 201 : 200);
-            $call('POST', "$server/$action", ['uuid' => null], $action === 'validate' ? 422 : 404);
+            foreach (['missing', null, $f->second->uuid] as $uuid) {
+                $call->withOtherUuid('POST', "$server/$action", $uuid, [], $action === 'validate' ? 201 : 200);
+            }
+            // A token for one server cannot reach another server of the team through the uuid of the input.
+            $call->withOtherUuid('POST', "/api/v1/servers/{$f->second->uuid}/$action", $f->server->uuid, [], 403, 'server');
+            $call->withOtherUuid('POST', "/api/v1/servers/{$f->second->uuid}/$action", $f->server->uuid, null, 403, 'server');
+            $call->withOtherUuid('POST', "$server/$action", $f->second->uuid, [], $action === 'validate' ? 201 : 200, 'server');
+            $call->withOtherUuid('POST', "$server/$action", $f->second->uuid, null, $action === 'validate' ? 201 : 200, 'server');
         }
         $call('POST', "$server/validate", null, 201, 'write');
         $call('POST', "$server/validate", null, 201, 'server');
@@ -47,8 +50,6 @@ return [
         }
         $f->server->settings->fresh()->forceFill(['ssh_host_key_pending' => $key])->save();
         $call('POST', "$server/host-key/reset", null, 200, 'server');
-        // A token for one server reaches another server of the team through the uuid of the input.
-        $call('POST', "$server/validate?uuid={$f->second->uuid}", null, 201, 'server');
         foreach (['x', 5, [], [$key], str_repeat('k', 16385)] as $value) {
             $call('POST', "$server/host-key/reset", ['ssh_host_key' => $value], $value === [] ? 422 : 422);
         }

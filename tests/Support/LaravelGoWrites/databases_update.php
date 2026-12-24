@@ -37,8 +37,7 @@ return [
         $call('PATCH', "/api/v1/databases/{$f->other->database->uuid}", ['name' => 'new'], 404);
         $call('PATCH', '/api/v1/databases/missing', ['name' => 'new'], 404);
         $call('PATCH', $url, null, 400);
-        $call('PATCH', $url, ['uuid' => 'store-redis', 'name' => 'new'], 422);
-        $call('PATCH', $url, ['uuid' => 'missing', 'name' => 'new'], 404);
+        $call->withOtherUuid('PATCH', $url, 'store-redis', ['name' => 'new'], 422);
         $call('PATCH', $url, ['instant_deploy' => true], 403, 'write');
         $call('PATCH', $url, ['is_public' => true, 'public_port' => 15000], 403, 'write');
         $call('PATCH', $url, ['name' => 'by granted', 'redact_all_env_values_in_logs' => true, 'include_coolify_default_variables' => false], 200, 'granted');

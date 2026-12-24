@@ -42,7 +42,7 @@ func SetBackup(kind string) apiwrite.Handler {
 		if err != nil {
 			return nil, err
 		}
-		t, err := find(c, kind, "manageBackups", apiwrite.Input{})
+		t, err := find(c, kind, "manageBackups")
 		if err != nil {
 			return nil, err
 		}
@@ -360,7 +360,7 @@ func (t *target) scheduled() (*storage, *apiwrite.Record, error) {
 // RunBackup is run().
 func RunBackup(kind string) apiwrite.Handler {
 	return func(c *apiwrite.Call) (*apiwrite.Response, error) {
-		t, err := find(c, kind, "manageBackups", apiwrite.Input{})
+		t, err := find(c, kind, "manageBackups")
 		if err != nil {
 			return nil, err
 		}

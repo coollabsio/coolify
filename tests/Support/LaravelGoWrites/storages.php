@@ -104,8 +104,7 @@ return [
                 $call('DELETE', "$storages/store-volume-$type-one", null, $status, $role);
             }
             $call('DELETE', "$storages/store-volume-$type-one", null, 403, 'write');
-            $call('DELETE', "$storages/store-volume-$type-one", ['uuid' => 'missing'], 404);
-
+            
             // Validation of new storages
             foreach ([
                 ['type' => 'other'], ['type' => null], ['type' => 5], ['name' => 5], ['name' => 'a b'], ['name' => '-a'], ['name' => null], ['mount_path' => null], ['mount_path' => 'relative'], ['mount_path' => '/a:b'],
@@ -130,8 +129,7 @@ return [
                 $call($method, $storages, [], 400);
                 $call($method, $storages, '{"type":', 400);
             }
-            $call('POST', $storages, ['uuid' => 'missing'] + $volume, 404);
-            $call('POST', $storages, ['uuid' => $resource->uuid] + $volume, 422);
+            $call->withOtherUuid('POST', $storages, 'missing', $volume, 422);
 
             // New volumes and files
             $call('POST', $storages, $volume, 201);

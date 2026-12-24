@@ -16,7 +16,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	service, err := find(c, in)
+	service, err := c.FindRouted("service")
 	if err != nil {
 		return nil, err
 	}

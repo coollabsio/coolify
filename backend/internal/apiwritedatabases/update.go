@@ -34,7 +34,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	removeUnnecessaryFields(in)
-	database, err := find(c, in)
+	database, err := c.FindRouted("database")
 	if err != nil {
 		return nil, err
 	}

@@ -55,7 +55,7 @@ return [
             $call('PATCH', $path, ['domains' => $domains, 'force_domain_override' => true], $domains === 'https://web1.example.com' ? 500 : 200);
         }
         $call('PATCH', $path, ['domains' => '']);
-        $call('PATCH', $path, ['domains' => null, 'uuid' => 'other-application'], 404);
+        $call->withOtherUuid('PATCH', $path, 'other-application', ['domains' => null]);
 
         // Compose
         $path = '/api/v1/applications/store-compose/previews/1';

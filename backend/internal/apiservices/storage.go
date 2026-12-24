@@ -35,7 +35,7 @@ func storages(ctx context.Context, db *sql.DB, p access.Principal, s service) (o
 		if err != nil {
 			return nil, err
 		}
-		items, err := volumes(rows, files, p.CanReadResourceSecrets(s.project, s.environment, s.uuid))
+		items, err := volumes(rows, files, p.Sensitive)
 		if err != nil {
 			return nil, err
 		}
@@ -44,6 +44,8 @@ func storages(ctx context.Context, db *sql.DB, p access.Principal, s service) (o
 	return result, nil
 }
 
+// volumes shows the content of a file only to a token that reads all secrets of the team. The policies of the parts of a
+// service have no rule for secrets, so a grant for the service is not enough.
 func volumes(rows *sql.Rows, files, sensitive bool) ([]object, error) {
 	defer rows.Close()
 	out := []object{}

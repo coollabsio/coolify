@@ -10,22 +10,12 @@ import (
 
 const restartDatabase = `App\Actions\Database\RestartDatabase`
 
-// find is queryDatabaseByUuidWithinTeam($request->uuid): a "uuid" field in the
-// request replaces the one in the route. The access check comes after it.
-func find(c *apiwrite.Call, in apiwrite.Input) (*apiwrite.Resource, error) {
-	uuid := c.Param("uuid")
-	if in.Has("uuid") {
-		uuid = in.Text("uuid")
-	}
-	return c.Find("database", uuid)
-}
-
 func findFor(c *apiwrite.Call, ability string) (*apiwrite.Resource, apiwrite.Input, error) {
 	in, err := c.All()
 	if err != nil {
 		return nil, in, err
 	}
-	database, err := find(c, in)
+	database, err := c.FindRouted("database")
 	if err != nil {
 		return nil, in, err
 	}

@@ -22,24 +22,22 @@ type target struct {
 	task string
 }
 
-// find loads the resource. PHP reads $request->uuid and $request->task_uuid, where a field of the request replaces the
-// one of the route.
 func find(c *apiwrite.Call, kind, ability string) (*target, error) {
+	resource, err := c.FindRouted(kind)
+	if err != nil {
+		return nil, err
+	}
+	// PHP reads $request->task_uuid. The task must belong to the resource, so another uuid in the body is no way around
+	// the grants.
 	in, err := c.All()
 	if err != nil {
 		return nil, err
 	}
-	param := func(name string) string {
-		if in.Has(name) {
-			return in.Text(name)
-		}
-		return c.Param(name)
+	task := c.Param("task_uuid")
+	if in.Has("task_uuid") {
+		task = in.Text("task_uuid")
 	}
-	resource, err := c.Find(kind, param("uuid"))
-	if err != nil {
-		return nil, err
-	}
-	return &target{resource, c, kind, param("task_uuid")}, c.Authorize(ability, resource)
+	return &target{resource, c, kind, task}, c.Authorize(ability, resource)
 }
 
 func (t *target) load() (*apiwrite.Record, error) {
