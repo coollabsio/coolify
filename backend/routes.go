@@ -156,6 +156,12 @@ func (w *statusWriter) WriteHeader(code int) {
 }
 
 func (a *api) protected(next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
+	return a.throttled(nil, next)
+}
+
+// throttled is protected() with one more limit. PHP applies every limit before it
+// checks the membership and the abilities, so a refused request also counts.
+func (a *api) throttled(limit func(http.ResponseWriter, *http.Request, access.Principal) bool, next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		now := time.Now().Unix()
 		key := ""
@@ -174,12 +180,12 @@ func (a *api) protected(next func(http.ResponseWriter, *http.Request, access.Pri
 				a.notifyFailure(r, response.code)
 			}
 		}()
-		p, ok := access.Authenticate(response, r, a.db, a.cloud, func(userID int64) bool {
-			client := "user:" + strconv.FormatInt(userID, 10)
-			if userID == 0 {
+		p, ok := access.Authenticate(response, r, a.db, a.cloud, func(p access.Principal) bool {
+			client := "user:" + strconv.FormatInt(p.UserID, 10)
+			if p.UserID == 0 {
 				client = a.client(r)
 			}
-			return a.limits.allow(r.Context(), response, client, a.rate, now)
+			return a.limits.allow(r.Context(), response, client, a.rate, now) && (limit == nil || limit(response, r, p))
 		}, a.effects)
 		if ok {
 			next(response, r, p)

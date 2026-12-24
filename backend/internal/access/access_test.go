@@ -83,7 +83,7 @@ func TestReadGuard(t *testing.T) {
 		r.Header.Set("Authorization", auth)
 		r.Header.Set("User-Agent", strings.Repeat("a", 220))
 		w := httptest.NewRecorder()
-		p, ok := Authenticate(w, r, db, cloud, func(int64) bool { return true }, effects)
+		p, ok := Authenticate(w, r, db, cloud, func(Principal) bool { return true }, effects)
 		if ok != (status == 200) || w.Code != status {
 			t.Fatalf("expected %d, got %d: %s", status, w.Code, w.Body.String())
 		}

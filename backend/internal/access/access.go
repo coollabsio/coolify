@@ -38,7 +38,7 @@ const (
 
 // Authenticate applies the Sanctum, membership, instance and ability checks in PHP order.
 // Pass nil effects to keep the pilot read-only.
-func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool, allow func(int64) bool, effects *Effects, required ...string) (Principal, bool) {
+func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool, allow func(Principal) bool, effects *Effects, required ...string) (Principal, bool) {
 	deny := func(code int, msg string) (Principal, bool) {
 		body := map[string]any{"message": msg}
 		if msg == disabledMessage || msg == ipDeniedMessage {
@@ -104,7 +104,8 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 		}
 	}
 	// PHP throttles authenticated requests before checking membership and abilities.
-	if !allow(p.UserID) {
+	p.TeamID = team.Int64
+	if !allow(p) {
 		return Principal{}, false
 	}
 	if !cloud && ipOnly {
@@ -115,7 +116,6 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 	if !team.Valid || !role.Valid {
 		return deny(401, "Invalid token.")
 	}
-	p.TeamID = team.Int64
 	var levels []string
 	if abilities != nil && json.Unmarshal(abilities, &levels) != nil {
 		return deny(401, "Invalid token.")
