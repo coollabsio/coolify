@@ -188,6 +188,9 @@ func serverSaved(u *Unit, rec *Record) error {
 	}
 	if key := rec.Raw("private_key_id"); changed("private_key_id") {
 		u.ForgetCache(fmt.Sprintf("team:%d:has-weak-private-keys", Int(rec.Raw("team_id"))))
+		if loaded, ok := u.Ctx.Value(loadedServerKey(id)).(int64); ok {
+			key = loaded
+		}
 		if key != nil {
 			u.RefreshKeyConnections(Int(key))
 		}
@@ -195,6 +198,15 @@ func serverSaved(u *Unit, rec *Record) error {
 		u.StopMaster(id)
 	}
 	return nil
+}
+
+type loadedServerKey int64
+
+// KeepServerKey is for a caller that reads $server->privateKey before it saves
+// another private_key_id. PHP then still has the old key in memory, so its saved
+// event closes the connections of the other servers with the old key.
+func (u *Unit) KeepServerKey(server *Record) {
+	u.Ctx = context.WithValue(u.Ctx, loadedServerKey(server.ID()), Int(server.Raw("private_key_id")))
 }
 
 // StopMaster is SshMultiplexingHelper::removeMuxFile() after the commit: the

@@ -51,6 +51,7 @@ use App\Jobs\CloseServerDataDirectoryJob;
 use App\Jobs\CommentConfigPlanJob;
 use App\Jobs\ConfigureDnsRecordJob;
 use App\Jobs\CoolifyTask;
+use App\Jobs\DatabaseBackupJob;
 use App\Jobs\DatabaseStartJob;
 use App\Jobs\DeleteResourceJob;
 use App\Jobs\DeregisterGithubRunnerJob;
@@ -96,7 +97,10 @@ use App\Jobs\VolumeCloneJob;
 use App\Models\ApplicationDeploymentQueue;
 use App\Notifications\Application\DeploymentFailed;
 use App\Notifications\Container\ContainerRestarted;
+use App\Notifications\Database\BackupFailed as DatabaseBackupFailed;
 use App\Notifications\Database\BackupMissing;
+use App\Notifications\Database\BackupSuccess as DatabaseBackupSuccess;
+use App\Notifications\Database\BackupSuccessWithS3Warning;
 use App\Notifications\Internal\GeneralNotification;
 use App\Notifications\ScheduledJobRecovered;
 use App\Notifications\ScheduledTask\TaskFailed;
@@ -250,6 +254,10 @@ final class GoHandoff
         ServerCloudProviderStatusCheckJob::class,
         ServerManagerJob::class,
         ServerPatchCheckJob::class,
+        DatabaseBackupFailed::class,
+        DatabaseBackupSuccess::class,
+        BackupSuccessWithS3Warning::class,
+        DatabaseBackupJob::class,
     ];
 
     /**
