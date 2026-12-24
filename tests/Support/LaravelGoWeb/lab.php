@@ -517,7 +517,8 @@ final class LaravelGoWebBrowser
         if (str_contains((string) $reply->location(), 'two-factor-challenge')) {
             $reply = $this->post('/two-factor-challenge?ui=svelte', ['recovery_code' => 'recovery-one-1']);
         }
-        if (DB::table('sessions')->where('id', $this->sessionId())->value('user_id') !== DB::table('users')->where('email', "$user@coolify.test")->value('id')) {
+        $id = DB::table('users')->where('email', "$user@coolify.test")->value('id');
+        if ($id === null || DB::table('sessions')->where('id', $this->sessionId())->value('user_id') !== $id) {
             throw new RuntimeException("The login of [$user] did not sign in. Use submitLogin() for a login that is refused.");
         }
         [$this->changes, $this->reads] = [$changes, $reads];

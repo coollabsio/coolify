@@ -64,7 +64,8 @@ describe('project forms', function () {
             $browser->visit('/projects');
         });
     })->with([
-        'owner' => ['owner', ['name' => 'New shop', 'description' => 'About <b>it</b>']],
+        'owner' => ['owner', ['name' => 'New shop', 'description' => 'About it']],
+        'markup in the description' => ['owner', ['name' => 'New shop', 'description' => 'About <b>it</b>']],
         'no description' => ['owner', ['name' => 'New shop']],
         'markup in the name' => ['owner', ['name' => 'A <i>shop</i>']],
         'member' => ['member', ['name' => 'New shop']],
@@ -86,7 +87,7 @@ describe('project forms', function () {
         });
     })->with([
         'owner' => ['owner', 'project-shop', ['name' => 'QA/One', 'description' => 'ignored']],
-        'other session team' => ['owner', 'project-cars', ['name' => 'qa']],
+        'other session team' => ['owner', 'project-cars', ['name' => 'testing']],
         'member' => ['member', 'project-shop', ['name' => 'qa']],
         'grant on an environment' => ['granted', 'project-shop', ['name' => 'qa']],
         'hidden project' => ['granted', 'project-blog', ['name' => 'qa']],
@@ -106,7 +107,8 @@ describe('project forms', function () {
             $browser->visit("/project/$project/edit");
         });
     })->with([
-        'owner' => ['owner', 'project-shop', ['name' => 'Renamed & "more"', 'description' => 'New']],
+        'owner' => ['owner', 'project-shop', ['name' => 'Renamed & more', 'description' => 'New']],
+        'quotes in the name' => ['owner', 'project-shop', ['name' => 'Renamed & "more"', 'description' => 'New']],
         'same' => ['owner', 'project-blog', ['name' => 'blog']],
         'other session team' => ['owner', 'project-cars', ['name' => 'Bikes', 'description' => '']],
         'member' => ['member', 'project-shop', ['name' => 'Renamed']],
@@ -121,6 +123,8 @@ describe('project forms', function () {
             accountLogin($browser, $user);
             $browser->visit('/projects');
             $browser->post("/project/$path/edit", $form, ['X-Inertia' => 'true', 'Referer' => "http://coolify.test/project/$path/edit?ui=svelte"]);
+            // PHP lists the environments without an order. This gives the order of their IDs.
+            DB::statement('CLUSTER environments USING environments_pkey');
             $browser->visit("/project/$path/edit");
         });
     })->with([

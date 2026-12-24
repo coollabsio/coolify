@@ -2,6 +2,7 @@
 
 use App\Models\GithubApp;
 use App\Models\Server;
+use App\Services\ProjectConfig\RepositoryFileReader;
 use Illuminate\Support\Facades\DB;
 
 const CREATE_JSON = ['Accept' => 'application/json', 'Content-Type' => 'application/json'];
@@ -70,23 +71,23 @@ function gitHubReplies(): array
     $page = fn (int $total, array $repositories): string => json_encode(['total_count' => $total, 'repositories' => $repositories]);
     $repository = fn (int $id, string $name): array => ['id' => $id, 'name' => $name, 'full_name' => "acme/$name", 'owner' => ['login' => 'acme'], 'default_branch' => 'trunk'];
 
-    return [
+    return optionalReplies([
         ['match' => 'access_tokens', 'status' => 201, 'body' => '{"token":"t"}'],
         ['match' => 'installation/repositories', 'status' => 200, 'body' => $page(3, [$repository(3, 'web'), $repository(2, 'Api'), $repository(1, 'docs10')])],
         ['match' => '/branches/main', 'status' => 200, 'headers' => ['X-RateLimit-Remaining' => '58', 'X-RateLimit-Reset' => '1893456000'], 'body' => '{"name":"main"}'],
         ['match' => '/branches/missing', 'status' => 404, 'headers' => ['X-RateLimit-Remaining' => '57', 'X-RateLimit-Reset' => '1893456000'], 'body' => '{"message":"Branch not found"}'],
         ['match' => '/branches', 'status' => 200, 'body' => json_encode([['name' => 'trunk'], ['name' => 'Feature/1'], ['name' => 'main']])],
-    ];
+    ]);
 }
 
 function gitLabReplies(): array
 {
-    return [
+    return optionalReplies([
         ['match' => 'gitlab.com/api/v4/projects/4', 'status' => 200, 'body' => json_encode([['name' => 'main'], ['name' => 'dev']])],
         ['match' => 'gitlab.com', 'status' => 200, 'body' => json_encode([['id' => 4, 'name' => 'Web', 'path_with_namespace' => 'acme/web', 'default_branch' => 'main'], ['id' => 5, 'name' => 'api', 'path_with_namespace' => 'acme/api', 'default_branch' => null]])],
         ['match' => 'gitea.com/api/v1/repos', 'status' => 200, 'body' => json_encode([['name' => 'main'], ['name' => 'dev']])],
         ['match' => 'gitea.com', 'status' => 200, 'body' => json_encode(['ok' => true, 'data' => [['id' => 4, 'name' => 'Web', 'full_name' => 'acme/web', 'default_branch' => 'main', 'owner' => ['login' => 'acme']]]])],
-    ];
+    ]);
 }
 
 describe('create page', function () {
@@ -96,7 +97,7 @@ describe('create page', function () {
             $browser->visit(CREATE_PAGE);
             $browser->visit(CREATE_PAGE, ['X-Inertia-Partial-Component' => 'Project/Resource/Create', 'X-Inertia-Partial-Data' => 'catalog']);
             foreach (['type=postgresql&server_id='.Server::where('name', 'Node 10')->value('id')."&destination=$ten", 'type=redis&server_id=9999&destination=x', "type=postgresql&destination=$ten&database_image=postgres:17-alpine",
-                "type=mysql&destination=$ten", "type=one-click-service-plausible&destination=$ten", "type=one-click-service-none&destination=$ten", "type=nothing&destination=$ten",
+                "type=mysql&destination=$ten", "type=one-click-service-ghost&destination=$ten", "type=one-click-service-none&destination=$ten", "type=nothing&destination=$ten",
                 'type=mysql&destination=none', 'type=mysql&destination='.networkOf('Foreign'), 'type[]=mysql&destination[]=x'] as $query) {
                 $browser->visit(CREATE_PAGE."?$query");
             }
@@ -126,7 +127,7 @@ describe('create page', function () {
         yield from [
             'store postgresql' => ['', ['type' => 'postgresql', 'database_image' => 'postgres:17-alpine', ...$place]], 'store postgresql without an image' => ['', ['type' => 'postgresql', ...$place]],
             'store redis' => ['', ['type' => 'redis', 'database_image' => 'redis:7.2', ...$place]], 'store bad image' => ['', ['type' => 'redis', 'database_image' => ';id', ...$place]],
-            'store service' => ['', ['type' => 'one-click-service-plausible', ...$place]], 'store unknown service' => ['', ['type' => 'one-click-service-none', ...$place]], 'store form' => ['', ['type' => 'public', ...$place]],
+            'store service' => ['', ['type' => 'one-click-service-ghost', ...$place]], 'store unknown service' => ['', ['type' => 'one-click-service-none', ...$place]], 'store form' => ['', ['type' => 'public', ...$place]],
             'store nothing' => ['', []], 'store lists' => ['', ['type' => ['a'], 'destination' => ['a'], 'database_image' => ['a']]], 'store foreign network' => ['', ['type' => 'mysql', 'destination' => 'network:Foreign']],
             'store by a member' => ['', ['type' => 'mysql', ...$place], 'member'], 'store with a grant' => ['', ['type' => 'mysql', ...$place], 'granted'],
             'store with a place' => ['', ['type' => 'mysql', ...$place], 'granted', ['team', 'team', 'write']],
@@ -158,7 +159,7 @@ describe('create requests', function () {
         'public ssh' => ['/public', ['repository_url' => 'git@github.com:acme/web.git'], gitHubReplies()], 'public empty' => ['/public', ['repository_url' => ''], []], 'public absent' => ['/public', [], []],
         'public bad' => ['/public', ['repository_url' => 'https://github.com/acme/web;id'], []], 'public lists' => ['/public', ['repository_url' => ['a'], 'rate_limit_remaining' => 'x', 'git_branch' => ['b']], []],
         'public GitLab' => ['/public', ['repository_url' => 'https://gitlab.com/acme/web/-/tree/dev/app'], []], 'public by a grant' => ['/public', ['repository_url' => 'https://github.com/acme/web'], gitHubReplies(), 'granted'],
-        'GitHub repositories' => ['/repositories', ['provider' => 'github', 'app_id' => 5], gitHubReplies()], 'GitHub refused' => ['/repositories', ['provider' => 'github', 'app_id' => 5], [['match' => 'access_tokens', 'status' => 401, 'body' => '{"message":"Bad <b>"}'], ['match' => '/zen', 'status' => 200, 'body' => 'x']]],
+        'GitHub repositories' => ['/repositories', ['provider' => 'github', 'app_id' => 5], gitHubReplies()], 'GitHub refused' => ['/repositories', ['provider' => 'github', 'app_id' => 5], [['match' => 'access_tokens', 'status' => 401, 'body' => '{"message":"Bad <b>"}'], ['match' => '/zen', 'optional' => true, 'status' => 200, 'body' => 'x']]],
         'GitLab repositories' => ['/repositories', ['provider' => 'gitlab', 'app_id' => 6], gitLabReplies()], 'Gitea repositories' => ['/repositories', ['provider' => 'gitea', 'app_id' => 7], gitLabReplies()],
         'GitLab refused' => ['/repositories', ['provider' => 'gitlab', 'app_id' => 6], [['match' => 'gitlab', 'status' => 500, 'body' => 'x']]], 'foreign repositories' => ['/repositories', ['provider' => 'github', 'app_id' => 9], []],
         'bad provider' => ['/repositories', ['provider' => 'svn', 'app_id' => 'x'], []], 'repositories by a member with a grant' => ['/repositories', ['provider' => 'github', 'app_id' => 5], gitHubReplies(), 'granted'],
@@ -169,14 +170,13 @@ describe('create requests', function () {
         'foreign branches' => ['/branches', ['provider' => 'github', 'app_id' => 9, 'owner' => 'a', 'repository' => 'b'], []],
     ]);
 
-    it('scan the repository', function (string $path, array $form, string $user = 'owner', string $scan = CREATE_SCAN, array $http = []) {
+    it('scan the repository', function (string $path, array $form, string $user = 'owner', string $scan = CREATE_SCAN) {
         createIn(fn (LaravelGoWebBrowser $browser) => $browser->post(CREATE_PAGE.$path, fillCreate(['flow' => 'public', 'repository_url' => 'https://github.com/acme/web', 'git_branch' => 'main', 'destination' => 'network:Node 10', ...$form]), CREATE_JSON),
-            $user, [...$http, ...gitHubReplies()], [['match' => 'ls-tree', 'stdout' => $scan]]);
+            $user, gitHubReplies(), [['match' => 'ls-tree', 'stdout' => $scan, 'optional' => true]]);
     })->with(function () {
         $file = ['config_file' => 'coolify.json', 'config_source' => 'file'];
-        $reply = fn (array $config): array => [['match' => 'contents/coolify.json', 'status' => 200, 'body' => json_encode(['type' => 'file', 'encoding' => 'base64', 'size' => 10, 'content' => base64_encode(json_encode($config))])],
-            ['match' => '/commits/', 'status' => 200, 'body' => json_encode(['sha' => str_repeat('a', 40)])]];
-        $config = $reply(['applications' => [['key' => 'web', 'name' => 'web', 'build_pack' => 'dockerimage', 'docker_registry_image_name' => 'nginx', 'ports_exposes' => '80']]]);
+        $commit = str_repeat('a', 40);
+        $config = "$commit\n".base64_encode(json_encode(['version' => 1, 'resources' => ['web' => ['type' => 'application', 'build' => ['pack' => 'dockerimage'], 'image' => ['name' => 'nginx'], 'ports' => ['exposes' => '80']]], 'environments' => ['staging' => ['branch' => 'main']]]));
 
         return [
             'found' => ['/scan', []], 'in a folder' => ['/scan', ['base_directory' => '/app']], 'nothing' => ['/scan', [], 'owner', '{}'], 'broken answer' => ['/scan', [], 'owner', 'fatal: x'],
@@ -184,9 +184,9 @@ describe('create requests', function () {
             'bad flow' => ['/scan', ['flow' => 'svn', 'github_app_id' => 'x']], 'app' => ['/scan', ['flow' => 'private-gh-app', 'github_app_id' => 5, 'owner' => 'acme', 'repository' => 'web']], 'foreign app' => ['/scan', ['flow' => 'private-gh-app', 'github_app_id' => 9]],
             'key' => ['/scan', ['flow' => 'private-deploy-key', 'private_key_id' => 'key:Git key', 'repository_url' => 'git@git.example.com:acme/web.git']], 'foreign key' => ['/scan', ['flow' => 'private-deploy-key', 'private_key_id' => 'key:Garage key', 'repository_url' => 'git@git.example.com:a/b.git']],
             'key by a grant' => ['/scan', ['flow' => 'private-deploy-key', 'private_key_id' => 'key:Git key', 'repository_url' => 'git@git.example.com:acme/web.git'], 'granted'], 'scan by a grant' => ['/scan', [], 'granted'],
-            'plan' => ['/config-plan', $file, 'owner', '{}', $config], 'plan of a template' => ['/config-plan', [...$file, 'config_source' => 'template'], 'owner', '{}', $config], 'plan without a file' => ['/config-plan', $file], 'plan nothing' => ['/config-plan', []],
-            'plan by a grant' => ['/config-plan', $file, 'granted', '{}', $config], 'create link' => ['/config-create', $file, 'owner', '{}', $config], 'create template' => ['/config-create', [...$file, 'config_source' => 'template'], 'owner', '{}', $config],
-            'create by a grant' => ['/config-create', [...$file, 'config_source' => 'template'], 'granted', '{}', $config], 'create bad commit' => ['/config-create', [...$file, 'commit' => 'x']], 'create without a file' => ['/config-create', $file],
+            'plan' => ['/config-plan', $file, 'owner', $config], 'plan of a template' => ['/config-plan', [...$file, 'config_source' => 'template'], 'owner', $config], 'plan without a file' => ['/config-plan', $file, 'owner', "$commit\n".RepositoryFileReader::MISSING], 'plan of a large file' => ['/config-plan', $file, 'owner', "$commit\n".RepositoryFileReader::TOO_LARGE], 'plan without a commit' => ['/config-plan', $file, 'owner', 'fatal: x'], 'plan nothing' => ['/config-plan', []],
+            'plan by a grant' => ['/config-plan', $file, 'granted', $config], 'create link' => ['/config-create', $file, 'owner', $config], 'create template' => ['/config-create', [...$file, 'config_source' => 'template'], 'owner', $config],
+            'create by a grant' => ['/config-create', [...$file, 'config_source' => 'template'], 'granted', $config], 'create bad commit' => ['/config-create', [...$file, 'commit' => 'x']], 'create without a file' => ['/config-create', $file, 'owner', "$commit\n".RepositoryFileReader::MISSING], 'create the planned commit' => ['/config-create', [...$file, 'config_source' => 'template', 'commit' => $commit], 'owner', $config], 'create another commit' => ['/config-create', [...$file, 'config_source' => 'template', 'commit' => str_repeat('b', 40)], 'owner', $config],
         ];
     });
 });
@@ -228,7 +228,14 @@ describe('create application', function () {
         ];
     });
 
-    it('prepares an upload', function (string $user) {
-        createIn(fn (LaravelGoWebBrowser $browser) => $browser->post(CREATE_PAGE.'/static-archive/prepare-s3', [], CREATE_JSON), $user);
-    })->with(['owner', 'member', 'granted']);
+    it('prepares an upload', function (string $user, bool $storage) {
+        createIn(function (LaravelGoWebBrowser $browser) use ($storage) {
+            if ($storage) {
+                DB::table('instance_settings')->update(['upload_s3_storage_id' => DB::table('s3_storages')->insertGetId(['uuid' => 'uploads', 'name' => 'uploads', 'region' => 'eu', 'key' => encrypt('k', false), 'secret' => encrypt('s', false),
+                    'bucket' => 'bucket', 'endpoint' => 'https://s3.example.com', 'team_id' => 0, 'is_usable' => true, 'created_at' => now(), 'updated_at' => now()])]);
+            }
+            $browser->random(['upload_id', 'url', 'expires_at']);
+            $browser->post(CREATE_PAGE.'/static-archive/prepare-s3', [], CREATE_JSON);
+        }, $user);
+    })->with(['owner', 'member', 'granted'])->with(['storage' => [true], 'no storage' => [false]]);
 });

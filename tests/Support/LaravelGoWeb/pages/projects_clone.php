@@ -49,7 +49,7 @@ describe('clone pages', function () {
                 grantInBakery($lab, $grant);
             }
             $browser->random(['uuid', 'redirect', 'custom_labels', 'fqdn', 'fs_path', 'config_hash', 'container_name', 'manual_webhook_secret_github', 'manual_webhook_secret_gitlab', 'manual_webhook_secret_bitbucket', 'manual_webhook_secret_gitea'], false);
-            $browser->outside(ssh: [['match' => 'docker volume inspect', 'stdout' => $answer]]);
+            $browser->outside(ssh: [['match' => 'docker volume inspect', 'stdout' => $answer, 'optional' => true]]);
             accountLogin($browser, $user);
             $browser->visit('/projects');
             $destination = $form['selectedDestination'] ?? DB::table('standalone_dockers')->where('server_id', DB::table('servers')->where('name', 'node 2')->value('id'))->value('uuid');

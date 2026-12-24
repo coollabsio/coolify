@@ -18,7 +18,7 @@ function configLink(bool $destination = false, array $more = []): array
 
 function configFile(string $image = 'nginx'): string
 {
-    return (string) json_encode(['version' => 1, 'resources' => ['web' => ['type' => 'application', 'build_pack' => 'dockerimage', 'image' => $image, 'ports_exposes' => '80']], 'environments' => ['staging' => ['branch' => 'main']]]);
+    return (string) json_encode(['version' => 1, 'resources' => ['web' => ['type' => 'application', 'build' => ['pack' => 'dockerimage'], 'image' => ['name' => $image], 'ports' => ['exposes' => '80']]], 'environments' => ['staging' => ['branch' => 'main']]]);
 }
 
 const CONFIG_PLAN = ['changes' => [['kind' => 'create', 'key' => 'web'], ['kind' => 'update', 'key' => 'db', 'path' => 'image', 'from' => 'postgres:16', 'to' => 'postgres:17', 'destructive' => true], ['kind' => 'remove', 'key' => 'old', 'destructive' => true],
@@ -78,10 +78,7 @@ describe('configuration page', function () {
                 grantInBakery($lab, $grant);
             }
             $browser->random(['uuid', 'webhook_secret', 'state_hash', 'Authorization', 'authorization'], false);
-            $browser->outside(http: [
-                ['match' => 'coolify.json', 'status' => 200, 'body' => json_encode(['type' => 'file', 'encoding' => 'base64', 'size' => 10, 'content' => base64_encode(configFile('nginx:2'))])],
-                ['match' => '/commits/', 'status' => 200, 'body' => json_encode(['sha' => str_repeat('a', 40)])], ['match' => '/branches/', 'status' => 200, 'body' => json_encode(['commit' => ['sha' => str_repeat('a', 40)]])],
-            ]);
+            $browser->outside(ssh: [['match' => 'ls-tree', 'stdout' => str_repeat('a', 40)."\n".base64_encode(configFile('acme/nginx')), 'optional' => true]]);
             accountLogin($browser, $user);
             $browser->visit('/projects');
             if ($elsewhere) {
@@ -94,7 +91,7 @@ describe('configuration page', function () {
         $place = ['destination_uuid' => 'network:node 2'];
         $connect = ['source_type' => 'public', 'repository' => 'https://github.com/acme/web', 'branch' => 'main', 'file_path' => '/coolify.json', 'destination_uuid' => 'network:Node 10'];
         foreach (['/suspend', '/resume', '/resume/preview', '/auto-apply', '', '/server', '/server/preview', '/connect', '/connect/preview', '/revisions/config-6/approve', '/revisions/config-3/release', '/revisions/config-1/retry'] as $path) {
-            $form = str_contains($path, 'server') ? $place : (str_contains($path, 'connect') ? $connect : ['password' => 'password']);
+            $form = str_contains($path, 'server') ? $place : (str_contains($path, 'connect') ? $connect : ['password' => LARAVEL_GO_WEB_PASSWORD]);
             yield "owner $path" => [$path, $form];
             yield "member $path" => [$path, $form, 'member'];
             yield "granted $path" => [$path, $form, 'granted'];
@@ -106,8 +103,8 @@ describe('configuration page', function () {
             'connect nothing' => ['/connect', [], 'owner', 'none'], 'connect lists' => ['/connect', ['repository' => ['a'], 'source_type' => ['b']], 'owner', 'none'], 'connect path' => ['/connect', [...$connect, 'file_path' => '../x'], 'owner', 'none'],
             'connect foreign server' => ['/connect', [...$connect, 'destination_uuid' => 'network:Foreign'], 'owner', 'none'], 'connect app' => ['/connect', [...$connect, 'repository' => 'acme/web', 'source_type' => 'github_app', 'source_uuid' => 'github-one'], 'owner', 'none'],
             'connect foreign app' => ['/connect', [...$connect, 'source_type' => 'github_app', 'source_uuid' => 'github-garage'], 'owner', 'none'], 'connect without a source' => ['/connect/preview', [...$connect, 'source_type' => 'deploy_key'], 'owner', 'none'],
-            'approve with data' => ['/revisions/config-6/approve', ['password' => 'password', 'delete_data' => ['old', 'web', 5]]], 'approve wrong password' => ['/revisions/config-6/approve', ['password' => 'x']], 'approve applied' => ['/revisions/config-0/approve', ['password' => 'password']],
-            'approve unknown' => ['/revisions/none/approve', ['password' => 'password']], 'approve by a grant' => ['/revisions/config-6/approve', ['password' => 'password'], 'granted', 'git', 'waiting_approval', ['environment', 'env-staging', 'root']],
+            'approve with data' => ['/revisions/config-6/approve', ['password' => LARAVEL_GO_WEB_PASSWORD, 'delete_data' => ['old', 'web', 5]]], 'approve wrong password' => ['/revisions/config-6/approve', ['password' => 'x']], 'approve applied' => ['/revisions/config-0/approve', ['password' => LARAVEL_GO_WEB_PASSWORD]],
+            'approve unknown' => ['/revisions/none/approve', ['password' => LARAVEL_GO_WEB_PASSWORD]], 'approve by a grant' => ['/revisions/config-6/approve', ['password' => LARAVEL_GO_WEB_PASSWORD], 'granted', 'git', 'waiting_approval', ['environment', 'env-staging', 'root']],
             'retry by a grant' => ['/revisions/config-1/retry', [], 'granted', 'git', 'waiting_approval', ['environment', 'env-staging', 'write']], 'retry without a file' => ['/revisions/config-4/retry'], 'release applied' => ['/revisions/config-0/release'],
             'another team in the session' => ['/suspend', [], 'owner', 'git', 'waiting_approval', [], true],
         ];

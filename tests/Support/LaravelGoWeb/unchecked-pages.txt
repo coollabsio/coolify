@@ -1,14 +1,4 @@
 oauth
 passkeys
-projects
-projects_clone
-projects_configuration
-projects_create
-projects_edit
-projects_fleet
-projects_lists
-projects_server_canvas
-projects_traffic
-projects_variables
 resource-vulnerabilities
 terminal

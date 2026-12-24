@@ -1903,6 +1903,211 @@
   "gaps  routes >  the return from GitHub > it stores an installation": {
     "dataset \"of another app as JSON\"": {"refused":true}
   },
+  "projects  clone >  clone pages > it copy the resources": {
+    "dataset \"bad name\"": {"refused":true},
+    "dataset \"empty destination\"": {"refused":true},
+    "dataset \"environment grant\"": {"refused":true},
+    "dataset \"list\"": {"refused":true},
+    "dataset \"long name\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"no name\"": {"refused":true},
+    "dataset \"project grant to a project\"": {"refused":true},
+    "dataset \"taken environment\"": {"refused":true},
+    "dataset \"taken in lower case\"": {"refused":true},
+    "dataset \"type\"": {"refused":true},
+    "dataset \"unknown destination\"": {"refused":true},
+    "dataset \"unknown environment\"": {"refused":true}
+  },
+  "projects  configuration >  configuration page > it changes the link": {
+    "dataset \"api /connect\"": {"refused":true},
+    "dataset \"approve applied\"": {"refused":true},
+    "dataset \"approve unknown\"": {"refused":true},
+    "dataset \"approve wrong password\"": {"refused":true},
+    "dataset \"connect foreign app\"": {"refused":true},
+    "dataset \"connect foreign server\"": {"refused":true},
+    "dataset \"connect lists\"": {"refused":true},
+    "dataset \"connect nothing\"": {"refused":true},
+    "dataset \"connect path\"": {"refused":true},
+    "dataset \"connect without a source\"": {"refused":true},
+    "dataset \"foreign server\"": {"refused":true},
+    "dataset \"granted \"": {"refused":true},
+    "dataset \"granted /auto-apply\"": {"refused":true},
+    "dataset \"granted /connect\"": {"refused":true},
+    "dataset \"granted /connect/preview\"": {"refused":true},
+    "dataset \"granted /resume\"": {"refused":true},
+    "dataset \"granted /resume/preview\"": {"refused":true},
+    "dataset \"granted /revisions/config-3/release\"": {"refused":true},
+    "dataset \"granted /revisions/config-6/approve\"": {"refused":true},
+    "dataset \"granted /server\"": {"refused":true},
+    "dataset \"granted /server/preview\"": {"refused":true},
+    "dataset \"granted /suspend\"": {"refused":true},
+    "dataset \"member \"": {"refused":true},
+    "dataset \"member /auto-apply\"": {"refused":true},
+    "dataset \"member /connect\"": {"refused":true},
+    "dataset \"member /connect/preview\"": {"refused":true},
+    "dataset \"member /resume\"": {"refused":true},
+    "dataset \"member /resume/preview\"": {"refused":true},
+    "dataset \"member /revisions/config-1/retry\"": {"refused":true},
+    "dataset \"member /revisions/config-3/release\"": {"refused":true},
+    "dataset \"member /revisions/config-6/approve\"": {"refused":true},
+    "dataset \"member /server\"": {"refused":true},
+    "dataset \"member /server/preview\"": {"refused":true},
+    "dataset \"member /suspend\"": {"refused":true},
+    "dataset \"owner /connect\"": {"refused":true},
+    "dataset \"preview wrong server\"": {"refused":true},
+    "dataset \"without a link \"": {"refused":true},
+    "dataset \"without a link /auto-apply\"": {"refused":true},
+    "dataset \"without a link /resume\"": {"refused":true},
+    "dataset \"without a link /resume/preview\"": {"refused":true},
+    "dataset \"without a link /revisions/config-1/retry\"": {"refused":true},
+    "dataset \"without a link /revisions/config-3/release\"": {"refused":true},
+    "dataset \"without a link /revisions/config-6/approve\"": {"refused":true},
+    "dataset \"without a link /server\"": {"refused":true},
+    "dataset \"without a link /server/preview\"": {"refused":true},
+    "dataset \"without a link /suspend\"": {"refused":true},
+    "dataset \"wrong server\"": {"refused":true}
+  },
+  "projects  create >  create application > it answers the form": {
+    "dataset \"Dockerfile by a member\"": {"refused":true},
+    "dataset \"Dockerfile without a network\"": {"refused":true},
+    "dataset \"GitLab without a path\"": {"refused":true},
+    "dataset \"Gitea by a grant\"": {"refused":true},
+    "dataset \"app bad branch\"": {"refused":true},
+    "dataset \"app by a grant\"": {"refused":true},
+    "dataset \"app invalid\"": {"refused":true},
+    "dataset \"archive with an unknown upload\"": {"refused":true},
+    "dataset \"archive without a network\"": {"refused":true},
+    "dataset \"archive without an upload\"": {"refused":true},
+    "dataset \"compose attack\"": {"refused":true},
+    "dataset \"compose invalid\"": {"refused":true},
+    "dataset \"compose without a network\"": {"refused":true},
+    "dataset \"compose without services\"": {"refused":true},
+    "dataset \"foreign app\"": {"refused":true},
+    "dataset \"foreign key\"": {"refused":true},
+    "dataset \"image invalid\"": {"refused":true},
+    "dataset \"image with both\"": {"refused":true},
+    "dataset \"key by a grant\"": {"refused":true},
+    "dataset \"key invalid\"": {"refused":true},
+    "dataset \"missing Gitea\"": {"refused":true},
+    "dataset \"no Dockerfile\"": {"refused":true},
+    "dataset \"no compose\"": {"refused":true},
+    "dataset \"no flow\"": {"refused":true},
+    "dataset \"no image\"": {"refused":true},
+    "dataset \"public by a member\"": {"refused":true},
+    "dataset \"public empty\"": {"refused":true},
+    "dataset \"public foreign network\"": {"refused":true},
+    "dataset \"public invalid\"": {"refused":true},
+    "dataset \"public number\"": {"refused":true},
+    "dataset \"public variables\"": {"refused":true},
+    "dataset \"wrong flow\"": {"refused":true}
+  },
+  "projects  create >  create application > it prepares an upload": {
+    "('granted') / dataset \"no storage\"": {"refused":true},
+    "('member') / dataset \"no storage\"": {"refused":true},
+    "('member') / dataset \"storage\"": {"refused":true},
+    "('owner') / dataset \"no storage\"": {"refused":true}
+  },
+  "projects  create >  create page > it creates a database or a service": {
+    "dataset \"choose a build server\"": {"refused":true},
+    "dataset \"choose a foreign server\"": {"refused":true},
+    "dataset \"choose a swarm\"": {"refused":true},
+    "dataset \"choose an unusable server\"": {"refused":true},
+    "dataset \"choose another network\"": {"refused":true},
+    "dataset \"choose bad types\"": {"refused":true},
+    "dataset \"choose by a member\"": {"refused":true},
+    "dataset \"choose nothing\"": {"refused":true},
+    "dataset \"choose without an image\"": {"refused":true},
+    "dataset \"store bad image\"": {"refused":true},
+    "dataset \"store by a member\"": {"refused":true},
+    "dataset \"store foreign network\"": {"refused":true},
+    "dataset \"store form\"": {"refused":true},
+    "dataset \"store lists\"": {"refused":true},
+    "dataset \"store nothing\"": {"refused":true},
+    "dataset \"store postgresql without an image\"": {"refused":true},
+    "dataset \"store unknown service\"": {"refused":true}
+  },
+  "projects  create >  create page > it refuses other places": {
+    "('granted', 'project-shop/environment/env-…uction')": {"refused":true},
+    "('member', 'project-shop/environment/env-staging')": {"refused":true},
+    "('owner', 'project-cars/environment/env-cars')": {"refused":true},
+    "('owner', 'project-shop/environment/none')": {"refused":true}
+  },
+  "projects  create >  create requests > it ask the Git host": {
+    "dataset \"GitHub refused\"": {"refused":true},
+    "dataset \"GitHub without a repository\"": {"refused":true},
+    "dataset \"bad branches\"": {"refused":true},
+    "dataset \"bad provider\"": {"refused":true},
+    "dataset \"foreign branches\"": {"refused":true},
+    "dataset \"foreign repositories\"": {"refused":true},
+    "dataset \"public absent\"": {"refused":true},
+    "dataset \"public bad\"": {"refused":true},
+    "dataset \"public empty\"": {"refused":true},
+    "dataset \"public lists\"": {"refused":true},
+    "dataset \"repositories by a member with a grant\"": {"refused":true}
+  },
+  "projects  create >  create requests > it scan the repository": {
+    "dataset \"bad flow\"": {"refused":true},
+    "dataset \"create bad commit\"": {"refused":true},
+    "dataset \"key by a grant\"": {"refused":true},
+    "dataset \"plan nothing\"": {"refused":true},
+    "dataset \"plan of a large file\"": {"refused":true},
+    "dataset \"plan without a commit\"": {"refused":true},
+    "dataset \"plan without a file\"": {"refused":true}
+  },
+  "projects  edit >  project forms > it change the icon": {
+    "('granted', 'project-shop', 'picture')": {"refused":true},
+    "('member', 'project-cars', 'picture')": {"refused":true},
+    "('member', 'project-shop', 'picture')": {"refused":true}
+  },
+  "projects  edit >  project forms > it create a project": {
+    "dataset \"another host\"": {"refused":true},
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"list as name\"": {"refused":true},
+    "dataset \"markup in the description\"": {"refused":true},
+    "dataset \"markup in the name\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"no name\"": {"refused":true},
+    "dataset \"no referer\"": {"refused":true},
+    "dataset \"no token\"": {"refused":true},
+    "dataset \"three errors\"": {"refused":true},
+    "dataset \"two errors\"": {"refused":true}
+  },
+  "projects  edit >  project forms > it create an environment": {
+    "dataset \"empty\"": {"refused":true},
+    "dataset \"grant on an environment\"": {"refused":true},
+    "dataset \"hidden project\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"other team\"": {"refused":true},
+    "dataset \"taken and bad description\"": {"refused":true},
+    "dataset \"taken in other case\"": {"refused":true},
+    "dataset \"taken\"": {"refused":true}
+  },
+  "projects  edit >  project forms > it delete a project or an environment": {
+    "dataset \"environment with resources\"": {"refused":true},
+    "dataset \"hidden project\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"other team\"": {"refused":true},
+    "dataset \"project grant\"": {"refused":true},
+    "dataset \"project with resources\"": {"refused":true},
+    "dataset \"write grant\"": {"refused":true}
+  },
+  "projects  edit >  project forms > it save a project": {
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"hidden\"": {"refused":true},
+    "dataset \"invalid\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"other team\"": {"refused":true},
+    "dataset \"quotes in the name\"": {"refused":true}
+  },
+  "projects  edit >  project forms > it save an environment": {
+    "dataset \"invalid\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"other project\"": {"refused":true},
+    "dataset \"other team\"": {"refused":true},
+    "dataset \"read grant\"": {"refused":true},
+    "dataset \"taken in other case\"": {"refused":true},
+    "dataset \"taken\"": {"refused":true}
+  },
   "projects  edit >  project settings pages > it have the same props for each access": {
     "('granted') / ('/project/project-blog/edit')": {"refused":true},
     "('granted') / ('/project/project-blog/environ…g/edit')": {"refused":true},
@@ -1937,6 +2142,124 @@
     "('undecided') / ('/project/project-blog/environ…g/edit')": {"refused":true},
     "('undecided') / ('/project/project-cars/edit')": {"refused":true},
     "('undecided') / ('/project/project-shop/environ…e/edit')": {"refused":true}
+  },
+  "projects  fleet >  dashboard > it changes the stars of the user only": {
+    "('POST', '/dashboard/stars/order', ['x'])": {"refused":true},
+    "('POST', '/dashboard/stars/order', [[1, 'x', 'y']])": {"refused":true},
+    "('POST', '/dashboard/stars/order', [[1, 2, 3, …]])": {"refused":true},
+    "('POST', '/dashboard/stars/order', [])": {"refused":true}
+  },
+  "projects  fleet >  dashboard > it shows the error of a failed project": {
+    "('member', ['New'])": {"refused":true},
+    "('owner', [''])": {"refused":true}
+  },
+  "projects  fleet >  metrics page > it checks the filters": {
+    "('?cmetric=123456789012345678901')": {"refused":true},
+    "('?poll=maybe')": {"refused":true},
+    "('?range=12345678901')": {"refused":true},
+    "('?range[]=x')": {"refused":true},
+    "('?server[]=1&cmetric[]=2')": {"refused":true}
+  },
+  "projects  fleet >  metrics page > it is open to the same users": {
+    "('granted')": {"refused":true},
+    "('guest')": {"refused":true}
+  },
+  "projects  lists >  tag pages > it connect a resource": {
+    "dataset \"empty\"": {"refused":true},
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"list\"": {"refused":true},
+    "dataset \"managed\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"other tag\"": {"refused":true},
+    "dataset \"other team\"": {"refused":true},
+    "dataset \"unknown\"": {"refused":true}
+  },
+  "projects  lists >  tag pages > it create a tag": {
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"json\"": {"refused":true},
+    "dataset \"list\"": {"refused":true},
+    "dataset \"long\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"missing\"": {"refused":true},
+    "dataset \"no token\"": {"refused":true},
+    "dataset \"only markup\"": {"refused":true},
+    "dataset \"short\"": {"refused":true},
+    "dataset \"spaces\"": {"refused":true},
+    "dataset \"taken\"": {"refused":true}
+  },
+  "projects  lists >  tag pages > it delete a tag": {
+    "('granted', 'web')": {"refused":true},
+    "('member', 'web')": {"refused":true},
+    "('owner', 'garage')": {"refused":true}
+  },
+  "projects  lists >  tag pages > it redeploy a tag": {
+    "('member', 'web')": {"refused":true}
+  },
+  "projects  traffic >  traffic pages > it checks the filters": {
+    "('?range=12345678901')": {"refused":true},
+    "('?range[]=x')": {"refused":true},
+    "('?scoped[]=x')": {"refused":true},
+    "('?server[]=1&app[]=2')": {"refused":true}
+  },
+  "projects  traffic >  traffic pages > it has the same state": {
+    "('?', ['full'], 'bundle', …) #3": {"unused replies":["ssh: traffic/"]},
+    "('?', ['full'], 'parts')": {"unused replies":["ssh: resource/","ssh: traffic/apps"]},
+    "('?app=app-shop', ['full'], 'parts')": {"unused replies":["ssh: resource/"]},
+    "('?scoped=<Foreign>')": {"unused replies":["ssh: traffic/"]},
+    "('?scoped=<Node 10>', ['full'], 'bundle', …)": {"refused":true,"unused replies":["ssh: traffic/"]},
+    "('?scoped=<node 2>')": {"unused replies":["ssh: traffic/"]},
+    "('?scoped=nope')": {"unused replies":["ssh: traffic/"]}
+  },
+  "projects  traffic >  traffic pages > it sums the servers on the dashboard": {
+    "('', 'granted')": {"unused replies":["ssh: overview?","ssh: series?"]}
+  },
+  "projects  variables >  canvas pages > it answer the forms": {
+    "('granted', '/project/project-blog/canvas/…nments', ['new'])": {"refused":true},
+    "('member', '/canvas/tags', ['new'])": {"refused":true},
+    "('member', '/project/project-shop/canvas/…nments', ['new'])": {"refused":true},
+    "('member', '/projects/canvas', ['New'])": {"refused":true},
+    "('owner', '/canvas/tags', ['n'])": {"refused":true},
+    "('owner', '/project/project-shop/canvas/…nments', ['staging'])": {"refused":true},
+    "('owner', '/projects/canvas', [''])": {"refused":true}
+  },
+  "projects  variables >  shared variable pages > it change a variable": {
+    "('granted', 'project', 'ZED')": {"refused":true},
+    "('granted', 'team', 'ZED')": {"refused":true},
+    "dataset \"other team\"": {"refused":true}
+  },
+  "projects  variables >  shared variable pages > it create a variable": {
+    "dataset \"bad key\"": {"refused":true},
+    "dataset \"built in\"": {"refused":true},
+    "dataset \"granted project\"": {"refused":true},
+    "dataset \"granted team\"": {"refused":true},
+    "dataset \"list\"": {"refused":true},
+    "dataset \"long key\"": {"refused":true},
+    "dataset \"member on a project\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"no key\"": {"refused":true},
+    "dataset \"no token\"": {"refused":true},
+    "dataset \"taken\"": {"refused":true}
+  },
+  "projects  variables >  shared variable pages > it save the developer view": {
+    "dataset \"bad key\"": {"refused":true},
+    "dataset \"flag value\"": {"refused":true},
+    "dataset \"flag\"": {"refused":true},
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"last flag\"": {"refused":true},
+    "dataset \"list\"": {"refused":true},
+    "dataset \"member on a project\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"no flag\"": {"refused":true}
+  },
+  "projects >  project pages > it answer 404 for a project of another team": {
+    "dataset \"grant in the wrong team\" / dataset \"json\"": {"refused":true},
+    "dataset \"grant in the wrong team\" / dataset \"page\"": {"refused":true},
+    "dataset \"instance admin\" / dataset \"json\"": {"refused":true},
+    "dataset \"instance admin\" / dataset \"page\"": {"refused":true},
+    "dataset \"other team\" / dataset \"json\"": {"refused":true},
+    "dataset \"other team\" / dataset \"page\"": {"refused":true},
+    "dataset \"unknown\" / dataset \"json\"": {"refused":true},
+    "dataset \"unknown\" / dataset \"page\"": {"refused":true}
   },
   "projects >  project pages > it have the same props for each access": {
     "('granted') / ('/project/project-empty')": {"refused":true},
