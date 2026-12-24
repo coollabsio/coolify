@@ -30,5 +30,6 @@ func init() {
 		a.handleWrite(routes, "POST "+database+"/start", apiwriteservices.Database.Start())
 		a.handleWrite(routes, "POST "+database+"/restart", apiwriteservices.Database.Restart())
 		a.handleWrite(routes, "POST "+database+"/stop", apiwriteservices.Database.Stop())
+		a.handleWrite(routes, "POST "+database+"/imports", apiwriteservices.Import)
 	})
 }
