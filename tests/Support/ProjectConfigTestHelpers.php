@@ -27,12 +27,14 @@ function projectConfigFixture(string $role = 'owner'): array
     $team = Team::factory()->create();
     $user = User::factory()->create();
     $team->members()->attach($user->id, ['role' => $role]);
-    session(['currentTeam' => $team]);
 
     $server = Server::factory()->create(['team_id' => $team->id, 'name' => 'prod-1']);
     $destination = StandaloneDocker::where('server_id', $server->id)->first();
     $project = Project::factory()->create(['team_id' => $team->id, 'name' => 'acme']);
     $environment = Environment::firstOrCreate(['project_id' => $project->id, 'name' => 'production']);
+
+    // Last: a signed-in user of another fixture cannot see the records of this team.
+    session(['currentTeam' => $team]);
 
     return compact('team', 'user', 'server', 'destination', 'project', 'environment');
 }

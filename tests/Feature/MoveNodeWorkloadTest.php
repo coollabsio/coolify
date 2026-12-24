@@ -23,6 +23,10 @@ use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
 
+beforeEach(function () {
+    fakeUnreadableImageRegistry();
+});
+
 it('publishes a ready target before it removes and withdraws the source workload', function () {
     InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => 'instance-test']);
     config()->set('constants.flux.internal_url', 'http://flux:7080');
@@ -107,6 +111,10 @@ it('publishes a ready target before it removes and withdraws the source workload
                     ],
                 ]] : [],
             ]);
+        }
+
+        if (str_starts_with($request->url(), 'https://registry-1.docker.io/')) {
+            return null; // fakeUnreadableImageRegistry() answers it.
         }
 
         $events[] = 'unexpected:'.$request->url();

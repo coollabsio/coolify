@@ -26,10 +26,10 @@ use Livewire\Component;
 uses(RefreshDatabase::class);
 
 /**
- * With Nodes off in Settings > Advanced, v4 must work as on `next`: no cluster route, page, or scheduled
+ * With Nodes off in Settings > Advanced and no Node, v4 must work as on `next`: no cluster route, page, or scheduled
  * Node job. These tests find every Node route and job by name, so a new one without the gate fails here.
  */
-const NODE_NAME_PATTERN = '/cluster|node|flux|registry-cred/i';
+const NODE_NAME_PATTERN = '/cluster|node|(?<!in)flux|registry-cred/i';
 
 /**
  * Routes that stay open while Nodes are off, with the reason.
@@ -37,6 +37,8 @@ const NODE_NAME_PATTERN = '/cluster|node|flux|registry-cred/i';
  * @var array<string, string>
  */
 const NODES_OFF_OPEN_ROUTES = [
+    'settings/advanced/nodes' => 'The switch that turns Nodes on',
+    'settings/advanced/flux-url' => 'Belongs to the same card as the switch, and only stores a URL',
     'api/v1/internal/sentinel/control/events' => 'Flux events keep existing Nodes connected; the controller checks nodesInUse()',
 ];
 
@@ -59,9 +61,10 @@ function nodeRoutes(): Collection
         ->values();
 }
 
-function isLivewirePage(RoutingRoute $route): bool
+/** A page has a Livewire and a Svelte version (Route::ui()), or it is a Livewire component. */
+function isClusterPage(RoutingRoute $route): bool
 {
-    return is_subclass_of($route->getActionName(), Component::class);
+    return isset($route->action['ui']) || is_subclass_of($route->getActionName(), Component::class);
 }
 
 /** @return Collection<int, Event> */
@@ -74,13 +77,13 @@ function nodeScheduleEvents(): Collection
 
 it('gates every cluster API and controller route with the nodes.enabled middleware', function () {
     $routes = nodeRoutes()
-        ->reject(fn (RoutingRoute $route): bool => isLivewirePage($route))
+        ->reject(fn (RoutingRoute $route): bool => isClusterPage($route))
         ->reject(fn (RoutingRoute $route): bool => array_key_exists($route->uri(), NODES_OFF_OPEN_ROUTES));
 
     expect($routes->count())->toBeGreaterThan(50);
 
     $ungated = $routes
-        ->reject(fn (RoutingRoute $route): bool => in_array('nodes.enabled', $route->gatherMiddleware(), true))
+        ->reject(fn (RoutingRoute $route): bool => array_intersect(['nodes.enabled', 'nodes.enabled:create'], $route->gatherMiddleware()) !== [])
         ->map(fn (RoutingRoute $route): string => implode('|', $route->methods()).' '.$route->uri())
         ->values()
         ->all();
@@ -135,7 +138,7 @@ describe('cluster pages', function () {
     function clusterPageStatuses(object $test): array
     {
         $statuses = [];
-        foreach (nodeRoutes()->filter(fn (RoutingRoute $route): bool => isLivewirePage($route)) as $route) {
+        foreach (nodeRoutes()->filter(fn (RoutingRoute $route): bool => isClusterPage($route)) as $route) {
             if (array_diff($route->parameterNames(), array_keys($test->parameters)) !== []) {
                 continue;
             }
@@ -156,8 +159,10 @@ describe('cluster pages', function () {
         return $statuses;
     }
 
-    it('returns 404 for every cluster page with Nodes off', function () {
+    it('returns 404 for every cluster page with Nodes off and no Node', function () {
         setNodesEnabled(false);
+        // While a Node exists, its pages stay open, so that the owner can stop and delete it.
+        Node::query()->delete();
 
         $statuses = clusterPageStatuses($this);
 

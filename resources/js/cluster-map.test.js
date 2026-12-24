@@ -290,7 +290,7 @@ test('renders traffic loops outside the SVG namespace', () => {
  */
 
 function ingressFor(appUuid) {
-    return { appUuid, domains: [`${appUuid}.example.com`], port: 80 };
+    return { appUuid, domains: [`${appUuid}.example.com`], ports: [80] };
 }
 
 // The development cluster: nginx runs on server A, hello and whoami on server B.

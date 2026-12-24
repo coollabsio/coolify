@@ -89,7 +89,7 @@ it('starts no cluster webhook builds with Nodes off', function () {
 
         public function workloads(): mixed
         {
-            return $this->clusterWebhookWorkloads('example/repo', 'main', null);
+            return $this->clusterWebhookWorkloads('example/repo', 'main');
         }
     };
 

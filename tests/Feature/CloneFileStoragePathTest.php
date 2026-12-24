@@ -21,6 +21,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     Server::flushIdentityMap();
+    InstanceSettings::unguarded(fn () => InstanceSettings::query()->updateOrCreate(['id' => 0], ['is_api_enabled' => true]));
     Queue::fake([ServerStorageSaveJob::class]);
     $this->user = User::factory()->create();
     $this->team = Team::factory()->create();
@@ -112,7 +113,6 @@ it('gives the file mount of a database its own file when the environment is clon
 });
 
 it('gives the file mount of a database its own file when the database is cloned through the API', function () {
-    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0], ['is_api_enabled' => true]));
     $plainTextToken = Str::random(40);
     $token = $this->user->tokens()->create([
         'name' => 'clone-test',

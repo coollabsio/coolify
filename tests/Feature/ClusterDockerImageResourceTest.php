@@ -34,6 +34,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportRedirects\Redirector;
 use Livewire\Livewire;
 
@@ -63,6 +64,7 @@ beforeEach(function () {
         'private_key_id' => $key->id,
         'is_usable' => true,
         'is_reachable' => true,
+        'network_applied_revision' => 1,
         'metadata' => healthyNodeResourceMetadata(),
     ]);
     $this->actingAs($this->user);
@@ -103,6 +105,7 @@ it('deploys a cluster Docker image to the selected Node', function () {
         'private_key_id' => $this->node->private_key_id,
         'is_usable' => true,
         'is_reachable' => true,
+        'network_applied_revision' => 1,
         'metadata' => healthyNodeResourceMetadata(),
     ]);
 
@@ -126,6 +129,7 @@ it('skips a pressured Node when it selects a deployment target', function () {
         'private_key_id' => $this->node->private_key_id,
         'is_usable' => true,
         'is_reachable' => true,
+        'network_applied_revision' => 1,
         'metadata' => healthyNodeResourceMetadata(),
     ]);
 
@@ -187,9 +191,9 @@ it('requires an available workload node in the selected cluster', function () {
     ))->toThrow(RuntimeException::class, 'The cluster has no workload server that can accept a deployment.');
 });
 
-it('deploys only to converged Nodes of a degraded cluster network', function () {
+it('does not place a new application on a Node whose network failed', function () {
     $this->cluster->update(['network_status' => 'degraded', 'desired_revision' => 3]);
-    $this->node->update(['network_applied_revision' => 2, 'network_status' => 'pending', 'corrosion_status' => 'converged']);
+    $this->node->update(['network_applied_revision' => 2, 'network_status' => 'error', 'corrosion_status' => 'converged']);
     $convergedNode = Node::factory()->create([
         'team_id' => $this->team->id,
         'node_cluster_id' => $this->cluster->id,
@@ -297,9 +301,8 @@ it('shows the cluster application in its project and environment', function () {
         ->assertSet('imageTag', 'latest')
         ->assertSee('General')
         ->assertSee('Deployment Logs')
-        ->assertSee('Internal mesh')
-        ->assertSee('External')
-        ->assertSee('Not available yet')
+        ->assertSee('Public access')
+        ->assertSee('Internal access')
         ->assertSee($deployment['workload']->internal_dns_name.'.default.coolify.internal')
         ->assertSeeHtml('application-settings-workspace')
         ->assertSeeHtml('cluster-application-mobile-actions')
@@ -473,6 +476,7 @@ it('allows a specific Node to be selected from New resource', function () {
 
 it('accepts Livewire redirects for both cluster and Node selection', function () {
     $component = new Select;
+    $component->type = 'docker-image';
     $component->parameters = [
         'project_uuid' => $this->project->uuid,
         'environment_uuid' => $this->environment->uuid,
@@ -695,27 +699,14 @@ it('deploys any environment variable that Podman accepts', function () {
     Queue::assertPushed(DeployNodeWorkloadJob::class);
 });
 
-it('does not deploy environment variable values that contain a null byte', function () {
-    Queue::fake();
-    $deployment = createDeployedClusterDockerImage(
+it('refuses an environment variable value that contains a null byte', function () {
+    $workload = CreateClusterDockerImageWorkload::run(
         $this->project, $this->environment, $this->cluster, 'nginx:latest', $this->user,
-    );
-    $deployment['operation']->update(['status' => NodeOperationStatus::SUCCEEDED]);
-    $deployment['workload']->environment_variables()->create(['key' => 'APP_NAME', 'value' => "demo\0value"]);
-    $revisionCount = $deployment['workload']->revisions()->count();
+    )['workload'];
 
-    Livewire::test(ClusterApplicationShow::class, [
-        'project_uuid' => $this->project->uuid,
-        'environment_uuid' => $this->environment->uuid,
-        'workload_uuid' => $deployment['workload']->uuid,
-    ])
-        ->call('deploy')
-        ->assertDispatched('error')
-        ->assertNoRedirect();
-
-    expect($deployment['workload']->operations()->count())->toBe(1)
-        ->and($deployment['workload']->revisions()->count())->toBe($revisionCount);
-    Queue::assertNotPushed(DeployNodeWorkloadJob::class);
+    expect(fn () => $workload->environment_variables()->create(['key' => 'APP_NAME', 'value' => "demo\0value"]))
+        ->toThrow(ValidationException::class, 'The value cannot contain a NUL character.')
+        ->and($workload->environment_variables()->where('key', 'APP_NAME')->exists())->toBeFalse();
 });
 
 it('warns about pending changes until the latest configuration is deployed', function () {
@@ -910,7 +901,7 @@ it('stays on the page when a lifecycle action blocks a new deployment', function
     ])
         ->call('deploy')
         ->assertNoRedirect()
-        ->assertDispatched('info', 'This application already has an active operation.');
+        ->assertDispatched('info', 'Deployment queued. It starts after the running operation.');
 });
 
 it('renders every cluster application section as its own page', function (string $routeName, string $section, array $expectedText) {
@@ -1063,8 +1054,8 @@ it('shows deployment logs built from the recorded operation', function () {
         ->assertSee('Find in logs')
         ->assertSee('Deployment queued.')
         ->assertSee('uses image docker.io/library/nginx:latest.')
-        ->assertSee('Command sent to Sentinel on')
-        ->assertSee('Sentinel started the deployment.')
+        ->assertSee('Sent the deployment to')
+        ->assertSee('Deployment started.')
         ->assertSee('Deployment failed.')
         ->assertSee('Image pull failed')
         ->assertSee('manifest unknown')

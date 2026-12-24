@@ -18,6 +18,8 @@ beforeEach(function () {
     InstanceSettings::forceCreate(['id' => 0]);
     $this->directory = sys_get_temp_dir().'/coolify-flux-'.bin2hex(random_bytes(8));
     config(['constants.coolify.base_config_path' => $this->directory]);
+    // Only root can give a file to another user, and CI does not run as root.
+    config(['constants.flux.runtime_uid' => posix_geteuid()]);
     setNodesEnabled(true);
 });
 

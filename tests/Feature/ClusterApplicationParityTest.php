@@ -38,6 +38,7 @@ use Livewire\Livewire;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    fakeUnreadableImageRegistry();
     InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => 'instance-test']);
     setNodesEnabled(true);
     config()->set('constants.flux.internal_url', 'http://flux:7080');
@@ -61,6 +62,7 @@ beforeEach(function () {
         'name' => $name,
         'is_usable' => true,
         'is_reachable' => true,
+        'network_applied_revision' => 1,
         'metadata' => [
             'cpu_usage_percent' => 10,
             'memory_bytes' => 1_000,
@@ -237,7 +239,7 @@ describe('heading actions', function () {
 
     it('does not offer Remove container when no container exists', function () {
         Livewire::test(ClusterApplicationShow::class, $this->routeParameters)
-            ->assertSet('status', 'Missing')
+            ->assertSet('status', 'Not Deployed')
             ->assertSet('containerPresent', false)
             ->assertSee('Deploy')
             ->assertDontSeeHtml("getElementById('cluster-application-stop-trigger')");
@@ -273,20 +275,20 @@ describe('heading actions', function () {
             ->assertSee('Remove container');
     });
 
-    it('deploys on every server and opens the first deployment', function () {
+    it('deploys on one server after the other and opens the first deployment', function () {
         Queue::fake();
 
         $component = Livewire::test(ClusterApplicationShow::class, $this->routeParameters)->call('deploy');
 
         $operations = NodeOperation::query()->where('node_workload_id', $this->workload->id)->orderBy('id')->get();
-        expect($operations)->toHaveCount(2)
-            ->and($operations->pluck('command_type')->unique()->all())->toBe(['workload.deploy.v1'])
-            ->and($operations->pluck('node_id')->sort()->values()->all())->toBe([$this->nodeA->id, $this->nodeB->id]);
+        expect($operations)->toHaveCount(1)
+            ->and($operations->first()->command_type)->toBe('workload.deploy.v1')
+            ->and($operations->first()->node_id)->toBe($this->nodeA->id);
         $component->assertRedirect(route('project.cluster-application.deployment.show', [
             ...$this->routeParameters,
             'deployment_uuid' => $operations->first()->uuid,
         ]));
-        Queue::assertPushed(DeployNodeWorkloadJob::class, 2);
+        Queue::assertPushed(DeployNodeWorkloadJob::class, 1);
     });
 
     it('links to the running deployment', function () {
@@ -297,8 +299,8 @@ describe('heading actions', function () {
             'status' => NodeOperationStatus::RUNNING,
         ]);
 
-        Livewire::test(ClusterApplicationShow::class, $this->routeParameters)
-            ->assertSeeHtml(route('project.cluster-application.deployment.show', [...$this->routeParameters, 'deployment_uuid' => $operation->uuid]));
+        expect(Livewire::test(ClusterApplicationShow::class, $this->routeParameters)->get('runningDeploymentUrl'))
+            ->toBe(route('project.cluster-application.deployment.show', [...$this->routeParameters, 'deployment_uuid' => $operation->uuid]));
     });
 
     it('forbids members from running lifecycle actions', function (string $method) {
@@ -644,12 +646,13 @@ describe('logs', function () {
         Http::fake();
         $outsider = User::factory()->create();
         $outsiderTeam = $outsider->teams()->firstOrFail();
-        $component = ($this->getLogs)();
+        $logs = ($this->getLogs)();
+        $download = ($this->getLogs)();
         $this->actingAs($outsider);
         session(['currentTeam' => $outsiderTeam]);
 
-        expect($component->call('getLogs')->effects['returns'][0])->toBe('Unauthorized.');
-        expect($component->call('downloadAllLogs')->effects['returns'][0])->toBe('');
+        $logs->call('getLogs')->assertForbidden();
+        $download->call('downloadAllLogs')->assertForbidden();
 
         Http::assertNothingSent();
     });

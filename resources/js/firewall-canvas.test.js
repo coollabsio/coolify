@@ -239,7 +239,8 @@ test('renders connection loops outside the SVG namespace', () => {
     assert.match(template, /<div\s+wire:ignore\s+x-data="firewallCanvas/);
     assert.match(template, /<template x-for="connection in connections"[\s\S]*?<svg/);
     assert.doesNotMatch(template, /<svg[^>]*>[\s\S]*?<template x-for="connection in connections"/);
-    assert.match(template, /stroke-dasharray="8 6"/);
+    // A rule of the user is a dashed line. A connection that Coolify manages is a solid line.
+    assert.match(template, /x-bind:stroke-dasharray="isManagedConnection\(connection\) \? null : '8 6'"/);
     assert.match(template, /fill-warning/);
 });
 

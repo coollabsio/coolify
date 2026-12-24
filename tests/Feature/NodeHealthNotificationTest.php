@@ -72,11 +72,11 @@ it('notifies once when a Node stays unreachable longer than the grace period', f
     runNodeHealthCheck();
     expect($this->node->refresh()->unreachable_since)->not->toBeNull();
 
-    $this->travel(2)->minutes();
+    $this->travel(50)->seconds();
     runNodeHealthCheck();
     Notification::assertNothingSent();
 
-    $this->travel(2)->minutes();
+    $this->travel(20)->seconds();
     runNodeHealthCheck();
     runNodeHealthCheck();
     $this->travel(5)->minutes();
@@ -96,11 +96,11 @@ it('does not notify when Sentinel reconnects within the grace period', function 
 
     Cache::put($this->node->cacheKey(), ['status' => 'reconnecting'], now()->addSeconds(15));
     runNodeHealthCheck();
-    $this->travel(1)->minutes();
+    $this->travel(20)->seconds();
     Cache::forget($this->node->cacheKey());
     runNodeHealthCheck();
 
-    $this->travel(1)->minutes();
+    $this->travel(20)->seconds();
     connectNode($this->node);
     runNodeHealthCheck();
 

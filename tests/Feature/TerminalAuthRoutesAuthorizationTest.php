@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\Team;
@@ -10,6 +11,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     config()->set('app.env', 'local');
+    InstanceSettings::forceCreate(['id' => 0]);
 
     $this->team = Team::factory()->create();
 

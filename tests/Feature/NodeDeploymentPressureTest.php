@@ -17,6 +17,7 @@ use Livewire\Livewire;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    fakeUnreadableImageRegistry();
     InstanceSettings::forceCreate(['id' => 0]);
     config()->set('app.env', 'local');
     setNodesEnabled(true);

@@ -76,7 +76,7 @@ it('derives the Node section from the route name', function () {
 
     $this->get(route('node.sentinel', $this->node->uuid))
         ->assertSuccessful()
-        ->assertSee('Update Sentinel')
+        ->assertSee('Restart Sentinel')
         ->assertDontSee('No applications on this server');
 });
 
@@ -102,9 +102,13 @@ it('shows the Sentinel warning in the sidebar while Sentinel is disconnected', f
         ->assertDontSee('Sentinel needs attention');
 });
 
-it('keeps the mobile Node readiness badge compact', function () {
-    expect(file_get_contents(resource_path('views/components/node/navbar.blade.php')))
-        ->toMatch('/<x-status-badge[^>]*class="self-start"/s');
+it('shows on the Node page whether the Node is ready', function () {
+    $this->node->update(['is_usable' => true, 'is_reachable' => true]);
+    Cache::put($this->node->cacheKey(), ['status' => 'connected', 'last_heartbeat_at' => now()->toIso8601String()]);
+    $this->get(route('node.show', $this->node->uuid))->assertSuccessful()->assertSee('Ready')->assertDontSee('Not ready');
+
+    $this->node->update(['is_usable' => false]);
+    $this->get(route('node.show', $this->node->uuid))->assertSuccessful()->assertSee('Not ready');
 });
 
 it('opens the node terminal through the shared terminal page', function () {

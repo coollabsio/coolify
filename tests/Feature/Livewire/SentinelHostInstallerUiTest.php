@@ -46,13 +46,13 @@ it('shows and runs node Sentinel controls in development', function () {
         ->assertSeeHtml('name="connection.ip"')
         ->assertSeeHtml('input-with-password-toggle')
         ->assertDontSee('{{ $node->ip }}', escape: false)
-        ->assertDontSee('Update Sentinel');
+        ->assertSee('Validate connection')
+        ->assertDontSee('Restart Sentinel');
 
     Livewire::test(Show::class, ['node_uuid' => $this->node->uuid, 'section' => 'sentinel'])
         ->assertSee('Connection')
-        ->assertSee('Update Sentinel')
+        ->assertSee('Restart Sentinel')
         ->assertSee('Troubleshooting')
-        ->assertSee('Validate server')
         ->assertSee('Repair trust')
         ->assertDontSee('Renew certificate')
         ->assertDontSee('Refresh state')
@@ -160,15 +160,24 @@ it('blocks node pages while Nodes are off or for another team', function () {
     config()->set('app.env', 'production');
     Livewire::test(Show::class, ['node_uuid' => $this->node->uuid])->assertSuccessful();
 
+    // With Nodes off, the page stays open while a Node exists, so that the owner can stop and delete it.
     setNodesEnabled(false);
+    Livewire::test(Show::class, ['node_uuid' => $this->node->uuid])->assertSuccessful();
+    Node::query()->delete();
     Livewire::test(Show::class, ['node_uuid' => $this->node->uuid])->assertNotFound();
 });
 
-it('wraps Sentinel actions on narrow screens and keeps them text-only', function () {
-    $view = file_get_contents(resource_path('views/livewire/node/partials/sentinel.blade.php'));
+it('offers to reinstall Sentinel only while it is not connected', function () {
+    Cache::put($this->node->cacheKey(), ['status' => 'disconnected']);
+    Livewire::test(Show::class, ['node_uuid' => $this->node->uuid, 'section' => 'sentinel'])
+        ->assertSee('Disconnected')
+        ->assertSee('Install Sentinel again over SSH');
 
-    expect($view)->toContain('flex flex-wrap items-center gap-2')
-        ->and(substr_count($view, '<x-reicon'))->toBe(substr_count($view, '<x-reicon name="refresh"'));
+    $this->node->update(['sentinel_version' => '1.0.0']);
+    Cache::put($this->node->cacheKey(), ['status' => 'connected', 'sentinel_version' => '1.0.0', 'last_heartbeat_at' => now()->toIso8601String()]);
+    Livewire::test(Show::class, ['node_uuid' => $this->node->uuid, 'section' => 'sentinel'])
+        ->assertDontSee('Disconnected')
+        ->assertDontSee('Install Sentinel again over SSH');
 });
 
 it('hides raw revision and discovery state from the Node overview', function () {

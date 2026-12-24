@@ -62,7 +62,7 @@ it('groups cluster servers by cluster above the Docker servers', function () {
         ->assertDontSee('Node');
 
     Livewire::test(ClusterGroups::class)
-        ->assertSeeInOrder(['Development QEMU mesh', 'Active', '1 server', 'QEMU worker', 'Not in a cluster', 'Loose cluster server'])
+        ->assertSeeInOrder(['Development QEMU mesh', '1 server', 'QEMU worker', 'Not in a cluster', 'Loose cluster server'])
         ->assertDontSee('203.0.113.21')
         ->assertDontSee('IP address')
         ->assertSee('1.0.0')
@@ -116,10 +116,9 @@ it('shows empty states for a cluster without servers and for missing Docker serv
     Livewire::test(ServerIndex::class)->assertSee('No Docker servers yet');
 });
 
-it('keeps the classic servers page when the cluster stack is disabled', function () {
+it('keeps the classic servers page when Nodes are off and no Node exists', function () {
     setNodesEnabled(false);
-    $cluster = CreateNodeCluster::run($this->team, $this->user, 'Hidden mesh');
-    AssignNodeToCluster::run($cluster, Node::factory()->create(['team_id' => $this->team->id, 'name' => 'Hidden cluster server']));
+    NodeCluster::factory()->create(['team_id' => $this->team->id, 'name' => 'Hidden mesh']);
     serverIndexDockerServer($this->team->id, 'Docker host one');
 
     Livewire::test(ServerIndex::class)
@@ -128,7 +127,6 @@ it('keeps the classic servers page when the cluster stack is disabled', function
         ->assertSee('New server')
         ->assertSee(route('server.create'), escape: false)
         ->assertDontSee('Hidden mesh')
-        ->assertDontSee('Hidden cluster server')
         ->assertDontSee('Docker servers')
         ->assertDontSee('Cluster server')
         ->assertDontSee(route('node.onboarding'), escape: false);

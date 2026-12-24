@@ -27,6 +27,7 @@ use Illuminate\Support\Facades\Queue;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    fakeUnreadableImageRegistry();
     InstanceSettings::forceCreate(['id' => 0]);
     $this->team = Team::factory()->create();
     $key = PrivateKey::factory()->create(['team_id' => $this->team->id]);

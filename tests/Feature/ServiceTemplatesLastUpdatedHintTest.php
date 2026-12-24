@@ -1,12 +1,17 @@
 <?php
 
 use App\Livewire\Project\New\Select;
+use App\Models\InstanceSettings;
 use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 
+uses(RefreshDatabase::class);
+
 beforeEach(function () {
     Cache::flush();
+    InstanceSettings::forceCreate(['id' => 0]);
 });
 
 it('returns the service templates bundle last updated timestamp', function () {

@@ -28,6 +28,7 @@ use Livewire\Livewire;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    fakeUnreadableImageRegistry();
     InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => 'instance-test']);
     $team = Team::factory()->create();
     $this->key = PrivateKey::factory()->create(['team_id' => $team->id]);
@@ -409,6 +410,7 @@ it('queues an assigned revision from the Node page without storing environment v
         'revision_uuid' => $revision->uuid,
         'configuration_hash' => $revision->configuration_hash,
         'pull_policy' => 'newer',
+        'instance' => 1,
     ]);
     Queue::assertPushed(
         DeployNodeWorkloadJob::class,

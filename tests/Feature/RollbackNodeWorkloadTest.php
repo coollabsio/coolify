@@ -17,7 +17,6 @@ use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\User;
 use App\Support\NodeImages;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
@@ -26,6 +25,7 @@ use Livewire\Livewire;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    fakeUnreadableImageRegistry();
     InstanceSettings::forceCreate(['id' => 0]);
     setNodesEnabled(true);
     Queue::fake();
@@ -163,8 +163,7 @@ it('rejects a revision of another workload', function () {
     $foreign = NodeWorkloadRevision::factory()->create(['node_workload_id' => $otherWorkload->id, 'image' => 'docker.io/library/redis:7']);
     $deployment = NodeOperation::factory()->create(['node_id' => $this->node->id, 'node_workload_id' => $otherWorkload->id, 'node_workload_revision_id' => $foreign->id, 'status' => NodeOperationStatus::SUCCEEDED]);
 
-    expect(fn () => Livewire::test(Show::class, rollbackPage($this))->call('rollback', $deployment->uuid))
-        ->toThrow(ModelNotFoundException::class);
+    Livewire::test(Show::class, rollbackPage($this))->call('rollback', $deployment->uuid)->assertNotFound();
 
     expect($this->workload->revisions()->count())->toBe(2);
     Queue::assertNothingPushed();

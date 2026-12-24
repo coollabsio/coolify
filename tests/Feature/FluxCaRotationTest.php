@@ -36,6 +36,8 @@ beforeEach(function () {
     $this->directory = sys_get_temp_dir().'/coolify-flux-rotation-'.bin2hex(random_bytes(8));
     config()->set('app.env', 'local');
     config()->set('constants.coolify.base_config_path', $this->directory);
+    // Only root can give a file to another user, and CI does not run as root.
+    config()->set('constants.flux.runtime_uid', posix_geteuid());
     setNodesEnabled(true);
     config()->set('constants.flux.internal_url', 'http://flux:7444');
     config()->set('constants.flux.internal_token', 'internal-secret');

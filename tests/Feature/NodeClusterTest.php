@@ -105,16 +105,13 @@ it('shows only team clusters in the cluster UI', function () {
 });
 
 it('renders cluster groups with the cluster actions on the servers page', function () {
-    $view = file_get_contents(resource_path('views/livewire/node-cluster/index.blade.php'));
+    $team = $this->user->teams()->firstOrFail();
+    $cluster = CreateNodeCluster::run($team, $this->user, 'Own cluster');
+    Node::factory()->create(['team_id' => $team->id, 'name' => 'Loose server']);
 
-    expect($view)
-        ->toContain('<x-section-heading class="mb-0!" title="Clusters"')
-        ->toContain('New cluster')
-        ->toContain('Not in a cluster')
-        ->toContain("route('node-cluster.show', ['cluster_uuid' => \$cluster->uuid])")
-        ->toContain('wire:key="cluster-group-{{ $cluster->uuid }}"')
-        ->not->toContain('<x-slot:title>')
-        ->not->toContain('title="Create cluster"');
+    Livewire::test(Index::class)
+        ->assertSeeInOrder(['Clusters', 'New cluster', 'Own cluster', 'Not in a cluster', 'Loose server'])
+        ->assertSee(route('node-cluster.show', ['cluster_uuid' => $cluster->uuid]), escape: false);
 });
 
 it('validates and canonicalizes private cidrs', function (string $cidr) {
@@ -600,13 +597,12 @@ it('builds an SSH repair script that restores only Coolify network state', funct
 });
 
 it('shows cluster pages under the Servers item in the sidebar', function () {
-    $navbar = file_get_contents(resource_path('views/components/navbar.blade.php'));
+    $cluster = CreateNodeCluster::run($this->user->teams()->firstOrFail(), $this->user, 'Sidebar cluster');
 
-    expect($navbar)
-        ->toContain("'label' => 'Servers'")
-        ->toContain("request()->is('server/*', 'servers', 'servers/*', 'cluster/*', 'cluster-server/*')")
-        ->not->toContain('title="Clusters"')
-        ->not->toContain("route('node-cluster.index')");
+    $this->get(route('node-cluster.show', $cluster->uuid))
+        ->assertSuccessful()
+        ->assertSee('title="Servers &amp; Clusters"', escape: false)
+        ->assertDontSee('title="Clusters"', escape: false);
 });
 
 it('renders one page per cluster menu item with the sidebar', function (string $routeName, array $expectedText) {

@@ -46,21 +46,19 @@ it('does not let an admin of another team delete the workload from the danger zo
     Livewire::test(Danger::class, ['resource' => $this->foreignWorkload])
         ->assertSet('canDelete', false)
         ->call($method, 'password')
-        ->assertDispatched('error', 'This action is unauthorized.')
-        ->assertNoRedirect();
+        ->assertForbidden();
 
     Queue::assertNotPushed(DeleteNodeWorkloadJob::class);
     expect($this->foreignWorkload->fresh())->not->toBeNull();
 })->with(['delete', 'deleteFromCoolifyOnly']);
 
 it('does not let an admin of another team add or replace environment variables', function () {
-    $component = Livewire::test(EnvironmentVariableAll::class, ['resource' => $this->foreignWorkload]);
-
-    $component->call('submit', ['key' => 'INJECTED', 'value' => 'x'])
-        ->assertDispatched('error', 'This action is unauthorized.');
-    $component->set('variables', 'INJECTED=x')
-        ->call('submit')
-        ->assertDispatched('error', 'This action is unauthorized.');
+    Livewire::test(EnvironmentVariableAll::class, ['resource' => $this->foreignWorkload])
+        ->call('submit', ['key' => 'INJECTED', 'value' => 'x'])
+        ->assertForbidden();
+    Livewire::test(EnvironmentVariableAll::class, ['resource' => $this->foreignWorkload])
+        ->set('variables', 'INJECTED=x')
+        ->assertForbidden();
 
     $variables = EnvironmentVariable::query()
         ->where('resourceable_type', $this->foreignWorkload->getMorphClass())
@@ -71,12 +69,11 @@ it('does not let an admin of another team add or replace environment variables',
 });
 
 it('does not let an admin of another team update or delete an environment variable', function () {
-    $component = Livewire::test(EnvironmentVariableShow::class, ['env' => $this->foreignVariable, 'type' => 'cluster-application']);
+    $parameters = ['env' => $this->foreignVariable, 'type' => 'cluster-application'];
 
-    expect(fn () => $component->set('value', 'tampered')->call('submit'))
-        ->toThrow(Exception::class, 'This action is unauthorized.');
-    expect(fn () => $component->call('delete'))
-        ->toThrow(Exception::class, 'This action is unauthorized.');
+    Livewire::test(EnvironmentVariableShow::class, $parameters)->set('value', 'tampered')->assertForbidden();
+    Livewire::test(EnvironmentVariableShow::class, $parameters)->call('submit')->assertForbidden();
+    Livewire::test(EnvironmentVariableShow::class, $parameters)->call('delete')->assertForbidden();
 
     expect($this->foreignVariable->fresh()->value)->toBe('original');
 });

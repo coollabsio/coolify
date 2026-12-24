@@ -32,6 +32,8 @@ beforeEach(function () {
     config()->set('app.env', 'local');
     setNodesEnabled(true);
     config()->set('constants.sentinel.host_repository', 'ghcr.io/coollabsio/sentinel-host');
+    // Without a pinned digest, versions.json decides the release.
+    config()->set('constants.sentinel.host_image', 'ghcr.io/coollabsio/sentinel-host');
     config()->set('constants.coolify.versions_url', 'https://cdn.example/coolify/versions.json');
     Http::fake(['cdn.example/*' => function () {
         $release = app('testing.sentinel-host-release');

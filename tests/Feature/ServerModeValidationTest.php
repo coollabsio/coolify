@@ -40,7 +40,7 @@ it('uses Docker for legacy server connection checks', function () {
     $server = Server::factory()->create(['team_id' => $team->id, 'private_key_id' => $privateKey->id]);
     Process::fake(['*' => Process::result(output: '{"Server":{"Version":"27.0.0"}}')]);
 
-    (new ServerConnectionCheckJob($server, disableMux: false))->handle();
+    (new ServerConnectionCheckJob($server))->handle();
 
     expect($server->settings->fresh()->is_usable)->toBeTrue();
     Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), 'docker version --format json'));

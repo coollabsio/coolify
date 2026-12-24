@@ -251,6 +251,7 @@ it('queues an authorized lifecycle action from the Node page', function () {
     expect($operation->request)->toBe([
         'revision_uuid' => $this->revision->uuid,
         'action' => 'restart',
+        'instance' => 1,
         'container_name' => 'coolify-'.$this->workload->uuid.'-main',
     ]);
     Queue::assertPushed(ManageNodeWorkloadJob::class, fn ($job) => $job->operationId === $operation->id);

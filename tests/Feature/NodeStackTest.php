@@ -90,6 +90,7 @@ function stackNode(Team $team, NodeCluster $cluster, string $name, string $ip, a
         'wireguard_ip' => '10.240.0.'.random_int(2, 250),
         'wireguard_public_key' => 'key-'.Str::random(8),
         'network_status' => 'converged',
+        'network_applied_revision' => 1,
         'corrosion_status' => 'converged',
         'metadata' => [
             'cpu_usage_percent' => 10,
@@ -156,6 +157,7 @@ YAML;
 }
 
 beforeEach(function () {
+    fakeUnreadableImageRegistry();
     InstanceSettings::forceCreate(['id' => 0, 'instance_uuid' => 'instance-test']);
     config()->set('app.env', 'production');
     setNodesEnabled(true);
@@ -513,7 +515,7 @@ describe('deploy order', function () {
             ->and($deploys[0]['request']['health_check']['command'])->toBe('["pg_isready","-d","appdb"]');
     });
 
-    it('stops at a dependency that does not get healthy and names the services that wait for it', function () {
+    it('stops at a dependency that does not get healthy and updates no service', function () {
         $stack = createStack($this);
         prepareStackForDeploy($stack, $this->node);
         $deploys = new ArrayObject;
@@ -524,7 +526,7 @@ describe('deploy order', function () {
         $stack->refresh();
         expect($stack->deploy_status)->toBe('failed')
             ->and($stack->deploy_error)->toContain('The service postgres did not become healthy')
-            ->and($stack->deploy_error)->toContain('Not deployed: app, migrate.')
+            ->and($stack->deploy_error)->toContain('No service was updated.')
             ->and(collect($deploys)->pluck('service')->all())->toBe(['postgres']);
     });
 
@@ -585,7 +587,7 @@ describe('authorization', function () {
 
         Livewire::test(ClusterStackShow::class, ['project_uuid' => $this->project->uuid, 'environment_uuid' => $this->environment->uuid, 'stack_uuid' => $stack->uuid])
             ->call('deploy')
-            ->call('delete');
+            ->call('delete', 'password');
 
         Queue::assertPushed(DeployNodeStackJob::class, fn (DeployNodeStackJob $job): bool => $job->stackId === $stack->id);
         Queue::assertPushed(DeleteNodeStackJob::class, fn (DeleteNodeStackJob $job): bool => $job->stackId === $stack->id);
@@ -620,7 +622,6 @@ describe('authorization', function () {
         $other = User::factory()->create();
         $otherTeam = $other->teams()->firstOrFail();
         $otherTeam->update(['show_boarding' => false]);
-        $this->team->members()->attach($other, ['role' => 'member']);
         $this->actingAs($other);
         session(['currentTeam' => $otherTeam]);
         Cache::flush();
@@ -635,7 +636,7 @@ describe('authorization', function () {
         $parameters = ['project_uuid' => $this->project->uuid, 'environment_uuid' => $this->environment->uuid];
         $this->get(route('project.resource.create', $parameters + ['type' => 'one-click-service-n8n-with-postgresql', 'cluster' => $this->cluster->uuid]))
             ->assertOk()
-            ->assertSee('You will be redirected when it is ready.');
+            ->assertSee('Nothing is created until you confirm.');
         expect(NodeStack::query()->count())->toBe(0);
 
         Event::listen(RouteMatched::class, fn (RouteMatched $event) => collect($parameters)->each(fn ($value, $key) => $event->route->setParameter($key, $value)));

@@ -31,7 +31,7 @@ it('reports terminal authentication rejections with readable WebSocket close cod
         ->toContain("rejectTerminalToken(userSession, 'Unauthorized: Invalid terminal token')")
         ->toContain("rejectTerminalToken(userSession, 'Unauthorized: Terminal token was rejected')")
         ->toContain("typeof token !== 'string' || !/^[a-zA-Z0-9]{64}$/.test(token)")
-        ->toContain("response.status !== 200 || typeof response.data?.command !== 'string'")
+        ->toContain("response.status !== 200 || (typeof response.data?.command !== 'string' && !isFluxSession) || typeof terminalSessionId !== 'string'")
         ->not->toContain('verifyClient: verifyClient')
         ->not->toContain('ws.close(401');
 });

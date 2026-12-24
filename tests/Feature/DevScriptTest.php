@@ -403,11 +403,11 @@ it('layers the node-dev overlay and skips qemu worker nodes without kvm', functi
         ->not->toContain('dev:qemu');
 });
 
-it('keeps the local flux image of scripts/node-e2e on start and removes it on destroy', function () {
+it('keeps the local flux build of scripts/node-e2e on start and removes it on destroy', function () {
     copy(base_path('docker-compose.node-dev.yml'), $this->devRoot.'/main/docker-compose.node-dev.yml');
     runDevScript('main', ['start']);
     $override = $this->devRoot.'/main/.dev-instances/main-flux-override.yml';
-    file_put_contents($override, "services:\n  flux:\n    image: flux:main-dev\n");
+    file_put_contents($override, "services:\n  coolify:\n    environment:\n      FLUX_BINARY: /opt/flux-build/flux\n");
     file_put_contents($this->devLog, '');
 
     $process = runDevScript('main', ['start']);

@@ -11,7 +11,8 @@ beforeEach(function () {
     InstanceSettings::forceCreate(['id' => 0]);
     $this->directory = sys_get_temp_dir().'/coolify-flux-init-'.bin2hex(random_bytes(6));
     config()->set('constants.coolify.base_config_path', $this->directory);
-    config()->set('constants.flux.runtime_uid', 65532);
+    // Only root can give a file to another user, and CI does not run as root.
+    config()->set('constants.flux.runtime_uid', posix_geteuid() === 0 ? 65532 : posix_geteuid());
 });
 
 afterEach(function () {
@@ -28,8 +29,8 @@ it('issues and materializes the first Flux TLS certificate', function () {
         ->and(file_get_contents($this->directory.'/flux/pki/server.pem'))->toBe($certificate->certificate_pem)
         ->and(file_get_contents($this->directory.'/flux/pki/ca.pem'))->toBe($certificate->certificateAuthority->certificate_pem)
         ->and(fileowner($this->directory.'/flux/pki'))
-        ->toBe(65532)
-        ->and(fileowner($this->directory.'/flux/pki/server-key.pem'))->toBe(65532)
+        ->toBe(config('constants.flux.runtime_uid'))
+        ->and(fileowner($this->directory.'/flux/pki/server-key.pem'))->toBe(config('constants.flux.runtime_uid'))
         ->and(FluxCertificate::query()->where('state', 'active')->count())->toBe(1);
 });
 
