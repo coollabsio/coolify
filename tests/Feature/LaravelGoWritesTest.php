@@ -8,6 +8,7 @@ use Tests\Support\LaravelGoStubs\OutsideWorld;
 use Tests\Support\LaravelGoWorker;
 use Tests\Support\LaravelGoWrites\Support\Calls;
 use Tests\Support\LaravelGoWrites\Support\Fixtures;
+use Tests\Support\LaravelGoWrites\Support\McpReplay;
 use Tests\Support\LaravelGoWrites\Support\Patterns;
 use Tests\Support\LaravelGoWrites\Support\PhpBehavior;
 use Tests\Support\LaravelGoWrites\Support\StopCase;
@@ -70,6 +71,9 @@ it('changes the same state through the Go API as through the PHP API', function 
     $f = unserialize($seed);
     if ($fixtures) {
         $fixtures($f);
+    }
+    if (McpReplay::on()) {
+        McpReplay::enable();
     }
     $known = [];
     foreach (LaravelGoState::snapshot() as $rows) {

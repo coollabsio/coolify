@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Once;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\Process\Process;
 use Tests\Support\LaravelGoDatabases;
 use Tests\Support\LaravelGoQueue;
@@ -55,6 +56,11 @@ final class Calls
     private readonly string $guard;
 
     /**
+     * Compare the JSON text of an MCP tool as JSON, because objects of a Go API route have another key order.
+     */
+    public bool $openToolText = false;
+
+    /**
      * @param  list<string>  $known  public IDs of the fixtures
      */
     public function __construct(private readonly TestCase $test, private readonly OutsideWorld $world, private readonly array $known)
@@ -95,6 +101,11 @@ final class Calls
             $headers['Authorization'] = 'Bearer '.$this->fixtures->tokens[$role];
         }
         $body = is_array($body) ? json_encode($body, JSON_THROW_ON_ERROR) : $body;
+        $tool = McpReplay::request($method, $path, $body);
+        if ($tool !== null) {
+            [$method, $path, $body, $this->openToolText] = ['POST', '/mcp', $tool, true];
+            $headers = ['Accept' => 'application/json, text/event-stream', 'Content-Type' => 'application/json'] + $headers;
+        }
 
         $caches = [...array_map(BuildSearchIndex::cacheKey(...), [0, $this->fixtures->team->id, $this->fixtures->other->team->id]), ...$this->watched];
         foreach ($caches as $key) {
@@ -123,6 +134,13 @@ final class Calls
             ...($this->files === null ? [] : ['files' => [...Storage::disk('local')->allFiles('upload'), ...Storage::disk('local')->allFiles('chunks')]]),
             ...$this->transcript(),
         ]);
+        if ($tool !== null) {
+            $this->openToolText = false;
+            $payload = McpReplay::payload($response['raw']);
+            $this->compare($label, $result, $result['status']); // The access and the fields of a tool can differ from its route.
+
+            return $payload;
+        }
         $this->compare($label, $result, $status);
 
         return json_decode($response['raw'], true);
@@ -233,7 +251,9 @@ final class Calls
         [$fields, $uploads] = str_starts_with($server['CONTENT_TYPE'] ?? '', 'multipart/form-data') ? self::form($body ?? '', $server['CONTENT_TYPE']) : [[], []];
         $response = $this->test->call($method, $path, $fields, files: $uploads, server: $server, content: $body ?? '');
 
-        return $this->response($response->status(), fn (string $name): ?string => $response->headers->get($name), (string) $response->getContent());
+        $content = $response->baseResponse instanceof StreamedResponse ? $response->streamedContent() : (string) $response->getContent();
+
+        return $this->response($response->getStatusCode(), fn (string $name): ?string => $response->headers->get($name), $content);
     }
 
     /**
@@ -276,6 +296,8 @@ final class Calls
             'COOLIFY_API_EFFECTS' => 'true',
             'COOLIFY_API_WRITES' => 'true',
             'COOLIFY_GO_WEBHOOKS' => 'true',
+            'COOLIFY_PROJECT_WRITES' => 'true',
+            'COOLIFY_GO_MCP' => 'true',
             'STRIPE_API_KEY' => (string) config('subscription.stripe_api_key'),
             'STRIPE_WEBHOOK_SECRET' => (string) config('subscription.stripe_webhook_secret'),
             'REDIS_PREFIX' => config('database.redis.options.prefix'),
@@ -312,7 +334,10 @@ final class Calls
             $headers[$name] = $header($name);
         }
         // Objects stay objects, so that {} and [] differ.
-        $body = str_starts_with($headers['content-type'] ?? '', 'application/json') ? json_decode($raw, flags: JSON_THROW_ON_ERROR) : $raw;
+        $body = $raw !== '' && str_starts_with($headers['content-type'] ?? '', 'application/json') ? json_decode($raw, flags: JSON_THROW_ON_ERROR) : $raw;
+        if ($this->openToolText && isset($body->result->content[0]->text)) {
+            $body->result->content[0]->text = json_decode($body->result->content[0]->text) ?? $body->result->content[0]->text;
+        }
 
         return compact('status', 'headers', 'body', 'raw');
     }
