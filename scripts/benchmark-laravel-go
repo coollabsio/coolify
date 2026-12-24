@@ -89,9 +89,10 @@ def benchmark(work, containers):
                     GRANT USAGE ON SEQUENCE audit_events_id_seq TO pilot;
                     """], check=True, stdout=sys.stderr)
     fpm = start(*php, "--entrypoint", "php-fpm", image, "-F")
-    go = start(*net, *prefixes, *(["-e", "APP_KEY"] if phase2 else []), "-v", f"{app}:/var/www/html:ro", "-v", f"{work}/pilot:/pilot:ro",
+    go = start(*net, *prefixes, "-e", "APP_KEY", "-v", f"{app}:/var/www/html:ro", "-v", f"{work}/pilot:/pilot:ro",
                "-e", f"COOLIFY_PROJECT_WRITES={int(phase2)}", "-e", "COOLIFY_ROOT=/var/www/html", "-e", "API_RATE_LIMIT=100000000",
                "-e", "COOLIFY_API_EFFECTS=true", "-e", "COOLIFY_CACHE_URL=redis://127.0.0.1:6379/1",
+               "-e", "COOLIFY_QUEUE_URL=redis://127.0.0.1:6379/0", "-e", "HORIZON_PREFIX=coolify_horizon:",
                "-e", "DATABASE_URL=postgres://pilot@127.0.0.1/coolify_benchmark?sslmode=disable",
                "--entrypoint", "/pilot", image, "--port", "8081")
     nginx = start(*net, "-v", f"{TOOLS}:/bench:ro", "--entrypoint", "nginx",

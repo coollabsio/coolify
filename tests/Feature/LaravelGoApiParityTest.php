@@ -12,9 +12,12 @@ use App\Models\Tag;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\ApiTokenFailingNotification;
+use App\Queue\GoHandoff;
 use Illuminate\Cache\RateLimiter as CacheRateLimiter;
+use Illuminate\Contracts\Queue\Job;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Redis;
@@ -83,6 +86,7 @@ it('serves the same health, version and team-scoped project responses through PH
     $goEnvironment = function () use ($dsn, $redis, $schema): array {
         return [
             'APP_ENV' => 'testing',
+            'APP_KEY' => config('app.key'),
             'LARAVEL_GO_TEST_SCHEMA' => $schema,
             'DB_CONNECTION' => 'pgsql',
             'DB_READ_HOST' => '',
@@ -299,7 +303,7 @@ it('serves the same health, version and team-scoped project responses through PH
             ->and((int) $blocked['headers']['retry-after'])->toBeBetween(1, 60);
         $phpRequest($version, $invalid)->assertTooManyRequests()->assertHeader('Retry-After');
 
-        // Let Go reach the failure limit and call PHP. Only the disposable Redis
+        // Let Go reach the failure limit. Only the disposable Redis
         // queue receives the notification. No worker runs against this instance.
         $team->webhookNotificationSettings->update(['webhook_enabled' => true]);
         $failing = $user->createToken('failing', ['deploy'], teamId: $team->id);
@@ -314,7 +318,11 @@ it('serves the same health, version and team-scoped project responses through PH
             ->and(Redis::connection('cache')->ttl(config('cache.prefix').$marker))->toBeBetween(86340, 86400)
             ->and($queue->llen('queues:high'))->toBe($queued + 1);
         $job = json_decode($queue->lindex('queues:high', -1), true, flags: JSON_THROW_ON_ERROR);
-        expect($job['displayName'])->toBe(ApiTokenFailingNotification::class);
+        // PHP sends the notification that Go hands over, with the values of ThrottleFailedApiRequests.
+        Notification::fake();
+        app(GoHandoff::class)->handle(Mockery::mock(Job::class)->shouldIgnoreMissing(), $job['data']);
+        Notification::assertSentTo($team, fn (ApiTokenFailingNotification $sent): bool => $sent->toWebhook()['last_request'] === 'GET /api/v1/version → 403'
+            && $sent->toWebhook()['failed_requests'] === 2 && $sent->toWebhook()['token_name'] === 'failing');
 
         // A new user has the full two-request budget. Each runtime consumes one.
         $client = User::factory()->create();

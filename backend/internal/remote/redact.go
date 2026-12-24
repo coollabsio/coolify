@@ -16,6 +16,8 @@ const Redacted = "<REDACTED>"
 
 const minKnownSecret = 8
 
+var emailAddress = regexp.MustCompile(`[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}`)
+
 var redactPatterns = []struct {
 	pattern     *regexp.Regexp
 	replacement string
@@ -24,7 +26,7 @@ var redactPatterns = []struct {
 	{regexp.MustCompile(`x-access-token:.*?@`), "x-access-token:" + Redacted + "@"},
 	{regexp.MustCompile(`oauth2:.*?@`), "oauth2:" + Redacted + "@"},
 	{regexp.MustCompile(`(?i)((?:https?|postgres|mysql|mongodb|rediss?|mariadb|ftp|sftp|ssh|amqp|amqps|ldap|ldaps|s3)://[^:\s@/]+:)[^@\s]+(@)`), "${1}" + Redacted + "${2}"},
-	{regexp.MustCompile(`[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}`), Redacted},
+	{emailAddress, Redacted},
 	{regexp.MustCompile(`(?i)Bearer\s+[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+`), "Bearer " + Redacted},
 	{regexp.MustCompile(`(?i)Bearer\s+[^\s,;]+`), "Bearer " + Redacted},
 	{regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9.\-_]{36,}`), Redacted},
@@ -53,9 +55,19 @@ var (
 // Redact is SensitiveDataRedactor::redactText(). Known secrets of 8 bytes or more are replaced wherever
 // they appear. Locked secrets are always replaced, short ones only as whole words.
 func Redact(text string, known, locked []string) string {
+	return redact(text, known, locked, false)
+}
+
+// RedactKeepingEmails is redactText() of withoutEmailRedaction(), for the audit log.
+func RedactKeepingEmails(text string) string { return redact(text, nil, nil, true) }
+
+func redact(text string, known, locked []string, keepEmails bool) string {
 	text = controlChar.ReplaceAllString(ansiEscape.ReplaceAllString(SanitizeUTF8(text), ""), "")
 	text = replaceSecrets(text, known, locked)
 	for _, rule := range redactPatterns {
+		if keepEmails && rule.pattern == emailAddress {
+			continue
+		}
 		text = rule.pattern.ReplaceAllString(text, rule.replacement)
 	}
 	return redactAssignments(redactQuotedAssignments(text))

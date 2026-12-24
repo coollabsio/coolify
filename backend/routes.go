@@ -13,6 +13,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/apiwrite"
+	"app/internal/auditlog"
 	"app/internal/handoff"
 	"app/internal/metadata"
 	"app/internal/other"
@@ -27,6 +28,7 @@ type api struct {
 	queue                            *handoff.Queue
 	apiWrites, webhooks              bool
 	effects                          *access.Effects
+	auditFile                        *auditlog.File
 	root                             string
 	db                               *sql.DB
 	version                          string

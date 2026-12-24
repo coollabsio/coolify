@@ -80,9 +80,11 @@ By default Go uses local counters and a read-only database connection. Both test
 | COOLIFY_CACHE_URL | Redis URL for Laravel's cache database, usually database 1. Keep the queue on its configured database. |
 | REDIS_PREFIX and CACHE_PREFIX | The exact PHP Redis connection prefix and cache prefix. Both must be nonempty. Use standalone Redis with Laravel's default serializer settings. |
 | DATABASE_URL | The same synthetic PostgreSQL database as PHP. The request pool stays read-only. The second pool needs permission to update only last_used_at and updated_at on personal_access_tokens, insert audit_events, read the returned ID and use the audit ID sequence. |
-| COOLIFY_ROOT | A matching PHP checkout with Artisan, Composer dependencies, writable log storage and isolated PHP database, Redis and queue settings. PHP CLI must be on PATH. |
+| COOLIFY_ROOT | A matching PHP checkout with writable log storage. |
+| COOLIFY_QUEUE_URL, HORIZON_PREFIX and APP_KEY | Redis URL of Laravel's queue database, the Horizon prefix and the key of PHP. Go hands the alert for a blocked token to the PHP queue with them. |
+| APP_ENV, LOG_AUDIT_LEVEL, LOG_AUDIT_DAYS and LOG_REDACTION_ENABLED | Optional. The settings of the audit log channel in PHP. |
 
-Go records token usage before throttling and shares the [failed request blocks](../app/Http/Middleware/ThrottleFailedApiRequests.php) and normal request limits with PHP. A failed Redis lookup returns 503. A failed write after a denial is logged. Go writes authentication failures to audit_events and uses the PHP cache keys for duplicate suppression. PHP CLI handles the optional daily log and queues team alerts for newly blocked tokens. The commands receive an audit ID or token digest on standard input. No queue worker is needed for the comparison.
+Go records token usage before throttling and shares the [failed request blocks](../app/Http/Middleware/ThrottleFailedApiRequests.php) and normal request limits with PHP. A failed Redis lookup returns 503. A failed write after a denial is logged. Go writes authentication failures to audit_events and uses the PHP cache keys for duplicate suppression. Go appends the same line as PHP to the optional daily log `storage/logs/audit-<date>.log` (`internal/auditlog`) and queues the daily team alert for a newly blocked token. No queue worker is needed for the comparison.
 
 Both APIs order projects and environments by ascending ID. Server summaries retain the resource type order and sort by ID within each type. Trusted proxy DNS answers expire after ten seconds. Each Go process keeps its own DNS cache.
 
@@ -100,7 +102,7 @@ If commit fails, Go returns 503 and does not retry. After a timeout or unknown o
 
 ## Limits before rollout
 
-Keep public traffic on PHP. The pilot covers only the routes above. Verify deployment-specific proxies and cloud settings separately. The [benchmark](../docs/laravel-go-benchmark.md) measures successful reads and opt-in project writes. It excludes PHP CLI on denials, queue delivery and recovery from service failures. The Go process limits PHP CLI work to two concurrent commands with a five-second timeout each. Failures are logged without retry. See the [roadmap](../docs/laravel-go-roadmap.md) for release gates.
+Keep public traffic on PHP. The pilot covers only the routes above. Verify deployment-specific proxies and cloud settings separately. The [benchmark](../docs/laravel-go-benchmark.md) measures successful reads and opt-in project writes. It excludes denials, queue delivery and recovery from service failures. See the [roadmap](../docs/laravel-go-roadmap.md) for release gates.
 
 ## Benchmark PHP and Go
 

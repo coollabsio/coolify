@@ -38,6 +38,7 @@ done
 port=$(docker port "$container" 5432/tcp)
 redis_port=$(docker port "$redis" 6379/tcp)
 export LARAVEL_GO_CACHE_URL="redis://127.0.0.1:${redis_port##*:}/1"
+export COOLIFY_QUEUE_URL="redis://127.0.0.1:${redis_port##*:}/0" HORIZON_PREFIX=pilot_horizon:
 unset DB_URL DB_READ_HOST DATABASE_URL
 export DB_HOST=127.0.0.1 DB_PORT="${port##*:}" DB_USERNAME=postgres DB_PASSWORD=postgres
 vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoExtendedApiTest.php

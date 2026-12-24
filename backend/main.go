@@ -110,7 +110,7 @@ func run(port int) error {
 		defer a.effects.Redis.Close()
 		defer a.effects.Writer.Close()
 	}
-	if a.apiWrites || a.webhooks {
+	if effects {
 		queue, err := handoff.FromEnv()
 		if err != nil {
 			return err
@@ -158,7 +158,7 @@ func (a *api) compare(h http.Handler, in io.Reader, out io.Writer) error {
 			a.write.Remote.Now = a.write.Clock
 		}
 		a.write.Debug = true
-		// The harness reads the audit table. Do not start PHP for the log file.
+		// The harness reads the audit table, not the log file.
 		a.effects.LogAudit = nil
 	}
 	if q.Raw != "" {
