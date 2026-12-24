@@ -513,28 +513,47 @@ func snake(s string) string {
 	return string(out)
 }
 
-var headlineBreak = regexp.MustCompile(`[-_\s]+`)
+var spaces = regexp.MustCompile(`\s+`)
 
-// Headline is Str::headline() for snake case and class names.
+// Headline is Str::headline().
 func Headline(s string) string {
-	var words []string
-	for _, part := range headlineBreak.Split(s, -1) {
+	words := spaces.Split(s, -1)
+	if len(words) == 1 {
+		words = nil
 		start := 0
-		for i, r := range part {
-			if i > start && unicode.IsUpper(r) && len(headlineBreak.Split(s, -1)) == 1 {
-				words = append(words, part[start:i])
+		for i, r := range s {
+			if i > start && unicode.Is(unicode.Lu, r) {
+				words = append(words, s[start:i])
 				start = i
 			}
 		}
-		if start < len(part) {
-			words = append(words, part[start:])
-		}
+		words = append(words, s[start:])
 	}
 	for i, word := range words {
-		r, n := utf8.DecodeRuneInString(word)
-		words[i] = string(unicode.ToUpper(r)) + strings.ToLower(word[n:])
+		words[i] = titleCase(word)
 	}
-	return strings.Join(words, " ")
+	words = strings.FieldsFunc(strings.Join(words, "_"), func(r rune) bool { return strings.ContainsRune("-_ ", r) })
+	// array_filter() also drops "0".
+	return strings.Join(slices.DeleteFunc(words, func(word string) bool { return word == "0" }), " ")
+}
+
+// titleCase is mb_convert_case(MB_CASE_TITLE): a letter after a digit starts a new word.
+func titleCase(s string) string {
+	inWord := false
+	return strings.Map(func(r rune) rune {
+		switch {
+		case unicode.In(r, unicode.Upper, unicode.Lower, unicode.Title):
+			if inWord {
+				return unicode.ToLower(r)
+			}
+			inWord = true
+			return unicode.ToTitle(r)
+		case strings.ContainsRune("'.:·’^`", r) || unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf, unicode.Lm, unicode.Sk):
+		default:
+			inWord = false
+		}
+		return r
+	}, s)
 }
 
 // parseQuery is parse_str(). It keeps nested brackets and the last scalar.

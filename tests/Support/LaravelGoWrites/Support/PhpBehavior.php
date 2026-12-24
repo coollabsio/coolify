@@ -103,7 +103,7 @@ final class PhpBehavior
                 $text[] = [$name, $value, $function($value)];
             }
         }
-        foreach (['tag', 'standalone_postgresql', 'S3Storage', 's3_storage', 'fooBar', 'myURLName', 'a-b c', 'policy_denied'] as $value) {
+        foreach (['tag', 'standalone_postgresql', 'S3Storage', 's3_storage', 'fooBar', 'myURLName', 'a-b c', 'policy_denied', 'n8n-with_x2y', '9router', 'n8n-WithX', 'v-0-1', "o'neil shop", 'x (y)z'] as $value) {
             $text[] = ['Str::headline', $value, Str::headline($value)];
         }
         foreach ([1, -1, 1.0, 1.5, 0.1, 1e20, 1e15, 123456789012345678, 1.23456789012345678, 1e-7, -0.0, true, false, null] as $value) {
