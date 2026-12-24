@@ -52,7 +52,7 @@ func partOf(p *webresource.Page) (*apiwrite.Record, error) {
 			return parts[0], nil
 		}
 	}
-	return nil, webauth.NotFound
+	return nil, webauth.Missing("ServiceDatabase")
 }
 
 func isDatabase(part *apiwrite.Record) bool { return part.Model.Type == "service_database" }
@@ -465,7 +465,8 @@ func (v conflictViewer) Link(kind string, place domains.Place) string {
 
 // storePart saves a part and records its changed fields.
 func storePart(p *webresource.Page, part *apiwrite.Record, more ...any) error {
-	changed := part.ChangedFields()
+	// PHP compares the saved image with itself (BaseModel::image()), so a new image is not in the audit event.
+	changed := slices.DeleteFunc(part.ChangedFields(), func(field string) bool { return field == "image" })
 	if err := p.Unit.Save(part); err != nil {
 		return err
 	}
@@ -477,9 +478,14 @@ func storePart(p *webresource.Page, part *apiwrite.Record, more ...any) error {
 	return p.Unit.Refresh(part)
 }
 
-// updatePartCompose is updateCompose().
+// updatePartCompose is updateCompose(). PHP changes another copy of the service, so p.Record keeps the previous image
+// for the parse that follows.
 func updatePartCompose(p *webresource.Page, part *apiwrite.Record) error {
-	store, err := composestore.LoadService(p.Unit, p.Record)
+	service, err := p.Unit.Load("service", "id=$1", p.Record.ID())
+	if err != nil {
+		return err
+	}
+	store, err := composestore.LoadService(p.Unit, service)
 	if err != nil {
 		return err
 	}

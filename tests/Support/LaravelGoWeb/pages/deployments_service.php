@@ -15,7 +15,7 @@ const WEB_SERVICE_ACCESS = ['owner', 'member', 'granted', 'writer', 'root', 'und
 function webStack(array $service = [], array $app = [], array $database = [], bool $parts = true): Service
 {
     $stack = Service::where('uuid', 'service-shop')->sole();
-    $stack->forceFill(['docker_compose_raw' => WEB_COMPOSE, 'docker_compose' => WEB_COMPOSE, 'config_hash' => 'old', 'compose_parsing_version' => '5', ...$service])->saveQuietly();
+    $stack->forceFill(['docker_compose_raw' => WEB_COMPOSE, 'docker_compose' => WEB_COMPOSE, 'config_hash' => 'old', 'compose_parsing_version' => '5', 'updated_at' => '2026-01-01', ...$service])->saveQuietly();
     if (! $parts) {
         return $stack;
     }
