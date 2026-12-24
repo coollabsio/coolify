@@ -22,13 +22,18 @@ func (e timeoutError) Error() string {
 type streamWriter struct {
 	lock   *sync.Mutex
 	buffer bytes.Buffer
+	keep   int // The number of bytes to keep. 0 keeps all.
 	report func(chunk string)
 }
 
 func (w *streamWriter) Write(chunk []byte) (int, error) {
 	w.lock.Lock()
 	defer w.lock.Unlock()
-	w.buffer.Write(chunk)
+	kept := chunk
+	if w.keep > 0 {
+		kept = chunk[:min(len(chunk), max(0, w.keep-w.buffer.Len()))]
+	}
+	w.buffer.Write(kept)
 	if w.report != nil {
 		w.report(string(chunk))
 	}
@@ -46,6 +51,10 @@ func (r *Runner) execute(ctx context.Context, argv []string, input *string, seco
 }
 
 func execute(parent context.Context, argv []string, input *string, seconds int, onOutput func(stream, chunk string), onStart func(pid int)) (Result, error) {
+	return executeKeeping(parent, 0, argv, input, seconds, onOutput, onStart)
+}
+
+func executeKeeping(parent context.Context, keep int, argv []string, input *string, seconds int, onOutput func(stream, chunk string), onStart func(pid int)) (Result, error) {
 	ctx, cancel := parent, context.CancelFunc(func() {})
 	if seconds > 0 {
 		ctx, cancel = context.WithTimeout(parent, time.Duration(seconds)*time.Second)
@@ -65,7 +74,7 @@ func execute(parent context.Context, argv []string, input *string, seconds int, 
 		cmd.Stdin = strings.NewReader(*input)
 	}
 	var lock sync.Mutex
-	stdout, stderr := &streamWriter{lock: &lock}, &streamWriter{lock: &lock}
+	stdout, stderr := &streamWriter{lock: &lock, keep: keep}, &streamWriter{lock: &lock, keep: keep}
 	if onOutput != nil {
 		stdout.report = func(chunk string) { onOutput(Stdout, chunk) }
 		stderr.report = func(chunk string) { onOutput(Stderr, chunk) }
