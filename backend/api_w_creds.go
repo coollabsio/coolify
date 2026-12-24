@@ -19,5 +19,10 @@ func init() {
 		a.handleWrite(routes, "POST "+keys, apiwritecreds.CreateKey)
 		a.handleWrite(routes, "PATCH "+keys+"/{uuid}", apiwritecreds.UpdateKey)
 		a.handleWrite(routes, "DELETE "+keys+"/{uuid}", apiwritecreds.DeleteKey)
+		const integrations = "/api/v1/security/integration-tokens"
+		a.handleWrite(routes, "POST "+integrations, apiwritecreds.CreateIntegration)
+		a.handleWrite(routes, "PATCH "+integrations+"/{uuid}", apiwritecreds.UpdateIntegration)
+		a.handleWrite(routes, "DELETE "+integrations+"/{uuid}", apiwritecreds.DeleteIntegration)
+		a.handleWrite(routes, "POST "+integrations+"/{uuid}/sync-zones", apiwritecreds.SyncZones)
 	})
 }
