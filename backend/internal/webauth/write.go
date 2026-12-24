@@ -14,7 +14,8 @@ import (
 func (c *Context) Acting() *apiwrite.Service {
 	p := access.Principal{UserID: c.User.ID}
 	if c.Team != nil {
-		p.TeamID, p.Admin = c.Team.ID, c.Team.Admin()
+		// The grants of a member decide which shared variables a value can name.
+		p = access.Member(c.User.ID, c.Team.ID, c.Team.Role, c.Team.access)
 	}
 	return c.App.Write.ActingAsUser(c.R, p)
 }

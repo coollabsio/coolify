@@ -43,12 +43,33 @@ func AddAction(types []string, name string, handler webauth.Handler) {
 // Every resource type, for AddAction.
 var Every = []string{"application", "database", "service"}
 
+var pages = map[string]webauth.Handler{}
+
+// AddPage registers a page with the frame of a resource outside the sections. It opens the resource in one transaction.
+func AddPage(route string, fn func(*Page) (*webauth.Response, error)) {
+	pages[route] = func(c *webauth.Context) (*webauth.Response, error) {
+		return write(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
+			p, err := Open(c, u)
+			if err != nil {
+				return nil, err
+			}
+			return fn(p)
+		})
+	}
+}
+
 // Register adds the pages of all sections, their actions and the endpoints of the frame.
 func Register(app *webauth.App) {
 	for route := range sections {
 		app.Handle(route, show)
 	}
 	for route, handler := range actions {
+		app.Handle(route, handler)
+	}
+	for route, handler := range pages {
+		app.Handle(route, handler)
+	}
+	for route, handler := range layoutRoutes {
 		app.Handle(route, handler)
 	}
 }

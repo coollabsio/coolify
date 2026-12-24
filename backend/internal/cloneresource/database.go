@@ -21,9 +21,13 @@ func Database(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 	if r.Name == "" {
 		r.Name = CloneName(source.Text("name"), uuid)
 	}
-	c := &copier{Unit: u, Request: r, clone: u.Replicate(source)}
-	if err := c.save(c.clone, apiwrite.M("uuid", uuid, "name", r.Name, "status", "exited", "started_at", nil,
-		"destination_id", r.Destination.ID(), "destination_type", r.Destination.Model.Class)); err != nil {
+	var except []string
+	if r.Unmanaged {
+		except = []string{"config_key"}
+	}
+	c := &copier{Unit: u, Request: r, clone: u.Replicate(source, except...)}
+	if err := c.save(c.clone, c.place(apiwrite.M("uuid", uuid, "name", r.Name, "status", "exited", "started_at", nil,
+		"destination_id", r.Destination.ID(), "destination_type", r.Destination.Model.Class))); err != nil {
 		return nil, err
 	}
 	if err := c.tags(); err != nil {
@@ -53,5 +57,11 @@ func Database(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 	if err := c.backups(source, c.clone); err != nil {
 		return c.clone, err
 	}
-	return c.clone, c.variables(source, c.clone)
+	if !r.Unmanaged {
+		return c.clone, c.variables(source, c.clone)
+	}
+	if err := c.variables(source, c.clone, "config_meta"); err != nil {
+		return c.clone, err
+	}
+	return c.clone, c.secretLinks()
 }

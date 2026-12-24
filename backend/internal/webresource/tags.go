@@ -15,10 +15,14 @@ import (
 
 func init() {
 	AddSection(Section{Routes: []string{"project.application.tags", "project.database.tags", "project.service.tags"}, Component: "Tags", Props: tagsProps})
+	AddAction(Every, "tags.add", Action("update", addTags))
+	AddAction(Every, "tags.attach", Action("update", attachTag))
+	AddAction(Every, "tags.detach", Action("update", detachTag))
 }
 
+// tags uses the join of the relation. It has no order, so both runtimes show the order that PostgreSQL gives.
 func (p *Page) tags() ([]*apiwrite.Record, error) {
-	rows, err := p.Unit.Tx.QueryContext(p.Unit.Ctx, "SELECT tag_id FROM taggables WHERE taggable_type=$1 AND taggable_id=$2 ORDER BY ctid", p.Record.Model.Class, p.Record.ID())
+	rows, err := p.Unit.Tx.QueryContext(p.Unit.Ctx, "SELECT tags.id FROM tags INNER JOIN taggables ON tags.id=taggables.tag_id WHERE taggables.taggable_id=$1 AND taggables.taggable_type=$2", p.Record.ID(), p.Record.Model.Class)
 	if err != nil {
 		return nil, err
 	}

@@ -176,6 +176,10 @@ type Request struct {
 	Name        string // Empty means a name after the source.
 	CopyData    bool
 	Destination *Destination
+	Unmanaged   bool // The clone of a database gets no config_key, and it keeps the links to secrets. The API does not do that.
+
+	Environment    int64 // The environment of the clone. 0 means the one of the source.
+	VolumesChecked bool  // EnsureVolumes accepted the volumes of an application.
 }
 
 // copier copies the rows of one resource to its clone.
@@ -184,6 +188,14 @@ type copier struct {
 	Request
 	clone  *apiwrite.Record
 	copies []Copy
+}
+
+// place puts the clone in its environment.
+func (c *copier) place(values *apiwrite.Map) *apiwrite.Map {
+	if c.Environment != 0 {
+		values.Set("environment_id", c.Environment)
+	}
+	return values
 }
 
 func (c *copier) children(kind, morph string, of *apiwrite.Record, order string) ([]*apiwrite.Record, error) {

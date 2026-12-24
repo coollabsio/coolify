@@ -1,8 +1,20 @@
 <?php
 
 use App\Models\Application;
+use App\Models\EnvironmentVariable;
+use App\Models\PrivateKey;
 use App\Models\Service;
+use App\Models\ServiceApplication;
+use App\Models\ServiceDatabase;
+use App\Models\StandaloneClickhouse;
+use App\Models\StandaloneDragonfly;
+use App\Models\StandaloneInfluxdb;
+use App\Models\StandaloneKeydb;
+use App\Models\StandaloneMariadb;
+use App\Models\StandaloneMongodb;
+use App\Models\StandaloneMysql;
 use App\Models\StandalonePostgresql;
+use App\Models\StandaloneRedis;
 use App\Models\Tag;
 use Illuminate\Support\Facades\DB;
 
@@ -38,4 +50,610 @@ describe('resource page frame', function () {
             $browser->visit($path);
         });
     })->with(['owner', 'member', 'granted', 'root', 'undecided', 'guarded'])->with([RESOURCE_APP.'/tags', RESOURCE_SERVICE.'/tags', RESOURCE_DATABASE.'/tags']);
+});
+
+/** Rows for a state of a resource. */
+function resourceState(string $table, string $uuid, array $values): void
+{
+    DB::table($table)->where('uuid', $uuid)->update($values);
+}
+
+function resourceSettings(array $values): void
+{
+    DB::table('application_settings')->where('application_id', Application::firstWhere('uuid', 'app-shop')->id)->update($values);
+}
+
+function resourceWithoutExtraServer(): void
+{
+    DB::table('additional_destinations')->delete();
+}
+
+/** Every server gets a key, so that the SSH commands run. */
+function resourceKey(): void
+{
+    static $pair;
+    $pair ??= PrivateKey::generateNewKeyPair('ed25519');
+    DB::table('private_keys')->insertOrIgnore(['id' => 1, 'uuid' => 'server-key', 'name' => 'Servers', 'private_key' => encrypt($pair['private_key'], false),
+        'team_id' => DB::table('projects')->where('uuid', 'project-shop')->value('team_id'), 'created_at' => '2026-01-01', 'updated_at' => '2026-01-01']);
+    DB::table('servers')->update(['private_key_id' => 1]);
+}
+
+/** Both runs start a stop at another second. */
+function resourceStopClock(LaravelGoWebBrowser $browser): void
+{
+    array_walk_recursive($browser->log, $clock = function (mixed $value) use (&$clock): void {
+        if (! is_object($value)) {
+            return;
+        }
+        if (isset($value->startedAt, $value->secondsLeft) && abs(time() - $value->startedAt) < 60) {
+            $value->startedAt = 'now';
+            $value->secondsLeft = $value->timeout - $value->secondsLeft < 5 ? 'all' : $value->secondsLeft;
+        }
+        $fields = get_object_vars($value);
+        array_walk_recursive($fields, $clock);
+    });
+}
+
+/** @param list<array{0: string, 1?: array<string, mixed>, 2?: string}> $requests */
+function resourceRequests(LaravelGoWebBrowser $browser, string $user, string $page, array $requests): array
+{
+    $browser->random(['deployment_uuid', 'redirect'])->login($user);
+    $browser->visit($page);
+
+    $replies = array_map(fn (array $request): object => resourcePost($browser, ...$request), $requests);
+    resourceStopClock($browser);
+
+    return $replies;
+}
+
+describe('resource states', function () {
+    it('shows an application', function (Closure $prepare) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($prepare) {
+            $prepare();
+            foreach (['owner', 'member'] as $user) {
+                $browser->login($user);
+                $browser->visit(RESOURCE_APP.'/tags');
+            }
+        });
+    })->with([
+        'one server' => [fn () => resourceWithoutExtraServer()],
+        'dockerfile' => [fn () => resourceState('applications', 'app-shop', ['build_pack' => 'dockerfile', 'fqdn' => 'https://shop.test,http://shop.test:3000/path', 'ports_mappings' => '8080:80'])],
+        'compose' => [fn () => resourceState('applications', 'app-shop', ['build_pack' => 'dockercompose', 'docker_compose_domains' => '{"web":{"domain":"https://web.test:8080"}}'])],
+        'loaded compose' => [fn () => resourceState('applications', 'app-shop', ['build_pack' => 'dockercompose', 'docker_compose_raw' => "services:\n  web:\n    image: nginx\n", 'docker_compose' => "services:\n  web:\n    image: nginx\n"])],
+        'docker image' => [fn () => resourceState('applications', 'app-shop', ['build_pack' => 'dockerimage', 'docker_registry_image_name' => 'nginx', 'docker_registry_image_tag' => 'latest'])],
+        'nixpacks and running' => [fn () => resourceState('applications', 'app-shop', ['build_pack' => 'nixpacks', 'status' => 'running:healthy'])],
+        'restart limit' => [function () {
+            resourceWithoutExtraServer();
+            resourceState('applications', 'app-shop', ['status' => 'exited:unhealthy', 'container_present' => true, 'restart_limit_reached' => true, 'restart_count' => 12, 'max_restart_count' => 10]);
+        }],
+        'replicas' => [function () {
+            resourceWithoutExtraServer();
+            resourceState('applications', 'app-shop', ['replicas' => 3, 'ports_mappings' => null]);
+        }],
+        'a deployment' => [fn () => DB::table('application_deployment_queues')->insert(['application_id' => (string) Application::firstWhere('uuid', 'app-shop')->id, 'deployment_uuid' => 'deployment-one', 'status' => 'in_progress', 'pull_request_id' => 0, 'created_at' => '2026-01-01', 'updated_at' => '2026-01-01'])],
+        'swarm' => [function () {
+            resourceWithoutExtraServer();
+            DB::table('server_settings')->where('server_id', Application::firstWhere('uuid', 'app-shop')->destination->server_id)->update(['is_swarm_manager' => true]);
+        }],
+        'unreachable' => [fn () => DB::table('server_settings')->update(['is_reachable' => false])],
+        'archive source' => [fn () => resourceState('applications', 'app-shop', ['is_archive_source' => true])],
+    ]);
+
+    it('redirects or refuses a wrong address', function (string $path) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($path) {
+            $browser->login();
+            $browser->visit($path);
+        });
+    })->with([
+        '/project/none/environment/env-production/application/app-shop/tags', '/project/project-shop/environment/none/application/app-shop/tags',
+        '/project/project-shop/environment/env-staging/application/app-shop/tags', '/project/project-shop/environment/env-staging/database/none/tags',
+        '/project/project-shop/environment/env-staging/service/none/tags', '/project/project-blog/environment/env-blog/service/service-blog/tags',
+    ]);
+
+    it('sends a guest to the login', function () {
+        inBothRuntimes(fn (LaravelGoWebBrowser $browser) => $browser->visit(RESOURCE_APP.'/tags'));
+    });
+});
+
+describe('resource heading', function () {
+    it('answers the status, the check and the star', function (string $user, string $type, string $uuid, string $page) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $type, $uuid, $page) {
+            $browser->login($user);
+            $browser->visit("$page/tags");
+            $browser->get("/resources/layout/$type/$uuid/status", RESOURCE_JSON);
+            foreach (['check', 'star', 'star', 'actions/checked', 'actions/reopen', 'actions/restart-plan', 'actions/none'] as $action) {
+                resourcePost($browser, "/resources/layout/$type/$uuid/$action");
+            }
+            $browser->get("/resources/layout/$type/none/status", RESOURCE_JSON);
+        });
+    })->with(['owner', 'member', 'granted', 'root'])->with([
+        ['application', 'app-shop', RESOURCE_APP], ['service', 'service-shop', RESOURCE_SERVICE], ['database', 'postgres-shop', RESOURCE_DATABASE],
+    ]);
+
+    it('deploys, restarts and stops an application', function (string $user, string $action, array $body = [], array $state = []) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $action, $body, $state) {
+            resourceState('applications', 'app-shop', ['docker_registry_image_name' => 'shop/web', ...$state]);
+            resourceRequests($browser, $user, RESOURCE_APP.'/tags', [["/resources/layout/application/app-shop/actions/$action", $body], ["/resources/layout/application/app-shop/actions/$action", $body]]);
+        });
+    })->with([
+        ['owner', 'deploy'], ['owner', 'deploy', ['force_rebuild' => true]], ['owner', 'force-deploy-without-cache'], ['owner', 'restart'], ['owner', 'stop'],
+        ['owner', 'stop', ['docker_cleanup' => false]], ['member', 'deploy'], ['granted', 'stop'], ['member', 'restart'],
+        ['owner', 'deploy', [], ['docker_registry_image_name' => null]], ['owner', 'restart', [], ['docker_registry_image_name' => null]],
+        ['owner', 'deploy', [], ['build_pack' => 'dockercompose']],
+    ]);
+
+    it('stops a database or a service', function (string $user, string $type, string $uuid, string $page, array $body) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $type, $uuid, $page, $body) {
+            resourceRequests($browser, $user, "$page/tags", [["/resources/layout/$type/$uuid/actions/stop", $body]]);
+        });
+    })->with(['owner', 'member'])->with([
+        ['service', 'service-shop', RESOURCE_SERVICE, []], ['service', 'service-shop', RESOURCE_SERVICE, ['docker_cleanup' => false]],
+        ['database', 'postgres-shop', RESOURCE_DATABASE, []], ['database', 'postgres-shop', RESOURCE_DATABASE, ['docker_cleanup' => false]],
+    ]);
+
+    it('starts and restarts a service', function (string $action) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($action) {
+            resourceKey();
+            $browser->random(['activityId'], false);
+            resourceRequests($browser, 'owner', RESOURCE_SERVICE.'/tags', [["/resources/layout/service/service-shop/actions/$action"]]);
+        });
+    })->with(['start', 'restart', 'pull-and-restart', 'force-deploy']);
+});
+
+describe('resource sections', function () {
+    it('changes the tags', function (string $user, string $page) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $page) {
+            resourceTags();
+            $browser->login($user);
+            $browser->visit("$page/tags");
+            [$shop, $blue] = [Tag::firstWhere('name', 'shop')->id, Tag::firstWhere('name', 'blue')->id];
+            foreach ([['newTags' => 'New one shop x'], ['newTags' => 'a'], [], ['newTags' => ['x']], ['newTags' => '<b>bold</b> new']] as $body) {
+                resourcePost($browser, "$page/tags", $body);
+            }
+            foreach ([['id' => $blue], ['id' => $shop], ['id' => 99999], ['id' => 'x'], []] as $body) {
+                resourcePost($browser, "$page/tags/attach", $body);
+            }
+            foreach ([['id' => $shop], ['id' => 99999], []] as $body) {
+                resourcePost($browser, "$page/tags/detach", $body);
+            }
+            $browser->visit("$page/tags");
+        });
+    })->with(['owner', 'member', 'granted'])->with([RESOURCE_APP, RESOURCE_SERVICE, RESOURCE_DATABASE]);
+
+    it('changes the resource limits', function (string $user, string $page) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $page) {
+            $browser->login($user);
+            $browser->visit("$page/resource-limits");
+            foreach ([
+                ['limitsCpus' => '1.5', 'limitsCpuset' => '0-2', 'limitsCpuShares' => 512, 'limitsMemory' => '512m', 'limitsMemorySwap' => '1g', 'limitsMemorySwappiness' => 30, 'limitsMemoryReservation' => '256m'],
+                [], ['limitsMemory' => 'x', 'limitsCpus' => 'many', 'limitsMemorySwappiness' => 200], ['limitsCpuset' => ['a'], 'limitsCpuShares' => 'x'],
+            ] as $body) {
+                resourcePost($browser, "$page/resource-limits", $body);
+            }
+            $browser->visit("$page/resource-limits");
+        });
+    })->with(['owner', 'member', 'granted'])->with([RESOURCE_APP, RESOURCE_DATABASE]);
+
+    it('changes the Swarm settings', function (string $user, bool $swarm) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $swarm) {
+            resourceWithoutExtraServer();
+            DB::table('server_settings')->where('server_id', Application::firstWhere('uuid', 'app-shop')->destination->server_id)->update(['is_swarm_manager' => $swarm]);
+            $browser->login($user);
+            $browser->visit(RESOURCE_APP.'/swarm');
+            foreach ([
+                ['swarmReplicas' => 3, 'swarmPlacementConstraints' => 'node.role == worker', 'isSwarmOnlyWorkerNodes' => false], ['swarmReplicas' => 'x', 'isSwarmOnlyWorkerNodes' => 'x'], [],
+                ['swarmReplicas' => 1, 'swarmPlacementConstraints' => '', 'isSwarmOnlyWorkerNodes' => true],
+            ] as $body) {
+                resourcePost($browser, RESOURCE_APP.'/swarm', $body);
+            }
+            $browser->visit(RESOURCE_APP.'/swarm');
+        });
+    })->with([['owner', true], ['owner', false], ['member', true]]);
+
+    it('deletes a resource', function (string $user, string $page, array $body) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $page, $body) {
+            $browser->login($user);
+            $browser->visit("$page/danger");
+            resourcePost($browser, "$page/danger/flush", $body);
+            resourcePost($browser, "$page/danger/delete", $body);
+            $browser->visit("$page/danger");
+        });
+    })->with(['owner', 'member', 'granted'])->with([RESOURCE_APP, RESOURCE_SERVICE, RESOURCE_DATABASE])->with([
+        'all' => [['selectedActions' => ['delete_volumes', 'docker_cleanup'], 'password' => LARAVEL_GO_WEB_PASSWORD]],
+        'wrong password' => [['selectedActions' => [], 'password' => 'wrong']], 'no actions' => [['password' => LARAVEL_GO_WEB_PASSWORD]],
+    ]);
+
+    it('flushes a database', function (string $class, array $replies) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($class, $replies) {
+            $database = StandalonePostgresql::firstWhere('uuid', 'postgres-shop');
+            resourceKey();
+            $secret = [StandaloneKeydb::class => ['keydb_password' => 'secret'], StandaloneDragonfly::class => ['dragonfly_password' => 'secret']][$class] ?? [];
+            $class::forceCreate([...$secret, 'name' => 'Cache', 'uuid' => 'cache-shop', 'environment_id' => $database->environment_id, 'destination_type' => $database->destination_type, 'destination_id' => $database->destination_id]);
+            $browser->login();
+            $page = str_replace('postgres-shop', 'cache-shop', RESOURCE_DATABASE);
+            $browser->visit("$page/danger");
+            $browser->outside([['match' => 'FLUSHALL', ...$replies]]);
+            resourcePost($browser, "$page/danger/flush", ['password' => LARAVEL_GO_WEB_PASSWORD]);
+        });
+    })->with([StandaloneRedis::class, StandaloneKeydb::class, StandaloneDragonfly::class])->with([
+        'flushed' => [['stdout' => 'OK']], 'refused' => [['stdout' => 'NOAUTH <b>']], 'failed' => [['stderr' => 'no container', 'exit_code' => 1]],
+    ]);
+});
+
+describe('resource health checks', function () {
+    it('changes the health check of an application', function (string $user) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user) {
+            resourceState('applications', 'app-shop', ['health_check_command' => 'curl secret', 'health_check_response_text' => 'secret']);
+            $browser->login($user);
+            $browser->visit(RESOURCE_APP.'/healthcheck');
+            $form = [
+                'healthCheckEnabled' => false, 'healthCheckType' => 'http', 'healthCheckCommand' => null, 'healthCheckMethod' => 'GET', 'healthCheckScheme' => 'http', 'healthCheckHost' => 'localhost',
+                'healthCheckPort' => 8080, 'healthCheckPath' => '/up', 'healthCheckReturnCode' => 200, 'healthCheckResponseText' => 'fine', 'healthCheckInterval' => 7, 'healthCheckTimeout' => 5,
+                'healthCheckRetries' => 3, 'healthCheckStartPeriod' => 2, 'customHealthcheckFound' => false,
+            ];
+            foreach (['', '/toggle'] as $path) {
+                foreach ([[], ['healthCheckEnabled' => true, 'healthCheckPort' => '81'], ['healthCheckHost' => '[::1]'], ['healthCheckHost' => 'a b', 'healthCheckPath' => ';x y', 'healthCheckReturnCode' => 3], ['healthCheckType' => 'cmd', 'healthCheckCommand' => 'curl; x']] as $change) {
+                    resourcePost($browser, RESOURCE_APP."/healthcheck$path", [...$form, ...$change]);
+                }
+                resourcePost($browser, RESOURCE_APP."/healthcheck$path");
+            }
+            $browser->visit(RESOURCE_APP.'/healthcheck');
+        });
+    })->with(['owner', 'member', 'granted']);
+
+    it('changes the health check of a database', function (string $user, ?string $hash) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $hash) {
+            resourceState('standalone_postgresqls', 'postgres-shop', ['config_hash' => $hash]);
+            $browser->login($user);
+            $browser->visit(RESOURCE_DATABASE.'/healthcheck');
+            $form = ['healthCheckEnabled' => true, 'healthCheckInterval' => 20, 'healthCheckTimeout' => 6, 'healthCheckRetries' => 4, 'healthCheckStartPeriod' => 9];
+            foreach (['', '/toggle'] as $path) {
+                foreach ([$form, [...$form, 'healthCheckInterval' => 0, 'healthCheckRetries' => 'x'], []] as $body) {
+                    resourcePost($browser, RESOURCE_DATABASE."/healthcheck$path", $body);
+                }
+            }
+            $browser->visit(RESOURCE_DATABASE.'/healthcheck');
+        });
+    })->with([['owner', null], ['owner', 'old'], ['member', null], ['granted', null]]);
+});
+
+function resourceAdvancedForm(array $changes = []): array
+{
+    $switches = ['isGitSubmodulesEnabled', 'isGitLfsEnabled', 'isGitShallowCloneEnabled', 'isAutoDeployEnabled', 'isAutoCancelQueuedDeploymentsEnabled', 'isGzipEnabled', 'isStripprefixEnabled', 'injectBuildArgsToDockerfile', 'includeNetworkHostsInBuild', 'isForceHttpsEnabled'];
+    $off = ['isAutoCancelBuildingDeploymentsEnabled', 'isLogDrainEnabled', 'isGpuEnabled', 'isBuildServerEnabled', 'isConsistentContainerNameEnabled', 'isRawComposeDeploymentEnabled', 'isConnectToDockerNetworkEnabled', 'disableBuildCache', 'includeSourceCommitInBuild'];
+
+    return [...array_fill_keys($switches, true), ...array_fill_keys($off, false), 'gpuDriver' => 'nvidia', 'gpuCount' => null, 'gpuDeviceIds' => null, 'gpuOptions' => null, 'customInternalName' => null, 'customContainerNamePrefix' => null, 'stopGracePeriod' => '', 'maxRestartCount' => 10, ...$changes];
+}
+
+describe('resource advanced settings', function () {
+    it('shows the settings', function (string $user, array $settings, array $metadata = []) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $settings, $metadata) {
+            resourceSettings($settings ?: ['is_gpu_enabled' => false]);
+            if ($metadata !== []) {
+                DB::table('servers')->update(['server_metadata' => json_encode($metadata)]);
+            }
+            $browser->login($user);
+            $browser->visit(RESOURCE_APP.'/advanced');
+        });
+    })->with([
+        ['owner', []], ['member', []], ['granted', []], ['root', []],
+        'custom values' => ['owner', ['traefik_certificate_resolver' => 'dns', 'stop_grace_period' => 90, 'rolling_update_drain_seconds' => 900, 'gpu_count' => 'all', 'custom_internal_name' => 'web', 'is_consistent_container_name_enabled' => true]],
+        'gpus' => ['owner', ['traefik_certificate_resolver' => 'none'], ['collected_at' => '2026-01-01T00:00:00+00:00', 'nvidia_container_toolkit' => true, 'gpus' => [['index' => 0, 'uuid' => 'GPU-1', 'memory_mb' => 24564, 'name' => 'RTX'], ['index' => 1]]]],
+        'no gpus' => ['owner', [], ['gpus' => []]],
+    ]);
+
+    it('saves', function (string $user, string $action, Closure $bodies) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $action, $bodies) {
+            resourceState('applications', 'app-shop', ['fqdn' => 'http://shop.test']);
+            $browser->login($user);
+            $browser->visit(RESOURCE_APP.'/advanced');
+            foreach ($bodies() as $body) {
+                resourcePost($browser, RESOURCE_APP.'/advanced', ['action' => $action, ...$body]);
+            }
+            $browser->visit(RESOURCE_APP.'/advanced');
+        });
+    })->with([
+        'switches' => ['owner', 'instantSave', fn () => [resourceAdvancedForm(), resourceAdvancedForm(['isGzipEnabled' => false, 'isAutoCancelBuildingDeploymentsEnabled' => true]), resourceAdvancedForm(['isLogDrainEnabled' => true, 'isGitLfsEnabled' => false]), resourceAdvancedForm(['isGpuEnabled' => 'x']), []]],
+        'build server' => ['owner', 'instantSave', fn () => [resourceAdvancedForm(['isBuildServerEnabled' => true])]],
+        'member' => ['member', 'instantSave', fn () => [resourceAdvancedForm()]],
+        'gpu' => ['owner', 'submit', fn () => [resourceAdvancedForm(['gpuCount' => '2']), resourceAdvancedForm(['gpuCount' => 3]), resourceAdvancedForm(['gpuCount' => 'two']), resourceAdvancedForm(['gpuCount' => '1', 'gpuDeviceIds' => '0,1']), resourceAdvancedForm(['gpuDeviceIds' => '0', 'gpuOptions' => 'a=b']), resourceAdvancedForm(['gpuOptions' => 'wrong'])]],
+        'custom name' => ['owner', 'saveCustomName', fn () => [resourceAdvancedForm(['customInternalName' => 'My Shop!']), resourceAdvancedForm(['customInternalName' => '']), resourceAdvancedForm(['customInternalName' => '!!']), resourceAdvancedForm(['customInternalName' => 'app-shop'])]],
+        'prefix' => ['owner', 'saveCustomNamePrefix', fn () => [resourceAdvancedForm(['customContainerNamePrefix' => 'My Shop!']), resourceAdvancedForm(['customContainerNamePrefix' => str_repeat('long ', 10)]), resourceAdvancedForm(['customContainerNamePrefix' => ''])]],
+        'resolver' => ['owner', 'saveCertificateResolver', fn () => [['certificateResolverMode' => 'custom', 'certificateResolverName' => 'dns'], ['certificateResolverMode' => 'custom', 'certificateResolverName' => 'none'], ['certificateResolverMode' => 'custom', 'certificateResolverName' => 'a b'], ['certificateResolverMode' => 'custom'], ['certificateResolverMode' => 'x'], [], ['certificateResolverMode' => 'none', 'certificateResolverName' => 'x y'], ['certificateResolverMode' => 'server']]],
+        'grace period' => ['owner', 'saveStopGracePeriod', fn () => [['stopGracePeriod' => 60], ['stopGracePeriod' => '0'], ['stopGracePeriod' => 'x'], ['stopGracePeriod' => 9999], ['stopGracePeriod' => '']]],
+        'drain' => ['owner', 'saveRollingUpdateDrainSeconds', fn () => [['rollingUpdateDrainSeconds' => 60], ['rollingUpdateDrainSeconds' => -1], ['rollingUpdateDrainSeconds' => 301], ['rollingUpdateDrainSeconds' => 'x'], []]],
+        'restart limit' => ['owner', 'saveMaxRestartCount', fn () => [['maxRestartCount' => 3], ['maxRestartCount' => -1], []]],
+        'unknown' => ['owner', 'nothing', fn () => [[]]],
+        'member and unknown' => ['member', 'nothing', fn () => [[]]],
+    ]);
+});
+
+describe('resource maintenance page', function () {
+    it('changes the maintenance mode and its page', function (string $user, string $page, string $proxy, array $ssh = []) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $page, $proxy, $ssh) {
+            resourceKey();
+            DB::table('servers')->update(['proxy' => json_encode(['type' => $proxy, 'status' => 'running'])]);
+            DB::table('server_settings')->update(['is_reachable' => true, 'is_usable' => true]);
+            $browser->outside($ssh);
+            $browser->login($user);
+            $browser->visit("$page/maintenance");
+            resourcePost($browser, "$page/maintenance", ['maintenancePage' => '<h1>Later</h1>']);
+            resourcePost($browser, "$page/maintenance/toggle");
+            foreach ([['maintenancePage' => ''], ['maintenancePage' => str_repeat('a', 1024 * 1024 + 1)], []] as $body) {
+                resourcePost($browser, "$page/maintenance", $body);
+            }
+            resourcePost($browser, "$page/maintenance/reset");
+            resourcePost($browser, "$page/maintenance/toggle");
+            $browser->visit("$page/maintenance");
+        });
+    })->with([
+        ['owner', RESOURCE_APP, 'TRAEFIK'], ['owner', RESOURCE_SERVICE, 'TRAEFIK'], ['owner', RESOURCE_APP, 'CADDY'], ['owner', RESOURCE_APP, 'NONE'], ['member', RESOURCE_APP, 'TRAEFIK'], ['granted', RESOURCE_APP, 'TRAEFIK'],
+        'failed command' => ['owner', RESOURCE_APP, 'TRAEFIK', [['match' => 'maintenance', 'stderr' => 'no <space>', 'exit_code' => 1]]],
+    ]);
+});
+
+describe('resource charts', function () {
+    it('shows the state of the metrics and the analytics', function (string $user, string $page, array $sections, Closure $prepare) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $page, $sections, $prepare) {
+            $prepare();
+            $browser->login($user);
+            foreach ($sections as $section) {
+                $browser->visit("$page/$section");
+            }
+        });
+    })->with(['owner', 'member'])->with([[RESOURCE_APP, ['metrics', 'analytics']], [RESOURCE_SERVICE, ['analytics']], [RESOURCE_DATABASE, ['metrics']]])->with([
+        'off' => [fn () => null],
+        'on' => [fn () => DB::table('server_settings')->update(['is_metrics_enabled' => true, 'is_traffic_analytics_enabled' => true])],
+        'on and running' => [function () {
+            DB::table('server_settings')->update(['is_metrics_enabled' => true]);
+            resourceState('applications', 'app-shop', ['status' => 'running:healthy']);
+            resourceState('standalone_postgresqls', 'postgres-shop', ['status' => 'running:healthy']);
+        }],
+        'a compose application' => [function () {
+            DB::table('server_settings')->update(['is_metrics_enabled' => true]);
+            resourceState('applications', 'app-shop', ['build_pack' => 'dockercompose', 'status' => 'degraded:unhealthy']);
+        }],
+    ]);
+});
+
+describe('resource operations', function () {
+    it('shows the targets', function (string $user, string $page) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $page) {
+            // PHP lists the servers without an order. The rows get the order of their IDs in both runs.
+            DB::statement('CLUSTER servers USING servers_pkey');
+            $browser->login($user);
+            $browser->visit("$page/resource-operations");
+        });
+    })->with(['owner', 'member', 'granted', 'root'])->with([RESOURCE_APP, RESOURCE_SERVICE, RESOURCE_DATABASE]);
+
+    it('moves a resource to another environment', function (string $user, string $page, Closure $bodies) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $page, $bodies) {
+            $browser->login($user);
+            foreach ($bodies() as $body) {
+                resourcePost($browser, "$page/resource-operations/move", $body);
+            }
+        });
+    })->with(['owner', 'member', 'granted'])->with([RESOURCE_APP, RESOURCE_SERVICE, RESOURCE_DATABASE])->with([
+        'other environment' => [fn () => [['environmentId' => DB::table('environments')->where('uuid', 'env-staging')->value('id')]]],
+        'same environment' => [fn () => [['environmentId' => DB::table('environments')->where('uuid', 'env-production')->value('id')]]],
+        'other team and wrong' => [fn () => [['environmentId' => DB::table('environments')->where('uuid', 'env-blog')->value('id')], ['environmentId' => 99999], ['environmentId' => 'x'], []]],
+    ]);
+
+    it('clones a resource', function (string $user, string $page, string $destination) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $page, $destination) {
+            DB::table('standalone_dockers')->where('server_id', DB::table('servers')->where('name', 'Node 10')->value('id'))->update(['uuid' => 'network-ten']);
+            DB::table('standalone_dockers')->where('server_id', DB::table('servers')->where('name', 'Foreign')->value('id'))->update(['uuid' => 'network-foreign']);
+            $browser->random(array_map(fn (string $host): string => "manual_webhook_secret_$host", ['github', 'gitlab', 'bitbucket', 'gitea']))->login($user);
+            resourcePost($browser, "$page/resource-operations/clone", ['destinationUuid' => $destination]);
+            resourcePost($browser, "$page/resource-operations/clone", ['cloneVolumeData' => 'x']);
+        });
+    })->with(['owner', 'member', 'granted'])->with([RESOURCE_APP, RESOURCE_SERVICE, RESOURCE_DATABASE])->with(['network-ten', 'network-foreign', 'none']);
+});
+
+describe('database settings', function () {
+    it('shows the settings of a type', function (string $user, string $class, array $values) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $class, $values) {
+            $database = StandalonePostgresql::firstWhere('uuid', 'postgres-shop');
+            $class::forceCreate([...$values, 'name' => 'Typed <b>', 'uuid' => 'typed-shop', 'environment_id' => $database->environment_id, 'destination_type' => $database->destination_type, 'destination_id' => $database->destination_id]);
+            $browser->login($user);
+            $browser->visit(str_replace('postgres-shop', 'typed-shop', RESOURCE_DATABASE));
+        });
+    })->with(['owner', 'member', 'granted'])->with([
+        'postgresql' => [StandalonePostgresql::class, ['postgres_password' => 'p @ss', 'is_public' => true, 'public_port' => 5555, 'enable_ssl' => true, 'ssl_mode' => 'verify-full', 'postgres_conf' => "a = 1\n", 'init_scripts' => [['index' => 0, 'filename' => 'one.sql', 'content' => 'SELECT 1'], ['index' => 1, 'filename' => 'two.sql', 'content' => '<b>']]]],
+        'mysql' => [StandaloneMysql::class, ['mysql_root_password' => 'root', 'mysql_password' => 'secret', 'status' => 'running:healthy', 'started_at' => '2026-01-01']],
+        'mariadb' => [StandaloneMariadb::class, ['mariadb_root_password' => 'root', 'mariadb_password' => 'secret', 'custom_docker_run_options' => '--cap-add X', 'is_log_drain_enabled' => true]],
+        'mongodb' => [StandaloneMongodb::class, ['mongo_initdb_root_password' => 'secret', 'enable_ssl' => true]],
+        'clickhouse' => [StandaloneClickhouse::class, ['clickhouse_admin_password' => 'secret', 'is_public' => true, 'public_port' => 9999]],
+        'influxdb' => [StandaloneInfluxdb::class, ['influxdb_admin_password' => 'secret', 'influxdb_admin_token' => 'token']],
+    ]);
+
+    it('shows the end of a certificate', function (string $until) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($until) {
+            $database = StandalonePostgresql::firstWhere('uuid', 'postgres-shop');
+            $database->forceFill(['enable_ssl' => true])->saveQuietly();
+            DB::table('ssl_certificates')->insert(['ssl_certificate' => 'x', 'ssl_private_key' => 'x', 'resource_type' => $database->getMorphClass(), 'resource_id' => $database->id, 'server_id' => $database->destination->server_id,
+                'common_name' => 'postgres-shop', 'valid_until' => $until, 'created_at' => now(), 'updated_at' => now()]);
+            $browser->login();
+            $browser->visit(RESOURCE_DATABASE);
+        });
+    })->with(['expired' => '2020-01-02 03:04:05', 'soon' => fn () => now()->addDays(9)->toDateString(), 'later' => '2099-01-02 03:04:05']);
+});
+
+describe('resource logs page', function () {
+    it('shows the frame of the logs', function (string $user, string $page) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $page) {
+            resourceSettings(['is_include_timestamps' => true]);
+            $browser->login($user);
+            $browser->get("$page/logs?ui=svelte");
+            foreach (['', '?pull_request_id=4&service=web%20&archive=a/b', '?pull_request_id=&service='] as $query) {
+                $browser->visit("$page/logs$query");
+            }
+        });
+    })->with(['owner', 'member', 'granted', 'root'])->with([RESOURCE_APP, RESOURCE_SERVICE, RESOURCE_DATABASE]);
+
+    it('remembers the timestamps', function (string $user, string $type, string $uuid, string $page) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $type, $uuid, $page) {
+            $service = Service::firstWhere('uuid', 'service-shop')->id;
+            ServiceApplication::create(['name' => 'web', 'uuid' => 'part-web', 'service_id' => $service]);
+            ServiceDatabase::create(['name' => 'store-main', 'uuid' => 'part-store', 'service_id' => $service]);
+            $browser->login($user);
+            $browser->visit("$page/logs");
+            foreach ([['timestamps' => true, 'container' => 'web-service-shop'], ['timestamps' => '1', 'container' => 'store-main-service'], ['timestamps' => true, 'container' => 'web'], ['timestamps' => false], ['timestamps' => 'x'], ['container' => ['x']]] as $body) {
+                resourcePost($browser, "/resources/logs/$type/$uuid/timestamps", $body);
+            }
+            resourcePost($browser, "/resources/logs/$type/none/timestamps", ['timestamps' => true]);
+            $browser->visit("$page/logs");
+        });
+    })->with(['owner', 'member', 'granted'])->with([
+        ['application', 'app-shop', RESOURCE_APP], ['service', 'service-shop', RESOURCE_SERVICE], ['database', 'postgres-shop', RESOURCE_DATABASE],
+    ]);
+
+    it('sends a guest to the login', function () {
+        inBothRuntimes(fn (LaravelGoWebBrowser $browser) => $browser->visit(RESOURCE_APP.'/logs'));
+    });
+});
+
+describe('application settings', function () {
+    it('shows the settings', function (string $user, Closure $prepare) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $prepare) {
+            $prepare();
+            $browser->login($user);
+            $browser->visit(RESOURCE_APP);
+            $browser->visit(RESOURCE_APP);
+        });
+    })->with(['owner', 'member', 'granted', 'root'])->with([
+        'as created' => [fn () => null],
+        'values' => [function () {
+            resourceState('applications', 'app-shop', ['build_pack' => 'dockerfile', 'fqdn' => 'https://shop.test, http://b.shop.test:81,', 'dockerfile' => "FROM x\n", 'ports_exposes' => '80,3000', 'custom_labels' => base64_encode(base64_encode("a=b\nc=d")),
+                'custom_nginx_configuration' => base64_encode('server {}'), 'http_basic_auth_password' => encrypt('secret', false), 'http_basic_auth_hash_algorithm' => 'argon2id', 'docker_registry_image_name' => 'ghcr.io/shop',
+                'custom_network_aliases' => 'a,b', 'git_commit_sha' => str_repeat('a1', 20), 'install_command' => 'npm i', 'pre_deployment_command' => 'x', 'custom_docker_run_options' => '--init']);
+            resourceSettings(['is_static' => true, 'is_spa' => true, 'dismissed_recommendations' => json_encode(['use-railpack'])]);
+            EnvironmentVariable::create(['key' => 'PORT', 'value' => '3000', 'is_buildtime' => true, 'is_preview' => false, 'resourceable_type' => Application::class, 'resourceable_id' => Application::firstWhere('uuid', 'app-shop')->id]);
+        }],
+        'nixpacks behind a proxy' => [function () {
+            DB::table('servers')->update(['proxy' => json_encode(['type' => 'TRAEFIK', 'status' => 'running'])]);
+            resourceState('applications', 'app-shop', ['build_pack' => 'nixpacks', 'fqdn' => 'https://shop.test', 'custom_labels' => 'plain=label']);
+        }],
+        'dismissed' => [function () {
+            resourceState('applications', 'app-shop', ['build_pack' => 'nixpacks']);
+            resourceSettings(['dismissed_recommendations' => json_encode(['use-railpack'])]);
+        }],
+        'labels are made' => [function () {
+            DB::table('servers')->update(['proxy' => json_encode(['type' => 'CADDY', 'status' => 'running'])]);
+            resourceState('applications', 'app-shop', ['fqdn' => 'https://shop.test', 'custom_labels' => null]);
+        }],
+        'own labels' => [function () {
+            resourceState('applications', 'app-shop', ['custom_labels' => null]);
+            resourceSettings(['is_container_label_readonly_enabled' => false, 'has_unlinked_config_file' => true]);
+        }],
+        'archive site' => [fn () => resourceState('applications', 'app-shop', ['is_archive_source' => true, 'build_pack' => 'static', 'git_commit_sha' => str_repeat('b', 40)])],
+        'build server' => [fn () => DB::table('server_settings')->update(['server_role' => 'build', 'is_reachable' => true, 'is_usable' => true])],
+        'fallback' => [function () {
+            DB::table('teams')->update(['is_build_server_fallback_enabled' => true]);
+            DB::table('server_settings')->update(['server_role' => 'deployment']);
+        }],
+    ]);
+
+    it('dismisses and restores a recommendation', function (string $user) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user) {
+            resourceState('applications', 'app-shop', ['build_pack' => 'nixpacks']);
+            $browser->login($user);
+            $browser->visit(RESOURCE_APP);
+            foreach (['dismiss', 'dismiss', 'restore', 'restore'] as $action) {
+                resourcePost($browser, RESOURCE_APP."/general/recommendations/$action", ['recommendation' => 'use-railpack']);
+            }
+            foreach ([['recommendation' => 'none'], ['recommendation' => ['x']], []] as $body) {
+                resourcePost($browser, RESOURCE_APP.'/general/recommendations/dismiss', $body);
+            }
+        });
+    })->with(['owner', 'member', 'granted']);
+});
+
+/** @param list<array<string, mixed>> $containers */
+function resourceDocker(array $containers): string
+{
+    return implode("\n", array_map(fn (array $container): string => json_encode(['Command' => 'x', 'ID' => 'abcdef012345', 'Labels' => 'coolify.managed=true', 'Names' => 'app-shop-1', 'State' => 'running', ...$container]), $containers));
+}
+
+describe('resource log reads', function () {
+    it('lists the containers', function (string $user, string $type, string $uuid, string $page, string $docker, string $archives = '', array $bodies = [[]], ?Closure $prepare = null) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $type, $uuid, $page, $docker, $archives, $bodies, $prepare) {
+            resourceKey();
+            DB::table('server_settings')->update(['is_reachable' => true, 'is_usable' => true]);
+            $prepare && $prepare();
+            $browser->login($user);
+            $browser->visit("$page/logs");
+            $browser->outside([['match' => 'container-logs', 'stdout' => $archives], ['match' => 'docker ps', 'stdout' => $docker]]);
+            foreach ($bodies as $body) {
+                resourcePost($browser, "/resources/logs/$type/$uuid/targets", $body);
+            }
+        });
+    })->with([
+        'application' => ['owner', 'application', 'app-shop', RESOURCE_APP, resourceDocker([
+            [], ['ID' => 'b', 'Names' => 'app-shop-2', 'State' => 'exited'], ['ID' => 'c', 'Names' => 'app-shop-pr-7', 'State' => 'restarting', 'Labels' => 'coolify.pullRequestId=7,coolify.name=shop'], ['ID' => 'c'],
+            ['ID' => 'd', 'Names' => 'app-shop-pr-12', 'Labels' => 'coolify.pullRequestId=12'], ['ID' => 'e', 'Names' => 'bad name'],
+        ]), "1700000000.5 app-shop-0.aaaaaaaaaaaa.log\n1767225600.1 app-shop-9.bbbbbbbbbbbb.log\n1767225600.1 app-shop-1.abcdef012345.log\nx y\n5 wrong.log", [
+            [], ['deployment' => '7'], ['deployment' => '99', 'service' => 'none'], ['archive' => 'server/x'], ['deployment' => ['x']], ['service' => 'App Shop'],
+        ]],
+        'nothing' => ['owner', 'application', 'app-shop', RESOURCE_APP, '', '1700000000.5 app-shop-0.aaaaaaaaaaaa.log'],
+        'no json' => ['owner', 'application', 'app-shop', RESOURCE_APP, "Error: x\n{}"],
+        'member' => ['member', 'application', 'app-shop', RESOURCE_APP, resourceDocker([[]])],
+        'service' => ['owner', 'service', 'service-shop', RESOURCE_SERVICE, resourceDocker([
+            ['ID' => 'a', 'Names' => 'web-1', 'Labels' => 'com.docker.compose.service=web'], ['ID' => 'b', 'Names' => 'web-0', 'State' => 'exited', 'Labels' => 'com.docker.compose.service=web'],
+            ['ID' => 'c', 'Names' => 'db-1', 'State' => 'exited', 'Labels' => 'com.docker.compose.service=Db'], ['ID' => 'd', 'Names' => 'cache-1', 'State' => 'starting', 'Labels' => 'com.docker.compose.service=cache'],
+        ]), '', [[], ['service' => 'Db'], ['service' => 'web'], ['service' => 'cache']]],
+        'database' => ['owner', 'database', 'postgres-shop', RESOURCE_DATABASE, resourceDocker([['Names' => 'postgres-shop']])],
+        'swarm' => ['owner', 'application', 'app-shop', RESOURCE_APP, '', '', [[]], fn () => DB::table('server_settings')->update(['is_swarm_manager' => true])],
+        'unreachable' => ['owner', 'application', 'app-shop', RESOURCE_APP, '', '', [[]], fn () => DB::table('server_settings')->update(['is_reachable' => false])],
+        'archives on' => ['owner', 'application', 'app-shop', RESOURCE_APP, resourceDocker([[]]), '', [[]], fn () => DB::table('server_settings')->update(['is_container_log_archive_enabled' => true])],
+    ]);
+
+    it('says that a server does not answer', function () {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) {
+            resourceKey();
+            DB::table('server_settings')->update(['is_reachable' => true, 'is_usable' => true]);
+            $browser->login();
+            $browser->visit(RESOURCE_APP.'/logs');
+            $browser->outside([['match' => 'docker ps', 'stderr' => 'no <docker>', 'exit_code' => 1]]);
+            resourcePost($browser, '/resources/logs/application/app-shop/targets');
+        });
+    });
+
+    it('reads, copies and downloads logs', function (string $user, string $type, string $uuid, string $page, Closure $bodies) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $type, $uuid, $page, $bodies) {
+            resourceKey();
+            DB::table('server_settings')->update(['is_reachable' => true, 'is_usable' => true]);
+            EnvironmentVariable::create(['key' => 'TOKEN', 'value' => 'hidden-value-1', 'is_preview' => false, 'resourceable_type' => Application::class, 'resourceable_id' => Application::firstWhere('uuid', 'app-shop')->id]);
+            $browser->login($user);
+            $browser->visit("$page/logs");
+            $browser->outside([
+                ['match' => 'find ', 'stdout' => '1700000000.5 app-shop-0.aaaaaaaaaaaa.log'],
+                ['match' => 'docker ps', 'stdout' => resourceDocker([['Names' => 'app-shop-1'], ['ID' => 'b', 'Names' => '/app-shop-2'], ['ID' => 'c', 'Names' => 'app-shop-pr-7']])],
+                ['match' => 'app-shop-2', 'stdout' => "2026-01-01T00:00:01Z two\n\nno time"],
+                ['match' => 'docker logs', 'stdout' => "2026-01-01T00:00:02.5Z \e[31mhidden-value-1\e[0m\n2026-01-01T00:00:01Z password=hunter2\n"],
+                ['match' => 'cat ', 'stdout' => '2026-01-01T00:00:02Z archived'],
+            ]);
+            foreach ($bodies() as $body) {
+                foreach (['read', 'copy', 'download'] as $action) {
+                    resourcePost($browser, "/resources/logs/$type/$uuid/$action", $body);
+                }
+            }
+        });
+    })->with(['owner', 'member', 'granted'])->with([
+        'application' => ['application', 'app-shop', RESOURCE_APP, function () {
+            $server = DB::table('servers')->where('id', Application::firstWhere('uuid', 'app-shop')->destination->server_id)->value('uuid');
+            $foreign = DB::table('servers')->where('name', 'Foreign')->value('uuid');
+            $one = ['server' => $server, 'container' => 'app-shop-1'];
+
+            return [
+                $one, [...$one, 'lines' => -1, 'hide_secrets' => false], [...$one, 'lines' => '20', 'timestamps' => false], [...$one, 'lines' => 'x', 'since' => '2026-01-01T00:00:01.123456789Z'], [...$one, 'since' => 'x; y', 'lines' => 99999],
+                [...$one, 'hide_secrets' => 'x'], ['server' => $server, 'container' => 'app-shop-pr-7'], ['server' => $server, 'container' => 'other'], ['server' => $server, 'container' => 'a;b'], ['server' => $server], ['server' => $foreign, 'container' => 'app-shop-1'], [],
+                ['server' => ['x']], ['archive' => "$server/app-shop-0.aaaaaaaaaaaa.log"], ['archive' => "$server/app-shop-0.aaaaaaaaaaaa.log", 'timestamps' => false, 'lines' => 5, 'since' => ''], ['archive' => "$server/app-shop-0.bbbbbbbbbbbb.log"], ['archive' => 'x'], ['archive' => ['x']],
+                ['sources' => [[...$one, 'label' => 'first'], ['server' => $server, 'container' => 'app-shop-1', 'label' => 'second']], 'timestamps' => false], ['sources' => [[...$one, 'label' => 'first'], [...$one, 'label' => 'second']], 'since' => ['first' => '2026-01-01T00:00:01Z', 'second' => 'x']],
+                ['sources' => [[...$one, 'label' => 'first'], [...$one, 'label' => 'first']]], ['sources' => [[...$one, 'label' => 'first'], [...$one, 'container' => 'other', 'label' => 'second']]], ['sources' => [[...$one, 'label' => 'first']]], ['sources' => ['x']],
+            ];
+        }],
+        'database' => ['database', 'postgres-shop', RESOURCE_DATABASE, fn () => [['server' => DB::table('servers')->where('id', StandalonePostgresql::firstWhere('uuid', 'postgres-shop')->destination->server_id)->value('uuid'), 'container' => 'app-shop-1']]],
+        'service' => ['service', 'service-shop', RESOURCE_SERVICE, fn () => [['server' => DB::table('servers')->where('id', Service::firstWhere('uuid', 'service-shop')->server_id)->value('uuid'), 'container' => 'app-shop-1']]],
+    ]);
 });

@@ -50,7 +50,11 @@ func View(ctx context.Context, runner *remote.Runner, server *remote.Server, swa
 	if flags = phpvalue.Trim(flags); flags != "" {
 		flags += " "
 	}
-	command = "timeout -k 5s 30s " + command + flags + container
+	return ViewCommand(ctx, runner, server, "timeout -k 5s 30s "+command+flags+container, limit, timestamps)
+}
+
+// ViewCommand is View for another command that prints logs.
+func ViewCommand(ctx context.Context, runner *remote.Runner, server *remote.Server, command string, limit int, timestamps bool) (string, error) {
 	if server.IsNonRoot() {
 		command = remote.SudoLines([]string{command}, server.User)[0]
 	}
