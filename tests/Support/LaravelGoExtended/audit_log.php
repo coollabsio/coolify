@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\PersonalAccessToken;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Assert;
@@ -22,6 +23,8 @@ return static function (object $f, Closure $get): void {
     }
     config(['logging.channels.audit.path' => "$php/audit.log", 'logging.channels.audit.days' => 2]);
     Log::forgetChannel('audit');
+    // PHP logs the same refusal one time in a window. Forget the refusals of the other case files.
+    Cache::flush();
     $env = [
         'COOLIFY_ROOT' => "$root/go",
         'COOLIFY_API_EFFECTS' => 'true',

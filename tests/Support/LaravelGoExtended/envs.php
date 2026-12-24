@@ -2,8 +2,11 @@
 
 use App\Models\EnvironmentVariable;
 use App\Models\SharedEnvironmentVariable;
+use Illuminate\Support\Facades\DB;
 
 return static function (object $f, Closure $get): void {
+    // PHP reads the variables of a service without an ORDER BY, and Go by id. PostgreSQL puts new rows in the free space of old ones.
+    $sort = static fn (): bool => DB::statement('CLUSTER environment_variables USING environment_variables_pkey');
     $project = "/api/v1/projects/{$f->project->uuid}";
     $environment = "$project/environments/{$f->environment->uuid}";
     foreach ([
@@ -65,6 +68,7 @@ return static function (object $f, Closure $get): void {
                 'is_buildtime' => true,
             ]);
         }
+        $sort();
         $get($path, 200)->assertJsonMissingPath('0.value')->assertJsonMissingPath('0.real_value');
         $get($path, 200, 'root')->assertJsonFragment(['real_value' => 'test-project'])
             ->assertJsonFragment(['real_value' => 'test-team/test-environment/test-server'])
@@ -88,6 +92,7 @@ return static function (object $f, Closure $get): void {
                     ->forceFill(['uses_legacy_escaping' => true])->saveQuietly();
             }
         }
+        $sort();
         $get("/api/v1/$kind/$resource->uuid/envs", 200, 'root')
             ->assertJsonFragment(['key' => 'LEGACY_STORED', 'real_value' => 'a"b\\c'])
             ->assertJsonFragment(['key' => 'LEGACY_PLAIN', 'real_value' => 'a"b\\c'])
