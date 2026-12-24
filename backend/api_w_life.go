@@ -16,6 +16,12 @@ func init() {
 		a.handleWrite(routes, "POST "+app+"/destinations", apiwritelife.AddDestination)
 		a.handleWrite(routes, "DELETE "+app+"/destinations/{destination_uuid}", apiwritelife.RemoveDestination)
 		a.handleWrite(routes, "POST "+app+"/destinations/{destination_uuid}/deploy", apiwritelife.DeployDestination)
+		a.handleWrite(routes, "POST "+app+"/previews", apiwritelife.CreatePreview)
+		a.handleWrite(routes, "PATCH "+app+"/previews/{pull_request_id}", apiwritelife.UpdatePreview)
+		a.handleWrite(routes, "DELETE "+app+"/previews/{pull_request_id}", apiwritelife.DeletePreview)
+		a.handleWrite(routes, "POST "+app+"/previews/{pull_request_id}/approve", apiwritelife.ApprovePreview)
+		a.handleWrite(routes, "GET "+app+"/logs", apiwritelife.Logs)
+		a.handleWrite(routes, "GET "+app+"/previews/{pull_request_id}/logs", apiwritelife.PreviewLogs)
 		a.handleWrite(routes, "POST /api/v1/deployments/{uuid}/cancel", apiwritelife.Cancel)
 	})
 }

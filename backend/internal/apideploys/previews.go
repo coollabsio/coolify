@@ -1,6 +1,7 @@
 package apideploys
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"net/http"
@@ -149,4 +150,24 @@ func Previews(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Princ
 		w.Header().Set("X-Total-Count", strconv.FormatInt(*total, 10))
 	}
 	respond(w, 200, previews)
+}
+
+// PreviewJSON is formatPreview() for a write route, which reads the row in its
+// own transaction.
+func PreviewJSON(ctx context.Context, tx *sql.Tx, id int64) (json.RawMessage, error) {
+	var data []byte
+	var raw string
+	err := tx.QueryRowContext(ctx, previewFields+` FROM application_previews v
+    LEFT JOIN application_settings s ON s.application_id=v.application_id WHERE v.id=$1`, id).Scan(&data, &raw)
+	if err != nil {
+		return nil, err
+	}
+	var item map[string]json.RawMessage
+	if err := json.Unmarshal(data, &item); err != nil {
+		return nil, err
+	}
+	if item["docker_compose_domains"], err = json.Marshal(composeDomains(raw)); err != nil {
+		return nil, err
+	}
+	return json.Marshal(item)
 }

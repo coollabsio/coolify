@@ -18,7 +18,7 @@ var numericRules = []string{"numeric", "integer"}
 
 // implicitRules also run for an absent or empty attribute.
 var implicitRules = []string{
-	"accepted", "filled", "present", "required", "required_if", "required_unless", "required_with",
+	"accepted", "filled", "missing", "present", "required", "required_if", "required_unless", "required_with",
 	"required_with_all", "required_without", "required_without_all",
 }
 
@@ -269,6 +269,10 @@ func init() {
 			s, ok := value.(string)
 			return ok && strings.ToUpper(s) == s
 		},
+		"missing": func(v *Validation, attribute string, _ any, _ rule) bool {
+			_, present := v.lookup(attribute)
+			return !present
+		},
 		"present": func(v *Validation, attribute string, _ any, _ rule) bool {
 			_, present := v.lookup(attribute)
 			return present
@@ -413,6 +417,7 @@ var defaultMessages = map[string]string{
 	"min.numeric":          "The :attribute field must be at least :min.",
 	"min.string":           "The :attribute field must be at least :min characters.",
 	"min_digits":           "The :attribute field must have at least :min digits.",
+	"missing":              "The :attribute field must be missing.",
 	"not_in":               "The selected :attribute is invalid.",
 	"not_regex":            "The :attribute field format is invalid.",
 	"numeric":              "The :attribute field must be a number.",
