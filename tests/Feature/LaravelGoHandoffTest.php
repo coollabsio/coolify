@@ -1,12 +1,15 @@
 <?php
 
 use App\Actions\Database\StartDatabaseProxy;
+use App\Jobs\ApplicationDeploymentJob;
 use App\Jobs\CheckTransferFinishStepsJob;
 use App\Jobs\CloseServerDataDirectoryJob;
 use App\Jobs\DockerCleanupJob;
 use App\Jobs\RemoveContainerJob;
 use App\Jobs\RestartProxyJob;
 use App\Jobs\ServerConnectionCheckJob;
+use App\Models\Application;
+use App\Models\ApplicationDeploymentQueue;
 use App\Models\InstanceSettings;
 use App\Models\Project;
 use App\Models\Server;
@@ -130,10 +133,27 @@ it('refuses a handoff that Go must not send', function (array $job) {
     expect(LaravelGoQueue::jobs())->toBe([])
         ->and(DB::table('failed_jobs')->count())->toBe(1);
 })->with([
-    'class outside the list' => [['class' => 'App\Jobs\UpdateCoolifyJob']],
+    'class outside the list' => [['class' => 'App\Actions\Fortify\ResetUserPassword']],
     'unknown argument' => [['class' => RestartProxyJob::class, 'args' => ['server' => ['model' => 'Server', 'id' => 0], 'force' => true]]],
     'missing argument' => [['class' => RestartProxyJob::class]],
 ]);
+
+it('fails a deployment that PHP cannot start', function () {
+    $application = Application::factory()->create([
+        'environment_id' => $this->database->environment_id, 'destination_id' => $this->database->destination_id, 'destination_type' => StandaloneDocker::class,
+    ]);
+    $deployment = ApplicationDeploymentQueue::create([
+        'application_id' => $application->id, 'server_id' => 0, 'destination_id' => $this->database->destination_id,
+        'deployment_uuid' => 'broken', 'commit' => 'main;id', 'status' => 'in_progress',
+    ]);
+
+    ($this->handOver)(['class' => ApplicationDeploymentJob::class, 'args' => ['application_deployment_queue_id' => $deployment->id]]);
+
+    // A deployment that stays in progress without a job blocks the later ones.
+    expect($deployment->refresh()->status)->toBe('failed')
+        ->and($deployment->logs)->toContain('Deployment could not be started')
+        ->and(DB::table('failed_jobs')->count())->toBe(0);
+});
 
 it('shows a handoff in Horizon without its arguments', function () {
     LaravelGoWorker::push(['class' => ServerConnectionCheckJob::class, 'args' => ['server' => ['model' => 'Server', 'id' => 0]]]);
