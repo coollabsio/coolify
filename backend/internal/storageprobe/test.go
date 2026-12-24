@@ -14,6 +14,20 @@ import (
 // before slow work. settingsURL is route('settings.advanced'). Only a test that an admin started accepts and saves the
 // host key of a new SFTP server.
 func Test(u *apiwrite.Unit, d *live.Deps, settingsURL string, storage *apiwrite.Record, acceptNewHostKey bool) (string, error) {
+	message, err := test(u, d, settingsURL, storage, acceptNewHostKey, true)
+	if err != nil {
+		return "", err
+	}
+	return message, u.Save(storage)
+}
+
+// Check is S3Storage::testConnection(acceptNewHostKey: true) of a storage with values of a form. It changes only the
+// record: is_usable, unusable_email_sent, the URL style and the host key. Like Test, it commits the unit.
+func Check(u *apiwrite.Unit, d *live.Deps, settingsURL string, storage *apiwrite.Record) (string, error) {
+	return test(u, d, settingsURL, storage, true, false)
+}
+
+func test(u *apiwrite.Unit, d *live.Deps, settingsURL string, storage *apiwrite.Record, acceptNewHostKey, stored bool) (string, error) {
 	for _, field := range []string{"key", "secret"} {
 		if storage.Raw(field) != nil && storage.Get(field) == nil {
 			return "", errors.New("cannot decrypt the " + field + " of the storage")
@@ -22,7 +36,7 @@ func Test(u *apiwrite.Unit, d *live.Deps, settingsURL string, storage *apiwrite.
 	if err := u.Commit(); err != nil {
 		return "", err
 	}
-	failure, err := probeStorage(u, settingsURL, storage, acceptNewHostKey)
+	failure, err := probeStorage(u, settingsURL, storage, acceptNewHostKey, stored)
 	if err == nil {
 		// A worker that stops says nothing about the storage.
 		err = u.Ctx.Err()
@@ -39,14 +53,11 @@ func Test(u *apiwrite.Unit, d *live.Deps, settingsURL string, storage *apiwrite.
 			result.Set("unusable_email_sent", true)
 		}
 	}
-	if err := storage.Fill(result); err != nil {
-		return "", err
-	}
-	return message, u.Save(storage)
+	return message, storage.Fill(result)
 }
 
 // probeStorage returns the failure of the storage, and an error of Coolify itself.
-func probeStorage(u *apiwrite.Unit, settingsURL string, storage *apiwrite.Record, acceptNewHostKey bool) (failure, err error) {
+func probeStorage(u *apiwrite.Unit, settingsURL string, storage *apiwrite.Record, acceptNewHostKey, stored bool) (failure, err error) {
 	s := Storage{Type: storage.Text("type"), HostKey: storage.Text("sftp_host_key"), Storage: outbound.Storage{
 		UUID: storage.UUID(), Endpoint: storage.Text("endpoint"), Region: storage.Text("region"), Bucket: storage.Text("bucket"), Key: storage.Text("key"), Secret: storage.Text("secret"),
 		PathStyle: storage.Raw("use_path_style_endpoint") == nil || apiwrite.Bool(storage.Raw("use_path_style_endpoint")), SkipTLSVerify: apiwrite.Bool(storage.Raw("skip_tls_verification"))}}
@@ -86,6 +97,10 @@ func probeStorage(u *apiwrite.Unit, settingsURL string, storage *apiwrite.Record
 	return Run(u.Ctx, u.HTTP, s, func(hostKey string) error {
 		if hostKey == "" {
 			return errors.New("The SFTP server did not present a host key.")
+		}
+		if !stored {
+			storage.SetRaw("sftp_host_key", hostKey)
+			return nil
 		}
 		saved, err := u.PinSFTPHostKey(storage, hostKey)
 		if err != nil {

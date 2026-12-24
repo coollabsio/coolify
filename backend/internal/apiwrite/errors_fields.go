@@ -13,3 +13,6 @@ func (e *Errors) FirstOf(attribute string) string {
 	}
 	return ""
 }
+
+// Failed tells if an earlier rule refused the attribute. PHP skips an exists or unique rule then.
+func (v *Validation) Failed(attribute string) bool { return v.errors.Has(attribute) }

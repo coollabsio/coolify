@@ -32,10 +32,16 @@ func (d *webdavDisk) request(method, name string, timeout time.Duration, header 
 	for key, value := range header {
 		headers[key] = value
 	}
-	address, err := url.Parse(strings.TrimRight(d.storage.Endpoint, "/") + "/" + encodePath(name))
+	base, err := url.Parse(strings.TrimRight(d.storage.Endpoint, "/") + "/")
 	if err != nil {
 		return nil, err
 	}
+	// Guzzle resolves the name against the endpoint, so an old endpoint with a query keeps it only for the directory.
+	address, err := base.Parse(encodePath(name))
+	if err != nil {
+		return nil, err
+	}
+	address.Fragment, address.RawFragment = "", ""
 	// An old endpoint can hold a login. curl does not send it, and uses the login of the storage.
 	address.User = nil
 	return d.client.Do(d.ctx, outbound.Request{Method: method, URL: address.String(), Header: headers, Body: []byte(body),
