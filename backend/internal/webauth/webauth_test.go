@@ -97,8 +97,16 @@ func TestRoutesMatchLikeLaravel(t *testing.T) {
 	}
 }
 
+func TestOnlyTheCSRFCheckOfTheSessionCanBeLeftOut(t *testing.T) {
+	for without, want := range map[string]string{"VerifyCsrfToken": "", "StartSession": "web without StartSession", "EncryptCookies": "web without EncryptCookies"} {
+		if got := (&Route{Without: []string{without}}).unsupported(); got != want {
+			t.Errorf("without %s: got %q, want %q", without, got, want)
+		}
+	}
+}
+
 func TestPagesWithUnknownMiddlewareCannotStart(t *testing.T) {
-	table, err := ParseTable([]byte(`{"routes":[{"name":"x","methods":"GET","uri":"x","middleware":["Unknown"]},{"name":"y","methods":"GET","uri":"y","without":["VerifyCsrfToken"]}]}`))
+	table, err := ParseTable([]byte(`{"routes":[{"name":"x","methods":"GET","uri":"x","middleware":["Unknown"]},{"name":"y","methods":"GET","uri":"y","without":["VerifyCsrfToken","StartSession"]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
