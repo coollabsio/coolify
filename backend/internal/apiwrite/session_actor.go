@@ -15,6 +15,9 @@ func (s *Service) ActingAsUser(r *http.Request, p access.Principal) *Service {
 	return &acting
 }
 
+// OfSession tells whether a user of the web UI makes the changes, and not an API token.
+func (u *Unit) OfSession() bool { return u.actor != nil && u.actor.session }
+
 // All returns the messages by attribute, in the order they were added.
 func (e *Errors) All(each func(attribute, message string)) {
 	for _, key := range e.fields.Keys() {

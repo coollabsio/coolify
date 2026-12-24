@@ -118,7 +118,11 @@ func (r *Record) ChangedFields() []string {
 		a, b := r.Original(field), r.Get(field)
 		_, listA := a.([]any)
 		_, listB := b.([]any)
-		if field != "created_at" && field != "updated_at" && (listA || listB || !looseEqual(a, b)) {
+		lists := (listA || listB) && a != nil && b != nil // PHP: null == []
+		if _, object := a.(*Map); object && b != nil {
+			lists = !looselySame(a, b)
+		}
+		if field != "created_at" && field != "updated_at" && (lists || !looseEqual(a, b)) {
 			out = append(out, field)
 		}
 	}

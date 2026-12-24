@@ -14,7 +14,11 @@ import (
 // Addresses is ServerDnsAddresses::addresses(): the addresses that DNS records
 // of the resources of a server point to. The public addresses in the settings
 // come before the SSH address, and a tunnel hides the SSH address.
-type Addresses struct{ V4, V6 string }
+type Addresses struct {
+	V4, V6 string
+	// Target is serverDnsTargetIp(): the resolved address of the server, or the configured host name when it does not resolve.
+	Target string
+}
 
 // Querier is a *sql.DB or *sql.Tx.
 type Querier interface {
@@ -72,7 +76,7 @@ func resolveAddresses(ctx context.Context, public4, public6, ssh string, tunnel 
 	if target == "" {
 		target = phpvalue.Trim(configured)
 	}
-	var out Addresses
+	out := Addresses{Target: target}
 	out.add(target)
 	out.add(public4)
 	out.add(public6)

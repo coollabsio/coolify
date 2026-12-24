@@ -1,7 +1,6 @@
 package notify
 
 import (
-	"net/url"
 	"regexp"
 	"strings"
 
@@ -74,47 +73,7 @@ var (
 
 // commitURL is Application::gitCommitLink().
 func (b *builder) commitURL(app *apiwrite.Record, sha string) string {
-	truthy := func(field string) bool {
-		return app.Raw(field) != nil && app.Text(field) != "" && app.Text(field) != "0"
-	}
-	if truthy("dockerfile") || app.Raw("is_archive_source") != nil && apiwrite.Bool(app.Get("is_archive_source")) || app.Text("build_pack") == "dockerimage" {
-		return ""
-	}
-	repository := app.Text("git_repository")
-	path := func(host string) string {
-		if strings.Contains(host, "bitbucket") {
-			return "/commits/" + sha
-		}
-		return "/commit/" + sha
-	}
-	https := gitsource.HTTPSURL(repository)
-	if source := b.source(app); source != nil && source.Raw("html_url") != nil && app.Raw("git_repository") != nil && app.Raw("git_branch") != nil {
-		host := source.Text("html_url")
-		if https != "" {
-			return strings.TrimSuffix(https, ".git") + path(host)
-		}
-		if parsed, err := url.Parse(repository); err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") {
-			return withoutUser(strings.TrimSuffix(repository, ".git")) + path(host)
-		}
-		return host + "/" + repository + path(host)
-	}
-	if https != "" {
-		repository = https
-	}
-	parsed, err := url.Parse(repository)
-	if err != nil || parsed.Host == "" || parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return ""
-	}
-	return strings.TrimSuffix(withoutUser(strings.TrimSuffix(repository, ".git")), "/") + path(app.Text("git_repository"))
-}
-
-func withoutUser(text string) string {
-	parsed, err := url.Parse(text)
-	if err != nil {
-		return text
-	}
-	parsed.User = nil
-	return parsed.String()
+	return gitsource.CommitURL(app, b.source(app), sha)
 }
 
 func (b *builder) source(app *apiwrite.Record) *apiwrite.Record {

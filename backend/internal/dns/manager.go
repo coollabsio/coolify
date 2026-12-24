@@ -615,7 +615,10 @@ func (m *Manager) assertManagedHere(users []*apiwrite.Record) error {
 }
 
 func (m *Manager) source() string {
-	if m.u.HasActor() {
+	switch {
+	case m.u.OfSession():
+		return "ui"
+	case m.u.HasActor():
 		return "api"
 	}
 	return "system"
