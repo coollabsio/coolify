@@ -87,7 +87,7 @@ type File struct {
 	ComposeStatus  *string
 	Pending        bool // pending_initialization
 	HasBackups     bool
-	Touched        bool // PHP saves the row on each parse, also without a change.
+	Touched        bool `json:"-"` // PHP saves the row on each parse, also without a change.
 }
 
 const (
@@ -133,7 +133,7 @@ type Part struct {
 	Gzip                bool
 	StripPrefix         bool
 	CertificateResolver *string
-	Touched             bool // PHP saves the row on each parse, also without a change.
+	Touched             bool `json:"-"` // PHP saves the row on each parse, also without a change.
 }
 
 // Application is a Compose application.
