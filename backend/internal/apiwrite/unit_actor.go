@@ -43,3 +43,11 @@ func (r *Record) OriginalRaw(field string) any { return r.original.Get(field) }
 
 // Fields are the names of the attributes that the instance has, as in getAttributes().
 func (r *Record) Fields() []string { return r.raw.Keys() }
+
+// Acting is a service whose InTx works for the user of the request. An action that
+// also runs as a live job then writes the same audit events and causer as in PHP.
+func (c *Call) Acting() *Service {
+	s := *c.Service
+	s.actor = c.actor
+	return &s
+}

@@ -43,6 +43,7 @@ type Service struct {
 	Clock   func() time.Time
 	// Debug logs the error behind a 500. It can contain request values.
 	Debug bool
+	actor *actor // Of the request that InTx works for. See Call.Acting.
 }
 
 // Unit is one transaction with its side effects. Live jobs use it through InTx.
@@ -187,7 +188,7 @@ func respond(w http.ResponseWriter, result *Response) {
 }
 
 func (s *Service) unit(ctx context.Context) *Unit {
-	return &Unit{Ctx: ctx, Service: s, cache: map[string]bool{}}
+	return &Unit{Ctx: ctx, Service: s, actor: s.actor, cache: map[string]bool{}}
 }
 
 func (c *Call) run(h Handler) (result *Response, err error) {
@@ -251,7 +252,7 @@ func (u *Unit) Commit() error {
 }
 
 // InTx runs fn in one transaction without a request user, for live jobs. Model
-// writes then have no audit event, as in Auditable.
+// writes then have no audit event, as in Auditable. Call.Acting keeps the user.
 func (s *Service) InTx(ctx context.Context, fn func(u *Unit) error) error {
 	u := s.unit(ctx)
 	if err := u.begin(); err != nil {

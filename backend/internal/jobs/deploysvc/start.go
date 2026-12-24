@@ -53,7 +53,8 @@ func startService(ctx context.Context, d *live.Deps, raw json.RawMessage) error 
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return err
 	}
-	return runStart(ctx, d, args.Service.ID, args.PullLatestImages, args.StopBeforeStart)
+	_, err := Start(ctx, d, args.Service.ID, args.PullLatestImages, args.StopBeforeStart)
+	return err
 }
 
 func restartService(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
@@ -64,25 +65,28 @@ func restartService(ctx context.Context, d *live.Deps, raw json.RawMessage) erro
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return err
 	}
-	return runStart(ctx, d, args.Service.ID, args.PullLatestImages, true)
+	_, err := Start(ctx, d, args.Service.ID, args.PullLatestImages, true)
+	return err
 }
 
-func runStart(ctx context.Context, d *live.Deps, id int64, pull, stopFirst bool) error {
+// Start is StartService::run(). It returns the ID of the activity, and live.ErrRunInPHP before anything changed for a
+// service that only PHP can start.
+func Start(ctx context.Context, d *live.Deps, id int64, pull, stopFirst bool) (int64, error) {
 	s, err := prepare(ctx, d, id, true)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	// Docker Compose recreates the containers, so a status check can find them stopped for a moment.
 	for _, part := range s.files.Parts {
 		if err := s.expectStop(ctx, part); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	if err := s.files.Save(ctx); err != nil {
-		return err
+		return 0, err
 	}
 	if err := d.Write.InTx(ctx, s.files.SaveHash); err != nil {
-		return err
+		return 0, err
 	}
 	if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		for _, part := range s.files.Parts {
@@ -102,12 +106,12 @@ func runStart(ctx context.Context, d *live.Deps, id int64, pull, stopFirst bool)
 		}
 		return nil
 	}); err != nil {
-		return err
+		return 0, err
 	}
 	workdir, uuid, prefix := s.files.Workdir, s.service.UUID(), dockerconf.DockerConfigPrefix(s.server.Server.Server)
 	s.add("echo 'Saved configuration files to "+workdir+".'", "touch "+workdir+"/.env")
 	if err := s.reportFiles(ctx, nil); err != nil {
-		return err
+		return 0, err
 	}
 	// The commands reach the server on stdin, where a prompt of Docker Compose would read the next lines as the answer.
 	// Without stdin it keeps the volumes. Never pass --yes: it deletes the data of a volume.
@@ -116,7 +120,7 @@ func runStart(ctx context.Context, d *live.Deps, id int64, pull, stopFirst bool)
 		s.add("echo 'Pulling images.'", composeCommand+" pull < /dev/null")
 	}
 	if err := s.pullPins(ctx, prefix); err != nil {
-		return err
+		return 0, err
 	}
 	if s.hasNetworks() {
 		s.add("echo 'Creating Docker network.'", "docker network inspect "+uuid+" >/dev/null 2>&1 || docker network create --attachable "+uuid)
@@ -125,7 +129,7 @@ func runStart(ctx context.Context, d *live.Deps, id int64, pull, stopFirst bool)
 		// The stop removes every container, so no container keeps a deleted volume.
 		s.stopAfterImageCheck(composeCommand)
 	} else if err := s.removeOldVolumes(ctx, ""); err != nil {
-		return err
+		return 0, err
 	}
 	s.add("echo Starting service.")
 	up := composeCommand + " up -d --remove-orphans --force-recreate --build"
@@ -135,7 +139,7 @@ func runStart(ctx context.Context, d *live.Deps, id int64, pull, stopFirst bool)
 		services := compose.Services(s.service.Text("docker_compose"))
 		for _, key := range services.Keys() {
 			if err := s.connect(php.String(key), services.Get(key)); err != nil {
-				return err
+				return 0, err
 			}
 		}
 		s.add(composeCommand + " start < /dev/null")
@@ -208,7 +212,8 @@ func deployServiceApplication(ctx context.Context, d *live.Deps, raw json.RawMes
 		s.add("docker start " + remote.Quote(part.Name+"-"+s.service.UUID()) + " >/dev/null")
 	}
 	s.add(remote.NetworkConnectCommand(s.service.UUID()))
-	return s.run(ctx)
+	_, err = s.run(ctx)
+	return err
 }
 
 // prepare parses the Compose file and reads what the start needs. It changes nothing when PHP must start the service.
@@ -388,7 +393,7 @@ func (s *start) connect(name string, section any) error {
 }
 
 // run queues the commands as a process with a log, and then the scan of the images.
-func (s *start) run(ctx context.Context) error {
+func (s *start) run(ctx context.Context) (id int64, err error) {
 	queue := "high"
 	if s.Instance.Cloud {
 		queue = "deployments"
@@ -397,8 +402,8 @@ func (s *start) run(ctx context.Context) error {
 	if s.team.Valid {
 		team = s.team.Int64
 	}
-	return s.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		_, err := activity.Start(u, s.server.Server.Server, s.commands, activity.Options{TypeUUID: s.service.UUID(), Queue: queue,
+	err = s.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+		id, err = activity.Start(u, s.server.Server.Server, s.commands, activity.Options{TypeUUID: s.service.UUID(), Queue: queue,
 			Event: "ServiceStartFinished", EventData: handoff.Args{"service_id": s.service.ID(), "team_id": team}})
 		if err == nil && s.scan {
 			u.Dispatch(handoff.Job{Class: `App\Jobs\ScanResourceImagesJob`, Delay: scanDelay, Args: handoff.Args{
@@ -406,4 +411,5 @@ func (s *start) run(ctx context.Context) error {
 		}
 		return err
 	})
+	return id, err
 }

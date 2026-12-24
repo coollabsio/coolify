@@ -26,20 +26,20 @@ func Child(ctx context.Context, db *sql.DB, team, service int64, uuid string, ap
 	return nil, sql.ErrNoRows
 }
 
-// Status is $service->status, and whether a start is in progress.
-func Status(ctx context.Context, db *sql.DB, p access.Principal, uuid string) (string, bool, error) {
+// Status is $service->status. starting is $service->isStarting().
+func Status(ctx context.Context, db *sql.DB, p access.Principal, uuid string, starting bool) (string, error) {
 	services, err := list(ctx, db, p, uuid, filters{})
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	if len(services) == 0 {
-		return "", false, sql.ErrNoRows
+		return "", sql.ErrNoRows
 	}
-	id, starting := services[0].id, services[0].starting
+	id := services[0].id
 	applications, err := loadChildren(ctx, db, p.TeamID, []int64{id}, true)
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	databases, err := loadChildren(ctx, db, p.TeamID, []int64{id}, false)
-	return status(starting, applications[id], databases[id]), starting, err
+	return status(starting, applications[id], databases[id]), err
 }

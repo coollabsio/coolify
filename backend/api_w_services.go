@@ -11,6 +11,8 @@ func init() {
 		a.handleWrite(routes, "POST /api/v1/services", apiwriteservices.Create)
 		a.handleWrite(routes, "PATCH "+service, apiwriteservices.Update)
 		a.handleWrite(routes, "DELETE "+service, apiwriteservices.Delete)
+		a.handleWrite(routes, "POST "+service+"/start", apiwriteservices.Start)
+		a.handleWrite(routes, "POST "+service+"/restart", apiwriteservices.Restart)
 		a.handleWrite(routes, "POST "+service+"/stop", apiwriteservices.Stop)
 		a.handleWrite(routes, "GET "+service+"/logs", apiwriteservices.Logs)
 
