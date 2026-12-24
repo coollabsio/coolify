@@ -21,7 +21,7 @@ const (
 	blockScalarPattern = `(?P<separator>\||>)(?P<modifiers>\+|\-|\d+|\+\d+|\-\d+|\d+\+|\d+\-)?(?P<comments>[ \t]+#.*)?`
 )
 
-// Tagged is a block scalar with a custom tag.
+// Tagged is a value with a custom tag.
 type Tagged struct {
 	Tag   string
 	Value any
@@ -45,7 +45,21 @@ var (
 	optionalLineComment = regexp.MustCompile(`^[\s\v]*(?:#.*)?$`)
 )
 
+// EmptyMap is {} in a document that was read with ParseOptions.EmptyMaps.
+type EmptyMap struct{}
+
+// ParseOptions are the flags of Yaml::parse.
+type ParseOptions struct {
+	MaxAliases int  // 0 is DefaultMaxAliases.
+	Tags       bool // PARSE_CUSTOM_TAGS: a custom tag gives a Tagged value.
+	// EmptyMaps gives EmptyMap for {}, so that it differs from []. It is PARSE_OBJECT_FOR_MAP for a caller
+	// that changes the other maps back to arrays.
+	EmptyMaps bool
+}
+
 type state struct {
+	tags, emptyMaps bool
+
 	depth, aliases, maxAliases int
 	// line is the last line that the inline parser was told about.
 	line int
@@ -63,7 +77,7 @@ func (s *state) countAlias(value any, line int, snippet string) {
 	if tagged, ok := value.(Tagged); ok {
 		value = tagged.Value
 	}
-	if !php.IsArray(value) {
+	if _, empty := value.(EmptyMap); !empty && !php.IsArray(value) {
 		return
 	}
 	if s.aliases++; s.aliases > s.maxAliases {
@@ -84,10 +98,22 @@ type parser struct {
 
 // Parse is Yaml::parse with a limit for aliases that stand for a collection.
 func Parse(text string, maxAliases int) (value any, err error) {
+	return parse(text, &state{maxAliases: maxAliases, line: -1})
+}
+
+// ParseWith is Yaml::parse with flags.
+func ParseWith(text string, options ParseOptions) (value any, err error) {
+	if options.MaxAliases == 0 {
+		options.MaxAliases = DefaultMaxAliases
+	}
+	return parse(text, &state{tags: options.Tags, emptyMaps: options.EmptyMaps, maxAliases: options.MaxAliases, line: -1})
+}
+
+func parse(text string, options *state) (value any, err error) {
 	if !php.ValidUTF8(text) {
 		return nil, &ParseError{raw: "The YAML value does not appear to be valid UTF-8.", line: -1}
 	}
-	p := &parser{state: &state{maxAliases: maxAliases, line: -1}, total: -1, refs: map[string]any{}}
+	p := &parser{state: options, total: -1, refs: map[string]any{}}
 	if parseError := attempt(func() { value = p.parse(text) }); parseError != nil {
 		return nil, parseError
 	}
@@ -260,7 +286,14 @@ func (p *parser) parse(text string) any {
 			return nil
 		}
 	}
-	p.checkTag(p.line, false)
+	tag, tagged := p.lineTag(p.line, false)
+	if tagged {
+		for more := true; more; more = p.isEmpty() {
+			if !p.next() {
+				return Tagged{Tag: tag, Value: ""}
+			}
+		}
+	}
 
 	data := php.NewArray()
 	context := ""
@@ -305,7 +338,13 @@ func (p *parser) parse(text string) any {
 		}
 		return p.plainDocument(text)
 	}
+	if tagged {
+		return Tagged{Tag: tag, Value: data}
+	}
 	if data.Len() == 0 {
+		if p.emptyMaps && context == "mapping" {
+			return EmptyMap{}
+		}
 		return nil
 	}
 	return data
@@ -422,8 +461,11 @@ func (p *parser) sequenceItem(leading int, value string) (item any) {
 		number := p.realLine() + 1
 		item = p.parseBlock(number, p.nextBlock(-1, true))
 	default:
-		p.checkTag(trimmed, true)
+		tag, tagged := p.lineTag(trimmed, true)
 		switch {
+		case tagged:
+			number := p.realLine() + 1
+			item = Tagged{Tag: tag, Value: p.parseBlock(number, p.nextBlock(-1, true))}
 		case tagWithBlockScalar.MatchString(value):
 			item = p.value(value, "sequence")
 		case value[0] == '!' || startsMapping(value):
@@ -481,22 +523,27 @@ func (p *parser) mappingItem(data *php.Array, rawKey, value string, hasValue boo
 		data.Set(key, item)
 	}
 	nested := value == "" || value[0] == '#'
+	tag, tagged := "", false
 	if !nested {
-		p.checkTag(value, true)
-		nested = mergeKey
+		tag, tagged = p.lineTag(value, true)
+		nested = tagged || mergeKey
 	}
 	switch {
 	case !nested:
 		item := p.value(php.TrimRight(value), "mapping")
 		set(p.realLine(), item)
 	case !p.nextIsIndented() && !p.nextIsUnindentedCollection():
-		set(p.realLine(), nil)
+		if tagged {
+			set(p.realLine(), Tagged{Tag: tag, Value: ""})
+		} else {
+			set(p.realLine(), nil)
+		}
 	default:
 		number := p.realLine()
 		item := p.parseBlock(number+1, p.nextBlock(-1, false))
 		if mergeKey {
 			p.refs[match[1]] = php.CloneValue(item)
-			nestedArray, ok := item.(*php.Array)
+			nestedArray, ok := mergeable(item)
 			if !ok {
 				p.failHere("YAML merge keys used with a scalar value instead of an array.")
 			}
@@ -505,6 +552,9 @@ func (p *parser) mappingItem(data *php.Array, rawKey, value string, hasValue boo
 		}
 		if data.Get(key) == nil {
 			number = p.realLine()
+		}
+		if tagged {
+			item = Tagged{Tag: tag, Value: item}
 		}
 		set(number, item)
 	}
@@ -520,7 +570,7 @@ func (p *parser) mergeValue(data *php.Array, value string, hasValue bool) {
 		p.requireReference(refName, p.realLine()+1)
 		refValue := p.refs[refName]
 		p.countAlias(refValue, p.realLine()+1, p.line)
-		refArray, ok := refValue.(*php.Array)
+		refArray, ok := mergeable(refValue)
 		if !ok {
 			p.failHere("YAML merge keys used with a scalar value instead of an array.")
 		}
@@ -531,7 +581,7 @@ func (p *parser) mergeValue(data *php.Array, value string, hasValue bool) {
 	if !hasValue || value == "" {
 		value = p.nextBlock(-1, false)
 	}
-	parsed, ok := p.parseBlock(number+1, value).(*php.Array)
+	parsed, ok := mergeable(p.parseBlock(number+1, value))
 	if !ok {
 		p.failHere("YAML merge keys used with a scalar value instead of an array.")
 	}
@@ -540,7 +590,7 @@ func (p *parser) mergeValue(data *php.Array, value string, hasValue bool) {
 		return
 	}
 	for _, item := range parsed.Values() {
-		array, ok := item.(*php.Array)
+		array, ok := mergeable(item)
 		if !ok {
 			snippet := ""
 			if php.IsScalar(item) {
@@ -959,26 +1009,29 @@ func stripComment(s string) string {
 	return s
 }
 
-// checkTag fails for a tag that stands alone in front of a nested block.
-func (p *parser) checkTag(value string, nextLineCheck bool) {
+// lineTag returns a tag that stands alone in front of a nested block. It fails when custom tags are off.
+func (p *parser) lineTag(value string, nextLineCheck bool) (tag string, found bool) {
 	if !strings.HasPrefix(value, "!") {
-		return
+		return "", false
 	}
 	match := lineTag.FindStringSubmatch(value)
 	if match == nil {
-		return
+		return "", false
 	}
 	if nextLineCheck && !p.nextIsIndented() && (p.isUnindentedItem() || !p.nextIsUnindentedCollection()) {
-		return
+		return "", false
 	}
-	tag := match[1][1:]
+	tag = match[1][1:]
 	if tag[0] == '!' {
 		if !nextLineCheck && (tag == "!str" || tag == "!binary") && !p.nextIsIndented() {
-			return
+			return "", false
 		}
 		fail(p.realLine()+1, value, `The built-in tag "!%s" is not implemented.`, tag)
 	}
-	fail(p.realLine()+1, value, `Tags support is not enabled. You must use the flag "Yaml::PARSE_CUSTOM_TAGS" to use "%s".`, match[1])
+	if !p.tags {
+		fail(p.realLine()+1, value, `Tags support is not enabled. You must use the flag "Yaml::PARSE_CUSTOM_TAGS" to use "%s".`, match[1])
+	}
+	return tag, true
 }
 
 func (p *parser) lexQuoted(cursor *int) string {

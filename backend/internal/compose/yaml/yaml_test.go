@@ -56,3 +56,24 @@ func TestDump(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 }
+
+// The results are those of Symfony with PARSE_CUSTOM_TAGS, PARSE_OBJECT_FOR_MAP and DUMP_EMPTY_ARRAY_AS_SEQUENCE.
+func TestTags(t *testing.T) {
+	for source, want := range map[string]string{
+		"a: !override\n- x\nb: !reset null\n":            "a: !override\n  - x\nb: !reset null\n",
+		"a: !reset\nb: {}\nc: []\n":                      "a: !reset ''\nb: {}\nc: []\n",
+		"a: !override [1, {b: !t x}]\n":                  "a: !override\n  - 1\n  -\n    b: !t x\n",
+		"a: &x !override\n  - 1\nb: *x\nc: !reset {}\n":  "a: !override\n  - 1\nb: !override\n  - 1\nc: !reset\n  {}",
+		"- !t\n  a: 1\n- !t |\n  one\n  two\n- <<: {}\n": "- !t\n  a: 1\n- !t \"one\\ntwo\\n\"\n- {}\n",
+	} {
+		value, err := ParseWith(source, ParseOptions{Tags: true, EmptyMaps: true})
+		if err != nil {
+			t.Errorf("%q: %v", source, err)
+		} else if got := Dump(value, Options{Inline: 12, Indent: 2, EmptyList: true}); got != want {
+			t.Errorf("%q: got %q, want %q", source, got, want)
+		}
+	}
+	if _, err := Parse("a: !reset null\n", DefaultMaxAliases); err == nil {
+		t.Error("a custom tag passes without the option")
+	}
+}

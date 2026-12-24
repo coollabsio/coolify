@@ -15,6 +15,7 @@ type Options struct {
 	Inline       int // level from which collections are inlined
 	Indent       int
 	LiteralBlock bool // DUMP_MULTI_LINE_LITERAL_BLOCK
+	EmptyList    bool // DUMP_EMPTY_ARRAY_AS_SEQUENCE
 }
 
 // Dump is Yaml::dump.
@@ -29,7 +30,7 @@ func (d dumper) dump(value any, inline, indent int) string {
 	prefix := strings.Repeat(" ", indent)
 	array, isArray := value.(*php.Array)
 	if inline <= 0 || !isArray || array.Len() == 0 {
-		return prefix + dumpInline(value)
+		return prefix + d.inlined(value)
 	}
 	var output strings.Builder
 	lineOpen := false
@@ -41,13 +42,18 @@ func (d dumper) dump(value any, inline, indent int) string {
 		item := array.Get(key)
 		output.WriteString(prefix)
 		if asMap {
-			output.WriteString(dumpInline(key) + ":")
+			output.WriteString(d.inlined(key) + ":")
 		} else {
 			output.WriteString("-")
 		}
 		if tagged, ok := item.(Tagged); ok {
 			output.WriteString(" !" + tagged.Tag)
 			item = tagged.Value
+			if array, isArray := item.(*php.Array); inline-1 > 0 && (item == any(EmptyMap{}) || isArray && array.Len() == 0) {
+				output.WriteString("\n" + d.dump(item, inline-1, indent+d.Indent))
+				lineOpen = true
+				continue
+			}
 		}
 		if text, ok := item.(string); ok && d.LiteralBlock && isLiteralBlock(text) {
 			output.WriteString(d.literalBlock(text, prefix))
@@ -94,7 +100,7 @@ func (d dumper) literalBlock(value, prefix string) string {
 	return b.String()
 }
 
-func dumpInline(value any) string {
+func (d dumper) inlined(value any) string {
 	switch v := value.(type) {
 	case nil:
 		return "null"
@@ -105,23 +111,28 @@ func dumpInline(value any) string {
 	case float64:
 		return dumpFloat(v)
 	case Tagged:
-		return "!" + v.Tag + " " + dumpInline(v.Value)
+		return "!" + v.Tag + " " + d.inlined(v.Value)
+	case EmptyMap:
+		return "{}"
 	case *php.Array:
-		return dumpFlow(v)
+		return d.flow(v)
 	}
 	return dumpString(php.String(value))
 }
 
-func dumpFlow(array *php.Array) string {
+func (d dumper) flow(array *php.Array) string {
 	if array.Len() == 0 {
+		if d.EmptyList {
+			return "[]"
+		}
 		return "{}"
 	}
 	list := array.IsList()
 	items := make([]string, 0, array.Len())
 	for _, key := range array.Keys() {
-		item := dumpInline(array.Get(key))
+		item := d.inlined(array.Get(key))
 		if !list {
-			item = dumpInline(key) + ": " + item
+			item = d.inlined(key) + ": " + item
 		}
 		items = append(items, item)
 	}

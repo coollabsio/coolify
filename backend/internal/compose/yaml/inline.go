@@ -31,7 +31,13 @@ func (p *parser) inline(value string) any {
 		return ""
 	}
 	i := 0
-	p.inlineTag(value, &i)
+	tag, _ := p.inlineTag(value, &i)
+	if tag != "" && (i >= len(value) || value[i] == '#') {
+		if strings.HasPrefix(tag, "php/") {
+			fail(p.state.line+1, value, `Missing value for tag "%s".`, tag)
+		}
+		return Tagged{Tag: tag, Value: ""}
+	}
 	var result any
 	switch value[i] {
 	case '[':
@@ -46,7 +52,14 @@ func (p *parser) inline(value string) any {
 	if rest := php.Substr(value, i); rest != "" && rest != "0" && !inlineComment.MatchString(rest) {
 		fail(p.state.line+1, value, `Unexpected characters near "%s".`, rest)
 	}
-	return result
+	return withTag(tag, result)
+}
+
+func withTag(tag string, value any) any {
+	if tag == "" {
+		return value
+	}
+	return Tagged{Tag: tag, Value: value}
 }
 
 // scalar reads a quoted or plain scalar that ends at one of the delimiters, or at the end of the text.
@@ -120,14 +133,14 @@ func (p *parser) flowSequence(text string, i *int) *php.Array {
 			*i++
 			continue
 		}
-		tagged := p.inlineTag(text, i)
+		tag, tagged := p.inlineTag(text, i)
 		anchor, hasAnchor := inlineAnchor(text, i)
 		if hasAnchor && !tagged {
-			tagged = p.inlineTag(text, i)
+			tag, tagged = p.inlineTag(text, i)
 		}
 		if hasAnchor && (*i >= len(text) || text[*i] == ',' || text[*i] == ']') {
 			p.refs[anchor] = nil
-			output.Append(nil)
+			output.Append(withTag(tag, nil))
 			separated = false
 			continue
 		}
@@ -158,7 +171,7 @@ func (p *parser) flowSequence(text string, i *int) *php.Array {
 		if hasAnchor {
 			p.refs[anchor] = php.CloneValue(value)
 		}
-		output.Append(value)
+		output.Append(withTag(tag, value))
 		separated = false
 		*i++
 	}
@@ -232,7 +245,7 @@ func embeddedMappingEnd(text string, i int) int {
 	return len(text)
 }
 
-func (p *parser) flowMapping(text string, i *int) *php.Array {
+func (p *parser) flowMapping(text string, i *int) any {
 	p.enter(p.state.line+1, "")
 	output := php.NewArray()
 	*i++
@@ -245,6 +258,9 @@ func (p *parser) flowMapping(text string, i *int) *php.Array {
 			continue
 		case '}':
 			p.leave()
+			if p.emptyMaps && output.Len() == 0 {
+				return EmptyMap{}
+			}
 			return output
 		}
 		start := *i
@@ -284,15 +300,15 @@ func (p *parser) flowMapping(text string, i *int) *php.Array {
 			output.Set(key, value)
 		}
 
-		tagged := p.inlineTag(text, i)
+		tag, tagged := p.inlineTag(text, i)
 		anchor, hasAnchor := inlineAnchor(text, i)
 		if hasAnchor && !tagged {
-			tagged = p.inlineTag(text, i)
+			tag, tagged = p.inlineTag(text, i)
 		}
 		if hasAnchor && (*i >= len(text) || strings.IndexByte(",}\n", text[*i]) >= 0) {
 			p.refs[anchor] = nil
 			if !mergeKey {
-				set(nil)
+				set(withTag(tag, nil))
 			}
 			continue
 		}
@@ -316,25 +332,33 @@ func (p *parser) flowMapping(text string, i *int) *php.Array {
 		switch {
 		case mergeKey && isSequence:
 			for _, item := range value.(*php.Array).Values() {
-				array, ok := item.(*php.Array)
+				array, ok := mergeable(item)
 				if !ok {
 					fail(p.state.line+1, text, "Merge items must be arrays.")
 				}
 				output.Union(array)
 			}
 		case mergeKey:
-			array, ok := value.(*php.Array)
+			array, ok := mergeable(value)
 			if !ok {
 				fail(p.state.line+1, text, "YAML merge keys used with a scalar value instead of an array.")
 			}
 			output.Union(array)
 		default:
-			set(value)
+			set(withTag(tag, value))
 		}
 		*i++
 	}
 	malformed()
 	return nil
+}
+
+func mergeable(value any) (*php.Array, bool) {
+	if _, empty := value.(EmptyMap); empty {
+		return php.NewArray(), true
+	}
+	array, ok := value.(*php.Array)
+	return array, ok
 }
 
 // evaluate gives a plain scalar its type.
@@ -500,14 +524,14 @@ func inlineAnchor(text string, i *int) (string, bool) {
 	return match[1], true
 }
 
-// inlineTag skips a non-specific tag "!" and fails for a custom tag. Built-in
-// tags of a scalar are left for evaluateTagged.
-func (p *parser) inlineTag(text string, i *int) bool {
+// inlineTag reads a tag. It skips a non-specific tag "!", and fails for a custom tag when these are off.
+// Built-in tags of a scalar are left for evaluateTagged.
+func (p *parser) inlineTag(text string, i *int) (tag string, found bool) {
 	if charAt(text, *i) != '!' {
-		return false
+		return "", false
 	}
 	length := spanUntil(text, *i+1, " \t\n[]{},")
-	tag := text[*i+1 : *i+1+length]
+	tag = text[*i+1 : *i+1+length]
 	next := *i + 1 + length
 	next += len(text[next:]) - len(strings.TrimLeft(text[next:], " "))
 	if tag == "" && (next >= len(text) || strings.IndexByte("]},", text[next]) >= 0) {
@@ -515,15 +539,17 @@ func (p *parser) inlineTag(text string, i *int) bool {
 	}
 	collection := next < len(text) && (text[next] == '[' || text[next] == '{')
 	if tag != "" && !collection && (tag[0] == '!' || tag == "str" || tag == "php/const" || tag == "php/enum" || tag == "php/object") {
-		return false
+		return "", false
 	}
 	*i = next
 	if tag == "" {
-		return true
+		return "", true
 	}
 	if tag[0] == '!' {
 		fail(p.state.line+1, text, `The built-in tag "!%s" is not implemented.`, tag)
 	}
-	fail(p.state.line+1, text, `Tags support is not enabled. Enable the "Yaml::PARSE_CUSTOM_TAGS" flag to use "!%s".`, tag)
-	return false
+	if !p.tags {
+		fail(p.state.line+1, text, `Tags support is not enabled. Enable the "Yaml::PARSE_CUSTOM_TAGS" flag to use "!%s".`, tag)
+	}
+	return tag, true
 }
