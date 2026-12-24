@@ -34,7 +34,6 @@ var handlers = map[string]jobqueue.Handler{
 	"RefreshDefaultRedirectJob":         jobhealth.RefreshDefaultRedirectJob,
 	"ServerCloudProviderStatusCheckJob": jobhealth.ServerCloudProviderStatusCheckJob,
 	"ServerLimitCheckJob":               jobhealth.ServerLimitCheckJob,
-	"ServerStorageSaveJob":              jobhealth.ServerStorageSaveJob,
 	"StripeProcessJob":                  jobbilling.StripeProcessJob,
 	"SubscriptionInvoiceFailedJob":      jobbilling.SubscriptionInvoiceFailedJob,
 	"SyncGithubDeploymentJob":           jobgit.SyncGithubDeploymentJob,

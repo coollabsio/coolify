@@ -25,7 +25,6 @@ func TestQueuedHealthJobs(t *testing.T) {
 	ctx := t.Context()
 	queue, err := jobqueue.Open(ctx, dsn, schema, map[string]jobqueue.Handler{
 		"ServerCloudProviderStatusCheckJob": ServerCloudProviderStatusCheckJob,
-		"ServerStorageSaveJob":              ServerStorageSaveJob,
 		"ServerLimitCheckJob":               ServerLimitCheckJob,
 		"RefreshDefaultRedirectJob":         RefreshDefaultRedirectJob,
 		"CheckAndStartSentinelJob":          CheckAndStartSentinelJob,
@@ -71,7 +70,6 @@ func TestQueuedHealthJobs(t *testing.T) {
  (2,0,'2026-01-03','{}','{}'),
  (3,3,'2026-01-04','{}','{}');
  UPDATE jobhealth_servers SET transferred=true,force_disabled=true WHERE id=2;
- INSERT INTO jobhealth_volumes(id,team_id,save_results) VALUES (9,0,'{true,false}'),(10,3,'{true}');
  `)
 	seq := 0
 	check := func(kind, input, outcome string, want ...string) {
@@ -100,14 +98,6 @@ func TestQueuedHealthJobs(t *testing.T) {
 	exec(`UPDATE jobhealth_servers SET observation='{"redirect_saved":true}' WHERE id=0`)
 	check("RefreshDefaultRedirectJob", redirect, "finished", "SetupDefaultRedirect")
 	assert(`SELECT state->'redirect_claims'='{}'::jsonb FROM jobhealth_servers WHERE id=0`)
-
-	const save = `{"team_id":0,"volume_id":9}`
-	check("ServerStorageSaveJob", save, "failed")
-	check("ServerStorageSaveJob", `{"team_id":0,"volume_id":10}`, "failed")
-	assert(`SELECT bool_and(pending_initialization) FROM jobhealth_volumes`)
-	exec(`UPDATE jobhealth_volumes SET save_results='{true,true}' WHERE id=9`)
-	check("ServerStorageSaveJob", save, "finished", "SaveStorageOnServer", "SaveStorageOnServer")
-	assert(`SELECT NOT pending_initialization FROM jobhealth_volumes WHERE id=9`)
 
 	check("ServerLimitCheckJob", `{"team_id":0}`, "finished", "RemoveCachedSshKey", "ForceDisabled")
 	assert(`SELECT array_agg(id ORDER BY id) = ARRAY[1,2]::bigint[] FROM jobhealth_servers WHERE force_disabled`)

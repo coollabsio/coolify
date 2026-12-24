@@ -29,13 +29,10 @@ func (f Files) Save(ctx context.Context, volume *apiwrite.Record) (adopted *stri
 	if err != nil {
 		return nil, err
 	}
-	directory := apiwrite.Bool(volume.Raw("is_directory"))
-	content := volume.Text("content")
-	placeholder := content == binaryPlaceholder || content == largePlaceholder
-	if !directory && !placeholder {
+	if !apiwrite.Bool(volume.Raw("is_directory")) {
 		return nil, f.write(ctx, t)
 	}
-	if t.directory != "" || !directory {
+	if t.directory != "" {
 		if err := f.confine(ctx, t); err != nil {
 			return nil, err
 		}
@@ -45,32 +42,23 @@ func (f Files) Save(ctx context.Context, volume *apiwrite.Record) (adopted *stri
 		return nil, err
 	}
 	quoted := remote.Quote(t.path)
-	var commands []string
-	if directory {
-		commands = []string{"mkdir -p " + quoted + " > /dev/null 2>&1 || true", "mkdir -p " + remote.Quote(f.Directories[0]) + " > /dev/null 2>&1 || true"}
+	commands := []string{
+		"mkdir -p " + quoted + " > /dev/null 2>&1 || true",
+		"mkdir -p " + remote.Quote(f.Directories[0]) + " > /dev/null 2>&1 || true",
+		"mkdir -p " + remote.Quote(path.Dir(t.path)) + " > /dev/null 2>&1 || true",
 	}
-	commands = append(commands, "mkdir -p "+remote.Quote(path.Dir(t.path))+" > /dev/null 2>&1 || true")
-	switch state := states[0]; {
-	case state == "unknown":
+	switch states[0] {
+	case "unknown":
 		return nil, fmt.Errorf("Coolify cannot check the file %s on the server.", t.path)
-	case directory && state == "file":
+	case "file":
 		text, err := f.read(ctx, quoted)
 		if err != nil {
 			return nil, err
 		}
 		return &text, f.Queue.Push(ctx, handoff.Job{Class: `App\Events\FileStorageChanged`, Args: handoff.Args{"teamId": f.Server.TeamID}})
-	case directory && (state == "directory" || state == "empty-directory"):
-	case directory:
-		commands = append(commands, "mkdir -p "+quoted+" > /dev/null 2>&1 || true")
-	case state != "file" && state != "missing":
-		// A placeholder has no content that Coolify can write in the place of a directory.
-		return nil, f.write(ctx, t)
+	case "directory", "empty-directory":
 	default:
-		if state != "file" {
-			commands = append(commands, "touch "+quoted)
-		}
-		commands = append(commands, "chmod a+rx "+quoted)
-		commands = append(commands, ownership(volume, quoted)...)
+		commands = append(commands, "mkdir -p "+quoted+" > /dev/null 2>&1 || true")
 	}
 	_, err = f.run(ctx, false, commands...)
 	return nil, err

@@ -34,12 +34,6 @@ func Install(ctx context.Context, tx pgx.Tx) error {
    observation jsonb NOT NULL DEFAULT '{}' CHECK(jsonb_typeof(observation)='object'),
    UNIQUE(team_id,id)
  );
- CREATE TABLE IF NOT EXISTS jobhealth_volumes (
-   id bigint PRIMARY KEY CHECK(id>=0), team_id bigint NOT NULL REFERENCES jobhealth_teams,
-   pending_initialization boolean NOT NULL DEFAULT true,
-   host_file boolean NOT NULL DEFAULT false, detached boolean NOT NULL DEFAULT false,
-   save_results boolean[] NOT NULL
- );
  CREATE TABLE IF NOT EXISTS jobhealth_effects (
    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
    job_id bigint NOT NULL REFERENCES pilot_jobs, team_id bigint NOT NULL REFERENCES jobhealth_teams,
@@ -52,7 +46,6 @@ func Install(ctx context.Context, tx pgx.Tx) error {
 type request struct {
 	Team        *int64 `json:"team_id"`
 	Server      *int64 `json:"server_id"`
-	Volume      *int64 `json:"volume_id"`
 	ClaimedHash string `json:"claimed_hash"`
 }
 
@@ -115,37 +108,6 @@ func CheckAndStartSentinelJob(ctx context.Context, tx pgx.Tx, raw json.RawMessag
 }
 func RefreshDefaultRedirectJob(ctx context.Context, tx pgx.Tx, raw json.RawMessage) error {
 	return run(ctx, tx, raw, (*server).redirect)
-}
-
-// A volume remains pending if any destination failed. Host files and detached
-// volumes are no-ops in LocalFileVolume::saveStorageOnServer.
-func ServerStorageSaveJob(ctx context.Context, tx pgx.Tx, raw json.RawMessage) error {
-	r, err := decode(ctx, raw)
-	if err != nil || r.Volume == nil {
-		return invalid
-	}
-	var skip bool
-	var results []bool
-	err = tx.QueryRow(ctx, `SELECT host_file OR detached,save_results FROM jobhealth_volumes
- WHERE team_id=$1 AND id=$2 FOR UPDATE`, *r.Team, *r.Volume).Scan(&skip, &results)
-	if err != nil {
-		return err
-	}
-	if !skip {
-		if len(results) == 0 {
-			return invalid
-		}
-		for _, ok := range results {
-			if !ok {
-				return errors.New("recorded save failed")
-			}
-			if err = capture(ctx, tx, *r.Team, *r.Volume, "SaveStorageOnServer"); err != nil {
-				return err
-			}
-		}
-	}
-	_, err = tx.Exec(ctx, `UPDATE jobhealth_volumes SET pending_initialization=false WHERE team_id=$1 AND id=$2 AND pending_initialization`, *r.Team, *r.Volume)
-	return err
 }
 
 func ServerLimitCheckJob(ctx context.Context, tx pgx.Tx, raw json.RawMessage) error {
