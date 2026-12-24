@@ -137,7 +137,7 @@ func (c *Call) merge(fields *Map) (Input, error) {
 		}
 	}
 	// The middleware that trims text runs once, for the /mcp request.
-	if access.BridgeOf(c.Ctx) != nil || keepsText.MatchString(strings.Trim(c.R.URL.Path, "/")) {
+	if access.BridgeOf(c.R.Context()) != nil || keepsText.MatchString(strings.Trim(c.R.URL.Path, "/")) {
 		return Input{fields}, nil
 	}
 	for _, key := range fields.Keys() {

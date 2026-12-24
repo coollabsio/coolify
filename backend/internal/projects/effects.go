@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"app/internal/access"
 	"app/internal/apiwrite"
@@ -22,7 +23,7 @@ func auditValue(text *string) *string {
 	return &value
 }
 
-func projectEffects(ctx context.Context, tx *sql.Tx, p access.Principal, before, after summary, r *http.Request, cloud bool, audit *crypt.Encrypter) error {
+func projectEffects(ctx context.Context, tx *sql.Tx, p access.Principal, before, after summary, r *http.Request, effects *access.Effects, cloud bool, audit *crypt.Encrypter) error {
 	fields := []string{}
 	changes := make(map[string]any)
 	if before.Name != after.Name {
@@ -37,10 +38,10 @@ func projectEffects(ctx context.Context, tx *sql.Tx, p access.Principal, before,
 	if len(fields) == 0 {
 		return nil
 	}
-	return writeAudit(ctx, tx, p, r, cloud, audit, "project", "updated", after, map[string]any{"changed_fields": fields}, changes)
+	return writeAudit(ctx, tx, p, r, effects, cloud, audit, "api.project.updated", "project", "updated", after, map[string]any{"changed_fields": fields}, changes)
 }
 
-func writeAudit(ctx context.Context, tx *sql.Tx, p access.Principal, r *http.Request, cloud bool, audit *crypt.Encrypter, resource, action string, item summary, meta, changes map[string]any) error {
+func writeAudit(ctx context.Context, tx *sql.Tx, p access.Principal, r *http.Request, effects *access.Effects, cloud bool, audit *crypt.Encrypter, event, resource, action string, item summary, meta, changes map[string]any) error {
 	// Eloquent's encrypted:array cast encrypts JSON without PHP serialization.
 	var encrypted *string
 	if len(changes) > 0 {
@@ -69,18 +70,22 @@ func writeAudit(ctx context.Context, tx *sql.Tx, p access.Principal, r *http.Req
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(trusted_proxies,'') FROM instance_settings WHERE id=0`).Scan(&trusted); err != nil {
 		return err
 	}
+	source, actor := "api", "api_token"
+	if strings.HasPrefix(event, "mcp.") {
+		source, actor = "mcp", "mcp"
+	}
 	var ip any
 	if addr := access.ClientIP(r, trusted, cloud); addr.IsValid() {
 		ip = addr.String()
 	}
 	result, err := tx.ExecContext(ctx, `
  INSERT INTO audit_events(team_id,event,source,action,level,actor_type,actor_id,actor_name,actor_email,
- actor_token_id,actor_token_name,resource_type,resource_uuid,resource_name,description,metadata,changes,ip_address,user_agent)
- SELECT $1,$11,'api',$12,'info','api_token',u.id,u.name,u.email,
- t.id,t.name,$13,$4,$5,$6,$7,$8,$9,NULLIF(left($10,200),'')
+ actor_token_id,actor_token_name,resource_type,resource_uuid,resource_name,description,metadata,changes,ip_address,user_agent,created_at)
+ SELECT $1,$11,$14,$12,'info',$15,u.id,u.name,u.email,
+ t.id,t.name,$13,$4,$5,$6,$7,$8,$9,NULLIF(left($10,200),''),$16
  FROM personal_access_tokens t JOIN users u ON u.id=t.tokenable_id
  WHERE t.id=$2 AND u.id=$3 AND t.team_id=$1::bigint::text`,
-		p.TeamID, p.TokenID, p.UserID, item.UUID, name, strings.TrimSpace(name+" "+strings.Join(title, " ")), metadata, encrypted, ip, strings.ToValidUTF8(r.UserAgent(), "�"), "api."+resource+"."+action, action, resource)
+		p.TeamID, p.TokenID, p.UserID, item.UUID, name, strings.TrimSpace(name+" "+strings.Join(title, " ")), metadata, encrypted, ip, strings.ToValidUTF8(r.UserAgent(), "�"), event, action, resource, source, actor, stamp(effects))
 	if err != nil {
 		return err
 	}
@@ -92,6 +97,15 @@ func writeAudit(ctx context.Context, tx *sql.Tx, p access.Principal, r *http.Req
 		return errors.New("project audit actor unavailable")
 	}
 	return nil
+}
+
+// stamp is the time for a row.
+func stamp(effects *access.Effects) string {
+	now := time.Now
+	if effects != nil && effects.Clock != nil {
+		now = effects.Clock
+	}
+	return now().UTC().Format(time.DateTime)
 }
 
 // Match BuildSearchIndex::cacheKey, including the root team's zero ID.

@@ -65,10 +65,10 @@ func Patch(w http.ResponseWriter, r *http.Request, db *sql.DB, effects *access.E
 	changed := before.Name != after.Name || !sameDescription(before.Description, after.Description)
 	if changed {
 		err = tx.QueryRowContext(ctx, `UPDATE projects SET name=$1,description=$2,
- updated_at=date_trunc('second',clock_timestamp() AT TIME ZONE 'UTC')
- WHERE id=$3 AND team_id=$4 AND uuid=$5 RETURNING name,description`, after.Name, after.Description, before.ID, p.TeamID, uuid).Scan(&after.Name, &after.Description)
+ updated_at=$6
+ WHERE id=$3 AND team_id=$4 AND uuid=$5 RETURNING name,description`, after.Name, after.Description, before.ID, p.TeamID, uuid, stamp(effects)).Scan(&after.Name, &after.Description)
 		if err == nil {
-			err = projectEffects(ctx, tx, p, before, after, r, cloud, audit)
+			err = projectEffects(ctx, tx, p, before, after, r, effects, cloud, audit)
 		}
 		if err != nil {
 			writeResponse(w, nil, errors.New("project update failed"))

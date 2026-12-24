@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -361,7 +362,7 @@ type panicked struct {
 }
 
 func (e *panicked) Error() string {
-	return "panic: " + apiwrite.String(e.value) + "\n" + string(e.stack)
+	return "panic: " + fmt.Sprint(e.value) + "\n" + string(e.stack)
 }
 
 func parse(request fields) (q message, notification bool, err error) {

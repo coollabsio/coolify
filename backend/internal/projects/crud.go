@@ -184,7 +184,7 @@ func (m *mutation) createProject(ctx context.Context) (outcome, error) {
 	}
 	p := summary{UUID: id, Name: *m.fields["name"], Description: m.fields["description"]}
 	err = m.tx.QueryRowContext(ctx, `INSERT INTO projects(uuid,team_id,name,description,created_at,updated_at)
-        VALUES($1,$2,$3,$4,date_trunc('second',now() AT TIME ZONE 'UTC'),date_trunc('second',now() AT TIME ZONE 'UTC')) RETURNING id`, id, m.p.TeamID, p.Name, p.Description).Scan(&p.ID)
+        VALUES($1,$2,$3,$4,$5,$5) RETURNING id`, id, m.p.TeamID, p.Name, p.Description, stamp(m.Effects)).Scan(&p.ID)
 	if err != nil {
 		return outcome{}, err
 	}
@@ -193,7 +193,7 @@ func (m *mutation) createProject(ctx context.Context) (outcome, error) {
 	if err = m.modelAudit(ctx, "project", "created", p, []string{}, changes); err != nil {
 		return outcome{}, err
 	}
-	if _, err = m.tx.ExecContext(ctx, `INSERT INTO project_settings(project_id,created_at,updated_at) VALUES($1,date_trunc('second',now() AT TIME ZONE 'UTC'),date_trunc('second',now() AT TIME ZONE 'UTC'))`, p.ID); err != nil {
+	if _, err = m.tx.ExecContext(ctx, `INSERT INTO project_settings(project_id,created_at,updated_at) VALUES($1,$2,$2)`, p.ID, stamp(m.Effects)); err != nil {
 		return outcome{}, err
 	}
 	if _, err = m.insertEnvironment(ctx, "production"); err != nil {
@@ -209,7 +209,7 @@ func (m *mutation) insertEnvironment(ctx context.Context, name string) (summary,
 	}
 	env := summary{UUID: uuid, Name: name}
 	err = m.tx.QueryRowContext(ctx, `INSERT INTO environments(project_id,uuid,name,created_at,updated_at)
-        VALUES($1,$2,$3,date_trunc('second',now() AT TIME ZONE 'UTC'),date_trunc('second',now() AT TIME ZONE 'UTC')) RETURNING id`, m.project.ID, uuid, name).Scan(&env.ID)
+        VALUES($1,$2,$3,$4,$4) RETURNING id`, m.project.ID, uuid, name, stamp(m.Effects)).Scan(&env.ID)
 	if err != nil {
 		return summary{}, err
 	}
@@ -250,8 +250,8 @@ func (m *mutation) updateEnvironment(ctx context.Context, env summary) (outcome,
 		}
 	}
 	if len(changed) > 0 {
-		_, err := m.tx.ExecContext(ctx, `UPDATE environments SET name=$1,description=$2,updated_at=date_trunc('second',now() AT TIME ZONE 'UTC')
-            WHERE id=$3 AND project_id=$4`, env.Name, env.Description, env.ID, m.project.ID)
+		_, err := m.tx.ExecContext(ctx, `UPDATE environments SET name=$1,description=$2,updated_at=$5
+            WHERE id=$3 AND project_id=$4`, env.Name, env.Description, env.ID, m.project.ID, stamp(m.Effects))
 		if err != nil {
 			return outcome{}, err
 		}
@@ -349,15 +349,16 @@ func change(old, next *string) map[string]*string {
 
 func (m *mutation) modelAudit(ctx context.Context, resource, action string, item summary, fields []string, changes map[string]any) error {
 	m.changed = true
-	return writeAudit(ctx, m.tx, m.p, m.r, m.Cloud, m.Audit, resource, action, item, map[string]any{"changed_fields": fields}, changes)
+	return writeAudit(ctx, m.tx, m.p, m.r, m.Effects, m.Cloud, m.Audit, "api."+resource+"."+action, resource, action, item, map[string]any{"changed_fields": fields}, changes)
 }
 
-// The API records a second event for explicit environment requests. Its
+// The API records a second event for explicit environment requests. MCP renames
+// it, but not the events of the models. Its
 // resource UUID is the project's, but the display name is the environment's.
 func (m *mutation) environmentAudit(ctx context.Context, action string, env summary, fields []string) error {
 	meta := map[string]any{"environment_name": apiwrite.StripURLCredentials(env.Name), "environment_uuid": env.UUID}
 	if fields != nil {
 		meta["changed_fields"] = fields
 	}
-	return writeAudit(ctx, m.tx, m.p, m.r, m.Cloud, m.Audit, "project", "environment_"+action, summary{UUID: m.project.UUID, Name: env.Name}, meta, nil)
+	return writeAudit(ctx, m.tx, m.p, m.r, m.Effects, m.Cloud, m.Audit, access.AuditEvent(ctx, "api.project.environment_"+action), "project", "environment_"+action, summary{UUID: m.project.UUID, Name: env.Name}, meta, nil)
 }
