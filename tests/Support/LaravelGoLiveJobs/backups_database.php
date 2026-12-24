@@ -225,8 +225,8 @@ return [
         }, $admins), 'http' => [['match' => 'api.resend.com', 'body' => ['id' => 'email-1']]], 'env' => ['RESEND_BASE_URL' => 'http://api.resend.com'],
             'check' => fn (array $result) => expect($result['rows']['s3_storages']['changed'][1])->toMatchArray(['is_usable' => [true, false], 'unusable_email_sent' => [false, true]])
                 ->and(json_encode($result['outside']['http']))->toContain('owner@example.com', 'admin@example.com')->not->toContain('member@example.com')]),
-        'sends the answer of the storage in the email' => $upload(more: ['before' => $all($copies(1), $admins), 'http' => [$closed, ['match' => 'api.resend.com', 'body' => ['id' => 'email-1']]], 'env' => ['RESEND_BASE_URL' => 'http://api.resend.com'],
-            'check' => fn (array $result) => expect(json_encode($result['outside']['http']))->toContain('Unable to list contents for')]),
+        'sends the answer of the storage in the email' => $upload(more: ['before' => $all($copies(1), $admins), 'http' => [['body' => '<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>The session timeout has passed.</Message></Error>'] + $closed, ['match' => 'api.resend.com', 'body' => ['id' => 'email-1']]], 'env' => ['RESEND_BASE_URL' => 'http://api.resend.com'],
+            'check' => fn (array $result) => expect(json_encode($result['outside']['http']))->toContain('Unable to list contents for', 'The session timeout has passed.')]),
         'does not repeat the email about a storage' => $upload(more: ['before' => $all($copies(1), fn () => DB::table('s3_storages')->where('id', 1)->update(['endpoint' => 'http://10.0.0.1:9000', 'unusable_email_sent' => true]),
             fn () => InstanceSettings::find(0)->update(['resend_enabled' => true, 'resend_api_key' => 'resend-key'])), 'check' => fn (array $result) => expect($result['outside']['http'])->toBe([])]),
         'stops uploads when every storage is gone' => $upload(more: ['before' => $all($copies(1), $set(1, ['disable_local_backup' => true]), fn () => DB::table('s3_storages')->where('id', 1)->delete()), 'check' => $warned('Backup storage configuration is missing')]),
