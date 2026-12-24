@@ -4,6 +4,7 @@ namespace App\Livewire\Project\Shared;
 
 use App\Http\Middleware\LimitLivewireUploads;
 use App\Models\Application;
+use App\Models\NodeWorkload;
 use App\Models\Server;
 use App\Models\Service;
 use App\Services\ContainerFilesystemService;
@@ -15,6 +16,7 @@ use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class FileBrowser extends Component
 {
@@ -57,6 +59,13 @@ class FileBrowser extends Component
     #[Locked]
     public array $availableContainers = [];
 
+    /** @var array<string, string> Picker labels of cluster containers, keyed by `nodeUuid:container`. */
+    #[Locked]
+    public array $containerLabels = [];
+
+    /** Kept for one request only: it holds the resolved containers of a cluster resource. */
+    protected ?ResourceFileBrowser $browser = null;
+
     public string $currentPath = '';
 
     /** @var array<int, array{name:string,type:string,size:int,mtime:int}> */
@@ -83,16 +92,12 @@ class FileBrowser extends Component
     public function mount(?Model $resource = null): void
     {
         $this->parameters = get_route_parameters();
-        $resource = $resource ?? $this->resolveResourceFromRoute();
+        $this->resource = $resource ?? $this->resolveResourceFromRoute();
 
         // Security gate first, before any server or container resolution.
-        $this->authorize('canAccessTerminal');
-        $this->authorize('view', $resource);
-        abort_unless((int) $resource->environment->project->team_id === (int) auth()->user()->currentTeam()->id, 403);
-
-        $this->resource = $resource;
-        $this->type = $this->resolveType($resource);
-        $this->containerRunning = (bool) $resource->isRunning();
+        $this->authorizeFileAccess();
+        $this->type = $this->resolveType($this->resource);
+        $this->containerRunning = (bool) $this->resource->isRunning();
 
         $this->filesLoaded = ! $this->containerRunning;
     }
@@ -240,7 +245,7 @@ class FileBrowser extends Component
             // behind wire:ignore, so a dispatched event is how it receives them.
             $this->dispatch('load-file-editor', content: $this->editorContent, language: $this->editorLanguage);
         } catch (\RuntimeException $e) {
-            $this->dispatch('error', "Can't edit this file - it's binary or larger than 5 MB. Download it instead.");
+            $this->dispatch('error', "Can't edit this file - it's binary or larger than ".formatBytes($this->service()->editableSize()).'. Download it instead.');
         } catch (\Throwable $e) {
             handleError($e, $this);
         }
@@ -296,11 +301,11 @@ class FileBrowser extends Component
         }
     }
 
-    public function download(string $name): void
+    public function download(string $name): ?StreamedResponse
     {
         $this->guard();
         if ($this->isHelperSymlink($name)) {
-            return;
+            return null;
         }
         try {
             $result = $this->browser()->prepareDownload($this->container, $this->useHelper, $this->childPath($name), $name, auth()->id());
@@ -308,17 +313,24 @@ class FileBrowser extends Component
                 $this->pendingDownloads[] = $result['id'];
                 $this->dispatch('info', $result['message']);
 
-                return;
+                return null;
             }
             if ($result['type'] === 'redirect') {
                 $this->redirect($result['url']);
 
-                return;
+                return null;
+            }
+            if ($result['type'] === 'content') {
+                return response()->streamDownload(function () use ($result): void {
+                    echo $result['content'];
+                }, $result['name']);
             }
             $this->dispatch('error', $result['message']);
         } catch (\Throwable $e) {
             handleError($e, $this);
         }
+
+        return null;
     }
 
     /**
@@ -370,6 +382,13 @@ class FileBrowser extends Component
         $this->authorize('canAccessTerminal');
         $this->resource->refresh();
         $this->authorize('view', $this->resource);
+        if ($this->resource instanceof NodeWorkload) {
+            abort_unless(nodesEnabled(), 404);
+            // Like the cluster terminal: a command in the container needs write access to the resource.
+            $this->authorize('update', $this->resource);
+
+            return;
+        }
         abort_unless((int) $this->resource->environment->project->team_id === (int) auth()->user()->currentTeam()->id, 403);
     }
 
@@ -407,7 +426,7 @@ class FileBrowser extends Component
 
     protected function browser(): ResourceFileBrowser
     {
-        return new ResourceFileBrowser($this->resource);
+        return $this->browser ??= new ResourceFileBrowser($this->resource);
     }
 
     protected function service(): ContainerFilesystemService
@@ -468,7 +487,10 @@ class FileBrowser extends Component
      */
     protected function resolveContainers(): array
     {
-        return $this->browser()->containers();
+        $containers = $this->browser()->containers();
+        $this->containerLabels = $this->browser()->containerLabels();
+
+        return $containers;
     }
 
     public function render(): View

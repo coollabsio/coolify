@@ -37,6 +37,13 @@ class Show extends Component
     #[Locked]
     public ?Collection $services = null;
 
+    /** Cluster applications and databases (NodeWorkload), shown and counted only while Nodes are on. */
+    #[Locked]
+    public ?Collection $clusterApplications = null;
+
+    #[Locked]
+    public ?Collection $clusterStacks = null;
+
     #[Locked]
     public ?string $webhook = null;
 
@@ -69,6 +76,7 @@ class Show extends Component
                 $this->applications = $tag->applications()->get();
                 $this->services = $tag->services()->get();
                 $this->tag = $tag;
+                $this->loadClusterResources();
                 $this->getDeployments();
             } else {
                 $this->deploymentsPerTagPerServer = [];
@@ -76,6 +84,11 @@ class Show extends Component
         } catch (\Exception $e) {
             return handleError($e, $this);
         }
+    }
+
+    private function loadClusterResources(): void
+    {
+        [$this->clusterApplications, $this->clusterStacks] = ListTags::clusterResources($this->tag);
     }
 
     /**
@@ -98,7 +111,7 @@ class Show extends Component
                 return;
             }
 
-            $this->deploymentsPerTagPerServer = LoadTagDeployments::run($this->applications->pluck('id'));
+            $this->deploymentsPerTagPerServer = LoadTagDeployments::run($this->applications->pluck('id'), $this->clusterApplications ?? collect(), $this->clusterStacks ?? collect());
         } catch (\Exception $e) {
             return handleError($e, $this);
         }
@@ -126,8 +139,11 @@ class Show extends Component
     public function redeployAll()
     {
         try {
-            RedeployTagResources::run($this->applications, $this->services);
+            $failures = RedeployTagResources::run($this->applications, $this->services, $this->clusterApplications ?? collect(), $this->clusterStacks ?? collect());
             $this->dispatch('success', 'Mass deployment started.');
+            if ($failures !== []) {
+                $this->dispatch('error', 'Some cluster resources did not deploy: '.implode(' ', $failures));
+            }
         } catch (\Exception $e) {
             return handleError($e, $this);
         }
@@ -152,6 +168,7 @@ class Show extends Component
 
             $this->applications = $this->tag->applications()->get();
             $this->services = $this->tag->services()->get();
+            $this->loadClusterResources();
             $this->getDeployments();
         } catch (\Exception $e) {
             handleError($e, $this);

@@ -33,6 +33,7 @@ use App\Services\ImageScan\DeploymentImageScan;
 use App\Services\ImageScan\ResourceScans;
 use App\Services\ProjectConfig\UnlinkedConfigFileHint;
 use App\Support\DockerBuildOptions;
+use App\Support\HealthCheckCommand;
 use App\Support\RemoteSecretReferences;
 use App\Support\RemoteSecretValueFormatter;
 use App\Support\StaticSiteArchive;
@@ -6416,10 +6417,8 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
     {
         // Handle CMD type healthcheck
         if ($this->application->health_check_type === 'cmd' && ! empty($this->application->health_check_command)) {
-            $command = str_replace(["\r\n", "\r", "\n"], ' ', $this->application->health_check_command);
-
-            // Defense in depth: validate command at runtime (matches input validation regex)
-            if (! preg_match('/^[a-zA-Z0-9 \-_.\/:=@,+]+$/', $command) || strlen($command) > 1000) {
+            $command = HealthCheckCommand::command($this->application->health_check_command);
+            if ($command === null) {
                 $this->application_deployment_queue->addLogEntry('Warning: Health check command contains invalid characters or exceeds max length. Falling back to HTTP healthcheck.');
             } else {
                 $this->full_healthcheck_url = $command;
@@ -6442,64 +6441,19 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
             $health_check_port = 80;
         }
 
-        $method = $this->sanitizeHealthCheckValue($this->application->health_check_method, '/^[A-Z]+$/', 'GET');
-        $scheme = $this->sanitizeHealthCheckValue($this->application->health_check_scheme, '/^https?$/', 'http');
-        $host = ValidationPatterns::isValidHealthCheckHost($this->application->health_check_host)
-            ? formatHostForUrl($this->application->health_check_host)
-            : 'localhost';
-        $path = $this->application->health_check_path
-            ? $this->sanitizeHealthCheckValue($this->application->health_check_path, '#^[a-zA-Z0-9/\-_.~%,;]+$#', '/')
-            : null;
+        $method = preg_match('/^[A-Z]+$/', (string) $this->application->health_check_method) ? $this->application->health_check_method : 'GET';
+        $check = HealthCheckCommand::http(
+            $method,
+            $this->application->health_check_scheme,
+            $this->application->health_check_host,
+            $health_check_port,
+            $this->application->health_check_path,
+            $this->expectedHealthCheckErrorCode(),
+            $this->expectedHealthCheckResponseText($method),
+        );
+        $this->full_healthcheck_url = $check['description'];
 
-        $url = escapeshellarg("{$scheme}://{$host}:{$health_check_port}".($path ?? '/'));
-        // curl -X HEAD waits for a response body that never comes, so HEAD needs -I.
-        $curlOptions = $method === 'HEAD' ? ' -I' : ' -X '.escapeshellarg($method);
-        // The wget fallback always sends GET. Existing apps whose endpoint rejects the configured
-        // method pass only through this GET, and BusyBox wget cannot send most other methods.
-        $wgetOptions = '';
-        // The check runs inside the container, where apps often serve HTTPS with a self-signed certificate.
-        if ($scheme === 'https') {
-            $curlOptions .= ' -k';
-            $wgetOptions .= ' --no-check-certificate';
-        }
-
-        if ($path) {
-            $this->full_healthcheck_url = "{$method}: {$scheme}://{$host}:{$health_check_port}{$path}";
-        } else {
-            $this->full_healthcheck_url = "{$method}: {$scheme}://{$host}:{$health_check_port}/";
-        }
-
-        $statusCheck = "curl -s{$curlOptions} -f {$url} > /dev/null || wget -q{$wgetOptions} -O- {$url} > /dev/null";
-
-        $expectedErrorCode = $this->expectedHealthCheckErrorCode();
-        if ($expectedErrorCode !== null) {
-            $this->full_healthcheck_url .= " (or HTTP {$expectedErrorCode})";
-
-            // curl does not follow redirects, so its code is the final one. wget follows redirects,
-            // so the code must be in the last response: a 3xx response is never the last one.
-            $statusCheck = "curl -s -o /dev/null -w '%{http_code}'{$curlOptions} {$url} | grep -qxE '[23][0-9][0-9]|{$expectedErrorCode}'"
-                ." || wget -S{$wgetOptions} -O /dev/null {$url} 2>&1 | grep -qE 'HTTP/[0-9.]+ (2[0-9][0-9]|{$expectedErrorCode})'";
-        }
-
-        $expectedText = $this->expectedHealthCheckResponseText($method);
-        if ($expectedText === null) {
-            return "{$statusCheck} || exit 1";
-        }
-
-        // The text can contain credentials, so the deployment log does not show it.
-        $this->full_healthcheck_url .= ', and the response must contain the expected text';
-
-        // Docker Compose interpolates $ in the healthcheck, so $$ keeps a literal $.
-        $grepText = str_replace('$', '$$', escapeshellarg($expectedText));
-        $textCheck = "curl -s{$curlOptions} {$url} | grep -qF -- {$grepText}"
-            ." || wget -q{$wgetOptions} -O- {$url} 2>/dev/null | grep -qF -- {$grepText}";
-        if ($expectedErrorCode !== null) {
-            // wget writes the body of a 4xx or 5xx response only with --content-on-error. BusyBox wget
-            // rejects that option, so it is a separate fallback after the plain wget.
-            $textCheck .= " || wget -q{$wgetOptions} --content-on-error -O- {$url} 2>/dev/null | grep -qF -- {$grepText}";
-        }
-
-        return "{ {$statusCheck}; } && { {$textCheck}; } || exit 1";
+        return $check['command'];
     }
 
     /**
@@ -6538,15 +6492,6 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
         $code = (int) $code;
 
         return $code >= 400 && $code <= 599 ? $code : null;
-    }
-
-    private function sanitizeHealthCheckValue(string $value, string $pattern, string $default): string
-    {
-        if (preg_match($pattern, $value)) {
-            return $value;
-        }
-
-        return $default;
     }
 
     /**

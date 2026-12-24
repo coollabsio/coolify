@@ -136,11 +136,21 @@
         @if ($showsTeamSections)
         <section class="@container mb-0! min-w-0" x-data="{
             viewMode: @js($this->listView('dashboard_servers', 'table')),
+            init() {
+                if (@js($clusterMapAvailable) && localStorage.getItem('coolify-dashboard-servers-view') !== 'list') {
+                    this.viewMode = 'map';
+                }
+            },
             setViewMode(mode) {
                 this.viewMode = mode;
-                $wire.saveListView('dashboard_servers', mode);
+                if (@js($clusterMapAvailable)) {
+                    localStorage.setItem('coolify-dashboard-servers-view', mode === 'map' ? 'map' : 'list');
+                }
+                if (mode !== 'map') {
+                    $wire.saveListView('dashboard_servers', mode);
+                }
             }
-        }">
+        }" @if ($clusterMapAvailable) data-testid="dashboard-servers-view-switcher" @endif>
             <x-section-heading title="Servers"
                 :href="$servers->count() > $dashboardItemLimit ? route('server.index') : null">
                 @can('createAnyResource')
@@ -153,12 +163,21 @@
                 @endcan
                 {{-- The dashboard canvas link lives here, so it never adds a row above the page. --}}
                 <x-slot:actions>
-                    <x-canvas-view-toggle :views="$dashboardServers->isNotEmpty() ? null : []"
+                    <x-canvas-view-toggle :views="$clusterMapAvailable
+                        ? ['table' => ['Table view', 'unordered-list'], 'grid' => ['Grid view', 'grid'], 'map' => ['Map view', 'layers']]
+                        : ($dashboardServers->isNotEmpty() ? null : [])"
                         :list-url="route('dashboard')" :canvas-url="route('dashboard.canvas')" />
                 </x-slot:actions>
             </x-section-heading>
 
+            @if ($clusterMapAvailable)
+                <div x-cloak x-show="viewMode === 'map'">
+                    <livewire:dashboard.cluster-map key="dashboard-cluster-map" />
+                </div>
+            @endif
+
             @if ($dashboardServers->isEmpty())
+                <div @if ($clusterMapAvailable) x-cloak x-show="viewMode !== 'map'" @endif>
                 @if ($privateKeys->isEmpty())
                     <x-empty title="A private key is required"
                         description="Add an SSH private key before connecting your first server."
@@ -188,6 +207,7 @@
                         @endcan
                     </x-empty>
                 @endif
+                </div>
             @else
                 <div x-cloak x-show="viewMode === 'grid'"
                     class="grid min-w-0 grid-cols-1 gap-3 @lg:grid-cols-2 @4xl:grid-cols-4">

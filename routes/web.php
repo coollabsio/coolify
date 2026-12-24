@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Sentinel\RunFluxTrustStep;
 use App\Http\Controllers\Api\ApplicationsController;
 use App\Http\Controllers\Api\DatabasesController;
 use App\Http\Controllers\Api\DeployController;
@@ -17,6 +18,7 @@ use App\Http\Controllers\Api\TagCanvasController;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\FileBrowserDownloadController;
 use App\Http\Controllers\ImageScanSbomController;
+use App\Http\Controllers\NodeDatabaseUploadController;
 use App\Http\Controllers\OauthController;
 use App\Http\Controllers\ProfileAvatarController;
 use App\Http\Controllers\ProjectIconController;
@@ -30,6 +32,10 @@ use App\Http\Controllers\Web\Admin\AdminController as WebAdminController;
 use App\Http\Controllers\Web\AppearanceController;
 use App\Http\Controllers\Web\Boarding\OnboardingController;
 use App\Http\Controllers\Web\Canvas\CanvasController as WebCanvasController;
+use App\Http\Controllers\Web\Cluster\ClusterActionController;
+use App\Http\Controllers\Web\Cluster\ClusterPageController;
+use App\Http\Controllers\Web\Cluster\NodeOnboardingController;
+use App\Http\Controllers\Web\Cluster\NodePageController;
 use App\Http\Controllers\Web\Dashboard\DashboardController;
 use App\Http\Controllers\Web\Database\DatabaseBackupsController;
 use App\Http\Controllers\Web\Database\DatabaseImportController;
@@ -50,6 +56,7 @@ use App\Http\Controllers\Web\ImageScan\ScanSettingsController;
 use App\Http\Controllers\Web\Notifications\ChannelController as NotificationChannelController;
 use App\Http\Controllers\Web\Notifications\EmailController as NotificationEmailController;
 use App\Http\Controllers\Web\Profile\ProfileController as WebProfileController;
+use App\Http\Controllers\Web\Project\ClusterResourceCreateController;
 use App\Http\Controllers\Web\Project\EnvironmentCloneController;
 use App\Http\Controllers\Web\Project\EnvironmentConfigurationController;
 use App\Http\Controllers\Web\Project\EnvironmentEditController;
@@ -65,8 +72,11 @@ use App\Http\Controllers\Web\Resource\ResourceLayoutController;
 use App\Http\Controllers\Web\Resource\ResourceLogsController;
 use App\Http\Controllers\Web\Resource\ResourceSections;
 use App\Http\Controllers\Web\Resource\Sections\AnalyticsSection;
+use App\Http\Controllers\Web\Resource\Sections\ClusterLogsSection;
+use App\Http\Controllers\Web\Resource\Sections\ClusterMetricsSection;
 use App\Http\Controllers\Web\Resource\Sections\DomainsSection;
 use App\Http\Controllers\Web\Resource\Sections\MetricsSection;
+use App\Http\Controllers\Web\Resource\Sections\MoveToClusterController;
 use App\Http\Controllers\Web\Resource\ServiceStackResourceController;
 use App\Http\Controllers\Web\Resource\VolumeBackups\VolumeBackupController;
 use App\Http\Controllers\Web\SearchController;
@@ -75,6 +85,7 @@ use App\Http\Controllers\Web\Security\CloudInitScriptController as SecurityCloud
 use App\Http\Controllers\Web\Security\CloudTokenController as SecurityCloudTokenController;
 use App\Http\Controllers\Web\Security\IntegrationTokenController as SecurityIntegrationTokenController;
 use App\Http\Controllers\Web\Security\PrivateKeyController as SecurityPrivateKeyController;
+use App\Http\Controllers\Web\Security\RegistryCredentialController as SecurityRegistryCredentialController;
 use App\Http\Controllers\Web\Server\DockerRegistriesController;
 use App\Http\Controllers\Web\Server\ServerAdvancedController;
 use App\Http\Controllers\Web\Server\ServerAnalyticsController;
@@ -108,6 +119,7 @@ use App\Http\Controllers\Web\ServerController;
 use App\Http\Controllers\Web\Settings\AdvancedController as SettingsAdvancedController;
 use App\Http\Controllers\Web\Settings\BackupController as SettingsBackupController;
 use App\Http\Controllers\Web\Settings\EmailController as SettingsEmailController;
+use App\Http\Controllers\Web\Settings\FluxTrustController as SettingsFluxTrustController;
 use App\Http\Controllers\Web\Settings\GeneralController as SettingsGeneralController;
 use App\Http\Controllers\Web\Settings\OauthController as SettingsOauthController;
 use App\Http\Controllers\Web\Settings\UpdatesController as SettingsUpdatesController;
@@ -155,6 +167,13 @@ use App\Livewire\ImageScan\FleetVulnerabilities;
 use App\Livewire\ImageScan\InstanceImageScanning;
 use App\Livewire\ImageScan\ServerImageScanning;
 use App\Livewire\ImageScan\TeamImageScanning;
+use App\Livewire\Node\Activity as NodeActivity;
+use App\Livewire\Node\InternalDns as NodeInternalDns;
+use App\Livewire\Node\Logs as NodeLogs;
+use App\Livewire\Node\Metrics;
+use App\Livewire\Node\Onboarding as NodeOnboarding;
+use App\Livewire\Node\Show as NodeShow;
+use App\Livewire\NodeCluster\Show as NodeClusterShow;
 use App\Livewire\Notifications\Discord as NotificationDiscord;
 use App\Livewire\Notifications\Email as NotificationEmail;
 use App\Livewire\Notifications\Gotify as NotificationGotify;
@@ -171,6 +190,8 @@ use App\Livewire\Project\Application\Configuration as ApplicationConfiguration;
 use App\Livewire\Project\Application\Deployment\Index as DeploymentIndex;
 use App\Livewire\Project\Application\Deployment\Show as DeploymentShow;
 use App\Livewire\Project\CloneMe as ProjectCloneMe;
+use App\Livewire\Project\ClusterApplication\Show as ClusterApplicationShow;
+use App\Livewire\Project\ClusterStack\Show as ClusterStackShow;
 use App\Livewire\Project\Database\Backup\Index as DatabaseBackupIndex;
 use App\Livewire\Project\Database\Configuration as DatabaseConfiguration;
 use App\Livewire\Project\Edit as ProjectEdit;
@@ -198,6 +219,7 @@ use App\Livewire\Security\CloudProviderToken\Show as SecurityCloudProviderTokenS
 use App\Livewire\Security\CloudTokens;
 use App\Livewire\Security\IntegrationTokens;
 use App\Livewire\Security\PrivateKey\Index as SecurityPrivateKeyIndex;
+use App\Livewire\Security\RegistryCredentials;
 use App\Livewire\SelectTeam;
 use App\Livewire\Server\Advanced as ServerAdvanced;
 use App\Livewire\Server\Analytics\Show as ServerAnalytics;
@@ -230,6 +252,7 @@ use App\Livewire\Server\Show as ServerShow;
 use App\Livewire\Server\Swarm as ServerSwarm;
 use App\Livewire\Server\Transfer as ServerTransfer;
 use App\Livewire\Settings\Advanced as SettingsAdvanced;
+use App\Livewire\Settings\FluxTrust as SettingsFluxTrust;
 use App\Livewire\Settings\Index as SettingsIndex;
 use App\Livewire\Settings\Updates as SettingsUpdates;
 use App\Livewire\SettingsBackup;
@@ -261,6 +284,7 @@ use App\Livewire\Team\Index as TeamIndex;
 use App\Livewire\Team\Member\Index as TeamMemberIndex;
 use App\Livewire\Terminal\Index as TerminalIndex;
 use App\Livewire\TwoFactorRequired;
+use App\Models\Node;
 use App\Models\ScheduledDatabaseBackupExecution;
 use App\Models\ScheduledVolumeBackupExecution;
 use App\Models\Server;
@@ -507,11 +531,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/settings/advanced', [SettingsAdvancedController::class, 'submit'])->name('settings.advanced.submit');
         Route::post('/settings/advanced/instant-save', [SettingsAdvancedController::class, 'instantSave'])->name('settings.advanced.instant-save');
         Route::post('/settings/advanced/domain-connect-key/clear', [SettingsAdvancedController::class, 'clearDomainConnectPrivateKey'])->name('settings.advanced.domain-connect-key.clear');
+        Route::post('/settings/advanced/nodes', [SettingsAdvancedController::class, 'saveNodesEnabled'])->name('settings.advanced.nodes');
+        Route::post('/settings/advanced/flux-url', [SettingsAdvancedController::class, 'saveFluxUrl'])->name('settings.advanced.flux-url');
         Route::post('/settings/advanced/custom-theme', [SettingsAdvancedController::class, 'saveCustomTheme'])->name('settings.advanced.custom-theme');
         Route::ui('/settings/updates', SettingsUpdates::class, [SettingsUpdatesController::class, 'show'])->name('settings.updates');
         Route::post('/settings/updates', [SettingsUpdatesController::class, 'save'])->name('settings.updates.save');
         Route::post('/settings/updates/instant-save', [SettingsUpdatesController::class, 'instantSave'])->name('settings.updates.instant-save');
         Route::post('/settings/updates/check', [SettingsUpdatesController::class, 'check'])->name('settings.updates.check');
+        Route::ui('/settings/cluster-trust', SettingsFluxTrust::class, [SettingsFluxTrustController::class, 'show'])->name('settings.node-trust');
+        Route::post('/settings/cluster-trust/{step}', [SettingsFluxTrustController::class, 'step'])->whereIn('step', RunFluxTrustStep::STEPS)->name('settings.node-trust.step')->middleware('nodes.enabled:create');
+        Route::permanentRedirect('/settings/node-trust', '/settings/cluster-trust');
         Route::ui('/settings/image-scanning', InstanceImageScanning::class, [ImageScanningSettingsController::class, 'instance'])->name('settings.image-scanning');
 
         Route::ui('/settings/backup', SettingsBackup::class, [SettingsBackupController::class, 'show'])->name('settings.backup');
@@ -688,8 +717,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // SwitchToResourceTeam does not switch the session team.
     Route::post('/terminal/targets', [WebTerminalController::class, 'targets'])->name('terminal.targets')->middleware('can.access.terminal')->middleware('access.team-wide');
     Route::post('/terminal/connect', [WebTerminalController::class, 'connect'])->name('terminal.connect')->middleware('can.access.terminal')->middleware('access.team-wide');
-    Route::prefix('terminal/{type}/{uuid}')->whereIn('type', ['application', 'database', 'service', 'server'])->name('terminal.container.')->middleware('can.access.terminal')->controller(ContainerTerminalController::class)->group(function () {
-        Route::post('/containers', 'containers')->whereIn('type', ['application', 'database', 'service'])->name('containers');
+    Route::prefix('terminal/{type}/{uuid}')->whereIn('type', ['application', 'database', 'service', 'server', 'cluster-application', 'cluster-stack'])->name('terminal.container.')->middleware('can.access.terminal')->controller(ContainerTerminalController::class)->group(function () {
+        Route::post('/containers', 'containers')->whereIn('type', ['application', 'database', 'service', 'cluster-application', 'cluster-stack'])->name('containers');
         Route::post('/connect', 'connect')->name('connect');
     });
     Route::post('/terminal/auth', function () {
@@ -717,6 +746,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
                     '127.0.0.1',
                     base_ip(),
                 ])->filter()->unique()->values();
+
+                if (nodesEnabled()) {
+                    $nodeIpAddresses = Node::query()
+                        ->where('team_id', $team->id)
+                        ->where('is_reachable', true)
+                        ->where('is_usable', true)
+                        ->pluck('ip');
+                    $ipAddresses = $ipAddresses->merge($nodeIpAddresses)->filter()->unique()->values();
+                }
             }
 
             return response()->json(['ipAddresses' => $ipAddresses->all()], 200);
@@ -764,11 +802,63 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
     Route::prefix('project/{project_uuid}/environment/{environment_uuid}')->group(function () {
         Route::ui('/', ResourceIndex::class, [EnvironmentResourcesController::class, 'show'])->name('project.resource.index');
+        Route::prefix('cluster-stack/{stack_uuid}')->middleware('nodes.enabled')->group(function () {
+            Route::ui('/', ClusterStackShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-stack.show');
+            Route::ui('/domains', ClusterStackShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-stack.domains');
+            Route::ui('/environment-variables', ClusterStackShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-stack.environment-variables');
+            Route::ui('/storages', ClusterStackShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-stack.storages');
+            Route::ui('/backups', ClusterStackShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-stack.backups');
+            Route::ui('/logs', ClusterStackShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-stack.logs');
+            Route::ui('/terminal', ClusterStackShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-stack.terminal')->middleware('can.access.terminal');
+            Route::ui('/scheduled-tasks', ClusterStackShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-stack.scheduled-tasks');
+            Route::ui('/webhooks', ClusterStackShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-stack.webhooks');
+            Route::ui('/tags', ClusterStackShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-stack.tags');
+            Route::ui('/deployments', ClusterStackShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-stack.deployments');
+            Route::ui('/resource-operations', ClusterStackShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-stack.resource-operations');
+            Route::ui('/danger', ClusterStackShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-stack.danger');
+            // The mutation routes of the Svelte sections (App\Http\Controllers\Web\Resource\Sections).
+            ResourceSections::routes('cluster-stack');
+        });
+        Route::prefix('cluster-application/{workload_uuid}')->middleware('nodes.enabled')->group(function () {
+            Route::ui('/', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.show');
+            Route::ui('/domains', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.domains');
+            Route::ui('/ports', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.ports');
+            Route::ui('/environment-variables', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.environment-variables');
+            Route::ui('/storage', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.storage');
+            Route::ui('/advanced', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.advanced');
+            Route::ui('/healthcheck', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.healthcheck');
+            Route::ui('/resource-limits', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.resource-limits');
+            Route::ui('/tags', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.tags');
+            Route::ui('/deployments', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.deployments');
+            Route::ui('/deployments/{deployment_uuid}', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.deployment.show');
+            Route::ui('/builds/{build_uuid}', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.build.show');
+            Route::ui('/logs', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.logs');
+            Route::ui('/metrics', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.metrics');
+            Route::ui('/git-source', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.git-source');
+            Route::ui('/servers', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.servers');
+            Route::ui('/previews', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.previews');
+            Route::ui('/webhooks', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.webhooks');
+            Route::ui('/backups', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.backups');
+            Route::ui('/backups/{backup_uuid}', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.backup.show');
+            Route::ui('/scheduled-tasks', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.scheduled-tasks');
+            Route::ui('/terminal', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.terminal')->middleware('can.access.terminal');
+            Route::ui('/files', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.files')->middleware('can.access.terminal');
+            Route::ui('/resource-operations', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.resource-operations');
+            Route::ui('/maintenance', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.maintenance');
+            Route::ui('/danger', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.danger');
+            // The mutation routes of the Svelte sections (App\Http\Controllers\Web\Resource\Sections).
+            ResourceSections::routes('cluster-application');
+        });
         Route::ui('/clone', ProjectCloneMe::class, [EnvironmentCloneController::class, 'show'])->name('project.clone-me')->middleware('can.create.resources');
         Route::post('/clone', [EnvironmentCloneController::class, 'store'])->name('project.clone-me.store');
         Route::ui('/new', ResourceCreate::class, [ResourceCreateController::class, 'show'])->name('project.resource.create')->middleware('can.create.resources');
         Route::post('/new', [ResourceCreateController::class, 'store'])->name('project.resource.create.store')->middleware('can.create.resources');
         Route::post('/new/choose', [ResourceCreateController::class, 'choose'])->name('project.resource.create.choose')->middleware('can.create.resources');
+        Route::post('/new/cluster', [ClusterResourceCreateController::class, 'store'])->name('project.resource.create.cluster.store')->middleware(['can.create.resources', 'nodes.enabled:create']);
+        Route::post('/new/cluster/choose', [ClusterResourceCreateController::class, 'choose'])->name('project.resource.create.cluster.choose')->middleware(['can.create.resources', 'nodes.enabled:create']);
+        Route::post('/new/cluster/repositories', [ClusterResourceCreateController::class, 'repositories'])->name('project.resource.create.cluster.repositories')->middleware(['can.create.resources', 'nodes.enabled:create']);
+        Route::post('/new/cluster/branches', [ClusterResourceCreateController::class, 'branches'])->name('project.resource.create.cluster.branches')->middleware(['can.create.resources', 'nodes.enabled:create']);
+        Route::post('/new/cluster/application', [ClusterResourceCreateController::class, 'storeApplication'])->name('project.resource.create.cluster.application')->middleware(['can.create.resources', 'nodes.enabled:create']);
         Route::post('/new/public', [ResourceCreateController::class, 'checkPublicRepository'])->name('project.resource.create.public')->middleware('can.create.resources');
         Route::post('/new/scan', [ResourceCreateController::class, 'scan'])->name('project.resource.create.scan')->middleware('can.create.resources');
         Route::post('/new/config-plan', [ResourceCreateController::class, 'configPlan'])->name('project.resource.create.config-plan')->middleware('can.create.resources');
@@ -940,6 +1030,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/download', 'download')->name('download');
         Route::post('/timestamps', 'timestamps')->name('timestamps');
     });
+    // Log reads and chart data of the cluster Runtime Logs and Metrics sections. Not under project/{project_uuid} either.
+    ClusterLogsSection::readRoutes();
+    ClusterMetricsSection::readRoutes();
     // Polled lists of the Svelte storage backup pages (w4b-volume-backups). Not under project/{project_uuid}.
     VolumeBackupController::readRoutes();
     // components/resource/ResourceLayout.svelte (Livewire headings of resources). Not under project/{project_uuid}:
@@ -950,10 +1043,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // components/database-import (backup import of standalone and service databases). Not under project/{project_uuid}.
     DatabaseImportController::routes();
 
-    Route::prefix('resources/layout/{type}/{uuid}')->whereIn('type', ['application', 'database', 'service'])->name('resource.layout.')->controller(ResourceLayoutController::class)->group(function () {
+    Route::prefix('resources/layout/{type}/{uuid}')->whereIn('type', ['application', 'database', 'service', 'cluster-application', 'cluster-stack'])->name('resource.layout.')->controller(ResourceLayoutController::class)->group(function () {
         Route::get('/status', 'status')->name('status');
-        Route::get('/activity/{activity}', 'activity')->whereNumber('activity')->name('activity');
-        Route::post('/check', 'check')->name('check');
+        Route::get('/section', 'section')->whereIn('type', ['cluster-application', 'cluster-stack'])->name('section');
+        Route::get('/activity/{activity}', 'activity')->whereNumber('activity')->whereIn('type', ['application', 'database', 'service'])->name('activity');
+        Route::post('/check', 'check')->whereIn('type', ['application', 'database', 'service'])->name('check');
         Route::post('/star', 'star')->name('star');
         Route::post('/actions/{action}', 'action')->name('action');
     });
@@ -963,10 +1057,78 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/resources/insights/{type}/{uuid}/analytics', [AnalyticsSection::class, 'data'])->whereIn('type', ['application', 'service'])->name('resource.insights.analytics');
     // The DNS check poll of the Svelte application and service Domains sections (Livewire pollDnsChecks, authorizes `view`).
     Route::post('/resources/domains/{type}/{uuid}/poll', [DomainsSection::class, 'poll'])->whereIn('type', ['application', 'service'])->name('resource.domains.poll');
+    // The poll of a running Move to cluster (components/resource/MoveToCluster.svelte, authorizes `update`).
+    Route::get('/resources/cluster-move/{type}/{uuid}', [MoveToClusterController::class, 'status'])->whereIn('type', ['application', 'database', 'service'])->name('resource.cluster-move.status')->middleware('nodes.enabled');
 
     Route::middleware('access.team-wide')->group(function () {
+        Route::ui('/servers/new/cluster-server', NodeOnboarding::class, [NodeOnboardingController::class, 'show'])->name('node.onboarding');
+        Route::prefix('servers/new/cluster-server')->name('node.onboarding.')->middleware('nodes.enabled:create')->controller(NodeOnboardingController::class)->group(function () {
+            Route::post('/connect', 'connect')->name('connect');
+            Route::post('/{node_uuid}/install', 'install')->name('install');
+            Route::post('/{node_uuid}/retry', 'retry')->name('retry');
+            Route::post('/{node_uuid}/image-storage', 'saveImageStorage')->name('image-storage');
+        });
+        Route::prefix('cluster/{cluster_uuid}')->middleware('nodes.enabled')->group(function () {
+            Route::ui('/', NodeClusterShow::class, [ClusterPageController::class, 'show'])->name('node-cluster.show');
+            Route::ui('/resources', NodeClusterShow::class, [ClusterPageController::class, 'show'])->name('node-cluster.resources');
+            Route::ui('/servers', NodeClusterShow::class, [ClusterPageController::class, 'show'])->name('node-cluster.nodes');
+            Route::ui('/firewall', NodeClusterShow::class, [ClusterPageController::class, 'show'])->name('node-cluster.firewall');
+            Route::ui('/advanced', NodeClusterShow::class, [ClusterPageController::class, 'show'])->name('node-cluster.advanced');
+            Route::ui('/danger', NodeClusterShow::class, [ClusterPageController::class, 'show'])->name('node-cluster.delete');
+            // The actions of the Svelte pages (pages/Cluster/*).
+            Route::prefix('actions')->name('node-cluster.actions.')->controller(ClusterActionController::class)->group(function () {
+                Route::post('/settings', 'saveSettings')->name('settings');
+                Route::post('/pressure-policy', 'savePressurePolicy')->name('pressure-policy');
+                Route::post('/failover', 'saveFailover')->name('failover');
+                Route::post('/image-storage', 'saveImageStorage')->name('image-storage');
+                Route::post('/network/reconcile', 'reconcileNetwork')->name('network.reconcile');
+                Route::post('/network/repair', 'repairNetwork')->name('network.repair');
+                Route::post('/sentinel/upgrade', 'upgradeSentinel')->name('sentinel.upgrade');
+                Route::post('/ingress-tls-key/rotate', 'rotateIngressTlsKey')->name('ingress-tls-key.rotate');
+                Route::post('/servers', 'assignNode')->name('servers.assign');
+                Route::post('/servers/{node_uuid}/ingress', 'setIngress')->name('servers.ingress');
+                Route::post('/servers/{node_uuid}/builder', 'setBuilder')->name('servers.builder');
+                Route::post('/servers/{node_uuid}/tls-issuer', 'makeTlsIssuer')->name('servers.tls-issuer');
+                Route::post('/firewall-rules', 'addFirewallRule')->name('firewall-rules.add');
+                Route::post('/firewall-rules/canvas', 'createFirewallRule')->name('firewall-rules.canvas');
+                Route::delete('/firewall-rules/{rule_uuid}', 'removeFirewallRule')->name('firewall-rules.remove');
+                Route::delete('/cluster', 'destroy')->name('destroy');
+            });
+        });
+        Route::prefix('cluster-server/{node_uuid}')->middleware('nodes.enabled')->group(function () {
+            Route::ui('/', NodeShow::class, [NodePageController::class, 'show'])->name('node.show');
+            Route::ui('/applications', NodeShow::class, [NodePageController::class, 'show'])->name('node.workloads');
+            Route::ui('/containers', NodeShow::class, [NodePageController::class, 'show'])->name('node.containers');
+            Route::ui('/sentinel', NodeShow::class, [NodePageController::class, 'show'])->name('node.sentinel');
+            Route::ui('/metrics', Metrics::class, [NodePageController::class, 'show'])->name('node.metrics');
+            Route::ui('/danger', NodeShow::class, [NodePageController::class, 'show'])->name('node.danger');
+            Route::ui('/internal-dns', NodeInternalDns::class, [NodePageController::class, 'show'])->name('node.internal-dns');
+            Route::ui('/activity', NodeActivity::class, [NodePageController::class, 'show'])->name('node.activity');
+            Route::ui('/logs', NodeLogs::class, [NodePageController::class, 'show'])->name('node.logs');
+            Route::ui('/terminal', ExecuteContainerCommand::class, [NodePageController::class, 'show'])->name('node.command')->middleware('can.access.terminal');
+            // The actions of the Svelte pages (Web\Cluster\NodePages).
+            NodePageController::routes();
+        });
+
+        // Cluster pages moved under the Servers view. Keep old bookmarks and notification links working.
+        Route::permanentRedirect('/node-clusters', '/servers');
+        Route::permanentRedirect('/node-clusters/new-node', '/servers/new/cluster-server');
+        Route::permanentRedirect('/node-clusters/{cluster_uuid}', '/cluster/{cluster_uuid}');
+        Route::permanentRedirect('/node-clusters/{cluster_uuid}/nodes', '/cluster/{cluster_uuid}/servers');
+        Route::permanentRedirect('/node-clusters/{cluster_uuid}/firewall', '/cluster/{cluster_uuid}/firewall');
+        Route::permanentRedirect('/node-clusters/{cluster_uuid}/advanced', '/cluster/{cluster_uuid}/advanced');
+        Route::permanentRedirect('/node-clusters/{cluster_uuid}/danger', '/cluster/{cluster_uuid}/danger');
+        Route::permanentRedirect('/node/{node_uuid}', '/cluster-server/{node_uuid}');
+        Route::permanentRedirect('/node/{node_uuid}/workloads', '/cluster-server/{node_uuid}/applications');
+        Route::permanentRedirect('/node/{node_uuid}/containers', '/cluster-server/{node_uuid}/containers');
+        Route::permanentRedirect('/node/{node_uuid}/sentinel', '/cluster-server/{node_uuid}/sentinel');
+        Route::permanentRedirect('/node/{node_uuid}/internal-dns', '/cluster-server/{node_uuid}/internal-dns');
+        Route::permanentRedirect('/node/{node_uuid}/logs', '/cluster-server/{node_uuid}/logs');
+        Route::permanentRedirect('/node/{node_uuid}/terminal', '/cluster-server/{node_uuid}/terminal');
+
         Route::ui('/servers', ServerIndex::class, [ServerController::class, 'index'])->name('server.index');
         Route::ui('/servers/canvas', ServerCanvas::class, [WebCanvasController::class, 'servers'])->name('server.canvas.index');
+        Route::post('/servers/clusters', [ServerController::class, 'storeCluster'])->name('server.clusters.store')->middleware('nodes.enabled:create');
         // Not under server/{server_uuid}: SwitchToResourceTeam must not switch the session team on each poll.
         Route::get('/servers/dashboard-metrics/{uuid}', [ServerController::class, 'dashboardMetrics'])->name('server.dashboard-metrics');
         Route::get('/servers/address/{uuid}', [ServerController::class, 'address'])->name('server.address');
@@ -1214,6 +1376,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::ui('/security/cloud-tokens', CloudTokens::class, [SecurityCloudTokenController::class, 'index'])->name('security.cloud-tokens');
         Route::ui('/security/integration-tokens', IntegrationTokens::class, [SecurityIntegrationTokenController::class, 'index'])->name('security.integration-tokens');
+        Route::ui('/security/registry-credentials', RegistryCredentials::class, [SecurityRegistryCredentialController::class, 'index'])->name('security.registry-credentials');
+        Route::prefix('security/registry-credentials')->name('security.registry-credentials.')->middleware('nodes.enabled:create')->controller(SecurityRegistryCredentialController::class)->group(function () {
+            Route::post('/', 'store')->name('store');
+            Route::post('/{registry_credential_uuid}', 'update')->name('update');
+            Route::delete('/{registry_credential_uuid}', 'destroy')->name('destroy');
+        });
         Route::ui('/security/cloud-tokens/{cloud_token_uuid}', SecurityCloudProviderTokenShow::class, [SecurityCloudTokenController::class, 'show'])->name('security.cloud-tokens.show');
         Route::ui('/security/cloud-init-scripts', CloudInitScripts::class, [SecurityCloudInitScriptController::class, 'index'])->name('security.cloud-init-scripts');
         Route::ui('/security/cloud-init-scripts/{cloud_init_script_uuid}', SecurityCloudInitScriptShow::class, [SecurityCloudInitScriptController::class, 'show'])->name('security.cloud-init-scripts.show');
@@ -1297,6 +1465,7 @@ Route::middleware(['auth', 'access.team-wide'])->group(function () {
 
 Route::middleware(['auth'])->group(function () {
     Route::post('/upload/backup/{databaseUuid}', [UploadController::class, 'upload'])->name('upload.backup');
+    Route::post('/upload/cluster-database/{workloadUuid}', [NodeDatabaseUploadController::class, 'upload'])->name('upload.cluster-database')->middleware('nodes.enabled');
     Route::post('/upload/static-archive', [UploadController::class, 'uploadStaticArchive'])->name('upload.static-archive');
     Route::get('/download/backup/{executionId}', function () {
         try {

@@ -174,7 +174,7 @@
             'Deployment Logs' => 'time-back',
             'Runtime Logs' => 'unordered-list',
             'Git Source' => 'sources',
-            'Scaling' => 'servers',
+            'Scaling' => 'layers',
             'Scheduled Tasks' => 'calendar',
             'Webhooks' => 'webhook',
             'Preview Deployments' => 'eye',
@@ -192,9 +192,9 @@
 
         // Discord-style groups for the settings sidebar
         $menuGroups = [
-            'Settings' => ['General', 'Domains', 'Environment Variables', 'Persistent Storage', 'Advanced', 'Swarm', 'Healthcheck'],
+            'Settings' => ['General', 'Scaling', 'Domains', 'Environment Variables', 'Persistent Storage', 'Advanced', 'Swarm', 'Healthcheck'],
             'Observe & troubleshoot' => ['Runtime Logs', 'Deployment Logs', 'Terminal', 'Files', 'Metrics', 'Analytics', 'Security'],
-            'Deploy' => ['Git Source', 'Scaling', 'Preview Deployments'],
+            'Deploy' => ['Git Source', 'Preview Deployments'],
             'Automation' => ['Scheduled Tasks', 'Webhooks', 'Backups'],
             'Operations' => ['Resource Operations', 'Maintenance Mode', 'Resource Limits', 'Rollback', 'Tags'],
             'Danger Zone' => ['Danger Zone'],
@@ -208,6 +208,10 @@
 
         // In-page sections (cards) that the command palette can search
         $isComposeApp = $application->build_pack === 'dockercompose';
+        $hasApplicationDomain = $isComposeApp
+            ? collect(json_decode($application->docker_compose_domains ?? '', true) ?: [])
+                ->contains(fn ($serviceDomain) => filled(data_get($serviceDomain, 'domain')))
+            : filled($application->fqdn);
         $pageSections = [
             'project.application.configuration' => array_values(array_filter([
                 $hasRecommendationsSection ? ['id' => 'recommendations-section', 'label' => 'Recommendations'] : null,
@@ -216,10 +220,16 @@
                 ['id' => 'build-pipeline-section', 'label' => 'Build & deploy'],
                 $isComposeApp ? null : ['id' => 'container-section', 'label' => 'Container'],
             ])),
+            'project.application.domains' => array_values(array_filter([
+                ['id' => 'domains-section', 'label' => 'Domains'],
+                $hasApplicationDomain && $application->settings->is_container_label_readonly_enabled
+                    ? ['id' => 'domain-redirects-section', 'label' => 'Redirects']
+                    : null,
+                $hasApplicationDomain ? ['id' => 'application-ingress-options', 'label' => 'Ingress options'] : null,
+            ])),
             'project.application.advanced' => [
                 ['id' => 'advanced-build-section', 'label' => 'Build & deploy'],
                 ['id' => 'advanced-container-section', 'label' => 'Container'],
-                ['id' => 'advanced-proxy-section', 'label' => 'Proxy'],
             ],
             'project.application.webhooks' => [
                 ['id' => 'deploy-webhook-section', 'label' => 'Deploy webhook'],

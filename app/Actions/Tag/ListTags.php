@@ -2,6 +2,8 @@
 
 namespace App\Actions\Tag;
 
+use App\Models\NodeStack;
+use App\Models\NodeWorkload;
 use App\Models\Tag;
 use App\Services\TagCanvas;
 use Illuminate\Support\Collection;
@@ -20,11 +22,21 @@ class ListTags
     public function handle(int $teamId): Collection
     {
         return Tag::whereTeamId($teamId)->orderBy('name')
-            ->withCount(['applications', 'services'])
+            ->withCount(nodesEnabled() ? ['applications', 'services', 'nodeWorkloads', 'nodeStacks'] : ['applications', 'services'])
             ->get()
             ->unique('name')
             ->sortBy('name')
             ->values();
+    }
+
+    /**
+     * The cluster applications and databases, and the cluster stacks of a tag. Empty while Nodes are off.
+     *
+     * @return array{Collection<int, NodeWorkload>, Collection<int, NodeStack>}
+     */
+    public static function clusterResources(Tag $tag): array
+    {
+        return nodesEnabled() ? [$tag->nodeWorkloads()->get(), $tag->nodeStacks()->get()] : [collect(), collect()];
     }
 
     /**
@@ -34,8 +46,9 @@ class ListTags
      */
     public static function item(Tag $tag, bool $absolute = true): array
     {
-        $applicationsCount = (int) data_get($tag, 'applications_count', 0);
-        $servicesCount = (int) data_get($tag, 'services_count', 0);
+        // A cluster application counts as an application, a cluster stack as a service.
+        $applicationsCount = (int) data_get($tag, 'applications_count', 0) + (int) data_get($tag, 'node_workloads_count', 0);
+        $servicesCount = (int) data_get($tag, 'services_count', 0) + (int) data_get($tag, 'node_stacks_count', 0);
 
         return [
             'id' => $tag->id,

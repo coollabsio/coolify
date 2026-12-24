@@ -5,6 +5,8 @@ namespace App\Mcp\Tools;
 use App\Mcp\Concerns\BuildsResponse;
 use App\Mcp\Concerns\ResolvesTeam;
 use App\Models\Application;
+use App\Models\NodeStack;
+use App\Models\NodeWorkload;
 use App\Models\Service;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Database\Eloquent\Builder;
@@ -22,7 +24,7 @@ class ListResources extends Tool
 {
     protected string $name = 'list_resources';
 
-    protected string $description = 'List all resources (applications, services, databases) owned by the authenticated team. Optional filters: type, project_uuid, tag.';
+    protected string $description = 'List all resources (applications, services, databases, and the cluster applications, databases, and stacks) owned by the authenticated team. Optional filters: type, project_uuid, tag.';
 
     use BuildsResponse;
     use ResolvesTeam;
@@ -121,6 +123,16 @@ class ListResources extends Tool
             }
         }
 
+        // Cluster resources do not exist while Nodes are off. A stack lists its services, like a v4 service.
+        if (nodesEnabled()) {
+            if ($typeFilter === null || $typeFilter === 'application' || $typeFilter === 'database') {
+                $parts[] = $this->clusterWorkloadQuery($teamId, $typeFilter, $projectUuid, $tagName);
+            }
+            if ($typeFilter === null || $typeFilter === 'service') {
+                $parts[] = $this->clusterStackQuery($teamId, $projectUuid, $tagName);
+            }
+        }
+
         if ($parts === []) {
             return null;
         }
@@ -173,6 +185,49 @@ class ListResources extends Tool
             ->where('projects.team_id', $teamId);
 
         $this->applyProjectAndTagFilters($query, 'services', Service::class, $projectUuid, $tagName);
+
+        return $query;
+    }
+
+    /** Cluster applications and databases (`cluster-application`, `cluster-database`), without previews and stack services. */
+    private function clusterWorkloadQuery(int $teamId, ?string $typeFilter, ?string $projectUuid, ?string $tagName): Builder
+    {
+        $query = NodeWorkload::query()
+            ->select([
+                'node_workloads.uuid',
+                'node_workloads.name',
+                DB::raw("CASE WHEN node_workloads.database_type IS NULL THEN 'cluster-application' ELSE 'cluster-database' END as type"),
+                DB::raw('NULL as status'),
+                'projects.uuid as project_uuid',
+                'projects.name as project_name',
+            ])
+            ->join('projects', 'node_workloads.project_id', '=', 'projects.id')
+            ->where('projects.team_id', $teamId)
+            ->whereNull('node_workloads.preview_of_id')
+            ->whereNull('node_workloads.node_stack_id')
+            ->when($typeFilter === 'application', fn (Builder $query) => $query->whereNull('node_workloads.database_type'))
+            ->when($typeFilter === 'database', fn (Builder $query) => $query->whereNotNull('node_workloads.database_type'));
+
+        $this->applyProjectAndTagFilters($query, 'node_workloads', NodeWorkload::class, $projectUuid, $tagName);
+
+        return $query;
+    }
+
+    private function clusterStackQuery(int $teamId, ?string $projectUuid, ?string $tagName): Builder
+    {
+        $query = NodeStack::query()
+            ->select([
+                'node_stacks.uuid',
+                'node_stacks.name',
+                DB::raw("'cluster-stack' as type"),
+                DB::raw('NULL as status'),
+                'projects.uuid as project_uuid',
+                'projects.name as project_name',
+            ])
+            ->join('projects', 'node_stacks.project_id', '=', 'projects.id')
+            ->where('projects.team_id', $teamId);
+
+        $this->applyProjectAndTagFilters($query, 'node_stacks', NodeStack::class, $projectUuid, $tagName);
 
         return $query;
     }
@@ -275,13 +330,29 @@ class ListResources extends Tool
             });
         }
 
+        // The status of a cluster resource is computed from its containers, like a v4 service.
+        $clusterUuids = $items->whereIn('type', ['cluster-application', 'cluster-database'])->pluck('uuid')->all();
+        $stackUuids = $items->where('type', 'cluster-stack')->pluck('uuid')->all();
+        if ($clusterUuids !== [] || $stackUuids !== []) {
+            $workloads = NodeWorkload::query()->whereIn('uuid', $clusterUuids)->get()->keyBy('uuid');
+            $stacks = NodeStack::query()->whereIn('uuid', $stackUuids)->get()->keyBy('uuid');
+            $items = $items->map(function (array $item) use ($workloads, $stacks): array {
+                $resource = $item['type'] === 'cluster-stack' ? $stacks->get($item['uuid']) : $workloads->get($item['uuid']);
+                if ($resource !== null) {
+                    $item['status'] = $resource->statusSummary();
+                }
+
+                return $item;
+            });
+        }
+
         return $items->all();
     }
 
     public function schema(JsonSchema $schema): array
     {
         return [
-            'type' => $schema->string()->description('Optional filter: application, service, or database.'),
+            'type' => $schema->string()->description('Optional filter: application, service, or database. Cluster applications and databases match application and database, cluster stacks match service.'),
             'project_uuid' => $schema->string()->description('Optional project UUID filter.'),
             'tag' => $schema->string()->description('Optional tag name filter.'),
             'page' => $schema->integer()->description('Page number (default 1).'),

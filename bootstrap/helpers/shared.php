@@ -15,6 +15,8 @@ use App\Models\GitlabApp;
 use App\Models\InstanceSettings;
 use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
+use App\Models\Node;
+use App\Models\NodeWorkload;
 use App\Models\Project;
 use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackupExecution;
@@ -1050,6 +1052,24 @@ function isDev(): bool
 }
 
 /**
+ * The gate for the Node product (Podman Nodes, clusters, host Sentinel, Flux) in the UI and for new work. Instance
+ * admins set it in Settings > Advanced.
+ */
+function nodesEnabled(): bool
+{
+    return (bool) instanceSettings()->is_nodes_enabled;
+}
+
+/**
+ * The gate for the background work that keeps existing Nodes connected (Flux trust and certificates, Sentinel
+ * assignment, Flux events). It stays open when an instance admin turns Nodes off, so cluster workloads keep running.
+ */
+function nodesInUse(): bool
+{
+    return nodesEnabled() || Node::query()->exists();
+}
+
+/**
  * Path that the Docker daemon of $server must use as a bind mount source for $path, a path that Coolify
  * writes through SSH (below base_configuration_dir()).
  *
@@ -2007,6 +2027,12 @@ function generateDeployWebhook($resource)
 }
 function generateGitManualWebhook($resource, $type)
 {
+    // A cluster application with a GitHub App gets its pushes from the App, like a v4 application.
+    if ($resource instanceof NodeWorkload) {
+        return $resource->buildsFromSource() && $resource->github_app_id === null
+            ? Url::fromString(base_url())."/webhooks/source/$type/events/manual"
+            : null;
+    }
     if ($resource->source_id !== 0 && ! is_null($resource->source_id)) {
         return null;
     }

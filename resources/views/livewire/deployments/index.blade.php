@@ -59,47 +59,39 @@
                     </div>
 
                     @foreach ($deployments as $deployment)
-                        @php
-                            [$deploymentStatus, $deploymentStatusType] = \App\Actions\Dashboard\LoadDashboardDeployments::statusMeta($deployment);
-                            $projectName = $deployment->application?->environment?->project?->name;
-                            $environmentName = $deployment->application?->environment?->name;
-                            $environmentPath = collect([$projectName, $environmentName])->filter()->join(' / ');
-                        @endphp
-
-                        <a wire:key="deployment-{{ $deployment->deployment_uuid }}" href="{{ $deployment->deployment_url }}"
-                            {{ wireNavigate() }}
+                        <a wire:key="{{ $deployment['key'] }}" @if ($deployment['href']) href="{{ $deployment['href'] }}" {{ wireNavigate() }} @endif
                             class="dashboard-deployment-table-grid group block border-b border-neutral-200 px-4 py-3 transition-colors last:border-b-0 hover:bg-neutral-50 focus-visible:z-10 focus-visible:bg-coollabs/10 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-coollabs focus-visible:ring-offset-0 md:grid md:items-center md:gap-4 dark:border-white/[0.08] dark:hover:bg-white/[0.025] dark:focus-visible:bg-brand/10 dark:focus-visible:ring-brand-light">
                             <div class="min-w-0">
                                 <p class="truncate text-[13px] font-semibold text-black dark:text-fg">
-                                    {{ $deployment->application_name }}
+                                    {{ $deployment['name'] }}
                                 </p>
-                                @if ($deployment->pull_request_id)
+                                @if ($deployment['detail'])
                                     <p class="mt-0.5 text-[11px] text-neutral-500 dark:text-fg-faint">
-                                        Pull request #{{ $deployment->pull_request_id }}
+                                        {{ $deployment['detail'] }}
                                     </p>
                                 @endif
                             </div>
 
                             <p class="hidden truncate text-[12px] text-neutral-500 md:block dark:text-fg-dim">
-                                {{ $environmentPath ?: '-' }}
+                                {{ $deployment['environment'] ?: '-' }}
                             </p>
                             <p class="hidden truncate text-[12px] text-neutral-500 md:block dark:text-fg-dim">
-                                {{ $deployment->server_name ?: '-' }}
+                                {{ $deployment['server'] ?: '-' }}
                             </p>
                             <span class="hidden md:block">
-                                <x-status-badge :status="$deploymentStatus" :type="$deploymentStatusType" :spinning="$deployment->status === 'in_progress'" />
+                                <x-status-badge :status="$deployment['status']" :type="$deployment['statusType']" :spinning="$deployment['spinning']" />
                             </span>
                             <p class="hidden truncate text-[12px] text-neutral-500 md:block dark:text-fg-dim"
-                                title="{{ $deployment->created_at?->toDayDateTimeString() }}">
-                                {{ $deployment->created_at?->diffForHumans() ?? '-' }}
+                                title="{{ $deployment['createdAt']?->toDayDateTimeString() }}">
+                                {{ $deployment['createdAt']?->diffForHumans() ?? '-' }}
                             </p>
 
                             <div class="mt-3 flex min-w-0 items-center gap-3 md:hidden">
-                                <x-status-badge :status="$deploymentStatus" :type="$deploymentStatusType" :spinning="$deployment->status === 'in_progress'" />
+                                <x-status-badge :status="$deployment['status']" :type="$deployment['statusType']" :spinning="$deployment['spinning']" />
                                 <p class="min-w-0 truncate text-[11px] text-neutral-500 dark:text-fg-faint">
-                                    {{ $environmentPath ?: '-' }}
+                                    {{ $deployment['environment'] ?: '-' }}
                                     <span class="px-1 text-neutral-300 dark:text-white/15">·</span>
-                                    {{ $deployment->server_name ?: '-' }}
+                                    {{ $deployment['server'] ?: '-' }}
                                 </p>
                             </div>
                         </a>

@@ -4,7 +4,7 @@
     /** The `terminal` prop of Web\Terminal\ContainerTerminalController. */
     export type ContainerTerminalProps = {
         config: TerminalConfig;
-        /** Server pages only: the server and whether its terminal can open. */
+        /** Server and Node pages only: the server and whether its terminal can open. */
         serverName?: string;
         available?: boolean;
         urls: { containers?: string; connect: string; keepAlive: string };
@@ -28,11 +28,12 @@
 
     type ContainerOption = { value: string; label: string; name: string; server: string };
 
-    let { type, terminal }: { type: 'application' | 'database' | 'service' | 'server'; terminal: ContainerTerminalProps } = $props();
+    let { type, terminal }: { type: 'application' | 'database' | 'service' | 'server' | 'node' | 'cluster-application' | 'cluster-stack'; terminal: ContainerTerminalProps } = $props();
 
     const bridge = new TerminalBridge();
+    // A host terminal: a server, or a Node of a cluster.
     // svelte-ignore state_referenced_locally
-    const isServer = type === 'server';
+    const isServer = type === 'server' || type === 'node';
     let containersLoaded = $state(isServer);
     let containers = $state<ContainerOption[]>([]);
     let selectedContainer = $state('default');
@@ -117,7 +118,9 @@
 {#if consoleUnavailable}
     <section class="mt-8 w-full max-w-none xl:mt-0">
         {#if isServer}
-            <Empty size="lg" title="Terminal unavailable" description="This server is not functional or terminal access is disabled." iconName="browser-terminal" />
+            <Empty size="lg" title="Terminal unavailable" description={type === 'node'
+                ? 'This server is not ready for terminal access.'
+                : 'This server is not functional or terminal access is disabled.'} iconName="browser-terminal" />
         {:else}
             <Empty size="lg" title="Terminal unavailable" description="No containers are running, or terminal access is disabled on the destination server."
                 iconName="browser-terminal" />

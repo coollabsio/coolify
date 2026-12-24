@@ -10,6 +10,7 @@
     import TableLoading from '@/components/ui/table/Loading.svelte';
     import RowActions from '@/components/ui/table/RowActions.svelte';
     import RowAction from '@/components/ui/table/RowAction.svelte';
+    import AppLink from '@/components/ui/AppLink.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
@@ -23,6 +24,8 @@
         search: initialSearch = '',
         helper,
         emptyDescription,
+        addStorageUrl = null,
+        addStorageDescription = 'Backups copy the volumes and directory mounts of this application. Add one in Persistent Storage first.',
         canUpdate = false,
         onopen,
         onbackup,
@@ -33,6 +36,9 @@
         search?: string;
         helper: string;
         emptyDescription: string;
+        /** The resource has nothing to back up: the empty table links to the page that adds a volume. */
+        addStorageUrl?: string | null;
+        addStorageDescription?: string;
         canUpdate?: boolean;
         /** Service rows and application database rows: open the schedule dialog. */
         onopen?: (row: ScheduleRow) => void;
@@ -165,7 +171,12 @@
         <Empty size="sm" title="No backups found" description="No scheduled backups match your search." />
     </div>
 
-    {#if rows.length === 0}
+    {#if rows.length === 0 && addStorageUrl}
+        <Empty size="sm" title="No volume to back up" iconName="storages"
+            description={addStorageDescription}>
+            <AppLink href={addStorageUrl} class="button">Open Persistent Storage</AppLink>
+        </Empty>
+    {:else if rows.length === 0}
         <Empty size="sm" title="No scheduled backups" description={emptyDescription} iconName="storages" />
     {:else if variant === 'application'}
         <div class={['data-table flex w-full flex-col overflow-x-auto', filtered.length === 0 && 'hidden']}>

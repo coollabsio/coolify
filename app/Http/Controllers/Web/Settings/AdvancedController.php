@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers\Web\Settings;
 
+use App\Actions\Settings\SetNodesEnabled;
 use App\Actions\Settings\UpdateAdvancedSettings;
+use App\Actions\Settings\UpdateFluxUrl;
 use App\Actions\Settings\UpdateInstanceCustomTheme;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Web\Server\Concerns\ToastsHandledErrors;
 use App\Models\InstanceSettings;
 use App\Rules\ValidCustomTheme;
 use Illuminate\Http\JsonResponse;
@@ -15,6 +18,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 /**
  * The Svelte (Inertia) version of the Advanced instance settings (Livewire\Settings\Advanced). Each mutation runs
@@ -24,6 +28,8 @@ use Inertia\Response;
  */
 class AdvancedController extends Controller
 {
+    use ToastsHandledErrors;
+
     /**
      * The text fields that both forms send.
      */
@@ -125,6 +131,49 @@ class AdvancedController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'title' => 'Success', 'description' => e('Domain Connect private key removed.')]);
 
         return $this->render($form, $request);
+    }
+
+    /**
+     * The Nodes listbox (Livewire saveNodesEnabled()). The page loads again, so the navigation follows the setting.
+     */
+    public function saveNodesEnabled(Request $request): HttpResponse
+    {
+        $settings = instanceSettings();
+        $this->authorize('update', $settings);
+        $validated = $request->validate(['enabled' => ['required', 'boolean']]);
+
+        try {
+            SetNodesEnabled::run($settings, (bool) $validated['enabled']);
+        } catch (\Exception $e) {
+            return $this->failed($request, $this->savedForm($settings), $e->getMessage())->toResponse($request);
+        }
+
+        return Inertia::location($this->pageUrl($request));
+    }
+
+    /**
+     * Save Flux URL (Livewire saveFluxUrl()): the toast, and the host as it was saved. An invalid value answers 422,
+     * which the page shows as an error toast.
+     */
+    public function saveFluxUrl(Request $request): JsonResponse
+    {
+        $settings = instanceSettings();
+        $this->authorize('update', $settings);
+        $fields = $request->validate(['host' => ['nullable', 'string'], 'port' => ['nullable', 'string']]);
+        $host = UpdateFluxUrl::normalizeHost($fields['host'] ?? null);
+
+        try {
+            $message = UpdateFluxUrl::run($settings, $host, $fields['port'] ?? null);
+        } catch (ValidationException $e) {
+            throw $e;
+        } catch (\Exception $e) {
+            return response()->json(['message' => $this->handledErrorMessage($e)], 422);
+        }
+
+        return response()->json([
+            'host' => $host,
+            'toast' => ['type' => 'success', 'title' => 'Success', 'description' => $message],
+        ]);
     }
 
     /**
@@ -334,7 +383,16 @@ class AdvancedController extends Controller
                 'canUpdate' => Gate::allows('update', $settings),
                 'url' => route('settings.advanced.custom-theme', absolute: false),
             ],
+            'nodes' => ['enabled' => (bool) $settings->is_nodes_enabled],
+            'flux' => [
+                'host' => $settings->flux_host,
+                'port' => $settings->flux_port === null ? null : (string) $settings->flux_port,
+                'defaultPort' => (string) config('constants.flux.port'),
+                ...UpdateFluxUrl::pageData(),
+            ],
             'urls' => [
+                'nodes' => route('settings.advanced.nodes', absolute: false),
+                'fluxUrl' => route('settings.advanced.flux-url', absolute: false),
                 'submit' => route('settings.advanced.submit', absolute: false),
                 'instantSave' => route('settings.advanced.instant-save', absolute: false),
                 'clearDomainConnectPrivateKey' => route('settings.advanced.domain-connect-key.clear', absolute: false),

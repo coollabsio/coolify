@@ -4,9 +4,13 @@ namespace App\Livewire\Project\Shared;
 
 use App\Actions\Docker\ReadContainerLogs;
 use App\Actions\Docker\ReadMergedContainerLogs;
+use App\Actions\Node\ReadClusterContainerLogs;
+use App\Actions\Sentinel\FetchContainerLogs;
 use App\Actions\Shared\SaveLogTimestamps;
 use App\Models\Application;
 use App\Models\EnvironmentVariable;
+use App\Models\Node;
+use App\Models\NodeWorkload;
 use App\Models\Server;
 use App\Models\Service;
 use App\Models\ServiceApplication;
@@ -45,16 +49,21 @@ class GetLogs extends Component
     public string $errors = '';
 
     #[Locked]
-    public Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneInfluxdb|StandaloneSqlite|null $resource = null;
+    public Application|Service|StandalonePostgresql|StandaloneRedis|StandaloneMongodb|StandaloneMysql|StandaloneMariadb|StandaloneKeydb|StandaloneDragonfly|StandaloneClickhouse|StandaloneInfluxdb|StandaloneSqlite|NodeWorkload|null $resource = null;
 
     #[Locked]
     public ServiceApplication|ServiceDatabase|null $servicesubtype = null;
 
+    /** A cluster application reads its logs from a Node through Sentinel instead of SSH. */
     #[Locked]
-    public Server $server;
+    public Server|Node $server;
 
     #[Locked]
     public ?string $container = null;
+
+    /** The replica of a cluster application on the Node (decision 0042). */
+    #[Locked]
+    public int $instance = 1;
 
     /**
      * Containers of one service. Empty keeps the single-container log command.
@@ -84,10 +93,17 @@ class GetLogs extends Component
 
     public bool $collapsible = true;
 
+    /** Why logs cannot be shown, such as a Sentinel without the container logs capability. */
+    #[Locked]
+    public ?string $logsUnavailableMessage = null;
+
     public bool $fill = false;
 
     public function mount()
     {
+        if ($this->resource instanceof NodeWorkload) {
+            return;
+        }
         if (! is_null($this->resource)) {
             if ($this->resource->getMorphClass() === Application::class) {
                 $this->showTimeStamps = $this->resource->settings->is_include_timestamps;
@@ -157,6 +173,13 @@ class GetLogs extends Component
         if ($this->sources !== []) {
             return $this->mergedLogs(is_array($since) ? $since : null, self::MAX_DISPLAY_SIZE_BYTES, '5MB', export: false);
         }
+        if ($this->server instanceof Node) {
+            if (! $this->canReadLogs()) {
+                return 'Unauthorized.';
+            }
+
+            return $this->getClusterLogs($this->clusterLogTail(), is_string($since) ? $since : null);
+        }
 
         if (! $this->canReadSingleContainer()) {
             return $this->singleContainerDenial();
@@ -180,6 +203,9 @@ class GetLogs extends Component
         if ($this->sources !== []) {
             return $this->exportText($this->mergedLogs(null, self::MAX_DISPLAY_SIZE_BYTES, '5MB', export: false, stripTimestamps: ! $this->showTimeStamps), $hideSecrets);
         }
+        if ($this->server instanceof Node) {
+            return $this->canReadLogs() ? $this->exportClusterLogs($this->clusterLogTail(), self::MAX_DISPLAY_SIZE_BYTES) : '';
+        }
         if (! $this->canReadSingleContainer()) {
             return '';
         }
@@ -196,6 +222,9 @@ class GetLogs extends Component
     {
         if ($this->sources !== []) {
             return $this->exportText($this->mergedLogs(null, self::MAX_DOWNLOAD_SIZE_BYTES, '50MB', export: true, all: true), $hideSecrets);
+        }
+        if ($this->server instanceof Node) {
+            return $this->canReadLogs() ? $this->exportClusterLogs(FetchContainerLogs::MAX_LINES, self::MAX_DOWNLOAD_SIZE_BYTES) : '';
         }
         if (! $this->canReadSingleContainer()) {
             return '';
@@ -332,6 +361,48 @@ class GetLogs extends Component
         return ReadContainerLogs::run($this->server, $command, $maxBytes, $limitLabel, $timestamped);
     }
 
+    private function getClusterLogs(int $lines, ?string $since = null): string
+    {
+        try {
+            $logs = ReadClusterContainerLogs::read($this->server, $this->resource, $lines, $since, $this->instance);
+        } catch (\RuntimeException $exception) {
+            $this->logsUnavailableMessage = $exception->getMessage();
+
+            return '';
+        }
+
+        $this->logsUnavailableMessage = null;
+
+        return $logs;
+    }
+
+    private function exportClusterLogs(int $lines, int $maxBytes): string
+    {
+        try {
+            return ReadClusterContainerLogs::export($this->server, $this->resource, $lines, $maxBytes, (bool) $this->showTimeStamps, $this->instance);
+        } catch (\RuntimeException $exception) {
+            $this->dispatch('error', $exception->getMessage());
+
+            return '';
+        }
+    }
+
+    private function clusterLogTail(): int
+    {
+        return $this->numberOfLines = ReadClusterContainerLogs::tail($this->numberOfLines);
+    }
+
+    private function canReadClusterLogs(): bool
+    {
+        $team = currentTeam();
+
+        return $team !== null
+            && $this->server instanceof Node
+            && $this->resource instanceof NodeWorkload
+            && $this->resource->team_id === $team->id
+            && ReadClusterContainerLogs::canRead(auth()->user(), $this->resource, $this->server);
+    }
+
     private function boundedLogCommand(string $command, int $maxBytes): string
     {
         return ReadContainerLogs::bounded($command, $maxBytes);
@@ -343,6 +414,9 @@ class GetLogs extends Component
      */
     private function canReadLogs(): bool
     {
+        if ($this->server instanceof Node) {
+            return $this->canReadClusterLogs();
+        }
         if ($this->resource !== null) {
             return ManagedResources::canUpdateIgnoringFile(auth()->user(), $this->resource);
         }

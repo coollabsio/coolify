@@ -5,7 +5,7 @@
         :aria-expanded="open" @click="open = !open"
         class="flex h-8 items-center justify-center gap-1.5 rounded-lg px-2 text-amber-700 transition-colors hover:bg-amber-100 dark:text-warning dark:hover:bg-warning/10">
         <x-reicon name="alert-triangle" class="size-4" />
-        <span class="hidden text-xs font-medium lg:inline">Changes pending</span>
+        <span class="hidden text-xs font-medium 2xl:inline">Changes pending</span>
     </button>
 
     <div x-show="open" x-cloak x-transition.opacity role="dialog"

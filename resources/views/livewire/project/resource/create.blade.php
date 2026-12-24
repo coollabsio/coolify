@@ -3,6 +3,9 @@
         {{ data_get_str($project, 'name')->limit(10) }} > New | Coolify
     </x-slot>
     <x-session-toasts />
+    @if ($clusterError)
+        <x-callout type="danger" :title="$clusterErrorTitle" class="mb-4">{{ $clusterError }}</x-callout>
+    @endif
     @if ($pendingType)
         <div @if ($createOnLoad) wire:init="createChosenResource" @endif class="mx-auto flex max-w-md flex-col items-center pt-24 text-center">
             @if ($pendingLogo)
@@ -39,6 +42,18 @@
         <livewire:project.new.docker-compose :type="$type" />
     @elseif ($type === 'docker-image')
         <livewire:project.new.docker-image :type="$type" />
+    @elseif ($type === 'cluster-git-repository')
+        <livewire:project.new.cluster-git-repository />
+    @elseif ($type === 'cluster-private-gh-app')
+        <livewire:project.new.cluster-github-private-repository />
+    @elseif ($type === 'cluster-private-gitlab-app')
+        <livewire:project.new.cluster-git-app-private-repository kind="gitlab-app" />
+    @elseif ($type === 'cluster-private-gitea-app')
+        <livewire:project.new.cluster-git-app-private-repository kind="gitea-app" />
+    @elseif ($type === 'cluster-private-deploy-key')
+        <livewire:project.new.cluster-github-private-repository-deploy-key />
+    @elseif ($type === 'cluster-dockerfile')
+        <livewire:project.new.cluster-dockerfile />
     @elseif ($type === 'static-archive')
         <livewire:project.new.static-archive />
     @else

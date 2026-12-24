@@ -74,9 +74,10 @@
         return hasError ? 'error' : 'running';
     }
 
+    // Like the @continue of the Blade view, a step shows only when the step before it passed (`pending` = not shown).
     const checkpoints = $derived([
         { title: 'Server is reachable', description: 'Verify SSH connectivity and key-based authentication', status: resolveStatus(uptime, true, !!error && !uptime) },
-        { title: 'Supported OS type', description: 'Confirm a supported Linux distribution', status: resolveStatus(supportedOs, showOs, !!error && showOs && !supportedOs), visible: showOs },
+        { title: 'Supported OS type', description: 'Confirm a supported Linux distribution', status: resolveStatus(supportedOs, showOs, !!error && showOs && !supportedOs) },
         { title: 'Prerequisites are installed', description: 'Install required system packages when missing', status: resolveStatus(prerequisites, showPrerequisites, !!error && showPrerequisites && !prerequisites) },
         { title: 'Docker is installed', description: 'Install or detect Docker Engine', status: resolveStatus(docker, showDocker, !!error && showDocker && !docker) },
         { title: 'Docker Compose is installed', description: 'Install or detect Docker Compose', status: resolveStatus(compose, showDocker, !!error && showDocker && !compose) },
@@ -163,7 +164,7 @@
                 <h3 class="text-[13px] font-medium text-neutral-600 dark:text-fg-dim">Validation checkpoints</h3>
             </div>
             <div class="divide-y divide-neutral-200 dark:divide-white/[0.07]" role="list" aria-label="Validation checkpoints">
-                {#each checkpoints as checkpoint (checkpoint.title)}
+                {#each checkpoints.filter((checkpoint) => checkpoint.status !== 'pending') as checkpoint (checkpoint.title)}
                     <CheckpointItem role="listitem" title={checkpoint.title} description={checkpoint.description} status={checkpoint.status} />
                 {/each}
             </div>

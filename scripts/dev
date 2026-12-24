@@ -7,6 +7,7 @@
 #   ./scripts/dev run [qemu-profile]     # start, follow logs, stop on exit (Jean)
 #   ./scripts/dev urls                   # all instances, ports, and state
 #   ./scripts/dev ps | logs | exec <cmd...> | container
+#   ./scripts/dev qemu <profile...> [--fresh]  # start extra KVM VMs, e.g. node-onboarding
 #   ./scripts/dev destroy <name>         # delete containers, volumes, VMs, and the port slot
 #   ./scripts/dev teardown               # destroy this worktree's instance if it exists (Jean)
 #
@@ -20,7 +21,8 @@
 #
 # Ports: the main checkout uses 8000 (Reverb 6001, terminal 6002, db 5432, redis 6379,
 # vite 5173). Worktrees use 20000 + slot*10: app +0, Reverb +1, terminal +2, db +3,
-# redis +4, vite +5, mailpit +6/+7, minio +8/+9.
+# redis +4, vite +5, mailpit +6/+7, minio +8/+9. Flux (v5 Nodes) uses 7443 on the main
+# checkout and 17000 + slot for worktrees.
 #
 # Env: COOLIFY_DEV_SERVER_BACKEND=auto|lima|testing-host, COOLIFY_DEV_KVM_PROFILE=<profile>
 #      COOLIFY_DEV_GPU=1 passes the host NVIDIA GPU through to the KVM VM (ubuntu-root only)
@@ -29,12 +31,19 @@
 # this checkout without stopping the other ones (for example a transfer target, see
 # scripts/transfer-test). It gets its own SSH key folder; the instance remembers the mode.
 #
+# v5 Nodes: when docker-compose.node-dev.yml exists it is layered on top (Flux control
+# channel). With the KVM backend and DEVELOPMENT_QEMU_AUTO_START=true (env or .env), the
+# QEMU worker Nodes (node-worker-a, node-worker-b) are started and bootstrapped as well.
+# `./scripts/dev qemu node-onboarding` starts a clean VM for the Node onboarding UI.
+#
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT="$(pwd -P)"
 
 COMPOSE_FILE="docker-compose.dev-multi.yml"
+NODE_COMPOSE_FILE="docker-compose.node-dev.yml"
+NODE_WORKER_PROFILES=(node-worker-a node-worker-b)
 SIDE_BY_SIDE_COMPOSE_FILE="docker-compose.dev-side-by-side.yml"
 GIT_COMMON_DIR="$(git rev-parse --path-format=absolute --git-common-dir)"
 # Shared by all worktrees, so slots, APP_KEYs, and data survive worktree removal.
@@ -44,7 +53,7 @@ QEMU_STORAGE="${DEVELOPMENT_QEMU_STORAGE_PATH:-/var/lib/libvirt/images/coolify-d
 LEGACY_CONTAINERS=(coolify coolify-db coolify-redis coolify-vite coolify-mail coolify-minio coolify-minio-init coolify-testing-host)
 
 usage() {
-  sed -n '2,30p' "$0" | sed 's/^# \?//'
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
 }
 
 normalize_name() {
@@ -71,6 +80,8 @@ current_instance() {
 
 project_name() { echo "coolify-dev-$1"; }
 env_file() { echo "$ENV_DIR/$1.env"; }
+# Written by scripts/node-e2e --build: mounts a local Flux build into the coolify container.
+flux_override_file() { echo "$ENV_DIR/$1-flux-override.yml"; }
 env_value() { grep -E "^$2=" "$(env_file "$1")" | cut -d= -f2-; }
 is_side_by_side() { [[ -f "$(env_file "$1")" ]] && grep -qxF 'DEV_SIDE_BY_SIDE=1' "$(env_file "$1")"; }
 
@@ -115,17 +126,19 @@ app_url() {
 
 ensure_env() {
   local name="$1" slot env_file existing_key base
-  local app reverb terminal db redis vite mail mail_ui minio minio_ui
+  local app reverb terminal db redis vite mail mail_ui minio minio_ui flux
   slot="$(instance_slot "$name")"
   env_file="$(env_file "$name")"
 
   if ! is_linked_worktree && [[ -z "${COOLIFY_DEV_INSTANCE:-}" ]]; then
     app=8000 reverb=6001 terminal=6002 db=5432 redis=6379 vite=5173
-    mail=1025 mail_ui=8025 minio=9000 minio_ui=9001
+    mail=1025 mail_ui=8025 minio=9000 minio_ui=9001 flux=7443
   else
     base=$((20000 + slot * 10))
     app=$base reverb=$((base + 1)) terminal=$((base + 2)) db=$((base + 3)) redis=$((base + 4))
     vite=$((base + 5)) mail=$((base + 6)) mail_ui=$((base + 7)) minio=$((base + 8)) minio_ui=$((base + 9))
+    # The 10-port block is full, so Flux gets its own range below it.
+    flux=$((17000 + slot))
   fi
 
   # Never rotate APP_KEY once set: encrypted DB columns (private keys, secrets)
@@ -166,6 +179,7 @@ FORWARD_MAILPIT_PORT=${mail}
 FORWARD_MAILPIT_DASHBOARD_PORT=${mail_ui}
 FORWARD_MINIO_PORT=${minio}
 FORWARD_MINIO_PORT_CONSOLE=${minio_ui}
+FLUX_PORT=${flux}
 PUSHER_APP_ID=coolify-${name}
 PUSHER_APP_KEY=coolify-${name}
 PUSHER_APP_SECRET=coolify-${name}
@@ -188,6 +202,14 @@ compose() {
   local -a compose_files=(-f "$COMPOSE_FILE")
   if is_side_by_side "$name"; then
     compose_files+=(-f "$SIDE_BY_SIDE_COMPOSE_FILE")
+  fi
+  if [[ -f "$NODE_COMPOSE_FILE" ]]; then
+    compose_files+=(-f "$NODE_COMPOSE_FILE")
+    # Keeps the local Flux build of scripts/node-e2e --build on every start.
+    # Older files replaced the image of the flux container, which Flux in the coolify container replaced.
+    if grep -qs FLUX_BINARY "$(flux_override_file "$name")"; then
+      compose_files+=(-f "$(flux_override_file "$name")")
+    fi
   fi
   docker compose -p "$(project_name "$name")" "${compose_files[@]}" \
     "${env_files[@]}" "${profiles[@]}" "$@"
@@ -273,6 +295,69 @@ tailscale_serve() {
       tailscale serve --https="$port" off >/dev/null 2>&1 || true
     fi
   done
+}
+
+# DEVELOPMENT_QEMU_AUTO_START from the environment wins over the checkout .env.
+node_workers_enabled() {
+  local value="${DEVELOPMENT_QEMU_AUTO_START:-}"
+  [[ -f "$NODE_COMPOSE_FILE" ]] || return 1
+  if [[ -z "$value" && -f .env ]]; then
+    value="$(grep -E '^DEVELOPMENT_QEMU_AUTO_START=' .env | tail -n1 | cut -d= -f2- | tr -d "\"'" || true)"
+  fi
+  case "${value,,}" in
+    1 | true | yes | on) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Host-side artisan for QEMU management. It must use this instance's database and encryption key,
+# without a stale environment or config cache, and must not create root-owned files in storage/logs.
+host_qemu_artisan() {
+  local host="${DEV_BIND_ADDRESS:-127.0.0.1}"
+  [[ "$host" == 0.0.0.0 ]] && host=127.0.0.1
+  APP_ENV=local APP_CONFIG_CACHE="$ROOT/bootstrap/cache/dev-qemu-$$.php" \
+    LOG_CHANNEL=stderr APP_KEY="$(env_value "$instance" APP_KEY)" \
+    DB_HOST="$host" DB_PORT="$(env_value "$instance" FORWARD_DB_PORT)" \
+    REDIS_HOST="$host" REDIS_PORT="$(env_value "$instance" FORWARD_REDIS_PORT)" \
+    DEVELOPMENT_QEMU_INSTANCE="$instance" \
+    DEVELOPMENT_QEMU_SLOT="$(env_value "$instance" DEVELOPMENT_QEMU_SLOT)" \
+    DEVELOPMENT_QEMU_DOCKER_NETWORK="$(project_name "$instance")" \
+    DEVELOPMENT_QEMU_COOLIFY_CONTAINER="$(project_name "$instance")" \
+    DEVELOPMENT_QEMU_COOLIFY_PORT="$(env_value "$instance" APP_PORT)" \
+    "${privileged[@]}" php artisan "$@"
+}
+
+# Forward DEV_SEED_IP:80 and :443 to the ingress Node of this instance, so the sslip.io domains of
+# cluster applications work, also over HTTPS with scripts/dev-pebble. Coolify writes the Node IP to
+# storage/app/dev-ingress-target when ingress changes, and socat reads it for each connection.
+# One forward per host: the last started instance owns the ports.
+start_ingress_forward() {
+  local ip="" port container
+  [[ -f .env ]] && ip="$(grep -E '^DEV_SEED_IP=' .env | tail -n1 | cut -d= -f2- | tr -d "\"'" || true)"
+  [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 0
+  for port in 80 443; do
+    container=coolify-dev-ingress
+    [[ "$port" == 443 ]] && container=coolify-dev-ingress-tls
+    docker rm -f "$container" >/dev/null 2>&1 || true
+    if ss -Hltn "sport = :$port" 2>/dev/null | awk '{print $4}' | grep -qE "^($ip|0\.0\.0\.0|\*|\[::\]):$port$"; then
+      echo "Not forwarding $ip:$port to the ingress Node: another process uses the port." >&2
+      continue
+    fi
+    docker run -d --name "$container" --network host --restart unless-stopped \
+      -v "$ROOT/storage/app:/state:ro" alpine/socat -d "TCP-LISTEN:$port,bind=$ip,fork,reuseaddr" \
+      "SYSTEM:exec socat STDIO TCP\\:\$(cat /state/dev-ingress-target)\\:$port" >/dev/null ||
+      echo "Could not forward $ip:$port to the ingress Node." >&2
+  done
+}
+
+# A failure leaves the stack and VMs running for inspection instead of tearing everything down.
+start_node_workers() {
+  echo "Starting QEMU worker Nodes: ${NODE_WORKER_PROFILES[*]}"
+  if host_qemu_artisan dev:qemu "${NODE_WORKER_PROFILES[@]}" &&
+    compose "$instance" exec -T coolify php artisan dev:qemu:bootstrap-nodes; then
+    return 0
+  fi
+  echo 'QEMU worker Nodes failed to start; the stack and VMs were left running for inspection.' >&2
 }
 
 vm_domains() {
@@ -398,31 +483,28 @@ start_lima_vm() {
 start_backend() {
   stop_other_checkout_instances
   echo "==> Instance ${instance} → $(env_value "$instance" APP_URL) (backend: ${backend})"
+  # Flux runs in the coolify container now. The old Flux container would hold the Flux port.
+  docker rm -f "$(project_name "$instance")-flux" "$(project_name "$instance")-flux-pki-init-1" >/dev/null 2>&1 || true
   compose "$instance" up -d --build
   wait_for_coolify
   tailscale_serve on
   if [[ "$backend" == "kvm" ]]; then
-    local host="${DEV_BIND_ADDRESS:-127.0.0.1}"
-    [[ "$host" == 0.0.0.0 ]] && host=127.0.0.1
     echo "Using KVM profile: $profile"
     local gpu=()
     [[ "${COOLIFY_DEV_GPU:-}" == 1 ]] && gpu=(--gpu)
-    # Use this instance database and encryption key, without a stale environment or config cache.
-    # Send logs to stderr to avoid root-owned files in storage/logs.
-    APP_ENV=local APP_CONFIG_CACHE="$ROOT/bootstrap/cache/dev-qemu-$$.php" \
-      LOG_CHANNEL=stderr APP_KEY="$(env_value "$instance" APP_KEY)" \
-      DB_HOST="$host" DB_PORT="$(env_value "$instance" FORWARD_DB_PORT)" \
-      REDIS_HOST="$host" REDIS_PORT="$(env_value "$instance" FORWARD_REDIS_PORT)" \
-      DEVELOPMENT_QEMU_INSTANCE="$instance" \
-      DEVELOPMENT_QEMU_SLOT="$(env_value "$instance" DEVELOPMENT_QEMU_SLOT)" \
-      DEVELOPMENT_QEMU_DOCKER_NETWORK="$(project_name "$instance")" \
-      DEVELOPMENT_QEMU_COOLIFY_CONTAINER="$(project_name "$instance")" \
-      "${privileged[@]}" php artisan dev:qemu "$profile" --as-localhost "${gpu[@]}"
+    host_qemu_artisan dev:qemu "$profile" --as-localhost "${gpu[@]}"
+    if node_workers_enabled; then
+      start_node_workers
+    fi
+    start_ingress_forward
   elif [[ "$backend" == "lima" ]]; then
     echo "Using Lima profile: $profile"
     start_lima_vm
   else
     compose "$instance" exec -T coolify php artisan db:seed --class=ServerSeeder --force
+    if node_workers_enabled; then
+      echo 'DEVELOPMENT_QEMU_AUTO_START is set, but QEMU worker Nodes need the KVM backend; skipping them.' >&2
+    fi
   fi
 }
 
@@ -486,7 +568,8 @@ cmd_destroy() {
       "${privileged[@]}" iptables -D LIBVIRT_FWI -s "$subnet" -d "10.221.${slot}.0/24" -o "cdevbr${slot}" -j ACCEPT >/dev/null 2>&1 || true
     fi
   fi
-  rm -f "$(env_file "$name")" "$ENV_DIR/$name.appkey"
+  rm -f "$(env_file "$name")" "$ENV_DIR/$name.appkey" "$(flux_override_file "$name")"
+  rm -rf "$ENV_DIR/$name-flux"
   awk -v n="$name" '$1 != n' "$SLOTS_FILE" >"$SLOTS_FILE.tmp"
   mv "$SLOTS_FILE.tmp" "$SLOTS_FILE"
 }
@@ -510,6 +593,12 @@ case "$command" in
       exit 2
     fi
     ;;
+  qemu)
+    if [[ $# -lt 1 ]]; then
+      echo 'Usage: ./scripts/dev qemu <profile...> [--fresh]' >&2
+      exit 2
+    fi
+    ;;
   urls | ls | ps | logs | exec | container | teardown) ;;
   *)
     usage >&2
@@ -518,6 +607,7 @@ case "$command" in
 esac
 
 profile_arg="${1:-}"
+[[ "$command" == qemu ]] && profile_arg=""
 profile="${profile_arg:-${COOLIFY_DEV_KVM_PROFILE:-ubuntu-root}}"
 select_backend
 
@@ -579,6 +669,13 @@ case "$command" in
     ;;
   logs)
     compose "$instance" logs -f "$@"
+    ;;
+  qemu)
+    if [[ "$backend" != "kvm" ]]; then
+      echo 'QEMU VMs need /dev/kvm and root or passwordless sudo.' >&2
+      exit 1
+    fi
+    host_qemu_artisan dev:qemu "$@"
     ;;
   exec)
     [[ $# -gt 0 ]] || {

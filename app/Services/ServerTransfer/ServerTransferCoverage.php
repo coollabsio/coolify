@@ -9,6 +9,7 @@ use App\Models\ApplicationSetting;
 use App\Models\AuditEvent;
 use App\Models\CloudInitScript;
 use App\Models\CloudProviderToken;
+use App\Models\ClusterMove;
 use App\Models\DatabaseBackupS3Replica;
 use App\Models\DiscordNotificationSettings;
 use App\Models\DnsProviderZone;
@@ -18,6 +19,9 @@ use App\Models\Environment;
 use App\Models\EnvironmentConfigLink;
 use App\Models\EnvironmentConfigRevision;
 use App\Models\EnvironmentVariable;
+use App\Models\FluxCaRotation;
+use App\Models\FluxCertificate;
+use App\Models\FluxCertificateAuthority;
 use App\Models\GiteaApp;
 use App\Models\GithubApp;
 use App\Models\GithubRunnerConfig;
@@ -35,6 +39,23 @@ use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
 use App\Models\ManagedDnsRecord;
 use App\Models\ManagedDnsRecordReference;
+use App\Models\Node;
+use App\Models\NodeBuild;
+use App\Models\NodeBuildLogLine;
+use App\Models\NodeCluster;
+use App\Models\NodeContainer;
+use App\Models\NodeFirewallRule;
+use App\Models\NodeOperation;
+use App\Models\NodePublishedPort;
+use App\Models\NodeStack;
+use App\Models\NodeStackDeployment;
+use App\Models\NodeVolume;
+use App\Models\NodeVolumeCopy;
+use App\Models\NodeVolumeMount;
+use App\Models\NodeWorkload;
+use App\Models\NodeWorkloadEvent;
+use App\Models\NodeWorkloadRevision;
+use App\Models\NodeWorkloadSetEntry;
 use App\Models\NotificationThrottle;
 use App\Models\NtfyNotificationSettings;
 use App\Models\OauthIdentity;
@@ -45,6 +66,7 @@ use App\Models\Project;
 use App\Models\ProjectSetting;
 use App\Models\ProxyConfigurationVersion;
 use App\Models\PushoverNotificationSettings;
+use App\Models\RegistryCredential;
 use App\Models\ResourceLink;
 use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
@@ -237,7 +259,10 @@ final class ServerTransferCoverage
             'resource_type' => self::LINKED, 'resource_id' => self::LINKED,
         ],
         SecretManagerLink::class => ['resourceable_type' => self::LINKED, 'resourceable_id' => self::LINKED, 'integration_token_id' => self::LINKED],
-        SslCertificate::class => ['server_id' => self::LINKED, 'resource_type' => self::LINKED, 'resource_id' => self::LINKED],
+        SslCertificate::class => [
+            'server_id' => self::LINKED, 'resource_type' => self::LINKED, 'resource_id' => self::LINKED,
+            'node_cluster_id' => 'Only the CA and the database certificates of a v5 cluster have it. They have no server, so a transfer does not export them, and Nodes are not transferred.',
+        ],
         ImageScanPolicy::class => [
             'uuid' => 'The target makes its own ID.',
             'scope_type' => 'Exported as scope_kind and scope_uuid. '.self::LINKED,
@@ -289,7 +314,14 @@ final class ServerTransferCoverage
             'restart_count' => self::RUNTIME, 'restart_limit_reached' => self::RUNTIME, 'last_restart_at' => self::RUNTIME,
             'last_restart_type' => self::RUNTIME,
         ],
-        EnvironmentVariable::class => ['resourceable_type' => self::LINKED, 'resourceable_id' => self::LINKED],
+        EnvironmentVariable::class => [
+            'resourceable_type' => self::LINKED,
+            'resourceable_id' => self::LINKED,
+            'is_file_secret' => 'Only cluster applications use it, and a transfer does not move them.',
+            'secret_file_uid' => 'Only cluster applications use it, and a transfer does not move them.',
+            'secret_file_gid' => 'Only cluster applications use it, and a transfer does not move them.',
+            'secret_file_mode' => 'Only cluster applications use it, and a transfer does not move them.',
+        ],
         LocalPersistentVolume::class => [
             'resource_type' => self::LINKED, 'resource_id' => self::LINKED, 'standalone_sqlite_id' => self::LINKED,
             'container_id' => 'Not used: only listed in $fillable.',
@@ -298,6 +330,7 @@ final class ServerTransferCoverage
         ScheduledTask::class => [
             'team_id' => self::TEAM, 'application_id' => self::LINKED, 'service_id' => self::LINKED,
             'consecutive_failures' => self::RUNTIME, 'failing_since' => self::RUNTIME,
+            'node_workload_id' => 'Only tasks of cluster applications use it, and a transfer does not move them.',
         ],
         Tag::class => ['team_id' => self::TEAM],
         ScheduledDatabaseBackup::class => [
@@ -409,5 +442,27 @@ final class ServerTransferCoverage
         DockerCleanupExecution::class => 'Execution history.',
         ProxyConfigurationVersion::class => 'Configuration history. The current proxy configuration moves with the server.',
         GithubRunnerExecution::class => 'Execution history. The source stops tracking the runners of the server when it is transferred.',
+        FluxCaRotation::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        FluxCertificate::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        FluxCertificateAuthority::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        Node::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        NodeCluster::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        NodeContainer::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        NodeFirewallRule::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        NodeOperation::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        NodePublishedPort::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        NodeWorkload::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        NodeStack::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        NodeStackDeployment::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        NodeWorkloadRevision::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        NodeBuild::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        NodeBuildLogLine::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        NodeVolume::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        NodeVolumeCopy::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        NodeVolumeMount::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        NodeWorkloadEvent::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        NodeWorkloadSetEntry::class => 'v5 cluster data. Server transfer moves Docker servers only.',
+        RegistryCredential::class => 'Team registry logins of v5 cluster applications. Server transfer moves Docker servers only.',
+        ClusterMove::class => 'v5 cluster data: the move of a v4 resource to a cluster of this instance. The v4 resource moves as it is; a transfer of a stopped moved resource cannot go back to the cluster of the source.',
     ];
 }

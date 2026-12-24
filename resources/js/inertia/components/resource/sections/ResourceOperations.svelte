@@ -11,6 +11,7 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
+    import MoveToCluster, { type MoveToClusterProps } from '../MoveToCluster.svelte';
     import { sectionRequest, type SectionResource } from '../section';
 
     type Destination = { id: number; uuid: string; name: string };
@@ -28,6 +29,8 @@
             servers?: Server[];
             buildServers?: { id: number; name: string }[];
             projects?: Project[];
+            /** The Move to cluster card, null when it does not show. */
+            moveToCluster?: MoveToClusterProps | null;
             urls?: { clone: string; migrate: string; move: string };
         };
     } = $props();
@@ -268,6 +271,10 @@
                     iconName="projects" />
             {/if}
         </SettingsSection>
+
+        {#if sectionProps.moveToCluster}
+            <MoveToCluster cluster={sectionProps.moveToCluster} />
+        {/if}
     {/if}
 
     {#if sectionProps.exportUrl}

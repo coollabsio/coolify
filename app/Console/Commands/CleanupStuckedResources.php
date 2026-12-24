@@ -241,11 +241,13 @@ class CleanupStuckedResources extends Command
             $scheduled_tasks = ScheduledTask::query()
                 ->where(function ($query): void {
                     $query->where(function ($query): void {
-                        $query->whereNull('application_id')->whereNull('service_id');
+                        $query->whereNull('application_id')->whereNull('service_id')->whereNull('node_workload_id');
                     })->orWhere(function ($query): void {
                         $query->whereNotNull('application_id')->whereDoesntHave('application');
                     })->orWhere(function ($query): void {
                         $query->whereNotNull('service_id')->whereDoesntHave('service');
+                    })->orWhere(function ($query): void {
+                        $query->whereNotNull('node_workload_id')->whereDoesntHave('nodeWorkload');
                     });
                 })
                 ->lazyById();
@@ -261,6 +263,10 @@ class CleanupStuckedResources extends Command
             $scheduled_backups = ScheduledDatabaseBackup::query()->lazyById();
             foreach ($scheduled_backups as $scheduled_backup) {
                 try {
+                    // A cluster database has no Server.
+                    if ($scheduled_backup->isNodeDatabase() && $scheduled_backup->database) {
+                        continue;
+                    }
                     $server = $scheduled_backup->server();
                     if (! $server) {
                         echo "Deleting stuck scheduledbackup: {$scheduled_backup->name}\n";

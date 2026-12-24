@@ -249,7 +249,7 @@
         </script>
     @else
         @php
-            $resourceCount = ($applications?->count() ?? 0) + ($services?->count() ?? 0);
+            $resourceCount = ($applications?->count() ?? 0) + ($services?->count() ?? 0) + ($clusterApplications?->count() ?? 0) + ($clusterStacks?->count() ?? 0);
         @endphp
 
         <div class="flex flex-col gap-6">
@@ -268,7 +268,7 @@
                     class="rounded-xl border border-neutral-200 bg-white p-3 dark:border-white/[0.08] dark:bg-white/[0.05]">
                     <p class="text-[11px] font-medium text-neutral-500 dark:text-fg-faint">Applications</p>
                     <p class="mt-1 text-[20px] font-semibold tracking-tight text-black dark:text-fg">
-                        {{ $applications?->count() ?? 0 }}
+                        {{ ($applications?->count() ?? 0) + ($clusterApplications?->count() ?? 0) }}
                     </p>
                     <p class="mt-0.5 text-[11px] text-neutral-500 dark:text-fg-dim">
                         Using this tag
@@ -405,6 +405,30 @@
                                 </div>
                                 <p class="mt-auto truncate pt-3 text-[11px] text-neutral-500 dark:text-fg-dim">
                                     {{ $service->description ?: 'Service' }}
+                                </p>
+                            </a>
+                        @endforeach
+
+                        @foreach ([...($clusterApplications ?? []), ...($clusterStacks ?? [])] as $clusterResource)
+                            <a {{ wireNavigate() }} href="{{ $clusterResource->link() }}"
+                                class="group flex min-h-24 flex-col rounded-lg border border-neutral-200 bg-neutral-50/70 p-3 transition-colors hover:border-neutral-300 hover:no-underline dark:border-white/[0.08] dark:bg-white/[0.05] dark:hover:border-white/[0.14]">
+                                <div class="flex items-start gap-2.5">
+                                    <div
+                                        class="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md border border-neutral-200 bg-white text-neutral-500 dark:border-white/[0.08] dark:bg-white/[0.035] dark:text-fg-dim">
+                                        <x-reicon name="{{ $clusterResource instanceof App\Models\NodeStack ? 'layers' : 'cluster' }}" class="size-3.5" />
+                                    </div>
+                                    <div class="min-w-0">
+                                        <h3
+                                            class="truncate text-[12px]! leading-4! font-semibold! text-black dark:text-fg">
+                                            {{ $clusterResource->name }}
+                                        </h3>
+                                        <p class="mt-0.5 truncate text-[11px] text-neutral-500 dark:text-fg-faint">
+                                            {{ $clusterResource->project?->name }}/{{ $clusterResource->environment?->name }}
+                                        </p>
+                                    </div>
+                                </div>
+                                <p class="mt-auto truncate pt-3 text-[11px] text-neutral-500 dark:text-fg-dim">
+                                    {{ $clusterResource instanceof App\Models\NodeStack ? 'Cluster stack' : ($clusterResource->isDatabase() ? 'Cluster database' : 'Cluster application') }}
                                 </p>
                             </a>
                         @endforeach

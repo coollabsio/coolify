@@ -4,11 +4,8 @@ namespace App\Livewire\Project\Application;
 
 use App\Actions\Application\RefreshApplicationGpus;
 use App\Actions\Application\SaveApplicationAdvancedSettings;
-use App\Actions\Application\SaveApplicationCertificateResolver;
-use App\Enums\ProxyTypes;
 use App\Models\Application;
 use App\Models\ApplicationSetting;
-use App\Models\ServerSetting;
 use App\Support\ValidationPatterns;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Validator;
@@ -91,17 +88,6 @@ class Advanced extends Component
     public ?string $customContainerNamePrefix = null;
 
     #[Validate(['boolean'])]
-    public bool $isGzipEnabled = true;
-
-    #[Validate(['boolean'])]
-    public bool $isStripprefixEnabled = true;
-
-    /** One of "server" (use the server setting), "none" (no resolver), or "custom". */
-    public string $certificateResolverMode = 'server';
-
-    public ?string $certificateResolverName = null;
-
-    #[Validate(['boolean'])]
     public bool $isRawComposeDeploymentEnabled = false;
 
     #[Validate(['boolean'])]
@@ -123,14 +109,13 @@ class Advanced extends Component
     {
         if ($toModel) {
             $this->validate();
-            $values = SaveApplicationAdvancedSettings::run($this->application, $this->only(array_keys(SaveApplicationAdvancedSettings::SETTINGS_COLUMNS)));
+            $values = SaveApplicationAdvancedSettings::run($this->application, $this->only($this->settingsFields()));
             $this->isAutoCancelQueuedDeploymentsEnabled = $values['isAutoCancelQueuedDeploymentsEnabled'];
         } else {
             $fields = SaveApplicationAdvancedSettings::fields($this->application);
-            foreach (array_keys(SaveApplicationAdvancedSettings::SETTINGS_COLUMNS) as $field) {
+            foreach ($this->settingsFields() as $field) {
                 $this->{$field} = $fields[$field];
             }
-            $this->syncCertificateResolverFromModel();
             $this->maxRestartCount = $fields['maxRestartCount'];
         }
 
@@ -140,11 +125,14 @@ class Advanced extends Component
         $this->rollingUpdateDrainSeconds = $this->application->settings->rollingUpdateDrainSeconds();
     }
 
-    private function syncCertificateResolverFromModel(): void
+    /**
+     * The settings on this page. Compression and path prefixes are on the Domains page (IngressOptions).
+     *
+     * @return list<string>
+     */
+    private function settingsFields(): array
     {
-        $fields = SaveApplicationAdvancedSettings::fields($this->application);
-        $this->certificateResolverMode = $fields['certificateResolverMode'];
-        $this->certificateResolverName = $fields['certificateResolverName'];
+        return array_values(array_diff(array_keys(SaveApplicationAdvancedSettings::SETTINGS_COLUMNS), SaveApplicationAdvancedSettings::INGRESS_FIELDS));
     }
 
     private function resetDefaultLabels()
@@ -166,10 +154,7 @@ class Advanced extends Component
                     return;
                 }
             }
-            if ($this->application->isForceHttpsEnabled() !== $this->isForceHttpsEnabled ||
-                $this->application->isGzipEnabled() !== $this->isGzipEnabled ||
-                $this->application->isStripprefixEnabled() !== $this->isStripprefixEnabled
-            ) {
+            if ($this->application->isForceHttpsEnabled() !== $this->isForceHttpsEnabled) {
                 $reset = true;
             }
 
@@ -263,43 +248,6 @@ class Advanced extends Component
         }
     }
 
-    /**
-     * Listbox change: "custom" waits for a resolver name before it saves.
-     */
-    public function saveCertificateResolverMode()
-    {
-        if ($this->certificateResolverMode === 'custom' && blank($this->certificateResolverName)) {
-            $this->resetErrorBag('certificateResolverName');
-
-            return;
-        }
-
-        return $this->saveCertificateResolver();
-    }
-
-    public function saveCertificateResolver()
-    {
-        try {
-            $this->authorize('update', $this->application);
-
-            $this->validate(
-                SaveApplicationCertificateResolver::rules(),
-                SaveApplicationCertificateResolver::messages(),
-                SaveApplicationCertificateResolver::attributes(),
-            );
-
-            SaveApplicationCertificateResolver::run($this->application, $this->certificateResolverMode, $this->certificateResolverName);
-            $this->syncCertificateResolverFromModel();
-
-            $this->dispatch('success', 'Certificate resolver saved.');
-            $this->dispatch('configurationChanged');
-        } catch (ValidationException $e) {
-            throw $e;
-        } catch (\Throwable $e) {
-            return handleError($e, $this);
-        }
-    }
-
     public function saveStopGracePeriod()
     {
         try {
@@ -373,11 +321,7 @@ class Advanced extends Component
 
     public function render()
     {
-        $server = data_get($this->application, 'destination.server');
-
         return view('livewire.project.application.advanced', [
-            'isTraefikProxy' => $server?->proxyType() === ProxyTypes::TRAEFIK->value,
-            'serverCertificateResolver' => $server?->traefikCertificateResolver() ?? ServerSetting::TRAEFIK_CERTIFICATE_RESOLVER_NONE,
             'gpuServers' => $this->application->maintenanceServers(),
         ]);
     }

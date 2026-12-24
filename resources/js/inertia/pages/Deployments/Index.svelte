@@ -18,10 +18,10 @@
 
     type Filters = { search: string; project: string; server: string; source: string; status: string; perPage: number };
     type Deployment = {
-        uuid: string;
-        url: string;
-        applicationName: string;
-        pullRequestId: number | null;
+        key: string;
+        url: string | null;
+        applicationName: string | null;
+        detail: string | null;
         environmentPath: string;
         serverName: string | null;
         status: string;
@@ -136,15 +136,15 @@
                         <span>Started</span>
                     </div>
 
-                    {#each deployments.data as deployment (deployment.uuid)}
-                        <AppLink href={deployment.url} class={rowClass}>
+                    {#each deployments.data as deployment (deployment.key)}
+                        <AppLink href={deployment.url ?? '#'} class={rowClass}>
                             <div class="min-w-0">
                                 <p class="truncate text-[13px] font-semibold text-black dark:text-fg">
                                     {deployment.applicationName}
                                 </p>
-                                {#if deployment.pullRequestId}
+                                {#if deployment.detail}
                                     <p class="mt-0.5 text-[11px] text-neutral-500 dark:text-fg-faint">
-                                        Pull request #{deployment.pullRequestId}
+                                        {deployment.detail}
                                     </p>
                                 {/if}
                             </div>

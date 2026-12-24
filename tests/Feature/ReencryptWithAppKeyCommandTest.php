@@ -6,6 +6,7 @@ use App\Models\Application;
 use App\Models\EnvironmentVariable;
 use App\Models\GitlabApp;
 use App\Models\InstanceSettings;
+use App\Models\Node;
 use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\ServerSetting;
@@ -162,7 +163,8 @@ it('fails and keeps values that no configured key can decrypt', function () {
 it('knows every model that encrypts data without an encrypted cast', function () {
     // Reviewed: EnvironmentVariable encrypts its "value" column, which also has an encrypted cast.
     // ServerSetting encrypts the Sentinel token, which the command regenerates.
-    $reviewed = [EnvironmentVariable::class, ServerSetting::class];
+    // Node encrypts the Sentinel token payload; its sentinel_token column also has an encrypted cast.
+    $reviewed = [EnvironmentVariable::class, ServerSetting::class, Node::class];
 
     $manualEncryption = collect(Finder::create()->files()->in(app_path('Models'))->name('*.php'))
         ->filter(fn ($file) => preg_match('/\bCrypt::|(?<![\w>:$])(en|de)crypt\(/', $file->getContents()) === 1)

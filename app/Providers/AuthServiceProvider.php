@@ -18,10 +18,17 @@ use App\Models\GitlabApp;
 use App\Models\GotifyNotificationSettings;
 use App\Models\InstanceSettings;
 use App\Models\IntegrationToken;
+use App\Models\Node;
+use App\Models\NodeCluster;
+use App\Models\NodeContainer;
+use App\Models\NodeOperation;
+use App\Models\NodeStack;
+use App\Models\NodeWorkload;
 use App\Models\NtfyNotificationSettings;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\PushoverNotificationSettings;
+use App\Models\RegistryCredential;
 use App\Models\S3Storage;
 use App\Models\ScheduledTask;
 use App\Models\Server;
@@ -60,9 +67,16 @@ use App\Policies\GithubAppPolicy;
 use App\Policies\GitlabAppPolicy;
 use App\Policies\InstanceSettingsPolicy;
 use App\Policies\IntegrationTokenPolicy;
+use App\Policies\NodeClusterPolicy;
+use App\Policies\NodeContainerPolicy;
+use App\Policies\NodeOperationPolicy;
+use App\Policies\NodePolicy;
+use App\Policies\NodeStackPolicy;
+use App\Policies\NodeWorkloadPolicy;
 use App\Policies\NotificationPolicy;
 use App\Policies\PrivateKeyPolicy;
 use App\Policies\ProjectPolicy;
+use App\Policies\RegistryCredentialPolicy;
 use App\Policies\ResourceCreatePolicy;
 use App\Policies\S3StoragePolicy;
 use App\Policies\ScheduledTaskPolicy;
@@ -88,6 +102,12 @@ class AuthServiceProvider extends ServiceProvider
      */
     protected $policies = [
         Server::class => ServerPolicy::class,
+        Node::class => NodePolicy::class,
+        NodeCluster::class => NodeClusterPolicy::class,
+        NodeWorkload::class => NodeWorkloadPolicy::class,
+        NodeStack::class => NodeStackPolicy::class,
+        NodeContainer::class => NodeContainerPolicy::class,
+        NodeOperation::class => NodeOperationPolicy::class,
         PrivateKey::class => PrivateKeyPolicy::class,
         StandaloneDocker::class => StandaloneDockerPolicy::class,
         SwarmDocker::class => SwarmDockerPolicy::class,
@@ -146,6 +166,7 @@ class AuthServiceProvider extends ServiceProvider
         // Cloud provider policies
         CloudProviderToken::class => CloudProviderTokenPolicy::class,
         IntegrationToken::class => IntegrationTokenPolicy::class,
+        RegistryCredential::class => RegistryCredentialPolicy::class,
         CloudInitScript::class => CloudInitScriptPolicy::class,
         Tag::class => TagPolicy::class,
 

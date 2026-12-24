@@ -27,6 +27,10 @@ final class ResourceLive
      */
     public static function props(ConfigurationResource $resolved, Request $request): array
     {
+        if ($resolved->isCluster()) {
+            return ClusterResourceLive::props($resolved, $request);
+        }
+
         $resource = $resolved->resource;
         $resource->refresh();
         $resource->setRelation('environment', $resolved->environment);
@@ -132,7 +136,7 @@ final class ResourceLive
         }
     }
 
-    private static function starred(Model $resource, Request $request): bool
+    public static function starred(Model $resource, Request $request): bool
     {
         $user = $request->user();
 
@@ -159,7 +163,7 @@ final class ResourceLive
      *
      * @return array<string, mixed>
      */
-    private static function checker(Model $resource, Request $request): array
+    public static function checker(Model $resource, Request $request): array
     {
         $missing = [];
         if ($resource instanceof Service) {

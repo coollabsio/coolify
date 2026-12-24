@@ -4,6 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Actions\Application\CleanupCancelledDeployment;
 use App\Actions\Database\StartDatabase;
+use App\Actions\Node\Build\StartNodeBuild;
+use App\Actions\Node\DeployNodePreview;
+use App\Actions\Node\DeployNodeStack;
+use App\Actions\Node\PrepareNodeWorkloadRevision;
+use App\Actions\Node\RollOutNodeWorkload;
 use App\Actions\Service\StartService;
 use App\Enums\ApplicationDeploymentStatus;
 use App\Enums\CancelPreviousDeployments;
@@ -12,6 +17,8 @@ use App\Jobs\SyncGithubDeploymentJob;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
+use App\Models\NodeStack;
+use App\Models\NodeWorkload;
 use App\Models\Server;
 use App\Models\Service;
 use App\Models\Tag;
@@ -20,7 +27,10 @@ use App\Support\ResourceStartActivity;
 use App\Support\ValidationPatterns;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use OpenApi\Attributes as OA;
+use Throwable;
 
 class DeployController extends Controller
 {
@@ -292,14 +302,14 @@ class DeployController extends Controller
             try {
                 // The query update above fires no model event.
                 SyncGithubDeploymentJob::dispatchFor($deployment);
-            } catch (\Throwable $e) {
+            } catch (Throwable $e) {
                 \Log::warning("Failed to queue the GitHub deployment sync for cancelled deployment {$deployment->id}: {$e->getMessage()}");
             }
 
             try {
                 $deployment->addLogEntry('Deployment cancelled by user via API.', 'stderr');
                 CleanupCancelledDeployment::run($deployment, (int) $teamId);
-            } catch (\Throwable $e) {
+            } catch (Throwable $e) {
                 \Log::warning("Failed to clean up cancelled deployment {$deployment->id}: {$e->getMessage()}");
             }
 
@@ -316,7 +326,7 @@ class DeployController extends Controller
                 'deployment_uuid' => $deployment->deployment_uuid,
                 'status' => $deployment->status,
             ]);
-        } catch (\Throwable $e) {
+        } catch (Throwable $e) {
             return response()->json([
                 'message' => 'Failed to cancel deployment: '.$e->getMessage(),
             ], 500);
@@ -324,7 +334,7 @@ class DeployController extends Controller
             if ($cancelled) {
                 try {
                     next_after_cancel($deploymentServer, $application);
-                } catch (\Throwable $e) {
+                } catch (Throwable $e) {
                     \Log::warning("Failed to advance deployment queue after cancelling deployment {$deployment->id}: {$e->getMessage()}");
                 }
             }
@@ -448,7 +458,18 @@ class DeployController extends Controller
         $deployments = collect();
         $payload = collect();
         foreach ($uuids as $uuid) {
-            $resource = getResourceByUuid($uuid, $teamId);
+            $resource = getResourceByUuid($uuid, $teamId)
+                ?? NodeWorkload::query()->where('uuid', $uuid)->where('team_id', $teamId)->first();
+            // Cluster applications do not exist while Nodes are off.
+            if ($resource instanceof NodeWorkload && ! nodesEnabled()) {
+                $resource = null;
+            }
+            if ($resource instanceof NodeWorkload) {
+                $result = $this->deployClusterWorkload($resource, $pr, $dockerTag);
+                $deployments->push(array_filter(['message' => $result['message'], 'resource_uuid' => $uuid, 'deployment_uuid' => $result['deployment_uuid']]));
+
+                continue;
+            }
             if ($resource) {
                 $dockerTagForResource = $dockerTag;
                 $preview = null;
@@ -520,7 +541,8 @@ class DeployController extends Controller
             }
             $applications = $found_tag->applications()->whereRelation('environment.project', 'team_id', $team_id)->get();
             $services = $found_tag->services()->whereRelation('environment.project', 'team_id', $team_id)->get();
-            if ($applications->count() === 0 && $services->count() === 0) {
+            [$clusterWorkloads, $clusterStacks] = $this->taggedClusterResources($found_tag, $team_id);
+            if ($applications->count() === 0 && $services->count() === 0 && $clusterWorkloads->isEmpty() && $clusterStacks->isEmpty()) {
                 $message->push("No resources found for tag {$tag}.");
 
                 continue;
@@ -543,6 +565,16 @@ class DeployController extends Controller
                 }
                 $message = $message->merge($result['message']);
             }
+            foreach ($clusterWorkloads as $workload) {
+                $result = $this->deployClusterWorkload($workload, 0, null);
+                if ($result['deployment_uuid'] !== null) {
+                    $deployments->push(['resource_uuid' => $workload->uuid, 'deployment_uuid' => $result['deployment_uuid']]);
+                }
+                $message->push($result['message']);
+            }
+            foreach ($clusterStacks as $stack) {
+                $message->push($this->deployClusterStack($stack));
+            }
         }
         if ($message->count() > 0) {
             $payload->put('message', $message->toArray());
@@ -554,6 +586,44 @@ class DeployController extends Controller
         }
 
         return response()->json(['message' => 'No resources found with this tag.'], 404);
+    }
+
+    /**
+     * The cluster applications, databases, and stacks of a tag, like the Deploy button of the Tags page:
+     * a tagged service of a stack deploys its stack. Empty while Nodes are off.
+     *
+     * @return array{0: Collection<int, NodeWorkload>, 1: Collection<int, NodeStack>}
+     */
+    private function taggedClusterResources(Tag $tag, int $teamId): array
+    {
+        if (! nodesEnabled()) {
+            return [collect(), collect()];
+        }
+        $stacks = $tag->nodeStacks()->where('node_stacks.team_id', $teamId)->get()->keyBy('id');
+        $workloads = $tag->nodeWorkloads()->where('node_workloads.team_id', $teamId)->whereNull('preview_of_id')->get();
+        $workloads->whereNotNull('node_stack_id')->each(function (NodeWorkload $workload) use ($stacks): void {
+            if (! $stacks->has($workload->node_stack_id) && $workload->stack !== null) {
+                $stacks->put($workload->node_stack_id, $workload->stack);
+            }
+        });
+
+        return [$workloads->whereNull('node_stack_id')->values(), $stacks->values()];
+    }
+
+    private function deployClusterStack(NodeStack $stack): string
+    {
+        try {
+            $this->authorize('deploy', $stack);
+        } catch (AuthorizationException) {
+            return "Unauthorized to deploy the stack {$stack->name}.";
+        }
+        try {
+            DeployNodeStack::run($stack, auth()->user());
+        } catch (Throwable $exception) {
+            return "{$stack->name}: {$exception->getMessage()}";
+        }
+
+        return "Deployment of {$stack->name} queued.";
     }
 
     public function deploy_resource($resource, bool $force = false, int $pr = 0, ?string $dockerTag = null, ?string $gitType = null, CancelPreviousDeployments $cancelPrevious = CancelPreviousDeployments::NONE): array
@@ -661,6 +731,93 @@ class DeployController extends Controller
         }
 
         return ['message' => $message, 'deployment_uuid' => $deployment_uuid];
+    }
+
+    /**
+     * Deploys a cluster application like its Deploy button: a Git application starts a build,
+     * which deploys the built image; other workloads deploy their latest configuration.
+     *
+     * @return array{message: string, deployment_uuid: ?string}
+     */
+    private function deployClusterWorkload(NodeWorkload $workload, int $pr, ?string $dockerTag): array
+    {
+        try {
+            $this->authorize('deploy', $workload);
+        } catch (AuthorizationException) {
+            return ['message' => 'Unauthorized to deploy this application.', 'deployment_uuid' => null];
+        }
+        if ($dockerTag !== null) {
+            return ['message' => 'Cluster applications do not support docker_tag.', 'deployment_uuid' => null];
+        }
+        if ($pr !== 0) {
+            return $this->deployClusterPreview($workload, $pr);
+        }
+        $nodes = $workload->nodes()->orderBy('nodes.id')->get();
+        if ($nodes->isEmpty()) {
+            return ['message' => 'This application is not placed on any server.', 'deployment_uuid' => null];
+        }
+
+        try {
+            if ($workload->buildsFromSource()) {
+                $build = StartNodeBuild::run($workload, auth()->user());
+                if (! $build->wasRecentlyCreated) {
+                    return ['message' => 'A build of this application is already running.', 'deployment_uuid' => $build->uuid];
+                }
+                $operationUuid = $build->uuid;
+            } else {
+                $revision = PrepareNodeWorkloadRevision::run($workload);
+                // One replica at a time (decision 0042).
+                $rollout = RollOutNodeWorkload::run($revision, RollOutNodeWorkload::placements($workload->id), auth()->user(), 'newer', (string) Str::uuid());
+                $operationUuid = $rollout['operation']?->uuid;
+                $queued = $rollout['queued'];
+                if ($operationUuid === null) {
+                    return ['message' => $queued ? "Application {$workload->name} deployment queued. It starts after the running operation." : 'This application already has an active operation.', 'deployment_uuid' => null];
+                }
+            }
+        } catch (Throwable $exception) {
+            return ['message' => $exception->getMessage(), 'deployment_uuid' => null];
+        }
+
+        auditLog('api.deployment.triggered', [
+            'resource_type' => 'cluster-application',
+            'workload_uuid' => $workload->uuid,
+            'workload_name' => $workload->name,
+            'deployment_uuid' => $operationUuid,
+        ]);
+
+        return ['message' => "Application {$workload->name} deployment queued.", 'deployment_uuid' => $operationUuid];
+    }
+
+    /**
+     * Deploys a pull request like "Deploy" on the Previews tab (decision 0025): the caller trusts the pull
+     * request, as in v4, so a pull request from a fork deploys too. A new preview needs the update level.
+     *
+     * @return array{message: string, deployment_uuid: ?string}
+     */
+    private function deployClusterPreview(NodeWorkload $workload, int $pr): array
+    {
+        try {
+            ['build' => $build] = DeployNodePreview::run($workload, $pr, null, DeployNodePreview::manualRef($workload, $pr), requestedBy: auth()->user());
+        } catch (AuthorizationException) {
+            return ['message' => 'Unauthorized to create a preview of this application.', 'deployment_uuid' => null];
+        } catch (Throwable $exception) {
+            return ['message' => $exception->getMessage(), 'deployment_uuid' => null];
+        }
+
+        auditLog('api.deployment.triggered', [
+            'resource_type' => 'cluster-application',
+            'workload_uuid' => $workload->uuid,
+            'workload_name' => $workload->name,
+            'pull_request_id' => $pr,
+            'deployment_uuid' => $build->uuid,
+        ]);
+
+        return [
+            'message' => $build->wasRecentlyCreated
+                ? "Preview of pull request #{$pr} of {$workload->name} queued."
+                : "A build of pull request #{$pr} is already running.",
+            'deployment_uuid' => $build->uuid,
+        ];
     }
 
     /**

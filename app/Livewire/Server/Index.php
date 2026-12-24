@@ -5,10 +5,15 @@ namespace App\Livewire\Server;
 use App\Actions\Server\BuildServerListRows;
 use App\Models\Server;
 use App\Support\RemembersCanvasView;
+use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
 use Livewire\Attributes\Renderless;
 use Livewire\Component;
 
+/**
+ * The Servers page. It lists Docker servers and, when the cluster stack is enabled,
+ * groups cluster servers (Node models) by cluster above them.
+ */
 class Index extends Component
 {
     use RemembersCanvasView;
@@ -42,13 +47,16 @@ class Index extends Component
         return $server->ip;
     }
 
-    public function render()
+    public function render(): View
     {
         $serverRows = BuildServerListRows::run($this->servers ?? new Collection);
 
         return view('livewire.server.index', [
             'serverRows' => $serverRows,
             'showPatches' => $serverRows->pluck('patchStatus')->filter()->isNotEmpty(),
+            'clusterServersEnabled' => nodesEnabled(),
+            // Existing clusters stay listed while Nodes are off, so that owners can stop and delete them.
+            'clusterServersInUse' => nodesInUse(),
         ]);
     }
 }

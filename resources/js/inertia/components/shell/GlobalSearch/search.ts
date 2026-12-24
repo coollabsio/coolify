@@ -10,6 +10,10 @@ export type SearchItem = {
     name: string;
     type: string;
     subtype?: string;
+    /** The label of a cluster entry (App\Support\ClusterSearchItems). */
+    badge?: string;
+    /** The keys of its settings pages in `clusterPages`. */
+    pages?: string[];
     description?: string | null;
     link: string;
     project?: string | null;
@@ -42,12 +46,18 @@ export type SearchUrls = {
     vulnerabilities: string;
     serverCreate: string;
     canvas: string;
+    clusterServerCreate: string;
 };
 
+/** The settings pages of cluster entries, by entry type (App\Support\ClusterSearchItems::pageRegistry()). */
+export type ClusterPages = Record<string, Record<string, { label: string; keywords: string; path: string }>>;
+
 /** Web\\SearchController::index(). `developerCommands`: the local environment (the Server Timing HUD command). */
-export type SearchIndex = { searchable: SearchItem[]; creatable: CreatableItem[]; urls: SearchUrls; developerCommands: boolean };
+export type SearchIndex = { searchable: SearchItem[]; creatable: CreatableItem[]; clusterPages: ClusterPages; urls: SearchUrls; developerCommands: boolean };
 
 export type ServerOption = { id: number; name: string; description: string | null };
+/** A cluster or a cluster server, listed with the Docker servers. */
+export type ClusterTarget = { kind: 'cluster' | 'server'; uuid: string; name: string; description: string };
 export type DestinationOption = { uuid: string; name: string; network: string };
 export type NamedOption = { uuid: string; name: string; description: string | null };
 
@@ -97,7 +107,7 @@ export async function postJson(path: string, body: Record<string, unknown>): Pro
 }
 
 export const loadIndex = (): Promise<SearchIndex> => getJson<SearchIndex>('');
-export const loadServers = (): Promise<StepResult<ServerOption>> => getJson('/servers');
+export const loadServers = (type: string): Promise<{ items: ServerOption[]; clusterTargets: ClusterTarget[] }> => getJson('/servers', { type });
 export const loadDestinations = (server: number): Promise<StepResult<DestinationOption>> => getJson('/destinations', { server });
 export const loadProjects = (): Promise<StepResult<NamedOption>> => getJson('/projects');
 export const loadEnvironments = (project: string): Promise<StepResult<NamedOption>> => getJson('/environments', { project });
@@ -106,7 +116,7 @@ export const loadCreateForm = <T>(type: 'storage' | 'private-key' | 'source'): P
 
 /** The "new …" commands that start an item at once (the exactMatchCommands of the Livewire palette). */
 export const EXACT_MATCH_COMMANDS = [
-    'new project', 'new server', 'new team', 'new storage', 'new s3',
+    'new project', 'new server', 'new cluster server', 'new team', 'new storage', 'new s3',
     'new private key', 'new privatekey', 'new key',
     'new github app', 'new github', 'new source', 'new canvas',
     'new public', 'new public git', 'new public repo', 'new public repository',
@@ -131,9 +141,25 @@ export function exactMatchItem(creatable: CreatableItem[], trimmed: string): Cre
     });
 }
 
-export function searchResults(items: SearchItem[], searchQuery: string, vulnerabilitiesUrl: string | null): SearchItem[] {
+export function searchResults(items: SearchItem[], clusterPages: ClusterPages, searchQuery: string, vulnerabilitiesUrl: string | null): SearchItem[] {
     const query = searchQuery.toLowerCase().trim();
-    const results = items.filter((item) => item.search_text && item.search_text.toLowerCase().includes(query)).slice(0, 20);
+    const matches = items.filter((item) => item.search_text && item.search_text.toLowerCase().includes(query));
+    // The settings pages of a cluster entry, like nginx > Domains, match its name or the page words
+    // and follow the resources. The pages of the entry named exactly like the query come first.
+    const pages = items.flatMap((item) => (item.pages ?? []).flatMap((key) => {
+        const page = clusterPages[item.type]?.[key];
+        return page ? [{
+            name: `${item.name} > ${page.label}`,
+            exact: item.name.toLowerCase() === query,
+            type: 'navigation',
+            link: item.link + page.path,
+            project: item.project,
+            environment: item.environment,
+            search_text: `${item.name} ${page.label} ${page.keywords}`.toLowerCase(),
+        }] : [];
+    })).filter((page) => page.search_text.includes(query))
+        .sort((a, b) => Number(b.exact) - Number(a.exact));
+    const results: SearchItem[] = [...matches, ...pages].slice(0, 20);
 
     // A vulnerability ID opens the Security page with that search (resources/js/vulnerability-search.js).
     const vulnerability = vulnerabilitySearchItem(searchQuery, vulnerabilitiesUrl);
@@ -172,6 +198,6 @@ export function typeBadge(result: SearchItem): string {
         case 'server': return 'Server';
         case 'project': return 'Project';
         case 'environment': return 'Environment';
-        default: return '';
+        default: return result.badge ?? '';
     }
 }

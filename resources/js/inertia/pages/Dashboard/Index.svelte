@@ -7,9 +7,11 @@
     import { flip } from 'svelte/animate';
     import { cubicOut } from 'svelte/easing';
     import ActiveDeployments, { type DashboardDeployments } from '@/components/dashboard/ActiveDeployments.svelte';
+    import ClusterMap from '@/components/dashboard/ClusterMap.svelte';
     import DashboardTabs, { type DashboardTab } from '@/components/dashboard/DashboardTabs.svelte';
     import TrafficAnalytics from '@/components/dashboard/TrafficAnalytics.svelte';
     import { listenTeamEvent } from '@/components/server/api';
+    import type { ClusterMapData } from '../../../cluster-map.js';
     import { livePoll } from '@/lib/livePoll';
     import CanvasViewToggle from '@/components/projects/CanvasViewToggle.svelte';
     import ResourceLogo, { type ResourceLogoData } from '@/components/resource/ResourceLogo.svelte';
@@ -23,6 +25,7 @@
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
 
     type ViewMode = 'table' | 'grid';
+    type ServerView = ViewMode | 'map';
     type Starred = { starId: number; name: string; context: string; href: string; isServer: boolean; logo: ResourceLogoData | null; icon: string };
     type AttentionItem = {
         key: string;
@@ -53,6 +56,7 @@
         showsTeamSections,
         canCreate,
         canCreatePrivateKey,
+        clusterMap,
         servers,
         serverOrders,
         serverViewMode,
@@ -70,6 +74,8 @@
         showsTeamSections: boolean;
         canCreate: boolean;
         canCreatePrivateKey: boolean;
+        /** The clusters and servers of the map view; null when the team has no cluster. */
+        clusterMap: ClusterMapData | null;
         servers: ServerItem[];
         /** The UUIDs of the shown servers for each sort, sorted on the server. */
         serverOrders: Record<string, string[]>;
@@ -179,8 +185,22 @@
         postJson(url, 'POST', { view: mode }).catch(() => {});
     }
 
+    // The browser remembers the map view; the server remembers table or grid.
+    const mapStorageKey = 'coolify-dashboard-servers-view';
     // svelte-ignore state_referenced_locally
-    let serverView = $state<ViewMode>(serverViewMode);
+    const mapAvailable = clusterMap !== null;
+    // svelte-ignore state_referenced_locally
+    let serverView = $state<ServerView>(mapAvailable && localStorage.getItem(mapStorageKey) !== 'list' ? 'map' : serverViewMode);
+
+    function setServerView(mode: ServerView): void {
+        serverView = mode;
+        if (mapAvailable) {
+            localStorage.setItem(mapStorageKey, mode === 'map' ? 'map' : 'list');
+        }
+        if (mode !== 'map') {
+            saveView(urls.saveServerView, mode);
+        }
+    }
     let serverSort = $state('name-asc');
 
     const serversByUuid = $derived(new Map(servers.map((server) => [server.uuid, server])));
@@ -329,7 +349,14 @@
                             {/snippet}
                         </SectionHeading>
 
+                        {#if mapAvailable && clusterMap}
+                            <div style:display={serverView === 'map' ? null : 'none'}>
+                                <ClusterMap data={clusterMap} {canCreate} createServerUrl={urls.createServer} />
+                            </div>
+                        {/if}
+
                         {#if dashboardServers.length === 0}
+                            <div style:display={serverView === 'map' ? 'none' : null}>
                             {#if !hasPrivateKeys}
                                 <Empty title="A private key is required"
                                     description="Add an SSH private key before connecting your first server."
@@ -352,6 +379,7 @@
                                     {/if}
                                 </Empty>
                             {/if}
+                            </div>
                         {:else}
                             <div style:display={serverView === 'grid' ? null : 'none'}
                                 class="grid min-w-0 grid-cols-1 gap-3 @lg:grid-cols-2 @4xl:grid-cols-4">
@@ -463,5 +491,5 @@
 </div>
 
 {#snippet serverActions()}
-    <CanvasViewToggle viewMode={serverView} canvasUrl={urls.canvas} showViews={dashboardServers.length > 0} onchange={(mode) => { serverView = mode; saveView(urls.saveServerView, mode); }} />
+    <CanvasViewToggle viewMode={serverView} canvasUrl={urls.canvas} showViews={mapAvailable || dashboardServers.length > 0} showMap={mapAvailable} onchange={setServerView} />
 {/snippet}

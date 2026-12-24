@@ -47,6 +47,15 @@ class CreateVolumeBackupSchedule
     }
 
     /**
+     * True when the application has a volume or a directory mount that a schedule can back up (targets()).
+     */
+    public static function hasTargets(Application $application): bool
+    {
+        return $application->persistentStorages()->exists()
+            || $application->fileStorages()->where('is_directory', true)->where('is_host_file', false)->exists();
+    }
+
+    /**
      * The volumes and directories of the resource that can get a schedule, as `{key, type, name}` (key
      * `volume:<id>` or `directory:<id>`). A service lists those of its applications and databases.
      *

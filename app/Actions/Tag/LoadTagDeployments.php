@@ -2,12 +2,16 @@
 
 namespace App\Actions\Tag;
 
+use App\Enums\NodeOperationStatus;
 use App\Models\ApplicationDeploymentQueue;
+use App\Models\NodeOperation;
+use App\Models\NodeStack;
+use App\Models\NodeWorkload;
 use Illuminate\Support\Collection;
 use Lorisleiva\Actions\Concerns\AsAction;
 
 /**
- * The queued and running deployments of the applications of a tag (the "Active deployments" table of a tag page),
+ * The queued and running deployments of the applications and cluster resources of a tag (the "Active deployments" table of a tag page),
  * for Livewire\Tags\Show and Web\Tags\TagController.
  */
 class LoadTagDeployments
@@ -20,9 +24,11 @@ class LoadTagDeployments
      * The deployments grouped by server name, in the order of their id.
      *
      * @param  Collection<int, int>  $applicationIds
+     * @param  Collection<int, NodeWorkload>  $clusterApplications
+     * @param  Collection<int, NodeStack>  $clusterStacks
      * @return array<string, list<array<string, mixed>>>
      */
-    public function handle(Collection $applicationIds): array
+    public function handle(Collection $applicationIds, Collection $clusterApplications = new Collection, Collection $clusterStacks = new Collection): array
     {
         return ApplicationDeploymentQueue::whereIn('status', ['in_progress', 'queued'])->whereIn('application_id', $applicationIds)->get([
             'id',
@@ -33,7 +39,47 @@ class LoadTagDeployments
             'server_name',
             'server_id',
             'status',
-        ])->sortBy('id')->groupBy('server_name')->toArray();
+        ])->toBase()->map(fn (ApplicationDeploymentQueue $deployment): array => $deployment->toArray())
+            ->concat($this->clusterDeployments($clusterApplications, $clusterStacks))
+            ->sortBy('id')->groupBy('server_name')->toArray();
+    }
+
+    /**
+     * The queued and running deployments of the tagged cluster applications, databases, and stack
+     * services, in the shape of an ApplicationDeploymentQueue row.
+     *
+     * @param  Collection<int, NodeWorkload>  $clusterApplications
+     * @param  Collection<int, NodeStack>  $clusterStacks
+     * @return Collection<int, array{id: int, application_name: string, deployment_url: string, server_name: string, status: string}>
+     */
+    private function clusterDeployments(Collection $clusterApplications, Collection $clusterStacks): Collection
+    {
+        $workloadIds = $clusterApplications->pluck('id')
+            ->concat(NodeWorkload::query()->whereIn('node_stack_id', $clusterStacks->pluck('id'))->pluck('id'));
+        if ($workloadIds->isEmpty()) {
+            return collect();
+        }
+
+        return NodeOperation::query()
+            ->with(['node', 'workload.environment.project', 'workload.stack'])
+            ->whereIn('node_workload_id', $workloadIds->unique())
+            ->whereIn('command_type', NodeOperation::DEPLOYMENT_COMMAND_TYPES)
+            ->whereIn('status', [NodeOperationStatus::QUEUED, NodeOperationStatus::DISPATCHED, NodeOperationStatus::RUNNING, NodeOperationStatus::VERIFYING])
+            ->get()
+            ->map(function (NodeOperation $operation): array {
+                $workload = $operation->workload;
+                $routeParameters = ['project_uuid' => $workload->environment->project->uuid, 'environment_uuid' => $workload->environment->uuid];
+
+                return [
+                    'id' => $operation->id,
+                    'application_name' => $workload->stack === null ? $workload->name : "{$workload->stack->name} / {$workload->name}",
+                    'deployment_url' => $workload->stack === null
+                        ? route('project.cluster-application.deployment.show', [...$routeParameters, 'workload_uuid' => $workload->uuid, 'deployment_uuid' => $operation->uuid])
+                        : route('project.cluster-stack.deployments', [...$routeParameters, 'stack_uuid' => $workload->stack->uuid]),
+                    'server_name' => $operation->node?->name ?? '-',
+                    'status' => in_array($operation->status, [NodeOperationStatus::RUNNING, NodeOperationStatus::VERIFYING], true) ? 'in_progress' : 'queued',
+                ];
+            });
     }
 
     /**

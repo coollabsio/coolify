@@ -45,6 +45,8 @@ class Terminal extends Component
 
     public ?string $currentServerUuid = null;
 
+    public string $currentTargetType = 'server';
+
     /**
      * Resolve the effective terminal mode. Falls back to shell whenever attach is not available.
      *
@@ -56,15 +58,16 @@ class Terminal extends Component
     }
 
     #[On('send-terminal-command')]
-    public function sendTerminalCommand($isContainer, $identifier, $serverUuid, ?string $requestedMode = null): void
+    public function sendTerminalCommand($isContainer, $identifier, $serverUuid, ?string $requestedMode = null, string $targetType = 'server'): void
     {
-        $result = IssueTerminalSession::run(auth()->user(), (bool) $isContainer, $identifier, $serverUuid, $requestedMode, client_ip(request()), request()->userAgent());
+        $result = IssueTerminalSession::run(auth()->user(), (bool) $isContainer, $identifier, $serverUuid, $requestedMode, client_ip(request()), request()->userAgent(), $targetType);
 
         if ($result['target']) {
             // Remember the target so the mode switch can reconnect without re-selecting.
             $this->currentIsContainer = (bool) $isContainer;
             $this->currentIdentifier = $identifier;
             $this->currentServerUuid = $serverUuid;
+            $this->currentTargetType = $targetType;
         }
         if ($result['hasShell'] !== null) {
             $this->hasShell = $result['hasShell'];
@@ -104,7 +107,7 @@ class Terminal extends Component
             return;
         }
 
-        $this->sendTerminalCommand(true, $this->currentIdentifier, $this->currentServerUuid, $mode);
+        $this->sendTerminalCommand(true, $this->currentIdentifier, $this->currentServerUuid, $mode, $this->currentTargetType);
     }
 
     #[On('terminalConnected')]

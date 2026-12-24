@@ -116,7 +116,7 @@
         left = Math.min(Math.max(viewportLeft + padding, left), viewportRight - popupRect.width - padding);
         top = Math.min(Math.max(viewportTop + padding, top), viewportBottom - popupRect.height - padding);
 
-        style = `max-width: ${popupWidth}px; max-height: ${availableHeight}px; overflow-y: auto; top: ${top}px; left: ${left}px;`;
+        style = `max-width: ${popupWidth}px; max-height: ${availableHeight}px; top: ${top}px; left: ${left}px;`;
     }
 
     $effect(() => {
@@ -151,8 +151,9 @@
     </button>
     {#if open}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+        <!-- overflow-y-auto as a class: Svelte clears style.overflow at the end of the transition. -->
         <div use:portal bind:this={popup} id={popupId} role="tooltip" {style} in:popupIn out:popupOut
-            class="info-helper-popup fixed z-[10000] w-max max-w-[min(20rem,calc(100vw-2rem))] whitespace-normal"
+            class="info-helper-popup fixed z-[10000] w-max max-w-[min(20rem,calc(100vw-2rem))] overflow-y-auto whitespace-normal"
             onmouseenter={cancelHide} onmouseleave={hide} onfocusout={closeWhenFocusLeaves} onclick={clickInPopup}>
             <div class="px-3 py-2.5 text-[13px] leading-5">
                 {#if typeof helper === 'string'}{helper}{:else}{@render helper()}{/if}

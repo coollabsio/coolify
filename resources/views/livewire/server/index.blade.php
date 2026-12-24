@@ -1,20 +1,77 @@
 <div class="application-settings-form w-full">
     <x-slot:title>
-        Servers | Coolify
+        {{ $clusterServersEnabled ? 'Servers & Clusters' : 'Servers' }} | Coolify
     </x-slot>
 
     <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h1 class="min-w-0 text-[24px]! leading-7! font-semibold! tracking-tight!">Servers</h1>
+        <div class="min-w-0">
+            <h1 class="flex min-w-0 items-center gap-1.5 text-[24px]! leading-7! font-semibold! tracking-tight!">
+                {{ $clusterServersEnabled ? 'Servers & Clusters' : 'Servers' }}
+            </h1>
+            @if ($clusterServersEnabled)
+                <p class="mt-1 text-[13px] text-neutral-500 dark:text-fg-dim">Cluster servers grouped by cluster, and Docker servers.</p>
+            @endif
+        </div>
         <div class="flex flex-wrap items-center gap-2">
-            @can('createAnyResource')
+            @php
+                $canAddDockerServer = auth()->user()->can('createAnyResource');
+                $canAddClusterServer = $clusterServersEnabled && auth()->user()->can('create', App\Models\Node::class);
+            @endphp
+            @if ($canAddClusterServer)
+                {{-- One dropdown button with the server kinds and New cluster.
+                     The New cluster form lives in node-cluster.index. --}}
+                <x-table.dropdown panel-class="w-72!" role="menu">
+                    <x-slot:trigger>
+                        <button type="button" id="server-index-add-actions" class="button button-highlighted gap-1.5"
+                            aria-haspopup="menu" :aria-expanded="open">
+                            <x-reicon name="plus" class="size-3.5" />
+                            Add
+                            <x-reicon name="chevron-down" class="size-3 transition-transform" ::class="open && 'rotate-180'" />
+                        </button>
+                    </x-slot:trigger>
+                    <a href="{{ route('node.onboarding') }}" {{ wireNavigate() }} class="listbox-option items-start! justify-start! gap-2.5! py-2!" role="menuitem">
+                        <x-reicon name="cluster" class="mt-0.5 size-3.5 shrink-0 opacity-70" />
+                        <span class="flex min-w-0 flex-col text-left">
+                            <span>Cluster server</span>
+                            <span class="whitespace-normal text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">Podman host that joins a cluster and runs cluster applications.</span>
+                        </span>
+                    </a>
+                    @if ($canAddDockerServer)
+                        <a href="{{ route('server.create') }}" {{ wireNavigate() }} class="listbox-option items-start! justify-start! gap-2.5! py-2!" role="menuitem">
+                            <x-reicon name="servers" class="mt-0.5 size-3.5 shrink-0 opacity-70" />
+                            <span class="flex min-w-0 flex-col text-left">
+                                <span>Docker server</span>
+                                <span class="whitespace-normal text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">Docker host over SSH for applications, databases, and services.</span>
+                            </span>
+                        </a>
+                    @endif
+                    @can('create', App\Models\NodeCluster::class)
+                        <div class="my-1 border-t border-neutral-200 dark:border-white/[0.08]" role="separator"></div>
+                        <button type="button" class="listbox-option items-start! justify-start! gap-2.5! py-2!" role="menuitem"
+                            x-on:click="close(); document.getElementById('new-cluster-trigger')?.click()">
+                            <x-reicon name="plus" class="mt-0.5 size-3.5 shrink-0 opacity-70" />
+                            <span class="flex min-w-0 flex-col text-left">
+                                <span>New cluster</span>
+                                <span class="whitespace-normal text-[11px] leading-4 text-neutral-500 dark:text-fg-faint">A private network for cluster servers.</span>
+                            </span>
+                        </button>
+                    @endcan
+                </x-table.dropdown>
+            @elseif ($canAddDockerServer)
                 <a href="{{ route('server.create') }}" {{ wireNavigate() }}
                     class="button w-fit shrink-0 whitespace-nowrap button-highlighted">
                     <x-reicon name="plus" class="size-3.5" />
                     New server
                 </a>
-            @endcan
+            @endif
         </div>
     </div>
+
+    @if ($clusterServersInUse)
+        <livewire:node-cluster.index key="server-index-cluster-groups" />
+
+        <x-section-heading title="Docker servers" subtitle="Docker hosts managed over SSH." class="mt-8" />
+    @endif
 
     <div x-data="{
         search: '',
@@ -54,7 +111,7 @@
         }
     }">
         @if ($servers->isEmpty())
-            <x-empty title="No servers yet"
+            <x-empty :title="$clusterServersEnabled ? 'No Docker servers yet' : 'No servers yet'"
                 description="Add a server to deploy applications, databases, and services."
                 icon-name="servers" />
         @else

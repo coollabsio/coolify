@@ -9,6 +9,8 @@ use App\Actions\Tag\RedeployTagResources;
 use App\Actions\Tag\ToggleTagOnResource;
 use App\Http\Controllers\Controller;
 use App\Models\Application;
+use App\Models\NodeStack;
+use App\Models\NodeWorkload;
 use App\Models\Service;
 use App\Models\Tag;
 use App\Services\TagCanvas;
@@ -139,9 +141,13 @@ class TagController extends Controller
         $tag = $this->tag($tagName);
 
         try {
-            RedeployTagResources::run($tag->applications()->get(), $tag->services()->get());
+            $failures = RedeployTagResources::run($tag->applications()->get(), $tag->services()->get(), ...ListTags::clusterResources($tag));
         } catch (\Throwable $e) {
             return $this->errorJson($e);
+        }
+
+        if ($failures !== []) {
+            return response()->json(['toast' => ['type' => 'error', 'title' => 'Mass deployment started.', 'description' => e('Some cluster resources did not deploy: '.implode(' ', $failures))]]);
         }
 
         return response()->json(['toast' => ['type' => 'success', 'title' => 'Mass deployment started.']]);
@@ -181,6 +187,16 @@ class TagController extends Controller
             'logo' => resource_logo($item),
             'icon' => $item instanceof Application ? 'browser-code' : 'layers',
         ];
+        [$clusterApplications, $clusterStacks] = ListTags::clusterResources($tag);
+        $clusterResource = fn (NodeWorkload|NodeStack $item): array => [
+            'uuid' => $item->uuid,
+            'name' => $item->name,
+            'href' => $item->link() ?? '#',
+            'context' => $item->project?->name.'/'.$item->environment?->name,
+            'description' => $item instanceof NodeStack ? 'Cluster stack' : ($item->isDatabase() ? 'Cluster database' : 'Cluster application'),
+            'logo' => null,
+            'icon' => $item instanceof NodeStack ? 'layers' : 'cluster',
+        ];
         $parameters = ['tagName' => $tag->name];
 
         return Inertia::render('Tags/Show', [
@@ -189,10 +205,11 @@ class TagController extends Controller
             'tag' => [
                 'name' => $tag->name,
                 'webhook' => generateTagDeployWebhook($tag->name),
-                'applicationCount' => $applications->count(),
+                'applicationCount' => $applications->count() + $clusterApplications->count(),
                 'resources' => [
                     ...$applications->map(fn (Application $item): array => $resource($item, 'Application'))->all(),
                     ...$services->map(fn (Service $item): array => $resource($item, 'Service'))->all(),
+                    ...$clusterApplications->concat($clusterStacks)->map($clusterResource)->all(),
                 ],
                 'canDelete' => $request->user()->can('delete', $tag),
             ],
@@ -228,7 +245,7 @@ class TagController extends Controller
      */
     private function deploymentRows(Tag $tag): array
     {
-        return LoadTagDeployments::sorted(LoadTagDeployments::run($tag->applications()->get()->pluck('id')), null)
+        return LoadTagDeployments::sorted(LoadTagDeployments::run($tag->applications()->get()->pluck('id'), ...ListTags::clusterResources($tag)), null)
             ->map(fn (array $deployment): array => [
                 'id' => (int) $deployment['id'],
                 'application_name' => $deployment['application_name'] ?? null,

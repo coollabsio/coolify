@@ -109,6 +109,7 @@ test('the Caddy labels use the cookie policy with the strategy as fallback for a
     expect(loadBalancerLabels([
         'load_balancer_strategy' => LoadBalancerStrategy::LeastConnections,
         'is_sticky_session_enabled' => true,
+        'sticky_session_cookie_name' => 'lb',
         'sticky_session_max_age' => 3600,
     ]))->toEqualCanonicalizing([
         'caddy_0.handle_path.0_reverse_proxy.lb_policy=cookie lb',

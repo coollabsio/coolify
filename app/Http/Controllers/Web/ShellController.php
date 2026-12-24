@@ -49,15 +49,6 @@ class ShellController extends Controller
      */
     public function deployments(): JsonResponse
     {
-        $deployments = ListActiveDeployments::run(currentTeam()->id)->map(fn ($deployment) => [
-            'applicationName' => $deployment->application_name,
-            'applicationUuid' => $deployment->application?->uuid,
-            'url' => $deployment->deployment_url,
-            'status' => $deployment->status === 'in_progress' ? 'in_progress' : 'queued',
-            'serverName' => $deployment->server_name,
-            'pullRequestId' => $deployment->pull_request_id ?: null,
-        ]);
-
-        return response()->json(['deployments' => $deployments->values()]);
+        return response()->json(['deployments' => ListActiveDeployments::rows(currentTeam()->id)]);
     }
 }

@@ -1,6 +1,6 @@
 <?php
 
-use App\Livewire\Project\Application\General;
+use App\Livewire\Project\Application\IngressOptions;
 use App\Livewire\Server\LogDrains;
 use App\Livewire\Server\Sentinel;
 use App\Livewire\Server\Show;
@@ -41,6 +41,7 @@ beforeEach(function () {
         'environment_id' => $this->environment->id,
         'destination_id' => $destination->id,
         'destination_type' => $destination->getMorphClass(),
+        'fqdn' => 'https://app.example.com',
         'http_basic_auth_password' => 'BASIC-MARKER-SECRET',
         'is_http_basic_auth_enabled' => true,
         'http_basic_auth_username' => 'admin',
@@ -90,16 +91,16 @@ test('log drain page redacts provider keys from a member snapshot', function () 
 
 test('application page redacts HTTP basic password from a member snapshot', function () {
     useSecretExposureUser($this->member, $this->team);
-    Livewire::test(General::class, ['application' => $this->application])
+    Livewire::test(IngressOptions::class, ['application' => $this->application])
         ->assertSuccessful()->assertSet('httpBasicAuthPassword', null);
-    $this->get(route('project.application.configuration', [
+    $this->get(route('project.application.domains', [
         'project_uuid' => $this->project->uuid,
         'environment_uuid' => $this->environment->uuid,
         'application_uuid' => $this->application->uuid,
     ]))->assertSuccessful()->assertDontSee('BASIC-MARKER-SECRET');
 
     useSecretExposureUser($this->admin, $this->team);
-    Livewire::test(General::class, ['application' => $this->application])
+    Livewire::test(IngressOptions::class, ['application' => $this->application])
         ->assertSuccessful()->assertSet('httpBasicAuthPassword', 'BASIC-MARKER-SECRET');
 });
 

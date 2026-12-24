@@ -7,6 +7,7 @@ use App\Models\CloudProviderToken;
 use App\Models\IntegrationToken;
 use App\Models\PrivateKey;
 use App\Models\Project;
+use App\Models\RegistryCredential;
 use App\Services\Access\AccessResolver;
 use Illuminate\Http\Request;
 
@@ -14,7 +15,7 @@ use Illuminate\Http\Request;
  * The main navigation of the authenticated shell: components/navbar.blade.php (Livewire pages) and the
  * Svelte shell (shared as the `nav` Inertia prop) both render it, so both stacks show the same items.
  *
- * @phpstan-type NavItem array{label: string, icon?: string, brandIcon?: string, href?: string|null, active?: bool, navigate?: bool, visible?: bool, warning?: bool, sectionStart?: bool, children?: list<array<string, mixed>>}
+ * @phpstan-type NavItem array{label: string, icon?: string, brandIcon?: string, href?: string|null, active?: bool, experimental?: bool, navigate?: bool, visible?: bool, warning?: bool, sectionStart?: bool, children?: list<array<string, mixed>>}
  */
 final class Navigation
 {
@@ -96,7 +97,7 @@ final class Navigation
                 ['label' => 'Terminal', 'icon' => 'browser-terminal', 'href' => route('terminal'), 'active' => $request->is('terminal*'), 'navigate' => false, 'visible' => $teamWide && $user->can('canAccessTerminal')],
             ],
             'Infrastructure' => [
-                ['label' => 'Servers', 'icon' => 'servers', 'href' => '/servers', 'active' => $request->is('server/*', 'servers', 'servers/*'), 'visible' => $teamWide],
+                ['label' => nodesEnabled() ? 'Servers & Clusters' : 'Servers', 'experimental' => nodesEnabled(), 'icon' => 'servers', 'href' => '/servers', 'active' => $request->is('server/*', 'servers', 'servers/*', 'cluster/*', 'cluster-server/*'), 'visible' => $teamWide],
                 ['label' => 'Integrations', 'icon' => 'link', 'visible' => $teamWide, 'children' => [
                     ['label' => 'Sources', 'icon' => 'sources', 'href' => route('source.all'), 'active' => $request->is('sources', 'source/*')],
                     ['label' => 'Destinations', 'icon' => 'destinations', 'href' => route('destination.index'), 'active' => $request->is('destinations', 'destination/*')],
@@ -135,6 +136,7 @@ final class Navigation
                     ['label' => 'API Tokens', 'icon' => 'code', 'href' => route('security.api-tokens'), 'active' => $request->is('security/api-tokens')],
                     ['label' => 'Cloud Tokens', 'icon' => 'cloud', 'href' => route('security.cloud-tokens'), 'active' => $request->is('security/cloud-tokens*'), 'sectionStart' => true, 'visible' => $teamWide && $user->can('viewAny', CloudProviderToken::class)],
                     ['label' => 'Integration Tokens', 'icon' => 'network', 'href' => route('security.integration-tokens'), 'active' => $request->is('security/integration-tokens'), 'visible' => $teamWide && $user->can('viewAny', IntegrationToken::class)],
+                    ['label' => 'Registry Credentials', 'icon' => 'keys', 'href' => route('security.registry-credentials'), 'active' => $request->is('security/registry-credentials'), 'visible' => $teamWide && nodesEnabled() && $user->can('viewAny', RegistryCredential::class)],
                     ['label' => 'Cloud-Init Scripts', 'icon' => 'file-content', 'href' => route('security.cloud-init-scripts'), 'active' => $request->is('security/cloud-init-scripts*'), 'sectionStart' => true, 'visible' => $teamWide && $user->can('viewAny', CloudInitScript::class)],
                 ]],
                 ['label' => 'Subscription', 'icon' => 'subscription', 'href' => isCloud() ? route('subscription.show') : '', 'active' => $request->is('subscription*'), 'visible' => $teamWide && isCloud() && $user->isAdmin()],
@@ -147,6 +149,7 @@ final class Navigation
                     ['label' => 'Authentication', 'icon' => 'keys', 'href' => route('settings.oauth'), 'active' => $request->is('settings/oauth*'), 'sectionStart' => true],
                     ['label' => 'Email', 'icon' => 'mail', 'href' => route('settings.email'), 'active' => $request->is('settings/email*')],
                     ['label' => 'Backup', 'icon' => 'database', 'href' => route('settings.backup'), 'active' => $request->is('settings/backup')],
+                    ['label' => 'Cluster trust', 'icon' => 'shield-star', 'href' => route('settings.node-trust'), 'active' => $request->is('settings/cluster-trust'), 'visible' => nodesEnabled()],
                 ]],
             ],
         ];
@@ -202,6 +205,7 @@ final class Navigation
             'href' => $item['href'] ?? null,
             'active' => (bool) ($item['active'] ?? false),
             'warning' => (bool) ($item['warning'] ?? false),
+            'experimental' => (bool) ($item['experimental'] ?? false),
             'sectionStart' => (bool) ($item['sectionStart'] ?? false),
         ], fn ($value): bool => $value !== null);
 

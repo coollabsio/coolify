@@ -2,7 +2,7 @@
     // livewire/project/shared/metrics.blade.php (Sections\MetricsSection): the CPU and memory charts of an application
     // or a database. The series load from `urls.data` at once, on a new time range, and every 5 s (ranges up to one
     // hour) or 60 s while live refresh is on (Livewire Metrics::pollSeconds()).
-    import { untrack } from 'svelte';
+    import { untrack, type Snippet } from 'svelte';
     import LiveToggle from '@/components/analytics/LiveToggle.svelte';
     import MetricChartCard from '@/components/charts/MetricChartCard.svelte';
     import { formatPercent, type ValueFormatter } from '@/components/charts/format';
@@ -16,12 +16,17 @@
     import StatusBadge from '@/components/ui/StatusBadge.svelte';
     import type { SectionResource } from '../section';
 
-    let { sectionProps }: {
+    let { sectionProps, helper = 'Inspect recent CPU and memory usage reported by Sentinel.', query = {}, target }: {
         resource: SectionResource;
         sectionProps: {
             state: 'disabled' | 'stopped' | 'running';
             urls: { serverMetrics: string; data: string };
         };
+        helper?: string;
+        /** Sent with every read: the replica of a cluster application (sections/ClusterMetrics.svelte). */
+        query?: Record<string, string>;
+        /** A listbox before the time range (sections/ClusterMetrics.svelte). */
+        target?: Snippet;
     } = $props();
 
     const chartId = 'metrics';
@@ -58,12 +63,12 @@
     async function loadData(retryWhenThrottled = true): Promise<void> {
         const requested = interval;
         const requestedContainer = container;
-        const query = new URLSearchParams({ interval: String(requested) });
+        const search = new URLSearchParams({ ...query, interval: String(requested) });
         if (requestedContainer !== null) {
-            query.set('container', requestedContainer);
+            search.set('container', requestedContainer);
         }
         type Series = { cpu?: MetricPoint[] | null; memory?: MetricPoint[] | null; containers?: { value: string; label: string }[]; container?: string | null };
-        const next = await requestJson<Series | { throttled: true; retryAfter: number }>(`${sectionProps.urls.data}?${query}`);
+        const next = await requestJson<Series | { throttled: true; retryAfter: number }>(`${sectionProps.urls.data}?${search}`);
         if (next && 'throttled' in next) {
             if (retryWhenThrottled) {
                 setTimeout(() => requested === interval && requestedContainer === container && loadData(false), next.retryAfter * 1000);
@@ -146,11 +151,17 @@
             <Empty size="sm" title="Container is not running" description="Start the application to begin collecting CPU and memory metrics." iconName="dashboard" />
         </SettingsSection>
     {:else}
-        <SettingsSection id="metrics-overview-section" title="Metrics" helper="Inspect recent CPU and memory usage reported by Sentinel.">
+        <SettingsSection id="metrics-overview-section" title="Metrics" {helper}>
             {#snippet actions()}
                 <!-- Livewire updatedLive(): turning live on refreshes at once. -->
                 <LiveToggle bind:live storageKey="resource-metrics-live" onchange={(value) => value && loadData()} />
             {/snippet}
+            {#if target}
+                <div class="grid max-w-2xl gap-4 sm:grid-cols-2">
+                    {@render target()}
+                    <Listbox id="interval" label="Time range" value={interval} options={intervalOptions} onchange={changeInterval} />
+                </div>
+            {:else}
             <div class="flex flex-wrap gap-4">
                 {#if containerOptions.length > 1}
                     <div class="w-full max-w-xs">
@@ -161,6 +172,7 @@
                     <Listbox id="interval" label="Time range" value={interval} options={intervalOptions} onchange={changeInterval} />
                 </div>
             </div>
+            {/if}
             {#if containersLoaded && containerOptions.length === 0}
                 <p class="mt-3 text-xs leading-5 text-amber-700 dark:text-warning">
                     No containers of this application are running right now. Live refresh picks them up again once they start.

@@ -2,8 +2,11 @@
 
 namespace App\Actions\Project;
 
+use App\Actions\Node\NotifyNodeReachability;
 use App\Models\Application;
 use App\Models\Environment;
+use App\Models\NodeStack;
+use App\Models\NodeWorkload;
 use App\Models\Service;
 use App\Services\ImageScan\ResourceScans;
 use App\Services\ImageScan\VulnerabilityMarkers;
@@ -123,6 +126,108 @@ class ListEnvironmentResources
     }
 
     /**
+     * The rows of the cluster applications, cluster databases, and stacks of the environment, with the fields of row().
+     * Their links open pages that exist only in Livewire.
+     *
+     * @param  (callable(NodeWorkload|NodeStack): array<string, mixed>)|null  $extra  more fields per row (the logo)
+     * @return list<array<string, mixed>>
+     */
+    public static function clusterRows(Environment $environment, string $projectUuid, ?callable $extra = null, bool $absolute = true): array
+    {
+        $parameters = ['project_uuid' => $projectUuid, 'environment_uuid' => $environment->uuid];
+        // A service of a stack is listed only through its stack, like the applications of a v4 service.
+        $workloads = $environment->nodeWorkloads()
+            ->whereNull('node_stack_id')
+            ->with([
+                'nodes:id,uuid,name,node_cluster_id,unreachable_notified_at',
+                'nodes.cluster:id,uuid,name',
+                'containers:id,node_workload_id,node_id,state,is_managed,restart_count,runtime_started_at',
+                'operations' => fn ($query) => $query->latest('id')->limit(1),
+                'revisions' => fn ($query) => $query->latest('id')->limit(1),
+                'tags',
+            ])
+            ->get()
+            ->sortBy('name')
+            ->map(function (NodeWorkload $workload) use ($parameters, $absolute, $extra): array {
+                $node = $workload->nodes->first();
+                $container = $workload->containers
+                    ->where('node_id', $node?->id)
+                    ->where('is_managed', true)
+                    ->first();
+                $operationStatus = $workload->operations->first()?->status?->value;
+                $status = ($node !== null && NotifyNodeReachability::isOffline($node)) ? 'server offline' : (($workload->isRunning() && $container?->isRestarting() ? 'restarting' : $container?->state) ?? match ($operationStatus) {
+                    'queued', 'dispatched', 'running', 'verifying' => 'starting',
+                    'failed' => 'failed',
+                    null => 'not deployed',
+                    default => 'unknown',
+                });
+
+                return [
+                    ...self::clusterRow(
+                        $workload,
+                        $workload->isDatabase() ? 'cluster-database' : 'cluster-application',
+                        $workload->isDatabase() ? 'Cluster database' : 'Cluster application',
+                        $workload->revisions->first()?->image,
+                        $status,
+                        route('project.cluster-application.show', [...$parameters, 'workload_uuid' => $workload->uuid], $absolute),
+                        $node?->cluster?->name ?? $node?->name,
+                        (int) ($container?->restart_count ?? 0),
+                    ),
+                    ...($extra ? $extra($workload) : []),
+                ];
+            });
+
+        // Stacks of Compose services on a cluster (decision 0023), one row for each stack.
+        $stacks = $environment->nodeStacks()
+            ->with(['cluster:id,name', 'tags'])
+            ->orderBy('name')
+            ->get()
+            ->map(fn (NodeStack $stack): array => [
+                ...self::clusterRow(
+                    $stack,
+                    'cluster-stack',
+                    'Cluster stack',
+                    $stack->template,
+                    match ($stack->deploy_status) {
+                        'queued', 'deploying' => 'starting',
+                        default => $stack->statusSummary(),
+                    },
+                    route('project.cluster-stack.show', [...$parameters, 'stack_uuid' => $stack->uuid], $absolute),
+                    $stack->cluster?->name,
+                ),
+                ...($extra ? $extra($stack) : []),
+            ]);
+
+        return [...$workloads->values()->all(), ...$stacks->values()->all()];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function clusterRow(NodeWorkload|NodeStack $item, string $type, string $typeLabel, ?string $description, string $status, string $hrefLink, ?string $targetName, int $restartCount = 0): array
+    {
+        return [
+            'uuid' => $item->uuid,
+            'name' => $item->name,
+            'type' => $type,
+            'typeLabel' => $typeLabel,
+            'updateAvailable' => false,
+            'fqdn' => null,
+            'description' => $description,
+            'status' => $status,
+            'restartLimitReached' => false,
+            'restartCount' => $restartCount,
+            'maxRestartCount' => 0,
+            'server_status' => null,
+            'hrefLink' => $hrefLink,
+            'destination' => ['server' => ['name' => $targetName ?? 'Unknown']],
+            'tags' => $item->tags->map(fn ($tag): array => ['id' => $tag->id, 'name' => $tag->name])->values()->all(),
+            'security' => null,
+            'managed' => false,
+        ];
+    }
+
+    /**
      * Whether a coolify.json manages the environment: it has a config link that is not paused.
      *
      * @param  array<string, mixed>|null  $configStatus  ConfigSyncStatus::forEnvironment() of the environment
@@ -147,7 +252,8 @@ class ListEnvironmentResources
     {
         return match (true) {
             $item instanceof Application => 'browser-code',
-            $item instanceof Service => 'layers',
+            $item instanceof Service, $item instanceof NodeStack => 'layers',
+            $item instanceof NodeWorkload => $item->isDatabase() ? 'database' : 'browser-code',
             default => 'database',
         };
     }

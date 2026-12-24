@@ -67,7 +67,7 @@
             helper="Maximum execution time from 60 to 36,000 seconds." label="Timeout (seconds)" />
         {#if usesListbox}
             <Listbox id="container" label="Container" bind:value={container} options={containerOptions} error={errors.container} />
-        {:else}
+        {:else if sectionProps.type !== 'cluster-application'}
             <Input placeholder="php" id="container" bind:value={container} error={errors.container}
                 helper="Leave empty when the resource only has one container." label="Container" />
         {/if}

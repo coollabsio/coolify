@@ -206,6 +206,8 @@
         const top = fitsBelow ? triggerRect.bottom + gap : Math.max(edge, triggerRect.top - gap - panelHeight);
         const left = Math.min(Math.max(edge, triggerRect.left), window.innerWidth - panelWidth - edge);
 
+        // Svelte does not write an unchanged style again, so undo the width of the measurement here.
+        panel.style.width = `${panelWidth}px`;
         panelStyle = `top: ${top}px; left: ${left}px; width: ${panelWidth}px; min-width: ${minWidth}; max-width: ${maxWidth};`;
         if (!positioned) {
             // A visibility: hidden panel cannot take focus, so show it before focusing the search field.

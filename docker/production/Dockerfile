@@ -13,6 +13,9 @@ ARG NGINX_VERSION=1.31.11-r1
 ARG AUBE_IMAGE=docker.io/peakimages/aube:2.12.1-node26-v0.2.2@sha256:2dd2c71460a384e72090db6ca8b5f9b238b4c4d1039875b2edc273e7ee551772
 # https://pecl.php.net/package/uv
 ARG PHP_UV_VERSION=0.3.1
+# Flux, the Node connection broker (decision 0021). Pin a published ghcr.io/coollabsio/flux tag with its multi-arch digest:
+# docker buildx imagetools inspect ghcr.io/coollabsio/flux:<tag> --format '{{json .Manifest.Digest}}'
+ARG FLUX_IMAGE=ghcr.io/coollabsio/flux:1.2.7@sha256:ea9c85ca5467b29b0ddff36447631c9374cbae391769718da0948ea77e30b9f3
 
 # Add user/group
 ARG USER_ID=9999
@@ -93,6 +96,8 @@ COPY docker/coolify-terminal/terminal-utils.js /terminal/terminal-utils.js
 # =================================================================
 # Stage 4: cloudflared
 # =================================================================
+FROM ${FLUX_IMAGE} AS flux
+
 FROM ${CLOUDFLARED_IMAGE} AS cloudflared
 
 # =================================================================
@@ -211,6 +216,12 @@ RUN composer dump-autoload
 COPY --from=terminal-dependencies /usr/local/bin/node /usr/local/bin/node
 COPY --from=terminal-dependencies --chown=www-data:www-data /terminal /terminal
 
+# Flux runs as www-data (s6 service flux) and reads its certificate from /data/coolify/flux/pki.
+# Coolify writes the certificate from the database at each start of Flux, so the directory needs no volume.
+COPY --from=flux /usr/local/bin/flux /usr/local/bin/flux
+RUN install -d -o www-data -g www-data -m 0700 /data/coolify/flux
+ENV FLUX_RUNTIME_UID=${USER_ID}
+
 # Configure the Nginx site of the base image
 ENV NGINX_CLIENT_MAX_BODY_SIZE=2048M
 ENV NGINX_FASTCGI_BUFFERS="16 16k"
@@ -232,6 +243,7 @@ RUN mkdir -p /etc/nginx/conf.d && \
 
 ARG BASE_IMAGE
 ARG DISTRO
+ARG FLUX_IMAGE
 ARG CREATED
 ARG GIT_SHA
 
@@ -253,7 +265,8 @@ LABEL org.opencontainers.image.title="Coolify" \
     io.coolify.image.variant="runtime" \
     io.coolify.image.flavor="" \
     io.coolify.image.shell="busybox" \
-    io.coolify.image.package-manager="apk"
+    io.coolify.image.package-manager="apk" \
+    io.coolify.flux.image="${FLUX_IMAGE}"
 
 # Switch to non-root user
 USER www-data

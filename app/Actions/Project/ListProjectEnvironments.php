@@ -41,6 +41,9 @@ class ListProjectEnvironments
                         'mysqls',
                         'mariadbs',
                         'sqlites',
+                        // A service of a stack counts through its stack, like the environment resource list.
+                        'nodeWorkloads' => fn ($query) => $query->whereNull('node_workloads.node_stack_id'),
+                        'nodeStacks',
                     ])
                     ->orderBy('created_at'),
                 'environments.configLink',
@@ -78,6 +81,8 @@ class ListProjectEnvironments
                         $environment->mysqls_count,
                         $environment->mariadbs_count,
                         $environment->sqlites_count,
+                        $environment->node_workloads_count,
+                        $environment->node_stacks_count,
                     ])->sum(),
                     'config' => self::configSyncSummary($project, $environment, $absolute),
                     'href' => route('project.resource.index', $parameters, $absolute),

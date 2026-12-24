@@ -26,9 +26,14 @@ let subscribers = 0;
 let currentTeamId: number | undefined;
 let stopPolling: (() => void) | null = null;
 let controller: AbortController | null = null;
+let loadAgain = false;
 
 async function load(): Promise<void> {
-    controller?.abort();
+    // Wait for a slow answer: a poll that cancels the open request would never show a list.
+    if (controller) {
+        loadAgain = true;
+        return;
+    }
     const current = new AbortController();
     controller = current;
     try {
@@ -45,6 +50,10 @@ async function load(): Promise<void> {
     } finally {
         if (controller === current) {
             controller = null;
+            if (loadAgain) {
+                loadAgain = false;
+                void load();
+            }
         }
     }
 }
@@ -67,6 +76,7 @@ function stop(): void {
     document.removeEventListener('visibilitychange', onVisibilityChange);
     stopPolling?.();
     stopPolling = null;
+    loadAgain = false;
     controller?.abort();
     controller = null;
 }

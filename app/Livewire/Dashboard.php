@@ -3,6 +3,7 @@
 namespace App\Livewire;
 
 use App\Actions\Dashboard\LoadDashboard;
+use App\Livewire\Dashboard\ClusterMap;
 use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\TeamInvitation;
@@ -65,6 +66,7 @@ class Dashboard extends Component
         $dashboardServers = $this->sortedServers()->take(self::ITEM_LIMIT);
 
         return view('livewire.dashboard', [
+            'clusterMapAvailable' => ClusterMap::isAvailableForCurrentTeam(),
             'pendingInvitations' => $this->pendingInvitations(),
             'starredResources' => $this->starredResources(),
             'dashboardServers' => $dashboardServers,

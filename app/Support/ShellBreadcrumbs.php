@@ -134,7 +134,7 @@ final class ShellBreadcrumbs
             $request->routeIs('dashboard', 'security', 'vulnerabilities', 'backups', 'usage') => ['Dashboard', 'dashboard'],
             $request->routeIs('project.index', 'project.canvas.index') => ['Projects', 'project.index'],
             $request->routeIs('terminal') => ['Terminal', 'terminal'],
-            $request->routeIs('server.*') => ['Servers', 'server.index'],
+            $request->routeIs('server.*', 'node-cluster.*', 'node.*') => ['Servers', 'server.index'],
             $request->routeIs('source.*') => ['Sources', 'source.all'],
             $request->routeIs('destination.*') => ['Destinations', 'destination.index'],
             $request->routeIs('registries.*') => ['Registries', 'registries.index'],

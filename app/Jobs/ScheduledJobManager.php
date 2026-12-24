@@ -2,8 +2,17 @@
 
 namespace App\Jobs;
 
+use App\Actions\Node\BackupNodeVolume;
+use App\Actions\Node\CleanupNodeImages;
+use App\Actions\Node\DumpNodeDatabase;
+use App\Actions\Node\RunNodeWorkloadCommand;
 use App\Actions\Shared\DeleteScheduledVolumeBackup;
 use App\Models\Application;
+use App\Models\LocalFileVolume;
+use App\Models\LocalPersistentVolume;
+use App\Models\Node;
+use App\Models\NodeVolume;
+use App\Models\NodeWorkload;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledTask;
 use App\Models\ScheduledVolumeBackup;
@@ -22,6 +31,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
@@ -53,7 +63,7 @@ class ScheduledJobManager implements ShouldQueue
      * rows can exceed the memory limit. Add a column here before the dispatcher reads it.
      * Queued jobs load the full models again.
      */
-    private const SCHEDULED_TASK_COLUMNS = ['id', 'name', 'frequency', 'application_id', 'service_id'];
+    private const SCHEDULED_TASK_COLUMNS = ['id', 'name', 'frequency', 'team_id', 'application_id', 'service_id', 'node_workload_id'];
 
     private const SCHEDULED_BACKUP_COLUMNS = ['id', 'frequency', 'database_id', 'database_type', 'team_id'];
 
@@ -90,7 +100,7 @@ class ScheduledJobManager implements ShouldQueue
         'backups' => ['database-backup'],
         'tasks' => ['scheduled-task'],
         'volume-backups' => ['volume-backup'],
-        'docker-cleanups' => ['docker-cleanup'],
+        'docker-cleanups' => ['docker-cleanup', 'node-image-cleanup'],
     ];
 
     /**
@@ -232,6 +242,7 @@ class ScheduledJobManager implements ShouldQueue
             if ($this->includes('docker-cleanups')) {
                 DockerCleanupJob::failInterruptedExecutions();
                 $this->processDockerCleanups();
+                $this->processNodeImageCleanups();
             }
         } catch (\Throwable $e) {
             Log::channel('scheduled-errors')->error('Failed to process docker cleanups', [
@@ -383,6 +394,7 @@ class ScheduledJobManager implements ShouldQueue
                 'application' => fn (BelongsTo $query) => $query->select(self::APPLICATION_COLUMNS),
                 'application.destination.server.settings',
                 'application.destination.server.team.subscription',
+                'nodeWorkload',
             ])
             ->where('enabled', true)
             ->when($lastTaskId !== null, fn (Builder $query) => $query->where('id', '>', $lastTaskId))
@@ -400,6 +412,12 @@ class ScheduledJobManager implements ShouldQueue
 
         foreach ($backups as $backup) {
             try {
+                if ($backup->isNodeDatabase()) {
+                    $this->processScheduledNodeDatabaseBackup($backup);
+
+                    continue;
+                }
+
                 $server = $backup->server();
 
                 if (blank(data_get($backup, 'database')) || blank($server)) {
@@ -435,6 +453,12 @@ class ScheduledJobManager implements ShouldQueue
 
         foreach ($tasks as $task) {
             try {
+                if ($task->node_workload_id !== null) {
+                    $this->processScheduledClusterTask($task);
+
+                    continue;
+                }
+
                 $server = $task->server();
 
                 if (blank($server) || (! $task->service && ! $task->application)) {
@@ -569,11 +593,18 @@ class ScheduledJobManager implements ShouldQueue
     private function volumeBackupResourceRelations(string $backupable): array
     {
         return [
-            $backupable => fn (MorphTo $morphTo) => $morphTo->select(self::VOLUME_COLUMNS),
-            "{$backupable}.resource" => fn (MorphTo $morphTo) => $this->selectResourceColumns($morphTo)->morphWith(array_fill_keys(
-                self::SERVICE_RESOURCE_MODELS,
-                ['service' => fn (BelongsTo $query) => $query->select(self::SERVICE_COLUMNS)],
-            )),
+            // A Node volume has no resource columns, and the Node backup reads its full row.
+            $backupable => fn (MorphTo $morphTo) => $morphTo->constrain([
+                LocalPersistentVolume::class => fn (Builder $query) => $query->select(self::VOLUME_COLUMNS),
+                LocalFileVolume::class => fn (Builder $query) => $query->select(self::VOLUME_COLUMNS),
+            ]),
+            // The resource of a Node volume is its NodeWorkload (BelongsTo), loaded in full.
+            "{$backupable}.resource" => fn (Relation $relation) => $relation instanceof MorphTo
+                ? $this->selectResourceColumns($relation)->morphWith(array_fill_keys(
+                    self::SERVICE_RESOURCE_MODELS,
+                    ['service' => fn (BelongsTo $query) => $query->select(self::SERVICE_COLUMNS)],
+                ))
+                : $relation,
         ];
     }
 
@@ -609,6 +640,12 @@ class ScheduledJobManager implements ShouldQueue
 
     private function processScheduledVolumeBackup(ScheduledVolumeBackup $backup): void
     {
+        if ($backup->isNodeVolume()) {
+            $this->processScheduledNodeVolumeBackup($backup);
+
+            return;
+        }
+
         try {
             $server = $backup->server();
 
@@ -699,6 +736,177 @@ class ScheduledJobManager implements ShouldQueue
                 'error' => $e->getMessage(),
             ]);
         }
+    }
+
+    /**
+     * A backup of a cluster volume (decision 0009) runs in the instance timezone, and only on a Node
+     * that is online and reports the backup capabilities. VolumeBackupJob runs it through Sentinel.
+     */
+    private function processScheduledNodeVolumeBackup(ScheduledVolumeBackup $backup): void
+    {
+        try {
+            $volume = $backup->backupable;
+            if (! $volume instanceof NodeVolume) {
+                $backup->delete();
+                $this->skippedCount++;
+                $this->logSkip('volume_backup', 'resource_deleted', ['backup_id' => $backup->id, 'team_id' => $backup->team_id]);
+
+                return;
+            }
+
+            $timezone = $this->instanceTimezone();
+            $scheduleKey = "scheduled-volume-backup:{$backup->id}";
+            $delivery = app(ScheduledJobDeliveryService::class);
+            $node = $volume->node;
+            $skipReason = match (true) {
+                $node === null => 'volume_not_created',
+                ! $node->hasRecentFluxHeartbeat() => 'node_offline',
+                collect(BackupNodeVolume::CAPABILITIES)->contains(fn (string $capability): bool => $node->supportsCapability($capability) !== true) => 'node_capability_missing',
+                isCloud() && $backup->team_id !== 0 && ! data_get($backup, 'team.subscription.stripe_invoice_paid', false) => 'subscription_unpaid',
+                default => null,
+            };
+            if ($skipReason !== null) {
+                if ($delivery->recordSkipped($scheduleKey, $backup->frequency, $timezone, $this->executionTime)) {
+                    $this->skippedCount++;
+                    $this->logSkip('volume_backup', $skipReason, ['backup_id' => $backup->id, 'team_id' => $backup->team_id, 'node_id' => $node?->id]);
+                }
+
+                return;
+            }
+
+            if ($delivery->recordAndPublish($scheduleKey, $backup->frequency, $timezone, 'volume-backup', $backup->id, [], $this->executionTime)) {
+                $this->dispatchedCount++;
+                Log::channel('scheduled')->info('Volume backup dispatched', [
+                    'backup_id' => $backup->id,
+                    'backupable_type' => $backup->backupable_type,
+                    'backupable_id' => $backup->backupable_id,
+                    'team_id' => $backup->team_id,
+                    'node_id' => $node->id,
+                ]);
+            }
+        } catch (\Throwable $e) {
+            Log::channel('scheduled-errors')->error('Error processing volume backup', [
+                'backup_id' => $backup->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * A task of a cluster application runs on a Node through Flux (decision 0018). Nodes have no
+     * server timezone, so the schedule uses the instance timezone, like Node volume backups.
+     */
+    private function processScheduledClusterTask(ScheduledTask $task): void
+    {
+        try {
+            $workload = $task->nodeWorkload;
+            if (! $workload instanceof NodeWorkload) {
+                $task->delete();
+                $this->skippedCount++;
+                $this->logSkip('task', 'resource_deleted', ['task_id' => $task->id, 'team_id' => $task->team_id]);
+
+                return;
+            }
+
+            $timezone = $this->instanceTimezone();
+            $scheduleKey = "scheduled-task:{$task->id}";
+            $delivery = app(ScheduledJobDeliveryService::class);
+            $node = RunNodeWorkloadCommand::runningContainers($workload)->first()['node'] ?? null;
+            $skipReason = match (true) {
+                ! nodesEnabled() => 'nodes_disabled',
+                $node === null => 'application_not_running',
+                ! $node->hasRecentFluxHeartbeat() => 'node_offline',
+                $node->supportsCapability(RunNodeWorkloadCommand::CAPABILITY) !== true => 'node_capability_missing',
+                isCloud() && $task->team_id !== 0 && ! data_get(Team::query()->with('subscription')->find($task->team_id), 'subscription.stripe_invoice_paid', false) => 'subscription_unpaid',
+                default => null,
+            };
+            if ($skipReason !== null) {
+                if ($delivery->recordSkipped($scheduleKey, $task->frequency, $timezone, $this->executionTime)) {
+                    $this->skippedCount++;
+                    $this->logSkip('task', $skipReason, ['task_id' => $task->id, 'task_name' => $task->name, 'team_id' => $task->team_id, 'node_id' => $node?->id]);
+                }
+
+                return;
+            }
+
+            if ($delivery->recordAndPublish($scheduleKey, $task->frequency, $timezone, 'scheduled-task', $task->id, [], $this->executionTime)) {
+                $this->dispatchedCount++;
+                Log::channel('scheduled')->info('Task dispatched', [
+                    'task_id' => $task->id,
+                    'task_name' => $task->name,
+                    'team_id' => $task->team_id,
+                    'node_id' => $node->id,
+                ]);
+            }
+        } catch (\Throwable $e) {
+            Log::channel('scheduled-errors')->error('Error processing task', [
+                'task_id' => $task->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * A dump backup of a cluster database (decision 0010) runs in the instance timezone, and only
+     * on a Node that is online and reports the dump capabilities. DatabaseBackupJob runs it
+     * through Sentinel.
+     */
+    private function processScheduledNodeDatabaseBackup(ScheduledDatabaseBackup $backup): void
+    {
+        try {
+            $workload = $backup->database;
+            if (! $workload instanceof NodeWorkload) {
+                $backup->delete();
+                $this->skippedCount++;
+                $this->logSkip('backup', 'database_deleted', ['backup_id' => $backup->id, 'team_id' => $backup->team_id]);
+
+                return;
+            }
+
+            $timezone = $this->instanceTimezone();
+            $scheduleKey = "scheduled-backup:{$backup->id}";
+            $delivery = app(ScheduledJobDeliveryService::class);
+            $node = $workload->nodes()->orderBy('nodes.id')->first();
+            $skipReason = match (true) {
+                $workload->database_type?->dumpEngine() === null => 'dump_not_supported',
+                $node === null => 'database_not_deployed',
+                ! $node->hasRecentFluxHeartbeat() => 'node_offline',
+                collect(DumpNodeDatabase::CAPABILITIES)->contains(fn (string $capability): bool => $node->supportsCapability($capability) !== true) => 'node_capability_missing',
+                isCloud() && $backup->team_id !== 0 && ! data_get($backup, 'team.subscription.stripe_invoice_paid', false) => 'subscription_unpaid',
+                default => null,
+            };
+            if ($skipReason !== null) {
+                if ($delivery->recordSkipped($scheduleKey, $backup->frequency, $timezone, $this->executionTime)) {
+                    $this->skippedCount++;
+                    $this->logSkip('backup', $skipReason, ['backup_id' => $backup->id, 'team_id' => $backup->team_id, 'node_id' => $node?->id]);
+                }
+
+                return;
+            }
+
+            if ($delivery->recordAndPublish($scheduleKey, $backup->frequency, $timezone, 'database-backup', $backup->id, [], $this->executionTime)) {
+                $this->dispatchedCount++;
+                Log::channel('scheduled')->info('Backup dispatched', [
+                    'backup_id' => $backup->id,
+                    'database_id' => $backup->database_id,
+                    'database_type' => $backup->database_type,
+                    'team_id' => $backup->team_id,
+                    'node_id' => $node->id,
+                ]);
+            }
+        } catch (\Throwable $e) {
+            Log::channel('scheduled-errors')->error('Error processing backup', [
+                'backup_id' => $backup->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    private function instanceTimezone(): string
+    {
+        $timezone = instanceSettings()->instance_timezone ?: config('app.timezone');
+
+        return validate_timezone($timezone) ? $timezone : config('app.timezone');
     }
 
     private function getBackupSkipReason(ScheduledDatabaseBackup $backup, ?Server $server): ?string
@@ -834,6 +1042,60 @@ class ScheduledJobManager implements ShouldQueue
             Log::channel('scheduled-errors')->error('Error processing docker cleanup', [
                 'server_id' => $server->id,
                 'server_name' => $server->name,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /** The daily image cleanup of each Node (decision 0027), like the Docker cleanup of a server. */
+    private function processNodeImageCleanups(): void
+    {
+        if (! nodesInUse()) {
+            return;
+        }
+        Node::query()
+            ->where('is_usable', true)
+            ->chunkById(self::CHUNK_SIZE, function ($nodes): void {
+                foreach ($nodes as $node) {
+                    $this->processNodeImageCleanup($node);
+                }
+            });
+    }
+
+    private function processNodeImageCleanup(Node $node): void
+    {
+        try {
+            $frequency = $node->image_cleanup_frequency ?: '0 0 * * *';
+            $timezone = data_get($node->settings, 'server_timezone', config('app.timezone'));
+            $timezone = validate_timezone($timezone) ? $timezone : config('app.timezone');
+            $cron = new CronExpression($this->normalizeFrequency($frequency));
+            $executionTime = $this->executionTime->copy()->setTimezone($timezone);
+            $previousDue = Carbon::instance($cron->getPreviousRunDate($executionTime, allowCurrentDate: true));
+            if ($previousDue->lt($executionTime->copy()->subMinutes(ScheduledJobDeliveryService::CATCH_UP_WINDOW_MINUTES))) {
+                return;
+            }
+            $delivery = app(ScheduledJobDeliveryService::class);
+            $scheduleKey = "node-image-cleanup:{$node->id}";
+            $skipReason = match (true) {
+                ! $node->hasRecentFluxHeartbeat() => 'node_offline',
+                $node->supportsCapability(CleanupNodeImages::COMMAND_TYPE) !== true => 'node_capability_missing',
+                default => null,
+            };
+            if ($skipReason !== null) {
+                if ($delivery->recordSkipped($scheduleKey, $frequency, $timezone, $this->executionTime)) {
+                    $this->skippedCount++;
+                    $this->logSkip('node_image_cleanup', $skipReason, ['node_id' => $node->id, 'team_id' => $node->team_id]);
+                }
+
+                return;
+            }
+            if ($delivery->recordAndPublish($scheduleKey, $frequency, $timezone, 'node-image-cleanup', $node->id, [], $this->executionTime)) {
+                $this->dispatchedCount++;
+                Log::channel('scheduled')->info('Node image cleanup dispatched', ['node_id' => $node->id, 'team_id' => $node->team_id]);
+            }
+        } catch (\Throwable $e) {
+            Log::channel('scheduled-errors')->error('Error processing node image cleanup', [
+                'node_id' => $node->id,
                 'error' => $e->getMessage(),
             ]);
         }

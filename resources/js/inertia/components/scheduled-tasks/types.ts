@@ -18,7 +18,7 @@ export type Task = {
 
 /** The sectionProps of components/resource/sections/ScheduledTasks.svelte. */
 export type ScheduledTasksProps = {
-    type: 'application' | 'service';
+    type: 'application' | 'service' | 'cluster-application';
     canUpdate: boolean;
     canDelete: boolean;
     isRunning: boolean;

@@ -6,7 +6,7 @@
     import { untrack } from 'svelte';
     import AppLink from '@/components/ui/AppLink.svelte';
     import Input from '@/components/ui/Input.svelte';
-    import ExperimentalIcon from '@/components/ui/ExperimentalIcon.svelte';
+    import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
@@ -111,8 +111,8 @@
 
         <SettingsSection title="Config as code"
             helper="Manage the resources of this environment with a coolify.json file in a git repository.">
+            {#snippet badges()}<ExperimentalBadge />{/snippet}
             {#snippet actions()}
-                <ExperimentalIcon label="Beta" />
                 <AppLink href={configUrl} class="button">{configStatus ? 'Open' : 'Set Up'}</AppLink>
             {/snippet}
             <div class="flex items-center gap-3 text-[13px]">

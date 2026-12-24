@@ -1,0 +1,37 @@
+services:
+  coolify:
+    environment:
+      FLUX_PORT: "${FLUX_PORT:-7443}"
+      # Nodes resolve coolify-flux to the libvirt gateway and reach the published host port.
+      FLUX_PUBLIC_URL: "https://coolify-flux:${FLUX_PORT:-7443}"
+      # Fixed development secrets. Production generates them and stores them in the database.
+      FLUX_ISSUER: "coolify-dev"
+      FLUX_SIGNING_KEY_ID: "dev-key"
+      FLUX_SIGNING_PRIVATE_KEY: "Q0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0Mi/Cl3kvC2/8C/z9t+2wwKoU4CWjZewONC6G44Kct0tg=="
+      FLUX_SIGNING_PUBLIC_KEY: "Ivwpd5Lwtv/Av8/bftsMCqFOAlo2XsDjQuhuOCnLdLY="
+      FLUX_INTERNAL_TOKEN: "coolify-flux-development-token"
+      FLUX_RUNTIME_UID: "1000"
+      # Host port of this instance's UI; QEMU worker Nodes reach Coolify through the libvirt gateway.
+      DEVELOPMENT_QEMU_COOLIFY_PORT: "${APP_PORT:-8000}"
+    ports:
+      # Flux runs in the coolify container (s6 service flux).
+      - "${FLUX_PORT:-7443}:7443"
+
+  testing-host:
+    image: coolify-testing-host-systemd:dev
+    build:
+      target: systemd
+    init: false
+    privileged: true
+    cgroup: host
+    stop_signal: SIGRTMIN+3
+    tmpfs:
+      - /run
+      - /run/lock
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    healthcheck:
+      test: ["CMD-SHELL", "systemctl is-active --quiet ssh.service"]
+      interval: 5s
+      retries: 10
+      timeout: 2s

@@ -4,11 +4,14 @@ namespace App\Actions\Search;
 
 use App\Actions\Project\NewResource\CreatePendingResource;
 use App\Models\Environment;
+use App\Models\Node;
+use App\Models\NodeCluster;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\StandaloneDocker;
 use App\Models\SwarmDocker;
 use App\Models\User;
+use App\Support\ClusterTargets;
 use Illuminate\Support\Facades\Gate;
 use Lorisleiva\Actions\Concerns\AsAction;
 
@@ -23,6 +26,9 @@ use Lorisleiva\Actions\Concerns\AsAction;
 class ResourceCreationTargets
 {
     use AsAction;
+
+    /** The error toast when a cluster or cluster server cannot be chosen. */
+    public const TARGET_NOT_AVAILABLE_MESSAGE = 'This target is not available.';
 
     /** The error toast when choose() refuses the choice. */
     public const CHOICE_NOT_FOUND_MESSAGE = 'Server, destination, project, or environment not found.';
@@ -147,6 +153,57 @@ class ResourceCreationTargets
         $environment = $project?->environments()->where('uuid', $environmentUuid)->first();
 
         return $destination && $environment ? [$project, $environment, $destination] : null;
+    }
+
+    /**
+     * The clusters and their servers for a type, listed with the Docker servers like the target step of the New
+     * Resource page: only types that run on clusters, servers where the user may place resources, on a ready network.
+     *
+     * @return list<array{kind: string, uuid: string, name: string, description: string}>
+     */
+    public function clusterTargets(string $type): array
+    {
+        if (! nodesEnabled() || ! ClusterTargets::runsOnClusters($type)) {
+            return [];
+        }
+        $targets = [];
+        $clusters = NodeCluster::query()->where('team_id', currentTeam()->id)->orderBy('name')
+            ->with(['nodes' => fn ($query) => $query->where('is_usable', true)->whereIn('role', ['worker', 'controller-worker'])->onDeployableClusterNetwork()->orderBy('name')])
+            ->get();
+        foreach ($clusters as $cluster) {
+            $nodes = $cluster->nodes->filter(fn (Node $node): bool => Gate::allows('placeResource', $node));
+            if ($nodes->isEmpty()) {
+                continue;
+            }
+            $targets[] = ['kind' => 'cluster', 'uuid' => $cluster->uuid, 'name' => $cluster->name, 'description' => 'Cluster · Coolify picks the server'];
+            foreach ($nodes as $node) {
+                $targets[] = ['kind' => 'server', 'uuid' => $node->uuid, 'name' => $node->name, 'description' => 'Server of cluster '.$cluster->name];
+            }
+        }
+
+        return $targets;
+    }
+
+    public function hasClusterTarget(string $type, string $kind, string $uuid): bool
+    {
+        return collect($this->clusterTargets($type))->contains(fn (array $target): bool => $target['kind'] === $kind && $target['uuid'] === $uuid);
+    }
+
+    /**
+     * choose() for a cluster (`cluster`) or a cluster server (`server`) instead of a Docker server.
+     *
+     * @return array<string, string>|null
+     */
+    public function chooseClusterTarget(string $type, string $kind, string $uuid, string $projectUuid, string $environmentUuid): ?array
+    {
+        $project = Project::ownedByCurrentTeam()->where('uuid', $projectUuid)->first();
+        if (! $project?->environments()->where('uuid', $environmentUuid)->exists() || ! $this->hasClusterTarget($type, $kind, $uuid)) {
+            return null;
+        }
+        $parameters = ['project_uuid' => $projectUuid, 'environment_uuid' => $environmentUuid, 'type' => $type, $kind => $uuid];
+        CreatePendingResource::rememberChosenCreation($parameters);
+
+        return $parameters;
     }
 
     private function placeableServer(int $serverId): ?Server

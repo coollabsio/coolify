@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Project\Application\Backup;
 
+use App\Actions\VolumeBackup\CreateVolumeBackupSchedule;
 use App\Models\Application;
 use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
@@ -111,6 +112,7 @@ class Index extends Component
             'backups' => $backups,
             'databaseBackups' => $databaseBackups,
             'databaseTargets' => $databaseTargets,
+            'hasBackupTargets' => CreateVolumeBackupSchedule::hasTargets($this->application),
             'applicationTeamId' => $this->application->team()?->id,
         ]);
     }

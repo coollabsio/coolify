@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Scopes\VisibleThroughAccessGrants;
 use App\Traits\Auditable;
 
 class GiteaApp extends BaseModel
@@ -66,7 +67,7 @@ class GiteaApp extends BaseModel
     protected static function booted(): void
     {
         static::deleting(function (GiteaApp $giteaApp) {
-            if ($giteaApp->applications()->count() > 0) {
+            if ($giteaApp->applications()->count() + $giteaApp->nodeWorkloads()->withoutGlobalScope(VisibleThroughAccessGrants::class)->count() + $giteaApp->nodeStacks()->withoutGlobalScope(VisibleThroughAccessGrants::class)->count() > 0) {
                 throw new \RuntimeException('This source is being used by an application. Please delete all applications first.');
             }
         });
@@ -90,6 +91,16 @@ class GiteaApp extends BaseModel
     public function applications()
     {
         return $this->morphMany(Application::class, 'source');
+    }
+
+    public function nodeWorkloads()
+    {
+        return $this->hasMany(NodeWorkload::class);
+    }
+
+    public function nodeStacks()
+    {
+        return $this->hasMany(NodeStack::class);
     }
 
     public function privateKey()

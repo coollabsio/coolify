@@ -6,10 +6,17 @@
     // resources/views/errors/{status}.blade.php with components/error-page.blade.php. App\Exceptions\Handler renders
     // it for an Inertia visit that fails, instead of the Blade page that Inertia would show in a modal.
     import Button from '@/components/ui/Button.svelte';
+    import ExternalLink from '@/components/ui/ExternalLink.svelte';
     import { visit } from '@/lib/shell.svelte';
     import { sanitizeHTML } from '@/lib/sanitize';
 
-    let { status, message = null, contactUrl }: { status: number; message?: string | null; contactUrl: string } = $props();
+    let { status, message = null, contactUrl, previousUrl, dashboardUrl }: {
+        status: number;
+        message?: string | null;
+        contactUrl: string;
+        previousUrl: string;
+        dashboardUrl: string;
+    } = $props();
 
     const pages: Record<number, { title: string; description: string }> = {
         400: { title: 'Bad request', description: 'The request could not be understood by the server due to malformed syntax.' },
@@ -58,11 +65,14 @@
             {#if sessionExpired}
                 <a href="/login"><Button>Back to login</Button></a>
             {:else}
-                <Button onclick={() => history.back()}>Go back</Button>
-                <a href="/" use:visit><Button>Dashboard</Button></a>
+                <a href={previousUrl}><Button>Go back</Button></a>
+                <a href={dashboardUrl} use:visit><Button>Dashboard</Button></a>
             {/if}
             <a target="_blank" rel="noopener noreferrer" href={contactUrl}>
-                <Button>Contact support</Button>
+                <Button>
+                    Contact support
+                    <ExternalLink class="inline-flex size-3 text-current" />
+                </Button>
             </a>
         </div>
     </div>

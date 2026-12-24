@@ -524,6 +524,8 @@
     @unless ($inertia)
         <x-icon-tooltip />
     @endunless
+    {{-- Copied by resources/js/canvas/ExperimentalBadge.svelte, so the canvas toolbars show the same badge. --}}
+    <template data-experimental-badge><x-experimental-badge class="shrink-0" /></template>
     <script data-navigate-once>
         // Pages that this request shows with Svelte (Inertia) cannot load through wire:navigate.
         // Load them in full. On an Inertia page, the Inertia router takes every visit (lib/shell.svelte.ts).

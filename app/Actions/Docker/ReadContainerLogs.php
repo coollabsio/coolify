@@ -3,6 +3,7 @@
 namespace App\Actions\Docker;
 
 use App\Helpers\SshMultiplexingHelper;
+use App\Models\Node;
 use App\Models\Server;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
@@ -49,7 +50,7 @@ class ReadContainerLogs
      */
     public static function canExportRaw(?User $user, Model $owner): bool
     {
-        $teamId = $owner instanceof Server ? $owner->team_id : $owner->team()?->id;
+        $teamId = $owner instanceof Server || $owner instanceof Node ? $owner->team_id : $owner->team()?->id;
 
         return $teamId !== null && ($user?->isAdminOfTeam($teamId) ?? false);
     }

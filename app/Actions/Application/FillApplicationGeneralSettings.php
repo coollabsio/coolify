@@ -22,7 +22,21 @@ class FillApplicationGeneralSettings
     use AuditsApplicationSettings;
 
     /**
-     * @param  array<string, mixed>  $data  The validated form values.
+     * The proxy fields and their columns. Livewire has them in Project\Application\IngressOptions, not in General.
+     */
+    public const INGRESS_COLUMNS = [
+        'isHttpBasicAuthEnabled' => 'is_http_basic_auth_enabled',
+        'httpBasicAuthUsername' => 'http_basic_auth_username',
+        'httpBasicAuthPassword' => 'http_basic_auth_password',
+        'httpBasicAuthHashAlgorithm' => 'http_basic_auth_hash_algorithm',
+        'httpBasicAuthBcryptCost' => 'http_basic_auth_bcrypt_cost',
+        'httpBasicAuthArgon2idMemoryCost' => 'http_basic_auth_argon2id_memory_cost',
+        'httpBasicAuthArgon2idTimeCost' => 'http_basic_auth_argon2id_time_cost',
+        'ipAllowlist' => 'ip_allowlist',
+    ];
+
+    /**
+     * @param  array<string, mixed>  $data  The validated form values. INGRESS_COLUMNS fields that are missing keep their saved values.
      *
      * @throws Exception If the changed Compose content is not safe or Argon2id is not supported (HTML-escaped message)
      * @throws ValidationException If another application builds the same image (field dockerRegistryImageName)
@@ -30,7 +44,7 @@ class FillApplicationGeneralSettings
     public function handle(Application $application, array $data, User $user): void
     {
         $this->validateChangedDockerComposeRaw($application, $data['dockerComposeRaw'] ?? null);
-        if ($data['httpBasicAuthHashAlgorithm'] === HttpBasicAuthHashAlgorithm::ARGON2ID->value && ! $application->destination->server->caddySupportsArgon2idBasicAuth()) {
+        if (($data['httpBasicAuthHashAlgorithm'] ?? null) === HttpBasicAuthHashAlgorithm::ARGON2ID->value && ! $application->destination->server->caddySupportsArgon2idBasicAuth()) {
             throw new Exception('Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.');
         }
         // Check before any assignment, so a denied request leaves no unsaved change that a later call could save.
@@ -78,14 +92,11 @@ class FillApplicationGeneralSettings
         $application->post_deployment_command = $data['postDeploymentCommand'];
         $application->post_deployment_command_container = $data['postDeploymentCommandContainer'];
         $application->custom_nginx_configuration = $data['customNginxConfiguration'];
-        $application->is_http_basic_auth_enabled = $data['isHttpBasicAuthEnabled'];
-        $application->http_basic_auth_username = $data['httpBasicAuthUsername'];
-        $application->http_basic_auth_password = $data['httpBasicAuthPassword'];
-        $application->http_basic_auth_hash_algorithm = $data['httpBasicAuthHashAlgorithm'];
-        $application->http_basic_auth_bcrypt_cost = $data['httpBasicAuthBcryptCost'];
-        $application->http_basic_auth_argon2id_memory_cost = $data['httpBasicAuthArgon2idMemoryCost'];
-        $application->http_basic_auth_argon2id_time_cost = $data['httpBasicAuthArgon2idTimeCost'];
-        $application->ip_allowlist = $data['ipAllowlist'] ?? null;
+        foreach (self::INGRESS_COLUMNS as $field => $column) {
+            if (array_key_exists($field, $data)) {
+                $application->{$column} = $data[$field];
+            }
+        }
         $application->watch_paths = $data['watchPaths'];
         $application->redirect = $data['redirect'];
 

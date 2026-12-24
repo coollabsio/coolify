@@ -101,10 +101,15 @@ class EnvironmentResourcesController extends Controller
      */
     private function rows(Project $project, Environment $environment, ?array $configStatus): array
     {
-        return ListEnvironmentResources::rows(
-            ListEnvironmentResources::run($environment, $project->uuid, absolute: false),
-            fn ($item): array => ['logo' => resource_logo($item), 'icon' => ListEnvironmentResources::icon($item)],
-            ListEnvironmentResources::configLinked($configStatus),
-        );
+        $logo = fn ($item): array => ['logo' => resource_logo($item), 'icon' => ListEnvironmentResources::icon($item)];
+
+        return [
+            ...ListEnvironmentResources::rows(
+                ListEnvironmentResources::run($environment, $project->uuid, absolute: false),
+                $logo,
+                ListEnvironmentResources::configLinked($configStatus),
+            ),
+            ...ListEnvironmentResources::clusterRows($environment, $project->uuid, $logo, absolute: false),
+        ];
     }
 }

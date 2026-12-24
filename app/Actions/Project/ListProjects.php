@@ -49,7 +49,12 @@ class ListProjects
     {
         $projects = Project::ownedByCurrentTeam()
             ->with(['environments:id,uuid,name,project_id'])
-            ->withCount(array_keys(self::RESOURCE_MODELS))
+            ->withCount([
+                ...array_keys(self::RESOURCE_MODELS),
+                // A service of a stack counts through its stack, like the environment resource list.
+                'nodeWorkloads' => fn ($query) => $query->whereNull('node_workloads.node_stack_id'),
+                'nodeStacks',
+            ])
             ->get();
         $serverNames = $this->loadServerNames($projects);
 
@@ -143,7 +148,7 @@ class ListProjects
             'iconUrl' => $project->icon_path ? project_icon_url($project) : null,
             'href' => $project->navigateTo($absolute),
             'environmentCount' => $project->environments->count(),
-            'resourceCount' => collect(array_keys(self::RESOURCE_MODELS))->sum(fn (string $relation): int => (int) $project->{$relation.'_count'}),
+            'resourceCount' => collect([...array_keys(self::RESOURCE_MODELS), 'node_workloads', 'node_stacks'])->sum(fn (string $relation): int => (int) $project->{$relation.'_count'}),
             'serverNames' => $serverNames,
             'createdAt' => $project->created_at?->format('M j, Y') ?? '-',
             'settingsHref' => $user->can('update', $project)

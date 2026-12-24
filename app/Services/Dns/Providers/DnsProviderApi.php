@@ -20,6 +20,12 @@ use RuntimeException;
 interface DnsProviderApi
 {
     /**
+     * Whether a name server (lowercase, without the final dot) is one of the provider. The NS records of a zone
+     * then tell that the provider serves the zone, also when no token of the team connects it.
+     */
+    public static function isNameServer(string $nameServer): bool;
+
+    /**
      * @return array<int, array{id: string, name: string, account_id: string|null, account_name: string|null}>
      *
      * @throws RuntimeException

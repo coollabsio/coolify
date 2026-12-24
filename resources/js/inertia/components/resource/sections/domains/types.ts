@@ -89,6 +89,8 @@ export type DomainsView = DnsView & {
 
 export type DomainsSectionProps = {
     view: DomainsView;
+    /** The Ingress options card: only an application with a domain has it. */
+    ingress?: import('./IngressOptions.svelte').IngressOptionsProps | null;
     labelsUrl: string;
     urls: DomainUrls;
 };

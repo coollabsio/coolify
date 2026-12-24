@@ -18,13 +18,14 @@ class CleanupDatabaseImportUploads extends Command
 
     protected $signature = 'cleanup:database-import-uploads';
 
-    protected $description = 'Delete staged database import uploads and static site archives (on the instance or in S3) that were not used within a day';
+    protected $description = 'Delete staged database import uploads (API and cluster databases) and static site archives (on the instance or in S3) that were not used within a day';
 
     /**
      * API uploads are staged at upload/imports/{team}/{database uuid}/{upload id}/restore and uploads
      * from the UI at upload/{team}/{database uuid}/restore (upload/{database uuid}/restore before). Starting an import copies the file to the server
      * and deletes it while it holds the import lock of the database, so an upload is only deleted while
-     * this command holds that lock too.
+     * this command holds that lock too. The uploads of cluster databases (decision 0034) use the API
+     * path and the same lock (ImportNodeDatabase).
      */
     public function handle(): int
     {

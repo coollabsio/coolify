@@ -2,21 +2,24 @@
     @if (count($pendingDownloads) > 0)
         <div wire:poll.3s="checkDownloads" class="hidden"></div>
     @endif
-    <x-slot:title>
-        {{ data_get_str($resource, 'name')->limit(10) }} > Files | Coolify
-    </x-slot>
+    {{-- A cluster resource embeds this component in its own page, which has the title, heading, and sidebar. --}}
+    @if ($type !== 'cluster')
+        <x-slot:title>
+            {{ data_get_str($resource, 'name')->limit(10) }} > Files | Coolify
+        </x-slot>
+    @endif
 
     @if ($type === 'application')
         <livewire:project.application.heading :application="$resource" wire:key="application-heading-files" />
     @elseif ($type === 'service')
         <livewire:project.service.heading :service="$resource" :parameters="$parameters" title="Files" />
-    @else
+    @elseif ($type === 'database')
         <livewire:project.database.heading :database="$resource" />
     @endif
 
     {{-- Standard resource settings workspace (matches Logs/Configuration) so the
          heading spacing and sidebar behave identically to every other page. --}}
-    <section class="application-settings-workspace mt-4 w-full max-w-none lg:mt-0"
+    <section @class(['application-settings-workspace mt-4 w-full max-w-none lg:mt-0' => $type !== 'cluster', 'min-w-0' => $type === 'cluster'])
         x-data="{
             busy: null,
             {{-- Show a label for the running action over the listing. The short
@@ -35,14 +38,14 @@
                 }));
             },
         }">
-        <div class="grid min-w-0 gap-8 xl:grid-cols-[210px_minmax(0,1fr)] xl:gap-8">
+        <div @class(['grid min-w-0 gap-8 xl:grid-cols-[210px_minmax(0,1fr)] xl:gap-8' => $type !== 'cluster', 'min-w-0' => $type === 'cluster'])>
             @if ($type === 'application')
                 <x-application.configuration-sidebar :application="$resource"
                     current-route="project.application.files" />
             @elseif ($type === 'service')
                 <x-service.configuration-sidebar :service="$resource"
                     current-route="project.service.files" />
-            @else
+            @elseif ($type === 'database')
                 <x-database.configuration-sidebar :database="$resource"
                     current-route="project.database.files" />
             @endif
@@ -58,7 +61,7 @@
                     x-init="$watch('selected', (name) => run('Loading files...', () => $wire.selectContainer(name)))">
                     <x-forms.listbox id="file-browser-container" :wire="false" x-model="selected" searchable portal
                         searchPlaceholder="Search containers"
-                        :options="collect($availableContainers)->map(fn ($name) => ['value' => $name, 'label' => $name])->all()" />
+                        :options="collect($availableContainers)->map(fn ($name) => ['value' => $name, 'label' => $containerLabels[$name] ?? $name])->all()" />
                 </div>
             @endif
         </x-slot:badges>
@@ -333,7 +336,14 @@
                 <x-slot:content>
                     <span class="hidden"></span>
                 </x-slot:content>
-                <form @submit.prevent="run('Saving file...', () => $wire.saveEditor())" class="flex flex-col gap-4">
+                @php $maxEditorBytes = $type === 'cluster' ? \App\Services\ContainerFilesystemService::MAX_NODE_WRITE_SIZE : null; @endphp
+                {{-- A cluster container takes at most MAX_NODE_WRITE_SIZE per save: refuse it here, so the text stays in the editor. --}}
+                <form x-data="{ tooLarge: false, maxBytes: @js($maxEditorBytes) }"
+                    @submit.prevent="tooLarge = maxBytes !== null && new Blob([$wire.editorContent ?? '']).size > maxBytes; if (! tooLarge) { run('Saving file...', () => $wire.saveEditor()) }"
+                    class="flex flex-col gap-4">
+                    <p x-cloak x-show="tooLarge" class="text-sm text-error">
+                        Files larger than {{ $maxEditorBytes === null ? '' : formatBytes($maxEditorBytes) }} cannot be saved in a cluster container. Copy your changes before you close the editor.
+                    </p>
                     <div class="flex items-center justify-between gap-2">
                         <p class="truncate font-mono text-xs text-coollabs-subtle">{{ $editingPath }}</p>
                         @if ($editorLanguage)

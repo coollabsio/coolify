@@ -39,7 +39,9 @@ use LogicException;
 
 class ApplicationAdapter implements ResourceAdapter
 {
-    use MapsFields;
+    use MapsFields {
+        isDefault as private isMappedDefault;
+    }
     use ResolvesDestination;
 
     public const SOURCE_KINDS = [
@@ -647,9 +649,21 @@ class ApplicationAdapter implements ResourceAdapter
         return false;
     }
 
+    /** A cookie name that Coolify chose is not a setting of the file, so it is not a change and is not exported. */
+    protected function isDefault(Field $field, mixed $value): bool
+    {
+        return $this->isMappedDefault($field, $value)
+            || ($field->column === 'sticky_session_cookie_name' && Application::isGeneratedStickySessionCookieName($value));
+    }
+
     private function fill(Application $application, string $key, array $desired, ApplyContext $ctx): void
     {
         $columns = $this->columnsFromFile($desired)['applications'];
+        if (data_get($desired, 'scaling.load_balancer.sticky_session.cookie_name') === null) {
+            // Keep the name that Coolify chose. In place of a custom name, the model sets a new random name.
+            $current = $application->sticky_session_cookie_name;
+            $columns['sticky_session_cookie_name'] = Application::isGeneratedStickySessionCookieName($current) ? $current : null;
+        }
         if ($this->usesDockerfileHealthcheck($application, $desired)) {
             $columns = array_diff_key($columns, self::DOCKERFILE_HEALTHCHECK_COLUMNS);
         }

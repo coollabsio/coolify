@@ -115,6 +115,7 @@ class BitbucketDataCenterWebhookVariant implements BitbucketWebhookVariant
             sourceRepository: data_get($pullRequest, 'fromRef.repository.id'),
             targetRepository: data_get($pullRequest, 'toRef.repository.id'),
             webhookRepository: data_get($pullRequest, 'toRef.repository.id'),
+            sourceBranch: $this->webhookString(data_get($pullRequest, 'fromRef.displayId')),
         );
     }
 

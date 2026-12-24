@@ -277,6 +277,16 @@ test('cleanup does not send notifications even when team has notification settin
     Notification::assertNothingSent();
 });
 
+test('app:init does not cache the testing configuration into the shared bootstrap cache', function () {
+    $cachedConfig = app()->getCachedConfigPath();
+    $before = file_exists($cachedConfig) ? filemtime($cachedConfig) : null;
+
+    Artisan::call('app:init');
+
+    clearstatcache();
+    expect(file_exists($cachedConfig) ? filemtime($cachedConfig) : null)->toBe($before);
+});
+
 test('app:init queues a GitHub deployment sync for each interrupted deployment', function () {
     $team = Team::factory()->create();
     $server = Server::factory()->create(['team_id' => $team->id]);

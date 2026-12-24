@@ -15,6 +15,7 @@ use App\Models\GithubApp;
 use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\S3Storage;
+use App\Support\ClusterSearchItems;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -35,11 +36,14 @@ class SearchController extends Controller
         return response()->json([
             'searchable' => BuildSearchIndex::run($request->user()),
             'creatable' => BuildCreatableItems::run($request->user()),
+            // The settings pages of cluster entries, by entry type (App\Support\ClusterSearchItems).
+            'clusterPages' => (object) (nodesEnabled() ? ClusterSearchItems::pageRegistry() : []),
             'developerCommands' => app()->environment('local'),
             'urls' => [
                 'vulnerabilities' => route('vulnerabilities'),
                 'serverCreate' => route('server.create', absolute: false),
                 'canvas' => route('deploy-canvas', absolute: false),
+                'clusterServerCreate' => route('node.onboarding', absolute: false),
             ],
         ]);
     }
@@ -91,13 +95,15 @@ class SearchController extends Controller
     }
 
     /**
-     * Livewire: loadServers(). The servers the user may place a resource on.
+     * Livewire: loadServers(). The servers the user may place a resource on, and the clusters and cluster servers that
+     * the type can run on.
      */
-    public function servers(ResourceCreationTargets $targets): JsonResponse
+    public function servers(Request $request, ResourceCreationTargets $targets): JsonResponse
     {
         Gate::authorize('createAnyResource');
+        $validated = $request->validate(['type' => ['nullable', 'string', 'max:255']]);
 
-        return response()->json($targets->servers());
+        return response()->json([...$targets->servers(), 'clusterTargets' => $targets->clusterTargets((string) ($validated['type'] ?? ''))]);
     }
 
     /**
@@ -143,11 +149,23 @@ class SearchController extends Controller
         Gate::authorize('createAnyResource');
         $validated = $request->validate([
             'type' => ['required', 'string', 'max:255'],
-            'server' => ['required', 'integer', 'min:0'],
-            'destination' => ['required', 'string', 'max:255'],
+            'clusterTarget' => ['nullable', 'array:kind,uuid'],
+            'clusterTarget.kind' => ['required_with:clusterTarget', 'string', 'in:cluster,server'],
+            'clusterTarget.uuid' => ['required_with:clusterTarget', 'string', 'max:255'],
+            'server' => ['required_without:clusterTarget', 'integer', 'min:0'],
+            'destination' => ['required_without:clusterTarget', 'string', 'max:255'],
             'project' => ['required', 'string', 'max:255'],
             'environment' => ['required', 'string', 'max:255'],
         ]);
+
+        if (isset($validated['clusterTarget'])) {
+            $parameters = $targets->chooseClusterTarget($validated['type'], $validated['clusterTarget']['kind'], $validated['clusterTarget']['uuid'], $validated['project'], $validated['environment']);
+
+            // The creation page checks the choice again, and creates a type without a form at once (CreatePendingResource).
+            return $parameters === null
+                ? response()->json(['message' => ResourceCreationTargets::CHOICE_NOT_FOUND_MESSAGE], 404)
+                : response()->json(['redirect' => route('project.resource.create', $parameters, absolute: false)]);
+        }
 
         $target = $targets->resolve(
             $request->user(),
