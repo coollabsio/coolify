@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
 	"app/internal/cryptreader"
@@ -463,41 +462,58 @@ func serviceImages(document any) ([]serviceImage, bool) {
 
 // uncheckedImages counts the images of a Compose application that its latest deployment did not scan.
 func (l *loader) uncheckedImages(o *owner) (int, error) {
-	if !o.isCompose() {
-		return 0, nil
+	unchecked, err := l.uncheckedServices(o)
+	return len(unchecked), err
+}
+
+// serviceNames is ResourceScans::composeServiceNames(): the first service of each image name, in the order of the file.
+func serviceNames(images []serviceImage) (first []serviceImage, byImage map[string]string) {
+	byImage = map[string]string{}
+	for _, i := range images {
+		if name := bareName(i.image); byImage[name] == "" {
+			byImage[name] = i.service
+			first = append(first, i)
+		}
 	}
-	unchecked := 0
+	return first, byImage
+}
+
+// uncheckedServices is ResourceScans::uncheckedComposeRefs(). The service is "" for an image that the Compose file does not name.
+func (l *loader) uncheckedServices(o *owner) (unchecked []serviceImage, err error) {
+	if !o.isCompose() {
+		return nil, nil
+	}
+	images, err := l.composeServices(o)
+	if err != nil {
+		return nil, err
+	}
+	first, byImage := serviceNames(images)
 	seen := map[string]bool{}
 	for _, s := range o.scans {
 		seen[bareName(s.imageRef)] = true
 	}
 	if len(o.scans) > 0 && o.scans[0].deployment.Valid {
 		rows, err := l.tx.QueryContext(l.ctx, `SELECT image_ref FROM image_scans
- WHERE resource_type=$1 AND resource_id=$2 AND deployment_queue_id=$3 AND status<>'completed'`, morph+o.model, o.id, o.scans[0].deployment.Int64)
+ WHERE resource_type=$1 AND resource_id=$2 AND deployment_queue_id=$3 AND status<>'completed' ORDER BY id`, morph+o.model, o.id, o.scans[0].deployment.Int64)
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var ref string
 			if err := rows.Scan(&ref); err != nil {
-				return 0, err
+				return nil, err
 			}
-			unchecked++
 			seen[bareName(ref)] = true
+			unchecked = append(unchecked, serviceImage{byImage[bareName(ref)], ref})
 		}
 		if err := rows.Err(); err != nil {
-			return 0, err
+			return nil, err
 		}
 	}
-	refs, err := l.composeImages(o)
-	if err != nil {
-		return 0, err
-	}
-	for _, ref := range refs {
-		if !seen[bareName(ref)] {
-			seen[bareName(ref)] = true
-			unchecked++
+	for _, i := range first {
+		if !seen[bareName(i.image)] {
+			unchecked = append(unchecked, i)
 		}
 	}
 	return unchecked, nil
@@ -505,6 +521,15 @@ func (l *loader) uncheckedImages(o *owner) (int, error) {
 
 // composeImages gives the images of the stored Compose file that have a value for each variable.
 func (l *loader) composeImages(o *owner) (refs []string, err error) {
+	images, err := l.composeServices(o)
+	for _, i := range images {
+		refs = append(refs, i.image)
+	}
+	return refs, err
+}
+
+// composeServices is composeImages with the name of each service.
+func (l *loader) composeServices(o *owner) (resolved []serviceImage, err error) {
 	text := o.app.compose
 	if !apiwrite.Bool(text) {
 		text = o.app.source
@@ -522,46 +547,16 @@ func (l *loader) composeImages(o *owner) (refs []string, err error) {
 	for _, i := range images {
 		ref, _ := interpolate(i.image, values)
 		if ref = phpvalue.Trim(ref); ref != "" && !strings.Contains(ref, "$") {
-			refs = append(refs, ref)
+			resolved = append(resolved, serviceImage{i.service, ref})
 		}
 	}
-	return refs, nil
+	return resolved, nil
 }
 
 // updateBlocked is UpdateResourceImage::blockedReason() for a Compose application.
 func (l *loader) updateBlocked(s *scan) (bool, error) {
-	app := s.owner.app
-	if app.rawCompose || apiwrite.Int(app.parsingVersion) < 3 || phpvalue.Filled(app.customBuildCommand) || phpvalue.Filled(app.customRunCommand) {
-		return true, nil
-	}
-	document, err := compose.ParseDocument(app.source)
-	images, valid := serviceImages(document)
-	if err != nil || !valid {
-		return true, nil
-	}
-	overrides, _ := apiwrite.Decode([]byte(app.overrides))
-	for _, i := range images {
-		image := phpvalue.Trim(i.image)
-		if variable := parseImageVariable(image); variable != nil {
-			values, err := l.variables("Application", s.owner.id, []string{variable.key})
-			if err != nil {
-				return false, err
-			}
-			image = variable.resolve(values[variable.key])
-		} else if strings.Contains(image, "$") {
-			continue
-		} else if override := get(overrides, i.service); isArray(override) {
-			from, isText := get(override, "from").(string)
-			to, isText2 := get(override, "to").(string)
-			if isText && isText2 && phpvalue.Trim(from) == image {
-				image = to
-			}
-		}
-		if sameTaggedImage(image, s.imageRef) {
-			return false, nil
-		}
-	}
-	return true, nil
+	reason, err := l.composeBlocked(s)
+	return reason != "", err
 }
 
 // idsBeforeForcedRebuild gives the findings that a rebuild without cache did not remove.
