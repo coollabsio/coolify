@@ -42,7 +42,7 @@ func notChecked(label string) result {
 // that did not start. After it, the server row has the log of the checks.
 func Start(c *apiwrite.Call, server *apiwrite.Record, targetURL, targetToken string) (*apiwrite.Response, error) {
 	u, id := c.Unit, server.ID()
-	target, err := normalizeTarget(c, targetURL)
+	target, err := normalizeTarget(u, targetURL, c.AdvancedSettingsURL())
 	if err != nil {
 		return nil, err
 	}
@@ -190,11 +190,7 @@ func targetChecks(c *apiwrite.Call, server *apiwrite.Record, sources []*source, 
 			}
 		}
 	}
-	request := outbound.Request{Method: "GET", URL: target + "/api/v1/servers/import/check?" + strings.Join(query, "&"), Token: token,
-		Header: map[string]string{"Accept": "application/json", "Content-Type": "application/json"}, Timeout: 15 * time.Second, Redirects: outbound.NoRedirects}
-	if !localTarget(target) {
-		request.Rule = &outbound.Rule{}
-	}
+	request := targetRequest("GET", target+"/api/v1/servers/import/check?"+strings.Join(query, "&"), token, 15*time.Second)
 	reach := "the target instance at " + remote.Redact(target, nil, nil) + " can be reached"
 	response, err := c.HTTP.Do(c.Ctx, request)
 	if err != nil {
@@ -271,6 +267,16 @@ func targetChecks(c *apiwrite.Call, server *apiwrite.Record, sources []*source, 
 		checks = append(checks, result{"on the target: " + label, &ok, remote.Redact(problem, nil, nil)})
 	}
 	return checks, missing, nil
+}
+
+// targetRequest is a request to the API of the target instance.
+func targetRequest(method, address, token string, timeout time.Duration) outbound.Request {
+	request := outbound.Request{Method: method, URL: address, Token: token, Timeout: timeout, Redirects: outbound.NoRedirects,
+		Header: map[string]string{"Accept": "application/json", "Content-Type": "application/json"}}
+	if !localTarget(address) {
+		request.Rule = &outbound.Rule{}
+	}
+	return request
 }
 
 // text is a (string) cast, which PHP refuses for an array.

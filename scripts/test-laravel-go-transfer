@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Move a server with a record of every transferred model between two databases,
+# with another APP_KEY on each side: PHP to PHP, PHP to Go, Go to PHP and Go to
+# Go. The bundles and the target rows of all runs must be equal.
+# --update-decisions  write the Go transfer decisions from ServerTransferCoverage
+set -euo pipefail
+cd "$(dirname "$0")/.."
+filter=()
+if [[ ${1:-} == --update-decisions ]]; then
+    source scripts/laravel-go-containers.sh
+    LARAVEL_GO_UPDATE_DECISIONS=1 vendor/bin/pest -c phpunit.pgsql.xml --compact --filter 'writes the transfer decisions' tests/Feature/LaravelGoServerTransferTest.php
+    exit
+fi
+if (( $# > 0 )); then filter=(--filter "$1"); fi
+source scripts/laravel-go-containers.sh
+export LARAVEL_GO_WORKER="$work/worker" LARAVEL_GO_BINARY="$work/api"
+(
+    cd "${LARAVEL_GO_BACKEND:-backend}" # Another checkout of the Go code.
+    go build -p 2 -o "$LARAVEL_GO_WORKER" ./cmd/worker
+    go build -p 2 -o "$LARAVEL_GO_BINARY" .
+)
+vendor/bin/pest -c phpunit.pgsql.xml --compact "${filter[@]}" tests/Feature/LaravelGoServerTransferTest.php

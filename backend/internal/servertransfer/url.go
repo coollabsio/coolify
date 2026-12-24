@@ -18,6 +18,11 @@ import (
 // transfer sends credentials to the URL, so it must be a public https address,
 // or a local one in development.
 func ValidateInstanceURL(c *apiwrite.Call, address string) (string, error) {
+	return validateInstanceURL(c.Unit, address, c.AdvancedSettingsURL())
+}
+
+// validateInstanceURL also works without a request. settings is the page that allows private addresses.
+func validateInstanceURL(u *apiwrite.Unit, address, settings string) (string, error) {
 	address = strings.TrimRight(phpvalue.Trim(address), "/")
 	if address == "" || !outbound.ValidURL(address) {
 		return "", Problem("A valid target instance URL is required (e.g. https://coolify.example.com).")
@@ -28,9 +33,11 @@ func ValidateInstanceURL(c *apiwrite.Call, address string) (string, error) {
 	if !strings.HasPrefix(strings.ToLower(address), "https:") {
 		return "", Problem("The target instance URL must use https, because the transfer sends credentials.")
 	}
-	errs := apiwrite.Input{Map: apiwrite.M("target_url", address)}.Validate(nil, apiwrite.F("target_url", "required", c.SafeWebhookURL(outbound.Rule{})))
-	if errs.Any() {
-		return "", Problem(errs.First())
+	if message := u.HTTP.Validate(u.Ctx, outbound.Rule{}, ":attribute", address, settings); message != "" {
+		if strings.Contains(message, " points to a local or private address ") {
+			message = strings.Replace(message, ":attribute", "target_url", 1) // As in Call.SafeWebhookURL.
+		}
+		return "", Problem(strings.ReplaceAll(message, ":attribute", "target url"))
 	}
 	return address, nil
 }
@@ -44,8 +51,8 @@ func localTarget(address string) bool {
 var loopbackURL = regexp.MustCompile(`(?i)^(https?://)(?:localhost|127\.0\.0\.1)([:/]|$)`)
 
 // normalizeTarget reaches an instance on the development host from a container.
-func normalizeTarget(c *apiwrite.Call, address string) (string, error) {
-	address, err := ValidateInstanceURL(c, address)
+func normalizeTarget(u *apiwrite.Unit, address, settings string) (string, error) {
+	address, err := validateInstanceURL(u, address, settings)
 	if err != nil || !localTarget(address) {
 		return address, err
 	}
