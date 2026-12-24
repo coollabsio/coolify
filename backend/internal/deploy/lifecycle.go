@@ -92,8 +92,10 @@ func attemptRun(step func()) (err error) {
 
 // handle is handle() of the job. fresh is the state that failed() starts from.
 func (d *deployment) handle(fresh core) {
+	// As in PHP, an error in failed(), for example of a deployment that a user cancelled, changes nothing after it.
+	record := func(e *exception) { _ = attempt(func() { d.failed(fresh, e) }) }
 	fail := func(e *exception) {
-		d.failed(fresh, e)
+		record(e)
 		panic(aborted{&Failed{e}})
 	}
 	if d.endedBeforeStart() {
@@ -145,7 +147,7 @@ func (d *deployment) handle(fresh core) {
 		if d.pullRequest != 0 && d.githubApp() {
 			d.updatePullRequest("error")
 		}
-		d.failed(fresh, thrown)
+		record(thrown)
 	}
 	d.finish(waitsForApproval)
 	if thrown != nil {

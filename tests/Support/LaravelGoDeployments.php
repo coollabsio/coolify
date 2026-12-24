@@ -33,6 +33,12 @@ final class LaravelGoDeployments
             }
         }
 
+        // PHP loses the installation token when it stores the job in the queue, so it can request a second one.
+        $tokens = 0;
+        $result['outside']['http'] = array_values(array_filter($result['outside']['http'], function (array $request) use (&$tokens): bool {
+            return ! str_ends_with($request['url'], '/access_tokens') || $tokens++ === 0;
+        }));
+
         return $result;
     }
 }

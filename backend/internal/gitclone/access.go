@@ -98,10 +98,10 @@ type Credentials struct {
 	Write  *apiwrite.Service
 	Client *gitsource.Client
 
-	place  *Access
-	key    *string
-	github *gitsource.Github
-	oauth  *gitsource.OAuth
+	place          *Access
+	key, sourceKey *string // The key of the application and the key of its source.
+	github         *gitsource.Github
+	oauth          *gitsource.OAuth
 }
 
 // Access is how git reaches the repository of an application.
@@ -237,14 +237,14 @@ func (c *Credentials) useOAuth(ctx context.Context, a *Access) (err error) {
 	if !a.Source.key.Valid {
 		return nil
 	}
-	if c.key == nil {
+	if c.sourceKey == nil {
 		// A key of another team does not count.
-		if c.key, err = c.privateKey(ctx, "id=$1 AND team_id=$2", a.Source.key.Int64, a.Source.team); err != nil {
+		if c.sourceKey, err = c.privateKey(ctx, "id=$1 AND team_id=$2", a.Source.key.Int64, a.Source.team); err != nil {
 			return err
 		}
 	}
-	if c.key != nil && php.Truthy(*c.key) {
-		a.Key, a.KeyPort = c.key, number(a.Source.Port, "22")
+	if c.sourceKey != nil && php.Truthy(*c.sourceKey) {
+		a.Key, a.KeyPort = c.sourceKey, number(a.Source.Port, "22")
 	}
 	return nil
 }

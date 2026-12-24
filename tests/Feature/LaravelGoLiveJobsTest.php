@@ -131,7 +131,11 @@ function runInPhp(array $job, ?int $delay): array
     if ($waiting === []) {
         return ['dropped', null, null];
     }
-    [$queue, $payload] = $waiting[0];
+    // A constructor can queue other jobs, for example the pull request comment of a deployment.
+    [$queue, $payload] = collect($waiting)->first(fn (array $entry) => json_decode($entry[1], true)['displayName'] === $job['class']) ?? $waiting[0];
+    if ($payload !== $waiting[0][1] && Redis::connection()->lrem("queues:$queue", 1, $payload)) {
+        Redis::connection()->lpush("queues:$queue", $payload);
+    }
     if ($delay !== null) {
         expect(LaravelGoQueue::skipDelays())->toBe([$delay]);
     }
