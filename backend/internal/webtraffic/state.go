@@ -274,6 +274,35 @@ func load(c *webauth.Context, env *serverstate.Env, team *resources, targets []*
 	return props(c, apimetrics.Format(span, true, captures), mode, span, apps.top(), hosts.top()), nil
 }
 
+// OfResource is LoadResourceTrafficAnalytics with TrafficAnalyticsProps: the traffic of one application or service. mode is
+// traffic_ip_mode of the server.
+func OfResource(c *webauth.Context, env *serverstate.Env, server *serverstate.Server, mode string, team int64, uuid, span string) (inertia.Props, error) {
+	captures, err := (&sentineltraffic.Client{Env: env, Server: server, UUID: uuid, Range: span, Sensitive: true, IPMode: mode}).Collect(c)
+	if err != nil {
+		return nil, err
+	}
+	owner, err := resourcesIn(c, team, uuid)
+	if err != nil {
+		return nil, err
+	}
+	primary := ""
+	if known := owner.byUUID[uuid]; known != nil {
+		primary = known.primary()
+	}
+	for i := range captures {
+		if err := complete(c, owner, &captures[i]); err != nil {
+			return nil, err
+		}
+		for _, row := range captures[i].Paths {
+			// Any other key has the first domain of the resource.
+			if row.App != "" && row.Path != others && captures[i].Domains[row.App] == "" && primary != "" {
+				captures[i].Domains[row.App] = primary
+			}
+		}
+	}
+	return props(c, apimetrics.Format(span, true, captures), mode, span, nil, nil), nil
+}
+
 // complete adds the domains of the paths, and drops coordinates that are not on the globe.
 func complete(ctx context.Context, team *resources, capture *apimetrics.Capture) error {
 	capture.Domains = map[string]string{}

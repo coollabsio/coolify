@@ -1,10 +1,15 @@
 package webresource
 
 import (
+	"cmp"
 	"errors"
+	"net/http"
+	"os"
 
+	"app/internal/apiexport"
 	"app/internal/apiwrite"
 	"app/internal/cloneresource"
+	"app/internal/composestore"
 	"app/internal/dockerconf"
 	"app/internal/envvars"
 	"app/internal/inertia"
@@ -17,6 +22,8 @@ func init() {
 		Component: "ResourceOperations", Props: operationsProps})
 	AddAction(Every, "resource-operations.move", Action("update", moveResource))
 	AddAction(Every, "resource-operations.clone", Action("update", cloneResource))
+	AddAction(Every, "resource-operations.migrate", Action("update", migrateResource))
+	AddAction(Every, "resource-operations.export", Action("view", exportResource))
 }
 
 func (p *Page) call() *apiwrite.Call {
@@ -45,7 +52,7 @@ func operationsProps(p *Page) (inertia.Props, error) {
 		return nil, err
 	}
 	if host == nil || current == nil {
-		return nil, Unported("the resource has no server")
+		return nil, errors.New("the resource has no server")
 	}
 	servers, builders, err := p.targetServers()
 	if err != nil {
@@ -77,7 +84,7 @@ func (p *Page) targetServers() (servers, builders []inertia.Props, err error) {
 			return nil, nil, err
 		}
 		if settings == nil {
-			return nil, nil, Unported("a server has no settings")
+			return nil, nil, errors.New("a server has no settings")
 		}
 		if apiwrite.ServerRole(settings) == "build" {
 			builders = append(builders, inertia.P("id", server.ID(), "name", server.Text("name")))
@@ -150,26 +157,24 @@ func (p *Page) target(id int64) (environment *apiwrite.Record, project *apiwrite
 	return environment, project, nil
 }
 
-// operation answers a refused operation with a toast. Unlike the other toasts, PHP does not escape this text.
+// operation answers a refused operation with a toast. Unlike the other toasts, PHP does not escape this text. The rows that
+// the operation wrote before it stay, because PHP has no transaction here.
 func operation(p *Page, redirect string, err error) (*webauth.Response, error) {
-	var (
-		refused refusal
-		invalid *apiwrite.ValidationError
-	)
-	switch {
-	case errors.As(err, &refused):
-		return Error(p.Context, string(refused))
-	case errors.As(err, &invalid):
-		return Error(p.Context, invalid.Message)
-	case err != nil:
-		if reply, ok := apiwrite.Failure(err); ok {
-			if body, _ := reply.Body.(*apiwrite.Map); body != nil {
-				return Error(p.Context, apiwrite.String(body.Get("message")))
-			}
-		}
-		return nil, err
+	if err == nil {
+		return Toasts(p.Context, inertia.P("redirect", redirect))
 	}
-	return Toasts(p.Context, inertia.P("redirect", redirect))
+	if volume, ok := errors.AsType[*cloneresource.VolumeError](err); ok {
+		return Error(p.Context, volume.Message)
+	}
+	if text, ok := caught(err); ok {
+		return Error(p.Context, text)
+	}
+	if reply, ok := apiwrite.Failure(err); ok {
+		if body, _ := reply.Body.(*apiwrite.Map); body != nil {
+			return Error(p.Context, apiwrite.String(body.Get("message")))
+		}
+	}
+	return nil, err
 }
 
 func (p *Page) operationsURL(project, environment, uuid string) string {
@@ -204,18 +209,26 @@ func moveResource(p *Page) (*webauth.Response, error) {
 	return operation(p, p.operationsURL(project.UUID(), environment.UUID(), p.Record.UUID()), nil)
 }
 
-// noDestination is the answer for a network of another team, or on a server that cannot host resources.
-func (p *Page) noDestination(uuid string) (*webauth.Response, error) {
-	found, err := p.Unit.Exists(`(SELECT server_id,uuid FROM standalone_dockers UNION ALL SELECT server_id,uuid FROM swarm_dockers) d
- JOIN servers s ON s.id=d.server_id WHERE d.uuid=$1 AND s.team_id=$2 AND s.deleted_at IS NULL`, uuid, p.TeamID)
+// destination is ResourceOperationTargets::destination(). A refusal is the answer.
+func (p *Page) destination(uuid string) (*cloneresource.Destination, *webauth.Response, error) {
+	call := p.call()
+	to, err := cloneresource.FindDestination(call, uuid)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if found {
-		return Error(p.Context, "The selected server cannot host resources.")
+	if to == nil {
+		refused, err := Error(p.Context, "Destination not found.")
+		return nil, refused, err
 	}
-	return Error(p.Context, "Destination not found.")
+	if err := call.Authorize("placeResource", &apiwrite.Resource{Record: to.Server}); err != nil {
+		refused, err := operation(p, "", err)
+		return nil, refused, err
+	}
+	return to, nil, nil
 }
+
+// noServer is what PHP says about a resource whose destination does not exist anymore.
+const noServer = `Attempt to read property "server" on null`
 
 var cloners = map[string]func(*apiwrite.Unit, cloneresource.Request) (*apiwrite.Record, error){
 	"application": cloneresource.Application, "database": cloneresource.Database, "service": cloneresource.Service,
@@ -227,8 +240,12 @@ func cloneResource(p *Page) (*webauth.Response, error) {
 		apiwrite.F("cloneVolumeData", "boolean"))); err != nil {
 		return nil, err
 	}
-	if in.Boolean("cloneVolumeData", false) {
-		return nil, Unported("Go does not clone volume data for a page yet")
+	copyData := in.Boolean("cloneVolumeData", false)
+	if copyData {
+		// The copy stops and starts the source.
+		if err := p.Authorize("deploy"); err != nil {
+			return operation(p, "", err)
+		}
 	}
 	target := apiwrite.Int(in.Get("environmentId"))
 	if !in.Filled("environmentId") {
@@ -250,34 +267,85 @@ func cloneResource(p *Page) (*webauth.Response, error) {
 			return operation(p, "", err)
 		}
 	}
-	call := p.call()
-	to, err := cloneresource.FindDestination(call, in.Text("destinationUuid"))
-	if err != nil {
-		return nil, err
-	}
+	to, refused, err := p.destination(in.Text("destinationUuid"))
 	if to == nil {
-		return p.noDestination(in.Text("destinationUuid"))
-	}
-	if err := call.Authorize("placeResource", &apiwrite.Resource{Record: to.Server}); err != nil {
-		return operation(p, "", err)
+		return refused, err
 	}
 	from, err := cloneresource.DestinationOf(p.Unit, p.Record)
 	if err != nil {
 		return nil, err
 	}
-	if from == nil {
-		return nil, Unported("the resource has no destination")
+	source := (*apiwrite.Record)(nil)
+	if from != nil {
+		source = from.Server
 	}
 	if err := p.Unit.Audit("ui.resource.clone_started", apiwrite.M("team_id", p.TeamID, "resource_uuid", p.Record.UUID(), "resource_name", p.Record.Get("name"),
 		"resource_type", p.model().Model, "destination_uuid", to.UUID(), "environment_id", environment.ID())); err != nil {
 		return nil, err
 	}
-	clone, err := cloners[p.Type](p.Unit, cloneresource.Request{Team: p.TeamID, TeamWide: call.P.Allows("write", "", "", ""), Source: p.Record, From: from.Server, Destination: to, Unmanaged: true, Environment: environment.ID()})
-	if _, refused := apiwrite.Failure(err); refused || errors.As(err, new(*cloneresource.VolumeError)) {
-		return nil, Unported("PHP keeps the rows of a clone that stops halfway")
+	if p.Type == "database" {
+		// The clones of an application do this themselves, and a service has only volumes of its parts.
+		volumes, err := cloneresource.Volumes(p.Unit, p.Record)
+		if err == nil {
+			err = cloneresource.EnsureVolumes(p.Unit, volumes, source, to.Server)
+		}
+		if errors.Is(err, cloneresource.ErrNoServer) {
+			return Error(p.Context, noServer)
+		}
+		if err != nil {
+			return operation(p, "", err)
+		}
 	}
+	clone, err := cloners[p.Type](p.Unit, cloneresource.Request{Team: p.TeamID, TeamWide: p.Access.Allows("write", "", "", ""), Source: p.Record, From: source,
+		CopyData: copyData, Destination: to, Unmanaged: true, Environment: environment.ID()})
+	if errors.Is(err, composestore.ErrOldParser) {
+		return nil, Unported(err.Error())
+	}
+	if errors.Is(err, cloneresource.ErrNoServer) && from == nil {
+		return Error(p.Context, noServer)
+	}
+	if err != nil {
+		return operation(p, "", err)
+	}
+	return operation(p, p.operationsURL(project.UUID(), environment.UUID(), clone.UUID()), nil)
+}
+
+// migrateResource moves the resource to another server of the team. It stays in its environment.
+func migrateResource(p *Page) (*webauth.Response, error) {
+	in := p.Form()
+	if err := invalid(in.Validate(nil, apiwrite.F("destinationUuid", "required|string"), apiwrite.F("migrateVolumeData", "boolean"))); err != nil {
+		return nil, err
+	}
+	to, refused, err := p.destination(in.Text("destinationUuid"))
+	if to == nil {
+		return refused, err
+	}
+	if !dockerconf.Dev() {
+		return Error(p.Context, "Resource migration is only available in development mode.")
+	}
+	from, err := cloneresource.DestinationOf(p.Unit, p.Record)
 	if err != nil {
 		return nil, err
 	}
-	return operation(p, p.operationsURL(project.UUID(), environment.UUID(), clone.UUID()), nil)
+	result, err := cloneresource.Migrate(p.Unit, p.Record, from, to, in.Boolean("migrateVolumeData", true))
+	if err != nil {
+		return operation(p, "", err)
+	}
+	return Toasts(p.Context, inertia.P("redirect", p.operationsURL(p.Project.UUID, p.Environment.UUID, p.Record.UUID())), Toast{"success", "Success", result.Message})
+}
+
+// exportResource answers the coolify.json file of the resource.
+func exportResource(p *Page) (*webauth.Response, error) {
+	if member := p.User.TeamByID(p.TeamID); member == nil || !member.Admin() {
+		return nil, &webauth.Abort{Status: http.StatusForbidden, Message: "Only a team admin can do this."}
+	}
+	file, err := apiexport.NewReader(p.Unit.Ctx, p.Unit.Tx, p.Unit.Crypt, cmp.Or(os.Getenv("COOLIFY_ROOT"), "..")).Resource(p.Environment.ID, p.Record.UUID(), p.call().P)
+	if err != nil {
+		return nil, err
+	}
+	text, err := apiexport.Text(file)
+	if err != nil {
+		return nil, err
+	}
+	return p.JSON(http.StatusOK, inertia.P("file", string(text)))
 }

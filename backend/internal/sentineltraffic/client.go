@@ -42,11 +42,16 @@ type Client struct {
 	from, to string
 }
 
+// Problem is an error of Sentinel with a text for the user.
+type Problem string
+
+func (p Problem) Error() string { return string(p) }
+
 // Collect gives one capture for the resource, or one for each of its keys when Sentinel is too old to merge them.
 func (c *Client) Collect(ctx context.Context) ([]apimetrics.Capture, error) {
 	c.setWindow()
 	if !safeKey.MatchString(c.UUID) {
-		return nil, errors.New("Invalid traffic analytics app key.")
+		return nil, Problem("Invalid traffic analytics app key.")
 	}
 
 	absent := "traffic:resource-scope-absent:" + c.Server.UUID
@@ -300,10 +305,13 @@ func guard(text string) (any, error) {
 			if !v.Has("error") {
 				return v, nil
 			}
-			return nil, errors.New("Traffic analytics request failed.")
+			if text, ok := v.Get("error").(string); ok {
+				return nil, Problem(text)
+			}
+			return nil, Problem("Traffic analytics request failed.")
 		}
 	}
-	return nil, errors.New("Traffic analytics returned an invalid response.")
+	return nil, Problem("Traffic analytics returned an invalid response.")
 }
 
 // warm reads several addresses with one connection. An answer that fails is read again on its own.
@@ -342,10 +350,10 @@ func (c *Client) fetch(ctx context.Context, before, after string, urls ...string
 		return "", err
 	}
 	if down {
-		return "", errors.New("Traffic analytics is temporarily unavailable on this server.")
+		return "", Problem("Traffic analytics is temporarily unavailable on this server.")
 	}
 	if !c.Env.Functional(c.Server) {
-		return "", errors.New("Server is not reachable.")
+		return "", Problem("Server is not reachable.")
 	}
 	token, err := c.Env.SentinelToken(ctx, c.Server)
 	if err != nil {

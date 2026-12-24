@@ -38,16 +38,21 @@ func parseLogContainers(output string) []logContainer {
 			continue
 		}
 		seen[c.ID] = true
-		first, _, _ := strings.Cut(strings.TrimLeft(c.Labels, "\n"), "\n")
-		labels := map[string]string{}
-		for label := range strings.SplitSeq(first, ",") {
-			if name, value, ok := strings.Cut(label, "="); ok {
-				labels[name] = value
-			}
-		}
-		out = append(out, logContainer{id: c.ID, name: c.Names, state: c.State, labels: labels})
+		out = append(out, logContainer{id: c.ID, name: c.Names, state: c.State, labels: dockerLabels(c.Labels)})
 	}
 	return out
+}
+
+// dockerLabels is format_docker_labels_to_json().
+func dockerLabels(text string) map[string]string {
+	first, _, _ := strings.Cut(strings.TrimLeft(text, "\n"), "\n")
+	labels := map[string]string{}
+	for label := range strings.SplitSeq(first, ",") {
+		if name, value, ok := strings.Cut(label, "="); ok {
+			labels[name] = value
+		}
+	}
+	return labels
 }
 
 var containerName = apiwrite.Regex(`/\A[a-zA-Z0-9][a-zA-Z0-9._-]*\z/`)

@@ -116,6 +116,9 @@ func (u *Unit) auditModel(rec *Record, action string, changed []string) error {
 			if err != nil {
 				return err
 			}
+			if list, ok := rec.lists[field]; ok {
+				after = Redact(list)
+			}
 			if action == "created" {
 				before = nil
 			}

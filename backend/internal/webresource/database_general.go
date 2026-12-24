@@ -3,6 +3,7 @@ package webresource
 import (
 	"database/sql"
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 
@@ -13,6 +14,8 @@ import (
 	"app/internal/envvars"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/redaction"
+	"app/internal/webauth"
 )
 
 func init() {
@@ -34,6 +37,7 @@ const (
 	plainText                   // nullable|string
 	identifier                  // ValidationPatterns::databaseIdentifierRules()
 	password                    // ValidationPatterns::databasePasswordRules()
+	fileNames                   // StandaloneSqlite::DATABASES_PATTERN
 )
 
 // databaseForm is a database type of App\Support\DatabaseGeneralSettings.
@@ -45,6 +49,8 @@ type databaseForm struct {
 	helper any
 	// late types show their credentials read-only after the first start and have no names for the fields in messages.
 	late bool
+	// complete types have no common fields: their own fields are the whole form.
+	complete bool
 	// options is the name of customDockerRunOptions in messages.
 	options string
 }
@@ -94,6 +100,11 @@ var databaseForms = map[string]databaseForm{
 		{"influxdbAdminToken", "influxdb_admin_token", password, "Admin Token", ""},
 		{"influxdbOrg", "influxdb_org", identifier, "Organization", ""},
 		{"influxdbBucket", "influxdb_bucket", identifier, "Bucket", ""}}},
+	"sqlite": {late: true, complete: true, fields: []formField{
+		{name: "name", column: "name"}, {name: "description", column: "description"},
+		{"sqliteDatabases", "sqlite_databases", fileNames, "", ""},
+		{name: "image", column: "image"}, {name: "customDockerRunOptions", column: "custom_docker_run_options"},
+		{name: "isLogDrainEnabled", column: "is_log_drain_enabled"}}},
 }
 
 var commonDatabaseFields = []formField{
@@ -106,6 +117,9 @@ var commonDatabaseFields = []formField{
 
 // all are the fields of DatabaseGeneralSettings::fields(), in its order.
 func (f databaseForm) all() []formField {
+	if f.complete {
+		return f.fields
+	}
 	return append(commonDatabaseFields[:len(commonDatabaseFields):len(commonDatabaseFields)], f.fields...)
 }
 
@@ -125,30 +139,39 @@ func (p *Page) databaseType() (string, databaseForm, error) {
 	kind := strings.TrimPrefix(p.Record.Model.Type, "standalone_")
 	form, known := databaseForms[kind]
 	if !known {
-		return kind, form, Unported("Go does not show the settings of this database type yet")
+		return kind, form, webauth.NotFound
 	}
 	return kind, form, nil
 }
 
-// credentials are the variables that set the login of Redis. PHP serves a database whose variables are locked or refer
-// to another value.
+// credentials are the variables that set the login of Redis.
 type credentials struct{ user, password credential }
 
 type credential struct {
-	value  any
-	shared bool
+	value any
+	// locked hides the value, and the form does not change it.
+	shared, locked bool
+}
+
+func (p *Page) redaction() (*redaction.Resource, error) {
+	return redaction.Load(p.Unit.Ctx, p.Unit.Tx, p.Record.Model.Class, p.Record.ID())
 }
 
 func (p *Page) credentials(kind string) (*credentials, error) {
-	if kind != "redis" && kind != "keydb" && kind != "dragonfly" {
+	if kind != "redis" {
 		return nil, nil
 	}
 	owner, err := envvars.OwnerOf(p.Unit, p.Record)
 	if err != nil {
 		return nil, err
 	}
+	secrets, err := p.redaction()
+	if err != nil {
+		return nil, err
+	}
 	found := &credentials{}
 	for key, into := range map[string]*credential{"REDIS_USERNAME": &found.user, "REDIS_PASSWORD": &found.password} {
+		into.locked = secrets.Locked(key)
 		variable, err := owner.Find(key, false)
 		if err != nil {
 			return nil, err
@@ -159,9 +182,6 @@ func (p *Page) credentials(kind string) (*credentials, error) {
 		value, err := envvars.Value(p.Unit, variable)
 		if err != nil {
 			return nil, err
-		}
-		if apiwrite.Bool(variable.Raw("is_shown_once")) || value != nil && strings.Contains(*value, "{{") {
-			return nil, Unported("the login of the database is locked or refers to another value")
 		}
 		into.shared = apiwrite.Bool(variable.Raw("is_shared"))
 		if value != nil {
@@ -190,7 +210,10 @@ func (p *Page) databaseValues(kind string, form databaseForm, login *credentials
 	}
 	if kind == "redis" {
 		user, password := login.login()
-		if !reveal {
+		if login.user.locked {
+			user = nil
+		}
+		if !reveal || login.password.locked {
 			password = nil
 		}
 		values = append(values, inertia.P("redisUsername", user, "redisPassword", password)...)
@@ -239,16 +262,23 @@ func databaseGeneralProps(p *Page) (inertia.Props, error) {
 	}
 	redis := any(nil)
 	if kind == "redis" {
-		redis = inertia.P("version6", newRedis(p.Record.Text("image")), "usernameLocked", false, "passwordLocked", false,
+		redis = inertia.P("version6", newRedis(p.Record.Text("image")), "usernameLocked", login.user.locked, "passwordLocked", login.password.locked,
 			"usernameShared", login.user.shared, "passwordShared", login.password.shared)
 	}
-	connection, err := p.connection(form, reveal)
+	connection, sqlite := any(nil), any(nil)
+	if kind == "sqlite" {
+		sqlite, err = p.sqliteProps()
+	} else {
+		connection, err = p.connection(kind, form, host, reveal)
+	}
 	if err != nil {
 		return nil, err
 	}
 	scripts, volume := any(nil), any(nil)
 	if kind == "postgresql" && reveal {
-		scripts = p.initScripts()
+		if scripts, err = p.initScripts(); err != nil {
+			return nil, err
+		}
 	}
 	if kind == "clickhouse" {
 		found, err := databaseops.AnonymousDataVolume(p.Unit, p.Record)
@@ -281,7 +311,7 @@ func databaseGeneralProps(p *Page) (inertia.Props, error) {
 		"connection", connection,
 		"initScripts", scripts,
 		"anonymousDataVolume", volume,
-		"sqlite", nil,
+		"sqlite", sqlite,
 		"details", details,
 		"proxyLogs", logs,
 		"urls", inertia.P("save", url("save"), "public", url("public"), "logDrain", url("log-drain"), "ssl", url("ssl"), "regenerateSsl", url("ssl.regenerate"),
@@ -289,20 +319,43 @@ func databaseGeneralProps(p *Page) (inertia.Props, error) {
 			"sqliteConnect", url("sqlite.connect"), "sqliteUnlink", url("sqlite.unlink"), "keepDataVolume", url("keep-data-volume"))), nil
 }
 
-func (p *Page) connection(form databaseForm, reveal bool) (inertia.Props, error) {
-	internal, public, ssl := any(nil), any(nil), any(nil)
+// member is the user in the team of the resource, which is not always the team of the session.
+func (p *Page) member() (access.Principal, error) {
+	var role string
+	var grants []byte
+	err := p.Unit.Tx.QueryRowContext(p.Unit.Ctx, "SELECT role,access FROM team_user WHERE team_id=$1 AND user_id=$2", p.TeamID, p.User.ID).Scan(&role, &grants)
+	return access.Member(p.User.ID, p.TeamID, role, grants), err
+}
+
+func (p *Page) connection(kind string, form databaseForm, host *Host, reveal bool) (inertia.Props, error) {
+	internal, public, ssl, locked := any(nil), any(nil), any(nil), false
 	if reveal {
-		// The user can change this database in its own team, which is not always the team of the session.
-		principal := access.Member(p.User.ID, p.TeamID, "owner", nil)
+		if host == nil && apiwrite.Bool(p.Record.Raw("is_public")) && apiwrite.Bool(p.Record.Raw("public_port")) {
+			return nil, &webauth.Abort{Status: http.StatusInternalServerError, Message: noServer}
+		}
+		principal, err := p.member()
+		if err != nil {
+			return nil, err
+		}
+		// The user can change this database. The shared variables in its password need the rights of the user.
 		principal.Sensitive = true
 		urls, err := apidatabases.ConnectionURLs(p, p.Unit.DB, principal, p.Record.UUID())
 		if err != nil {
 			return nil, err
 		}
 		if urls == nil {
-			return nil, Unported("the connection URLs need more access")
+			return nil, errors.New("webresource: no access to the connection URLs")
 		}
 		internal, public = urls.Internal, urls.External
+		if kind == "redis" || kind == "keydb" || kind == "dragonfly" {
+			secrets, err := p.redaction()
+			if err != nil {
+				return nil, err
+			}
+			if locked, err = secrets.CredentialLocked(); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if form.ssl {
 		until, state := any(nil), any(nil)
@@ -335,21 +388,21 @@ func (p *Page) connection(form databaseForm, reveal bool) (inertia.Props, error)
 			"validUntil", until, "validUntilState", state)
 	}
 	status, err := p.status()
-	return inertia.P("label", form.label, "credentialLocked", false, "internalUrl", internal, "publicUrl", public,
+	return inertia.P("label", form.label, "credentialLocked", locked, "internalUrl", internal, "publicUrl", public,
 		"showPublicUrlPlaceholder", form.late, "isExited", strings.Contains(status, "exited"), "ssl", ssl), err
 }
 
-func (p *Page) initScripts() []inertia.Props {
+func (p *Page) initScripts() ([]inertia.Props, error) {
 	out := []inertia.Props{}
-	list, _ := p.Record.Get("init_scripts").([]any)
-	for _, item := range list {
-		script, _ := item.(*apiwrite.Map)
-		if script == nil {
-			continue
+	scripts, err := p.scripts()
+	for _, item := range scripts {
+		script, ok := item.(*apiwrite.Map)
+		if !ok {
+			return nil, errScript
 		}
 		out = append(out, inertia.P("index", apiwrite.Int(script.Get("index")), "filename", apiwrite.String(script.Get("filename")), "content", apiwrite.String(script.Get("content"))))
 	}
-	return out
+	return out, err
 }
 
 func (p *Page) serverUUID(id int64) (uuid string, err error) {

@@ -89,6 +89,9 @@ func limit(text string, columns int) string {
 	return text
 }
 
+// ErrNoServer is returned for a resource with volumes whose server is not known.
+var ErrNoServer = errors.New("the resource has no server")
+
 // VolumeError is a reason why a volume cannot be used on the target server.
 type VolumeError struct{ Message string }
 
@@ -100,7 +103,7 @@ func EnsureVolumes(u *apiwrite.Unit, volumes []*apiwrite.Record, from, to *apiwr
 		if len(volumes) == 0 {
 			return nil
 		}
-		return errors.New("the resource has no server")
+		return ErrNoServer
 	}
 	if from.ID() == to.ID() {
 		return nil

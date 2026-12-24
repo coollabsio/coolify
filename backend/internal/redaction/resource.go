@@ -459,6 +459,31 @@ func (r *Resource) variable(key string) *variable {
 	return nil
 }
 
+// Locked is isLockedForLogs() of the first variable with the key: it is locked or reads a locked shared variable.
+func (r *Resource) Locked(key string) bool {
+	v := r.variable(key)
+	return v != nil && r.lockedInLogs(*v)
+}
+
+// setsPassword tells whether REDIS_PASSWORD, and not the column of the database, is the password of the server.
+func (r *Resource) setsPassword(stored *variable) (bool, error) {
+	if stored == nil {
+		return false, nil
+	}
+	resolved, err := r.resolve(stored.value, nil)
+	usesManager := remoteReference.MatchString(resolved) && (!stored.literal || r.remoteLinks)
+	return r.attributes["legacy_password_quoting"] != true || usesManager, err
+}
+
+// CredentialLocked is isCredentialLocked() of a Redis, KeyDB or Dragonfly database.
+func (r *Resource) CredentialLocked() (bool, error) {
+	if r.Model == "StandaloneRedis" {
+		return r.Locked("REDIS_PASSWORD") || r.Locked("REDIS_USERNAME"), nil
+	}
+	sets, err := r.setsPassword(r.variable("REDIS_PASSWORD"))
+	return sets && r.Locked("REDIS_PASSWORD"), err
+}
+
 // Connection gives the credentials in the connection URLs of a Redis, KeyDB or Dragonfly database.
 // Hidden means that they are locked, or that the reader cannot read a shared variable in them.
 func (r *Resource) Connection(p access.Principal) (user, password string, hidden bool, err error) {
@@ -480,8 +505,11 @@ func (r *Resource) Connection(p access.Principal) (user, password string, hidden
 		if err != nil {
 			return "", "", false, err
 		}
-		usesManager := remoteReference.MatchString(resolved) && (!stored.literal || r.remoteLinks)
-		if r.attributes["legacy_password_quoting"] != true || usesManager {
+		sets, err := r.setsPassword(stored)
+		if err != nil {
+			return "", "", false, err
+		}
+		if sets {
 			visible, err := r.resolve(stored.value, &p)
 			if err != nil {
 				return "", "", false, err

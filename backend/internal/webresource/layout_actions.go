@@ -1,6 +1,7 @@
 package webresource
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,12 +12,17 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/apiwriteservices"
 	"app/internal/application"
+	"app/internal/cloneresource"
+	"app/internal/compose"
+	"app/internal/dbstart"
 	"app/internal/deployqueue"
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/remote"
+	"app/internal/secretmanager"
 	"app/internal/stopping"
 	"app/internal/webauth"
+	"app/internal/webservers"
 )
 
 // layoutRoutes are the endpoints of components/resource/ResourceLayout.svelte: ResourceLayoutController.
@@ -138,18 +144,20 @@ var headingActions = map[string]func(*Page) (outcome, error){
 	"application.restart-plan":               restartPlan,
 	"application.checked":                    func(*Page) (outcome, error) { return outcome{}, nil },
 	"application.load-compose":               inPHP("Go does not load a Compose file for a page yet"),
-	"database.start":                         inPHP("Go does not start a database for a page yet"),
-	"database.restart":                       inPHP("Go does not restart a database for a page yet"),
-	"database.stop":                          stopDatabase,
-	"database.reopen":                        reopen,
-	"database.checked":                       databaseChecked,
-	"service.start":                          startService,
-	"service.force-deploy":                   forceDeployService,
-	"service.restart":                        func(p *Page) (outcome, error) { return restartService(p, false) },
-	"service.pull-and-restart":               func(p *Page) (outcome, error) { return restartService(p, true) },
-	"service.stop":                           stopService,
-	"service.reopen":                         reopen,
-	"service.checked":                        serviceChecked,
+	"database.start":                         func(p *Page) (outcome, error) { return startDatabase(p, dbstart.Deps.StartNow, "started") },
+	"database.restart": func(p *Page) (outcome, error) {
+		return startDatabase(p, dbstart.Deps.RestartNow, "restarted", Toast{"info", "Info", "Restarting database."})
+	},
+	"database.stop":            stopDatabase,
+	"database.reopen":          reopen,
+	"database.checked":         databaseChecked,
+	"service.start":            startService,
+	"service.force-deploy":     forceDeployService,
+	"service.restart":          func(p *Page) (outcome, error) { return restartService(p, false) },
+	"service.pull-and-restart": func(p *Page) (outcome, error) { return restartService(p, true) },
+	"service.stop":             stopService,
+	"service.reopen":           reopen,
+	"service.checked":          serviceChecked,
 }
 
 func inPHP(reason string) func(*Page) (outcome, error) {
@@ -162,6 +170,12 @@ func headingAction(p *Page) (*webauth.Response, error) {
 		return nil, &webauth.Abort{Status: http.StatusNotFound}
 	}
 	result, err := run(p)
+	if abort, ok := errors.AsType[*webauth.Abort](err); ok {
+		return nil, abort
+	}
+	if text, ok := caught(err); ok {
+		result, err = say("error", "Error", E(text))
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -170,6 +184,41 @@ func headingAction(p *Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	return Toasts(p.Context, append(result.data, inertia.Prop{Name: "live", Value: live}), result.toasts...)
+}
+
+// caught is the message of an exception that PHP shows as a toast. ok is false for a defect or a lost connection.
+func caught(err error) (text string, ok bool) {
+	var (
+		refused refusal
+		failed  *compose.Error
+		secret  *secretmanager.Error
+		start   *dbstart.StartError
+	)
+	switch {
+	case errors.As(err, &refused):
+		return string(refused), true
+	case errors.As(err, &failed):
+		return failed.Message, true
+	case errors.As(err, &secret):
+		return secret.Message, true
+	case errors.As(err, &start):
+		return start.Message, true
+	case errors.Is(err, stopping.ErrNoServer):
+		return err.Error(), true
+	}
+	return webservers.Message(err)
+}
+
+// missingServer is what PHP says when it calls $resource->destination->server->method() without a server.
+func (p *Page) missingServer(method string) (string, error) {
+	destination, err := cloneresource.DestinationOf(p.Unit, p.Record)
+	if err != nil {
+		return "", err
+	}
+	if destination == nil {
+		return noServer, nil
+	}
+	return "Call to a member function " + method + "() on null", nil
 }
 
 const (
@@ -197,7 +246,8 @@ func deploy(p *Page, force bool) (outcome, error) {
 		return outcome{}, err
 	}
 	if host == nil {
-		return outcome{}, Unported("the application has no server")
+		text, err := p.missingServer("isSwarm")
+		return outcome{toasts: []Toast{{"error", "Error", E(text)}}}, err
 	}
 	if p.Record.Text("docker_registry_image_name") == "" {
 		onBuildServer, err := p.setting("is_build_server_enabled")
@@ -300,6 +350,46 @@ func stopApplication(p *Page) (outcome, error) {
 		return outcome{}, err
 	}
 	return say("info", "Info", "Gracefully stopping application.<br/>It could take a while depending on the application.")
+}
+
+type startNow func(dbstart.Deps, context.Context, *dbstart.Database) (int64, string, error)
+
+func startDatabase(p *Page, start startNow, verb string, toasts ...Toast) (outcome, error) {
+	if err := p.Authorize("deploy"); err != nil {
+		return outcome{}, err
+	}
+	host, err := p.destinationHost()
+	if err != nil {
+		return outcome{}, err
+	}
+	if host == nil {
+		text, err := p.missingServer("isFunctional")
+		return outcome{toasts: []Toast{{"error", "Error", E(text)}}}, err
+	}
+	// The start uses its own transactions, so it must not wait for the rows of this one.
+	if err := p.Unit.Commit(); err != nil {
+		return outcome{}, err
+	}
+	env, err := webservers.Environment(p.Context)
+	if err != nil {
+		return outcome{}, err
+	}
+	deps := dbstart.Deps{Env: env}
+	database, err := dbstart.Load(p, deps, strings.TrimPrefix(p.Record.Model.Class, `App\Models\`), p.Record.ID())
+	if err != nil {
+		return outcome{}, err
+	}
+	id, reason, err := start(deps, p, database)
+	if err != nil {
+		return outcome{}, err
+	}
+	if err := p.Unit.Refresh(p.Record); err != nil {
+		return outcome{}, err
+	}
+	if reason != "" {
+		return say("error", "Error", E(reason))
+	}
+	return outcome{toasts, inertia.P("activityId", id)}, p.auditUI(verb)
 }
 
 func stopDatabase(p *Page) (outcome, error) {
@@ -434,14 +524,7 @@ func forceDeployService(p *Page) (outcome, error) {
 	if err := p.Authorize("deploy"); err != nil {
 		return outcome{}, err
 	}
-	active, err := p.Unit.Exists("activity_log WHERE properties->>'type_uuid'=$1 AND properties->>'status' IN ('in_progress','queued')", p.Record.UUID())
-	if err != nil {
-		return outcome{}, err
-	}
-	if active {
-		// PHP marks the activities before the start. A start that only PHP can do must not find them changed.
-		return outcome{}, Unported("a deployment of the service is in progress")
-	}
+	// PHP changes the status of the running activities only in memory, so they stay as they are.
 	id, err := p.runService(true, true)
 	if err != nil {
 		return outcome{}, err

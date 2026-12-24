@@ -25,6 +25,26 @@ func (d Deps) Restart(ctx context.Context, db *Database, reservation *string) er
 	return d.recorded(ctx, db, reservation, "Database restart failed.", d.queueRestart)
 }
 
+// StartNow is StartDatabase::run() in a request. It returns the ID of the activity, or the reason why nothing starts. The
+// service in Deps must act for the user.
+func (d Deps) StartNow(ctx context.Context, db *Database) (int64, string, error) {
+	return d.now(ctx, db, d.queue)
+}
+
+// RestartNow is RestartDatabase::run() in a request. See StartNow.
+func (d Deps) RestartNow(ctx context.Context, db *Database) (int64, string, error) {
+	return d.now(ctx, db, d.queueRestart)
+}
+
+func (d Deps) now(ctx context.Context, db *Database, queue queueFunc) (int64, string, error) {
+	reason, err := d.reserveAndQueue(ctx, db, nil, queue)
+	if err != nil || reason != "" {
+		return 0, reason, err
+	}
+	id, err := activity.LatestStart(ctx, d.Write, db.UUID())
+	return id, "", err
+}
+
 // queueFunc queues a start with the token of the reservation. The text is a reason not to start.
 type queueFunc func(ctx context.Context, db *Database, token string) (string, error)
 
@@ -151,7 +171,11 @@ func (d Deps) queue(ctx context.Context, db *Database, token string) (string, er
 	if reason, err := d.refusal(ctx, db, token); err != nil || reason != "" {
 		return reason, err
 	}
+	var user any
 	if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+		if p := u.Principal(); p != nil {
+			user = p.UserID
+		}
 		if err := db.Fill(apiwrite.M("restart_count", int64(0), "last_restart_at", nil, "last_restart_type", nil)); err != nil {
 			return err
 		}
@@ -163,7 +187,7 @@ func (d Deps) queue(ctx context.Context, db *Database, token string) (string, er
 	if err != nil {
 		return "", err
 	}
-	if err := d.Push(ctx, `App\Jobs\DatabaseStartJob`, handoff.Args{"databaseClass": db.Model.Class, "databaseId": db.ID(), "teamId": db.team, "activityId": run.ID(), "userId": nil}); err != nil {
+	if err := d.Push(ctx, `App\Jobs\DatabaseStartJob`, handoff.Args{"databaseClass": db.Model.Class, "databaseId": db.ID(), "teamId": db.team, "activityId": run.ID(), "userId": user}); err != nil {
 		return "", errors.Join(err, run.MarkFailed(ctx, "Database start could not be queued."))
 	}
 	if apiwrite.Bool(db.Raw("is_public")) && apiwrite.Int(db.Raw("public_port")) != 0 {

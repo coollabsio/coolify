@@ -1,6 +1,7 @@
 package webresource
 
 import (
+	"errors"
 	"net/http"
 	"path"
 	"slices"
@@ -42,39 +43,64 @@ func ofType(kind string, fn func(*databaseEditor) (*webauth.Response, error)) fu
 
 const scriptName = "init script filename"
 
-// scripts are the init scripts. PHP handles a list that has other values.
-func (e *databaseEditor) scripts() ([]*apiwrite.Map, error) {
-	list, isList := e.Record.Get("init_scripts").([]any)
-	if !isList && e.Record.Get("init_scripts") != nil {
-		return nil, Unported("the init scripts are not a list")
+// errScript is a 500, because PHP does not catch the TypeError of a script that is not an object.
+var errScript = errors.New("an init script is not an object")
+
+// scripts are the init scripts, which can have broken items. A text instead of a list is a 500.
+func (p *Page) scripts() ([]any, error) {
+	switch stored := p.Record.Get("init_scripts").(type) {
+	case nil:
+		return nil, nil
+	case []any:
+		return stored, nil
+	case *apiwrite.Map:
+		list := []any{}
+		for _, key := range stored.Keys() {
+			list = append(list, stored.Get(key))
+		}
+		return list, nil
 	}
-	out := make([]*apiwrite.Map, len(list))
-	for i, item := range list {
+	return nil, errors.New("the init scripts are not a list")
+}
+
+// nameless tells whether PHP stops at a script without a filename when it looks at these scripts.
+func nameless(scripts []any) (missing bool, err error) {
+	for _, item := range scripts {
 		script, ok := item.(*apiwrite.Map)
-		if !ok || !script.Has("filename") {
-			return nil, Unported("an init script has no filename")
+		if !ok {
+			return false, errScript
 		}
-		out[i] = script
+		if !script.Has("filename") {
+			return true, nil
+		}
 	}
-	return out, nil
+	return false, nil
 }
 
-func named(name any) func(*apiwrite.Map) bool {
-	return func(script *apiwrite.Map) bool { return script.Get("filename") == name }
+func missingKey(name string) string { return E(`Undefined array key "` + name + `"`) }
+
+func named(name any) func(any) bool {
+	return func(item any) bool {
+		script, ok := item.(*apiwrite.Map)
+		return ok && script.Get("filename") == name
+	}
 }
 
-func (e *databaseEditor) storeScripts(scripts []*apiwrite.Map, number bool) error {
-	list := make([]any, len(scripts))
-	for i, script := range scripts {
-		if number {
-			script.Set("index", int64(i))
+func (e *databaseEditor) storeScripts(scripts []any, number bool) error {
+	for i, item := range scripts {
+		if !number {
+			break
 		}
-		list[i] = script
+		script, ok := item.(*apiwrite.Map)
+		if !ok {
+			return errScript
+		}
+		script.Set("index", int64(i))
 	}
-	if err := e.set(e.Record, "init_scripts", list); err != nil {
+	if err := e.set(e.Record, "init_scripts", scripts); err != nil {
 		return err
 	}
-	return e.Page.save(e.Record)
+	return e.Unit.Save(e.Record)
 }
 
 func (e *databaseEditor) addScript() (*webauth.Response, error) {
@@ -133,6 +159,18 @@ func (e *databaseEditor) saveScript() (*webauth.Response, error) {
 			return Error(e.Context, E(err.Error()))
 		}
 	}
+	looked := scripts
+	if at >= 0 {
+		looked = scripts[:at]
+	}
+	if missing, err := nameless(looked); err != nil {
+		return nil, err
+	} else if missing {
+		return Error(e.Context, missingKey("filename"))
+	}
+	if at >= 0 && !scripts[at].(*apiwrite.Map).Has("index") {
+		return Error(e.Context, missingKey("index"))
+	}
 	script := apiwrite.M("index", int64(0), "filename", name, "content", e.in.Get("content"))
 	if at < 0 {
 		scripts = append(scripts, script)
@@ -169,6 +207,11 @@ func (e *databaseEditor) deleteScript() (*webauth.Response, error) {
 	}
 	if err := e.removeScript(apiwrite.String(name)); err != nil {
 		return Error(e.Context, E(err.Error()))
+	}
+	if missing, err := nameless(scripts); err != nil {
+		return nil, err
+	} else if missing {
+		return Error(e.Context, missingKey("filename"))
 	}
 	if err := e.storeScripts(slices.DeleteFunc(scripts, named(name)), true); err != nil {
 		return nil, err

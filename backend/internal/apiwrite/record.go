@@ -31,7 +31,8 @@ type Record struct {
 	unit     *Unit
 	raw      *Map
 	original *Map
-	objects  []string // See SetObject.
+	objects  []string       // See SetObject.
+	lists    map[string]any // See SetList.
 }
 
 // ID is the primary key. 0 is a valid ID.
@@ -129,7 +130,7 @@ func (r *Record) ChangedFields() []string {
 	return out
 }
 
-func (r *Record) sync() { r.original, r.objects = copyMap(r.raw), nil }
+func (r *Record) sync() { r.original, r.objects, r.lists = copyMap(r.raw), nil, nil }
 
 func copyMap(m *Map) *Map {
 	out := M()

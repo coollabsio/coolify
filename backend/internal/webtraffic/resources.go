@@ -46,7 +46,10 @@ const placed = ` JOIN environments e ON e.id=r.environment_id JOIN projects p ON
 
 // resourcesOf are the applications and services of the current team. They are the only source of names, so a key
 // never shows a resource of another team.
-func resourcesOf(c *webauth.Context) (*resources, error) {
+func resourcesOf(c *webauth.Context) (*resources, error) { return resourcesIn(c, c.Team.ID, "") }
+
+// resourcesIn are the resources of a team, or only the one with the uuid.
+func resourcesIn(c *webauth.Context, team int64, uuid string) (*resources, error) {
 	out := &resources{c: c, byUUID: map[string]*resource{}, found: map[string]owned{}}
 	services := map[int64]*resource{}
 	for _, query := range []string{
@@ -54,7 +57,7 @@ func resourcesOf(c *webauth.Context) (*resources, error) {
 		"SELECT true,r.id,r.uuid,r.name,p.uuid,p.name,e.uuid,COALESCE(s.uuid,ds.uuid,''),'','' FROM services r" + placed +
 			" LEFT JOIN servers s ON s.id=r.server_id AND s.deleted_at IS NULL",
 	} {
-		err := scan(c, query+" WHERE p.team_id=$1 AND r.deleted_at IS NULL ORDER BY r.name", func(rows *sql.Rows) error {
+		err := scan(c, query+" WHERE p.team_id=$1 AND ($2='' OR r.uuid=$2) AND r.deleted_at IS NULL ORDER BY r.name", func(rows *sql.Rows) error {
 			r := &resource{}
 			var project, environment string
 			if err := rows.Scan(&r.service, &r.id, &r.uuid, &r.name, &project, &r.project, &environment, &r.server, &r.domains, &r.composeDomains); err != nil {
@@ -70,7 +73,7 @@ func resourcesOf(c *webauth.Context) (*resources, error) {
 			r.link = c.RouteURL("project."+kind+".analytics", "project_uuid", project, "environment_uuid", environment, kind+"_uuid", r.uuid)
 			out.list, out.byUUID[r.uuid] = append(out.list, r), r
 			return nil
-		}, c.Team.ID)
+		}, team, uuid)
 		if err != nil {
 			return nil, err
 		}
@@ -87,7 +90,7 @@ func resourcesOf(c *webauth.Context) (*resources, error) {
 			r.parts = append(r.parts, p)
 		}
 		return nil
-	}, c.Team.ID)
+	}, team)
 }
 
 // options are the resources on the servers under the names of their projects.

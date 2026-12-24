@@ -19,7 +19,7 @@ type StartRun struct {
 	now     func() time.Time
 }
 
-// LogStart stores the queued activity of a database start.
+// LogStart stores the queued activity of a database start. In a request, the user is its causer.
 func LogStart(ctx context.Context, s *apiwrite.Service, now func() time.Time, class string, id int64, uuid string, server *remote.Server) (*StartRun, error) {
 	r := &row{properties: apiwrite.M("server_uuid", server.UUID, "type", Inline, "type_uuid", uuid, "status", Queued,
 		"team_id", server.TeamID, "operation", startOperation)}
@@ -27,8 +27,14 @@ func LogStart(ctx context.Context, s *apiwrite.Service, now func() time.Time, cl
 	if err != nil {
 		return nil, err
 	}
-	err = s.Effects.Writer.QueryRowContext(ctx, `INSERT INTO activity_log (log_name,description,subject_type,subject_id,properties,event,created_at,updated_at)
- VALUES ('default','[]',$1,$2,$3,$4,$5,$5) RETURNING id`, class, id, string(raw), Inline, now().UTC().Format(time.DateTime)).Scan(&r.id)
+	err = s.InTx(ctx, func(u *apiwrite.Unit) error {
+		var causer, causerType any
+		if user := u.Principal(); user != nil {
+			causer, causerType = user.UserID, `App\Models\User`
+		}
+		return u.Tx.QueryRowContext(ctx, `INSERT INTO activity_log (log_name,description,subject_type,subject_id,causer_type,causer_id,properties,event,created_at,updated_at)
+ VALUES ('default','[]',$1,$2,$3,$4,$5,$6,$7,$7) RETURNING id`, class, id, causerType, causer, string(raw), Inline, now().UTC().Format(time.DateTime)).Scan(&r.id)
+	})
 	return &StartRun{r, s, now}, err
 }
 

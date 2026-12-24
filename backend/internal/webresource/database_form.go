@@ -12,6 +12,7 @@ import (
 	"app/internal/dockerconf"
 	"app/internal/envvars"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/stopping"
@@ -52,23 +53,28 @@ func databaseAction(fn func(*databaseEditor) (*webauth.Response, error)) func(*P
 }
 
 // values are the submitted fields. Other fields keep the stored value.
-func (e *databaseEditor) values() (apiwrite.Input, error) {
+func (e *databaseEditor) values() apiwrite.Input {
 	values := apiwrite.Input{Map: apiwrite.M()}
 	for _, field := range e.databaseValues(e.kind, e.form, e.login, true) {
 		value := field.Value
 		if e.in.Has(field.Name) {
 			value = e.in.Get(field.Name)
-			switch value.(type) {
-			case []any, *apiwrite.Map:
-				if !slices.Contains([]string{"name", "description", "image"}, field.Name) {
-					return values, Unported("PHP answers a list in this field")
-				}
-			}
 		}
 		values.Set(field.Name, value)
 	}
-	return values, nil
+	return values
 }
+
+func isList(value any) bool {
+	switch value.(type) {
+	case []any, *apiwrite.Map:
+		return true
+	}
+	return false
+}
+
+// errList is a 500 like in PHP, which cannot write a list as text.
+var errList = errors.New("Array to string conversion")
 
 // credentialRules leave the pattern out for a value that did not change, so that an old value stays valid.
 func credentialRules(rule fieldRule, changed bool) []any {
@@ -78,6 +84,8 @@ func credentialRules(rule fieldRule, changed bool) []any {
 		return []any{"nullable"}
 	case plainText:
 		return []any{"nullable|string"}
+	case fileNames:
+		return []any{"required", "string", "max:255", `regex:/^[A-Za-z0-9][A-Za-z0-9._-]*(,[A-Za-z0-9][A-Za-z0-9._-]*)*$/`}
 	case password:
 		call = "databasePasswordRules()"
 	}
@@ -112,6 +120,11 @@ func (e *databaseEditor) validate(values apiwrite.Input) error {
 		messages[key] = text
 	}
 	fields := e.form.fields
+	if e.kind == "sqlite" {
+		messages["sqliteDatabases.required"] = "The Database Files field is required."
+		messages["sqliteDatabases.regex"] = "The Database Files must be comma-separated file names containing only letters, numbers, dots, dashes and underscores."
+		fields = slices.DeleteFunc(slices.Clone(fields), func(field formField) bool { return field.rule != fileNames })
+	}
 	if e.kind == "redis" {
 		fields = append(fields[:len(fields):len(fields)], formField{"redisUsername", "", identifier, "Redis Username", "Redis Username"},
 			formField{"redisPassword", "", password, "Redis Password", "Redis Password"})
@@ -139,22 +152,32 @@ func (e *databaseEditor) validate(values apiwrite.Input) error {
 		} else {
 			stored = user
 		}
-		rule := apiwrite.F(field.name, credentialRules(field.rule, values.Get(field.name) != stored)...)
+		value := values.Get(field.name)
+		rule := apiwrite.F(field.name, credentialRules(field.rule, isList(value) || value != stored)...)
+		if field.name == "redisUsername" && e.login.user.locked || field.name == "redisPassword" && e.login.password.locked {
+			rule = apiwrite.F(field.name, "nullable")
+		}
 		if field.column == "" {
 			login = append(login, rule)
 		} else {
 			rules = append(rules, rule)
 		}
 	}
+	rules = append(rules, apiwrite.F("image", "required", "string", "max:255", apiwrite.RuleFunc(apiwrite.DockerImageFormat)))
+	drain, options := apiwrite.F("isLogDrainEnabled", "nullable|boolean"), apiwrite.F("customDockerRunOptions", "nullable")
+	if e.form.late {
+		options = apiwrite.F("customDockerRunOptions", "nullable|string")
+	}
+	if e.form.complete {
+		return invalid(values.Validate(messages, append(rules, options, drain)...))
+	}
 	rules = append(rules,
-		apiwrite.F("image", "required", "string", "max:255", apiwrite.RuleFunc(apiwrite.DockerImageFormat)),
 		apiwrite.F("portsMappings", apiwrite.RulesOf("portMappingRules()")...),
 		apiwrite.F("isPublic", "nullable|boolean"),
 		apiwrite.F("publicPort", "nullable|required_if:isPublic,true|integer|min:1|max:65535"),
 		apiwrite.F("publicPortTimeout", "nullable|integer|min:1"))
-	drain, options := apiwrite.F("isLogDrainEnabled", "nullable|boolean"), apiwrite.F("customDockerRunOptions", "nullable")
 	if e.form.late {
-		rules = append(rules, apiwrite.F("customDockerRunOptions", "nullable|string"), drain)
+		rules = append(rules, options, drain)
 	} else {
 		rules = append(rules, drain, options)
 	}
@@ -169,6 +192,12 @@ func (e *databaseEditor) write(values apiwrite.Input) error {
 			continue
 		}
 		value := values.Get(field.name)
+		if isList(value) {
+			if err := e.Record.SetList(field.column, value); err != nil {
+				return err
+			}
+			continue
+		}
 		if (field.name == "publicPort" || field.name == "publicPortTimeout") && !apiwrite.Bool(value) {
 			value = nil
 		}
@@ -176,7 +205,8 @@ func (e *databaseEditor) write(values apiwrite.Input) error {
 			return err
 		}
 	}
-	return e.Page.save(e.Record)
+	// PHP does not catch a value that the database refuses.
+	return e.Unit.Save(e.Record)
 }
 
 // writeLogin is writeRedisCredentials(). modern is the version of the image before the change.
@@ -185,10 +215,16 @@ func (e *databaseEditor) writeLogin(values apiwrite.Input, modern bool) error {
 	if err != nil {
 		return err
 	}
-	if modern {
+	if isList(values.Get("redisUsername")) || isList(values.Get("redisPassword")) {
+		return webauth.Keep(errList) // The other settings are saved.
+	}
+	if modern && !e.login.user.locked {
 		if _, err := owner.UpdateOrCreate("REDIS_USERNAME", false, apiwrite.M("value", values.Get("redisUsername"))); err != nil {
 			return err
 		}
+	}
+	if e.login.password.locked {
+		return nil
 	}
 	_, err = owner.UpdateOrCreate("REDIS_PASSWORD", false, apiwrite.M("value", values.Get("redisPassword")))
 	return err
@@ -214,9 +250,20 @@ func (e *databaseEditor) save() (*webauth.Response, error) {
 	if err := e.Authorize(saveAbility(e.kind)); err != nil {
 		return nil, err
 	}
-	values, err := e.values()
-	if err != nil {
-		return nil, err
+	values := e.values()
+	for _, name := range []string{"portsMappings", "publicPort", "mongoConf", "sqliteDatabases"} {
+		if value := values.Get(name); isList(value) && (name != "portsMappings" || !apiwrite.Blank(value)) {
+			return nil, errList
+		}
+	}
+	if e.kind == "sqlite" {
+		var files []string
+		for file := range strings.SplitSeq(values.Text("sqliteDatabases"), ",") {
+			if file = phpvalue.Trim(file); file != "" {
+				files = append(files, file)
+			}
+		}
+		values.Set("sqliteDatabases", strings.Join(files, ","))
 	}
 	if ports := values.Get("portsMappings"); !apiwrite.Blank(ports) {
 		values.Set("portsMappings", strings.TrimSpace(strings.ReplaceAll(apiwrite.String(ports), " ", "")))
@@ -236,7 +283,11 @@ func (e *databaseEditor) save() (*webauth.Response, error) {
 			return nil, err
 		}
 		if e.kind == "redis" {
-			if err := e.writeLogin(values, modern); err != nil {
+			err := e.writeLogin(values, modern)
+			if refused, ok := errors.AsType[*apiwrite.ValidationError](err); ok {
+				return Error(e.Context, E(refused.Message)) // The other settings are saved.
+			}
+			if err != nil {
 				return nil, err
 			}
 		}
@@ -252,10 +303,19 @@ func (e *databaseEditor) save() (*webauth.Response, error) {
 	if err := e.Unit.Refresh(e.Record); err != nil {
 		return nil, err
 	}
-	if e.login, err = e.credentials(e.kind); err != nil {
+	login, err := e.credentials(e.kind)
+	if err != nil {
 		return nil, webauth.Keep(err)
 	}
-	return Toasts(e.Context, inertia.P("values", e.databaseValues(e.kind, e.form, e.login, true)), Toast{"success", "Success", "Database updated."})
+	e.login = login
+	saved := e.databaseValues(e.kind, e.form, e.login, true)
+	for i, field := range saved {
+		// A locked login is not saved. The form keeps what the user wrote.
+		if (field.Name == "redisUsername" || field.Name == "redisPassword") && field.Value == nil {
+			saved[i].Value = values.Get(field.Name)
+		}
+	}
+	return Toasts(e.Context, inertia.P("values", saved), Toast{"success", "Success", "Database updated."})
 }
 
 // env are the parts for shared code that runs commands and opens its own transactions.
@@ -276,14 +336,14 @@ func (e *databaseEditor) public() (*webauth.Response, error) {
 	if err := invalid(e.in.Validate(nil, apiwrite.F("isPublic", "required|boolean"))); err != nil {
 		return nil, err
 	}
-	values, err := e.values()
-	if err != nil {
-		return nil, err
-	}
+	values := e.values()
 	public := e.in.Boolean("isPublic", false)
 	values.Set("isPublic", public)
 	answer := func(shown bool, t Toast) (*webauth.Response, error) {
 		return Toasts(e.Context, inertia.P("isPublic", shown), t)
+	}
+	if e.kind == "sqlite" && public {
+		return nil, errors.New(`Undefined array key "publicPort"`)
 	}
 	if public && !apiwrite.Bool(values.Get("publicPort")) {
 		return answer(false, Toast{"error", "Error", "Public port is required."})
@@ -299,8 +359,8 @@ func (e *databaseEditor) public() (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if host == nil || dockerconf.Dev() && host.IP == "coolify-testing-host" {
-		return nil, Unported("the server has no proxy that Go can start")
+	if host != nil && dockerconf.Dev() && host.IP == "coolify-testing-host" {
+		return nil, Unported("the proxy runs on the Docker of the development host")
 	}
 	problem := e.validate(values)
 	if problem == nil {
@@ -310,7 +370,7 @@ func (e *databaseEditor) public() (*webauth.Response, error) {
 		if err := e.Unit.Commit(); err != nil {
 			return nil, err
 		}
-		problem = e.moveProxy(public, host.ID)
+		problem = e.moveProxy(public, host)
 	}
 	if problem == nil {
 		if err := e.Unit.Refresh(e.Record); err != nil {
@@ -338,7 +398,14 @@ func (e *databaseEditor) public() (*webauth.Response, error) {
 	return answer(!public, Toast{"error", "Error", E(problem.Error())})
 }
 
-func (e *databaseEditor) moveProxy(public bool, server int64) error {
+func (e *databaseEditor) moveProxy(public bool, server *Host) error {
+	// PHP shows the text of a TypeError in both cases.
+	if e.kind == "sqlite" {
+		return errors.New("The database has no proxy.")
+	}
+	if server == nil {
+		return errors.New("The database has no server.")
+	}
 	env, err := e.env()
 	if err != nil {
 		return err
@@ -351,7 +418,7 @@ func (e *databaseEditor) moveProxy(public bool, server int64) error {
 		}
 		return deps.StartProxy(e.Unit.Ctx, database.Public())
 	}
-	host, err := stopping.LoadServer(e.Unit.Ctx, e.App.DB, server, false)
+	host, err := stopping.LoadServer(e.Unit.Ctx, e.App.DB, server.ID, false)
 	if err != nil {
 		return err
 	}
@@ -378,10 +445,7 @@ func (e *databaseEditor) logDrain() (*webauth.Response, error) {
 	if !drained {
 		return answer(false, Toast{"error", "Error", "Log drain is not enabled on the server. Please enable it first."})
 	}
-	values, err := e.values()
-	if err != nil {
-		return nil, err
-	}
+	values := e.values()
 	on := e.in.Boolean("isLogDrainEnabled", false)
 	values.Set("isLogDrainEnabled", on)
 	if err := e.validate(values); err != nil {
@@ -415,17 +479,19 @@ func (e *databaseEditor) saveSSL() (*webauth.Response, error) {
 		return nil, err
 	}
 	if e.form.modes != nil && e.in.Has("sslMode") {
-		if e.in.Get("sslMode") == nil {
-			return nil, Unported("the column has no empty mode")
-		}
 		if err := e.set(e.Record, "ssl_mode", e.in.Get("sslMode")); err != nil {
 			return nil, err
 		}
 	}
-	if err := e.Page.save(e.Record); err != nil {
+	// The column has no empty mode. PHP does not catch the error.
+	if err := e.Unit.Save(e.Record); err != nil {
 		return nil, err
 	}
 	return Success(e.Context, "SSL configuration updated.")
+}
+
+func (e *databaseEditor) authority(server int64) (*apiwrite.Record, error) {
+	return webplace.First(e.Unit, "ssl_certificate", "id", "server_id=$1 AND is_ca_certificate", server)
 }
 
 // regenerateSSL is RegenerateDatabaseSslCertificate.
@@ -445,14 +511,35 @@ func (e *databaseEditor) regenerateSSL() (*webauth.Response, error) {
 		return nil, err
 	}
 	if host == nil {
-		return nil, Unported("the database has no server")
+		text, err := e.missingServer("sslCertificates")
+		if err != nil {
+			return nil, err
+		}
+		return Error(e.Context, E(text))
 	}
-	authority, err := webplace.First(e.Unit, "ssl_certificate", "id", "server_id=$1 AND is_ca_certificate", host.ID)
+	authority, err := e.authority(host.ID)
 	if err != nil {
 		return nil, err
 	}
 	if authority == nil {
-		return nil, Unported("the server has no CA certificate")
+		// generateCaCertificate() runs commands on the server.
+		env, err := e.env()
+		if err != nil {
+			return nil, err
+		}
+		if err := e.Unit.Commit(); err != nil {
+			return nil, err
+		}
+		server, err := remote.LoadServer(e.Unit.Ctx, e.App.DB, host.ID)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := certs.EnsureCA(e.Unit.Ctx, env, server); err != nil {
+			return Error(e.Context, E(err.Error()))
+		}
+		if authority, err = e.authority(host.ID); err != nil {
+			return nil, err
+		}
 	}
 	server, err := remote.LoadServer(e.Unit.Ctx, e.Unit.Tx, apiwrite.Int(certificate.Raw("server_id")))
 	if err != nil {

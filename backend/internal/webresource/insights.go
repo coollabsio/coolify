@@ -47,7 +47,7 @@ func metricsProps(p *Page) (inertia.Props, error) {
 		return nil, err
 	}
 	if host == nil {
-		return nil, Unported("the resource has no server")
+		return nil, errors.New("the resource has no server")
 	}
 	enabled, uuid, err := p.hostFlag(host.ID, "is_metrics_enabled")
 	if err != nil {

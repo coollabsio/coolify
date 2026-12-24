@@ -71,3 +71,20 @@ func (r *Record) SetObject(field, value string) error {
 	r.objects = append(r.objects, field)
 	return r.Set(field, value)
 }
+
+// SetList sets a text column to a list or an object. Laravel saves its JSON as the text, always as a change, and the audit
+// event has the list itself.
+func (r *Record) SetList(field string, list any) error {
+	if fields, ok := list.(*Map); ok && len(fields.Keys()) == 0 {
+		list = []any{}
+	}
+	text, err := Encode(list)
+	if err != nil {
+		return err
+	}
+	if r.lists == nil {
+		r.lists = map[string]any{}
+	}
+	r.lists[field] = list
+	return r.SetObject(field, string(text))
+}

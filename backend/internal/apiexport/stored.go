@@ -1,11 +1,14 @@
 package apiexport
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 
 	"app/internal/access"
+	"app/internal/apiwrite"
 	"app/internal/phpvalue"
 
 	"go.laravel.com/crypt"
@@ -21,11 +24,36 @@ func NewReader(ctx context.Context, tx *sql.Tx, enc *crypt.Encrypter, root strin
 
 // File is the coolify.json of an environment. The caller must be allowed to read the secrets of the team.
 func (r Reader) File(environment int64, p access.Principal) (*phpvalue.Map, error) {
+	return r.Resource(environment, "", p)
+}
+
+// Resource is File with only one resource of the environment.
+func (r Reader) Resource(environment int64, uuid string, p access.Principal) (*phpvalue.Map, error) {
 	var s scope
 	if err := s.read(r.x.ctx, r.x.tx, p.TeamID, "e.id=$2", environment); err != nil {
 		return nil, err
 	}
-	return r.x.export(s, p, "")
+	return r.x.export(s, p, uuid)
+}
+
+// plainSlashes is JSON_UNESCAPED_SLASHES for the output of apiwrite.Encode.
+var plainSlashes = strings.NewReplacer(`\\`, `\\`, `\/`, "/")
+
+// Text is the pretty-printed file, with a final newline.
+func Text(file *phpvalue.Map) ([]byte, error) {
+	if _, empty := file.Get("resources").(struct{}); empty {
+		file.Set("resources", json.RawMessage("{}"))
+	}
+	raw, err := apiwrite.Encode(file)
+	if err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	if err := json.Indent(&out, []byte(plainSlashes.Replace(string(raw))), "", "    "); err != nil {
+		return nil, err
+	}
+	out.WriteByte('\n')
+	return out.Bytes(), nil
 }
 
 // Stored is one resource of an environment.
