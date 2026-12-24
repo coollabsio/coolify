@@ -74,7 +74,7 @@ func (p *Proxy) ShouldStart(fromUI bool) (bool, error) {
 	}
 	for i, port := range ports {
 		if conflicts[i] && fromUI {
-			return false, fmt.Errorf("Port %d is in use.<br>You must stop the process using this port.<br><br>Docs: <a target='_blank' class='dark:text-white hover:underline' href='https://coolify.io/docs'>https://coolify.io/docs</a><br>Discord: <a target='_blank' class='dark:text-white hover:underline' href='https://coolify.io/discord'>https://coolify.io/discord</a>", port.number)
+			return false, Refusal(fmt.Sprintf("Port %d is in use.<br>You must stop the process using this port.<br><br>Docs: <a target='_blank' class='dark:text-white hover:underline' href='https://coolify.io/docs'>https://coolify.io/docs</a><br>Discord: <a target='_blank' class='dark:text-white hover:underline' href='https://coolify.io/discord'>https://coolify.io/discord</a>", port.number))
 		}
 		if conflicts[i] {
 			return false, nil

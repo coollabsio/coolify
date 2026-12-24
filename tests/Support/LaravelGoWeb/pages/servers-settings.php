@@ -62,7 +62,7 @@ describe('server settings', function () {
     })->with([
         'running' => [[['match' => 'docker inspect', 'stdout' => '{"State":{"Status":"running"}}']]],
         'stopped' => [[['match' => 'docker inspect', 'exit_code' => 1]], ['status' => 'exited', 'force_stop' => true]],
-        'port in use' => [[['match' => 'docker inspect', 'exit_code' => 1], ['match' => ':80', 'stdout' => 'port_conflict|nginx']], ['status' => 'exited']],
+        'port in use' => [[['match' => 'port_conflict|', 'stdout' => 'port_conflict|nginx'], ['match' => 'docker inspect', 'exit_code' => 1]], ['status' => 'exited']],
         'no proxy' => [[], ['type' => 'NONE']],
         'unreachable' => [[], [], ['is_reachable' => false]],
         'connection error' => [[['match' => '', 'stderr' => 'Connection <refused>', 'exit_code' => 255]], ['status' => 'exited']],
