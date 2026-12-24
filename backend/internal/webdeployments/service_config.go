@@ -294,9 +294,13 @@ func submitService(p *webresource.Page, fields []serviceField, environment bool)
 	if errs := form.Validate(messages, rules...); errs.Any() {
 		return webauth.Errors(errs)
 	}
+	network := booleanOrNull(form.Get("connectToDockerNetwork"))
 	source := form.Text("dockerComposeRaw")
 	for _, pair := range [][2]any{{"name", form.Text("name")}, {"description", form.Get("description")}, {"docker_compose_raw", source},
-		{"connect_to_docker_network", booleanOrNull(form.Get("connectToDockerNetwork"))}} {
+		{"connect_to_docker_network", network}} {
+		if pair[0] == "connect_to_docker_network" && network == nil {
+			continue
+		}
 		if err := p.Record.Set(pair[0].(string), pair[1]); err != nil {
 			return err
 		}
@@ -304,6 +308,10 @@ func submitService(p *webresource.Page, fields []serviceField, environment bool)
 	changed := p.Record.Raw("docker_compose_raw") != p.Record.OriginalRaw("docker_compose_raw")
 	if err := compose.Validate(source); err != nil {
 		return err
+	}
+	// PHP answers the error of the database, with its statement.
+	if network == nil {
+		return &webauth.Abort{Status: 422, Message: "The connect to docker network field must be true or false."}
 	}
 	var editable []serviceField
 	for _, field := range fields {

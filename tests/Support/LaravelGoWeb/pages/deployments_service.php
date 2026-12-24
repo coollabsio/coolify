@@ -118,6 +118,11 @@ describe('service template section', function () {
 });
 
 describe('service configuration section', function () {
+    // PHP reads the variables without an order. Without the indexes, PostgreSQL gives the order of the table, as Go does.
+    beforeEach(fn () => DB::statement('ALTER ROLE CURRENT_USER SET enable_indexscan = off'));
+    beforeEach(fn () => DB::statement('ALTER ROLE CURRENT_USER SET enable_bitmapscan = off'));
+    afterEach(fn () => DB::statement('ALTER ROLE CURRENT_USER RESET ALL'));
+
     it('has the same props for each access', function (string $user) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user) {
             $stack = webStack(database: ['is_public' => true, 'public_port' => 5433, 'human_name' => 'main data']);
@@ -165,8 +170,14 @@ describe('service configuration section', function () {
         $fields = ['GF_SECURITY_ADMIN_USER' => 'admin', 'SERVICE_PASSWORD_GRAFANA' => 'graf', 'SERVICE_USER_POSTGRES' => 'shop', 'SERVICE_PASSWORD_POSTGRES' => 'pg', 'POSTGRES_DB' => 'shop'];
         $source = inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $form, $ssh, $service, $server, $fields) {
             webStack($service);
+            // The space of rows of an earlier test would change the order of the table.
+            DB::statement('VACUUM FULL environment_variables');
             webServersWork($server);
             $browser->random(['fs_path_hash', 'config_hash'])->outside($ssh)->login(webServiceUser($user));
+            if ($ssh !== []) {
+                // Trusts the host key first, because PHP forgets a key that it saw in a transaction that failed.
+                $browser->post(WEB_SERVICE.'/configuration/compose/validate', ['dockerComposeRaw' => WEB_COMPOSE], WEB_JSON);
+            }
             $browser->post(WEB_SERVICE.'/configuration', ['name' => 'New name', 'description' => 'Text', 'dockerComposeRaw' => WEB_COMPOSE, 'connectToDockerNetwork' => true, ...$form, 'fields' => ($form['fields'] ?? []) + $fields], WEB_JSON);
 
             return Service::where('uuid', 'service-shop')->value('docker_compose_raw');
@@ -182,7 +193,7 @@ describe('service configuration section', function () {
         'injection without a hash' => ['owner', ['dockerComposeRaw' => "services:\n  a:\n    image: x\n    volumes: ['/tmp/\$(id):/a']\n"], [], ['config_hash' => null]],
         'refused by Docker' => ['owner', ['dockerComposeRaw' => str_replace('grafana:11', 'grafana:12', WEB_COMPOSE)], [['match' => 'docker compose', 'exit_code' => 15, 'stderr' => 'bad <file>']]],
         'write failure' => ['owner', [], [['match' => 'mkdir', 'exit_code' => 1, 'stderr' => 'disk full']]], 'without a hash' => ['owner', [], [], ['config_hash' => null]],
-        'other user' => ['owner', [], [], [], ['user' => 'ubuntu']], 'network' => ['owner', ['connectToDockerNetwork' => 'maybe']],
+        'other user' => ['owner', [], [], [], ['user' => 'ubuntu']], 'network' => ['owner', ['connectToDockerNetwork' => 'off']],
     ]);
 
     it('changes the switches', function (string $user, string $path, array $form) {
