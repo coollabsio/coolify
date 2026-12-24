@@ -98,11 +98,7 @@ func controlTool(c *call) (*response, error) {
 
 // secretsOf is logRedactionSecretsFor().
 func (c *call) secretsOf(model string, id int64) (redaction.Secrets, error) {
-	r, err := redaction.Load(c.ctx, c.s.DB, morph(model), id)
-	if err != nil {
-		return redaction.Secrets{}, err
-	}
-	return r.LogSecretsWith(redaction.LogOptions{})
+	return redaction.LogSecrets(c.ctx, c.s.Write, morph(model), id, redaction.LogOptions{})
 }
 
 func record(r *apiwrite.Record) any {

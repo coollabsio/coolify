@@ -2,8 +2,10 @@
 
 use App\Models\EnvironmentVariable;
 use App\Models\PrivateKey;
+use App\Models\SecretManagerLink;
 use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
+use Tests\Support\LaravelGoStubs\Vault;
 use Tests\Support\LaravelGoWrites\Support\Calls;
 use Tests\Support\LaravelGoWrites\Support\Mcp;
 
@@ -68,6 +70,19 @@ return [
         $f->application->update(['build_pack' => 'nixpacks']);
         $call->outside($docker($container('a', '', 'exited'), $container('b', '', 'exited')));
         $mcp->ok('get_logs', $app);
+
+        // Values of a secret manager, also when it does not answer
+        Vault::link($f->application, $f->team->id);
+        Vault::variables($f->application, ['REMOTE' => '{{vault.TOKEN}}', 'OPS' => ['value' => '{{vault.ops.TOKEN}}', 'is_preview' => true]]);
+        $call->mayLog('cannot read the remote secrets');
+        foreach ([Vault::replies(), Vault::refusal(), Vault::replies(['OTHER' => 'x'])] as $http) {
+            $call->outside([['match' => 'docker logs', 'stdout' => 'remote-secret-one ops-secret-two {{vault.TOKEN}} plain-value-one'], ...$docker($container('web'))], $http);
+            $mcp->ok('get_logs', $app);
+        }
+        $call->mayLog();
+        SecretManagerLink::query()->delete();
+        EnvironmentVariable::query()->whereIn('key', ['REMOTE', 'OPS'])->delete();
+        $call->outside($docker($container('web')));
 
         // A service and its parts
         $mcp->ok('get_logs', ['resource' => 'service', 'uuid' => 'store-service']);
