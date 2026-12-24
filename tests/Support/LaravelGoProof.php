@@ -52,9 +52,6 @@ final class LaravelGoProof
      * tests/Support/LaravelGoWeb/refusals.json lists each web case that PHP refuses completely, and each reply that a case
      * has but does not need. A case that is not in the list must do what its name says.
      *
-     * unchecked-pages.txt has the page files whose cases are not in the list yet. It can only get shorter: run a page with
-     * UPDATE_LARAVEL_GO_WEB=1 and --group=page-<name>, check the new lines of refusals.json, and remove the page.
-     *
      * @param  list<array{string, bool}>  $requests  each request with the result that PHP refused it
      * @param  list<string>  $unreached  the rules that no request of the scenario reached
      * @param  bool|null  $onlyRefusals  what the scenario states itself; the list does not repeat it
@@ -83,12 +80,7 @@ final class LaravelGoProof
             return;
         }
         static $list = null;
-        static $unchecked = null;
         $list ??= json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
-        $unchecked ??= array_map(self::page(...), file(__DIR__.'/LaravelGoWeb/unchecked-pages.txt', FILE_IGNORE_NEW_LINES));
-        if (in_array(self::page($test), $unchecked, true)) {
-            return;
-        }
         $stated = $list[$test][$data] ?? [];
         if ($onlyRefusals !== null) {
             $stated['refused'] = $onlyRefusals ?: null;
@@ -97,12 +89,6 @@ final class LaravelGoProof
         self::check($refused || ! isset($stated['refused']), "PHP accepts a request of a case that says that it refuses all:\n".implode("\n", array_column(array_filter($requests, fn (array $request): bool => ! $request[1]), 0))."\n$hint");
         self::check(! $refused || isset($stated['refused']), "PHP refuses every request of this case:\n".implode("\n", array_column($requests, 0))."\n$hint");
         self::check(($found['unused replies'] ?? []) === ($stated['unused replies'] ?? []), "PHP never made a call for these replies of the case, or refusals.json lists others:\n".implode("\n", $unreached)."\n$hint");
-    }
-
-    /** The page file of a test name, for example "account profile" for "account  profile > it needs a user" and "account_profile". */
-    private static function page(string $name): string
-    {
-        return trim(preg_replace('/[\s_-]+/', ' ', explode(' > ', $name)[0]));
     }
 
     /**
