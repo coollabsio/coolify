@@ -86,7 +86,7 @@ func run(port int) error {
 	}
 	var effects bool
 	a.enabled = true
-	for key, value := range map[string]*bool{"COOLIFY_EXTENDED_API": &a.extended, "COOLIFY_PROJECT_WRITES": &a.writes, "COOLIFY_API_WRITES": &a.apiWrites, "COOLIFY_API_EFFECTS": &effects, "MIGRATION_ENABLED": &a.enabled, "COOLIFY_CLOUD": &a.cloud} {
+	for key, value := range map[string]*bool{"COOLIFY_EXTENDED_API": &a.extended, "COOLIFY_PROJECT_WRITES": &a.writes, "COOLIFY_API_WRITES": &a.apiWrites, "COOLIFY_GO_WEBHOOKS": &a.webhooks, "COOLIFY_API_EFFECTS": &effects, "MIGRATION_ENABLED": &a.enabled, "COOLIFY_CLOUD": &a.cloud} {
 		if raw := os.Getenv(key); raw != "" {
 			*value, err = strconv.ParseBool(raw)
 			if err != nil {
@@ -100,6 +100,9 @@ func run(port int) error {
 	if a.apiWrites && (!effects || !a.extended) {
 		return errors.New("COOLIFY_API_WRITES requires COOLIFY_API_EFFECTS and COOLIFY_EXTENDED_API")
 	}
+	if a.webhooks && !effects {
+		return errors.New("COOLIFY_GO_WEBHOOKS requires COOLIFY_API_EFFECTS")
+	}
 	if effects {
 		if err := a.enableEffects(root); err != nil {
 			return err
@@ -107,7 +110,7 @@ func run(port int) error {
 		defer a.effects.Redis.Close()
 		defer a.effects.Writer.Close()
 	}
-	if a.apiWrites {
+	if a.apiWrites || a.webhooks {
 		queue, err := handoff.FromEnv()
 		if err != nil {
 			return err
@@ -149,6 +152,9 @@ func (a *api) compare(h http.Handler, in io.Reader, out io.Writer) error {
 	if q.Now != nil && a.write != nil {
 		a.write.Clock = func() time.Time { return *q.Now }
 		a.effects.Clock = a.write.Clock
+		if a.write.Remote != nil {
+			a.write.Remote.Now = a.write.Clock
+		}
 		a.write.Debug = true
 		// The harness reads the audit table. Do not start PHP for the log file.
 		a.effects.LogAudit = nil

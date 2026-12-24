@@ -204,10 +204,18 @@ func (u *Unit) recordAudit(event string, context, changes *Map, level string) er
 		actorType = "api_token"
 	}
 	team := context.Get("team_id")
-	var user, token, ip, agent any
+	var user, token any
+	// A queue worker has the request that Laravel makes for the console.
+	var ip, agent any = "127.0.0.1", "Symfony"
 	if u.actor != nil {
 		team, user, token = u.actor.P.TeamID, u.actor.P.UserID, u.actor.P.TokenID
-		if agent = strings.ToValidUTF8(u.actor.R.UserAgent(), "\ufffd"); agent == "" {
+	} else if !context.Has("team_id") {
+		if team, err = u.contextTeam(context); err != nil {
+			return err
+		}
+	}
+	if client := u.client(); client != nil {
+		if agent = strings.ToValidUTF8(client.R.UserAgent(), "\ufffd"); agent == "" {
 			agent = nil
 		}
 		if ip, err = u.clientIP(); err != nil {
@@ -215,13 +223,16 @@ func (u *Unit) recordAudit(event string, context, changes *Map, level string) er
 		}
 	}
 	uuid := contextValue(context, resource+"_uuid", "_uuid")
-	_, err = u.Tx.ExecContext(u.Ctx, `INSERT INTO audit_events(team_id,event,source,action,level,actor_type,actor_id,actor_name,actor_email,
+	created := u.Now().Format(timeFormat)
+	return u.auditWrite(func() error {
+		_, err := u.Tx.ExecContext(u.Ctx, `INSERT INTO audit_events(team_id,event,source,action,level,actor_type,actor_id,actor_name,actor_email,
  actor_token_id,actor_token_name,resource_type,resource_uuid,resource_name,description,metadata,changes,ip_address,user_agent,created_at)
  SELECT $1::bigint,$2,$3,$4,$5,$6,u.id,u.name,u.email,t.id,t.name,$7,$8,NULLIF($9,''),$10,$11::json,$12,$13,left($14,200),$15::timestamp
  FROM (SELECT 1) one LEFT JOIN users u ON u.id=$16::bigint LEFT JOIN personal_access_tokens t ON t.id=$17::bigint`,
-		team, event, source, action, level, actorType, resource, bind(uuid), name, description, string(meta), encrypted, ip, agent,
-		u.Now().Format(timeFormat), user, token)
-	return err
+			team, event, source, action, level, actorType, resource, bind(uuid), name, description, string(meta), encrypted, ip, agent,
+			created, user, token)
+		return err
+	})
 }
 
 func contextValue(context *Map, preferred, suffix string) any {
@@ -237,21 +248,22 @@ func contextValue(context *Map, preferred, suffix string) any {
 }
 
 func (u *Unit) clientIP() (any, error) {
-	if u.actor.ip == nil {
+	client := u.client()
+	if client.ip == nil {
 		var trusted string
 		if err := u.Tx.QueryRowContext(u.Ctx, "SELECT COALESCE(trusted_proxies,'') FROM instance_settings WHERE id=0").Scan(&trusted); err != nil {
 			return nil, err
 		}
 		address := ""
-		if addr := access.ClientIP(u.actor.R, trusted, u.Cloud); addr.IsValid() {
+		if addr := access.ClientIP(client.R, trusted, u.Cloud); addr.IsValid() {
 			address = addr.String()
 		}
-		u.actor.ip = &address
+		client.ip = &address
 	}
-	if *u.actor.ip == "" {
+	if *client.ip == "" {
 		return nil, nil
 	}
-	return *u.actor.ip, nil
+	return *client.ip, nil
 }
 
 // actor is the user and token of the request.

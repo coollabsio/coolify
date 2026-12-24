@@ -248,7 +248,7 @@ final class Calls
                         if (is_string($text) && strlen($text) > 5) {
                             // encrypt() serializes the value of an environment variable.
                             $text = preg_replace('/^s:\d+:"(.*)";$/s', '$1', $text);
-                            $generated[$text] = "<random $key".($this->random[$key] ? ' '.strlen($text) : '').'>';
+                            $generated[$text === '' ? '<empty>' : $text] = "<random $key".($this->random[$key] ? ' '.strlen($text) : '').'>';
                         }
                     });
                 } elseif (is_array($item) || is_object($item)) {

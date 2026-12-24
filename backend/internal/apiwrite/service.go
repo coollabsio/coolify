@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"math/big"
 	"net/http"
@@ -49,9 +50,11 @@ type Unit struct {
 	Ctx context.Context
 	Tx  *sql.Tx
 	*Service
-	actor *actor
-	cache map[string]bool
-	after []func(context.Context) error
+	actor  *actor
+	guest  *actor // The client of a request without a user.
+	cache  map[string]bool
+	after  []func(context.Context) error
+	audits *auditOrder
 }
 
 // Call is one write request.
@@ -132,19 +135,23 @@ func (s *Service) Handle(h Handler) func(http.ResponseWriter, *http.Request, acc
 	return func(w http.ResponseWriter, r *http.Request, p access.Principal) {
 		c := &Call{Unit: s.unit(r.Context()), R: r, P: p, w: w}
 		c.actor = &actor{R: r, P: p}
-		result, err := c.run(h)
-		var failed *failure
-		if errors.As(err, &failed) {
-			result = &failed.Response
-			if failed.denied != "" {
-				s.Effects.AuditPolicyDeniedReason(r, s.DB, s.Cloud, &p, failed.denied)
-			}
-		} else if err != nil {
-			s.report(r, err)
-			result = &Response{Status: http.StatusInternalServerError, Body: M("message", "Server Error")}
-		}
-		respond(w, result)
+		s.reply(w, r, &p, c, h)
 	}
+}
+
+func (s *Service) reply(w http.ResponseWriter, r *http.Request, p *access.Principal, c *Call, h Handler) {
+	result, err := c.run(h)
+	var failed *failure
+	if errors.As(err, &failed) {
+		result = &failed.Response
+		if failed.denied != "" {
+			s.Effects.AuditPolicyDeniedReason(r, s.DB, s.Cloud, p, failed.denied)
+		}
+	} else if err != nil {
+		s.report(r, err)
+		result = &Response{Status: http.StatusInternalServerError, Body: M("message", "Server Error")}
+	}
+	respond(w, result)
 }
 
 func (s *Service) report(r *http.Request, err error) {
@@ -165,6 +172,12 @@ func respond(w http.ResponseWriter, result *Response) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache, private")
+	if text, ok := result.Body.(HTML); ok {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(result.Status)
+		io.WriteString(w, string(text))
+		return
+	}
 	body, err := Encode(result.Body)
 	if err != nil {
 		result.Status, body = http.StatusInternalServerError, []byte(`{"message":"Server Error"}`)

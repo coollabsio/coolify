@@ -21,7 +21,7 @@ var writeAreas []func(*api, *routing.Router)
 
 func registerWrites(area func(*api, *routing.Router)) { writeAreas = append(writeAreas, area) }
 
-func (a *api) registerWriteAreas(routes *routing.Router) error {
+func (a *api) enableWrites() error {
 	key, err := cryptreader.New()
 	if err != nil {
 		return err
@@ -38,10 +38,13 @@ func (a *api) registerWriteAreas(routes *routing.Router) error {
 			},
 		})
 	}
+	return nil
+}
+
+func (a *api) registerWriteAreas(routes *routing.Router) {
 	for _, area := range writeAreas {
 		area(a, routes)
 	}
-	return nil
 }
 
 // handleWrite registers one write route, for example "POST /api/v1/tags".

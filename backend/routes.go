@@ -25,7 +25,7 @@ import (
 type api struct {
 	write                            *apiwrite.Service
 	queue                            *handoff.Queue
-	apiWrites                        bool
+	apiWrites, webhooks              bool
 	effects                          *access.Effects
 	root                             string
 	db                               *sql.DB
@@ -100,9 +100,15 @@ func (a *api) router() (*routing.Router, error) {
 			projects.Patch(w, r, a.db, a.effects, p, r.PathValue("uuid"), a.cloud, audit)
 		}))
 	}
-	if a.apiWrites && a.extended && a.effects != nil {
-		if err := a.registerWriteAreas(routes); err != nil {
+	if a.effects != nil && (a.apiWrites && a.extended || a.webhooks) {
+		if err := a.enableWrites(); err != nil {
 			return nil, err
+		}
+		if a.apiWrites && a.extended {
+			a.registerWriteAreas(routes)
+		}
+		if a.webhooks {
+			a.registerWebhooks(routes)
 		}
 	}
 	return routes, nil
