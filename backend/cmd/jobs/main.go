@@ -14,51 +14,28 @@ import (
 	"syscall"
 	"time"
 
-	"app/internal/jobalerts"
 	"app/internal/jobbilling"
-	"app/internal/jobcleanup"
 	"app/internal/jobgit"
 	"app/internal/jobhealth"
-	"app/internal/jobmessages"
 	"app/internal/jobplans"
 	"app/internal/jobqueue"
 	"app/internal/jobsync"
 )
 
 var handlers = map[string]jobqueue.Handler{
-	"ApiTokenExpirationWarningJob":      jobalerts.ApiTokenExpirationWarning,
 	"ApplicationDeploymentJob":          jobplans.ApplicationDeploymentJob,
 	"ApplicationPullRequestUpdateJob":   jobgit.ApplicationPullRequestUpdateJob,
 	"CancelSupersededDeploymentJob":     jobplans.CancelSupersededDeploymentJob,
 	"CheckAndStartSentinelJob":          jobhealth.CheckAndStartSentinelJob,
-	"CheckForUpdatesJob":                jobsync.CheckForUpdatesJob,
-	"CheckHelperImageJob":               jobsync.CheckHelperImageJob,
-	"CheckTraefikVersionForServerJob":   jobsync.CheckTraefikVersionForServerJob,
-	"CheckTraefikVersionJob":            jobsync.CheckTraefikVersionJob,
-	"CleanupInstanceStuffsJob":          jobcleanup.CleanupInstanceStuffsJob,
-	"CleanupLivewireTemporaryUploads":   jobcleanup.CleanupLivewireTemporaryUploads,
-	"CleanupUnusedSshKeys":              jobcleanup.CleanupUnusedSshKeys,
 	"DatabaseStartJob":                  jobplans.DatabaseStartJob,
-	"DeleteFileDownloadJob":             jobcleanup.DeleteFileDownloadJob,
 	"GithubAppPermissionJob":            jobgit.GithubAppPermissionJob,
-	"NotifyResourceStoppedJob":          jobalerts.NotifyResourceStopped,
 	"ProcessGithubPullRequestWebhook":   jobgit.ProcessGithubPullRequestWebhook,
-	"PullChangelog":                     jobsync.PullChangelog,
 	"PullTemplatesFromCDN":              jobsync.PullTemplatesFromCDN,
 	"RefreshDefaultRedirectJob":         jobhealth.RefreshDefaultRedirectJob,
-	"SendMessageToDiscordJob":           jobmessages.SendMessageToDiscordJob,
-	"SendMessageToGotifyJob":            jobmessages.SendMessageToGotifyJob,
-	"SendMessageToNtfyJob":              jobmessages.SendMessageToNtfyJob,
-	"SendMessageToPushoverJob":          jobmessages.SendMessageToPushoverJob,
-	"SendMessageToSlackJob":             jobmessages.SendMessageToSlackJob,
-	"SendMessageToTelegramJob":          jobmessages.SendMessageToTelegramJob,
-	"SendVerificationEmailJob":          jobmessages.SendVerificationEmailJob,
-	"SendWebhookJob":                    jobmessages.SendWebhookJob,
 	"ServerCloudProviderStatusCheckJob": jobhealth.ServerCloudProviderStatusCheckJob,
 	"ServerLimitCheckJob":               jobhealth.ServerLimitCheckJob,
 	"ServerStorageSaveJob":              jobhealth.ServerStorageSaveJob,
 	"StripeProcessJob":                  jobbilling.StripeProcessJob,
-	"SubscriptionCheckoutReminderJob":   jobalerts.SubscriptionCheckoutReminder,
 	"SubscriptionInvoiceFailedJob":      jobbilling.SubscriptionInvoiceFailedJob,
 	"SyncGithubDeploymentJob":           jobgit.SyncGithubDeploymentJob,
 	"UpdateStripeCustomerEmailJob":      jobbilling.UpdateStripeCustomerEmailJob,
@@ -66,12 +43,9 @@ var handlers = map[string]jobqueue.Handler{
 }
 
 var installers = []jobqueue.Installer{
-	jobalerts.Install,
 	jobbilling.Install,
-	jobcleanup.Install,
 	jobgit.Install,
 	jobhealth.Install,
-	jobmessages.Install,
 	jobplans.Install,
 	jobsync.Install,
 }

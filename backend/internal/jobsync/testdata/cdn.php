@@ -1,6 +1,5 @@
 <?php
 
-use App\Jobs\PullChangelog;
 use App\Jobs\PullTemplatesFromCDN;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository as CacheRepository;
@@ -22,7 +21,6 @@ Facade::setFacadeApplication($app);
 $app->instance('config', new Repository([
     'app.env' => 'testing',
     'constants.coolify.version' => $fixture['version'],
-    'constants.coolify.releases_url' => 'https://fixture.test/releases.json',
     'constants.services.official' => 'https://fixture.test/templates.json',
     'constants.services.file_name' => 'templates.json',
 ]));
@@ -47,10 +45,8 @@ File::swap(new class
 Http::swap(new Factory);
 Http::preventStrayRequests();
 Http::fake([
-    'https://fixture.test/releases.json' => Http::response($fixture['changelog']),
     'https://fixture.test/templates.json' => Http::response($fixture['templates']),
 ]);
-(new PullChangelog)->handle();
 (new PullTemplatesFromCDN)->handle();
 
 $bundle = Cache::get(service_templates_cache_key());

@@ -1,6 +1,6 @@
-// Package jobsync runs update decisions against synthetic PostgreSQL state.
-// Jobs receive recorded responses. The effects table captures file and cache
-// writes, child job requests and notifications without contacting any host.
+// Package jobsync runs PullTemplatesFromCDN against synthetic PostgreSQL state. The job receives a recorded
+// response, and the effects table captures the bundle. The live job stays in PHP, because it stores a PHP array in
+// the shared cache.
 package jobsync
 
 import (
@@ -8,9 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
-	"sort"
 	"strconv"
-	"time"
 
 	"app/internal/jobqueue"
 	"github.com/jackc/pgx/v5"
@@ -24,16 +22,7 @@ func Install(ctx context.Context, tx pgx.Tx) error {
 	}
 	_, err := tx.Exec(ctx, `
  CREATE TABLE IF NOT EXISTS jobsync_instance (
-  id bigint PRIMARY KEY DEFAULT 0 CHECK (id=0),
-  running text NOT NULL, channel text NOT NULL DEFAULT 'stable', previous text NOT NULL DEFAULT '',
-  dev boolean NOT NULL DEFAULT false, cloud boolean NOT NULL DEFAULT false,
-  available boolean NOT NULL DEFAULT false, helper_version text NOT NULL DEFAULT '',
-  target text, started timestamptz,
-  cached jsonb NOT NULL DEFAULT '{}', pins jsonb NOT NULL DEFAULT '{}'
- );
- CREATE TABLE IF NOT EXISTS jobsync_servers (
-  id bigint PRIMARY KEY, team_id bigint NOT NULL, proxy text, status text,
-  reachable boolean NOT NULL, usable boolean NOT NULL, detected text, outdated jsonb
+  id bigint PRIMARY KEY DEFAULT 0 CHECK (id=0), running text NOT NULL, dev boolean NOT NULL DEFAULT false
  );
  CREATE TABLE IF NOT EXISTS jobsync_effects (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -49,9 +38,8 @@ func capture(ctx context.Context, tx pgx.Tx, kind string, payload any) error {
 
 // The synthetic response records the final HTTP result after retries.
 type response struct {
-	Status        int             `json:"status"`
-	Body          json.RawMessage `json:"body"`
-	UpgradeStatus string          `json:"upgrade_status"`
+	Status int             `json:"status"`
+	Body   json.RawMessage `json:"body"`
 }
 
 func (r response) read(value any) bool {
@@ -104,62 +92,5 @@ func PullTemplatesFromCDN(ctx context.Context, tx pgx.Tx, payload json.RawMessag
 		return nil
 	}
 	// The captured bundle represents both the local file and the shared cache.
-	return capture(ctx, tx, "templates", map[string]any{"channel": channel, "fetched_at": jobqueue.Now(ctx).Format(carbonOffset), "templates": templates})
-}
-
-type entry struct {
-	Tag       string `json:"tag_name"`
-	Title     string `json:"title"`
-	Content   string `json:"content"`
-	Published string `json:"published_at"`
-}
-
-const (
-	carbonISO    = "2006-01-02T15:04:05.000000Z"
-	carbonOffset = "2006-01-02T15:04:05-07:00"
-)
-
-func PullChangelog(ctx context.Context, tx pgx.Tx, payload json.RawMessage) error {
-	var releases []struct {
-		Draft      bool
-		Name, Body string
-		Tag        string `json:"tag_name"`
-		Published  string `json:"published_at"`
-	}
-	var reply response
-	if json.Unmarshal(payload, &reply) != nil || !reply.read(&releases) {
-		return nil
-	}
-	groups := map[string][]entry{}
-	var months []string
-	// PullChangelog caps the response before skipping drafts.
-	for _, r := range releases[:min(10, len(releases))] {
-		if r.Draft {
-			continue
-		}
-		at, err := time.Parse(time.RFC3339Nano, r.Published)
-		if err != nil || r.Tag == "" {
-			return nil
-		}
-		month := at.UTC().Format("2006-01")
-		if _, ok := groups[month]; !ok {
-			months = append(months, month)
-		}
-		if r.Name == "" || r.Name == "0" {
-			r.Name = r.Tag
-		}
-		if r.Body == "" || r.Body == "0" {
-			r.Body = "No release notes available."
-		}
-		groups[month] = append(groups[month], entry{r.Tag, r.Name, r.Body, at.UTC().Format(carbonISO)})
-	}
-	for _, month := range months {
-		entries := groups[month]
-		// PHP sorts by UNIX seconds and preserves the source order for ties.
-		sort.SliceStable(entries, func(i, j int) bool { return entries[i].Published[:19] > entries[j].Published[:19] })
-		if err := capture(ctx, tx, "changelog", map[string]any{"month": month, "entries": entries, "last_updated": jobqueue.Now(ctx).Format(carbonISO)}); err != nil {
-			return err
-		}
-	}
-	return nil
+	return capture(ctx, tx, "templates", map[string]any{"channel": channel, "fetched_at": jobqueue.Now(ctx).Format("2006-01-02T15:04:05-07:00"), "templates": templates})
 }
