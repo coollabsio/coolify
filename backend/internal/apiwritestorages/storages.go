@@ -8,8 +8,6 @@ import (
 	"slices"
 
 	"app/internal/apiwrite"
-	"app/internal/compose"
-	"app/internal/databaseops"
 	"app/internal/envvars"
 	"app/internal/remote"
 	"app/internal/storages"
@@ -544,42 +542,10 @@ func Delete(kind string) apiwrite.Handler {
 	}
 }
 
-// isShared is isSharedWithAnotherResource(): an application mounts the data volume of a SQLite database. Only the
-// database controller checks it.
+// isShared is isSharedWithAnotherResource(). Only the database controller checks it.
 func (t *target) isShared(s *storage) (bool, error) {
 	if t.kind != "database" {
 		return false, nil
 	}
-	if s.Raw("standalone_sqlite_id") != nil {
-		return true, nil
-	}
-	if t.Model.Type != "standalone_sqlite" {
-		return false, nil
-	}
-	connected, err := t.call.Exists("local_persistent_volumes WHERE standalone_sqlite_id=$1 AND name=$2", t.ID(), s.Raw("name"))
-	if err != nil || connected {
-		return connected, err
-	}
-	server, err := databaseops.ServerID(t.call.Unit, t.Record)
-	if err != nil {
-		return false, err
-	}
-	rows, err := t.call.Tx.QueryContext(t.call.Ctx, `SELECT coalesce(a.docker_compose_raw, '') FROM applications a JOIN environments e ON e.id=a.environment_id
- JOIN projects p ON p.id=e.project_id AND p.team_id=$1 WHERE a.build_pack='dockercompose' AND a.deleted_at IS NULL
- AND (a.destination_type='App\Models\StandaloneDocker' AND a.destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$2)
- OR a.destination_type='App\Models\SwarmDocker' AND a.destination_id IN (SELECT id FROM swarm_dockers WHERE server_id=$2))`, t.call.P.TeamID, server)
-	if err != nil {
-		return false, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			return false, err
-		}
-		if slices.Contains(compose.ExternalVolumeNames(raw), s.Text("name")) {
-			return true, nil
-		}
-	}
-	return false, rows.Err()
+	return IsShared(t.call.Unit, t.Record, s.Record, t.call.P.TeamID)
 }

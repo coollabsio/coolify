@@ -44,20 +44,7 @@ func mountPath(input, context string) (string, error) {
 
 // hostFilePath is validateHostFileMountPath().
 func hostFilePath(input, context string) (string, error) {
-	if err := safePath(input, context, ""); err != nil {
-		return "", err
-	}
-	path := slashes.ReplaceAllString(apiwrite.Trim(input), "/")
-	if !strings.HasPrefix(path, "/") {
-		return "", fmt.Errorf("Invalid %s: must be an absolute path.", context)
-	}
-	if strings.HasSuffix(path, "/") {
-		return "", fmt.Errorf("Invalid %s: must point to a file, not a directory.", context)
-	}
-	if err := withoutDots(path, context); err != nil {
-		return "", err
-	}
-	return dockerconf.NormalizePath(path)
+	return dockerconf.HostFilePath(input, context)
 }
 
 // hostPath is LocalFileVolume::resolveHostPath().

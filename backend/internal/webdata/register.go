@@ -13,6 +13,8 @@ func init() {
 	webresource.AddSection(EnvironmentVariables)
 	RegisterEnvironmentVariables()
 	RegisterSecretManager()
+	webresource.AddSection(PersistentStorage)
+	registerPersistentStorage()
 }
 
 func noRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }

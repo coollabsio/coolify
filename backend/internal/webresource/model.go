@@ -43,3 +43,6 @@ func OpenModel(c *webauth.Context, u *apiwrite.Unit, class string, id int64) (*P
 
 // ResourceProp is the prop resource of a page with the frame.
 func (p *Page) ResourceProp() (inertia.Props, error) { return p.resourceProp() }
+
+// GitBased is $application->git_based().
+func (p *Page) GitBased() bool { return p.gitBased() }

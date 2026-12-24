@@ -1,6 +1,7 @@
 package apiwrite
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
@@ -283,10 +284,10 @@ func (v *Validation) run(attribute string) {
 	}
 }
 
-// display is the attribute name in a message. Names from a wildcard stay raw.
+// display is the attribute name in a message. Names from a wildcard stay raw, unless "attributes.<wildcard>" gives one.
 func (v *Validation) display(attribute string) string {
-	if v.wildcard[attribute] != "" {
-		return attribute
+	if wildcard := v.wildcard[attribute]; wildcard != "" {
+		return cmp.Or(v.messages["attributes."+wildcard], attribute)
 	}
 	if name, ok := v.messages["attributes."+attribute]; ok {
 		return name
