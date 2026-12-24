@@ -82,7 +82,8 @@ type Resource struct {
 	crypt                     *crypt.Encrypter
 }
 
-// Load reads a resource that the caller already authorized. The model is the morph class.
+// Load reads a resource that the caller already authorized. The model is the morph class. The database of the instance has
+// no environment, so it has no team with shared variables.
 func Load(ctx context.Context, db Queryer, model string, id int64) (*Resource, error) {
 	name := strings.TrimPrefix(model, `App\Models\`)
 	table, ok := tables[name]
@@ -100,9 +101,9 @@ func Load(ctx context.Context, db Queryer, model string, id int64) (*Resource, e
 	}
 	var attributes []byte
 	err = db.QueryRowContext(ctx, `
- SELECT p.team_id,p.id,p.uuid,e.id,e.uuid,COALESCE(`+server+`,d.server_id,w.server_id),COALESCE(d.server_id,w.server_id),to_jsonb(r),
+ SELECT COALESCE(p.team_id,-1),COALESCE(p.id,-1),COALESCE(p.uuid,''),COALESCE(e.id,-1),COALESCE(e.uuid,''),COALESCE(`+server+`,d.server_id,w.server_id),COALESCE(d.server_id,w.server_id),to_jsonb(r),
  EXISTS(SELECT 1 FROM secret_manager_links l WHERE l.resourceable_type=$2 AND l.resourceable_id=r.id)
- FROM `+table+` r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
+ FROM `+table+` r LEFT JOIN environments e ON e.id=r.environment_id LEFT JOIN projects p ON p.id=e.project_id
  LEFT JOIN standalone_dockers d ON d.id=r.destination_id AND r.destination_type='App\Models\StandaloneDocker'
  LEFT JOIN swarm_dockers w ON w.id=r.destination_id AND r.destination_type='App\Models\SwarmDocker'
  WHERE r.id=$1`, id, `App\Models\`+name).Scan(&r.team, &r.project, &r.projectUUID, &r.environment, &r.envUUID, &r.server, &r.destinationServer, &attributes, &r.remoteLinks)

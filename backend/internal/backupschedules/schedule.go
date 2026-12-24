@@ -42,6 +42,12 @@ type InvalidStorage string
 
 func (e InvalidStorage) Error() string { return string(e) }
 
+// InvalidForm is the validation error of several fields. As a Refusal it is their summary.
+type InvalidForm struct{ Errors *apiwrite.Errors }
+
+func (e InvalidForm) Error() string { return summary(e.Errors) }
+func (e InvalidForm) Unwrap() error { return Refusal(summary(e.Errors)) }
+
 // Selected is selectedS3Storages(): the destinations by name, the primary one first.
 func Selected(u *apiwrite.Unit, backup *apiwrite.Record) ([]*apiwrite.Record, error) {
 	primary := apiwrite.Int(backup.Raw("s3_storage_id"))
@@ -274,7 +280,7 @@ func (s *Schedule) save(u *apiwrite.Unit, input *apiwrite.Map, teamWide func() (
 	form.Set("disable_local_backup", noLocal)
 	form.Set("s3_storage_ids", []any{})
 	if errs := (apiwrite.Input{Map: form}).Validate(nil, rules...); errs.Any() {
-		return nil, Refusal(summary(errs))
+		return nil, InvalidForm{errs}
 	}
 
 	values := apiwrite.M("enabled", apiwrite.Bool(form.Get("enabled")), "frequency", form.Get("frequency"))
