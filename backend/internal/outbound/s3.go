@@ -9,6 +9,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net/url"
 	"regexp"
@@ -103,6 +104,12 @@ type listResult struct {
 // lists the bucket. When the provider rejects path-style URLs, it tries virtual-hosted URLs. It returns the
 // addressing style to save. The caller saves is_usable and sends the mail.
 func (c *Client) TestStorage(ctx context.Context, s Storage, settingsURL string) (pathStyle bool, err error) {
+	pathStyle, err = c.ProbeStorage(ctx, s, settingsURL)
+	return pathStyle, friendlyStorageError(err)
+}
+
+// ProbeStorage is TestStorage with the error of the storage itself, which PHP puts in the mail.
+func (c *Client) ProbeStorage(ctx context.Context, s Storage, settingsURL string) (pathStyle bool, err error) {
 	if strings.Trim(s.Endpoint, phpSpace) == "" {
 		return s.PathStyle, errors.New("S3 endpoint is not allowed: The endpoint field is required.")
 	}
@@ -123,7 +130,10 @@ func (c *Client) TestStorage(ctx context.Context, s Storage, settingsURL string)
 		}
 		s.PathStyle = true
 	}
-	return s.PathStyle, friendlyStorageError(err)
+	if err != nil {
+		err = fmt.Errorf("Unable to list contents for '', shallow listing\n\nReason: %w", err)
+	}
+	return s.PathStyle, err
 }
 
 func rejectsPathStyle(err error) bool {
@@ -142,7 +152,7 @@ func friendlyStorageError(err error) error {
 			return errors.New("Could not connect to the S3 endpoint within 15 seconds. Please verify the endpoint, bucket, credentials, region, and network/firewall settings.")
 		}
 	}
-	return fmt.Errorf("Unable to list contents for '', shallow listing\n\nReason: %w", err)
+	return err
 }
 
 func (c *Client) listAll(ctx context.Context, s Storage) error {
@@ -171,6 +181,11 @@ func (c *Client) listAll(ctx context.Context, s Storage) error {
 // DeleteObject. Like the AWS SDK, it tries a connection error, a throttled request and a server error three
 // times in total.
 func (c *Client) S3(ctx context.Context, s Storage, operation, key string, query []Pair, body []byte) (*Response, error) {
+	return c.S3WithHeader(ctx, s, operation, key, query, body, nil)
+}
+
+// S3WithHeader is S3 with more headers, such as Range. The signature does not cover them.
+func (c *Client) S3WithHeader(ctx context.Context, s Storage, operation, key string, query []Pair, body []byte, more map[string]string) (*Response, error) {
 	method, ok := methods[operation]
 	if !ok {
 		return nil, errors.New("unknown S3 operation " + operation)
@@ -199,6 +214,7 @@ func (c *Client) S3(ctx context.Context, s Storage, operation, key string, query
 	canonicalQuery := sortedQuery(query)
 	for attempt := 0; ; attempt++ {
 		header := sign(s, method, endpoint, path, canonicalQuery, body, time.Now().UTC())
+		maps.Copy(header, more)
 		response, err := c.Do(ctx, Request{Method: method, URL: address, Header: header, Body: body, Rule: rule, Redirects: NoRedirects,
 			Timeout: 15 * time.Second, ConnectTimeout: 15 * time.Second, SkipTLSVerify: s.SkipTLSVerify, raw: true})
 		retry := false

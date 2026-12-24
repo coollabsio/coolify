@@ -4,6 +4,7 @@ package outbound
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"database/sql"
@@ -177,6 +178,7 @@ type Response struct {
 	Status int
 	Header http.Header
 	Body   []byte
+	Reason string // The text of the status line.
 }
 
 func (r *Response) Successful() bool { return r.Status >= 200 && r.Status < 300 }
@@ -493,7 +495,8 @@ func send(ctx context.Context, client *http.Client, req Request, m *message) (*R
 	if int64(len(body)) > limit {
 		return nil, fmt.Errorf("the response of %s is larger than %d bytes", RedactURL(m.url.String()), limit)
 	}
-	return &Response{response.StatusCode, response.Header, body}, nil
+	_, reason, _ := strings.Cut(response.Status, " ")
+	return &Response{response.StatusCode, response.Header, body, cmp.Or(reason, http.StatusText(response.StatusCode))}, nil
 }
 
 // connectionError uses the words of cURL, which callers search for ("timed out", "connection refused").

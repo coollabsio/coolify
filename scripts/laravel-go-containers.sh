@@ -36,3 +36,11 @@ export REDIS_PREFIX=pilot_database_ CACHE_PREFIX=pilot_cache_ HORIZON_PREFIX=pil
 export COOLIFY_QUEUE_URL="redis://127.0.0.1:$REDIS_PORT/0" COOLIFY_CACHE_URL="redis://127.0.0.1:$REDIS_PORT/1"
 export TEST_REDIS_URL="$COOLIFY_CACHE_URL"
 export TEST_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:$DB_PORT/coolify_testing?sslmode=disable"
+# PHP and Go trust the certificate of tests/Support/LaravelGoStubs/ftps-server.php.
+export LARAVEL_GO_CERTIFICATE="$work/localhost.pem" SSL_CERT_FILE="$work/localhost.pem"
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost \
+    -keyout "$work/localhost.key" -out "$work/localhost.crt" 2>/dev/null
+cat "$work/localhost.crt" "$work/localhost.key" > "$LARAVEL_GO_CERTIFICATE"
+mkdir "$work/php"
+echo "curl.cainfo=$LARAVEL_GO_CERTIFICATE" > "$work/php/certificate.ini"
+export PHP_INI_SCAN_DIR="${PHP_INI_SCAN_DIR:-}:$work/php"

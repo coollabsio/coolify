@@ -60,6 +60,7 @@ final class OutsideWorld
             copy(__DIR__.'/fake-ssh.php', "$directory/$program");
             chmod("$directory/$program", 0700);
         }
+        copy(__DIR__.'/fake-sftp.php', "$directory/fake-sftp.php");
         file_put_contents("$directory/timeout", "#!/bin/sh\nFAKE_SSH_TIMEOUT=\$1 PATH=\"$directory:\$PATH\"\nexport FAKE_SSH_TIMEOUT PATH\nshift\nexec \"\$@\"\n");
         chmod("$directory/timeout", 0700);
 

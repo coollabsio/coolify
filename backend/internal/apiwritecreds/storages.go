@@ -1,0 +1,291 @@
+package apiwritecreds
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"app/internal/apiwrite"
+	"app/internal/handoff"
+	"app/internal/live"
+	"app/internal/outbound"
+	"app/internal/phpvalue"
+	"app/internal/storageprobe"
+)
+
+const storageTestLimit = 5 * time.Minute
+
+func storageFields(kind string) []string {
+	switch kind {
+	case "s3":
+		return []string{"endpoint", "bucket", "region", "key", "secret", "use_path_style_endpoint", "skip_tls_verification"}
+	case "sftp":
+		return []string{"endpoint", "key", "secret", "private_key_uuid"}
+	}
+	return []string{"endpoint", "key", "secret"}
+}
+
+func connectionRules(c *apiwrite.Call, storage storageprobe.Storage, partial bool, saved any) []apiwrite.FieldRules {
+	f, presence := apiwrite.F, "required"
+	if partial {
+		presence = "sometimes"
+	}
+	rules := []apiwrite.FieldRules{storageprobe.EndpointRules(c.Unit, c.AdvancedSettingsURL(), storage, presence, saved)}
+	if storage.Type == "s3" {
+		bucket := apiwrite.RuleFunc(func(_ *apiwrite.Validation, _ string, value any) []string {
+			if text, ok := value.(string); ok && outbound.ValidBucketName(text) {
+				return nil
+			}
+			return []string{"The bucket must be a valid S3 bucket name: 3-63 letters, numbers, dots, or hyphens; start and end with a letter or number; no consecutive dots, dot-hyphen pairs, or IP address format."}
+		})
+		return append(rules, f("bucket", presence, bucket), f("region", presence, "string", "max:255"), f("key", presence, "string", "max:255"), f("secret", presence, "string", "max:255"))
+	}
+	rules = append(rules, f("key", presence, "string", "max:255", storageprobe.LoginName))
+	if storage.Type != "sftp" {
+		return append(rules, f("secret", presence, "string", "max:255"))
+	}
+	secret := "required_without:private_key_uuid"
+	if partial {
+		secret = "sometimes"
+	}
+	return append(rules, f("secret", secret, "nullable", "string", "max:255"),
+		f("private_key_uuid", "nullable", "string", storageprobe.PrivateKeyRule(c.Unit, "uuid", "private key uuid", c.P.TeamID)))
+}
+
+func checkStorage(in apiwrite.Input, allowed []string, rules []apiwrite.FieldRules) error {
+	for _, field := range []string{"use_path_style_endpoint", "skip_tls_verification", "is_usable"} {
+		rules = append(rules, apiwrite.F(field, "sometimes|boolean"))
+	}
+	if errs := in.Validate(apiwrite.APIMessages(nil), rules...).Extra(in, allowed...); errs.Any() {
+		return apiwrite.Invalid(errs)
+	}
+	return nil
+}
+
+// sftpLogin is sftpLoginAttributes(): an SFTP storage logs in with a private key or with a password. It is empty when
+// the request changes neither.
+func sftpLogin(c *apiwrite.Call, in apiwrite.Input, current string) (*apiwrite.Map, error) {
+	if in.Filled("private_key_uuid") {
+		var id int64
+		err := c.Tx.QueryRowContext(c.Ctx, "SELECT id FROM private_keys WHERE team_id=$1 AND NOT is_git_related AND uuid=$2", c.P.TeamID, in.Text("private_key_uuid")).Scan(&id)
+		return apiwrite.M("private_key_id", id, "secret", ""), err
+	}
+	if in.Filled("secret") {
+		return apiwrite.M("private_key_id", nil, "secret", in.Get("secret")), nil
+	}
+	if !in.Has("private_key_uuid") {
+		return apiwrite.M(), nil
+	}
+	if phpvalue.Trim(current) == "" {
+		return nil, apiwrite.InvalidField("secret", "Send a password (secret) to log in without a private key.")
+	}
+	return apiwrite.M("private_key_id", nil), nil
+}
+
+func auditStorage(c *apiwrite.Call, event string, storage *apiwrite.Record, more ...any) error {
+	context := apiwrite.M("team_id", c.P.TeamID, "s3_storage_uuid", storage.UUID(), "s3_storage_name", storage.Get("name"))
+	for i := 0; i < len(more); i += 2 {
+		context.Set(more[i].(string), more[i+1])
+	}
+	return c.Audit("api.s3_storage."+event, context)
+}
+
+// CreateStorage is S3StoragesController::store().
+func CreateStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
+	if err := c.AuthorizeAdmin(""); err != nil {
+		return nil, err
+	}
+	in, err := c.JSONBody()
+	if err != nil {
+		return nil, err
+	}
+	kind := "s3"
+	if value := in.Get("type"); value != nil {
+		kind, _ = value.(string)
+	}
+	valid := storageprobe.Label(kind) != ""
+	if !valid {
+		kind = "s3"
+	}
+	fields := storageFields(kind)
+	rules := append([]apiwrite.FieldRules{
+		apiwrite.F("type", "sometimes", "in:s3,sftp,ftps,webdav"),
+		apiwrite.F("name", apiwrite.RulesOf("nameRules()")...), apiwrite.F("description", apiwrite.RulesOf("descriptionRules()")...),
+	}, connectionRules(c, storageprobe.Storage{Type: kind}, false, nil)...)
+	if err := checkStorage(in, append([]string{"type", "name", "description", "is_usable"}, fields...), rules); err != nil {
+		return nil, err
+	}
+	attributes := apiwrite.M("team_id", c.P.TeamID, "type", kind, "name", in.Get("name"), "description", in.Get("description"), "endpoint", in.Get("endpoint"),
+		"bucket", nil, "region", "us-east-1", "key", in.Get("key"), "secret", apiwrite.String(in.Get("secret")))
+	pathStyle, skip := any(true), any(false)
+	switch kind {
+	case "s3":
+		attributes.Set("bucket", in.Get("bucket"))
+		attributes.Set("region", in.Get("region"))
+		if pathStyle = in.Get("use_path_style_endpoint"); pathStyle == nil {
+			pathStyle = acceptsPathStyle(in.Text("endpoint"))
+		}
+		skip = apiwrite.Bool(in.Get("skip_tls_verification"))
+	case "sftp":
+		login, err := sftpLogin(c, in, "")
+		if err != nil {
+			return nil, err
+		}
+		for _, key := range login.Keys() {
+			attributes.Set(key, login.Get(key))
+		}
+	}
+	attributes.Set("use_path_style_endpoint", pathStyle)
+	attributes.Set("skip_tls_verification", skip)
+	usable := in.Get("is_usable")
+	if usable == nil {
+		usable = false
+	}
+	attributes.Set("is_usable", usable)
+	storage, err := c.Create("s3_storage", attributes)
+	if err != nil {
+		return nil, err
+	}
+	if err := auditStorage(c, "created", storage); err != nil {
+		return nil, err
+	}
+	return apiwrite.JSON(201, apiwrite.M("uuid", storage.UUID()))
+}
+
+// acceptsPathStyle is S3Storage::detectPathStyleEndpoint(): these providers need the bucket in the host name.
+func acceptsPathStyle(endpoint string) bool {
+	parsed, _ := phpvalue.ParseURL(endpoint)
+	host := strings.ToLower(parsed.Host)
+	return !slices.ContainsFunc([]string{"aliyuncs.com", "myqcloud.com", "volces.com", "bytepluses.com"}, func(suffix string) bool {
+		return host == suffix || strings.HasSuffix(host, "."+suffix)
+	})
+}
+
+func findStorage(c *apiwrite.Call, uuid string) (*apiwrite.Record, error) {
+	storage, err := c.Load("s3_storage", "team_id=$1 AND uuid=$2", c.P.TeamID, uuid)
+	if err == nil && storage == nil {
+		err = apiwrite.NotFound("S3 storage")
+	}
+	if err == nil {
+		// The team of the token is the team of the storage, so its admins are the admins of the storage.
+		err = c.AuthorizeAdmin("")
+	}
+	return storage, err
+}
+
+// requestUUID is $request->uuid: a field of the request replaces the one in the route.
+func requestUUID(c *apiwrite.Call) (string, error) {
+	in, err := c.All()
+	if err != nil {
+		return "", err
+	}
+	if in.Has("uuid") {
+		return in.Text("uuid"), nil
+	}
+	return c.Param("uuid"), nil
+}
+
+// UpdateStorage is S3StoragesController::update().
+func UpdateStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
+	in, err := c.JSONBody()
+	if err != nil {
+		return nil, err
+	}
+	storage, err := findStorage(c, c.Param("uuid"))
+	if err != nil {
+		return nil, err
+	}
+	kind := storage.Text("type")
+	allowed := append([]string{"name", "description", "is_usable"}, storageFields(kind)...)
+	current := storageprobe.Storage{Type: kind, Storage: outbound.Storage{UUID: storage.UUID(), Endpoint: storage.Text("endpoint")}}
+	rules := append([]apiwrite.FieldRules{
+		apiwrite.F("name", apiwrite.RulesOf("nameRules(required: false)")...), apiwrite.F("description", apiwrite.RulesOf("descriptionRules()")...),
+	}, connectionRules(c, current, true, storage.Get("endpoint"))...)
+	if err := checkStorage(in, allowed, rules); err != nil {
+		return nil, err
+	}
+	login := apiwrite.M()
+	if kind == "sftp" {
+		if login, err = sftpLogin(c, in, storage.Text("secret")); err != nil {
+			return nil, err
+		}
+	}
+	attributes := apiwrite.M()
+	for _, field := range in.Keys() {
+		if field != "private_key_uuid" && !(kind == "sftp" && field == "secret" && !in.Filled("secret")) {
+			attributes.Set(field, in.Get(field))
+		}
+	}
+	for _, key := range login.Keys() {
+		attributes.Set(key, login.Get(key))
+	}
+	if err := storage.Fill(attributes); err != nil {
+		return nil, err
+	}
+	if err := c.Save(storage); err != nil {
+		return nil, err
+	}
+	changed := []any{}
+	for _, field := range allowed {
+		if in.Has(field) {
+			changed = append(changed, field)
+		}
+	}
+	if err := auditStorage(c, "updated", storage, "changed_fields", changed); err != nil {
+		return nil, err
+	}
+	return apiwrite.JSON(200, apiwrite.M("uuid", storage.UUID()))
+}
+
+// DeleteStorage is S3StoragesController::destroy().
+func DeleteStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
+	uuid, err := requestUUID(c)
+	if err != nil {
+		return nil, err
+	}
+	if !apiwrite.Bool(uuid) {
+		return nil, apiwrite.FailMessage(422, "UUID is required.")
+	}
+	storage, err := findStorage(c, uuid)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Delete(storage); err != nil {
+		return nil, err
+	}
+	if err := auditStorage(c, "deleted", storage); err != nil {
+		return nil, err
+	}
+	return apiwrite.Message(200, "S3 storage deleted.")
+}
+
+// ValidateStorage is S3StoragesController::validateStorage().
+func ValidateStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
+	uuid, err := requestUUID(c)
+	if err != nil {
+		return nil, err
+	}
+	storage, err := findStorage(c, uuid)
+	if err != nil {
+		return nil, err
+	}
+	c.SlowReply(storageTestLimit)
+	if err := c.Detach(); err != nil {
+		return nil, err
+	}
+	queue, _ := c.Queue.(*handoff.Queue)
+	failure, err := storageprobe.Test(c.Unit, &live.Deps{
+		DB: c.Effects.Writer, Redis: c.Effects.Redis, CachePrefix: c.Effects.Prefix, Queue: queue, Remote: c.Remote, HTTP: c.HTTP, Write: c.Service, Key: c.Crypt, Now: c.Now,
+	}, c.AdvancedSettingsURL(), storage, true)
+	if err != nil {
+		return nil, err
+	}
+	if err := auditStorage(c, "validated", storage, "valid", failure == ""); err != nil {
+		return nil, err
+	}
+	message := failure
+	if message == "" {
+		message = storageprobe.Label(storage.Text("type")) + " storage connection is valid."
+	}
+	return apiwrite.JSON(200, apiwrite.M("valid", failure == "", "message", message))
+}
