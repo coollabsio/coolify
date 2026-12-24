@@ -126,6 +126,10 @@ func (a *api) routes() (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	return a.kernel(routes)
+}
+
+func (a *api) kernel(routes *routing.Router) (http.Handler, error) {
 	handler, err := routes.Handler()
 	if err != nil {
 		return nil, err

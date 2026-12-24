@@ -24,17 +24,18 @@ func main() {
 	once := flag.Bool("once", false, "run one attempt of the next ready job, then exit")
 	push := flag.Bool("push", false, "queue one JSON job from stdin, then exit")
 	tick := flag.Bool("tick", false, "start the events of the schedule that are due now, then exit")
+	back := flag.Bool("hand-back", false, "give the jobs of the Go queue to PHP, then exit")
 	flag.Parse()
-	if err := run(*drain, *once, *push, *tick); err != nil {
+	if err := run(*drain, *once, *push, *tick, *back); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(drain, once, push, tick bool) error {
+func run(drain, once, push, tick, back bool) error {
 	if push {
 		return pushJob()
 	}
-	if enabled, err := strconv.ParseBool(os.Getenv("COOLIFY_GO_WORKER")); err != nil || !enabled {
+	if enabled, err := strconv.ParseBool(os.Getenv("COOLIFY_GO_WORKER")); !back && (err != nil || !enabled) {
 		return errors.New("the Go worker is off; set COOLIFY_GO_WORKER=true")
 	}
 	concurrency, err := positive("COOLIFY_GO_WORKER_CONCURRENCY", 4)
@@ -58,6 +59,9 @@ func run(drain, once, push, tick bool) error {
 		return nil
 	}
 	w := live.Worker{Deps: deps, Concurrency: concurrency, Grace: time.Duration(grace) * time.Second, Debug: os.Getenv("APP_ENV") == "testing"}
+	if back {
+		return w.Return(ctx)
+	}
 	if once {
 		return w.Drain(ctx, 1)
 	}

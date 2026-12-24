@@ -20,6 +20,7 @@ type Route struct {
 	Page       bool     `json:"page"`
 	Default    string   `json:"default"`
 	Svelte     bool     `json:"svelte"`
+	PHP        bool     `json:"php"` // Only PHP serves it, because no page belongs to it.
 	match      *regexp.Regexp
 	// refused is the text after which a parameter does not match: Go has no (?!text).
 	refused map[string]string

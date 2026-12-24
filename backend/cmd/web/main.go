@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"app/internal/inertia"
+	"app/internal/ingress"
 	"app/internal/webauth"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -88,19 +89,10 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer queue.Redis.Close()
-	server := &http.Server{Addr: address, Handler: withSprite(handler), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
+	server := &http.Server{Addr: address, Handler: ingress.Peer(withSprite(handler)), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
 		WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
-	go func() {
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = server.Shutdown(shutdown)
-	}()
 	log.Printf("web: listening on %s", address)
-	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		return err
-	}
-	return nil
+	return ingress.Serve(ctx, server, 20*time.Second)
 }
 
 // files are directories of the PHP application.

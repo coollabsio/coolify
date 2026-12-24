@@ -26,10 +26,14 @@ function laravelGoWebManifest(): array
             fn (string $name): string => class_basename(strtok($name, ':')).(str_contains($name, ':') ? ':'.str($name)->after(':') : ''),
             app('router')->gatherRouteMiddleware($route),
         );
-        // The terminal server calls terminal.session.end without a CSRF token. Webhooks belong to the Go API.
-        if ((! in_array('VerifyCsrfToken', $middleware, true) && $route->getName() !== 'terminal.session.end') || str_starts_with((string) $route->getName(), 'dev.')) {
+        // Requests of the API do not reach the Go web server.
+        if (preg_match('~^(?:api|_boost)/~', $route->uri()) || str_starts_with((string) $route->getName(), 'dev.')) {
             continue;
         }
+        // Other clients than the pages use these routes, for example broadcasting/auth and livewire.js. Go gives them to
+        // PHP, and needs to know them: a path that is not in the list gets the 404 page of Go. The terminal server calls
+        // terminal.session.end without a CSRF token.
+        $php = ! in_array('VerifyCsrfToken', $middleware, true) && $route->getName() !== 'terminal.session.end';
         $ui = $route->getAction('ui');
         // Go has no possessive quantifiers.
         $pattern = str_replace('++', '+', preg_replace('/^\{(.*)\}sDu$/', '(?s)$1', $route->toSymfonyRoute()->compile()->getRegex()));
@@ -39,8 +43,9 @@ function laravelGoWebManifest(): array
             'methods' => implode('|', $route->methods()),
             'uri' => $route->uri(),
             'pattern' => stripslashes($pattern) === stripslashes($derived) ? null : $pattern,
-            'middleware' => array_values(array_diff($middleware, $common)),
-            'without' => array_values(array_diff($common, $middleware)),
+            'middleware' => $php ? [] : array_values(array_diff($middleware, $common)),
+            'without' => $php ? [] : array_values(array_diff($common, $middleware)),
+            'php' => $php,
             'page' => $ui !== null,
             'default' => $ui === null ? null : ($ui['default'] ?? UiStack::LIVEWIRE),
             'svelte' => $ui === null ? in_array($route->getName(), $authPages, true) : $hasSvelteVersion($route),

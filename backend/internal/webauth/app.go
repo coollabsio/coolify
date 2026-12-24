@@ -175,11 +175,11 @@ func (a *App) Handle(name string, h Handler) {
 	a.handlers[name] = h
 }
 
-// Missing lists the routes that only PHP serves.
+// Missing lists the routes of the pages that only PHP serves.
 func (a *App) Missing() []string {
 	var missing []string
 	for _, route := range a.Table.Routes {
-		if a.handlers[route.key()] == nil {
+		if !route.PHP && a.handlers[route.key()] == nil {
 			missing = append(missing, route.key())
 		}
 	}

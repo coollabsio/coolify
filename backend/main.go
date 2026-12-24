@@ -128,15 +128,18 @@ func run(port int) error {
 			return err
 		}
 	}
-	h, err := a.routes()
+	rt, err := a.router()
+	if err != nil {
+		return err
+	}
+	h, err := a.kernel(rt)
 	if err != nil {
 		return err
 	}
 	if port == 0 {
 		return a.compare(h, os.Stdin, os.Stdout)
 	}
-	server := http.Server{Addr: fmt.Sprintf("127.0.0.1:%d", port), Handler: h, ReadTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second}
-	return server.ListenAndServe()
+	return serve(port, a.front(rt, h))
 }
 
 // Keep test credentials out of process arguments and avoid starting a second server.

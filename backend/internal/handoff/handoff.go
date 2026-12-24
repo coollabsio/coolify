@@ -154,8 +154,12 @@ func Group(class string) string {
 	return ""
 }
 
-// RunsInGo reports whether COOLIFY_GO_JOBS selects the class.
+// RunsInGo reports whether COOLIFY_GO_JOBS selects the class. "all" selects each class, also one that Go does not have:
+// the worker gives it to PHP.
 func (q *Queue) RunsInGo(class string) bool {
+	if q.goJobs["all"] {
+		return Group(class) != "" || strings.HasPrefix(class, `App\Jobs\`) || strings.HasPrefix(class, `App\Actions\`)
+	}
 	if group := Group(class); group != "" {
 		return q.goJobs[group]
 	}

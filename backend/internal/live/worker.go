@@ -24,6 +24,7 @@ type Worker struct {
 	Concurrency int
 	Grace       time.Duration // How long running jobs may continue after shutdown starts.
 	Debug       bool          // Log the errors of jobs. Only for tests.
+	HandBack    bool          // Give each job to PHP when it is due, instead of running it.
 }
 
 var errShutdown = errors.New("the worker stopped before the job finished")
@@ -42,6 +43,41 @@ func (w *Worker) Run(ctx context.Context) {
 		group.Go(func() { w.loop(ctx, running, driver, w.Queue.ReadyName(), w.process) })
 	}
 	group.Wait()
+}
+
+// Return gives all jobs of the Go queues to PHP and ends when none is left. It waits for delayed jobs and for the lease
+// of a job that ran when another worker stopped.
+func (w *Worker) Return(ctx context.Context) error {
+	w.HandBack = true
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	driver := redisqueue.New(w.Queue.Redis, 0)
+	left := func() (n int, err error) {
+		for _, name := range []string{w.Queue.InboxName(), w.Queue.ReadyName()} {
+			sizes, err := driver.Sizes(ctx, name)
+			if err != nil {
+				return 0, errors.New("cannot read the Go queues")
+			}
+			n += int(sizes.Pending + sizes.Delayed + sizes.Reserved)
+		}
+		return n, nil
+	}
+	n, err := left()
+	if n == 0 || err != nil {
+		return err
+	}
+	log.Printf("live: giving %d jobs to PHP", n)
+	var running sync.WaitGroup
+	defer running.Wait()
+	defer stop()
+	running.Go(func() { w.Run(ctx) })
+	for n > 0 && ctx.Err() == nil {
+		pause(ctx, time.Second)
+		if n, err = left(); err != nil && ctx.Err() == nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Drain runs the jobs that are ready now, one at a time, and at most limit
@@ -211,6 +247,10 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 		w.fail(ctx, d, fmt.Errorf(`%s has been attempted too many times.`, d.Class))
 		return
 	}
+	if w.HandBack {
+		w.toPHP(ctx, d)
+		return
+	}
 	limitsErr := w.limit(ctx, d)
 	jobCtx, cancel := context.WithTimeoutCause(ctx, d.Timeout, fmt.Errorf("%s has timed out.", d.Class))
 	defer cancel()
@@ -254,10 +294,7 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 		w.check(r.Delete(ctx))
 	case errors.Is(err, ErrRunInPHP):
 		log.Printf("live: PHP runs %s%s", d.name, w.detail(err))
-		w.unlockUnique(ctx, d) // PHP takes the lock itself.
-		if w.Queue.PushPHP(ctx, d.Envelope) == nil {
-			w.check(r.Delete(ctx))
-		}
+		w.toPHP(ctx, d)
 	case errors.As(err, &release):
 		log.Printf("live: %s runs again in %.0f seconds", d.name, time.Duration(release).Seconds())
 		w.check(r.Release(ctx, time.Duration(release)))
@@ -272,6 +309,15 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 		}
 		log.Printf("live: %s failed attempt %d and runs again in %.0f seconds%s", d.name, r.Attempts(), backoff.Seconds(), w.detail(err))
 		w.check(r.Release(ctx, backoff))
+	}
+}
+
+// toPHP gives Horizon a job that is due. PHP takes the unique lock itself.
+func (w *Worker) toPHP(ctx context.Context, d *delivery) {
+	w.unlockUnique(ctx, d)
+	d.Envelope.Delay = 0
+	if w.Queue.PushPHP(ctx, d.Envelope) == nil {
+		w.check(d.Delete(ctx))
 	}
 }
 
