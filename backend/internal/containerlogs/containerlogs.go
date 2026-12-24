@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/redaction"
 	"app/internal/remote"
@@ -42,6 +43,9 @@ var (
 func Query(c *apiwrite.Call, key string) string {
 	// PHP keeps a semicolon in a value, and Go drops the field.
 	values, _ := url.ParseQuery(strings.ReplaceAll(c.R.URL.RawQuery, ";", "%3B"))
+	if access.BridgeOf(c.Ctx) != nil {
+		return values.Get(key) // The middleware runs once, for the /mcp request.
+	}
 	return apiwrite.Trim(values.Get(key))
 }
 

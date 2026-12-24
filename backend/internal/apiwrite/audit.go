@@ -158,7 +158,7 @@ func (e *unported) Error() string { return e.text }
 // It writes the database event. Like the other Go routes it does not write the
 // optional storage/logs/audit.log file.
 func (u *Unit) Audit(event string, context *Map, level ...string) error {
-	return u.recordAudit(event, context, nil, append(level, "info")[0])
+	return u.recordAudit(access.AuditEvent(u.Ctx, event), context, nil, append(level, "info")[0])
 }
 
 func (u *Unit) recordAudit(event string, context, changes *Map, level string) error {
@@ -177,11 +177,11 @@ func (u *Unit) recordAudit(event string, context, changes *Map, level string) er
 	if text, ok := context.Get("team_id").(string); ok && text != "" && strings.Trim(text, "0123456789") == "" {
 		context.Set("team_id", Int(text))
 	}
-	name, _ := Redact(contextValue(context, resource+"_name", "_name")).(string)
+	name := Redact(contextValue(context, resource+"_name", "_name"))
 	description, _ := Redact(context.Get("audit_description")).(string)
 	if description == "" {
-		title := name
-		if title == "" {
+		title, named := name.(string)
+		if !named {
 			title = Headline(resource)
 		}
 		description = strings.TrimSpace(title + " " + Headline(action))
@@ -246,9 +246,9 @@ func (u *Unit) recordAudit(event string, context, changes *Map, level string) er
 	return u.auditWrite(func() error {
 		_, err := u.Tx.ExecContext(u.Ctx, `INSERT INTO audit_events(team_id,event,source,action,level,actor_type,actor_id,actor_name,actor_email,
  actor_token_id,actor_token_name,resource_type,resource_uuid,resource_name,description,metadata,changes,ip_address,user_agent,created_at)
- SELECT $1::bigint,$2,$3,$4,$5,$6,u.id,u.name,u.email,t.id,t.name,$7,$8,NULLIF($9,''),$10,$11::json,$12,$13,left($14,200),$15::timestamp
+ SELECT $1::bigint,$2,$3,$4,$5,$6,u.id,u.name,u.email,t.id,t.name,$7,$8,$9,$10,$11::json,$12,$13,left($14,200),$15::timestamp
  FROM (SELECT 1) one LEFT JOIN users u ON u.id=$16::bigint LEFT JOIN personal_access_tokens t ON t.id=$17::bigint`,
-			team, event, source, action, level, actorType, resource, bind(uuid), name, description, string(meta), encrypted, ip, agent,
+			team, event, source, action, level, actorType, resource, bind(uuid), bind(name), description, string(meta), encrypted, ip, agent,
 			created, user, token)
 		return err
 	})

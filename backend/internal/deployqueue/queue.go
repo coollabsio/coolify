@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
@@ -108,6 +109,7 @@ func Queue(u *apiwrite.Unit, r Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	r.MCP = r.MCP || access.BridgeOf(u.Ctx) != nil
 	r.API = r.API && !r.MCP
 
 	if err := u.Commit(); err != nil {
@@ -184,10 +186,13 @@ func Queue(u *apiwrite.Unit, r Request) (Result, error) {
 type dispatch struct{ err error }
 
 func (d *dispatch) after(u *apiwrite.Unit, deployment *apiwrite.Record) {
+	d.err = needsPreview(u, deployment)
 	u.AfterCommit(func(ctx context.Context) error {
-		if u.Queue == nil {
+		switch {
+		case d.err != nil:
+		case u.Queue == nil:
 			d.err = errors.New("no queue")
-		} else {
+		default:
 			d.err = u.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\ApplicationDeploymentJob`, Args: handoff.Args{"application_deployment_queue_id": deployment.ID()}})
 		}
 		if d.err == nil {
@@ -198,6 +203,19 @@ func (d *dispatch) after(u *apiwrite.Unit, deployment *apiwrite.Record) {
 			return err
 		})
 	})
+}
+
+// needsPreview fails like the constructor of ApplicationDeploymentJob, which loads the preview.
+func needsPreview(u *apiwrite.Unit, deployment *apiwrite.Record) error {
+	pr := apiwrite.Int(deployment.Raw("pull_request_id"))
+	if pr == 0 {
+		return nil
+	}
+	found, err := u.Exists("application_previews WHERE application_id=$1 AND pull_request_id=$2 AND deleted_at IS NULL", apiwrite.Int(deployment.Raw("application_id")), pr)
+	if err == nil && !found {
+		err = errors.New(`No query results for model [App\Models\ApplicationPreview].`)
+	}
+	return err
 }
 
 type place struct {

@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"app/internal/access"
 )
 
 // PHP accepts 256 MB (post_max_size). Keep room for large Compose files, but
@@ -134,7 +136,8 @@ func (c *Call) merge(fields *Map) (Input, error) {
 			fields.Set(key, query.Get(key))
 		}
 	}
-	if keepsText.MatchString(strings.Trim(c.R.URL.Path, "/")) {
+	// The middleware that trims text runs once, for the /mcp request.
+	if access.BridgeOf(c.Ctx) != nil || keepsText.MatchString(strings.Trim(c.R.URL.Path, "/")) {
 		return Input{fields}, nil
 	}
 	for _, key := range fields.Keys() {

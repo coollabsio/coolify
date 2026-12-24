@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/cloudprovider"
 )
@@ -66,7 +67,10 @@ func hostinger(read func(*cloudprovider.Hostinger, context.Context) (any, error)
 func hetznerServerTypes(ctx context.Context, c *apiwrite.Call, token string) (any, error) {
 	var location *string
 	if values := c.R.URL.Query()["location"]; len(values) > 0 {
-		if value := apiwrite.Trim(values[len(values)-1]); value != "" {
+		value := values[len(values)-1]
+		if access.BridgeOf(ctx) != nil {
+			location = &value // The middleware runs once, for the /mcp request.
+		} else if value = apiwrite.Trim(value); value != "" {
 			location = &value
 		}
 	}

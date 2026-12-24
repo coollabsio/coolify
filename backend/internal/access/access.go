@@ -52,9 +52,11 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 	}
 	const unavailable = "Service unavailable."
 	unauthenticated := func() (Principal, bool) {
-		effects.audit(r, db, cloud, nil, "unauthenticated", "Auth Unauthenticated", map[string]any{
-			"reason": "Unauthenticated.", "guards": []string{"sanctum"},
-		})
+		if r.URL.Path != mcpPath {
+			effects.audit(r, db, cloud, nil, "unauthenticated", "Auth Unauthenticated", map[string]any{
+				"reason": "Unauthenticated.", "guards": []string{"sanctum"},
+			})
+		}
 		return deny(http.StatusUnauthorized, "Unauthenticated.")
 	}
 	// The API and MCP switches use ApiIpAllowed, which Laravel runs after
@@ -62,6 +64,8 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 	// still require a write token.
 	ipOnly := r.URL.Path == "/api/v1/disable" ||
 		(r.Method == http.MethodPost && (r.URL.Path == "/api/v1/mcp/disable" || r.URL.Path == "/api/v1/mcp/enable"))
+	// The caller of the MCP route checks its switches and the address.
+	mcp, bridge := r.URL.Path == mcpPath, BridgeOf(r.Context())
 	digest, id, ok := Bearer(r.Header.Get("Authorization"))
 	if !ok {
 		return unauthenticated()
@@ -129,15 +133,19 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 		effects.audit(r, db, cloud, &p, "token_exceeds_access", "Auth Token Exceeds Access", map[string]any{
 			"token_id": p.TokenID, "team_id": p.TeamID, "abilities": levels,
 		})
+		if mcp {
+			denyMCP(w, r)
+			return Principal{}, false
+		}
 		return deny(403, exceedsMessage)
 	}
 
-	if !cloud && !ipOnly {
-		if code, message := instanceDenial(r, db, true); code != 0 {
+	if !cloud && !ipOnly && !mcp {
+		if code, message := instanceDenial(r, db, bridge == nil); code != 0 {
 			return deny(code, message)
 		}
 	}
-	if !p.allowsRoute(r) {
+	if !mcp && !p.allowsRoute(r) {
 		effects.audit(r, db, cloud, &p, "scope_denied", "Auth Scope Denied", map[string]any{
 			"token_id": p.TokenID, "path": strings.Trim(r.URL.Path, "/"),
 		})
@@ -149,6 +157,12 @@ func Authenticate(w http.ResponseWriter, r *http.Request, db *sql.DB, cloud bool
 	p.Admin = role.String == "admin" || role.String == "owner"
 	p.Sensitive = !ipOnly && p.Admin && p.HasAbility("read:sensitive")
 	p.ServerSensitive = p.Sensitive && len(p.Layers) == 0
+	if bridge != nil {
+		bridge.Sensitive = p.Sensitive
+	}
+	if mcp {
+		return p, true // Each tool checks its ability.
+	}
 
 	if len(required) == 0 {
 		required = routeAbilities(r)

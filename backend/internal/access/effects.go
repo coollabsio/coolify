@@ -41,7 +41,8 @@ func (e *Effects) audit(r *http.Request, db *sql.DB, cloud bool, p *Principal, a
 		return
 	}
 	ctx := r.Context()
-	event := "api.auth." + action
+	event := AuditEvent(ctx, "api.auth."+action)
+	origin, _, _ := strings.Cut(event, ".")
 	var trusted string
 	if err := db.QueryRowContext(ctx, `SELECT COALESCE(trusted_proxies,'') FROM instance_settings WHERE id=0`).Scan(&trusted); err != nil {
 		log.Print("audit: cannot read trusted proxy settings")
@@ -67,7 +68,9 @@ func (e *Effects) audit(r *http.Request, db *sql.DB, cloud bool, p *Principal, a
 	var userID, teamID, tokenID any
 	var name, email, tokenName sql.NullString
 	if p != nil {
-		actor = "api_token"
+		if actor = "api_token"; origin == "mcp" {
+			actor = origin
+		}
 		userID, teamID, tokenID = p.UserID, p.TeamID, p.TokenID
 		err := db.QueryRowContext(ctx, `SELECT u.name,u.email,t.name FROM personal_access_tokens t
  JOIN users u ON u.id=t.tokenable_id WHERE t.id=$1 AND u.id=$2`, tokenID, userID).Scan(&name, &email, &tokenName)
@@ -84,8 +87,8 @@ func (e *Effects) audit(r *http.Request, db *sql.DB, cloud bool, p *Principal, a
 	err := e.Writer.QueryRowContext(ctx, `
  INSERT INTO audit_events(team_id,event,source,action,level,actor_type,actor_id,actor_name,actor_email,
  actor_token_id,actor_token_name,resource_type,description,metadata,ip_address,user_agent,created_at)
- VALUES ($1,$2,'api',$3,'warning',$4,$5,$6,$7,$8,$9,'auth',$10,$11,$12,NULLIF(left($13,200),''),$14) RETURNING id`,
-		teamID, event, action, actor, userID, name, email, tokenID, tokenName, description, payload, ip, strings.ToValidUTF8(r.UserAgent(), "�"), now().UTC().Format(time.DateTime)).Scan(&id)
+ VALUES ($1,$2,$15,$3,'warning',$4,$5,$6,$7,$8,$9,'auth',$10,$11,$12,NULLIF(left($13,200),''),$14) RETURNING id`,
+		teamID, event, action, actor, userID, name, email, tokenID, tokenName, description, payload, ip, strings.ToValidUTF8(r.UserAgent(), "�"), now().UTC().Format(time.DateTime), origin).Scan(&id)
 	if err != nil {
 		log.Print("audit: cannot save authentication failure")
 	} else if e.LogAudit != nil {
