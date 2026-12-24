@@ -347,7 +347,7 @@ return [
         'skips the additional server where the stop failed' => [
             'job' => DeleteResourceJob::class,
             'args' => $delete('Application', 3),
-            'ssh' => [$containers, ['match' => 'docker ps', 'host' => '192.0.2.11', ...$refused]],
+            'ssh' => [['match' => 'docker ps', 'host' => '192.0.2.11', ...$refused], $containers],
             'outcome' => 'done',
             'check' => fn (array $result) => expect(json_encode($result['queued']))->toContain('could not be stopped on server'),
         ],

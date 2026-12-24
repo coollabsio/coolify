@@ -225,7 +225,7 @@ return (function (): array {
             ['uuid' => 'volume-external', 'name' => 'shared-volume', 'mount_path' => '/shared', 'host_path' => null, 'resource_type' => $class, 'resource_id' => 5, 'is_external' => true],
         ]);
     };
-    $written = [['match' => '1:missing', 'stdout' => ''], ['match' => 'for path in "$@"', 'stdout' => "1:missing\n2:missing"], ['match' => 'resolve() {', 'stdout' => 'OK'], ['match' => 'test -L', 'stdout' => 'OK']];
+    $written = [['match' => 'for path in "$@"', 'stdout' => "1:missing\n2:missing"], ['match' => 'resolve() {', 'stdout' => 'OK'], ['match' => 'test -L', 'stdout' => 'OK']];
     foreach (array_keys($engines) as $type) {
         $fields = $shared + ($type === 'sqlite' ? [] : ['ports_mappings' => '1234:4321,127.0.0.1:99:98']);
         $fields['environment_variables'] = [...$engines[$type]['environment_variables'] ?? [], ...$variables];

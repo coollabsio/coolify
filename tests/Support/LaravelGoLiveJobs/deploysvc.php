@@ -58,6 +58,11 @@ $cancel = ['deployment' => $ref('ApplicationDeploymentQueue', 1), 'teamId' => 0]
 $helper = ['match' => 'docker ps -a', 'stdout' => "deployment-1\n"];
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'does not stop an application on one server of a swarm',
+        'does not stop an application on a server that is not usable',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0]);
         $team = Team::factory()->create(['id' => 0]);

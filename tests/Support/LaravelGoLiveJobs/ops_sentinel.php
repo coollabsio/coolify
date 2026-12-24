@@ -39,6 +39,14 @@ $untouched = fn (array $result) => expect($result['outside']['ssh'])->toBe([])->
 $has = fn (string ...$lines): Closure => fn (array $result) => expect($environment($result))->toContain(...$lines);
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'does not start on a swarm',
+        'does not start on a build server',
+        'does not start on a disabled server',
+        'check: skips an unreachable server',
+        'check: skips a swarm',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0, 'fqdn' => 'https://coolify.example.com', 'public_ipv4' => '192.0.2.1']);
         Team::factory()->create(['id' => 0]);

@@ -31,6 +31,17 @@ $containers = ['match' => 'docker ps -a --filter label=coolify.githubRunner', 's
 ])];
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'keeps a job without a matching server in the queue',
+        'keeps a pull request job in the queue',
+        'keeps a job in the queue while every server is full',
+        'does nothing for a running execution',
+        'does nothing for a deleted execution',
+        'does nothing for a runner that is gone',
+        'ignores a GitHub App that is gone',
+        'skips a runner server that is not usable',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0]);
         Team::factory()->create(['id' => 0]);

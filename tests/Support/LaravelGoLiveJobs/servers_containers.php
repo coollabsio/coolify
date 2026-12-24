@@ -129,6 +129,14 @@ $swarm = function () {
 };
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'report: an empty partial list',
+        'check: a server that is not usable',
+        'check: a build server',
+        'containers: skips a server that is not usable',
+        'check: an unreachable Coolify host',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0]);
         $team = Team::factory()->create(['id' => 0]);

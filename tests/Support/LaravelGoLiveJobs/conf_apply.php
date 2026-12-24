@@ -121,6 +121,12 @@ $change = fn (array $changes, array $case = [], array $attributes = ['approved_a
 $held = [['application_uuid' => 'store-application', 'commit_sha' => str_repeat('d', 40)], ['application_uuid' => 'other-application', 'commit_sha' => null]];
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'ignores a revision that ran',
+        'ignores a suspended link',
+        'ignores a missing revision',
+    ],
     'seed' => function () use ($json, $live): void {
         $f = Fixtures::seed();
         $f->server->update(['ip' => '203.0.113.10']);

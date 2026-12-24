@@ -39,6 +39,10 @@ $log = fn (array $results): string => json_encode($results['outside']['ssh'], JS
 $fromFile = fn (string $ref, array $more = []) => fn () => $scan('Application', 2, 'application-2:'.str_repeat('a', 40), $found, ['id' => 1, 'deployment_queue_id' => 2, 'builds_image' => true, 'base_image_ref' => $ref, 'image_sbom_id' => $sbom($image('build'))->id, 'image_id' => $image('build'), ...$more]);
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'does not check an image twice',
+    ],
     'seed' => $seed,
 
     'cases' => [
