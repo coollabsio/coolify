@@ -26,6 +26,7 @@ func init() {
 		a.handleWrite(routes, "POST /api/v1/config/links/{uuid}/resume", apiwriteconf.ResumeLink)
 		a.handleWrite(routes, "POST /api/v1/config/links/{uuid}/apply", apiwriteconf.ApplyLink)
 		a.handleWrite(routes, "POST /api/v1/environments/{uuid}/config/plan", apiwriteconf.PlanEnvironment)
+		a.handleWrite(routes, "POST /api/v1/environments/{uuid}/config/template", apiwriteconf.CreateTemplate)
 		a.handleWrite(routes, "POST /api/v1/environments/{uuid}/config/template/plan", apiwriteconf.PlanTemplate)
 		a.handleWrite(routes, "POST /api/v1/config/revisions/{uuid}/retry", apiwriteconf.RetryRevision)
 		a.handleWrite(routes, "POST /api/v1/config/revisions/{uuid}/release", apiwriteconf.ReleaseRevision)

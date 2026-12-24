@@ -3,6 +3,7 @@ package apiwriteconf
 import (
 	"errors"
 	"log"
+	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/projectconfig"
@@ -102,7 +103,7 @@ func PlanTemplate(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if !c.P.Allows("write", environment.Project, environment.Environment, "") {
 		return refused("You cannot create resources in this environment.", []any{})
 	}
-	plan, commit, err := projectconfig.PlanTemplate(c, link, "")
+	template, err := projectconfig.PlanTemplate(c, link, "")
 	var problems projectconfig.Problems
 	var unreadable projectconfig.Unreadable
 	var reason projectconfig.Refused
@@ -115,10 +116,60 @@ func PlanTemplate(c *apiwrite.Call) (*apiwrite.Response, error) {
 		log.Printf("config template: cannot plan environment %d", link.Environment.ID())
 		return refused("Coolify could not read coolify.json.", []any{})
 	}
-	view := plan.View()
+	view := template.Plan.View()
 	if !c.P.Sensitive {
 		view = projectconfig.WithoutValues(view)
 	}
-	view.Set("commit", commit)
+	view.Set("commit", template.Commit)
 	return apiwrite.JSON(200, view)
+}
+
+// CreateTemplate creates the resources of the file of a repository one time. They do not follow the file.
+func CreateTemplate(c *apiwrite.Call) (*apiwrite.Response, error) {
+	link, err := templateLink(c, apiwrite.F("commit", "nullable", "string", `regex:/^[0-9a-f]{40,64}\z/`))
+	if err != nil {
+		return nil, err
+	}
+	environment, err := c.Find("environment", link.Environment.UUID())
+	if err != nil {
+		return nil, err
+	}
+	if !c.P.Allows("write", environment.Project, environment.Environment, "") {
+		return nil, apiwrite.FailMessage(403, "You cannot create resources in this environment.")
+	}
+	in, err := c.All()
+	if err != nil {
+		return nil, err
+	}
+	template, err := projectconfig.PlanTemplate(c, link, in.Text("commit"))
+	if err != nil {
+		return nil, templateFailure(err)
+	}
+	if len(template.Plan.Errors) > 0 {
+		return nil, apiwrite.FailMessage(422, "The file has errors. Scan again to see them.")
+	}
+	var created []*apiwrite.Record
+	if err := c.InTransaction(func() (err error) {
+		created, err = template.Create()
+		return err
+	}); err != nil {
+		return nil, templateFailure(err)
+	}
+	resources := []any{}
+	for _, rec := range created {
+		resources = append(resources, apiwrite.M("uuid", rec.UUID(), "type", strings.TrimPrefix(rec.Model.Type, "standalone_"), "name", rec.Get("name")))
+	}
+	return apiwrite.JSON(201, apiwrite.M("resources", resources))
+}
+
+// templateFailure is the reply for the errors that the user can solve. Any other error stays a server error.
+func templateFailure(err error) error {
+	if problems, ok := errors.AsType[projectconfig.Problems](err); ok {
+		return apiwrite.Fail(422, apiwrite.M("message", "The file is not valid.", "errors", problems.View()))
+	}
+	unreadable, reason := projectconfig.Unreadable{}, projectconfig.Refused{}
+	if errors.As(err, &unreadable) || errors.As(err, &reason) {
+		return apiwrite.FailMessage(422, err.Error())
+	}
+	return err
 }

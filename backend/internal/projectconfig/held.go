@@ -103,12 +103,20 @@ func recordFailed(u *apiwrite.Unit, app *apiwrite.Record, commit any, message st
 	return deployqueue.LogOf(deployment).Add(u, deployqueue.Entry{Text: message, Error: true})
 }
 
-// Fail is ConfigRevisions::fail(): it marks the revision failed, fails its held deployments and notifies the team.
-func (l *Link) Fail(u *apiwrite.Unit, revision *apiwrite.Record, reason string) error {
-	if err := revision.Fill(apiwrite.M("status", Failed, "error", reason)); err != nil {
+// Fail is ConfigRevisions::fail(): it marks the revision failed, fails its held deployments and notifies the team. With
+// from, it changes only a revision that still has one of these statuses.
+func (l *Link) Fail(u *apiwrite.Unit, revision *apiwrite.Record, reason string, from ...string) error {
+	if len(from) > 0 {
+		failed, err := move(u, revision.ID(), from, Failed, ", error=$5", reason)
+		if err != nil || !failed {
+			return err
+		}
+		if err := u.Refresh(revision); err != nil {
+			return err
+		}
+	} else if err := revision.Fill(apiwrite.M("status", Failed, "error", reason)); err != nil {
 		return err
-	}
-	if err := u.Save(revision); err != nil {
+	} else if err := u.Save(revision); err != nil {
 		return err
 	}
 	for _, h := range HeldOf(revision) {

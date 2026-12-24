@@ -109,14 +109,7 @@ func (c *Context) Record(f File) (*apiwrite.Record, error) {
 	attributes.Set("plan", plan.View())
 	attributes.Set("status", c.status(plan))
 	if len(plan.Errors) > 0 {
-		message := ""
-		for i, problem := range plan.Errors {
-			if i > 0 {
-				message += " "
-			}
-			message += problem.Path + ": " + problem.Message
-		}
-		attributes.Set("error", message)
+		attributes.Set("error", plan.Errors.Error())
 	}
 	revision, err := c.Create(revisionKind, attributes)
 	if err == nil && revision.Raw("status") == WaitingApproval && f.Trigger != "api" {

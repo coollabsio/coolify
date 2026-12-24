@@ -4,6 +4,7 @@ package projectconfig
 import (
 	"database/sql"
 	"errors"
+	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/handoff"
@@ -14,6 +15,7 @@ const (
 	Planned         = "planned"
 	WaitingApproval = "waiting_approval"
 	Applying        = "applying"
+	Applied         = "applied"
 	Failed          = "failed"
 	Superseded      = "superseded"
 	Skipped         = "skipped"
@@ -80,8 +82,10 @@ func (l *Link) queuePlan(u *apiwrite.Unit, args handoff.Args) {
 }
 
 // QueueApply is ApplyEnvironmentConfigJob::dispatch().
-func QueueApply(u *apiwrite.Unit, revision *apiwrite.Record) {
-	u.Dispatch(handoff.Job{Class: `App\Jobs\ApplyEnvironmentConfigJob`, Args: handoff.Args{"revision": handoff.Model("EnvironmentConfigRevision", revision.ID())}})
+func QueueApply(u *apiwrite.Unit, revision *apiwrite.Record) { queueApply(u, revision, 0) }
+
+func queueApply(u *apiwrite.Unit, revision *apiwrite.Record, delay time.Duration) {
+	u.Dispatch(handoff.Job{Class: `App\Jobs\ApplyEnvironmentConfigJob`, Delay: delay, Args: handoff.Args{"revision": handoff.Model("EnvironmentConfigRevision", revision.ID())}})
 }
 
 // Disconnect is ConfigLinks::disconnect(). The resources and their keys stay.

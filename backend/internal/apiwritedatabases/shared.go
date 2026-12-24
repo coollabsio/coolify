@@ -7,7 +7,7 @@ func CheckPublicPort(c *apiwrite.Call, server int64, port any, except int64) err
 	return checkPublicPort(c, server, port, &except)
 }
 
-// CreateStandalone is create_standalone_<engine>(), where kind is for example "postgresql".
-func CreateStandalone(u *apiwrite.Unit, kind string, environment int64, destination *apiwrite.Record) (*apiwrite.Record, error) {
+// CreateWithDefaults is create_standalone_<engine>() without more fields. kind is for example "postgresql".
+func CreateWithDefaults(u *apiwrite.Unit, kind string, environment int64, destination *apiwrite.Record) (*apiwrite.Record, error) {
 	return engineNamed(kind).create(u, environment, destination, apiwrite.M())
 }
