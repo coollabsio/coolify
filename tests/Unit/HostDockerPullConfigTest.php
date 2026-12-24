@@ -167,6 +167,8 @@ it('keeps the pull commands unchanged on a root server', function (string $metho
 it('checks the registry for a missing image with the SSH user Docker config on a non-root server', function () {
     $server = hostDockerPullServer('administrator');
     [$job, $reflection] = hostDockerPullJob($server);
+    // An additional server always pulls the image, without this check.
+    $reflection->getProperty('is_this_additional_server')->setValue($job, false);
     $reflection->getProperty('saved_outputs')->setValue($job, new Collection);
 
     $reflection->getMethod('check_image_locally_or_remotely')->invoke($job);
