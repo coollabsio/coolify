@@ -228,7 +228,7 @@ func (s *Server) toggleAnalytics(c *webauth.Context, enable bool) (message strin
 				return err
 			}
 			if err := p.SaveAnalytics(enable); err != nil {
-				return err
+				return webauth.Keep(err)
 			}
 		}
 		if err := settings.Set("is_traffic_analytics_enabled", enable); err != nil {

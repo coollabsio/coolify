@@ -13,29 +13,18 @@ import (
 var composeFlags = yaml.ParseOptions{Tags: true, EmptyMaps: true}
 
 // SaveAnalytics turns the access log of the proxy on or off in its saved Compose file: the first part of
-// ConfigureTrafficAnalytics. The caller saves the setting after it. A failure leaves the saved file as it was.
+// ConfigureTrafficAnalytics. The caller saves the setting after it. A failure puts the saved file back, and the
+// caller must commit that.
 func (p *Proxy) SaveAnalytics(enabled bool) error {
 	before := apiwrite.ServerProxy(p.Server)
 	err := p.saveAnalytics(enabled)
-	if err == nil || p.U.Ctx.Err() != nil {
-		return err
-	}
-	if p.U.Tx == nil {
-		return err // The outcome of a commit is unknown.
-	}
-	if failed := p.U.Restart(); failed != nil {
-		return errors.Join(err, failed)
-	}
-	if failed := p.U.Refresh(p.Server); failed != nil {
-		return errors.Join(err, failed)
+	if err == nil {
+		return nil
 	}
 	if failed := p.Server.Set("proxy", before); failed != nil {
 		return errors.Join(err, failed)
 	}
-	if failed := errors.Join(p.U.Save(p.Server), p.U.Commit()); failed != nil {
-		return errors.Join(err, failed)
-	}
-	return err
+	return errors.Join(err, p.U.Save(p.Server))
 }
 
 func (p *Proxy) saveAnalytics(enabled bool) error {

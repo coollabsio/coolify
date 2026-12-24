@@ -5,6 +5,7 @@ import (
 	"log"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -338,7 +339,7 @@ var ShowCheckLocalhost = ownAction(func(c *webauth.Context, s *Server) (*webauth
 
 // saveDetails is gatherServerMetadata(): a failure is only logged.
 func (s *Server) saveDetails(c *webauth.Context, setup serversetup.Setup) (saved bool) {
-	start, before := setup.Env.Now().Truncate(time.Second), s.Metadata.Get("collected_at")
+	start, before := setup.Env.Now().Truncate(time.Second), s.Metadata
 	if err := setup.SaveMetadata(c); err != nil {
 		log.Printf("cannot read the details of server %d: %v", s.ID, err)
 		return false
@@ -352,7 +353,7 @@ func (s *Server) saveDetails(c *webauth.Context, setup serversetup.Setup) (saved
 	if err != nil || collected.Before(start) {
 		return false
 	}
-	if s.Metadata.Get("collected_at") == before {
+	if reflect.DeepEqual(s.Metadata, before) {
 		return true
 	}
 	if err := s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
