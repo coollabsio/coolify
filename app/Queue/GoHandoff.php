@@ -54,12 +54,15 @@ use App\Events\ServiceStartFinished;
 use App\Events\ServiceStatusChanged;
 use App\Events\TestEvent;
 use App\Events\TransferFinishChanged;
+use App\Jobs\ApiTokenExpirationWarningJob;
 use App\Jobs\ApplicationDeploymentJob;
 use App\Jobs\ApplicationPullRequestUpdateJob;
 use App\Jobs\ApplyEnvironmentConfigJob;
 use App\Jobs\CancelSupersededDeploymentJob;
 use App\Jobs\CheckAndStartSentinelJob;
 use App\Jobs\CheckDomainDnsJob;
+use App\Jobs\CheckForUpdatesJob;
+use App\Jobs\CheckHelperImageJob;
 use App\Jobs\CheckMissingDatabaseBackupsJob;
 use App\Jobs\CheckMissingVolumeBackupsJob;
 use App\Jobs\CheckTraefikVersionForServerJob;
@@ -89,6 +92,7 @@ use App\Jobs\PlanEnvironmentConfigJob;
 use App\Jobs\PrepareImageScannerJob;
 use App\Jobs\ProcessGithubPullRequestWebhook;
 use App\Jobs\ProvisionGithubRunnerJob;
+use App\Jobs\PullChangelog;
 use App\Jobs\PullSentinelReportJob;
 use App\Jobs\PushServerUpdateJob;
 use App\Jobs\ReconcileGithubRunnersJob;
@@ -109,6 +113,7 @@ use App\Jobs\SendMessageToNtfyJob;
 use App\Jobs\SendMessageToPushoverJob;
 use App\Jobs\SendMessageToSlackJob;
 use App\Jobs\SendMessageToTelegramJob;
+use App\Jobs\SendVerificationEmailJob;
 use App\Jobs\SendWebhookJob;
 use App\Jobs\ServerAutoSecurityUpdatesCheckJob;
 use App\Jobs\ServerCheckJob;
@@ -124,6 +129,7 @@ use App\Jobs\StripeProcessJob;
 use App\Jobs\SubscriptionCheckoutReminderJob;
 use App\Jobs\SubscriptionInvoiceFailedJob;
 use App\Jobs\SyncGithubDeploymentJob;
+use App\Jobs\UpdateCoolifyJob;
 use App\Jobs\UpdateStripeCustomerEmailJob;
 use App\Jobs\ValidateAndInstallServerJob;
 use App\Jobs\ValidateNewCloudServerJob;
@@ -383,6 +389,12 @@ final class GoHandoff
         DeleteFileDownloadJob::class,
         ScheduledJobManager::class,
         DeleteScheduledVolumeBackup::class,
+        ApiTokenExpirationWarningJob::class,
+        CheckForUpdatesJob::class,
+        CheckHelperImageJob::class,
+        PullChangelog::class,
+        SendVerificationEmailJob::class,
+        UpdateCoolifyJob::class,
     ];
 
     /**
