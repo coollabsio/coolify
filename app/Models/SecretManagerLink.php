@@ -33,10 +33,16 @@ class SecretManagerLink extends BaseModel
         ];
     }
 
-    public function ensureEnvironmentAccess(): void
+    public function isAvailable(): bool
     {
         $resource = $this->resourceable;
-        if (! $this->integrationToken?->allowsEnvironment($resource?->team()?->id, $resource?->environment_id)) {
+
+        return (bool) $this->integrationToken?->allowsEnvironment($resource?->team()?->id, $resource?->environment_id);
+    }
+
+    public function ensureEnvironmentAccess(): void
+    {
+        if (! $this->isAvailable()) {
             throw new RemoteSecretException('This secret manager is unavailable in this environment.');
         }
     }

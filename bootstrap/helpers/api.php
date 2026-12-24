@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Shared\MigrateResourceToDestination;
+use App\Actions\Shared\MoveResourceToEnvironment;
 use App\Enums\BuildPackTypes;
 use App\Enums\HttpBasicAuthHashAlgorithm;
 use App\Enums\LoadBalancerStrategy;
@@ -522,6 +523,13 @@ function moveResourceToEnvironment(Request $request, $resource, string $resource
     }
 
     EnvironmentVariable::authorizeSharedVariableReferencesInEnvironment($resource, $newEnvironment);
+
+    if ($blocker = MoveResourceToEnvironment::blocker($resource, $newEnvironment)) {
+        return response()->json([
+            'message' => 'Validation failed.',
+            'errors' => ['environment_uuid' => [$blocker]],
+        ], 422);
+    }
 
     $oldEnvironment = $resource->environment()->with('project')->first();
 

@@ -259,7 +259,7 @@ class EnvironmentVariablesSection extends Controller implements ResourceSection,
             'environment' => $environment,
             'server' => data_get($resource, 'destination.server'),
         ];
-        $hasVaultSource = method_exists($resource, 'secretManagerLink') && $resource->secretManagerLink()->exists();
+        $hasVaultSource = method_exists($resource, 'secretManagerLink') && (bool) $resource->secretManagerLink()->first()?->isAvailable();
 
         return [
             'availableVars' => collect($scopes)

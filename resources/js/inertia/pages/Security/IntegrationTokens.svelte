@@ -1,6 +1,7 @@
 <script lang="ts">
     // livewire/security/integration-tokens.blade.php (Livewire\Security\IntegrationTokens): the list, the "New token"
     // dialog (integration-token-form.blade.php), and the edit dialog of each row (integration-token-editor.blade.php).
+    import type { EnvironmentProject } from '@/components/security/EnvironmentAccessPicker.svelte';
     import IntegrationTokenCreateForm from '@/components/security/IntegrationTokenCreateForm.svelte';
     import IntegrationTokenEditor, { type IntegrationTokenData } from '@/components/security/IntegrationTokenEditor.svelte';
     import SecurityLayout, { type SecurityLayoutData } from '@/components/security/SecurityLayout.svelte';
@@ -9,9 +10,10 @@
     import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
 
-    let { securityLayout, tokens, create, cloudflareTemplateUrls }: {
+    let { securityLayout, tokens, environmentProjects, create, cloudflareTemplateUrls }: {
         securityLayout: SecurityLayoutData;
         tokens: IntegrationTokenData[];
+        environmentProjects: EnvironmentProject[];
         create: { teamId: number | null; url: string } | null;
         cloudflareTemplateUrls: { dns: string; tunnel: string };
     } = $props();
@@ -33,7 +35,7 @@
                                 New token
                             </button>
                         {/snippet}
-                        <IntegrationTokenCreateForm url={create.url} teamId={create.teamId} {cloudflareTemplateUrls}
+                        <IntegrationTokenCreateForm url={create.url} teamId={create.teamId} {cloudflareTemplateUrls} {environmentProjects}
                             onadded={() => (createOpen = false)} />
                     </Modal>
                 {/if}
@@ -59,6 +61,9 @@
                                             </div>
                                             <div class="text-center text-[12px] text-neutral-500 dark:text-fg-dim">
                                                 {savedToken.providerName}
+                                                {#if savedToken.environmentAccess !== null}
+                                                    <span> · Restricted environments</span>
+                                                {/if}
                                             </div>
                                             <div class="flex flex-wrap gap-1">
                                                 {#each savedToken.capabilities as capability (capability)}
@@ -84,7 +89,7 @@
                                             </div>
                                         </div>
                                     {/snippet}
-                                    <IntegrationTokenEditor token={savedToken} {cloudflareTemplateUrls} ondeleted={() => (openUuid = null)} />
+                                    <IntegrationTokenEditor token={savedToken} {cloudflareTemplateUrls} {environmentProjects} ondeleted={() => (openUuid = null)} />
                                 </Modal>
                             </div>
                         </div>

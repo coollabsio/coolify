@@ -2565,7 +2565,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     {
         foreach ($sources as $source) {
             if (isset($this->remote_secret_sources_fetched[$source])) {
-                if (! $this->application->canReuseSecretManagerSource($source, $this->remote_secret_sources_fetched[$source])) {
+                if (! $this->application->canReuseSecretsOfToken($this->remote_secret_sources_fetched[$source])) {
                     throw new DeploymentException('The secret manager source is no longer available.');
                 }
 

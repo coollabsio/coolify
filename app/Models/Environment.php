@@ -178,6 +178,17 @@ class Environment extends BaseModel
         return $postgresqls->concat($redis)->concat($mongodbs)->concat($mysqls)->concat($mariadbs)->concat($keydbs)->concat($dragonflies)->concat($clickhouses)->concat($influxdbs)->concat($sqlites);
     }
 
+    /**
+     * The given UUIDs without those of deleted environments and of other teams, sorted.
+     *
+     * @param  list<string>  $uuids
+     * @return list<string>
+     */
+    public static function existingUuidsOfTeam(int $teamId, array $uuids): array
+    {
+        return static::ownedByCurrentTeamAPI($teamId)->whereIn('uuid', $uuids)->pluck('uuid')->sort()->values()->all();
+    }
+
     public function integrationTokens(): BelongsToMany
     {
         return $this->belongsToMany(IntegrationToken::class);

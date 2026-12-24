@@ -4,6 +4,7 @@
     // Like Livewire, a failed clone is an error toast; a clone opens the new environment.
     import { router } from '@inertiajs/svelte';
     import Button from '@/components/ui/Button.svelte';
+    import Callout from '@/components/ui/Callout.svelte';
     import Checkbox from '@/components/ui/Checkbox.svelte';
     import Input from '@/components/ui/Input.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
@@ -18,6 +19,8 @@
         newName: string;
         destinations: { uuid: string; name: string; serverName: string }[];
         resources: { name: string; type: 'Application' | 'Database' | 'Service'; description: string | null }[];
+        /** "<resource> / <source>": the secret manager sources whose token does not allow a new environment. */
+        omittedSources: string[];
         cloneUrl: string;
     } = $props();
 
@@ -83,6 +86,16 @@
                 </div>
             </div>
             <div class="application-settings-section-body">
+                {#if props.omittedSources.length > 0}
+                    <Callout type="warning" title="The clone will omit these secret manager sources" class="mb-4">
+                        <ul class="list-disc pl-4">
+                            {#each props.omittedSources as source (source)}
+                                <li>{source}</li>
+                            {/each}
+                        </ul>
+                        The clone keeps the variable references. Link replacement sources before deployment.
+                    </Callout>
+                {/if}
                 <div class="max-w-md">
                     <Input required id="newName" label="New name" bind:value={newName} disabled={cloning !== null} />
                 </div>

@@ -4,7 +4,9 @@ namespace App\Traits;
 
 use App\Exceptions\RemoteSecretException;
 use App\Models\Application;
+use App\Models\Environment;
 use App\Models\EnvironmentVariable;
+use App\Models\IntegrationToken;
 use App\Models\SecretManagerLink;
 use App\Models\Service;
 use App\Models\StandaloneDragonfly;
@@ -59,15 +61,26 @@ trait HasSecretManager
         return $this->morphOne(SecretManagerLink::class, 'resourceable')->withAttributes(['name' => $name]);
     }
 
-    /** Recheck the current grant before reusing secret values cached by source name. */
-    public function canReuseSecretManagerSource(string $source, int $tokenId): bool
+    /**
+     * Recheck the access of the token that fetched the secrets before its cached values are used again.
+     * A source that uses another token now does not matter: that change applies at the next deployment.
+     */
+    public function canReuseSecretsOfToken(int $tokenId): bool
     {
-        $teamId = $this->team()?->id;
+        return (bool) IntegrationToken::query()->find($tokenId)?->allowsEnvironment($this->team()?->id, $this->environment_id);
+    }
 
-        return $teamId !== null && $this->secretManagerLinkNamed($source)
-            ->where('integration_token_id', $tokenId)
-            ->whereHas('integrationToken', fn ($query) => $query->where('team_id', $teamId)
-                ->allowedInEnvironment($this->environment_id))->exists();
+    /**
+     * Names of the sources that this resource cannot use in the given environment.
+     *
+     * @return list<string>
+     */
+    public function secretManagerSourcesUnavailableIn(Environment $environment): array
+    {
+        return $this->secretManagerLinks()->with('integrationToken')->get()
+            ->reject(fn (SecretManagerLink $link) => $link->integrationToken?->allowsEnvironment($environment->project->team_id, $environment->id))
+            ->map(fn (SecretManagerLink $link) => $link->sourceName())
+            ->values()->all();
     }
 
     public function cloneSecretManagerLinkTo(Model $target): void
@@ -391,7 +404,7 @@ trait HasSecretManager
     {
         foreach ($sources as $source) {
             if (isset($this->resolvedSecretManagerSources[$source])) {
-                if (! $this->canReuseSecretManagerSource($source, $this->resolvedSecretManagerSources[$source])) {
+                if (! $this->canReuseSecretsOfToken($this->resolvedSecretManagerSources[$source])) {
                     throw new RemoteSecretException('The secret manager source is no longer available.');
                 }
 

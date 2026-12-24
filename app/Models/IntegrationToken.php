@@ -71,6 +71,61 @@ class IntegrationToken extends BaseModel
             ->where('team_id', $teamId)->allowedInEnvironment($environmentId)->exists();
     }
 
+    /**
+     * The environments that can use the token, in the format of syncEnvironmentAccess(). Null means all team environments.
+     *
+     * @return list<string>|null
+     */
+    public function environmentAccess(): ?array
+    {
+        return $this->restrict_to_environments ? $this->environments->pluck('uuid')->sort()->values()->all() : null;
+    }
+
+    /**
+     * The `$access` argument of UpdateIntegrationToken for a form, empty when the user did not change the access.
+     * Another admin can change the access, and environments can be deleted, while the form is open.
+     *
+     * @param  list<string>|null  $loaded  the access when the form was opened
+     * @param  list<string>|null  $selected
+     * @return array{environment_uuids?: list<string>|null}
+     *
+     * @throws ValidationException when the access changed after the form was opened
+     */
+    public function changedEnvironmentAccess(?array $loaded, ?array $selected): array
+    {
+        $sorted = fn (?array $uuids): ?array => $uuids === null ? null : collect($uuids)->sort()->values()->all();
+        $existing = fn (?array $uuids): ?array => $uuids === null ? null : Environment::existingUuidsOfTeam($this->team_id, $uuids);
+        if (! $this->isSecretManager() || $sorted($selected) === $sorted($loaded)) {
+            return [];
+        }
+        if ($existing($loaded) !== $this->environmentAccess()) {
+            throw ValidationException::withMessages(['environment_uuids' => 'The environment access of this token changed after you opened this page. The current access is shown now. Make your changes again.']);
+        }
+
+        return ['environment_uuids' => $existing($selected)];
+    }
+
+    /**
+     * The resources that use the token as a secret manager source and have access to it, for the warning of the form.
+     *
+     * @return list<array{environmentUuid: string, label: string}>
+     */
+    public function resourcesWithAccess(): array
+    {
+        $access = $this->environmentAccess();
+
+        return $this->secretManagerLinks()->with('resourceable.environment.project')->get()
+            ->pluck('resourceable')
+            ->filter(fn ($resource) => $resource?->environment?->project?->team_id === $this->team_id
+                && ($access === null || in_array($resource->environment->uuid, $access, true)))
+            ->unique(fn ($resource) => $resource->getMorphClass().':'.$resource->id)
+            ->map(fn ($resource): array => [
+                'environmentUuid' => $resource->environment->uuid,
+                'label' => $resource->environment->project->name.' / '.$resource->environment->name.' / '.$resource->name,
+            ])
+            ->sortBy('label')->values()->all();
+    }
+
     /** Null grants team-wide access. An empty list revokes every grant. Called inside the token transaction. */
     public function syncEnvironmentAccess(?array $uuids): void
     {
@@ -81,6 +136,7 @@ class IntegrationToken extends BaseModel
 
         $this->update(['restrict_to_environments' => $uuids !== null]);
         $this->environments()->sync($ids);
+        $this->unsetRelation('environments');
     }
 
     public function team(): BelongsTo

@@ -13,6 +13,7 @@ use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -157,6 +158,38 @@ test('clones omit restricted sources and moves reject them outside the allowlist
 
     Livewire::test(ResourceOperations::class, ['resource' => $this->application])
         ->call('moveTo', $sandbox->id)
-        ->assertDispatched('error', 'Remove incompatible secret manager sources before moving this resource.');
+        ->assertDispatched('error', fn (string $event, array $params) => str_contains($params[0], 'production'));
     expect($this->application->fresh()->environment_id)->toBe($this->environment->id);
+});
+
+test('the Svelte pages name the sources that a clone omits or that block a move', function () {
+    config()->set('ui.stack', 'svelte');
+    config()->set('app.maintenance.store', 'array');
+    $sandbox = Environment::factory()->create(['project_id' => $this->project->id]);
+    $this->application->update(['name' => 'Orders API']);
+    $openToken = IntegrationToken::factory()->create(['team_id' => $this->team->id, 'provider' => 'vault', 'capabilities' => ['secrets']]);
+    $this->token->syncEnvironmentAccess([$this->environment->uuid]);
+    $this->application->secretManagerLinks()->create(['name' => 'production', 'integration_token_id' => $this->token->id]);
+    $this->application->secretManagerLinks()->create(['name' => 'shared', 'integration_token_id' => $openToken->id]);
+    $member = User::factory()->create();
+    $this->team->members()->attach($member->id, ['role' => 'member']);
+    $clone = route('project.clone-me', ['project_uuid' => $this->project->uuid, 'environment_uuid' => $this->environment->uuid], false);
+    $operations = "/project/{$this->project->uuid}/environment/{$this->environment->uuid}/application/{$this->application->uuid}/resource-operations";
+
+    $this->get($clone)->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('omittedSources', ['Orders API / production']));
+    $this->get($operations)->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page->where('sectionProps.restrictedSources', [
+            ['name' => 'production', 'allowed' => [$this->environment->id]],
+        ]));
+    $this->postJson("{$operations}/move", ['environmentId' => $sandbox->id])->assertOk()
+        ->assertJsonPath('toasts.0.type', 'error')
+        ->assertJsonMissingPath('redirect')
+        ->assertSee('These secret manager sources are unavailable in the target environment: production.');
+    expect($this->application->fresh()->environment_id)->toBe($this->environment->id);
+
+    $this->actingAs($member);
+    $this->get($operations)->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page->missing('sectionProps.restrictedSources'));
+    $this->get($clone)->assertForbidden();
 });

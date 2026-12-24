@@ -28,6 +28,8 @@
             servers?: Server[];
             buildServers?: { id: number; name: string }[];
             projects?: Project[];
+            /** The secret manager sources whose token is limited to the environments `allowed`. */
+            restrictedSources?: { name: string; allowed: number[] }[];
             urls?: { clone: string; migrate: string; move: string };
         };
     } = $props();
@@ -96,6 +98,11 @@
         return project.environments.filter((environment) => project.id != current.projectId || environment.id != current.environmentId);
     });
     const moveEnvironmentOptions = $derived<ListboxOption[]>(moveEnvironments.map((environment) => ({ value: environment.id, label: environment.name })));
+    const unavailableSources = (environmentId: ListboxValue): string[] => (isSet(environmentId)
+        ? (sectionProps.restrictedSources ?? []).filter((source) => !source.allowed.includes(Number(environmentId))).map((source) => source.name)
+        : []);
+    const omittedSources = $derived(unavailableSources(cloneEnvironment));
+    const blockingSources = $derived(unavailableSources(moveEnvironment));
     const cloneReady = $derived(!!cloneDestination && !!cloneEnvironment);
 
     async function post(key: string, url: string | undefined, data: Record<string, unknown>): Promise<void> {
@@ -164,6 +171,15 @@
                     disabled={!cloneProject || cloneEnvironments.length === 0} placeholder="Choose an environment…"
                     bind:value={cloneEnvironment} />
             </div>
+
+            {#if omittedSources.length > 0}
+                <div class="mt-4" role="status">
+                    <Callout type="warning" title="The clone will omit these secret manager sources">
+                        <p class="font-mono">{omittedSources.join(', ')}</p>
+                        The clone keeps the variable references. Link replacement sources before deployment.
+                    </Callout>
+                </div>
+            {/if}
 
             <div class="mt-4 flex">
                 <Checkbox id="cloneVolumeData" label="Clone volume data" bind:checked={cloneVolumeData}
@@ -253,6 +269,15 @@
                         options={moveEnvironmentOptions} disabled={!moveProject || moveEnvironments.length === 0}
                         placeholder="Choose an environment…" bind:value={moveEnvironment} />
                 </div>
+
+                {#if blockingSources.length > 0}
+                    <div class="mt-4" role="status">
+                        <Callout type="warning" title="These secret manager sources block the move">
+                            <p class="font-mono">{blockingSources.join(', ')}</p>
+                            Remove them, or allow their tokens in the target environment.
+                        </Callout>
+                    </div>
+                {/if}
 
                 {#if moveEnvironment}
                     <div class="mt-4 flex flex-col gap-3 border-t border-neutral-200 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-white/[0.07]">

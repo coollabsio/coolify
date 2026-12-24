@@ -189,6 +189,7 @@ class IntegrationTokensController extends Controller
             'team_id' => $teamId,
             'integration_token_uuid' => $integrationToken->uuid,
             'provider' => $integrationToken->provider,
+            ...($integrationToken->isSecretManager() ? ['environment_uuids' => $integrationToken->environmentAccess() ?? 'all'] : []),
         ]);
 
         return response()->json(['uuid' => $integrationToken->uuid], 201);
@@ -411,7 +412,7 @@ class IntegrationTokensController extends Controller
             'uuid' => $token->uuid,
             'name' => $token->name,
             'provider' => $token->provider,
-            ...($token->isSecretManager() ? ['environment_uuids' => $token->restrict_to_environments ? $token->environments->pluck('uuid')->all() : null] : []),
+            ...($token->isSecretManager() ? ['environment_uuids' => $token->environmentAccess()] : []),
             'capabilities' => $token->capabilities ?? [],
         ];
 

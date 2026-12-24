@@ -1500,6 +1500,84 @@ test('all named secret manager links of applications and databases move with the
         ->and($database->secretManagerLink->settings)->toBe(['mount' => 'kv', 'path' => 'db']);
 });
 
+/**
+ * Moves two servers that use one restricted secret manager token to another team, one after the other.
+ * The second server has a linked application in each given environment.
+ *
+ * @param  list<Environment>  $secondServerEnvironments
+ * @param  (Closure(IntegrationToken): void)|null  $betweenTransfers
+ * @return array{token: IntegrationToken, warnings: list<string>}
+ */
+function transferTwoServersWithRestrictedToken(object $test, array $secondServerEnvironments, ?Closure $betweenTransfers = null): array
+{
+    $token = IntegrationToken::factory()->create(['team_id' => $test->team->id, 'provider' => 'vault', 'capabilities' => ['secrets']]);
+    $token->syncEnvironmentAccess(collect([$test->environment, ...$secondServerEnvironments])->pluck('uuid')->unique()->values()->all());
+    $test->application->secretManagerLink()->create(['integration_token_id' => $token->id, 'settings' => ['mount' => 'secret', 'path' => 'first']]);
+
+    $secondServer = Server::factory()->create(['team_id' => $test->team->id, 'private_key_id' => $test->privateKey->id, 'ip' => '10.55.0.11']);
+    $destination = StandaloneDocker::where('server_id', $secondServer->id)->firstOrFail();
+    $applications = collect($secondServerEnvironments)->map(function (Environment $environment) use ($destination, $token) {
+        $application = Application::factory()->create([
+            'environment_id' => $environment->id,
+            'destination_id' => $destination->id,
+            'destination_type' => $destination->getMorphClass(),
+            'name' => "second-{$environment->name}",
+        ]);
+        $application->secretManagerLink()->create(['integration_token_id' => $token->id, 'settings' => ['mount' => 'secret', 'path' => $environment->name]]);
+
+        return $application;
+    });
+
+    $firstBundle = $test->exporter->export($test->server);
+    $secondBundle = $test->exporter->export($secondServer);
+
+    $applications->each->forceDelete();
+    removeTransferSourceResources($test);
+    $secondServer->forceDelete();
+    Project::where('team_id', $test->team->id)->get()->each->delete();
+    $token->delete();
+
+    $target = Team::factory()->create();
+    $test->importer->import($firstBundle, teamId: $target->id);
+    $imported = IntegrationToken::where('team_id', $target->id)->sole();
+    if ($betweenTransfers) {
+        $betweenTransfers($imported);
+    }
+    $result = $test->importer->import($secondBundle, teamId: $target->id);
+
+    return ['token' => IntegrationToken::where('team_id', $target->id)->sole(), 'warnings' => $result['warnings']];
+}
+
+test('a second transfer gives a reused restricted token access to the environments that it creates', function () {
+    $project = Project::factory()->create(['team_id' => $this->team->id, 'name' => 'Second Project']);
+    $production = $project->environments()->sole();
+    $staging = Environment::factory()->create(['project_id' => $project->id, 'name' => 'staging']);
+
+    ['token' => $token, 'warnings' => $warnings] = transferTwoServersWithRestrictedToken($this, [$production, $staging]);
+
+    expect($token->restrict_to_environments)->toBeTrue()
+        ->and($token->environments()->pluck('uuid')->sort()->values()->all())
+        ->toBe(collect([$this->environment->uuid, $production->uuid, $staging->uuid])->sort()->values()->all())
+        ->and(Application::where('name', 'second-production')->sole()->secretManagerLink?->settings)->toBe(['mount' => 'secret', 'path' => 'production'])
+        ->and(Application::where('name', 'second-staging')->sole()->secretManagerLink?->settings)->toBe(['mount' => 'secret', 'path' => 'staging'])
+        ->and(collect($warnings)->filter(fn (string $warning) => str_contains($warning, 'secret manager')))->toBeEmpty();
+});
+
+test('a second transfer does not give a reused token access again to an environment that the target already has', function () {
+    ['token' => $token, 'warnings' => $warnings] = transferTwoServersWithRestrictedToken(
+        $this,
+        [$this->environment],
+        fn (IntegrationToken $token) => $token->syncEnvironmentAccess([]),
+    );
+
+    $application = Application::where('name', "second-{$this->environment->name}")->sole();
+    expect($application->environment->uuid)->toBe($this->environment->uuid)
+        ->and($token->restrict_to_environments)->toBeTrue()
+        ->and($token->environments()->count())->toBe(0)
+        ->and($application->secretManagerLink)->toBeNull()
+        ->and($warnings)->toContain("Application {$application->name}: a secret manager token is unavailable in the destination environment.");
+});
+
 test('transfer keeps the Traefik certificate resolver of applications and service applications', function () {
     $this->application->settings->update(['traefik_certificate_resolver' => 'none']);
     $serviceApp = new ServiceApplication;

@@ -212,3 +212,51 @@ test('the token form and editor can grant and revoke environment access', functi
 
     expect($token->allowsEnvironment($this->team->id, $environment->id))->toBeFalse();
 });
+
+function restrictedTokenWithEnvironments(Team $team, string ...$names): array
+{
+    $project = Project::factory()->create(['team_id' => $team->id]);
+    $environments = collect($names)->map(fn (string $name) => Environment::factory()->create(['project_id' => $project->id, 'name' => $name]));
+    $token = IntegrationToken::factory()->create(['team_id' => $team->id, 'provider' => 'doppler', 'name' => 'Limited', 'capabilities' => ['secrets']]);
+    $token->syncEnvironmentAccess($environments->pluck('uuid')->all());
+
+    return [$token, ...$environments];
+}
+
+test('a save from an old token editor does not restore access that another admin removed', function () {
+    [$token, $staging, $live] = restrictedTokenWithEnvironments($this->team, 'staging', 'live');
+    $rename = Livewire::test(IntegrationTokenEditor::class, ['integration_token_uuid' => $token->uuid]);
+    $change = Livewire::test(IntegrationTokenEditor::class, ['integration_token_uuid' => $token->uuid]);
+    $token->syncEnvironmentAccess([$staging->uuid]);
+
+    $rename->set('name', 'Renamed')->call('save')->assertHasNoErrors();
+    expect($token->fresh()->name)->toBe('Renamed')
+        ->and($token->fresh()->environmentAccess())->toBe([$staging->uuid]);
+
+    $change->set('environmentUuids', [$live->uuid])->call('save')
+        ->assertHasErrors('environmentUuids')
+        ->assertSet('environmentUuids', [$staging->uuid]);
+    expect($token->fresh()->environmentAccess())->toBe([$staging->uuid]);
+
+    $change->set('environmentUuids', [])->call('save')->assertHasNoErrors();
+    expect($token->fresh()->environmentAccess())->toBe([]);
+});
+
+test('the token editor and form save after a selected environment is deleted', function () {
+    Http::fake(['https://api.doppler.com/v3/me' => Http::response([], 200)]);
+    [$token, $staging, $live, $demo] = restrictedTokenWithEnvironments($this->team, 'staging', 'live', 'demo');
+    $token->syncEnvironmentAccess([$staging->uuid, $live->uuid]);
+    $editor = Livewire::test(IntegrationTokenEditor::class, ['integration_token_uuid' => $token->uuid]);
+    $form = Livewire::test(IntegrationTokenForm::class)
+        ->set('provider', 'doppler')->set('name', 'New')->set('token', 'dp.st.demo')
+        ->set('restrictToEnvironments', true)->set('environmentUuids', [$staging->uuid]);
+    $staging->delete();
+
+    $editor->set('environmentUuids', [$staging->uuid, $live->uuid, $demo->uuid])->call('save')->assertHasNoErrors();
+    expect($token->fresh()->environmentAccess())->toBe(collect([$live->uuid, $demo->uuid])->sort()->values()->all());
+
+    $form->call('addToken')->assertHasNoErrors();
+    $created = IntegrationToken::whereName('New')->sole();
+    expect($created->restrict_to_environments)->toBeTrue()
+        ->and($created->environmentAccess())->toBe([]);
+});

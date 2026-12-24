@@ -2,6 +2,7 @@
 
 namespace App\Services\SecretManagers;
 
+use App\Models\Environment;
 use App\Models\IntegrationToken;
 use App\Models\SecretManagerLink;
 use App\Support\RemoteSecretReferences;
@@ -54,6 +55,44 @@ class ResourceSecretManager
             ->filter(fn (SecretManagerLink $link) => $link->integrationToken !== null)
             ->values()
             ->toBase();
+    }
+
+    /**
+     * The sources of the resource whose token is limited to selected environments, with the IDs of those environments.
+     * The clone and move forms use it to warn before a source is left out or blocks the move.
+     *
+     * @return list<array{name: string, allowed: list<int>}>
+     */
+    public function restrictedSources(Model $resource): array
+    {
+        return $resource->secretManagerLinks()
+            ->whereHas('integrationToken', fn ($query) => $query->where('team_id', $resource->team()?->id)
+                ->where('restrict_to_environments', true))
+            ->with('integrationToken.environments:id')->get()
+            ->map(fn (SecretManagerLink $link): array => [
+                'name' => $link->sourceName(),
+                'allowed' => $link->integrationToken->environments->modelKeys(),
+            ])->all();
+    }
+
+    /**
+     * The sources that a clone of the environment leaves out: no restricted token allows the new environment yet.
+     *
+     * @return list<string> "<resource> / <source>"
+     */
+    public function sourcesOmittedByClone(Environment $environment): array
+    {
+        $resources = [...$environment->applications, ...$environment->databases(), ...$environment->services];
+        if ($resources === []) {
+            return [];
+        }
+
+        return SecretManagerLink::query()->whereMorphedTo('resourceable', $resources)
+            ->whereHas('integrationToken', fn ($query) => $query->where('team_id', $environment->project->team_id)
+                ->where('restrict_to_environments', true))
+            ->with('resourceable')->get()
+            ->map(fn (SecretManagerLink $link): string => $link->resourceable->name.' / '.$link->sourceName())
+            ->all();
     }
 
     public function findToken(Model $resource, string $uuid): ?IntegrationToken

@@ -103,6 +103,7 @@ class UpdateIntegrationToken
             $updates['token'] = $newToken;
         }
 
+        $previousAccess = $integrationToken->environmentAccess();
         DB::transaction(function () use ($integrationToken, $updates, $isDnsProvider, $newToken, $capabilitiesChanged, $access): void {
             $integrationToken->update($updates);
             if (array_key_exists('environment_uuids', $access)) {
@@ -113,6 +114,7 @@ class UpdateIntegrationToken
             }
         });
 
+        $environmentAccess = $integrationToken->environmentAccess();
         auditLog("{$auditSource}.integration_token.updated", [
             'team_id' => $integrationToken->team_id,
             'integration_token_uuid' => $integrationToken->uuid,
@@ -120,6 +122,10 @@ class UpdateIntegrationToken
             'provider' => $provider,
             'rotated' => $newToken !== null,
             'connection_changed_fields' => $changedConnectionFields,
+            ...($environmentAccess !== $previousAccess ? [
+                'previous_environment_uuids' => $previousAccess ?? 'all',
+                'environment_uuids' => $environmentAccess ?? 'all',
+            ] : []),
         ]);
 
         if (in_array('base_url', $changedConnectionFields, true)) {

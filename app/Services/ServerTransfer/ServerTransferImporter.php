@@ -390,9 +390,9 @@ class ServerTransferImporter
                 $token = $this->importIntegrationToken($tokenPayload, $teamId, $preserveUuids);
                 $this->integrationTokenMap[(string) data_get($tokenPayload, 'uuid', $token->uuid)] = $token;
                 $this->integrationTokenMap[$token->uuid] = $token;
-                if ($token->wasRecentlyCreated && $token->restrict_to_environments) {
+                if ($token->restrict_to_environments) {
                     foreach ($tokenPayload['environment_uuids'] ?? [] as $environmentUuid) {
-                        $grants[$environmentUuid][] = $token->id;
+                        $grants[$environmentUuid][] = $token;
                     }
                 }
                 $created['integration_tokens']++;
@@ -410,14 +410,19 @@ class ServerTransferImporter
             $this->importServerSharedEnvVars(data_get($bundle, 'shared_environment_variables.server', []), $server, $teamId);
             $this->importTeamSharedEnvVars(data_get($bundle, 'shared_environment_variables.team', []), $teamId);
 
+            // A new project creates its `production` environment itself, so importEnvironment() cannot tell that it is new.
+            $existingEnvironmentIds = Environment::ownedByCurrentTeamAPI($teamId)->pluck('id');
             foreach (data_get($bundle, 'projects', []) as $projectPayload) {
                 $project = $this->importProject($projectPayload, $teamId, $preserveUuids, $created);
                 foreach (data_get($projectPayload, 'environments', []) as $environmentPayload) {
                     $environment = $this->importEnvironment($environmentPayload, $project, $preserveUuids, $created);
 
-                    // Only restore grants for environments actually mapped by this transfer.
-                    foreach ($grants[$environmentPayload['uuid'] ?? ''] ?? [] as $tokenId) {
-                        $environment->integrationTokens()->syncWithoutDetaching([$tokenId]);
+                    // Only restore grants for environments actually mapped by this transfer. A reused token gets no access
+                    // to an environment that existed before, because an admin may have removed that access.
+                    foreach ($grants[$environmentPayload['uuid'] ?? ''] ?? [] as $token) {
+                        if ($token->wasRecentlyCreated || ! $existingEnvironmentIds->contains($environment->id)) {
+                            $environment->integrationTokens()->syncWithoutDetaching([$token->id]);
+                        }
                     }
 
                     foreach (data_get($environmentPayload, 'applications', []) as $appPayload) {

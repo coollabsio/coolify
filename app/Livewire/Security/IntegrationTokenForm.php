@@ -4,6 +4,7 @@ namespace App\Livewire\Security;
 
 use App\Actions\IntegrationToken\CreateIntegrationToken;
 use App\Livewire\Concerns\CreatesInMountedTeam;
+use App\Models\Environment;
 use App\Models\IntegrationToken;
 use App\Services\IntegrationTokenValidator;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -98,7 +99,7 @@ class IntegrationTokenForm extends Component
                 data_get($validated, 'metadata', []),
                 $validated['automaticDns'],
                 $validated['proxiedDns'],
-                in_array($this->provider, IntegrationToken::SECRET_MANAGER_PROVIDERS, true) ? ['environment_uuids' => $this->restrictToEnvironments ? $this->environmentUuids : null] : [],
+                in_array($this->provider, IntegrationToken::SECRET_MANAGER_PROVIDERS, true) ? ['environment_uuids' => $this->restrictToEnvironments ? Environment::existingUuidsOfTeam($teamId, $this->environmentUuids) : null] : [],
             );
 
             auditLog('ui.integration_token.created', [
@@ -106,6 +107,7 @@ class IntegrationTokenForm extends Component
                 'integration_token_uuid' => $integrationToken->uuid,
                 'integration_token_name' => $integrationToken->name,
                 'provider' => $integrationToken->provider,
+                ...($integrationToken->isSecretManager() ? ['environment_uuids' => $integrationToken->environmentAccess() ?? 'all'] : []),
             ]);
 
             $this->reset(['name', 'token', 'restrictToEnvironments', 'environmentUuids']);
