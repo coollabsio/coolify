@@ -1,6 +1,8 @@
 package yaml
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"app/internal/compose/php"
@@ -39,6 +41,24 @@ func TestParseErrors(t *testing.T) {
 	}
 	if _, err := Parse("a: &a [1]\nb: [*a, *a, *a]\n", 2); err == nil {
 		t.Error("three aliases pass a limit of two")
+	}
+}
+
+func TestAliasesCannotFillTheMemory(t *testing.T) {
+	block, flow, merged, text := "a0: &a0 [x, x]\n", "a: [&a0 [x, x]", "a0: &a0 {x: [y]}\n", "a: &a "+strings.Repeat("x", 1<<20)+"\nb:\n"+strings.Repeat("- *a\n", 100)
+	for i := 1; i <= 20; i++ {
+		block += fmt.Sprintf("a%d: &a%d\n  - *a%d\n  - *a%d\n", i, i, i-1, i-1)
+		flow += fmt.Sprintf(", &a%d [*a%d, *a%d]", i, i-1, i-1)
+		merged += fmt.Sprintf("a%d: &a%d\n  <<: *a%d\n  k%d: *a%d\n", i, i, i-1, i, i-1)
+	}
+	for name, source := range map[string]string{"block": block, "flow": flow + "]\n", "merge": merged, "text": text} {
+		if _, err := Parse(source, DefaultMaxAliases); err == nil || !strings.Contains(err.Error(), "too much data") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	shared := "x: &x\n" + strings.Repeat("  - a line of a shared part\n", 1000) + "all:\n" + strings.Repeat("  - *x\n", 100)
+	if value, err := Parse(shared, DefaultMaxAliases); err != nil || value.(*php.Array).Get("all").(*php.Array).Get(99).(*php.Array).Len() != 1000 {
+		t.Errorf("a shared part: %v", err)
 	}
 }
 

@@ -16,6 +16,11 @@ const (
 	maxNestingLevel = 128
 	// DefaultMaxAliases is the default limit of Yaml::parse.
 	DefaultMaxAliases = 128
+	// maxAliasBytes is about what all aliases of a document can add to it. A few nested aliases can stand for more than the
+	// memory has. PHP stops there with its memory limit, which ends only the request.
+	maxAliasBytes = 64 << 20
+	// valueBytes is what a value takes besides its text.
+	valueBytes = 64
 
 	tagPattern         = `(?P<tag>![\w!.\/:-]+)`
 	blockScalarPattern = `(?P<separator>\||>)(?P<modifiers>\+|\-|\d+|\+\d+|\-\d+|\d+\+|\d+\-)?(?P<comments>[ \t]+#.*)?`
@@ -61,6 +66,7 @@ type state struct {
 	tags, emptyMaps bool
 
 	depth, aliases, maxAliases int
+	aliasBytes                 int // what the aliases can still add
 	// line is the last line that the inline parser was told about.
 	line int
 }
@@ -74,6 +80,9 @@ func (s *state) enter(line int, snippet string) {
 func (s *state) leave() { s.depth-- }
 
 func (s *state) countAlias(value any, line int, snippet string) {
+	if s.aliasBytes = without(s.aliasBytes, value); s.aliasBytes < 0 {
+		fail(line, snippet, "The aliases of the document stand for too much data.")
+	}
 	if tagged, ok := value.(Tagged); ok {
 		value = tagged.Value
 	}
@@ -83,6 +92,28 @@ func (s *state) countAlias(value any, line int, snippet string) {
 	if s.aliases++; s.aliases > s.maxAliases {
 		fail(line, snippet, "Maximum number of collection aliases (%d) exceeded. This limit can be increased via the Parser constructor.", s.maxAliases)
 	}
+}
+
+// without returns what is left of the bytes after a value. It stops below zero.
+func without(left int, value any) int {
+	left -= valueBytes
+	switch v := value.(type) {
+	case string:
+		left -= len(v)
+	case Tagged:
+		return without(left, v.Value)
+	case *php.Array:
+		for _, key := range v.Keys() {
+			if left < 0 {
+				return left
+			}
+			if text, ok := key.(string); ok {
+				left -= len(text)
+			}
+			left = without(left, v.Get(key))
+		}
+	}
+	return left
 }
 
 type parser struct {
@@ -113,6 +144,7 @@ func parse(text string, options *state) (value any, err error) {
 	if !php.ValidUTF8(text) {
 		return nil, &ParseError{raw: "The YAML value does not appear to be valid UTF-8.", line: -1}
 	}
+	options.aliasBytes = maxAliasBytes
 	p := &parser{state: options, total: -1, refs: map[string]any{}}
 	if parseError := attempt(func() { value = p.parse(text) }); parseError != nil {
 		return nil, parseError
