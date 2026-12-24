@@ -157,6 +157,8 @@ func (p *probe) do(ctx context.Context, o operation) (any, error) {
 			return nil, err
 		}
 		return nil, p.runner.CleanupKeys(ctx, now)
+	case "cleanup mux":
+		return nil, p.runner.CleanupMux(ctx)
 	case "mismatches":
 		return p.mismatches, nil
 	case "test storage":

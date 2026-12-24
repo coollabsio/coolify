@@ -203,7 +203,26 @@ it('deletes the old local files of PHP', function () {
     expect(array_filter($old, file_exists(...)))->toBe([])->and(array_filter($kept, file_exists(...)))->toBe($kept);
 });
 
+it('deletes the files of old SSH connections only while multiplexing is on', function () {
+    $this->travelTo('2026-03-04 05:00:00');
+    $environment = $this->world->goEnvironment() + ['SSH_MUX_ORPHAN_REAP_ENABLED' => 'true'];
+    // The cleanup must not see the processes of this machine.
+    $ps = $this->world->directory.'/ps';
+    file_put_contents($ps, "#!/bin/sh\n");
+    chmod($ps, 0700);
+    touch($file = ($this->directory)('app/ssh/mux/mux_unknown_1'));
+
+    LaravelGoWorker::tick(['MUX_ENABLED' => 'false'] + $environment);
+    expect(file_exists($file))->toBeTrue();
+
+    $this->travelTo('2026-03-04 06:00:00');
+    LaravelGoWorker::tick(['MUX_ENABLED' => 'true'] + $environment);
+    clearstatcache();
+    expect(file_exists($file))->toBeFalse();
+});
+
 it('gives only the events of Go away while Go runs them', function () {
+    config(['constants.ssh.mux_enabled' => true]);
     $this->travelTo('2026-03-04 00:00:00');
     $passing = fn (bool $go): int => dueEvents($go)->filter(fn (Event $event): bool => $event->filtersPass(app()))->count();
     [$go, $php] = [dueEvents()->count(), $passing(false)];

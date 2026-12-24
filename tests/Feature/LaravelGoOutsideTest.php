@@ -2,6 +2,7 @@
 
 use App\Actions\CoolifyTask\RunRemoteProcess;
 use App\Helpers\SshMultiplexingHelper;
+use App\Jobs\CleanupStaleMultiplexedConnections;
 use App\Jobs\CleanupUnusedSshKeys;
 use App\Jobs\RotatePrivateKeyJob;
 use App\Jobs\ServerConnectionCheckJob;
@@ -532,3 +533,120 @@ it('deletes the same unused key files as PHP', function () {
         $world->stop();
     }
 });
+
+it('removes the same stale SSH connections and processes', function (string $master, bool $reap) {
+    $world = OutsideWorld::start(mux: true);
+    $seeded = outsideDatabase(function () {
+        outsideServers();
+        DB::table('servers')->where('id', 6)->update(['deleted_at' => now()]);
+    });
+    $state = [];
+    try {
+        $world->usePhp();
+        config(['cache.default' => 'redis', 'constants.ssh.mux_orphan_reap_enabled' => $reap, 'constants.ssh.mux_health_check_timeout' => 1]);
+        foreach (['php', 'go'] as $runtime) {
+            LaravelGoDatabases::use($seeded);
+            Redis::connection('cache')->flushdb();
+            $processes = $held = [];
+            $start = function (string $name, array $descriptors = [['file', '/dev/null', 'r']]) use (&$processes, &$held): int {
+                $processes[$name] = proc_open(['sleep', '60'], $descriptors, $pipes);
+                $held[$name] = $pipes;
+
+                return proc_get_status($processes[$name])['pid'];
+            };
+            $owner = $start('owner');
+            $world->rules([[
+                'match' => 'mux check',
+                ...['answers' => ['stderr' => "Master running (pid=$owner)\r\n"], 'fails' => ['exit_code' => 255], 'hangs' => ['delay_ms' => 3000]][$master],
+            ], ['match' => 'mux stop', 'exit_code' => $master === 'answers' ? 0 : 255]], []);
+            $mux = storage_path('app/ssh/mux');
+            mkdir("$mux/other");
+            foreach (['mux_server0_0', 'mux_server1_1', 'mux_server1_2', 'mux_server1_01', 'mux_server6_6', 'mux_gone_9', 'mux_server1_1.AbCd', 'other/socket'] as $file) {
+                touch("$mux/$file");
+            }
+            $line = fn (int $pid, string $args, int $age = 600, int $parent = 1): string => sprintf('%7d %7d %7d %s', $pid, $parent, $age, $args);
+            $pipe = [['pipe', 'r']];
+            $transport = 'cloudflared access ssh --hostname tunnel.example.com';
+            $lines = [
+                $line($owner, "ssh: $mux/mux_server1_1 [mux]"),
+                $line($start('lost the socket'), "ssh: $mux/mux_server1_1 [mux]"),
+                $line($start('without a socket'), "ssh: $mux/mux_server2_2 [mux]"),
+                $line($start('of an older version'), "/usr/bin/ssh -fN -o ControlMaster=auto -o ControlPath=$mux/mux_server2_2 root@10.0.0.1"),
+                $line($start('young master'), "ssh: $mux/mux_server2_2 [mux]", 599),
+                $line($retiring = $start('retiring'), "ssh: $mux/mux_server2_2 [mux]"),
+                $line($start('of another file'), "ssh: $mux/other/socket [mux]"),
+                $line($start('of another program'), 'ssh: /home/user/mux/socket [mux]'),
+                $line($start('plain ssh'), "ssh -o ControlPath=$mux/mux_server2_2 -o ProxyCommand=$transport root@10.0.0.1"),
+                $line($start('lost tunnel', $pipe), $transport),
+                $line($start('young tunnel', $pipe), $transport, 10),
+                $line($start('daemon', $pipe), 'cloudflared tunnel run'),
+                $line($start('tunnel without a pipe'), $transport),
+                $line($start('held tunnel', $pipe), $transport),
+                $line($client = $start('client', [['file', '/dev/null', 'r'], 3 => $held['held tunnel'][0]]), 'ssh root@10.0.0.1'),
+                $line($start('child tunnel', $pipe), $transport, parent: $client),
+            ];
+            SshMultiplexingHelper::markMuxProcessAsRetiring((string) $retiring, "$mux/mux_server2_2");
+            $directory = dirname($mux, 4);
+            file_put_contents("$directory/processes", implode("\n", $lines)."\n");
+            file_put_contents("$directory/ps", "#!/bin/sh\n[ \"$*\" = '-ww -eo pid=,ppid=,etimes=,args=' ] && cat '$directory/processes'\n");
+            chmod("$directory/ps", 0700);
+
+            if ($runtime === 'php') {
+                app(CleanupStaleMultiplexedConnections::class)->handle();
+            } else {
+                $results = outsideProbe([['op' => 'cleanup mux']], $world->goEnvironment() + [
+                    'APP_KEY' => config('app.key'), 'DATABASE_URL' => LaravelGoDatabases::url($seeded), 'REDIS_PREFIX' => config('database.redis.options.prefix'), 'CACHE_PREFIX' => config('cache.prefix'),
+                    'COOLIFY_CACHE_URL' => 'redis://127.0.0.1:'.getenv('REDIS_PORT').'/1', 'COOLIFY_QUEUE_URL' => 'redis://127.0.0.1:'.getenv('REDIS_PORT').'/0',
+                    'SSH_MUX_ORPHAN_REAP_ENABLED' => $reap ? 'true' : 'false', 'SSH_MUX_HEALTH_CHECK_TIMEOUT' => '1',
+                ]);
+                expect($results[0])->toBe(['value' => null]);
+            }
+
+            $ended = [];
+            $deadline = microtime(true) + 0.3;
+            do {
+                foreach ($processes as $name => $process) {
+                    $status = proc_get_status($process);
+                    if ($status['signaled']) {
+                        $ended[$name] = $status['termsig'];
+                    }
+                }
+                usleep(20_000);
+            } while (microtime(true) < $deadline);
+            ksort($ended);
+            foreach ($processes as $process) {
+                proc_terminate($process, 9);
+            }
+            $calls = $world->transcript()['ssh'];
+            $state[$runtime] = [
+                'ended' => $ended,
+                'files' => array_values(array_diff(scandir($mux), ['.', '..'])),
+                'retiring' => count(Redis::connection('cache')->keys('*ssh_mux_retiring_*')),
+                'calls' => array_column($calls, 'argv'),
+            ];
+        }
+        DB::purge('pgsql');
+        LaravelGoDatabases::drop($seeded);
+    } finally {
+        $world->stop();
+    }
+
+    $all = ['mux_gone_9', 'mux_server0_0', 'mux_server1_01', 'mux_server1_1', 'mux_server1_1.AbCd', 'mux_server1_2', 'mux_server6_6', 'other'];
+    expect($state['go'])->toBe($state['php'])
+        ->and($state['php']['files'])->toBe(match (true) {
+            ! $reap => $all,
+            $master === 'answers' => ['mux_server0_0', 'mux_server1_1', 'other'],
+            default => ['other'],
+        })
+        ->and($state['php']['ended'])->toBe(match (true) {
+            ! $reap => [],
+            // The owner names itself for each socket, so the process of the other file is no owner.
+            $master === 'answers' => ['lost the socket' => 9, 'lost tunnel' => 15, 'of an older version' => 9, 'of another file' => 9, 'without a socket' => 9],
+            default => ['lost the socket' => 9, 'lost tunnel' => 15, 'of an older version' => 9, 'owner' => 9, 'without a socket' => 9],
+        });
+})->with([
+    'with a master that answers' => ['answers', true],
+    'with a master that fails' => ['fails', true],
+    'with a master that hangs' => ['hangs', true],
+    'without a change in the dry run' => ['answers', false],
+]);

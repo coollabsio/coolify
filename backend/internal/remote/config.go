@@ -20,6 +20,8 @@ type Config struct {
 	MuxHealthCheckTimeout int
 	MuxLockTTL            int
 	MuxLockTimeout        int
+	MuxOrphanMinAge       int
+	MuxOrphanReap         bool
 	ConnectionTimeout     int
 	ServerInterval        int
 	CommandTimeout        int
@@ -53,6 +55,8 @@ func ConfigFromEnv() Config {
 		MuxHealthCheckTimeout: envInt("SSH_MUX_HEALTH_CHECK_TIMEOUT", 5),
 		MuxLockTTL:            envInt("SSH_MUX_LOCK_TTL", 30),
 		MuxLockTimeout:        envInt("SSH_MUX_LOCK_TIMEOUT", 10),
+		MuxOrphanMinAge:       envInt("SSH_MUX_ORPHAN_MIN_AGE", 600),
+		MuxOrphanReap:         envBool("SSH_MUX_ORPHAN_REAP_ENABLED", false),
 		ConnectionTimeout:     10,
 		ServerInterval:        20,
 		CommandTimeout:        envInt("SSH_COMMAND_TIMEOUT", 3600),

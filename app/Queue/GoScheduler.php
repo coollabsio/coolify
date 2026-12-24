@@ -31,6 +31,7 @@ final class GoScheduler
     public const EVENTS = [
         'cleanup:ssh-keys',
         'cleanup:livewire-tmp',
+        'cleanup:ssh-mux',
         'cleanup:scheduled-job-occurrences',
         ApiTokenExpirationWarningJob::class,
         CheckMissingDatabaseBackupsJob::class,

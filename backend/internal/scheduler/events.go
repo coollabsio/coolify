@@ -69,6 +69,7 @@ func events(d *live.Deps, s settings) []event {
 	list := []event{
 		{name: "cleanup:ssh-keys", cron: hourly, run: func(ctx context.Context, d *live.Deps) error { return d.Remote.CleanupKeys(ctx, d.Now()) }},
 		{name: "cleanup:livewire-tmp", cron: "*/15 * * * *", run: cleanupUploads},
+		{name: "cleanup:ssh-mux", cron: hourly, run: func(ctx context.Context, d *live.Deps) error { return d.Remote.CleanupMux(ctx) }},
 		{name: "cleanup:scheduled-job-occurrences", cron: "0 4 * * *", oneServer: true, run: func(ctx context.Context, d *live.Deps) error { return schedule.Deliveries{Deps: d}.DeleteOld(ctx) }},
 		job("ApiTokenExpirationWarningJob", hourly),
 		job("CheckMissingDatabaseBackupsJob", hourly),
