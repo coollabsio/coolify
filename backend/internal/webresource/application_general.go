@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/application"
 	"app/internal/compose/php"
 	"app/internal/dns"
 	"app/internal/envvars"
@@ -161,8 +162,8 @@ func (p *Page) applicationForm(settings *apiwrite.Record, labels any, argon2id b
 		location = "/Dockerfile"
 	}
 	nginx := secret("custom_nginx_configuration")
-	if text, ok := nginx.(string); ok {
-		nginx = decodeBase64(text)
+	if nginx != nil {
+		nginx = application.CustomNginxConfiguration(app)
 	}
 	algorithm := "bcrypt"
 	if app.Text("http_basic_auth_hash_algorithm") == "argon2id" && argon2id {
@@ -400,24 +401,30 @@ func dismissedRecommendations(names []string) []inertia.Props {
 	return out
 }
 
+// recommendation is the name in the request.
+func (p *Page) recommendation() (string, error) {
+	in := p.Form()
+	known := apiwrite.RuleFunc(func(_ *apiwrite.Validation, _ string, value any) []string {
+		if _, ok := recommendationTexts[apiwrite.String(value)]; !ok {
+			return []string{"The selected recommendation is invalid."}
+		}
+		return nil
+	})
+	return in.Text("recommendation"), invalid(in.Validate(nil, apiwrite.F("recommendation", "required|string", known)))
+}
+
 // dismissRecommendation is ApplyApplicationRecommendation::setDismissed().
 func dismissRecommendation(dismiss bool) func(*Page) (*webauth.Response, error) {
 	return func(p *Page) (*webauth.Response, error) {
-		in := p.Form()
-		known := apiwrite.RuleFunc(func(_ *apiwrite.Validation, _ string, value any) []string {
-			if _, ok := recommendationTexts[apiwrite.String(value)]; !ok {
-				return []string{"The selected recommendation is invalid."}
-			}
-			return nil
-		})
-		if err := invalid(in.Validate(nil, apiwrite.F("recommendation", "required|string", known))); err != nil {
+		name, err := p.recommendation()
+		if err != nil {
 			return nil, err
 		}
 		settings, err := p.Settings()
 		if err != nil {
 			return nil, err
 		}
-		name, kept := in.Text("recommendation"), []any{}
+		kept := []any{}
 		list, _ := settings.Get("dismissed_recommendations").([]any)
 		for _, value := range list {
 			if value != any(name) {

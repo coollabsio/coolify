@@ -683,6 +683,115 @@ describe('application settings', function () {
     })->with(['owner', 'member', 'granted']);
 });
 
+/** The form of the General section with the values of app-shop. */
+function resourceGeneralForm(array $changes = []): array
+{
+    $app = Application::firstWhere('uuid', 'app-shop');
+    $text = ['name' => $app->name, 'description' => null, 'installCommand' => null, 'buildCommand' => null, 'startCommand' => null, 'buildPack' => $app->build_pack, 'staticImage' => 'nginx:alpine', 'baseDirectory' => '/',
+        'publishDirectory' => null, 'portsExposes' => $app->ports_exposes, 'portsMappings' => null, 'customNetworkAliases' => null, 'dockerfile' => null, 'dockerfileLocation' => null, 'dockerfileTargetBuild' => null,
+        'dockerRegistryImageName' => null, 'dockerRegistryImageTag' => null, 'dockerComposeLocation' => '/docker-compose.yaml', 'dockerComposeCustomStartCommand' => null, 'dockerComposeCustomBuildCommand' => null, 'customLabels' => null,
+        'customDockerRunOptions' => null, 'customDockerBuildOptions' => null, 'preDeploymentCommand' => null, 'preDeploymentCommandContainer' => null, 'postDeploymentCommand' => null, 'postDeploymentCommandContainer' => null,
+        'customNginxConfiguration' => null, 'httpBasicAuthUsername' => null, 'httpBasicAuthPassword' => null, 'httpBasicAuthHashAlgorithm' => 'bcrypt', 'ipAllowlist' => null, 'watchPaths' => null];
+    $flags = ['isHttpBasicAuthEnabled' => false, 'isStatic' => false, 'isSpa' => false, 'isBuildServerEnabled' => false, 'isPreserveRepositoryEnabled' => false, 'isContainerLabelEscapeEnabled' => true, 'isContainerLabelReadonlyEnabled' => true];
+
+    return [...$text, ...$flags, 'httpBasicAuthBcryptCost' => 10, 'httpBasicAuthArgon2idMemoryCost' => 65536, 'httpBasicAuthArgon2idTimeCost' => 4, ...$changes];
+}
+
+/** @param list<array{0: string, 1?: array<string, mixed>, 2?: array<string, mixed>}> $requests The action, the changed fields, and the values next to the form. */
+function resourceGeneralRequests(string $user, array $requests, ?Closure $prepare = null, array $outside = []): void
+{
+    inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $requests, $prepare, $outside) {
+        resourceKey();
+        $prepare && $prepare();
+        $browser->outside($outside)->login($user);
+        $browser->visit(RESOURCE_APP);
+        foreach ($requests as $request) {
+            resourcePost($browser, RESOURCE_APP.'/general'.$request[0], ['form' => resourceGeneralForm($request[1] ?? []), ...$request[2] ?? []]);
+        }
+        $browser->visit(RESOURCE_APP);
+    });
+}
+
+function resourceProxy(string $type): void
+{
+    DB::table('servers')->update(['proxy' => json_encode(['type' => $type, 'status' => 'running'])]);
+}
+
+describe('application form', function () {
+    it('saves the form', function (string $user, array $requests, ?Closure $prepare = null) {
+        resourceGeneralRequests($user, $requests, $prepare);
+    })->with([
+        'plain' => ['owner', [['', ['name' => 'New <b>', 'description' => 'About']], ['', ['name' => 'New <b>', 'watchPaths' => "a/**\n!b", 'customNetworkAliases' => 'one, two', 'ipAllowlist' => '10.0.0.0/8, 1.1.1.1']]]],
+        'with a grant' => ['granted', [['', ['name' => 'Other', 'isBuildServerEnabled' => true]], ['/instant-save', ['isBuildServerEnabled' => true]], ['/instant-save', ['isStatic' => true]]]],
+        'without the right' => ['member', [['', ['name' => 'Other']], ['/instant-save'], ['/build-pack'], ['/nginx', [], ['type' => 'spa']], ['/reset-labels'], ['/internal-hostname'], ['/recommendations/apply', [], ['recommendation' => 'use-railpack']]]],
+        'invalid values' => ['owner', [['', ['name' => 'x', 'installCommand' => 'a; b']], ['', ['name' => null]], ['', ['portsExposes' => '80, x', 'baseDirectory' => 'x', 'staticImage' => 'x']], ['', ['portsExposes' => '70000']], ['', ['portsMappings' => 'x']],
+            ['', ['httpBasicAuthBcryptCost' => 20, 'httpBasicAuthPassword' => str_repeat('a', 73)]], ['', ['httpBasicAuthHashAlgorithm' => 'argon2id']], ['', ['httpBasicAuthHashAlgorithm' => 'md5']], ['', ['ipAllowlist' => 'x']], ['', ['customDockerBuildOptions' => '--x']],
+            ['', ['dockerfileLocation' => 'a b', 'dockerRegistryImageName' => 'A b', 'dockerRegistryImageTag' => '-', 'preDeploymentCommandContainer' => ' a b']], ['/instant-save', ['startCommand' => '`x`']], ['/build-pack', ['buildCommand' => '`x`']], ['/nginx', ['buildCommand' => '`x`'], ['type' => 'spa']]]],
+        'a wrong request' => ['owner', [['', ['isStatic' => null, 'name' => ['x'], 'httpBasicAuthBcryptCost' => 'x']], ['', [], ['form' => 'x']], ['', [], ['form' => []]], ['/nginx', [], ['type' => 'x']], ['/nginx', [], ['type' => 'spa', 'password' => 'wrong']]]],
+        'commands' => ['owner', [['', ['installCommand' => 'npm ci && npm test', 'buildCommand' => 'npm run build', 'startCommand' => 'npm start', 'preDeploymentCommand' => 'php artisan migrate', 'preDeploymentCommandContainer' => 'web', 'postDeploymentCommand' => 'x', 'customDockerRunOptions' => ' --cap-add X ', 'customDockerBuildOptions' => '--no-cache-filter a']]]],
+        'a stored command' => ['owner', [['', ['installCommand' => 'a; b']], ['', ['installCommand' => 'a; c']]], fn () => resourceState('applications', 'app-shop', ['install_command' => 'a; b'])],
+        'paths' => ['owner', [['', ['baseDirectory' => '/app/', 'publishDirectory' => '/dist/', 'dockerfileLocation' => '/Dockerfile.prod', 'portsMappings' => '8080:80, 8443:443', 'portsExposes' => ' 80, 3000 ']]]],
+        'a Dockerfile' => ['owner', [['', ['buildPack' => 'dockerfile', 'dockerfile' => "FROM nginx\nEXPOSE 8080\nHEALTHCHECK --interval=7s CMD curl localhost\n", 'portsExposes' => null]], ['', ['buildPack' => 'dockerfile', 'dockerfile' => 'FROM nginx', 'portsExposes' => null]]], function () {
+            resourceState('applications', 'app-shop', ['build_pack' => 'dockerfile', 'dockerfile' => 'FROM x', 'health_check_enabled' => false]);
+        }],
+        'an image' => ['owner', [['', ['buildPack' => 'dockerimage', 'dockerRegistryImageName' => null]], ['', ['buildPack' => 'dockerimage', 'dockerRegistryImageName' => 'nginx', 'dockerRegistryImageTag' => '1.27']]], fn () => resourceState('applications', 'app-shop', ['build_pack' => 'dockerimage', 'docker_registry_image_name' => 'nginx'])],
+        'a shared image' => ['owner', [['', ['dockerRegistryImageName' => 'ghcr.io/shop/web']], ['/instant-save', ['dockerRegistryImageName' => 'ghcr.io/shop/web']]], function () {
+            $other = Application::firstWhere('uuid', 'app-shop')->replicate(['additional_servers_count', 'additional_networks_count']);
+            $other->forceFill(['uuid' => 'app-twin', 'name' => 'Twin <b>', 'docker_registry_image_name' => 'ghcr.io/shop/web', 'fqdn' => null, 'build_pack' => 'nixpacks'])->saveQuietly();
+        }],
+        'labels of Traefik' => ['owner', [['', ['portsExposes' => '3000']], ['', ['isContainerLabelEscapeEnabled' => false, 'portsExposes' => '3000']], ['/reset-labels']], function () {
+            resourceProxy('TRAEFIK');
+            resourceState('applications', 'app-shop', ['fqdn' => 'https://shop.test']);
+        }],
+        'labels of Caddy with a password' => ['owner', [['/instant-save', ['httpBasicAuthUsername' => 'admin', 'httpBasicAuthPassword' => null, 'isHttpBasicAuthEnabled' => true]], ['/instant-save', ['isHttpBasicAuthEnabled' => false]]], function () {
+            resourceProxy('CADDY');
+            resourceState('applications', 'app-shop', ['fqdn' => 'https://shop.test']);
+        }],
+        'own labels' => ['owner', [['', ['isContainerLabelReadonlyEnabled' => false, 'customLabels' => "a=b\nc=d"]], ['', ['isContainerLabelReadonlyEnabled' => false, 'customLabels' => null]], ['/reset-labels', ['isContainerLabelReadonlyEnabled' => false]],
+            ['/instant-save', ['customLabels' => 'e=f', 'isContainerLabelReadonlyEnabled' => true]], ['/instant-save', ['isContainerLabelReadonlyEnabled' => true], ['confirmManagedLabels' => true]]], function () {
+                resourceProxy('TRAEFIK');
+                resourceSettings(['is_container_label_readonly_enabled' => false]);
+                resourceState('applications', 'app-shop', ['fqdn' => 'https://shop.test', 'custom_labels' => base64_encode("traefik.enable=true\ntraefik.http.routers.x.rule=Host(`lost.test`) || Host(`shop.test`)\ntraefik.http.routers.x.tls=true")]);
+            }],
+        'a domain with sslip' => ['owner', [['', ['name' => 'Sslip']]], fn () => resourceState('applications', 'app-shop', ['fqdn' => 'https://shop.1.2.3.4.sslip.io'])],
+        'a domain in use' => ['owner', [['', ['name' => 'Taken']], ['', ['name' => 'Taken'], ['forceSaveDomains' => true]]], function () {
+            resourceState('applications', 'app-shop', ['fqdn' => 'https://shop.test,http://coolify.test']);
+            $other = Application::firstWhere('uuid', 'app-shop')->replicate(['additional_servers_count', 'additional_networks_count']);
+            $other->forceFill(['uuid' => 'app-twin', 'name' => 'Twin <b>', 'fqdn' => 'http://shop.test'])->saveQuietly();
+        }],
+        'a domain that DNS does not know' => ['owner', [['', ['name' => 'DNS']]], function () {
+            DB::table('instance_settings')->update(['is_dns_validation_enabled' => true, 'custom_dns_servers' => '127.0.0.1']);
+            DB::table('servers')->update(['ip' => '203.0.113.7']);
+            resourceWithoutExtraServer();
+            resourceState('applications', 'app-shop', ['fqdn' => 'https://shop.test,https://b.shop.test']);
+        }],
+        'switches' => ['owner', [['/instant-save', ['isStatic' => true]], ['/instant-save', ['isStatic' => true, 'isSpa' => true, 'name' => 'Not saved']], ['/instant-save', ['isStatic' => true, 'isPreserveRepositoryEnabled' => true]], ['/instant-save', ['isBuildServerEnabled' => true]]]],
+        'files of git' => ['owner', [['/instant-save', ['isPreserveRepositoryEnabled' => false]]], function () {
+            resourceSettings(['is_preserve_repository_enabled' => true]);
+            DB::table('local_file_volumes')->update(['is_based_on_git' => true]);
+        }],
+        'build packs' => ['owner', [['/build-pack', ['buildPack' => 'static']], ['/build-pack', ['buildPack' => 'railpack', 'customNginxConfiguration' => 'server {}']], ['/build-pack', ['buildPack' => 'dockerfile', 'isStatic' => true]], ['/build-pack', ['buildPack' => 'nixpacks', 'name' => 'x']]], fn () => resourceProxy('TRAEFIK')],
+        'Nginx' => ['owner', [['/nginx', [], ['type' => 'spa', 'password' => 'password']], ['/nginx', [], ['type' => 'static', 'password' => 'password']]]],
+        'managed by a file' => ['owner', [['', ['name' => 'Other']]], fn () => resourceState('applications', 'app-shop', ['config_key' => 'shop'])],
+    ]);
+
+    it('applies a recommendation', function (string $name, string $pack) {
+        resourceGeneralRequests('owner', [['/recommendations/apply', [], ['recommendation' => $name]], ['/recommendations/apply', [], ['recommendation' => 'x']]], function () use ($pack) {
+            resourceProxy('TRAEFIK');
+            resourceState('applications', 'app-shop', ['build_pack' => $pack, 'fqdn' => 'https://shop.test', 'custom_labels' => base64_encode('old=label')]);
+        });
+    })->with([['use-build-secrets', 'dockerfile'], ['use-railpack', 'nixpacks'], ['use-proxy-retry', 'static']]);
+
+    it('finds the name of the container', function (string $user, array $outside) {
+        resourceGeneralRequests($user, [['/internal-hostname']], fn () => DB::table('server_settings')->update(['is_reachable' => true, 'is_usable' => true]), $outside);
+    })->with(['owner', 'member'])->with([
+        'running' => [[['match' => 'docker ps', 'stdout' => json_encode(['ID' => 'a', 'Names' => 'one', 'State' => 'exited', 'Labels' => ''])."\n".json_encode(['ID' => 'b', 'Names' => 'two', 'State' => 'running', 'Labels' => ''])]]],
+        'stopped' => [[['match' => 'docker ps', 'stdout' => json_encode(['ID' => 'a', 'Names' => 'one', 'State' => 'exited', 'Labels' => ''])]]],
+        'none' => [[['match' => 'docker ps', 'stdout' => '']]],
+        'failed' => [[['match' => 'docker ps', 'stderr' => 'no', 'exit_code' => 1]]],
+    ]);
+});
+
 /** @param list<array<string, mixed>> $containers */
 function resourceDocker(array $containers): string
 {
