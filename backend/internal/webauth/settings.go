@@ -47,6 +47,9 @@ func (c *Context) Settings() (*Settings, error) {
 	return s, nil
 }
 
+// ForgetSettings makes the next Settings read the row again. Call it after a change of the instance settings.
+func (c *Context) ForgetSettings() { c.settings = nil }
+
 // TitlePrefix is getTitleDisplayName().
 func (s *Settings) TitlePrefix() string {
 	if s.InstanceName == "" || s.InstanceName == "0" {

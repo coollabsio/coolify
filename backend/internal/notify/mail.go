@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"app/internal/apiwrite"
@@ -230,6 +231,19 @@ type SMTPError struct {
 
 func (e *SMTPError) Error() string { return e.Text }
 
+// connectionProblem is the warning of stream_socket_client() for a failed connection.
+func connectionProblem(err error, host, address string) string {
+	reason := "Connection timed out"
+	if _, ok := errors.AsType[*net.DNSError](err); ok {
+		return "stream_socket_client(): php_network_getaddresses: getaddrinfo for " + host + " failed: Name or service not known"
+	}
+	if number, ok := errors.AsType[syscall.Errno](err); ok {
+		reason = number.Error()
+		reason = strings.ToUpper(reason[:1]) + reason[1:]
+	}
+	return "stream_socket_client(): Unable to connect to " + address + " (" + reason + ")"
+}
+
 // sendSMTP connects to connect, or to the host of the settings when it is empty. TLS checks the name of the host.
 func sendSMTP(ctx context.Context, settings *apiwrite.Record, connect string, message envelope) error {
 	host := normalizeHost(settings.Text("smtp_host"))
@@ -251,9 +265,13 @@ func sendSMTP(ctx context.Context, settings *apiwrite.Record, connect string, me
 	if connect == "" {
 		connect = host
 	}
-	conn, err := (&net.Dialer{Timeout: timeout}).DialContext(ctx, "tcp", net.JoinHostPort(connect, strconv.Itoa(port)))
+	target := net.JoinHostPort(connect, strconv.Itoa(port))
+	conn, err := (&net.Dialer{Timeout: timeout}).DialContext(ctx, "tcp", target)
 	if err != nil {
-		return fmt.Errorf("Connection could not be established with host %q", host)
+		if implicit {
+			target = "ssl://" + target
+		}
+		return fmt.Errorf("Connection could not be established with host \"%s\": %s", target, connectionProblem(err, connect, target))
 	}
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()

@@ -260,39 +260,62 @@ func sendTelegram(ctx context.Context, d *live.Deps, raw json.RawMessage) error 
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return err
 	}
-	// Telegram answers 404 for a token with the space or the new line of a pasted value.
-	t := target{channel: "telegram", label: "Telegram", url: "https://api.telegram.org/bot" + phpvalue.Trim(args.Token) + "/sendMessage", settings: args.Settings}
+	t := telegramTarget(args.Token)
+	t.settings = args.Settings
 	if err := t.ready(ctx, d); err != nil {
 		return err
 	}
-	payload := func(text string) *apiwrite.Map {
-		p := apiwrite.M("chat_id", phpvalue.Trim(args.ChatID), "text", text)
-		if truthy(args.ThreadID) {
-			p.Set("message_thread_id", *args.ThreadID)
-		}
-		return p
-	}
-	buttons, links := notify.TelegramButtons(args.Buttons)
-	keyboard, err := apiwrite.Encode(apiwrite.M("inline_keyboard", []any{buttons}))
-	if err != nil {
-		return err
-	}
-	first := payload(args.Text)
-	first.Set("reply_markup", string(keyboard))
-	response, err := t.post(ctx, d, first)
+	response, err := t.telegram(ctx, d, args.Text, args.Buttons, args.ChatID, args.ThreadID)
 	if err != nil {
 		return err
 	}
 	description := strings.ToLower(response.String("description", ""))
-	// Telegram refuses the whole message for a button that it cannot open, such as an IP address.
-	if len(buttons) > 0 && response.Status == 400 && (strings.Contains(description, "button url") || strings.Contains(description, "button_url")) {
-		if response, err = t.post(ctx, d, payload(args.Text+"\n\n"+links)); err != nil {
-			return err
-		}
-		description = strings.ToLower(response.String("description", ""))
-	}
 	wrong := slices.Contains([]int{401, 403, 404}, response.Status) || response.Status == 400 && strings.Contains(description, "chat not found")
 	return t.settle(ctx, d, response, wrong)
+}
+
+// telegram is SendMessageToTelegramJob::sendMessage().
+func (t target) telegram(ctx context.Context, d *live.Deps, text string, buttons []notify.Button, chat string, thread *string) (*outbound.Response, error) {
+	payload := func(text string) *apiwrite.Map {
+		p := apiwrite.M("chat_id", phpvalue.Trim(chat), "text", text)
+		if truthy(thread) {
+			p.Set("message_thread_id", *thread)
+		}
+		return p
+	}
+	keys, links := notify.TelegramButtons(buttons)
+	keyboard, err := apiwrite.Encode(apiwrite.M("inline_keyboard", []any{keys}))
+	if err != nil {
+		return nil, err
+	}
+	first := payload(text)
+	first.Set("reply_markup", string(keyboard))
+	response, err := t.post(ctx, d, first)
+	if err != nil {
+		return nil, err
+	}
+	description := strings.ToLower(response.String("description", ""))
+	// Telegram refuses the whole message for a button that it cannot open, such as an IP address.
+	if len(keys) > 0 && response.Status == 400 && (strings.Contains(description, "button url") || strings.Contains(description, "button_url")) {
+		if response, err = t.post(ctx, d, payload(text+"\n\n"+links)); err != nil {
+			return nil, err
+		}
+	}
+	return response, nil
+}
+
+// TestTelegram sends the test message while the user waits. The caller reads the answer of Telegram.
+func TestTelegram(ctx context.Context, d *live.Deps, team int64, token, chat string) (*outbound.Response, error) {
+	text, buttons, err := notify.TelegramTest(ctx, d, team)
+	if err != nil {
+		return nil, err
+	}
+	return telegramTarget(token).telegram(ctx, d, text, buttons, chat, nil)
+}
+
+func telegramTarget(token string) target {
+	// Telegram answers 404 for a token with the space or the new line of a pasted value.
+	return target{channel: "telegram", label: "Telegram", url: "https://api.telegram.org/bot" + phpvalue.Trim(token) + "/sendMessage"}
 }
 
 func missing(err error) error {

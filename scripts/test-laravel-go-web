@@ -4,6 +4,7 @@
 # Usage: scripts/test-laravel-go-web [pest arguments, for example --filter=login]
 # LARAVEL_GO_WEB_FILES="backend/a.go backend/b/"  build HEAD with only these uncommitted paths, and skip the Go tests. Use it
 # when other people edit this worktree. "path=file" takes the content of the path from another file.
+# LARAVEL_GO_WEB_PAGES="settings,storage"  load only these files of tests/Support/LaravelGoWeb/pages.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077

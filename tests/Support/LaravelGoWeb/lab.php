@@ -7,6 +7,7 @@ use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Cookie\CookieValuePrefix;
 use Illuminate\Encryption\Encrypter;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -99,6 +100,8 @@ final class LaravelGoWebLab
         $php = new Process([PHP_BINARY, '-q', '-S', "127.0.0.1:{$this->ports['php']}", '-t', "$directory/public", base_path('tests/Support/LaravelGoWeb/server.php')], base_path(), [
             ...$common, 'LARAVEL_GO_WEB_DIR' => $directory, 'LARAVEL_GO_WEB_WORLD' => $this->world->directory, 'LARAVEL_GO_WEB_WORLD_URL' => $this->world->url, 'VIEW_COMPILED_PATH' => "$directory/views", 'LOG_CHANNEL' => 'single', 'DB_CONNECTION' => 'pgsql', 'DB_DATABASE' => $db['database'],
             'CACHE_STORE' => 'redis', 'CACHE_DRIVER' => 'redis', 'QUEUE_CONNECTION' => 'redis', 'BROADCAST_DRIVER' => 'null', 'MAIL_MAILER' => 'array',
+            // cURL reads these names, for the clients that do not use the Http facade (the AWS SDK).
+            'http_proxy' => $this->world->url, 'no_proxy' => '127.0.0.1,localhost',
         ]);
         // The jobs stay on the queue. Go sends its requests to the stub only when APP_ENV is testing.
         $go = new Process([getenv('LARAVEL_GO_WEB_BINARY')], base_path(), [
@@ -317,6 +320,10 @@ final class LaravelGoWebBrowser
                 usort($transcript['ssh'], fn (array $a, array $b): int => $a['host'] <=> $b['host']);
             }
             foreach ($transcript['http'] as &$request) {
+                if (str_starts_with($request['headers']['user-agent'] ?? '', 'aws-sdk-php/')) {
+                    // An anonymous request of the AWS SDK.
+                    $request['headers'] = ['user-agent' => 'GuzzleHttp/7', ...Arr::except($request['headers'], ['amz-sdk-invocation-id', 'amz-sdk-request', 'user-agent', 'x-amz-user-agent'])];
+                }
                 if (($request['headers']['content-type'] ?? '') === 'application/x-www-form-urlencoded' && is_string($request['body'] ?? null)) {
                     // The order of the fields of a form has no meaning.
                     $fields = explode('&', $request['body']);
@@ -572,9 +579,26 @@ function comparableWebRun(array $run, LaravelGoWebBrowser $browser): array
     $collect($run);
     preg_match_all('/\.coolify-write-test-[a-z0-9]{12}/', (string) json_encode($run, JSON_PARTIAL_OUTPUT_ON_ERROR), $files);
     $generated += array_fill_keys($files[0], '.coolify-write-test-<random>');
+    // The signature of a presigned URL covers the time.
+    preg_match_all('/(?<=X-Amz-Signature=)[0-9a-f]{64}/', (string) json_encode($run, JSON_PARTIAL_OUTPUT_ON_ERROR), $signatures);
+    $generated += array_fill_keys($signatures[0], '<signature>');
     // Temporary files of the proxy pages: the copy of acme.json, its backups, and the kept Compose files.
     preg_match_all('/coolify-acme-[A-Za-z0-9]{6,}|(?<=acme\.json\.coolify-|\.restore-)[0-9a-f]{16}|(?<=\.backup-)[0-9a-f]{8}(?=\.tmp)|\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d|\d{8}T\d{6}Z/', (string) json_encode($run, JSON_PARTIAL_OUTPUT_ON_ERROR), $files);
     $generated += array_fill_keys($files[0], '<random or time>');
+    // The runs start some seconds after each other. A time that is whole hours away from now depends on the real time.
+    $text = (string) json_encode($run, JSON_PARTIAL_OUTPUT_ON_ERROR);
+    preg_match_all('/\b\d seconds? ago\b/', $text, $ages);
+    $generated += array_fill_keys($ages[0], '<seconds> ago');
+    preg_match_all('/\b(?:Retry|Try again) in \d+ seconds\b/', $text, $waits);
+    $generated += array_fill_keys($waits[0], 'Try again in <n> seconds');
+    preg_match_all('/\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d/', $text, $times);
+    foreach (array_unique($times[0]) as $time) {
+        $seconds = (int) round(Carbon::parse($time, 'UTC')->getTimestamp() - microtime(true));
+        $hours = (int) round($seconds / 3600);
+        if ($hours !== 0 && abs($hours) < 24 * 100 && abs($seconds - $hours * 3600) < 60) {
+            $generated[$time] = "<real now + $hours hours>";
+        }
+    }
 
     return LaravelGoState::normalize($run, $browser->lab->known, $generated);
 }

@@ -5,6 +5,7 @@
  */
 use App\Enums\Role;
 use App\Models\Team;
+use App\Support\Reicons;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\MessageBag;
 use Illuminate\Support\ViewErrorBag;
@@ -55,7 +56,7 @@ describe('generated files', function () {
         $files = [
             'generated.json' => laravelGoWebManifestJson(),
             'root.html' => laravelGoWebRoot($browser->get('/projects?ui=svelte')->body),
-            'reicons.svg' => App\Support\Reicons::sprite(),
+            'reicons.svg' => Reicons::sprite(),
         ];
         foreach ($files as $name => $content) {
             if (getenv('UPDATE_LARAVEL_GO_WEB')) {
@@ -604,7 +605,8 @@ it('refuses an invalid host', function () {
     });
 });
 
-// The pages of each area.
-foreach (glob(__DIR__.'/../Support/LaravelGoWeb/pages/*.php') as $file) {
+// The pages of each area. LARAVEL_GO_WEB_PAGES="settings,storage" loads only these files.
+$pages = getenv('LARAVEL_GO_WEB_PAGES') ? '{'.getenv('LARAVEL_GO_WEB_PAGES').'}' : '*';
+foreach (glob(__DIR__."/../Support/LaravelGoWeb/pages/{$pages}.php", GLOB_BRACE) as $file) {
     require $file;
 }

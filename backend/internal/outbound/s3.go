@@ -25,6 +25,8 @@ import (
 type Storage struct {
 	UUID, Endpoint, Region, Bucket, Key, Secret string
 	PathStyle, SkipTLSVerify                    bool
+	// Anonymous sends one request without a signature.
+	Anonymous bool
 }
 
 // LoadStorage reads a storage by id. The caller must check that its team may use it. Only the type s3 is supported.
@@ -80,6 +82,9 @@ func (e *S3Error) Error() string {
 	if e.Status >= 500 {
 		kind = "server"
 	}
+	if e.Code == "" && len(e.Body) > 0 {
+		return text + " Unable to parse error information from response - Error parsing XML: String could not be parsed as XML"
+	}
 	if e.Code == "" {
 		return text + fmt.Sprintf(" Unable to parse error information from response - status %d", e.Status)
 	}
@@ -93,7 +98,8 @@ var throttled = []string{"RequestLimitExceeded", "Throttling", "ThrottlingExcept
 type Pair struct{ Name, Value string }
 
 var methods = map[string]string{"ListObjectsV2": "GET", "HeadObject": "HEAD", "HeadBucket": "HEAD", "PutObject": "PUT", "GetObject": "GET", "DeleteObject": "DELETE", "AbortMultipartUpload": "DELETE",
-	"CreateMultipartUpload": "POST", "ListParts": "GET", "CompleteMultipartUpload": "POST"}
+	"CreateMultipartUpload": "POST", "ListParts": "GET", "CompleteMultipartUpload": "POST",
+	"GetBucketLifecycleConfiguration": "GET", "PutBucketLifecycleConfiguration": "PUT", "GetBucketCors": "GET", "PutBucketCors": "PUT"}
 
 type listResult struct {
 	IsTruncated           bool
@@ -206,18 +212,27 @@ func (c *Client) S3WithHeader(ctx context.Context, s Storage, operation, key str
 		}
 		endpoint.Host = s.Bucket + "." + endpoint.Host
 	}
-	path += "/" + escapePath(key)
+	aboutBucket := strings.Contains(operation, "BucketLifecycle") || strings.Contains(operation, "BucketCors")
+	if !aboutBucket || !s.PathStyle {
+		path += "/" + escapePath(key)
+	}
 	target := endpoint.Scheme + "://" + endpoint.Host + path
 	address := target
 	if len(query) > 0 {
 		address += "?" + joinQuery(query)
+	}
+	if aboutBucket {
+		address = strings.TrimSuffix(address, "=")
 	}
 	if operation == "CreateMultipartUpload" { // ?uploads has no value.
 		address = strings.TrimSuffix(address, "=")
 	}
 	canonicalQuery := sortedQuery(query)
 	for attempt := 0; ; attempt++ {
-		header := sign(s, method, endpoint, path, canonicalQuery, body, time.Now().UTC())
+		header := map[string]string{}
+		if !s.Anonymous {
+			header = sign(s, method, endpoint, path, canonicalQuery, body, time.Now().UTC())
+		}
 		maps.Copy(header, more)
 		response, err := c.Do(ctx, Request{Method: method, URL: address, Header: header, Body: body, Rule: rule, Redirects: NoRedirects,
 			Timeout: 15 * time.Second, ConnectTimeout: 15 * time.Second, SkipTLSVerify: s.SkipTLSVerify, raw: true})
@@ -237,7 +252,7 @@ func (c *Client) S3WithHeader(ctx context.Context, s Storage, operation, key str
 			retry = slices.Contains([]int{500, 502, 503, 504}, response.Status) ||
 				slices.Contains(throttled, parsed.Code)
 		}
-		if !retry || attempt == 2 {
+		if !retry || attempt == 2 || s.Anonymous {
 			return nil, err
 		}
 		if err := c.Sleep(ctx, time.Duration(rand.IntN(min(20000, 100<<attempt)+1))*time.Millisecond); err != nil {

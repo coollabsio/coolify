@@ -22,10 +22,16 @@ var errAlreadyRunning = errors.New("Another Coolify upgrade is already running. 
 
 // Check is CheckForUpdatesJob::handle(). It logs its errors, because the next check runs in an hour.
 func Check(ctx context.Context, d *live.Deps, tries int) error {
+	_, err := CheckNow(ctx, d, tries)
+	return err
+}
+
+// CheckNow is Check for a user who waits for the result: done tells whether the check finished.
+func CheckNow(ctx context.Context, d *live.Deps, tries int) (done bool, err error) {
 	if os.Getenv("APP_ENV") == "local" || d.Instance.Cloud {
-		return nil
+		return false, nil
 	}
-	err := checkResult(ctx, d)
+	err = checkResult(ctx, d)
 	var v Versions
 	var ok bool
 	if err == nil {
@@ -40,10 +46,10 @@ func Check(ctx context.Context, d *live.Deps, tries int) error {
 		})
 	}
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return false, ctx.Err()
 	}
 	logged(err, "cannot check for Coolify updates")
-	return nil
+	return err == nil && ok, nil
 }
 
 // Run is UpdateCoolifyJob::handle(): it checks for a new version and starts the upgrade script.

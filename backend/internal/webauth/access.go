@@ -25,6 +25,7 @@ var levels = map[string][]string{
 type Access struct {
 	team   []string // levels on the whole team
 	grants []accessGrant
+	held   []string // levels of all grants, also of those whose record is gone
 }
 
 type accessGrant struct {
@@ -46,11 +47,11 @@ func resolveAccess(ctx context.Context, db *sql.DB, team *Team) (*Access, error)
 		return a, nil
 	}
 	if team.Admin() {
-		a.team = levels["root"]
+		a.team, a.held = levels["root"], levels["root"]
 		return a, nil
 	}
 	if team.access == nil || string(team.access) == "null" {
-		a.team = levels["read"]
+		a.team, a.held = levels["read"], levels["read"]
 		return a, nil
 	}
 	var stored []struct {
@@ -71,8 +72,11 @@ func resolveAccess(ctx context.Context, db *sql.DB, team *Team) (*Access, error)
 		}
 		switch grant.Scope {
 		case "team":
-			a.team = append(a.team, expanded...)
+			a.team, a.held = append(a.team, expanded...), append(a.held, expanded...)
 		case "project", "environment", "resource":
+			if grant.UUID != "" {
+				a.held = append(a.held, expanded...)
+			}
 			location, err := scopes.Resolve(ctx, db, team.ID, grant.Scope, grant.UUID)
 			if errors.Is(err, sql.ErrNoRows) {
 				continue
@@ -88,6 +92,9 @@ func resolveAccess(ctx context.Context, db *sql.DB, team *Team) (*Access, error)
 
 // WholeTeam tells whether a grant covers the team. Routes with EnsureTeamWideAccess need it.
 func (a *Access) WholeTeam() bool { return len(a.team) > 0 }
+
+// HoldsSomewhere tells whether any grant has the level. The scope of the grant does not count.
+func (a *Access) HoldsSomewhere(level string) bool { return slices.Contains(a.held, level) }
 
 // Allows checks a level on a record. Leave environment and resource empty for a project, and all three empty for a
 // team-wide action.
