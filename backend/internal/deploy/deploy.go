@@ -158,6 +158,7 @@ type deployment struct {
 	gitState
 	buildState
 	rollingState
+	gateState
 }
 
 var (

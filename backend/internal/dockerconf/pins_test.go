@@ -1,10 +1,10 @@
 package dockerconf
 
 import (
-	"errors"
 	"slices"
 	"testing"
 
+	"app/internal/phpserialize"
 	"app/internal/remote"
 )
 
@@ -25,18 +25,13 @@ func TestPullCommands(t *testing.T) {
 	}
 }
 
-func TestSerializedText(t *testing.T) {
-	// The length of a text counts bytes, and the text can hold quotes.
-	r := reader{`a:2:{s:3:"ref";s:6:"a";"é";s:4:"pull";s:0:"";}`}
-	got := map[string]string{}
-	err := r.array(func(key string) (err error) { got[key], err = r.text(); return err })
-	if err != nil || len(got) != 2 || got["ref"] != `a";"é` {
+func TestReadPins(t *testing.T) {
+	stored, err := phpserialize.Parse(`a:1:{s:27:"docker.io/library/redis:7.2";a:2:{s:3:"ref";s:9:"redis:7.2";s:4:"pull";s:33:"docker.io/library/redis@sha256:aa";}}`)
+	want := []Pin{{image: "docker.io/library/redis:7.2", ref: "redis:7.2", pull: "docker.io/library/redis@sha256:aa"}}
+	if got := readPins(stored); err != nil || !slices.Equal(got, want) {
 		t.Errorf("got %q, %v", got, err)
 	}
-	for _, broken := range []string{"", "i:1;", `a:1:{s:9:"ref";}`, `a:-1:{}`, `a:1:{s:1:"a";s:1:"b";`} {
-		r := reader{broken}
-		if err := r.array(func(string) error { _, err := r.text(); return err }); !errors.Is(err, errPins) {
-			t.Errorf("%q: %v", broken, err)
-		}
+	if got := readPins(nil); got != nil {
+		t.Errorf("without pins: %q", got)
 	}
 }

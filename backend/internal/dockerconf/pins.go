@@ -2,52 +2,57 @@ package dockerconf
 
 import (
 	"context"
-	"errors"
+	"crypto/md5"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
+	"time"
 
 	"app/internal/apivulnerabilities"
+	"app/internal/phpserialize"
 	"app/internal/remote"
-	"github.com/redis/go-redis/v9"
 )
 
 // Pin is a scanned build of an image that waits for the next start of a resource. See App\Services\ImageScan\ImageStartPin.
 type Pin struct{ image, ref, pull string }
 
-var errPins = errors.New("the start pins in the cache cannot be read")
+// pinTime is how long a pin waits. After it, the start pulls the tag.
+const pinTime = 6 * time.Hour
+
+func pinKey(class string, id int64) string {
+	return "image-scan:start-pin:" + class + ":" + strconv.FormatInt(id, 10)
+}
 
 // TakePins is ImageStartPin::take() without a server: it reads the pins of a resource and removes them.
 func TakePins(ctx context.Context, cache remote.RedisCache, class string, id int64) ([]Pin, error) {
-	key := cache.Prefix + "image-scan:start-pin:" + class + ":" + strconv.FormatInt(id, 10)
-	raw, err := cache.Values.Get(ctx, key).Result()
-	if errors.Is(err, redis.Nil) {
-		return nil, nil
-	}
-	if err != nil {
+	stored, err := cache.PullValue(ctx, pinKey(class, id))
+	return readPins(stored), err
+}
+
+// TakePinsOn gives the pins of an application to each of its servers once, because each server runs its own deployment.
+func TakePinsOn(ctx context.Context, cache remote.RedisCache, class string, id, server int64) ([]Pin, error) {
+	stored, err := cache.GetValue(ctx, pinKey(class, id))
+	pins := readPins(stored)
+	if err != nil || len(pins) == 0 {
 		return nil, err
 	}
-	if err := cache.Values.Del(ctx, key).Err(); err != nil {
+	// A new pin changes the set, so that every server takes it again.
+	sum := md5.Sum([]byte(stored.Encode()))
+	first, err := cache.AddValue(ctx, pinKey(class, id)+":taken:"+strconv.FormatInt(server, 10)+":"+hex.EncodeToString(sum[:]), true, pinTime)
+	if err != nil || !first {
 		return nil, err
 	}
-	var pins []Pin
-	r := reader{raw}
-	err = r.array(func(image string) error {
-		pins = append(pins, Pin{image: image})
-		p := &pins[len(pins)-1]
-		return r.array(func(field string) error {
-			value, err := r.text()
-			switch field {
-			case "ref":
-				p.ref = value
-			case "pull":
-				p.pull = value
-			}
-			return err
-		})
-	})
-	return pins, err
+	return pins, nil
+}
+
+func readPins(stored *phpserialize.Value) (pins []Pin) {
+	for _, item := range stored.Items() {
+		ref, _ := item.Value.Get("ref").Str()
+		pull, _ := item.Value.Get("pull").Str()
+		pins = append(pins, Pin{image: item.Key.String(), ref: ref, pull: pull})
+	}
+	return pins
 }
 
 // PullCommands pulls the pinned builds of the images and gives them the configured tag. It is empty without a pin for
@@ -77,49 +82,4 @@ func DockerConfigPrefix(server *remote.Server) string {
 		return ""
 	}
 	return `DOCKER_CONTEXT=default DOCKER_CONFIG="$(find "$HOME/.docker/config.json" -maxdepth 0 -exec dirname {} \; 2>/dev/null)" `
-}
-
-// reader reads the serialized arrays of strings that PHP put in the cache.
-type reader struct{ rest string }
-
-func (r *reader) header(kind string) (int, error) {
-	size, rest, found := strings.Cut(strings.TrimPrefix(r.rest, kind+":"), ":")
-	n, err := strconv.Atoi(size)
-	if !strings.HasPrefix(r.rest, kind+":") || !found || err != nil || n < 0 {
-		return 0, errPins
-	}
-	r.rest = rest
-	return n, nil
-}
-
-func (r *reader) text() (string, error) {
-	n, err := r.header("s")
-	if err != nil || len(r.rest) < n+3 || r.rest[0] != '"' || r.rest[n+1:n+3] != `";` {
-		return "", errPins
-	}
-	value := r.rest[1 : n+1]
-	r.rest = r.rest[n+3:]
-	return value, nil
-}
-
-func (r *reader) array(entry func(key string) error) error {
-	n, err := r.header("a")
-	if err != nil || !strings.HasPrefix(r.rest, "{") {
-		return errPins
-	}
-	r.rest = r.rest[1:]
-	for range n {
-		key, err := r.text()
-		if err != nil {
-			return err
-		}
-		if err := entry(key); err != nil {
-			return err
-		}
-	}
-	if !strings.HasPrefix(r.rest, "}") {
-		return errPins
-	}
-	r.rest = r.rest[1:]
-	return nil
 }

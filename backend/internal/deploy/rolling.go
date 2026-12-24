@@ -76,6 +76,8 @@ func wrapped(message string, e *exception) *exception {
 // rollingUpdate is rolling_update().
 func (d *deployment) rollingUpdate() {
 	d.ensurePreviewImagesHaveNoReservedLabels()
+	d.applyStartPin()
+	d.checkGate(d.productionImageName)
 	thrown := attempt(func() {
 		d.startDeployPhase()
 		d.writeComposeFileToWorkdir()
@@ -221,10 +223,17 @@ func (d *deployment) startByComposeFile() {
 			command{text: remote.NetworkConnectCommand(d.destination.Text("network")), hidden: true, ignoreErrors: true})
 		switch {
 		case d.buildPack == "dockerimage":
-			d.pullDockerImage()
+			if d.pinnedImage == "" && !d.startPinned {
+				d.pullDockerImage()
+			}
 			d.run(command{text: d.inHelper(up("", d.workdir, " up ")), hidden: true})
 		case d.useBuildServer:
-			d.run(command{text: up(dockerconf.DockerConfigPrefix(d.server.Server), d.configurationDir, " -f "+d.configurationDir+d.composeLocation+" up --pull always "), hidden: true})
+			// A digest cannot change in the registry, so Compose pulls it only when it is missing.
+			pull := "--pull always "
+			if d.pinnedImage != "" {
+				pull = ""
+			}
+			d.run(command{text: up(dockerconf.DockerConfigPrefix(d.server.Server), d.configurationDir, " -f "+d.configurationDir+d.composeLocation+" up "+pull), hidden: true})
 		default:
 			d.run(command{text: d.inHelper(up("", d.workdir, " -f "+d.workdir+d.composeLocation+" up ")), hidden: true})
 		}

@@ -246,10 +246,10 @@ func (u *Unit) recordAudit(event string, context, changes *Map, level string) er
 	return u.auditWrite(func() error {
 		_, err := u.Tx.ExecContext(u.Ctx, `INSERT INTO audit_events(team_id,event,source,action,level,actor_type,actor_id,actor_name,actor_email,
  actor_token_id,actor_token_name,resource_type,resource_uuid,resource_name,description,metadata,changes,ip_address,user_agent,created_at)
- SELECT $1::bigint,$2,$3,$4,$5,$6,u.id,u.name,u.email,t.id,t.name,$7,$8,$9,$10,$11::json,$12,$13,left($14,200),$15::timestamp
+ SELECT $1::bigint,$2,$3,$4,$5,$6,COALESCE($18::bigint,u.id),COALESCE($19,u.name),COALESCE($20,u.email),t.id,t.name,$7,$8,$9,$10,$11::json,$12,$13,left($14,200),$15::timestamp
  FROM (SELECT 1) one LEFT JOIN users u ON u.id=$16::bigint LEFT JOIN personal_access_tokens t ON t.id=$17::bigint`,
 			team, event, source, action, level, actorType, resource, bind(uuid), bind(name), description, string(meta), encrypted, ip, agent,
-			created, user, token)
+			created, user, token, context.Get("actor_id"), context.Get("actor_name"), context.Get("actor_email"))
 		return err
 	})
 }

@@ -104,6 +104,8 @@ func (d *deployment) deployCompose() {
 		d.saveComposeEnvironmentFiles(runtime, composeServices(file).StringKeys())
 	}
 	d.pullComposeImages()
+	d.applyComposeStartPins()
+	d.checkComposeGate()
 
 	d.startDeployPhase()
 	d.stopRunningContainer(true, false)

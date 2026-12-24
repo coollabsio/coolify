@@ -1,11 +1,12 @@
 package deploy
 
 import (
+	"cmp"
 	"log"
+	"slices"
 
 	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
-	"app/internal/application"
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/handoff"
@@ -24,38 +25,6 @@ func (d *deployment) onlyPHP() (reason string) {
 func (d *deployment) phpReason() string {
 	if d.buildPack == "dockercompose" && apiwrite.Int(d.application.Raw("compose_parsing_version")) != 5 {
 		return "the Compose application uses an old parser"
-	}
-	class, id := d.application.Model.Class, d.application.ID()
-	if d.cached("image-scan:start-pin:" + class + ":" + php.String(int(id))) {
-		return "a scanned image waits for the start of the application"
-	}
-	var bypassed bool
-	gate := ""
-	d.tx(func(u *apiwrite.Unit) error {
-		if err := u.Tx.QueryRowContext(u.Ctx, `SELECT EXISTS(SELECT 1 FROM application_deployment_queues q WHERE q.id=$1 AND (q.scan_gate_bypassed_by IS NOT NULL
- OR EXISTS(SELECT 1 FROM application_deployment_queues p WHERE p.deployment_uuid=q.parent_deployment_uuid AND p.application_id=q.application_id AND p.scan_gate_bypassed_by IS NOT NULL)))`, d.id).Scan(&bypassed); err != nil {
-			return err
-		}
-		if !yes(d.setting, "is_image_scan_enabled") {
-			return nil
-		}
-		server, err := d.destinationServer(u)
-		if err != nil {
-			return err
-		}
-		// Each level replaces the rule of the level above it.
-		return u.Tx.QueryRowContext(u.Ctx, `SELECT coalesce(
- (SELECT gate_mode FROM image_scan_policies WHERE scope_type=$1 AND scope_id=$2 LIMIT 1),
- (SELECT gate_mode FROM image_scan_policies WHERE scope_type='App\Models\Server' AND scope_id=$3 LIMIT 1),
- (SELECT gate_mode FROM image_scan_policies WHERE scope_type='App\Models\Team' AND scope_id=$4 LIMIT 1),
- (SELECT gate_mode FROM (SELECT gate_mode FROM image_scan_policies WHERE scope_type IS NULL ORDER BY id LIMIT 1) instance), 'off')`,
-			class, id, server, d.team).Scan(&gate)
-	})
-	switch {
-	case bypassed:
-		return "a user deploys the image without the scan gate"
-	case gate != "" && gate != "off":
-		return "the scan gate checks the image"
 	}
 	return ""
 }
@@ -141,10 +110,7 @@ func (d *deployment) scansOn(on *host) bool {
 	return yes(on.settings, "is_image_scan_enabled") && yes(d.setting, "is_image_scan_enabled")
 }
 
-// linkReusedScans is DeploymentImageScan::linkReusedScans(). Only the scan gate reuses scans, and PHP runs it.
-func (d *deployment) linkReusedScans() {}
-
-// dispatchScanAfterStart is DeploymentImageScan::dispatchScanAfterStart().
+// dispatchScanAfterStart is DeploymentImageScan::dispatchScanAfterStart(). The images that the gate scanned need no scan.
 func (d *deployment) dispatchScanAfterStart() {
 	if (d.skipBuild || d.isAdditionalServer) && !d.rollback || !d.scansOn(d.mainServer) {
 		return
@@ -152,9 +118,14 @@ func (d *deployment) dispatchScanAfterStart() {
 	d.quietly("the image scan", func() {
 		var images []string
 		if d.buildPack == "dockercompose" {
-			images = d.startedImages()
-		} else if d.productionImageName != "" {
-			images = []string{d.productionImageName}
+			_, services := d.composeImages()
+			for _, one := range services {
+				if !d.scannedImages[one.ref] && !slices.Contains(images, one.ref) {
+					images = append(images, one.ref)
+				}
+			}
+		} else if d.productionImageName != "" && !d.scannedImages[d.productionImageName] {
+			images = []string{cmp.Or(d.pinnedImage, d.productionImageName)}
 		}
 		if len(images) == 0 {
 			return
@@ -167,28 +138,6 @@ func (d *deployment) dispatchScanAfterStart() {
 			"resource": handoff.Model("Application", d.application.ID()), "deploymentQueueId": d.id, "imageRefs": images, "retryWhenImageMissing": false, "baseImageRef": base,
 		}})
 	})
-}
-
-// startedImages gives the images of the generated Compose file.
-func (d *deployment) startedImages() (images []string) {
-	document, err := compose.ParseDocument(d.generatedCompose)
-	d.check(err)
-	parsed, _ := document.(*php.Array)
-	if parsed == nil || parsed.Array("services") == nil {
-		return nil
-	}
-	for _, value := range parsed.Array("services").Values() {
-		if service, ok := value.(*php.Array); ok {
-			if image, ok := service.Get("image").(string); ok && phpvalue.Trim(image) != "" {
-				images = append(images, image)
-			}
-		}
-	}
-	d.tx(func(u *apiwrite.Unit) (err error) {
-		images, err = application.ResolveImages(u, d.application, d.pullRequest != 0, images)
-		return err
-	})
-	return images
 }
 
 // refreshSecurity is DeploymentImageScan::refreshSecurity(). A new deployment can change what the scans of the

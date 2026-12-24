@@ -352,11 +352,18 @@ func (d *deployment) succeeded() {
 	}
 	if owner != nil {
 		d.tx(func(u *apiwrite.Unit) error {
+			compose := owner.Raw("docker_compose_raw")
 			if err := u.Refresh(owner); err != nil {
 				return err
 			}
 			if err := owner.Fill(state); err != nil {
 				return err
+			}
+			// This is the next save of the application after readRawComposeFile().
+			if owner == d.application && d.buildPack == "dockercompose" && d.rawCompose() {
+				if err := owner.Set("docker_compose_raw", compose); err != nil {
+					return err
+				}
 			}
 			return u.Save(owner)
 		})
