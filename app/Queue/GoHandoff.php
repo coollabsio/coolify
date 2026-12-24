@@ -57,6 +57,8 @@ use App\Jobs\DeregisterGithubRunnerJob;
 use App\Jobs\DockerCleanupJob;
 use App\Jobs\GithubAppPermissionJob;
 use App\Jobs\HostPathCloneJob;
+use App\Jobs\ImageRescanJob;
+use App\Jobs\ImageScanDigestJob;
 use App\Jobs\PlanEnvironmentConfigJob;
 use App\Jobs\PrepareImageScannerJob;
 use App\Jobs\ProcessGithubPullRequestWebhook;
@@ -78,8 +80,13 @@ use App\Jobs\SendMessageToPushoverJob;
 use App\Jobs\SendMessageToSlackJob;
 use App\Jobs\SendMessageToTelegramJob;
 use App\Jobs\SendWebhookJob;
+use App\Jobs\ServerAutoSecurityUpdatesCheckJob;
+use App\Jobs\ServerCheckJob;
+use App\Jobs\ServerCloudProviderStatusCheckJob;
 use App\Jobs\ServerConnectionCheckJob;
 use App\Jobs\ServerFilesFromServerJob;
+use App\Jobs\ServerManagerJob;
+use App\Jobs\ServerPatchCheckJob;
 use App\Jobs\ServerStorageCheckJob;
 use App\Jobs\ServerStorageSaveJob;
 use App\Jobs\StripeProcessJob;
@@ -236,6 +243,13 @@ final class GoHandoff
         CheckAndStartSentinelJob::class,
         PullSentinelReportJob::class,
         PushServerUpdateJob::class,
+        ImageRescanJob::class,
+        ImageScanDigestJob::class,
+        ServerAutoSecurityUpdatesCheckJob::class,
+        ServerCheckJob::class,
+        ServerCloudProviderStatusCheckJob::class,
+        ServerManagerJob::class,
+        ServerPatchCheckJob::class,
     ];
 
     /**

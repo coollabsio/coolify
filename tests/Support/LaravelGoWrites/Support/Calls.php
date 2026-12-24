@@ -246,6 +246,8 @@ final class Calls
                     $texts = is_array($item) ? $item : [$item];
                     array_walk_recursive($texts, function (mixed $text) use (&$generated, $key): void {
                         if (is_string($text) && strlen($text) > 5) {
+                            // encrypt() serializes the value of an environment variable.
+                            $text = preg_replace('/^s:\d+:"(.*)";$/s', '$1', $text);
                             $generated[$text] = "<random $key".($this->random[$key] ? ' '.strlen($text) : '').'>';
                         }
                     });
