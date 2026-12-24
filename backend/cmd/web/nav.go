@@ -12,6 +12,7 @@ type link struct {
 	active             []string
 	hidden, warning    bool
 	section            bool // starts a section
+	experimental       bool
 	children           []link
 }
 
@@ -27,7 +28,7 @@ func (l link) props(c *webauth.Context) inertia.Props {
 	if l.route != "" {
 		href = c.RouteURL(l.route)
 	}
-	return out.With("href", href).With("active", c.PathIs(l.active...)).With("warning", l.warning).With("sectionStart", l.section)
+	return out.With("href", href).With("active", c.PathIs(l.active...)).With("warning", l.warning).With("sectionStart", l.section).With("experimental", l.experimental)
 }
 
 // navigation is Navigation::forRequest()->toArray() of a self-hosted instance.
@@ -70,7 +71,7 @@ func navigation(c *webauth.Context) (any, error) {
 					submenu = item.label
 				}
 				items = append(items, inertia.P("label", item.label, "icon", item.icon, "href", children[0].Get("href"),
-					"active", active, "warning", warning, "sectionStart", item.section, "children", children))
+					"active", active, "warning", warning, "sectionStart", item.section, "experimental", item.experimental, "children", children))
 			}
 			if len(items) > 0 {
 				sections = append(sections, inertia.P("label", section.label, "items", items))
@@ -157,6 +158,7 @@ func navigationLinks(c *webauth.Context) ([]link, error) {
 				{label: "Advanced", icon: "grid", route: "settings.advanced", active: []string{"settings/advanced"}},
 				{label: "Updates", icon: "refresh3", route: "settings.updates", active: []string{"settings/updates"}},
 				{label: "Image Scanning", icon: "shield-alert", route: "settings.image-scanning", active: []string{"settings/image-scanning"}},
+				{label: "Workers", icon: "servers", route: "settings.workers", active: []string{"settings/workers"}, experimental: true},
 				{label: "Authentication", icon: "keys", route: "settings.oauth", active: []string{"settings/oauth*"}, section: true},
 				{label: "Email", icon: "mail", route: "settings.email", active: []string{"settings/email*"}},
 				{label: "Backup", icon: "database", route: "settings.backup", active: []string{"settings/backup"}},

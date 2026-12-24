@@ -18,4 +18,5 @@ export COOLIFY_TEST_WEB_PROJECTS="$work/web-projects"
 vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoApiParityTest.php tests/Feature/ApiTokenFailureNotificationTest.php \
     tests/Feature/LaravelGoProjectPatchTest.php tests/Feature/LaravelGoProjectCrudTest.php \
     tests/Feature/LaravelGoMaintenanceTest.php tests/Feature/LaravelGoWebProjectsTest.php \
-    tests/Feature/LaravelGoMcpMetadataTest.php tests/Feature/LaravelGoRouteAbilitiesTest.php
+    tests/Feature/LaravelGoMcpMetadataTest.php tests/Feature/LaravelGoRouteAbilitiesTest.php \
+    tests/Feature/LaravelGoQueuesTest.php tests/Feature/GoWorkersRedisTest.php

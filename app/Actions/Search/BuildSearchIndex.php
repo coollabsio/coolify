@@ -764,6 +764,13 @@ class BuildSearchIndex
                     'search_text' => 'settings image scanning vulnerabilities cve scan rules grype database mirror alert block deploys security',
                 ],
                 [
+                    'name' => 'Workers',
+                    'type' => 'navigation',
+                    'description' => 'Go worker nodes, their running jobs and queues',
+                    'link' => route('settings.workers'),
+                    'search_text' => 'settings workers go nodes queues jobs horizon pools slots scheduler',
+                ],
+                [
                     'name' => 'Instance Backup',
                     'type' => 'navigation',
                     'description' => 'Back up the Coolify instance database',

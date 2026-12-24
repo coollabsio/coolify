@@ -110,8 +110,8 @@ actors:
     token_scopes: [{scope: environment, target: staging}]
   member_other_session: {team: main, role: member, session_team: own}
   other_team: {team: other, role: owner, token: [root]}
-  instance_admin: {team: root, role: owner}
-  instance_member: {team: root, role: member}
+  instance_admin: {team: root, role: owner, token: [root]}
+  instance_member: {team: root, role: member, token: [root]}
   guest: {}
   token_read: {token_of: owner, token: [read]}
   token_read_sensitive: {token_of: owner, token: ['read:sensitive']}
@@ -1927,6 +1927,29 @@ operations:
       admin: 403
       member: 403
       guest: login
+  # The Go workers and queues are data of the instance, for instance admins only.
+  - operation: GET /settings/workers
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+      grant_env_root: 403
+      other_team: 403
+      guest: login
+  - operation: GET /api/v1/workers
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+      grant_env_root: 403
+      other_team: 403
+      guest: login
+      token_read: 403
+      token_scoped_server: 403
   # UI actions without a route of their own.
   - operation: ui instance.upgrade
     effect: the Coolify upgrade starts

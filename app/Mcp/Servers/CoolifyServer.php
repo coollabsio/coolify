@@ -65,6 +65,7 @@ use App\Mcp\Tools\ListStorages;
 use App\Mcp\Tools\ListTags;
 use App\Mcp\Tools\ListTeamMembers;
 use App\Mcp\Tools\ListUnhealthyResources;
+use App\Mcp\Tools\ListWorkers;
 use App\Mcp\Tools\ManageApplication;
 use App\Mcp\Tools\ManageBackup;
 use App\Mcp\Tools\ManageCloudflareTunnel;
@@ -223,6 +224,7 @@ MD;
         CloudProvider::class,
         ManageNotifications::class,
         ListAuditEvents::class,
+        ListWorkers::class,
         GetServerMetrics::class,
         GetResourceMetrics::class,
         GetTrafficAnalytics::class,
@@ -251,6 +253,7 @@ MD;
         ListGithubRepositories::class,
         ListGithubBranches::class,
         ListAuditEvents::class,
+        ListWorkers::class,
         ManageTags::class,
         ManageServer::class,
         ManageProxy::class,

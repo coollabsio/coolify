@@ -184,6 +184,8 @@
                                     <span class="menu-item-label" :class="collapsed && 'lg:hidden'">{{ $child['label'] }}</span>
                                     @if ($child['warning'] ?? false)
                                         <x-reicon name="alert-triangle" class="ml-auto size-3.5 shrink-0 text-orange-500 dark:text-warning" ::class="collapsed && 'lg:hidden'" />
+                                    @elseif ($child['experimental'] ?? false)
+                                        <x-experimental-icon class="ml-auto shrink-0" ::class="collapsed && 'lg:hidden'" />
                                     @endif
                                 </a>
                             </li>

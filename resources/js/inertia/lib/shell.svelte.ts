@@ -10,6 +10,8 @@ export type NavItem = {
     active: boolean;
     warning: boolean;
     sectionStart: boolean;
+    /** Shows the experimental icon (ExperimentalIcon). */
+    experimental: boolean;
     children?: NavItem[];
 };
 

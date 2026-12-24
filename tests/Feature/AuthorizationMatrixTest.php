@@ -44,6 +44,7 @@ use Livewire\Livewire;
 use Lorisleiva\Actions\Decorators\JobDecorator;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\Yaml\Yaml;
+use Tests\Support\FakeGoWorkersRedis;
 
 /*
  * Runs the authorization matrix in tests/Fixtures/authz/matrix.yaml: one test for each cell
@@ -87,6 +88,7 @@ beforeEach(function () {
     Mail::fake();
     Http::fake();
     fakeRemoteProcesses([]);
+    FakeGoWorkersRedis::use();
 });
 
 it('gives the expected result', function (int $index, string $actorName, string $expected) {

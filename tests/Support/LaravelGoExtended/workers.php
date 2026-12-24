@@ -1,0 +1,32 @@
+<?php
+
+use App\Models\User;
+use Tests\Support\LaravelGoWorkers;
+
+return static function (object $f, Closure $get): void {
+    $path = '/api/v1/workers';
+    $go = ['COOLIFY_API_EFFECTS' => 'true', 'COOLIFY_CACHE_URL' => getenv('LARAVEL_GO_CACHE_URL'), 'REDIS_PREFIX' => getenv('REDIS_PREFIX'), 'CACHE_PREFIX' => 'cache_', 'HORIZON_PREFIX' => 'horizon:'];
+    $member = User::factory()->create();
+    $member->teams()->attach(0, ['role' => 'member']);
+    $rootMember = $member->createToken('root member', ['read'], teamId: 0)->plainTextToken;
+    try {
+        LaravelGoWorkers::clear();
+        $get($path, 200, 'instance', $go, true)->assertExactJson(LaravelGoWorkers::nothing());
+
+        LaravelGoWorkers::fill();
+        $get($path, 200, 'instance', $go, true)->assertExactJson(LaravelGoWorkers::expected());
+
+        $get($path, 401, 'anonymous', $go);
+        foreach (['read', 'root', 'member', 'foreign'] as $role) {
+            $get($path, 403, $role, $go)->assertExactJson(['message' => 'Workers require a root-team API token.']);
+        }
+        foreach (['write', 'deploy', 'project', 'server', $rootMember] as $role) {
+            $get($path, 403, $role, $go)->assertJsonMissingPath('nodes');
+        }
+
+        LaravelGoWorkers::breakQueues();
+        $get($path, 500, 'instance', $go)->assertExactJson(['message' => 'Server Error']);
+    } finally {
+        LaravelGoWorkers::clear();
+    }
+};

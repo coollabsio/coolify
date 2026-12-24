@@ -14,7 +14,7 @@ use Illuminate\Http\Request;
  * The main navigation of the authenticated shell: components/navbar.blade.php (Livewire pages) and the
  * Svelte shell (shared as the `nav` Inertia prop) both render it, so both stacks show the same items.
  *
- * @phpstan-type NavItem array{label: string, icon?: string, brandIcon?: string, href?: string|null, active?: bool, navigate?: bool, visible?: bool, warning?: bool, sectionStart?: bool, children?: list<array<string, mixed>>}
+ * @phpstan-type NavItem array{label: string, icon?: string, brandIcon?: string, href?: string|null, active?: bool, navigate?: bool, visible?: bool, warning?: bool, sectionStart?: bool, experimental?: bool, children?: list<array<string, mixed>>}
  */
 final class Navigation
 {
@@ -144,6 +144,7 @@ final class Navigation
                     ['label' => 'Advanced', 'icon' => 'grid', 'href' => route('settings.advanced'), 'active' => $request->is('settings/advanced')],
                     ['label' => 'Updates', 'icon' => 'refresh3', 'href' => route('settings.updates'), 'active' => $request->is('settings/updates')],
                     ['label' => 'Image Scanning', 'icon' => 'shield-alert', 'href' => route('settings.image-scanning'), 'active' => $request->is('settings/image-scanning')],
+                    ['label' => 'Workers', 'icon' => 'servers', 'href' => route('settings.workers'), 'active' => $request->is('settings/workers'), 'experimental' => true],
                     ['label' => 'Authentication', 'icon' => 'keys', 'href' => route('settings.oauth'), 'active' => $request->is('settings/oauth*'), 'sectionStart' => true],
                     ['label' => 'Email', 'icon' => 'mail', 'href' => route('settings.email'), 'active' => $request->is('settings/email*')],
                     ['label' => 'Backup', 'icon' => 'database', 'href' => route('settings.backup'), 'active' => $request->is('settings/backup')],
@@ -203,6 +204,7 @@ final class Navigation
             'active' => (bool) ($item['active'] ?? false),
             'warning' => (bool) ($item['warning'] ?? false),
             'sectionStart' => (bool) ($item['sectionStart'] ?? false),
+            'experimental' => (bool) ($item['experimental'] ?? false),
         ], fn ($value): bool => $value !== null);
 
         $sections = [];

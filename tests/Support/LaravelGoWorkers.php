@@ -1,0 +1,116 @@
+<?php
+
+namespace Tests\Support;
+
+use Redis;
+
+/**
+ * Two Go worker nodes and jobs on the Go queues of the disposable Redis, for the workers page, API route and MCP tool.
+ */
+final class LaravelGoWorkers
+{
+    /** What fill() writes: name => [waiting, delayed, running]. */
+    public const array QUEUES = [
+        'inbox' => [1, 0, 0], 'high' => [2, 0, 1], 'deployments' => [0, 3, 0], 'crons' => [2, 1, 1], 'webhooks' => [0, 0, 0], 'sentinel' => [0, 0, 0], 'default' => [0, 0, 0], 'maintenance' => [0, 0, 0],
+    ];
+
+    public static function fill(): void
+    {
+        $redis = self::redis();
+        // The order of the scores differs from the order of the page, and one ID has no report anymore.
+        foreach (self::nodes() as $at => $node) {
+            $redis->zAdd(self::key('go-workers:nodes'), time() - $at, $node['id']);
+            $redis->set(self::key('go-workers:node:'.$node['id']), json_encode($node, JSON_THROW_ON_ERROR));
+        }
+        $redis->zAdd(self::key('go-workers:nodes'), time(), 'gone');
+
+        $waiting = ['inbox' => 1, 'high' => 2];
+        // The runtimes have different clocks in some tests, so each time is far away.
+        [$past, $future] = [1, 4_102_444_800_000];
+        foreach ($waiting as $name => $count) {
+            foreach (range(1, $count) as $id) {
+                $redis->rPush(self::queue($name), "waiting-$id");
+            }
+        }
+        $redis->zAdd(self::queue('high').':reserved', $future, 'running');
+        foreach (['a', 'b', 'c'] as $id) {
+            $redis->zAdd(self::queue('deployments').':delayed', $future, $id);
+        }
+        // A due job and the job of a dead worker wait again.
+        foreach (['delayed', 'reserved'] as $set) {
+            $redis->zAdd(self::queue('crons').":$set", $past, 'old', $future, 'new');
+        }
+    }
+
+    /** Makes each read of the queues fail. */
+    public static function breakQueues(): void
+    {
+        self::clear();
+        self::redis()->set(self::queue('inbox'), 'no list');
+    }
+
+    public static function clear(): void
+    {
+        $redis = self::redis();
+        foreach ([...$redis->keys(self::key('go-workers:*')), ...$redis->keys('queues:{go-queues:*')] as $key) {
+            $redis->del($key);
+        }
+    }
+
+    /** @return array{nodes: list<array<string, mixed>>, queues: list<array<string, mixed>>} */
+    public static function expected(): array
+    {
+        [$second, $paused, $first] = self::nodes();
+
+        return ['nodes' => [$paused, $first, $second], 'queues' => self::queues(self::QUEUES)];
+    }
+
+    /** @return array{nodes: list<array<string, mixed>>, queues: list<array<string, mixed>>} */
+    public static function nothing(): array
+    {
+        return ['nodes' => [], 'queues' => self::queues(array_map(fn (): array => [0, 0, 0], self::QUEUES))];
+    }
+
+    /**
+     * @param  array<string, array{int, int, int}>  $sizes
+     * @return list<array<string, mixed>>
+     */
+    private static function queues(array $sizes): array
+    {
+        return array_map(fn (string $name, array $size): array => ['name' => $name, 'waiting' => $size[0], 'delayed' => $size[1], 'running' => $size[2]], array_keys($sizes), $sizes);
+    }
+
+    /** @return list<array<string, mixed>> */
+    private static function nodes(): array
+    {
+        $queues = ['high', 'deployments', 'crons', 'webhooks', 'sentinel', 'default', 'maintenance'];
+        $node = ['version' => '4.7.13', 'state' => 'running', 'scheduler' => false, 'started_at' => 1_790_000_000, 'seen_at' => 1_790_000_100, 'pools' => [], 'jobs' => []];
+
+        return [
+            ['id' => 'n-1', 'host' => 'node-b', ...$node, 'started_at' => 1_790_000_050],
+            ['id' => 'n-3', 'host' => 'node-a', ...$node, 'state' => 'paused', 'pools' => [['name' => 'default', 'queues' => $queues, 'slots' => 4, 'busy' => 0]]],
+            ['id' => 'n-2', 'host' => 'node-b', ...$node, 'scheduler' => true,
+                'pools' => [['name' => 'deployments', 'queues' => ['deployments'], 'slots' => 2, 'busy' => 0], ['name' => 'rest', 'queues' => ['high', 'crons'], 'slots' => 8, 'busy' => 1]],
+                'jobs' => [['id' => 'job-1', 'class' => 'App\\Jobs\\DatabaseBackupJob', 'queue' => 'crons', 'attempt' => 2, 'started_at' => 1_790_000_090]]],
+        ];
+    }
+
+    private static function key(string $name): string
+    {
+        return getenv('REDIS_PREFIX').$name;
+    }
+
+    private static function queue(string $name): string
+    {
+        return 'queues:{go-queues:'.getenv('REDIS_PREFIX').($name === 'inbox' ? 'inbox' : "ready:$name").'}';
+    }
+
+    private static function redis(): Redis
+    {
+        $redis = new Redis;
+        $redis->connect('127.0.0.1', (int) getenv('REDIS_PORT'));
+        $redis->select((int) getenv('REDIS_DB'));
+
+        return $redis;
+    }
+}

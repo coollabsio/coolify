@@ -31236,6 +31236,178 @@
                     }
                 ]
             }
+        },
+        "\/workers": {
+            "get": {
+                "tags": [
+                    "Settings"
+                ],
+                "summary": "List Go workers",
+                "description": "List the Go worker nodes of this Coolify instance with their pools and running jobs, and the sizes of the Go queues. Without a Go worker, `nodes` is empty and Horizon runs all jobs. Experimental. Requires a root-team token belonging to a root-team admin or owner.",
+                "operationId": "list-workers",
+                "responses": {
+                    "200": {
+                        "description": "Go worker nodes and queues. All times are Unix seconds.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "required": [
+                                        "nodes",
+                                        "queues"
+                                    ],
+                                    "properties": {
+                                        "nodes": {
+                                            "type": "array",
+                                            "items": {
+                                                "required": [
+                                                    "id",
+                                                    "host",
+                                                    "version",
+                                                    "state",
+                                                    "scheduler",
+                                                    "started_at",
+                                                    "seen_at",
+                                                    "pools",
+                                                    "jobs"
+                                                ],
+                                                "properties": {
+                                                    "id": {
+                                                        "description": "Random for each worker process.",
+                                                        "type": "string"
+                                                    },
+                                                    "host": {
+                                                        "type": "string"
+                                                    },
+                                                    "version": {
+                                                        "type": "string"
+                                                    },
+                                                    "state": {
+                                                        "type": "string",
+                                                        "enum": [
+                                                            "running",
+                                                            "paused",
+                                                            "stopping"
+                                                        ]
+                                                    },
+                                                    "scheduler": {
+                                                        "description": "Whether this process has the scheduler.",
+                                                        "type": "boolean"
+                                                    },
+                                                    "started_at": {
+                                                        "type": "integer"
+                                                    },
+                                                    "seen_at": {
+                                                        "description": "Time of the last report. A node reports every 5 seconds.",
+                                                        "type": "integer"
+                                                    },
+                                                    "pools": {
+                                                        "type": "array",
+                                                        "items": {
+                                                            "required": [
+                                                                "name",
+                                                                "queues",
+                                                                "slots",
+                                                                "busy"
+                                                            ],
+                                                            "properties": {
+                                                                "name": {
+                                                                    "type": "string"
+                                                                },
+                                                                "queues": {
+                                                                    "type": "array",
+                                                                    "items": {
+                                                                        "type": "string"
+                                                                    }
+                                                                },
+                                                                "slots": {
+                                                                    "type": "integer"
+                                                                },
+                                                                "busy": {
+                                                                    "type": "integer"
+                                                                }
+                                                            },
+                                                            "type": "object"
+                                                        }
+                                                    },
+                                                    "jobs": {
+                                                        "type": "array",
+                                                        "items": {
+                                                            "required": [
+                                                                "id",
+                                                                "class",
+                                                                "queue",
+                                                                "attempt",
+                                                                "started_at"
+                                                            ],
+                                                            "properties": {
+                                                                "id": {
+                                                                    "type": "string"
+                                                                },
+                                                                "class": {
+                                                                    "type": "string"
+                                                                },
+                                                                "queue": {
+                                                                    "type": "string"
+                                                                },
+                                                                "attempt": {
+                                                                    "type": "integer"
+                                                                },
+                                                                "started_at": {
+                                                                    "type": "integer"
+                                                                }
+                                                            },
+                                                            "type": "object"
+                                                        }
+                                                    }
+                                                },
+                                                "type": "object"
+                                            }
+                                        },
+                                        "queues": {
+                                            "type": "array",
+                                            "items": {
+                                                "required": [
+                                                    "name",
+                                                    "waiting",
+                                                    "delayed",
+                                                    "running"
+                                                ],
+                                                "properties": {
+                                                    "name": {
+                                                        "type": "string"
+                                                    },
+                                                    "waiting": {
+                                                        "type": "integer"
+                                                    },
+                                                    "delayed": {
+                                                        "type": "integer"
+                                                    },
+                                                    "running": {
+                                                        "type": "integer"
+                                                    }
+                                                },
+                                                "type": "object"
+                                            }
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#\/components\/responses\/401"
+                    },
+                    "403": {
+                        "description": "Forbidden."
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
         }
     },
     "components": {

@@ -32,6 +32,7 @@ func Register(app *webauth.App, shell Shell) {
 	app.Handle("settings.updates.save", updates.save)
 	app.Handle("settings.updates.instant-save", updates.instantSave)
 	app.Handle("settings.updates.check", updates.check)
+	app.Handle("settings.workers", workersPage)
 	email := email{shell}
 	app.Handle("settings.email", email.page)
 	app.Handle("settings.email.save", email.action(email.save))

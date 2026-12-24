@@ -16,6 +16,7 @@
             { label: 'Advanced', href: '/settings/advanced' },
             { label: 'Updates', href: '/settings/updates' },
             { label: 'Image Scanning', href: '/settings/image-scanning' },
+            { label: 'Workers', href: '/settings/workers' },
         ],
         Instance: [
             { label: 'Authentication', href: '/settings/oauth' },

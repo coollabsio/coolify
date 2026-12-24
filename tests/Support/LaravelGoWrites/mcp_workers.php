@@ -1,0 +1,42 @@
+<?php
+
+use App\Models\User;
+use Tests\Support\LaravelGoWorkers;
+use Tests\Support\LaravelGoWrites\Support\Calls;
+use Tests\Support\LaravelGoWrites\Support\Mcp;
+
+/*
+ * The MCP tool list_workers: only an instance admin with a token of the root team sees it.
+ */
+return [
+    'fixtures' => function (object $f): void {
+        Mcp::fixtures($f);
+        $member = User::factory()->create();
+        $member->teams()->attach($f->root, ['role' => 'member']);
+        $f->tokens['rootMember'] = $member->createToken('root member', ['read'], teamId: 0)->plainTextToken;
+        $f->tokens['instanceReader'] = $f->instanceAdmin->createToken('reader', ['read'], teamId: 0)->plainTextToken;
+        $f->tokens['instanceWriter'] = $f->instanceAdmin->createToken('writer', ['write'], teamId: 0)->plainTextToken;
+    },
+    'run' => function (object $f, Calls $call): void {
+        $mcp = new Mcp($call);
+        $same = function (array $payload, array $expected): void {
+            // The reply also has the status and suggestions of the tool.
+            expect(array_intersect_key($payload['data'], $expected))->toEqual($expected);
+        };
+        $listed = fn (string $role): bool => in_array('list_workers', array_column($mcp->rpc('tools/list', ['per_page' => 1000], role: $role)['result']['tools'], 'name'), true);
+
+        LaravelGoWorkers::clear();
+        $same($mcp->ok('list_workers', ['action' => 'list'], 'instance'), LaravelGoWorkers::nothing());
+        LaravelGoWorkers::fill();
+        foreach (['instance', 'instanceReader'] as $role) {
+            expect($listed($role))->toBeTrue();
+            $same($mcp->ok('list_workers', ['action' => 'list'], $role), LaravelGoWorkers::expected());
+        }
+        foreach (['root', 'reader', 'memberReader', 'foreign', 'scoped', 'rootMember', 'instanceWriter'] as $role) {
+            expect($listed($role))->toBeFalse();
+            $mcp->rpc('tools/call', ['name' => 'list_workers', 'arguments' => ['action' => 'list']], 400, $role);
+        }
+        $mcp->error('list_workers', ['action' => 'other'], 'action must be one of', 'instance');
+        LaravelGoWorkers::clear();
+    },
+];

@@ -100,6 +100,7 @@ export const routes: ParityRoute[] = [
     { name: 'security-cloud-init-scripts', path: '/security/cloud-init-scripts' },
     { name: 'security-cloud-init-script', path: `/security/cloud-init-scripts/${fixture.security.cloudInitScript}` },
     { name: 'settings-updates', path: '/settings/updates' },
+    { name: 'settings-workers', path: '/settings/workers' },
     { name: 'settings-backup', path: '/settings/backup' },
     { name: 'settings-index', path: '/settings' },
     { name: 'settings-advanced', path: '/settings/advanced' },
