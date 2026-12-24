@@ -83,8 +83,8 @@ func (s *scan) candidateStatus() any {
 	return nil
 }
 
-// updates gives the better image of the same release line, and the newer build of the same tag.
-func (s *scan) updates() (line, sameTag any) {
+// allUpdates is ImageScan::updateCandidates(): the better images of the same release line, and the newer builds of the same tag.
+func (s *scan) allUpdates() (line, sameTag []any) {
 	current, err := parseImage(s.imageRef)
 	if err != nil || current.digest != "" {
 		return nil, nil
@@ -99,11 +99,23 @@ func (s *scan) updates() (line, sameTag any) {
 			continue
 		}
 		switch same := ref.tag == current.effectiveTag(); {
-		case line == nil && !same && get(entry, "kind") == "line":
-			line = entry
-		case sameTag == nil && same && get(entry, "kind") == "same_tag":
-			sameTag = entry
+		case !same && get(entry, "kind") == "line":
+			line = append(line, entry)
+		case same && get(entry, "kind") == "same_tag":
+			sameTag = append(sameTag, entry)
 		}
+	}
+	return line, sameTag
+}
+
+// updates gives the first entry of both kinds.
+func (s *scan) updates() (line, sameTag any) {
+	lines, sameTags := s.allUpdates()
+	if len(lines) > 0 {
+		line = lines[0]
+	}
+	if len(sameTags) > 0 {
+		sameTag = sameTags[0]
 	}
 	return line, sameTag
 }

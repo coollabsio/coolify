@@ -25,7 +25,9 @@ const (
 )
 
 // The databases in the order of STANDALONE_DATABASE_MODELS.
-var models = []struct{ kind, model, table string }{
+type model struct{ kind, model, table string }
+
+var models = []model{
 	{"application", "Application", "applications"},
 	{"service", "Service", "services"},
 	{"database", "StandalonePostgresql", "standalone_postgresqls"},
@@ -45,11 +47,12 @@ type loader struct {
 	tx    *sql.Tx
 	crypt *crypt.Encrypter
 	team  int64
+	now   time.Time
 }
 
 type resource struct {
 	kind, model                string
-	id                         int64
+	id, team                   int64
 	uuid, name                 string
 	project, environment, host string
 	server                     sql.NullInt64
@@ -112,6 +115,8 @@ type scan struct {
 	buildsImage                bool
 	rescanDays                 int
 	databaseBuiltAt, scannedAt *time.Time
+	createdAt                  *time.Time
+	preview                    bool // The scan of a preview deployment.
 	owner                      *owner
 }
 
@@ -122,54 +127,61 @@ func (l *loader) resources(kind, uuid string) ([]*resource, error) {
 		if kind != "" && kind != m.kind {
 			continue
 		}
-		columns, join, server := "r.image,NULL::text", "", "NULL::bigint"
-		switch m.kind {
-		case "application":
-			columns = `NULL,jsonb_build_array(COALESCE(a.is_image_scan_enabled,false),COALESCE(a.is_raw_compose_deployment_enabled,false),
+		some, err := l.find(m, "p.team_id=$1 AND ($2='' OR r.uuid=$2)", l.team, uuid)
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, some...)
+		if uuid != "" && len(found) > 0 {
+			break
+		}
+	}
+	return found, nil
+}
+
+// find reads the resources of one model.
+func (l *loader) find(m model, where string, args ...any) ([]*resource, error) {
+	columns, join, server := "r.image,NULL::text", "", "NULL::bigint"
+	switch m.kind {
+	case "application":
+		columns = `NULL,jsonb_build_array(COALESCE(a.is_image_scan_enabled,false),COALESCE(a.is_raw_compose_deployment_enabled,false),
  r.build_pack,r.docker_registry_image_name,r.docker_registry_image_tag,CASE WHEN r.build_pack='dockercompose' THEN r.docker_compose END,
  CASE WHEN r.build_pack='dockercompose' THEN r.docker_compose_raw END,r.docker_compose_image_overrides::text,r.compose_parsing_version,
  r.docker_compose_custom_build_command,r.docker_compose_custom_start_command)`
-			join = "LEFT JOIN application_settings a ON a.application_id=r.id"
-		case "service":
-			columns, server = "NULL,NULL::text", "r.server_id"
-		}
-		rows, err := l.tx.QueryContext(l.ctx, `
- SELECT r.id,r.uuid,COALESCE(r.name,''),p.uuid,e.uuid,COALESCE(s.uuid,''),s.id,COALESCE(t.is_image_scan_enabled,false),`+columns+`
+		join = "LEFT JOIN application_settings a ON a.application_id=r.id"
+	case "service":
+		columns, server = "NULL,NULL::text", "r.server_id"
+	}
+	var found []*resource
+	rows, err := l.tx.QueryContext(l.ctx, `
+ SELECT r.id,p.team_id,r.uuid,COALESCE(r.name,''),p.uuid,e.uuid,COALESCE(s.uuid,''),s.id,COALESCE(t.is_image_scan_enabled,false),`+columns+`
  FROM `+m.table+` r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
  LEFT JOIN standalone_dockers d ON d.id=r.destination_id AND r.destination_type='App\Models\StandaloneDocker'
  LEFT JOIN swarm_dockers w ON w.id=r.destination_id AND r.destination_type='App\Models\SwarmDocker'
  LEFT JOIN servers ds ON ds.id=COALESCE(d.server_id,w.server_id) AND ds.deleted_at IS NULL
  LEFT JOIN servers s ON s.id=COALESCE(ds.id,`+server+`) AND s.deleted_at IS NULL
  LEFT JOIN server_settings t ON t.server_id=s.id `+join+`
- WHERE p.team_id=$1 AND r.deleted_at IS NULL AND ($2='' OR r.uuid=$2) ORDER BY r.id`, l.team, uuid)
-		if err != nil {
+ WHERE `+where+` AND r.deleted_at IS NULL ORDER BY r.id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		r := &resource{kind: m.kind, model: m.model}
+		var image sql.NullString
+		var app []byte
+		if err := rows.Scan(&r.id, &r.team, &r.uuid, &r.name, &r.project, &r.environment, &r.host, &r.server, &r.scanned, &image, &app); err != nil {
 			return nil, err
 		}
-		for rows.Next() {
-			r := &resource{kind: m.kind, model: m.model}
-			var image sql.NullString
-			var app []byte
-			if err := rows.Scan(&r.id, &r.uuid, &r.name, &r.project, &r.environment, &r.host, &r.server, &r.scanned, &image, &app); err != nil {
-				rows.Close()
+		r.image = image.String
+		if app != nil {
+			if r.app, err = readApplication(app); err != nil {
 				return nil, err
 			}
-			r.image = image.String
-			if app != nil {
-				if r.app, err = readApplication(app); err != nil {
-					rows.Close()
-					return nil, err
-				}
-			}
-			found = append(found, r)
 		}
-		if err := rows.Close(); err != nil {
-			return nil, err
-		}
-		if uuid != "" && len(found) > 0 {
-			break
-		}
+		found = append(found, r)
 	}
-	return found, nil
+	return found, rows.Err()
 }
 
 func readApplication(raw []byte) (*application, error) {
@@ -186,23 +198,36 @@ func readApplication(raw []byte) (*application, error) {
 
 // owners fills the owners and their current scans. It skips resources without scanning.
 func (l *loader) owners(resources []*resource, withFindings bool) error {
-	services := map[int64]*resource{}
+	scanned := slices.DeleteFunc(slices.Clone(resources), func(r *resource) bool { return r.off() != "" })
+	if err := l.parts(scanned); err != nil {
+		return err
+	}
 	owners := map[string]*owner{}
 	ids := map[string][]int64{}
-	add := func(r *resource, o *owner) {
-		r.owners = append(r.owners, o)
-		owners[fmt.Sprint(o.model, ":", o.id)] = o
-		ids[o.model] = append(ids[o.model], o.id)
+	for _, r := range scanned {
+		for _, o := range r.owners {
+			owners[fmt.Sprint(o.model, ":", o.id)] = o
+			ids[o.model] = append(ids[o.model], o.id)
+		}
 	}
+	for model, ids := range ids {
+		if err := l.scans(model, ids, owners, withFindings); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// parts fills the owners: the applications and databases of a service, else the resource itself.
+func (l *loader) parts(resources []*resource) error {
+	services := map[int64]*resource{}
 	var serviceIDs []int64
 	for _, r := range resources {
-		switch {
-		case r.off() != "":
-		case r.kind == "service":
+		if r.kind == "service" {
 			services[r.id] = r
 			serviceIDs = append(serviceIDs, r.id)
-		default:
-			add(r, &owner{model: r.model, id: r.id, uuid: r.uuid, name: r.name, image: r.image, app: r.app})
+		} else {
+			r.owners = append(r.owners, &owner{model: r.model, id: r.id, uuid: r.uuid, name: r.name, image: r.image, app: r.app})
 		}
 	}
 	for _, part := range []struct{ model, table string }{{"ServiceApplication", "service_applications"}, {"ServiceDatabase", "service_databases"}} {
@@ -222,64 +247,69 @@ func (l *loader) owners(resources []*resource, withFindings bool) error {
 				return err
 			}
 			o.service = services[service]
-			add(o.service, o)
+			o.service.owners = append(o.service.owners, o)
 		}
 		if err := rows.Close(); err != nil {
-			return err
-		}
-	}
-	for model, ids := range ids {
-		if err := l.scans(model, ids, owners, withFindings); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// scans loads the latest completed scan of each owner, or all scans of its latest deployment.
-func (l *loader) scans(model string, ids []int64, owners map[string]*owner, withFindings bool) error {
-	details := "NULL::text,NULL::text"
-	if withFindings {
-		details = "i.findings,i.candidates"
-	}
-	rows, err := l.tx.QueryContext(l.ctx, `
+const (
+	latestScans = `
  WITH latest AS (
   SELECT DISTINCT ON (i.resource_id) i.resource_id,i.id,i.deployment_queue_id FROM image_scans i
   LEFT JOIN application_deployment_queues q ON q.id=i.deployment_queue_id
   WHERE i.resource_type=$1 AND i.resource_id=ANY($2) AND i.status='completed' AND (i.deployment_queue_id IS NULL OR q.pull_request_id=0)
   ORDER BY i.resource_id,CASE WHEN i.deployment_queue_id IS NULL THEN 1 WHEN q.status='finished' THEN 0 ELSE 2 END,
-  i.deployment_queue_id DESC,i.scanned_at DESC,i.id DESC)
- SELECT i.resource_id,i.id,i.uuid,i.image_ref,i.error_code,i.base_image_ref,i.deployment_queue_id,COALESCE(q.commit,''),i.summary,`+details+`,
- i.builds_image,COALESCE(t.image_rescan_days,0),i.grype_db_built_at,i.scanned_at
- FROM latest l JOIN image_scans i ON i.id=l.id OR i.resource_type=$1 AND i.resource_id=l.resource_id AND i.deployment_queue_id=l.deployment_queue_id AND i.status='completed'
- LEFT JOIN application_deployment_queues q ON q.id=i.deployment_queue_id
- LEFT JOIN servers s ON s.id=i.server_id AND s.deleted_at IS NULL LEFT JOIN server_settings t ON t.server_id=s.id
- ORDER BY i.scanned_at DESC,i.id DESC`, morph+model, ids)
+  i.deployment_queue_id DESC,i.scanned_at DESC,i.id DESC)`
+	scanDetails = ",i.findings,i.candidates"
+	scanColumns = ` SELECT i.resource_id,i.id,i.uuid,i.image_ref,i.error_code,i.base_image_ref,i.deployment_queue_id,COALESCE(q.commit,''),i.summary,
+ i.builds_image,COALESCE(t.image_rescan_days,0),i.grype_db_built_at,i.scanned_at,i.created_at,COALESCE(q.pull_request_id,0)<>0`
+	scanJoins = ` LEFT JOIN application_deployment_queues q ON q.id=i.deployment_queue_id
+ LEFT JOIN servers s ON s.id=i.server_id AND s.deleted_at IS NULL LEFT JOIN server_settings t ON t.server_id=s.id`
+)
+
+// scans loads the latest completed scan of each owner, or all scans of its latest deployment.
+func (l *loader) scans(model string, ids []int64, owners map[string]*owner, withFindings bool) error {
+	details := ",NULL::text,NULL::text"
+	if withFindings {
+		details = scanDetails
+	}
+	rows, err := l.tx.QueryContext(l.ctx, latestScans+scanColumns+details+` FROM latest l
+ JOIN image_scans i ON i.id=l.id OR i.resource_type=$1 AND i.resource_id=l.resource_id AND i.deployment_queue_id=l.deployment_queue_id AND i.status='completed'`+
+		scanJoins+` ORDER BY i.scanned_at DESC,i.id DESC`, morph+model, ids)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		s := &scan{}
-		var ownerID int64
-		var summary, findings, candidates []byte
-		if err := rows.Scan(&ownerID, &s.id, &s.uuid, &s.imageRef, &s.errorCode, &s.baseImage, &s.deployment, &s.commit, &summary, &findings, &candidates,
-			&s.buildsImage, &s.rescanDays, &s.databaseBuiltAt, &s.scannedAt); err != nil {
+		s, id, err := readScan(rows)
+		if err != nil {
 			return err
 		}
-		if s.summary, err = decode(summary); err != nil {
-			return err
-		}
-		if s.candidates, err = decode(candidates); err != nil {
-			return err
-		}
-		if s.findings, err = readFindings(findings); err != nil {
-			return err
-		}
-		s.owner = owners[fmt.Sprint(model, ":", ownerID)]
+		s.owner = owners[fmt.Sprint(model, ":", id)]
 		s.owner.scans = append(s.owner.scans, s)
 	}
 	return rows.Err()
+}
+
+func readScan(row interface{ Scan(...any) error }) (s *scan, owner int64, err error) {
+	s = &scan{}
+	var summary, findings, candidates []byte
+	if err = row.Scan(&owner, &s.id, &s.uuid, &s.imageRef, &s.errorCode, &s.baseImage, &s.deployment, &s.commit, &summary,
+		&s.buildsImage, &s.rescanDays, &s.databaseBuiltAt, &s.scannedAt, &s.createdAt, &s.preview, &findings, &candidates); err != nil {
+		return nil, 0, err
+	}
+	if s.summary, err = decode(summary); err != nil {
+		return nil, 0, err
+	}
+	if s.candidates, err = decode(candidates); err != nil {
+		return nil, 0, err
+	}
+	s.findings, err = readFindings(findings)
+	return s, owner, err
 }
 
 func decode(raw []byte) (any, error) {
@@ -290,7 +320,7 @@ func decode(raw []byte) (any, error) {
 }
 
 func (l *loader) relevance(r *resource, o *owner) (relevance, error) {
-	rules := relevance{}
+	rules := relevance{now: l.now}
 	app := int64(-1)
 	if o.app != nil {
 		app = o.id
@@ -301,14 +331,14 @@ func (l *loader) relevance(r *resource, o *owner) (relevance, error) {
  id=(SELECT id FROM image_scan_policies WHERE scope_type IS NULL ORDER BY id LIMIT 1) OR scope_type='App\Models\Team' AND scope_id=$1
  OR scope_type='App\Models\Server' AND scope_id=$2 OR scope_type='App\Models\Application' AND scope_id=$3)
  ORDER BY CASE scope_type WHEN 'App\Models\Application' THEN 0 WHEN 'App\Models\Server' THEN 1 WHEN 'App\Models\Team' THEN 2 ELSE 3 END LIMIT 1`,
-		l.team, r.server, app).Scan(&rules.countMedium)
+		r.team, r.server, app).Scan(&rules.countMedium)
 	if err != nil && err != sql.ErrNoRows {
 		return rules, err
 	}
 	rows, err := l.tx.QueryContext(l.ctx, `
  SELECT COALESCE(vulnerability_id,''),COALESCE(package,''),reason,resource_type IS NULL,expires_at,created_at FROM image_scan_ignores
- WHERE team_id=$1 AND (expires_at IS NULL OR expires_at>now() AT TIME ZONE 'UTC') AND (resource_type IS NULL OR resource_type=$2 AND resource_id=$3)
- ORDER BY id`, l.team, morph+o.model, o.id)
+ WHERE team_id=$1 AND (expires_at IS NULL OR expires_at>$4) AND (resource_type IS NULL OR resource_type=$2 AND resource_id=$3)
+ ORDER BY id`, r.team, morph+o.model, o.id, l.now.UTC().Format(time.DateTime))
 	if err != nil {
 		return rules, err
 	}

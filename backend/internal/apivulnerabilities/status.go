@@ -74,6 +74,7 @@ type security struct {
 	checked, total                              int
 	problems, exploited, critical, high, medium int64
 	anyExploited, builderImage                  bool
+	now                                         time.Time
 }
 
 func notChecked(reason string) security { return security{status: "not_checked", reason: reason} }
@@ -157,30 +158,40 @@ func (l *loader) scanSecurity(s *scan, rules relevance) (security, error) {
 	if changed {
 		p.reasons = append(p.reasons, "image_changed")
 	}
-	if (len(seen) > 0 || p.eol != nil) && !s.versionsChecked() {
+	if (len(seen) > 0 || p.eol != nil) && !s.versionsChecked(true) {
 		p.reasons = append(p.reasons, "versions_unchecked")
 	}
-	return resolve([]part{p}, 0, 0, false), nil
+	return resolve([]part{p}, 0, 0, false, l.now), nil
 }
 
 func (s *scan) truncated() bool { return apiwrite.Bool(get(s.summary, "truncated")) }
 
-func (s *scan) versionsChecked() bool {
+// versionsChecked is SecurityStatus::versionsChecked(). With blockedCounts, a check that only the user can unblock counts too.
+func (s *scan) versionsChecked(blockedCounts bool) bool {
 	settled := func(status, failure any) bool {
-		return status == "ok" || status == "no_better" || status == "cannot_compare" || status == "auth_required" ||
-			status == "failed" && (failure == "daily_limit" || failure == "registry_tls")
+		return status == "ok" || status == "no_better" || status == "cannot_compare" || blockedCounts &&
+			(status == "auth_required" || status == "failed" && (failure == "daily_limit" || failure == "registry_tls"))
 	}
-	app := s.owner.app
-	if (app == nil || app.buildPack == "dockerimage" || app.buildPack == "dockercompose" && !s.buildsImage) &&
-		!settled(s.candidateStatus(), get(s.candidates, "error")) {
+	if s.hasVersions() && !settled(s.candidateStatus(), get(s.candidates, "error")) {
 		return false
 	}
-	if from := deref(s.baseImage); app != nil && app.buildPack == "dockerfile" && phpvalue.Filled(from) {
+	if s.hasBase() {
 		base := get(s.candidates, "base")
 		_, counted := get(base, "attributable").(int64)
-		return counted && get(base, "image") == from && settled(get(base, "status"), get(base, "error"))
+		return counted && get(base, "image") == *s.baseImage && settled(get(base, "status"), get(base, "error"))
 	}
 	return true
+}
+
+// hasVersions reports an image that Coolify does not build, so another version can fix it.
+func (s *scan) hasVersions() bool {
+	app := s.owner.app
+	return app == nil || app.buildPack == "dockerimage" || app.buildPack == "dockercompose" && !s.buildsImage
+}
+
+func (s *scan) hasBase() bool {
+	app := s.owner.app
+	return app != nil && app.buildPack == "dockerfile" && phpvalue.Filled(deref(s.baseImage))
 }
 
 // storedSecurity reads the part that PHP saved with the scan.
@@ -235,7 +246,7 @@ type image struct {
 	unchecked int
 }
 
-func combine(images []image, isService bool) security {
+func combine(images []image, isService bool, now time.Time) security {
 	total := 0
 	var parts []part
 	for _, image := range images {
@@ -249,11 +260,11 @@ func combine(images []image, isService bool) security {
 	if len(parts) == 0 {
 		return notChecked("not_scanned")
 	}
-	return resolve(parts, len(parts), total, isService)
+	return resolve(parts, len(parts), total, isService, now)
 }
 
-func resolve(parts []part, checked, total int, isService bool) security {
-	s := security{checked: checked, total: total}
+func resolve(parts []part, checked, total int, isService bool, now time.Time) security {
+	s := security{checked: checked, total: total, now: now}
 	s.staleDays = defaultStaleDays
 	var staleAt *time.Time
 	unknownTime := false
@@ -299,7 +310,7 @@ func resolve(parts []part, checked, total int, isService bool) security {
 	}
 	s.actionStatus = s.status
 	found := slices.Clone(s.reasons)
-	if s.checkedAt == nil || staleAt.Before(time.Now()) {
+	if s.checkedAt == nil || staleAt.Before(now) {
 		found = append(found, "stale")
 	}
 	if checked < total {
@@ -408,7 +419,7 @@ func (s security) reasonText() string {
 		if s.checkedAt == nil {
 			return "the last check was a while ago"
 		}
-		return "the last check was " + ago(*s.checkedAt, time.Now())
+		return "the last check was " + ago(*s.checkedAt, s.now)
 	case "db_outdated":
 		return "the vulnerability database is out of date"
 	case "image_changed":

@@ -203,12 +203,13 @@ const signalIgnoreDays = 90
 type relevance struct {
 	ignores     []ignore
 	countMedium bool
+	now         time.Time
 }
 
 func (r relevance) ignored(f finding) *ignore {
 	signal := f.signal() != "" && !f.isCPEMatch()
 	applies := func(i ignore) bool {
-		return !signal || i.made == nil || !i.made.Before(time.Now().UTC().AddDate(0, 0, -signalIgnoreDays))
+		return !signal || i.made == nil || !i.made.Before(r.now.UTC().AddDate(0, 0, -signalIgnoreDays))
 	}
 	for _, name := range f.names() {
 		name = strings.ToLower(phpvalue.Trim(name))

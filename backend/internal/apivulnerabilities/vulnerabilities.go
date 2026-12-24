@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"app/internal/access"
 	"app/internal/apipage"
@@ -120,7 +121,7 @@ func (h Handler) begin(r *http.Request, p access.Principal) (*loader, error) {
 		return nil, err
 	}
 	tx, err := h.DB.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
-	return &loader{ctx: r.Context(), tx: tx, crypt: enc, team: p.TeamID}, err
+	return &loader{ctx: r.Context(), tx: tx, crypt: enc, team: p.TeamID, now: time.Now()}, err
 }
 
 func (l *loader) list(p access.Principal, statuses []string) ([]map[string]any, error) {
@@ -186,7 +187,7 @@ func (l *loader) stored(r *resource) (status security, updates, total int, err e
 		}
 		images = append(images, i)
 	}
-	status = combine(images, r.kind == "service")
+	status = combine(images, r.kind == "service", l.now)
 	if status.reason == "images_unchecked" {
 		total = max(total, status.total)
 	}
@@ -321,7 +322,7 @@ func (l *loader) show(r *resource, filter filters) (map[string]any, int, error) 
 	findings = slices.DeleteFunc(findings, func(f row) bool { return !filter.keeps(f) })
 	var status, off any
 	if len(scans) > 0 {
-		status = combine(images, r.kind == "service").response()
+		status = combine(images, r.kind == "service", l.now).response()
 	}
 	if reason := r.off(); reason != "" {
 		off = reason

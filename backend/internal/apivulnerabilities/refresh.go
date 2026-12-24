@@ -34,7 +34,9 @@ func (r reason) stored() *apiwrite.Map {
 }
 
 // topReasons is SecurityStatus::topWhy().
-func topReasons(all []reason) []any {
+func topReasons(all []reason) []any { return limitedReasons(all, 3) }
+
+func limitedReasons(all []reason, limit int) []any {
 	rank := func(order []string, value string) int {
 		if i := slices.Index(order, value); i >= 0 {
 			return i
@@ -54,7 +56,7 @@ func topReasons(all []reason) []any {
 			rank(severities, a.severity)-rank(severities, b.severity), strings.Compare(a.id, b.id))
 	})
 	list := []any{}
-	for _, r := range sorted[:min(len(sorted), 3)] {
+	for _, r := range sorted[:min(len(sorted), limit)] {
 		list = append(list, r.stored())
 	}
 	return list
@@ -63,7 +65,8 @@ func topReasons(all []reason) []any {
 // RefreshApplication is ResourceScans::refreshSummaries() for the current scans of an application: it stores again what
 // the scans mean, from the findings and the current deployment. It does nothing when the scan is off.
 func RefreshApplication(u *apiwrite.Unit, team int64, uuid string) error {
-	l := &loader{ctx: u.Ctx, tx: u.Tx, crypt: u.Crypt, team: team}
+	l := newLoader(u)
+	l.team = team
 	found, err := l.resources("application", uuid)
 	if err != nil {
 		return err
@@ -73,44 +76,66 @@ func RefreshApplication(u *apiwrite.Unit, team int64, uuid string) error {
 	}
 	for _, r := range found {
 		for _, o := range r.owners {
-			rules, err := l.relevance(r, o)
-			if err != nil {
+			if err := l.refreshOwner(u, r, o); err != nil {
 				return err
-			}
-			for _, s := range o.scans {
-				if err := l.refresh(u, s, rules); err != nil {
-					return err
-				}
 			}
 		}
 	}
 	return nil
 }
 
-func (l *loader) refresh(u *apiwrite.Unit, s *scan, rules relevance) error {
-	status, err := l.scanSecurity(s, rules)
+func (l *loader) refreshOwner(u *apiwrite.Unit, r *resource, o *owner) error {
+	rules, err := l.relevance(r, o)
 	if err != nil {
 		return err
 	}
-	buttons, err := l.buttons(s)
-	if err != nil {
-		return err
-	}
-	var ignored int64
-	for _, f := range s.findings {
-		if rules.ignored(f) != nil {
-			ignored++
+	for _, s := range o.scans {
+		if err := l.refresh(u, s, rules, true); err != nil {
+			return err
 		}
 	}
-	distro := get(s.summary, "eol_distro")
-	if !isArray(distro) {
-		distro = nil
-	}
+	return nil
+}
+
+// refresh stores the status of a scan in its summary. count also counts the ignored findings again.
+func (l *loader) refresh(u *apiwrite.Unit, s *scan, rules relevance, count bool) error {
 	rows, err := u.List("image_scan", "id", "id=$1", s.id)
 	if err != nil || len(rows) == 0 {
 		return err
 	}
-	if err := rows[0].Set("summary", apiwrite.M("ignored", ignored, "eol_distro", distro, "truncated", s.truncated(), "security", status.stored(s.owner, buttons))); err != nil {
+	summary := apiwrite.M()
+	if count {
+		var ignored int64
+		for _, f := range s.findings {
+			if rules.ignored(f) != nil {
+				ignored++
+			}
+		}
+		distro := get(s.summary, "eol_distro")
+		if !isArray(distro) {
+			distro = nil
+		}
+		summary = apiwrite.M("ignored", ignored, "eol_distro", distro, "truncated", s.truncated())
+	} else if stored, ok := s.summary.(*apiwrite.Map); ok {
+		for _, key := range stored.Keys() {
+			if key != "security" {
+				summary.Set(key, stored.Get(key))
+			}
+		}
+	}
+	// The actions of a preview would compare with the scans of the application.
+	if !s.preview {
+		status, err := l.scanSecurity(s, rules)
+		if err != nil {
+			return err
+		}
+		buttons, err := l.buttons(s)
+		if err != nil {
+			return err
+		}
+		summary.Set("security", status.stored(s.owner, buttons))
+	}
+	if err := rows[0].Set("summary", summary); err != nil {
 		return err
 	}
 	return u.Save(rows[0])
@@ -134,18 +159,23 @@ func (l *loader) buttons(s *scan) ([]string, error) {
 	if line == nil && sameTag == nil {
 		return []string{"rebuild"}, nil
 	}
-	if s.owner.isCompose() {
-		if blocked, err := l.updateBlocked(s); err != nil || blocked {
-			return []string{"rebuild"}, err
-		}
-	}
-	if strings.Contains(s.owner.image, "$") && parseImageVariable(s.owner.image) == nil {
-		return []string{"rebuild"}, nil
-	}
-	if other, err := l.runsOtherImage(s); err != nil || other {
+	if refused, err := l.updateRefused(s); err != nil || refused {
 		return []string{"rebuild"}, err
 	}
 	return []string{"rebuild", "update_image", "pull_latest"}, nil
+}
+
+// updateRefused is whether UpdateResourceImage::blockedReason() gives a reason.
+func (l *loader) updateRefused(s *scan) (bool, error) {
+	if s.owner.isCompose() {
+		if blocked, err := l.updateBlocked(s); err != nil || blocked {
+			return true, err
+		}
+	}
+	if strings.Contains(s.owner.image, "$") && parseImageVariable(s.owner.image) == nil {
+		return true, nil
+	}
+	return l.runsOtherImage(s)
 }
 
 // stored is ResourceSecurity::toArray() of one scan.
