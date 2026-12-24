@@ -207,6 +207,15 @@ const destinationServer = ` LEFT JOIN standalone_dockers d ON d.id=r.destination
  LEFT JOIN swarm_dockers w ON w.id=r.destination_id AND r.destination_type='App\Models\SwarmDocker'`
 
 func listResources(c *webauth.Context, table string, p *place) ([]*listed, error) {
+	granted, inEnvironments, resources := p.access.Scope()
+	out, err := listWhere(c, table, `r.environment_id=$1 AND ($2 OR $3::text=ANY($4) OR $5::text=ANY($6) OR r.uuid=ANY($7))`,
+		p.environment.id, p.access.WholeTeam(), p.project.uuid, granted, p.environment.uuid, inEnvironments, resources)
+	slices.SortStableFunc(out, func(a, b *listed) int { return phpvalue.Compare(a.name, b.name) })
+	return out, err
+}
+
+// listWhere reads the rows of a resource table. where can use r, and d and w for the Docker and Swarm destination.
+func listWhere(c *webauth.Context, table, where string, args ...any) ([]*listed, error) {
 	joined := ` LEFT JOIN servers s ON s.id=COALESCE(d.server_id,w.server_id) AND s.deleted_at IS NULL LEFT JOIN server_settings t ON t.server_id=s.id`
 	columns := `r.id,r.uuid,COALESCE(r.name,''),r.description,r.config_key,s.name,`
 	if table == "standalone_influxdbs" {
@@ -227,9 +236,7 @@ func listResources(c *webauth.Context, table string, p *place) ([]*listed, error
 		columns += working + `,COALESCE(r.status,''),COALESCE(r.restart_count,0),0,false`
 	}
 	out := []*listed{}
-	granted, inEnvironments, resources := p.access.Scope()
-	err := scan(c, `SELECT `+columns+` FROM `+table+` r`+destinationServer+joined+` WHERE r.environment_id=$1 AND r.deleted_at IS NULL
- AND ($2 OR $3::text=ANY($4) OR $5::text=ANY($6) OR r.uuid=ANY($7)) ORDER BY r.id`, func(rows *sql.Rows) error {
+	err := scan(c, `SELECT `+columns+` FROM `+table+` r`+destinationServer+joined+` WHERE r.deleted_at IS NULL AND `+where+` ORDER BY r.id`, func(rows *sql.Rows) error {
 		r := &listed{table: table}
 		into := []any{&r.id, &r.uuid, &r.name, &r.description, &r.key, &r.server, &r.functional, &r.status, &r.restarts, &r.maximum, &r.limitReached}
 		switch table {
@@ -243,8 +250,7 @@ func listResources(c *webauth.Context, table string, p *place) ([]*listed, error
 		}
 		out = append(out, r)
 		return nil
-	}, p.environment.id, p.access.WholeTeam(), p.project.uuid, granted, p.environment.uuid, inEnvironments, resources)
-	slices.SortStableFunc(out, func(a, b *listed) int { return phpvalue.Compare(a.name, b.name) })
+	}, args...)
 	return out, err
 }
 
