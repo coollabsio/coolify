@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -130,8 +131,8 @@ type client struct {
 	http  *outbound.Client
 	token string
 	base  string
-	// accept is ->acceptJson().
-	accept bool
+	// header is what every request sends.
+	header map[string]string
 }
 
 // send makes one request. query is for a GET request, and body for a POST
@@ -139,11 +140,9 @@ type client struct {
 func (c *client) send(ctx context.Context, method, path string, query url.Values, body *apiwrite.Map, retry outbound.Retry) (*outbound.Response, any, error) {
 	req := outbound.Request{
 		Method: method, URL: c.base + path, Query: query, Token: c.token, Retry: retry,
-		Header: map[string]string{"Content-Type": "application/json"},
+		Header: map[string]string{},
 	}
-	if c.accept {
-		req.Header["Accept"] = "application/json"
-	}
+	maps.Copy(req.Header, c.header)
 	if method == http.MethodPost {
 		if body == nil {
 			body = apiwrite.M()
@@ -153,6 +152,7 @@ func (c *client) send(ctx context.Context, method, path string, query url.Values
 			return nil, nil, err
 		}
 		req.Body = raw
+		req.Header["Content-Type"] = "application/json"
 	}
 	response, err := c.http.Do(ctx, req)
 	if err != nil {

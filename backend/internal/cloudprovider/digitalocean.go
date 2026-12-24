@@ -14,7 +14,7 @@ import (
 type DigitalOcean struct{ client }
 
 func NewDigitalOcean(http *outbound.Client, token string) *DigitalOcean {
-	return &DigitalOcean{client{http: http, token: token, base: "https://api.digitalocean.com/v2", accept: true}}
+	return &DigitalOcean{client{http: http, token: token, base: "https://api.digitalocean.com/v2", header: map[string]string{"Accept": "application/json"}}}
 }
 
 func (d *DigitalOcean) request(ctx context.Context, method, path string, query url.Values, body *apiwrite.Map) (*apiwrite.Map, error) {

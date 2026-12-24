@@ -21,7 +21,7 @@ const HostingerErrorPrefix = "Hostinger API error: "
 type Hostinger struct{ client }
 
 func NewHostinger(http *outbound.Client, token string) *Hostinger {
-	return &Hostinger{client{http: http, token: token, base: "https://developers.hostinger.com", accept: true}}
+	return &Hostinger{client{http: http, token: token, base: "https://developers.hostinger.com", header: map[string]string{"Accept": "application/json", "Content-Type": "application/json"}}}
 }
 
 func (h *Hostinger) request(ctx context.Context, method, path string, query url.Values, body *apiwrite.Map) (any, error) {
