@@ -2,6 +2,7 @@ package webresource
 
 import (
 	"cmp"
+	"errors"
 	"math"
 	"net/http"
 	"slices"
@@ -51,14 +52,14 @@ func (p *Page) logServer(id int64) (*logServer, error) {
 	return s, err
 }
 
+// errNoLogServer is a 500 like in PHP, which asks a missing server for its containers.
+var errNoLogServer = errors.New("the resource has no server")
+
 // logServers are the servers whose containers belong to the resource.
 func (p *Page) logServers() ([]*logServer, error) {
 	hosts, err := p.maintenanceHosts()
 	if err != nil {
 		return nil, err
-	}
-	if len(hosts) == 0 {
-		return nil, Unported("the resource has no server")
 	}
 	var out []*logServer
 	for _, host := range hosts {
@@ -143,6 +144,9 @@ func logTargets(p *Page) (*webauth.Response, error) {
 	servers, err := p.logServers()
 	if err != nil {
 		return nil, err
+	}
+	if len(servers) == 0 {
+		return nil, errNoLogServer
 	}
 	servers = slices.DeleteFunc(servers, func(s *logServer) bool { return !s.Functional() })
 	var (
@@ -352,7 +356,14 @@ func (l *logReader) archiveTarget() (*logRead, error) {
 	return &logRead{server: s, archive: file, name: file}, nil
 }
 
+// maxLogSources limits the containers of one merged stream, because each one is a command on a server and up to a whole download in
+// the memory. PHP has only its memory limit.
+const maxLogSources = 100
+
 func (l *logReader) mergedTarget(sources []any) (*logRead, error) {
+	if len(sources) > maxLogSources {
+		return nil, denied("Too many containers.")
+	}
 	read, labels := &logRead{merged: true}, map[string]bool{}
 	for _, item := range sources {
 		field := func(name string) string {
@@ -503,17 +514,43 @@ func (p *Page) exportText(in apiwrite.Input, logs string, preview bool) (string,
 	if err != nil {
 		return "", err
 	}
-	secrets, err := owner.LogSecretsWith(redaction.LogOptions{Preview: preview})
+	options := redaction.LogOptions{Preview: preview}
+	if options.Remote, err = owner.Resolver(p.Unit); err != nil {
+		return "", err
+	}
+	secrets, err := owner.LogSecretsWith(options)
 	if err != nil {
-		return "", Unported("the secrets of the resource are in a secret manager")
+		return "", err
 	}
 	return secrets.Redact(logs), nil
 }
 
+type logRow struct{ stamp, label, text string }
+
+type logRows []logRow
+
+// first sorts the rows and keeps those that begin in the first bytes of the merged text. left tells whether there are more.
+func (rows logRows) first(bytes int) (kept logRows, left bool) {
+	slices.SortStableFunc(rows, func(a, b logRow) int {
+		return cmp.Or(phpvalue.Compare(a.stamp, b.stamp), strings.Compare(a.label, b.label))
+	})
+	size := 0
+	for i, row := range rows {
+		if size > bytes {
+			return slices.Clone(rows[:i]), true
+		}
+		size += len(row.text) + 1
+	}
+	return rows, false
+}
+
 // merge is ReadMergedContainerLogs::run(): one stream in the order of the timestamps, each line with the label of its source.
 func (l *logReader) merge(sources []logSource, since *apiwrite.Map, flags string, limit int, export, timestamps bool) (string, error) {
-	type row struct{ stamp, label, line string }
-	var rows []row
+	var rows logRows
+	separator := "\t"
+	if export {
+		separator = " | "
+	}
 	note := "\n\n[... Output truncated at " + strconv.Itoa(limit/1024/1024) + "MB limit ...]"
 	cut := false
 	for _, source := range sources {
@@ -533,25 +570,23 @@ func (l *logReader) merge(sources []logSource, since *apiwrite.Map, flags string
 		cut = cut || long
 		for line := range strings.SplitSeq(text, "\n") {
 			if phpvalue.Trim(line) != "" {
-				stamp, _, _ := strings.Cut(line, " ")
-				rows = append(rows, row{stamp, source.label, line})
+				stamp, rest, ok := strings.Cut(line, " ")
+				if !timestamps && ok {
+					if _, valid := containerlogs.SinceFlags(stamp); valid {
+						line = rest
+					}
+				}
+				rows = append(rows, logRow{strings.Clone(stamp), source.label, source.label + separator + line})
 			}
 		}
+		// The answer has only the first lines, so the others do not have to stay in the memory for the next containers.
+		var left bool
+		rows, left = rows.first(limit)
+		cut = cut || left
 	}
-	slices.SortStableFunc(rows, func(a, b row) int {
-		return cmp.Or(phpvalue.Compare(a.stamp, b.stamp), strings.Compare(a.label, b.label))
-	})
-	lines, separator := make([]string, 0, len(rows)), "\t"
-	if export {
-		separator = " | "
-	}
-	for _, r := range rows {
-		if stamp, text, ok := strings.Cut(r.line, " "); !timestamps && ok {
-			if _, valid := containerlogs.SinceFlags(stamp); valid {
-				r.line = text
-			}
-		}
-		lines = append(lines, r.label+separator+r.line)
+	lines := make([]string, len(rows))
+	for i, row := range rows {
+		lines[i] = row.text
 	}
 	merged := strings.Join(lines, "\n")
 	if len(merged) > limit {
