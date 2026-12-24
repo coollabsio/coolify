@@ -125,9 +125,14 @@ func (d Deps) cleanupAfterStop(ctx context.Context, s *Server) error {
 // now is the form in which Eloquent stores a time.
 func (d Deps) now() string { return d.Now().UTC().Format(time.DateTime) }
 
-// markExited is update(['status' => 'exited']) with the saving hook of the models.
+// markExited is update(['status' => 'exited']) with the saving hook of the models. The status setter of a standalone
+// database adds the health.
 func (d Deps) markExited(ctx context.Context, table, where string, args ...any) error {
-	_, err := d.DB.ExecContext(ctx, `UPDATE `+table+` SET status='exited', last_online_at=$1::timestamp, updated_at=$1::timestamp WHERE status IS DISTINCT FROM 'exited' AND `+where, append([]any{d.now()}, args...)...)
+	status := "exited"
+	if strings.HasPrefix(table, "standalone_") {
+		status = "exited:unhealthy"
+	}
+	_, err := d.DB.ExecContext(ctx, `UPDATE `+table+` SET status='`+status+`', last_online_at=$1::timestamp, updated_at=$1::timestamp WHERE status IS DISTINCT FROM '`+status+`' AND `+where, append([]any{d.now()}, args...)...)
 	return err
 }
 

@@ -47,7 +47,7 @@ func LoadResource(ctx context.Context, db *sql.DB, model string, id int64, on *S
 	}
 	switch {
 	case !server.Valid:
-	case on != nil && on.ID == server.Int64:
+	case on != nil:
 		r.Server = on
 	default:
 		if r.Server, err = LoadServer(ctx, db, server.Int64, false); err != nil {
