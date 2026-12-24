@@ -353,7 +353,7 @@ describe('resource vulnerabilities', function () {
             'root' => ['update now', ['candidateRef' => 'nginx:1.27.4'], null, 'root'],
             'dockerfile' => ['dockerfile', ['candidateRef' => 'node:22.4-alpine']],
             'compose' => ['compose', ['candidateRef' => 'nginx:1.27.4']],
-            'compose, queued already' => ['compose with overrides', ['candidateRef' => 'nginx:1.27.4'], $queued],
+            'compose, queued already' => ['compose', ['candidateRef' => 'nginx:1.27.4'], $queued],
             'compose with an override' => ['compose', ['candidateRef' => 'nginx:1.27.4'], fn () => vulnerableApp(['docker_compose_raw' => "services:\n  web:\n    image: nginx:1.26\n  worker:\n    image: redis:7.2\n", 'docker_compose_image_overrides' => '{"web":{"from":"nginx:1.26","to":"nginx:1.27.0"},"worker":{"from":"redis:7.0","to":"redis:7.4"}}'])],
             'compose with other overrides' => ['compose with overrides', ['candidateRef' => 'nginx:1.27.4']],
             'old compose' => ['old compose', ['candidateRef' => 'nginx:1.27.4']],

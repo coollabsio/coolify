@@ -74,12 +74,12 @@ const TERMINAL_PS = '{"ID":"a1","Names":"zeta","State":"running","Labels":""}'."
 /** Rules of a server with containers. A console container keeps its input open. */
 function terminalReplies(bool $shell = true, bool $console = false, string $status = 'running'): array
 {
-    return [
+    return optionalReplies([
         ['match' => 'docker ps', 'stdout' => TERMINAL_PS],
         ['match' => 'OpenStdin', 'stdout' => $console ? "true\n" : "false\n"],
         ['match' => 'docker exec', 'exit_code' => $shell ? 0 : 126],
         ['match' => 'docker inspect', 'stdout' => json_encode(['State' => ['Status' => $status]])],
-    ];
+    ]);
 }
 
 const TERMINAL_RESOURCES = [

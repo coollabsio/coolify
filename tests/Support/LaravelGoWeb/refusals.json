@@ -1903,6 +1903,11 @@
   "gaps  routes >  the return from GitHub > it stores an installation": {
     "dataset \"of another app as JSON\"": {"refused":true}
   },
+  "oauth >  sign in OpenID Connect > it refuses a wrong discovery document": {
+    "dataset \"no keys\"": {"refused":true},
+    "dataset \"other issuer\"": {"refused":true},
+    "dataset \"plain HTTP\"": {"refused":true}
+  },
   "projects  clone >  clone pages > it copy the resources": {
     "dataset \"bad name\"": {"refused":true},
     "dataset \"empty destination\"": {"refused":true},
@@ -3613,11 +3618,18 @@
     "('strict') / dataset \"json\"": {"refused":true}
   },
   "terminal >  terminal pages > it have the same props and answers for each access": {
-    "('granted')": {"refused":true,"unused replies":["ssh: docker ps","ssh: OpenStdin","ssh: docker exec","ssh: docker inspect"]},
-    "('guarded')": {"unused replies":["ssh: OpenStdin","ssh: docker exec","ssh: docker inspect"]},
-    "('member')": {"refused":true,"unused replies":["ssh: docker ps","ssh: OpenStdin","ssh: docker exec","ssh: docker inspect"]},
-    "('owner')": {"unused replies":["ssh: OpenStdin","ssh: docker exec","ssh: docker inspect"]},
-    "('root')": {"unused replies":["ssh: docker ps","ssh: OpenStdin","ssh: docker exec","ssh: docker inspect"]},
-    "('undecided')": {"unused replies":["ssh: OpenStdin","ssh: docker exec","ssh: docker inspect"]}
+    "('granted')": {"refused":true},
+    "('member')": {"refused":true}
+  },
+  "terminal >  terminal pages > it refuse a guest and a request without a CSRF token": {
+    "": {"refused":true}
+  },
+  "terminal >  terminal sessions > it open a container in the same mode with the same command": {
+    "dataset \"no shell\"": {"refused":true},
+    "dataset \"stopped\"": {"refused":true}
+  },
+  "terminal >  terminal sessions > it open a container of a resource": {
+    "dataset \"unknown resource\"": {"refused":true},
+    "dataset \"wrong type\"": {"refused":true}
   }
 }

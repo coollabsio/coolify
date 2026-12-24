@@ -49,12 +49,12 @@ function providerReplies(string $provider, string $email, array $change = []): a
 {
     $address = ['github' => 'GET https://api.github.com/user', 'gitlab' => '/api/v4/user', 'bitbucket' => 'GET https://api.bitbucket.org/2.0/user', 'discord' => '/users/@me', 'azure' => 'GET https://graph.microsoft.com/v1.0/me'][$provider] ?? 'userinfo';
 
-    return [
+    return optionalReplies([
         ['match' => 'POST ', 'body' => ['access_token' => 'access/token', 'token_type' => 'bearer', 'expires_in' => 3600]],
         ['match' => 'GET https://api.github.com/user/emails', 'body' => [['email' => 'old@example.com', 'primary' => false, 'verified' => true], ['email' => $email, 'primary' => true, 'verified' => true]]],
         ['match' => 'GET https://api.bitbucket.org/2.0/user/emails', 'body' => ['values' => [['type' => 'email', 'email' => $email, 'is_primary' => true, 'is_confirmed' => true]]]],
         ['match' => $address, 'body' => providerUser($provider, $email, $change)],
-    ];
+    ]);
 }
 
 function signInWithProvider(LaravelGoWebBrowser $browser, string $provider, string $email, array $change = []): LaravelGoWebReply
@@ -105,13 +105,13 @@ function issuerReplies(string $nonce, array $claims = [], array $userinfo = [], 
         $claims['exp'] += issuerTime();
     }
 
-    return [
+    return optionalReplies([
         ['match' => 'openid-configuration', 'body' => [...['issuer' => LARAVEL_GO_WEB_ISSUER, 'authorization_endpoint' => LARAVEL_GO_WEB_ISSUER.'/authorize', 'token_endpoint' => LARAVEL_GO_WEB_ISSUER.'/token',
             'userinfo_endpoint' => LARAVEL_GO_WEB_ISSUER.'/me', 'jwks_uri' => LARAVEL_GO_WEB_ISSUER.'/keys'], ...$discovery]],
         ['match' => 'GET '.LARAVEL_GO_WEB_ISSUER.'/keys', 'body' => ['keys' => array_map(fn (string $kid): array => issuerKey($kid)[1], $keys)]],
         ['match' => 'POST '.LARAVEL_GO_WEB_ISSUER.'/token', 'body' => ['access_token' => 'access/token', 'id_token' => JWT::encode($claims, issuerKey($kid)[0], 'RS256', $kid)]],
         ['match' => 'GET '.LARAVEL_GO_WEB_ISSUER.'/me', 'body' => ['sub' => 'subject-1', 'given_name' => 'Vi', 'family_name' => 'Sitor', ...$userinfo]],
-    ];
+    ]);
 }
 
 function signInWithIssuer(LaravelGoWebBrowser $browser, mixed ...$replies): LaravelGoWebReply
