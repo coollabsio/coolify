@@ -1,11 +1,14 @@
 <?php
 
+use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
 use App\Models\S3Storage;
 use App\Models\SwarmDocker;
 use App\Support\ResourceStartActivity;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Spatie\Activitylog\Models\Activity;
+use Tests\Support\LaravelGoStubs\FtpsServer;
 use Tests\Support\LaravelGoWrites\Support\Calls;
 use Tests\Support\LaravelGoWrites\Support\Fixtures;
 
@@ -43,10 +46,15 @@ return [
         $s3($f->team->id, 'store-curl', ['endpoint' => 'http://93.184.216.34/storage/v1/s3', 'skip_tls_verification' => true]);
         $s3($f->team->id, 'store-hosted', ['endpoint' => 'http://storage.example.com', 'use_path_style_endpoint' => false, 'skip_tls_verification' => true]);
         $s3($f->other->team->id, 'other-s3');
+        $files = ['key' => 'login', 'secret' => 'files secret', 'bucket' => null];
+        $s3($f->team->id, 'store-sftp', ['type' => 'sftp', 'endpoint' => 'sftp://files.example.com:2222/backups', 'sftp_host_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f'] + $files);
+        $s3($f->team->id, 'store-unpinned', ['type' => 'sftp', 'endpoint' => 'sftp://files.example.com'] + $files);
+        $s3($f->team->id, 'store-ftps', ['type' => 'ftps', 'endpoint' => 'ftps://files.example.com'] + $files);
+        $s3($f->team->id, 'store-webdav', ['type' => 'webdav', 'endpoint' => 'http://dav.example.com/files'] + $files);
     },
     'run' => function (object $f, Calls $call) use ($upload, $zip): void {
         $call->random(['operation_uuid', 'operationUuid']);
-        $call->mayLog('No such file', 'AWS HTTP error', 'Unable to parse error information', ': lost');
+        $call->mayLog('No such file', 'AWS HTTP error', 'Unable to parse error information', ': lost', 'The SFTP host key of this storage', 'The file does not exist or the server', 'The WebDAV server answered with');
         $url = fn (object $database): string => "/api/v1/databases/$database->uuid/imports";
         $own = "/data/coolify/backups/databases/store-{$f->team->id}/any-{$f->database->uuid}/pg-dump.dmp";
         $server = ['source' => 'server', 'path' => '/backups/dump.sql'];
@@ -190,6 +198,37 @@ return [
             $call->outside([['match' => $step, 'exit_code' => 1, 'stderr' => 'failed'], ...$room], $object());
             $import($f->database, $s3, 422);
         }
+
+        // SFTP, FTPS and WebDAV
+        $xml = fn (string $prop): array => ['match' => 'PROPFIND ', 'status' => 207, 'headers' => ['Content-Type' => 'application/xml'],
+            'body' => '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/x</d:href><d:propstat><d:prop>'.$prop.'</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>'];
+        $found = $xml('<d:resourcetype/><d:getcontentlength>4096</d:getcontentlength>');
+        $sftp = fn (int $size = 4096): array => [['match' => 'sftp ', 'sizes' => ['/backups/dumps/a b.sql.gz' => $size]]];
+        $from = fn (string $uuid): array => ['s3_storage_uuid' => $uuid] + $s3;
+        $call->outside([...$room, ...$sftp()], [$found]);
+        $import($f->database, $from('store-sftp'));
+        $import($f->database, $from('store-unpinned'), 500);
+        $import($f->mysql, ['dump_all' => true] + $from('store-webdav'));
+        $import($f->sqlite, ['path' => 'missing/app.db'] + $from('store-sftp'), 422);
+        $call->outside($room, [$xml('<d:resourcetype><d:collection/></d:resourcetype>')]);
+        $import($f->database, $from('store-webdav'), 500);
+        $call->outside($room, [['match' => 'PROPFIND ', 'status' => 403]]);
+        $import($f->database, $from('store-webdav'), 500);
+        $call->outside([...$room, ...$sftp(10737418241)]);
+        $import($f->database, $from('store-sftp'), 422);
+        $call->outside([['match' => 'df -Pk', 'stdout' => "x\n/dev/a 1 1 5"], ...$sftp()]);
+        $import($f->database, $from('store-sftp'), 507);
+        foreach (['docker run', 'rclone.conf'] as $step) {
+            $call->outside([['match' => $step, 'exit_code' => 1, 'stderr' => 'failed'], ...$room, ...$sftp()]);
+            $import($f->database, $from('store-sftp'), 422);
+        }
+        $call->outside($room);
+        InstanceSettings::find(0)->update(['webhook_allow_localhost' => true, 'webhook_allowed_internal_hosts' => ['localhost']]);
+        $port = FtpsServer::start(['directories' => ['/backups', '/backups/dumps'], 'files' => ['/backups/dumps/a b.sql.gz' => 4096]]);
+        DB::table('s3_storages')->where('uuid', 'store-ftps')->update(['endpoint' => "ftps://localhost:$port/backups"]);
+        $import($f->database, $from('store-ftps'));
+        $import($f->database, ['path' => 'missing/a.sql'] + $from('store-ftps'), 422);
+        $import($f->database, ['path' => 'dumps.sql'] + $from('store-ftps'), 422);
 
         // Uploads
         $body = ['source' => 'upload', 'upload_id' => $upload];

@@ -24,6 +24,7 @@ use App\Notifications\Database\BackupMissing;
 use App\Notifications\ScheduledTask\TaskFailed;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\LaravelGoStubs\Vault;
 
 $run = fn (int $id, ?string $occurrence = null): array => ['task' => ['model' => 'ScheduledTask', 'id' => $id], 'occurrenceUuid' => $occurrence];
 $container = fn (string $id, string $name, string $labels = '', string $status = 'Up 2 hours', string $created = '2026-03-03 10:00:00 +0000 UTC', string $state = 'running'): string => json_encode(
@@ -38,6 +39,10 @@ $throttled = fn (string $model, int $id, string $notification, string $at = '202
     ['notifiable_type' => "App\\Models\\$model", 'notifiable_id' => $id, 'notification' => $notification, 'sent_at' => $at]);
 $execution = fn (array $result): array => array_values($result['rows']['scheduled_task_executions']['added'])[0];
 $queued = fn (array $result): string => json_encode($result['queued']);
+$remote = function (): void {
+    Vault::link(Application::findOrFail(1));
+    Vault::variables(Application::findOrFail(1), ['TOKEN' => '{{vault.TOKEN}}', 'LINES' => '{{vault.LINES}}']);
+};
 
 return [
     'seed' => function () {
@@ -106,6 +111,23 @@ return [
             'outcome' => 'done',
             'check' => fn (array $result) => expect($execution($result))->toMatchArray(['status' => 'success', 'message' => 'done: <REDACTED>', 'duration' => 0])
                 ->and($queued($result))->toContain('TaskSuccess'),
+        ],
+        'hides remote secrets in the output of a task' => [
+            'job' => ScheduledTaskJob::class,
+            'args' => $run(1),
+            'before' => $remote,
+            'ssh' => [$one, ['match' => 'docker exec', 'stdout' => "remote-secret-one second-line {{vault.TOKEN}}\n"]],
+            'http' => Vault::replies(),
+            'outcome' => 'done',
+            'check' => fn (array $result) => expect($execution($result)['message'])->toBe('<REDACTED> <REDACTED> <REDACTED>'),
+        ],
+        'hides the reference when the secret manager refuses' => [
+            'job' => ScheduledTaskJob::class,
+            'args' => $run(1),
+            'before' => $remote,
+            'ssh' => [$one, ['match' => 'docker exec', 'stderr' => "remote-secret-one {{vault.TOKEN}}\n", 'exit_code' => 1]],
+            'http' => Vault::refusal(),
+            'outcome' => 'failed',
         ],
         'ends the occurrence of a scheduled run' => [
             'job' => ScheduledTaskJob::class,

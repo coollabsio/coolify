@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strconv"
 
 	"app/internal/access"
+	"app/internal/apiwrite"
 	"app/internal/redaction"
 )
 
@@ -49,8 +51,9 @@ const databaseSchedules = `
     (SELECT COALESCE(json_agg(h),'[]') FROM (` + dbHistory + `) h) AS executions` + dbFrom + `
  WHERE b.database_type=$1 AND b.database_id=$2 AND b.team_id=$3) s`
 
-// redactMessages hides the messages of a database that the caller cannot read, or whose secrets are unknown.
-func redactMessages(ctx context.Context, db redaction.Queryer, model string, id int64, sensitive bool, executions []map[string]json.RawMessage) error {
+// redactMessages hides the messages of a database that the caller cannot read, or whose secrets are unknown. Without
+// the write service, the secrets of a secret manager are unknown.
+func redactMessages(ctx context.Context, db redaction.Queryer, write *apiwrite.Service, model string, id int64, sensitive bool, executions []map[string]json.RawMessage) error {
 	var secrets *redaction.Secrets
 	for _, execution := range executions {
 		var message *string
@@ -65,7 +68,10 @@ func redactMessages(ctx context.Context, db redaction.Queryer, model string, id 
 			secrets = &redaction.Secrets{}
 			resource, err := redaction.Load(ctx, db, model, id)
 			if err == nil {
-				*secrets, err = resource.LogSecrets()
+				*secrets, err = resource.LogSecretsWith(redaction.LogOptions{})
+			}
+			if errors.Is(err, redaction.ErrRemoteSecrets) && write != nil {
+				*secrets, err = redaction.LogSecrets(ctx, write, model, id, redaction.LogOptions{})
 			}
 			// PHP hides the message too when it cannot find what to redact.
 			sensitive = err == nil
@@ -91,7 +97,7 @@ type Database struct {
 
 // Latest supplies backup_configs to an authorized database list. Each key pairs
 // the full Eloquent morph class and ID, since separate engines reuse numeric IDs.
-func Latest(ctx context.Context, db *sql.DB, p access.Principal, databases []Database) (map[string]any, error) {
+func Latest(ctx context.Context, db *sql.DB, write *apiwrite.Service, p access.Principal, databases []Database) (map[string]any, error) {
 	configs := make(map[string]any)
 	if len(databases) == 0 {
 		return configs, nil
@@ -131,7 +137,7 @@ func Latest(ctx context.Context, db *sql.DB, p access.Principal, databases []Dat
 		if !ok {
 			continue
 		}
-		if err := redactNested(ctx, db, database, "latest_log", schedules); err != nil {
+		if err := redactNested(ctx, db, write, database, "latest_log", schedules); err != nil {
 			return nil, err
 		}
 		configs[key] = schedules
@@ -140,7 +146,7 @@ func Latest(ctx context.Context, db *sql.DB, p access.Principal, databases []Dat
 }
 
 // redactNested redacts the latest log or the executions inside each schedule.
-func redactNested(ctx context.Context, db redaction.Queryer, database Database, field string, schedules []map[string]json.RawMessage) error {
+func redactNested(ctx context.Context, db redaction.Queryer, write *apiwrite.Service, database Database, field string, schedules []map[string]json.RawMessage) error {
 	var all []map[string]json.RawMessage
 	nested := make([][]map[string]json.RawMessage, len(schedules))
 	for i, schedule := range schedules {
@@ -156,7 +162,7 @@ func redactNested(ctx context.Context, db redaction.Queryer, database Database, 
 		}
 		all = append(all, nested[i]...)
 	}
-	if err := redactMessages(ctx, db, database.Model, database.ID, database.Sensitive, all); err != nil {
+	if err := redactMessages(ctx, db, write, database.Model, database.ID, database.Sensitive, all); err != nil {
 		return err
 	}
 	for i, schedule := range schedules {
@@ -176,7 +182,7 @@ func redactNested(ctx context.Context, db redaction.Queryer, database Database, 
 	return nil
 }
 
-func databaseExecutions(ctx context.Context, db *sql.Tx, res resource, id int64, page pagination) ([]map[string]json.RawMessage, int, error) {
+func databaseExecutions(ctx context.Context, db *sql.Tx, write *apiwrite.Service, res resource, id int64, page pagination) ([]map[string]json.RawMessage, int, error) {
 	var raw []byte
 	var total int
 	err := db.QueryRowContext(ctx, `
@@ -194,5 +200,5 @@ func databaseExecutions(ctx context.Context, db *sql.Tx, res resource, id int64,
 	if err := json.Unmarshal(raw, &executions); err != nil {
 		return nil, 0, err
 	}
-	return executions, total, redactMessages(ctx, db, res.model, res.id, res.sensitive, executions)
+	return executions, total, redactMessages(ctx, db, write, res.model, res.id, res.sensitive, executions)
 }

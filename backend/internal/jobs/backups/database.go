@@ -73,9 +73,6 @@ func databaseBackup(ctx context.Context, d *live.Deps, raw json.RawMessage) erro
 	if due.UUID != nil && !b.enabled {
 		return deliveries.Skip(ctx, *due.UUID)
 	}
-	if needs, err := backupstorage.Database.NeedsPHP(ctx, d, b.id); err != nil || needs {
-		return errors.Join(err, live.ErrRunInPHP)
-	}
 	if due.UUID != nil {
 		if claimed, err := deliveries.Claim(ctx, *due.UUID, live.ID(ctx)); err != nil || !claimed {
 			return err
@@ -804,11 +801,11 @@ func (r *databaseRun) uploadTo(ctx context.Context, storage *backupstorage.Stora
 		if err := storage.Test(ctx, r.Deps); err != nil {
 			return err
 		}
-		if !storage.IsS3() {
-			return errors.New("Only PHP can use this storage.")
-		}
 		if r.source.parent == nil || r.source.parent.network == nil {
 			return errors.New(`Attempt to read property "network" on null`)
+		}
+		if !storage.IsS3() {
+			return r.uploadWithRclone(ctx, storage, helper)
 		}
 		image, err := dockerconf.HelperImage(ctx, r.DB, r.Instance.Root)
 		if err != nil {
@@ -839,6 +836,21 @@ func (r *databaseRun) uploadTo(ctx context.Context, storage *backupstorage.Stora
 		return removeErr
 	}
 	return err
+}
+
+func (r *databaseRun) uploadWithRclone(ctx context.Context, storage *backupstorage.Storage, container string) error {
+	rclone := backupstorage.Rclone{Transfer: &backupstorage.Transfer{Deps: r.Deps, Storage: storage, Server: r.server, Container: container, Network: *r.source.parent.network}}
+	left, err := r.left()
+	if err != nil {
+		return err
+	}
+	if err := rclone.Start(ctx, [][2]string{{backupstorage.HostPath(r.server, r.location), r.location}}, left); err != nil {
+		return err
+	}
+	if left, err = r.left(); err != nil {
+		return err
+	}
+	return rclone.Upload(ctx, r.location, left)
 }
 
 // recovered tells the team once that a backup that failed before works again.

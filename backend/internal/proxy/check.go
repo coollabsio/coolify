@@ -14,7 +14,6 @@ import (
 
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
-	"app/internal/live"
 	"app/internal/remote"
 )
 
@@ -30,12 +29,8 @@ type hostPort struct {
 }
 
 // ShouldStart is CheckProxy: it tells whether the proxy must be started, and saves a proxy that runs already. fromUI
-// gives an error for a port that another process uses, and also checks a proxy that the user stopped. A swarm gives
-// live.ErrRunInPHP before any change.
+// gives an error for a port that another process uses, and also checks a proxy that the user stopped.
 func (p *Proxy) ShouldStart(fromUI bool) (bool, error) {
-	if p.State.IsSwarm() {
-		return false, live.ErrRunInPHP
-	}
 	kind := p.kind()
 	if !p.State.Functional() || p.State.IsBuild() || (kind == "" || kind == "NONE" || php.Truthy(p.get("force_stop"))) && !fromUI {
 		return false, nil
@@ -43,11 +38,18 @@ func (p *Proxy) ShouldStart(fromUI bool) (bool, error) {
 	if kind == "NONE" {
 		return false, Refusal("Proxy should not run. You selected the Custom Proxy.")
 	}
-	out, err := p.runShort("timeout -k 5s 20s docker inspect --format '{{json .}}' " + remote.Quote(container))
+	if p.State.IsSwarm() {
+		status, err := p.status(container + "_traefik")
+		if err != nil {
+			return false, err
+		}
+		return status != "running", errors.Join(p.save("status", status), p.U.Commit())
+	}
+	status, err := p.status(container)
 	if err != nil {
 		return false, err
 	}
-	if containerState(out.Text) == "running" {
+	if status == "running" {
 		return false, errors.Join(p.save("status", "running"), p.U.Commit())
 	}
 	if p.State.Settings.CloudflareTunnel {
@@ -81,6 +83,16 @@ func (p *Proxy) ShouldStart(fromUI bool) (bool, error) {
 	return true, nil
 }
 
+// status is getContainerStatus().
+func (p *Proxy) status(name string) (string, error) {
+	if !p.State.IsSwarm() {
+		out, err := p.runShort("timeout -k 5s 20s docker inspect --format '{{json .}}' " + remote.Quote(name))
+		return containerState(out.Text), err
+	}
+	out, err := p.runShort("timeout -k 5s 20s docker service ls --filter " + remote.Quote("name="+name) + " --format '{{json .}}' ")
+	return serviceState(out.Text), err
+}
+
 func (p *Proxy) runShort(command string) (remote.Output, error) {
 	if err := p.U.Commit(); err != nil {
 		return remote.Output{}, err
@@ -90,15 +102,11 @@ func (p *Proxy) runShort(command string) (remote.Output, error) {
 
 // EnsureNetworks is ensureProxyNetworksExist() with its commands run. A container cannot join a missing network.
 func (p *Proxy) EnsureNetworks() error {
-	networks, err := p.networks()
+	networks, _, err := p.networks()
 	if err != nil {
 		return err
 	}
-	var commands []string
-	for _, network := range networks {
-		commands = append(commands, "echo 'Ensuring network "+remote.Quote(network)+" exists...'", remote.NetworkEnsureCommand(network))
-	}
-	_, err = p.run(true, commands...)
+	_, err = p.run(true, p.ensureCommands(networks)...)
 	return err
 }
 

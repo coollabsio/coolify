@@ -1,38 +1,32 @@
 package dbstart
 
 import (
+	"slices"
 	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/envvars"
 	"app/internal/remote"
+	"app/internal/secretmanager"
 )
 
-// serverPassword is the REDIS_PASSWORD variable that sets the server password. A database from before exact escaping
-// keeps its stored password.
-func (s *start) serverPassword(variables []variable, stored string) string {
-	if apiwrite.Bool(s.Raw("legacy_password_quoting")) {
-		return stored
-	}
-	for _, v := range variables {
-		if v.key == "REDIS_PASSWORD" {
-			if v.value != "" {
-				return v.inFile()
-			}
-			break
+// serverPassword is the password in the command and the health check, and the argument for the command. The variable
+// REDIS_PASSWORD replaces the stored password, but in a database from before exact escaping only when it has a secret of
+// a secret manager. Docker Compose splits the command like a shell, so the argument has quotes. Such an old database
+// keeps an unquoted password where quotes would change it.
+func (s *start) serverPassword(variables []variable, stored string) (password, argument string) {
+	password = stored
+	secret, old := false, apiwrite.Bool(s.Raw("legacy_password_quoting"))
+	if i := slices.IndexFunc(variables, func(v variable) bool { return v.key == "REDIS_PASSWORD" }); i >= 0 {
+		if v := variables[i]; v.value != "" && (!old || v.secret) {
+			password, secret = v.inFile(), v.secret
 		}
 	}
-	return stored
-}
-
-// passwordArgument quotes the password, because Docker Compose splits the command like a shell. An old database keeps an
-// unquoted password where quotes would change it.
-func (s *start) passwordArgument(password string) string {
-	if apiwrite.Bool(s.Raw("legacy_password_quoting")) && strings.ContainsAny(password, "\\'\";&|<> \t\r\n") {
-		return password
+	if old && !secret && strings.ContainsAny(password, "\\'\";&|<> \t\r\n") {
+		return password, password
 	}
-	return remote.Quote(password)
+	return password, remote.Quote(password)
 }
 
 // first gives the stored value of the first variable with the key.
@@ -52,7 +46,7 @@ func (s *start) redis(u *apiwrite.Unit, variables []variable) error {
 		username = "default"
 	}
 	for _, v := range variables {
-		if v.key == "REDIS_USERNAME" && v.stored != username {
+		if v.key == "REDIS_USERNAME" && !v.secret && v.stored != username {
 			shared, err := envvars.IsShared(u, v.record)
 			if err == nil && !shared {
 				v, err = s.changeValue(u, v.record, username)
@@ -86,7 +80,7 @@ func (s *start) changeValue(u *apiwrite.Unit, record *apiwrite.Record, value str
 	if err := owner.Save(record); err != nil {
 		return variable{}, err
 	}
-	return resolve(u, owner, record)
+	return resolve(u, owner, secretmanager.For(u, owner, ""), record)
 }
 
 func (s *start) keydb(variables []variable) {
@@ -97,7 +91,7 @@ func (s *start) keydb(variables []variable) {
 // redisFamily sets the command and the health check of Redis and KeyDB. A configuration with its own requirepass has a
 // password that Coolify does not know.
 func (s *start) redisFamily(variables []variable, stored, target string) {
-	password := s.serverPassword(variables, stored)
+	password, argument := s.serverPassword(variables, stored)
 	conf := s.conf(s.engine + "_conf")
 	own := requirePass.MatchString(s.Text(s.engine + "_conf"))
 	command := s.engine + "-server"
@@ -108,7 +102,7 @@ func (s *start) redisFamily(variables []variable, stored, target string) {
 		command += " " + target
 	}
 	if conf == "" || !own {
-		command += " --requirepass " + s.passwordArgument(password)
+		command += " --requirepass " + argument
 	}
 	if conf == "" {
 		command += " --appendonly yes"
@@ -148,8 +142,8 @@ func (s *start) ownKeyFiles() {
 
 func (s *start) dragonfly(variables []variable) {
 	s.fallbacks("REDIS_PASSWORD", "dragonfly_password")
-	password := s.serverPassword(variables, s.Text("dragonfly_password"))
-	command := "dragonfly --requirepass " + s.passwordArgument(password)
+	password, argument := s.serverPassword(variables, s.Text("dragonfly_password"))
+	command := "dragonfly --requirepass " + argument
 	s.health = []string{"CMD", "redis-cli", "-a", password}
 	s.bindCA("coolify-ca.crt")
 	if s.tls {

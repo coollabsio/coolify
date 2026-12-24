@@ -57,7 +57,7 @@ func logs(c *apiwrite.Call, ofPreview bool) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	text, err := containerlogs.Read(c.Ctx, c.DB, c.Remote, server.Server, containers[i].ID, options, app.Record, ofPreview)
+	text, err := containerlogs.Read(c.Ctx, c.Service, server.Server, containers[i].ID, options, app.Record, ofPreview)
 	if err != nil {
 		return nil, err
 	}

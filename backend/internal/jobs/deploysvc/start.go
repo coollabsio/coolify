@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log"
 	"time"
 
 	"app/internal/activity"
@@ -15,6 +16,7 @@ import (
 	"app/internal/dockerconf"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/proxy"
 	"app/internal/remote"
 	"app/internal/servicefiles"
 	"app/internal/stopping"
@@ -72,8 +74,12 @@ func restartService(ctx context.Context, d *live.Deps, raw json.RawMessage) erro
 // Start is StartService::run(). It returns the ID of the activity, and live.ErrRunInPHP before anything changed for a
 // service that only PHP can start.
 func Start(ctx context.Context, d *live.Deps, id int64, pull, stopFirst bool) (int64, error) {
-	s, err := prepare(ctx, d, id, true)
+	s, err := prepare(ctx, d, id)
 	if err != nil {
+		return 0, err
+	}
+	// Read the secrets first: when the secret manager fails, the service keeps running.
+	if err := s.files.Environment(ctx); err != nil {
 		return 0, err
 	}
 	// Docker Compose recreates the containers, so a status check can find them stopped for a moment.
@@ -150,6 +156,14 @@ func Start(ctx context.Context, d *live.Deps, id int64, pull, stopFirst bool) (i
 	if s.connects() && s.drain && !php.Blank(s.network.String) {
 		s.add("docker network connect " + remote.Quote(s.network.String) + " coolify-log-drain >/dev/null 2>&1 || true")
 	}
+	if apiwrite.Bool(s.service.Raw("is_maintenance_enabled")) {
+		// Domains can change with the Compose file, so the maintenance routes follow them.
+		if err := proxy.SyncMaintenance(ctx, stops(d).Env, s.server.Server); ctx.Err() != nil {
+			return 0, ctx.Err()
+		} else if err != nil {
+			log.Printf("the maintenance page update failed during the start of service %d", id)
+		}
+	}
 	return s.run(ctx)
 }
 
@@ -165,7 +179,7 @@ func deployServiceApplication(ctx context.Context, d *live.Deps, raw json.RawMes
 	if err != nil {
 		return err
 	}
-	s, err := prepare(ctx, d, part.ServiceID.Int64, false)
+	s, err := prepare(ctx, d, part.ServiceID.Int64)
 	if err != nil {
 		return err
 	}
@@ -217,7 +231,7 @@ func deployServiceApplication(ctx context.Context, d *live.Deps, raw json.RawMes
 }
 
 // prepare parses the Compose file and reads what the start needs. It changes nothing when PHP must start the service.
-func prepare(ctx context.Context, d *live.Deps, id int64, maintenance bool) (*start, error) {
+func prepare(ctx context.Context, d *live.Deps, id int64) (*start, error) {
 	s := &start{Deps: d}
 	err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		// A queued job also gets a service in the trash.
@@ -233,9 +247,6 @@ func prepare(ctx context.Context, d *live.Deps, id int64, maintenance bool) (*st
 		s.service.Exists = true
 		if err := u.Refresh(s.service); err != nil {
 			return err
-		}
-		if maintenance && apiwrite.Bool(s.service.Raw("is_maintenance_enabled")) {
-			return live.ErrRunInPHP
 		}
 		if s.server, err = stopping.LoadServer(ctx, d.DB, apiwrite.Int(s.service.Raw("server_id")), false); err != nil {
 			return err
@@ -257,9 +268,6 @@ func prepare(ctx context.Context, d *live.Deps, id int64, maintenance bool) (*st
 			return err
 		}
 		s.files, err = servicefiles.Read(u, s.service, s.server.Server.Server)
-		if errors.Is(err, servicefiles.ErrRemoteSecrets) {
-			return live.ErrRunInPHP
-		}
 		if err != nil {
 			return err
 		}

@@ -66,8 +66,19 @@ func (d *ftpsDisk) session(run func(s *ftpsSession) error) error {
 	if err == nil {
 		return nil
 	}
-	return errors.New("FTPS request failed: " + d.describe(err, started))
+	return &ftpsFailed{"FTPS request failed: " + d.describe(err, started), errors.Is(err, errFTPSNotFound)}
 }
+
+// ftpsFailed is FtpsRequestFailed.
+type ftpsFailed struct {
+	message  string
+	notFound bool
+}
+
+func (e *ftpsFailed) Error() string { return e.message }
+
+// errFTPSNotFound marks a directory that the server refused to enter, and a file that does not exist.
+var errFTPSNotFound = errors.New("not found")
 
 // describe uses the words of curl.
 func (d *ftpsDisk) describe(err error, started time.Time) string {
@@ -182,9 +193,8 @@ func (s *ftpsSession) command(line string) (int, string, error) {
 	return s.reader.ReadResponse(0)
 }
 
-// enter changes to the base directory, one name at a time as curl does. create makes the names that are missing.
-func (s *ftpsSession) enter(create bool) error {
-	base := s.disk.base
+// enter changes to a directory, one name at a time as curl does. create makes the names that are missing.
+func (s *ftpsSession) enter(base string, create bool) error {
 	names := strings.FieldsFunc(base, func(r rune) bool { return r == '/' })
 	if strings.HasPrefix(base, "/") {
 		names = append([]string{"/"}, names...)
@@ -203,7 +213,7 @@ func (s *ftpsSession) enter(create bool) error {
 			return err
 		}
 		if code/100 != 2 {
-			return errors.New("Server denied you to change to the given directory")
+			return &failure{"Server denied you to change to the given directory", errFTPSNotFound}
 		}
 	}
 	return nil
@@ -272,7 +282,7 @@ func (s *ftpsSession) transfer(kind, command string, refused func(code int) erro
 
 func (d *ftpsDisk) list() error {
 	err := d.session(func(s *ftpsSession) error {
-		if err := s.enter(false); err != nil {
+		if err := s.enter(d.base, false); err != nil {
 			return err
 		}
 		return s.transfer("A", "NLST", func(code int) error {
@@ -297,7 +307,7 @@ func (d *ftpsDisk) list() error {
 
 func (d *ftpsDisk) write(name string) error {
 	err := d.session(func(s *ftpsSession) error {
-		if err := s.enter(true); err != nil {
+		if err := s.enter(d.base, true); err != nil {
 			return err
 		}
 		return s.transfer("I", "STOR "+name, func(code int) error { return fmt.Errorf("Failed FTP upload: %d", code) }, func(data net.Conn) error {
@@ -311,17 +321,93 @@ func (d *ftpsDisk) write(name string) error {
 	return nil
 }
 
-func (d *ftpsDisk) remove(name string) error {
+func (d *ftpsDisk) remove(name string) error { return d.command("DELE", name) }
+
+// command sends a command with a path after the login.
+func (d *ftpsDisk) command(command, name string) error {
 	return d.session(func(s *ftpsSession) error {
-		code, _, err := s.command("DELE " + d.path(name))
+		code, _, err := s.command(command + " " + d.path(name))
 		if err == nil && code/100 != 2 {
 			err = fmt.Errorf("QUOT command failed with %d", code)
 		}
 		if err != nil {
 			return err
 		}
-		return s.enter(false)
+		return s.enter(d.base, false)
 	})
+}
+
+func (d *ftpsDisk) removeEmptyDirectory(name string) (bool, error) {
+	err := d.command("RMD", name)
+	if d.ctx.Err() != nil {
+		return false, d.ctx.Err()
+	}
+	return err == nil, nil
+}
+
+// info is a request without a transfer. The size is -1 when the server does not know it.
+func (d *ftpsDisk) info(name string, modified bool) (size int64, err error) {
+	err = d.session(func(s *ftpsSession) error {
+		full := d.path(name)
+		if err := s.enter(strings.TrimSuffix(full[:strings.LastIndex(full, "/")+1], "/"), false); err != nil {
+			return err
+		}
+		file := full[strings.LastIndex(full, "/")+1:]
+		if modified {
+			if _, _, err := s.command("MDTM " + file); err != nil {
+				return err
+			}
+		}
+		if code, _, err := s.command("TYPE I"); err != nil {
+			return err
+		} else if code/100 != 2 {
+			return errors.New("Couldn't set desired mode")
+		}
+		code, reply, err := s.command("SIZE " + file)
+		if err != nil {
+			return err
+		}
+		size = -1
+		switch code {
+		case 213:
+			fields := strings.Fields(reply)
+			if len(fields) > 0 {
+				if n, err := strconv.ParseInt(fields[len(fields)-1], 10, 64); err == nil {
+					size = n
+				}
+			}
+		case 550:
+			return &failure{"The file does not exist", errFTPSNotFound}
+		}
+		_, _, err = s.command("REST 0")
+		return err
+	})
+	return size, err
+}
+
+// found reads a failure that means that the entry does not exist.
+func found(err error) (bool, error) {
+	if failed, ok := errors.AsType[*ftpsFailed](err); ok && failed.notFound {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (d *ftpsDisk) isFile(name string) (bool, error) {
+	_, err := d.info(name, false)
+	return found(err)
+}
+
+func (d *ftpsDisk) isDirectory(name string) (bool, error) {
+	return found(d.session(func(s *ftpsSession) error { return s.enter(d.path(name), false) }))
+}
+
+func (d *ftpsDisk) size(name string) (int64, error) {
+	size, err := d.info(name, true)
+	if err == nil && size < 0 {
+		err = errors.New("The server does not return the file size.")
+	}
+	return size, err
 }
 
 func (d *ftpsDisk) path(name string) string {

@@ -38,7 +38,7 @@ func renewTraefikCertificate(ctx context.Context, d *live.Deps, raw json.RawMess
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return err
 	}
-	// A proxy that only PHP can start must not lose its certificate first.
+	// A proxy of a development instance, which only PHP can start, must not lose its certificate first.
 	if err := withProxy(ctx, d, raw, (*proxy.Proxy).CheckStart); err != nil {
 		return err
 	}
@@ -143,10 +143,5 @@ func restartInside(ctx context.Context, d *live.Deps, env *serverstate.Env, serv
 		return err
 	}
 	defer release()
-	err = restartProxy(ctx, d, raw)
-	if errors.Is(err, live.ErrRunInPHP) {
-		// The certificate store has changed, so the job cannot start again in PHP.
-		return errors.New("the proxy got a resource that only PHP can serve")
-	}
-	return err
+	return restartProxy(ctx, d, raw)
 }

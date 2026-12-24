@@ -11,6 +11,7 @@ import (
 	"errors"
 	"math/big"
 	"os"
+	"sync"
 	"time"
 
 	"app/internal/handoff"
@@ -80,24 +81,21 @@ func reason(err error) string {
 // redactor hides the secrets of a resource in texts.
 type redactor func(text string) string
 
-// newRedactor returns live.ErrRunInPHP when only PHP can read the secrets.
-func newRedactor(ctx context.Context, d *live.Deps, model string, id int64) (redactor, error) {
-	hidden := func(string) string { return redacted }
+// newRedactor reads the secrets of the resource for the first text. When it cannot, it hides the whole text.
+func newRedactor(ctx context.Context, d *live.Deps, model string, id int64) redactor {
 	if model == "" {
-		return redaction.Secrets{}.Redact, nil
+		return redaction.Secrets{}.Redact
 	}
-	resource, err := redaction.Load(ctx, d.DB, model, id)
-	if err != nil {
-		return hidden, nil // PHP hides the whole text when it cannot read the secrets.
+	secrets := sync.OnceValues(func() (redaction.Secrets, error) {
+		return redaction.LogSecrets(ctx, d.Write, model, id, redaction.LogOptions{})
+	})
+	return func(text string) string {
+		known, err := secrets()
+		if err != nil {
+			return redacted
+		}
+		return known.Redact(text)
 	}
-	secrets, err := resource.LogSecrets()
-	if errors.Is(err, redaction.ErrRemoteSecrets) {
-		return hidden, live.ErrRunInPHP
-	}
-	if err != nil {
-		return hidden, nil
-	}
-	return secrets.Redact, nil
 }
 
 // movedToOtherNode is HorizonNodeDrainer::wasMoved().

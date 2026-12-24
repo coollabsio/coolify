@@ -1,5 +1,5 @@
-// Package backupstorage sends backup files from a server to an S3 storage. It ports the parts of App\Models\S3Storage
-// that backups need. Only PHP can use SFTP, FTPS and WebDAV storages, see IsS3.
+// Package backupstorage copies backup files between a server and an S3, SFTP, FTPS or WebDAV storage, and deletes them.
+// It ports the parts of App\Models\S3Storage that backups need.
 package backupstorage
 
 import (
@@ -22,9 +22,13 @@ type Storage struct {
 	team int64
 	// Unreadable is set when the keys cannot be decrypted.
 	Unreadable bool
+
+	// The login of an SFTP storage. Without a private key, it logs in with the password in Secret.
+	privateKey, hostKey string
+	keyError            error
 }
 
-// IsS3 is false for a storage that only PHP can use.
+// IsS3 is false for an SFTP, FTPS or WebDAV storage.
 func (s *Storage) IsS3() bool { return s.Type == "s3" }
 
 // Load reads the storages with a condition, for example "id = $1". The caller checks the team.
@@ -41,11 +45,45 @@ func Load(ctx context.Context, d *live.Deps, order, where string, args ...any) (
 			if row.Raw("key") != nil && row.Get("key") == nil || row.Raw("secret") != nil && row.Get("secret") == nil {
 				s.Unreadable = true
 			}
+			if s.Type == "sftp" {
+				if err := s.loadLogin(u, row); err != nil {
+					return err
+				}
+			}
 			list = append(list, s)
 		}
 		return nil
 	})
 	return list, err
+}
+
+// loadLogin is sftpPrivateKey().
+func (s *Storage) loadLogin(u *apiwrite.Unit, row *apiwrite.Record) error {
+	s.hostKey = row.Text("sftp_host_key")
+	if row.Raw("private_key_id") == nil {
+		return nil
+	}
+	key, err := u.Load("private_key", "id=$1 AND team_id=$2 AND NOT is_git_related", row.Raw("private_key_id"), s.team)
+	if err != nil {
+		return err
+	}
+	if key == nil || key.Text("private_key") == "" {
+		s.keyError = errors.New("The private key of this storage does not exist, belongs to another team, or is a Git deploy key.")
+		return nil
+	}
+	s.privateKey = key.Text("private_key")
+	return nil
+}
+
+// Files opens an SFTP, FTPS or WebDAV storage. Close it.
+func (s *Storage) Files(ctx context.Context, d *live.Deps) (*storageprobe.Files, error) {
+	if s.Unreadable {
+		return nil, errors.New("The payload is invalid.")
+	}
+	if s.keyError != nil {
+		return nil, s.keyError
+	}
+	return storageprobe.Open(ctx, d.HTTP, storageprobe.Storage{Storage: s.Storage, Type: s.Type, PrivateKey: s.privateKey, HostKey: s.hostKey})
 }
 
 // Test is testConnection(shouldSave: true): it saves whether the storage is usable and which URL style works. The team gets

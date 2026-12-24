@@ -18,6 +18,7 @@ use Tests\Support\LaravelGoDatabases;
 use Tests\Support\LaravelGoQueue;
 use Tests\Support\LaravelGoState;
 use Tests\Support\LaravelGoStubs\OutsideWorld;
+use Tests\Support\LaravelGoStubs\Rclone;
 use Tests\TestCase;
 
 /**
@@ -234,7 +235,7 @@ final class Calls
             }
         }
 
-        return $transcript;
+        return Rclone::reveal($transcript);
     }
 
     /**

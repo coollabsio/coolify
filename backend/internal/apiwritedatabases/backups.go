@@ -2,7 +2,6 @@ package apiwritedatabases
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"slices"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"app/internal/databaseops"
 	"app/internal/handoff"
 	"app/internal/live"
-	"app/internal/outbound"
 	"app/internal/serverstate"
 )
 
@@ -507,15 +505,6 @@ func filesOf(c *apiwrite.Call, database *apiwrite.Resource, deleteS3 bool, execu
 		if files.copies[execution.ID()], err = c.List("database_backup_s3_replica", "id", "execution_id=$1 AND "+liveCopies, execution.ID()); err != nil {
 			return nil, err
 		}
-		for _, copy := range files.copies[execution.ID()] {
-			other, err := c.Exists("s3_storages WHERE id=$1 AND type<>'s3'", copy.Raw("s3_storage_id"))
-			if err != nil {
-				return nil, err
-			}
-			if other {
-				return nil, apiwrite.FailMessage(501, "Go cannot delete backup files from SFTP, FTPS and WebDAV storages yet.")
-			}
-		}
 	}
 	c.SlowReply(10 * time.Minute)
 	return files, c.Commit()
@@ -534,7 +523,7 @@ func (f *backupFiles) delete(execution *apiwrite.Record, mark func(*apiwrite.Rec
 			return errors.New("the storage of a copy does not exist")
 		}
 		if strings.TrimSpace(name) != "" {
-			if err := f.deleteObject(f.c.Ctx, f.c.Effects.Writer, apiwrite.Int(copy.Raw("s3_storage_id")), name); err != nil {
+			if err := f.deleteObject(f.c.Ctx, apiwrite.Int(copy.Raw("s3_storage_id")), name); err != nil {
 				return err
 			}
 		}
@@ -547,13 +536,16 @@ func (f *backupFiles) delete(execution *apiwrite.Record, mark func(*apiwrite.Rec
 	return nil
 }
 
-func (f *backupFiles) deleteObject(ctx context.Context, db *sql.DB, storage int64, name string) error {
-	s3, err := outbound.LoadStorage(ctx, db, f.c.Crypt, storage)
+func (f *backupFiles) deleteObject(ctx context.Context, storage int64, name string) error {
+	d := &live.Deps{DB: f.c.Effects.Writer, HTTP: f.c.HTTP, Write: f.c.Service, Now: f.c.Now}
+	storages, err := backupstorage.Load(ctx, d, "id", "id=$1", storage)
 	if err != nil {
 		return err
 	}
-	_, err = f.c.HTTP.S3(ctx, s3, "DeleteObject", strings.TrimLeft(name, "/"), nil, nil)
-	return err
+	if len(storages) == 0 {
+		return errors.New("the storage of a copy does not exist")
+	}
+	return storages[0].DeleteObjects(ctx, d, []string{name})
 }
 
 // summarize is refreshS3Summary().

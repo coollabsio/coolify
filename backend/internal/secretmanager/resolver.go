@@ -33,10 +33,14 @@ func For(u *apiwrite.Unit, owner *envvars.Owner, settingsURL string) *Resolver {
 // Uses tells if a variable with this resolved value reads a secret. Without a
 // source, a literal variable keeps the reference as text.
 func (r *Resolver) Uses(variable *apiwrite.Record, value string) (bool, error) {
+	return r.uses(apiwrite.Bool(variable.Raw("is_literal")), value)
+}
+
+func (r *Resolver) uses(literal bool, value string) (bool, error) {
 	if !HasReference(value) {
 		return false, nil
 	}
-	if !apiwrite.Bool(variable.Raw("is_literal")) || r.secrets != nil {
+	if !literal || r.secrets != nil {
 		return true, nil
 	}
 	if r.linked == nil {
@@ -53,7 +57,12 @@ func (r *Resolver) Uses(variable *apiwrite.Record, value string) (bool, error) {
 // secret tells that the value came from a source, so it needs Dotenv or
 // ComposeFile. It commits before it asks a source. A missing secret is an *Error.
 func (r *Resolver) Resolve(variable *apiwrite.Record, value string) (resolved string, secret bool, err error) {
-	if secret, err = r.Uses(variable, value); err != nil || !secret {
+	return r.ResolveText(variable.Text("key"), apiwrite.Bool(variable.Raw("is_literal")), value)
+}
+
+// ResolveText is Resolve for a variable without a record.
+func (r *Resolver) ResolveText(key string, literal bool, value string) (resolved string, secret bool, err error) {
+	if secret, err = r.uses(literal, value); err != nil || !secret {
 		return value, false, err
 	}
 	var missing []string
@@ -68,7 +77,7 @@ func (r *Resolver) Resolve(variable *apiwrite.Record, value string) (resolved st
 		}
 	}
 	if missing != nil {
-		return "", true, &Error{"Missing secret keys: " + strings.Join(missing, ", ") + " (referenced by " + variable.Text("key") + ")."}
+		return "", true, &Error{"Missing secret keys: " + strings.Join(missing, ", ") + " (referenced by " + key + ")."}
 	}
 	return substitute(value, r.secrets), true, nil
 }

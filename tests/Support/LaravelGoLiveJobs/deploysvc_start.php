@@ -16,6 +16,7 @@ use App\Models\StandaloneDocker;
 use App\Models\Team;
 use App\Services\ImageScan\ImageStartPin;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\LaravelGoStubs\Vault;
 
 /*
  * The start of a service and of one of its parts. Service 1 runs on a root server. Service 2 runs on a server with a
@@ -35,6 +36,38 @@ $mounts = fn (string $service, string $volume, string $path = '/var/lib/postgres
     'mounts' => [['Type' => 'volume', 'Name' => $volume, 'Destination' => $path], ['Type' => 'bind', 'Source' => '/srv', 'Destination' => '/srv']],
 ]);
 $removed = ['match' => 'com.docker.compose.project=', 'stdout' => $mounts('worker', 'service-1_old', '/cache')."\n".$mounts('db', 'service-1_db-data')."\n".$mounts('gone', 'service-1_old')];
+// The output of the start has the secrets.
+$printed = ['match' => 'docker compose --project-directory', 'stdout' => implode("\n", ['remote-secret-one', 'ops-secret-two', 'pa$$w${X}rd #1', 'pa$$$$w$${X}rd #1', 'second-line', '{{vault.TOKEN}}'])."\n"];
+$remote = fn (int $id, ?array $variables = null): Closure => function () use ($id, $variables): void {
+    $service = Service::findOrFail($id);
+    Vault::link($service);
+    SharedEnvironmentVariable::create(['key' => 'REMOTE', 'value' => 'x-{{vault.TOKEN}}', 'type' => 'team', 'team_id' => 0]);
+    Vault::variables($service, $variables ?? ['SERVICE_TOKEN' => '{{vault.TOKEN}}', 'A' => 'a {{vault.TOKEN}} {{ vault.ops.TOKEN }} $HOME', 'DOLLAR' => ['value' => '{{vault.DOLLAR}}', 'is_literal' => true], 'QUOTES' => '{{vault.QUOTES}}',
+        'SLASH' => '{{vault.SLASH}}', 'LINES' => ['value' => '{{vault.LINES}}', 'is_multiline' => true], 'REMOTE_JSON' => '{{vault.JSON}}', 'REMOTE_EMPTY' => '{{vault.EMPTY}}', 'REMOTE_SHARED' => '{{team.REMOTE}}']);
+};
+// PHP sorts the variables of the hash by their encrypted values, which are new in each run.
+$anyHash = function (array $result): array {
+    foreach ($result['rows']['services']['changed'] ?? [] as $id => $columns) {
+        if (isset($columns['config_hash'])) {
+            $result['rows']['services']['changed'][$id]['config_hash'][1] = '<hash>';
+        }
+    }
+
+    return $result;
+};
+$hidden = fn (array $result) => expect($result['rows']['activity_log']['added'][1]['description'])->not->toContain('remote-secret-one')->not->toContain('ops-secret-two')->not->toContain('second-line')
+    ->and(json_encode($result['outside']['http']))->toContain('vault.example.com');
+$maintained = fn (int $id, string $proxy): Closure => function () use ($id, $proxy): void {
+    $server = Service::findOrFail($id)->server;
+    $server->proxy->set('type', $proxy);
+    $server->saveQuietly();
+    DB::table('services')->where('id', $id)->update(['is_maintenance_enabled' => true]);
+    DB::table('service_applications')->where('service_id', $id)->update(['fqdn' => 'https://shop.example.com/a']);
+    // The variables of the new domain, so that the start does not write them.
+    Service::findOrFail($id)->parse();
+    // PHP reads the variables without an order, and an index gives changed rows in another order than the table.
+    DB::statement('CLUSTER environment_variables USING environment_variables_pkey');
+};
 // Go changes nothing and queues the same job for Horizon.
 $handedOver = fn (string $job, array $columns, ?Closure $before = null): array => [
     'job' => $job,
@@ -230,9 +263,24 @@ return [
             'before' => fn () => DB::table('services')->where('id', 1)->update(['docker_compose_raw' => '', 'docker_compose' => null]),
             'outcome' => 'done',
         ],
-        'gives a service in maintenance mode to PHP' => $handedOver(StartService::class, ['is_maintenance_enabled' => true]),
+        'starts a service in maintenance mode' => ['job' => StartService::class, 'args' => $start(1), 'normalize' => $anyHash, 'before' => $maintained(1, 'TRAEFIK'), 'outcome' => 'done',
+            'check' => fn (array $result) => expect(json_encode($result['outside']['ssh'], JSON_UNESCAPED_SLASHES))->toContain('coolify-maintenance.yaml')],
+        'restarts a service in maintenance mode behind Caddy with sudo' => ['job' => RestartService::class, 'args' => $start(2, ['pullLatestImages' => false]), 'normalize' => $anyHash, 'before' => $maintained(2, 'CADDY'), 'outcome' => 'done'],
+        'starts a service whose maintenance page cannot be written' => ['job' => StartService::class, 'args' => $start(1), 'normalize' => $anyHash, 'before' => $maintained(1, 'TRAEFIK'), 'ssh' => [['match' => 'error-pages', ...$refused]], 'outcome' => 'done'],
+        'starts one application of a service in maintenance mode' => ['job' => DeployServiceApplication::class, 'args' => $deploy('ServiceApplication', 1), 'normalize' => $anyHash, 'before' => $maintained(1, 'TRAEFIK'), 'outcome' => 'done',
+            'check' => fn (array $result) => expect(json_encode($result['outside']['ssh']))->not->toContain('coolify-maintenance')],
         'gives a service of an old parser to PHP' => $handedOver(StartService::class, ['compose_parsing_version' => '2']),
-        'gives a service with a secret of a vault to PHP' => $handedOver(StartService::class, [], fn () => EnvironmentVariable::create(['key' => 'TOKEN', 'value' => '{{vault.production.TOKEN}}', 'resourceable_type' => Service::class, 'resourceable_id' => 1])),
+        ...array_map(fn (array $case): array => ['normalize' => $anyHash, 'http' => Vault::replies(), 'ssh' => [$printed, $confined, $missing(1), $removed], 'outcome' => 'done', ...$case], [
+            'starts a service with remote secrets' => ['job' => StartService::class, 'args' => $start(1), 'before' => $remote(1), 'check' => $hidden],
+            'restarts a service with remote secrets and sudo' => ['job' => RestartService::class, 'args' => $start(2, ['pullLatestImages' => false]), 'before' => $remote(2), 'check' => $hidden],
+            'starts one application with remote secrets' => ['job' => DeployServiceApplication::class, 'args' => $deploy('ServiceApplication', 1), 'before' => $remote(1), 'check' => $hidden],
+            'keeps the service running when a secret is missing' => ['job' => StartService::class, 'args' => $start(1), 'before' => $remote(1, ['A' => '{{vault.NOPE}}']), 'outcome' => 'failed', 'check' => fn (array $result) => expect($result['outside']['ssh'])->toBe([])],
+            'keeps the service running when the secret manager refuses' => ['job' => StartService::class, 'args' => $start(1), 'before' => $remote(1), 'http' => Vault::refusal(), 'outcome' => 'failed', 'check' => fn (array $result) => expect($result['outside']['ssh'])->toBe([])],
+            'does not start an application when the secret manager refuses' => ['job' => DeployServiceApplication::class, 'args' => $deploy('ServiceApplication', 1), 'before' => $remote(1), 'http' => Vault::refusal(), 'outcome' => 'failed'],
+            'keeps the reference of a literal variable without a secret manager' => ['job' => StartService::class, 'args' => $start(1), 'before' => fn () => Vault::variables(Service::findOrFail(1), ['A' => ['value' => '{{vault.TOKEN}}', 'is_literal' => true]])],
+            'hides what it can when a secret is gone before the redaction' => ['job' => StartService::class, 'args' => $start(1), 'before' => $remote(1, ['A' => 'x{{vault.TOKEN}}', 'B' => 'y{{vault.LINES}}{{vault.TOKEN}}']),
+                'http' => [['match' => 'api.doppler.com', 'sequence' => [['body' => Vault::SECRETS], ['body' => ['TOKEN' => 'remote-secret-one']]]]]],
+        ]),
 
         'restarts a service after it has all images' => [
             'job' => RestartService::class,

@@ -97,15 +97,6 @@ func (k Kind) Selected(ctx context.Context, d *live.Deps, schedule int64) ([]*St
 	return Load(ctx, d, "id", "id = (SELECT s3_storage_id FROM "+k.Schedules+" WHERE id = $1)", schedule)
 }
 
-// NeedsPHP reports copies of a schedule on a storage that only PHP can reach.
-func (k Kind) NeedsPHP(ctx context.Context, d *live.Deps, schedule int64) (found bool, err error) {
-	err = d.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM s3_storages t WHERE t.type <> 's3' AND (
-		t.id = (SELECT s3_storage_id FROM `+k.Schedules+` WHERE id = $1 AND save_s3) OR
-		EXISTS (SELECT 1 FROM `+k.Destinations+` p JOIN `+k.Schedules+` b ON b.id = p.`+k.DestinationID+` WHERE p.s3_storage_id = t.id AND b.id = $1 AND b.save_s3) OR
-		EXISTS (SELECT 1 FROM `+k.Replicas+` r JOIN `+k.Executions+` x ON x.id = r.execution_id WHERE r.s3_storage_id = t.id AND x.`+k.ScheduleKey+` = $1 AND `+LiveCopy+`)))`, schedule).Scan(&found)
-	return found, err
-}
-
 // RefreshSummary is refreshS3Summary(): the execution counts as uploaded when every copy uploaded, and as deleted when
 // every uploaded copy is deleted.
 func (k Kind) RefreshSummary(ctx context.Context, d *live.Deps, execution int64) error {

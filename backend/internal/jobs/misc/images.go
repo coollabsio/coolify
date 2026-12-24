@@ -3,31 +3,15 @@ package misc
 import (
 	"cmp"
 	"context"
-	"os"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
 
 	"app/internal/compose/php"
-	"app/internal/live"
 	"app/internal/remote"
 	"app/internal/stopping"
 )
-
-const rclonePin = "rclone/rclone:1.75.2@sha256:2687085f718d3c628f7fdfb77c52a1d344332aed543110bb88088f2c70d43eb5"
-
-// rcloneImage is RcloneTransfer::image().
-func rcloneImage(ctx context.Context, d *live.Deps) (string, error) {
-	registry := cmp.Or(os.Getenv("REGISTRY_URL"), "docker.io")
-	image := cmp.Or(os.Getenv("RCLONE_IMAGE"), registry+"/"+rclonePin)
-	rest, isDefault := strings.CutPrefix(image, registry+"/rclone/rclone:")
-	if !isDefault {
-		return image, nil
-	}
-	configured, err := instanceRegistry(ctx, d)
-	return configured + "/rclone/rclone:" + rest, err
-}
 
 var registryPrefix = regexp.MustCompile(`^[^/]*[.:][^/]*/|^localhost/`)
 

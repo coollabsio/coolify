@@ -7,6 +7,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/envvars"
+	"app/internal/secretmanager"
 )
 
 func escapeDollar(value string) string { return strings.ReplaceAll(value, "$", "$$") }
@@ -21,6 +22,8 @@ func (v variable) interpolates() bool {
 // listed is formatEnvironmentVariableValue(): the value for the environment list of a Compose file.
 func (v variable) listed() string {
 	switch {
+	case v.secret:
+		return secretmanager.ComposeFile(v.value)
 	case !v.exact:
 		return envvars.LegacyEscaped(v.record, v.value)
 	case v.interpolates():
@@ -31,6 +34,9 @@ func (v variable) listed() string {
 
 // inFile is formatComposeFileValue(): the value for the command or the health check. A Redis password never interpolates.
 func (v variable) inFile() string {
+	if v.secret {
+		return secretmanager.ComposeFile(v.value)
+	}
 	if v.exact && v.key == "REDIS_PASSWORD" {
 		return escapeDollar(v.value)
 	}

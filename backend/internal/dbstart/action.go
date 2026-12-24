@@ -9,19 +9,34 @@ import (
 	"app/internal/databaseops"
 	"app/internal/dbstart/certs"
 	"app/internal/handoff"
+	"app/internal/secretmanager"
+	"app/internal/stopping"
 )
 
 // Start is StartDatabase::asJob(): it checks the database and queues DatabaseStartJob. reservation is the token of the
 // request that queued the action, or nil. A reason not to start goes to a failed activity, because nobody waits for it.
 func (d Deps) Start(ctx context.Context, db *Database, reservation *string) error {
+	return d.recorded(ctx, db, reservation, "Database start failed.", d.queue)
+}
+
+// Restart is RestartDatabase::asJob(). The start script stops the container only after the image pull, so nothing stops
+// here.
+func (d Deps) Restart(ctx context.Context, db *Database, reservation *string) error {
+	return d.recorded(ctx, db, reservation, "Database restart failed.", d.queueRestart)
+}
+
+// queueFunc queues a start with the token of the reservation. The text is a reason not to start.
+type queueFunc func(ctx context.Context, db *Database, token string) (string, error)
+
+func (d Deps) recorded(ctx context.Context, db *Database, reservation *string, message string, queue queueFunc) error {
 	before, err := activity.LatestStart(ctx, d.Write, db.UUID())
 	if err != nil {
 		return err
 	}
-	reason, failed := d.reserveAndQueue(ctx, db, reservation)
+	reason, failed := d.reserveAndQueue(ctx, db, reservation, queue)
 	if failed != nil {
 		var known *StartError
-		if reason = "Database start failed."; errors.As(failed, &known) {
+		if reason = message; errors.As(failed, &known) {
 			reason = known.Message
 		}
 	}
@@ -54,7 +69,7 @@ func (d Deps) StatusChanged(ctx context.Context, user *int64) error {
 }
 
 // reserveAndQueue is StartDatabase::handle(). The text is the message that PHP returns instead of an activity.
-func (d Deps) reserveAndQueue(ctx context.Context, db *Database, reservation *string) (string, error) {
+func (d Deps) reserveAndQueue(ctx context.Context, db *Database, reservation *string, queue queueFunc) (string, error) {
 	uuid, token := db.UUID(), ""
 	if reservation == nil {
 		acquired, err := databaseops.Acquire(ctx, d.Cache, uuid)
@@ -78,7 +93,7 @@ func (d Deps) reserveAndQueue(ctx context.Context, db *Database, reservation *st
 			return databaseops.Expired, nil
 		}
 	}
-	reason, err := d.queue(ctx, db, token)
+	reason, err := queue(ctx, db, token)
 	return reason, errors.Join(err, databaseops.Release(context.WithoutCancel(ctx), d.Cache, uuid, token))
 }
 
@@ -90,7 +105,30 @@ func (d Deps) busy(ctx context.Context, uuid, token string) (busy bool, err erro
 	return busy, err
 }
 
-func (d Deps) queue(ctx context.Context, db *Database, token string) (string, error) {
+func (d Deps) queueRestart(ctx context.Context, db *Database, token string) (string, error) {
+	if reason, err := d.refusal(ctx, db, token); err != nil || reason != "" {
+		return reason, err
+	}
+	// Check the remote secrets before the stop: when the secret manager fails, the database keeps running.
+	err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+		_, err := db.variables(u)
+		return err
+	})
+	var secret *secretmanager.Error
+	if errors.As(err, &secret) {
+		return secret.Message, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := (stopping.Deps{Env: d.Env}).ExpectStop(ctx, db.Model.Class, db.ID()); err != nil {
+		return "", err
+	}
+	return d.queue(ctx, db, token)
+}
+
+// refusal gives the reason why a database cannot start now.
+func (d Deps) refusal(ctx context.Context, db *Database, token string) (reason string, err error) {
 	if !d.Functional(db.server.Server) {
 		return "Server is not functional", nil
 	}
@@ -102,17 +140,24 @@ func (d Deps) queue(ctx context.Context, db *Database, token string) (string, er
 			return "", err
 		}
 	}
-	reason := ""
-	if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		if reason, err = databaseops.PrerequisiteError(u, db.Record); err != nil || reason != "" {
-			return err
-		}
+	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
+		reason, err = databaseops.PrerequisiteError(u, db.Record)
+		return err
+	})
+	return reason, err
+}
+
+func (d Deps) queue(ctx context.Context, db *Database, token string) (string, error) {
+	if reason, err := d.refusal(ctx, db, token); err != nil || reason != "" {
+		return reason, err
+	}
+	if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		if err := db.Fill(apiwrite.M("restart_count", int64(0), "last_restart_at", nil, "last_restart_type", nil)); err != nil {
 			return err
 		}
 		return u.Save(db.Record)
-	}); err != nil || reason != "" {
-		return reason, err
+	}); err != nil {
+		return "", err
 	}
 	run, err := d.logStart(ctx, db)
 	if err != nil {

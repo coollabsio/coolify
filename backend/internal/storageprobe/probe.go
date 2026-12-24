@@ -119,28 +119,9 @@ func Run(ctx context.Context, client *outbound.Client, s Storage, accept func(ho
 	if err != nil {
 		return err
 	}
-	var d disk
-	switch s.Type {
-	case "sftp":
-		host, address, port, err := s.server(ctx, client)
-		if err != nil {
-			return err
-		}
-		connection := &sftpConnection{ctx: ctx, host: host, address: address, port: port, storage: s}
-		d = &sftpDisk{connection, base}
-	case "ftps":
-		host, address, port, err := s.server(ctx, client)
-		if err != nil {
-			return err
-		}
-		d = &ftpsDisk{ctx: ctx, host: host, address: address, port: port, user: s.Key, password: s.Secret, base: base}
-	case "webdav":
-		if _, err := client.Resolve(ctx, s.Rule(), s.Endpoint); err != nil {
-			return err
-		}
-		d = &webdavDisk{ctx, client, s}
-	default:
-		return errors.New("unknown storage type")
+	d, err := open(ctx, client, s, base)
+	if err != nil {
+		return err
 	}
 	defer d.close()
 	if err := d.list(); err != nil {
@@ -162,6 +143,29 @@ func Run(ctx context.Context, client *outbound.Client, s Storage, accept func(ho
 	// Some servers allow uploads but not deletes. Backups still work there.
 	_ = d.remove(name)
 	return ctx.Err()
+}
+
+func open(ctx context.Context, client *outbound.Client, s Storage, base string) (fileDisk, error) {
+	switch s.Type {
+	case "sftp":
+		host, address, port, err := s.server(ctx, client)
+		if err != nil {
+			return nil, err
+		}
+		return &sftpDisk{&sftpConnection{ctx: ctx, host: host, address: address, port: port, storage: s}, base}, nil
+	case "ftps":
+		host, address, port, err := s.server(ctx, client)
+		if err != nil {
+			return nil, err
+		}
+		return &ftpsDisk{ctx: ctx, host: host, address: address, port: port, user: s.Key, password: s.Secret, base: base}, nil
+	case "webdav":
+		if _, err := client.Resolve(ctx, s.Rule(), s.Endpoint); err != nil {
+			return nil, err
+		}
+		return &webdavDisk{ctx, client, s}, nil
+	}
+	return nil, errors.New("unknown storage type")
 }
 
 // failure has the message of the outermost exception and the cause that decides the message for the user.

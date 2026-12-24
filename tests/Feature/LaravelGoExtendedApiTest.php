@@ -169,7 +169,9 @@ it('reads PHP fixtures through the extended Go API with the same access and JSON
             $this->assertSame($status, $php->status(), "PHP $label expected $status, received ".$php->status());
             $input = json_encode(['method' => 'GET', 'path' => $path, 'headers' => $headers], JSON_THROW_ON_ERROR);
             $result = Process::timeout(15)->env($env + $go)->input($input)->run([getenv('LARAVEL_GO_BINARY'), '--request']);
-            $this->assertTrue($result->successful() && $result->errorOutput() === '', "Go failed on $label");
+            // PHP logs a warning about these secrets too.
+            $log = preg_replace('/^.* cannot read the remote secrets of .*\n/m', '', $result->errorOutput());
+            $this->assertTrue($result->successful() && $log === '', "Go failed on $label");
             $response = json_decode($result->output(), true, flags: JSON_THROW_ON_ERROR);
             $this->assertSame($status, $response['status'], "Go $label expected $status, received ".$response['status']);
             $headers = array_change_key_case($response['headers']);

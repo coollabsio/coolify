@@ -5,7 +5,7 @@
  * file outside the directory of the test. fake-ssh.php includes it.
  *
  * The first rule whose match is in "sftp <user>@<address>:<port>" gives the reply: stderr and exit_code before the
- * login, host_key, version, directories and files that exist, refuse (["mkdir /base" => [status, message]]), and
+ * login, host_key, version, directories and files that exist, sizes of files, refuse (["mkdir /base" => [status, message]]), and
  * lose (a request that closes the connection). Without a rule the login works and the server is empty.
  *
  * @var string $directory
@@ -69,8 +69,8 @@ $send = static function (string $packet) use ($text): void {
     fwrite(STDOUT, $text($packet));
     fflush(STDOUT);
 };
-$names = [3 => 'open', 4 => 'close', 6 => 'write', 7 => 'lstat', 11 => 'opendir', 12 => 'readdir', 13 => 'remove', 14 => 'mkdir', 16 => 'realpath', 17 => 'stat'];
-$found = [...array_fill_keys(['.', '/', ...($reply['directories'] ?? [])], 040755), ...array_fill_keys($reply['files'] ?? [], 0100644)];
+$names = [3 => 'open', 4 => 'close', 6 => 'write', 7 => 'lstat', 11 => 'opendir', 12 => 'readdir', 13 => 'remove', 14 => 'mkdir', 15 => 'rmdir', 16 => 'realpath', 17 => 'stat'];
+$found = [...array_fill_keys(['.', '/', ...($reply['directories'] ?? [])], 040755), ...array_fill_keys($reply['files'] ?? [], 0100644), ...array_fill_keys(array_keys($reply['sizes'] ?? []), 0100644)];
 $listed = [];
 while (($size = $read(4)) !== null && ($packet = $read(unpack('N', $size)[1])) !== null) {
     if (ord($packet[0]) === 1) {
@@ -92,12 +92,12 @@ while (($size = $read(4)) !== null && ($packet = $read(unpack('N', $size)[1])) !
     [$name] = explode(' ', $request, 2);
     $send(match (true) {
         isset($reply['refuse'][$request]) => $status(...$reply['refuse'][$request]),
-        in_array($name, ['stat', 'lstat'], true) => isset($found[$operand]) ? chr(105).$id.pack('NN', 4, $found[$operand]) : $status(2, 'No such file'),
+        in_array($name, ['stat', 'lstat'], true) => isset($found[$operand]) ? chr(105).$id.(isset($reply['sizes'][$operand]) ? pack('NJN', 5, $reply['sizes'][$operand], $found[$operand]) : pack('NN', 4, $found[$operand])) : $status(2, 'No such file'),
         $name === 'opendir' && ! isset($found[$operand]) => $status(2, 'No such file'),
         $name === 'opendir', $name === 'open' => chr(102).$id.$text("handle $operand"),
         $name === 'readdir' && ! isset($listed[$operand]) => chr(104).$id.pack('N', 3).implode('', array_map(fn (string $entry): string => $text($entry).$text($entry).pack('NN', 4, 0100644), ['.', '..', 'backup.dmp'])),
         $name === 'readdir' => $status(1, 'End of file'),
-        in_array($name, ['close', 'write', 'remove', 'mkdir'], true) => $status(0, 'Success'),
+        in_array($name, ['close', 'write', 'remove', 'mkdir', 'rmdir'], true) => $status(0, 'Success'),
         default => $status(8, 'Operation unsupported'),
     });
     if ($name === 'readdir') {

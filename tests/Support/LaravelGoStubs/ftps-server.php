@@ -4,7 +4,7 @@
  * An FTP server with explicit TLS for one test: ftps-server.php <port file> <certificate with key> <directory>. It
  * appends each command to ssh.jsonl of the directory, and an upload as "data". It keeps a few names in memory.
  *
- * ftps.json in the directory gives the directories that exist and refuse (["MKD db" => "550 no"]).
+ * ftps.json in the directory gives the directories and the files (name => size) that exist, and refuse (["MKD db" => "550 no"]).
  */
 [, $portFile, $certificate, $directory] = $argv;
 $context = stream_context_create(['ssl' => ['local_cert' => $certificate, 'verify_peer' => false]]);
@@ -63,13 +63,17 @@ while ($control = stream_socket_accept($server, -1)) {
         } elseif ($command === 'CWD' && isset($existing[$target])) {
             $current = $target;
         }
+        $size = $rules['files'][$target] ?? null;
         $say(match ($command) {
             'USER' => '331 Password',
             'PASS' => '230 Logged in',
             'PWD' => '257 "/"',
             'CWD' => $current === $target ? '250 OK' : '550 No such directory',
             'MKD' => '257 Created',
-            'DELE' => '250 Deleted',
+            'DELE', 'RMD' => '250 Deleted',
+            'SIZE' => $size === null ? '550 No such file' : "213 $size",
+            'MDTM' => $size === null ? '550 No such file' : '213 20260102030405',
+            'REST' => '350 Restarting',
             'PBSZ', 'PROT', 'TYPE' => '200 OK',
             default => '502 Not implemented',
         });

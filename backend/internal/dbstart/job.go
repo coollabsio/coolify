@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"app/internal/activity"
+	"app/internal/secretmanager"
 )
 
 const (
@@ -43,11 +44,6 @@ func (d Deps) RunQueued(ctx context.Context, r Request) error {
 	if newer {
 		return errors.Join(run.MarkFailed(ctx, superseded), d.StatusChanged(ctx, r.User))
 	}
-	if needs, err := r.Database.NeedsPHP(ctx, d); err != nil {
-		return err
-	} else if needs {
-		return ErrRunInPHP
-	}
 	release, held, err := d.Cache.Lock(ctx, "database-start:"+uuid, startLock)
 	if err != nil {
 		return err
@@ -76,6 +72,10 @@ func (d Deps) Failed(ctx context.Context, id int64, user *int64, cause error) er
 		var known *StartError
 		if errors.As(cause, &known) {
 			message = known.Message
+		}
+		var secret *secretmanager.Error
+		if errors.As(cause, &secret) {
+			message = secret.Message
 		}
 		err = run.MarkFailed(ctx, message)
 	} else if errors.Is(err, activity.ErrMissing) {

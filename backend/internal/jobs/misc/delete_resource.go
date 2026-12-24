@@ -12,7 +12,9 @@ import (
 	"app/internal/compose"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/proxy"
 	"app/internal/remote"
+	"app/internal/serverstate"
 	"app/internal/stopping"
 )
 
@@ -52,9 +54,6 @@ func deleteResourceJob(ctx context.Context, d *live.Deps, raw json.RawMessage) e
 	}
 	r, err := loadTarget(ctx, d, args.Resource.Model, args.Resource.ID, nil)
 	if err != nil {
-		return err
-	}
-	if err := r.supported(ctx, d, args.deletion); err != nil {
 		return err
 	}
 	return r.delete(ctx, d, args.deletion)
@@ -108,31 +107,7 @@ func loadTarget(ctx context.Context, d *live.Deps, model string, id int64, on *s
 	return t, nil
 }
 
-// supported returns live.ErrRunInPHP for a deletion that needs a feature that Go does not have. Nothing has changed yet.
-func (t *target) supported(ctx context.Context, d *live.Deps, o deletion) error {
-	if o.DeleteFromCoolifyOnly {
-		return nil
-	}
-	if t.maintenance {
-		for _, s := range t.servers() {
-			if s.Functional() && !s.IsSwarm() && slices.Contains([]string{"TRAEFIK", "CADDY"}, s.ProxyType()) {
-				return live.ErrRunInPHP
-			}
-		}
-	}
-	if o.DeleteBackups {
-		schedules, err := backupSchedules(ctx, d, &t.Resource)
-		if err != nil {
-			return err
-		}
-		if found, err := usesFileStorage(ctx, d, schedules); err != nil || found {
-			return errors.Join(err, live.ErrRunInPHP)
-		}
-	}
-	return nil
-}
-
-// servers is maintenanceServers(): the server of the destination and the additional servers.
+// servers has the server of the destination and the additional servers.
 func (t *target) servers() []*stopping.Server {
 	var out []*stopping.Server
 	all := []*stopping.Server{t.Server}
@@ -174,7 +149,31 @@ func (t *target) delete(ctx context.Context, d *live.Deps, o deletion) error {
 			return err
 		}
 	}
-	return deleteRows(ctx, d, &t.Resource)
+	if err := deleteRows(ctx, d, &t.Resource); err != nil || !t.maintenance {
+		return err
+	}
+	// Removes the maintenance route of the resource.
+	if err := t.syncMaintenance(ctx, environment(d)); ctx.Err() != nil {
+		return ctx.Err()
+	} else if err != nil {
+		warn("maintenance page cleanup of %s %d failed", t.Class, t.ID)
+	}
+	return nil
+}
+
+func (t *target) syncMaintenance(ctx context.Context, env *serverstate.Env) error {
+	servers := t.servers()
+	if t.app == nil {
+		servers = []*stopping.Server{t.own}
+	}
+	for _, s := range servers {
+		if s != nil {
+			if err := proxy.SyncMaintenance(ctx, env, s.Server); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // cleanUp removes what the resource has on its servers.

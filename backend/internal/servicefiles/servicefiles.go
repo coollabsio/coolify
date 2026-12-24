@@ -17,17 +17,18 @@ import (
 	"app/internal/composestore"
 	"app/internal/dockerconf"
 	"app/internal/envvars"
+	"app/internal/notify"
 	"app/internal/remote"
+	"app/internal/secretmanager"
 )
-
-// ErrRemoteSecrets means that a variable reads a secret manager, which only PHP can do. Nothing changed yet.
-var ErrRemoteSecrets = errors.New("a variable reads a secret manager")
 
 // Files are the files of a parsed service.
 type Files struct {
 	Service *apiwrite.Record
 	Parts   []*apiwrite.Record // The applications, then the databases.
 	Workdir string
+	// Skip leaves a new mount for the next start. A save of the Compose file must not write outside the resource directory.
+	Skip func(part, mount *apiwrite.Record) bool
 
 	content dockerconf.Files
 	write   *apiwrite.Service
@@ -47,12 +48,18 @@ func Read(u *apiwrite.Unit, service *apiwrite.Record, server *remote.Server) (*F
 		}
 		f.Parts = append(f.Parts, parts...)
 	}
-	return f, f.environment(u)
+	return f, nil
 }
 
-// environment builds the lines of the .env file. The tables have no order in PHP, so the rows come in the order of the
-// table here too.
+// Environment builds the lines of the .env file and asks the secret managers of the service. A secret that it cannot
+// read is a *secretmanager.Error. Save calls it when the caller did not.
+func (f *Files) Environment(ctx context.Context) error {
+	return f.write.InTx(ctx, f.environment)
+}
+
+// environment reads the variables in the order of the table, because the query of PHP has no order.
 func (f *Files) environment(u *apiwrite.Unit) error {
+	f.lines = nil
 	for _, name := range f.names {
 		f.lines = append(f.lines, "SERVICE_NAME_"+php.Upper(strings.NewReplacer("-", "_", ".", "_").Replace(name))+"="+name)
 	}
@@ -67,10 +74,7 @@ func (f *Files) environment(u *apiwrite.Unit) error {
 	if !slices.ContainsFunc(rows, func(row *apiwrite.Record) bool { return row.Text("key") == "COOLIFY_RESOURCE_UUID" }) {
 		f.lines = append(f.lines, "COOLIFY_RESOURCE_UUID="+f.Service.UUID())
 	}
-	linked, err := u.Exists("secret_manager_links WHERE resourceable_type=$1 AND resourceable_id=$2", f.Service.Model.Class, f.Service.ID())
-	if err != nil {
-		return err
-	}
+	secrets := secretmanager.For(u, owner, notify.AppURL()+"/settings/advanced")
 	source := f.Service.Text("docker_compose_raw")
 	if f.Service.Raw("docker_compose_raw") == nil {
 		source = f.Service.Text("docker_compose")
@@ -88,8 +92,11 @@ func (f *Files) environment(u *apiwrite.Unit) error {
 		if err != nil {
 			return err
 		}
-		if resolved != nil && compose.HasRemoteSecret(*resolved) && (linked || !apiwrite.Bool(row.Raw("is_literal"))) {
-			return ErrRemoteSecrets
+		text, secret := "", false
+		if resolved != nil {
+			if text, secret, err = secrets.Resolve(row, *resolved); err != nil {
+				return err
+			}
 		}
 		if value == nil && !apiwrite.Bool(row.Raw("preserve_compose_null")) && compose.UnsetVariable(source, key) {
 			continue
@@ -100,10 +107,13 @@ func (f *Files) environment(u *apiwrite.Unit) error {
 			if err != nil {
 				return err
 			}
-			if exact {
-				line += dotenv(row, *resolved)
-			} else {
-				line += envvars.LegacyEscaped(row, *resolved)
+			switch {
+			case secret:
+				line += secretmanager.Dotenv(text)
+			case exact:
+				line += dotenv(row, text)
+			default:
+				line += envvars.LegacyEscaped(row, text)
 			}
 		}
 		group := 2
@@ -168,6 +178,11 @@ func (f *Files) Save(ctx context.Context) error {
 	if err := f.content.Remote.WriteFile(ctx, server, f.Workdir+"/docker-compose.yml", document, remote.Opts{}); err != nil {
 		return err
 	}
+	if f.lines == nil {
+		if err := f.Environment(ctx); err != nil {
+			return err
+		}
+	}
 	// Each file gets its name after it is complete, so Docker Compose never reads a part of it.
 	temporary, err := f.temporary(ctx, f.lines)
 	if err != nil {
@@ -214,6 +229,9 @@ func (f *Files) saveMounts(ctx context.Context) error {
 			return err
 		}
 		for _, mount := range pending {
+			if f.Skip != nil && f.Skip(part, mount) {
+				continue
+			}
 			adopted, err := f.content.Save(ctx, mount)
 			if err == nil {
 				err = f.update(ctx, mount, func(u *apiwrite.Unit, row *apiwrite.Record) error {

@@ -6,14 +6,13 @@ import (
 	"errors"
 
 	"app/internal/apiwrite"
-	"app/internal/backupstorage"
 	"app/internal/live"
 )
 
 // BeforeUpdate is UpdateCoolify::backupDatabase(): it backs up the database of the instance without the lock of the
 // job, and fails when there is no backup. Call it with ready first, before the caller changes anything: that only
 // checks that Go can make the backup.
-func BeforeUpdate(ctx context.Context, d *live.Deps, ready bool) error {
+func BeforeUpdate(ctx context.Context, d *live.Deps) error {
 	var id int64
 	var wanted bool
 	err := d.DB.QueryRowContext(ctx, `SELECT b.id, b.enabled AND coalesce((SELECT is_backup_before_update_enabled FROM instance_settings WHERE id = 0), false)
@@ -24,12 +23,6 @@ func BeforeUpdate(ctx context.Context, d *live.Deps, ready bool) error {
 	}
 	if err != nil {
 		return err
-	}
-	if ready {
-		if needs, err := backupstorage.Database.NeedsPHP(ctx, d, id); err != nil || needs {
-			return errors.Join(err, live.ErrRunInPHP)
-		}
-		return nil
 	}
 	b, err := loadDatabaseSchedule(ctx, d, id)
 	if err != nil {

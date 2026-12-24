@@ -5,7 +5,6 @@ package containerlogs
 
 import (
 	"context"
-	"database/sql"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -109,19 +108,15 @@ func (o Options) command(swarm bool, container string) string {
 	return command
 }
 
-// Read gives the logs without the secrets of the resource. When its secrets
-// cannot be read, for example because they are in a secret manager, it gives an
-// error and no logs. Commit the transaction before, because it runs SSH.
-func Read(ctx context.Context, db *sql.DB, runner *remote.Runner, server *serverstate.Server, container string, o Options, resource *apiwrite.Record, preview bool) (string, error) {
-	output, err := runner.Run(ctx, server.Server, []string{o.command(server.IsSwarm(), container)}, remote.Opts{Timeout: timeout})
+// Read gives the logs without the secrets of the resource, also those of its
+// secret managers. When it cannot find the secrets, it gives an error and no
+// logs. Commit the transaction before, because it runs SSH.
+func Read(ctx context.Context, s *apiwrite.Service, server *serverstate.Server, container string, o Options, resource *apiwrite.Record, preview bool) (string, error) {
+	output, err := s.Remote.Run(ctx, server.Server, []string{o.command(server.IsSwarm(), container)}, remote.Opts{Timeout: timeout})
 	if err != nil {
 		return "", err
 	}
-	owner, err := redaction.Load(ctx, db, resource.Model.Class, resource.ID())
-	if err != nil {
-		return "", err
-	}
-	secrets, err := owner.LogSecretsWith(redaction.LogOptions{Preview: preview})
+	secrets, err := redaction.LogSecrets(ctx, s, resource.Model.Class, resource.ID(), redaction.LogOptions{Preview: preview})
 	if err != nil {
 		return "", err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"time"
 
 	"app/internal/apiwrite"
@@ -11,6 +12,7 @@ import (
 	"app/internal/live"
 	"app/internal/proxy"
 	"app/internal/remote"
+	"app/internal/sentinelreport"
 	"app/internal/serverstate"
 
 	"github.com/redis/go-redis/v9"
@@ -28,6 +30,8 @@ func init() {
 		},
 	}})
 	live.RegisterAction(`Proxy\StartProxy`, startProxy)
+	live.RegisterAction(`Proxy\StopProxy`, stopProxy)
+	live.RegisterEvent("ProxyStatusChanged", proxyChanged)
 	live.Register("RefreshDefaultRedirectJob", refreshDefaultRedirect, live.Options{Tries: 1, Timeout: 2 * time.Minute})
 }
 
@@ -86,10 +90,61 @@ func startProxy(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return err
 	}
-	if !args.Async {
-		return live.ErrRunInPHP
+	return withProxy(ctx, d, raw, func(p *proxy.Proxy) error {
+		if !args.Async {
+			return p.StartNow(args.Force, args.Restarting)
+		}
+		return p.Start(args.Force, args.Restarting)
+	})
+}
+
+func stopProxy(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
+	args := struct {
+		ForceStop, Restarting bool
+		Timeout               int
+	}{ForceStop: true, Timeout: 30}
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return err
 	}
-	return withProxy(ctx, d, raw, func(p *proxy.Proxy) error { return p.Start(args.Force, args.Restarting) })
+	return withProxy(ctx, d, raw, func(p *proxy.Proxy) error { return p.Stop(args.ForceStop, args.Timeout, args.Restarting) })
+}
+
+// proxyChanged is the listener of ProxyStatusChanged. It ignores data without a server and its team.
+func proxyChanged(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
+	var args struct {
+		Data struct {
+			ServerID int64  `json:"server_id"`
+			TeamID   *int64 `json:"team_id"`
+		}
+	}
+	if json.Unmarshal(raw, &args) != nil || args.Data.TeamID == nil {
+		return nil
+	}
+	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+		records, err := u.List("server", "id", "id=$1 AND team_id=$2", args.Data.ServerID, *args.Data.TeamID)
+		if err != nil || len(records) == 0 {
+			return err
+		}
+		p, err := proxy.Open(u, records[0])
+		if err != nil {
+			return err
+		}
+		env := envOf(d)
+		return p.Changed(ctx, proxy.Files{Env: env, Server: p.State}, func() error {
+			versions, err := sentinelreport.TraefikVersions(ctx, env)
+			if err != nil {
+				return err
+			}
+			if versions.Len() == 0 {
+				log.Printf("the Traefik versions are not available for the proxy of server %d", p.State.ID)
+				p.Announce()
+				return nil
+			}
+			// The job tells the browsers when it has the version.
+			u.Dispatch(handoff.Job{Class: `App\Jobs\CheckTraefikVersionForServerJob`, Args: handoff.Args{"server": handoff.Model("Server", p.State.ID), "traefikVersions": versions}})
+			return nil
+		})
+	})
 }
 
 // refreshDefaultRedirect writes the current catch-all of a running proxy that has an outdated one.

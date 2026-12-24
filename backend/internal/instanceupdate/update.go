@@ -48,9 +48,6 @@ func Check(ctx context.Context, d *live.Deps, tries int) error {
 
 // Run is UpdateCoolifyJob::handle(): it checks for a new version and starts the upgrade script.
 func Run(ctx context.Context, d *live.Deps) error {
-	if err := backups.BeforeUpdate(ctx, d, true); err != nil {
-		return err
-	}
 	if err := Check(ctx, d, 3); err != nil {
 		return err
 	}
@@ -87,7 +84,7 @@ func update(ctx context.Context, d *live.Deps, settings *apiwrite.Record) error 
 		return errors.New(`No query results for model [App\Models\Server] 0`)
 	}
 	if os.Getenv("APP_ENV") == "local" {
-		if err := backups.BeforeUpdate(ctx, d, false); err != nil {
+		if err := backups.BeforeUpdate(ctx, d); err != nil {
 			return err
 		}
 		select {
@@ -114,7 +111,7 @@ func update(ctx context.Context, d *live.Deps, settings *apiwrite.Record) error 
 		return nil
 	}
 
-	if err := backups.BeforeUpdate(ctx, d, false); err != nil {
+	if err := backups.BeforeUpdate(ctx, d); err != nil {
 		return err
 	}
 	// The lock is checked before the attempt is saved, so a running upgrade keeps its own saved attempt.

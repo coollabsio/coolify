@@ -1,10 +1,13 @@
 <?php
 
 use App\Models\DatabaseBackupS3Replica;
+use App\Models\EnvironmentVariable;
 use App\Models\PrivateKey;
 use App\Models\S3Storage;
 use App\Models\ScheduledDatabaseBackup;
 use App\Models\ScheduledDatabaseBackupExecution;
+use App\Models\SecretManagerLink;
+use Tests\Support\LaravelGoStubs\Vault;
 use Tests\Support\LaravelGoWrites\Support\Calls;
 use Tests\Support\LaravelGoWrites\Support\Fixtures;
 
@@ -17,7 +20,7 @@ return [
         $s3 = fn (int $team, string $uuid) => S3Storage::forceCreate(['uuid' => $uuid, 'name' => $uuid, 'region' => 'eu-central-1', 'key' => 'key', 'secret' => 'secret', 'bucket' => 'bucket', 'endpoint' => "http://$uuid.example.com", 'team_id' => $team, 'is_usable' => true]);
         [$f->a, $f->b, $f->c] = [$s3($f->team->id, 'store-a'), $s3($f->team->id, 'store-b'), $s3($f->team->id, 'store-c')];
         $s3($f->other->team->id, 'other-s3');
-        $backup = fn (string $uuid, object $database, int $team, array $more = []) => ScheduledDatabaseBackup::forceCreate($more + ['uuid' => $uuid, 'team_id' => $team, 'frequency' => 'daily', 'save_s3' => false, 'database_id' => $database->id, 'database_type' => $database->getMorphClass()]);
+        $backup = fn (string $uuid, object $database, int $team, array $more = []) => ScheduledDatabaseBackup::forceCreate($more + ['uuid' => $uuid, 'created_at' => '2026-01-01 00:00:0'.ScheduledDatabaseBackup::count(), 'team_id' => $team, 'frequency' => 'daily', 'save_s3' => false, 'database_id' => $database->id, 'database_type' => $database->getMorphClass()]);
         $f->plain = $backup('store-plain', $f->database, $f->team->id);
         $f->stored = $backup('store-stored', $f->database, $f->team->id, ['save_s3' => true, 's3_storage_id' => $f->b->id]);
         $f->stored->s3Storages()->sync([$f->a->id, $f->b->id]);
@@ -39,10 +42,32 @@ return [
         $record($f->stored, 'store-e7', copies: [$f->a->id => [], $f->b->id => ['s3_storage_deleted' => true]]);
         $record($f->stored, 'store-e8');
         $record($f->column, 'store-e9');
+        $files = S3Storage::forceCreate(['uuid' => 'store-files', 'name' => 'files', 'type' => 'sftp', 'region' => 'eu', 'key' => 'login', 'secret' => 'files secret', 'endpoint' => 'sftp://files.example.com/x', 'team_id' => $f->team->id, 'is_usable' => true,
+            'sftp_host_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f']);
+        $dav = S3Storage::forceCreate(['uuid' => 'store-dav', 'name' => 'dav', 'type' => 'webdav', 'region' => 'eu', 'key' => 'login', 'secret' => 'files secret', 'endpoint' => 'http://dav.example.com', 'team_id' => $f->team->id, 'is_usable' => true]);
+        $f->files = $backup('store-remote', $f->database, $f->team->id, ['save_s3' => true, 's3_storage_id' => $files->id]);
+        foreach (['store-r1', 'store-r2', 'store-r3'] as $uuid) {
+            $record($f->files, $uuid, ['local_storage_deleted' => true, 'message' => $uuid === 'store-r2' ? 'failed with remote-secret-one {{vault.TOKEN}}' : null], [$files->id => [], $dav->id => []]);
+        }
     },
     'run' => function (object $f, Calls $call): void {
         $url = "/api/v1/databases/{$f->database->uuid}/backups";
         $valid = ['frequency' => 'daily'];
+
+        // Messages without the values of a secret manager
+        Vault::link($f->database, $f->team->id);
+        Vault::variables($f->database, ['REMOTE' => '{{vault.TOKEN}}']);
+        $call->mayLog('cannot read the remote secrets');
+        foreach ([Vault::replies(), Vault::refusal()] as $http) {
+            $call->outside([], $http);
+            $call('GET', "$url/store-remote/executions");
+            $call('GET', $url);
+            $call('GET', '/api/v1/databases');
+        }
+        $call->outside();
+        $call->mayLog();
+        SecretManagerLink::query()->delete();
+        EnvironmentVariable::query()->where('key', 'REMOTE')->delete();
 
         // Access
         foreach (['anonymous' => 401, 'read' => 403, 'deploy' => 403, 'member' => 403, 'foreign' => 404, 'scopedElsewhere' => 404, 'scopedResource' => 404] as $role => $status) {
@@ -132,6 +157,18 @@ return [
         $call('DELETE', $execution('store-e1'), null, 404);
         $call('DELETE', $execution('store-e2'));
         $call('DELETE', $execution('store-e3').'?delete_s3=1');
+
+        // Delete copies on SFTP and WebDAV
+        $name = fn (string $uuid): string => "/x/data/coolify/backups/it's/$uuid/dump.gz";
+        $sftp = ['match' => 'sftp ', 'sizes' => [$name('store-r1') => 5, $name('store-r2') => 5]];
+        $entry = ['match' => 'PROPFIND ', 'status' => 207, 'headers' => ['Content-Type' => 'application/xml'], 'body' => '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/x</d:href><d:propstat><d:prop><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>'];
+        $call->outside([['refuse' => ['remove '.$name('store-r1') => [3, 'Permission denied']]] + $sftp], [$entry]);
+        $call('DELETE', "$url/store-remote/executions/store-r1?delete_s3=1", null, 500);
+        $call->outside([$sftp], [$entry, ['match' => 'DELETE ', 'status' => 423]]);
+        $call('DELETE', "$url/store-remote/executions/store-r1?delete_s3=1", null, 500);
+        $call->outside([$sftp], [$entry, ['match' => 'DELETE ', 'status' => 204]]);
+        $call('DELETE', "$url/store-remote/executions/store-r1?delete_s3=1");
+        $call('DELETE', "$url/store-remote?delete_s3=1");
 
         // Delete schedules
         $call('DELETE', "$url/store-plain?delete_s3=1", null, 500);

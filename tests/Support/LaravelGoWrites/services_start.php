@@ -5,6 +5,7 @@ use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\Service;
 use Illuminate\Support\Facades\DB;
+use Tests\Support\LaravelGoStubs\Vault;
 use Tests\Support\LaravelGoWrites\Support\Calls;
 
 /*
@@ -58,6 +59,21 @@ return [
             $call->outside();
         }
         $call('POST', '/api/v1/services/store-up/start', null, 400);
+
+        // Values of a secret manager
+        $service = Service::query()->where('uuid', 'store-stack')->sole();
+        Vault::link($service, $f->team->id);
+        Vault::variables($service, ['REMOTE' => '{{vault.QUOTES}}', 'OPS' => '{{vault.ops.TOKEN}}']);
+        $call->random(['config_hash']); // PHP sorts by the encrypted values, which are new in each run.
+        $call->outside($files, Vault::replies());
+        $call('POST', "$url/start");
+        $finish();
+        $call->mayLog('Could not fetch remote secrets', 'Missing secret keys');
+        $call->outside($files, Vault::refusal());
+        $call('POST', "$url/start", null, 500);
+        $call->outside($files, Vault::replies(['OTHER' => 'x']));
+        $call('POST', "$url/restart", null, 500);
+        $call->mayLog();
         $call->outside(ssh: $files);
         $call('POST', '/api/v1/services/store-up/restart');
     },

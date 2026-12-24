@@ -4,6 +4,7 @@ namespace App\Queue;
 
 use App\Actions\Application\LoadComposeFile;
 use App\Actions\Application\StopApplication;
+use App\Actions\Application\StopApplicationOneServer;
 use App\Actions\Application\StopApplicationPreview;
 use App\Actions\Database\RestartDatabase;
 use App\Actions\Database\StartDatabase;
@@ -12,6 +13,7 @@ use App\Actions\Database\StopDatabase;
 use App\Actions\Database\StopDatabaseProxy;
 use App\Actions\Docker\GetContainersStatus;
 use App\Actions\Proxy\StartProxy;
+use App\Actions\Proxy\StopProxy;
 use App\Actions\Server\CleanupDocker;
 use App\Actions\Server\DeleteServer;
 use App\Actions\Server\StartLogDrain;
@@ -232,6 +234,7 @@ final class GoHandoff
     public const ALLOWED = [
         LoadComposeFile::class,
         StopApplication::class,
+        StopApplicationOneServer::class,
         RestartDatabase::class,
         StartDatabase::class,
         StartDatabaseProxy::class,
@@ -343,6 +346,7 @@ final class GoHandoff
         VolumeBackupMissing::class,
         StartLogDrain::class,
         StartProxy::class,
+        StopProxy::class,
         StartSentinel::class,
         ValidateServer::class,
         RefreshImageScanSummariesJob::class,
@@ -418,6 +422,9 @@ final class GoHandoff
         UpdateCoolifyJob::class,
         PullTemplatesFromCDN::class,
     ];
+
+    /** @var array<string, Model> */
+    private array $models = [];
 
     /**
      * @param  array{class: string, args: string, queue?: string, delay?: int}  $data
@@ -547,7 +554,9 @@ final class GoHandoff
             return array_map(fn (array $problem): array => [...$problem, 'finding' => Finding::fromArray($problem['finding']), 'action' => SecurityAction::fromArray($problem['action'] ?? [])], $value);
         }
         if (is_array($value) && count($value) === 2 && isset($value['model'], $value['id'])) {
-            return $this->model($value['model'], $value['id']);
+            // PHP passes one object for two arguments. Horizon compares the models of a job, and two copies of a server have
+            // settings that refer back to them, which PHP cannot compare.
+            return $this->models["{$value['model']}:{$value['id']}"] ??= $this->model($value['model'], $value['id']);
         }
         if (is_array($value) && array_is_list($value) && isset($value[0]['model'], $value[0]['id'])) {
             return collect($value)->map(function (array $entry): Model {

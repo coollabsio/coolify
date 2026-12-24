@@ -76,14 +76,6 @@ func volumeRecovery(ctx context.Context, d *live.Deps, raw json.RawMessage) erro
 	if !is(e, "stop_recovery_pending") && !is(e, "s3_cleanup_pending") || is(e, "recovery_needs_attention") {
 		return nil
 	}
-	var needsPHP bool
-	if err := d.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM volume_backup_s3_replicas r JOIN s3_storages t ON t.id = r.s3_storage_id
-		WHERE r.execution_id = $1 AND t.type <> 's3' AND NOT r.s3_storage_deleted AND r.s3_uploaded IS NOT TRUE)`, e.ID()).Scan(&needsPHP); err != nil {
-		return err
-	}
-	if needsPHP && is(e, "s3_cleanup_pending") {
-		return live.ErrRunInPHP
-	}
 	failure := recoverVolumeBackup(ctx, d, e.ID())
 	if ctx.Err() != nil {
 		return ctx.Err()

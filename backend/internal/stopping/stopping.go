@@ -73,6 +73,11 @@ const (
 	missingMessage = "No such container:"
 )
 
+// ExpectStop keeps the "resource stopped" notification away while Coolify replaces the container of a database.
+func (d Deps) ExpectStop(ctx context.Context, class string, id int64) error {
+	return d.expectStop(ctx, class, id, stopTimeout)
+}
+
 // expectStop keeps the "resource stopped" notification away while Coolify stops the containers.
 func (d Deps) expectStop(ctx context.Context, class string, id int64, seconds int) error {
 	key := fmt.Sprintf("%sresource-stop-expected:%s:%d", d.Cache.Prefix, class, id)

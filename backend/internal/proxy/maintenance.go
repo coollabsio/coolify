@@ -74,9 +74,19 @@ func SyncApplicationMaintenance(ctx context.Context, env *serverstate.Env, appli
 		if errors.Is(err, remote.ErrServerNotFound) {
 			continue
 		}
+		if err == nil {
+			err = SyncMaintenance(ctx, env, server)
+		}
 		if err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// SyncMaintenance is syncMaintenancePage() with the servers.
+func SyncMaintenance(ctx context.Context, env *serverstate.Env, servers ...*serverstate.Server) error {
+	for _, server := range servers {
 		if env.Functional(server) {
 			if err := (Files{Env: env, Server: server}).SetupMaintenancePages(ctx); err != nil {
 				return err
@@ -109,7 +119,7 @@ func (f Files) SetupMaintenancePages(ctx context.Context) error {
 	if f.Server.IsSwarm() || !f.managed() {
 		return nil
 	}
-	resources, err := f.maintainedResources(ctx)
+	resources, err := maintainedResources(ctx, f.Env.DB, f.Server.ID)
 	if err != nil {
 		return err
 	}
@@ -151,13 +161,17 @@ func (f Files) SetupMaintenancePages(ctx context.Context) error {
 	return f.upload(ctx, file, []byte(configuration), "644")
 }
 
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 // maintainedResources is maintenanceResources().
-func (f Files) maintainedResources(ctx context.Context) ([]maintainedResource, error) {
-	rows, err := f.Env.DB.QueryContext(ctx, `SELECT a.uuid, coalesce(a.maintenance_page, ''), a.build_pack='dockercompose', coalesce(a.fqdn, ''), coalesce(a.docker_compose_domains, ''),
+func maintainedResources(ctx context.Context, db querier, server int64) ([]maintainedResource, error) {
+	rows, err := db.QueryContext(ctx, `SELECT a.uuid, coalesce(a.maintenance_page, ''), a.build_pack='dockercompose', coalesce(a.fqdn, ''), coalesce(a.docker_compose_domains, ''),
  coalesce(a.custom_labels, ''), coalesce(t.is_container_label_readonly_enabled, true), coalesce(t.is_force_https_enabled, false)
  FROM applications a LEFT JOIN application_settings t ON t.application_id=a.id
  WHERE a.is_maintenance_enabled AND a.deleted_at IS NULL AND (`+onServer+` OR `+additional+`)
- ORDER BY NOT `+onServer+`, a.id`, f.Server.ID)
+ ORDER BY NOT `+onServer+`, a.id`, server)
 	if err != nil {
 		return nil, err
 	}
@@ -186,9 +200,9 @@ func (f Files) maintainedResources(ctx context.Context) ([]maintainedResource, e
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	services, err := f.Env.DB.QueryContext(ctx, `SELECT s.uuid, coalesce(s.maintenance_page, ''), coalesce(p.fqdn, ''), coalesce(p.is_force_https_enabled, true)
+	services, err := db.QueryContext(ctx, `SELECT s.uuid, coalesce(s.maintenance_page, ''), coalesce(p.fqdn, ''), coalesce(p.is_force_https_enabled, true)
  FROM services s LEFT JOIN service_applications p ON p.service_id=s.id AND p.deleted_at IS NULL
- WHERE s.is_maintenance_enabled AND s.deleted_at IS NULL AND s.server_id=$1 ORDER BY s.id, p.id`, f.Server.ID)
+ WHERE s.is_maintenance_enabled AND s.deleted_at IS NULL AND s.server_id=$1 ORDER BY s.id, p.id`, server)
 	if err != nil {
 		return nil, err
 	}

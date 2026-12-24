@@ -3,6 +3,7 @@ package backups
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"slices"
 	"strings"
@@ -55,10 +56,19 @@ func deleteFileDownload(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 	if err != nil || len(list) == 0 {
 		return err
 	}
-	if !list[0].IsS3() || list[0].Unreadable {
-		return live.ErrRunInPHP
+	if list[0].Unreadable {
+		return errors.New("The payload is invalid.")
 	}
-	if err := list[0].DeleteObjects(ctx, d, []string{args.Key}); err != nil {
+	remove := func() error { return list[0].DeleteObjects(ctx, d, []string{args.Key}) }
+	if !list[0].IsS3() {
+		files, err := list[0].Files(ctx, d)
+		if err != nil {
+			return err
+		}
+		defer files.Close()
+		remove = func() error { return files.Remove(args.Key) }
+	}
+	if err := remove(); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -87,25 +97,11 @@ func cleanupInstance(ctx context.Context, d *live.Deps, _ json.RawMessage) error
 	return nil
 }
 
-// cleanupNeedsPHP finds work that Go cannot do: the deletion of an unused invited account with its team, backup copies on
-// a storage that is not S3, and throttles of an unknown model.
+// cleanupNeedsPHP finds work that Go cannot do: the deletion of an unused invited account with its team, and throttles of an unknown model.
 func cleanupNeedsPHP(ctx context.Context, d *live.Deps) (needs bool, err error) {
 	if err := d.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM team_invitations i JOIN users u ON u.email = i.email
 		WHERE i.created_at < $1 AND u.email_verified_at IS NULL AND u.force_password_reset)`, stamp(d.Now().AddDate(0, 0, -invitationDays))).Scan(&needs); err != nil || needs {
 		return needs, err
-	}
-	if _, claimed, err := cache(d).Get(ctx, retentionClaim); err != nil {
-		return false, err
-	} else if !claimed {
-		ids, err := enabledBackups(ctx, d)
-		if err != nil {
-			return false, err
-		}
-		for _, id := range ids {
-			if needs, err := backupstorage.Database.NeedsPHP(ctx, d, id); err != nil || needs {
-				return needs, err
-			}
-		}
 	}
 	types, err := throttledTypes(ctx, d)
 	return slices.ContainsFunc(types, func(class string) bool { return throttled[class] == "" }), err

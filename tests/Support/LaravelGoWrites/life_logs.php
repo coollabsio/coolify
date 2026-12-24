@@ -3,6 +3,8 @@
 use App\Models\ApplicationPreview;
 use App\Models\EnvironmentVariable;
 use App\Models\PrivateKey;
+use App\Models\SecretManagerLink;
+use Tests\Support\LaravelGoStubs\Vault;
 use Tests\Support\LaravelGoWrites\Support\Calls;
 
 /*
@@ -53,6 +55,19 @@ return [
         $app->settings->update(['redact_all_env_values_in_logs' => false]);
         $call('GET', "$path/logs");
         $call('GET', "$path/previews/3/logs");
+
+        // Values of a secret manager
+        Vault::link($app, $f->team->id);
+        Vault::variables($app, ['REMOTE' => '{{vault.TOKEN}}', 'OPS' => ['value' => '{{vault.ops.TOKEN}}', 'is_preview' => true]]);
+        $call->mayLog('cannot read the remote secrets');
+        foreach ([Vault::replies(), Vault::refusal(), Vault::replies(['OTHER' => 'x'])] as $http) {
+            $call->outside([['match' => 'docker logs', 'stdout' => 'remote-secret-one ops-secret-two {{vault.TOKEN}} plain-value-one'], ...$all], $http);
+            $call('GET', "$path/logs");
+            $call('GET', "$path/previews/3/logs");
+        }
+        $call->mayLog();
+        SecretManagerLink::query()->delete();
+        EnvironmentVariable::query()->whereIn('key', ['REMOTE', 'OPS'])->delete();
 
         // Containers
         $call->outside($docker($container('old', '', 'exited'), $container('older', '', 'exited')));

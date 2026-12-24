@@ -73,7 +73,7 @@ return [
         'puts the whole file back when it is gone' => $case([$read($original, '{', null)], ['outcome' => 'failed', 'check' => fn (array $result) => expect($uploads($result)[1])->toBe($original)], 2),
         'cannot put it back next to a resolver without certificates' => $case([$read($store([$one('example.com')], ['dns' => ['Certificates' => null]]), '{', $removed)], ['outcome' => 'failed', 'check' => $counts(1, 1)], 2),
         'does not run without its server' => $case([], ['outcome' => 'failed', 'runtimes' => ['go'], 'check' => $counts(0, 0)], 99),
-        'leaves a proxy with maintenance pages to PHP' => $case([$read($original)], ['runtimes' => ['go'], 'check' => $counts(0, 0), 'before' => function () {
+        'renews next to a maintenance page' => $case([$read($original, $renewed)], ['check' => $counts(1, 1), 'before' => function () {
             $destination = StandaloneDocker::where('server_id', 2)->firstOrFail();
             Application::factory()->create([
                 'environment_id' => Environment::where('project_id', Project::factory()->create(['team_id' => 0])->id)->firstOrFail()->id, 'fqdn' => 'https://app.example.com',

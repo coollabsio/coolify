@@ -58,16 +58,6 @@ func backupSchedules(ctx context.Context, d *live.Deps, r *stopping.Resource) ([
 	return out, nil
 }
 
-// usesFileStorage reports backups on an SFTP, FTPS or WebDAV storage, which only PHP can delete.
-func usesFileStorage(ctx context.Context, d *live.Deps, schedules []backupSchedule) (bool, error) {
-	for _, s := range schedules {
-		if found, err := s.NeedsPHP(ctx, d, s.id); err != nil || found {
-			return found, err
-		}
-	}
-	return false, nil
-}
-
 // deleteBackupFiles deletes the backup files of a resource on its server and on S3, with their schedules. One failed
 // schedule does not stop the others.
 func deleteBackupFiles(ctx context.Context, d *live.Deps, r *stopping.Resource, server *stopping.Server) error {
@@ -172,9 +162,6 @@ func deleteCopies(ctx context.Context, d *live.Deps, s backupSchedule, execution
 				return errors.New("The S3 storage used by an existing backup is unavailable.")
 			}
 			if strings.TrimSpace(c.filename) != "" {
-				if storages[0].Unreadable {
-					return errors.New("One or more S3 backup files could not be deleted.")
-				}
 				if err := storages[0].DeleteObjects(ctx, d, []string{c.filename}); err != nil {
 					return err
 				}

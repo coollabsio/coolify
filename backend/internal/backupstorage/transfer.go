@@ -18,6 +18,7 @@ import (
 	"app/internal/live"
 	"app/internal/outbound"
 	"app/internal/remote"
+	"app/internal/storageprobe"
 )
 
 const (
@@ -281,20 +282,45 @@ func HostPath(s *remote.Server, file string) string {
 }
 
 // deleteError has the text that PHP shows. Its cause names the reason.
-type deleteError struct{ cause error }
+type deleteError struct {
+	message string
+	cause   error
+}
 
-func (e *deleteError) Error() string { return "One or more S3 backup files could not be deleted." }
+func (e *deleteError) Error() string { return e.message }
 func (e *deleteError) Unwrap() error { return e.cause }
 
-// DeleteObjects removes files from the bucket. A file that is gone counts as removed.
+// DeleteObjects is deleteBackupsS3(): it removes files from the storage. A file that is gone counts as removed.
 func (s *Storage) DeleteObjects(ctx context.Context, d *live.Deps, files []string) error {
+	if !s.IsS3() {
+		return s.deleteFiles(ctx, d, files)
+	}
+	message := "One or more S3 backup files could not be deleted."
+	if s.Unreadable {
+		return &deleteError{message, errors.New("The payload is invalid.")}
+	}
 	for _, file := range files {
 		if _, err := d.HTTP.S3(ctx, s.Storage, "DeleteObject", strings.TrimLeft(file, "/"), nil, nil); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return &deleteError{err}
+			return &deleteError{message, err}
 		}
+	}
+	return nil
+}
+
+func (s *Storage) deleteFiles(ctx context.Context, d *live.Deps, files []string) error {
+	storage, err := s.Files(ctx, d)
+	if err == nil {
+		defer storage.Close()
+		err = storage.Delete(ctx, files)
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
+		return &deleteError{"One or more backup files could not be deleted from the " + storageprobe.Label(s.Type) + " storage.", err}
 	}
 	return nil
 }

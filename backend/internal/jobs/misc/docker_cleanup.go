@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/backupstorage"
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/notify"
@@ -382,7 +383,7 @@ func (c *cleanupRun) cleanUp(ctx context.Context, volumes, networks, pruneDuring
 	if err != nil {
 		return nil, err
 	}
-	rclone, err := rcloneImage(ctx, c.Deps)
+	rclone, err := backupstorage.RcloneImage(ctx, c.Deps)
 	if err != nil {
 		return nil, err
 	}

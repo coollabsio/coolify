@@ -1,6 +1,8 @@
 <?php
 
 use App\Actions\Proxy\StartProxy;
+use App\Actions\Proxy\StopProxy;
+use App\Events\ProxyStatusChanged;
 use App\Jobs\RefreshDefaultRedirectJob;
 use App\Jobs\RestartProxyJob;
 use App\Models\Application;
@@ -11,6 +13,7 @@ use App\Models\PrivateKey;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\Service;
+use App\Models\ServiceApplication;
 use App\Models\StandaloneDocker;
 use App\Models\SwarmDocker;
 use App\Models\Team;
@@ -18,7 +21,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /*
- * The jobs that start, restart and refresh a proxy. Server 0 has Traefik and resources, 1 has Caddy and a non-root
+ * The jobs that start, stop, restart and refresh a proxy, and the listener of its events. Server 0 has Traefik and resources, 1 has Caddy and a non-root
  * user, 2 is a swarm manager, 3 has no proxy, and 4 uses NGINX.
  */
 $server = fn (int $id, array $more = []): array => ['server' => ['model' => 'Server', 'id' => $id], ...$more];
@@ -37,6 +40,20 @@ $run = fn (string $job, string $outcome, array $args, array $more = []): array =
 $restart = fn (string $outcome, int $id, array $more = []): array => $run(RestartProxyJob::class, $outcome, $server($id), $more);
 $start = fn (string $outcome, int $id, array $more = [], array $args = []): array => $run(StartProxy::class, $outcome, $server($id, $args), $more);
 $refresh = fn (string $outcome, int $id, array $more = [], array $args = []): array => $run(RefreshDefaultRedirectJob::class, $outcome, $server($id, $args), $more);
+$stop = fn (string $outcome, int $id, array $more = [], array $args = []): array => $run(StopProxy::class, $outcome, $server($id, $args), $more + ['before' => function () use ($id) {
+    Cache::put("server:$id:traefik:dashboard_available", true, 600);
+}]);
+// The listener of the event.
+$announced = fn (string $outcome, int $id, array $more = [], ?int $team = 0): array => $run(ProxyStatusChanged::class, $outcome, ['data' => ['server_id' => $id, 'team_id' => $team]], $more + ['env' => ['COOLIFY_GO_JOBS' => 'Events'], 'before' => function () use ($id) {
+    Cache::put("proxy-transition:server-$id", true, 300);
+}]);
+$state = fn (string $state): array => ['match' => 'docker inspect --format \'{{json .}}\'', 'stdout' => json_encode(['State' => ['Status' => $state]])];
+$maintain = function (): void {
+    DB::table('applications')->update(['is_maintenance_enabled' => true]);
+    DB::table('applications')->where('uuid', 'plain-app')->update(['maintenance_page' => "<h1>It's down</h1>"]);
+    DB::table('services')->update(['is_maintenance_enabled' => true]);
+    ServiceApplication::forceCreate(['service_id' => Service::where('uuid', 'stack')->value('id'), 'uuid' => 'stack-web', 'name' => 'web', 'fqdn' => 'https://stack.example.com/shop,http://b.example.com:81']);
+};
 $compose = fn (string $service, string $more = ''): string => "services:\n  $service:\n    container_name: coolify-proxy\n    image: example\n$more";
 $legacy = "# mine\nservices:\n  web:\n    labels:\n      - traefik.enable=true\n  'traefik': # proxy\n    container_name: coolify-proxy\n    labels:\n      - 'traefik.enable=true'\n      - traefik.http.routers.traefik.entrypoints=http\n      - \"traefik.http.routers.traefik.service=api@internal\"\n"
     ."      - traefik.http.services.traefik.loadbalancer.server.port=8080 \n      - coolify.managed=true\n    command:\n      - '--api.dashboard=true'\n      - '--api.insecure=true'\nnetworks: {}\n";
@@ -91,9 +108,34 @@ return [
         'adds the access log for traffic analytics' => $restart('done', 0, ['before' => $settings(0, ['is_traffic_analytics_enabled' => true])]),
         'gives back the access log flags of the user' => $restart('done', 0, ['before' => $proxy(0, ['traffic_analytics_user_accesslog_commands' => ['--accesslog=true', '--accesslog.format=common']])]),
         'mounts the traffic log of Caddy' => $restart('done', 1, ['before' => $settings(1, ['is_traffic_analytics_enabled' => true])]),
-        'leaves maintenance pages to PHP' => $restart('done', 0, ['before' => fn () => DB::table('applications')->where('uuid', 'plain-app')->update(['is_maintenance_enabled' => true, 'maintenance_page' => 'x']), 'runtimes' => ['go'], 'check' => function (array $result) {
-            expect($result['rows'])->toBe([])->and($result['outside']['ssh'])->toBe([])->and($result['queued'])->toHaveCount(1)->and($result['queued'][0]['class'])->toBe(RestartProxyJob::class);
+        'restarts Traefik with resources in maintenance mode' => $restart('done', 0, ['before' => $maintain]),
+        'restarts Caddy with resources in maintenance mode' => $restart('done', 0, ['before' => function () use ($maintain, $proxy) {
+            $maintain();
+            $proxy(0, ['type' => 'CADDY'])();
         }]),
+        'restarts the proxy of a swarm worker' => $restart('done', 2, ['before' => $settings(2, ['is_swarm_manager' => false, 'is_swarm_worker' => true])]),
+        'restarts the proxy of a swarm worker without a network' => $restart('done', 2, ['before' => function () use ($settings) {
+            $settings(2, ['is_swarm_manager' => false, 'is_swarm_worker' => true])();
+            DB::table('swarm_dockers')->delete();
+        }]),
+        ...array_map(fn (Closure $state): array => $restart('done', 0, ['before' => function () use ($state) {
+            DB::table('standalone_dockers')->where('server_id', 0)->where('network', '<>', 'coolify')->delete();
+            DB::table('standalone_dockers')->where('server_id', 0)->update(['network' => 'host']);
+            $state();
+        }]), [
+            'joins no network of a stopped resource' => fn () => DB::table('application_previews')->update(['status' => 'exited']),
+            'joins the network of a running preview' => fn () => null,
+            'joins the networks of a running service' => function () {
+                DB::table('application_previews')->update(['status' => 'exited']);
+                ServiceApplication::forceCreate(['service_id' => Service::where('uuid', 'stack')->value('id'), 'uuid' => 'stack-web', 'name' => 'web', 'status' => 'running (healthy)']);
+            },
+            'joins the network of a running application' => function () {
+                DB::table('application_previews')->update(['status' => 'exited']);
+                DB::table('applications')->where('uuid', 'compose-app')->update(['status' => 'running:healthy']);
+            },
+        ]),
+        'does not restart without a proxy type' => $restart('failed', 0, ['before' => fn () => DB::table('servers')->where('id', 0)->update(['proxy' => '{"status":"running"}'])]),
+        'does not restart a saved file without a proxy type' => $restart('failed', 0, ['before' => fn () => DB::table('servers')->where('id', 0)->update(['proxy' => json_encode(['last_saved_proxy_configuration' => $compose('traefik')])])]),
         'does not run without its server' => $restart('failed', 99, ['runtimes' => ['go'], 'check' => fn (array $result) => expect($result['outside']['ssh'])->toBe([])->and($result['queued'])->toBe([])]),
 
         'starts Traefik' => $start('done', 0),
@@ -102,6 +144,31 @@ return [
         'does not start a proxy on a build server' => $start('done', 0, ['before' => $settings(0, ['server_role' => 'build'])]),
         'does not start without a proxy type' => $start('done', 3),
         'fails to start with a wrong name' => $start('failed', 0, ['before' => $proxy(0, ['last_saved_proxy_configuration' => "services:\n  traefik:\n    container_name: web\n"])]),
+        'starts Traefik and waits for it' => $start('done', 0, [], ['async' => false]),
+        'starts Caddy as a non-root user and waits for it' => $start('done', 1, [], ['async' => false, 'restarting' => true]),
+        'starts the proxy of a swarm and waits for it' => $start('done', 2, [], ['async' => false]),
+        'reports a proxy that does not start' => $start('failed', 0, ['ssh' => [['match' => 'up -d --wait', 'exit_code' => 1, 'stderr' => 'port is already allocated']]], ['async' => false]),
+        'does not start a stopped proxy and does not wait' => $start('done', 1, ['before' => $proxy(1, ['force_stop' => true])], ['async' => false]),
+
+        'stops Traefik' => $stop('done', 0),
+        'stops Caddy as a non-root user' => $stop('done', 1, [], ['forceStop' => false, 'timeout' => 5]),
+        'stops the proxy of a swarm' => $stop('done', 2),
+        'stops the proxy for a restart' => $stop('done', 0, [], ['restarting' => true]),
+        'stops a proxy on a server that refuses' => $stop('done', 0, ['ssh' => [['match' => 'docker stop', 'exit_code' => 1, 'stderr' => 'permission denied']]]),
+        'stops a proxy without a type' => $stop('done', 3),
+
+        'stores a running Traefik' => $announced('done', 0, ['ssh' => [$state('running')], 'before' => $proxy(0, ['force_stop' => true])]),
+        'stores a running Traefik with resources in maintenance mode' => $announced('done', 0, ['ssh' => [$state('running')], 'before' => $maintain]),
+        'stores a running Caddy as a non-root user' => $announced('done', 1, ['ssh' => [$state('running')]]),
+        'stores a running NGINX' => $announced('done', 4, ['ssh' => [$state('running')]]),
+        'stores a running Traefik without the published versions' => $announced('done', 0, ['ssh' => [$state('running')], 'before' => fn () => Cache::put('coolify:versions', ['coolify' => []], 60)]),
+        'stores the proxy of a swarm' => $announced('done', 2, ['ssh' => [['match' => 'docker service ls', 'stdout' => '{"Name":"coolify-proxy_traefik","Replicas":"1/1"}']]]),
+        'stores a proxy of a swarm that starts' => $announced('done', 2, ['ssh' => [['match' => 'docker service ls', 'stdout' => '{"Name":"coolify-proxy_traefik","Replicas":"0/1"}']]]),
+        'stores a proxy that is gone' => $announced('done', 0),
+        'removes a proxy that was only created' => $announced('done', 1, ['ssh' => [$state('created')]]),
+        'keeps the state when a dynamic file cannot be written' => $announced('failed', 0, ['ssh' => [$state('running'), ['match' => 'default_redirect_', 'exit_code' => 1, 'stderr' => 'read-only file system']]]),
+        'ignores a change of another team' => $announced('done', 0, [], 5),
+        'ignores a change without a team' => $announced('done', 0, [], null),
 
         'refreshes the catch-all of Traefik' => $refresh('done', 0, ['before' => fn () => Cache::put('default-redirect-refresh:server-0:abc', true, 600), 'cache' => ['default-redirect-refresh:server-0:abc']], ['claimedHash' => 'abc']),
         'refreshes the catch-all of Caddy' => $refresh('done', 1),

@@ -10,7 +10,7 @@ import (
 
 func (a *api) registerBackups(routes *routing.Router) {
 	serve := func(w http.ResponseWriter, r *http.Request, p access.Principal) {
-		apibackups.Serve(w, r, a.db, p)
+		apibackups.Serve(w, r, a.db, a.write, p)
 	}
 	routes.Handle("GET /api/v1/databases/{uuid}/backups", a.protected(serve))
 	routes.Handle("GET /api/v1/databases/{uuid}/backups/{scheduled_backup_uuid}/executions", a.protected(serve))

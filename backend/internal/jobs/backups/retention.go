@@ -327,7 +327,7 @@ func deleteObjects(ctx context.Context, d *live.Deps, storage int64, files []str
 	if err != nil {
 		return err
 	}
-	if len(list) == 0 || !list[0].IsS3() || list[0].Unreadable {
+	if len(list) == 0 {
 		return errors.New("One or more S3 backup files could not be deleted.")
 	}
 	return list[0].DeleteObjects(ctx, d, files)

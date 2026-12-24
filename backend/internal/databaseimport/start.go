@@ -25,6 +25,7 @@ import (
 	"app/internal/live"
 	"app/internal/outbound"
 	"app/internal/remote"
+	"app/internal/storageprobe"
 )
 
 const (
@@ -345,10 +346,17 @@ func (i *run) fromStorage() ([]string, error) {
 	if !i.allows(key) {
 		return nil, apiwrite.FailMessage(http.StatusForbidden, ownBackupsOnly)
 	}
-	if !bucket.IsS3() {
-		return nil, apiwrite.FailMessage(http.StatusNotImplemented, "Imports from SFTP, FTPS and WebDAV storages are not supported here yet.")
+	size := int64(-1)
+	if bucket.IsS3() {
+		size, err = i.objectSize(bucket, key)
+	} else {
+		var files *storageprobe.Files
+		if files, err = bucket.Files(i.Ctx, i.deps()); err != nil {
+			return nil, err
+		}
+		defer files.Close()
+		size, err = fileSize(files, key)
 	}
-	size, err := i.objectSize(bucket, key)
 	if err != nil {
 		return nil, err
 	}
@@ -360,6 +368,9 @@ func (i *run) fromStorage() ([]string, error) {
 	}
 	helper := "s3-restore-" + i.id
 	transfer := &backupstorage.Transfer{Deps: i.deps(), Storage: bucket, Server: i.Server, Container: helper, Network: i.Network}
+	if !bucket.IsS3() {
+		return i.fromRclone(backupstorage.Rclone{Transfer: transfer}, key)
+	}
 	download := ""
 	err = i.startHelper(helper, "--network "+remote.Quote(i.Network)+" --name "+remote.Quote(helper)+" "+bucket.EnvOptions(), "Unable to start the S3 restore helper.", func() error {
 		transfer.Image = i.image
@@ -371,6 +382,30 @@ func (i *run) fromStorage() ([]string, error) {
 		return nil, err
 	}
 	return append([]string{download}, streamFromHelper(helper, i.Container, i.backup())...), nil
+}
+
+// fromRclone needs no helper image: the rclone image has the BusyBox tools of streamFromHelper.
+func (i *run) fromRclone(rclone backupstorage.Rclone, key string) ([]string, error) {
+	if err := rclone.Start(i.Ctx, nil, 0); err != nil {
+		if _, err := i.Remote.Run(i.Ctx, i.Server, []string{rclone.RemoveCommand()}, remote.Opts{IgnoreErrors: true}); err != nil {
+			return nil, err
+		}
+		return nil, fail("Unable to start the restore helper.")
+	}
+	i.cleanup.Set("containerName", rclone.Container)
+	download, err := rclone.DownloadCommand(key, helperFile)
+	if err != nil {
+		return nil, err
+	}
+	return append([]string{download}, streamFromHelper(rclone.Container, i.Container, i.backup())...), nil
+}
+
+// fileSize is -1 when nothing has the name.
+func fileSize(files *storageprobe.Files, name string) (int64, error) {
+	if found, err := files.Exists(name); err != nil || !found {
+		return -1, err
+	}
+	return files.Size(name)
 }
 
 func (i *run) deps() *live.Deps {

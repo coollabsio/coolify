@@ -6,11 +6,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"regexp"
 	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/envvars"
+	"app/internal/notify"
+	"app/internal/secretmanager"
 	"app/internal/serverstate"
 	"app/internal/stopping"
 )
@@ -49,6 +50,15 @@ type Database struct {
 
 // Load reads a database by its class name in App\Models.
 func Load(ctx context.Context, d Deps, model string, id int64) (*Database, error) {
+	return load(ctx, d, model, id, (*apiwrite.Unit).List)
+}
+
+// LoadWithTrashed also reads a database in the trash, as the model of a queued action.
+func LoadWithTrashed(ctx context.Context, d Deps, model string, id int64) (*Database, error) {
+	return load(ctx, d, model, id, (*apiwrite.Unit).ListTrashed)
+}
+
+func load(ctx context.Context, d Deps, model string, id int64, list func(u *apiwrite.Unit, kind, order, where string, args ...any) ([]*apiwrite.Record, error)) (*Database, error) {
 	table := stopping.Tables[model]
 	if table == "" || !strings.HasPrefix(model, "Standalone") {
 		return nil, errors.New("unknown database class")
@@ -57,7 +67,7 @@ func Load(ctx context.Context, d Deps, model string, id int64) (*Database, error
 	var server sql.NullInt64
 	var network sql.NullString
 	err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		rows, err := u.List("standalone_"+db.engine, "id", "id=$1", id)
+		rows, err := list(u, "standalone_"+db.engine, "id", "id=$1", id)
 		if err != nil || len(rows) == 0 {
 			return errors.Join(err, ErrMissing)
 		}
@@ -106,26 +116,6 @@ func (db *Database) volumes(u *apiwrite.Unit, kind string) ([]*apiwrite.Record, 
 	return u.List(kind, "id", "resource_type=$1 AND resource_id=$2", db.Model.Class, db.ID())
 }
 
-var remoteSecret = regexp.MustCompile(`\{\{\s*vault\.(?:([a-z0-9][a-z0-9_-]{0,62})\.)?([A-Za-z0-9_]+)\s*\}\}`)
-
-// NeedsPHP tells if a variable reads a secret manager, which only PHP can do.
-func (db *Database) NeedsPHP(ctx context.Context, d Deps) (needs bool, err error) {
-	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		variables, err := db.variables(u)
-		if err != nil {
-			return err
-		}
-		linked, err := u.Exists("secret_manager_links WHERE resourceable_type=$1 AND resourceable_id=$2", db.Model.Class, db.ID())
-		for _, v := range variables {
-			if remoteSecret.MatchString(v.value) && (linked || !apiwrite.Bool(v.record.Raw("is_literal"))) {
-				needs = true
-			}
-		}
-		return err
-	})
-	return needs, err
-}
-
 // variable is an environment variable of a database with its resolved value.
 type variable struct {
 	record *apiwrite.Record
@@ -134,8 +124,10 @@ type variable struct {
 	value  string
 	null   bool
 	exact  bool // useExactEscaping()
+	secret bool // The value has secrets of a secret manager.
 }
 
+// variables gives the variables with their secrets. It commits before it asks a secret manager.
 func (db *Database) variables(u *apiwrite.Unit) ([]variable, error) {
 	owner, err := envvars.OwnerOf(u, db.Record)
 	if err != nil {
@@ -145,16 +137,17 @@ func (db *Database) variables(u *apiwrite.Unit) ([]variable, error) {
 	if err != nil {
 		return nil, err
 	}
+	secrets := secretmanager.For(u, owner, notify.AppURL()+"/settings/advanced")
 	list := make([]variable, len(records))
 	for i, record := range records {
-		if list[i], err = resolve(u, owner, record); err != nil {
+		if list[i], err = resolve(u, owner, secrets, record); err != nil {
 			return nil, err
 		}
 	}
 	return list, nil
 }
 
-func resolve(u *apiwrite.Unit, owner *envvars.Owner, record *apiwrite.Record) (variable, error) {
+func resolve(u *apiwrite.Unit, owner *envvars.Owner, secrets *secretmanager.Resolver, record *apiwrite.Record) (variable, error) {
 	v := variable{record: record, key: record.Text("key"), null: true}
 	stored, err := envvars.Value(u, record)
 	if err != nil {
@@ -165,7 +158,10 @@ func resolve(u *apiwrite.Unit, owner *envvars.Owner, record *apiwrite.Record) (v
 		return v, err
 	}
 	if value != nil {
-		v.stored, v.value, v.null = *stored, *value, false
+		v.stored, v.null = *stored, false
+		if v.value, v.secret, err = secrets.Resolve(record, *value); err != nil {
+			return v, err
+		}
 	}
 	v.exact, err = owner.UsesExactEscaping(record)
 	return v, err

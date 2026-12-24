@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"app/internal/secretmanager"
 )
 
 // The results of the PHP functions for the same input.
@@ -67,7 +69,7 @@ func TestEnvironmentTextIsTheSameAsInPHP(t *testing.T) {
 			}
 		}
 	}
-	got := remoteLogValues(map[string]string{"A": "l1\r\nit's $x", "B": "", "C": "plain"})
+	got := secretmanager.LogValues("l1\r\nit's $x", "", "plain")
 	slices.Sort(got)
 	slices.Sort(expected.Remote)
 	if !reflect.DeepEqual(got, expected.Remote) {

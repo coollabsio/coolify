@@ -28,6 +28,7 @@ const (
 	packetReadDir   = 12
 	packetRemove    = 13
 	packetMakeDir   = 14
+	packetRemoveDir = 15
 	packetStat      = 17
 	packetStatus    = 101
 	packetHandle    = 102
@@ -446,40 +447,54 @@ func (c *sftpConnection) closeHandle(handle string) error {
 	return err
 }
 
-// kind is the type of the entry, or "" when it does not exist.
-func (c *sftpConnection) kind(location string) (string, error) {
-	kind, reply, err := c.call(packetStat, text(location))
+// stat returns the type of the entry, or "" when it does not exist, and its size, or -1 when the server leaves it out.
+func (c *sftpConnection) stat(location string) (kind string, size int64, err error) {
+	reply, body, err := c.call(packetStat, text(location))
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
-	if code, _, err := takeUint(reply); kind == packetStatus && err == nil && code == statusNotFound {
-		return "", nil
+	if code, _, err := takeUint(body); reply == packetStatus && err == nil && code == statusNotFound {
+		return "", 0, nil
 	}
-	if err := expect(kind, reply, packetAttrs); err != nil {
-		return "", err
+	if err := expect(reply, body, packetAttrs); err != nil {
+		return "", 0, err
 	}
-	flags, rest, err := takeUint(reply)
-	skip := 0
+	flags, rest, err := takeUint(body)
+	if err != nil {
+		return "", 0, err
+	}
+	size = -1
 	if flags&attrSize != 0 {
-		skip += 8
+		if len(rest) < 8 {
+			return "", 0, errShortPacket
+		}
+		size, rest = int64(binary.BigEndian.Uint64(rest)), rest[8:]
 	}
 	if flags&attrOwner != 0 {
-		skip += 8
-	}
-	if err != nil || len(rest) < skip {
-		return "", errShortPacket
+		if len(rest) < 8 {
+			return "", 0, errShortPacket
+		}
+		rest = rest[8:]
 	}
 	if flags&attrPermissions == 0 {
-		return "", fmt.Errorf("The server does not return the type of \"%s\".", location)
+		return "", 0, fmt.Errorf("The server does not return the type of \"%s\".", location)
 	}
-	mode, _, err := takeUint(rest[skip:])
-	switch {
-	case err != nil:
-		return "", err
-	case mode&0o170000 == 0o040000:
-		return "directory", nil
+	mode, _, err := takeUint(rest)
+	if err != nil {
+		return "", 0, err
 	}
-	return "other", nil
+	switch mode & 0o170000 {
+	case 0o040000:
+		return "directory", size, nil
+	case 0o100000:
+		return "file", size, nil
+	}
+	return "other", size, nil
+}
+
+func (c *sftpConnection) kind(location string) (string, error) {
+	kind, _, err := c.stat(location)
+	return kind, err
 }
 
 // makeDirectory creates a directory with its parents. "" and "." are the login directory, which exists.
@@ -568,4 +583,42 @@ func (d *sftpDisk) write(name string) error {
 	return nil
 }
 
-func (d *sftpDisk) remove(name string) error { return d.status(packetRemove, text(d.location(name))) }
+// remove accepts a file that is gone.
+func (d *sftpDisk) remove(name string) error {
+	err := d.status(packetRemove, text(d.location(name)))
+	if refused, ok := errors.AsType[*requestFailed](err); ok && refused.status == statusNotFound {
+		return nil
+	}
+	return err
+}
+
+func (d *sftpDisk) removeEmptyDirectory(name string) (bool, error) {
+	err := d.status(packetRemoveDir, text(d.location(name)))
+	if _, refused := errors.AsType[*requestFailed](err); refused {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (d *sftpDisk) isFile(name string) (bool, error) {
+	kind, err := d.kind(d.location(name))
+	return kind == "file", err
+}
+
+func (d *sftpDisk) isDirectory(name string) (bool, error) {
+	kind, err := d.kind(d.location(name))
+	return kind == "directory", err
+}
+
+func (d *sftpDisk) size(name string) (int64, error) {
+	kind, size, err := d.stat(d.location(name))
+	switch {
+	case err != nil:
+		return 0, err
+	case kind != "file":
+		return 0, errors.New("The file does not exist.")
+	case size < 0:
+		return 0, errors.New("The server does not return the file size.")
+	}
+	return size, nil
+}

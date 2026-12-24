@@ -56,6 +56,11 @@ $unsigned = function (array $result): array {
     return $result;
 };
 $gone = fn (string $table, int $id) => fn (array $result) => expect($result['rows'][$table]['removed'])->toContain($id);
+$maintained = fn (string $proxy): Closure => function () use ($proxy): void {
+    DB::table('servers')->update(['proxy' => json_encode(['type' => $proxy, 'status' => 'running'])]);
+    DB::table('applications')->update(['is_maintenance_enabled' => true]);
+    DB::table('services')->update(['is_maintenance_enabled' => true]);
+};
 $trashed = fn (int $id): Closure => fn () => DB::table('servers')->where('id', $id)->update(['deleted_at' => now()]);
 $databases = [
     'StandalonePostgresql' => ['standalone_postgresqls', ['postgres_password' => 'a']],
@@ -281,6 +286,16 @@ return [
         ],
         'fails for a deleted resource' => ['job' => DeleteResourceJob::class, 'args' => $delete('StandalonePostgresql', 404), 'outcome' => 'failed', 'runtimes' => ['go'], 'check' => fn (array $result) => expect($result['outside']['ssh'])->toBe([])->and(array_keys($result['rows']))->toBe(['failed_jobs'])],
 
+        ...array_map(fn (array $case): array => ['job' => DeleteResourceJob::class, 'outcome' => 'done', ...$case], [
+            'removes the maintenance route of a service' => ['args' => $delete('Service', 1), 'before' => $maintained('TRAEFIK')],
+            'removes the maintenance route of an application on two servers' => ['args' => $delete('Application', 3), 'before' => $maintained('CADDY')],
+            'deletes a service whose maintenance route stays' => ['args' => $delete('Service', 2), 'before' => $maintained('CADDY'), 'ssh' => [['match' => 'error-pages', ...$refused]]],
+            'keeps the maintenance route of a service that is deleted only from Coolify' => ['args' => $delete('Service', 1, $fromCoolifyOnly), 'before' => $maintained('TRAEFIK'), 'check' => fn (array $result) => expect($result['outside']['ssh'])->toBe([])],
+        ]),
+        'deletes a server with resources in maintenance mode' => ['job' => DeleteServer::class, 'args' => ['serverId' => 1], 'before' => function () use ($maintained, $trashed) {
+            $maintained('TRAEFIK')();
+            $trashed(1)();
+        }, 'outcome' => 'done', 'check' => $gone('servers', 1)],
         'deletes a service with its backups' => [
             'job' => DeleteResourceJob::class,
             'args' => $delete('Service', 1, $everything),

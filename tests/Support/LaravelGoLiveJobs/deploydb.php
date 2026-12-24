@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Database\RestartDatabase;
 use App\Actions\Database\StartDatabase;
 use App\Actions\Database\StartDatabaseProxy;
 use App\Actions\Database\StopDatabase;
@@ -24,6 +25,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Golden\Support\GoldenHarness;
+use Tests\Support\LaravelGoStubs\Vault;
 
 /*
  * Every case builds database 5 on server 9 from the fields of a golden fixture, so the golden database fixtures run here
@@ -359,6 +361,27 @@ return (function (): array {
         'queues a start as another user' => $queue('clickhouse', fixture: ['server' => $user], more: ['check' => $queued]),
     ];
 
+    // RestartDatabase.
+    $restart = fn (string $type, array $fields = [], array $fixture = [], array $more = [], array $args = []): array => $action(RestartDatabase::class, $with($type, $fields, $fixture + $idle), $more + ['cache' => [$reservation, "resource-stop-expected:App\\Models\\{$classes[$type]}:5"]], $args);
+    foreach (array_keys($classes) as $type) {
+        $cases["queues a restart of $type"] = $restart($type, ['restart_count' => 4, 'last_restart_at' => '2026-02-01 00:00:00', 'last_restart_type' => 'crash'], more: ['check' => $queued]);
+    }
+    $remoteVariable = ['environment_variables' => [['key' => 'A', 'value' => '{{vault.TOKEN}}']]];
+    $restartLinked = ['then' => fn () => Vault::link(EnvironmentVariable::query()->where('resourceable_id', 5)->firstOrFail()->resourceable)];
+    $cases += [
+        'queues a restart and the public proxy' => $restart('redis', ['is_public' => true, 'public_port' => 6400], more: ['check' => fn (array $result) => expect(json_encode($result['queued']))->toContain('StartDatabaseProxy')]),
+        'restarts with the reservation of the request' => $restart('redis', fixture: ['then' => fn () => Cache::put($reservation, 'token', 60)], more: ['check' => $queued], args: ['reservation' => 'token']),
+        'refuses a restart with an expired reservation' => $restart('redis', more: ['check' => $refused('waited too long in the queue')], args: ['reservation' => 'token']),
+        'refuses a restart of a reserved database' => $restart('redis', fixture: ['then' => fn () => Cache::put($reservation, 'other', 60)]),
+        'refuses a restart on a server that is not usable' => $restart('redis', fixture: ['server' => ['settings' => ['is_usable' => false]]], more: ['check' => $refused('Server is not functional')]),
+        'refuses a restart of clickhouse data in an unnamed volume' => $restart('clickhouse', more: ['ssh' => $unnamed, 'check' => $refused('unnamed Docker volume 0a1b2c')]),
+        'checks the CA certificate before a restart' => $restart('postgresql', ['enable_ssl' => true], ['ca' => false], ['check' => $queued]),
+        'queues a start of a database in the trash' => $queue('redis', fixture: ['then' => fn () => DB::table('standalone_redis')->update(['deleted_at' => '2026-03-04 05:00:00'])], more: ['check' => $queued]),
+        'queues a restart of a database in the trash' => $restart('redis', fixture: ['then' => fn () => DB::table('standalone_redis')->update(['deleted_at' => '2026-03-04 05:00:00'])], more: ['check' => $queued]),
+        'restarts with remote secrets' => $restart('redis', $remoteVariable, $restartLinked, ['http' => Vault::replies(), 'check' => $queued]),
+        'keeps the database when the secret manager refuses' => $restart('redis', $remoteVariable, $restartLinked, ['http' => Vault::refusal(), 'check' => $refused('Could not fetch remote secrets')]),
+    ];
+
     // StopDatabase.
     $stop = fn (string $type, array $fields = [], array $fixture = [], array $more = [], array $args = []): array => $action(StopDatabase::class, $with($type, $fields + ['status' => 'running:healthy', 'restart_count' => 3, 'last_restart_at' => '2026-02-01 00:00:00', 'last_restart_type' => 'crash'], $fixture), $more, $args);
     $exited = fn (array $result) => expect($database($result)['status'][1])->toStartWith('exited');
@@ -408,6 +431,41 @@ return (function (): array {
         'does not publish an unsafe name' => $ofService(StartDatabaseProxy::class, $part(['name' => 'a;b']), ['outcome' => 'failed']),
         'disables the proxy of a service database' => $ofService(StartDatabaseProxy::class, $part([]), ['ssh' => [$more('nginx.conf', 'port is already allocated', 1)], 'check' => fn (array $result) => expect(json_encode($result['queued']))->toContain('ContainerRestarted')]),
         'stops the proxy of a service database' => $ofService(StopDatabaseProxy::class, $part([])),
+    ];
+
+    // Values of a secret manager.
+    $linked = fn (?Closure $then = null): Closure => function () use ($then): void {
+        Vault::link(EnvironmentVariable::query()->where('resourceable_id', 5)->firstOrFail()->resourceable);
+        SharedEnvironmentVariable::create(['key' => 'REMOTE', 'value' => 'x-{{vault.TOKEN}}', 'type' => 'team', 'team_id' => 0]);
+        $then && $then();
+    };
+    $remote = [
+        ['key' => 'TOKEN', 'value' => 'a {{vault.TOKEN}} {{ vault.ops.TOKEN }} $HOME'], ['key' => 'DOLLAR', 'value' => '{{vault.DOLLAR}}', 'is_literal' => true], ['key' => 'QUOTES', 'value' => '{{vault.QUOTES}}'],
+        ['key' => 'LINES', 'value' => '{{vault.LINES}}', 'is_multiline' => true], ['key' => 'JSON', 'value' => '{{vault.JSON}}'], ['key' => 'NUMBER', 'value' => '{{vault.NUMBER}}', ...$legacy],
+        ['key' => 'EMPTY', 'value' => '{{vault.EMPTY}}'], ['key' => 'SHARED', 'value' => '{{team.REMOTE}}'], ['key' => 'PLAIN', 'value' => 'a $HOME'],
+    ];
+    $secret = ['http' => Vault::replies(), 'check' => fn (array $result) => $started($result)->and(json_encode($result['outside']['http']))->toContain('api.doppler.com')];
+    $credentials = [
+        'postgresql' => ['POSTGRES_USER', 'POSTGRES_PASSWORD', 'POSTGRES_DB'], 'mysql' => ['MYSQL_ROOT_PASSWORD', 'MYSQL_USER'], 'mariadb' => ['MARIADB_ROOT_PASSWORD', 'MARIADB_USER'],
+        'mongodb' => ['MONGO_INITDB_ROOT_USERNAME', 'MONGO_INITDB_ROOT_PASSWORD', 'MONGO_INITDB_DATABASE'], 'redis' => ['REDIS_PASSWORD', 'REDIS_USERNAME'], 'keydb' => ['REDIS_PASSWORD'],
+        'dragonfly' => ['REDIS_PASSWORD'], 'clickhouse' => ['CLICKHOUSE_USER', 'CLICKHOUSE_PASSWORD'], 'influxdb' => ['DOCKER_INFLUXDB_INIT_PASSWORD'], 'sqlite' => ['SQLITE_DATABASES'],
+    ];
+    foreach ($credentials as $type => $keys) {
+        $own = array_map(fn (string $key): array => ['key' => $key, 'value' => '{{vault.DOLLAR}}'], $keys);
+        $cases["starts $type with remote secrets"] = $start($with($type, ['environment_variables' => [...$own, ...$remote], 'health_check_enabled' => true], ['server' => $user, 'then' => $linked()]), $secret);
+    }
+    foreach (['redis' => [], 'keydb' => ['keydb_password' => 'a b'], 'dragonfly' => ['dragonfly_password' => 'a b']] as $type => $fields) {
+        $cases["quotes the remote password of an old $type"] = $start($with($type, $fields + ['legacy_password_quoting' => true] + $password('{{vault.QUOTES}}'), ['then' => $linked()]), $secret);
+    }
+    $refuses = fn (string $text, array $variables, bool $link = true, array $http = []): array => $start($redis(['environment_variables' => $variables], ['then' => $link ? $linked() : fn () => null]),
+        ['outcome' => 'failed', 'http' => $http ?: Vault::replies(), 'check' => fn (array $result) => $error($text)($result)->and(json_encode($result['outside']['ssh']))->not->toContain('up -d')]);
+    $cases += [
+        'stops when a secret is missing' => $refuses('Missing secret keys: NOPE, ops.NO (referenced by A).', [['key' => 'A', 'value' => '{{vault.NOPE}}{{vault.ops.NO}}{{vault.TOKEN}}']]),
+        'stops when the secret manager refuses' => $refuses('Could not fetch remote secrets: Doppler API error: Invalid token', [['key' => 'A', 'value' => '{{vault.TOKEN}}']], http: Vault::refusal()),
+        'stops when a named source refuses' => $refuses('Could not fetch remote secrets of source "ops": Vault API error: HTTP 503', [['key' => 'A', 'value' => '{{vault.ops.TOKEN}}']], http: Vault::refusal()),
+        'stops without the named source' => $refuses('Environment variables reference the secret manager source "other", but this resource has no source with that name.', [['key' => 'A', 'value' => '{{vault.other.TOKEN}}']]),
+        'stops without a secret manager' => $refuses('Environment variables reference remote secrets, but no secret manager source is configured.', [['key' => 'A', 'value' => '{{vault.TOKEN}}']], link: false),
+        'keeps the reference of a literal variable without a secret manager' => $start($redis(['environment_variables' => [['key' => 'A', 'value' => '{{vault.TOKEN}} $x', 'is_literal' => true]]]), ['check' => $started]),
     ];
 
     return [

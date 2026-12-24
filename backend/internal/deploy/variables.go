@@ -3,7 +3,6 @@ package deploy
 import (
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -177,28 +176,8 @@ func (d *deployment) fetchSecrets(name string) {
 		d.remoteSecrets[secretmanager.Label(name, key)] = value
 	}
 	d.fetchedSources[name] = true
-	d.remoteValues = remoteLogValues(d.remoteSecrets)
+	d.remoteValues = secretmanager.LogValues(slices.Collect(maps.Values(d.remoteSecrets))...)
 	d.line("%s", fmt.Sprintf("Fetched %d secrets from %s.", len(secrets), description))
-}
-
-var lineBreak = regexp.MustCompile(`\r\n|\r|\n`)
-
-// remoteLogValues is remoteSecretLogRedactionValues(): the forms in which a secret can appear in the log.
-func remoteLogValues(secrets map[string]string) []string {
-	var out []string
-	for _, key := range slices.Sorted(maps.Keys(secrets)) {
-		secret := secrets[key]
-		forms := []string{secret, bashQuoted(secret), strings.ReplaceAll(secret, "'", `'\''`), lineBreak.ReplaceAllString(secret, `\n`), secretmanager.ComposeFile(secret)}
-		if strings.ContainsAny(secret, "\r\n") {
-			forms = append(forms, lineBreak.Split(secret, -1)...)
-		}
-		for _, form := range forms {
-			if secret != "" && form != "" && !slices.Contains(out, form) {
-				out = append(out, form)
-			}
-		}
-	}
-	return out
 }
 
 // generatedByCompose is isGeneratedDockerComposeEnvironmentVariable(): Coolify makes these values for each deployment.

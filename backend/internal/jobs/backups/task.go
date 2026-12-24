@@ -108,10 +108,7 @@ func scheduledTask(ctx context.Context, d *live.Deps, raw json.RawMessage) error
 	if due.UUID != nil && !t.enabled {
 		return deliveries.Skip(ctx, *due.UUID)
 	}
-	redact, err := newRedactor(ctx, d, t.model, t.resource)
-	if err != nil {
-		return err
-	}
+	redact := newRedactor(ctx, d, t.model, t.resource)
 	if due.UUID != nil {
 		if claimed, err := deliveries.Claim(ctx, *due.UUID, live.ID(ctx)); err != nil || !claimed {
 			return err
@@ -485,7 +482,7 @@ func scheduledTaskFailed(ctx context.Context, d *live.Deps, raw json.RawMessage,
 	if movedToOtherNode(ctx, d, "scheduled_task", t.id) {
 		return nil
 	}
-	redact, _ := newRedactor(ctx, d, t.model, t.resource)
+	redact := newRedactor(ctx, d, t.model, t.resource)
 	message := redact(reason(cause))
 	// Only a run that did not reach its end still has an open execution.
 	if _, err := d.DB.ExecContext(ctx, `UPDATE scheduled_task_executions SET status = 'failed', message = $2, error_details = '', finished_at = $3::timestamp, updated_at = $3::timestamp WHERE uuid = $1 AND finished_at IS NULL`,

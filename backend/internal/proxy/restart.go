@@ -62,28 +62,8 @@ func (p *Proxy) restart() error {
 
 // Start is StartProxy as a queued action. It does nothing for a server that must not run a proxy.
 func (p *Proxy) Start(force, restarting bool) error {
-	kind := p.kind()
-	if !force && (kind == "" || kind == "NONE" || apiwrite.Bool(p.get("force_stop")) || p.State.IsBuild()) {
-		return nil
-	}
-	if err := p.CheckStart(); err != nil {
-		return err
-	}
-	configuration, err := p.checkedConfiguration()
-	if err != nil {
-		return err
-	}
-	if err := p.save("status", "starting"); err != nil {
-		return err
-	}
-	if !restarting {
-		p.updated(nil)
-	}
-	if err := p.U.Commit(); err != nil {
-		return err
-	}
-	commands, err := p.apply(configuration)
-	if err != nil {
+	commands, err := p.prepare(force, restarting)
+	if err != nil || commands == nil {
 		return err
 	}
 	if err := p.markTransition(); err != nil {
@@ -95,7 +75,52 @@ func (p *Proxy) Start(force, restarting bool) error {
 	return p.U.Commit()
 }
 
+// StartNow is StartProxy without async: it waits for the commands.
+func (p *Proxy) StartNow(force, restarting bool) error {
+	kind := p.get("type")
+	commands, err := p.prepare(force, restarting)
+	if err != nil || commands == nil {
+		return err
+	}
+	if _, err := p.run(false, commands...); err != nil {
+		return err
+	}
+	if err := p.save("type", kind); err != nil {
+		return err
+	}
+	p.changed()
+	return p.U.Commit()
+}
+
+// prepare gives no commands for a server that must not run a proxy.
+func (p *Proxy) prepare(force, restarting bool) ([]string, error) {
+	kind := p.kind()
+	if !force && (kind == "" || kind == "NONE" || apiwrite.Bool(p.get("force_stop")) || p.State.IsBuild()) {
+		return nil, nil
+	}
+	if err := p.CheckStart(); err != nil {
+		return nil, err
+	}
+	configuration, err := p.checkedConfiguration()
+	if err != nil {
+		return nil, err
+	}
+	if err := p.save("status", "starting"); err != nil {
+		return nil, err
+	}
+	if !restarting {
+		p.updated(nil)
+	}
+	if err := p.U.Commit(); err != nil {
+		return nil, err
+	}
+	return p.apply(configuration)
+}
+
 func (p *Proxy) checkedConfiguration() (string, error) {
+	if p.kind() == "" && !empty(p.text("last_saved_proxy_configuration")) {
+		return "", errors.New("the server has a proxy file and no proxy type") // A TypeError in PHP.
+	}
 	configuration, err := p.Configuration()
 	if err == nil {
 		err = CheckPorts(configuration)
@@ -129,7 +154,7 @@ func (p *Proxy) launch(commands []string) (int64, error) {
 	}
 	id, err := activity.Start(p.U, p.State.Server, commands, activity.Options{
 		Event:     "ProxyStatusChanged",
-		EventData: apiwrite.M("server_id", p.Server.ID(), "team_id", p.Server.Raw("team_id")),
+		EventData: p.eventData(),
 		Queue:     queue,
 	})
 	p.Activity = id

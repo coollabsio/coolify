@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"slices"
+	"sync"
 	"time"
 
 	"app/internal/apiwrite"
@@ -218,24 +219,23 @@ func serverByUUID(ctx context.Context, s *apiwrite.Service, uuid string) (*remot
 }
 
 // redactor hides the secrets of the application or service that the activity runs for. It hides
-// everything when the secrets are not known.
+// everything when the secrets are not known. It reads them for the first text only.
 func (r *row) redactor(ctx context.Context, s *apiwrite.Service) func(string) string {
-	secrets, err := r.secrets(ctx, s)
-	if err != nil {
-		return func(string) string { return remote.Redacted }
-	}
-	return secrets.Redact
+	hide := sync.OnceValue(func() func(string) string {
+		secrets, err := r.secrets(ctx, s)
+		if err != nil {
+			return func(string) string { return remote.Redacted }
+		}
+		return secrets.Redact
+	})
+	return func(text string) string { return hide()(text) }
 }
 
 func (r *row) secrets(ctx context.Context, s *apiwrite.Service) (redaction.Secrets, error) {
 	db := s.Effects.Writer
 	none := redaction.Secrets{}
 	of := func(model string, id int64) (redaction.Secrets, error) {
-		resource, err := redaction.Load(ctx, db, model, id)
-		if err != nil {
-			return none, err
-		}
-		return resource.LogSecrets()
+		return redaction.LogSecrets(ctx, s, model, id, redaction.LogOptions{})
 	}
 	find := func(query string, arg any) (id int64, err error) {
 		if err = db.QueryRowContext(ctx, query, arg).Scan(&id); errors.Is(err, sql.ErrNoRows) {

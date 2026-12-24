@@ -9,19 +9,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"slices"
 	"strings"
 
 	"app/internal/access"
+	"app/internal/apiwrite"
 	"app/internal/cryptreader"
+	"app/internal/envvars"
 	"app/internal/remote"
+	"app/internal/secretmanager"
 
 	"go.laravel.com/crypt"
 )
 
-// ErrRemoteSecrets means that the values come from a secret manager. Only PHP fetches them, so a log
-// that can contain them must stay hidden.
+// ErrRemoteSecrets means that the values come from a secret manager and the caller gave no way to read
+// them, so a log that can contain them must stay hidden.
 var ErrRemoteSecrets = errors.New("the resource uses a secret manager")
 
 type Queryer interface {
@@ -240,14 +244,50 @@ type Secrets struct{ Known, Locked []string }
 
 func (s Secrets) Redact(text string) string { return remote.Redact(text, s.Known, s.Locked) }
 
-// LogSecrets is EnvironmentVariable::logRedactionSecretsFor() without the preview variables.
-func (r *Resource) LogSecrets() (Secrets, error) { return r.LogSecretsWith(LogOptions{}) }
+// LogSecrets is EnvironmentVariable::logRedactionSecretsFor(). It reads the secret managers of the resource, outside
+// of a transaction.
+func LogSecrets(ctx context.Context, s *apiwrite.Service, model string, id int64, o LogOptions) (secrets Secrets, err error) {
+	err = s.InTx(ctx, func(u *apiwrite.Unit) error {
+		r, err := Load(ctx, u.Tx, model, id)
+		if err != nil {
+			return err
+		}
+		if o.Remote, err = r.Resolver(u); err != nil {
+			return err
+		}
+		secrets, err = r.LogSecretsWith(o)
+		return err
+	})
+	return secrets, err
+}
+
+// Resolver reads the secret manager of the resource. It is nil when no variable needs it. Its messages go nowhere, so
+// they need no link to the settings.
+func (r *Resource) Resolver(u *apiwrite.Unit) (*secretmanager.Resolver, error) {
+	if !r.remoteLinks {
+		return nil, nil
+	}
+	for _, kind := range append([]string{"application", "service"}, apiwrite.Databases...) {
+		if apiwrite.ModelOf(kind).Class != `App\Models\`+r.Model {
+			continue
+		}
+		records, err := u.List(kind, "id", "id=$1", r.ID)
+		if err != nil || len(records) == 0 {
+			return nil, err
+		}
+		owner, err := envvars.OwnerOf(u, records[0])
+		return secretmanager.For(u, owner, ""), err
+	}
+	return nil, nil
+}
 
 // LogOptions are the arguments of logRedactionSecretsFor().
 type LogOptions struct {
 	Preview bool // includePreview, for an application.
 	// SkipRemote is resolveRemoteSecrets: false. The caller redacts the values of the secret manager itself.
 	SkipRemote bool
+	// Remote reads the secret manager. LogSecrets sets it.
+	Remote *secretmanager.Resolver
 }
 
 func (r *Resource) LogSecretsWith(o LogOptions) (Secrets, error) {
@@ -258,6 +298,7 @@ func (r *Resource) LogSecretsWith(o LogOptions) (Secrets, error) {
 	}
 	secrets.Locked = locked
 	redactAll := r.attributes["redact_all_env_values_in_logs"] != false
+	var unresolved []string
 	for _, v := range r.variables {
 		if v.preview && r.Model == "Application" && !o.Preview {
 			continue
@@ -267,10 +308,15 @@ func (r *Resource) LogSecretsWith(o LogOptions) (Secrets, error) {
 			return secrets, err
 		}
 		if !o.SkipRemote && slices.ContainsFunc(values, remoteReference.MatchString) && (!v.literal || r.remoteLinks) {
-			if r.remoteLinks {
-				return secrets, ErrRemoteSecrets
+			fetched, failed, err := r.fetched(v, o.Remote, unresolved != nil)
+			if err != nil {
+				return secrets, err
 			}
-			secrets.Locked = append(secrets.Locked, values...)
+			secrets.Locked = append(secrets.Locked, fetched...)
+			if failed {
+				unresolved = append(unresolved, v.key)
+				secrets.Locked = append(secrets.Locked, values...)
+			}
 		}
 		if r.lockedInLogs(v) {
 			secrets.Locked = append(secrets.Locked, values...)
@@ -284,7 +330,33 @@ func (r *Resource) LogSecretsWith(o LogOptions) (Secrets, error) {
 			}
 		}
 	}
+	if unresolved != nil {
+		log.Printf("cannot read the remote secrets of %s %d (%s), so the log does not hide their values", r.Model, r.ID, strings.Join(unresolved, ", "))
+	}
 	return secrets, nil
+}
+
+// fetched gives the log forms of a variable that reads a secret manager. When a reference has no value, the result has
+// the secrets that did come, and failed is true. After a failure without any secret it asks no source again.
+func (r *Resource) fetched(v variable, remote *secretmanager.Resolver, earlier bool) (forms []string, failed bool, err error) {
+	if !r.remoteLinks {
+		return nil, true, nil
+	}
+	if remote == nil {
+		return nil, false, ErrRemoteSecrets
+	}
+	value, err := r.resolve(v.value, nil)
+	if err != nil {
+		return nil, false, err
+	}
+	if !earlier || remote.Fetched() {
+		secret, _, err := remote.ResolveText(v.key, v.literal, value)
+		var missing *secretmanager.Error
+		if !errors.As(err, &missing) {
+			return secretmanager.LogValues(secret), false, err
+		}
+	}
+	return remote.LogValues(value), true, nil
 }
 
 // credentials are the passwords and tokens in the columns of the resource.

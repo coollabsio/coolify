@@ -19,7 +19,7 @@ func containerLogs(c *apiwrite.Call, server *serverstate.Server, service *apiwri
 		return nil, err
 	}
 	options.Timestamps = options.Timestamps && timestamps
-	logs, err := containerlogs.Read(c.Ctx, c.DB, c.Remote, server, container, options, service, false)
+	logs, err := containerlogs.Read(c.Ctx, c.Service, server, container, options, service, false)
 	if err != nil {
 		return nil, err
 	}

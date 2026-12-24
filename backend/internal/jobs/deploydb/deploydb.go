@@ -23,6 +23,7 @@ import (
 func init() {
 	live.Register("DatabaseStartJob", databaseStart, live.Options{Tries: 1, Timeout: 600 * time.Second, Failed: databaseStartFailed})
 	live.RegisterAction(`Database\StartDatabase`, startDatabase)
+	live.RegisterAction(`Database\RestartDatabase`, restartDatabase)
 	live.RegisterAction(`Database\StopDatabase`, stopDatabase)
 	live.RegisterAction(`Database\StartDatabaseProxy`, startDatabaseProxy)
 	live.RegisterAction(`Database\StopDatabaseProxy`, stopDatabaseProxy)
@@ -71,23 +72,24 @@ func inPHP(err error) error {
 	return err
 }
 
-// load reads the database of an action. PHP also finds one in the trash there, which Go leaves to PHP.
+// load reads the database of an action, also one in the trash.
 func load(ctx context.Context, d *live.Deps, ref handoff.ModelRef) (*dbstart.Database, error) {
-	db, err := dbstart.Load(ctx, starts(d), ref.Model, ref.ID)
-	if !errors.Is(err, dbstart.ErrMissing) {
-		return db, err
+	db, err := dbstart.LoadWithTrashed(ctx, starts(d), ref.Model, ref.ID)
+	if errors.Is(err, dbstart.ErrMissing) {
+		return nil, live.ErrMissingModel
 	}
-	trashed, err := stopping.LoadResource(ctx, d.DB, ref.Model, ref.ID, nil)
-	switch {
-	case err != nil:
-		return nil, err
-	case trashed != nil:
-		return nil, live.ErrRunInPHP
-	}
-	return nil, live.ErrMissingModel
+	return db, err
 }
 
 func startDatabase(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
+	return reserved(ctx, d, raw, dbstart.Deps.Start)
+}
+
+func restartDatabase(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
+	return reserved(ctx, d, raw, dbstart.Deps.Restart)
+}
+
+func reserved(ctx context.Context, d *live.Deps, raw json.RawMessage, run func(dbstart.Deps, context.Context, *dbstart.Database, *string) error) error {
 	var args struct {
 		Database    handoff.ModelRef
 		Reservation *string
@@ -99,7 +101,7 @@ func startDatabase(ctx context.Context, d *live.Deps, raw json.RawMessage) error
 	if err != nil {
 		return err
 	}
-	return starts(d).Start(ctx, db, args.Reservation)
+	return run(starts(d), ctx, db, args.Reservation)
 }
 
 func stopDatabase(ctx context.Context, d *live.Deps, raw json.RawMessage) error {

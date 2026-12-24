@@ -12,6 +12,7 @@ import (
 
 	"app/internal/access"
 	"app/internal/apipage"
+	"app/internal/apiwrite"
 )
 
 type resource struct {
@@ -41,7 +42,9 @@ func parsePage(r *http.Request, volume bool) (pagination, *apipage.Validation) {
 	return page, failure
 }
 
-func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
+// Serve gives the backup schedules or executions of a database or a storage. write reads the secret managers for the
+// redaction of messages. It is nil when Go does not write.
+func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, write *apiwrite.Service, p access.Principal) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache, private")
 	reply := func(status int, v any) {
@@ -122,7 +125,7 @@ func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principa
 			return
 		}
 		var total int
-		body, total, err = databaseExecutions(ctx, tx, res, id, page)
+		body, total, err = databaseExecutions(ctx, tx, write, res, id, page)
 		if err == nil && page.limit != 0 {
 			w.Header().Set("X-Total-Count", strconv.Itoa(total))
 		}
@@ -134,7 +137,7 @@ func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principa
 			err = json.Unmarshal(raw, &schedules)
 		}
 		if err == nil {
-			err = redactNested(ctx, tx, Database{Model: res.model, ID: res.id, Sensitive: res.sensitive}, "executions", schedules)
+			err = redactNested(ctx, tx, write, Database{Model: res.model, ID: res.id, Sensitive: res.sensitive}, "executions", schedules)
 		}
 		body = schedules
 	}

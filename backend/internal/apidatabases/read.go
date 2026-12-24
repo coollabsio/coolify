@@ -13,6 +13,7 @@ import (
 	"app/internal/apiapps"
 	"app/internal/apibackups"
 	"app/internal/apipage"
+	"app/internal/apiwrite"
 	"app/internal/redaction"
 )
 
@@ -57,7 +58,7 @@ func listFilters(r *http.Request) (filters, int64, int64, map[string][]string) {
 	return f, size, offset, errs
 }
 
-func List(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
+func List(w http.ResponseWriter, r *http.Request, db *sql.DB, write *apiwrite.Service, p access.Principal) {
 	f, size, offset, errs := listFilters(r)
 	if len(errs) > 0 {
 		reply(w, 422, map[string]any{"message": "Validation failed.", "errors": errs})
@@ -79,7 +80,7 @@ func List(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal
 	for i, rec := range records {
 		databases[i] = apibackups.Database{Model: rec.morph(), ID: rec.id, Sensitive: rec.sensitive}
 	}
-	configs, err := apibackups.Latest(r.Context(), db, p, databases)
+	configs, err := apibackups.Latest(r.Context(), db, write, p, databases)
 	if err != nil {
 		result(w, nil, err)
 		return

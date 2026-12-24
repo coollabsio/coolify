@@ -88,9 +88,6 @@ func volumeBackup(ctx context.Context, d *live.Deps, raw json.RawMessage) error 
 	if args.UUID != nil && !b.enabled {
 		return deliveries.Skip(ctx, *args.UUID)
 	}
-	if needs, err := backupstorage.Volume.NeedsPHP(ctx, d, b.id); err != nil || needs {
-		return errors.Join(err, live.ErrRunInPHP)
-	}
 	if args.UUID != nil {
 		if claimed, err := deliveries.Claim(ctx, *args.UUID, live.ID(ctx)); err != nil || !claimed {
 			return err
@@ -196,8 +193,8 @@ func (r *volumeRun) start(ctx context.Context, uuid *string) error {
 
 // archive writes the backup and ends the execution with success.
 func (r *volumeRun) archive(ctx context.Context) error {
-	// A stream has one destination, and curl needs the size of the file before it starts.
-	streams := r.disableLocal && len(r.storages) == 1 && !r.storages[0].UsesCurl()
+	// A stream has one S3 destination, and curl needs the size of the file before it starts.
+	streams := r.disableLocal && len(r.storages) == 1 && r.storages[0].IsS3() && !r.storages[0].UsesCurl()
 	if streams {
 		r.stream = &backupstorage.Transfer{Deps: r.Deps, Storage: r.storages[0], Server: r.server, Container: "volume-backup-" + r.uuid}
 	}
@@ -438,11 +435,16 @@ func (r *volumeRun) uploadTo(ctx context.Context, storage *backupstorage.Storage
 	if err := storage.Test(ctx, r.Deps); err != nil {
 		return err
 	}
-	if !storage.IsS3() {
-		return errors.New("Only PHP can use this storage.")
-	}
 	name := "volume-upload-" + r.uuid
 	helper := remote.Quote(name)
+	if !storage.IsS3() {
+		rclone := backupstorage.Rclone{Transfer: &backupstorage.Transfer{Deps: r.Deps, Storage: storage, Server: r.server, Container: name}}
+		defer r.removeHelper(ctx, rclone.RemoveCommand())
+		if err := rclone.Start(ctx, [][2]string{{r.location, r.location}}, seconds(r.timeout)); err != nil {
+			return err
+		}
+		return rclone.Upload(ctx, r.location, seconds(r.timeout))
+	}
 	defer r.removeHelper(ctx, "docker rm -f "+helper)
 	if _, err := r.run(ctx, "docker rm -f "+helper+" >/dev/null 2>&1 || true",
 		"docker run -d --name "+helper+" --rm "+storage.EnvOptions()+" "+backupstorage.FileMount(r.location, r.location)+" "+remote.Quote(r.image)); err != nil {

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,7 +32,7 @@ func (d *webdavDisk) request(method, name string, timeout time.Duration, header 
 	for key, value := range header {
 		headers[key] = value
 	}
-	address, err := url.Parse(strings.TrimRight(d.storage.Endpoint, "/") + "/" + name)
+	address, err := url.Parse(strings.TrimRight(d.storage.Endpoint, "/") + "/" + encodePath(name))
 	if err != nil {
 		return nil, err
 	}
@@ -106,6 +107,99 @@ func (d *webdavDisk) write(name string) error {
 	return nil
 }
 
+// remove accepts a file that is gone.
 func (d *webdavDisk) remove(name string) error {
-	return expectSuccess(d.request("DELETE", name, 15*time.Second, nil, ""))
+	response, err := d.request("DELETE", name, 15*time.Second, nil, "")
+	if err == nil && response.Status == http.StatusNotFound {
+		return nil
+	}
+	return expectSuccess(response, err)
+}
+
+func (d *webdavDisk) isFile(name string) (bool, error) {
+	entry, err := d.stat(name)
+	return entry != nil && !entry.directory, err
+}
+
+func (d *webdavDisk) isDirectory(name string) (bool, error) {
+	entry, err := d.stat(name)
+	return entry != nil && entry.directory, err
+}
+
+func (d *webdavDisk) size(name string) (int64, error) {
+	entry, err := d.stat(name)
+	if err == nil && (entry == nil || entry.directory || entry.size < 0) {
+		err = errors.New("The file does not exist or the server does not return this value.")
+	}
+	if err != nil {
+		return 0, err
+	}
+	return entry.size, nil
+}
+
+type webdavEntry struct {
+	directory bool
+	size      int64 // -1 when the server does not return it.
+}
+
+// stat returns nil when the entry does not exist.
+func (d *webdavDisk) stat(name string) (*webdavEntry, error) {
+	response, err := d.request("PROPFIND", name, 15*time.Second, map[string]string{"Depth": "0", "Content-Type": "application/xml; charset=utf-8"}, propfind)
+	if err == nil && response.Status == http.StatusNotFound {
+		return nil, nil
+	}
+	if err := expectSuccess(response, err); err != nil {
+		return nil, err
+	}
+	count, err := countResponses(string(response.Body))
+	if err != nil || count == 0 {
+		return nil, err
+	}
+	return firstEntry(string(response.Body))
+}
+
+// firstEntry reads the first entry of a multistatus document. Only the properties with status 200 count.
+func firstEntry(document string) (*webdavEntry, error) {
+	decoder := xml.NewDecoder(strings.NewReader(document))
+	decoder.CharsetReader = func(_ string, input io.Reader) (io.Reader, error) { return input, nil }
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return nil, err
+		}
+		start, ok := token.(xml.StartElement)
+		if !ok || start.Name != (xml.Name{Space: "DAV:", Local: "response"}) {
+			continue
+		}
+		var response struct {
+			Propstat []struct {
+				Status string `xml:"DAV: status"`
+				Prop   struct {
+					Type struct {
+						Collection *struct{} `xml:"DAV: collection"`
+					} `xml:"DAV: resourcetype"`
+					Length string `xml:"DAV: getcontentlength"`
+				} `xml:"DAV: prop"`
+			} `xml:"DAV: propstat"`
+		}
+		if err := decoder.DecodeElement(&response, &start); err != nil {
+			return nil, err
+		}
+		entry := &webdavEntry{size: -1}
+		for _, p := range response.Propstat {
+			if !strings.Contains(p.Status, " 200 ") {
+				continue
+			}
+			entry.directory = entry.directory || p.Prop.Type.Collection != nil
+			if n, err := strconv.ParseInt(strings.TrimSpace(p.Prop.Length), 10, 64); err == nil && entry.size < 0 {
+				entry.size = n
+			}
+		}
+		return entry, nil
+	}
+}
+
+// encodePath is rawurlencode() of each name.
+func encodePath(name string) string {
+	return strings.NewReplacer("+", "%20", "%2F", "/").Replace(url.QueryEscape(name))
 }
