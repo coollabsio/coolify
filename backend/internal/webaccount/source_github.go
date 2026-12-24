@@ -246,7 +246,7 @@ func saveGithub(c *webauth.Context) (*webauth.Response, error) {
 
 // sharesSource refuses a user who gives a source to the whole instance without the right to do it.
 func sharesSource(c *webauth.Context, source *apiwrite.Record, values apiwrite.Input) error {
-	if values.Get("isSystemWide") == true && !apiwrite.Bool(source.Get("is_system_wide")) && !c.User.InstanceAdmin() {
+	if apiwrite.Bool(values.Get("isSystemWide")) && !apiwrite.Bool(source.Get("is_system_wide")) && !c.User.InstanceAdmin() {
 		return webauth.Forbidden
 	}
 	return nil

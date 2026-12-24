@@ -222,13 +222,26 @@ describe('account GitHub App', function () {
             'empty' => [[]],
             'foreign key' => [[...$form, 'privateKeyId' => 'foreign']],
             'shared by an owner' => [[...$form, 'isSystemWide' => true]],
-            'shared as text by an owner' => [[...$form, 'isSystemWide' => '1']],
             'shared by root' => [[...$form, 'isSystemWide' => true], 'root', ['is_system_wide' => true]],
             'shared source by an owner' => [$form, 'owner', ['is_system_wide' => true]],
             'by a member' => [$form, 'member'],
             'foreign' => [$form, 'owner', ['team_id' => 'strict']],
         ];
     });
+
+    it('is shared with the instance only by an instance admin', function (string $kind, string $user, bool $shared) {
+        // An intended difference: Go asks for the instance admin for each form of the value.
+        inGo(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($kind, $user, $shared) {
+            $team = $user === 'root' ? ['team_id' => 0] : [];
+            $page = sourceApp($lab, $kind, $kind === 'github' ? sourceRegistered($lab, $team) : sourceConnected($kind, $team));
+            $browser->login($user);
+            $form = ['name' => 'Renamed', 'apiUrl' => 'https://git.example.com/api', 'htmlUrl' => 'https://git.example.com', 'customUser' => 'git', 'customPort' => 22, 'appId' => 11, 'installationId' => 21, 'clientId' => 'c2', 'clientSecretInput' => 's2', 'webhookToken' => 'w2', 'webhookSecret' => 'w2', 'groupName' => 'g',
+                'organization' => 'o', 'webhook_endpoint' => 'https://coolify.example.com/', 'use_custom_webhook_endpoint' => false, 'custom_webhook_endpoint' => '', 'privateKeyId' => null, 'isSystemWide' => '1'];
+            $reply = $browser->post("$page/save", $form, ['Content-Type' => 'application/json', ...ACCOUNT_JSON]);
+            $source = DB::table(SOURCE_TABLES[$kind])->where('uuid', "$kind-one")->first();
+            expect([$source->name, (bool) $source->is_system_wide, str_contains($reply->body, 'unauthorized')])->toBe($shared ? ['Renamed', true, false] : ['My App', false, true], $reply->body);
+        });
+    })->with(['github', 'gitlab', 'gitea'])->with([['owner', false], ['root', true]]);
 
     it('asks GitHub', function (string $action, array $http, array $attributes = [], string $user = 'owner', array $form = []) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($action, $http, $attributes, $user, $form) {
