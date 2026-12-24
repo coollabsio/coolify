@@ -228,9 +228,14 @@ func invitation(b *builder) *Notification {
 func resetPassword(b *builder) *Notification {
 	address := b.notified.Text("email")
 	n := &Notification{personal: address, requiresProvider: true}
-	page := strings.TrimRight(b.base, "/") + "/reset-password/" + url.PathEscape(b.text("token")) + "?email=" + url.QueryEscape(address)
-	n.mail = email("Coolify: Reset Password", "reset-password", "url", page, "count", 10)
+	n.mail = ResetPassword(b.base, address, b.text("token"))
 	return n
+}
+
+// ResetPassword is the email with the link to the page that sets a new password.
+func ResetPassword(base, address, token string) Mail {
+	page := strings.TrimRight(base, "/") + "/reset-password/" + url.PathEscape(token) + "?email=" + url.QueryEscape(address)
+	return email("Coolify: Reset Password", "reset-password", "url", page, "count", 10)
 }
 
 // VerifyEmail is the email of User::sendVerificationEmail().

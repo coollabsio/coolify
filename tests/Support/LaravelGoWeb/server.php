@@ -5,8 +5,15 @@
  * storage directories of the test, so that it writes no file into the worktree.
  */
 use App\Rules\SafeWebhookUrl;
+use GuzzleHttp\Client;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Uri;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
+use Laravel\Socialite\Facades\Socialite;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
 use Tests\Support\LaravelGoStubs\OutsideWorld;
 
 define('LARAVEL_START', microtime(true));
@@ -16,6 +23,21 @@ $app->usePublicPath(getenv('LARAVEL_GO_WEB_DIR').'/public');
 $app->useStoragePath(getenv('LARAVEL_GO_WEB_DIR').'/storage');
 $kernel = $app->make(Kernel::class);
 $kernel->bootstrap();
+// Socialite has its own HTTP client.
+$handler = HandlerStack::create();
+$handler->push(Middleware::mapRequest(fn (RequestInterface $request): RequestInterface => $request
+    ->withHeader('X-Fixture-Url', (string) $request->getUri())->withUri(new Uri(getenv('LARAVEL_GO_WEB_WORLD_URL').'/'))));
+$handler->push(Middleware::mapResponse(fn (ResponseInterface $response): ResponseInterface => $response->hasHeader('X-Fixture-Error')
+    ? throw new RuntimeException('The provider is down.') : $response));
+Socialite::swap(new class(Socialite::getFacadeRoot(), new Client(['handler' => $handler]))
+{
+    public function __construct(private object $manager, private Client $client) {}
+
+    public function __call(string $method, array $arguments): object
+    {
+        return $this->manager->$method(...$arguments)->setHttpClient($this->client);
+    }
+});
 // Servers and providers are stubs. The names resolve as in tests/TestCase.php.
 OutsideWorld::attach(getenv('LARAVEL_GO_WEB_WORLD'), getenv('LARAVEL_GO_WEB_WORLD_URL'))->usePhp();
 SafeWebhookUrl::resolveHostsUsing(fn (string $host): array => match (true) {

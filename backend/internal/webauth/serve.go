@@ -2,6 +2,7 @@ package webauth
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -182,8 +183,9 @@ func (c *Context) stateful(handler Handler) (*Response, error) {
 		return c.Guest(c.Path("login")), nil
 	}
 	limits := http.Header{}
-	for _, name := range []string{"login", "two-factor"} {
-		if !c.Route.has("ThrottleRequests:" + name) {
+	for _, middleware := range c.Route.Middleware {
+		name, found := strings.CutPrefix(middleware, "ThrottleRequests:")
+		if !found {
 			continue
 		}
 		refused, header, err := c.throttle(name)
@@ -204,12 +206,25 @@ func (c *Context) stateful(handler Handler) (*Response, error) {
 
 // page runs the middleware that needs the user and the team, then the handler inside HandleInertiaRequests.
 func (c *Context) page(handler Handler) (*Response, error) {
-	if response := c.checkForcePasswordReset(); response != nil {
-		return response, nil
-	}
-	for _, step := range []func() (*Response, error){c.switchToResourceTeam, c.decideWhatToDo, c.requireTeamTwoFactor} {
-		if response, err := step(); response != nil || err != nil {
+	for _, step := range []struct {
+		name string
+		run  func() (*Response, error)
+	}{{"CheckForcePasswordReset", c.checkForcePasswordReset}, {"SwitchToResourceTeam", c.switchToResourceTeam}, {"DecideWhatToDoWithUser", c.decideWhatToDo},
+		{"RequireTeamTwoFactor", c.requireTeamTwoFactor}} {
+		if slices.Contains(c.Route.Without, step.name) {
+			continue
+		}
+		if response, err := step.run(); response != nil || err != nil {
 			return response, err
+		}
+	}
+	if id, ok := c.Session.TeamID(); ok && c.User != nil && slices.Contains(c.Route.Without, "DecideWhatToDoWithUser") {
+		c.Team = c.User.TeamByID(id)
+	}
+	if c.Route.Name == "passkey.destroy" {
+		// PHP loads the record of the address before the middleware of the route.
+		if _, _, err := c.passkeyOwner(); err != nil {
+			return nil, err
 		}
 	}
 	c.inside = true
@@ -241,6 +256,11 @@ func (c *Context) inner(handler Handler) (*Response, error) {
 			if !c.Team.Admin() {
 				return nil, &Abort{Status: http.StatusForbidden, Message: "Access to terminal functionality is restricted to team administrators"}
 			}
+		}
+	}
+	if strings.HasPrefix(c.Route.Name, "passkey.") {
+		if party, err := c.relyingParty(); err != nil || party == nil {
+			return nil, cmp.Or(err, error(NotFound))
 		}
 	}
 	if c.Route.has("ForgetStaleTwoFactorChallenge") {

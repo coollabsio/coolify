@@ -1,4 +1,5 @@
-package apiwritecreds
+// Package idtoken verifies the RS256 ID tokens of OpenID Connect issuers, as App\Auth\Oidc\OidcTokenValidator does.
+package idtoken
 
 import (
 	"crypto"
@@ -16,16 +17,15 @@ import (
 	"app/internal/apiwrite"
 )
 
-const (
-	clockSkew     = 60
-	rsaMinimumLen = 2048
-)
+const rsaMinimumLen = 2048
 
-var errUnknownKey = errors.New("No matching JWKS key found for id_token kid.")
+// ErrUnknownKey means that the JWKS document has no key with the kid of the token. The issuer can have a new key since
+// the document was cached.
+var ErrUnknownKey = errors.New("No matching JWKS key found for id_token kid.")
 
-// phpBase64 is base64_decode() of base64url text. Without strict it skips every
+// Base64 is base64_decode() of base64url text. Without strict it skips every
 // character that is not in the alphabet.
-func phpBase64(text string, strict bool) (string, bool) {
+func Base64(text string, strict bool) (string, bool) {
 	kept, padding := make([]byte, 0, len(text)), 0
 	for _, char := range []byte(text) {
 		switch {
@@ -69,11 +69,11 @@ type verificationKey struct {
 // signingKeys is JWK::parseKeySet() for the keys that may sign, with RS256 as the default algorithm.
 func signingKeys(jwks *apiwrite.Map) (map[string]verificationKey, error) {
 	keys, index := map[string]verificationKey{}, 0
-	all := phpArray(jwks.Get("keys"))
+	all := Array(jwks.Get("keys"))
 	for _, name := range all.Keys() {
 		item := all.Get(name)
 		if list, ok := item.([]any); ok {
-			item = phpArray(list)
+			item = Array(list)
 		}
 		jwk, ok := item.(*apiwrite.Map)
 		if !ok || jwk.Get("use") != nil && jwk.Get("use") != "sig" {
@@ -120,8 +120,8 @@ func parseKey(jwk *apiwrite.Map) (key verificationKey, supported bool, err error
 		if jwk.Get("n") == nil || jwk.Get("e") == nil {
 			return key, false, errors.New(`RSA keys must contain values for both "n" and "e"`)
 		}
-		n, _ := phpBase64(apiwrite.String(jwk.Get("n")), false)
-		e, _ := phpBase64(apiwrite.String(jwk.Get("e")), false)
+		n, _ := Base64(apiwrite.String(jwk.Get("n")), false)
+		e, _ := Base64(apiwrite.String(jwk.Get("e")), false)
 		key.public = &rsa.PublicKey{N: new(big.Int).SetBytes([]byte(n))}
 		if exponent := new(big.Int).SetBytes([]byte(e)); exponent.IsInt64() && exponent.Int64() <= math.MaxInt32 {
 			key.public.E = int(exponent.Int64())
@@ -160,7 +160,7 @@ func parseKey(jwk *apiwrite.Map) (key verificationKey, supported bool, err error
 		if jwk.Get("k") == nil {
 			return key, false, errors.New("k not set")
 		}
-		if secret, _ := phpBase64(apiwrite.String(jwk.Get("k")), false); secret == "" || secret == "0" {
+		if secret, _ := Base64(apiwrite.String(jwk.Get("k")), false); secret == "" || secret == "0" {
 			return key, false, errors.New("Key material must not be empty")
 		}
 		key.refusal = "OpenSSL unable to validate key"
@@ -192,7 +192,7 @@ func claimNumber(value any) (float64, bool) {
 }
 
 func tokenKid(header string) (string, error) {
-	raw, ok := phpBase64(header, true)
+	raw, ok := Base64(header, true)
 	if !ok {
 		return "", errors.New("Invalid base64url value in id_token header.")
 	}
@@ -212,9 +212,17 @@ func tokenKid(header string) (string, error) {
 	return kid, nil
 }
 
-// verifyIDToken is OidcTokenValidator::validateForIssuer(). It returns errUnknownKey
-// when the JWKS document has no key with the kid of the token.
-func verifyIDToken(token, issuer, audience string, jwks *apiwrite.Map, now int64) (*apiwrite.Map, error) {
+// Expected is what a token must have.
+type Expected struct {
+	Issuer, Audience string
+	// Nonce is the value of the sign-in, or "" for a token that no browser asked for.
+	Nonce string
+	// Skew is the accepted clock difference in seconds.
+	Skew int64
+}
+
+// Verify checks the signature, the times and the claims of a token.
+func Verify(token string, jwks *apiwrite.Map, want Expected, now int64) (*apiwrite.Map, error) {
 	segments := strings.Split(token, ".")
 	if len(segments) != 3 {
 		return nil, errors.New("Malformed id_token.")
@@ -229,21 +237,21 @@ func verifyIDToken(token, issuer, audience string, jwks *apiwrite.Map, now int64
 	}
 	key, ok := keys[kid]
 	if !ok {
-		return nil, errUnknownKey
+		return nil, ErrUnknownKey
 	}
-	raw, _ := phpBase64(segments[1], false)
+	raw, _ := Base64(segments[1], false)
 	decoded, _ := apiwrite.Decode([]byte(raw))
 	claims, ok := decoded.(*apiwrite.Map)
 	if !ok {
 		return nil, errors.New("id_token validation failed: Payload must be a JSON object")
 	}
-	if err := verifySignature(segments, key, claims, now); err != nil {
+	if err := verifySignature(segments, key, claims, want.Skew, now); err != nil {
 		return nil, errors.New("id_token validation failed: " + err.Error())
 	}
-	return claims, assertClaims(claims, issuer, audience)
+	return claims, assertClaims(claims, want)
 }
 
-func verifySignature(segments []string, key verificationKey, claims *apiwrite.Map, now int64) error {
+func verifySignature(segments []string, key verificationKey, claims *apiwrite.Map, skew, now int64) error {
 	for _, name := range []string{"iat", "nbf", "exp"} {
 		if _, ok := claimNumber(claims.Get(name)); !ok && claims.Get(name) != nil {
 			return errors.New("Payload " + name + " must be a number")
@@ -255,7 +263,7 @@ func verifySignature(segments []string, key verificationKey, claims *apiwrite.Ma
 	if key.refusal != "" {
 		return errors.New(key.refusal)
 	}
-	signature, _ := phpBase64(segments[2], false)
+	signature, _ := Base64(segments[2], false)
 	digest := sha256.Sum256([]byte(segments[0] + "." + segments[1]))
 	if rsa.VerifyPKCS1v15(key.public, crypto.SHA256, digest[:], []byte(signature)) != nil {
 		return errors.New("Signature verification failed")
@@ -265,22 +273,23 @@ func verifySignature(segments []string, key verificationKey, claims *apiwrite.Ma
 		if !ok {
 			continue
 		}
-		if start = math.Floor(start); start > float64(now+clockSkew) {
+		if start = math.Floor(start); start > float64(now+skew) {
 			return errors.New("Cannot handle token with " + name + " prior to " + time.Unix(int64(start), 0).UTC().Format("2006-01-02T15:04:05-07:00"))
 		}
 		break
 	}
-	if expires, ok := claimNumber(claims.Get("exp")); ok && float64(now-clockSkew) >= expires {
+	if expires, ok := claimNumber(claims.Get("exp")); ok && float64(now-skew) >= expires {
 		return errors.New("Expired token")
 	}
 	return nil
 }
 
-func assertClaims(claims *apiwrite.Map, issuer, client string) error {
+func assertClaims(claims *apiwrite.Map, want Expected) error {
+	client := want.Audience
 	if claims.Get("exp") == nil {
 		return errors.New("id_token is missing the exp claim.")
 	}
-	if claims.Get("iss") != issuer {
+	if claims.Get("iss") != want.Issuer {
 		return errors.New("id_token issuer does not match discovery issuer.")
 	}
 	audience, _ := claims.Get("aud").([]any)
@@ -296,8 +305,27 @@ func assertClaims(claims *apiwrite.Map, issuer, client string) error {
 	case azp != nil && azp != client:
 		return errors.New("id_token azp does not match configured client id.")
 	}
+	if want.Nonce != "" && claims.Get("nonce") != want.Nonce {
+		return errors.New("id_token nonce does not match.")
+	}
 	if subject, _ := claims.Get("sub").(string); subject == "" {
 		return errors.New("id_token subject is missing or invalid.")
 	}
 	return nil
+}
+
+// Array gives a list the keys that it has in PHP. Other values give an empty map.
+func Array(value any) *apiwrite.Map {
+	out := apiwrite.M()
+	switch v := value.(type) {
+	case *apiwrite.Map:
+		for _, key := range v.Keys() {
+			out.Set(key, v.Get(key))
+		}
+	case []any:
+		for i, item := range v {
+			out.Set(strconv.Itoa(i), item)
+		}
+	}
+	return out
 }

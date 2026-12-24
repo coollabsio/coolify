@@ -167,7 +167,7 @@ func (d *document) render(c *webauth.Context, page inertia.Props) ([]byte, error
 		csrf = c.Session.Token()
 	}
 	replace := []string{"{{root}}", c.URL("/"), "{{css}}", strings.ReplaceAll(d.css, "{{root}}", c.URL("/")), "{{app}}", strings.ReplaceAll(d.app, "{{root}}", c.URL("/")),
-		"{{title}}", escape(title), "{{csrf}}", escape(csrf), "{{theme}}", jsText(theme(settings.CustomTheme)), "{{preferred}}", jsText(c.PreferredUI()), "{{auth}}", signedIn}
+		"{{title}}", escape(title), "{{csrf}}", escape(csrf), "{{theme}}", jsText(theme(settings.CustomTheme)), "{{preferred}}", strings.ReplaceAll(jsText(c.PreferredUI()), "'", `"`), "{{auth}}", signedIn}
 	for name, value := range markers {
 		text, err := script(value)
 		if err != nil {

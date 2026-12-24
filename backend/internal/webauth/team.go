@@ -24,15 +24,15 @@ func (c *Context) openTeam(team *Team) error {
 	return err
 }
 
-func (c *Context) checkForcePasswordReset() *Response {
+func (c *Context) checkForcePasswordReset() (*Response, error) {
 	switch c.path {
 	case "force-password-reset", "two-factor-challenge", "livewire/update", "logout":
-		return nil
+		return nil, nil
 	}
 	if c.User != nil && c.User.ForcePasswordReset {
-		return c.Redirect(c.Path("auth.force-password-reset"))
+		return c.Redirect(c.Path("auth.force-password-reset")), nil
 	}
-	return nil
+	return nil, nil
 }
 
 // Tables of the records whose team a direct link opens. The order is the order in SwitchToResourceTeam.
@@ -101,7 +101,9 @@ func (c *Context) decideWhatToDo() (*Response, error) {
 		return nil, nil
 	}
 	if len(c.User.teams) == 0 {
-		return Unported("a new personal team is needed"), nil
+		if err := c.recreatePersonalTeam(c.User); err != nil {
+			return nil, err
+		}
 	}
 	var team *Team
 	if id, ok := c.Session.TeamID(); ok {

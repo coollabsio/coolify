@@ -9,6 +9,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/dns"
+	"app/internal/idtoken"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 )
@@ -91,20 +92,7 @@ func anyList(texts []string) []any {
 }
 
 // phpArray gives a list the keys that it has in PHP. Other values give an empty map.
-func phpArray(value any) *apiwrite.Map {
-	out := apiwrite.M()
-	switch v := value.(type) {
-	case *apiwrite.Map:
-		for _, key := range v.Keys() {
-			out.Set(key, v.Get(key))
-		}
-	case []any:
-		for i, item := range v {
-			out.Set(strconv.Itoa(i), item)
-		}
-	}
-	return out
-}
+func phpArray(value any) *apiwrite.Map { return idtoken.Array(value) }
 
 func filledOnly(metadata *apiwrite.Map) *apiwrite.Map {
 	out := apiwrite.M()

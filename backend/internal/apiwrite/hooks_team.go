@@ -1,6 +1,9 @@
 package apiwrite
 
-import "errors"
+import (
+	"errors"
+	"os"
+)
 
 func init() {
 	// Team::booted(). The policies stop a member before this check.
@@ -13,5 +16,21 @@ func init() {
 			err = errors.New("You are not allowed to update this team.")
 		}
 		return err
+	})
+}
+
+func init() {
+	// Team::createDefaultNotificationSettings().
+	RegisterHook("team", "created", func(u *Unit, team *Record) error {
+		for _, channel := range []string{"email", "discord", "slack", "telegram", "pushover", "webhook", "ntfy", "gotify"} {
+			fields := M("team_id", team.ID())
+			if channel == "email" {
+				fields.Set("use_instance_email_settings", os.Getenv("APP_ENV") == "local")
+			}
+			if _, err := u.Create(channel+"_notification_settings", fields); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }

@@ -28,15 +28,19 @@ func init() {
 	live.Register("NotifyResourceStoppedJob", notifyStopped, live.Options{Tries: 1, Wait: 2 * time.Minute, DeleteWhenMissingModels: true})
 }
 
-// sendVerification is User::sendVerificationEmail().
 func sendVerification(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 	var args struct{ User handoff.ModelRef }
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return live.Fail(err)
 	}
+	return SendVerificationEmail(ctx, d, args.User.ID)
+}
+
+// SendVerificationEmail sends the link that proves the address of a user.
+func SendVerificationEmail(ctx context.Context, d *live.Deps, id int64) error {
 	var user *apiwrite.Record
 	err := d.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		user, err = u.Load("user", "id=$1", args.User.ID)
+		user, err = u.Load("user", "id=$1", id)
 		return err
 	})
 	if err != nil {

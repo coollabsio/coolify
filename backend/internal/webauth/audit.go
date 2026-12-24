@@ -1,8 +1,6 @@
 package webauth
 
 import (
-	"crypto/sha256"
-	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -32,16 +30,12 @@ var emailAddress = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+/=?^_{|}~-]+(?:\.[A-Za
 
 func (c *Context) auditFailedLogin(email string) {
 	attempted := "[invalid]"
-	if local, _, _ := strings.Cut(email, "@"); len(local) <= 64 && len(email) <= 254 && emailAddress.MatchString(email) {
+	if validEmail(email) {
 		attempted = email
 	}
 	// One row for each address and email in a minute, shared with PHP.
-	raw, err := apiwrite.Encode([]any{"auth.user.login_failed", c.ClientIP(), nil, nil, nil, nil, strings.ToLower(attempted), nil, nil, nil, nil})
-	if err == nil {
-		key := fmt.Sprintf("%saudit-failure-dedup:%x", c.App.CachePrefix, sha256.Sum256(raw))
-		if fresh, err := c.App.Redis.SetNX(c, key, "b:1;", time.Minute).Result(); err == nil && !fresh {
-			return
-		}
+	if !c.firstFailure("audit-failure-dedup", []any{"auth.user.login_failed", c.ClientIP(), nil, nil, nil, nil, strings.ToLower(attempted), nil, nil, nil, nil}) {
+		return
 	}
 	c.Audit("auth.user.login_failed", "warning", apiwrite.M("attempted_email", attempted, "guard", "web"))
 }
@@ -56,7 +50,9 @@ func (c *Context) audit(event, level string, context *apiwrite.Map) error {
 	actor := map[string]any{"actor_id": nil, "actor_name": nil, "actor_email": nil}
 	var team any
 	if c.User != nil {
-		actorType = "user"
+		if parts[0] != "system" {
+			actorType = "user"
+		}
 		actor = map[string]any{"actor_id": c.User.ID, "actor_name": c.User.Name, "actor_email": c.User.Email}
 	}
 	if c.Team != nil {

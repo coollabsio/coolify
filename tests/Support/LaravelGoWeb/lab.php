@@ -89,6 +89,7 @@ final class LaravelGoWebLab
             'APP_ENV' => 'production', 'APP_DEBUG' => 'false', 'APP_NAME' => 'Coolify', 'APP_KEY' => config('app.key'), 'APP_URL' => self::ORIGIN,
             'SELF_HOSTED' => 'true', 'COOLIFY_VERSION' => '4.7.13', 'BCRYPT_ROUNDS' => '4', 'PUSHER_APP_KEY' => 'realtime-key', 'PUSHER_HOST' => '', 'PUSHER_PORT' => '',
             'CACHE_PREFIX' => 'pilot_cache_', 'REDIS_PREFIX' => 'pilot_database_', 'HORIZON_PREFIX' => 'pilot_horizon:', 'SESSION_DRIVER' => 'database', 'UI_STACK' => '', 'DATABASE_URL' => false,
+            'RESEND_BASE_URL' => 'http://api.resend.com',
         ];
         foreach (['php', 'go'] as $runtime) {
             $socket = stream_socket_server('tcp://127.0.0.1:0');
@@ -193,6 +194,8 @@ final class LaravelGoWebLab
             'currentTeam' => fn () => $team instanceof Team ? $team->id : $team['id'],
             'errors' => fn (ViewErrorBag $value) => array_map(fn (MessageBag $bag): array => $bag->getMessages(), $value->getBags()),
             'auth' => fn ($value) => abs($value['password_confirmed_at'] - time()) < 60,
+            // An OpenID Connect sign-in lasts ten minutes.
+            'oidc' => fn (array $value) => array_map(fn (array $flows): array => array_map(fn (array $flow): array => [...$flow, 'expires_at' => abs($flow['expires_at'] - time() - 600) < 60], $flows), $value),
         ];
         foreach ($known as $key => $normalize) {
             if (isset($session[$key])) {
@@ -212,7 +215,10 @@ final class LaravelGoWebLab
     {
         $users = DB::table('users')->orderBy('id')->get(['id', 'current_team_id', 'password', 'remember_token', 'two_factor_recovery_codes', 'updated_at'])
             ->map(fn (object $user): array => [
-                $user->id, $user->current_team_id, $user->password, $user->remember_token === null ? null : strlen($user->remember_token),
+                $user->id, $user->current_team_id,
+                // A new hash has a random salt.
+                DB::table('snapshot.users')->where('id', $user->id)->value('password') === $user->password ? 'old password' : substr((string) $user->password, 0, 7),
+                $user->remember_token === null ? null : strlen($user->remember_token),
                 $user->two_factor_recovery_codes === null ? null : array_map(
                     fn (string $code): string => str_starts_with($code, 'recovery-') ? $code : preg_replace('/[a-zA-Z0-9]/', 'x', $code),
                     json_decode($this->encrypter()->decrypt($user->two_factor_recovery_codes)),
@@ -244,7 +250,7 @@ final class LaravelGoWebBrowser
     public array $log = [];
 
     /** @var array<string, bool> field => compare the length */
-    public array $random = [];
+    public array $random = ['password_hash_web' => true];
 
     /** @var list<array<string, mixed>> */
     private array $transcripts = [];
@@ -498,6 +504,10 @@ final class LaravelGoWebReply
         $headers['Retry-After'] = $this->header('Retry-After') === null ? null : (int) $this->header('Retry-After') >= 50;
         $body = null;
         if ($page = $this->page()) {
+            if (is_array($page->props->teams ?? null) && isset($page->props->teams[0]->current)) {
+                // The query has no order, so the database can return the teams of the user in any order.
+                usort($page->props->teams, fn (object $a, object $b): int => $a->id <=> $b->id);
+            }
             $body = ['page' => $page];
             if (! $this->header('X-Inertia')) {
                 // The document around the page. Whitespace has no meaning there, and the token is random.
@@ -523,7 +533,9 @@ function comparableWebRun(array $run, LaravelGoWebBrowser $browser): array
                 $texts = is_array($item) ? $item : [$item];
                 array_walk_recursive($texts, function (mixed $text) use (&$generated, $key, $browser): void {
                     if (is_string($text) && strlen($text) > 5) {
-                        $generated[$text] = "<random $key".($browser->random[$key] ? ' '.strlen($text) : '').'>';
+                        $name = "<random $key".($browser->random[$key] ? ' '.strlen($text) : '').'>';
+                        // A text inside JSON has escaped slashes.
+                        $generated[$text] = $generated[str_replace('/', '\\/', $text)] = $name;
                     }
                 });
             } elseif (is_array($item) || is_object($item)) {

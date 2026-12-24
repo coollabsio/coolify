@@ -121,8 +121,19 @@ type App struct {
 	// AssetVersion is the version that both runtimes send for the built frontend.
 	AssetVersion string
 
+	// Mail sends the emails of the sign-in pages.
+	Mail Mailer
+
 	handlers map[string]Handler
 	uploads  map[string]int64 // The size limit of each route of HandleUpload.
+}
+
+// Mailer sends emails through the settings of the instance.
+type Mailer interface {
+	// ResetPassword sends the link to the page that sets a new password.
+	ResetPassword(ctx context.Context, email, token string) error
+	// VerifyEmail sends the signed link that proves the address of a user.
+	VerifyEmail(ctx context.Context, user int64) error
 }
 
 // Handler serves one route. It returns an *Abort or a *Invalid as error to stop with a PHP-equal error response.
@@ -138,6 +149,12 @@ func New(config Config, db *sql.DB, client *redis.Client, table *Table) (*App, e
 	a.Sessions = &websession.Store{DB: db, Crypt: e, Lifetime: config.Session.Lifetime, Now: func() time.Time { return a.Now() }}
 	go absent()
 	a.registerAuth()
+	a.registerGuestPages()
+	a.registerAccounts()
+	a.registerTwoFactor()
+	a.registerInvitations()
+	a.registerOAuth()
+	a.registerPasskeys()
 	return a, nil
 }
 

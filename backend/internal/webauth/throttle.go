@@ -3,7 +3,9 @@ package webauth
 import (
 	"crypto/md5"
 	"crypto/sha1"
+	"crypto/sha256"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -48,41 +50,70 @@ func (c *Context) attemptIn(key string, limit, seconds int64) (allowed bool, lef
 
 func limiterKey(name, by string) string { return fmt.Sprintf("%x", md5.Sum([]byte(name+by))) }
 
-// throttle is ThrottleRequests:<name> for the login and two-factor limiters. An error of Redis refuses the attempt.
-func (c *Context) throttle(name string) (*Response, http.Header, error) {
-	var keys []string
+type limit struct {
+	key          string
+	max, seconds int64
+}
+
+// limits are the named limiters of RouteServiceProvider.
+func (c *Context) limits(name string) []limit {
+	named := func(by string, max, seconds int64) limit { return limit{limiterKey(name, by), max, seconds} }
 	switch name {
 	case "login":
 		email := c.Input.String("email")
-		keys = append(keys, email+"|"+c.ClientIP())
+		out := []limit{named(email+"|"+c.ClientIP(), 5, 60)}
 		if identity := emailIdentity(email); identity != "" {
-			keys = append(keys, fmt.Sprintf("login:email-identity:%x", sha1.Sum([]byte(identity))))
+			out = append(out, named(fmt.Sprintf("login:email-identity:%x", sha1.Sum([]byte(identity))), 5, 60))
 		}
+		return out
 	case "two-factor":
 		by := ""
 		if id, ok := c.Session.Int("login.id"); ok {
 			by = strconv.FormatInt(id, 10)
 		}
-		keys = append(keys, by)
+		return []limit{named(by, 5, 60)}
+	case "passkeys":
+		return []limit{named("passkeys:"+c.ClientIP(), 30, 60)}
+	case "forgot-password":
+		out := []limit{named(fmt.Sprintf("forgot-password:ip:%x", sha1.Sum([]byte(c.ClientIP()))), 3, 600)}
+		if identity := emailIdentity(c.Input.String("email")); identity != "" {
+			out = append(out, named(fmt.Sprintf("forgot-password:email-identity:%x", sha1.Sum([]byte(identity))), 3, 3600))
+		}
+		return out
+	case "magic-link":
+		return []limit{named(fmt.Sprintf("%x", sha256.Sum256([]byte(c.Input.String("token")+"|"+c.ClientIP()))), 5, 60)}
+	case "force-password-reset":
+		return []limit{named(strconv.FormatInt(c.User.ID, 10), 15, 60)}
+	case "10,1":
+		return []limit{{fmt.Sprintf("%x", sha1.Sum([]byte(strconv.FormatInt(c.User.ID, 10)))), 10, 60}}
 	}
-	lowest := int64(5)
-	for _, by := range keys {
-		allowed, left, wait, err := c.attempt(limiterKey(name, by), 5)
+	panic("webauth: unknown limiter " + name)
+}
+
+// throttle is ThrottleRequests:<name>. An error of Redis refuses the attempt.
+func (c *Context) throttle(name string) (*Response, http.Header, error) {
+	var headers http.Header
+	lowest := int64(math.MaxInt64)
+	for _, l := range c.limits(name) {
+		allowed, left, wait, err := c.attemptIn(l.key, l.max, l.seconds)
 		if err != nil {
 			return nil, nil, err
 		}
 		if !allowed {
 			header := http.Header{}
-			header.Set("X-RateLimit-Limit", "5")
+			header.Set("X-RateLimit-Limit", strconv.FormatInt(l.max, 10))
 			header.Set("X-RateLimit-Remaining", "0")
 			header.Set("Retry-After", strconv.FormatInt(wait, 10))
 			header.Set("X-RateLimit-Reset", strconv.FormatInt(c.App.Now().Unix()+wait, 10))
 			r, err := c.fail(&Abort{Status: http.StatusTooManyRequests, Message: "Too Many Attempts.", Header: header})
 			return r, nil, err
 		}
-		lowest = min(lowest, left)
+		if left < lowest {
+			lowest = left
+			headers = http.Header{"X-Ratelimit-Limit": {strconv.FormatInt(l.max, 10)}, "X-Ratelimit-Remaining": {strconv.FormatInt(left, 10)}}
+		}
 	}
-	return nil, http.Header{"X-Ratelimit-Limit": {"5"}, "X-Ratelimit-Remaining": {strconv.FormatInt(lowest, 10)}}, nil
+	return nil, headers, nil
 }
 
 // emailIdentity is normalize_email_identity(): aliases of one Gmail account share a limit.

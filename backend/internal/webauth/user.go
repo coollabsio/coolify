@@ -103,7 +103,7 @@ func loadUser(ctx context.Context, db queryer, where string, arg any) (*User, er
 	u.Avatar.Version = updated.Time.Unix()
 	rows, err := db.QueryContext(ctx, `SELECT teams.id,teams.name,COALESCE(teams.avatar_path,''),COALESCE(teams.avatar_storage_type,''),teams.avatar_s3_storage_id,teams.updated_at,teams.show_boarding,
  COALESCE(teams.is_two_factor_required,false),team_user.role,team_user.access
- FROM teams INNER JOIN team_user ON teams.id=team_user.team_id WHERE team_user.user_id=$1`, u.ID)
+ FROM teams INNER JOIN team_user ON teams.id=team_user.team_id WHERE team_user.user_id=$1 ORDER BY team_user.id`, u.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -214,13 +214,25 @@ func (c *Context) login(user *User, remember bool) error {
 		}
 		c.Cookies.Forever(rememberKey, strconv.FormatInt(user.ID, 10)+"|"+user.rememberToken+"|"+c.App.cookieHash(user.password))
 	}
-	c.User = user
+	if !c.left {
+		c.User = user
+	}
 	c.auditLogin("auth.user.login_succeeded", user)
+	c.User = user
 	return nil
 }
 
 // logout ends the session and every remember-me cookie of the user.
 func (c *Context) logout() error {
+	if err := c.leave(); err != nil {
+		return err
+	}
+	c.Session.Invalidate()
+	return nil
+}
+
+// leave is Auth::logout(). It keeps the other data of the session.
+func (c *Context) leave() error {
 	user := c.User
 	if c.Cookies.Get(rememberKey) != "" {
 		c.Cookies.Forget(rememberKey)
@@ -231,8 +243,8 @@ func (c *Context) logout() error {
 		}
 	}
 	c.auditLogin("auth.user.logged_out", user)
-	c.User, c.Team = nil, nil
-	c.Session.Invalidate()
+	c.User, c.Team, c.left = nil, nil, true
+	c.Session.Forget(loginKey)
 	return nil
 }
 

@@ -43,6 +43,7 @@ type Context struct {
 	pulledFlash  *websession.Value
 	settings     *Settings
 	shownAs      string
+	left         bool // the request signed a user out, so an audit event has no user until the next login ends
 	inside       bool // HandleInertiaRequests runs, so an error page has the shared props
 }
 

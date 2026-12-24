@@ -13,11 +13,13 @@ import (
 
 	"app/internal/access"
 	"app/internal/apiwrite"
+	"app/internal/idtoken"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 )
 
 const (
+	clockSkew           = 60
 	jwksTTL             = time.Hour
 	jwksRefreshCooldown = time.Minute
 	maxJWKSBytes        = 5 << 20
@@ -178,7 +180,7 @@ func unverifiedIssuer(token string) string {
 	if len(segments) != 3 {
 		return ""
 	}
-	raw, _ := phpBase64(segments[1], true)
+	raw, _ := idtoken.Base64(segments[1], true)
 	decoded, _ := apiwrite.Decode([]byte(raw))
 	payload, ok := decoded.(*apiwrite.Map)
 	if !ok {
@@ -246,15 +248,16 @@ func verifyForAudience(c *apiwrite.Call, token, issuer, audience string) (*apiwr
 	if err != nil {
 		return nil, err
 	}
-	claims, err := verifyIDToken(token, issuer, audience, jwks, c.Now().Unix())
-	if !errors.Is(err, errUnknownKey) {
+	want := idtoken.Expected{Issuer: issuer, Audience: audience, Skew: clockSkew}
+	claims, err := idtoken.Verify(token, jwks, want, c.Now().Unix())
+	if !errors.Is(err, idtoken.ErrUnknownKey) {
 		return claims, err
 	}
 	// The issuer can have a new key since the keys were cached.
 	if jwks, err = issuerKeys(c, issuer, true); err != nil {
 		return nil, err
 	}
-	return verifyIDToken(token, issuer, audience, jwks, c.Now().Unix())
+	return idtoken.Verify(token, jwks, want, c.Now().Unix())
 }
 
 // issuerKeys keeps the JWKS document of an issuer for an hour. The key differs from

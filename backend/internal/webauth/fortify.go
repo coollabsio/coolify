@@ -102,20 +102,20 @@ func (c *Context) storeLogin() (*Response, error) {
 		}
 		return nil, Fail("email", credentialsRefused)
 	}
-	if len(user.teams) == 0 {
-		return Unported("a new personal team is needed"), nil
-	}
 	if _, err := c.App.DB.ExecContext(c, `UPDATE users SET updated_at=$2 WHERE id=$1`, user.ID, c.App.timestamp()); err != nil {
 		return nil, err
+	}
+	if len(user.teams) == 0 {
+		if err := c.recreatePersonalTeam(user); err != nil {
+			return nil, err
+		}
 	}
 	if team := user.resolveStoredTeam(); team != nil {
 		c.Session.SetTeamID(team.ID)
 	}
 	remember := c.Input.Bool("remember")
-	if user.secret != "" && user.TwoFactor {
-		c.Session.Put("login.id", user.ID)
-		c.Session.Put("login.remember", remember)
-		c.Session.Put("login.password_hash", c.App.cookieHash(user.password))
+	if user.challenges() {
+		c.challenge(user, remember)
 		if c.wantsJSON() {
 			return c.JSON(http.StatusOK, map[string]bool{"two_factor": true})
 		}
@@ -128,6 +128,16 @@ func (c *Context) storeLogin() (*Response, error) {
 		return c.JSON(http.StatusOK, map[string]bool{"two_factor": false})
 	}
 	return c.Intended(), nil
+}
+
+// challenges tells whether the login of the user needs a second factor.
+func (u *User) challenges() bool { return u.secret != "" && u.TwoFactor }
+
+// challenge keeps the user for the page that asks for the second factor. Nobody is signed in yet.
+func (c *Context) challenge(user *User, remember bool) {
+	c.Session.Put("login.id", user.ID)
+	c.Session.Put("login.remember", remember)
+	c.Session.Put("login.password_hash", c.App.cookieHash(user.password))
 }
 
 // asciiLower is strtolower() of PHP 8, which changes only ASCII letters.

@@ -127,19 +127,24 @@ var optionalPart = regexp.MustCompile(`/\{\w+\?\}`)
 
 func (r *Route) has(middleware string) bool { return slices.Contains(r.Middleware, middleware) }
 
-// Middleware that the pipeline in serve.go runs. ConfigurePasskeys changes only the passkey routes.
+// Middleware that the pipeline in serve.go runs.
 var supported = []string{"Authenticate", "Authenticate:web", "EnsureEmailIsVerified", "EnsureTeamWideAccess", "ForgetStaleTwoFactorChallenge",
-	`Authorize:create,App\Models\Server`, "CanAccessTerminal", "CanCreateResources", "CanUpdateResource", "ConfigurePasskeys", "RedirectIfAuthenticated:web", "RequirePassword", "ThrottleRequests:login", "ThrottleRequests:two-factor"}
+	`Authorize:create,App\Models\Server`, "CanAccessTerminal", "CanCreateResources", "CanUpdateResource", "ConfigurePasskeys", "RedirectIfAuthenticated:web", "RequirePassword", "ThrottleRequests:login", "ThrottleRequests:two-factor",
+	"ThrottleRequests:forgot-password", "ThrottleRequests:magic-link", "ThrottleRequests:force-password-reset", "ThrottleRequests:passkeys", "ThrottleRequests:10,1"}
+
+// Middleware of the web group that a route can leave out.
+var skippable = []string{"CheckForcePasswordReset", "DecideWhatToDoWithUser", "RequireTeamTwoFactor", "VerifyCsrfToken"}
 
 func (r *Route) unsupported() string {
 	for _, name := range r.Middleware {
-		if !slices.Contains(supported, name) || name == "ConfigurePasskeys" && strings.HasPrefix(r.Name, "passkey.") || name == "CanUpdateResource" && !r.updatesResource() {
+		if !slices.Contains(supported, name) || name == "CanUpdateResource" && !r.updatesResource() {
 			return name
 		}
 	}
-	// The CSRF check is the only middleware of the web group that a route can leave out.
-	if len(r.Without) > 0 && !slices.Equal(r.Without, []string{"VerifyCsrfToken"}) {
-		return "web without " + r.Without[0]
+	for _, name := range r.Without {
+		if !slices.Contains(skippable, name) {
+			return "web without " + name
+		}
 	}
 	return ""
 }
