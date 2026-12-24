@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"app/internal/access"
+	"app/internal/dns"
 	"app/internal/phpvalue"
 )
 
@@ -84,19 +85,17 @@ func (h Handler) Zones(w http.ResponseWriter, r *http.Request, p access.Principa
 }
 
 const applicationTarget = `
-    SELECT r.id,p.uuid,e.uuid,s.id,s.ip,t.public_ipv4,t.public_ipv6,t.is_cloudflare_tunnel,r.fqdn,r.docker_compose_domains
+    SELECT r.id,p.uuid,e.uuid,s.id,r.fqdn,r.docker_compose_domains
     FROM applications r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
     LEFT JOIN standalone_dockers d ON d.id=r.destination_id AND r.destination_type='App\Models\StandaloneDocker'
     LEFT JOIN swarm_dockers w ON w.id=r.destination_id AND r.destination_type='App\Models\SwarmDocker'
     LEFT JOIN servers s ON s.id=COALESCE(d.server_id,w.server_id) AND s.team_id=p.team_id AND s.deleted_at IS NULL
-    LEFT JOIN server_settings t ON t.server_id=s.id
     WHERE r.uuid=$1 AND p.team_id=$2 AND r.deleted_at IS NULL`
 
 const serviceTarget = `
-    SELECT r.id,p.uuid,e.uuid,s.id,s.ip,t.public_ipv4,t.public_ipv6,t.is_cloudflare_tunnel,NULL,NULL
+    SELECT r.id,p.uuid,e.uuid,s.id,NULL,NULL
     FROM services r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
     LEFT JOIN servers s ON s.id=r.server_id AND s.team_id=p.team_id AND s.deleted_at IS NULL
-    LEFT JOIN server_settings t ON t.server_id=s.id
     WHERE r.uuid=$1 AND p.team_id=$2 AND r.deleted_at IS NULL`
 
 func (h Handler) Application(w http.ResponseWriter, r *http.Request, p access.Principal) {
@@ -112,22 +111,17 @@ func (h Handler) status(w http.ResponseWriter, r *http.Request, p access.Princip
 	var id int64
 	var server sql.NullInt64
 	var project, environment string
-	var ip, public4, public6, fqdn, compose sql.NullString
-	var tunnel sql.NullBool
-	err := h.DB.QueryRowContext(ctx, query, uuid, p.TeamID).Scan(&id, &project, &environment, &server, &ip, &public4, &public6, &tunnel, &fqdn, &compose)
+	var fqdn, compose sql.NullString
+	err := h.DB.QueryRowContext(ctx, query, uuid, p.TeamID).Scan(&id, &project, &environment, &server, &fqdn, &compose)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && !p.CanReadResource(project, environment, uuid)) {
 		respond(w, 404, map[string]string{"message": kind + " not found."})
 		return
-	}
-	if err == nil && server.Valid && server.Int64 == 0 {
-		// The Coolify host has its public addresses in the instance settings.
-		err = h.DB.QueryRowContext(ctx, `SELECT public_ipv4,public_ipv6 FROM instance_settings WHERE id=0`).Scan(&public4, &public6)
 	}
 	if err != nil {
 		failure(w)
 		return
 	}
-	names := hostnames(fqdn.String, compose.String)
+	names := dns.Hostnames(fqdn.String, compose.String)
 	if kind == "Service" {
 		if names, err = h.serviceHostnames(ctx, id); err != nil {
 			failure(w)
@@ -155,26 +149,19 @@ func (h Handler) status(w http.ResponseWriter, r *http.Request, p access.Princip
 		}
 		hosts = append(hosts, map[string]any{"hostname": name, "providers": providers(zones, name), "records": found})
 	}
-	var known addresses
+	var known dns.Addresses
 	if server.Valid {
-		known = resolveAddresses(ctx, public4.String, public6.String, serverIP(ip.String), tunnel.Bool)
+		if known, err = dns.ServerAddresses(ctx, h.DB, server.Int64); err != nil {
+			failure(w)
+			return
+		}
 	}
-	public := known.public()
+	public := known.Public()
 	var first *string
 	if len(public) > 0 {
 		first = &public[0]
 	}
 	respond(w, 200, map[string]any{"default_address": first, "public_addresses": public, "hostnames": hosts})
-}
-
-// serverIP is the ip accessor of the Server model.
-func serverIP(value string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || strings.ContainsRune(".:%-", r) {
-			return r
-		}
-		return -1
-	}, value)
 }
 
 func (h Handler) serviceHostnames(ctx context.Context, id int64) ([]string, error) {
@@ -189,47 +176,9 @@ func (h Handler) serviceHostnames(ctx context.Context, id int64) ([]string, erro
 		if err := rows.Scan(&fqdn); err != nil {
 			return nil, err
 		}
-		names = append(names, hostnames(fqdn, "")...)
+		names = append(names, dns.Hostnames(fqdn, "")...)
 	}
 	return names, rows.Err()
-}
-
-// hostnames reads the domains of one record, from the list of URLs and from
-// the domains per Compose service.
-func hostnames(fqdn, compose string) []string {
-	urls := strings.Split(fqdn, ",")
-	if domains, err := phpvalue.Decode([]byte(compose)); err == nil {
-		if services, ok := domains.(*phpvalue.Map); ok {
-			for _, key := range services.Keys() {
-				domain, _ := services.Child(key).Get("domain").(string)
-				urls = append(urls, strings.Split(domain, ",")...)
-			}
-		}
-	}
-	names := []string{}
-	for _, url := range urls {
-		url = phpvalue.Trim(url)
-		if url == "" || url == "0" {
-			continue
-		}
-		if !strings.Contains(url, "://") {
-			url = "http://" + url
-		}
-		if parsed, ok := phpvalue.ParseURL(url); ok && parsed.Host != "" {
-			names = append(names, asciiLower(strings.TrimRight(parsed.Host, ".")))
-		}
-	}
-	return names
-}
-
-func asciiLower(s string) string {
-	b := []byte(s)
-	for i, c := range b {
-		if c >= 'A' && c <= 'Z' {
-			b[i] = c + 32
-		}
-	}
-	return string(b)
 }
 
 // providers returns the zones with the longest name that contain the host.
