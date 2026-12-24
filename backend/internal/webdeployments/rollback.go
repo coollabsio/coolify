@@ -1,6 +1,7 @@
 package webdeployments
 
 import (
+	"fmt"
 	"regexp"
 	"time"
 
@@ -77,7 +78,7 @@ func rollbackImages(p *webresource.Page) (*webauth.Response, error) {
 		if text := apiwrite.String(date); text != "" {
 			var ok bool
 			if created, ok = dockerTime(text); !ok {
-				return nil, webresource.Unported("Go cannot read the time of an image")
+				return nil, fmt.Errorf("the time %q of an image is not valid", text)
 			}
 		}
 		rows = append(rows, inertia.P("tag", tag, "date", date, "ago", phptime.Ago(created, now), "isCurrent", image.Get("is_current"),

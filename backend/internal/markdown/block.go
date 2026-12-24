@@ -68,11 +68,18 @@ type parser struct {
 	open   []*block
 	links  map[string]link
 	number int
+	tables bool
 }
 
 // Render converts text to HTML.
-func Render(text string) string {
-	p := &parser{links: map[string]link{}, open: []*block{{kind: document}}}
+func Render(text string) string { return render(text, true) }
+
+// RenderPage is Spatie\LaravelMarkdown\MarkdownRenderer::toHtml(): CommonMark without tables, with an id for each heading.
+// The Coolify image has no Shiki, so PHP cannot highlight code: it gives the code element without <pre>.
+func RenderPage(text string) string { return render(text, false) }
+
+func render(text string, mail bool) string {
+	p := &parser{links: map[string]link{}, open: []*block{{kind: document}}, tables: mail}
 	root := p.open[0]
 	lines := strings.Split(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text), "\n")
 	if lines[len(lines)-1] == "" {
@@ -83,7 +90,7 @@ func Render(text string) string {
 		p.line(strings.ReplaceAll(line, "\x00", "�"))
 	}
 	p.close(len(p.open), p.number)
-	r := renderer{links: p.links}
+	r := renderer{links: p.links, mail: mail}
 	html := r.blocks(root.children, false)
 	if html == "" {
 		return ""
@@ -382,7 +389,7 @@ func (p *parser) begin(c *cursor, matched *block) (blocks []*block, replace bool
 		}
 		return []*block{{kind: list, ordered: b.ordered, marker: b.marker, first: b.first, offset: b.offset, padding: b.padding}, b}, false
 	}
-	if text != "" {
+	if p.tables && text != "" {
 		if blocks := startTable(rest, text); blocks != nil {
 			c.pos = len(c.line)
 			return blocks, true

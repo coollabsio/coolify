@@ -402,7 +402,7 @@ func proxySave(c *webauth.Context, s *webservers.Server) (*webauth.Response, err
 		return nil, err
 	}
 	if !f.validConfigurationSet {
-		return webauth.Unported("the proxy form without a Compose file"), nil
+		return nil, refusal("The proxy configuration is required.")
 	}
 	err = s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
 		p, err := proxy.Open(u, server)

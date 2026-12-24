@@ -41,17 +41,6 @@ func errorText(c *webauth.Context, err error) (string, bool) {
 	return "", false
 }
 
-// notPorted answers an action that only PHP can do. Nothing was saved.
-func notPorted(err error) (*webauth.Response, bool) {
-	switch {
-	case errors.Is(err, accounts.ErrNotPorted):
-		return webauth.Unported("an account that owns servers or projects"), true
-	case errors.Is(err, pictures.ErrCompress):
-		return webauth.Unported("PHP compresses pictures"), true
-	}
-	return nil, false
-}
-
 func escaped(text string) string { return serversetup.EscapeHTML(text) }
 
 // toast is a toast of the page. PHP escapes the text, because the page shows it as HTML.
@@ -77,9 +66,6 @@ func answerToast(c *webauth.Context, kind, text string) (*webauth.Response, erro
 
 // answerError is the error toast of an action that answers JSON.
 func answerError(c *webauth.Context, err error) (*webauth.Response, error) {
-	if r, ok := notPorted(err); ok {
-		return r, nil
-	}
 	text, ok := errorText(c, err)
 	if !ok {
 		return nil, err

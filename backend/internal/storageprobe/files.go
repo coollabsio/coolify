@@ -3,6 +3,8 @@ package storageprobe
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"log"
 	"path"
 	"slices"
@@ -20,6 +22,8 @@ type fileDisk interface {
 	isFile(name string) (bool, error)
 	isDirectory(name string) (bool, error)
 	size(name string) (int64, error)
+	// download fails when the server sends more than size bytes.
+	download(name string, to io.Writer, size int64) error
 }
 
 // emptyDirectories is DeletesEmptyDirectories. The server refuses a directory with content, so a file that another
@@ -68,6 +72,33 @@ func (f *Files) Size(name string) (int64, error) {
 		return 0, err
 	}
 	return f.size(name)
+}
+
+// Download writes a file that has the size that Size returned. A file that got shorter is an error.
+func (f *Files) Download(name string, to io.Writer, size int64) error {
+	name, err := normalized(name)
+	if err != nil {
+		return err
+	}
+	counted := &counter{Writer: to}
+	if err := f.download(name, counted, size); err != nil {
+		return err
+	}
+	if counted.written != size {
+		return fmt.Errorf("The storage sent %d of %d bytes.", counted.written, size)
+	}
+	return nil
+}
+
+type counter struct {
+	io.Writer
+	written int64
+}
+
+func (c *counter) Write(p []byte) (int, error) {
+	n, err := c.Writer.Write(p)
+	c.written += int64(n)
+	return n, err
 }
 
 // Remove deletes one file without a check.

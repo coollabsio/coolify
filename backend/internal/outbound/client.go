@@ -114,6 +114,9 @@ type Request struct {
 	SkipTLSVerify           bool
 	// MaxBytes limits the response body, 64 MiB when 0.
 	MaxBytes int64
+	// Sink takes the body of a successful answer in place of Response.Body. It gets at most MaxBytes. The request then has
+	// no total time limit: it fails when the server sends nothing for Timeout.
+	Sink io.Writer
 
 	// raw turns off the second try of RetryHttpConnectionFailures, which only the Http facade has.
 	raw bool
@@ -467,6 +470,9 @@ func send(ctx context.Context, client *http.Client, req Request, m *message) (*R
 		timeout = 30 * time.Second
 	}
 	parent := ctx
+	if req.Sink != nil {
+		return stream(ctx, client, req, m, timeout)
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var sent atomic.Bool

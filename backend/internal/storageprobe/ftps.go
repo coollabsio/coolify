@@ -250,7 +250,8 @@ func (s *ftpsSession) open() (net.Conn, error) {
 
 // transfer runs one command with a data connection. Many servers accept the data connection only with the TLS session
 // of the control connection, which the session cache of the config resumes.
-func (s *ftpsSession) transfer(kind, command string, refused func(code int) error, run func(net.Conn) error) error {
+// before has commands whose answer does not matter.
+func (s *ftpsSession) transfer(kind, command string, refused func(code int) error, run func(net.Conn) error, before ...string) error {
 	raw, err := s.open()
 	if err != nil {
 		return err
@@ -258,6 +259,11 @@ func (s *ftpsSession) transfer(kind, command string, refused func(code int) erro
 	defer raw.Close()
 	if _, _, err := s.command("TYPE " + kind); err != nil {
 		return err
+	}
+	for _, line := range before {
+		if _, _, err := s.command(line); err != nil {
+			return err
+		}
 	}
 	code, _, err := s.command(command)
 	if err != nil {
@@ -321,6 +327,41 @@ func (d *ftpsDisk) write(name string) error {
 	return nil
 }
 
+// download has no total time limit. It fails when the server sends nothing for a minute.
+func (d *ftpsDisk) download(name string, to io.Writer, size int64) error {
+	return d.session(func(s *ftpsSession) error {
+		directory, file := d.split(name)
+		if err := s.enter(directory, false); err != nil {
+			return err
+		}
+		return s.transfer("I", "RETR "+file, func(code int) error { return fmt.Errorf("RETR response: %03d", code) }, func(data net.Conn) error {
+			buffer, received := make([]byte, 64<<10), int64(0)
+			for {
+				if err := data.SetDeadline(time.Now().Add(stallTime)); err != nil {
+					return err
+				}
+				n, err := data.Read(buffer)
+				if received += int64(n); received > size {
+					return errors.New("The server sent more data than the file size.")
+				}
+				if n > 0 {
+					if _, err := to.Write(buffer[:n]); err != nil {
+						return err
+					}
+				}
+				if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+					// Some servers close without a TLS notice. The caller checks the size.
+					deadline := time.Now().Add(stallTime)
+					return errors.Join(data.SetDeadline(deadline), s.control.SetDeadline(deadline))
+				}
+				if err != nil {
+					return err
+				}
+			}
+		}, "SIZE "+file)
+	})
+}
+
 func (d *ftpsDisk) remove(name string) error { return d.command("DELE", name) }
 
 // command sends a command with a path after the login.
@@ -348,11 +389,10 @@ func (d *ftpsDisk) removeEmptyDirectory(name string) (bool, error) {
 // info is a request without a transfer. The size is -1 when the server does not know it.
 func (d *ftpsDisk) info(name string, modified bool) (size int64, err error) {
 	err = d.session(func(s *ftpsSession) error {
-		full := d.path(name)
-		if err := s.enter(strings.TrimSuffix(full[:strings.LastIndex(full, "/")+1], "/"), false); err != nil {
+		directory, file := d.split(name)
+		if err := s.enter(directory, false); err != nil {
 			return err
 		}
-		file := full[strings.LastIndex(full, "/")+1:]
 		if modified {
 			if _, _, err := s.command("MDTM " + file); err != nil {
 				return err
@@ -408,6 +448,13 @@ func (d *ftpsDisk) size(name string) (int64, error) {
 		err = errors.New("The server does not return the file size.")
 	}
 	return size, err
+}
+
+// split gives the directory and the name of a file.
+func (d *ftpsDisk) split(name string) (directory, file string) {
+	full := d.path(name)
+	cut := strings.LastIndex(full, "/") + 1
+	return strings.TrimSuffix(full[:cut], "/"), full[cut:]
 }
 
 func (d *ftpsDisk) path(name string) string {

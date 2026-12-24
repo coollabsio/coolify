@@ -133,7 +133,11 @@ func SendInstance(ctx context.Context, d *live.Deps, settings *apiwrite.Record, 
 			return fmt.Errorf("Request to the Resend API failed. Reason: %w", err)
 		}
 		if content.Get("id") == nil {
-			return errors.New("Resend did not accept the email.")
+			reason := "Unknown error"
+			if message, ok := content.Get("message").(string); ok {
+				reason = message
+			}
+			return errors.New("Request to the Resend API failed. Reason: " + reason)
 		}
 		return nil
 	case "smtp":

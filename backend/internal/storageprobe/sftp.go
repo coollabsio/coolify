@@ -23,6 +23,7 @@ const (
 	packetVersion   = 2
 	packetOpen      = 3
 	packetClose     = 4
+	packetRead      = 5
 	packetWrite     = 6
 	packetOpenDir   = 11
 	packetReadDir   = 12
@@ -32,11 +33,14 @@ const (
 	packetStat      = 17
 	packetStatus    = 101
 	packetHandle    = 102
+	packetData      = 103
 	packetName      = 104
 	packetAttrs     = 105
 	statusEOF       = 1
 	statusNotFound  = 2
 	maxPacketBytes  = 1 << 20
+	readBytes       = 32 << 10
+	readsInFlight   = 32
 	stallTime       = time.Minute
 	hostKeyAlias    = "sftp-storage"
 	attrSize        = 0x01
@@ -70,6 +74,9 @@ type sftpConnection struct {
 	exited    chan struct{}
 	buffer    []byte
 	requests  uint32
+	// pending has the requests without a reply. A reply to one that is false is dropped.
+	pending map[uint32]bool
+	early   map[uint32]packet
 	// presented is the host key that the server showed.
 	presented string
 }
@@ -239,7 +246,7 @@ func (c *sftpConnection) disconnect() {
 				open = false
 			}
 		}
-		c.process, c.buffer = nil, nil
+		c.process, c.buffer, c.pending, c.early = nil, nil, nil, nil
 	}
 	if c.directory != "" {
 		_ = os.RemoveAll(c.directory)
@@ -319,33 +326,64 @@ func text(value string) []byte {
 	return append(binary.BigEndian.AppendUint32(nil, uint32(len(value))), value...)
 }
 
+type packet struct {
+	kind byte
+	body []byte
+}
+
 // call sends one request and waits for its reply.
 func (c *sftpConnection) call(kind byte, fields ...[]byte) (byte, []byte, error) {
-	if err := c.connect(); err != nil {
+	id, err := c.request(kind, fields...)
+	if err != nil {
 		return 0, nil, err
+	}
+	return c.reply(id)
+}
+
+func (c *sftpConnection) request(kind byte, fields ...[]byte) (uint32, error) {
+	if err := c.connect(); err != nil {
+		return 0, err
 	}
 	payload := bytes.Join(fields, nil)
 	id := c.requests
 	c.requests++
-	packet := binary.BigEndian.AppendUint32(nil, uint32(len(payload)+5))
-	packet = append(packet, kind)
-	packet = binary.BigEndian.AppendUint32(packet, id)
-	if err := c.send(append(packet, payload...)); err != nil {
-		return 0, nil, err
+	head := append(binary.BigEndian.AppendUint32(nil, uint32(len(payload)+5)), kind)
+	if err := c.send(append(binary.BigEndian.AppendUint32(head, id), payload...)); err != nil {
+		return 0, err
 	}
-	kind, reply, err := c.packet()
-	if err != nil {
-		return 0, nil, err
+	if c.pending == nil {
+		c.pending, c.early = map[uint32]bool{}, map[uint32]packet{}
 	}
-	if len(reply) < 4 {
-		c.disconnect()
-		return 0, nil, &connectionFailed{"The SFTP server sent a reply without a request ID."}
+	c.pending[id] = true
+	return id, nil
+}
+
+// reply waits for the reply to one request, and keeps the replies to the other ones.
+func (c *sftpConnection) reply(id uint32) (byte, []byte, error) {
+	for {
+		if found, ok := c.early[id]; ok {
+			delete(c.early, id)
+			return found.kind, found.body, nil
+		}
+		kind, body, err := c.packet()
+		if err != nil {
+			return 0, nil, err
+		}
+		if len(body) < 4 {
+			c.disconnect()
+			return 0, nil, &connectionFailed{"The SFTP server sent a reply without a request ID."}
+		}
+		of := binary.BigEndian.Uint32(body)
+		wanted, sent := c.pending[of]
+		if !sent {
+			c.disconnect()
+			return 0, nil, &connectionFailed{"The SFTP server sent a reply to a request that Coolify did not send."}
+		}
+		delete(c.pending, of)
+		if wanted {
+			c.early[of] = packet{kind, body[4:]}
+		}
 	}
-	if binary.BigEndian.Uint32(reply) != id {
-		c.disconnect()
-		return 0, nil, &connectionFailed{"The SFTP server sent a reply to a request that Coolify did not send."}
-	}
-	return kind, reply[4:], nil
 }
 
 var errShortPacket = &connectionFailed{"The SFTP server sent a packet that is too short."}
@@ -541,6 +579,83 @@ func (c *sftpConnection) upload(location, content string) error {
 	return c.status(packetClose, text(handle))
 }
 
+// download keeps several reads in flight, so that the distance to the server does not limit the speed.
+func (c *sftpConnection) download(location string, to io.Writer, size int64) (err error) {
+	const openToRead = 0x01
+	handle, err := c.handle(packetOpen, text(location), binary.BigEndian.AppendUint32(nil, openToRead), make([]byte, 4))
+	if err != nil {
+		return err
+	}
+	type read struct {
+		id   uint32
+		size int64
+	}
+	var reads []read
+	abandon := func() {
+		for _, r := range reads {
+			if _, arrived := c.early[r.id]; arrived {
+				delete(c.early, r.id)
+			} else {
+				c.pending[r.id] = false
+			}
+		}
+		reads = nil
+	}
+	defer func() {
+		if c.process != nil {
+			abandon()
+			if closed := c.closeHandle(handle); err == nil {
+				err = closed
+			}
+		}
+	}()
+	for offset, requested := int64(0), int64(0); ; {
+		for len(reads) < readsInFlight && requested < size {
+			length := min(readBytes, size-requested)
+			id, err := c.request(packetRead, text(handle), binary.BigEndian.AppendUint64(nil, uint64(requested)), binary.BigEndian.AppendUint32(nil, uint32(length)))
+			if err != nil {
+				return err
+			}
+			reads = append(reads, read{id, length})
+			requested += length
+		}
+		if len(reads) == 0 {
+			return nil
+		}
+		next := reads[0]
+		reads = reads[1:]
+		kind, reply, err := c.reply(next.id)
+		if err != nil {
+			return err
+		}
+		if code, _, err := takeUint(reply); kind == packetStatus && err == nil && code == statusEOF {
+			return nil
+		}
+		if err := expect(kind, reply, packetData); err != nil {
+			return err
+		}
+		data, _, err := takeText(reply)
+		if err != nil {
+			return err
+		}
+		got := int64(len(data))
+		if got > next.size {
+			return errors.New("The SFTP server sent more data than Coolify asked for.")
+		}
+		if got == 0 {
+			return errors.New("The SFTP server sent an empty part of the file.")
+		}
+		if _, err := io.WriteString(to, data); err != nil {
+			return err
+		}
+		if offset += got; got < next.size {
+			// A short read: the next reads start at the wrong offset, so read again from here.
+			abandon()
+			requested = offset
+		}
+	}
+}
+
 // sftpDisk is SftpFilesystemAdapter.
 type sftpDisk struct {
 	*sftpConnection
@@ -621,4 +736,8 @@ func (d *sftpDisk) size(name string) (int64, error) {
 		return 0, errors.New("The server does not return the file size.")
 	}
 	return size, nil
+}
+
+func (d *sftpDisk) download(name string, to io.Writer, size int64) error {
+	return d.sftpConnection.download(d.location(name), to, size)
 }

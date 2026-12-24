@@ -81,15 +81,13 @@ func caCertificateSave(c *webauth.Context) (*webauth.Response, error) {
 	if !apiwrite.Bool(content) {
 		return dialog(c, "error", "Certificate content cannot be empty.")
 	}
-	certificate, clean, readable := certs.ReadCertificate(content)
+	certificate, clean, _ := certs.ReadCertificate(content)
 	switch {
 	case strings.HasPrefix(content, "file://"):
 		return dialog(c, "error", "Invalid certificate format.")
-	case readable && certificate == nil:
+	case certificate == nil:
 		// PHP turns the warning of OpenSSL into an exception, and shows its text.
 		return dialog(c, "error", "openssl_x509_read(): X.509 Certificate cannot be retrieved")
-	case !readable:
-		return webauth.Unported("a certificate that Go cannot read"), nil
 	}
 	err = s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
 		authority, err := authorityOf(u, s.ID)

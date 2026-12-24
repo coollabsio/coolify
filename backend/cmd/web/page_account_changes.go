@@ -13,6 +13,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/markdown"
 	"app/internal/phpserialize"
 	"app/internal/webauth"
 )
@@ -20,20 +21,19 @@ import (
 // The options of config/markdown.php, which are a part of the cache key.
 const markdownOptions = `{"theme":"github-light","render_anchors":true,"commonmark_options":[]}`
 
-// changeHTML is the HTML of an entry. Go has no renderer with the code highlighting of PHP, so it reads the HTML that PHP
-// keeps in the cache for ever. found is false when PHP did not render the entry yet.
-func changeHTML(c *webauth.Context, markdown string) (html string, found bool, err error) {
-	sum := md5.Sum([]byte("markdown" + markdown + markdownOptions))
+// changeHTML is the HTML of an entry. PHP keeps the HTML that it renders in the cache for ever.
+func changeHTML(c *webauth.Context, text string) (string, error) {
+	sum := md5.Sum([]byte("markdown" + text + markdownOptions))
 	cached, err := c.App.Cached(c, hex.EncodeToString(sum[:]))
-	if err != nil || cached == "" {
-		return "", false, err
-	}
-	value, err := phpserialize.Parse(cached)
 	if err != nil {
-		return "", false, nil
+		return "", err
 	}
-	text, found := value.Str()
-	return styled(text), found, nil
+	if value, err := phpserialize.Parse(cached); err == nil {
+		if html, ok := value.Str(); ok {
+			return styled(html), nil
+		}
+	}
+	return styled(markdown.RenderPage(text)), nil
 }
 
 var (
@@ -135,12 +135,9 @@ func whatsNew(c *webauth.Context) (*webauth.Response, error) {
 	}
 	list := []shown{}
 	for _, item := range newest(c) {
-		html, found, err := changeHTML(c, item.Content)
+		html, err := changeHTML(c, item.Content)
 		if err != nil {
 			return nil, err
-		}
-		if !found {
-			return webauth.Unported("PHP renders new entries of the changelog"), nil
 		}
 		list = append(list, shown{item, html})
 	}

@@ -1,6 +1,7 @@
 package webdeployments
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -48,6 +49,9 @@ func serverAction(ability string, run func(p *webresource.Page) (*webauth.Respon
 	})
 }
 
+// errServerGone gives a 500, as the missing record does in PHP.
+var errServerGone = errors.New("the server of the resource is gone")
+
 func primaryNetwork(p *webresource.Page) (network, server *apiwrite.Record, err error) {
 	kind := "standalone_docker"
 	if p.Record.Text("destination_type") == apiwrite.ModelOf("swarm_docker").Class {
@@ -60,7 +64,7 @@ func primaryNetwork(p *webresource.Page) (network, server *apiwrite.Record, err 
 		server, err = webplace.First(p.Unit, "server", "id", "id=$1", network.Raw("server_id"))
 	}
 	if err == nil && server == nil {
-		err = webresource.Unported("the resource has no server")
+		err = errServerGone
 	}
 	return network, server, err
 }
@@ -130,16 +134,19 @@ func serversProps(p *webresource.Page) (inertia.Props, error) {
 	}
 	more, networks := []inertia.Props{}, []inertia.Props{}
 	for _, a := range added {
-		on, err := webplace.First(p.Unit, "server", "id", "id=$1", a.server)
-		if err != nil {
-			return nil, err
-		}
 		network, err := webplace.First(p.Unit, "standalone_docker", "id", "id=$1", a.network)
 		if err != nil {
 			return nil, err
 		}
-		if on == nil || network == nil || network.Raw("server_id") != on.ID() {
-			return nil, webresource.Unported("an additional server is gone")
+		if network == nil {
+			continue
+		}
+		on, err := webplace.First(p.Unit, "server", "id", "id=$1", network.Raw("server_id"))
+		if err != nil {
+			return nil, err
+		}
+		if on == nil {
+			return nil, errServerGone
 		}
 		more = append(more, append(append(inertia.P("id", a.network, "serverId", on.ID()), serverProps(p, on)...), inertia.P("network", network.Text("network"), "status", a.status)...))
 	}
@@ -263,7 +270,7 @@ func usableServer(p *webresource.Page, id int64, title string) (*apiwrite.Record
 		return nil, nil, err
 	}
 	if settings == nil {
-		return nil, nil, webresource.Unported("the server has no settings")
+		return nil, nil, errors.New("the server has no settings")
 	}
 	on := func(field string) bool { return apiwrite.Bool(settings.Raw(field)) }
 	if !on("is_reachable") || !on("is_usable") {

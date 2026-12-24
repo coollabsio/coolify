@@ -392,6 +392,20 @@ describe('compose advanced settings', function () {
     });
 });
 
+/** Two scans of a deployment of app-shop. The most urgent action is the update of nginx to 1.28. */
+function composeBlockedScans(int $deployment): void
+{
+    $scan = ['status' => 'completed', 'resource_type' => Application::class, 'resource_id' => composeRow()->id, 'deployment_queue_id' => $deployment, 'server_id' => DB::table('servers')->where('name', 'Node 10')->value('id'), 'summary' => json_encode(['eol_distro' => null, 'truncated' => false]), 'grype_db_built_at' => '2026-01-01 00:00:00', 'scanned_at' => '2026-01-01 00:00:00', 'created_at' => '2026-01-01', 'updated_at' => '2026-01-01'];
+    $finding = fn (string $id, string $severity, string $package): array => ['id' => $id, 'aliases' => [], 'severity' => $severity, 'package' => $package, 'version' => '1.0', 'type' => 'deb', 'fixedIn' => '1.1', 'fixState' => 'fixed', 'kev' => false, 'epss' => 0.01,
+        'risk' => 5.5, 'summary' => 'Flaw', 'cvssScore' => 7.5, 'title' => 'Flaw', 'displayId' => $id];
+    $newer = fn (string $image, string $fixed): string => json_encode(['status' => 'ok', 'checked_at' => '2026-01-01T00:00:00+00:00', 'error' => null, 'entries' => [
+        ['ref' => $image, 'digest' => 'sha256:'.str_repeat('c', 64), 'kind' => 'line', 'better' => true, 'fixed_ids' => [$fixed], 'added' => 0, 'eol' => null, 'scanned_at' => '2026-01-01T00:00:00+00:00']]]);
+    DB::table('image_scans')->insert([
+        [...$scan, 'uuid' => 'scan-one', 'image_ref' => 'busybox:1.36', 'image_id' => 'sha256:one', 'candidates' => $newer('busybox:1.37', 'CVE-2026-1'), 'findings' => json_encode([$finding('CVE-2026-1', 'medium', 'zlib')])],
+        [...$scan, 'uuid' => 'scan-two', 'image_ref' => 'nginx:1.27', 'image_id' => 'sha256:two', 'candidates' => $newer('nginx:1.28', 'CVE-2026-2'), 'findings' => json_encode([$finding('CVE-2026-2', 'critical', 'openssl')])],
+    ]);
+}
+
 describe('compose application state', function () {
     it('shows the action of a blocked image that stored none', function (Closure $prepare, Closure $check) {
         $gate = inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($prepare) {
@@ -405,17 +419,7 @@ describe('compose application state', function () {
         $check($gate);
     })->with([
         'without a scan' => [fn () => null, fn (?object $gate) => expect($gate->action)->toBeNull()->and($gate->result->headline)->toBe('Blocked')],
-        'with scans' => [function () {
-            $scan = ['status' => 'completed', 'resource_type' => Application::class, 'resource_id' => composeRow()->id, 'deployment_queue_id' => 5, 'server_id' => DB::table('servers')->where('name', 'Node 10')->value('id'), 'summary' => json_encode(['eol_distro' => null, 'truncated' => false]), 'grype_db_built_at' => '2026-01-01 00:00:00', 'scanned_at' => '2026-01-01 00:00:00', 'created_at' => '2026-01-01', 'updated_at' => '2026-01-01'];
-            $finding = fn (string $id, string $severity, string $package): array => ['id' => $id, 'aliases' => [], 'severity' => $severity, 'package' => $package, 'version' => '1.0', 'type' => 'deb', 'fixedIn' => '1.1', 'fixState' => 'fixed', 'kev' => false, 'epss' => 0.01,
-                'risk' => 5.5, 'summary' => 'Flaw', 'cvssScore' => 7.5, 'title' => 'Flaw', 'displayId' => $id];
-            $newer = fn (string $image, string $fixed): string => json_encode(['status' => 'ok', 'checked_at' => '2026-01-01T00:00:00+00:00', 'error' => null, 'entries' => [
-                ['ref' => $image, 'digest' => 'sha256:'.str_repeat('c', 64), 'kind' => 'line', 'better' => true, 'fixed_ids' => [$fixed], 'added' => 0, 'eol' => null, 'scanned_at' => '2026-01-01T00:00:00+00:00']]]);
-            DB::table('image_scans')->insert([
-                [...$scan, 'uuid' => 'scan-one', 'image_ref' => 'busybox:1.36', 'image_id' => 'sha256:one', 'candidates' => $newer('busybox:1.37', 'CVE-2026-1'), 'findings' => json_encode([$finding('CVE-2026-1', 'medium', 'zlib')])],
-                [...$scan, 'uuid' => 'scan-two', 'image_ref' => 'nginx:1.27', 'image_id' => 'sha256:two', 'candidates' => $newer('nginx:1.28', 'CVE-2026-2'), 'findings' => json_encode([$finding('CVE-2026-2', 'critical', 'openssl')])],
-            ]);
-        }, fn (?object $gate) => expect($gate->action)->toBe('Update to 1.28.')],
+        'with scans' => [fn () => composeBlockedScans(5), fn (?object $gate) => expect($gate->action)->toBe('Update to 1.28.')],
     ]);
 
     it('writes the missing URL of a service into its variable', function () {

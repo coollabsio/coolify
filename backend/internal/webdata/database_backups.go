@@ -740,8 +740,8 @@ func saveCustomType(p *databasePage) (*webauth.Response, error) {
 		return nil, webauth.Errors(errs)
 	}
 	if !ofService(p.database) {
-		// Only the databases of services have the column. PHP shows the error of its database.
-		return nil, webresource.Unported("database type of a standalone database")
+		// Only the databases of services have the column. PHP shows the SQL error.
+		return webresource.Error(p.Context, "Only a database of a service can have a custom type.")
 	}
 	if err := p.database.Set("custom_type", p.Form().Get("custom_type")); err != nil {
 		return nil, err

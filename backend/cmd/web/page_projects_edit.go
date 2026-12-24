@@ -240,9 +240,6 @@ func changeProjectIcon(c *webauth.Context, done string, prepare func(*place) (fu
 			})
 		}
 	}
-	if errors.Is(err, pictures.ErrCompress) {
-		return webauth.Unported("PHP compresses pictures"), nil
-	}
 	var refused pictures.Text
 	if errors.As(err, &refused) {
 		err = plainText(refused)

@@ -789,9 +789,13 @@ func partLogsExport(download bool) func(*webresource.Page, *apiwrite.Record) (*w
 			if err != nil {
 				return nil, err
 			}
-			secrets, err := owner.LogSecretsWith(redaction.LogOptions{})
+			remote, err := owner.Resolver(p.Unit)
 			if err != nil {
-				return nil, webresource.Unported("the secrets of the service are in a secret manager")
+				return nil, err
+			}
+			secrets, err := owner.LogSecretsWith(redaction.LogOptions{Remote: remote})
+			if err != nil {
+				return nil, err
 			}
 			logs = secrets.Redact(logs)
 		}

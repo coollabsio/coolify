@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -103,13 +104,30 @@ var teamRows = []string{
 	`DELETE FROM ntfy_notification_settings WHERE team_id=$1`,
 }
 
-// deleteTeamData is App\Actions\Team\DeleteTeamData for a team without projects, servers and git sources.
+// Rows of the deleted servers of the team.
+var serverRows = []string{
+	`DELETE FROM github_runner_executions WHERE server_id IN (SELECT id FROM servers WHERE team_id=$1)`,
+	`DELETE FROM github_runner_configs WHERE server_id IN (SELECT id FROM servers WHERE team_id=$1)`,
+	`DELETE FROM application_deployment_queues WHERE server_id IN (SELECT id FROM servers WHERE team_id=$1)`,
+	`DELETE FROM docker_cleanup_executions WHERE server_id IN (SELECT id FROM servers WHERE team_id=$1)`,
+}
+
+// deleteTeamData is App\Actions\Team\DeleteTeamData for a team without projects, git sources, and servers in use. Deleted
+// servers can still have rows.
 func deleteTeamData(u *apiwrite.Unit, team int64) error {
-	// Deleted servers keep rows that PHP removes with their events.
-	if archived, err := u.Exists("servers WHERE team_id=$1", team); err != nil {
+	for _, query := range serverRows {
+		if _, err := u.Tx.ExecContext(u.Ctx, query, team); err != nil {
+			return err
+		}
+	}
+	archived, err := u.ListTrashed("server", "id", "team_id=$1", team)
+	if err != nil {
 		return err
-	} else if archived {
-		return ErrNotPorted
+	}
+	for _, server := range archived {
+		if err := u.ForceDelete(server); err != nil {
+			return err
+		}
 	}
 	for _, query := range teamRows {
 		if _, err := u.Tx.ExecContext(u.Ctx, query, team); err != nil {
@@ -155,9 +173,6 @@ func deleteTeamOfOthers(u *apiwrite.Unit, m membership, _ int64) (bool, error) {
 	if !m.alone || m.role == "owner" {
 		return false, nil
 	}
-	if m.records > 0 {
-		return false, ErrNotPorted
-	}
 	return false, deleteTeam(u, m.team)
 }
 
@@ -186,25 +201,32 @@ func leave(u *apiwrite.Unit, m membership, _ int64) (bool, error) {
 }
 
 // DeleteOwn deletes the user of the session (DeleteUserAccount) and writes the audit event of the page. PHP writes all events
-// after the transaction, with the user as it was.
-func DeleteOwn(u *apiwrite.Unit, id int64) error {
+// after the transaction, with the user as it was. teamPurged tells that the session no longer has its team. PHP keeps a team
+// that it only deleted, because the team of the session is in the cache.
+func DeleteOwn(u *apiwrite.Unit, id, sessionTeam int64) (teamPurged bool, err error) {
 	var name, email string
 	var last int64
 	if err := u.Tx.QueryRowContext(u.Ctx, `SELECT name,email,(SELECT COALESCE(MAX(id),0) FROM audit_events) FROM users WHERE id=$1`, id).Scan(&name, &email, &last); err != nil {
-		return err
+		return false, err
 	}
+	teams, err := memberships(u, id)
+	if err != nil {
+		return false, err
+	}
+	teamPurged = slices.ContainsFunc(teams, func(m membership) bool { return m.team == sessionTeam && m.alone && m.role == "owner" })
 	if err := u.InTransaction(func() error { return deleteOwn(u, id) }); err != nil {
-		return err
+		return false, err
 	}
 	if err := u.Audit("ui.user.account_deleted", apiwrite.M("resource", "user")); err != nil {
-		return err
+		return false, err
 	}
-	// The session can still have the team that was deleted with the account.
-	if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE audit_events SET team_id=NULL WHERE id>$1 AND event='ui.user.account_deleted' AND NOT EXISTS(SELECT 1 FROM teams WHERE teams.id=team_id)`, last); err != nil {
-		return err
+	if teamPurged {
+		if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE audit_events SET team_id=NULL WHERE id>$1 AND event='ui.user.account_deleted'`, last); err != nil {
+			return false, err
+		}
 	}
-	_, err := u.Tx.ExecContext(u.Ctx, `UPDATE audit_events SET actor_id=$1,actor_name=$2,actor_email=$3 WHERE id>$4 AND actor_type IN ('user','system') AND actor_id IS NULL`, id, name, email, last)
-	return err
+	_, err = u.Tx.ExecContext(u.Ctx, `UPDATE audit_events SET actor_id=$1,actor_name=$2,actor_email=$3 WHERE id>$4 AND actor_type IN ('user','system') AND actor_id IS NULL`, id, name, email, last)
+	return teamPurged, err
 }
 
 func deleteOwn(u *apiwrite.Unit, id int64) error {

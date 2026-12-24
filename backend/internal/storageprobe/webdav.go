@@ -27,6 +27,10 @@ type webdavDisk struct {
 func (d *webdavDisk) close() {}
 
 func (d *webdavDisk) request(method, name string, timeout time.Duration, header map[string]string, body string) (*outbound.Response, error) {
+	return d.send(method, name, header, outbound.Request{Body: []byte(body), Timeout: timeout})
+}
+
+func (d *webdavDisk) send(method, name string, header map[string]string, r outbound.Request) (*outbound.Response, error) {
 	rule := d.storage.Rule()
 	headers := map[string]string{"Authorization": basicAuth(d.storage.Key, d.storage.Secret), "User-Agent": "GuzzleHttp/7"}
 	for key, value := range header {
@@ -44,8 +48,12 @@ func (d *webdavDisk) request(method, name string, timeout time.Duration, header 
 	address.Fragment, address.RawFragment = "", ""
 	// An old endpoint can hold a login. curl does not send it, and uses the login of the storage.
 	address.User = nil
-	return d.client.Do(d.ctx, outbound.Request{Method: method, URL: address.String(), Header: headers, Body: []byte(body),
-		Rule: &rule, Redirects: outbound.NoRedirects, Timeout: timeout, ConnectTimeout: 15 * time.Second})
+	r.Method, r.URL, r.Header, r.Rule, r.Redirects, r.ConnectTimeout = method, address.String(), headers, &rule, outbound.NoRedirects, 15*time.Second
+	return d.client.Do(d.ctx, r)
+}
+
+func (d *webdavDisk) download(name string, to io.Writer, size int64) error {
+	return expectSuccess(d.send("GET", name, nil, outbound.Request{Sink: to, MaxBytes: size, Timeout: stallTime}))
 }
 
 func expectSuccess(response *outbound.Response, err error) error {

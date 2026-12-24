@@ -22,7 +22,7 @@ func init() {
 }
 
 func vulnerabilitiesProps(p *webresource.Page) (inertia.Props, error) {
-	settings, err := webimagescan.Props(p.Context, p.Type, p.Record.UUID(), false)
+	settings, err := webimagescan.PropsIn(p.Context, p.Unit, p.Type, p.Record.UUID(), false)
 	if err != nil {
 		return nil, err
 	}

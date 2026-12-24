@@ -173,11 +173,8 @@ func (p provider) saveSystemWide(c *webauth.Context) (*webauth.Response, error) 
 	if p.kind == "gitea" {
 		return p.saveForm(c)
 	}
-	on, unported := boolValue(c.Form(), "isSystemWide"), false
+	on := boolValue(c.Form(), "isSystemWide")
 	err := p.change(c, func(u *apiwrite.Unit, source *apiwrite.Record) error {
-		if unported = on == nil; unported {
-			return nil
-		}
 		if apiwrite.Bool(on) && !apiwrite.Bool(source.Get("is_system_wide")) && !c.User.InstanceAdmin() {
 			return webauth.Forbidden
 		}
@@ -187,11 +184,8 @@ func (p provider) saveSystemWide(c *webauth.Context) (*webauth.Response, error) 
 		}
 		return saveSource(u, source, values, "is_system_wide", "isSystemWide")
 	})
-	switch {
-	case err != nil:
+	if err != nil {
 		return answerSource(c, err)
-	case unported:
-		return webauth.Unported("PHP answers a missing checkbox with a type error"), nil
 	}
 	return answerToast(c, "success", p.label+" updated.")
 }

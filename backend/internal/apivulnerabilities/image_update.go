@@ -45,6 +45,15 @@ func (c *ImageChange) Pin() (pull string, err error) {
 // Tag is the tag of the new version.
 func (c *ImageChange) Tag() string { return c.tag }
 
+// WithTag is the image with the new tag.
+func (c *ImageChange) WithTag(image string) string {
+	image = phpvalue.Trim(image)
+	if colon := tagColon(image); colon >= 0 {
+		image = image[:colon]
+	}
+	return image + ":" + c.tag
+}
+
 // offered gives the updates of the status of the resource, worst first.
 func (p *ResourcePage) offered() (offers []*update, err error) {
 	c := &card{ResourcePage: p, digests: map[*owner]string{}}

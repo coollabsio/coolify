@@ -203,9 +203,6 @@ func profileToast(c *webauth.Context, kind, text string) (*webauth.Response, err
 }
 
 func profileError(c *webauth.Context, err error) (*webauth.Response, error) {
-	if r, ok := notPorted(err); ok {
-		return r, nil
-	}
 	text, ok := errorText(c, err)
 	if !ok {
 		return nil, err
@@ -563,23 +560,18 @@ func deleteAccount(c *webauth.Context) (*webauth.Response, error) {
 	} else if message != "" {
 		return c.WrongPassword(message)
 	}
-	err := c.Write(func(u *apiwrite.Unit) error {
-		return accounts.DeleteOwn(u, c.User.ID)
+	var teamPurged bool
+	err := c.Write(func(u *apiwrite.Unit) (err error) {
+		teamPurged, err = accounts.DeleteOwn(u, c.User.ID, c.Team.ID)
+		return err
 	})
-	if r, ok := notPorted(err); ok {
-		return r, nil
-	}
 	if reasons := accounts.Refusal(""); errors.As(err, &reasons) {
 		return c.JSON(http.StatusInternalServerError, inertia.P("message", reasons.Error()))
 	}
 	if err != nil {
 		return nil, err
 	}
-	var kept bool
-	if err := c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM teams WHERE id=$1)`, c.Team.ID).Scan(&kept); err != nil {
-		return nil, err
-	}
-	if !kept {
+	if teamPurged {
 		c.Team = nil
 		c.Session.Forget("currentTeam")
 	}

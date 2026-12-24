@@ -92,7 +92,7 @@ func success(c *webauth.Context, text string, data inertia.Props) (*webauth.Resp
 // errorToast is AnswersWithToasts::errorToast().
 func errorToast(c *webauth.Context, err error, data inertia.Props) (*webauth.Response, error) {
 	if errors.Is(err, live.ErrRunInPHP) {
-		return webauth.Unported("a part of the action that is not ported"), nil
+		return webauth.Unported("development only"), nil
 	}
 	text, ok := messageOf(err)
 	if !ok {

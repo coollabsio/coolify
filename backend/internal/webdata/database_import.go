@@ -317,24 +317,12 @@ func storagePath(path string) string {
 	return "/" + strings.TrimLeft(phpvalue.Trim(path), "/")
 }
 
-// onlyS3 leaves an SFTP, FTPS or WebDAV storage of the team to PHP.
-func (p *importPage) onlyS3(id int64) error {
-	other, err := p.Unit.Exists("s3_storages WHERE id=$1 AND team_id=$2 AND type<>'s3'", id, p.TeamID)
-	if err == nil && other {
-		err = webresource.Unported("a backup storage without S3")
-	}
-	return err
-}
-
 func checkStorageFile(p *importPage) (*webauth.Response, error) {
 	form, err := p.valid(importStorage, importPath)
 	if err != nil {
 		return nil, err
 	}
 	id, path := apiwrite.Int(form.Get("storageId")), storagePath(form.Text("path"))
-	if err := p.onlyS3(id); err != nil {
-		return nil, err
-	}
 	target, err := p.target()
 	if err != nil {
 		return nil, err
@@ -354,11 +342,6 @@ func runImport(p *importPage) (*webauth.Response, error) {
 		return nil, err
 	}
 	kind, path, storage := form.Text("source"), form.Text("path"), apiwrite.Int(form.Get("storageId"))
-	if kind == "s3" {
-		if err := p.onlyS3(storage); err != nil {
-			return nil, err
-		}
-	}
 	if err := p.EnsurePassword(form.Text("password")); err != nil {
 		return nil, err
 	}

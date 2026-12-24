@@ -125,18 +125,6 @@ func feedback(c *webauth.Context) (*webauth.Response, error) {
 	if errs := form.Validate(nil, apiwrite.F("description", "required|string|min:10|max:1000"), apiwrite.F("subject", "required|string|min:3|max:600")); errs.Any() {
 		return answer(http.StatusUnprocessableEntity, "error", "Error", errs.Summary())
 	}
-	mailed := false
-	err := c.Write(func(u *apiwrite.Unit) error {
-		settings, err := u.Load("instance_settings", "id=0")
-		mailed = settings != nil && notify.Provider(settings) != ""
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	if mailed {
-		return webauth.Unported("PHP sends feedback by email"), nil
-	}
 	message, err := c.LimitForm("feedback", 3, 30)
 	if err != nil {
 		return nil, err
@@ -144,12 +132,24 @@ func feedback(c *webauth.Context) (*webauth.Response, error) {
 	if message != "" {
 		return answer(http.StatusTooManyRequests, "error", "Error", message)
 	}
+	const sent = "We will get in touch with you as soon as possible."
+	d := Jobs(c)
+	settings, err := notify.InstanceSettings(c, d)
+	if err != nil {
+		return nil, err
+	}
+	if notify.Provider(settings) != "" {
+		if err := notify.SendInstance(c, d, settings, notify.Feedback(form.Text("subject"), form.Text("description")), false, c.User.Email, "feedback@coollabs.io"); err != nil {
+			return answer(http.StatusInternalServerError, "error", "Error", err.Error())
+		}
+		return answer(http.StatusOK, "success", "Feedback sent.", sent)
+	}
 	response, err := c.App.Write.HTTP.Do(c, outbound.Request{Method: "POST", URL: feedbackURL, Timeout: 10 * time.Second, JSON: apiwrite.M("content",
 		"User: `"+c.User.Email+"` with subject: `"+form.Text("subject")+"` has the following problem: `"+form.Text("description")+"`")})
 	if err != nil || !response.Successful() {
 		return answer(http.StatusBadGateway, "error", "Feedback could not be sent.", "Please try again later or contact us on Discord.")
 	}
-	return answer(http.StatusOK, "success", "Feedback sent.", "We will get in touch with you as soon as possible.")
+	return answer(http.StatusOK, "success", "Feedback sent.", sent)
 }
 
 var starredMenus = map[string]string{"application": "project.application.", "service": "project.service.", "database": "project.database.", "server": "server."}

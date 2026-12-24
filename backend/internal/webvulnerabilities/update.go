@@ -9,11 +9,13 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/apiwriteservices"
 	"app/internal/databaseops"
+	"app/internal/dbstart"
 	"app/internal/deployqueue"
 	"app/internal/dockerconf"
 	"app/internal/envvars"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/internal/webservers"
 )
 
 // updateImage is UpdateImageFromSecurityCard::handle().
@@ -64,7 +66,7 @@ func (p *page) update(changes []*apivulnerabilities.ImageChange, err error) (toa
 		case p.Type == "service":
 			updated, err = p.updateService(changes)
 		case p.Type == "database":
-			return toast{}, inPHP("Go does not restart a database for a page yet")
+			updated, err = []string{p.Resource.UUID()}, p.updateDatabase(changes[0])
 		case p.Resource.Text("build_pack") == "dockercompose":
 			updated, err = []string{p.Resource.UUID()}, p.updateCompose(changes)
 		default:
@@ -142,6 +144,48 @@ func (p *page) updateApplication(change *apivulnerabilities.ImageChange) error {
 		return err
 	}
 	return p.deploy(func(p *page) error { return p.set(p.Resource, field, old) })
+}
+
+func (p *page) updateDatabase(change *apivulnerabilities.ImageChange) error {
+	old := p.Resource.Get("image")
+	if change.SameTag() {
+		if err := p.pin(change); err != nil {
+			return err
+		}
+	} else if err := p.set(p.Resource, "image", change.WithTag(p.Resource.Text("image"))); err != nil {
+		return err
+	}
+	// The restart reads the new image in its own transactions.
+	if err := p.u.Commit(); err != nil {
+		return err
+	}
+	reason, err := p.restartDatabase()
+	if err != nil {
+		reason = "The restart failed. Coolify kept the old image."
+	}
+	if reason == "" {
+		return nil
+	}
+	return p.undone(reason, err, func(p *page) error {
+		if change.SameTag() {
+			return nil
+		}
+		return p.set(p.Resource, "image", old)
+	})
+}
+
+func (p *page) restartDatabase() (reason string, err error) {
+	env, err := webservers.Environment(p.c)
+	if err != nil {
+		return "", err
+	}
+	deps := dbstart.Deps{Env: env}
+	database, err := dbstart.Load(p.c, deps, strings.TrimPrefix(p.class(), `App\Models\`), p.Resource.ID())
+	if err != nil {
+		return "", err
+	}
+	_, reason, err = deps.RestartNow(p.c, database)
+	return reason, err
 }
 
 func (p *page) updateCompose(changes []*apivulnerabilities.ImageChange) error {

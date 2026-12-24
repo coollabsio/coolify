@@ -1,11 +1,11 @@
 package webdeployments
 
 import (
-	"errors"
 	"regexp"
 	"slices"
 	"strings"
 
+	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/inertia"
@@ -13,7 +13,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/redaction"
 	"app/internal/remote"
-	"app/internal/webauth"
+	"app/internal/secretmanager"
 )
 
 // logReader is ReadDeploymentLogs with decode_remote_command_output(). It never gives a line before the secrets are
@@ -25,6 +25,7 @@ type logReader struct {
 	debug      bool // is_debug_enabled of the application.
 	canUpdate  bool // can('update'), which is false for an application that coolify.json manages.
 	zone       string
+	remote     *secretmanager.Resolver // Set by the first read of the secret manager.
 }
 
 type logLine struct {
@@ -39,9 +40,6 @@ func (l logLine) String() string {
 	return phpvalue.Trim(l.text)
 }
 
-// errSecretManager makes PHP answer: a secret of the provider can be in the log.
-var errSecretManager = errors.New("the log can have values of a secret manager")
-
 // commandAttributes is Application::COMMAND_AND_CONFIGURATION_ATTRIBUTES.
 var commandAttributes = []string{"install_command", "build_command", "start_command", "pre_deployment_command", "post_deployment_command", "health_check_command",
 	"health_check_response_text", "custom_docker_run_options", "custom_docker_build_options", "docker_compose_custom_start_command", "docker_compose_custom_build_command",
@@ -53,10 +51,12 @@ func (r *logReader) secrets(withRemote bool) (redaction.Secrets, error) {
 	if err != nil {
 		return redaction.Secrets{}, err
 	}
-	secrets, err := stored.LogSecretsWith(redaction.LogOptions{Preview: apiwrite.Int(r.deployment.Raw("pull_request_id")) != 0, SkipRemote: !withRemote})
-	if errors.Is(err, redaction.ErrRemoteSecrets) {
-		err = errSecretManager
+	if withRemote && r.remote == nil {
+		if r.remote, err = stored.Resolver(r.u); err != nil {
+			return redaction.Secrets{}, err
+		}
 	}
+	secrets, err := stored.LogSecretsWith(redaction.LogOptions{Preview: apiwrite.Int(r.deployment.Raw("pull_request_id")) != 0, SkipRemote: !withRemote, Remote: r.remote})
 	if err != nil || r.canUpdate {
 		return secrets, err
 	}
@@ -237,8 +237,8 @@ func reader(u *apiwrite.Unit, app *resource, deployment *apiwrite.Record) (*logR
 	return r, err
 }
 
-// scanGate is ReadDeploymentLogs::imageScanGate(). It needs PHP when the action of a blocked image is not stored.
-func scanGate(deployment *apiwrite.Record) (gate any, blocked bool, err error) {
+// scanGate is ReadDeploymentLogs::imageScanGate().
+func scanGate(u *apiwrite.Unit, app *resource, deployment *apiwrite.Record) (gate any, blocked bool, err error) {
 	result, _ := deployment.Get("scan_gate_result").(*apiwrite.Map)
 	if result == nil {
 		return nil, false, nil
@@ -250,23 +250,16 @@ func scanGate(deployment *apiwrite.Record) (gate any, blocked bool, err error) {
 	var action any
 	if blocked {
 		stored, _ := result.Get("action").(*apiwrite.Map)
-		if stored == nil || apiwrite.Blank(stored.Get("sentence")) {
-			return nil, true, errGateAction
+		if stored != nil && !apiwrite.Blank(stored.Get("sentence")) {
+			action = apiwrite.String(stored.Get("sentence"))
+		} else if sentence, err := apivulnerabilities.GateAction(u, app.ID(), deployment.ID()); err != nil {
+			return nil, true, err
+		} else if sentence != "" {
+			action = sentence
 		}
-		action = stored.Get("sentence")
 	}
 	return inertia.P("result", result, "blocked", blocked, "action", action), blocked, nil
 }
 
-var errGateAction = errors.New("the action of the blocked image is not stored")
-
 // hostKeyChangedHint is ApplicationDeploymentJob::GIT_HOST_KEY_CHANGED_HINT.
 const hostKeyChangedHint = "The Git host sent an SSH host key that is not the saved or published key. This can be an attack. Ask the administrator of the Git host if the key changed. Then open Source > SSH host keys, click Fetch current host key, and accept the key only if its fingerprint is the same as the fingerprint from the administrator. For GitHub and Bitbucket Cloud, Fetch current host key also reads the keys that they publish. For GitLab.com, compare the fingerprint with the keys on docs.gitlab.com."
-
-// unported gives a request to PHP when Go cannot answer it. Call it before the first write.
-func unported(response *webauth.Response, err error) (*webauth.Response, error) {
-	if errors.Is(err, errSecretManager) || errors.Is(err, errGateAction) {
-		return webauth.Unported(err.Error()), nil
-	}
-	return response, err
-}

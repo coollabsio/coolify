@@ -4,9 +4,14 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"app/internal/compose/php"
 )
 
-type renderer struct{ links map[string]link }
+type renderer struct {
+	links map[string]link
+	mail  bool
+}
 
 var escaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;")
 
@@ -22,7 +27,7 @@ func (r renderer) blocks(blocks []*block, tight bool) string {
 
 func (r renderer) inlines(content string) string {
 	var out strings.Builder
-	write(&out, parseInlines(content, r.links))
+	r.write(&out, parseInlines(content, r.links))
 	return out.String()
 }
 
@@ -52,17 +57,28 @@ func (r renderer) block(b *block, tight bool) string {
 		}
 		return "<p>" + content + "</p>"
 	case heading:
-		return fmt.Sprintf("<h%d>%s</h%d>", b.level, r.inlines(b.content), b.level)
+		content, id := r.inlines(b.content), ""
+		if !r.mail {
+			id = ` id="` + escaper.Replace(php.Slug(content)) + `"`
+		}
+		return fmt.Sprintf("<h%d%s>%s</h%d>", b.level, id, content, b.level)
 	case code:
-		return "<pre><code>" + escaper.Replace(strings.Join(b.lines, "\n")+"\n") + "</code></pre>"
+		return r.code("<code>" + escaper.Replace(strings.Join(b.lines, "\n")+"\n") + "</code>")
 	case fence:
-		return fenced(b)
+		return r.code(fenced(b))
 	case htmlBlock:
 		return strings.Join(b.lines, "\n")
 	case rule:
 		return "<hr />"
 	}
 	return r.table(b)
+}
+
+func (r renderer) code(element string) string {
+	if r.mail {
+		return "<pre>" + element + "</pre>"
+	}
+	return element
 }
 
 func (r renderer) item(b *block, tight bool) string {
@@ -97,7 +113,7 @@ func fenced(b *block) string {
 	if words := infoSpace.Split(info, 2); words[0] != "" {
 		class = ` class="` + escaper.Replace("language-"+strings.TrimPrefix(words[0], "language-")) + `"`
 	}
-	return "<pre><code" + class + ">" + escaper.Replace(content) + "</code></pre>"
+	return "<code" + class + ">" + escaper.Replace(content) + "</code>"
 }
 
 var infoSpace = regexp.MustCompile(`[ \t\n\v\f\r]+`)
@@ -139,10 +155,10 @@ func unsafe(url string) bool {
 	return unsafeURL.MatchString(url) && !safeImage.MatchString(url)
 }
 
-func write(out *strings.Builder, nodes []*inline) {
+func (r renderer) write(out *strings.Builder, nodes []*inline) {
 	element := func(tag, attributes string, children []*inline) {
 		out.WriteString("<" + tag + attributes + ">")
-		write(out, children)
+		r.write(out, children)
 		out.WriteString("</" + tag + ">")
 	}
 	for _, node := range nodes {
@@ -163,13 +179,13 @@ func write(out *strings.Builder, nodes []*inline) {
 			element("strong", "", node.children)
 		case anchor:
 			attributes := ""
-			if !unsafe(node.url) {
+			if !r.mail || !unsafe(node.url) {
 				attributes = ` href="` + escaper.Replace(node.url) + `"`
 			}
 			element("a", attributes+titleAttribute(node), node.children)
 		case image:
 			source := node.url
-			if unsafe(source) {
+			if r.mail && unsafe(source) {
 				source = ""
 			}
 			out.WriteString(`<img src="` + escaper.Replace(source) + `" alt="` + escaper.Replace(alternative(node.children)) + `"` + titleAttribute(node) + " />")

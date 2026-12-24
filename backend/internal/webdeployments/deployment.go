@@ -9,14 +9,13 @@ import (
 	"app/internal/inertia"
 	"app/internal/webauth"
 	"app/internal/webplace"
-	"app/internal/webresource"
 )
 
 // state is deploymentState(): the log viewer and its buttons.
 func state(c *webauth.Context, u *apiwrite.Unit, app *resource, d *apiwrite.Record) (inertia.Props, error) {
 	status := d.Text("status")
 	label, kind := statusView(status)
-	gate, blocked, err := scanGate(d)
+	gate, blocked, err := scanGate(u, app, d)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +60,7 @@ type deploymentHandler func(c *webauth.Context, u *apiwrite.Unit, app *resource,
 
 // ofDeployment finds the application and the deployment of an endpoint under resources/deployments/{uuid}.
 func ofDeployment(h deploymentHandler) webauth.Handler {
-	run := inUnit(func(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
+	return inUnit(func(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
 		app, err := byUUID(c, u, "application", c.Params["uuid"])
 		if err != nil {
 			return nil, err
@@ -72,7 +71,6 @@ func ofDeployment(h deploymentHandler) webauth.Handler {
 		}
 		return h(c, u, app, d)
 	})
-	return func(c *webauth.Context) (*webauth.Response, error) { return unported(run(c)) }
 }
 
 // withState answers the toasts and the new state of the deployment.
@@ -85,12 +83,6 @@ func withState(c *webauth.Context, u *apiwrite.Unit, app *resource, d *apiwrite.
 		return nil, err
 	}
 	return answer(c, inertia.P("deployment", now), toasts...)
-}
-
-// readable checks that Go can show the state after the write. Call it before the write.
-func readable(c *webauth.Context, u *apiwrite.Unit, app *resource, d *apiwrite.Record) error {
-	_, err := state(c, u, app, d)
-	return err
 }
 
 func showState(c *webauth.Context, u *apiwrite.Unit, app *resource, d *apiwrite.Record) (*webauth.Response, error) {
@@ -112,9 +104,6 @@ func toastOf(c *webauth.Context, err error) (*webauth.Response, error) {
 func toggleDebug(c *webauth.Context, u *apiwrite.Unit, app *resource, d *apiwrite.Record) (*webauth.Response, error) {
 	if err := app.authorize("update"); err != nil {
 		return toastOf(c, err)
-	}
-	if err := readable(c, u, app, d); err != nil {
-		return nil, err
 	}
 	settings, err := app.settings(u)
 	if err != nil {
@@ -149,9 +138,6 @@ func saveSettings(u *apiwrite.Unit, app *resource, settings *apiwrite.Record) er
 
 // cancel is CancelApplicationDeployment. The deployment stays cancelled when the cleanup on the server fails.
 func cancel(c *webauth.Context, u *apiwrite.Unit, app *resource, d *apiwrite.Record) (*webauth.Response, error) {
-	if err := readable(c, u, app, d); err != nil {
-		return nil, err
-	}
 	if err := app.authorize("deploy"); err != nil {
 		text, ok := shown(err)
 		if !ok {
@@ -223,9 +209,6 @@ func forceStart(c *webauth.Context, u *apiwrite.Unit, app *resource, d *apiwrite
 	if err := app.authorize("deploy"); err != nil {
 		return toastOf(c, err)
 	}
-	if err := readable(c, u, app, d); err != nil {
-		return nil, err
-	}
 	started, err := deployqueue.Start(u, d.ID(), true)
 	if err != nil {
 		return toastOf(c, err)
@@ -267,9 +250,6 @@ func deployAnyway(c *webauth.Context, u *apiwrite.Unit, app *resource, d *apiwri
 	if request.Server != nil && d.Raw("destination_id") != nil {
 		if request.Destination, err = webplace.First(u, "standalone_docker", "id", "id=$1 AND server_id=$2", apiwrite.Int(d.Raw("destination_id")), request.Server.ID()); err != nil {
 			return nil, err
-		}
-		if request.Destination == nil {
-			return nil, webresource.Unported("the network of the deployment is on another server")
 		}
 	}
 	result, err := deployqueue.Queue(u, request)

@@ -8,12 +8,10 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/servers"
 	// The model events of a deleted team.
 	_ "app/internal/teamrecords"
 )
-
-// ErrNotPorted means that a deleted account owns servers or projects. PHP must delete it. Nothing was saved.
-var ErrNotPorted = errors.New("the account owns servers or projects")
 
 // ErrLastRootMember is the exception for the only user of the root team.
 var ErrLastRootMember = errors.New("User is alone in the root team, cannot delete")
@@ -92,12 +90,6 @@ func members(u *apiwrite.Unit, team int64) ([]member, error) {
 // first member, takes over a team.
 func leaveTeams(u *apiwrite.Unit, user *apiwrite.Record) error {
 	id := user.ID()
-	if owned, err := u.Exists(`team_user m WHERE m.user_id=$1 AND NOT EXISTS(SELECT 1 FROM team_user o WHERE o.team_id=m.team_id AND o.user_id<>$1)
- AND (EXISTS(SELECT 1 FROM servers s WHERE s.team_id=m.team_id AND s.deleted_at IS NULL) OR EXISTS(SELECT 1 FROM projects p WHERE p.team_id=m.team_id))`, id); err != nil {
-		return err
-	} else if owned {
-		return ErrNotPorted
-	}
 	if err := RevokeTokens(u, "user_deleted", "tokenable_id=$2", id); err != nil {
 		return err
 	}
@@ -114,6 +106,11 @@ func leaveTeams(u *apiwrite.Unit, user *apiwrite.Record) error {
 		alone := len(list) == 1
 		if alone && team.ID() == 0 {
 			return ErrLastRootMember
+		}
+		if alone {
+			if err := deleteRecords(u, team.ID()); err != nil {
+				return err
+			}
 		}
 		if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM team_user WHERE team_id=$1 AND user_id=$2`, team.ID(), id); err != nil {
 			return err
@@ -133,6 +130,47 @@ func leaveTeams(u *apiwrite.Unit, user *apiwrite.Record) error {
 			continue
 		}
 		if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE team_user SET role='owner' WHERE team_id=$1 AND user_id=$2`, team.ID(), others[0].id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// deleteRecords deletes the servers with their resources, and the projects, of a team that is deleted next. Nothing runs on
+// the servers.
+func deleteRecords(u *apiwrite.Unit, team int64) error {
+	list, err := u.List("server", "id", "team_id=$1", team)
+	if err != nil {
+		return err
+	}
+	for _, server := range list {
+		resources, err := servers.Resources(u, server.ID(), u.Principal())
+		if err != nil {
+			return err
+		}
+		for _, r := range resources {
+			// An application can be on the server two times.
+			rec, err := u.Load(r.Kind, "id=$1", r.ID)
+			if err != nil {
+				return err
+			}
+			if rec == nil {
+				continue
+			}
+			if err := u.ForceDelete(rec); err != nil {
+				return err
+			}
+		}
+		if err := u.ForceDelete(server); err != nil {
+			return err
+		}
+	}
+	projects, err := u.List("project", "id", "team_id=$1", team)
+	if err != nil {
+		return err
+	}
+	for _, project := range projects {
+		if err := u.Delete(project); err != nil {
 			return err
 		}
 	}

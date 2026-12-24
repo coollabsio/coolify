@@ -30,7 +30,7 @@ func Pages() map[string]webauth.Handler {
 // page opens the application of the route. A project outside the current team or a missing application goes to the
 // dashboard.
 func page(h func(p *webresource.Page) (*webauth.Response, error)) webauth.Handler {
-	run := inUnit(func(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
+	return inUnit(func(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
 		p, err := webresource.Open(c, u)
 		if missing, ok := errors.AsType[*webauth.Abort](err); ok && missing.Status == http.StatusNotFound {
 			if strings.Contains(missing.Message, `[App\Models\Environment]`) {
@@ -43,7 +43,6 @@ func page(h func(p *webresource.Page) (*webauth.Response, error)) webauth.Handle
 		}
 		return h(p)
 	})
-	return func(c *webauth.Context) (*webauth.Response, error) { return unported(run(c)) }
 }
 
 func frame(p *webresource.Page, title string, more ...any) (inertia.Props, error) {

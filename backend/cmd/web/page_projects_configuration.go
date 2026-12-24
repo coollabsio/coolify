@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"io"
 	"log"
@@ -61,9 +59,6 @@ func init() {
 		app.Handle(configRoute+"retry", retryRevision)
 	})
 }
-
-// plainSlashes is JSON_UNESCAPED_SLASHES for the output of apiwrite.Encode.
-var plainSlashes = strings.NewReplacer(`\\`, `\\`, `\/`, "/")
 
 const configRoute = "project.environment.configuration."
 
@@ -251,7 +246,7 @@ func exportConfiguration(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out bytes.Buffer
+	var out []byte
 	err = c.Write(func(u *apiwrite.Unit) error {
 		call, err := callFor(c, u, p.team)
 		if err != nil {
@@ -261,21 +256,14 @@ func exportConfiguration(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		if _, empty := file.Get("resources").(struct{}); empty {
-			file.Set("resources", json.RawMessage("{}"))
-		}
-		raw, err := apiwrite.Encode(file)
-		if err != nil {
-			return err
-		}
-		return json.Indent(&out, []byte(plainSlashes.Replace(string(raw))), "", "    ")
+		out, err = apiexport.Text(file)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	out.WriteByte('\n')
 	return webauth.Download("application/json", "attachment; filename=coolify.json", -1, func(w io.Writer) error {
-		_, err := w.Write(out.Bytes())
+		_, err := w.Write(out)
 		return err
 	}), nil
 }

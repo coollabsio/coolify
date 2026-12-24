@@ -2,6 +2,7 @@ package webdata
 
 import (
 	"cmp"
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -347,20 +348,44 @@ func fromStorage(c *webauth.Context, b *backupFile) (*webauth.Response, error) {
 	slices.SortFunc(storages, func(x, y *backupstorage.Storage) int {
 		return cmp.Compare(slices.Index(ids, x.ID), slices.Index(ids, y.ID))
 	})
-	if len(storages) == 0 {
-		return nil, nil
+	for _, storage := range storages {
+		if storage.IsS3() {
+			if storage.Unreadable {
+				return nil, errors.New("the keys of the storage are not readable")
+			}
+			link, err := outbound.PresignURL(storage.Storage, http.MethodGet, b.name, []outbound.Pair{{Name: "response-content-disposition", Value: storedDisposition(path.Base(b.name))}}, linkTime, c.App.Now())
+			if err != nil {
+				return nil, err
+			}
+			return c.Redirect(link), nil
+		}
+		response, err := throughCoolify(c, d, storage, b.name)
+		if response != nil || err != nil {
+			return response, err
+		}
 	}
-	if !storages[0].IsS3() {
-		return webauth.Unported("a download from a file storage"), nil
-	}
-	if storages[0].Unreadable {
-		return nil, errors.New("the keys of the storage are not readable")
-	}
-	link, err := outbound.PresignURL(storages[0].Storage, http.MethodGet, b.name, []outbound.Pair{{Name: "response-content-disposition", Value: storedDisposition(path.Base(b.name))}}, linkTime, c.App.Now())
+	return nil, nil
+}
+
+// throughCoolify is streamedDownload(). It returns nil when the storage does not answer or has no such file.
+func throughCoolify(c *webauth.Context, d *live.Deps, storage *backupstorage.Storage, name string) (*webauth.Response, error) {
+	// The browser can close the connection when it has the last byte, and the session with the storage must still end well.
+	files, err := storage.Files(context.WithoutCancel(c), d)
 	if err != nil {
-		return nil, err
+		return nil, c.Err()
 	}
-	return c.Redirect(link), nil
+	size, err := files.Size(name)
+	if err != nil {
+		files.Close()
+		return nil, c.Err()
+	}
+	if c.R.Method == http.MethodHead {
+		files.Close()
+	}
+	return webauth.Download("application/octet-stream", attachment(path.Base(name)), size, func(w io.Writer) error {
+		defer files.Close()
+		return files.Download(name, w, size)
+	}), nil
 }
 
 var unsafeInHeader = regexp.MustCompile(`[^A-Za-z0-9._-]`)

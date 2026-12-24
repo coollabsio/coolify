@@ -359,9 +359,6 @@ func invite(c *webauth.Context) (*webauth.Response, error) {
 		err = mailInvitation(c, team, email, link)
 	}
 	if err != nil {
-		if _, ok := notPorted(err); ok {
-			return answerError(c, err)
-		}
 		text, ok := errorText(c, err)
 		if apiwrite.IsUniqueViolation(err) {
 			return answerToast(c, "error", "Duplicate entry found. Please use a different name.")

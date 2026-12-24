@@ -33,7 +33,7 @@ var webhookProviders = []webhookProvider{
 func baseURL(settings *apiwrite.Record) (string, error) {
 	parsed, err := php.NewURL(notify.BaseURL(settings))
 	if err != nil {
-		return "", webresource.Unported("Go cannot read the address of the instance")
+		return "", err
 	}
 	return parsed.String(), nil
 }

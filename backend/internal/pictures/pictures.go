@@ -2,11 +2,7 @@
 package pictures
 
 import (
-	"bytes"
 	"errors"
-	"image"
-	_ "image/jpeg" // The formats that image.DecodeConfig reads.
-	_ "image/png"
 	"io/fs"
 	"net/http"
 	"os"
@@ -153,18 +149,17 @@ func Contents(u *apiwrite.Unit, owner *apiwrite.Record, field string) ([]byte, e
 	return d.get(path)
 }
 
-// ErrCompress means that the picture must be scaled down. Only PHP can do that.
-var ErrCompress = errors.New("the picture must be compressed")
+// uncompressed is the message of PHP for a picture that the browser did not make small. The Coolify image has no ImageMagick
+// and no GD, so PHP cannot compress it.
+const uncompressed = Text("ImageMagick or GD is required to process profile pictures that were not compressed by the browser.")
 
 const (
-	largest     = 5120 << 10
-	mostPixels  = 6000
-	keptAsItIs  = 256
-	sniffLength = 512
+	largest    = 5120 << 10
+	mostPixels = 6000
+	keptAsItIs = 256
 )
 
-// Check applies AvatarStorageService::UPLOAD_RULES to an upload, or to nil when the form has no file. The browser sends a
-// small JPEG, which is stored as it is. For another valid picture the error is ErrCompress.
+// Check applies AvatarStorageService::UPLOAD_RULES to an upload, or to nil when the form has no file.
 func Check(field string, upload *apiwrite.File) (contents []byte, errs *apiwrite.Errors, err error) {
 	errs = apiwrite.NewErrors()
 	if upload == nil {
@@ -174,32 +169,27 @@ func Check(field string, upload *apiwrite.File) (contents []byte, errs *apiwrite
 	if contents, err = os.ReadFile(upload.Path); err != nil {
 		return nil, nil, err
 	}
-	kind := http.DetectContentType(contents[:min(len(contents), sniffLength)])
-	if !slices.Contains([]string{"image/jpeg", "image/png"}, kind) {
-		// PHP knows more formats, so it decides about the others.
-		if strings.HasPrefix(kind, "image/") || strings.HasPrefix(kind, "text/xml") {
-			return nil, nil, ErrCompress
-		}
+	kind := formatOf(contents)
+	if kind == unknown {
 		errs.Add(field, "The "+field+" field must be an image.")
+	}
+	if !slices.Contains([]format{jpeg, png, webp}, kind) {
 		errs.Add(field, "The "+field+" field must be a file of type: jpg, jpeg, png, webp.")
 	}
 	if len(contents) > largest {
 		errs.Add(field, "The "+field+" field must not be greater than 5120 kilobytes.")
 	}
-	size, _, failure := image.DecodeConfig(bytes.NewReader(contents))
-	if failure != nil && !errs.Any() {
-		return nil, nil, ErrCompress
-	}
-	if failure != nil || size.Width > mostPixels || size.Height > mostPixels {
+	if width, height, ok := dimensions(kind, contents); !ok || width > mostPixels || height > mostPixels {
 		errs.Add(field, "The "+field+" field has invalid image dimensions.")
 	}
-	if errs.Any() {
-		return nil, errs, nil
-	}
-	if kind != "image/jpeg" || size.Width > keptAsItIs || size.Height > keptAsItIs {
-		return nil, nil, ErrCompress
-	}
 	return contents, errs, nil
+}
+
+// small tells whether PHP stores the picture as it is. The browser sends such a picture.
+func small(contents []byte) bool {
+	kind := formatOf(contents)
+	width, height, ok := dimensions(kind, contents)
+	return ok && kind == jpeg && width <= keptAsItIs && height <= keptAsItIs
 }
 
 // Store saves a picture that Check returned, in the storage that the instance uses for pictures. label is the name of the
@@ -209,6 +199,10 @@ func Store(u *apiwrite.Unit, owner *apiwrite.Record, field, path, label string, 
 	if err != nil {
 		return err
 	}
+	usable := small(contents)
+	if field == "icon" && !usable { // PHP compresses an icon before it opens the storage.
+		return uncompressed
+	}
 	kind, storage := "local", any(nil)
 	if len(settings) > 0 && settings[0].Text("avatar_storage_type") == "s3" && apiwrite.Bool(settings[0].Raw("avatar_s3_storage_id")) {
 		kind, storage = "s3", settings[0].Raw("avatar_s3_storage_id")
@@ -216,6 +210,9 @@ func Store(u *apiwrite.Unit, owner *apiwrite.Record, field, path, label string, 
 	target, err := open(u, kind, storage)
 	if err != nil {
 		return err
+	}
+	if !usable {
+		return uncompressed
 	}
 	if target.put(path, contents) != nil {
 		return Text("Unable to store the " + label + ".")

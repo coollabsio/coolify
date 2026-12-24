@@ -16,7 +16,7 @@ import (
 	"app/internal/webplace"
 )
 
-// Register adds the routes. PHP answers updateImage of a standalone database, because Go does not restart one for a page yet.
+// Register adds the routes.
 func Register(app *webauth.App) {
 	app.Handle("image-scan.vulnerabilities.show", get(show))
 	app.Handle("image-scan.vulnerabilities.export", get(export))

@@ -174,20 +174,36 @@ func CheckStorageFile(c *apiwrite.Call, t Target, storageID int64, file string, 
 		return 0, apiwrite.NotFound("Storage")
 	}
 	bucket := storages[0]
-	if !outbound.ValidBucketName(bucket.Bucket) {
+	if bucket.IsS3() && !outbound.ValidBucketName(bucket.Bucket) {
 		return 0, fail("Invalid S3 bucket name. Bucket name must contain only letters, numbers, dots, and dashes, and must follow S3 bucket naming rules.")
 	}
 	if err := c.Commit(); err != nil {
 		return 0, err
 	}
-	if err := i.testStorage(storageID); err != nil {
-		return 0, err
-	}
-	size, err := i.objectSize(bucket, key)
+	size, err := i.checkedSize(bucket, storageID, key)
 	if err == nil && size < 0 {
 		err = fail("File not found in the storage. Please check the path.")
 	}
 	return size, err
+}
+
+func (i *run) checkedSize(bucket *backupstorage.Storage, id int64, key string) (int64, error) {
+	if bucket.IsS3() {
+		if err := i.testStorage(id); err != nil {
+			return 0, err
+		}
+		return i.objectSize(bucket, key)
+	}
+	// Before the test, which takes a new host key of an SFTP storage.
+	files, err := bucket.Files(i.Ctx, i.deps())
+	if err != nil {
+		return 0, err
+	}
+	defer files.Close()
+	if err := i.testStorage(id); err != nil {
+		return 0, err
+	}
+	return fileSize(files, key)
 }
 
 var errKeepRow = errors.New("the test does not change the storage")

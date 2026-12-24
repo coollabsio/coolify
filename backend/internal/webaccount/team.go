@@ -117,9 +117,6 @@ func answerTeam(c *webauth.Context, team *webauth.Team, kind, text string, faile
 }
 
 func answerTeamError(c *webauth.Context, team *webauth.Team, err error, values inertia.Props) (*webauth.Response, error) {
-	if r, ok := notPorted(err); ok {
-		return r, nil
-	}
 	text, ok := errorText(c, err)
 	if !ok {
 		return nil, err
