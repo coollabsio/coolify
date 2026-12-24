@@ -84,6 +84,9 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
             'cache' => cacheEntries($case['cache']),
         ];
         $results[$runtime] = LaravelGoState::normalize($case['normalize'] ? $case['normalize']($result) : $result);
+        if ($dump = getenv('LARAVEL_GO_DUMP')) {
+            file_put_contents($dump.'/'.preg_replace('/\W+/', '-', $name).".$runtime.json", json_encode($results[$runtime], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        }
     }
 
     if ($case['runtimes'] === ['go']) {

@@ -49,6 +49,8 @@ A file returns `seed`, a closure that runs once, and `cases` by name. The test c
 | `check` | Closure with the PHP result. Use it to show that the case does real work. |
 | `runtimes` | `['go']` for a case that PHP cannot run in the test, for example a worker timeout. `check` then gets the Go result and must prove it alone. |
 
+Set `LARAVEL_GO_DUMP` to a directory to write both results of each case as JSON, for a full `diff`.
+
 ## Run the worker
 
 Set `COOLIFY_GO_WORKER=true`, `COOLIFY_GO_JOBS`, `DATABASE_URL`, `COOLIFY_QUEUE_URL` (Laravel's queue database), `COOLIFY_CACHE_URL` (Laravel's cache database), `REDIS_PREFIX`, `CACHE_PREFIX`, `HORIZON_PREFIX`, `APP_KEY` and `COOLIFY_ROOT`, then run `go run ./cmd/worker` in `backend`. `COOLIFY_GO_WORKER_CONCURRENCY` is 4 by default. After SIGTERM, running jobs have `COOLIFY_GO_WORKER_GRACE` seconds to finish, 60 by default. Then their contexts end.
@@ -62,5 +64,5 @@ With `COOLIFY_GO_SCHEDULER=true`, which is off by default, the Go worker also st
 - Go renews the cache key `go-scheduler:heartbeat` every minute. While the key exists, `schedule:work` skips these events. When the worker stops, it deletes the key, and PHP starts the events again. After a crash, PHP waits until the key expires, which is 70 seconds at most.
 - PHP and Go use the same `onOneServer` and `withoutOverlapping` locks, so an event starts once for each minute, also while both run.
 - A scheduled job goes to Horizon, or to Go when `COOLIFY_GO_JOBS` has its name. The due backups, tasks and Docker cleanups start in the scheduler itself, as with `scheduled:dispatch`.
-- PHP keeps all other events: the Artisan commands, `cleanup:ssh-mux` and `versions:refresh-local`. Keep `schedule:work` running.
+- PHP keeps all other events: the Artisan commands and `versions:refresh-local`. Keep `schedule:work` running.
 - To change an event, change `Kernel.php` and `internal/scheduler/events.go`, then run `scripts/test-laravel-go-live-jobs scheduler`.

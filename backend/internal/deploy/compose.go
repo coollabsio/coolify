@@ -281,7 +281,7 @@ func (d *deployment) writeMissingContentFiles(composeFile, projectDirectory, env
 	}
 	files := d.storageFiles(d.fileStoragePullRequest(), storages.Deployment{ComposeFile: composeFile, ProjectDirectory: projectDirectory, EnvFile: envFile})
 	_, err := files.Ensure(d.ctx, d.fileStorages(), func(message, stream string) {
-		d.entry(deployqueue.Entry{Text: message, Error: stream == remote.Stderr})
+		d.entry(deployqueue.Entry{Text: message, Error: stream == "stderr"})
 	})
 	d.check(err)
 }
