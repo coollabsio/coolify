@@ -83,7 +83,7 @@ const NEW_CLOUD_SERVERS = [
     'hetzner' => ['server_name' => 'Web.Example.com', 'selected_location' => 'fsn1', 'selected_image' => '3', 'selected_server_type' => 'cx22', 'selectedHetznerSshKeyIds' => ['8', 8], 'selectedHetznerFirewallIds' => [2],
         'enable_ipv4' => true, 'enable_ipv6' => '1', 'enable_backups' => false],
     'vultr' => ['server_name' => 'Web', 'selected_region' => 'ewr', 'selected_plan' => 'a', 'selected_os_id' => 1743, 'selectedVultrSshKeyIds' => ['k1'], 'enable_ipv6' => false, 'disable_public_ipv4' => false],
-    'digital-ocean' => ['server_name' => 'Web', 'selected_region' => 'nyc1', 'selected_image' => 1, 'selected_size' => 's-1vcpu-1gb', 'selectedDigitalOceanSshKeyIds' => null, 'enable_ipv6' => true, 'monitoring' => 'true'],
+    'digital-ocean' => ['server_name' => 'Web', 'selected_region' => 'nyc1', 'selected_image' => 1, 'selected_size' => 's-1vcpu-1gb', 'selectedDigitalOceanSshKeyIds' => [], 'enable_ipv6' => true, 'monitoring' => '1'],
     'hostinger' => ['server_name' => 'Web.example.com', 'selected_data_center_id' => 12, 'selected_template_id' => 1002, 'selected_price_id' => 'kvm2-1m', 'enable_backups' => false, 'selected_public_key_ids' => [5]],
 ];
 
@@ -181,6 +181,9 @@ describe('new server', function () {
             accountLogin($browser, $user);
             $browser->outside(http: [...$http, ...newServerProviders()]);
             $token = NEW_SERVER_TOKENS[$type];
+            if ($user === 'owner' && $http === []) {
+                expect(newServerJson($browser, "/servers/new/$type/$token/data", ['teamId' => $team])->body)->toContain('"data":{');
+            }
             foreach ([[$token, $team], [$token, $team + 1], ['token-foreign', $team], ['none', $team]] as [$uuid, $id]) {
                 newServerJson($browser, "/servers/new/$type/$uuid/data", ['teamId' => $id]);
             }
@@ -191,24 +194,42 @@ describe('new server', function () {
         'rate limit' => ['owner', [['match' => 'GET', 'status' => 429, 'headers' => ['Retry-After' => '0'], 'body' => []]]],
     ]);
 
-    it('buys a server', function (string $type, array $change = [], array $http = [], string $user = 'owner', array $teamRow = []) {
-        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($type, $change, $http, $user, $teamRow) {
+    it('buys a server', function (string $type, array $change = [], array $teamRow = []) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($type, $change, $teamRow) {
             $team = newCloudServerTeam();
             $keys = DB::table('private_keys')->join('teams', 'teams.id', '=', 'private_keys.team_id')->pluck('private_keys.id', 'teams.name');
             $change = array_map(fn (mixed $value): mixed => $value === 'FOREIGN' ? $keys['Garage'] : $value, $change);
-            accountLogin($browser, $user);
+            accountLogin($browser, 'owner');
             $teamRow === [] || DB::table('teams')->where('id', $team)->update($teamRow);
             Cache::flush();
-            $browser->outside(http: [...$http, ...newServerProviders()]);
+            $servers = DB::table('servers')->count();
+            $browser->outside(http: newServerProviders());
             newServerJson($browser, "/servers/new/$type/".NEW_SERVER_TOKENS[$type], $change + ['teamId' => $team, 'private_key_id' => (string) $keys['Bakery']] + NEW_CLOUD_SERVERS[$type]);
+            expect(DB::table('servers')->count())->toBe($servers + 1);
             $browser->visit('/servers');
         });
     })->with([
         'Hetzner' => ['hetzner'], 'Vultr' => ['vultr'], 'DigitalOcean' => ['digital-ocean'], 'Hostinger' => ['hostinger'],
-        'Hetzner with a script' => ['hetzner', ['cloud_init_script' => "#cloud-config\npackages: [git]", 'save_cloud_init_script' => true, 'cloud_init_script_name' => 'Git', 'scan_images' => 'on', 'enable_backups' => 'on']],
+        'Hetzner with a script' => ['hetzner', ['cloud_init_script' => "#cloud-config\npackages: [git]", 'save_cloud_init_script' => true, 'cloud_init_script_name' => 'Git', 'scan_images' => 'on', 'enable_backups' => '1']],
         'Hetzner with backups' => ['hetzner', ['enable_backups' => 1, 'scan_images' => 'on', 'enable_ipv4' => false]],
         'Vultr with a script' => ['vultr', ['cloud_init_script' => "#cloud-config\npackages: [git]", 'save_cloud_init_script' => '1', 'cloud_init_script_name' => '', 'enable_ipv6' => true, 'disable_public_ipv4' => true]],
-        'onboarding' => ['digital-ocean', ['scan_images' => 'on'], [], 'owner', ['show_boarding' => true]],
+        'onboarding' => ['digital-ocean', ['scan_images' => 'on'], ['show_boarding' => true]],
+    ]);
+
+    it('does not buy a server', function (string $type, array $change = [], array $http = [], string $user = 'owner') {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($type, $change, $http, $user) {
+            $team = newCloudServerTeam();
+            $keys = DB::table('private_keys')->join('teams', 'teams.id', '=', 'private_keys.team_id')->pluck('private_keys.id', 'teams.name');
+            $change = array_map(fn (mixed $value): mixed => $value === 'FOREIGN' ? $keys['Garage'] : $value, $change);
+            accountLogin($browser, $user);
+            Cache::flush();
+            $servers = DB::table('servers')->count();
+            $browser->outside(http: [...$http, ...newServerProviders()]);
+            newServerJson($browser, "/servers/new/$type/".NEW_SERVER_TOKENS[$type], $change + ['teamId' => $team, 'private_key_id' => (string) $keys['Bakery']] + NEW_CLOUD_SERVERS[$type]);
+            expect(DB::table('servers')->count())->toBe($servers);
+            $browser->visit('/servers');
+        });
+    })->with([
         'out of stock' => ['hetzner', ['selected_location' => 'hel1']],
         'no address' => ['hetzner', ['enable_ipv4' => false, 'enable_ipv6' => false]],
         'Vultr without an address' => ['vultr', ['disable_public_ipv4' => true]],

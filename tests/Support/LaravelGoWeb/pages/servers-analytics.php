@@ -67,6 +67,7 @@ describe('server analytics', function () {
                 serverForm($browser, "/server/$uuid/analytics/toggle");
             }
             serverForm($browser, '/server/'.webServerUuid('Foreign').'/analytics/toggle');
+            roundSentinelExpiry($browser);
         });
     })->with([
         'Traefik' => [['last_saved_proxy_configuration' => WEB_SERVER_TRAEFIK]],

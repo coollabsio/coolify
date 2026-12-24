@@ -181,6 +181,10 @@ describe('server transfer', function () {
                 ['action' => 'fix', 'key' => 'sentinel:server'], ['action' => 'fix', 'key' => 'project_config:x'], ['action' => 'fix', 'key' => 'dns_record:x'], ['action' => 'done', 'key' => 'previous_ssh_key:server'],
             ], 'finish' => [[], []]] as $action => $forms) {
                 foreach ($forms as $form) {
+                    if ($action === 'step') {
+                        // Otherwise a second check in the same second changes nothing and has no audit entry.
+                        DB::update("UPDATE servers SET server_metadata=jsonb_set(server_metadata::jsonb,'{transfer,finish,last_checked_at}','\"2026-01-01T09:30:00+00:00\"')::json WHERE uuid=?", [$uuid]);
+                    }
                     serverJson($browser, "/server/$uuid/transfer-finish/$action", $form);
                 }
             }
@@ -200,7 +204,7 @@ describe('server transfer', function () {
     })->with([
         'owner' => ['owner'], 'member' => ['member'], 'granted' => ['granted'],
         'running' => ['owner', ['migration' => ['status' => 'running', 'phase' => 'export', 'target_url' => 'https://b.example.com', 'log' => [['at' => '2026-01-01T10:11:12+00:00', 'level' => 'info', 'message' => 'Started']]]]],
-        'finished' => ['owner', ['transfer' => ['status' => 'transferred', 'export_id' => 'e1', 'target_instance_url' => 'https://192.0.2.10', 'transfer_back' => ['requested_at' => '2026-01-02T10:11:12+00:00', 'from' => 'https://b.example.com']],
+        'finished' => ['owner', ['transfer' => ['status' => 'transferred', 'export_id' => 'e1', 'target_instance_url' => 'https://93.184.216.34', 'transfer_back' => ['requested_at' => '2026-01-02T10:11:12+00:00', 'from' => 'https://b.example.com']],
             'migration' => ['status' => 'succeeded', 'target_server_url' => 'https://b.example.com/server/x', 'checklist' => ['Change URL', 4], 'warnings' => ['w', null]]]],
         'conflict' => ['owner', ['transfer' => ['target_instance_url' => 'javascript:x', 'owner_marker_conflict' => ['instance_url' => 'https://c.example.com']], 'migration' => ['status' => 'failed', 'error' => 'x', 'target_server_url' => 'javascript:x']]],
     ]);
@@ -208,15 +212,16 @@ describe('server transfer', function () {
     it('start a transfer', function (string $user, array $form, array $http = []) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $form, $http) {
             $uuid = richWebServer();
-            $browser->login($user);
+            $browser->random(['time'])->login($user);
             $browser->outside(http: $http);
             serverForm($browser, "/server/$uuid/transfer/migrate", $form + ['managerUrl' => 'm', 'thisInstanceUrl' => 't', 'lastWarnings' => ['old', 3]]);
+            expect(DB::table('audit_events')->where('event', 'ui.server.migrate')->count())->toBe($http !== [] && ! isset($http[0]['status']) ? 1 : 0);
         });
     })->with([
         'no address' => ['owner', ['targetUrl' => '', 'targetToken' => 'x']], 'http' => ['owner', ['targetUrl' => 'http://192.0.2.10', 'targetToken' => 'x']],
-        'no token' => ['owner', ['targetUrl' => 'https://192.0.2.10', 'targetToken' => ['x']]], 'member' => ['member', ['targetUrl' => 'https://192.0.2.10', 'targetToken' => 'x']],
-        'accepted' => ['owner', ['targetUrl' => 'https://192.0.2.10/', 'targetToken' => 'token'], [['match' => '/api/v1/servers/import/check', 'body' => ['checks' => [['label' => 'team', 'ok' => true]], 'missing_system_sources' => ['github' => [], 'gitlab' => []]]]]],
-        'refused token' => ['owner', ['targetUrl' => 'https://192.0.2.10', 'targetToken' => 'token'], [['match' => '/api/v1/servers/import/check', 'status' => 401, 'body' => ['message' => 'Unauthenticated.']]]],
+        'no token' => ['owner', ['targetUrl' => 'https://93.184.216.34', 'targetToken' => ['x']]], 'member' => ['member', ['targetUrl' => 'https://93.184.216.34', 'targetToken' => 'x']],
+        'accepted' => ['owner', ['targetUrl' => 'https://93.184.216.34/', 'targetToken' => 'token'], [['match' => '/api/v1/servers/import/check', 'body' => ['checks' => [['label' => 'team', 'ok' => true]], 'missing_system_sources' => ['github' => [], 'gitlab' => []]]]]],
+        'refused token' => ['owner', ['targetUrl' => 'https://93.184.216.34', 'targetToken' => 'token'], [['match' => '/api/v1/servers/import/check', 'status' => 401, 'body' => ['message' => 'Unauthenticated.']]]],
     ]);
 
     it('ask the other instance to transfer the server back', function (string $user, array $form = [], array $http = [], ?array $metadata = null) {
@@ -224,8 +229,9 @@ describe('server transfer', function () {
             $uuid = richWebServer(['server_metadata' => json_encode($metadata ?? ['transfer' => ['status' => 'transferred', 'export_id' => 'e1']])]);
             $browser->random(['token', 'target_token'])->login($user);
             $browser->outside(http: $http);
-            serverForm($browser, "/server/$uuid/transfer/back", $form + ['targetUrl' => 't', 'managerUrl' => 'https://192.0.2.10/', 'managerToken' => 'Bearer secret', 'thisInstanceUrl' => ' https://coolify.example.com/ ']);
+            serverForm($browser, "/server/$uuid/transfer/back", $form + ['targetUrl' => 't', 'managerUrl' => 'https://93.184.216.34/', 'managerToken' => 'Bearer secret', 'thisInstanceUrl' => ' https://coolify.example.com/ ']);
             serverForm($browser, '/server/'.webServerUuid('Foreign').'/transfer/back', $form);
+            expect(DB::table('audit_events')->where('event', 'ui.server.transfer_back')->count())->toBe(($http[0]['status'] ?? 0) === 202 ? 1 : 0);
         });
     })->with([
         'accepted' => ['owner', [], [['match' => '/migrate', 'status' => 202, 'body' => []]]], 'member' => ['member'],

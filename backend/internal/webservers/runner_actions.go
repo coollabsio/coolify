@@ -227,7 +227,7 @@ var (
 )
 
 func invalidField(field, message string) error {
-	errs := &apiwrite.Errors{}
+	errs := apiwrite.NewErrors()
 	errs.Add(field, message)
 	return invalidForm{errs}
 }

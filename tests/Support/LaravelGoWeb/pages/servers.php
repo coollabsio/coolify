@@ -17,7 +17,7 @@ function richWebServer(array $server = [], array $settings = [], array $proxy = 
     DB::table('servers')->where('id', $id)->update([
         'private_key_id' => $key,
         // One port, because the checks of several ports run at the same time.
-        'proxy' => json_encode(['type' => 'TRAEFIK', 'status' => 'running', 'last_saved_proxy_configuration' => "services:\n  traefik:\n    image: 'traefik:v3.8'\n    ports:\n      - '80:80'\n", 'last_saved_settings' => 'a', 'last_applied_settings' => 'b', 'redirect_enabled' => true, ...$proxy]),
+        'proxy' => json_encode(['type' => 'TRAEFIK', 'status' => 'running', 'last_saved_proxy_configuration' => "services:\n  traefik:\n    container_name: coolify-proxy\n    image: 'traefik:v3.8'\n    ports:\n      - '80:80'\n", 'last_saved_settings' => 'a', 'last_applied_settings' => 'b', 'redirect_enabled' => true, ...$proxy]),
         'ip' => '10.0.0.10', 'detected_traefik_version' => 'v3.1.0', 'traefik_outdated_info' => json_encode(['current' => '3.1.0', 'type' => 'patch_update']),
         'sentinel_updated_at' => '2026-01-01 00:00:00', ...$server,
     ]);
@@ -30,7 +30,7 @@ function richWebServer(array $server = [], array $settings = [], array $proxy = 
 function roundSentinelExpiry(LaravelGoWebBrowser $browser): void
 {
     foreach ($browser->log as &$reply) {
-        $reply = json_decode(preg_replace('/("sentinelExpiresInMilliseconds":\d+)\d{6}/', '${1}000000', json_encode($reply)));
+        $reply = json_decode(preg_replace(['/("sentinelExpiresInMilliseconds":\d+)\d{6}/', '/("sentinelExpiresInMilliseconds":)(?:89|90)000\b/'], ['${1}000000', '${1}90000'], json_encode($reply)));
     }
 }
 

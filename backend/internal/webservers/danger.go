@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/dns"
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/servers"
@@ -188,7 +189,13 @@ func (s *Server) remove(c *webauth.Context, d deletion, options map[string]bool)
 	}
 	return s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
 		if archive {
-			return servers.DeleteArchive(u, server, nil)
+			hosts, err := servers.DNSHosts(u, server, d.resources)
+			if err != nil {
+				return err
+			}
+			if err := dns.New(u).ForgetResources(hosts); err != nil {
+				return err
+			}
 		}
 		if err := servers.DetachAdditionalApplications(u, server, nil, options["remove_resources_from_server"]); err != nil {
 			return err

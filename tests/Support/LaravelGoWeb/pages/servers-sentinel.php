@@ -133,7 +133,8 @@ describe('server containers and delete', function () {
             $browser->visit("/server/$uuid/danger");
             foreach ($forms as $form) {
                 $browser->outside(ssh: $ssh);
-                serverJson($browser, "/server/$uuid/danger", ['password' => 'password', ...$form], 'DELETE');
+                $reply = serverJson($browser, "/server/$uuid/danger", ['password' => LARAVEL_GO_WEB_PASSWORD, ...$form], 'DELETE');
+                expect(str_contains($reply->body, 'password is incorrect'))->toBe(array_key_exists('password', $form));
             }
         });
     })->with([

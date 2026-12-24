@@ -230,6 +230,11 @@ describe('server keys', function () {
             foreach (['ed25519', 'rsa', 'dsa', null] as $type) {
                 serverForm($browser, "/server/$uuid/private-key/generate", ['type' => $type]);
             }
+            // PHP reads the keys without an order.
+            foreach ($browser->log as $reply) {
+                $keys = data_get($reply, 'body.page.props.privateKeys');
+                $keys === null || data_set($reply, 'body.page.props.privateKeys', collect($keys)->sortBy('id')->values()->all());
+            }
         });
     })->with(['owner', 'member']);
 });

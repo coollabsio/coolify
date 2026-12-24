@@ -35,7 +35,7 @@ function runnerHistory(string $server, array $config = []): void
 }
 
 const RUNNER_FORM = ['labels' => ' Coolify, linux,big ,coolify', 'maxRunners' => '4', 'dockerMode' => 'none', 'runnerImage' => ' ghcr.io/acme/runner:1 ', 'cpuLimit' => '1.5', 'memoryLimit' => '512M',
-    'capacityWaitTimeout' => 30, 'idleTimeout' => 5, 'jobTimeout' => 60, 'isDedicated' => true, 'allowPullRequests' => 'false'];
+    'capacityWaitTimeout' => 30, 'idleTimeout' => 5, 'jobTimeout' => 60, 'isDedicated' => true, 'allowPullRequests' => '0'];
 
 /** @return list<array<string, mixed>> */
 function runnerGithub(int $status = 201, array $group = ['id' => 31]): array
@@ -72,9 +72,12 @@ describe('server runners', function () {
             $uuid = runnerServer($app, $settings);
             $configured && runnerHistory($uuid);
             $browser->outside(ssh: [['match' => 'sysbox-mgr', 'stdout' => 'runc sysbox-runc ']], http: runnerGithub($status, $status === 201 ? ['id' => 31] : ['message' => 'Not <allowed>']));
-            $browser->login($user);
+            $browser->random(['authorization'], sameLength: false)->login($user);
             serverForm($browser, "/server/$uuid/github-runners", ['githubAppId' => runnerApp('runner-app'), ...RUNNER_FORM, ...$change]);
             serverForm($browser, "/server/$uuid/github-runners", ['githubAppId' => runnerApp('runner-app'), ...RUNNER_FORM, ...$change]);
+            if ([$change, $app, $status, $user, $settings] === [[], [], 201, 'owner', []]) {
+                expect(DB::table('github_runner_configs')->value('max_runners'))->toBe(4);
+            }
         });
     })->with([
         'new' => [[]],
