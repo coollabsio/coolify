@@ -38,7 +38,7 @@ func projectEffects(ctx context.Context, tx *sql.Tx, p access.Principal, before,
 	if len(fields) == 0 {
 		return nil
 	}
-	return writeAudit(ctx, tx, p, r, effects, cloud, audit, "api.project.updated", "project", "updated", after, map[string]any{"changed_fields": fields}, changes)
+	return writeAudit(ctx, tx, p, r, effects, cloud, audit, p.ModelSource()+".project.updated", "project", "updated", after, map[string]any{"changed_fields": fields}, changes)
 }
 
 func writeAudit(ctx context.Context, tx *sql.Tx, p access.Principal, r *http.Request, effects *access.Effects, cloud bool, audit *crypt.Encrypter, event, resource, action string, item summary, meta, changes map[string]any) error {
@@ -70,9 +70,10 @@ func writeAudit(ctx context.Context, tx *sql.Tx, p access.Principal, r *http.Req
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(trusted_proxies,'') FROM instance_settings WHERE id=0`).Scan(&trusted); err != nil {
 		return err
 	}
-	source, actor := "api", "api_token"
-	if strings.HasPrefix(event, "mcp.") {
-		source, actor = "mcp", "mcp"
+	source, _, _ := strings.Cut(event, ".")
+	actor := "api_token"
+	if source == "mcp" {
+		actor = "mcp"
 	}
 	var ip any
 	if addr := access.ClientIP(r, trusted, cloud); addr.IsValid() {
@@ -82,10 +83,10 @@ func writeAudit(ctx context.Context, tx *sql.Tx, p access.Principal, r *http.Req
  INSERT INTO audit_events(team_id,event,source,action,level,actor_type,actor_id,actor_name,actor_email,
  actor_token_id,actor_token_name,resource_type,resource_uuid,resource_name,description,metadata,changes,ip_address,user_agent,created_at)
  SELECT $1,$11,$14,$12,'info',$15,u.id,u.name,u.email,
- t.id,t.name,$13,$4,$5,$6,$7,$8,$9,NULLIF(left($10,200),''),$16
- FROM personal_access_tokens t JOIN users u ON u.id=t.tokenable_id
- WHERE t.id=$2 AND u.id=$3 AND t.team_id=$1::bigint::text`,
-		p.TeamID, p.TokenID, p.UserID, item.UUID, name, strings.TrimSpace(name+" "+strings.Join(title, " ")), metadata, encrypted, ip, strings.ToValidUTF8(r.UserAgent(), "�"), event, action, resource, source, actor, stamp(effects))
+ t.id,COALESCE(NULLIF($17,''),t.name),$13,$4,$5,$6,$7,$8,$9,NULLIF(left($10,200),''),$16
+ FROM users u LEFT JOIN personal_access_tokens t ON t.id=$2 AND t.tokenable_id=u.id AND t.team_id=$1::bigint::text
+ WHERE u.id=$3 AND (t.id IS NOT NULL OR $17<>'')`,
+		p.TeamID, p.TokenID, p.UserID, item.UUID, name, strings.TrimSpace(name+" "+strings.Join(title, " ")), metadata, encrypted, ip, strings.ToValidUTF8(r.UserAgent(), "�"), event, action, resource, source, actor, stamp(effects), p.TokenName)
 	if err != nil {
 		return err
 	}

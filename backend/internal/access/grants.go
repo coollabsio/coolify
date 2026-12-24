@@ -33,8 +33,6 @@ func knownLevel(level string) bool {
 }
 
 func (p *Principal) visibility(ctx context.Context, db *sql.DB, role string, abilities []string, tokenScopes, memberAccess []byte) ([][]scopes.Location, bool, error) {
-	var layers [][]scopes.Location
-	var members []grant
 	admin := role == "owner" || role == "admin"
 	if !admin {
 		for _, ability := range abilities {
@@ -42,36 +40,12 @@ func (p *Principal) visibility(ctx context.Context, db *sql.DB, role string, abi
 				return nil, false, nil
 			}
 		}
-		if memberAccess == nil {
-			members = []grant{{Scope: "team", Levels: []string{"read"}}}
-		} else if json.Unmarshal(memberAccess, &members) != nil {
-			return nil, false, nil
-		}
-
-		p.members = members
-		var layer []scopes.Location
-		wholeTeam := false
-		for _, g := range members {
-			if !slices.ContainsFunc(g.Levels, knownLevel) || g.Scope == "server" {
-				continue
-			}
-			if g.Scope == "team" {
-				wholeTeam = true
-				break
-			}
-			loc, err := scopes.Resolve(ctx, db, p.TeamID, g.Scope, g.UUID)
-			if errors.Is(err, sql.ErrNoRows) {
-				continue
-			}
-			if err != nil {
-				return nil, false, err
-			}
-			layer = append(layer, loc)
-		}
-		if !wholeTeam {
-			layers = append(layers, layer)
-		}
 	}
+	layers, valid, err := p.memberLayers(ctx, db, role, memberAccess)
+	if err != nil || !valid {
+		return nil, false, err
+	}
+	members := p.members
 
 	// A null scope is a team grant. An empty list grants no projects.
 	var token []grant
@@ -137,6 +111,38 @@ func (p *Principal) visibility(ctx context.Context, db *sql.DB, role string, abi
 		}
 	}
 	return layers, true, nil
+}
+
+// memberLayers reads the grants of a member. An owner or an admin has no limit, so no layer.
+func (p *Principal) memberLayers(ctx context.Context, db *sql.DB, role string, stored []byte) (layers [][]scopes.Location, valid bool, err error) {
+	if role == "owner" || role == "admin" {
+		return nil, true, nil
+	}
+	var members []grant
+	if stored == nil {
+		members = []grant{{Scope: "team", Levels: []string{"read"}}}
+	} else if json.Unmarshal(stored, &members) != nil {
+		return nil, false, nil
+	}
+	p.members = members
+	var layer []scopes.Location
+	for _, g := range members {
+		if !slices.ContainsFunc(g.Levels, knownLevel) || g.Scope == "server" {
+			continue
+		}
+		if g.Scope == "team" {
+			return nil, true, nil
+		}
+		loc, err := scopes.Resolve(ctx, db, p.TeamID, g.Scope, g.UUID)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		layer = append(layer, loc)
+	}
+	return [][]scopes.Location{layer}, true, nil
 }
 
 // Each token ability must be covered at the requested scope or an ancestor.

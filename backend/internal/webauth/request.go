@@ -35,6 +35,10 @@ type Context struct {
 	// User is nil for a guest. Team is nil until DecideWhatToDoWithUser found the current team.
 	User *User
 	Team *Team
+	// Token is set only for the routes of the canvas, see actAsToken. Its team comes before Team.
+	Token     *access.Principal
+	tokenTeam *Team
+	writer    http.ResponseWriter
 
 	scheme, host string // host has the port when it is not the default port
 	path         string // decoded, without slashes at both ends

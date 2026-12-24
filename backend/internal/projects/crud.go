@@ -349,7 +349,7 @@ func change(old, next *string) map[string]*string {
 
 func (m *mutation) modelAudit(ctx context.Context, resource, action string, item summary, fields []string, changes map[string]any) error {
 	m.changed = true
-	return writeAudit(ctx, m.tx, m.p, m.r, m.Effects, m.Cloud, m.Audit, "api."+resource+"."+action, resource, action, item, map[string]any{"changed_fields": fields}, changes)
+	return writeAudit(ctx, m.tx, m.p, m.r, m.Effects, m.Cloud, m.Audit, m.p.ModelSource()+"."+resource+"."+action, resource, action, item, map[string]any{"changed_fields": fields}, changes)
 }
 
 // The API records a second event for explicit environment requests. MCP renames

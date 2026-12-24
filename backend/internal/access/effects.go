@@ -31,6 +31,9 @@ func (e *Effects) AuditPolicyDenied(r *http.Request, db *sql.DB, cloud bool, p *
 
 // AuditPolicyDeniedReason records the message that the policy gave.
 func (e *Effects) AuditPolicyDeniedReason(r *http.Request, db *sql.DB, cloud bool, p *Principal, reason string) {
+	if p != nil && p.TokenName != "" {
+		return // PHP records it only below /api.
+	}
 	e.audit(r, db, cloud, p, "policy_denied", "Auth Policy Denied", map[string]any{
 		"reason": reason, "route": strings.Trim(r.URL.Path, "/"),
 	})
@@ -54,7 +57,7 @@ func (e *Effects) audit(r *http.Request, db *sql.DB, cloud bool, p *Principal, a
 	if e.Redis != nil && (action == "unauthenticated" || action == "ability_denied" || action == "scope_denied") {
 		// Match shouldRecordAuditEvent in bootstrap/helpers/audit.php across both runtimes.
 		source := ip
-		if p != nil {
+		if p != nil && p.TokenName == "" {
 			source = nil
 		}
 		data, _ := json.Marshal([]any{event, source, metadata["reason"], nil, nil, nil, "", metadata["token_id"], metadata["required_abilities"], nil, nil})
@@ -71,9 +74,9 @@ func (e *Effects) audit(r *http.Request, db *sql.DB, cloud bool, p *Principal, a
 		if actor = "api_token"; origin == "mcp" {
 			actor = origin
 		}
-		userID, teamID, tokenID = p.UserID, p.TeamID, p.TokenID
-		err := db.QueryRowContext(ctx, `SELECT u.name,u.email,t.name FROM personal_access_tokens t
- JOIN users u ON u.id=t.tokenable_id WHERE t.id=$1 AND u.id=$2`, tokenID, userID).Scan(&name, &email, &tokenName)
+		userID, teamID, tokenID = p.UserID, p.TeamID, p.tokenID()
+		err := db.QueryRowContext(ctx, `SELECT u.name,u.email,COALESCE(NULLIF($3,''),t.name) FROM users u
+ LEFT JOIN personal_access_tokens t ON t.id=$1 AND t.tokenable_id=u.id WHERE u.id=$2`, tokenID, userID, p.TokenName).Scan(&name, &email, &tokenName)
 		if err != nil {
 			log.Print("audit: cannot read actor details")
 		}

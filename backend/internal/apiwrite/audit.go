@@ -130,11 +130,19 @@ func (u *Unit) auditModel(rec *Record, action string, changed []string) error {
 	if name == nil {
 		name = rec.Raw("key")
 	}
-	source := "api."
+	source := u.actor.P.ModelSource()
 	if u.actor.session {
-		source = "ui."
+		source = "ui"
 	}
-	return u.recordAudit(source+kind+"."+action, M("team_id", team, kind+"_uuid", rec.Raw("uuid"), kind+"_name", name, "changed_fields", fields), changes, "info")
+	return u.recordAudit(source+"."+kind+"."+action, M("team_id", team, kind+"_uuid", rec.Raw("uuid"), kind+"_name", name, "changed_fields", fields), changes, "info")
+}
+
+// AuditUpdated writes the audit event of a change that another transaction saved.
+func (u *Unit) AuditUpdated(before, after *Record) error {
+	for _, field := range after.raw.Keys() {
+		before.SetRaw(field, after.raw.Get(field))
+	}
+	return u.auditModel(before, "updated", before.Dirty())
 }
 
 func (u *Unit) auditValue(rec *Record, field string, raw any) (any, error) {
@@ -214,6 +222,7 @@ func (u *Unit) recordAudit(event string, context, changes *Map, level string) er
 	}
 	team := context.Get("team_id")
 	var user, token any
+	tokenName := ""
 	// A queue worker has the request that Laravel makes for the console.
 	var ip, agent any = "127.0.0.1", "Symfony"
 	if u.actor != nil && u.actor.session {
@@ -227,7 +236,7 @@ func (u *Unit) recordAudit(event string, context, changes *Map, level string) er
 			}
 		}
 	} else if u.actor != nil {
-		team, user, token = u.actor.P.TeamID, u.actor.P.UserID, u.actor.P.TokenID
+		team, user, token, tokenName = u.actor.P.TeamID, u.actor.P.UserID, u.actor.P.TokenID, u.actor.P.TokenName
 	} else if !context.Has("team_id") {
 		if team, err = u.contextTeam(context); err != nil {
 			return err
@@ -253,10 +262,10 @@ func (u *Unit) recordAudit(event string, context, changes *Map, level string) er
 	return u.auditWrite(func() error {
 		_, err := u.Tx.ExecContext(u.Ctx, `INSERT INTO audit_events(team_id,event,source,action,level,actor_type,actor_id,actor_name,actor_email,
  actor_token_id,actor_token_name,resource_type,resource_uuid,resource_name,description,metadata,changes,ip_address,user_agent,created_at)
- SELECT $1::bigint,$2,$3,$4,$5,$6,COALESCE($18::bigint,u.id),COALESCE($19,u.name),COALESCE($20,u.email),t.id,t.name,$7,$8,$9,$10,$11::json,$12,$13,left($14,200),$15::timestamp
+ SELECT $1::bigint,$2,$3,$4,$5,$6,COALESCE($18::bigint,u.id),COALESCE($19,u.name),COALESCE($20,u.email),t.id,COALESCE(NULLIF($21,''),t.name),$7,$8,$9,$10,$11::json,$12,$13,left($14,200),$15::timestamp
  FROM (SELECT 1) one LEFT JOIN users u ON u.id=$16::bigint LEFT JOIN personal_access_tokens t ON t.id=$17::bigint`,
 			team, event, source, action, level, actorType, resource, bind(uuid), bind(name), description, string(meta), encrypted, ip, agent,
-			created, user, token, context.Get("actor_id"), context.Get("actor_name"), context.Get("actor_email"))
+			created, user, token, context.Get("actor_id"), context.Get("actor_name"), context.Get("actor_email"), tokenName)
 		return err
 	})
 }

@@ -18,6 +18,8 @@ import (
 // Principal contains the identity and visibility constraints for this request only.
 type Principal struct {
 	UserID, TeamID, TokenID int64
+	// TokenName is set only for a token without a row. See ForSession.
+	TokenName string
 	// Each layer must independently permit a row. An empty layer grants nothing.
 	Layers [][]scopes.Location
 	// Admin refers to role in the token team, including team zero.

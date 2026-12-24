@@ -21,6 +21,16 @@ func (p Principal) permits(level string) bool {
 		(!p.scoped && slices.Contains(p.abilities, "*"))
 }
 
+// permitsAt is permits at one place. A stored token has only levels that its member holds at every place of the token, but
+// a session token has each level that the member holds at some place.
+func (p Principal) permitsAt(level, project, environment, resource string) bool {
+	return p.permits(level) && p.holdsAt(level, project, environment, resource)
+}
+
+func (p Principal) holdsAt(level, project, environment, resource string) bool {
+	return p.TokenName == "" || p.Admin || holds(p.members, scopes.Location{Project: project, Environment: environment, Resource: resource}, []string{level})
+}
+
 // Use the UUIDs of a team-filtered database row. A child grant grants
 // navigation to its parent, but cannot authorize actions on the parent.
 func (p Principal) covers(project, environment, resource string) bool {
@@ -66,7 +76,7 @@ func (p Principal) Allows(level, project, environment, resource string) bool {
 }
 
 func (p Principal) CanWriteTeam() bool {
-	return len(p.Layers) == 0 && p.permits("write")
+	return len(p.Layers) == 0 && p.permitsAt("write", "", "", "")
 }
 
 func (p Principal) CanReadProject(project string) bool {
@@ -74,11 +84,11 @@ func (p Principal) CanReadProject(project string) bool {
 }
 
 func (p Principal) CanWriteProject(project string) bool {
-	return p.permits("write") && p.CanReadProject(project)
+	return p.permitsAt("write", project, "", "") && p.CanReadProject(project)
 }
 
 func (p Principal) CanDeleteProject(project string) bool {
-	return p.permits("delete") && p.CanReadProject(project)
+	return p.permitsAt("delete", project, "", "") && p.CanReadProject(project)
 }
 
 func (p Principal) CanReadEnvironment(project, environment string) bool {
@@ -86,11 +96,11 @@ func (p Principal) CanReadEnvironment(project, environment string) bool {
 }
 
 func (p Principal) CanWriteEnvironment(project, environment string) bool {
-	return p.permits("write") && p.CanReadEnvironment(project, environment)
+	return p.permitsAt("write", project, environment, "") && p.CanReadEnvironment(project, environment)
 }
 
 func (p Principal) CanDeleteEnvironment(project, environment string) bool {
-	return p.permits("delete") && p.CanReadEnvironment(project, environment)
+	return p.permitsAt("delete", project, environment, "") && p.CanReadEnvironment(project, environment)
 }
 
 // CanReadResource checks visibility after the route ability check. It also
@@ -100,7 +110,7 @@ func (p Principal) CanReadResource(project, environment, resource string) bool {
 }
 
 func (p Principal) CanWriteResource(project, environment, resource string) bool {
-	return p.permits("write") && p.CanReadResource(project, environment, resource)
+	return p.permitsAt("write", project, environment, resource) && p.CanReadResource(project, environment, resource)
 }
 
 // CanManageEnvironment checks the PHP policy on reads that require Write.
@@ -114,7 +124,7 @@ func (p Principal) CanManageEnvironment(project, environment, resource string) b
 }
 
 func (p Principal) CanReadResourceSecrets(project, environment, resource string) bool {
-	return p.HasAbility("read:sensitive") && p.CanReadResource(project, environment, resource)
+	return p.HasAbility("read:sensitive") && p.holdsAt("read:sensitive", project, environment, resource) && p.CanReadResource(project, environment, resource)
 }
 
 // CanAccessServer checks only the server grant. The caller must filter

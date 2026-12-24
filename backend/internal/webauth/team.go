@@ -134,6 +134,8 @@ func (c *Context) decideWhatToDo() (*Response, error) {
 	return nil, nil
 }
 
+const twoFactorMessage = "Your team requires two-factor authentication. Configure it to continue."
+
 func (c *Context) requireTeamTwoFactor() (*Response, error) {
 	if c.User == nil || c.Team == nil || !c.Team.TwoFactorRequired || c.User.TwoFactor || c.User.ForcePasswordReset {
 		return nil, nil
@@ -144,15 +146,17 @@ func (c *Context) requireTeamTwoFactor() (*Response, error) {
 		}
 	}
 	if c.expectsJSON() {
-		return c.fail(&Abort{Status: http.StatusForbidden, Message: "Your team requires two-factor authentication. Configure it to continue."})
+		return c.fail(&Abort{Status: http.StatusForbidden, Message: twoFactorMessage})
 	}
 	return c.Redirect(c.Path("two-factor.required")), nil
 }
 
-// ensureTeamWide checks the session team and the team of the record in the URL.
+// ensureTeamWide checks the team of the canvas token or the session, and the team of the record in the URL.
 func (c *Context) ensureTeamWide() error {
 	var teams []*Team
-	if c.Team != nil {
+	if c.tokenTeam != nil {
+		teams = append(teams, c.tokenTeam)
+	} else if c.Team != nil {
 		teams = append(teams, c.Team)
 	}
 	id, err := c.teamOfRecord()

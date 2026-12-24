@@ -52,7 +52,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context) {
-	c := &Context{Context: r.Context(), App: a, R: r}
+	c := &Context{Context: r.Context(), App: a, R: r, writer: w}
 	var ok bool
 	if c.scheme, c.host, ok = origin(r); !ok {
 		return respond(http.StatusBadRequest, "text/plain; charset=utf-8", []byte("Bad Request\n")), nil
@@ -252,6 +252,11 @@ func (c *Context) page(handler Handler) (*Response, error) {
 }
 
 func (c *Context) inner(handler Handler) (*Response, error) {
+	if c.Route.actsAsToken() {
+		if refused, err := c.actAsToken(); refused != nil || err != nil {
+			return refused, err
+		}
+	}
 	for _, name := range c.Route.Middleware {
 		switch name { // The routes have them in both orders.
 		case "EnsureTeamWideAccess":
@@ -262,6 +267,11 @@ func (c *Context) inner(handler Handler) (*Response, error) {
 			if !c.Team.Admin() {
 				return nil, &Abort{Status: http.StatusForbidden, Message: "Access to terminal functionality is restricted to team administrators"}
 			}
+		}
+	}
+	if c.Token != nil {
+		if refused := c.lacksAbility(); refused != nil {
+			return refused, nil
 		}
 	}
 	if strings.HasPrefix(c.Route.Name, "passkey.") {
