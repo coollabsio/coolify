@@ -362,7 +362,7 @@ func (s Deliveries) reportMissed(ctx context.Context, o delivery) error {
 		if databases.Valid {
 			args["database_name"] = name
 			if Filled(name) {
-				values.Set("database_name", limit(name, 250))
+				values.Set("database_name", Limit(name, 250))
 			}
 		}
 		values.Set("scheduled_database_backup_id", o.resource)
@@ -440,8 +440,8 @@ func Exists(ctx context.Context, db *sql.DB, model string, id int64) (found bool
 // Filled is filled() of a string.
 func Filled(text string) bool { return strings.TrimSpace(text) != "" }
 
-// limit is Str::limit().
-func limit(text string, length int) string {
+// Limit is Str::Limit().
+func Limit(text string, length int) string {
 	runes := []rune(text)
 	if len(runes) <= length {
 		return text

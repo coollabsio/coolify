@@ -192,16 +192,11 @@ func (c *Client) S3(ctx context.Context, s Storage, operation, key string, query
 	}
 	path += "/" + escapePath(key)
 	target := endpoint.Scheme + "://" + endpoint.Host + path
-	pairs := make([]string, len(query))
-	for i, pair := range query {
-		pairs[i] = escape(pair.Name) + "=" + escape(pair.Value)
-	}
 	address := target
-	if len(pairs) > 0 {
-		address += "?" + strings.Join(pairs, "&")
+	if len(query) > 0 {
+		address += "?" + joinQuery(query)
 	}
-	slices.Sort(pairs)
-	canonicalQuery := strings.Join(pairs, "&")
+	canonicalQuery := sortedQuery(query)
 	for attempt := 0; ; attempt++ {
 		header := sign(s, method, endpoint, path, canonicalQuery, body, time.Now().UTC())
 		response, err := c.Do(ctx, Request{Method: method, URL: address, Header: header, Body: body, Rule: rule, Redirects: NoRedirects,
@@ -231,6 +226,22 @@ func (c *Client) S3(ctx context.Context, s Storage, operation, key string, query
 	}
 }
 
+func escapedPairs(query []Pair) []string {
+	pairs := make([]string, len(query))
+	for i, pair := range query {
+		pairs[i] = escape(pair.Name) + "=" + escape(pair.Value)
+	}
+	return pairs
+}
+
+func joinQuery(query []Pair) string { return strings.Join(escapedPairs(query), "&") }
+
+func sortedQuery(query []Pair) string {
+	pairs := escapedPairs(query)
+	slices.Sort(pairs)
+	return strings.Join(pairs, "&")
+}
+
 func escapePath(path string) string {
 	parts := strings.Split(path, "/")
 	for i, part := range parts {
@@ -249,16 +260,20 @@ func sign(s Storage, method string, endpoint *url.URL, path, query string, body 
 	const signed = "host;x-amz-content-sha256;x-amz-date"
 	canonical := strings.Join([]string{method, path, query, "host:" + host, "x-amz-content-sha256:" + payload, "x-amz-date:" + stamp, "", signed, payload}, "\n")
 	scope := day + "/" + s.Region + "/s3/aws4_request"
-	key := []byte("AWS4" + s.Secret)
-	for _, part := range []string{day, s.Region, "s3", "aws4_request"} {
-		key = hmacSHA256(key, part)
-	}
-	signature := hex.EncodeToString(hmacSHA256(key, "AWS4-HMAC-SHA256\n"+stamp+"\n"+scope+"\n"+hash([]byte(canonical))))
+	signature := hex.EncodeToString(hmacSHA256(signingKey(s, now), "AWS4-HMAC-SHA256\n"+stamp+"\n"+scope+"\n"+hash([]byte(canonical))))
 	return map[string]string{
 		"X-Amz-Content-Sha256": payload,
 		"X-Amz-Date":           stamp,
 		"Authorization":        "AWS4-HMAC-SHA256 Credential=" + s.Key + "/" + scope + ", SignedHeaders=" + signed + ", Signature=" + signature,
 	}
+}
+
+func signingKey(s Storage, now time.Time) []byte {
+	key := []byte("AWS4" + s.Secret)
+	for _, part := range []string{now.Format("20060102"), s.Region, "s3", "aws4_request"} {
+		key = hmacSHA256(key, part)
+	}
+	return key
 }
 
 func hash(data []byte) string {

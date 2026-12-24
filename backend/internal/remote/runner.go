@@ -143,10 +143,11 @@ func (r *Runner) WriteFile(ctx context.Context, s *Server, path, content string,
 	return r.RunWithInput(ctx, s, command, content, o)
 }
 
-// RunWithInput is instant_remote_process_with_input(). It does not add sudo. Only IgnoreErrors of Opts applies.
+// RunWithInput is instant_remote_process_with_input(). It does not add sudo. Of Opts, only IgnoreErrors and
+// DisableMultiplexing apply.
 func (r *Runner) RunWithInput(ctx context.Context, s *Server, command, input string, o Opts) error {
 	return r.Retry(ctx, s, Opts{IgnoreErrors: o.IgnoreErrors}, nil, func() error {
-		argv, err := r.sshArgv(ctx, s, command, false, r.config.CommandTimeout)
+		argv, err := r.sshArgv(ctx, s, command, o.DisableMultiplexing, r.config.CommandTimeout)
 		if err != nil {
 			return err
 		}
