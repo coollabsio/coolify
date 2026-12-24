@@ -42,7 +42,6 @@ $cloud = fn (?bool $paid): Closure => function () use ($paid) {
         DB::table('subscriptions')->insert(['team_id' => 5, 'stripe_invoice_paid' => $paid, 'created_at' => now(), 'updated_at' => now()]);
     }
 };
-$onCloud = ['env' => ['SELF_HOSTED' => 'false']];
 $execution = fn (int $id, int $backup, array $values): Closure => fn () => ScheduledVolumeBackupExecution::forceCreate(['id' => $id, 'uuid' => "execution-$id", 'scheduled_volume_backup_id' => $backup, 'status' => 'failed', 'filename' => "/data/$id.tar.gz", 'created_at' => now()->subHour(), ...$values]);
 
 $json = fn (array $result): string => json_encode($result['queued'], JSON_UNESCAPED_SLASHES);
@@ -180,10 +179,10 @@ return [
             ['check' => fn (array $result) => expect(array_keys($result['rows']['scheduled_job_deliveries']['changed']))->toBe([1])]),
 
         // Coolify Cloud.
-        'starts schedules of a paid team' => $run(null, $all($cloud(true), $only('backups', 2), $only('tasks', 2), $only('volume-backups', 5), $set('server_settings', 1, ['docker_cleanup_frequency' => '* * * * *'], 'server_id')), [...$onCloud, 'check' => $deliveries(4)]),
-        'skips schedules of an unpaid team' => $run(null, $all($cloud(false), $only('backups', 2), $only('tasks', 2), $only('volume-backups', 5), $set('server_settings', 1, ['docker_cleanup_frequency' => '* * * * *'], 'server_id')), [...$onCloud, 'check' => fn (array $result) => expect($result['rows']['scheduled_job_states']['added'])->toHaveCount(3)->and($result['queued'])->toBe([])]),
-        'skips schedules of a team without a subscription' => $run(null, $all($cloud(null), $only('backups', 2), $only('volume-backups', 5)), [...$onCloud, 'check' => fn (array $result) => expect($result['queued'])->toBe([])]),
-        'starts schedules of the root team' => $run(null, $all($cloud(null), $only('backups', 1), $only('volume-backups', 1), $set('server_settings', 0, ['docker_cleanup_frequency' => '* * * * *'], 'server_id')), [...$onCloud, 'check' => $deliveries(3)]),
+        'starts schedules of a paid team' => $run(null, $all($cloud(true), $only('backups', 2), $only('tasks', 2), $only('volume-backups', 5), $set('server_settings', 1, ['docker_cleanup_frequency' => '* * * * *'], 'server_id')), ['check' => $deliveries(4)]),
+        'skips schedules of an unpaid team' => $run(null, $all($cloud(false), $only('backups', 2), $only('tasks', 2), $only('volume-backups', 5), $set('server_settings', 1, ['docker_cleanup_frequency' => '* * * * *'], 'server_id')), ['check' => fn (array $result) => expect($result['rows']['scheduled_job_states']['added'])->toHaveCount(3)->and($result['queued'])->toBe([])]),
+        'skips schedules of a team without a subscription' => $run(null, $all($cloud(null), $only('backups', 2), $only('volume-backups', 5)), ['check' => fn (array $result) => expect($result['queued'])->toBe([])]),
+        'starts schedules of the root team' => $run(null, $all($cloud(null), $only('backups', 1), $only('volume-backups', 1), $set('server_settings', 0, ['docker_cleanup_frequency' => '* * * * *'], 'server_id')), ['check' => $deliveries(3)]),
 
         // Locks.
         'does not start twice' => $run('tasks', $all($only('tasks', 1), fn () => Cache::lock('laravel-queue-overlap:'.ScheduledJobManager::class.':scheduled-job-manager:tasks', 90)->get()), ['check' => $nothing]),
