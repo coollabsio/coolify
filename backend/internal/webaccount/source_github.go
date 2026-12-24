@@ -265,8 +265,15 @@ func saveSource(u *apiwrite.Unit, source *apiwrite.Record, values apiwrite.Input
 // wrongKey is GithubAppToast::UNSUPPORTED_KEY.
 const wrongKey = "The selected private key format is not supported for GitHub Apps. <br><br>Please use an RSA private key in PEM format (BEGIN RSA PRIVATE KEY). <br><br>OpenSSH format keys (BEGIN OPENSSH PRIVATE KEY) are not supported."
 
+// unreadable is the text of OpenSSL 3, which PHP shows.
+const unreadable = "It was not possible to parse your key, reason:\n* error:1E08010C:DECODER routines::unsupported"
+
+func unreadableKey(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "private key of this GitHub App is not valid")
+}
+
 func answerGithub(c *webauth.Context, err error) (*webauth.Response, error) {
-	if strings.Contains(err.Error(), "private key of this GitHub App is not valid") {
+	if unreadableKey(err) {
 		return c.JSON(http.StatusOK, inertia.P("toast", webform.ToastJSON("error", wrongKey)))
 	}
 	return answerProvider(c, err)
@@ -343,8 +350,7 @@ func syncGithubName(c *webauth.Context, app *apiwrite.Record, appID, keyID any) 
 	}
 	token, err := gitsource.SignGithubJWT(pem, apiwrite.String(appID), c.App.Now())
 	if err != nil {
-		// PHP shows the text of OpenSSL 3 here.
-		return "", errors.New("It was not possible to parse your key, reason:\n* error:1E08010C:DECODER routines::unsupported")
+		return "", errors.New(unreadable)
 	}
 	slug, err := client(c).AppSlug(c, app.Text("api_url"), token)
 	if err != nil || !filled(slug) {

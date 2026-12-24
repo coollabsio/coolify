@@ -10,8 +10,6 @@ import (
 	"app/internal/webservers"
 )
 
-func init() { headingActions["application.load-compose"] = loadCompose }
-
 // loadCompose reads the Compose file from the repository. The page asks for it when it opens an application without one.
 func loadCompose(p *Page) (outcome, error) {
 	if err := p.Authorize("update"); err != nil {

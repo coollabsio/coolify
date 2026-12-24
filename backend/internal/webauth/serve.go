@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"html"
 	"maps"
 	"net/http"
 	"net/url"
@@ -346,12 +347,25 @@ func (c *Context) fail(err error) (*Response, error) {
 	case c.uiStack("") == "svelte" && slices.Contains(errorPages, abort.Status):
 		response, err = c.errorPage(abort, c.inside)
 	default:
-		// PHP renders a classic error page here. The status is the same.
 		err = nil
-		response = respond(abort.Status, "text/plain; charset=utf-8", []byte(http.StatusText(abort.Status)+"\n"))
-		maps.Copy(response.Header, abort.Header)
+		response = c.classicError(abort)
 	}
 	return response, err
+}
+
+// classicError is a plain page with the status and the headers of the classic error page, which only PHP can render.
+func (c *Context) classicError(abort *Abort) *Response {
+	text := http.StatusText(abort.Status)
+	if abort.Message != "" && (abort.Status == http.StatusForbidden || abort.Status == http.StatusUnprocessableEntity) {
+		text = abort.Message
+	}
+	text = html.EscapeString(text)
+	response := respond(abort.Status, "text/html; charset=utf-8", []byte("<!DOCTYPE html>\n<title>"+text+"</title>\n<p>"+text+"</p>\n<p><a href=\"/\">Go back home</a></p>\n"))
+	if c.inside {
+		response.Header.Set("Cache-Control", response.Header.Get("Cache-Control")+", no-transform")
+	}
+	maps.Copy(response.Header, abort.Header)
+	return response
 }
 
 var errorPages = []int{400, 401, 402, 403, 404, 419, 429, 500, 503}

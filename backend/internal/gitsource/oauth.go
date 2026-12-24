@@ -187,7 +187,7 @@ func (c *Client) refresh(ctx context.Context, s *OAuth, p provider) (string, err
 		}
 		next = s.refreshToken.String
 	}
-	lifetime := map[string]int64{"gitlab": 7200, "gitea": 3600}[s.Kind]
+	lifetime := lifetimes[s.Kind]
 	if value := field(body, "expires_in", nil); value != nil {
 		lifetime = apiwrite.Int(value)
 	}

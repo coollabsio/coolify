@@ -84,8 +84,10 @@ func (c *Context) limits(name string) []limit {
 		return []limit{named(fmt.Sprintf("%x", sha256.Sum256([]byte(c.Input.String("token")+"|"+c.ClientIP()))), 5, 60)}
 	case "force-password-reset":
 		return []limit{named(strconv.FormatInt(c.User.ID, 10), 15, 60)}
-	case "10,1":
-		return []limit{{fmt.Sprintf("%x", sha1.Sum([]byte(strconv.FormatInt(c.User.ID, 10)))), 10, 60}}
+	case "10,1", "60,1":
+		// The routes with a number share the counter of the user.
+		most := map[string]int64{"10,1": 10, "60,1": 60}[name]
+		return []limit{{fmt.Sprintf("%x", sha1.Sum([]byte(strconv.FormatInt(c.User.ID, 10)))), most, 60}}
 	}
 	panic("webauth: unknown limiter " + name)
 }

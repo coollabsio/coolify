@@ -29,6 +29,7 @@ func registerSources(app *webauth.App) {
 	app.Handle("source.create", createSource)
 	registerGithub(app)
 	registerOAuthSources(app)
+	registerCallbacks(app)
 }
 
 // provider is a kind of git source.
@@ -342,8 +343,11 @@ func setupState(c *webauth.Context, prefix string, fields ...any) (string, error
 		entry.Set(fields[i].(string), phpserialize.From(fields[i+1]))
 	}
 	entry.Set("user_id", phpserialize.From(c.User.ID))
-	key := fmt.Sprintf("%s%s:%x", c.App.CachePrefix, prefix, sha256.Sum256([]byte(state)))
-	return state, c.App.Redis.Set(c, key, entry.ForCache(), time.Hour).Err()
+	return state, c.App.Redis.Set(c, stateKey(c, prefix, state), entry.ForCache(), time.Hour).Err()
+}
+
+func stateKey(c *webauth.Context, prefix, state string) string {
+	return fmt.Sprintf("%s%s:%x", c.App.CachePrefix, prefix, sha256.Sum256([]byte(state)))
 }
 
 func githubState(c *webauth.Context, app *apiwrite.Record, action string) (string, error) {

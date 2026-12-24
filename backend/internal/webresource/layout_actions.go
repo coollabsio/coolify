@@ -143,7 +143,7 @@ var headingActions = map[string]func(*Page) (outcome, error){
 	"application.stop":                       stopApplication,
 	"application.restart-plan":               restartPlan,
 	"application.checked":                    func(*Page) (outcome, error) { return outcome{}, nil },
-	"application.load-compose":               inPHP("Go does not load a Compose file for a page yet"),
+	"application.load-compose":               loadCompose,
 	"database.start":                         func(p *Page) (outcome, error) { return startDatabase(p, dbstart.Deps.StartNow, "started") },
 	"database.restart": func(p *Page) (outcome, error) {
 		return startDatabase(p, dbstart.Deps.RestartNow, "restarted", Toast{"info", "Info", "Restarting database."})
@@ -158,10 +158,6 @@ var headingActions = map[string]func(*Page) (outcome, error){
 	"service.stop":             stopService,
 	"service.reopen":           reopen,
 	"service.checked":          serviceChecked,
-}
-
-func inPHP(reason string) func(*Page) (outcome, error) {
-	return func(*Page) (outcome, error) { return outcome{}, Unported(reason) }
 }
 
 func headingAction(p *Page) (*webauth.Response, error) {

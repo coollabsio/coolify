@@ -136,7 +136,7 @@ func (c *Context) RouteURL(name string, params ...string) string {
 // FullURL is $request->fullUrl(): the query has sorted and normalized names.
 func (c *Context) FullURL() string {
 	out := c.root() + strings.TrimRight(c.R.URL.EscapedPath(), "/")
-	if query := normalizeQuery(c.R.URL.RawQuery); query != "" {
+	if query := c.QueryString(); query != "" {
 		// Laravel writes a slash between a host without a path and the query.
 		if strings.Trim(c.R.URL.EscapedPath(), "/") == "" {
 			out += "/"
@@ -145,6 +145,9 @@ func (c *Context) FullURL() string {
 	}
 	return out
 }
+
+// QueryString is $request->getQueryString().
+func (c *Context) QueryString() string { return normalizeQuery(c.R.URL.RawQuery) }
 
 func normalizeQuery(raw string) string {
 	var out []string
@@ -178,6 +181,9 @@ func sorted(m map[string]any) []string {
 	slices.Sort(keys)
 	return keys
 }
+
+// RawEncode is rawurlencode().
+func RawEncode(s string) string { return rawEncode(s) }
 
 func rawEncode(s string) string { return strings.ReplaceAll(url.QueryEscape(s), "+", "%20") }
 
@@ -288,6 +294,11 @@ func (c *Context) JSON(status int, body any) (*Response, error) {
 		return nil, err
 	}
 	return respond(status, "application/json", raw), nil
+}
+
+// Text is a string that a PHP route returns.
+func (c *Context) Text(text string) *Response {
+	return respond(http.StatusOK, "text/html; charset=utf-8", []byte(text))
 }
 
 // Empty is new JsonResponse(”, $status).
