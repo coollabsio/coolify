@@ -12,7 +12,7 @@ d.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\RestartProxyJob`, Args: handoff.A
 
 - By default the job goes to Horizon, where `App\Queue\GoHandoff` calls `dispatch()`. PHP then applies the queue, tries, timeout and unique lock of the class. The same call starts actions, broadcast events and notifications. A notification also needs the argument `notifiable`.
 - Add each class to `GoHandoff::ALLOWED`. Set `Queue` or `Delay` only when the PHP call has `->onQueue()` or `->delay()`.
-- A job that is named in `COOLIFY_GO_JOBS` (comma-separated, empty by default) goes to the Go worker instead. If the worker has no handler for it, the worker hands it to PHP.
+- A job that is named in `COOLIFY_GO_JOBS` (comma-separated, empty by default) goes to the Go worker instead. If the worker has no handler for it, the worker hands it to PHP. `Notifications` selects all notifications, and `Events` all broadcast events.
 
 ## Add a live job
 

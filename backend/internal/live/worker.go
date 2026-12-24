@@ -122,7 +122,7 @@ func (w *Worker) open(ctx context.Context, r queue.Reserved) (*delivery, bool) {
 		w.check(r.Delete(ctx))
 		return nil, false
 	}
-	d.name = handoff.ShortName(d.Class)
+	d.name = nameOf(d.Class)
 	var found bool
 	if d.registration, found = registry[d.name]; !found || d.Class != d.class {
 		log.Printf("live: %s has no Go handler, PHP runs it", d.name)
@@ -422,6 +422,6 @@ func (w *Worker) check(owned bool, err error) {
 
 // Handles reports whether a class has a Go handler.
 func Handles(class string) bool {
-	r, found := registry[handoff.ShortName(class)]
+	r, found := registry[nameOf(class)]
 	return found && r.class == class
 }

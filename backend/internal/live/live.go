@@ -144,8 +144,19 @@ func RegisterAction(name string, job Job, options ...Options) {
 	register(`App\Actions\`+name, job, options...)
 }
 
+// RegisterNotification adds a queued notification by its class below App\Notifications,
+// for example `Database\BackupFailed`. args also holds the notifiable.
+func RegisterNotification(name string, job Job, options ...Options) {
+	register(handoff.Notifications+name, job, options...)
+}
+
+// RegisterEvent adds a broadcast event by its class below App\Events.
+func RegisterEvent(name string, job Job, options ...Options) {
+	register(handoff.Events+name, job, options...)
+}
+
 func register(class string, job Job, options ...Options) {
-	name := handoff.ShortName(class)
+	name := nameOf(class)
 	if _, found := registry[name]; found || name == "" || job == nil || len(options) > 1 {
 		panic("live: invalid or duplicate job " + class)
 	}
@@ -162,5 +173,17 @@ func register(class string, job Job, options ...Options) {
 	registry[name] = r
 }
 
-// Names returns the registered jobs in order.
-func Names() []string { return slices.Sorted(maps.Keys(registry)) }
+// nameOf is the short name of a job or action, and the full class of a notification or event, because two
+// notifications can have the same short name.
+func nameOf(class string) string {
+	if handoff.Group(class) != "" {
+		return class
+	}
+	return handoff.ShortName(class)
+}
+
+// Names returns the registered jobs and actions in order, without the notifications and events.
+func Names() []string {
+	names := slices.Sorted(maps.Keys(registry))
+	return slices.DeleteFunc(names, func(name string) bool { return handoff.Group(name) != "" })
+}

@@ -45,6 +45,16 @@ final class LaravelGoWorker
     }
 
     /**
+     * Run all jobs that are ready, also the ones that a job queues. Returns the log of the worker.
+     *
+     * @param  array<string, string>  $env
+     */
+    public static function drain(array $env = []): string
+    {
+        return self::run(['--drain'], $env + ['COOLIFY_GO_WORKER' => 'true']);
+    }
+
+    /**
      * Symfony's process, because TestCase refuses unfaked SSH commands of Laravel's process.
      *
      * @param  list<string>  $arguments

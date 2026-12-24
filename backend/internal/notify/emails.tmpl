@@ -1,0 +1,509 @@
+== api-token-expiring
+Your Coolify API token ({{e .tokenName}}) expires on {{e .expiresAt}}.
+
+Rotate this token before it expires. API calls using this token will start failing once the expiration time is reached.
+
+Manage your API tokens [here]({{e .manageUrl}}).
+
+== api-token-failing
+{{e .summary}}
+
+Last failed request: {{e .lastRequest}}
+
+{{e .action}}
+
+Manage your API tokens [here]({{e .manageUrl}}).
+
+== application-deployment-failed
+@if .blocked
+{{e .blocked}}.
+
+The image scan blocked the deployment of {{e .name}}. See the Vulnerabilities page of the application for the results.
+@else if eq .pull_request_id 0
+Failed to deploy a new version of {{e .name}} at [{{e .fqdn}}]({{e .fqdn}}) .
+@else
+Failed to deploy a pull request #{{e .pull_request_id}} of {{e .name}} at
+[{{e .fqdn}}]({{e .fqdn}}).
+@end
+
+{{.commit}}[View Deployment Logs]({{e .deployment_url}})
+
+== application-deployment-success
+@if eq .pull_request_id 0
+A new version of {{e .name}} is available at [{{e .fqdn}}]({{e .fqdn}}) .
+@else
+Pull request #{{e .pull_request_id}} of {{e .name}} deployed successfully
+[{{e .fqdn}}]({{e .fqdn}}).
+@end
+
+{{.commit}}[View Deployment Logs]({{e .deployment_url}})
+
+== application-preview-approval-required
+Pull request #{{e .pull_request_id}} of {{e .name}} comes from a fork. Commit {{e .commit}} waits for an admin to approve it before Coolify deploys it.
+
+[Review the pull request]({{e .pull_request_url}})
+
+[Approve on the Preview Deployments page]({{e .previews_url}})
+
+== application-restart-limit-reached
+{{e .name}} has been automatically stopped after {{e .restart_count}} restarts (limit: {{e .max_restart_count}}).
+
+The application appears to be in a restart loop. Please investigate the issue and redeploy when ready.
+
+[Check what is going on]({{e .resource_url}}).
+
+== application-status-changes
+{{e .name}} has stopped.
+
+If it was your intention to stop this resource, you can ignore this email.
+
+If not, [check what is going on]({{e .resource_url}}).
+
+== backup-failed
+Database backup for {{e .name}} {{if .database_name}}(db:{{e .database_name}}){{end}} with frequency of {{e .frequency}} was FAILED.
+
+@if set .trigger
+Trigger: {{e .trigger}}
+@end
+
+@if set .output
+### Reason
+
+{{e .output}}
+@end
+
+@if set .reminder
+{{e .reminder}}
+@end
+
+== backup-missing bare
+The enabled backup schedule for {{e .database_name}} has produced no executions in the last {{e .days}} day(s).
+
+@if .last_execution_at
+The last execution was at {{e .last_execution_at}}.
+@else
+This schedule has never produced an execution.
+@end
+
+== backup-success
+Database backup for {{e .name}} {{if .database_name}}(db:{{e .database_name}}){{end}} with frequency of {{e .frequency}} was successful.
+
+@if set .trigger
+Trigger: {{e .trigger}}
+@end
+
+== backup-success-with-s3-warning
+Database backup for {{e .name}} {{if .database_name}}(db:{{e .database_name}}){{end}} with frequency of {{e .frequency}} succeeded locally but failed to upload to the backup storage.
+
+@if set .trigger
+Trigger: {{e .trigger}}
+@end
+
+@if set .s3_error
+Storage Error: {{e .s3_error}}
+@end
+
+@if .s3_storage_url
+Check Storage Configuration: {{e .s3_storage_url}}
+@end
+
+== container-restarted
+A resource ({{e .containerName}}) has been restarted automatically on {{e .serverName}}, because it was stopped unexpectedly.
+
+@if eq .containerName `coolify-proxy`
+Coolify Proxy should run on your server as you have FQDNs set up in one of your resources.
+
+If you don't want to use Coolify Proxy, please remove FQDN from your resources or set Proxy type to Custom(None).
+@end
+
+== docker-cleanup-failed
+Docker Cleanup on {{e .name}} FAILED with the following error:
+
+<pre>
+{{e .text}}
+</pre>
+
+@if set .reminder
+{{e .reminder}}
+@end
+
+== docker-cleanup-success
+Docker Cleanup on {{e .name}} succeeded with the following message:
+
+
+<pre>
+{{e .text}}
+</pre>
+
+== email-change-verification
+You have requested to change your email address to: {{e .newEmail}}
+
+Please use the following verification code to confirm this change:
+
+Verification Code: {{e .verificationCode}}
+
+This code is valid for {{e .expiryMinutes}} minutes.
+
+If you did not request this change, please ignore this email and your email address will remain unchanged.
+
+== email-verification
+Verify your email [here]({{e .url}}).
+
+== hetzner-deletion-failed
+Failed to delete Hetzner server #{{e .hetznerServerId}} from Hetzner Cloud.
+
+Error:
+<pre>
+{{e .errorMessage}}
+</pre>
+
+The server has been removed from Coolify, but may still exist in your Hetzner Cloud account.
+
+Please check your Hetzner Cloud console and manually delete the server if needed to avoid ongoing charges.
+
+== high-disk-usage
+Your server ({{e .name}}) has high disk usage ({{e .disk_usage}}% used). Threshold is {{e .threshold}}%.
+
+Please cleanup your disk to prevent data-loss. Here are some [tips](https://coolify.io/docs/knowledge-base/server/automated-cleanup).
+
+(You can change the threshold in the Server Settings menu.)
+
+== invitation-link
+You have been invited to "{{e .team}}" on "{{e .app}}".
+
+Please [click here]({{e .invitation_link}}) to accept the invitation.
+
+If you have any questions, please contact the team owner.<br><br>
+
+If it was not you who requested this invitation, please ignore this email.
+
+== reset-password
+A password reset has been requested for this email address.
+
+Click [here]({{e .url}}) to reset your password.
+
+This link will expire in {{e .count}} minutes.
+
+== scheduled-job-recovered
+{{e .title}}
+
+The last run succeeded after failed runs.
+
+@if .url
+Click [here]({{e .url}}) to open it in Coolify.
+@end
+
+== scheduled-task-failed
+{{e .title}}
+
+{{e .summary}}
+
+@if set .output
+Last error:
+
+<pre>
+{{e .output}}
+</pre>
+@end
+
+Click [here]({{e .url}}) to view the task.
+
+== scheduled-task-success
+@if set .output
+Scheduled task ({{e .task_name}}) completed successfully with the following output:
+
+<pre>
+{{e .output}}
+</pre>
+@else
+Scheduled task ({{e .task_name}}) completed successfully.
+@end
+
+Click [here]({{e .url}}) to view the task.
+
+== server-auto-security-updates
+@if .failed
+The automatic security updates on your server {{e .name}} failed.
+@else
+The automatic security updates on your server {{e .name}} installed {{len .packages}} package updates.
+@end
+
+## Summary
+
+- Run started: {{e .started_at}} (server time)
+@if .reboot_required
+- A reboot is required to apply the installed updates.
+@end
+
+@if .packages
+## {{if .failed}}Packages to update{{else}}Updated packages{{end}}
+
+@range .packages
+- {{e .}}
+@end
+@end
+
+@if .error_lines
+## Errors
+
+@range .error_lines
+- {{e .}}
+@end
+@end
+
+[Manage Server Patches]({{e .server_url}})
+
+== server-force-disabled
+    Your server ({{e .name}}) disabled because it is not paid! All automations and integrations are stopped.
+
+    Please update your subscription to enable the server again [here](https://app.coolify.io/subscription).
+
+== server-force-enabled
+Your server ({{e .name}}) is enabled again!
+
+== server-host-key-changed
+{{e .text}}
+
+[Check the new key]({{e .url}})
+
+== server-lost-connection
+Coolify cannot connect to your server ({{e .name}}). Please check your server and make sure it is running.
+
+All automations & integrations are turned off!
+
+IMPORTANT: We automatically try to revive your server and turn on all automations & integrations.
+
+If you have any questions, please contact us.
+
+== server-patches-error
+Failed to check for package updates on your server {{e .name}}.
+
+## Error Details
+
+- Operating System: {{e .osId}}
+- Package Manager: {{e .package_manager}}
+- Error: {{e .error}}
+
+---
+
+You can manage your server and view more details in your [Coolify Dashboard]({{e .server_url}}).
+
+== server-revived
+Your server ({{e .name}}) was offline for a while, but it is back online now. All automations & integrations are turned on again.
+
+== ssl-certificate-renewed
+<h2>SSL Certificates Renewed</h2>
+
+<p>SSL certificates have been renewed for the following resources:</p>
+
+<ul>
+@range .resources
+    <li>{{e .}}</li>
+@end
+</ul>
+
+<div style="margin: 20px 0; padding: 15px; background-color: #fff3cd; border: 1px solid #ffeeba; border-radius: 4px;">
+    <strong>⚠️ Action Required:</strong> These resources need to be redeployed manually for the new SSL certificates to take effect. Please do this in the next few days to ensure your database connections remain accessible.
+</div>
+
+<p>The old SSL certificates will remain valid for approximately 14 more days, as we renew certificates 14 days before their expiration.</p>
+
+@if .urls
+<div style="margin-top: 20px;">
+    <p>You can redeploy these resources here:</p>
+    <ul>
+    @range .urls
+        <li><a href="{{e .URL}}">{{e .Name}}</a></li>
+    @end
+    </ul>
+</div>
+@end
+
+== subscription-checkout-reminder
+You started subscribing to Coolify Cloud but didn't finish.
+
+Pick up where you left off: [Finish subscribing]({{e .checkoutUrl}})
+
+This is a one-off reminder about this checkout. If you do not want to subscribe, you can ignore this email.
+
+== test
+If you are seeing this, it means that your Email settings are correct.
+
+== volume-backup-missing
+{{e .summary}}
+
+@if .last_execution_at
+The last execution was at {{e .last_execution_at}}.
+@else
+This schedule has never produced an execution.
+@end
+
+@if .url
+Click [here]({{e .url}}) to open the resource.
+@end
+
+== volume-backup-recovery-failed
+{{e .summary}}
+
+@if .url
+Click [here]({{e .url}}) to open the resource.
+@end
+
+== volume-backup-result
+{{e .summary}}
+
+Frequency: {{e .frequency}}
+
+@if set .output
+### Reason
+
+{{e .output}}
+@end
+
+@if set .reminder
+{{e .reminder}}
+@end
+
+@if .url
+Click [here]({{e .url}}) to open the resource.
+@end
+
+== notification-channel-disabled
+
+Coolify could not send {{e .channel}} notifications for your team {{e .failures}} times in a row, so we disabled {{e .channel}} notifications.
+
+Reason: {{e .reason}}
+
+Please fix the settings and enable {{e .channel}} notifications again [here]({{e .url}}).
+
+== traefik-version-outdated
+{{e .count}} server(s) are running outdated Traefik proxy. Update recommended for security and features.
+
+## Affected Servers
+
+@range .servers
+@if and .Patch .NewerTarget
+- [**{{e .Name}}**]({{e .URL}}): {{e .Current}} → {{e .Target}} (patch update available) | Also available: {{e .NewerTarget}} (latest patch: {{e .NewerLatest}}) - new minor version
+@else if .Patch
+- [**{{e .Name}}**]({{e .URL}}): {{e .Current}} → {{e .Target}} (patch update available)
+@else
+- [**{{e .Name}}**]({{e .URL}}): {{e .Current}} (latest patch: {{e .Latest}}) → {{e .Target}} (new minor version available)
+@end
+@end
+
+## Recommendation
+
+It is recommended to test the new Traefik version before switching it in production environments. You can update your proxy configuration by clicking on any server name above.
+
+@if .upgrades
+**Important for minor version upgrades:** Before upgrading to a new minor version, please read the [Traefik changelog](https://github.com/traefik/traefik/releases) to understand breaking changes and new features.
+@end
+
+## Next Steps
+
+1. Review the [Traefik release notes](https://github.com/traefik/traefik/releases) for changes
+2. Test the new version in a non-production environment
+3. Update your proxy configuration when ready ([how to update Traefik](https://coolify.io/docs/core/networking/proxy/traefik/update))
+4. Monitor services after the update
+
+---
+
+Click on any server name above to manage its proxy settings.
+
+== image-vulnerabilities
+{{e .intro}}
+@if .resources
+
+## Resources
+
+@range .resources
+@if .URL
+### [{{e .Name}}]({{e .URL}})
+@else
+### {{e .Name}}
+@end
+
+@if .Summary
+{{e .Summary}}
+
+@end
+@range .Why
+- {{e .}}
+@end
+
+@end
+@end
+@if .ignores
+## Ignores that end within 7 days
+
+@range .ignores
+- {{e .Subject}}{{if .Resource}} on {{e .Resource}}{{else}} on all resources{{end}}, ends on {{e .ExpiresAt}}
+@end
+
+@end
+@if .servers
+## Servers whose scans failed for 2 days
+
+@range .servers
+- [{{e .Name}}]({{e .URL}})
+@end
+
+@end
+---
+
+See all results on the [Security page]({{e .url}}).
+
+== server-patches
+{{e .total_updates}} package updates are available for your server {{e .name}}.
+
+## Summary
+
+- Operating System: {{e .osId}}
+- Package Manager: {{e .package_manager}}
+- Total Updates: {{e .total_updates}}
+@if set .security_updates
+- Security Updates: {{e .security_updates}}
+- Other Updates: {{e .other_updates}}
+@end
+@if and (set .security_updates) .automatic
+- Automatic security updates are configured to install security updates every day at {{e .automatic}}{{.others}}
+@end
+@if .reboot_required
+- A reboot is required to apply installed updates.
+@end
+
+## Available Updates
+
+@if gt .total_updates 0
+@range .updates
+
+Package: {{e .Name}}{{.Security}} ({{e .Architecture}}), from version {{e .From}} to {{e .To}} at repository {{e .Repository}}
+@end
+
+## Security Considerations
+
+Some of these updates may include important security patches. We recommend reviewing and applying these updates promptly.
+
+### Critical packages that may require container/server/service restarts:
+
+@if .critical
+@range .critical
+- {{e .Name}}: {{e .From}} → {{e .To}}
+@end
+@else
+No critical packages requiring container restarts detected.
+@end
+
+## Next Steps
+
+1. Review the available updates
+2. Plan maintenance window if critical packages are involved
+3. Apply updates through the Coolify dashboard
+4. Monitor services after updates are applied
+@else
+Your server is up to date! No packages require updating at this time.
+@end
+
+---
+
+You can manage server patches in your [Coolify Dashboard]({{e .server_url}}).

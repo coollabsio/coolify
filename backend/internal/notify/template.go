@@ -1,8 +1,13 @@
 package notify
 
 import (
+	_ "embed"
+	"regexp"
 	"strings"
+	"sync"
+	"text/template"
 
+	"app/internal/apiwrite"
 	"app/internal/markdown"
 )
 
@@ -17,9 +22,48 @@ func layout(slot string) string {
 		"\n\n" + markdown.Render("[Contact Support](https://coolify.io/docs/contact)") + "\n"
 }
 
-// mailChannelDisabled is emails.notification-channel-disabled.
-func mailChannelDisabled(channel, reason, url string) string {
-	channel = e(channel)
-	return layout("Coolify could not send " + channel + " notifications for your team 3 times in a row, so we disabled " + channel + " notifications.\n\n" +
-		"Reason: " + e(reason) + "\n\nPlease fix the settings and enable " + channel + " notifications again [here](" + e(url) + ").")
+// emails.tmpl has the Blade views of the emails. A line that starts with @ is an action, and its line break is not
+// part of the email, like in Blade. {{e .name}} writes an escaped value.
+//
+//go:embed emails.tmpl
+var views string
+
+type view struct {
+	*template.Template
+	bare bool // Without the layout.
+}
+
+var (
+	actionLine = regexp.MustCompile(`(?m)^( *)@(.*)\n`)
+	parsed     = sync.OnceValue(func() map[string]view {
+		all := map[string]view{}
+		for section := range strings.SplitSeq(strings.TrimPrefix(views, "== "), "\n\n== ") {
+			title, body, _ := strings.Cut(section, "\n")
+			name, bare := strings.CutSuffix(title, " bare")
+			body = actionLine.ReplaceAllString(strings.TrimRight(body, "\n")+"\n", "$1{{$2}}")
+			all[name] = view{template.Must(template.New(name).Funcs(template.FuncMap{
+				"e":   func(value any) string { return e(apiwrite.String(value)) },
+				"set": func(value any) bool { return value != nil },
+			}).Parse(body)), bare}
+		}
+		return all
+	})
+)
+
+// email renders a view. The values are the variables of the Blade view.
+func email(subject, name string, pairs ...any) Mail {
+	values := map[string]any{}
+	for i := 0; i < len(pairs); i += 2 {
+		values[pairs[i].(string)] = pairs[i+1]
+	}
+	view, found := parsed()[name]
+	if !found {
+		panic("notify: unknown email " + name)
+	}
+	var out strings.Builder
+	check(view.Execute(&out, values))
+	if view.bare {
+		return Mail{subject, out.String()}
+	}
+	return Mail{subject, layout(out.String())}
 }

@@ -136,8 +136,28 @@ func (q *Queue) Push(ctx context.Context, job Job) error {
 	return q.PushPHP(ctx, e)
 }
 
+// COOLIFY_GO_JOBS selects all classes of these namespaces with one name: Notifications or Events.
+const (
+	Notifications = `App\Notifications\`
+	Events        = `App\Events\`
+)
+
+// Group is that name for a class, or empty for a class that is selected by its own short name.
+func Group(class string) string {
+	switch {
+	case strings.HasPrefix(class, Notifications):
+		return "Notifications"
+	case strings.HasPrefix(class, Events):
+		return "Events"
+	}
+	return ""
+}
+
 // RunsInGo reports whether COOLIFY_GO_JOBS selects the class.
 func (q *Queue) RunsInGo(class string) bool {
+	if group := Group(class); group != "" {
+		return q.goJobs[group]
+	}
 	return q.goJobs[ShortName(class)] && (strings.HasPrefix(class, `App\Jobs\`) || strings.HasPrefix(class, `App\Actions\`))
 }
 

@@ -124,12 +124,15 @@ func SendInstance(ctx context.Context, d *live.Deps, settings *apiwrite.Record, 
 		if cc != "" {
 			replyTo = to
 		}
-		_, err := sendResend(ctx, d, settings.Text("resend_api_key"), apiwrite.M(
+		content, err := sendResend(ctx, d, settings.Text("resend_api_key"), apiwrite.M(
 			"from", from.String(), "to", list(to), "cc", list(cc), "bcc", []any{}, "reply_to", list(replyTo),
 			"headers", []any{}, "subject", mail.Subject, "html", mail.HTML, "text", nil, "attachments", []any{}, "tags", []any{},
 		))
 		if err != nil {
 			return fmt.Errorf("Request to Resend API failed. Reason: %w.", err)
+		}
+		if content.Get("id") == nil {
+			return errors.New("Resend did not accept the email.")
 		}
 		return nil
 	case "smtp":
@@ -453,5 +456,6 @@ func (e envelope) bytes() []byte {
 	body := quotedprintable.NewWriter(&out)
 	io.WriteString(body, e.mail.HTML)
 	body.Close()
+	out.WriteString("\r\n") // Symfony sends a line break before the final dot.
 	return out.Bytes()
 }

@@ -131,10 +131,8 @@ func mailAdmins(ctx context.Context, d *live.Deps, team int64, channel, reason s
 	if err != nil {
 		return err
 	}
-	mail := Mail{
-		Subject: "Coolify: " + channel + " notifications were disabled",
-		HTML:    mailChannelDisabled(channel, reason, BaseURL(instance)+"/notifications/"+strings.ToLower(channel)),
-	}
+	mail := email("Coolify: "+channel+" notifications were disabled", "notification-channel-disabled",
+		"channel", channel, "failures", failureThreshold, "reason", reason, "url", BaseURL(instance)+"/notifications/"+strings.ToLower(channel))
 	for _, address := range addresses {
 		if err := SendInstance(ctx, d, instance, mail, true, address, ""); err != nil {
 			return err
