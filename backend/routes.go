@@ -15,6 +15,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/auditlog"
 	"app/internal/handoff"
+	"app/internal/mcp"
 	"app/internal/metadata"
 	"app/internal/other"
 	"app/internal/projects"
@@ -26,7 +27,8 @@ import (
 type api struct {
 	write                            *apiwrite.Service
 	queue                            *handoff.Queue
-	apiWrites, webhooks              bool
+	apiWrites, webhooks, mcpServer   bool
+	mcp                              *mcp.Server
 	effects                          *access.Effects
 	auditFile                        *auditlog.File
 	root                             string
@@ -112,6 +114,9 @@ func (a *api) router() (*routing.Router, error) {
 		if a.webhooks {
 			a.registerWebhooks(routes)
 		}
+		if a.mcpServer {
+			a.registerMCP(routes)
+		}
 	}
 	return routes, nil
 }
@@ -125,7 +130,11 @@ func (a *api) routes() (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &web.Kernel{Handler: handler}, nil
+	kernel := &web.Kernel{Handler: handler}
+	if a.mcp != nil {
+		a.mcp.API = kernel
+	}
+	return kernel, nil
 }
 
 func (a *api) client(r *http.Request) string {
@@ -165,32 +174,50 @@ func (a *api) protected(next func(http.ResponseWriter, *http.Request, access.Pri
 // checks the membership and the abilities, so a refused request also counts.
 func (a *api) throttled(limit func(http.ResponseWriter, *http.Request, access.Principal) bool, next func(http.ResponseWriter, *http.Request, access.Principal)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		now := time.Now().Unix()
-		key := ""
-		header := r.Header.Get("Authorization")
-		if scheme, token, ok := strings.Cut(header, " "); ok && strings.EqualFold(scheme, "Bearer") && token != "" {
-			key = fmt.Sprintf("token:%x", sha256.Sum256([]byte(token)))
-		} else {
-			key = a.client(r)
-		}
-		if a.failed > 0 && a.limits.checkBlock(r.Context(), w, key, now) {
+		if access.BridgeOf(r.Context()) != nil {
+			allow := func(access.Principal) bool { return true }
+			if p, ok := access.Authenticate(w, r, a.db, a.cloud, allow, a.effects); ok {
+				next(w, r, p)
+			}
 			return
 		}
-		response := &statusWriter{w, http.StatusOK}
-		defer func() {
-			if a.limits.record(r.Context(), key, response.code, a.failed, now) && a.effects != nil {
-				a.notifyFailure(r, response.code)
+		a.countFailures(w, r, func(response *statusWriter, now int64) {
+			p, ok := access.Authenticate(response, r, a.db, a.cloud, func(p access.Principal) bool {
+				return a.allowUser(response, r, p, now) && (limit == nil || limit(response, r, p))
+			}, a.effects)
+			if ok {
+				next(response, r, p)
 			}
-		}()
-		p, ok := access.Authenticate(response, r, a.db, a.cloud, func(p access.Principal) bool {
-			client := "user:" + strconv.FormatInt(p.UserID, 10)
-			if p.UserID == 0 {
-				client = a.client(r)
-			}
-			return a.limits.allow(r.Context(), response, client, a.rate, now) && (limit == nil || limit(response, r, p))
-		}, a.effects)
-		if ok {
-			next(response, r, p)
-		}
+		})
 	}
+}
+
+func (a *api) allowUser(w http.ResponseWriter, r *http.Request, p access.Principal, now int64) bool {
+	client := "user:" + strconv.FormatInt(p.UserID, 10)
+	if p.UserID == 0 {
+		client = a.client(r)
+	}
+	return a.limits.allow(r.Context(), w, client, a.rate, now)
+}
+
+// countFailures blocks a client after too many refused requests.
+func (a *api) countFailures(w http.ResponseWriter, r *http.Request, serve func(*statusWriter, int64)) {
+	now := time.Now().Unix()
+	key := ""
+	header := r.Header.Get("Authorization")
+	if scheme, token, ok := strings.Cut(header, " "); ok && strings.EqualFold(scheme, "Bearer") && token != "" {
+		key = fmt.Sprintf("token:%x", sha256.Sum256([]byte(token)))
+	} else {
+		key = a.client(r)
+	}
+	if a.failed > 0 && a.limits.checkBlock(r.Context(), w, key, now) {
+		return
+	}
+	response := &statusWriter{w, http.StatusOK}
+	defer func() {
+		if a.limits.record(r.Context(), key, response.code, a.failed, now) && a.effects != nil {
+			a.notifyFailure(r, response.code)
+		}
+	}()
+	serve(response, now)
 }

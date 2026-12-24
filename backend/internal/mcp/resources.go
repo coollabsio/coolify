@@ -1,0 +1,42 @@
+package mcp
+
+// overviewResource is InfrastructureOverviewResource.
+func overviewResource(c *call) (*response, error) {
+	if denied, err := c.ensureAbility("read"); denied != nil || err != nil {
+		return denied, err
+	}
+	data, err := c.overview()
+	if err != nil {
+		return nil, err
+	}
+	counts := data.Child("counts")
+	return pretty(m("coolify_version", data.Get("coolify_version"), "servers", data.Get("servers"), "projects", data.Get("projects"),
+		"counts", m("servers", counts.Get("servers"), "projects", counts.Get("projects"))))
+}
+
+// applicationResource is ApplicationResource.
+func applicationResource(c *call) (*response, error) {
+	if denied, err := c.ensureAbility("read"); denied != nil || err != nil {
+		return denied, err
+	}
+	uuid := c.args.Get("uuid").(string)
+	app, err := c.find("application", uuid)
+	if err != nil {
+		return nil, err
+	}
+	if app == nil {
+		return &response{text: "Application [" + uuid + "] not found.", failed: true}, nil
+	}
+	more, err := c.one("SELECT git_branch,build_pack FROM applications WHERE id=$1", app.id)
+	if err != nil {
+		return nil, err
+	}
+	return pretty(m("uuid", app.uuid, "name", text(app.name), "status", app.state(), "fqdn", text(app.fqdn), "git_repository", text(app.repository),
+		"git_branch", more.Get("git_branch"), "build_pack", more.Get("build_pack"), "project_uuid", app.projectUUID, "project_name", app.projectName,
+		"environment_uuid", app.environmentUUID, "environment_name", app.environmentName))
+}
+
+func pretty(payload fields) (*response, error) {
+	text, err := encodePretty(payload)
+	return &response{text: text}, err
+}

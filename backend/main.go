@@ -86,7 +86,7 @@ func run(port int) error {
 	}
 	var effects bool
 	a.enabled = true
-	for key, value := range map[string]*bool{"COOLIFY_EXTENDED_API": &a.extended, "COOLIFY_PROJECT_WRITES": &a.writes, "COOLIFY_API_WRITES": &a.apiWrites, "COOLIFY_GO_WEBHOOKS": &a.webhooks, "COOLIFY_API_EFFECTS": &effects, "MIGRATION_ENABLED": &a.enabled, "COOLIFY_CLOUD": &a.cloud} {
+	for key, value := range map[string]*bool{"COOLIFY_EXTENDED_API": &a.extended, "COOLIFY_PROJECT_WRITES": &a.writes, "COOLIFY_API_WRITES": &a.apiWrites, "COOLIFY_GO_WEBHOOKS": &a.webhooks, "COOLIFY_GO_MCP": &a.mcpServer, "COOLIFY_API_EFFECTS": &effects, "MIGRATION_ENABLED": &a.enabled, "COOLIFY_CLOUD": &a.cloud} {
 		if raw := os.Getenv(key); raw != "" {
 			*value, err = strconv.ParseBool(raw)
 			if err != nil {
@@ -102,6 +102,10 @@ func run(port int) error {
 	}
 	if a.webhooks && !effects {
 		return errors.New("COOLIFY_GO_WEBHOOKS requires COOLIFY_API_EFFECTS")
+	}
+	// The tools call the read and write routes in this process.
+	if a.mcpServer && (!a.apiWrites || !a.writes) {
+		return errors.New("COOLIFY_GO_MCP requires COOLIFY_API_WRITES and COOLIFY_PROJECT_WRITES")
 	}
 	if effects {
 		if err := a.enableEffects(root); err != nil {
