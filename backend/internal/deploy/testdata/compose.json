@@ -1,0 +1,1140 @@
+{
+    "flags": [
+        {
+            "args": [
+                "docker compose up -d",
+                "/w/$1/c.yaml",
+                "/w/.env"
+            ],
+            "want": "docker compose -f /w//c.yaml --env-file /w/.env up -d"
+        },
+        {
+            "args": [
+                "docker compose up -d",
+                "/artifacts/x/docker-compose.yaml",
+                "/artifacts/build-time.env"
+            ],
+            "want": "docker compose -f /artifacts/x/docker-compose.yaml --env-file /artifacts/build-time.env up -d"
+        },
+        {
+            "args": [
+                "docker  compose -f x.yaml up",
+                "/w/$1/c.yaml",
+                "/w/.env"
+            ],
+            "want": "docker compose --env-file /w/.env -f x.yaml up"
+        },
+        {
+            "args": [
+                "docker  compose -f x.yaml up",
+                "/artifacts/x/docker-compose.yaml",
+                "/artifacts/build-time.env"
+            ],
+            "want": "docker compose --env-file /artifacts/build-time.env -f x.yaml up"
+        },
+        {
+            "args": [
+                "docker compose --file=x up",
+                "/w/$1/c.yaml",
+                "/w/.env"
+            ],
+            "want": "docker compose --env-file /w/.env --file=x up"
+        },
+        {
+            "args": [
+                "docker compose --file=x up",
+                "/artifacts/x/docker-compose.yaml",
+                "/artifacts/build-time.env"
+            ],
+            "want": "docker compose --env-file /artifacts/build-time.env --file=x up"
+        },
+        {
+            "args": [
+                "docker compose -f./x up",
+                "/w/$1/c.yaml",
+                "/w/.env"
+            ],
+            "want": "docker compose --env-file /w/.env -f./x up"
+        },
+        {
+            "args": [
+                "docker compose -f./x up",
+                "/artifacts/x/docker-compose.yaml",
+                "/artifacts/build-time.env"
+            ],
+            "want": "docker compose --env-file /artifacts/build-time.env -f./x up"
+        },
+        {
+            "args": [
+                "docker compose -foo up",
+                "/w/$1/c.yaml",
+                "/w/.env"
+            ],
+            "want": "docker compose -f /w//c.yaml --env-file /w/.env -foo up"
+        },
+        {
+            "args": [
+                "docker compose -foo up",
+                "/artifacts/x/docker-compose.yaml",
+                "/artifacts/build-time.env"
+            ],
+            "want": "docker compose -f /artifacts/x/docker-compose.yaml --env-file /artifacts/build-time.env -foo up"
+        },
+        {
+            "args": [
+                "docker compose --env-file=a up",
+                "/w/$1/c.yaml",
+                "/w/.env"
+            ],
+            "want": "docker compose -f /w//c.yaml --env-file=a up"
+        },
+        {
+            "args": [
+                "docker compose --env-file=a up",
+                "/artifacts/x/docker-compose.yaml",
+                "/artifacts/build-time.env"
+            ],
+            "want": "docker compose -f /artifacts/x/docker-compose.yaml --env-file=a up"
+        },
+        {
+            "args": [
+                "docker compose --project-directory /a$1b up && docker compose ps",
+                "/w/$1/c.yaml",
+                "/w/.env"
+            ],
+            "want": "docker compose -f /w//c.yaml --env-file /w/.env --project-directory /a$1b up && docker compose ps"
+        },
+        {
+            "args": [
+                "docker compose --project-directory /a$1b up && docker compose ps",
+                "/artifacts/x/docker-compose.yaml",
+                "/artifacts/build-time.env"
+            ],
+            "want": "docker compose -f /artifacts/x/docker-compose.yaml --env-file /artifacts/build-time.env --project-directory /a$1b up && docker compose ps"
+        },
+        {
+            "args": [
+                "podman compose up",
+                "/w/$1/c.yaml",
+                "/w/.env"
+            ],
+            "want": "podman compose up"
+        },
+        {
+            "args": [
+                "podman compose up",
+                "/artifacts/x/docker-compose.yaml",
+                "/artifacts/build-time.env"
+            ],
+            "want": "podman compose up"
+        },
+        {
+            "args": [
+                "docker\tcompose up --env-file a",
+                "/w/$1/c.yaml",
+                "/w/.env"
+            ],
+            "want": "docker compose -f /w//c.yaml up --env-file a"
+        },
+        {
+            "args": [
+                "docker\tcompose up --env-file a",
+                "/artifacts/x/docker-compose.yaml",
+                "/artifacts/build-time.env"
+            ],
+            "want": "docker compose -f /artifacts/x/docker-compose.yaml up --env-file a"
+        },
+        {
+            "args": [
+                "docker compose up -f",
+                "/w/$1/c.yaml",
+                "/w/.env"
+            ],
+            "want": "docker compose --env-file /w/.env up -f"
+        },
+        {
+            "args": [
+                "docker compose up -f",
+                "/artifacts/x/docker-compose.yaml",
+                "/artifacts/build-time.env"
+            ],
+            "want": "docker compose --env-file /artifacts/build-time.env up -f"
+        },
+        {
+            "args": [
+                "docker compose --env-files a --files b",
+                "/w/$1/c.yaml",
+                "/w/.env"
+            ],
+            "want": "docker compose -f /w//c.yaml --env-file /w/.env --env-files a --files b"
+        },
+        {
+            "args": [
+                "docker compose --env-files a --files b",
+                "/artifacts/x/docker-compose.yaml",
+                "/artifacts/build-time.env"
+            ],
+            "want": "docker compose -f /artifacts/x/docker-compose.yaml --env-file /artifacts/build-time.env --env-files a --files b"
+        }
+    ],
+    "args": [
+        {
+            "args": [
+                "docker compose build",
+                "--no-cache"
+            ],
+            "want": "docker compose build --no-cache"
+        },
+        {
+            "args": [
+                "docker compose build web",
+                "--build-arg A='x$1y' --build-arg B=\\1 --build-arg C=\\\\ --build-arg D='\\$5' --build-arg E='${1}z'"
+            ],
+            "want": "docker compose build --build-arg A='x buildy' --build-arg B= build --build-arg C=\\ --build-arg D='$5' --build-arg E=' buildz' web"
+        },
+        {
+            "args": [
+                "docker buildx build .",
+                "--build-arg A=1"
+            ],
+            "want": "docker buildx build --build-arg A=1 ."
+        },
+        {
+            "args": [
+                "docker compose rebuild",
+                "--build-arg A=1"
+            ],
+            "want": "docker compose rebuild"
+        },
+        {
+            "args": [
+                "docker compose -f a.yaml build --pull",
+                "  "
+            ],
+            "want": "docker compose -f a.yaml build --pull"
+        },
+        {
+            "args": [
+                "docker compose build",
+                "0"
+            ],
+            "want": "docker compose build"
+        },
+        {
+            "args": [
+                "docker compose builder",
+                "--build-arg A=1"
+            ],
+            "want": "docker compose builder"
+        },
+        {
+            "args": [
+                "docker builder build x && docker compose build",
+                "--build-arg A=$0$2"
+            ],
+            "want": "docker builder build --build-arg A= builder build x && docker compose build"
+        },
+        {
+            "args": [
+                "docker compose build && docker compose build",
+                "--build-arg Q='a'\\''b'"
+            ],
+            "want": "docker compose build --build-arg Q='a'\\''b' && docker compose build"
+        }
+    ],
+    "readsOnly": [
+        {
+            "args": [
+                "docker compose up -d"
+            ],
+            "want": true
+        },
+        {
+            "args": [
+                " docker  compose build --no-cache"
+            ],
+            "want": true
+        },
+        {
+            "args": [
+                "docker compose -f x up"
+            ],
+            "want": false
+        },
+        {
+            "args": [
+                "docker compose \"-f\" x up"
+            ],
+            "want": false
+        },
+        {
+            "args": [
+                "docker compose -df x"
+            ],
+            "want": false
+        },
+        {
+            "args": [
+                "docker compose --profile x up"
+            ],
+            "want": true
+        },
+        {
+            "args": [
+                "docker compose --file=x up"
+            ],
+            "want": false
+        },
+        {
+            "args": [
+                "docker compose --env-file x up"
+            ],
+            "want": false
+        },
+        {
+            "args": [
+                "docker compose up && true"
+            ],
+            "want": false
+        },
+        {
+            "args": [
+                "docker compose up || true"
+            ],
+            "want": false
+        },
+        {
+            "args": [
+                "sudo docker compose up"
+            ],
+            "want": false
+        },
+        {
+            "args": [
+                "docker"
+            ],
+            "want": false
+        },
+        {
+            "args": [
+                "docker compose --project-directory=. up"
+            ],
+            "want": false
+        },
+        {
+            "args": [
+                "docker compose --files x"
+            ],
+            "want": true
+        },
+        {
+            "args": [
+                "docker compose --no-f x"
+            ],
+            "want": true
+        },
+        {
+            "args": [
+                "docker compose 'up' '--env-file'"
+            ],
+            "want": false
+        },
+        {
+            "args": [
+                "docker\u000bcompose up"
+            ],
+            "want": true
+        }
+    ],
+    "projectPath": [
+        {
+            "args": [
+                "a.env",
+                ""
+            ],
+            "want": "a.env"
+        },
+        {
+            "args": [
+                "./a.env",
+                "docker"
+            ],
+            "want": "docker/a.env"
+        },
+        {
+            "args": [
+                "../a.env",
+                "docker"
+            ],
+            "want": "a.env"
+        },
+        {
+            "args": [
+                "../a.env",
+                ""
+            ],
+            "want": ""
+        },
+        {
+            "args": [
+                "../../a",
+                "a/b/c"
+            ],
+            "want": "a/a"
+        },
+        {
+            "args": [
+                "/etc/x",
+                "a"
+            ],
+            "want": ""
+        },
+        {
+            "args": [
+                "",
+                "a"
+            ],
+            "want": ""
+        },
+        {
+            "args": [
+                ".",
+                ""
+            ],
+            "want": ""
+        },
+        {
+            "args": [
+                "./..//x/./y",
+                "a"
+            ],
+            "want": "x/y"
+        },
+        {
+            "args": [
+                "0",
+                ""
+            ],
+            "want": "0"
+        }
+    ],
+    "dockerfile": [
+        {
+            "args": [
+                "."
+            ],
+            "want": "./Dockerfile"
+        },
+        {
+            "args": [
+                "./app"
+            ],
+            "want": "./app/Dockerfile"
+        },
+        {
+            "args": [
+                "../x"
+            ],
+            "want": "../x/Dockerfile"
+        },
+        {
+            "args": [
+                "https://github.com/a/b.git"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "git@github.com:a/b.git"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "${CTX}"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "/abs"
+            ],
+            "want": "/abs/Dockerfile"
+        },
+        {
+            "args": [
+                ""
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                {
+                    "context": "./web",
+                    "dockerfile": "Dockerfile.prod"
+                }
+            ],
+            "want": "./web/Dockerfile.prod"
+        },
+        {
+            "args": [
+                {
+                    "dockerfile": "/x/Dockerfile"
+                }
+            ],
+            "want": "/x/Dockerfile"
+        },
+        {
+            "args": [
+                {
+                    "context": "../../x"
+                }
+            ],
+            "want": "../../x/Dockerfile"
+        },
+        {
+            "args": [
+                {
+                    "context": "a/../.."
+                }
+            ],
+            "want": "a/../../Dockerfile"
+        },
+        {
+            "args": [
+                {
+                    "context": ".",
+                    "dockerfile_inline": "FROM x"
+                }
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                {
+                    "context": ".",
+                    "dockerfile": "$F"
+                }
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                {
+                    "context": null
+                }
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                {
+                    "context": "a/",
+                    "dockerfile": "../D"
+                }
+            ],
+            "want": "a/../D"
+        },
+        {
+            "args": [
+                5
+            ],
+            "want": null
+        }
+    ],
+    "outside": [
+        {
+            "args": [
+                ".",
+                "/"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                ".",
+                "/apps/web"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "./app",
+                "/"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "./app",
+                "/apps/web"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "../x",
+                "/"
+            ],
+            "want": "../x"
+        },
+        {
+            "args": [
+                "../x",
+                "/apps/web"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "https://github.com/a/b.git",
+                "/"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "https://github.com/a/b.git",
+                "/apps/web"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "git@github.com:a/b.git",
+                "/"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "git@github.com:a/b.git",
+                "/apps/web"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "${CTX}",
+                "/"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "${CTX}",
+                "/apps/web"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "/abs",
+                "/"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "/abs",
+                "/apps/web"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "",
+                "/"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "",
+                "/apps/web"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                {
+                    "context": "./web",
+                    "dockerfile": "Dockerfile.prod"
+                },
+                "/"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                {
+                    "context": "./web",
+                    "dockerfile": "Dockerfile.prod"
+                },
+                "/apps/web"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                {
+                    "dockerfile": "/x/Dockerfile"
+                },
+                "/"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                {
+                    "dockerfile": "/x/Dockerfile"
+                },
+                "/apps/web"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                {
+                    "context": "../../x"
+                },
+                "/"
+            ],
+            "want": "../../x"
+        },
+        {
+            "args": [
+                {
+                    "context": "../../x"
+                },
+                "/apps/web"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                {
+                    "context": "a/../.."
+                },
+                "/"
+            ],
+            "want": "a/../.."
+        },
+        {
+            "args": [
+                {
+                    "context": "a/../.."
+                },
+                "/apps/web"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                {
+                    "context": ".",
+                    "dockerfile_inline": "FROM x"
+                },
+                "/"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                {
+                    "context": ".",
+                    "dockerfile_inline": "FROM x"
+                },
+                "/apps/web"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                {
+                    "context": ".",
+                    "dockerfile": "$F"
+                },
+                "/"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                {
+                    "context": ".",
+                    "dockerfile": "$F"
+                },
+                "/apps/web"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                {
+                    "context": null
+                },
+                "/"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                {
+                    "context": null
+                },
+                "/apps/web"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                {
+                    "context": "a/",
+                    "dockerfile": "../D"
+                },
+                "/"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                {
+                    "context": "a/",
+                    "dockerfile": "../D"
+                },
+                "/apps/web"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                5,
+                "/"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                5,
+                "/apps/web"
+            ],
+            "want": null
+        }
+    ],
+    "skipped": [
+        {
+            "args": [
+                "."
+            ],
+            "want": "Skipping ARG injection for service web: Coolify cannot read the build definition. Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need: A, B, COOLIFY_URL."
+        },
+        {
+            "args": [
+                "./app"
+            ],
+            "want": "Skipping ARG injection for service web: Coolify cannot read the build definition. Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need: A, B, COOLIFY_URL."
+        },
+        {
+            "args": [
+                "../x"
+            ],
+            "want": "Skipping ARG injection for service web: Coolify cannot read the build definition. Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need: A, B, COOLIFY_URL."
+        },
+        {
+            "args": [
+                "https://github.com/a/b.git"
+            ],
+            "want": "Skipping ARG injection for service web: the build context is a remote Git URL. Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need: A, B, COOLIFY_URL."
+        },
+        {
+            "args": [
+                "git@github.com:a/b.git"
+            ],
+            "want": "Skipping ARG injection for service web: the build context is a remote Git URL. Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need: A, B, COOLIFY_URL."
+        },
+        {
+            "args": [
+                "${CTX}"
+            ],
+            "want": "Skipping ARG injection for service web: the build context or Dockerfile path uses variables. Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need: A, B, COOLIFY_URL."
+        },
+        {
+            "args": [
+                "/abs"
+            ],
+            "want": "Skipping ARG injection for service web: Coolify cannot read the build definition. Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need: A, B, COOLIFY_URL."
+        },
+        {
+            "args": [
+                ""
+            ],
+            "want": "Skipping ARG injection for service web: Coolify cannot read the build definition. Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need: A, B, COOLIFY_URL."
+        },
+        {
+            "args": [
+                {
+                    "context": "./web",
+                    "dockerfile": "Dockerfile.prod"
+                }
+            ],
+            "want": "Skipping ARG injection for service web: Coolify cannot read the build definition. Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need: A, B, COOLIFY_URL."
+        },
+        {
+            "args": [
+                {
+                    "dockerfile": "/x/Dockerfile"
+                }
+            ],
+            "want": "Skipping ARG injection for service web: Coolify cannot read the build definition. Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need: A, B, COOLIFY_URL."
+        },
+        {
+            "args": [
+                {
+                    "context": "../../x"
+                }
+            ],
+            "want": "Skipping ARG injection for service web: Coolify cannot read the build definition. Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need: A, B, COOLIFY_URL."
+        },
+        {
+            "args": [
+                {
+                    "context": "a/../.."
+                }
+            ],
+            "want": "Skipping ARG injection for service web: Coolify cannot read the build definition. Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need: A, B, COOLIFY_URL."
+        },
+        {
+            "args": [
+                {
+                    "context": ".",
+                    "dockerfile_inline": "FROM x"
+                }
+            ],
+            "want": "Skipping ARG injection for service web: the service uses an inline Dockerfile (dockerfile_inline). Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need: A, B, COOLIFY_URL."
+        },
+        {
+            "args": [
+                {
+                    "context": ".",
+                    "dockerfile": "$F"
+                }
+            ],
+            "want": "Skipping ARG injection for service web: the build context or Dockerfile path uses variables. Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need: A, B, COOLIFY_URL."
+        },
+        {
+            "args": [
+                {
+                    "context": null
+                }
+            ],
+            "want": "Skipping ARG injection for service web: Coolify cannot read the build definition. Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need: A, B, COOLIFY_URL."
+        },
+        {
+            "args": [
+                {
+                    "context": "a/",
+                    "dockerfile": "../D"
+                }
+            ],
+            "want": "Skipping ARG injection for service web: Coolify cannot read the build definition. Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need: A, B, COOLIFY_URL."
+        },
+        {
+            "args": [
+                5
+            ],
+            "want": "Skipping ARG injection for service web: Coolify cannot read the build definition. Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need: A, B, COOLIFY_URL."
+        }
+    ],
+    "skippedMany": [
+        {
+            "args": [
+                "K1",
+                "K2",
+                "K3",
+                "K4",
+                "K5",
+                "K6",
+                "K7",
+                "K8",
+                "K9",
+                "K10",
+                "K11",
+                "K12",
+                "K13"
+            ],
+            "want": "Skipping ARG injection for service web: the build context or Dockerfile path uses variables. Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need: K1, K2, K3, K4, K5, K6, K7, K8, K9, K10 and 3 more."
+        },
+        {
+            "args": [],
+            "want": "Skipping ARG injection for service web: the build context or Dockerfile path uses variables. Docker ignores build-time variables that the Dockerfile does not declare, so add 'ARG <NAME>' lines to the Dockerfile for the ones you need."
+        }
+    ],
+    "gpu": [
+        {
+            "args": [
+                ""
+            ],
+            "want": []
+        },
+        {
+            "args": [
+                "a=1\r\nb = 2 "
+            ],
+            "want": [
+                [
+                    "61",
+                    "31"
+                ],
+                [
+                    "62",
+                    "32"
+                ]
+            ]
+        },
+        {
+            "args": [
+                "a"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "=1"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "a: 1\nb: true\nc: 1.50\nd: x"
+            ],
+            "want": [
+                [
+                    "61",
+                    "31"
+                ],
+                [
+                    "62",
+                    "74727565"
+                ],
+                [
+                    "63",
+                    "312e35"
+                ],
+                [
+                    "64",
+                    "78"
+                ]
+            ]
+        },
+        {
+            "args": [
+                "a: [1]"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "- a\n- b=1"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "a=b=c\n\n d="
+            ],
+            "want": [
+                [
+                    "61",
+                    "623d63"
+                ],
+                [
+                    "64",
+                    ""
+                ]
+            ]
+        },
+        {
+            "args": [
+                "a: null"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "k: 'v"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "{}"
+            ],
+            "want": null
+        },
+        {
+            "args": [
+                "a=1Åb=2"
+            ],
+            "want": [
+                [
+                    "61",
+                    "31c3"
+                ],
+                [
+                    "62",
+                    "32"
+                ]
+            ]
+        }
+    ],
+    "unsupported": [
+        {
+            "args": [
+                "--cap-add NET_ADMIN --memory 1g --memory=2g -v /a:/b -it --pids-limit -1"
+            ],
+            "want": [
+                "--memory",
+                "-v"
+            ]
+        },
+        {
+            "args": [
+                "--ulimit nofile=\"1 --x\" --restart=always"
+            ],
+            "want": [
+                "--restart"
+            ]
+        },
+        {
+            "args": [
+                "-p 80:80 -d --interactive --log-opt \"a --b\""
+            ],
+            "want": [
+                "-p",
+                "--log-opt"
+            ]
+        },
+        {
+            "args": [
+                "---init --init"
+            ],
+            "want": []
+        },
+        {
+            "args": [
+                ""
+            ],
+            "want": []
+        },
+        {
+            "args": [
+                "--label a='--cap' --Cap-add x"
+            ],
+            "want": [
+                "--label",
+                "--Cap-add"
+            ]
+        }
+    ]
+}

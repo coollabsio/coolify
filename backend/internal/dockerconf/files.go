@@ -71,6 +71,8 @@ type Files struct {
 	// Bind is composeBindHostPath(). It gives false for a file that the Compose file does not mount. Nil means that
 	// the resource has no Compose file.
 	Bind func(ctx context.Context, volume *apiwrite.Record) (path string, ok bool, err error)
+	// PullRequest is the preview that owns the files, 0 for the resource itself.
+	PullRequest int64
 }
 
 // target is one content file and its place on the server.
@@ -98,7 +100,7 @@ func (f Files) target(ctx context.Context, volume *apiwrite.Record) (target, err
 			return t, err
 		}
 	}
-	host, directory, err := HostPath(f.Directories, StoragePath(f.Directories[0], volume.Text("fs_path")))
+	host, directory, err := HostPath(f.Directories, PreviewStoragePath(f.Directories[0], volume, f.PullRequest))
 	return target{volume: volume, path: host, directory: directory}, err
 }
 
@@ -238,7 +240,7 @@ func (f Files) AssertNoSymlink(ctx context.Context, path string) error {
 	return err
 }
 
-// write is saveStorageOnServer() for a file with content.
+// write is saveStorageOnServer() for a file. A placeholder is not file content: it keeps the file on the server.
 func (f Files) write(ctx context.Context, t target) error {
 	if err := f.confine(ctx, t); err != nil {
 		return err
@@ -263,10 +265,14 @@ func (f Files) write(ctx context.Context, t target) error {
 		replaces = true
 		commands = append(commands, "rmdir "+quoted)
 	}
-	if content := t.volume.Text("content"); content != "" {
-		commands = append(commands, "echo '"+base64.StdEncoding.EncodeToString([]byte(content))+"' | base64 -d | tee "+quoted+" > /dev/null")
-	} else {
+	content := t.volume.Text("content")
+	placeholder := content == binaryPlaceholder || content == largePlaceholder
+	switch {
+	case placeholder && states[0] == "file":
+	case placeholder || content == "":
 		commands = append(commands, "touch "+quoted)
+	default:
+		commands = append(commands, "echo '"+base64.StdEncoding.EncodeToString([]byte(content))+"' | base64 -d | tee "+quoted+" > /dev/null")
 	}
 	// a+rx does not follow the umask of the server, so a container user that is not root can read the file.
 	commands = append(commands, "chmod a+rx "+quoted)

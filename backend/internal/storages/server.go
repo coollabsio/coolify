@@ -1,6 +1,7 @@
 package storages
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -110,55 +111,78 @@ func (f *File) bindPath(ctx context.Context, files dockerconf.Files) (string, er
 
 // applicationBind is ComposeBindPathResolver::resolve() for an application outside of a deployment.
 func (f *File) applicationBind(ctx context.Context, server *remote.Server) (string, error) {
+	past, err := f.history(server.ID)
+	if err != nil {
+		return "", err
+	}
+	return f.resolveBind(ctx, f.unit.Remote, server, past, Deployment{})
+}
+
+// history is what the settings and the earlier deployments tell about the bind sources of an application.
+type history struct {
+	isRaw, keepsRepository bool
+	// finished is the uuid of the last finished deployment of the application, "" without one.
+	finished string
+	// latestIsPreview tells that the last deployment on the server was a preview.
+	latestIsPreview bool
+}
+
+func (f *File) history(server int64) (past history, err error) {
+	settings, err := f.unit.List("application_setting", "id", "application_id=$1", f.Owner.ID())
+	if err != nil {
+		return past, err
+	}
+	if len(settings) > 0 {
+		past.isRaw, past.keepsRepository = apiwrite.Bool(settings[0].Raw("is_raw_compose_deployment_enabled")), apiwrite.Bool(settings[0].Raw("is_preserve_repository_enabled"))
+	}
+	if past.finished, _, err = f.lastDeployment("deployment_uuid", server, " AND status='finished' AND pull_request_id=0 AND restart_only=false"); err != nil {
+		return past, err
+	}
+	pullRequest, found, err := f.lastDeployment("pull_request_id::text", server, "")
+	past.latestIsPreview = found && pullRequest != "0"
+	return past, err
+}
+
+// resolveBind is ComposeBindPathResolver::resolve() for an application.
+func (f *File) resolveBind(ctx context.Context, runner *remote.Runner, server *remote.Server, past history, in Deployment) (string, error) {
 	workdir, source := Workdir(f.Owner), f.Text("fs_path")
 	run := func(command string) (string, error) {
-		out, err := f.unit.Remote.Run(ctx, server, []string{command}, remote.Opts{})
+		out, err := runner.Run(ctx, server, []string{command}, remote.Opts{})
 		return out.Text, err
 	}
 	var service string
 	if names := compose.FileServices(f.Owner.Text("docker_compose"), f.Text("mount_path"), []string{source}); len(names) == 1 {
 		service = names[0]
 	}
-	settings, err := f.unit.List("application_setting", "id", "application_id=$1", f.Owner.ID())
-	if err != nil {
-		return "", err
+	projectDirectory := in.ProjectDirectory
+	if projectDirectory == "" {
+		projectDirectory = workdir
+		if !past.isRaw && !past.keepsRepository && past.finished != "" {
+			// The helper container of the last deployment used its own project directory.
+			projectDirectory = "/artifacts/" + past.finished + strings.TrimRight(f.Owner.Text("base_directory"), "/")
+		}
 	}
-	isRaw, keepsRepository := false, false
-	if len(settings) > 0 {
-		isRaw, keepsRepository = apiwrite.Bool(settings[0].Raw("is_raw_compose_deployment_enabled")), apiwrite.Bool(settings[0].Raw("is_preserve_repository_enabled"))
-	}
-	projectDirectory := workdir
-	if !isRaw && !keepsRepository {
-		// The helper container of the last deployment used its own project directory.
-		deployment, found, err := f.lastDeployment("deployment_uuid", server.ID, " AND status='finished' AND pull_request_id=0 AND restart_only=false")
+	environment := in.EnvFile
+	if environment == "" {
+		environment = workdir + "/.env-main"
+		exists, err := run("test -f " + remote.Quote(environment) + " && echo OK || echo NOK")
 		if err != nil {
 			return "", err
 		}
-		if found {
-			projectDirectory = "/artifacts/" + deployment + strings.TrimRight(f.Owner.Text("base_directory"), "/")
-		}
-	}
-	environment := workdir + "/.env-main"
-	exists, err := run("test -f " + remote.Quote(environment) + " && echo OK || echo NOK")
-	if err != nil {
-		return "", err
-	}
-	if exists != "OK" {
-		environment = workdir + "/.env"
-		pullRequest, found, err := f.lastDeployment("pull_request_id::text", server.ID, "")
-		if err != nil {
-			return "", err
-		}
-		if found && pullRequest != "0" {
-			return "", errors.New("The main Compose environment file is unavailable after a preview deployment. Redeploy the main application.")
+		if exists != "OK" {
+			environment = workdir + "/.env"
+			if past.latestIsPreview {
+				return "", errors.New("The main Compose environment file is unavailable after a preview deployment. Redeploy the main application.")
+			}
 		}
 	}
 	command := "docker compose --project-directory " + remote.Quote(projectDirectory)
-	if !isRaw {
+	if !past.isRaw {
 		command += " --project-name " + remote.Quote(f.Owner.UUID())
 	}
-	command += " -f " + remote.Quote(workdir+"/docker-compose.yaml") + " --env-file " + remote.Quote(environment) + " config --format json"
+	command += " -f " + remote.Quote(cmp.Or(in.ComposeFile, workdir+"/docker-compose.yaml")) + " --env-file " + remote.Quote(environment) + " config --format json"
 	var output string
+	var err error
 	if projectDirectory == workdir {
 		output, err = run(command)
 	} else if output, err = run(command + " --no-env-resolution"); err != nil && strings.Contains(err.Error(), "unknown flag") {

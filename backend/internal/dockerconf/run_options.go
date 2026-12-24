@@ -23,6 +23,8 @@ var (
 	digits         = regexp.MustCompile(`^[0-9]+$`)
 	shellToken     = regexp.MustCompile(`(?:[^\s\v'"\\]+|\\.|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')+`)
 	terminalFlags  = regexp.MustCompile(`^-[dit]+$`)
+	shellWord      = regexp.MustCompile(`(?:"(?:\\.|[^"])*"|'[^']*'|[^\s\v"']|["'])+`)
+	negativeNumber = regexp.MustCompile(`^-\d`)
 	optionMappings = map[string]string{
 		"--add-host": "extra_hosts", "--cap-add": "cap_add", "--cap-drop": "cap_drop", "--security-opt": "security_opt",
 		"--sysctl": "sysctls", "--device": "devices", "--init": "init", "--ulimit": "ulimits", "--privileged": "privileged",
@@ -71,6 +73,24 @@ func RunOptions(custom string) *php.Array {
 		}
 	}
 	return out
+}
+
+// UnsupportedRunOptions is unsupportedDockerRunOptions(): the options that RunOptions ignores.
+func UnsupportedRunOptions(custom string) []string {
+	var unsupported []string
+	for _, word := range shellWord.FindAllString(custom, -1) {
+		if !strings.HasPrefix(word, "-") || negativeNumber.MatchString(word) || terminalFlags.MatchString(word) || word == "--interactive" || word == "--tty" {
+			continue
+		}
+		option, _, _ := strings.Cut(word, "=")
+		if strings.HasPrefix(word, "--") {
+			option = "--" + strings.TrimLeft(option, "-")
+		}
+		if optionMappings[option] == "" && !slices.Contains(unsupported, option) {
+			unsupported = append(unsupported, option)
+		}
+	}
+	return unsupported
 }
 
 func parseRunOptions(custom string) *php.Array {
@@ -199,11 +219,11 @@ func WithRunOptions(service, options *php.Array, network string) *php.Array {
 			defaults.Delete(kind)
 		}
 	}
-	return mergeRecursive(service, options)
+	return MergeRecursive(service, options)
 }
 
-// mergeRecursive is array_merge_recursive().
-func mergeRecursive(a, b *php.Array) *php.Array {
+// MergeRecursive is array_merge_recursive().
+func MergeRecursive(a, b *php.Array) *php.Array {
 	out := a.Clone()
 	for _, key := range b.Keys() {
 		value := b.Get(key)
@@ -220,7 +240,7 @@ func mergeRecursive(a, b *php.Array) *php.Array {
 			current = php.List(out.Get(key))
 		}
 		if more, ok := value.(*php.Array); ok {
-			out.Set(key, mergeRecursive(current, more))
+			out.Set(key, MergeRecursive(current, more))
 		} else {
 			current.Append(value)
 			out.Set(key, current)

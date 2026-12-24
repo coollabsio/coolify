@@ -12,7 +12,7 @@ import (
 // Compose file depend on (generateLabelsApplication()).
 type ApplicationRoutes struct {
 	UUID                string   // with the suffix of a preview
-	Domains             string   // fqdn
+	Domains             string   // fqdn, "" for a preview without a domain
 	Noindex             []string // noindex_domains, or all domains of a preview
 	PortOverrides       *php.Array
 	Port                string // first exposed port
@@ -61,6 +61,9 @@ func ApplicationLabels(a ApplicationRoutes) []string {
 			network: a.Network, allowlist: validAllowlist(a.IPAllowlist), retry: a.Retry,
 			traefik: a.TraefikBalancer, caddy: a.CaddyBalancer, basicAuth: a.BasicAuth,
 		},
+	}
+	if a.Domains == "" {
+		route.domains = nil
 	}
 	if a.Port != "" {
 		port := php.Int(a.Port)
