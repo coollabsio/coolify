@@ -14,6 +14,7 @@ use App\Models\Server;
 use App\Models\StandaloneDocker;
 use App\Models\SwarmDocker;
 use App\Models\Team;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Tests\Golden\Support\GoldenHarness;
 use Tests\Support\LaravelGoDeployments;
@@ -101,6 +102,12 @@ return (function (): array {
             $application->additional_networks()->attach($destination->id, ['server_id' => $other->id]);
         };
     };
+    $onSecondServer = function ($row, $application) use ($secondServer) {
+        $secondServer()($row, $application);
+        $other = Server::where('uuid', 'liveserver00000000000002')->first();
+        $row->replicate()->forceFill(['deployment_uuid' => 'livedeploymentmain000001', 'status' => 'finished'])->save();
+        $row->forceFill(['server_id' => $other->id, 'destination_id' => StandaloneDocker::where('server_id', $other->id)->value('id'), 'parent_deployment_uuid' => 'livedeploymentmain000001', 'commit' => '0123456789abcdef0123456789abcdef01234567'])->save();
+    };
     $cancelWhen = fn (string $log): Closure => function () use ($log) {
         DB::unprepared("CREATE FUNCTION cancel_now() RETURNS trigger AS $$ BEGIN IF NEW.logs LIKE '%$log%' THEN NEW.status = 'cancelled-by-user'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql;
             CREATE TRIGGER cancel_now BEFORE UPDATE ON application_deployment_queues FOR EACH ROW EXECUTE FUNCTION cancel_now()");
@@ -156,24 +163,19 @@ return (function (): array {
         'starts the next deployment after a failure' => $case($node, [['match' => 'bash /artifacts/build.sh', 'exit_code' => 1]], fn ($row) => $row->replicate()->forceFill(['deployment_uuid' => 'livedeployment0000000002'])->save(), $failed),
 
         // More servers.
-        'deploys to a second server' => $case($node + ['docker_registry_image_name' => 'registry.example.com/live/app'], [$registryLogin], $secondServer()),
+        'deploys to a second server' => $case($node + ['docker_registry_image_name' => 'registry.example.com/live/app'], [$registryLogin], $secondServer(), ['cache' => ["multi-server-deployment-queued:$deployment"], 'check' => fn (array $result) => expect(array_column($result['queued'], 'class'))->toContain(ApplicationDeploymentJob::class)
+            ->and(array_values($result['cache'])[0][0])->toBeTrue()]),
         'needs a registry image for a second server' => $case($node, seed: $secondServer(), more: ['check' => $finished('failed', 'multiple servers')] + $failed),
         'warns about volumes on more than one server' => $case($nginx, seed: function ($row, $application) use ($secondServer) {
             $secondServer()($row, $application);
             LocalPersistentVolume::forceCreate(['uuid' => 'livevolume00000000000001', 'name' => 'live-data', 'mount_path' => '/data', 'resource_id' => $application->id, 'resource_type' => Application::class]);
         }),
-        'deploys on the second server' => $case($node + ['docker_registry_image_name' => 'registry.example.com/live/app'], [$image, $registryLogin], function ($row, $application) use ($secondServer) {
-            $secondServer()($row, $application);
-            $other = Server::where('uuid', 'liveserver00000000000002')->first();
-            $row->replicate()->forceFill(['deployment_uuid' => 'livedeploymentmain000001', 'status' => 'finished'])->save();
-            $row->forceFill(['server_id' => $other->id, 'destination_id' => StandaloneDocker::where('server_id', $other->id)->value('id'), 'parent_deployment_uuid' => 'livedeploymentmain000001', 'commit' => '0123456789abcdef0123456789abcdef01234567'])->save();
-        }),
-        'fails on the second server without the image' => $case($node + ['docker_registry_image_name' => 'registry.example.com/live/app'], [$registryLogin], function ($row, $application) use ($secondServer) {
-            $secondServer()($row, $application);
-            $other = Server::where('uuid', 'liveserver00000000000002')->first();
-            $row->replicate()->forceFill(['deployment_uuid' => 'livedeploymentmain000001', 'status' => 'finished'])->save();
-            $row->forceFill(['server_id' => $other->id, 'destination_id' => StandaloneDocker::where('server_id', $other->id)->value('id'), 'parent_deployment_uuid' => 'livedeploymentmain000001', 'commit' => '0123456789abcdef0123456789abcdef01234567'])->save();
-        }, $failed),
+        'deploys on the second server' => $case($node + ['docker_registry_image_name' => 'registry.example.com/live/app'], [$image, $registryLogin], $onSecondServer),
+        'tells the team when the last server is done' => $case($node + ['docker_registry_image_name' => 'registry.example.com/live/app'], [$image, $registryLogin], function ($row, $application) use ($onSecondServer) {
+            $onSecondServer($row, $application);
+            Team::first()->emailNotificationSettings->forceFill(['use_instance_email_settings' => true, 'deployment_success_email_notifications' => true])->save();
+        }, ['change' => fn () => Cache::put('multi-server-deployment-queued:livedeploymentmain000001', true, now()->addDay()), 'check' => fn (array $result) => expect(json_encode($result['queued']))->toContain('Notification')]),
+        'fails on the second server without the image' => $case($node + ['docker_registry_image_name' => 'registry.example.com/live/app'], [$registryLogin], $onSecondServer, $failed),
 
         // Restarts, rollbacks, and images that exist.
         'restarts with the image' => $case(['build_pack' => 'nixpacks'] + $node, [$image, $running], $previous()),

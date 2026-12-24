@@ -121,15 +121,14 @@ type deployment struct {
 	// composeScopes is compose_environment_scopes, nil until it is read.
 	composeScopes *php.Array
 
-	nixpacksArgs, railpackArgs *php.Array
-	compose                    *php.Array // docker_compose
-	generatedCompose           string     // generated_docker_compose
-	composeBuildFingerprint    string
-	nixpacksPlan               string
-	nixpacksPlanJSON           *php.Array
-	nixpacksType               string
-	composeStartCommand        string // docker_compose_custom_start_command
-	composeBuildCommand        string // docker_compose_custom_build_command
+	compose                 *php.Array // docker_compose
+	generatedCompose        string     // generated_docker_compose
+	composeBuildFingerprint string
+	nixpacksPlan            string
+	nixpacksPlanJSON        *php.Array
+	nixpacksType            string
+	composeStartCommand     string // docker_compose_custom_start_command
+	composeBuildCommand     string // docker_compose_custom_build_command
 
 	addHosts    string
 	buildTarget string // " --target x " or ""
