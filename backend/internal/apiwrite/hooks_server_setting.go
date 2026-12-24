@@ -132,13 +132,8 @@ func (u *Unit) SentinelURL(server *Record) (any, error) {
 	if err != nil || instance == nil {
 		return nil, err
 	}
-	if fqdn := instance.Raw("fqdn"); !Blank(fqdn) {
-		return fqdn, nil
-	}
-	for _, field := range []string{"public_ipv4", "public_ipv6"} {
-		if ip := instance.Text(field); !Blank(ip) {
-			return "http://" + HostForURL(ip) + ":8000", nil
-		}
+	if address := InstanceSentinelURL(instance.Raw("fqdn"), instance.Raw("public_ipv4"), instance.Raw("public_ipv6")); address != nil {
+		return address, nil
 	}
 	root := os.Getenv("APP_URL") // The request of a queue worker has this address.
 	if u.actor != nil {
@@ -153,6 +148,42 @@ func (u *Unit) SentinelURL(server *Record) (any, error) {
 		return nil, nil
 	}
 	return parsed.Scheme + "://" + parsed.Host, nil
+}
+
+// InstanceSentinelURL is ServerSetting::instanceSentinelUrl(): the Sentinel URL
+// that the instance URL or a public IP address gives to a remote server, or nil.
+func InstanceSentinelURL(fqdn, ipv4, ipv6 any) any {
+	if !Blank(fqdn) {
+		return fqdn
+	}
+	for _, ip := range []any{ipv4, ipv6} {
+		if !Blank(ip) {
+			return "http://" + HostForURL(String(ip)) + ":8000"
+		}
+	}
+	return nil
+}
+
+// FollowInstanceURLChange is ServerSetting::followInstanceUrlChange(). It moves
+// the remote servers with the generated Sentinel URL to the new instance URL,
+// which restarts their Sentinel. Servers with a custom URL keep it.
+func (u *Unit) FollowInstanceURLChange(from, to any) error {
+	if Blank(from) || Blank(to) || String(from) == String(to) {
+		return nil
+	}
+	list, err := u.List("server_setting", "id", "sentinel_custom_url=$1 AND server_id<>0", String(from))
+	if err != nil {
+		return err
+	}
+	for _, settings := range list {
+		if err := settings.Set("sentinel_custom_url", to); err != nil {
+			return err
+		}
+		if err := u.Save(settings); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // sentinelFields are the settings that recreate a running Sentinel.
