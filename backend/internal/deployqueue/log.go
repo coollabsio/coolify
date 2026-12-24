@@ -31,6 +31,7 @@ type Entry struct {
 	Text      string
 	Command   any // nil or string
 	Error     bool
+	Kind      string // Another type than stdout and stderr: info or warning.
 	Hidden    bool
 	Batch     int64 // 0 is batch 1.
 	Sensitive bool  // Output of the application, which only its editors can read.
@@ -47,6 +48,9 @@ func (l *Log) Add(u *apiwrite.Unit, e Entry) error {
 	kind := "stdout"
 	if e.Error {
 		kind = "stderr"
+	}
+	if e.Kind != "" {
+		kind = e.Kind
 	}
 	command := e.Command
 	if e.Command != nil {
