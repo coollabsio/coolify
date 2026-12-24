@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/apidestinations"
 	"app/internal/apiservers"
 	"app/internal/apiwrite"
 	"app/internal/handoff"
@@ -66,7 +67,13 @@ func fill(settings *apiwrite.Record, in apiwrite.Input, allowed []string) error 
 
 // show gives the same fields as the GET route.
 func show(c *apiwrite.Call, server *apiwrite.Resource, action string) (*apiwrite.Map, error) {
-	payload, err := apiservers.Setting(c.Ctx, c.Tx, c.P, c.Effects, server.UUID(), action)
+	var payload any
+	var err error
+	if action == "proxy" {
+		payload, err = apidestinations.ProxySettings(c.Ctx, c.Tx, c.P, server.UUID())
+	} else {
+		payload, err = apiservers.Setting(c.Ctx, c.Tx, c.P, c.Effects, server.UUID(), action)
+	}
 	if err != nil {
 		return nil, err
 	}

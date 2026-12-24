@@ -20,6 +20,8 @@ func init() {
 		a.handleWrite(routes, "POST"+server+"registries", apiwriteops.LoginRegistry)
 		a.handleWrite(routes, "DELETE"+server+"registries/{registry}", apiwriteops.LogoutRegistry)
 		a.handleWrite(routes, "POST"+server+"registries/{registry}/check", apiwriteops.CheckRegistry)
+		a.handleWrite(routes, "PATCH"+server+"proxy", apiwriteops.UpdateProxy)
+		a.handleWrite(routes, "PUT"+server+"proxy/configuration", apiwriteops.SaveProxyConfiguration)
 		a.handleWrite(routes, "POST"+server+"proxy/restart", apiwriteops.RestartProxy)
 	})
 }

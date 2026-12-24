@@ -91,11 +91,19 @@ func list(ctx context.Context, db *sql.DB, team int64, server, uuid string) ([]d
 }
 
 func Proxy(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
+	result, err := ProxySettings(r.Context(), db, p, r.PathValue("uuid"))
+	reply(w, result, err, "Server not found.")
+}
+
+// ProxySettings is the reply of the proxy routes of a server. db is a *sql.DB or a *sql.Tx.
+func ProxySettings(ctx context.Context, db interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}, p access.Principal, server string) (map[string]any, error) {
 	var kind, status, redirectURL, page, resolver, configuration *string
 	var redirect, exact bool
 	var unknown int
 	// Read only saved settings. Never fetch the configuration from the host.
-	err := db.QueryRowContext(r.Context(), `
+	err := db.QueryRowContext(ctx, `
 		SELECT s.proxy->>'type',s.proxy->>'status',
 			CASE WHEN s.proxy->'redirect_enabled' IS NULL THEN true
 			     ELSE COALESCE(s.proxy->>'redirect_enabled' NOT IN ('false','0',''),false) END,
@@ -104,7 +112,7 @@ func Proxy(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principa
 			s.proxy_error_page,COALESCE(ss.generate_exact_labels,false),ss.traefik_certificate_resolver,
 			CASE WHEN $3 THEN s.proxy->>'last_saved_proxy_configuration' END
 		FROM servers s LEFT JOIN server_settings ss ON ss.server_id=s.id
-		WHERE s.team_id=$1 AND s.uuid=$2 AND s.deleted_at IS NULL`, p.TeamID, r.PathValue("uuid"), p.Sensitive).Scan(
+		WHERE s.team_id=$1 AND s.uuid=$2 AND s.deleted_at IS NULL`, p.TeamID, server, p.Sensitive).Scan(
 		&kind, &status, &redirect, &redirectURL, &unknown, &page, &exact, &resolver, &configuration)
 	if resolver != nil && (*resolver == "none" || strings.TrimSpace(*resolver) == "") {
 		resolver = nil
@@ -119,5 +127,5 @@ func Proxy(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principa
 		}
 		result["configuration"] = configuration
 	}
-	reply(w, result, err, "Server not found.")
+	return result, err
 }

@@ -49,7 +49,9 @@ $normalize = static fn (string $text): string => preg_replace([
     '~[^\s\'"=]*/ssh_key@~',
     '~(scan_[A-Za-z0-9-]+)_[A-Za-z0-9]{8}~',
     '~(-clones/|clone/hostpath-)(?!data)[A-Za-z0-9-]+~',
-], ['<ssh>/$1/', '<ssh>/keys/ssh_key@', '$1_<random>', '$1<random>'], $text);
+    '~/tmp/coolify-upload-[0-9a-f]{16}~',
+    '~\S*/coolify-proxy-file-\w+~',
+], ['<ssh>/$1/', '<ssh>/keys/ssh_key@', '$1_<random>', '$1<random>', '/tmp/coolify-upload-<random>', '<tmp>/coolify-proxy-file'], $text);
 
 $lock = fopen("$directory/ssh.lock", 'c');
 flock($lock, LOCK_EX);
@@ -75,7 +77,9 @@ file_put_contents("$directory/ssh.jsonl", json_encode([
     'host' => $host,
     'timeout' => $timeout === false ? null : (int) $timeout,
     'argv' => array_map($normalize, $arguments),
-    'stdin' => preg_replace('~(clone/hostpath-)(?!data)[A-Za-z0-9-]+~', '$1<random>', $stdin),
+    'stdin' => preg_replace(['~(clone/hostpath-)(?!data)[A-Za-z0-9-]+~', '~/tmp/coolify-upload-[0-9a-f]{16}~'], ['$1<random>', '/tmp/coolify-upload-<random>'], $stdin),
+    // A file of the proxy or of an import, with its content and its mode, which scp gives to the remote file.
+    ...($program === 'scp' && preg_match('~/coolify-proxy-file-|/app/upload/~', $operands[0] ?? '') === 1 ? ['file' => [decoct(fileperms($operands[0]) & 0777), file_get_contents($operands[0])]] : []),
 ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)."\n", FILE_APPEND);
 file_put_contents("$directory/ssh-state.json", json_encode($state));
 
