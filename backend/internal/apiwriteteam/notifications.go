@@ -114,6 +114,10 @@ func UpdateChannel(channel string) apiwrite.Handler {
 		for i, rule := range rules {
 			allowed[i] = rule.Name
 		}
+		if i := slices.Index(allowed, "ntfy_auth_method"); i >= 0 {
+			// The audit event has the order of the model, where the credentials come first.
+			allowed = slices.Insert(slices.Delete(allowed, i, i+1), i+3, "ntfy_auth_method")
+		}
 		if errs := in.Validate(nil, rules...).Extra(in, allowed...); errs.Any() {
 			return nil, apiwrite.Invalid(errs)
 		}
