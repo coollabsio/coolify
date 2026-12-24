@@ -1,10 +1,12 @@
 <?php
 
+use App\Jobs\FinalizeResourceMigrationJob;
 use App\Jobs\HostPathCloneJob;
 use App\Jobs\VolumeCloneJob;
 use App\Models\Application;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
+use App\Models\LocalFileVolume;
 use App\Models\LocalPersistentVolume;
 use App\Models\PrivateKey;
 use App\Models\Project;
@@ -14,6 +16,7 @@ use App\Models\ServiceApplication;
 use App\Models\ServiceDatabase;
 use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
+use App\Models\SwarmDocker;
 use App\Models\Team;
 use Illuminate\Support\Facades\DB;
 
@@ -35,6 +38,14 @@ $path = fn (int $from, int $to, string $source, string $target, array $case = []
     'outcome' => 'done',
     ...$case,
 ];
+/** Moves a resource to the network 50 of server 2, or to the swarm 60 of server 3. */
+$finalize = fn (string $class, array $case = [], int $network = 50): array => [
+    'job' => FinalizeResourceMigrationJob::class,
+    'args' => ['resource' => $model($class, 1), 'destination' => $model($network === 50 ? 'StandaloneDocker' : 'SwarmDocker', $network)],
+    'outcome' => 'done',
+    ...$case,
+];
+$moved = fn (string $table): Closure => fn (array $result) => expect($result['rows'][$table]['changed'][1]['destination_id'][1])->toBe(50);
 $inspect = fn (string $driver, mixed $options): array => ['match' => 'docker volume inspect', 'stdout' => json_encode([['Name' => 'old', 'Driver' => $driver, 'Options' => $options]])];
 $plain = $inspect('local', null);
 $temporary = ['match' => 'mktemp', 'stdout' => "/var/tmp/coolify-clone.AbCdEf1234\n"];
@@ -69,6 +80,20 @@ return [
             LocalPersistentVolume::forceCreate(['id' => $index + 1, 'name' => 'new-'.($index + 1), 'mount_path' => '/data', 'resource_id' => $owner->id, 'resource_type' => $owner->getMorphClass()]);
         }
         LocalPersistentVolume::forceCreate(['id' => 5, 'name' => 'new-5', 'mount_path' => '/data', 'resource_id' => 999, 'resource_type' => Application::class]);
+        StandaloneDocker::forceCreate(['id' => 50, 'uuid' => 'docker-far', 'name' => 'far', 'network' => 'far', 'server_id' => 2]);
+        SwarmDocker::withoutEvents(fn () => SwarmDocker::forceCreate(['id' => 60, 'uuid' => 'swarm-far', 'name' => 'swarm', 'network' => 'swarm', 'server_id' => 3]));
+        $owners[0]->forceFill(['fqdn' => 'https://app.example.com', 'status' => 'running:healthy', 'docker_compose' => 'services: {}', 'custom_labels' => base64_encode('old')])->save();
+        $owners[0]->additional_networks()->attach($docker->id, ['server_id' => 1]);
+        $service->forceFill(['docker_compose_raw' => "services:\n  web:\n    image: nginx\n    volumes:\n      - './web.conf:/etc/web.conf'\n"])->save();
+        DB::table('service_applications')->update(['status' => 'running:healthy']);
+        DB::table('service_databases')->update(['status' => 'running:healthy']);
+        DB::table('standalone_postgresqls')->update(['status' => 'running:healthy', 'started_at' => '2026-02-01 00:00:00']);
+        foreach ($owners as $owner) {
+            foreach (['./web.conf' => false, '/srv/host.conf' => true] as $path => $host) {
+                LocalFileVolume::create(['fs_path' => $path, 'mount_path' => '/etc/'.basename($path), 'content' => 'a = 1', 'is_directory' => false, 'is_host_file' => $host, 'resource_id' => $owner->id, 'resource_type' => $owner->getMorphClass()]);
+            }
+        }
+        DB::table('local_file_volumes')->update(['pending_initialization' => false]);
         DB::statement("SELECT setval('local_persistent_volumes_id_seq', 100)");
     },
 
@@ -110,5 +135,14 @@ return [
         'path: copies between servers with non-root users' => $path(2, 3, '/srv/a', '/a', ['ssh' => [$temporary]]),
         'path: fails without the source' => $path(1, 0, '/srv/a', '/srv/a', ['ssh' => [$fails('test -e')], 'outcome' => 'failed']),
         'path: cleans up after a failed upload' => $path(1, 2, '/srv/a', '/srv/a', ['ssh' => [$temporary, ['match' => 'scp', 'host' => '192.0.2.12', 'exit_code' => 1, 'stderr' => 'disk full']], 'outcome' => 'failed', 'check' => $runs('rm -rf')]),
+
+        'migration: moves an application' => $finalize('Application', ['check' => $moved('applications')]),
+        'migration: moves an application with its own labels' => $finalize('Application', ['before' => fn () => DB::table('application_settings')->update(['is_container_label_readonly_enabled' => false]), 'check' => $moved('applications')]),
+        'migration: keeps the labels without a proxy' => $finalize('Application', ['before' => fn () => DB::table('servers')->update(['proxy' => json_encode(['type' => 'NONE'])])]),
+        'migration: moves an application to a swarm' => $finalize('Application', network: 60),
+        'migration: moves a deleted application' => $finalize('Application', ['before' => fn () => DB::table('applications')->update(['deleted_at' => now()]), 'check' => $moved('applications')]),
+        'migration: moves a database' => $finalize('StandalonePostgresql', ['check' => $moved('standalone_postgresqls')]),
+        'migration: moves a service' => $finalize('Service', ['check' => $moved('services')]),
+        'migration: a second run changes nothing more' => $finalize('Service', ['before' => fn () => DB::table('services')->update(['destination_id' => 50, 'server_id' => 2])]),
     ],
 ];

@@ -6,7 +6,9 @@ use App\Actions\Search\BuildSearchIndex;
 use App\Models\Server;
 use Carbon\CarbonImmutable;
 use Closure;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Once;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
@@ -44,6 +46,9 @@ final class Calls
     /** @var list<string> */
     private array $warnings = [];
 
+    /** @var array<string, string>|null */
+    private ?array $files = null;
+
     private readonly string $guard;
 
     /**
@@ -57,6 +62,7 @@ final class Calls
     public function start(bool $go, object $fixtures): void
     {
         [$this->go, $this->fixtures, $this->step, $this->random, $this->watched, $this->warnings] = [$go, $fixtures, 0, [], [], []];
+        $this->files = null;
         $this->world->rules([], []);
     }
 
@@ -94,6 +100,10 @@ final class Calls
         LaravelGoQueue::clear();
         LaravelGoState::resetSequences();
         $this->world->reset();
+        foreach (array_keys($this->files ?? []) as $age => $file) {
+            Storage::disk('local')->put($file, $this->files[$file]);
+            touch(dirname(Storage::disk('local')->path($file)), time() - 60 * ($age + 1));
+        }
         $before = LaravelGoState::snapshot();
         $this->resetRequest();
         $response = $this->go ? $this->sendToGo($method, $path, $body, $headers) : $this->sendToPhp($method, $path, $body, $headers);
@@ -107,7 +117,8 @@ final class Calls
             'rows' => LaravelGoState::diff($before, LaravelGoState::snapshot()),
             'jobs' => LaravelGoQueue::jobs(),
             'cleared caches' => array_values(array_filter($caches, fn (string $key): bool => ! Cache::has($key))),
-            ...$this->world->transcript(),
+            ...($this->files === null ? [] : ['files' => [...Storage::disk('local')->allFiles('upload'), ...Storage::disk('local')->allFiles('chunks')]]),
+            ...$this->transcript(),
         ]);
         $this->compare($label, $result, $status);
 
@@ -143,11 +154,41 @@ final class Calls
     }
 
     /**
+     * Files on the local disk before each of the next calls, the newest folder first. The files in "upload" and "chunks"
+     * after the call are compared. Null ends this.
+     *
+     * @param  array<string, string>|null  $files
+     */
+    public function files(?array $files): void
+    {
+        config(['filesystems.disks.local.root' => $this->world->directory.'/storage/app']);
+        Storage::forgetDisk('local');
+        $this->files = $files;
+    }
+
+    /**
      * Texts of warnings that Go logs in the next calls, where PHP also continues after a failure. Any other log fails.
      */
     public function mayLog(string ...$texts): void
     {
         $this->warnings = $texts;
+    }
+
+    /**
+     * A request to S3 has headers of the AWS SDK and a signature with the time of the clock.
+     *
+     * @return array{ssh: list<array<string, mixed>>, http: list<array<string, mixed>>}
+     */
+    private function transcript(): array
+    {
+        $transcript = $this->world->transcript();
+        foreach ($transcript['http'] as &$request) {
+            if (isset($request['headers']['x-amz-date'])) {
+                $request['headers'] = array_diff_key($request['headers'], array_flip(['amz-sdk-invocation-id', 'amz-sdk-request', 'authorization', 'user-agent', 'x-amz-date', 'x-amz-user-agent']));
+            }
+        }
+
+        return $transcript;
     }
 
     /**
@@ -161,9 +202,34 @@ final class Calls
             $name = strtoupper(strtr($name, '-', '_'));
             $server[$name === 'CONTENT_TYPE' ? $name : "HTTP_$name"] = $value;
         }
-        $response = $this->test->call($method, $path, server: $server, content: $body ?? '');
+        [$fields, $uploads] = str_starts_with($server['CONTENT_TYPE'] ?? '', 'multipart/form-data') ? self::form($body ?? '', $server['CONTENT_TYPE']) : [[], []];
+        $response = $this->test->call($method, $path, $fields, files: $uploads, server: $server, content: $body ?? '');
 
         return $this->response($response->status(), fn (string $name): ?string => $response->headers->get($name), (string) $response->getContent());
+    }
+
+    /**
+     * The fields and files of a multipart body, which PHP parses only for a real request.
+     *
+     * @return array{array<string, string>, array<string, UploadedFile>}
+     */
+    private static function form(string $body, string $type): array
+    {
+        [$fields, $uploads] = [[], []];
+        foreach (array_slice(explode('--'.Str::after($type, 'boundary='), $body), 1, -1) as $part) {
+            [$head, $content] = explode("\r\n\r\n", substr($part, 2, -2), 2);
+            preg_match('/ name="([^"]*)"(?:; filename="([^"]*)")?/', $head, $match);
+            if (! isset($match[2])) {
+                $fields[$match[1]] = $content;
+
+                continue;
+            }
+            $file = tempnam(sys_get_temp_dir(), 'upload');
+            file_put_contents($file, $content);
+            $uploads[$match[1]] = new UploadedFile($file, $match[2], test: true);
+        }
+
+        return [$fields, $uploads];
     }
 
     /**
@@ -172,7 +238,7 @@ final class Calls
      */
     private function sendToGo(string $method, string $path, ?string $body, array $headers): array
     {
-        $env = $this->world->goEnvironment() + [
+        $env = ['APP_ENV' => (string) config('app.env')] + $this->world->goEnvironment() + [
             'APP_KEY' => config('app.key'),
             'DATABASE_URL' => LaravelGoDatabases::url(config('database.connections.pgsql.database')),
             'COOLIFY_ROOT' => base_path(),
@@ -192,7 +258,7 @@ final class Calls
         ];
         // Symfony's process, because TestCase refuses unfaked SSH commands of Laravel's process.
         $process = new Process([getenv('LARAVEL_GO_BINARY'), '--request'], base_path(), $env, json_encode([
-            'method' => $method, 'path' => $path, 'headers' => $headers, 'raw' => $body ?? '', 'now' => now()->toRfc3339String(true),
+            'method' => $method, 'path' => $path, 'headers' => $headers, ...(mb_check_encoding($body ?? '', 'UTF-8') ? ['raw' => $body ?? ''] : ['bytes' => base64_encode($body)]), 'now' => now()->toRfc3339String(true),
         ], JSON_THROW_ON_ERROR), 60);
         $process->run();
         $log = implode("\n", array_filter(explode("\n", trim($process->getErrorOutput())), fn (string $line): bool => $line !== '' && ! Str::contains($line, $this->warnings)));
@@ -257,6 +323,10 @@ final class Calls
             }
         };
         $collect($result);
+
+        // S3Storage::testConnection() writes a file with a random name.
+        preg_match_all('/\.coolify-write-test-[a-z0-9]{12}/', (string) json_encode($result, JSON_PARTIAL_OUTPUT_ON_ERROR), $files);
+        $generated += array_fill_keys($files[0], '.coolify-write-test-<random>');
 
         return LaravelGoState::normalize($result, $this->known, $generated);
     }
