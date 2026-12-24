@@ -69,7 +69,8 @@ func ConfigFromEnv() Config {
 	return c
 }
 
-func (c Config) retryDelay(attempt int) time.Duration {
+// RetryDelay is calculateRetryDelay(): whole seconds. The first attempt is 0.
+func (c Config) RetryDelay(attempt int) time.Duration {
 	delay := math.Min(c.RetryBaseDelay*math.Pow(c.RetryMultiplier, float64(attempt)), c.RetryMaxDelay)
 	return time.Duration(int64(delay)) * time.Second
 }

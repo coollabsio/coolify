@@ -17,6 +17,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/composestore"
 	"app/internal/envvars"
+	"app/internal/gitclone"
 	"app/internal/gitsource"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
@@ -30,6 +31,8 @@ type Deps struct {
 	HTTP   *outbound.Client
 	Write  *apiwrite.Service
 	Cache  remote.RedisCache
+	// Credentials are the ones that a deployment uses already. Nil reads them.
+	Credentials *gitclone.Credentials
 }
 
 var (
@@ -131,8 +134,8 @@ func (l *load) content(ctx context.Context) (string, error) {
 		return source, nil
 	}
 	place := l.directory + l.file + " (branch: " + l.app.Text("git_branch") + ")"
-	if refused := (*refusal)(nil); errors.As(err, &refused) {
-		return "", errors.New(escape("The Docker Compose file at " + place + " has an include that Coolify cannot use, so Coolify did not load it. " + refused.message))
+	if refused := (*Refused)(nil); errors.As(err, &refused) {
+		return "", &Refused{escape("The Docker Compose file at " + place + " has an include that Coolify cannot use, so Coolify did not load it. " + refused.Message)}
 	}
 	text := err.Error()
 	switch {
@@ -159,7 +162,7 @@ func (l *load) fetch(ctx context.Context, folder string) (string, error) {
 	if l.submodules {
 		enter = enterSubmodule
 	}
-	git := l.repository.git()
+	git := l.repository.gitCommand()
 	// The read is in the script of the clone, because git downloads the content of the file only now, and a private key
 	// exists only until the script exits. File descriptor 3 keeps stdout for the file.
 	read := "file=" + remote.Quote(file) + "; " + enter + ` git ls-tree HEAD -- "$file" | { read -r mode type object path; case "$mode" in 100644|100755) ;; ` +
@@ -174,7 +177,7 @@ func (l *load) fetch(ctx context.Context, folder string) (string, error) {
 	if source == tooLarge || len(source) > maxSize {
 		return "", errors.New("Docker Compose file exceeds the 5 MiB size limit.")
 	}
-	if !hasIncludes(source) {
+	if !HasIncludes(source) {
 		return source, nil
 	}
 	// Later commands read the included files, after the credentials are gone, so this clone has every file.
@@ -195,7 +198,7 @@ func (l *load) checkout(directory, file string, withContents bool) string {
 		depth = " --depth=1"
 	}
 	return command + " && cd " + remote.Quote(directory) + " && git read-tree HEAD && git ls-files -s | while read -r mode object stage path; do " +
-		`if [ "$mode" = 160000 ]; then case ` + remote.Quote(file) + ` in "$path"/*) ` + l.repository.git() + " submodule update --init --recursive" + depth +
+		`if [ "$mode" = 160000 ]; then case ` + remote.Quote(file) + ` in "$path"/*) ` + l.repository.gitCommand() + " submodule update --init --recursive" + depth +
 		` -- "$path" >/dev/null || exit 1 ;; esac; fi; done`
 }
 
@@ -205,13 +208,9 @@ func (l *load) save(ctx context.Context, source string) error {
 		return errors.New("Docker Compose file at " + place + " is empty.<br><br>Check that the file in the repository has content and that your changes are committed and pushed.")
 	}
 	if err := compose.Validate(source); err != nil {
-		return errors.New(escape("The Docker Compose file at " + place + " is not safe to use, so Coolify did not load it. " + err.Error()))
+		return &Refused{escape("The Docker Compose file at " + place + " is not safe to use, so Coolify did not load it. " + err.Error())}
 	}
-	// PHP keeps the file when the parser fails, so the parser has its own transaction.
-	if err := l.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		if err := l.lock(u); err != nil {
-			return err
-		}
+	return store(ctx, l.Write, l.app, source, func(u *apiwrite.Unit) error {
 		owner, err := envvars.OwnerOf(u, l.app)
 		if err != nil {
 			return err
@@ -219,30 +218,45 @@ func (l *load) save(ctx context.Context, source string) error {
 		// A user must load a new reference to a shared variable, a deployment cannot add one.
 		err = owner.AuthorizeComposeReferences(l.app.Text("docker_compose_raw"), source, envvars.DenyWithoutUser)
 		if invalid := (*apiwrite.ValidationError)(nil); errors.As(err, &invalid) {
-			return errors.New(escape("Coolify did not load the Docker Compose file at " + place + ". " + invalid.Message))
+			return &Refused{escape("Coolify did not load the Docker Compose file at " + place + ". " + invalid.Message)}
 		}
-		if err != nil {
+		return err
+	})
+}
+
+// Store is saveLoadedComposeFile() for a file that the caller checked. It reads the application again.
+func Store(ctx context.Context, write *apiwrite.Service, app *apiwrite.Record, source string) error {
+	return store(ctx, write, app, source, func(*apiwrite.Unit) error { return nil })
+}
+
+func store(ctx context.Context, write *apiwrite.Service, app *apiwrite.Record, source string, check func(u *apiwrite.Unit) error) error {
+	// PHP keeps the file when the parser fails, so the parser has its own transaction.
+	if err := write.InTx(ctx, func(u *apiwrite.Unit) error {
+		if err := lock(u, app); err != nil {
 			return err
 		}
-		if err := l.app.Set("docker_compose_raw", source); err != nil {
+		if err := check(u); err != nil {
 			return err
 		}
-		return u.Save(l.app)
+		if err := app.Set("docker_compose_raw", source); err != nil {
+			return err
+		}
+		return u.Save(app)
 	}); err != nil {
 		return err
 	}
-	return l.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		if err := l.lock(u); err != nil {
+	return write.InTx(ctx, func(u *apiwrite.Unit) error {
+		if err := lock(u, app); err != nil {
 			return err
 		}
-		document, err := composestore.ParseApplication(u, l.app, compose.ApplicationParse{})
+		document, err := composestore.ParseApplication(u, app, compose.ApplicationParse{})
 		if err != nil {
 			return err
 		}
-		if err := u.Refresh(l.app); err != nil {
+		if err := u.Refresh(app); err != nil {
 			return err
 		}
-		domains := l.app.Text("docker_compose_domains")
+		domains := app.Text("docker_compose_domains")
 		services := document.Array("services")
 		if !php.Truthy(domains) || services == nil || services.Len() == 0 {
 			return nil
@@ -251,23 +265,23 @@ func (l *load) save(ctx context.Context, source string) error {
 		if text := compose.DomainsOfServices(domains, services.StringKeys()); text != nil {
 			kept = *text
 		}
-		if err := l.app.Set("docker_compose_domains", kept); err != nil {
+		if err := app.Set("docker_compose_domains", kept); err != nil {
 			return err
 		}
-		return u.Save(l.app)
+		return u.Save(app)
 	})
 }
 
 // lock locks the application and reads it again.
-func (l *load) lock(u *apiwrite.Unit) error {
-	found, err := u.Exists("(SELECT 1 FROM applications WHERE id=$1 FOR UPDATE) a", l.app.ID())
+func lock(u *apiwrite.Unit, app *apiwrite.Record) error {
+	found, err := u.Exists("(SELECT 1 FROM applications WHERE id=$1 FOR UPDATE) a", app.ID())
 	if err == nil && !found {
 		err = ErrNotFound
 	}
 	if err != nil {
 		return err
 	}
-	return u.Refresh(l.app)
+	return u.Refresh(app)
 }
 
 var (

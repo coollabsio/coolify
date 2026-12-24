@@ -27,15 +27,15 @@ const enterSubmodule = `while sub=$(git ls-tree -r HEAD | while read -r mode typ
 	`if [ "$mode" = 160000 ]; then case "$file" in "$path"/*) echo "$path"; break ;; esac; fi; done) && [ -n "$sub" ]; ` +
 	`do { cd "$sub" && [ -e .git ]; } || { echo "The Git submodule $sub is not checked out." >&2; exit 1; }; file="${file#"$sub"/}"; done;`
 
-// refusal is a DeploymentException: the repository has an include that Coolify does not use.
-type refusal struct{ message string }
+// Refused is a DeploymentException: the repository has a Compose file or an include that Coolify does not use.
+type Refused struct{ Message string }
 
-func (r *refusal) Error() string { return r.message }
+func (r *Refused) Error() string { return r.Message }
 
-func refuse(format string, args ...any) error { return &refusal{fmt.Sprintf(format, args...)} }
+func refuse(format string, args ...any) error { return &Refused{fmt.Sprintf(format, args...)} }
 
-// hasIncludes tells if a Compose file has an include section.
-func hasIncludes(source string) bool {
+// HasIncludes tells if a Compose file has an include section.
+func HasIncludes(source string) bool {
 	document, err := yaml.ParseWith(source, yaml.ParseOptions{Tags: true})
 	file, _ := document.(*php.Array)
 	return err == nil && file != nil && file.Has("include")
@@ -46,6 +46,12 @@ func hasIncludes(source string) bool {
 type flattener struct {
 	run            func(ctx context.Context, ignoreErrors bool, commands ...string) (string, error)
 	checkout, flat string
+}
+
+// Flatten resolves the includes of file in a checkout of the repository, with flat as an empty directory outside of it.
+// run runs the commands where the checkout is. A *Refused is an include that Coolify does not use.
+func Flatten(ctx context.Context, run func(ctx context.Context, ignoreErrors bool, commands ...string) (string, error), checkout, flat, file, directory string) (string, error) {
+	return flattener{run: run, checkout: checkout, flat: flat}.flatten(ctx, file, directory)
 }
 
 // include is a file, and the directory from which Docker Compose resolves the paths in it.

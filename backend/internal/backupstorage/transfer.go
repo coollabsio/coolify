@@ -155,6 +155,15 @@ func (t *Transfer) curl(ctx context.Context, target string, options ...string) (
 	return "docker exec " + remote.Quote(t.Container) + " curl --config " + curlConfig, nil
 }
 
+// CurlDownload is prepareCurlDownload(): it returns the command that downloads an object to target in the container.
+func (t *Transfer) CurlDownload(ctx context.Context, key, target string) (string, error) {
+	link, err := outbound.PresignURL(t.Storage.Storage, "GET", key, nil, curlURLTime, time.Now())
+	if err != nil {
+		return "", err
+	}
+	return t.curl(ctx, link, "output = "+curlValue(target), "fail")
+}
+
 func curlValue(value string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(value) + `"`
 }

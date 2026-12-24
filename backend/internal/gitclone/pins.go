@@ -1,4 +1,4 @@
-package loadcompose
+package gitclone
 
 // pinnedHostKeys is GIT_PINNED_HOST_KEYS: the published SSH host keys of the large git hosts. Change both lists together.
 var pinnedHostKeys = []string{

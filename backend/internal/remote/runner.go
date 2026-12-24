@@ -323,7 +323,7 @@ func (r *Runner) Retry(ctx context.Context, s *Server, o Opts, onRetry func(Retr
 			}
 		}
 		if Retryable(err) && attempt < limit-1 {
-			notice := RetryNotice{attempt + 1, limit, r.config.retryDelay(attempt), err}
+			notice := RetryNotice{attempt + 1, limit, r.config.RetryDelay(attempt), err}
 			if onRetry != nil {
 				if err := onRetry(notice); err != nil {
 					return err

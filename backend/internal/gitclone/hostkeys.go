@@ -1,4 +1,4 @@
-package loadcompose
+package gitclone
 
 import (
 	"context"
@@ -50,9 +50,9 @@ func hostsOf(lines []string) []string {
 	return hosts
 }
 
-// savedHostKeys is gitKnownHostsLines(): the valid lines that a user saved for the application. The keys of the
+// SavedHostKeys is gitKnownHostsLines(): the valid lines that a user saved for the application. The keys of the
 // providers in publishedHosts come only from the provider.
-func savedHostKeys(text string) []string {
+func SavedHostKeys(text string) []string {
 	published := hostsOf(publishedHosts)
 	var lines []string
 	for _, line := range lineBreak.Split(text, -1) {
@@ -66,8 +66,8 @@ func savedHostKeys(text string) []string {
 	return lines
 }
 
-// providerHostKeys is gitProviderHostKeys(): the pinned keys, or the newer ones that a provider published.
-func providerHostKeys(ctx context.Context, cache remote.RedisCache) ([]string, error) {
+// ProviderHostKeys is gitProviderHostKeys(): the pinned keys, or the newer ones that a provider published.
+func ProviderHostKeys(ctx context.Context, cache remote.RedisCache) ([]string, error) {
 	lines := slices.Clone(pinnedHostKeys)
 	for _, hosts := range publishedHosts {
 		raw, err := cache.Values.Get(ctx, cache.Prefix+"git-provider-host-keys:"+hosts).Result()
@@ -92,20 +92,52 @@ func providerHostKeys(ctx context.Context, cache remote.RedisCache) ([]string, e
 
 func encoded(text string) string { return base64.StdEncoding.EncodeToString([]byte(text)) }
 
-// sshSetup is gitSshSetupCommand() for the server itself: it writes the SSH configuration and the known hosts of one
-// checkout. An SSH client before 7.6 cannot trust a new host on first use, so it gets a configuration without that.
-func sshSetup(id string, provider, saved []string) string {
-	knownHosts, config := knownHostsFile(id), configFile(id)
-	trust := "Host " + strings.Join(hostsOf(pinnedHostKeys), " ") + "\n    StrictHostKeyChecking yes\nHost *\n    StrictHostKeyChecking accept-new\n" +
-		"    UserKnownHostsFile " + knownHosts + "\n    HashKnownHosts no\n    Include ~/.ssh/config /etc/ssh/ssh_config\n"
-	strict := "Host *\n    StrictHostKeyChecking yes\n    UserKnownHostsFile " + knownHosts + "\n    HashKnownHosts no\n"
-	write := func(content, file string) string {
-		return "echo '" + encoded(content) + "' | base64 -d | tee " + file + " > /dev/null"
-	}
-	return "mkdir -p /root/.ssh && " + write(strings.Join(slices.Concat(provider, saved), "\n")+"\n", knownHosts) +
-		" && if ssh -F /dev/null -G -o StrictHostKeyChecking=accept-new localhost > /dev/null 2>&1; then " + write(trust, config) +
-		"; else { echo '" + encoded(strict) + "' | base64 -d; cat /root/.ssh/config /etc/ssh/ssh_config 2> /dev/null; } | tee " + config + " > /dev/null; fi"
+// Write is a command that writes a file.
+func Write(content, file string) string {
+	return "echo '" + encoded(content) + "' | base64 -d | tee " + file + " > /dev/null"
 }
 
-func configFile(id string) string     { return "/root/.ssh/coolify_git_" + id + ".config" }
-func knownHostsFile(id string) string { return "/root/.ssh/coolify_git_" + id + ".known_hosts" }
+func setup(id string, provider, saved []string) (files, config string) {
+	knownHosts := KnownHostsFile(id)
+	trust := "Host " + strings.Join(hostsOf(pinnedHostKeys), " ") + "\n    StrictHostKeyChecking yes\nHost *\n    StrictHostKeyChecking accept-new\n" +
+		"    UserKnownHostsFile " + knownHosts + "\n    HashKnownHosts no\n    Include ~/.ssh/config /etc/ssh/ssh_config\n"
+	return "mkdir -p /root/.ssh && " + Write(strings.Join(slices.Concat(provider, saved), "\n")+"\n", knownHosts) + " && ", Write(trust, ConfigFile(id))
+}
+
+// SetupHelper is gitSshSetupCommand() for a helper container: it writes the SSH configuration and the known hosts of
+// one checkout.
+func SetupHelper(id string, provider, saved []string) string {
+	files, config := setup(id, provider, saved)
+	return files + config
+}
+
+// SetupServer is gitSshSetupCommand() for the server itself. An SSH client before 7.6 cannot trust a new host on first
+// use, so it gets a configuration without that.
+func SetupServer(id string, provider, saved []string) string {
+	files, config := setup(id, provider, saved)
+	strict := "Host *\n    StrictHostKeyChecking yes\n    UserKnownHostsFile " + KnownHostsFile(id) + "\n    HashKnownHosts no\n"
+	return files + "if ssh -F /dev/null -G -o StrictHostKeyChecking=accept-new localhost > /dev/null 2>&1; then " + config +
+		"; else { echo '" + encoded(strict) + "' | base64 -d; cat /root/.ssh/config /etc/ssh/ssh_config 2> /dev/null; } | tee " + ConfigFile(id) + " > /dev/null; fi"
+}
+
+// ConfigFile, KnownHostsFile and KeyFile are the SSH files of one checkout.
+func ConfigFile(id string) string     { return "/root/.ssh/coolify_git_" + id + ".config" }
+func KnownHostsFile(id string) string { return "/root/.ssh/coolify_git_" + id + ".known_hosts" }
+func KeyFile(id string) string        { return "/root/.ssh/id_rsa_coolify_" + id }
+
+// SSH is gitSshCommand() with the variable that git reads it from. extra are more options.
+func SSH(id, port, extra string) string {
+	command := `GIT_SSH_COMMAND="ssh -F ` + ConfigFile(id) + " -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
+	if port != "" {
+		command += " -p " + port + " -o Port=" + port
+	}
+	return command + " -o LogLevel=ERROR" + extra + `"`
+}
+
+// SSHWithKey is SSH with the private key of the checkout.
+func SSHWithKey(id, port string) string {
+	return SSH(id, port, " -i "+KeyFile(id)+" -o IdentitiesOnly=yes")
+}
+
+// OwnKey are the options for the key of root in the place where git runs.
+const OwnKey = " -i /root/.ssh/id_rsa"
