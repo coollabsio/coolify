@@ -331,7 +331,7 @@ describe('resource vulnerabilities', function () {
         $variable = fn (array $values = []): Closure => function () use ($values): void {
             $yaml = "services:\n  web:\n    image: 'nginx:\${NGINX:-1.27.0}'\n  worker:\n    image: redis:7.2\n".($values['yaml'] ?? '');
             vulnerableApp(['docker_compose_raw' => $yaml]);
-            isset($values['value']) && DB::table('environment_variables')->insert(['uuid' => 'variable-nginx', 'key' => 'NGINX', 'value' => encrypt($values['value'], false), 'resourceable_type' => 'App\Models\Application', 'resourceable_id' => vulnerableId('applications', 'app-shop'), 'is_preview' => false, 'is_shown_once' => $values['locked'] ?? false, 'created_at' => '2026-01-01', 'updated_at' => '2026-01-01']);
+            isset($values['value']) && DB::table('environment_variables')->insert(['uuid' => 'variable-nginx', 'key' => 'NGINX', 'value' => encrypt($values['value']), 'resourceable_type' => 'App\Models\Application', 'resourceable_id' => vulnerableId('applications', 'app-shop'), 'is_preview' => false, 'is_shown_once' => $values['locked'] ?? false, 'created_at' => '2026-01-01', 'updated_at' => '2026-01-01']);
         };
         $transferred = fn () => DB::table('servers')->update(['server_metadata' => '{"transfer":{"status":"transferred"}}']);
         $queued = fn () => vulnerableDeployment(['status' => 'queued', 'commit' => 'HEAD']);

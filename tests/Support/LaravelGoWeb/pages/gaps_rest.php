@@ -109,7 +109,7 @@ describe('gaps of broken forms', function () {
     it('refuses a proxy form without a file', function (mixed $file) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($file) {
             $uuid = serverOpsServer();
-            $browser->onlyRefusals(false)->login();
+            $browser->onlyRefusals()->login();
             serverOpsPost($browser, "/server/$uuid/proxy/save", ['generateExactLabels' => false, 'proxySettings' => $file]);
             gapsClearer($browser, 'must be of type string, null given', 'The proxy configuration is required.');
         });

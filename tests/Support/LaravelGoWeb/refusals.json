@@ -2,8 +2,384 @@
   "CSRF > it needs the token of the session": {
     "('/user/confirm-password?ui=svelte')": {"refused":true}
   },
+  "gaps  images >  destination actions > it create a destination": {
+    "('member') / dataset \"bad network\"": {"refused":true},
+    "('member') / dataset \"empty form\"": {"refused":true},
+    "('member') / dataset \"long network\"": {"refused":true},
+    "('member') / dataset \"no number\"": {"refused":true},
+    "('member') / dataset \"other team\"": {"refused":true},
+    "('member') / dataset \"other user\"": {"refused":true},
+    "('member') / dataset \"root user\"": {"refused":true},
+    "('member') / dataset \"taken network\"": {"refused":true},
+    "('member') / dataset \"unknown server\"": {"refused":true}
+  },
+  "gaps  images >  destination actions > it delete a destination": {
+    "dataset \"in use\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"other team\"": {"refused":true},
+    "dataset \"refused by Docker\"": {"refused":true}
+  },
+  "gaps  images >  destination actions > it rename a destination": {
+    "('granted', 'network-ten') / dataset \"empty\"": {"refused":true},
+    "('granted', 'network-ten') / dataset \"list\"": {"refused":true},
+    "('granted', 'network-ten') / dataset \"null\"": {"refused":true},
+    "('granted', 'network-ten') / dataset \"number\"": {"refused":true},
+    "('granted', 'network-ten') / dataset \"spaces\"": {"refused":true},
+    "('granted', 'network-ten') / dataset \"text\"": {"refused":true},
+    "('granted', 'network-ten') / dataset \"true\"": {"refused":true},
+    "('member', 'network-ten') / dataset \"empty\"": {"refused":true},
+    "('member', 'network-ten') / dataset \"list\"": {"refused":true},
+    "('member', 'network-ten') / dataset \"null\"": {"refused":true},
+    "('member', 'network-ten') / dataset \"number\"": {"refused":true},
+    "('member', 'network-ten') / dataset \"spaces\"": {"refused":true},
+    "('member', 'network-ten') / dataset \"text\"": {"refused":true},
+    "('member', 'network-ten') / dataset \"true\"": {"refused":true},
+    "('owner', 'network-foreign') / dataset \"empty\"": {"refused":true},
+    "('owner', 'network-foreign') / dataset \"list\"": {"refused":true},
+    "('owner', 'network-foreign') / dataset \"null\"": {"refused":true},
+    "('owner', 'network-foreign') / dataset \"number\"": {"refused":true},
+    "('owner', 'network-foreign') / dataset \"spaces\"": {"refused":true},
+    "('owner', 'network-foreign') / dataset \"text\"": {"refused":true},
+    "('owner', 'network-foreign') / dataset \"true\"": {"refused":true},
+    "('owner', 'network-swarm') / dataset \"empty\"": {"refused":true},
+    "('owner', 'network-swarm') / dataset \"list\"": {"refused":true},
+    "('owner', 'network-swarm') / dataset \"null\"": {"refused":true},
+    "('owner', 'network-swarm') / dataset \"spaces\"": {"refused":true},
+    "('owner', 'network-ten') / dataset \"empty\"": {"refused":true},
+    "('owner', 'network-ten') / dataset \"list\"": {"refused":true},
+    "('owner', 'network-ten') / dataset \"null\"": {"refused":true},
+    "('owner', 'network-ten') / dataset \"spaces\"": {"refused":true},
+    "('root', 'network-ten') / dataset \"empty\"": {"refused":true},
+    "('root', 'network-ten') / dataset \"list\"": {"refused":true},
+    "('root', 'network-ten') / dataset \"null\"": {"refused":true},
+    "('root', 'network-ten') / dataset \"number\"": {"refused":true},
+    "('root', 'network-ten') / dataset \"spaces\"": {"refused":true},
+    "('root', 'network-ten') / dataset \"text\"": {"refused":true},
+    "('root', 'network-ten') / dataset \"true\"": {"refused":true}
+  },
+  "gaps  images >  destination pages > it have the same props for each access": {
+    "('granted') / ('/destination/network-empty/resources')": {"refused":true},
+    "('granted') / ('/destination/network-foreign')": {"refused":true},
+    "('granted') / ('/destination/network-swarm')": {"refused":true},
+    "('granted') / ('/destination/network-swarm/resources')": {"refused":true},
+    "('granted') / ('/destination/network-ten')": {"refused":true},
+    "('granted') / ('/destination/network-ten/danger')": {"refused":true},
+    "('granted') / ('/destination/network-ten/resources')": {"refused":true},
+    "('granted') / ('/destination/unknown')": {"refused":true}
+  },
+  "gaps  images >  resource vulnerabilities > it are ignored": {
+    "(['', '', '', …])": {"refused":true},
+    "([''])": {"refused":true},
+    "(['CVE-1'])": {"refused":true},
+    "(['CVE-2026-1'])": {"refused":true},
+    "(['a b'])": {"refused":true},
+    "(['aaaaaaaaaaaaaaaaaaaaaaaaaaaaa…aaaaaa'])": {"refused":true},
+    "(['package', 'OpenSSL', '30'])": {"refused":true},
+    "(['package', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaa…aaaaaa'])": {"refused":true},
+    "(['package', 'openssl'])": {"refused":true},
+    "(['part-runner'], 'service')": {"refused":true},
+    "(['x', '1'])": {"refused":true},
+    "(['x'])": {"refused":true},
+    "(['x'], 'service')": {"refused":true},
+    "([['x']])": {"refused":true},
+    "([], 'service')": {"refused":true},
+    "([null])": {"refused":true}
+  },
+  "gaps  images >  resource vulnerabilities > it are the same for each access": {
+    "('granted') / ('dockerfile')": {"refused":true},
+    "('granted') / ('service')": {"refused":true},
+    "('guest') / ('database')": {"refused":true},
+    "('guest') / ('dockerfile')": {"refused":true},
+    "('guest') / ('service')": {"refused":true},
+    "('member') / ('database')": {"refused":true},
+    "('member') / ('dockerfile')": {"refused":true},
+    "('member') / ('service')": {"refused":true},
+    "('root') / ('database')": {"refused":true},
+    "('root') / ('dockerfile')": {"refused":true},
+    "('root') / ('service')": {"refused":true}
+  },
+  "gaps  images >  resource vulnerabilities > it have filters  pages and exports": {
+    "('fixState[]=x&view[]=x')": {"refused":true},
+    "('perPage=x&page=y')": {"refused":true},
+    "('search=aaaaaaaaaaaaaaaaaaaaaa…aaaaaa')": {"refused":true},
+    "('severities=x&images=y')": {"refused":true},
+    "('severities[]=&images[]=aaaaaa…aaaaaa')": {"refused":true},
+    "('showIgnored=true')": {"refused":true},
+    "('showIgnored=x')": {"refused":true}
+  },
+  "gaps  images >  resource vulnerabilities > it list the packages": {
+    "('perPage=x')": {"refused":true},
+    "('search=aaaaaaaaaaaaaaaaaaaaaa…aaaaaa')": {"refused":true},
+    "('types=x')": {"refused":true}
+  },
+  "gaps  images >  resource vulnerabilities > it rebuild the running commit": {
+    "('database')": {"refused":true},
+    "('dockerfile of an unknown commit')": {"refused":true},
+    "('dockerfile', Closure Object ()) #1": {"refused":true},
+    "('dockerfile', Closure Object ()) #2": {"refused":true},
+    "('update now')": {"refused":true}
+  },
+  "gaps  images >  resource vulnerabilities > it remove an image override": {
+    "('compose', '')": {"refused":true},
+    "('compose', ['web'])": {"refused":true},
+    "('database', 'web')": {"refused":true},
+    "('update now', 'web')": {"refused":true}
+  },
+  "gaps  images >  resource vulnerabilities > it show the progress and the errors": {
+    "('member', [], [['disk_space', ['No space']], ['disk_space', ['No space']]])": {"refused":true},
+    "('owner', ['other'], [['unknown', []]])": {"refused":true},
+    "('owner', ['queued'], [])": {"refused":true},
+    "('owner', ['sbom', 'vulnerabilities'], [])": {"refused":true}
+  },
+  "gaps  images >  resource vulnerabilities > it start a scan": {
+    "('application off')": {"refused":true},
+    "('database', Closure Object ())": {"refused":true},
+    "('no scan')": {"refused":true},
+    "('server off')": {"refused":true}
+  },
+  "gaps  images >  resource vulnerabilities > it update an image": {
+    "dataset \"a list\"": {"refused":true},
+    "dataset \"another version\"": {"refused":true},
+    "dataset \"compose variable that a label uses\"": {"refused":true},
+    "dataset \"compose variable that a second image uses\"": {"refused":true},
+    "dataset \"compose variable that is locked\"": {"refused":true},
+    "dataset \"compose variable, queued already\"": {"refused":true},
+    "dataset \"compose with other overrides\"": {"refused":true},
+    "dataset \"compose, queued already\"": {"refused":true},
+    "dataset \"database, another version\"": {"refused":true},
+    "dataset \"dockerfile\"": {"refused":true},
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"merged by a member\"": {"refused":true},
+    "dataset \"merged of an application\"": {"refused":true},
+    "dataset \"merged with another key\"": {"refused":true},
+    "dataset \"merged without a key\"": {"refused":true},
+    "dataset \"newer build without a digest\"": {"refused":true},
+    "dataset \"newer build, queued already\"": {"refused":true},
+    "dataset \"no version\"": {"refused":true},
+    "dataset \"old compose\"": {"refused":true},
+    "dataset \"queued already\"": {"refused":true},
+    "dataset \"root\"": {"refused":true},
+    "dataset \"scan off\"": {"refused":true},
+    "dataset \"service with an invalid compose file\"": {"refused":true},
+    "dataset \"service with another compose image\"": {"refused":true},
+    "dataset \"service with another owner\"": {"refused":true},
+    "dataset \"service without an owner\"": {"refused":true},
+    "dataset \"service, newer build\"": {"refused":true},
+    "dataset \"transferred\"": {"refused":true}
+  },
+  "gaps  rest >  CA certificates > it are changed": {
+    "('', [''])": {"refused":true},
+    "('', ['-----BEGIN PRIVATE KEY-----…Y-----'])": {"refused":true},
+    "('', ['file:///etc/passwd'])": {"refused":true},
+    "('', ['other'])": {"refused":true},
+    "('', ['renewed', 'x'])": {"refused":true},
+    "('', ['x'])": {"refused":true},
+    "('', [['x']])": {"refused":true},
+    "('/regenerate', [null])": {"refused":true}
+  },
+  "gaps  rest >  dynamic proxy files > it are deleted": {
+    "('CADDY', 'Caddyfile', false)": {"refused":true},
+    "('TRAEFIK', '$(id)', false)": {"refused":true},
+    "('TRAEFIK', '../acme.json', false)": {"refused":true},
+    "('TRAEFIK', '..|acme', false)": {"refused":true},
+    "('TRAEFIK', 'a b', false)": {"refused":true},
+    "('TRAEFIK', 'a'b', false)": {"refused":true},
+    "('TRAEFIK', 'shop.yaml', false, …)": {"refused":true}
+  },
+  "gaps  rest >  dynamic proxy files > it are listed": {
+    "('member') / dataset \"failure\"": {"refused":true},
+    "('member') / dataset \"files\"": {"unused replies":["ssh: coolify.yaml","ssh: shop.yaml"]},
+    "('member') / dataset \"large\"": {"unused replies":["ssh: a&b.yaml"]},
+    "('owner') / dataset \"failure\"": {"refused":true}
+  },
+  "gaps  rest >  dynamic proxy files > it are saved": {
+    "dataset \"backslash\"": {"refused":true},
+    "dataset \"bad YAML\"": {"refused":true},
+    "dataset \"empty\"": {"refused":true},
+    "dataset \"existing\"": {"refused":true},
+    "dataset \"hidden\"": {"refused":true},
+    "dataset \"long\"": {"refused":true},
+    "dataset \"no text\"": {"refused":true},
+    "dataset \"rejected new file\"": {"refused":true},
+    "dataset \"rejected\"": {"refused":true},
+    "dataset \"reserved without the extension\"": {"refused":true},
+    "dataset \"reserved\"": {"refused":true},
+    "dataset \"shell\"": {"refused":true},
+    "dataset \"traversal\"": {"refused":true},
+    "dataset \"two dots\"": {"refused":true}
+  },
+  "gaps  rest >  gaps of deployments > it hides the values of a secret manager in the proxy log of a service database": {
+    "('undecided') / ('copy') / dataset \"answers\"": {"unused replies":["ssh: docker logs","http: api.doppler.com","http: vault.example.com"]},
+    "('undecided') / ('copy') / dataset \"refuses\"": {"unused replies":["ssh: docker logs","http: api.doppler.com"]},
+    "('undecided') / ('download') / dataset \"answers\"": {"unused replies":["ssh: docker logs","http: api.doppler.com","http: vault.example.com"]},
+    "('undecided') / ('download') / dataset \"refuses\"": {"unused replies":["ssh: docker logs","http: api.doppler.com"]}
+  },
+  "gaps  rest >  proxy actions > it need an admin of the team": {
+    "('granted', 'server-ten')": {"refused":true}
+  },
+  "gaps  rest >  proxy actions > it restore a version": {
+    "('services:traefik: {}', false)": {"refused":true}
+  },
+  "gaps  rest >  proxy actions > it save the settings": {
+    "('unknown-host-status', [500])": {"refused":true},
+    "dataset \"bad settings\"": {"refused":true},
+    "dataset \"large page\"": {"refused":true},
+    "dataset \"load a large file\"": {"refused":true},
+    "dataset \"no redirect value\"": {"refused":true},
+    "dataset \"redirect fails\"": {"refused":true},
+    "dataset \"restore\"": {"refused":true},
+    "dataset \"save a bad port\"": {"refused":true},
+    "dataset \"save another name\"": {"refused":true},
+    "dataset \"save bad YAML\"": {"refused":true}
+  },
+  "gaps  rest >  proxy certificates > it are listed": {
+    "('member') / dataset \"bad store\"": {"refused":true},
+    "('member') / dataset \"large store\"": {"refused":true},
+    "('member') / dataset \"no base64\"": {"refused":true},
+    "('member') / dataset \"store\"": {"unused replies":["ssh: acme.json.backup-*"]},
+    "('owner') / dataset \"bad store\"": {"refused":true},
+    "('owner') / dataset \"failure\"": {"refused":true},
+    "('owner') / dataset \"large store\"": {"refused":true},
+    "('owner') / dataset \"no base64\"": {"refused":true}
+  },
+  "gaps  rest >  proxy certificates > it change": {
+    "('backups/delete', ['acme.json.backup-20260101T000…23abcd'])": {"unused replies":["ssh: head -c","ssh: docker ps"]},
+    "('backups/delete', ['x';id'])": {"refused":true},
+    "('backups/restore', ['../../x', 'x'])": {"refused":true},
+    "('backups/restore', ['../../x'])": {"refused":true},
+    "('backups/restore', ['acme.json.backup-20260101T000…ffffff'])": {"refused":true},
+    "('delete', ['x'])": {"refused":true},
+    "('delete', [])": {"refused":true},
+    "('renew', ['used'])": {"unused replies":["ssh: printf"]},
+    "('renew', ['used'], 'EC256')": {"refused":true},
+    "('renew', ['x'])": {"refused":true},
+    "('renew', [])": {"refused":true}
+  },
+  "gaps  rest >  proxy logs > it are read and exported": {
+    "('member')": {"unused replies":["ssh: logs"]},
+    "('owner', [false])": {"unused replies":["ssh: logs"]}
+  },
+  "gaps  rest >  proxy pages > it have the same props for each access": {
+    "('granted')": {"refused":true},
+    "('owner')": {"refused":true},
+    "('root')": {"refused":true}
+  },
+  "gaps  rest >  server destinations > it scan": {
+    "([], [false])": {"refused":true}
+  },
+  "gaps  rest >  server operation pages > it have the same props for each access": {
+    "('granted') / ('ca-certificate')": {"refused":true},
+    "('granted') / ('destinations')": {"refused":true},
+    "('granted') / ('docker-cleanup')": {"refused":true},
+    "('granted') / ('images')": {"refused":true},
+    "('granted') / ('security')": {"refused":true},
+    "('granted') / ('security/host-key')": {"refused":true},
+    "('granted') / ('security/image-scanning')": {"refused":true},
+    "('granted') / ('security/patches')": {"refused":true},
+    "('granted') / ('security/terminal-access')": {"refused":true},
+    "('member') / ('security')": {"refused":true},
+    "('member') / ('security/patches')": {"refused":true},
+    "('root') / ('destinations')": {"refused":true},
+    "('root') / ('security')": {"refused":true},
+    "('root') / ('security/patches')": {"refused":true}
+  },
+  "gaps  rest >  server operation pages > it need an admin of the team for changes": {
+    "('granted', 'server-ten')": {"refused":true},
+    "('owner', 'none')": {"refused":true},
+    "('owner', 'server-foreign')": {"refused":true},
+    "('root', 'server-ten')": {"refused":true}
+  },
+  "gaps  rest >  server patches > it run actions": {
+    "('auto-updates', ['04:00'], 'apk')": {"refused":true},
+    "('auto-updates', ['04:00'], 'apt', …) #2": {"refused":true},
+    "('auto-updates', ['04:00'], 'apt', …) #3": {"refused":true},
+    "('auto-updates', ['x'], 'apt')": {"refused":true},
+    "('auto-updates', [['x']], 'apt')": {"refused":true},
+    "('auto-updates/log', [], 'apk')": {"refused":true},
+    "('auto-updates/log', [], 'apt', …) #2": {"refused":true},
+    "('auto-updates/log', [], 'apt', …) #3": {"refused":true},
+    "('check', [], '', …)": {"refused":true},
+    "('reboot', [], '', …)": {"refused":true},
+    "('reboot', [], 'apt')": {"refused":true},
+    "('reboot', [], 'apt', …) #2": {"refused":true},
+    "('reboot', [], 'apt', …) #3": {"refused":true},
+    "('remove-unused', [], 'apk')": {"refused":true},
+    "('remove-unused', [], 'apt', …) #1": {"refused":true},
+    "('remove-unused', [], 'apt', …) #2": {"refused":true},
+    "('test-email', [], 'apt')": {"refused":true},
+    "('update', ['x', 'x'], 'apt')": {"refused":true},
+    "('update', [['-x;id']], 'apt')": {"refused":true},
+    "('update', [['curl']], 'apt', …)": {"refused":true},
+    "('update', [['curl']], 'pacman')": {"refused":true},
+    "('update', [['none', 'x']], 'apt')": {"refused":true},
+    "('update', [['none']], 'apt')": {"refused":true},
+    "('update', [[['x']]], 'apt')": {"refused":true},
+    "('update', [[]], 'apt')": {"refused":true},
+    "('update', [true], '')": {"refused":true},
+    "('update', [true], 'apt', …) #1": {"refused":true},
+    "('update', [true], 'apt', …) #2": {"refused":true},
+    "('update', [true], 'brew')": {"refused":true}
+  },
+  "gaps  rest >  server patches > it save the schedule": {
+    "dataset \"lists\"": {"refused":true}
+  },
+  "gaps  rest >  server security > it changes the host key": {
+    "dataset \"enforce a disabled check\"": {"refused":true},
+    "dataset \"incomplete disable\"": {"refused":true},
+    "dataset \"incomplete mode\"": {"refused":true},
+    "dataset \"incomplete trust\"": {"refused":true},
+    "dataset \"invalid\"": {"refused":true},
+    "dataset \"moved server\"": {"refused":true},
+    "dataset \"no password\"": {"refused":true},
+    "dataset \"trust another key\"": {"refused":true},
+    "dataset \"trust nothing\"": {"refused":true},
+    "dataset \"wrong fields\"": {"refused":true},
+    "dataset \"wrong password\"": {"refused":true}
+  },
+  "gaps  rest >  server security > it checks the key exchange": {
+    "([], [['PRETTY_NAME', '---PRETTY_NAME---Debian 13\\…T---']], [false])": {"refused":true},
+    "([], [['PRETTY_NAME', 255, 'no']], [], …)": {"refused":true},
+    "([], [])": {"refused":true},
+    "([true], [['PRETTY_NAME', '---PRETTY_NAME---Debian 13\\…T---']], [], …)": {"unused replies":["ssh: PRETTY_NAME"]}
+  },
+  "gaps  routes >  routes without a page > it keeps old links": {
+    "('guest')": {"refused":true}
+  },
+  "gaps  routes >  routes without a page > it sends a test event to the root team": {
+    "('guest')": {"refused":true}
+  },
+  "gaps  routes >  routes without a page > it sends an unknown path home": {
+    "('guest')": {"refused":true},
+    "('new')": {"refused":true}
+  },
+  "gaps  routes >  the return from GitHub > it refuses other returns": {
+    "dataset \"install guest\"": {"refused":true},
+    "dataset \"install unknown state as JSON\"": {"refused":true},
+    "dataset \"install user of another team\"": {"refused":true},
+    "dataset \"install with a path as ID\"": {"refused":true},
+    "dataset \"install with another action\"": {"refused":true},
+    "dataset \"install without an ID\"": {"refused":true},
+    "dataset \"install without an action\"": {"refused":true},
+    "dataset \"redirect guest\"": {"refused":true},
+    "dataset \"redirect unknown state as JSON\"": {"refused":true},
+    "dataset \"redirect user of another team\"": {"refused":true},
+    "dataset \"with an empty code\"": {"refused":true},
+    "dataset \"without a code\"": {"refused":true}
+  },
+  "gaps  routes >  the return from GitHub > it stores an installation": {
+    "dataset \"of another app as JSON\"": {"refused":true}
+  },
+  "resource  actions >  SQLite settings > it shows the settings and the applications": {
+    "('root') / (false)": {"refused":true},
+    "('root') / (true)": {"refused":true}
+  },
+  "resource  actions >  unusual database settings > it answers a list in a field": {
+    "dataset \"keydb\"": {"refused":true}
+  },
   "resource >  application form > it saves the form": {
     "dataset \"a wrong request\"": {"refused":true},
+    "dataset \"invalid values\"": {"refused":true},
     "dataset \"with a grant\"": {"refused":true}
   },
   "resource >  application settings > it dismisses and restores a recommendation": {
@@ -24,7 +400,14 @@
   "resource >  database settings > it changes the SSL settings": {
     "('App\\Models\\StandaloneClickhouse', ['secret'])": {"refused":true}
   },
+  "resource >  database settings > it changes the log drain": {
+    "(false)": {"refused":true}
+  },
   "resource >  database settings > it opens and closes the public port": {
+    "dataset \"failed start\"": {"refused":true},
+    "dataset \"failed stop\"": {"refused":true},
+    "dataset \"stopped\"": {"refused":true},
+    "dataset \"used port\"": {"refused":true},
     "dataset \"wrong name\"": {"refused":true}
   },
   "resource >  resource advanced settings > it saves": {
@@ -44,7 +427,10 @@
   "resource >  resource heading > it deploys  restarts and stops an application": {
     "('granted', 'stop')": {"refused":true},
     "('member', 'deploy')": {"refused":true},
-    "('member', 'restart')": {"refused":true}
+    "('member', 'restart')": {"refused":true},
+    "('owner', 'deploy', [], …) #1": {"refused":true},
+    "('owner', 'deploy', [], …) #2": {"refused":true},
+    "('owner', 'restart', [], …)": {"refused":true}
   },
   "resource >  resource heading > it stops a database or a service": {
     "('member') / ('database', 'postgres-shop', '/project/project-shop/environ…s-shop', …) #1": {"refused":true},
@@ -96,6 +482,8 @@
     "('granted') / ('/project/project-shop/environ…p-shop') / ('network-foreign')": {"refused":true},
     "('granted') / ('/project/project-shop/environ…p-shop') / ('network-ten')": {"refused":true},
     "('granted') / ('/project/project-shop/environ…p-shop') / ('none')": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…s-shop') / ('network-foreign')": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…s-shop') / ('none')": {"refused":true},
     "('member') / ('/project/project-shop/environ…e-shop') / ('network-foreign')": {"refused":true},
     "('member') / ('/project/project-shop/environ…e-shop') / ('network-ten')": {"refused":true},
     "('member') / ('/project/project-shop/environ…e-shop') / ('none')": {"refused":true},
@@ -104,7 +492,13 @@
     "('member') / ('/project/project-shop/environ…p-shop') / ('none')": {"refused":true},
     "('member') / ('/project/project-shop/environ…s-shop') / ('network-foreign')": {"refused":true},
     "('member') / ('/project/project-shop/environ…s-shop') / ('network-ten')": {"refused":true},
-    "('member') / ('/project/project-shop/environ…s-shop') / ('none')": {"refused":true}
+    "('member') / ('/project/project-shop/environ…s-shop') / ('none')": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…e-shop') / ('network-foreign')": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…e-shop') / ('none')": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…p-shop') / ('network-foreign')": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…p-shop') / ('none')": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…s-shop') / ('network-foreign')": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…s-shop') / ('none')": {"refused":true}
   },
   "resource >  resource operations > it clones a resource to another environment": {
     "('granted') / ('/project/project-shop/environ…e-shop') / ('env-blog')": {"refused":true},
@@ -112,7 +506,16 @@
     "('granted') / ('/project/project-shop/environ…e-shop') / ('none')": {"refused":true},
     "('granted') / ('/project/project-shop/environ…p-shop') / ('env-blog')": {"refused":true},
     "('granted') / ('/project/project-shop/environ…p-shop') / ('env-cars')": {"refused":true},
-    "('granted') / ('/project/project-shop/environ…p-shop') / ('none')": {"refused":true}
+    "('granted') / ('/project/project-shop/environ…p-shop') / ('none')": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…s-shop') / ('env-blog')": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…s-shop') / ('env-cars')": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…s-shop') / ('none')": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…e-shop') / ('env-cars')": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…e-shop') / ('none')": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…p-shop') / ('env-cars')": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…p-shop') / ('none')": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…s-shop') / ('env-cars')": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…s-shop') / ('none')": {"refused":true}
   },
   "resource >  resource operations > it moves a resource to another environment": {
     "('granted') / ('/project/project-shop/environ…e-shop') / dataset \"other environment\"": {"refused":true},
@@ -121,6 +524,8 @@
     "('granted') / ('/project/project-shop/environ…p-shop') / dataset \"other environment\"": {"refused":true},
     "('granted') / ('/project/project-shop/environ…p-shop') / dataset \"other team and wrong\"": {"refused":true},
     "('granted') / ('/project/project-shop/environ…p-shop') / dataset \"same environment\"": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…s-shop') / dataset \"other team and wrong\"": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…s-shop') / dataset \"same environment\"": {"refused":true},
     "('member') / ('/project/project-shop/environ…e-shop') / dataset \"other environment\"": {"refused":true},
     "('member') / ('/project/project-shop/environ…e-shop') / dataset \"other team and wrong\"": {"refused":true},
     "('member') / ('/project/project-shop/environ…e-shop') / dataset \"same environment\"": {"refused":true},

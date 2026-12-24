@@ -94,7 +94,7 @@ final class LaravelGoProof
             $stated['refused'] = $onlyRefusals ?: null;
         }
         $hint = 'Correct the case. When this is what the name of the case says, run it with UPDATE_LARAVEL_GO_WEB=1 and check the change of refusals.json.';
-        self::check($refused || ! isset($stated['refused']), "PHP accepts a request of a case that says that it refuses all. $hint");
+        self::check($refused || ! isset($stated['refused']), "PHP accepts a request of a case that says that it refuses all:\n".implode("\n", array_column(array_filter($requests, fn (array $request): bool => ! $request[1]), 0))."\n$hint");
         self::check(! $refused || isset($stated['refused']), "PHP refuses every request of this case:\n".implode("\n", array_column($requests, 0))."\n$hint");
         self::check(($found['unused replies'] ?? []) === ($stated['unused replies'] ?? []), "PHP never made a call for these replies of the case, or refusals.json lists others:\n".implode("\n", $unreached)."\n$hint");
     }

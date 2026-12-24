@@ -148,7 +148,6 @@ describe('the return from GitHub', function () {
     it('refuses other returns', function (string $user, string $query, array $entry = [], array $attributes = [], bool $registered = false, array $headers = [], string $page = 'redirect') {
         inBothRuntimes(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($user, $query, $entry, $attributes, $registered, $headers, $page) {
             sourceApp($lab, 'github', $registered ? sourceRegistered($lab, $attributes) : $attributes);
-            $browser->onlyRefusals();
             if ($user !== 'guest') {
                 $browser->login($user);
             }
@@ -243,6 +242,7 @@ describe('the return from GitHub', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($installation) {
             $browser->random(['Authorization', 'authorization', 'uuid']);
             DB::table('team_user')->insert(['user_id' => $lab->ids['users']['root'], 'team_id' => $lab->ids['teams']['bakery'], 'role' => 'member', 'created_at' => now(), 'updated_at' => now()]);
+            DB::table('users')->where('id', $lab->ids['users']['root'])->update(['current_team_id' => 0]);
             sourceApp($lab, 'github', sourceRegistered($lab, ['is_system_wide' => true]));
             $browser->login('root');
             gapsSetupState($lab, 'github', ['action' => 'install', 'user_id' => $lab->ids['users']['root']]);
@@ -298,7 +298,7 @@ describe('the return from GitLab and Gitea', function () {
     it('refuses other returns', function (string $kind, string $user, string $query, array $entry = [], array $attributes = []) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($kind, $user, $query, $entry, $attributes) {
             sourceApp($lab, $kind, sourceConnected($kind, $attributes));
-            $browser->onlyRefusals(false);
+            $browser->onlyRefusals($user === 'guest');
             if ($user !== 'guest') {
                 $browser->login($user);
             }

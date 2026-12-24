@@ -36,7 +36,7 @@ describe('gaps of image updates', function () {
 
     it('keeps the old image of a database that cannot restart', function (string $toast, Closure $change, string $image = 'postgres:16.9-alpine', string $kept = 'postgres:16.1-alpine', string $case = 'database') {
         $seen = inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($image, $change, $case): array {
-            $browser->onlyRefusals(false);
+            $browser->onlyRefusals();
 
             return gapsUpdateDatabase($browser, $image, 'owner', $change, $case);
         });
@@ -48,8 +48,8 @@ describe('gaps of image updates', function () {
     ]);
 
     it('refuses an update of a database', function (string $user, int $status, string $image = 'postgres:16.9-alpine') {
-        $seen = inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($image, $user, $status): array {
-            $browser->onlyRefusals($status !== 200);
+        $seen = inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($image, $user): array {
+            $browser->onlyRefusals();
 
             return gapsUpdateDatabase($browser, $image, $user, null);
         });

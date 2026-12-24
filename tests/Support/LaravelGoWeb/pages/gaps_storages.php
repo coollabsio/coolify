@@ -101,7 +101,7 @@ describe('gaps of backup storages', function () {
             accountLogin($browser, $user);
             $refused = ! str_starts_with($toast ?? '', 'Size');
             $optional = fn (array $rules): array => array_map(fn (array $rule): array => $rule + ['optional' => $refused], $rules);
-            $browser->outside($optional($rules['ssh'] ?? $all['ssh']), $optional($rules['http'] ?? $all['http']))->onlyRefusals($toast === null);
+            $browser->outside($optional($rules['ssh'] ?? $all['ssh']), $optional($rules['http'] ?? $all['http']))->onlyRefusals($refused);
             $reply = dataPost($browser, DATA_IMPORT."/$database/check-s3", ['storageId' => $id, 'path' => $path]);
             $toast === null ? expect($reply->status)->toBeIn([403, 404]) : expect($reply->body)->toContain($toast);
         });
@@ -123,7 +123,7 @@ describe('gaps of backup storages', function () {
             $id = gapsStorage($type, ftps: $all['ftps'] + ['directories' => ['/backups', '/backups/dumps']]);
             accountLogin($browser, $user);
             $optional = fn (array $rules): array => array_map(fn (array $rule): array => $rule + ['optional' => true], $rules);
-            $browser->outside($optional([...$all['ssh'], ...dataImportRules()]), $optional($all['http']))->onlyRefusals(in_array($user, ['member'], true));
+            $browser->outside($optional([...$all['ssh'], ...dataImportRules()]), $optional($all['http']))->onlyRefusals(! $starts);
             $reply = dataPost($browser, DATA_IMPORT.'/database/postgres-shop/run', ['source' => 's3', 'storageId' => $id, 'path' => 'dumps/a.sql', 'password' => LARAVEL_GO_WEB_PASSWORD]);
             expect(isset(json_decode($reply->body, true)['activityId']))->toBe($starts);
         });

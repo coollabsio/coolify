@@ -439,6 +439,12 @@ final class LaravelGoWebBrowser
         }
         $body = json_decode($reply->body, true);
         if (is_array($body) && ! isset($body['component'])) {
+            // A toast is a list or an object, and the first field of both is the type.
+            $toasts = array_map(array_first(...), $body['toasts'] ?? []);
+            if ($toasts !== []) {
+                return array_diff($toasts, ['error']) === [];
+            }
+
             return ($body['success'] ?? true) === false || ! empty($body['error']) || ! empty($body['errors']) || in_array($body['toast']['type'] ?? $body['type'] ?? null, ['error', 'danger'], true);
         }
         $session = $method === 'GET' || $this->sessionId() === null ? null : $this->lab->rawSession($this->sessionId());

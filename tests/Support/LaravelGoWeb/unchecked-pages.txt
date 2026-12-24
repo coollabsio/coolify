@@ -5,8 +5,6 @@ account_search
 account_sources
 account_team
 auth
-canvas_api
-canvas_graphs
 data-backups
 data-downloads
 data-environment
@@ -20,11 +18,6 @@ deployments_previews
 deployments_sections
 deployments_service
 deployments_source
-gaps_accounts
-gaps_images
-gaps_rest
-gaps_routes
-gaps_storages
 oauth
 passkeys
 projects
@@ -38,8 +31,6 @@ projects_server_canvas
 projects_traffic
 projects_variables
 resource-vulnerabilities
-resource_actions
-resource_compose
 scan-settings
 security
 serverops
