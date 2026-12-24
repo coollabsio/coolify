@@ -45,7 +45,7 @@ func (e InvalidStorage) Error() string { return string(e) }
 // Selected is selectedS3Storages(): the destinations by name, the primary one first.
 func Selected(u *apiwrite.Unit, backup *apiwrite.Record) ([]*apiwrite.Record, error) {
 	primary := apiwrite.Int(backup.Raw("s3_storage_id"))
-	list, err := u.List("s3_storage", "name,id", "id IN (SELECT s3_storage_id FROM scheduled_database_backup_s3_storage WHERE scheduled_database_backup_id=$1)", backup.ID())
+	list, err := u.List("s3_storage", "name,id", "id IN (SELECT s3_storage_id FROM "+backup.Model.Type+"_s3_storage WHERE "+backup.Model.Type+"_id=$1)", backup.ID())
 	if err == nil && len(list) == 0 {
 		return u.List("s3_storage", "id", "id=$1", primary)
 	}
@@ -293,7 +293,7 @@ func (s *Schedule) save(u *apiwrite.Unit, input *apiwrite.Map, teamWide func() (
 	values.Set("timeout", apiwrite.Int(form.Get("timeout")))
 	values.Set("missing_backup_notification_days", apiwrite.Int(form.Get("missing_backup_notification_days")))
 
-	stored, err := pivot(u, s.ID())
+	stored, err := pivot(u, s.Record)
 	if err != nil {
 		return nil, err
 	}
@@ -319,7 +319,7 @@ func (s *Schedule) save(u *apiwrite.Unit, input *apiwrite.Map, teamWide func() (
 	if err := u.Save(s.Record); err != nil {
 		return nil, err
 	}
-	if err := s.sync(u, stored, storages); err != nil {
+	if err := sync(u, s.Record, stored, storages); err != nil {
 		return nil, err
 	}
 	sorted := slices.Clone(storages)
@@ -331,8 +331,8 @@ func (s *Schedule) save(u *apiwrite.Unit, input *apiwrite.Map, teamWide func() (
 }
 
 // pivot are the stored destinations by ID.
-func pivot(u *apiwrite.Unit, backup int64) ([]int64, error) {
-	rows, err := u.Tx.QueryContext(u.Ctx, "SELECT s3_storage_id FROM scheduled_database_backup_s3_storage WHERE scheduled_database_backup_id=$1 ORDER BY s3_storage_id", backup)
+func pivot(u *apiwrite.Unit, backup *apiwrite.Record) ([]int64, error) {
+	rows, err := u.Tx.QueryContext(u.Ctx, "SELECT s3_storage_id FROM "+backup.Model.Type+"_s3_storage WHERE "+backup.Model.Type+"_id=$1 ORDER BY s3_storage_id", backup.ID())
 	if err != nil {
 		return nil, err
 	}
@@ -349,29 +349,30 @@ func pivot(u *apiwrite.Unit, backup int64) ([]int64, error) {
 }
 
 // sync is syncS3Storages(). The primary destination stays the primary one while it is selected.
-func (s *Schedule) sync(u *apiwrite.Unit, stored, storages []int64) error {
-	if _, err := u.Tx.ExecContext(u.Ctx, "DELETE FROM scheduled_database_backup_s3_storage WHERE scheduled_database_backup_id=$1 AND NOT s3_storage_id=ANY($2)", s.ID(), storages); err != nil {
+func sync(u *apiwrite.Unit, backup *apiwrite.Record, stored, storages []int64) error {
+	kind := backup.Model.Type
+	if _, err := u.Tx.ExecContext(u.Ctx, "DELETE FROM "+kind+"_s3_storage WHERE "+kind+"_id=$1 AND NOT s3_storage_id=ANY($2)", backup.ID(), storages); err != nil {
 		return err
 	}
 	for _, id := range storages {
 		if slices.Contains(stored, id) {
 			continue
 		}
-		if _, err := u.Tx.ExecContext(u.Ctx, "INSERT INTO scheduled_database_backup_s3_storage (scheduled_database_backup_id,s3_storage_id,created_at,updated_at) VALUES ($1,$2,$3,$3)",
-			s.ID(), id, u.Now().UTC().Format(time.DateTime)); err != nil {
+		if _, err := u.Tx.ExecContext(u.Ctx, "INSERT INTO "+kind+"_s3_storage ("+kind+"_id,s3_storage_id,created_at,updated_at) VALUES ($1,$2,$3,$3)",
+			backup.ID(), id, u.Now().UTC().Format(time.DateTime)); err != nil {
 			return err
 		}
 	}
-	if primary := s.Raw("s3_storage_id"); primary == nil || !slices.Contains(storages, apiwrite.Int(primary)) {
+	if primary := backup.Raw("s3_storage_id"); primary == nil || !slices.Contains(storages, apiwrite.Int(primary)) {
 		var next any
 		if len(storages) > 0 {
 			next = storages[0]
 		}
-		if err := s.Set("s3_storage_id", next); err != nil {
+		if err := backup.Set("s3_storage_id", next); err != nil {
 			return err
 		}
 	}
-	return u.Save(s.Record)
+	return u.Save(backup)
 }
 
 // AuditContext has the fields of every audit event of a schedule.
@@ -448,6 +449,8 @@ type Files struct {
 	Deps *live.Deps
 	// Server is nil when it is unavailable.
 	Server *remote.Server
+	// Cache has the lock of a running volume backup.
+	Cache remote.Cache
 }
 
 // DeleteExecution is DeleteDatabaseBackupExecution.

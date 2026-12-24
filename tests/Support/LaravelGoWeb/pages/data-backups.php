@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\StandalonePostgresql;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -26,6 +27,7 @@ function dataSchedules(): void
         DB::table('scheduled_database_backup_executions')->insert(['uuid' => "run-$i", 'status' => $status, 'size' => $size, 'filename' => $file, 'local_storage_deleted' => $gone, 'message' => $i === 0 ? 'failed <b>' : null,
             'scheduled_database_backup_id' => $second, 'created_at' => "2026-01-0$i 23:00:00" === '2026-01-00 23:00:00' ? '2025-12-31 23:00:00' : "2026-01-0$i 23:00:00", 'updated_at' => '2026-01-09 01:00:00']);
     }
+    dataInOrder();
 }
 
 /** The form of the schedule dialog. */
@@ -79,7 +81,12 @@ describe('database backups', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) {
             $browser->random(['runningFor']);
             dataSchedules();
-            DB::table('team_user')->insertOrIgnore(['team_id' => 0, 'user_id' => DB::table('users')->where('email', 'owner@coolify.test')->value('id'), 'role' => 'member']);
+            // PHP lists the teams of a user in the order of the rows.
+            $owner = DB::table('users')->where('email', 'owner@coolify.test')->value('id');
+            $teams = DB::table('team_user')->where('user_id', $owner)->where('team_id', '!=', 0)->orderBy('team_id')->get()->map(fn (object $row): array => Arr::except((array) $row, 'id'))->all();
+            DB::table('team_user')->where('user_id', $owner)->delete();
+            DB::table('team_user')->insert(['team_id' => 0, 'user_id' => $owner, 'role' => 'member']);
+            DB::table('team_user')->insert($teams);
             $browser->login('owner');
             DB::table('projects')->where('uuid', 'project-shop')->update(['team_id' => 0]);
             $browser->get(DATA_BACKUPS.'/executions', DATA_JSON);

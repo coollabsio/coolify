@@ -26,6 +26,14 @@ function dataRunning(bool $key = true): void
     }
 }
 
+/** PHP lists these rows without an order. This gives the order of their IDs until the next update. */
+function dataInOrder(): void
+{
+    foreach (['service_databases', 'scheduled_database_backups'] as $table) {
+        DB::statement("CLUSTER $table USING {$table}_pkey");
+    }
+}
+
 function dataContainer(string $type): string
 {
     return ['application' => 'app-shop-1', 'service' => 'web-service-shop', 'database' => 'postgres-shop'][$type];
@@ -48,7 +56,7 @@ function dataContainerRules(array $rules = []): array
 function dataUpload(LaravelGoWebBrowser $browser, string $path, array $parts): LaravelGoWebReply
 {
     $response = (new Client)->request('POST', 'http://127.0.0.1:'.$browser->lab->port($browser->runtime).$path, [
-        'http_errors' => false, 'timeout' => 20, 'multipart' => $parts,
+        'http_errors' => false, 'allow_redirects' => false, 'timeout' => 20, 'multipart' => $parts,
         'headers' => ['Host' => LaravelGoWebLab::HOST, 'Accept' => 'application/json', 'X-Requested-With' => 'XMLHttpRequest', 'X-XSRF-TOKEN' => rawurldecode($browser->cookies['XSRF-TOKEN-HTTP']),
             'Cookie' => implode('; ', array_map(fn (string $name, string $value): string => "$name=$value", array_keys($browser->cookies), $browser->cookies))],
     ]);
