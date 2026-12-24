@@ -456,6 +456,25 @@
     "('member') / dataset \"nothing\"": {"refused":true},
     "('member') / dataset \"wrong\"": {"refused":true}
   },
+  "data environment >  environment variables > it save the settings": {
+    "('member', 'application')": {"refused":true}
+  },
+  "data volume backups >  volume backups > it save the settings": {
+    "dataset \"cron\"": {"refused":true},
+    "dataset \"errors\"": {"refused":true},
+    "dataset \"foreign storage\"": {"refused":true},
+    "dataset \"grant with a new storage\"": {"refused":true},
+    "dataset \"grant with the storage\"": {"refused":true},
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"nothing\"": {"refused":true},
+    "dataset \"other schedule\"": {"refused":true},
+    "dataset \"run of a member\"": {"refused":true},
+    "dataset \"storage on with errors\"": {"refused":true},
+    "dataset \"storage on without one\"": {"refused":true},
+    "dataset \"storages of text\"": {"refused":true},
+    "dataset \"switch of a member\"": {"refused":true}
+  },
   "deployments  sections >  servers and scaling sections > it have the same props for each access": {
     "('root') / ('/project/project-shop/environ…caling')": {"refused":true},
     "('root') / ('/project/project-shop/environ…ervers')": {"refused":true}
@@ -1105,6 +1124,140 @@
   "resource >  resource states > it sends a guest to the login": {
     "": {"refused":true}
   },
+  "serverops access >  registry logins > it are created and changed": {
+    "dataset \"edit invalid\"": {"refused":true},
+    "dataset \"failed edit\"": {"refused":true},
+    "dataset \"failed\"": {"refused":true},
+    "dataset \"invalid host\"": {"refused":true},
+    "dataset \"no server\"": {"refused":true},
+    "dataset \"nothing\"": {"refused":true},
+    "dataset \"one of several fails\"": {"refused":true},
+    "dataset \"server list of lists\"": {"refused":true},
+    "dataset \"server of another team\"": {"refused":true},
+    "dataset \"several servers that fail\"": {"refused":true},
+    "dataset \"spaces and lists\"": {"refused":true},
+    "dataset \"wrong aws\"": {"refused":true},
+    "dataset \"wrong google\"": {"refused":true},
+    "dataset \"wrong servers\"": {"refused":true}
+  },
+  "serverops access >  registry logins > it are listed with the resources that use them": {
+    "([['config.json', '{\"auths\":{\"https:\\/\\/index.do…per\"}}']], [false])": {"refused":true},
+    "([['config.json', 255, 'no <x>']])": {"refused":true}
+  },
+  "serverops access >  registry logins > it are tested and removed": {
+    "('logout') / ('$(id)')": {"refused":true},
+    "('logout') / ('')": {"refused":true},
+    "('logout') / ('aaaaaaaaaaaaaaaaaaaaaaaaaaaaa…aaaaaa')": {"refused":true},
+    "('logout') / ('ghcr.io', [['.docker\" log', 1, 'unauthorized: <b>']])": {"refused":true},
+    "('logout') / (['x'])": {"refused":true},
+    "('test') / ('')": {"refused":true},
+    "('test') / ('aaaaaaaaaaaaaaaaaaaaaaaaaaaaa…aaaaaa')": {"refused":true},
+    "('test') / ('ghcr.io', [['.docker\" log', 1, 'unauthorized: <b>']])": {"refused":true},
+    "('test') / (['x'])": {"refused":true}
+  },
+  "serverops access >  registry logins > it have the same pages for each access": {
+    "('granted') / ('/registries')": {"refused":true},
+    "('granted') / ('/server/none/registries')": {"refused":true},
+    "('granted') / ('/server/server-foreign/registries')": {"refused":true},
+    "('granted') / ('/server/server-ten/registries')": {"refused":true},
+    "('guarded') / ('/server/none/registries')": {"refused":true},
+    "('guarded') / ('/server/server-foreign/registries')": {"refused":true},
+    "('member') / ('/registries')": {"refused":true},
+    "('member') / ('/server/none/registries')": {"refused":true},
+    "('member') / ('/server/server-foreign/registries')": {"refused":true},
+    "('member') / ('/server/server-ten/registries')": {"refused":true},
+    "('owner') / ('/server/none/registries')": {"refused":true},
+    "('root') / ('/server/none/registries')": {"refused":true},
+    "('root') / ('/server/server-foreign/registries')": {"refused":true},
+    "('root') / ('/server/server-ten/registries')": {"refused":true}
+  },
+  "serverops access >  registry logins > it refuse other users": {
+    "('granted', 'server-ten')": {"refused":true},
+    "('member', 'server-foreign')": {"refused":true},
+    "('member', 'server-ten')": {"refused":true},
+    "('owner', 'none')": {"refused":true}
+  },
+  "serverops access >  server tunnel > it creates an integration token": {
+    "dataset \"another team\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"nothing\"": {"refused":true},
+    "dataset \"refused by Cloudflare\"": {"refused":true}
+  },
+  "serverops access >  server tunnel > it has the same page for each access": {
+    "('granted', 'server-ten')": {"refused":true},
+    "('owner', 'none')": {"refused":true},
+    "('root', 'server-ten')": {"refused":true}
+  },
+  "serverops access >  server tunnel > it is created with a token": {
+    "dataset \"dns token\"": {"refused":true},
+    "dataset \"failed configuration of a new tunnel\"": {"refused":true},
+    "dataset \"failed list\"": {"refused":true},
+    "dataset \"failed record\"": {"refused":true},
+    "dataset \"failed without a reason\"": {"refused":true},
+    "dataset \"forbidden\"": {"refused":true},
+    "dataset \"foreign token\"": {"refused":true},
+    "dataset \"lists\"": {"refused":true},
+    "dataset \"moved server\"": {"refused":true},
+    "dataset \"no tunnel token\"": {"refused":true},
+    "dataset \"no zone\"": {"refused":true},
+    "dataset \"nothing\"": {"refused":true},
+    "dataset \"other hostname\"": {"refused":true},
+    "dataset \"wrong values\"": {"refused":true},
+    "dataset \"zones fail\"": {"refused":true}
+  },
+  "serverops access >  server tunnel > it refuses other users": {
+    "('granted', 'server-ten')": {"refused":true},
+    "('member', 'server-foreign')": {"refused":true},
+    "('member', 'server-ten')": {"refused":true},
+    "('owner', 'none')": {"refused":true}
+  },
+  "serverops access >  server tunnel > it runs actions": {
+    "dataset \"automated of a moved server\"": {"refused":true},
+    "dataset \"automated with lists\"": {"refused":true},
+    "dataset \"automated without values\"": {"refused":true},
+    "dataset \"disable of a moved server\"": {"refused":true},
+    "dataset \"manual of a moved server\"": {"refused":true},
+    "dataset \"update without a configuration\"": {"refused":true}
+  },
+  "serverops scans >  server vulnerabilities > it have the same page for each access": {
+    "('granted', 'server-ten')": {"refused":true},
+    "('member', 'server-ten')": {"refused":true},
+    "('owner', 'none')": {"refused":true},
+    "('root', 'server-ten')": {"refused":true}
+  },
+  "serverops scans >  server vulnerabilities > it refuse other users": {
+    "('granted', 'server-ten')": {"refused":true},
+    "('member', 'server-ten')": {"refused":true},
+    "('owner', 'none')": {"refused":true},
+    "('owner', 'server-foreign')": {"refused":true}
+  },
+  "serverops scans >  server vulnerabilities > it run actions": {
+    "('delete-data', [], [true], …) #2": {"refused":true},
+    "('enable', [], [], …)": {"refused":true},
+    "('host/scan', [])": {"refused":true},
+    "('host/scan', [], [true, false])": {"refused":true},
+    "('host/scan', [], [true], …)": {"refused":true},
+    "('host/update-package', ['-x;id'], ['{\"osId\":\"ubuntu\",\"package_man…c\"}]}}'])": {"refused":true},
+    "('host/update-package', ['curl'], ['{\"osId\":\"ubuntu\",\"package_man…c\"}]}}'])": {"refused":true},
+    "('host/update-package', ['openssl'], ['{\"osId\":\"ubuntu\",\"package_man…c\"}]}}', false])": {"refused":true},
+    "('host/update-package', ['openssl'], ['{\"osId\":\"ubuntu\",\"package_man…c\"}]}}'])": {"refused":true},
+    "('host/update-package', ['openssl'], ['{\"osId\":\"ubuntu\",\"package_man…c\"}]}}'], …) #2": {"refused":true},
+    "('host/update-package', ['zlib'], ['{\"osId\":\"ubuntu\",\"package_man…c\"}]}}'])": {"refused":true},
+    "('host/update-package', [['x']], ['{\"osId\":\"ubuntu\",\"package_man…c\"}]}}'])": {"refused":true},
+    "('host/update-package', [], ['{\"osId\":\"ubuntu\",\"package_man…c\"}]}}'])": {"refused":true},
+    "('limit', ['rescanDays', '1'], [true], …)": {"refused":true},
+    "('limit', ['rescanDays', ['1']])": {"refused":true},
+    "('limit', ['rescanDays'])": {"refused":true},
+    "('limit', ['scannerCpus', '4'], [true], …)": {"refused":true},
+    "('limit', ['scannerGrypeTimeout', '5'])": {"refused":true},
+    "('limit', ['scannerMemoryMb', '8192'], [true], …)": {"refused":true},
+    "('limit', ['x', '1'])": {"refused":true},
+    "('limit', [])": {"refused":true},
+    "('prepare', [])": {"refused":true},
+    "('prepare', [], [true], …)": {"refused":true},
+    "dataset \"failed\"": {"refused":true},
+    "dataset \"locked\"": {"refused":true}
+  },
   "servers >  server pages > it have the same props for each access": {
     "('granted') / ('advanced')": {"refused":true},
     "('granted') / ('cloud-provider-token')": {"refused":true},
@@ -1117,6 +1270,223 @@
     "('root') / ('log-drains')": {"refused":true},
     "('root') / ('metrics')": {"refused":true},
     "('root') / ('private-key')": {"refused":true}
+  },
+  "servers >  server pages > it list the resources of a server": {
+    "('granted')": {"refused":true}
+  },
+  "servers >  server pages > it show the list for each access": {
+    "('granted')": {"refused":true}
+  },
+  "servers analytics >  server analytics > it save the settings": {
+    "('granted')": {"refused":true},
+    "('member')": {"refused":true}
+  },
+  "servers analytics >  server analytics > it show the settings and the traffic": {
+    "('granted') / (false)": {"refused":true,"unused replies":["ssh: traffic/"]},
+    "('granted') / (true)": {"refused":true,"unused replies":["ssh: traffic/"]},
+    "('member') / (false)": {"unused replies":["ssh: traffic/"]},
+    "('owner') / (false)": {"unused replies":["ssh: traffic/"]}
+  },
+  "servers analytics >  server analytics > it turn traffic analytics on and off": {
+    "dataset \"build server\"": {"refused":true},
+    "dataset \"command is a text\"": {"refused":true},
+    "dataset \"granted member\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"no connection\"": {"refused":true},
+    "dataset \"no proxy\"": {"refused":true},
+    "dataset \"other container name\"": {"refused":true},
+    "dataset \"wrong ports\"": {"refused":true}
+  },
+  "servers create >  new server > it connects a server by its address": {
+    "dataset \"empty\"": {"refused":true},
+    "dataset \"invalid\"": {"refused":true},
+    "dataset \"key as text\"": {"refused":true},
+    "dataset \"key of another team\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"no key\"": {"refused":true}
+  },
+  "servers create >  new server > it creates and inspects private keys": {
+    "('member')": {"refused":true}
+  },
+  "servers create >  new server > it does not buy a server": {
+    "dataset \"Hostinger script\"": {"refused":true},
+    "dataset \"Hostinger takes no payment\"": {"refused":true},
+    "dataset \"Vultr says no\"": {"refused":true},
+    "dataset \"Vultr without an address\"": {"refused":true},
+    "dataset \"invalid DigitalOcean\"": {"refused":true},
+    "dataset \"invalid Hetzner\"": {"refused":true},
+    "dataset \"invalid Hostinger\"": {"refused":true},
+    "dataset \"invalid Vultr\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"no address\"": {"refused":true},
+    "dataset \"nothing of Hostinger is sold\"": {"refused":true},
+    "dataset \"other team\"": {"refused":true},
+    "dataset \"out of stock\"": {"refused":true},
+    "dataset \"provider says no\"": {"refused":true}
+  },
+  "servers create >  new server > it has the same props for each access": {
+    "('granted')": {"refused":true},
+    "('member')": {"refused":true}
+  },
+  "servers create >  new server > it lists what the provider sells": {
+    "('digital-ocean') / dataset \"member\"": {"refused":true},
+    "('digital-ocean') / dataset \"rate limit\"": {"refused":true},
+    "('digital-ocean') / dataset \"refused token\"": {"refused":true},
+    "('hetzner') / dataset \"member\"": {"refused":true},
+    "('hetzner') / dataset \"rate limit\"": {"refused":true},
+    "('hetzner') / dataset \"refused token\"": {"refused":true},
+    "('hostinger') / dataset \"member\"": {"refused":true},
+    "('hostinger') / dataset \"rate limit\"": {"refused":true},
+    "('hostinger') / dataset \"refused token\"": {"refused":true},
+    "('vultr') / dataset \"member\"": {"refused":true},
+    "('vultr') / dataset \"rate limit\"": {"refused":true},
+    "('vultr') / dataset \"refused token\"": {"refused":true}
+  },
+  "servers create >  new server > it reads a saved script of the team": {
+    "('member')": {"refused":true}
+  },
+  "servers create >  new server > it saves a token that the provider accepts": {
+    "dataset \"incomplete\"": {"unused replies":["http: GET https://api.hetzner.cloud/v1/servers"]},
+    "dataset \"member\"": {"refused":true,"unused replies":["http: GET https://api.hetzner.cloud/v1/servers"]},
+    "dataset \"other team\"": {"unused replies":["http: GET https://api.hetzner.cloud/v1/servers"]}
+  },
+  "servers runners >  server runners > it check and install Sysbox": {
+    "dataset \"member\"": {"unused replies":["ssh: command -v apt-get","ssh: dpkg","ssh: uname","ssh: daemon.json","ssh: network inspect"]},
+    "dataset \"no answer\"": {"unused replies":["ssh: daemon.json","ssh: network inspect"]},
+    "dataset \"old kernel\"": {"unused replies":["ssh: daemon.json","ssh: network inspect"]},
+    "dataset \"other architecture\"": {"unused replies":["ssh: uname","ssh: daemon.json","ssh: network inspect"]},
+    "dataset \"other system\"": {"unused replies":["ssh: dpkg","ssh: uname","ssh: daemon.json","ssh: network inspect"]}
+  },
+  "servers runners >  server runners > it save the settings": {
+    "dataset \"GitHub refuses\"": {"refused":true,"unused replies":["ssh: sysbox-mgr","http: GET https://api.github.com/orgs/acme/actions/runner-groups/"]},
+    "dataset \"app is gone\"": {"refused":true,"unused replies":["ssh: sysbox-mgr"]},
+    "dataset \"app of the instance\"": {"refused":true,"unused replies":["ssh: sysbox-mgr","http: POST https://api.github.com/app/installations/20/access_tokens","http: GET https://api.github.com/orgs/acme/actions/runner-groups/","http: POST https://api.github.com/orgs/acme/actions/runner-groups"]},
+    "dataset \"app without permissions\"": {"unused replies":["ssh: sysbox-mgr","http: POST https://api.github.com/app/installations/20/access_tokens","http: GET https://api.github.com/orgs/acme/actions/runner-groups/","http: POST https://api.github.com/orgs/acme/actions/runner-groups"]},
+    "dataset \"changed\"": {"unused replies":["http: POST https://api.github.com/orgs/acme/actions/runner-groups"]},
+    "dataset \"deployment server\"": {"refused":true,"unused replies":["ssh: sysbox-mgr","http: POST https://api.github.com/app/installations/20/access_tokens","http: GET https://api.github.com/orgs/acme/actions/runner-groups/","http: POST https://api.github.com/orgs/acme/actions/runner-groups"]},
+    "dataset \"general labels\"": {"refused":true,"unused replies":["ssh: sysbox-mgr","http: POST https://api.github.com/app/installations/20/access_tokens","http: GET https://api.github.com/orgs/acme/actions/runner-groups/","http: POST https://api.github.com/orgs/acme/actions/runner-groups"]},
+    "dataset \"group is gone\"": {"unused replies":["ssh: sysbox-mgr"]},
+    "dataset \"member\"": {"refused":true,"unused replies":["ssh: sysbox-mgr","http: POST https://api.github.com/app/installations/20/access_tokens","http: GET https://api.github.com/orgs/acme/actions/runner-groups/","http: POST https://api.github.com/orgs/acme/actions/runner-groups"]},
+    "dataset \"new\"": {"unused replies":["ssh: sysbox-mgr"]},
+    "dataset \"wrong label\"": {"refused":true,"unused replies":["ssh: sysbox-mgr","http: POST https://api.github.com/app/installations/20/access_tokens","http: GET https://api.github.com/orgs/acme/actions/runner-groups/","http: POST https://api.github.com/orgs/acme/actions/runner-groups"]},
+    "dataset \"wrong values\"": {"refused":true,"unused replies":["ssh: sysbox-mgr","http: POST https://api.github.com/app/installations/20/access_tokens","http: GET https://api.github.com/orgs/acme/actions/runner-groups/","http: POST https://api.github.com/orgs/acme/actions/runner-groups"]}
+  },
+  "servers runners >  server runners > it show the page and the history for each access": {
+    "dataset \"granted\"": {"refused":true}
+  },
+  "servers runners >  server runners > it turn runners on and off  and cancel one": {
+    "dataset \"app of the instance\"": {"unused replies":["http: POST https://api.github.com/app/installations/20/access_tokens","http: GET https://api.github.com/orgs/acme/actions/runner-groups/","http: POST https://api.github.com/orgs/acme/actions/runner-groups"]},
+    "dataset \"first use\"": {"unused replies":["http: GET https://api.github.com/orgs/acme/actions/runner-groups/"]},
+    "dataset \"member\"": {"refused":true,"unused replies":["http: POST https://api.github.com/app/installations/20/access_tokens","http: GET https://api.github.com/orgs/acme/actions/runner-groups/","http: POST https://api.github.com/orgs/acme/actions/runner-groups"]},
+    "dataset \"owner\"": {"unused replies":["http: GET https://api.github.com/orgs/acme/actions/runner-groups/"]}
+  },
+  "servers sentinel >  server containers and delete > it list and change unmanaged containers": {
+    "dataset \"failing\"": {"refused":true},
+    "dataset \"unreachable\"": {"unused replies":["ssh: docker ps"]}
+  },
+  "servers sentinel >  server containers and delete > it show the danger page and delete": {
+    "dataset \"another team\"": {"refused":true},
+    "dataset \"key that stays\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"wrong password\"": {"refused":true}
+  },
+  "servers sentinel >  server sentinel > it read  copy and download the logs": {
+    "dataset \"member\"": {"unused replies":["ssh: docker"]},
+    "dataset \"unreachable\"": {"unused replies":["ssh: docker"]}
+  },
+  "servers sentinel >  server sentinel > it run a command": {
+    "dataset \"member\"": {"refused":true}
+  },
+  "servers sentinel >  server sentinel > it save the settings": {
+    "('member')": {"refused":true}
+  },
+  "servers sentinel >  server sentinel > it show the configuration and the logs page": {
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"member\"": {"refused":true}
+  },
+  "servers settings >  server cloud tokens > it use  check and create a token": {
+    "dataset \"member\"": {"refused":true}
+  },
+  "servers settings >  server keys > it create a private key": {
+    "('granted')": {"refused":true},
+    "('member')": {"refused":true}
+  },
+  "servers settings >  server keys > it generate a private key": {
+    "('member')": {"refused":true}
+  },
+  "servers settings >  server keys > it use and check a private key": {
+    "dataset \"member\"": {"refused":true}
+  },
+  "servers settings >  server settings > it change the layout state": {
+    "('granted')": {"refused":true}
+  },
+  "servers settings >  server settings > it save forms for an admin only": {
+    "('granted')": {"refused":true},
+    "('member')": {"refused":true}
+  },
+  "servers settings >  server settings > it show the output of an activity to a user who can change its resource": {
+    "('granted')": {"refused":true},
+    "('member')": {"refused":true}
+  },
+  "servers settings >  server settings > it start log drains": {
+    "dataset \"on a server that fails\"": {"refused":true}
+  },
+  "servers settings >  server settings > it starts and checks the proxy": {
+    "dataset \"no proxy\"": {"refused":true},
+    "dataset \"port in use\"": {"refused":true}
+  },
+  "servers settings >  server settings > it switch metrics": {
+    "dataset \"on on a server that fails\"": {"refused":true},
+    "dataset \"on without Sentinel\"": {"refused":true}
+  },
+  "servers show >  server general > it ask the provider": {
+    "('digitalocean', [], [['GET https://api.digitalocean.com', 404, ['not_found', 'gone']]])": {"unused replies":["http: GET https://api.digitalocean.com/v2/droplets/42"]},
+    "('hetzner', [], [['GET https://api.hetzner.cloud', 401, [['unauthorized', 'unable <to> authenticate']]]])": {"unused replies":["http: GET https://api.hetzner.cloud/v1/servers/42"]},
+    "('vultr', ['{\"transfer\":{\"status\":\"transferred\"}}'])": {"unused replies":["http: GET https://api.vultr.com/v2/instances/42"]}
+  },
+  "servers show >  server general > it change the role": {
+    "('member', 'Node 10')": {"refused":true}
+  },
+  "servers show >  server general > it check localhost and read the details": {
+    "dataset \"member\"": {"refused":true},
+    "dataset \"unreachable\"": {"refused":true}
+  },
+  "servers show >  server general > it find and link a provider server": {
+    "('hetzner', 'member')": {"refused":true},
+    "('vultr', 'owner', ['{\"transfer\":{\"status\":\"transferred\"}}'])": {"refused":true}
+  },
+  "servers show >  server general > it save the form": {
+    "dataset \"member\"": {"refused":true}
+  },
+  "servers show >  server general > it show the page": {
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"root\"": {"refused":true}
+  },
+  "servers show >  server general > it validate step by step": {
+    "dataset \"member\"": {"refused":true},
+    "dataset \"transferred\"": {"refused":true}
+  },
+  "servers show >  server transfer > it ask the other instance to transfer the server back": {
+    "dataset \"failed\"": {"refused":true},
+    "dataset \"http\"": {"refused":true},
+    "dataset \"missing ability\"": {"refused":true},
+    "dataset \"no address\"": {"refused":true},
+    "dataset \"no token\"": {"refused":true},
+    "dataset \"not transferred\"": {"refused":true},
+    "dataset \"refused token\"": {"refused":true},
+    "dataset \"unknown server\"": {"refused":true}
+  },
+  "servers show >  server transfer > it show the transfer": {
+    "dataset \"granted\"": {"refused":true}
+  },
+  "servers show >  server transfer > it start a transfer": {
+    "dataset \"http\"": {"refused":true},
+    "dataset \"no address\"": {"refused":true},
+    "dataset \"no token\"": {"refused":true},
+    "dataset \"refused token\"": {"refused":true}
+  },
+  "servers show >  server transfer > it take a server back": {
+    "dataset \"member\"": {"refused":true}
   },
   "session > it is not opened by a foreign or old id": {
     "": {"refused":true}

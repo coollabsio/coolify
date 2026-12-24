@@ -25,6 +25,7 @@ function newServerTeam(): int
 }
 
 /** @return list<array<string, mixed>> the lists of an account at each provider, and the replies to an order */
+/** What each provider answers. One case needs only a few of them. */
 function newServerProviders(): array
 {
     $hetzner = 'https://api.hetzner.cloud/v1';
@@ -33,7 +34,7 @@ function newServerProviders(): array
     $hostinger = 'https://developers.hostinger.com/api';
     $bought = ['id' => 42, 'status' => 'initializing', 'public_net' => ['ipv4' => ['ip' => '203.0.113.7'], 'ipv6' => ['ip' => '2001:db8:1::/64']]];
 
-    return [
+    return array_map(fn (array $reply): array => $reply + ['optional' => true], [
         ['match' => "GET $hetzner/locations", 'body' => ['locations' => [['id' => 1, 'name' => 'fsn1']]]],
         ['match' => "GET $hetzner/server_types", 'body' => ['server_types' => [
             ['id' => 1, 'name' => 'cx22', 'locations' => [['name' => 'fsn1', 'available' => true], ['name' => 'hel1', 'available' => false]]],
@@ -76,7 +77,7 @@ function newServerProviders(): array
         ['match' => "GET $hostinger/vps/v1/virtual-machines", 'body' => []],
         ['match' => "POST $hostinger/vps/v1/virtual-machines", 'body' => ['virtual_machine' => ['id' => 900, 'state' => 'creating', 'ipv4' => null]]],
         ['match' => "POST $hostinger/vps/v1/public-keys/attach", 'body' => []],
-    ];
+    ]);
 }
 
 const NEW_CLOUD_SERVERS = [

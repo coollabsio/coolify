@@ -38,11 +38,11 @@ const RUNNER_FORM = ['labels' => ' Coolify, linux,big ,coolify', 'maxRunners' =>
     'capacityWaitTimeout' => 30, 'idleTimeout' => 5, 'jobTimeout' => 60, 'isDedicated' => true, 'allowPullRequests' => '0'];
 
 /** @return list<array<string, mixed>> */
-function runnerGithub(int $status = 201, array $group = ['id' => 31]): array
+function runnerGithub(int $status = 201, array $group = ['id' => 31], ?int $groupStatus = null): array
 {
     return [
         ['match' => 'POST https://api.github.com/app/installations/20/access_tokens', 'status' => 201, 'body' => ['token' => 'ghs_token', 'expires_at' => '2036-01-01T00:00:00Z']],
-        ['match' => 'GET https://api.github.com/orgs/acme/actions/runner-groups/', 'status' => $status === 201 ? 200 : $status, 'body' => ['default' => true, ...$group]],
+        ['match' => 'GET https://api.github.com/orgs/acme/actions/runner-groups/', 'status' => $groupStatus ?? ($status === 201 ? 200 : $status), 'body' => ['default' => true, ...$group]],
         ['match' => 'POST https://api.github.com/orgs/acme/actions/runner-groups', 'status' => $status, 'body' => $group],
     ];
 }
@@ -66,11 +66,11 @@ describe('server runners', function () {
         'deployment server' => ['owner', true, ['server_role' => 'deployment']], 'build server' => ['owner', true, ['server_role' => 'build']],
     ]);
 
-    it('save the settings', function (array $change, array $app = [], int $status = 201, bool $configured = false, string $user = 'owner', array $settings = []) {
-        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($change, $app, $status, $configured, $user, $settings) {
+    it('save the settings', function (array $change, array $app = [], int $status = 201, bool $configured = false, string $user = 'owner', array $settings = [], ?int $groupStatus = null) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($change, $app, $status, $configured, $user, $settings, $groupStatus) {
             $uuid = runnerServer($app, $settings);
             $configured && runnerHistory($uuid);
-            $browser->outside(ssh: [['match' => 'sysbox-mgr', 'stdout' => 'runc sysbox-runc ']], http: runnerGithub($status, $status === 201 ? ['id' => 31] : ['message' => 'Not <allowed>']));
+            $browser->outside(ssh: [['match' => 'sysbox-mgr', 'stdout' => 'runc sysbox-runc ']], http: runnerGithub($status, $status === 201 ? ['id' => 31] : ['message' => 'Not <allowed>'], $groupStatus));
             $browser->random(['authorization'], sameLength: false)->login($user);
             serverForm($browser, "/server/$uuid/github-runners", ['githubAppId' => runnerApp('runner-app'), ...RUNNER_FORM, ...$change]);
             serverForm($browser, "/server/$uuid/github-runners", ['githubAppId' => runnerApp('runner-app'), ...RUNNER_FORM, ...$change]);
@@ -86,7 +86,8 @@ describe('server runners', function () {
         'wrong label' => [['labels' => 'a b,<b>']],
         'general labels' => [['labels' => 'linux,,X64']],
         'GitHub refuses' => [[], [], 403],
-        'group is gone' => [[], ['runner_group_id' => 7], 404],
+        'group is gone' => [[], ['runner_group_id' => 7], 201, false, 'owner', [], 404],
+        'app is gone' => [[], ['runner_group_id' => 7], 404],
         'app of the instance' => [[], ['is_system_wide' => true]],
         'deployment server' => [[], [], 201, false, 'owner', ['server_role' => 'deployment']],
         'member' => [[], [], 201, false, 'member'],
@@ -111,7 +112,7 @@ describe('server runners', function () {
     it('check and install Sysbox', function (array $ssh, string $user = 'owner', array $server = []) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($ssh, $user, $server) {
             $uuid = richWebServer($server);
-            $reply = ['apt-get || true' => '/usr/bin/apt-get', 'dpkg' => "amd64\n", 'uname' => "6.8.0-generic\n", 'daemon.json' => '', 'network inspect' => "172.17.0.1 172.17.0.0/16\n", 'sysbox-mgr' => 'runc sysbox-runc '];
+            $reply = ['command -v apt-get' => '/usr/bin/apt-get', 'dpkg' => "amd64\n", 'uname' => "6.8.0-generic\n", 'daemon.json' => '', 'network inspect' => "172.17.0.1 172.17.0.0/16\n", 'sysbox-mgr' => 'runc sysbox-runc '];
             $browser->outside(ssh: array_map(fn (string $match, ?string $out): array => $out === null ? ['match' => $match, 'exit_code' => 1, 'stderr' => 'No <answer>'] : ['match' => $match, 'stdout' => $out], array_keys($all = [...$reply, ...$ssh]), $all));
             $browser->login($user);
             serverJson($browser, "/server/$uuid/github-runners/sysbox");
@@ -125,7 +126,7 @@ describe('server runners', function () {
         'broken settings' => [['daemon.json' => '{']],
         'a list' => [['daemon.json' => '[]']],
         'no network' => [['network inspect' => '']],
-        'other system' => [['apt-get || true' => '']],
+        'other system' => [['command -v apt-get' => '']],
         'other architecture' => [['dpkg' => 'riscv64']],
         'old kernel' => [['uname' => '5.11.9']],
         'no answer' => [['uname' => null, 'sysbox-mgr' => null]],

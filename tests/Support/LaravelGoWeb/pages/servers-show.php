@@ -132,7 +132,7 @@ describe('server general', function () {
             $uuid = webServerAtProvider($provider, $server);
             $browser->login($user);
             $browser->visit("/server/$uuid");
-            $browser->outside(http: [...$http, ...array_map(fn (string $path): array => ['match' => "POST $path", 'status' => 201, 'body' => ['action' => ['id' => 1, 'status' => 'running']]],
+            $browser->outside(http: [...$http, ...array_map(fn (string $path): array => ['match' => "POST $path", 'optional' => true, 'status' => 201, 'body' => ['action' => ['id' => 1, 'status' => 'running']]],
                 ['https://api.hetzner.cloud/v1/servers/42/actions/poweron', 'https://api.digitalocean.com/v2/droplets/42/actions', 'https://api.vultr.com/v2/instances/42/start']), WEB_SERVER_CLOUD[$provider]]);
             serverJson($browser, "/server/$uuid/general/provider/status");
             serverJson($browser, "/server/$uuid/general/provider/status", ['manual' => true]);

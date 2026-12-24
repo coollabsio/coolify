@@ -27,7 +27,7 @@ function tunnelReplies(array $change = []): array
     $ok = fn (mixed $result): array => ['body' => ['success' => true, 'result' => $result]];
     $tunnel = TUNNEL_API.'/accounts/acc/cfd_tunnel';
 
-    return array_values(array_filter([...[
+    return array_values(array_filter([...array_map(fn (array $reply): array => $reply + ['optional' => true], [
         'token' => ['match' => "GET $tunnel/tunnel-1/token", ...$ok('secret-of-tunnel')],
         'list' => ['match' => "GET $tunnel?", ...$ok([])],
         'create' => ['match' => "POST $tunnel", ...$ok(['id' => 'tunnel-1', 'token' => 'secret-of-tunnel'])],
@@ -40,7 +40,7 @@ function tunnelReplies(array $change = []): array
         'patch' => ['match' => 'PATCH '.TUNNEL_API.'/zones/cf-zone/dns_records', ...$ok(['id' => 'record-old'])],
         'remove' => ['match' => 'DELETE '.TUNNEL_API.'/zones/cf-zone/dns_records', ...$ok(['id' => 'record-old'])],
         'zones' => ['match' => 'GET '.TUNNEL_API.'/zones?', 'body' => ['success' => true, 'result' => [TUNNEL_ZONE], 'result_info' => ['total_pages' => 1]]],
-    ], ...$change]));
+    ]), ...$change]));
 }
 
 function tunnelConflict(): array
@@ -139,7 +139,7 @@ describe('server tunnel', function () {
                 DB::table('managed_dns_record_references')->insert(['managed_dns_record_id' => $id, 'resource_type' => 'App\Models\Server', 'resource_id' => $server, 'created_at' => now(), 'updated_at' => now()]);
             }
             $browser->login();
-            $browser->outside(http: tunnelReplies($replies + ['one' => ['match' => 'GET '.TUNNEL_API.'/zones/cf-zone/dns_records/record-1', 'body' => ['success' => true, 'result' => ['id' => 'record-1', 'type' => 'CNAME', 'name' => 'ssh.example.com', 'content' => $content, 'proxied' => true, 'ttl' => 1]]]]));
+            $browser->outside(http: tunnelReplies($replies + ['one' => ['optional' => ! $record, 'match' => 'GET '.TUNNEL_API.'/zones/cf-zone/dns_records/record-1', 'body' => ['success' => true, 'result' => ['id' => 'record-1', 'type' => 'CNAME', 'name' => 'ssh.example.com', 'content' => $content, 'proxied' => true, 'ttl' => 1]]]]));
             serverOpsPost($browser, "/server/$uuid/cloudflare-tunnel/disable");
         });
     })->with(function () {
@@ -150,15 +150,19 @@ describe('server tunnel', function () {
             'still connected' => [['delete' => ['match' => $delete, 'status' => 400]]]];
     });
 
-    it('creates an integration token', function (array $form, string $user = 'owner') {
-        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($form, $user) {
+    it('creates an integration token', function (array $form, string $user = 'owner', int $status = 200) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($form, $user, $status) {
             $uuid = serverOpsServer();
             $browser->login($user);
             $browser->visit("/server/$uuid/cloudflare-tunnel");
-            $browser->outside(http: tunnelReplies(['verify' => ['match' => 'GET '.TUNNEL_API.'/user/tokens/verify', 'body' => ['success' => true, 'result' => ['id' => 'x', 'status' => 'active']]]]));
-            inertiaForm($browser, "/server/$uuid/cloudflare-tunnel/tokens", $form, page: "/server/$uuid/cloudflare-tunnel");
+            $browser->outside(http: tunnelReplies(['verify' => ['match' => 'GET '.TUNNEL_API.'/user/tokens/verify', 'status' => $status, 'body' => ['success' => true, 'result' => ['id' => 'x', 'status' => 'active']]]]));
+            inertiaForm($browser, "/server/$uuid/cloudflare-tunnel/tokens", $form + ['teamId' => DB::table('teams')->where('name', 'Bakery')->value('id')], page: "/server/$uuid/cloudflare-tunnel");
         });
-    })->with([[['provider' => 'cloudflare', 'name' => 'New', 'token' => 'cf-token', 'capabilities' => ['dns', 'tunnel']]], [[]], [['provider' => 'cloudflare', 'name' => 'New', 'token' => 'cf-token', 'capabilities' => ['dns', 'tunnel']], 'member']]);
+    })->with(function () {
+        $form = ['provider' => 'cloudflare', 'name' => 'New', 'token' => 'cf-token', 'capabilities' => ['dns', 'tunnel']];
+
+        return ['accepted' => [$form], 'refused by Cloudflare' => [$form, 'owner', 401], 'nothing' => [[]], 'another team' => [['teamId' => 999] + $form], 'member' => [$form, 'member']];
+    });
 });
 
 /** What `cat config.json` prints on a server with logins. */
@@ -204,12 +208,13 @@ describe('registry logins', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($action, $registry, $ssh, $settings, $values) {
             $uuid = serverOpsServer([], $values, $settings);
             $browser->login();
-            $browser->outside([...$ssh, registryConfig()]);
+            // A logout does not read the logins.
+            $browser->outside([...$ssh, registryConfig() + ['optional' => $action === 'logout' || $settings !== []]]);
             serverOpsPost($browser, "/servers/registries/$uuid/$action", ['registry' => $registry]);
         });
     })->with(['test', 'logout'])->with([
         ['ghcr.io'], ['https://index.docker.io/v1/'], ['none.example.com'], ['$(id)'], [''], [['x']], [str_repeat('a', 256)], ['ghcr.io', [], ['is_usable' => false]], ['ghcr.io', [], [], ['user' => 'ubuntu']],
-        ['ghcr.io', [['match' => 'docker log', 'exit_code' => 1, 'stderr' => 'unauthorized: <b>']]], ['ghcr.io', [], [], ['server_metadata' => json_encode(['transfer' => ['status' => 'transferred']])]],
+        ['ghcr.io', [['match' => '.docker" log', 'exit_code' => 1, 'stderr' => 'unauthorized: <b>']]], ['ghcr.io', [], [], ['server_metadata' => json_encode(['transfer' => ['status' => 'transferred']])]],
     ]);
 
     it('are created and changed', function (string $path, array $form, array $ssh = [], array $values = []) {
@@ -223,7 +228,7 @@ describe('registry logins', function () {
     })->with(function () {
         $one = '/servers/registries/server-ten/login';
         $login = ['username' => 'octo', 'password' => "p'w \$x"];
-        $failed = [['match' => 'docker login', 'exit_code' => 1, 'stderr' => 'Error response from daemon: <b>denied</b>']];
+        $failed = [['match' => '.docker" login', 'exit_code' => 1, 'stderr' => 'Error response from daemon: <b>denied</b>']];
 
         return ['docker hub' => [$one, ['provider' => 'dockerhub'] + $login], 'github' => [$one, ['provider' => 'ghcr', 'registry' => 'x'] + $login, [], ['user' => 'ubuntu']], 'other' => [$one, ['provider' => 'custom', 'registry' => 'https://Registry.example.com:5000/v2/'] + $login],
             'unknown provider' => [$one, ['provider' => 'x', 'registry' => 'registry.example.com'] + $login], 'google' => [$one, ['provider' => 'google', 'registry' => 'europe-west1-docker.pkg.dev'] + $login], 'wrong google' => [$one, ['provider' => 'google', 'registry' => 'example.com'] + $login],
@@ -231,7 +236,7 @@ describe('registry logins', function () {
             'nothing' => [$one, []], 'spaces and lists' => [$one, ['provider' => 'ghcr', 'username' => 'a b', 'password' => ['x']]], 'failed' => [$one, ['provider' => 'ghcr'] + $login, $failed],
             'edit' => [$one, ['editRegistry' => 'https://index.docker.io/v1/', 'registry' => 'ghcr.io'] + $login], 'edit invalid' => [$one, ['editRegistry' => '$(id)'] + $login], 'failed edit' => [$one, ['editRegistry' => 'ghcr.io'] + $login, $failed],
             'several servers' => ['/registries/login', ['selectedServers' => ['server-ten', 'server-two', 'server-ten'], 'provider' => 'ghcr'] + $login], 'several servers that fail' => ['/registries/login', ['selectedServers' => ['server-ten', 'server-two'], 'provider' => 'ghcr'] + $login, $failed],
-            'one of several fails' => ['/registries/login', ['selectedServers' => ['server-ten', 'server-two'], 'provider' => 'ghcr'] + $login, [['match' => 'docker login', 'sequence' => [['exit_code' => 1, 'stderr' => 'no'], ['exit_code' => 0]]]]],
+            'one of several fails' => ['/registries/login', ['selectedServers' => ['server-ten', 'server-two'], 'provider' => 'ghcr'] + $login, [['match' => '.docker" login', 'sequence' => [['exit_code' => 1, 'stderr' => 'no'], ['exit_code' => 0]]]]],
             'no server' => ['/registries/login', ['selectedServers' => []] + $login], 'wrong servers' => ['/registries/login', ['selectedServers' => 'x'] + $login], 'server list of lists' => ['/registries/login', ['selectedServers' => [['x']]] + $login], 'server of another team' => ['/registries/login', ['selectedServers' => ['server-ten', 'server-foreign'], 'provider' => 'ghcr'] + $login]];
     });
 });

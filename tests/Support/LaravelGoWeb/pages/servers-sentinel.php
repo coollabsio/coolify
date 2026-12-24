@@ -92,7 +92,7 @@ describe('server sentinel', function () {
             }
         });
     })->with([
-        'all' => [[], [['match' => 'cpu,', 'stdout' => ''], ['match' => 'disk/history', 'stdout' => implode("\x1e", [
+        'all' => [[], [['match' => 'disk/history', 'stdout' => implode("\x1e", [
             '[{"time":1767225600000,"percent":1.5},{"time":1767225601000,"percent":2}]', '[{"time":1767225600000,"usedPercent":"12.25"}]',
             '[{"time":1767225600000,"mount":"/data","usedPercent":3},{"time":1767225600000,"mount":"/x","usedPercent":4}]',
             '[{"time":1767225600000,"load1":0.5}]', '[{"time":1767225600000,"rxBytesPerSec":10,"txBytesPerSec":20.5}]'])],
@@ -126,7 +126,9 @@ describe('server containers and delete', function () {
     it('show the danger page and delete', function (string $user, string $name, array $server = [], array $forms = [[]], array $ssh = []) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $name, $server, $forms, $ssh) {
             richWebServer();
-            DB::table('servers')->where('name', $name)->update(['ip' => '10.0.0.77', ...$server]);
+            DB::table('servers')->where('name', $name)->update(['ip' => '10.0.0.77', 'private_key_id' => DB::table('private_keys')->where('uuid', 'server-key')->value('id'), ...$server]);
+            // The second server of app-shop then has no resources.
+            DB::table('additional_destinations')->delete();
             DB::table('server_settings')->where('server_id', Server::where('name', $name)->value('id'))->update(['is_reachable' => true, 'is_usable' => true]);
             $uuid = webServerUuid($name);
             $browser->login($user);
@@ -141,8 +143,9 @@ describe('server containers and delete', function () {
         'member' => ['member', 'Node 10'], 'wrong password' => ['owner', 'Node 10', [], [['password' => 'wrong'], ['password' => null]]],
         'with resources' => ['owner', 'Node 10', [], [[], ['selectedActions' => ['remove_ssh_key', 'force_delete_resources']], ['selectedActions' => ['force_delete_resources', 'remove_resources_from_server']]]],
         'empty' => ['owner', 'node 2', ['hetzner_server_id' => 4, 'hostinger_virtual_machine_id' => 5], [['selectedActions' => ['delete_from_hetzner', 'delete_from_hostinger']]]],
-        'key' => ['owner', 'node 2', [], [['selectedActions' => ['remove_ssh_key']]]],
-        'key that stays' => ['owner', 'node 2', [], [['selectedActions' => ['remove_ssh_key']]], [['match' => 'authorized_keys', 'stderr' => 'read <only>', 'exit_code' => 1]]],
+        'key' => ['owner', 'node 2', ['user' => 'deploy'], [['selectedActions' => ['remove_ssh_key']]]],
+        'key of another server' => ['owner', 'node 2', [], [['selectedActions' => ['remove_ssh_key']]]],
+        'key that stays' => ['owner', 'node 2', ['user' => 'deploy'], [['selectedActions' => ['remove_ssh_key']]], [['match' => 'authorized_keys', 'stderr' => 'read <only>', 'exit_code' => 1]]],
         'transferred' => ['owner', 'Node 10', ['server_metadata' => '{"transfer":{"status":"transferred"}}'], [['selectedActions' => ['delete_from_hetzner']]]],
         'another team' => ['owner', 'Foreign'],
     ]);

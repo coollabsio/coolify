@@ -378,8 +378,8 @@ final class LaravelGoWebBrowser
     /** A refused request does not need the replies. */
     private function collectUnreached(): void
     {
+        $this->replies = array_fill_keys($this->lab->world->replies(true), true) + $this->replies;
         if ($this->accepted) {
-            $this->replies = array_fill_keys($this->lab->world->replies(true), true) + $this->replies;
             $this->replies += array_fill_keys($this->lab->world->replies(false), false);
         }
         $this->accepted = false;
@@ -446,6 +446,12 @@ final class LaravelGoWebBrowser
             }
 
             return ($body['success'] ?? true) === false || ! empty($body['error']) || ! empty($body['errors']) || in_array($body['toast']['type'] ?? $body['type'] ?? null, ['error', 'danger'], true);
+        }
+        // The page of a form shows the errors at once, so they are not in the session after it.
+        $flash = $body['flash'] ?? [];
+        $toasts = array_column([...$flash['toasts'] ?? [], ...isset($flash['toast']) ? [$flash['toast']] : []], 'type');
+        if ($method !== 'GET' && is_array($body) && (! empty($body['props']['errors']) || $toasts !== [] && array_diff($toasts, ['error']) === [])) {
+            return true;
         }
         $session = $method === 'GET' || $this->sessionId() === null ? null : $this->lab->rawSession($this->sessionId());
         $new = $session['_flash']['new'] ?? [];
