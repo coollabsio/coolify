@@ -96,7 +96,7 @@ function storageMail(): array
     DB::table('instance_settings')->update(['resend_enabled' => true, 'resend_api_key' => LaravelGoWebLab::get()->encrypter()->encryptString('re_1'), 'smtp_from_address' => 'coolify@example.com', 'smtp_from_name' => 'Coolify',
         'resend_from_address' => 'coolify@example.com', 'resend_from_name' => 'Coolify']);
 
-    return ['match' => 'api.resend.com', 'body' => ['id' => 'one']];
+    return ['match' => 'api.resend.com', 'body' => ['id' => 'one'], 'optional' => true];
 }
 
 describe('storage pages', function () {

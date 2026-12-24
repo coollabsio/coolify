@@ -136,18 +136,19 @@ describe('settings backup', function () {
         });
     })->with([
         'file' => ['run-0', []], 'wrong password' => ['run-0', ['password' => 'x']], 'no password' => ['run-0', ['password' => null]], 'none' => ['run-99', []], 'nothing' => [null, []], 'text' => [null, ['executionId' => 'x', 'selectedActions' => 'x']],
-        'gone file' => ['run-1', []], 'copies' => ['run-0', ['selectedActions' => ['delete_backup_s3']], [], [['match' => 'delete', 'status' => 200, 'body' => '<DeleteResult></DeleteResult>']]],
+        'gone file' => ['run-1', []], 'copies' => ['run-0', ['selectedActions' => ['delete_backup_s3']], [], [['match' => '/bucket-7/', 'status' => 204]]],
         'refused' => ['run-0', [], [['match' => 'rm ', 'stderr' => 'Permission denied', 'exit_code' => 1]]],
     ]);
 
-    it('downloads a run', function (?string $run, bool $storage, array $ssh = []) {
-        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($run, $storage, $ssh) {
+    it('downloads a run', function (?string $run, bool $storage, array $ssh = [], string $file = '/data/coolify/backups/pg dump.dmp') {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($run, $storage, $ssh, $file) {
             $browser->random(['downloadId']);
             instanceBackupRows();
+            DB::table('scheduled_database_backup_executions')->where('uuid', 'run-0')->update(['filename' => $file]);
             $storage && instanceSettingsRow(['file_download_s3_storage_id' => 7]);
             $browser->login('root');
             $browser->outside(ssh: $ssh);
             jsonForm($browser, '/settings/backup/executions/download', Arr::whereNotNull(['executionId' => $run === null ? null : instanceRun($run) ?? 999]));
         });
-    })->with([['run-0', false], ['run-0', true, [['match' => 'stat -L', 'stdout' => "1536\n"]]], ['run-0', true], ['run-0', true, [['match' => 'stat -L', 'stdout' => '6000000000']]], ['run-1', true], ['run-3', true], ['run-99', false], [null, false]]);
+    })->with([['run-0', false], ['run-0', true, [['match' => 'stat -L', 'stdout' => "1536\n"]]], ['run-0', true, [['match' => 'stat -L']]], ['run-0', true, [['match' => 'stat -L', 'stdout' => '6000000000']]], 'unsafe path' => ['run-0', true, [], '/data/it\'s $(id).dmp'], ['run-1', true], ['run-3', true], ['run-99', false], [null, false]]);
 });

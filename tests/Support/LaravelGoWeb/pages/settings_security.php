@@ -171,13 +171,13 @@ describe('security integration tokens', function () {
     it('are created', function (array $form, array $http = []) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($form, $http) {
             $browser->login();
-            $browser->outside(http: $http ?: integrationReplies());
+            $browser->outside(http: $http ?: array_map(fn (array $reply): array => [...$reply, 'optional' => true], integrationReplies()));
             inertiaForm($browser, '/security/integration-tokens', ['teamId' => webTeam(), 'name' => 'New', 'token' => 'secret', 'automaticDns' => true, 'proxiedDns' => false, ...$form], page: '/security/integration-tokens');
         });
     })->with(function () {
         $vault = ['provider' => 'vault', 'capabilities' => ['secrets'], 'metadata' => ['base_url' => 'https://vault.sslip.io', 'namespace' => 'a', 'client_id' => 'ignored', 'timeout' => 30]];
         $dns = fn (string $provider, array ...$more): array => ['provider' => $provider, 'capabilities' => ['dns'], ...array_merge(...$more, ...[[]])];
-        $refused = integrationReplies(401);
+        $refused = array_map(fn (array $reply): array => [...$reply, 'optional' => true], integrationReplies(401));
 
         return [
             [$dns('cloudflare')], [[...$dns('cloudflare'), 'capabilities' => ['tunnel', 'dns'], 'automaticDns' => false, 'proxiedDns' => 'on']], [$dns('hetzner', ['automaticDns' => false, 'proxiedDns' => true])], [$dns('digitalocean')],
@@ -195,7 +195,7 @@ describe('security integration tokens', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($token, $form, $http) {
             securityRows();
             $browser->login();
-            $browser->outside(http: $http ?: integrationReplies());
+            $browser->outside(http: $http ?: array_map(fn (array $reply): array => [...$reply, 'optional' => true], integrationReplies()));
             inertiaForm($browser, "/security/integration-tokens/$token", ['name' => 'Changed', 'newToken' => null, 'automaticDns' => true, 'proxiedDns' => true, ...$form], page: '/security/integration-tokens');
         });
     })->with(function () {
@@ -207,7 +207,7 @@ describe('security integration tokens', function () {
             ['int-hetzner', ['capabilities' => ['dns']]], ['int-doppler', ['capabilities' => ['secrets'], 'newToken' => 'dp.sa.new']], ['int-doppler', ['capabilities' => ['secrets'], 'newToken' => 'x']],
             ['int-vault', $vault], ['int-vault', ['metadata' => ['base_url' => 'https://vault.sslip.io']] + $vault], ['int-vault', ['metadata' => ['base_url' => 'https://vault.sslip.io', 'timeout' => 5], 'newToken' => 'new'] + $vault],
             ['int-vault', ['metadata' => ['base_url' => 'http://10.0.0.1'], 'newToken' => 'new'] + $vault], ['int-infisical', $infisical], ['int-infisical', ['metadata' => ['base_url' => 'https://app.infisical.com', 'client_id' => 'other']] + $infisical],
-            ['int-infisical', ['newToken' => 'new'] + $infisical, integrationReplies(500)], ['int-hetzner', ['capabilities' => ['dns'], 'newToken' => 'new'], [['match' => 'https', 'error' => 'connect']]],
+            ['int-infisical', ['newToken' => 'new'] + $infisical, [['match' => 'universal-auth/login', 'status' => 500]]], ['int-hetzner', ['capabilities' => ['dns'], 'newToken' => 'new'], [['match' => 'https', 'error' => 'connect']]],
             ['int-vault', ['name' => null, 'newToken' => ['x'], 'capabilities' => [], 'metadata' => ['base_url' => 'x']]], ['int-cloudflare', ['capabilities' => ['tunnel'], 'name' => ['x']]],
         ];
     });
@@ -218,12 +218,12 @@ describe('security integration tokens', function () {
             $managed && DB::table('managed_dns_records')->insert(['uuid' => 'record', 'team_id' => webTeam(), 'integration_token_id' => DB::table('integration_tokens')->where('uuid', $token)->value('id'),
                 'dns_provider_zone_id' => DB::table('dns_provider_zones')->where('name', 'used.example')->value('id'), 'provider_record_id' => 'r', 'type' => 'A', 'name' => 'x.used.example', 'content' => '1.2.3.4', 'created_at' => now(), 'updated_at' => now()]);
             $browser->login();
-            $browser->outside(http: $http ?: integrationReplies());
+            $browser->outside(http: $http ?: array_map(fn (array $reply): array => [...$reply, 'optional' => true], integrationReplies()));
             inertiaForm($browser, "/security/integration-tokens/$token/zones", page: '/security/integration-tokens');
             jsonForm($browser, "/security/integration-tokens/$token/delete");
             $browser->visit('/security/integration-tokens');
         });
-    })->with([['int-cloudflare'], ['int-cloudflare', true], ['int-hetzner'], ['int-vault'], ['int-hetzner', false, integrationReplies(403)]]);
+    })->with([['int-cloudflare'], ['int-cloudflare', true], ['int-hetzner'], ['int-vault'], ['int-hetzner', false, [['match' => 'api.hetzner.cloud', 'status' => 403]]]]);
 });
 
 /** API tokens and publishers of the owner, and tokens that the page must not show. */

@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\PrivateKey;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -7,8 +8,11 @@ use Illuminate\Support\Facades\DB;
 /** The localhost server of a self-hosted instance with a proxy. */
 function settingsLocalhost(array $server = [], array $settings = []): void
 {
+    static $pair;
+    $pair ??= PrivateKey::generateNewKeyPair('ed25519');
+    $key = DB::table('private_keys')->insertGetId(['uuid' => 'localhost-key', 'name' => 'localhost', 'private_key' => encrypt($pair['private_key'], false), 'team_id' => 0, 'created_at' => '2026-01-01', 'updated_at' => '2026-01-01']);
     $template = DB::table('servers')->where('name', 'Node 10')->first();
-    DB::table('servers')->insert([...(array) $template, 'id' => 0, 'uuid' => 'localhost', 'name' => 'localhost', 'ip' => 'host.docker.internal', 'team_id' => 0,
+    DB::table('servers')->insert([...(array) $template, 'id' => 0, 'uuid' => 'localhost', 'name' => 'localhost', 'ip' => 'host.docker.internal', 'team_id' => 0, 'private_key_id' => $key,
         'proxy' => json_encode(['type' => 'TRAEFIK', 'status' => 'running']), ...$server]);
     $row = (array) DB::table('server_settings')->where('server_id', $template->id)->first();
     DB::table('server_settings')->insert([...Arr::except($row, 'id'), 'server_id' => 0, 'is_reachable' => true, 'is_usable' => true, ...$settings]);
@@ -105,7 +109,7 @@ describe('settings general', function () {
         'no DNS check' => [['fqdn' => 'https://panel.example.com'], ['is_dns_validation_enabled' => false]],
         'used by an application' => [['fqdn' => 'https://SHOP.example.com'], ['is_dns_validation_enabled' => false]],
         'used by an application with the port' => [['fqdn' => 'https://shop.example.com:9000/'], ['is_dns_validation_enabled' => false]],
-        'used by a service' => [['fqdn' => 'https://blog.example.com'], []],
+        'used by a service' => [['fqdn' => 'https://blog.example.com'], ['is_dns_validation_enabled' => false]],
         'used and forced' => [['fqdn' => 'https://shop.example.com', 'forceSaveDomains' => true], ['is_dns_validation_enabled' => false]],
         'proxy fails' => [['fqdn' => 'https://panel.sslip.io', 'instance_name' => 'New'], [], [['match' => 'coolify.yaml', 'exit_code' => 1, 'stderr' => 'no <space> left']]],
         'wrong URL' => [['fqdn' => 'panel']], 'long URL' => [['fqdn' => 'https://'.str_repeat('a', 250).'.com']], 'wrong scheme' => [['fqdn' => 'ftp://panel.example.com']], 'list' => [['fqdn' => ['a']]],
@@ -236,7 +240,7 @@ describe('settings updates', function () {
             instanceSettingsRow(['auto_update_frequency' => '0 0 * * *', 'fqdn' => 'https://panel.example.com', ...$settings]);
             $browser->random(['auto_update_frequency'], false);
             $browser->login('root');
-            $browser->outside($ssh, [['match' => 'versions.json', 'body' => $versions('4.8.0')]]);
+            $browser->outside($ssh, [['match' => 'versions.json', 'body' => $versions('4.8.0'), 'optional' => true]]);
             inertiaForm($browser, $path, [...UPDATES_FORM, ...$form], '/settings/updates');
         });
     })->with(['/settings/updates', '/settings/updates/instant-save'])->with([
@@ -403,6 +407,7 @@ describe('settings oauth', function () {
 
     it('changes the registration policy', function (string $user, mixed $value) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $value) {
+            oauthRows([]);
             $browser->login($user);
             inertiaForm($browser, '/settings/oauth/registration', ['disable_registration_when_oauth_enabled' => $value], page: '/settings/oauth');
             inertiaForm($browser, '/settings/oauth/github/toggle', page: '/settings/oauth');

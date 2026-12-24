@@ -24,10 +24,4 @@ projects_server_canvas
 projects_traffic
 projects_variables
 resource-vulnerabilities
-scan-settings
-settings
-settings_backup
-settings_notifications
-settings_security
-settings_storage
 terminal
