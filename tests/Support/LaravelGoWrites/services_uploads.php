@@ -53,6 +53,9 @@ return [
         $send(role: 'write');
         $send(role: 'granted');
         $forget();
+        $access = fn (string ...$levels) => $f->granted->teams()->updateExistingPivot($f->team, ['access' => json_encode([['scope' => 'project', 'uuid' => $f->project->uuid, 'levels' => $levels]])]);
+        $access('read');
+        $send(status: 403, role: 'granted');
         $part = ['dztotalchunkcount' => 2, 'dztotalfilesize' => 20];
         $send($part + ['dzchunkindex' => 0], "SELECT 1;\n", status: 200);
         $disk = Storage::disk('local');

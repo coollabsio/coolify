@@ -3,15 +3,14 @@
 package backupstorage
 
 import (
-	"cmp"
 	"context"
 	"errors"
-	"log"
 
 	"app/internal/apiwrite"
 	"app/internal/live"
 	"app/internal/notify"
 	"app/internal/outbound"
+	"app/internal/storageprobe"
 )
 
 // Storage is an s3_storages row.
@@ -38,7 +37,7 @@ func Load(ctx context.Context, d *live.Deps, order, where string, args ...any) (
 		for _, row := range rows {
 			s := &Storage{ID: row.ID(), Name: row.Text("name"), Type: row.Text("type"), team: apiwrite.Int(row.Raw("team_id"))}
 			s.Storage = outbound.Storage{UUID: row.UUID(), Endpoint: row.Text("endpoint"), Region: row.Text("region"), Bucket: row.Text("bucket"), Key: row.Text("key"), Secret: row.Text("secret"),
-				PathStyle: row.Raw("use_path_style_endpoint") == nil || apiwrite.Bool(row.Raw("use_path_style_endpoint")), SkipTLSVerify: apiwrite.Bool(row.Raw("skip_tls_verification"))}
+				PathStyle: usesPathStyle(row), SkipTLSVerify: apiwrite.Bool(row.Raw("skip_tls_verification"))}
 			if row.Raw("key") != nil && row.Get("key") == nil || row.Raw("secret") != nil && row.Get("secret") == nil {
 				s.Unreadable = true
 			}
@@ -49,76 +48,35 @@ func Load(ctx context.Context, d *live.Deps, order, where string, args ...any) (
 	return list, err
 }
 
-// Test is testConnection(shouldSave: true): it lists the bucket, and saves whether the storage is usable and which URL
-// style works. The team gets one email when the storage stops working.
+// Test is testConnection(shouldSave: true): it saves whether the storage is usable and which URL style works. The team gets
+// one email when the storage stops working.
 func (s *Storage) Test(ctx context.Context, d *live.Deps) error {
 	if s.Unreadable {
 		return errors.New("The payload is invalid.")
 	}
-	pathStyle, failure := d.HTTP.TestStorage(ctx, s.Storage, notify.AppURL()+"/settings/advanced")
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	s.PathStyle = pathStyle
-	return errors.Join(failure, s.save(ctx, d, failure))
-}
-
-func (s *Storage) save(ctx context.Context, d *live.Deps, failure error) error {
-	sent := failure == nil
-	if failure != nil {
-		tell := false
-		if err := d.DB.QueryRowContext(ctx, "SELECT unusable_email_sent FROM s3_storages WHERE id = $1", s.ID).Scan(&tell); err == nil && !tell {
-			if sent, err = s.mail(ctx, d, failure); err != nil {
-				log.Printf("backupstorage: cannot send the connection error of storage %s", s.UUID)
-			}
-		}
-	}
-	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+	message := ""
+	if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		row, err := u.Load("s3_storage", "id=$1", s.ID)
-		if err != nil || row == nil {
+		if err != nil {
 			return err
 		}
-		values := apiwrite.M("is_usable", failure == nil)
-		if sent {
-			values.Set("unusable_email_sent", failure != nil)
+		if row == nil {
+			return errors.New("The selected backup storage no longer exists.")
 		}
-		if !s.PathStyle && (row.Raw("use_path_style_endpoint") == nil || apiwrite.Bool(row.Raw("use_path_style_endpoint"))) {
-			values.Set("use_path_style_endpoint", false)
-		}
-		if err := row.Fill(values); err != nil {
+		if message, err = storageprobe.Test(u, d, notify.AppURL()+"/settings/advanced", row, false); err != nil {
 			return err
 		}
-		return u.Save(row)
-	})
+		s.PathStyle = usesPathStyle(row)
+		return nil
+	}); err != nil {
+		return err
+	}
+	if message != "" {
+		return errors.New(message)
+	}
+	return nil
 }
 
-// mail tells the admins of the team. It reports false when the instance sends no email.
-func (s *Storage) mail(ctx context.Context, d *live.Deps, failure error) (bool, error) {
-	settings, err := notify.InstanceSettings(ctx, d)
-	if err != nil || notify.Provider(settings) == "" {
-		return false, err
-	}
-	rows, err := d.DB.QueryContext(ctx, `SELECT u.email FROM team_user m JOIN users u ON u.id = m.user_id WHERE m.team_id = $1 AND m.role IN ('admin', 'owner') ORDER BY m.id`, s.team)
-	if err != nil {
-		return false, err
-	}
-	defer rows.Close()
-	var emails []string
-	for rows.Next() {
-		var email string
-		if err := rows.Scan(&email); err != nil {
-			return false, err
-		}
-		emails = append(emails, email)
-	}
-	if err := cmp.Or(rows.Err(), rows.Close()); err != nil {
-		return false, err
-	}
-	message := notify.StorageError(s.Name, notify.BaseURL(settings)+"/storages/"+s.UUID, failure.Error())
-	for _, email := range emails {
-		if err := notify.SendInstance(ctx, d, settings, message, true, email, ""); err != nil {
-			return false, err
-		}
-	}
-	return true, nil
+func usesPathStyle(row *apiwrite.Record) bool {
+	return row.Raw("use_path_style_endpoint") == nil || apiwrite.Bool(row.Raw("use_path_style_endpoint"))
 }

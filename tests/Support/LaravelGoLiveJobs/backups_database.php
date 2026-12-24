@@ -74,6 +74,14 @@ $ssh = fn (array $result): string => json_encode($result['outside']['ssh'], JSON
 $queued = fn (array $result): string => json_encode($result['queued']);
 $saved = fn (array $result) => expect($added($result)[0])->toMatchArray(['status' => 'success', 'size' => 4096])->and($queued($result))->toContain('BackupSuccess');
 $backup = fn (int $id, array $more = []): array => ['job' => DatabaseBackupJob::class, 'args' => $run($id), 'ssh' => [$size], 'outcome' => 'done', 'check' => $saved, ...$more];
+$closed = ['match' => 'list-type=2', 'status' => 403, 'headers' => ['Content-Type' => 'application/xml'], 'body' => '<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>Access Denied.</Message></Error>'];
+$admins = function (): void {
+    putenv('RESEND_BASE_URL=http://api.resend.com');
+    InstanceSettings::find(0)->update(['resend_enabled' => true, 'resend_api_key' => 'resend-key', 'smtp_from_address' => 'coolify@example.com', 'smtp_from_name' => 'Coolify']);
+    foreach (['owner', 'admin', 'member'] as $role) {
+        User::factory()->create(['email' => "$role@example.com"])->teams()->attach(0, ['role' => $role]);
+    }
+};
 $upload = fn (array $ssh = [], array $more = []): array => $backup(1, ['before' => $copies(1), 'ssh' => [...$ssh, $size], 'http' => [$bucket], 'normalize' => $unsigned, ...$more]);
 $warned = fn (string $text): Closure => fn (array $result) => expect($added($result)[0])->toMatchArray(['status' => 'success', 'local_storage_deleted' => false])
     ->and($added($result)[0]['message'])->toContain('Warning: Storage upload failed', $text)
@@ -210,18 +218,15 @@ return [
         'uploads with curl when the endpoint has a path' => $upload(more: ['before' => $copies(3), 'check' => fn (array $result) => expect($ssh($result))->toContain('curl --config')]),
         'keeps the local file when an upload fails' => $upload([['match' => 'mc cp', 'stderr' => 'Access Denied for s3-key-1', 'exit_code' => 124]], ['before' => $all($copies(1), $set(1, ['disable_local_backup' => true])), 'check' => $warned('The backup timeout of 3600 seconds has passed.')]),
         'keeps the local file when one of two uploads fails' => $upload([['match' => 's3-two', 'stderr' => 'Bad login s3-key-2', 'exit_code' => 1]], ['before' => $all($copies(1, 2), $set(1, ['disable_local_backup' => true])), 'check' => $warned('Storage 2: Bad login <REDACTED>')]),
-        'keeps the local file when the bucket is closed' => $upload(more: ['before' => $all($copies(1), $set(1, ['disable_local_backup' => true])), 'http' => [['match' => 'list-type=2', 'status' => 403, 'headers' => ['Content-Type' => 'application/xml'], 'body' => '<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>Access Denied.</Message></Error>']], 'check' => $warned('Storage 1')]),
+        'keeps the local file when the bucket is closed' => $upload(more: ['before' => $all($copies(1), $set(1, ['disable_local_backup' => true])), 'http' => [$closed], 'check' => $warned('Storage 1')]),
         'keeps the local file when the helper does not start' => $upload([['match' => 'docker run -d', 'stderr' => 'no such image', 'exit_code' => 125]], ['before' => $all($copies(1), $set(1, ['disable_local_backup' => true])), 'check' => $warned('no such image')]),
         'sends one email about a storage that does not work' => $upload(more: ['before' => $all($copies(1), function () {
             DB::table('s3_storages')->where('id', 1)->update(['endpoint' => 'http://10.0.0.1:9000', 'name' => 'Storage *1*']);
-            putenv('RESEND_BASE_URL=http://api.resend.com');
-            InstanceSettings::find(0)->update(['resend_enabled' => true, 'resend_api_key' => 'resend-key', 'smtp_from_address' => 'coolify@example.com', 'smtp_from_name' => 'Coolify']);
-            foreach (['owner', 'admin', 'member'] as $role) {
-                User::factory()->create(['email' => "$role@example.com"])->teams()->attach(0, ['role' => $role]);
-            }
-        }), 'http' => [['match' => 'api.resend.com', 'body' => ['id' => 'email-1']]], 'env' => ['RESEND_BASE_URL' => 'http://api.resend.com'],
+        }, $admins), 'http' => [['match' => 'api.resend.com', 'body' => ['id' => 'email-1']]], 'env' => ['RESEND_BASE_URL' => 'http://api.resend.com'],
             'check' => fn (array $result) => expect($result['rows']['s3_storages']['changed'][1])->toMatchArray(['is_usable' => [true, false], 'unusable_email_sent' => [false, true]])
                 ->and(json_encode($result['outside']['http']))->toContain('owner@example.com', 'admin@example.com')->not->toContain('member@example.com')]),
+        'sends the answer of the storage in the email' => $upload(more: ['before' => $all($copies(1), $admins), 'http' => [$closed, ['match' => 'api.resend.com', 'body' => ['id' => 'email-1']]], 'env' => ['RESEND_BASE_URL' => 'http://api.resend.com'],
+            'check' => fn (array $result) => expect(json_encode($result['outside']['http']))->toContain('Unable to list contents for')]),
         'does not repeat the email about a storage' => $upload(more: ['before' => $all($copies(1), fn () => DB::table('s3_storages')->where('id', 1)->update(['endpoint' => 'http://10.0.0.1:9000', 'unusable_email_sent' => true]),
             fn () => InstanceSettings::find(0)->update(['resend_enabled' => true, 'resend_api_key' => 'resend-key'])), 'check' => fn (array $result) => expect($result['outside']['http'])->toBe([])]),
         'stops uploads when every storage is gone' => $upload(more: ['before' => $all($copies(1), $set(1, ['disable_local_backup' => true]), fn () => DB::table('s3_storages')->where('id', 1)->delete()), 'check' => $warned('Backup storage configuration is missing')]),
