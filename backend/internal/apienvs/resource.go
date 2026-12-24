@@ -72,8 +72,10 @@ func (q *reader) lookup(kind, uuid string) (parent, error) {
 	if err != nil {
 		return target, err
 	}
-	if !q.user.CanReadResource(target.project, target.environment, uuid) ||
-		(kind == "service" && !q.user.CanManageEnvironment(target.project, target.environment, uuid)) {
+	if !q.user.CanReadResource(target.project, target.environment, uuid) {
+		return target, sql.ErrNoRows
+	}
+	if kind == "service" && !q.user.CanManageEnvironment(target.project, target.environment, uuid) {
 		return target, errDenied
 	}
 	if target.archive {

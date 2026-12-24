@@ -39,6 +39,19 @@ func (p Principal) covers(project, environment, resource string) bool {
 	return true
 }
 
+// CanOpen mirrors AccessResolver::canOpen for a project, or an environment of it: a grant on a child also shows its
+// parents. A place that the user cannot open does not exist for them.
+func (p Principal) CanOpen(project, environment string) bool {
+	for _, layer := range p.Layers {
+		if !slices.ContainsFunc(layer, func(loc scopes.Location) bool {
+			return loc.Project == project && (environment == "" || loc.Environment == "" || loc.Environment == environment)
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
 // Allows mirrors AccessResolver::allows and, without a project, allowsTeamWide.
 // Unlike the route-specific checks below, it also holds when the policy needs
 // another level than the ability of the route.

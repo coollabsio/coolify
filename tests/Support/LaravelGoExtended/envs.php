@@ -34,6 +34,9 @@ return static function (object $f, Closure $get): void {
     $get("$project/envs", 403, 'application');
     $get("$environment/envs", 403, 'application');
     $get("$project/envs", 200, 'project');
+    // A token without access to a place does not learn that it exists.
+    $get("$project/envs", 404, 'server');
+    $get("$environment/envs", 404, 'server');
     $get('/api/v1/team/envs', 403, 'project');
     $get("/api/v1/servers/{$f->server->uuid}/envs", 403, 'server');
 
@@ -69,6 +72,7 @@ return static function (object $f, Closure $get): void {
             ->assertJsonFragment(['real_value' => '{{team.PILOT_UNKNOWN}}/{{team.PILOT_UNKNOWN}}'])
             ->assertJsonMissing(['value' => 'blocked'])->assertJsonMissing(['real_value' => 'blocked']);
         $get($path, 404, 'foreign');
+        $get($path, 404, 'server');
         $get($path, 403, 'write');
         $get($path, $kind === 'services' ? 403 : 200, 'member');
     }

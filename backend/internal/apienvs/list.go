@@ -95,7 +95,7 @@ func (q *reader) shared(kind, uuid, env string) ([]map[string]any, error) {
 		err = q.tx.QueryRowContext(q.ctx, "SELECT id FROM servers WHERE team_id=$1 AND uuid=$2 AND deleted_at IS NULL", p.TeamID, uuid).Scan(&id)
 	case "project", "environment":
 		err = q.tx.QueryRowContext(q.ctx, "SELECT id FROM projects WHERE team_id=$1 AND uuid=$2", p.TeamID, uuid).Scan(&id)
-		if errors.Is(err, sql.ErrNoRows) {
+		if errors.Is(err, sql.ErrNoRows) || err == nil && !p.CanOpen(uuid, "") {
 			return nil, errProject
 		}
 		if err != nil {
@@ -107,6 +107,9 @@ func (q *reader) shared(kind, uuid, env string) ([]map[string]any, error) {
 			var envUUID string
 			err = q.tx.QueryRowContext(q.ctx, `SELECT id,uuid FROM environments WHERE project_id=$1 AND (uuid=$2 OR name=$2)
      ORDER BY (uuid=$2) DESC,id LIMIT 1`, id, env).Scan(&id, &envUUID)
+			if err == nil && !p.CanOpen(uuid, envUUID) {
+				return nil, sql.ErrNoRows
+			}
 			allowed = p.CanReadEnvironment(uuid, envUUID)
 		}
 		reveal = p.HasAbility("read:sensitive")
