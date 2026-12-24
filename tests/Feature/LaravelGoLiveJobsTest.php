@@ -40,11 +40,12 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
 
     // The seed of a case file runs once, because factories use random values.
     static $seeded = [];
-    if (! isset($seeded[$file])) {
-        $seeded[$file] = LaravelGoDatabases::clone(LaravelGoDatabases::template());
-        LaravelGoDatabases::use($seeded[$file]);
+    $seedKey = isset($case['seed']) ? "$file: $name" : $file;
+    if (! isset($seeded[$seedKey])) {
+        $seeded[$seedKey] = LaravelGoDatabases::clone(LaravelGoDatabases::template());
+        LaravelGoDatabases::use($seeded[$seedKey]);
         // Older rows, so that a write of updated_at is visible.
-        $this->travelTo('2026-03-01 00:00:00', $seed);
+        $this->travelTo('2026-03-01 00:00:00', $case['seed'] ?? $seed);
         $this->travelTo('2026-03-04 05:06:07');
     }
     $world = OutsideWorld::start(ssh: $case['ssh'], http: $case['http']);
@@ -58,7 +59,7 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
 
     $results = [];
     foreach ($case['runtimes'] as $runtime) {
-        $databases[] = $database = LaravelGoDatabases::clone($seeded[$file]);
+        $databases[] = $database = LaravelGoDatabases::clone($seeded[$seedKey]);
         LaravelGoDatabases::use($database);
         LaravelGoWorker::connect();
         $world->reset();

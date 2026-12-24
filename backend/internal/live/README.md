@@ -39,6 +39,7 @@ A file returns `seed`, a closure that runs once, and `cases` by name. The test c
 | --- | --- |
 | `job`, `args` | The class and its arguments. A model is `['model' => 'Server', 'id' => 0]`. |
 | `outcome` | `done`, `failed`, `retried`, or `dropped` (another job holds the unique lock) |
+| `seed` | Closure that seeds a database for this case alone, instead of `seed` of the file |
 | `before` | Closure that changes the database or Redis before each run |
 | `ssh`, `http` | Rules for the fake servers, see `Tests\Support\LaravelGoStubs\OutsideWorld` |
 | `delay` | Seconds that the class delays itself, for example in `configureJob()`. The test checks the delay and then runs the job at once. |

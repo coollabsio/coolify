@@ -8,6 +8,7 @@ import (
 	_ "app/internal/jobs/cloud"
 	_ "app/internal/jobs/conf"
 	_ "app/internal/jobs/creds"
+	_ "app/internal/jobs/deploy"
 	_ "app/internal/jobs/deploydb"
 	_ "app/internal/jobs/deploysvc"
 	_ "app/internal/jobs/hooks"
