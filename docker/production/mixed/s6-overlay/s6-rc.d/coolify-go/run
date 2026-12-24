@@ -1,20 +1,7 @@
 #!/command/with-contenv sh
 set -eu
+. /usr/local/lib/coolify-go/groups.sh
 
-if [ "${COOLIFY_GO_ENABLED:-true}" != true ]; then
-    exec sleep infinity
-fi
-
-export COOLIFY_ROOT=/var/www/html
-cd "$COOLIFY_ROOT"
-
-# pgx reads PG* when there is no explicit DSN. Keep credentials out of argv.
-if [ -z "${DATABASE_URL:-}" ]; then
-    export PGHOST="${DB_HOST:-coolify-db}" PGPORT="${DB_PORT:-5432}"
-    export PGDATABASE="${DB_DATABASE:-coolify}" PGUSER="${DB_USERNAME:-coolify}"
-    export PGPASSWORD="${DB_PASSWORD:-}" DATABASE_URL=postgres:///
-fi
-
-# No competing bookkeeping or project writes in a mixed installation.
-export COOLIFY_API_EFFECTS=false COOLIFY_PROJECT_WRITES=false
-exec /usr/local/bin/coolify-go --port 8081
+go_routes api webhooks mcp || idle 'The Go API'
+export COOLIFY_GO_WEBHOOKS=true COOLIFY_GO_MCP=true
+run 256MiB /usr/local/bin/coolify-go --port 8081

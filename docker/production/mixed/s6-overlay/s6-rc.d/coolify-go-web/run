@@ -1,0 +1,7 @@
+#!/command/with-contenv sh
+set -eu
+. /usr/local/lib/coolify-go/groups.sh
+
+go_routes web || idle 'The Go web server'
+export COOLIFY_GO_WEB_LISTEN=127.0.0.1:8082
+run 256MiB /usr/local/bin/coolify-go-web

@@ -258,7 +258,7 @@ LABEL org.opencontainers.image.title="Coolify" \
 # Switch to non-root user
 USER www-data
 
-# BuildKit skips both pilot stages unless the caller selects --target mixed.
+# BuildKit skips both Go stages unless the caller selects --target mixed.
 FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.3-alpine@sha256:fa3d596898d9f126af7c01d14ee7597bab3f39cccf392ef36b69fe77cd681f18 AS go-pilot
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./
@@ -267,13 +267,17 @@ COPY backend/ ./
 ARG TARGETARCH
 RUN --mount=type=cache,target=/root/.cache/go-build \
     export CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" && \
-    go build -mod=readonly -trimpath -o /out/coolify-go . && \
-    go build -mod=readonly -trimpath -o /out/coolify-web-projects ./cmd/web-projects
+    go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/coolify-go . && \
+    go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/coolify-go-web ./cmd/web && \
+    go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/coolify-go-worker ./cmd/worker
 
-# Disposable mixed installations only. PHP retains all public routes.
+# PHP and Go in one image. PHP does all the work until COOLIFY_GO_ROUTES, COOLIFY_GO_JOBS or COOLIFY_GO_SCHEDULER is set.
 FROM runtime AS mixed
-ENV COOLIFY_GO_WEB_PROJECTS=/usr/local/bin/coolify-web-projects
 COPY --from=go-pilot /out/ /usr/local/bin/
+COPY docker/production/mixed/lib/ /usr/local/lib/coolify-go/
+COPY docker/production/mixed/nginx/ /usr/local/share/coolify-go/nginx/
+COPY docker/production/mixed/nginx/proxy.conf /etc/nginx/coolify-go-proxy.conf
+COPY --chmod=755 docker/production/mixed/entrypoint.d/ /etc/entrypoint.d/
 COPY --chmod=755 docker/production/mixed/s6-overlay/ /etc/s6-overlay/
 LABEL io.coolify.image.variant="mixed"
 

@@ -1,0 +1,16 @@
+#!/command/with-contenv sh
+set -eu
+. /usr/local/lib/coolify-go/groups.sh
+
+if ! go_jobs; then
+    # Horizon gets the jobs that the Go worker left. An installation that never used it has none.
+    GOMEMLIMIT=64MiB php /usr/local/lib/coolify-go/run.php /usr/local/bin/coolify-go-worker -hand-back || {
+        sleep 5
+        exit 1
+    }
+    idle 'The Go worker'
+fi
+export COOLIFY_GO_WORKER=true
+# "docker stop" waits 30 seconds during an upgrade. A running job needs time to store its result.
+export COOLIFY_GO_WORKER_GRACE="${COOLIFY_GO_WORKER_GRACE:-20}"
+run 512MiB /usr/local/bin/coolify-go-worker
