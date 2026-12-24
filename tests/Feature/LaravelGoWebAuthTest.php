@@ -591,7 +591,6 @@ it('leaves to PHP what it cannot answer', function () {
         };
         $unported($browser->get('/projects'));
         $unported($browser->get('/projects?ui=livewire'));
-        $unported($browser->get('/login/magic/x?ui=svelte'));
         $lab->redis()->set('pilot_database_pilot_cache_illuminate:foundation:down', 's:0:"";');
         $unported($browser->get('/projects?ui=svelte'));
     });

@@ -572,14 +572,17 @@ describe('database settings', function () {
 
     it('keeps the data volume', function (string $mounts, bool $stored) {
         resourceDatabaseRequests(StandaloneClickhouse::class, ['clickhouse_admin_password' => 'secret'], [['/keep-data-volume', []], ['/keep-data-volume', []]], replies: [['match' => 'docker inspect', 'stdout' => $mounts]],
-            prepare: fn () => $stored || DB::table('local_persistent_volumes')->delete());
+            prepare: function () use ($stored) {
+                DB::table('server_settings')->update(['is_reachable' => true, 'is_usable' => true]);
+                $stored || DB::table('local_persistent_volumes')->delete();
+            });
     })->with(['volume '.str_repeat('a1', 32), 'bind /data', ''])->with([true, false]);
 
     it('reads the logs of the public port', function (array $replies, bool $reachable) {
         resourceDatabaseRequests(StandalonePostgresql::class, ['postgres_password' => 'secret', 'is_public' => true, 'public_port' => 5555], [
             ['/proxy-logs', []], ['/proxy-logs', ['lines' => 5, 'since' => '2026-01-01T00:00:00.000000000Z']], ['/proxy-logs', ['lines' => -1, 'since' => 'x']], ['/proxy-logs/copy', ['timestamps' => false]], ['/proxy-logs/copy', ['hide_secrets' => 'x']],
             ['/proxy-logs/copy', ['hide_secrets' => false, 'lines' => 70000]], ['/proxy-logs/download', []], ['/proxy-logs/download', ['timestamps' => false]],
-        ], replies: $replies, prepare: fn () => $reachable || DB::table('server_settings')->update(['is_reachable' => false]));
+        ], replies: $replies, prepare: fn () => DB::table('server_settings')->update(['is_reachable' => $reachable, 'is_usable' => true]));
     })->with(['lines' => [[['match' => 'docker logs', 'stdout' => "2026-01-01T00:00:01.000000000Z password secret\n2026-01-01T00:00:02.000000000Z <b>"]], true], 'failed' => [[['match' => 'docker logs', 'stderr' => 'no', 'exit_code' => 1]], true], 'unreachable' => [[], false]]);
 
     it('shows the end of a certificate', function (string $until) {
@@ -772,7 +775,7 @@ describe('application form', function () {
             DB::table('local_file_volumes')->update(['is_based_on_git' => true]);
         }],
         'build packs' => ['owner', [['/build-pack', ['buildPack' => 'static']], ['/build-pack', ['buildPack' => 'railpack', 'customNginxConfiguration' => 'server {}']], ['/build-pack', ['buildPack' => 'dockerfile', 'isStatic' => true]], ['/build-pack', ['buildPack' => 'nixpacks', 'name' => 'x']]], fn () => resourceProxy('TRAEFIK')],
-        'Nginx' => ['owner', [['/nginx', [], ['type' => 'spa', 'password' => 'password']], ['/nginx', [], ['type' => 'static', 'password' => 'password']]]],
+        'Nginx' => ['owner', [['/nginx', [], ['type' => 'spa', 'password' => LARAVEL_GO_WEB_PASSWORD]], ['/nginx', [], ['type' => 'static', 'password' => LARAVEL_GO_WEB_PASSWORD]]]],
         'managed by a file' => ['owner', [['', ['name' => 'Other']]], fn () => resourceState('applications', 'app-shop', ['config_key' => 'shop'])],
     ]);
 
@@ -873,7 +876,7 @@ describe('resource log reads', function () {
                 $one, [...$one, 'lines' => -1, 'hide_secrets' => false], [...$one, 'lines' => '20', 'timestamps' => false], [...$one, 'lines' => 'x', 'since' => '2026-01-01T00:00:01.123456789Z'], [...$one, 'since' => 'x; y', 'lines' => 99999],
                 [...$one, 'hide_secrets' => 'x'], ['server' => $server, 'container' => 'app-shop-pr-7'], ['server' => $server, 'container' => 'other'], ['server' => $server, 'container' => 'a;b'], ['server' => $server], ['server' => $foreign, 'container' => 'app-shop-1'], [],
                 ['server' => ['x']], ['archive' => "$server/app-shop-0.aaaaaaaaaaaa.log"], ['archive' => "$server/app-shop-0.aaaaaaaaaaaa.log", 'timestamps' => false, 'lines' => 5, 'since' => ''], ['archive' => "$server/app-shop-0.bbbbbbbbbbbb.log"], ['archive' => 'x'], ['archive' => ['x']],
-                ['sources' => [[...$one, 'label' => 'first'], ['server' => $server, 'container' => 'app-shop-1', 'label' => 'second']], 'timestamps' => false], ['sources' => [[...$one, 'label' => 'first'], [...$one, 'label' => 'second']], 'since' => ['first' => '2026-01-01T00:00:01Z', 'second' => 'x']],
+                ['sources' => [[...$one, 'label' => 'first'], ['server' => $server, 'container' => 'app-shop-2', 'label' => 'second']], 'timestamps' => false], ['sources' => [[...$one, 'label' => 'first'], [...$one, 'label' => 'second']], 'since' => ['first' => '2026-01-01T00:00:01Z', 'second' => 'x']],
                 ['sources' => [[...$one, 'label' => 'first'], [...$one, 'label' => 'first']]], ['sources' => [[...$one, 'label' => 'first'], [...$one, 'container' => 'other', 'label' => 'second']]], ['sources' => [[...$one, 'label' => 'first']]], ['sources' => ['x']],
             ];
         }],

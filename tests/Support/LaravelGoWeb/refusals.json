@@ -1,0 +1,215 @@
+{
+  "CSRF > it needs the token of the session": {
+    "('/user/confirm-password?ui=svelte')": {"refused":true}
+  },
+  "resource >  application form > it saves the form": {
+    "dataset \"a wrong request\"": {"refused":true},
+    "dataset \"with a grant\"": {"refused":true}
+  },
+  "resource >  application settings > it dismisses and restores a recommendation": {
+    "('granted')": {"refused":true},
+    "('member')": {"refused":true}
+  },
+  "resource >  application settings > it shows the settings": {
+    "('root') / dataset \"archive site\"": {"refused":true},
+    "('root') / dataset \"as created\"": {"refused":true},
+    "('root') / dataset \"build server\"": {"refused":true},
+    "('root') / dataset \"dismissed\"": {"refused":true},
+    "('root') / dataset \"fallback\"": {"refused":true},
+    "('root') / dataset \"labels are made\"": {"refused":true},
+    "('root') / dataset \"nixpacks behind a proxy\"": {"refused":true},
+    "('root') / dataset \"own labels\"": {"refused":true},
+    "('root') / dataset \"values\"": {"refused":true}
+  },
+  "resource >  database settings > it changes the SSL settings": {
+    "('App\\Models\\StandaloneClickhouse', ['secret'])": {"refused":true}
+  },
+  "resource >  database settings > it opens and closes the public port": {
+    "dataset \"wrong name\"": {"refused":true}
+  },
+  "resource >  resource advanced settings > it saves": {
+    "dataset \"member and unknown\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"unknown\"": {"refused":true}
+  },
+  "resource >  resource advanced settings > it shows the settings": {
+    "('root', [])": {"refused":true}
+  },
+  "resource >  resource heading > it answers the status  the check and the star": {
+    "('granted') / ('service', 'service-shop', '/project/project-shop/environ…e-shop')": {"refused":true},
+    "('root') / ('application', 'app-shop', '/project/project-shop/environ…p-shop')": {"refused":true},
+    "('root') / ('database', 'postgres-shop', '/project/project-shop/environ…s-shop')": {"refused":true},
+    "('root') / ('service', 'service-shop', '/project/project-shop/environ…e-shop')": {"refused":true}
+  },
+  "resource >  resource heading > it deploys  restarts and stops an application": {
+    "('granted', 'stop')": {"refused":true},
+    "('member', 'deploy')": {"refused":true},
+    "('member', 'restart')": {"refused":true}
+  },
+  "resource >  resource heading > it stops a database or a service": {
+    "('member') / ('database', 'postgres-shop', '/project/project-shop/environ…s-shop', …) #1": {"refused":true},
+    "('member') / ('database', 'postgres-shop', '/project/project-shop/environ…s-shop', …) #2": {"refused":true},
+    "('member') / ('service', 'service-shop', '/project/project-shop/environ…e-shop', …) #1": {"refused":true},
+    "('member') / ('service', 'service-shop', '/project/project-shop/environ…e-shop', …) #2": {"refused":true}
+  },
+  "resource >  resource health checks > it changes the health check of a database": {
+    "('member', null)": {"refused":true}
+  },
+  "resource >  resource health checks > it changes the health check of an application": {
+    "('granted')": {"refused":true},
+    "('member')": {"refused":true}
+  },
+  "resource >  resource log reads > it lists the containers": {
+    "dataset \"swarm\"": {"unused replies":["ssh: container-logs","ssh: docker ps"]},
+    "dataset \"unreachable\"": {"unused replies":["ssh: container-logs","ssh: docker ps"]}
+  },
+  "resource >  resource log reads > it reads  copies and downloads logs": {
+    "('granted') / dataset \"application\"": {"refused":true},
+    "('granted') / dataset \"database\"": {"unused replies":["ssh: find ","ssh: app-shop-2","ssh: cat "]},
+    "('granted') / dataset \"service\"": {"refused":true},
+    "('member') / dataset \"application\"": {"refused":true},
+    "('member') / dataset \"database\"": {"refused":true},
+    "('member') / dataset \"service\"": {"refused":true},
+    "('owner') / dataset \"database\"": {"unused replies":["ssh: find ","ssh: app-shop-2","ssh: cat "]},
+    "('owner') / dataset \"service\"": {"unused replies":["ssh: find ","ssh: app-shop-2","ssh: cat "]}
+  },
+  "resource >  resource logs page > it remembers the timestamps": {
+    "('granted') / ('service', 'service-shop', '/project/project-shop/environ…e-shop')": {"refused":true}
+  },
+  "resource >  resource logs page > it sends a guest to the login": {
+    "": {"refused":true}
+  },
+  "resource >  resource logs page > it shows the frame of the logs": {
+    "('granted') / ('/project/project-shop/environ…e-shop')": {"refused":true},
+    "('root') / ('/project/project-shop/environ…e-shop')": {"refused":true},
+    "('root') / ('/project/project-shop/environ…p-shop')": {"refused":true},
+    "('root') / ('/project/project-shop/environ…s-shop')": {"refused":true}
+  },
+  "resource >  resource maintenance page > it changes the maintenance mode and its page": {
+    "('granted', '/project/project-shop/environ…p-shop', 'TRAEFIK')": {"refused":true},
+    "('member', '/project/project-shop/environ…p-shop', 'TRAEFIK')": {"refused":true}
+  },
+  "resource >  resource operations > it clones a resource": {
+    "('granted') / ('/project/project-shop/environ…e-shop') / ('network-foreign')": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…e-shop') / ('network-ten')": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…e-shop') / ('none')": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…p-shop') / ('network-foreign')": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…p-shop') / ('network-ten')": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…p-shop') / ('none')": {"refused":true},
+    "('member') / ('/project/project-shop/environ…e-shop') / ('network-foreign')": {"refused":true},
+    "('member') / ('/project/project-shop/environ…e-shop') / ('network-ten')": {"refused":true},
+    "('member') / ('/project/project-shop/environ…e-shop') / ('none')": {"refused":true},
+    "('member') / ('/project/project-shop/environ…p-shop') / ('network-foreign')": {"refused":true},
+    "('member') / ('/project/project-shop/environ…p-shop') / ('network-ten')": {"refused":true},
+    "('member') / ('/project/project-shop/environ…p-shop') / ('none')": {"refused":true},
+    "('member') / ('/project/project-shop/environ…s-shop') / ('network-foreign')": {"refused":true},
+    "('member') / ('/project/project-shop/environ…s-shop') / ('network-ten')": {"refused":true},
+    "('member') / ('/project/project-shop/environ…s-shop') / ('none')": {"refused":true}
+  },
+  "resource >  resource operations > it clones a resource to another environment": {
+    "('granted') / ('/project/project-shop/environ…e-shop') / ('env-blog')": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…e-shop') / ('env-cars')": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…e-shop') / ('none')": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…p-shop') / ('env-blog')": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…p-shop') / ('env-cars')": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…p-shop') / ('none')": {"refused":true}
+  },
+  "resource >  resource operations > it moves a resource to another environment": {
+    "('granted') / ('/project/project-shop/environ…e-shop') / dataset \"other environment\"": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…e-shop') / dataset \"other team and wrong\"": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…e-shop') / dataset \"same environment\"": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…p-shop') / dataset \"other environment\"": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…p-shop') / dataset \"other team and wrong\"": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…p-shop') / dataset \"same environment\"": {"refused":true},
+    "('member') / ('/project/project-shop/environ…e-shop') / dataset \"other environment\"": {"refused":true},
+    "('member') / ('/project/project-shop/environ…e-shop') / dataset \"other team and wrong\"": {"refused":true},
+    "('member') / ('/project/project-shop/environ…e-shop') / dataset \"same environment\"": {"refused":true},
+    "('member') / ('/project/project-shop/environ…p-shop') / dataset \"other environment\"": {"refused":true},
+    "('member') / ('/project/project-shop/environ…p-shop') / dataset \"other team and wrong\"": {"refused":true},
+    "('member') / ('/project/project-shop/environ…p-shop') / dataset \"same environment\"": {"refused":true},
+    "('member') / ('/project/project-shop/environ…s-shop') / dataset \"other environment\"": {"refused":true},
+    "('member') / ('/project/project-shop/environ…s-shop') / dataset \"other team and wrong\"": {"refused":true},
+    "('member') / ('/project/project-shop/environ…s-shop') / dataset \"same environment\"": {"refused":true}
+  },
+  "resource >  resource operations > it shows the targets": {
+    "('granted') / ('/project/project-shop/environ…e-shop')": {"refused":true},
+    "('root') / ('/project/project-shop/environ…e-shop')": {"refused":true},
+    "('root') / ('/project/project-shop/environ…p-shop')": {"refused":true},
+    "('root') / ('/project/project-shop/environ…s-shop')": {"refused":true}
+  },
+  "resource >  resource page frame > it has the same props for each access": {
+    "('granted') / ('/project/project-shop/environ…p/tags') #2": {"refused":true},
+    "('root') / ('/project/project-shop/environ…p/tags') #1": {"refused":true},
+    "('root') / ('/project/project-shop/environ…p/tags') #2": {"refused":true},
+    "('root') / ('/project/project-shop/environ…p/tags') #3": {"refused":true}
+  },
+  "resource >  resource sections > it changes the Swarm settings": {
+    "('member', true)": {"refused":true},
+    "('owner', false)": {"refused":true}
+  },
+  "resource >  resource sections > it changes the resource limits": {
+    "('granted') / ('/project/project-shop/environ…p-shop')": {"refused":true},
+    "('member') / ('/project/project-shop/environ…p-shop')": {"refused":true},
+    "('member') / ('/project/project-shop/environ…s-shop')": {"refused":true}
+  },
+  "resource >  resource sections > it changes the tags": {
+    "('granted') / ('/project/project-shop/environ…e-shop')": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…p-shop')": {"refused":true},
+    "('member') / ('/project/project-shop/environ…e-shop')": {"refused":true},
+    "('member') / ('/project/project-shop/environ…p-shop')": {"refused":true},
+    "('member') / ('/project/project-shop/environ…s-shop')": {"refused":true}
+  },
+  "resource >  resource sections > it deletes a resource": {
+    "('granted') / ('/project/project-shop/environ…e-shop') / dataset \"all\"": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…e-shop') / dataset \"no actions\"": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…e-shop') / dataset \"wrong password\"": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…p-shop') / dataset \"all\"": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…p-shop') / dataset \"no actions\"": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…p-shop') / dataset \"wrong password\"": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…s-shop') / dataset \"all\"": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…s-shop') / dataset \"no actions\"": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…s-shop') / dataset \"wrong password\"": {"refused":true},
+    "('member') / ('/project/project-shop/environ…e-shop') / dataset \"all\"": {"refused":true},
+    "('member') / ('/project/project-shop/environ…e-shop') / dataset \"no actions\"": {"refused":true},
+    "('member') / ('/project/project-shop/environ…e-shop') / dataset \"wrong password\"": {"refused":true},
+    "('member') / ('/project/project-shop/environ…p-shop') / dataset \"all\"": {"refused":true},
+    "('member') / ('/project/project-shop/environ…p-shop') / dataset \"no actions\"": {"refused":true},
+    "('member') / ('/project/project-shop/environ…p-shop') / dataset \"wrong password\"": {"refused":true},
+    "('member') / ('/project/project-shop/environ…s-shop') / dataset \"all\"": {"refused":true},
+    "('member') / ('/project/project-shop/environ…s-shop') / dataset \"no actions\"": {"refused":true},
+    "('member') / ('/project/project-shop/environ…s-shop') / dataset \"wrong password\"": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…e-shop') / dataset \"no actions\"": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…e-shop') / dataset \"wrong password\"": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…p-shop') / dataset \"no actions\"": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…p-shop') / dataset \"wrong password\"": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…s-shop') / dataset \"no actions\"": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…s-shop') / dataset \"wrong password\"": {"refused":true}
+  },
+  "resource >  resource sections > it flushes a database": {
+    "('App\\Models\\StandaloneDragonfly') / dataset \"failed\"": {"refused":true},
+    "('App\\Models\\StandaloneDragonfly') / dataset \"refused\"": {"refused":true},
+    "('App\\Models\\StandaloneKeydb') / dataset \"failed\"": {"refused":true},
+    "('App\\Models\\StandaloneKeydb') / dataset \"refused\"": {"refused":true},
+    "('App\\Models\\StandaloneRedis') / dataset \"failed\"": {"refused":true},
+    "('App\\Models\\StandaloneRedis') / dataset \"refused\"": {"refused":true}
+  },
+  "resource >  resource states > it redirects or refuses a wrong address": {
+    "('/project/none/environment/env…p/tags')": {"refused":true},
+    "('/project/project-shop/environ…e/tags') #2": {"refused":true},
+    "('/project/project-shop/environ…p/tags') #1": {"refused":true},
+    "('/project/project-shop/environ…p/tags') #2": {"refused":true}
+  },
+  "resource >  resource states > it sends a guest to the login": {
+    "": {"refused":true}
+  },
+  "session > it is not opened by a foreign or old id": {
+    "": {"refused":true}
+  },
+  "team > it is chosen  reset or required before a page": {
+    "('forced') / dataset \"json\"": {"refused":true},
+    "('forced') / dataset \"page\"": {"refused":true},
+    "('new') / dataset \"json\"": {"refused":true},
+    "('new') / dataset \"page\"": {"refused":true},
+    "('strict') / dataset \"json\"": {"refused":true}
+  }
+}
