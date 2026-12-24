@@ -80,7 +80,7 @@ func labelHostnames(customLabels string) []string {
 	if !phpvalue.Filled(customLabels) {
 		return nil
 	}
-	labels, ok := decodeLabels(customLabels)
+	labels, ok := DecodeLabels(customLabels)
 	if !ok {
 		labels = customLabels
 	}
@@ -138,8 +138,8 @@ func labelHostnames(customLabels string) []string {
 	return hosts
 }
 
-// decodeLabels is decodeBase64EncodedLabels(). Labels can be encoded twice.
-func decodeLabels(value string) (string, bool) {
+// DecodeLabels is decodeBase64EncodedLabels(). Labels can be encoded twice.
+func DecodeLabels(value string) (string, bool) {
 	decoded, ok := strictBase64(value)
 	if !ok {
 		return "", false

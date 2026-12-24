@@ -28,6 +28,14 @@ func RemoveCommand(container string) string {
 	return IgnoringError("docker rm -f "+remote.Quote(container), "No such container:")
 }
 
+// RemoveTimedOut is the output of RemoveCommandWithTimeout when the container is still there after 60 seconds.
+const RemoveTimedOut = "__COOLIFY_CONTAINER_REMOVE_TIMEOUT__"
+
+// RemoveCommandWithTimeout is dockerRemoveCommandWithTimeout().
+func RemoveCommandWithTimeout(container string) string {
+	return "bash -c " + remote.Quote(fmt.Sprintf(`if command -v timeout >/dev/null 2>&1; then output=$(timeout -k 10s 60s docker rm -f %s 2>&1); exit_code=$?; else output=''; exit_code=124; fi; if [ "$exit_code" -eq 124 ]; then echo '`+RemoveTimedOut+`'; elif [ "$exit_code" -ne 0 ] && printf '%%s' "$output" | grep -q 'No such container:'; then exit 0; elif [ "$exit_code" -ne 0 ]; then printf '%%s\n' "$output" >&2; else printf '%%s\n' "$output"; fi; exit $exit_code`, remote.Quote(container)))
+}
+
 // IgnoringError is dockerCommandIgnoringError().
 func IgnoringError(command, ignored string) string {
 	return "bash -c " + remote.Quote(`{ errors=$({ `+command+`; } 2>&1 1>&3 3>&-); exit_code=$?; } 3>&1; if [ "$exit_code" -ne 0 ] && [ -n "$errors" ] && ! printf '%s\n' "$errors" | grep -Ev `+

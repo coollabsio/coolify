@@ -44,6 +44,10 @@ type entry struct {
 	action
 	owner, ownerType               string
 	signal, critical, high, medium int64
+
+	// Only a scan that Coolify evaluates now has these.
+	exploited, relevant, leavesEOL int64
+	why                            []reason
 }
 
 type endOfLife struct {
@@ -55,6 +59,7 @@ type endOfLife struct {
 // part has the facts of one image, or the combined facts of a resource.
 type part struct {
 	entries   []entry
+	unfixed   []reason // The findings with an exploit signal that nothing fixes.
 	counts    counts
 	reasons   []string
 	eol       *endOfLife
@@ -65,7 +70,7 @@ type part struct {
 // security is ResourceSecurity, with the fields that the API uses.
 type security struct {
 	part
-	status, reason                              string
+	status, reason, actionStatus                string // actionStatus is the status without the check reasons.
 	checked, total                              int
 	problems, exploited, critical, high, medium int64
 	anyExploited, builderImage                  bool
@@ -93,6 +98,7 @@ func (l *loader) scanSecurity(s *scan, rules relevance) (security, error) {
 		index, fixed := result.byFinding[f.id]
 		if !fixed {
 			if signal != "" {
+				p.unfixed = append(p.unfixed, f.reason())
 				p.counts.signalUnfixed++
 			}
 			if signal == "exploited" {
@@ -104,12 +110,15 @@ func (l *loader) scanSecurity(s *scan, rules relevance) (security, error) {
 			continue
 		}
 		e := &p.entries[index]
+		e.relevant++
+		e.why = append(e.why, f.reason())
 		p.counts.relevantFixed++
 		if signal != "" {
 			e.signal++
 			p.counts.signalFixed++
 		}
 		if signal == "exploited" {
+			e.exploited++
 			p.counts.kevFixed++
 		}
 		switch apiwrite.Lower(f.severity) {
@@ -127,6 +136,8 @@ func (l *loader) scanSecurity(s *scan, rules relevance) (security, error) {
 	// Leaving an end-of-life system counts as one critical fix.
 	if result.eol >= 0 {
 		p.entries[result.eol].critical++
+		p.entries[result.eol].relevant++
+		p.entries[result.eol].leavesEOL = 1
 		p.counts.criticalFixed++
 		p.counts.relevantFixed++
 	}
@@ -196,8 +207,8 @@ func (s *scan) storedSecurity() *part {
 		stats := getPath(facts, "action_stats", fmt.Sprint(i))
 		number := func(key string) int64 { return apiwrite.Int(get(stats, key)) }
 		p.entries = append(p.entries, entry{
-			action: action{kind, apiwrite.String(get(data, "sentence")), nullable(get(data, "target")), nullable(get(data, "copy")),
-				nullable(get(data, "image")), nullable(get(data, "ref"))},
+			action: action{Type: kind, Sentence: apiwrite.String(get(data, "sentence")), Target: nullable(get(data, "target")),
+				Copy: nullable(get(data, "copy")), Image: nullable(get(data, "image")), Ref: nullable(get(data, "ref"))},
 			owner: apiwrite.String(get(stats, "owner")), ownerType: apiwrite.String(get(stats, "owner_type")),
 			signal: number("signal"), critical: number("critical"), high: number("high"), medium: number("medium"),
 		})
@@ -250,6 +261,7 @@ func resolve(parts []part, checked, total int, isService bool) security {
 		s.entries = append(s.entries, p.entries...)
 		s.counts.add(p.counts)
 		s.reasons = append(s.reasons, p.reasons...)
+		s.unfixed = append(s.unfixed, p.unfixed...)
 		if p.eol != nil && (s.eol == nil || s.eol.Fixed && !p.eol.Fixed) {
 			s.eol = p.eol
 		}
@@ -285,6 +297,7 @@ func resolve(parts []part, checked, total int, isService bool) security {
 	default:
 		s.status = "ok"
 	}
+	s.actionStatus = s.status
 	found := slices.Clone(s.reasons)
 	if s.checkedAt == nil || staleAt.Before(time.Now()) {
 		found = append(found, "stale")

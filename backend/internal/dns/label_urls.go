@@ -9,7 +9,7 @@ import (
 // LabelURLs is Application::proxyLabelUrls() for manually managed labels: the
 // hosts of labelHostnames with the scheme that the proxy serves.
 func LabelURLs(customLabels string) []string {
-	labels, ok := decodeLabels(customLabels)
+	labels, ok := DecodeLabels(customLabels)
 	if !ok {
 		labels = customLabels
 	}

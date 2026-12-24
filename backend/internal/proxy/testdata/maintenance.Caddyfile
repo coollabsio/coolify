@@ -1,0 +1,53 @@
+import /dynamic/*.caddy
+
+http://App.Example.com, https://App.Example.com {
+	@coolify-maintenance-one-0 path /a*
+	handle @coolify-maintenance-one-0 {
+		reverse_proxy coolify-proxy-error-pages:80 {
+			rewrite /maintenance-one.html
+			header_down Retry-After 300
+			handle_response {
+				copy_response 503
+			}
+		}
+	}
+}
+
+http://b.example.com {
+	@coolify-maintenance-one-1 path /*
+	handle @coolify-maintenance-one-1 {
+		reverse_proxy coolify-proxy-error-pages:80 {
+			rewrite /maintenance-one.html
+			header_down Retry-After 300
+			handle_response {
+				copy_response 503
+			}
+		}
+	}
+}
+
+https://a.example.com {
+	@coolify-maintenance-two-0 path /api/*
+	handle @coolify-maintenance-two-0 {
+		reverse_proxy coolify-proxy-error-pages:80 {
+			rewrite /maintenance-two.html
+			header_down Retry-After 300
+			handle_response {
+				copy_response 503
+			}
+		}
+	}
+}
+
+http://b.example.com, https://b.example.com {
+	@coolify-maintenance-two-1 path /*
+	handle @coolify-maintenance-two-1 {
+		reverse_proxy coolify-proxy-error-pages:80 {
+			rewrite /maintenance-two.html
+			header_down Retry-After 300
+			handle_response {
+				copy_response 503
+			}
+		}
+	}
+}

@@ -22,12 +22,14 @@ type action struct {
 	Copy     *string `json:"copy"`
 	Image    *string `json:"image"`
 	Ref      *string `json:"ref"`
+
+	fixedIDs []string // The findings that it fixes.
 }
 
 // plan collects the findings that one action fixes.
 type plan struct {
 	kind, pkg, fixedIn string
-	versions           []string
+	versions, ids      []string
 }
 
 // scanActions is the result of SecurityActions::forScan().
@@ -223,7 +225,9 @@ func (l *loader) scanActions(s *scan, rules relevance) (scanActions, error) {
 			p.fixedIn = higherVersion(p.fixedIn, deref(f.fixedIn))
 			p.versions = append(p.versions, f.version)
 		}
-		add(key, what)
+		if p := add(key, what); !slices.Contains(p.ids, f.id) {
+			p.ids = append(p.ids, f.id)
+		}
 		if planOf[f.id] == "" {
 			planOf[f.id] = key
 		}
@@ -267,7 +271,7 @@ func (l *loader) scanActions(s *scan, rules relevance) (scanActions, error) {
 }
 
 func (s *scan) action(p plan, ref, newBase string, blocked bool) action {
-	result := action{Type: p.kind, Image: &s.imageRef}
+	result := action{Type: p.kind, Image: &s.imageRef, fixedIDs: p.ids}
 	compose := s.owner.isCompose()
 	switch p.kind {
 	case "update_image", "pull_latest":
