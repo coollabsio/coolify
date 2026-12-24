@@ -49,6 +49,7 @@ it('records a bounded Flux connection observation', function () {
 });
 
 it('restores a Node when a heartbeat arrives after it was unavailable', function () {
+    $this->freezeSecond();
     $this->node->update(['is_reachable' => false]);
     Cache::put($this->node->cacheKey(), [
         'status' => 'connected',
