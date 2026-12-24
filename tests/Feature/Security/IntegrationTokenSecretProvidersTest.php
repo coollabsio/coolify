@@ -242,6 +242,25 @@ test('a save from an old token editor does not restore access that another admin
     expect($token->fresh()->environmentAccess())->toBe([]);
 });
 
+test('the token editor does not restore access that another admin removes during the provider check', function () {
+    [$token, $staging, $live] = restrictedTokenWithEnvironments($this->team, 'staging', 'live');
+    Http::fake(['https://api.doppler.com/v3/me' => function () use ($token) {
+        $token->fresh()->syncEnvironmentAccess([]);
+
+        return Http::response(['type' => 'service_token']);
+    }]);
+
+    Livewire::test(IntegrationTokenEditor::class, ['integration_token_uuid' => $token->uuid])
+        ->set('environmentUuids', [$live->uuid])
+        ->set('newToken', 'dp.st.rotated')
+        ->call('save')
+        ->assertHasErrors('environmentUuids')
+        ->assertSet('environmentUuids', []);
+
+    expect($token->fresh()->environmentAccess())->toBe([])
+        ->and($token->fresh()->token)->not->toBe('dp.st.rotated');
+});
+
 test('the token editor and form save after a selected environment is deleted', function () {
     Http::fake(['https://api.doppler.com/v3/me' => Http::response([], 200)]);
     [$token, $staging, $live, $demo] = restrictedTokenWithEnvironments($this->team, 'staging', 'live', 'demo');

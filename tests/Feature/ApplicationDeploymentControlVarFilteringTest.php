@@ -7,6 +7,7 @@ use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
 use App\Models\Environment;
 use App\Models\EnvironmentVariable;
+use App\Models\IntegrationToken;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\SharedEnvironmentVariable;
@@ -328,7 +329,12 @@ function makeControlVarFilteringJob(Application $application, Server $server, ar
     $mergedProperties['saved_outputs'] = new Collection($overrides['saved_outputs'] ?? []);
     // A primed secrets cache stands for secrets that the default source returned.
     if (($mergedProperties['remote_secrets_cache'] ?? null) !== null && ! array_key_exists('remote_secret_sources_fetched', $mergedProperties)) {
-        $mergedProperties['remote_secret_sources_fetched'] = ['default' => true];
+        $token = IntegrationToken::factory()->create([
+            'team_id' => $application->team()->id,
+            'provider' => 'doppler',
+            'capabilities' => ['secrets'],
+        ]);
+        $mergedProperties['remote_secret_sources_fetched'] = ['default' => $token->id];
     }
 
     if (($mergedProperties['pull_request_id'] ?? 0) !== 0 && ! array_key_exists('preview', $mergedProperties)) {

@@ -54,7 +54,16 @@ class SecretManagerLinks extends Component
             $this->integration_token_uuid = '';
             $this->settings = [];
             $this->resetKeys();
+        } elseif ($this->link && blank($this->integration_token_uuid)) {
+            // Access returned: without the saved settings, selecting the token again would erase them.
+            $this->fillFromLink();
         }
+    }
+
+    private function fillFromLink(): void
+    {
+        $this->integration_token_uuid = $this->link->integrationToken->uuid;
+        $this->settings = $this->link->settings ?? [];
     }
 
     private function sourceUnavailable(): bool
@@ -68,8 +77,7 @@ class SecretManagerLinks extends Component
         $this->availableTokens = $this->secretManager()->availableTokens($this->resource);
 
         if ($this->link && ! $this->sourceUnavailable()) {
-            $this->integration_token_uuid = $this->link->integrationToken->uuid;
-            $this->settings = $this->link->settings ?? [];
+            $this->fillFromLink();
         }
     }
 

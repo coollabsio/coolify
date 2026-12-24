@@ -82,7 +82,7 @@ class IntegrationToken extends BaseModel
     }
 
     /**
-     * The `$access` argument of UpdateIntegrationToken for a form, empty when the user did not change the access.
+     * The access that a form changes, empty when the user did not change it. UpdateIntegrationToken calls it on the locked token.
      * Another admin can change the access, and environments can be deleted, while the form is open.
      *
      * @param  list<string>|null  $loaded  the access when the form was opened

@@ -93,7 +93,6 @@ class IntegrationTokenEditor extends Component
         $this->authorize('update', $this->integrationToken);
         $this->validate(['environmentUuids' => ['array', 'list'], 'environmentUuids.*' => ['string', 'distinct']]);
         $validated = $this->validate();
-        $access = $this->changedEnvironmentAccess();
 
         try {
             UpdateIntegrationToken::run(
@@ -105,10 +104,15 @@ class IntegrationTokenEditor extends Component
                 $validated['automaticDns'],
                 $validated['proxiedDns'],
                 'ui',
-                $access,
+                [
+                    'environment_uuids' => $this->restrictToEnvironments ? $this->environmentUuids : null,
+                    'loaded_environment_uuids' => $this->savedEnvironmentAccess,
+                ],
             );
         } catch (ValidationException $e) {
             if (isset($e->errors()['environment_uuids'])) {
+                $this->integrationToken->refresh();
+                $this->loadEnvironmentAccess();
                 $this->addError('environmentUuids', $e->errors()['environment_uuids'][0]);
 
                 return;
@@ -181,23 +185,6 @@ class IntegrationTokenEditor extends Component
         $this->savedEnvironmentAccess = $this->integrationToken->environmentAccess();
         $this->restrictToEnvironments = $this->savedEnvironmentAccess !== null;
         $this->environmentUuids = $this->savedEnvironmentAccess ?? [];
-    }
-
-    /**
-     * @return array{environment_uuids?: list<string>|null}
-     */
-    private function changedEnvironmentAccess(): array
-    {
-        try {
-            return $this->integrationToken->changedEnvironmentAccess(
-                $this->savedEnvironmentAccess,
-                $this->restrictToEnvironments ? $this->environmentUuids : null,
-            );
-        } catch (ValidationException $e) {
-            $this->loadEnvironmentAccess();
-
-            throw ValidationException::withMessages(['environmentUuids' => $e->errors()['environment_uuids']]);
-        }
     }
 
     /**

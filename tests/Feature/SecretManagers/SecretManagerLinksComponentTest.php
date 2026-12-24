@@ -501,6 +501,21 @@ test('a revoked source can be replaced without copying its provider settings', f
     expect($this->application->secretManagerLink()->first()->settings)->toBeNull();
 });
 
+test('an open page keeps the saved provider settings when access to a revoked source returns', function () {
+    $settings = ['mount' => 'secret', 'path' => 'my-app/production'];
+    $token = IntegrationToken::factory()->create(['team_id' => $this->team->id, 'provider' => 'vault', 'capabilities' => ['secrets']]);
+    $this->application->secretManagerLink()->create(['integration_token_id' => $token->id, 'settings' => $settings]);
+    $component = Livewire::test(SecretManagerLinks::class, ['resource' => $this->application]);
+
+    $token->syncEnvironmentAccess([]);
+    $component->call('$refresh')->assertSet('integration_token_uuid', '')->assertSet('settings', []);
+    $token->syncEnvironmentAccess([$this->application->environment->uuid]);
+    $component->call('$refresh')->assertSet('integration_token_uuid', $token->uuid)->assertSet('settings', $settings)
+        ->set('integration_token_uuid', $token->uuid)->assertDispatched('success');
+
+    expect($this->application->secretManagerLink()->first()->settings)->toBe($settings);
+});
+
 test('a revoked token does not offer key autocomplete or expose named source details', function () {
     $this->application->secretManagerLink()->create(['integration_token_id' => $this->token->id]);
     $this->application->secretManagerLinks()->create(['name' => 'urls', 'integration_token_id' => $this->token->id]);

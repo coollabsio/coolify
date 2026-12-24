@@ -54,8 +54,10 @@ class UpdateIntegrationToken
     /**
      * @param  array<int, string>  $capabilities
      * @param  array<string, mixed>  $metadata  The complete provider settings; empty values are dropped.
+     * @param  array{environment_uuids?: list<string>|null, loaded_environment_uuids?: list<string>|null}  $access  The new environment access.
+     *                                                                                                              A form also sends the access it was opened with, so that an old form cannot overwrite a newer access.
      *
-     * @throws ValidationException when a connection setting changes without a new secret
+     * @throws ValidationException when a connection setting changes without a new secret, or the access changed after the form was opened
      * @throws RuntimeException when the provider rejects the token or its DNS zones cannot be read
      */
     public function handle(
@@ -103,18 +105,27 @@ class UpdateIntegrationToken
             $updates['token'] = $newToken;
         }
 
-        $previousAccess = $integrationToken->environmentAccess();
-        DB::transaction(function () use ($integrationToken, $updates, $isDnsProvider, $newToken, $capabilitiesChanged, $access): void {
+        [$previousAccess, $environmentAccess] = DB::transaction(function () use ($integrationToken, $updates, $isDnsProvider, $newToken, $capabilitiesChanged, $access): array {
+            // The provider check above can take seconds, so another admin can have changed the access since the token was loaded.
+            $lockedToken = IntegrationToken::query()->lockForUpdate()->find($integrationToken->id)
+                ?? throw new RuntimeException('This integration token was deleted.');
+            $previousAccess = $lockedToken->environmentAccess();
+            if (array_key_exists('loaded_environment_uuids', $access)) {
+                $access = $lockedToken->changedEnvironmentAccess($access['loaded_environment_uuids'], $access['environment_uuids'] ?? null);
+            }
+
             $integrationToken->update($updates);
             if (array_key_exists('environment_uuids', $access)) {
-                $integrationToken->syncEnvironmentAccess($access['environment_uuids']);
+                $lockedToken->syncEnvironmentAccess($access['environment_uuids']);
             }
             if ($isDnsProvider && ($newToken !== null || $capabilitiesChanged)) {
                 $this->dnsRecords->syncZones($integrationToken);
             }
-        });
 
-        $environmentAccess = $integrationToken->environmentAccess();
+            return [$previousAccess, $lockedToken->environmentAccess()];
+        });
+        $integrationToken->refresh();
+
         auditLog("{$auditSource}.integration_token.updated", [
             'team_id' => $integrationToken->team_id,
             'integration_token_uuid' => $integrationToken->uuid,

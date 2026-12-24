@@ -275,7 +275,7 @@
         {/if}
 
         {#if !token.isDnsProvider}
-            <EnvironmentAccessPicker id="edit-environment-access" projects={environmentProjects} resourcesWithAccess={token.resourcesWithAccess}
+            <EnvironmentAccessPicker id="edit-environment-access-{token.uuid}" projects={environmentProjects} resourcesWithAccess={token.resourcesWithAccess}
                 bind:selection={form.environmentAccess} error={errors.environmentAccess} />
         {/if}
 

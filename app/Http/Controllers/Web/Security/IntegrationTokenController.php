@@ -192,7 +192,10 @@ class IntegrationTokenController extends Controller
                 $validated['automaticDns'],
                 $validated['proxiedDns'],
                 'ui',
-                $token->changedEnvironmentAccess($validated['loadedEnvironmentAccess'] ?? null, $validated['environmentAccess'] ?? null),
+                [
+                    'environment_uuids' => $validated['environmentAccess'] ?? null,
+                    'loaded_environment_uuids' => $validated['loadedEnvironmentAccess'] ?? null,
+                ],
             );
         } catch (ValidationException $e) {
             if (isset($e->errors()['environment_uuids'])) {

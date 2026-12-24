@@ -89,7 +89,7 @@
                 {#if props.omittedSources.length > 0}
                     <Callout type="warning" title="The clone will omit these secret manager sources" class="mb-4">
                         <ul class="list-disc pl-4">
-                            {#each props.omittedSources as source (source)}
+                            {#each props.omittedSources as source, i (i)}
                                 <li>{source}</li>
                             {/each}
                         </ul>

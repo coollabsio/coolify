@@ -10,6 +10,7 @@ use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia;
@@ -153,6 +154,26 @@ test('an access change from a form that is older than the stored access is refus
     'another list' => [['env-production', 'env-staging'], ['env-production']],
     'opened with all environments' => [null, ['env-production']],
     'to all environments' => [['env-production'], null],
+]);
+
+test('a save does not restore access that another admin removes during the provider check', function (?array $loaded, ?array $selected, string $name, string $secret) {
+    $token = svelteSecretToken($loaded);
+    Http::swap(new HttpFactory);
+    Http::fake(['https://api.doppler.com/v3/me' => function () use ($token) {
+        $token->fresh()->syncEnvironmentAccess([]);
+
+        return Http::response(['type' => 'service_token']);
+    }]);
+
+    updateSvelteToken($token, $loaded, $selected, ['name' => 'Renamed', 'newToken' => 'dp.st.rotated'])->assertOk();
+
+    expect($token->fresh()->environmentAccess())->toBe([])
+        ->and($token->fresh()->name)->toBe($name)
+        ->and($token->fresh()->token)->toBe($secret);
+})->with([
+    'a changed access refuses the save' => [['env-production', 'env-staging'], ['env-production'], 'Orders', 'dp.st.production.secret'],
+    'a changed access from all environments refuses the save' => [null, ['env-production'], 'Orders', 'dp.st.production.secret'],
+    'an unchanged access saves the other fields' => [['env-production', 'env-staging'], ['env-production', 'env-staging'], 'Renamed', 'dp.st.rotated'],
 ]);
 
 test('an update without the environment access does not give access to all environments', function (string $missing) {

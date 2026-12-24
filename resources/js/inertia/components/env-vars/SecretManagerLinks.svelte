@@ -79,7 +79,8 @@
     }
 
     async function selectToken(value: ListboxValue): Promise<void> {
-        const result = await postJson(secretManager.urls.token, { integration_token_uuid: value, settings });
+        // An unavailable source hides its settings. Leave them out, so the server keeps the saved ones when access has returned.
+        const result = await postJson(secretManager.urls.token, { integration_token_uuid: value, ...(link?.unavailable ? {} : { settings }) });
         errors = result.errors;
         if (result.ok) {
             resetKeys();
