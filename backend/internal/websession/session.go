@@ -5,6 +5,7 @@ package websession
 import (
 	"crypto/rand"
 	"math/big"
+	"slices"
 	"strings"
 
 	"app/internal/phpserialize"
@@ -145,11 +146,6 @@ func (s *Session) push(list, key string) {
 	if s.Get(list).Kind() != phpserialize.Array {
 		s.Put(list, List())
 	}
-	for _, item := range s.Get(list).Items() {
-		if text, _ := item.Value.Str(); text == key {
-			return
-		}
-	}
 	s.Get(list).Append(phpserialize.Text(key))
 }
 
@@ -165,10 +161,15 @@ func (s *Session) dropFlash(list, key string) {
 
 // Reflash keeps all flashed values for one more request.
 func (s *Session) Reflash() {
-	for _, item := range s.Get("_flash.old").Items() {
-		if key, ok := item.Value.Str(); ok {
-			s.push("_flash.new", key)
+	var keys []string
+	for _, item := range slices.Concat(s.Get("_flash.new").Items(), s.Get("_flash.old").Items()) {
+		if key, ok := item.Value.Str(); ok && !slices.Contains(keys, key) {
+			keys = append(keys, key)
 		}
+	}
+	s.Put("_flash.new", List())
+	for _, key := range keys {
+		s.push("_flash.new", key)
 	}
 	s.Put("_flash.old", List())
 }

@@ -172,9 +172,6 @@ func (c *Context) afterInertia(r *Response) *Response {
 		r = c.Back()
 		c.reflash()
 	}
-	if r.Status == http.StatusFound && slices.Contains([]string{http.MethodPut, http.MethodPatch, http.MethodDelete}, c.R.Method) {
-		r.Status = http.StatusSeeOther
-	}
 	if redirect && strings.Contains(location, "#") && !c.prefetch() {
 		r = respond(http.StatusConflict, "text/html; charset=utf-8", nil)
 		r.Header.Set("X-Inertia-Redirect", location)

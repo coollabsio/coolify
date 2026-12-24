@@ -129,7 +129,7 @@ func SendInstance(ctx context.Context, d *live.Deps, settings *apiwrite.Record, 
 			"headers", []any{}, "subject", mail.Subject, "html", mail.HTML, "text", nil, "attachments", []any{}, "tags", []any{},
 		))
 		if err != nil {
-			return fmt.Errorf("Request to Resend API failed. Reason: %w.", err)
+			return fmt.Errorf("Request to the Resend API failed. Reason: %w", err)
 		}
 		if content.Get("id") == nil {
 			return errors.New("Resend did not accept the email.")
@@ -182,7 +182,7 @@ func sendResend(ctx context.Context, d *live.Deps, key string, payload *apiwrite
 		return nil, errTransport{err}
 	}
 	if !strings.Contains(response.Header.Get("Content-Type"), "application/json") {
-		return nil, fmt.Errorf("Unexpected Content-Type '%s'.", response.Header.Get("Content-Type"))
+		return nil, fmt.Errorf("Unexpected Content-Type '%s'. Response body: %s", response.Header.Get("Content-Type"), response.Body[:min(200, len(response.Body))])
 	}
 	decoded, err := apiwrite.Decode(response.Body)
 	if err != nil {

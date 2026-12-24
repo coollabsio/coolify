@@ -3,7 +3,10 @@ package application
 import "app/internal/compose/php"
 
 // compareNatural is strnatcasecmp().
-func compareNatural(a, b string) int {
+func compareNatural(a, b string) int { return CompareNaturalCase(php.Upper(a), php.Upper(b)) }
+
+// CompareNaturalCase is strnatcmp().
+func CompareNaturalCase(a, b string) int {
 	if a == "" || b == "" {
 		return min(1, len(a)) - min(1, len(b))
 	}
@@ -21,7 +24,6 @@ func compareNatural(a, b string) int {
 		}
 		return i
 	}
-	a, b = php.Upper(a), php.Upper(b)
 	// Only zeros at the start of the text do not count.
 	i, j := 0, 0
 	for at(a, i) == '0' && digit(at(a, i+1)) {

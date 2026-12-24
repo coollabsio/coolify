@@ -5,12 +5,20 @@ import (
 	"database/sql"
 	"net/http"
 
+	"app/internal/live"
 	"app/internal/webauth"
 )
+
+// Jobs are the parts of the program that shared code for background work needs. The program sets it.
+var Jobs func(*webauth.Context) *live.Deps
 
 // Register adds the routes whose answers a comparison with PHP proves.
 func Register(app *webauth.App) {
 	registerShell(app)
+	registerTeam(app)
+	registerProfile(app)
+	registerSources(app)
+	registerOther(app)
 }
 
 func scan(c *webauth.Context, query string, each func(*sql.Rows) error, args ...any) error {

@@ -1,6 +1,7 @@
 package apiwrite
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -42,12 +43,17 @@ func requestRoot(r *http.Request) string {
 // SafeWebhookURL is App\Rules\SafeWebhookUrl. Pass outbound.Rule{} for
 // `new SafeWebhookUrl`, or c.HTTP.GitSource() for SafeWebhookUrl::forGitSource().
 func (c *Call) SafeWebhookURL(rule outbound.Rule) RuleFunc {
+	return SafeURL(c.Ctx, c.HTTP, rule, c.AdvancedSettingsURL())
+}
+
+// SafeURL is App\Rules\SafeWebhookUrl. settings is the URL of the advanced settings page.
+func SafeURL(ctx context.Context, client *outbound.Client, rule outbound.Rule, settings string) RuleFunc {
 	return func(_ *Validation, attribute string, value any) []string {
 		text, ok := value.(string)
 		if !ok {
 			return []string{"The :attribute must be a valid URL."}
 		}
-		message := c.HTTP.Validate(c.Ctx, rule, ":attribute", text, c.AdvancedSettingsURL())
+		message := client.Validate(ctx, rule, ":attribute", text, settings)
 		if message == "" {
 			return nil
 		}
@@ -61,11 +67,19 @@ func (c *Call) SafeWebhookURL(rule outbound.Rule) RuleFunc {
 
 // SafeSMTPHost is App\Rules\SafeSmtpHost.
 func (c *Call) SafeSMTPHost(_ *Validation, _ string, value any) []string {
+	return SafeSMTPHost(c.Ctx, c.HTTP, value, c.AdvancedSettingsURL(), func() bool {
+		admin, err := c.IsInstanceAdmin()
+		return err == nil && admin
+	})
+}
+
+// SafeSMTPHost is SafeSmtpHost for a user. settings is the URL of the advanced settings page, which only an instance admin can open.
+func SafeSMTPHost(ctx context.Context, client *outbound.Client, value any, settings string, admin func() bool) []string {
 	if Blank(value) {
 		return nil
 	}
 	text, _ := value.(string)
-	switch c.HTTP.CheckSMTPHost(c.Ctx, text) {
+	switch client.CheckSMTPHost(ctx, text) {
 	case outbound.HostAllowed:
 		return nil
 	case outbound.HostInvalid:
@@ -75,9 +89,8 @@ func (c *Call) SafeSMTPHost(_ *Validation, _ string, value any) []string {
 	case outbound.HostLinkLocal:
 		return []string{"The SMTP host must not point to link-local addresses."}
 	}
-	admin, err := c.IsInstanceAdmin()
-	if err == nil && admin {
-		return []string{"The SMTP host points to a local or private address that is not allowed. Configure allowed internal targets: " + c.AdvancedSettingsURL() + "#endpoint-section"}
+	if admin() {
+		return []string{"The SMTP host points to a local or private address that is not allowed. Configure allowed internal targets: " + settings + "#endpoint-section"}
 	}
 	return []string{"The SMTP host points to a local or private address that is not allowed. Ask your Coolify administrator to allow this host."}
 }

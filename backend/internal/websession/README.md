@@ -9,17 +9,17 @@
 | `internal/inertia` | Page object, partial reloads, asset version |
 | `cmd/web` | Shared props (`shell.go`, `nav.go`), HTML document (`root.go`), one `page_<area>.go` for each area |
 
-Go answers `501` with `X-Coolify-Runtime: unported` and changes nothing when PHP must serve the request: a route without a handler, the classic interface, maintenance mode, a file upload, a user without a team, or a session with a value that Go cannot keep.
+Go answers `501` with `X-Coolify-Runtime: unported` and changes nothing when PHP must serve the request: a route without a handler, the classic interface, maintenance mode, a file upload to a route without `HandleUpload`, a user without a team, or a session with a value that Go cannot keep.
 
 ## Port a page
 
-1. Create `cmd/web/page_<area>.go`. In `init()`, append a function to `pages` that calls `app.Handle("<route name>", handler)`. Start from `page_projects.go`.
+1. Create `cmd/web/page_<area>.go`. In `init()`, append a function to `pages` that calls `app.Handle("<route name>", handler)`. Start from `page_projects.go`. A form with files needs `app.HandleUpload("<route name>", limit, handler)`. Read them from `c.Files["name"]`.
    `Handle` panics when the route has middleware that Go does not have. Port the middleware in `webauth/serve.go` first.
 2. Load the record. `c.User` and `c.Team` are set. Filter by `c.Team.ID` in the query and return `webauth.Missing("<Model>")` for a record of another team, so that the answer does not tell that it exists.
 3. Get the rights from the team of the record: `access, err := c.AccessTo(teamID)`, then `access.Allows("write", project, environment, resource)`. A member can have grants on single projects, so hide records that `OpensProject` or `OpensEnvironment` refuses. Return `webauth.Forbidden` for a denied policy.
 4. Return `c.Render("<Component>", inertia.P("title", ..., ...))`. Keep the order and the types of the PHP props: `[]inertia.Props{}` is `[]`, `inertia.P()` is `{}`, and a nil slice is `null`. Use `inertia.Lazy`, `Optional`, `Defer` and `Always` where PHP uses them.
 5. Make links with `c.Path(name, params...)` (relative) or `c.RouteURL` (absolute). Both escape the parameters.
-6. Pages of one storage, destination or git source also need their breadcrumb switcher in `shellBreadcrumbs`.
+6. The pages of one project, server, storage, destination or git source get their breadcrumb switcher from `shellBreadcrumbs`.
 
 ## Port a form action
 
@@ -27,7 +27,7 @@ Go answers `501` with `X-Coolify-Runtime: unported` and changes nothing when PHP
 2. Read values with `c.Input.String("name")`. Never put `c.Input` into a query or a log.
 3. Look the record up in the teams of the user, not in the session team, when the PHP action does so: the user can switch teams in another tab.
 4. Return `webauth.Fail("field", "message")` for a validation error. It goes back to the form with the errors and the old input, or answers `422` to JSON.
-5. Many PHP controllers answer a failed form with the page itself. Call `c.Flash("toast", ...)`, then `c.RenderAs(path)`, then the function of the page.
+5. Many PHP controllers answer a failed form with the page itself. Call `c.Flash("toast", ...)`, then `c.RenderAs(path)`, then the function of the page. `c.RenderAt(url)` sets the exact address of the page instead.
 6. Write with `c.Write(func(u *apiwrite.Unit) error {...})`: one transaction with the model audits, queued jobs and cleared caches of the API routes. Audit events get the actor type `user`. `webauth.Keep(err)` commits and then returns the error. `c.Acting()` is the service for a shared action that opens its own transactions. `c.Form()` is the input for the validator of `apiwrite`, and `webauth.Errors(errs)` its result for the form.
 7. Then return `c.Redirect(c.Path(...))` or `c.Back()`. Never redirect to a URL from the input. Outside a transaction, `c.Audit(...)` adds an audit event.
 8. After a password change, call `c.SignOutEverywhere(userID)`.

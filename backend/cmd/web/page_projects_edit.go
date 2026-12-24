@@ -169,8 +169,15 @@ func editPage(c *webauth.Context, p *place, values inertia.Props) (*webauth.Resp
 }
 
 func showProjectIcon(c *webauth.Context) (*webauth.Response, error) {
+	access, err := c.AccessTo(c.Team.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !access.OpensProject(c.Params["project_uuid"]) {
+		return nil, webauth.Missing("Project")
+	}
 	var contents []byte
-	err := c.Write(func(u *apiwrite.Unit) error {
+	err = c.Write(func(u *apiwrite.Unit) error {
 		project, err := u.Load("project", "team_id=$1 AND uuid=$2", c.Team.ID, c.Params["project_uuid"])
 		if err == nil && project == nil {
 			err = webauth.Missing("Project")

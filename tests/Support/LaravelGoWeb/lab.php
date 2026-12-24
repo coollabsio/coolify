@@ -317,6 +317,12 @@ final class LaravelGoWebBrowser
                 usort($transcript['ssh'], fn (array $a, array $b): int => $a['host'] <=> $b['host']);
             }
             foreach ($transcript['http'] as &$request) {
+                if (($request['headers']['content-type'] ?? '') === 'application/x-www-form-urlencoded' && is_string($request['body'] ?? null)) {
+                    // The order of the fields of a form has no meaning.
+                    $fields = explode('&', $request['body']);
+                    sort($fields);
+                    $request['body'] = implode('&', $fields);
+                }
                 if (isset($request['headers']['x-amz-date'])) {
                     $request['headers'] = Arr::except($request['headers'], ['amz-sdk-invocation-id', 'amz-sdk-request', 'authorization', 'user-agent', 'x-amz-date', 'x-amz-user-agent']);
                 }

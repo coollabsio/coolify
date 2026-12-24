@@ -37,7 +37,9 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	header := w.Header()
 	maps.Copy(header, response.Header)
 	if c != nil && c.Session != nil && !response.intact {
-		c.Cookies.Write(w, c.Session, response.Status != statusPageExpired)
+		// VerifyCsrfToken sends the token.
+		checked := c.Route == nil || !slices.Contains(c.Route.Without, "VerifyCsrfToken")
+		c.Cookies.Write(w, c.Session, checked && response.Status != statusPageExpired)
 	}
 	w.WriteHeader(response.Status)
 	switch {
@@ -144,6 +146,10 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 	}
 	if location := response.Header.Get("Location"); location != "" && c.Query("ui") == "svelte" && !c.inertia() {
 		response.Header.Set("Location", c.keepSvelte(location))
+	}
+	// EnsureGetOnRedirect of Inertia is a global middleware.
+	if response.Status == http.StatusFound && c.inertia() && slices.Contains([]string{http.MethodPut, http.MethodPatch, http.MethodDelete}, method) {
+		response.Status = http.StatusSeeOther
 	}
 	return response, c
 }

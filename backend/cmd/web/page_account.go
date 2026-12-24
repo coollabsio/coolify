@@ -27,6 +27,7 @@ func withSprite(next http.Handler) http.Handler {
 }
 
 func init() {
+	webaccount.Jobs = jobs
 	pages = append(pages, webaccount.Register, func(app *webauth.App) {
 		app.Handle("shell.whats-new.index", whatsNew)
 		app.Handle("shell.whats-new.read", readChange)

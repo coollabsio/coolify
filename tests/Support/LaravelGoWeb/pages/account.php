@@ -5,6 +5,15 @@ use Illuminate\Support\Facades\DB;
 
 const ACCOUNT_JSON = ['Accept' => 'application/json', 'X-Requested-With' => 'XMLHttpRequest'];
 
+/** Signs in. "guarded", the admin of the bakery, has no second factor here, or the page would be the challenge. */
+function accountLogin(LaravelGoWebBrowser $browser, string $user): void
+{
+    if ($user === 'guarded') {
+        DB::table('users')->where('name', 'guarded')->update(['two_factor_secret' => null, 'two_factor_recovery_codes' => null, 'two_factor_confirmed_at' => null]);
+    }
+    expect($browser->login($user)->location())->not->toContain('two-factor');
+}
+
 /** Two entries of the changelog, which a checkout does not have. */
 function accountChangelog(): void
 {
