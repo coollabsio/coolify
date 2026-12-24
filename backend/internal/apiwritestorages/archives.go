@@ -2,12 +2,12 @@ package apiwritestorages
 
 import (
 	"errors"
-	"path"
-	"slices"
 	"strings"
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/backupstorage"
+	"app/internal/live"
 	"app/internal/outbound"
 	"app/internal/remote"
 )
@@ -87,7 +87,7 @@ func (t *target) refuseFileStorages(backup *apiwrite.Record) error {
 	return err
 }
 
-// deleteFiles is deleteBackupsLocally(): it removes the files, and then their folder and its parent when they are empty.
+// deleteFiles deletes the archives on the server.
 func (t *target) deleteFiles(files []string) error {
 	server, err := t.server()
 	if errors.Is(err, errNoServer) {
@@ -100,34 +100,11 @@ func (t *target) deleteFiles(files []string) error {
 	if err := c.Commit(); err != nil {
 		return err
 	}
-	quoted, folders := make([]string, len(files)), []string{}
-	for i, file := range files {
-		quoted[i] = remote.Quote(file)
-		if folder := path.Dir(file); !slices.Contains(folders, folder) {
-			folders = append(folders, folder)
-		}
+	err = backupstorage.DeleteLocal(c.Ctx, &live.Deps{Remote: c.Remote}, server, true, files...)
+	if failure := (*remote.Error)(nil); errors.As(err, &failure) {
+		return conflict(failure.Message)
 	}
-	if _, err := c.Remote.Run(c.Ctx, server, []string{"rm -f " + strings.Join(quoted, " ")}, remote.Opts{}); err != nil {
-		if failure := (*remote.Error)(nil); errors.As(err, &failure) {
-			return conflict(failure.Message)
-		}
-		return err
-	}
-	for _, folder := range folders {
-		for _, current := range []string{remote.Quote(folder), remote.Quote(path.Dir(folder))} {
-			out, err := c.Remote.Run(c.Ctx, server, []string{`[ -d ` + current + ` ] && [ -z "$(ls -A ` + current + `)" ] && echo 'empty' || echo 'not empty'`}, remote.Opts{IgnoreErrors: true})
-			if err != nil {
-				return err
-			}
-			if out.Text != "empty" {
-				break
-			}
-			if _, err := c.Remote.Run(c.Ctx, server, []string{"rmdir " + current}, remote.Opts{IgnoreErrors: true}); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	return err
 }
 
 // deleteCopies is deleteS3Copies().
