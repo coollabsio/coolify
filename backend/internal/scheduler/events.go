@@ -12,9 +12,13 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/cleanup"
+	"app/internal/dns"
 	"app/internal/handoff"
+	"app/internal/instanceupdate"
 	"app/internal/jobs/backups"
 	"app/internal/live"
+	"app/internal/projectconfig"
 	"app/internal/schedule"
 )
 
@@ -52,6 +56,17 @@ func loadSettings(ctx context.Context, d *live.Deps) (s settings, err error) {
 	return s, err
 }
 
+// command is an Artisan command that Go runs itself.
+func command(signature, cron string, oneServer bool, run func(ctx context.Context, d *live.Deps) error) event {
+	return event{name: cron + "php artisan " + signature, cron: cron, oneServer: oneServer, run: run}
+}
+
+// alone keeps a slow command from running two times, and the next event does not wait for it.
+func alone(e event) event {
+	e.overlap, e.background = time.Hour, true
+	return e
+}
+
 // job queues a job as Schedule::job() does. Go or PHP runs it, see COOLIFY_GO_JOBS.
 func job(name, cron string) event {
 	return delayed(name, cron, nil, 0)
@@ -70,22 +85,38 @@ func events(d *live.Deps, s settings) []event {
 		{name: "cleanup:ssh-keys", cron: hourly, run: func(ctx context.Context, d *live.Deps) error { return d.Remote.CleanupKeys(ctx, d.Now()) }},
 		{name: "cleanup:livewire-tmp", cron: "*/15 * * * *", run: cleanupUploads},
 		{name: "cleanup:ssh-mux", cron: hourly, run: func(ctx context.Context, d *live.Deps) error { return d.Remote.CleanupMux(ctx) }},
-		{name: "cleanup:scheduled-job-occurrences", cron: "0 4 * * *", oneServer: true, run: func(ctx context.Context, d *live.Deps) error { return schedule.Deliveries{Deps: d}.DeleteOld(ctx) }},
+	}
+	if d.Instance.Cloud {
+		// Each node has its own versions.json.
+		list = append(list, event{name: "versions:refresh-local", cron: hourly, run: instanceupdate.RefreshLocal})
+	}
+	list = append(list,
+		command("cleanup:redis --clear-locks", daily, false, cleanup.Redis),
+		event{name: "cleanup:scheduled-job-occurrences", cron: "0 4 * * *", oneServer: true, run: func(ctx context.Context, d *live.Deps) error { return schedule.Deliveries{Deps: d}.DeleteOld(ctx) }},
+		alone(command("cleanup:stucked-resources", "17 3 * * *", true, cleanup.StuckResources)),
+		command("sanctum:prune-expired --hours=1", hourly, true, cleanup.ExpiredTokens),
+		command("cleanup:database-import-uploads", hourly, true, cleanup.Uploads),
+		command("uploads:clear", hourly, false, cleanup.Chunks),
+		command("project-config:release-stuck", "*/5 * * * *", true, func(ctx context.Context, d *live.Deps) error {
+			return projectconfig.ReleaseStuck(ctx, d.Write, d.Now())
+		}),
+		alone(command("dns:release-orphaned-records", hourly, true, func(ctx context.Context, d *live.Deps) error { return dns.ReleaseOrphans(ctx, d.Write, d.Now()) })),
 		job("ApiTokenExpirationWarningJob", hourly),
 		job("CheckMissingDatabaseBackupsJob", hourly),
 		job("CheckMissingVolumeBackupsJob", hourly),
 		job("RevalidateUnusableS3StoragesJob", hourly),
 		job("ReconcileGithubRunnersJob", everyMinute),
-	}
+	)
 	if os.Getenv("APP_ENV") == "local" {
 		list = append(list, job("CleanupInstanceStuffsJob", everyMinute), job("CheckHelperImageJob", "*/10 * * * *"), job("ServerManagerJob", everyMinute))
 	} else {
 		fromCDN := func(name, cron string) event { return delayed(name, cron, s.zone, cdnDelay(cron, d.Now())) }
-		list = append(list, fromCDN("PullTemplatesFromCDN", s.updateCheck), fromCDN("PullChangelog", s.updateCheck), job("CleanupInstanceStuffsJob", "*/2 * * * *"), fromCDN("CheckForUpdatesJob", s.updateCheck))
+		list = append(list, command("cleanup:unreachable-servers", daily, true, cleanup.UnreachableServers), fromCDN("PullTemplatesFromCDN", s.updateCheck), fromCDN("PullChangelog", s.updateCheck), job("CleanupInstanceStuffsJob", "*/2 * * * *"), fromCDN("CheckForUpdatesJob", s.updateCheck))
 		if s.automatic {
 			list = append(list, fromCDN("UpdateCoolifyJob", s.autoUpdate))
 		}
-		list = append(list, job("ServerManagerJob", everyMinute), job("RegenerateSslCertJob", "0 1,13 * * *"), job("CleanupOrphanedPreviewContainersJob", daily))
+		list = append(list, job("ServerManagerJob", everyMinute), job("RegenerateSslCertJob", "0 1,13 * * *"),
+			command("cleanup:database --yes", daily, false, cleanup.Database), job("CleanupOrphanedPreviewContainersJob", daily))
 	}
 	return append(list, dispatchers(d.Instance.Cloud)...)
 }

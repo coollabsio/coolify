@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -40,10 +39,12 @@ var uuidPattern = regexp.MustCompile(`(?i)^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da
 type Store struct {
 	u    *apiwrite.Unit
 	root string // storage/app
+	// Page tells that a user publishes from a page and not through the API.
+	Page bool
 }
 
 func New(u *apiwrite.Unit) *Store {
-	return &Store{u, filepath.Join(remote.ConfigFromEnv().StorageDir, "app")}
+	return &Store{u: u, root: filepath.Join(remote.ConfigFromEnv().StorageDir, "app")}
 }
 
 // reference is s3.json of a staged upload, and <deployment>.json of a deployment.
@@ -119,15 +120,7 @@ func (s *Store) HasStaged(team int64, uploadID string) (bool, error) {
 	return err == nil && (exists(directory+"/archive") || exists(directory+"/s3.json")), err
 }
 
-// storage finds an upload storage of the instance (root team). It is nil when it is gone.
-func (s *Store) storage(id int64) (*outbound.Storage, error) {
-	found, err := s.u.Exists("s3_storages WHERE id=$1 AND type='s3' AND team_id=0", id)
-	if err != nil || !found {
-		return nil, err
-	}
-	storage, err := outbound.LoadStorage(s.u.Ctx, s.u.Effects.Writer, s.u.Crypt, id)
-	return &storage, err
-}
+func (s *Store) storage(id int64) (*outbound.Storage, error) { return s.disk().storage(s.u.Ctx, id) }
 
 // Configured is the storage that the instance admin selected for uploads, 0 without one.
 func (s *Store) Configured() (int64, error) {
@@ -192,26 +185,10 @@ func (s *Store) deleteOld(team int64) error {
 }
 
 func (s *Store) deleteStaged(team int64, directory string) error {
-	s.deleteObject(team, directory+"/s3.json")
-	return os.RemoveAll(directory)
+	return s.disk().DeleteStaged(s.u.Ctx, team, directory)
 }
 
-// deleteObject deletes the S3 object of a reference. A storage that cannot be
-// reached does not stop the cleanup, because the bucket rule deletes the object later.
-func (s *Store) deleteObject(team int64, path string) {
-	var object reference
-	raw, err := os.ReadFile(path)
-	if err != nil || json.Unmarshal(raw, &object) != nil || !strings.HasPrefix(object.Key, fmt.Sprintf("%sstatic-archives/%d/", prefix, team)) {
-		return
-	}
-	storage, err := s.storage(object.Storage)
-	if err == nil && storage != nil {
-		_, err = s.u.HTTP.S3(s.u.Ctx, *storage, "DeleteObject", object.Key, nil, nil)
-	}
-	if err != nil {
-		log.Print("Could not delete a static site archive from S3 storage.")
-	}
-}
+func (s *Store) disk() Disk { return Disk{s.u.Effects.Writer, s.u.Crypt, s.u.HTTP} }
 
 // Prepared is the reply of prepareS3Upload().
 type Prepared struct {
@@ -378,13 +355,13 @@ func (s *Store) Publish(app *apiwrite.Record, team int64, uploadID string) (sha 
 
 	// Force records that this deployment builds, and keeps a queued redeploy of
 	// the same version (which has no archive) from absorbing it.
-	result, err = deployqueue.Queue(s.u, deployqueue.Request{Application: app, UUID: id, Commit: sha, Force: true, API: true})
+	result, err = deployqueue.Queue(s.u, deployqueue.Request{Application: app, UUID: id, Commit: sha, Force: true, API: !s.Page})
 	if err != nil {
 		return "", result, err
 	}
 	if result.UUID != id {
 		_ = os.Remove(target)
-		s.deleteObject(team, target+".json")
+		s.disk().deleteObject(s.u.Ctx, team, target+".json")
 		_ = os.Remove(target + ".json")
 		return sha, result, nil
 	}

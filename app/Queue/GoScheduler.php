@@ -19,6 +19,7 @@ use App\Jobs\UpdateCoolifyJob;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 /**
  * The events of the schedule that the Go scheduler starts (backend/internal/scheduler has the same list).
@@ -33,6 +34,7 @@ final class GoScheduler
         'cleanup:livewire-tmp',
         'cleanup:ssh-mux',
         'cleanup:scheduled-job-occurrences',
+        'versions:refresh-local',
         ApiTokenExpirationWarningJob::class,
         CheckMissingDatabaseBackupsJob::class,
         CheckMissingVolumeBackupsJob::class,
@@ -47,6 +49,19 @@ final class GoScheduler
         UpdateCoolifyJob::class,
         RegenerateSslCertJob::class,
         CleanupOrphanedPreviewContainersJob::class,
+    ];
+
+    /** Artisan commands with their options. PHP keeps `horizon:snapshot`. */
+    public const COMMANDS = [
+        'cleanup:redis --clear-locks',
+        'cleanup:stucked-resources',
+        'sanctum:prune-expired --hours=1',
+        'cleanup:database-import-uploads',
+        'uploads:clear',
+        'project-config:release-stuck',
+        'dns:release-orphaned-records',
+        'cleanup:unreachable-servers',
+        'cleanup:database --yes',
     ];
 
     /**
@@ -68,6 +83,7 @@ final class GoScheduler
     public static function owns(Event $event): bool
     {
         return in_array($event->description, self::EVENTS, true)
+            || Str::endsWith((string) $event->command, array_map(fn (string $command): string => " {$command}", self::COMMANDS))
             || preg_match('/ scheduled:dispatch( --type=[a-z-]+)?\z/', (string) $event->command) === 1;
     }
 }

@@ -39,6 +39,16 @@ func deleteServer(ctx context.Context, d *live.Deps, raw json.RawMessage) error 
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return err
 	}
+	return args.run(ctx, d)
+}
+
+// DeleteServer deletes a server and its resources from Coolify, and from the server itself when fromServer is set. A cloud
+// server stays at its provider.
+func DeleteServer(ctx context.Context, d *live.Deps, id int64, fromServer bool) error {
+	return serverDeletion{ServerID: id, RemoveResourcesFromServer: fromServer}.run(ctx, d)
+}
+
+func (args serverDeletion) run(ctx context.Context, d *live.Deps) error {
 	server, err := stopping.LoadServer(ctx, d.DB, args.ServerID, true)
 	if err != nil {
 		return err
@@ -112,9 +122,6 @@ func deleteResources(ctx context.Context, d *live.Deps, s *stopping.Server, from
 		for _, id := range ids {
 			t, err := loadTarget(ctx, d, model, id, s)
 			if err != nil {
-				return false, err
-			}
-			if err := t.supported(ctx, d, options); err != nil {
 				return false, err
 			}
 			targets = append(targets, t)

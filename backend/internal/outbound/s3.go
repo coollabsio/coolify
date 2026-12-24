@@ -92,7 +92,7 @@ var throttled = []string{"RequestLimitExceeded", "Throttling", "ThrottlingExcept
 // Pair is one query parameter.
 type Pair struct{ Name, Value string }
 
-var methods = map[string]string{"ListObjectsV2": "GET", "HeadObject": "HEAD", "HeadBucket": "HEAD", "PutObject": "PUT", "GetObject": "GET", "DeleteObject": "DELETE"}
+var methods = map[string]string{"ListObjectsV2": "GET", "HeadObject": "HEAD", "HeadBucket": "HEAD", "PutObject": "PUT", "GetObject": "GET", "DeleteObject": "DELETE", "AbortMultipartUpload": "DELETE"}
 
 type listResult struct {
 	IsTruncated           bool

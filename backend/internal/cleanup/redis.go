@@ -1,0 +1,151 @@
+package cleanup
+
+import (
+	"context"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"app/internal/live"
+	"github.com/redis/go-redis/v9"
+)
+
+var (
+	horizonData  = []string{"recent_jobs", "failed_jobs", "completed_jobs", "job_classes", "queues", "processes", "supervisors", "metrics", "workload"}
+	timestamp    = regexp.MustCompile(`\d{10}`)
+	queueKey     = regexp.MustCompile(`queues?[:\-]`)
+	numberSuffix = regexp.MustCompile(`[:\-]\d+$`)
+	stateSuffix  = regexp.MustCompile(`[:\-](pending|reserved|delayed|processing)$`)
+	overlapKey   = regexp.MustCompile(`(?i)overlap`)
+)
+
+// Redis is cleanup:redis --clear-locks with phpredis. The command compares the type of a key with the wrong numbers of
+// phpredis: it takes a string for a list and a list for a set. So it never removes duplicates from a queue, and it
+// deletes a redundant string or list also when that is not empty. It also reads no key for stuck jobs. Go does the same.
+func Redis(ctx context.Context, d *live.Deps) error {
+	store := horizon{Client: d.Queue.Redis, prefix: d.Queue.HorizonPrefix}
+	keys, err := store.keys(ctx)
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if err := store.deleteOld(ctx, key, d.Now()); err != nil {
+			return err
+		}
+	}
+	if err := store.deleteRedundantQueues(ctx); err != nil {
+		return err
+	}
+	return deleteStaleLocks(ctx, d)
+}
+
+// horizon is the Redis connection of Horizon. Its keys have no prefix here.
+type horizon struct {
+	Client redis.UniversalClient
+	prefix string
+}
+
+func (h horizon) keys(ctx context.Context) ([]string, error) {
+	keys, err := h.Client.Keys(ctx, h.prefix+"*").Result()
+	for i, key := range keys {
+		if h.prefix != "" {
+			keys[i] = strings.ReplaceAll(key, h.prefix, "")
+		}
+	}
+	return keys, err
+}
+
+func (h horizon) delete(ctx context.Context, key string) error {
+	return h.Client.Del(ctx, h.prefix+key).Err()
+}
+
+// deleteOld deletes finished jobs, the lists and metrics of Horizon, and data that is older than seven days.
+func (h horizon) deleteOld(ctx context.Context, key string, now time.Time) error {
+	kind, err := h.Client.Type(ctx, h.prefix+key).Result()
+	if err != nil {
+		return err
+	}
+	old := slices.ContainsFunc(horizonData, func(name string) bool { return strings.Contains(key, name) })
+	if kind == "hash" {
+		status, err := h.Client.HGet(ctx, h.prefix+key, "status").Result()
+		if err != nil && err != redis.Nil {
+			return err
+		}
+		old = status == "completed" || status == "failed"
+	} else if number := timestamp.FindString(key); !old && number != "" {
+		created, _ := strconv.ParseInt(number, 10, 64)
+		old = created < now.UTC().AddDate(0, 0, -7).Unix()
+	}
+	if !old {
+		return nil
+	}
+	return h.delete(ctx, key)
+}
+
+// deleteRedundantQueues keeps the first key of the queues whose names differ only in a number or a state.
+func (h horizon) deleteRedundantQueues(ctx context.Context) error {
+	keys, err := h.keys(ctx)
+	if err != nil {
+		return err
+	}
+	groups := map[string][]string{}
+	for _, key := range keys {
+		if queueKey.MatchString(key) {
+			name := stateSuffix.ReplaceAllString(numberSuffix.ReplaceAllString(key, ""), "")
+			groups[name] = append(groups[name], key)
+		}
+	}
+	for _, group := range groups {
+		slices.SortStableFunc(group, func(a, b string) int {
+			first, second := timestamp.FindString(a), timestamp.FindString(b)
+			switch {
+			case first == "" && second == "":
+				return strings.Compare(a, b)
+			case first == "": // The queue itself.
+				return -1
+			case second == "":
+				return 1
+			}
+			return strings.Compare(second, first) // The newest one.
+		})
+		for _, key := range group[1:] {
+			kind, err := h.Client.Type(ctx, h.prefix+key).Result()
+			if err != nil {
+				return err
+			}
+			// Redis has no empty sorted set, and the command never looks at a set.
+			if kind != "string" && kind != "list" {
+				continue
+			}
+			if err := h.delete(ctx, key); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// deleteStaleLocks deletes locks without an end. The command adds the prefix of the connection a second time to each key.
+func deleteStaleLocks(ctx context.Context, d *live.Deps) error {
+	keys, err := d.Queue.Redis.Keys(ctx, d.Queue.Prefix+"*").Result()
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if !overlapKey.MatchString(key) {
+			continue
+		}
+		key = d.Queue.Prefix + key
+		if left, err := d.Queue.Redis.TTL(ctx, key).Result(); err != nil {
+			return err
+		} else if left != -1 {
+			continue
+		}
+		if err := d.Queue.Redis.Del(ctx, key).Err(); err != nil {
+			return err
+		}
+	}
+	return nil
+}

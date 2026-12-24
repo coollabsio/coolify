@@ -64,5 +64,5 @@ With `COOLIFY_GO_SCHEDULER=true`, which is off by default, the Go worker also st
 - Go renews the cache key `go-scheduler:heartbeat` every minute. While the key exists, `schedule:work` skips these events. When the worker stops, it deletes the key, and PHP starts the events again. After a crash, PHP waits until the key expires, which is 70 seconds at most.
 - PHP and Go use the same `onOneServer` and `withoutOverlapping` locks, so an event starts once for each minute, also while both run.
 - A scheduled job goes to Horizon, or to Go when `COOLIFY_GO_JOBS` has its name. The due backups, tasks and Docker cleanups start in the scheduler itself, as with `scheduled:dispatch`.
-- PHP keeps all other events: the Artisan commands and `versions:refresh-local`. Keep `schedule:work` running.
+- The Artisan commands of the schedule run in the scheduler too (`internal/cleanup`, `internal/projectconfig`, `internal/dns` and `internal/instanceupdate`). PHP keeps only `horizon:snapshot`, because the metrics belong to Horizon. Keep `schedule:work` running while PHP jobs run.
 - To change an event, change `Kernel.php` and `internal/scheduler/events.go`, then run `scripts/test-laravel-go-live-jobs scheduler`.

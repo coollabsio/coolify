@@ -16,8 +16,14 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Once;
+use Illuminate\Support\Str;
+use Symfony\Component\Finder\Finder;
+use Symfony\Component\Finder\SplFileInfo;
+use Symfony\Component\Process\Process;
 use Tests\Support\LaravelGoDatabases;
 use Tests\Support\LaravelGoQueue;
 use Tests\Support\LaravelGoState;
@@ -77,11 +83,13 @@ function runInPhpSchedule(): void
         }
         if ($event->command === null) {
             $event->run(app());
-        } elseif (! $event->shouldSkipDueToOverlapping()) {
-            // In this process, because a new one has no fixed time and no test database.
-            preg_match('/--type=(\S+)/', $event->command, $type);
-            Artisan::call('scheduled:dispatch', $type ? ['--type' => $type[1]] : []);
-            $event->mutex->forget($event);
+        } elseif (! str_contains($event->command, 'cleanup:redis') && (! $event->withoutOverlapping || ! $event->shouldSkipDueToOverlapping())) {
+            // In this process, because a new one has no fixed time and no test database. The names of the data types in
+            // cleanup:redis need the extension phpredis, so it has its own test below.
+            ob_start();
+            Artisan::call(preg_replace("/^.*artisan'? /", '', $event->command));
+            ob_end_clean();
+            $event->withoutOverlapping && $event->mutex->forget($event);
         }
     }
 }
@@ -146,6 +154,110 @@ it('starts the same work in Go as in PHP', function (string $time, array $settin
         ->and($results['go'])->toEqual($results['php'], "The log of Go:\n$log")
         ->and($results['php']['locks'])->toHaveCount(dueEvents()->filter(fn (Event $event): bool => $event->onOneServer)->count());
 })->with('minutes');
+
+/** All files below storage/app, and the directories. */
+function storedFiles(string $directory): array
+{
+    $paths = array_map(fn (SplFileInfo $file): string => $file->getRelativePathname(), iterator_to_array(Finder::create()->in($directory)->notPath('ssh/known_hosts')->ignoreDotFiles(false), false));
+    sort($paths);
+
+    return $paths;
+}
+
+$commands = require __DIR__.'/../Support/LaravelGoSchedule/commands.php';
+
+it('runs the Artisan commands in Go as in PHP', function (string $name) use ($commands) {
+    $case = $commands[$name];
+    $this->travelTo($case['time']);
+    config($case['config'] ?? []);
+    $this->databases[] = $template = LaravelGoDatabases::clone(LaravelGoDatabases::template());
+    LaravelGoDatabases::use($template);
+    LaravelGoWorker::connect();
+    $case['seed']();
+
+    foreach (['php', 'go'] as $runtime) {
+        $this->databases[] = $database = LaravelGoDatabases::clone($template);
+        LaravelGoDatabases::use($database);
+        $this->world->rules([], $case['http'] ?? []);
+        $this->world->usePhp();
+        LaravelGoWorker::connect();
+        isset($case['lock']) && cache()->lock($case['lock'], 100)->get();
+        $directory = ($this->directory)('app');
+        config(['filesystems.disks.local.root' => $directory, 'filesystems.disks.images.root' => "$directory/images"]);
+        Storage::forgetDisk(['local', 'images']);
+        foreach ($case['files'] ?? [] as $path => [$content, $time]) {
+            File::ensureDirectoryExists(dirname("$directory/$path"));
+            file_put_contents("$directory/$path", $content);
+            touch("$directory/$path", strtotime("$time UTC"));
+        }
+        $before = LaravelGoState::snapshot();
+        $runtime === 'php' ? runInPhpSchedule() : $log = LaravelGoWorker::tick(($case['env'] ?? []) + $this->world->goEnvironment());
+        $files = storedFiles($directory);
+        $contents = is_file("$directory/versions.json") ? json_decode(file_get_contents("$directory/versions.json"), true) : null;
+        $deleted = array_map(fn (array $table): int => count($table['removed'] ?? []), LaravelGoState::diff($before, LaravelGoState::snapshot()));
+        $results[$runtime] = scheduleResult($before) + ['files' => $files, 'versions' => $contents, 'outside' => $this->world->transcript()];
+        // Go signs the same request without the additional headers of the AWS SDK.
+        foreach ($results[$runtime]['outside']['http'] as &$request) {
+            $request['headers'] = array_diff_key($request['headers'], array_flip(['amz-sdk-invocation-id', 'amz-sdk-request', 'authorization', 'user-agent', 'x-amz-date', 'x-amz-user-agent']));
+        }
+        unset($request);
+        // PHP reads the directories in the order of the file system.
+        usort($results[$runtime]['outside']['http'], fn (array $a, array $b): int => $a['url'] <=> $b['url']);
+        if ($runtime === 'php' && isset($case['check'])) {
+            $case['check'](array_filter($deleted), $files);
+        }
+    }
+    if ($dump = getenv('LARAVEL_GO_DUMP')) {
+        foreach ($results as $runtime => $result) {
+            file_put_contents("$dump/".Str::slug($name).".$runtime.json", json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+        }
+    }
+
+    expect($results['go'])->toEqual($results['php'], "The log of Go:\n$log");
+})->with(array_keys($commands));
+
+it('cleans up the data of Horizon as phpredis does', function () {
+    $image = getenv('LARAVEL_GO_PHP_IMAGE') ?: 'coolify:dev';
+    if ((new Process(['docker', 'image', 'inspect', $image]))->run() !== 0) {
+        $this->markTestSkipped("Set LARAVEL_GO_PHP_IMAGE to an image of Coolify. $image does not exist.");
+    }
+    $this->travelTo('2026-03-04 00:00:00');
+    $redis = Redis::connection('default');
+    $raw = fn (string ...$command): mixed => $redis->executeRaw($command);
+    $seed = function () use ($raw): void {
+        $raw('flushdb');
+        foreach (json_decode(file_get_contents(base_path('tests/Support/LaravelGoSchedule/redis.json')), true) as $command) {
+            $raw(...$command);
+        }
+    };
+    $dump = function () use ($raw): array {
+        $values = [];
+        foreach ($raw('keys', '*') as $key) {
+            $values[$key] = str_contains($key, 'schedule-') ? null : bin2hex($raw('dump', $key));
+        }
+        ksort($values);
+
+        return array_filter($values, fn (?string $value): bool => $value !== null);
+    };
+
+    $seed();
+    $before = $dump();
+    $php = new Process(['docker', 'run', '--rm', '--network', 'host', '--entrypoint', 'php', '-u', 'root', '-w', '/app', '--tmpfs', '/tmp', '-v', base_path().':/app:ro',
+        ...collect(['APP_ENV' => 'testing', 'APP_KEY' => config('app.key'), 'REDIS_CLIENT' => 'phpredis', 'REDIS_HOST' => '127.0.0.1', 'REDIS_PORT' => getenv('REDIS_PORT'), 'REDIS_PREFIX' => getenv('REDIS_PREFIX'), 'CACHE_PREFIX' => getenv('CACHE_PREFIX'), 'HORIZON_PREFIX' => getenv('HORIZON_PREFIX'),
+            'NOW' => now()->toIso8601String(), 'LOG_CHANNEL' => 'stderr', 'CACHE_STORE' => 'array', 'APP_CONFIG_CACHE' => '/tmp/config', 'APP_ROUTES_CACHE' => '/tmp/routes', 'APP_EVENTS_CACHE' => '/tmp/events', 'APP_SERVICES_CACHE' => '/tmp/services.php', 'APP_PACKAGES_CACHE' => '/tmp/packages.php'])->map(fn (mixed $value, string $name): array => ['-e', "$name=$value"])->flatten()->all(),
+        $image, 'tests/Support/LaravelGoSchedule/cleanup-redis.php']);
+    $php->mustRun();
+    $expected = $dump();
+
+    $seed();
+    LaravelGoWorker::tick($this->world->goEnvironment());
+
+    // The other events of this minute add their own jobs, so Horizon has a new list of recent jobs without the old one.
+    expect($expected)->not->toHaveKey('pilot_horizon:recent_jobs')
+        ->and($raw('zscore', 'pilot_horizon:recent_jobs', 'a'))->toBeFalse()
+        ->and(array_diff_key(array_intersect_key($dump(), $before), ['pilot_horizon:recent_jobs' => true]))->toBe($expected)
+        ->and(array_values(array_diff(array_keys($before), array_keys($expected))))->toContain('pilot_horizon:job:completed', 'pilot_horizon:queue:mail:1', 'pilot_horizon:x1700000000');
+});
 
 it('starts nothing twice when both schedulers run', function (string $first) {
     $this->travelTo('2026-03-04 00:00:00');
@@ -225,8 +337,8 @@ it('gives only the events of Go away while Go runs them', function () {
     config(['constants.ssh.mux_enabled' => true]);
     $this->travelTo('2026-03-04 00:00:00');
     $passing = fn (bool $go): int => dueEvents($go)->filter(fn (Event $event): bool => $event->filtersPass(app()))->count();
-    [$go, $php] = [dueEvents()->count(), $passing(false)];
-    expect($go)->toBeGreaterThan(10)->and($php)->toBeGreaterThan(5)->and($passing(true))->toBe($go);
+    [$go, $php] = [$passing(true), $passing(false)];
+    expect($go)->toBeGreaterThan(10)->and($php)->toBe(1)->and($passing(true))->toBe($go);
 
     // Go runs, but the setting is off.
     LaravelGoWorker::tick($this->world->goEnvironment());
