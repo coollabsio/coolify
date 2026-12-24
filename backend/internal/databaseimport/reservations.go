@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/phpserialize"
 	"app/internal/remote"
-	"app/internal/websession"
 )
 
 const (
@@ -37,10 +37,10 @@ func noRoom(message string) error {
 // expires_at. PHP counts the same uploads, so the value keeps its format.
 type reservations struct {
 	cache remote.RedisCache
-	*websession.Value
+	*phpserialize.Value
 }
 
-func number(v *websession.Value, key string) int64 {
+func number(v *phpserialize.Value, key string) int64 {
 	n, _ := v.Get(key).Integer()
 	return n
 }
@@ -59,11 +59,11 @@ func loadReservations(c *apiwrite.Call) (*reservations, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &reservations{cache, websession.List()}
+	r := &reservations{cache, phpserialize.List()}
 	if !found {
 		return r, nil
 	}
-	stored, err := websession.Parse(raw)
+	stored, err := phpserialize.Parse(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -92,11 +92,11 @@ func reserve(c *apiwrite.Call, upload string, declared, chunk, size int64) error
 			if declared > 0 && size > declared {
 				return fail(aboveDeclared)
 			}
-			own = websession.List()
-			own.Set("team", websession.Number(c.P.TeamID))
-			own.Set("reserved", websession.Number(max(declared, size)))
-			own.Set("received", websession.Number(0))
-			own.Set("chunks", websession.List())
+			own = phpserialize.List()
+			own.Set("team", phpserialize.Number(c.P.TeamID))
+			own.Set("reserved", phpserialize.Number(max(declared, size)))
+			own.Set("received", phpserialize.Number(0))
+			own.Set("chunks", phpserialize.List())
 			if err := all.checkRoom(c.P.TeamID, number(own, "reserved")); err != nil {
 				return err
 			}
@@ -113,9 +113,9 @@ func reserve(c *apiwrite.Call, upload string, declared, chunk, size int64) error
 		if free, _ := disk(); free-size < minFreeBytes {
 			return noRoom("Not enough free disk space for uploads.")
 		}
-		chunks.Set(index, websession.Number(size))
-		own.Set("received", websession.Number(received))
-		own.Set("expires_at", websession.Number(c.Now().Add(reserveTime).Unix()))
+		chunks.Set(index, phpserialize.Number(size))
+		own.Set("received", phpserialize.Number(received))
+		own.Set("expires_at", phpserialize.Number(c.Now().Add(reserveTime).Unix()))
 		all.Set(upload, own)
 		return all.cache.Values.Set(c.Ctx, all.cache.Prefix+reservationsKey, all.Encode(), reserveTime).Err()
 	})

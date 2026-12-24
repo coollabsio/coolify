@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"app/internal/websession"
+	"app/internal/phpserialize"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -128,7 +128,7 @@ func (r *Runner) rotatingKeys(ctx context.Context) (map[string]int64, map[int64]
 		if err != nil {
 			return nil, nil, err
 		}
-		state, err := websession.Parse(value)
+		state, err := phpserialize.Parse(value)
 		if err != nil {
 			return nil, nil, err
 		}

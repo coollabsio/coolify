@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"app/internal/cryptreader"
+	"app/internal/phpserialize"
 	"app/internal/websession"
 
 	"github.com/redis/go-redis/v9"
@@ -300,7 +301,7 @@ func (c *Context) useRecoveryCode(user *User, given string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	sealed := c.App.Crypt.EncryptString(websession.Text(string(raw)).Encode())
+	sealed := c.App.Crypt.EncryptString(phpserialize.Text(string(raw)).Encode())
 	if _, err := tx.ExecContext(c, `UPDATE users SET two_factor_recovery_codes=$2,updated_at=$3 WHERE id=$1`, user.ID, sealed, c.App.timestamp()); err != nil {
 		return false, err
 	}

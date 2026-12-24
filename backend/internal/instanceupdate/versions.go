@@ -25,9 +25,9 @@ import (
 	"app/internal/live"
 	"app/internal/notify"
 	"app/internal/outbound"
+	"app/internal/phpserialize"
 	"app/internal/phpvalue"
 	"app/internal/remote"
-	"app/internal/websession"
 )
 
 const cacheKey = "coolify:versions"
@@ -69,7 +69,7 @@ func versionsPath() string {
 // Load is get_versions_data(). It reads the cache of PHP but does not fill it, because the entry is a serialized PHP array.
 func Load(ctx context.Context, d *live.Deps) (Versions, error) {
 	if raw, err := d.Redis.Get(ctx, d.CachePrefix+cacheKey).Result(); err == nil {
-		if cached, err := websession.Parse(raw); err == nil {
+		if cached, err := phpserialize.Parse(raw); err == nil {
 			var v Versions
 			v.Coolify, _ = cached.Get("coolify").Get("version").Str()
 			v.Helper, _ = cached.Get("helper").Get("version").Str()

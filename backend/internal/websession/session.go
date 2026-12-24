@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"math/big"
 	"strings"
+
+	"app/internal/phpserialize"
 )
 
 const (
@@ -89,14 +91,12 @@ func integer(v *Value) (int64, bool) {
 		return n, true
 	}
 	if text, ok := v.Str(); ok {
-		if key := Name(text); key.isInt {
-			return key.index, true
-		}
+		return phpserialize.Name(text).Index()
 	}
 	return 0, false
 }
 
-func (s *Session) Has(key string) bool { return s.Get(key).Kind() != Null }
+func (s *Session) Has(key string) bool { return s.Get(key).Kind() != phpserialize.Null }
 
 // Put stores scalars, slices and maps. A dotted key makes nested arrays, as Arr::set does.
 func (s *Session) Put(key string, value any) {
@@ -104,13 +104,13 @@ func (s *Session) Put(key string, value any) {
 	array := s.data
 	for _, part := range parts[:len(parts)-1] {
 		next := array.Get(part)
-		if next.Kind() != Array {
+		if next.Kind() != phpserialize.Array {
 			next = List()
 			array.Set(part, next)
 		}
 		array = next
 	}
-	array.Set(parts[len(parts)-1], From(value))
+	array.Set(parts[len(parts)-1], phpserialize.From(value))
 }
 
 func (s *Session) Forget(keys ...string) {
@@ -142,7 +142,7 @@ func (s *Session) Flash(key string, value any) {
 }
 
 func (s *Session) push(list, key string) {
-	if s.Get(list).Kind() != Array {
+	if s.Get(list).Kind() != phpserialize.Array {
 		s.Put(list, List())
 	}
 	for _, item := range s.Get(list).Items() {
@@ -150,7 +150,7 @@ func (s *Session) push(list, key string) {
 			return
 		}
 	}
-	s.Get(list).Append(Text(key))
+	s.Get(list).Append(phpserialize.Text(key))
 }
 
 func (s *Session) dropFlash(list, key string) {
@@ -180,7 +180,7 @@ func (s *Session) age() {
 		}
 	}
 	flashed := s.Get("_flash.new")
-	if flashed.Kind() != Array {
+	if flashed.Kind() != phpserialize.Array {
 		flashed = List()
 	}
 	s.Put("_flash.old", flashed)
@@ -189,12 +189,6 @@ func (s *Session) age() {
 
 // FieldError is one validation message.
 type FieldError struct{ Field, Message string }
-
-func object(class string, properties ...Item) *Value {
-	return &Value{kind: Object, text: class, items: properties}
-}
-
-func protected(name string, value *Value) Item { return Item{Key{name: "\x00*\x00" + name}, value} }
 
 // FlashErrors stores the validation errors of a named bag ("" is the default bag). PHP pages call methods on this
 // value, so it has the shape of a ViewErrorBag. The class names are constants and only the strings vary.
@@ -207,19 +201,19 @@ func (s *Session) FlashErrors(bag string, errors ...FieldError) {
 		if messages.Get(e.Field) == nil {
 			messages.Set(e.Field, List())
 		}
-		messages.Get(e.Field).Append(Text(e.Message))
+		messages.Get(e.Field).Append(phpserialize.Text(e.Message))
 	}
 	bags := List()
-	bags.Set(bag, object(errorClass, protected("messages", messages), protected("format", Text(":message"))))
-	s.Flash("errors", object(bagClass, protected("bags", bags)))
+	bags.Set(bag, phpserialize.Inert(errorClass).WithProtected("messages", messages).WithProtected("format", phpserialize.Text(":message")))
+	s.Flash("errors", phpserialize.Inert(bagClass).WithProtected("bags", bags))
 }
 
 // Errors returns the first message of each field, by bag, in order.
 func (s *Session) Errors() map[string][]FieldError {
 	out := map[string][]FieldError{}
-	for _, bag := range s.Get("errors").property(bagClass, "bags").Items() {
+	for _, bag := range s.Get("errors").Protected(bagClass, "bags").Items() {
 		var fields []FieldError
-		for _, field := range bag.Value.property(errorClass, "messages").Items() {
+		for _, field := range bag.Value.Protected(errorClass, "messages").Items() {
 			for _, message := range field.Value.Items() {
 				if text, ok := message.Value.Str(); ok {
 					fields = append(fields, FieldError{field.Key.String(), text})
@@ -241,8 +235,8 @@ func (s *Session) FlashInput(input map[string]any) { s.Flash("_old_input", input
 func (s *Session) TeamID() (int64, bool) { return teamID(s.Get(teamKey)) }
 
 func teamID(team *Value) (int64, bool) {
-	if team.Kind() == Object {
-		team = team.property(teamClass, "attributes")
+	if team.Kind() == phpserialize.Object {
+		team = team.Protected(teamClass, "attributes")
 	}
 	return integer(team.Get("id"))
 }

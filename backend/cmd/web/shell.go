@@ -15,8 +15,8 @@ import (
 
 	"app/internal/cryptreader"
 	"app/internal/inertia"
+	"app/internal/phpserialize"
 	"app/internal/webauth"
-	"app/internal/websession"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -171,7 +171,7 @@ func weakKeys(c *webauth.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if v, err := websession.Parse(cached); err == nil && v.Kind() == websession.Bool {
+	if v, err := phpserialize.Parse(cached); err == nil && v.Kind() == websession.Bool {
 		return v.Truthy(), nil
 	}
 	rows, err := c.App.DB.QueryContext(c, `SELECT k.private_key,EXISTS(SELECT 1 FROM github_apps g WHERE g.private_key_id=k.id)
@@ -297,7 +297,7 @@ func (s shell) latestVersion(c *webauth.Context, settings *webauth.Settings) (st
 	if err != nil {
 		return "", err
 	}
-	if v, err := websession.Parse(cached); err == nil {
+	if v, err := phpserialize.Parse(cached); err == nil {
 		if text, ok := v.Get("coolify").Get("version").Str(); ok {
 			return text, nil
 		}

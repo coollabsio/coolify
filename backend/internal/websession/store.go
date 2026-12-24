@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"app/internal/phpserialize"
 	"go.laravel.com/crypt"
 )
 
@@ -61,7 +62,7 @@ func (st *Store) decode(payload string) (*Value, error) {
 	if err != nil {
 		return List(), nil
 	}
-	outer, err := Parse(text)
+	outer, err := phpserialize.ParseInert(text)
 	if err != nil {
 		return nil, ErrUnreadable
 	}
@@ -69,15 +70,15 @@ func (st *Store) decode(payload string) (*Value, error) {
 	if !ok {
 		return nil, ErrUnreadable
 	}
-	data, err := Parse(inner)
-	if err != nil || data.kind != Array {
+	data, err := phpserialize.ParseInert(inner)
+	if err != nil || data.Kind() != phpserialize.Array {
 		return nil, ErrUnreadable
 	}
 	return data, nil
 }
 
 func (st *Store) encode(data *Value) string {
-	return base64.StdEncoding.EncodeToString([]byte(st.Crypt.EncryptString(Text(data.Encode()).Encode())))
+	return base64.StdEncoding.EncodeToString([]byte(st.Crypt.EncryptString(phpserialize.Text(data.Encode()).Encode())))
 }
 
 // Load opens the session of a cookie. An invalid or empty id starts a new session.

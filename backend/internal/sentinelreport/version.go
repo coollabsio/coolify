@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/phpserialize"
 	"app/internal/phpvalue"
 	"app/internal/serverstate"
-	"app/internal/websession"
 )
 
 var releaseStart = regexp.MustCompile(`^\d+\.\d+\.\d+`)
@@ -32,7 +32,7 @@ func forceInterval() time.Duration {
 // because the entry is a serialized PHP array.
 func LatestVersion(ctx context.Context, env *serverstate.Env) (string, error) {
 	if raw, err := env.Cache.Values.Get(ctx, env.Cache.Prefix+"coolify:versions").Result(); err == nil {
-		if versions, err := websession.Parse(raw); err == nil {
+		if versions, err := phpserialize.Parse(raw); err == nil {
 			version, _ := versions.Get("sentinel").Get("version").Str()
 			return version, nil
 		}
@@ -61,7 +61,7 @@ func LatestVersion(ctx context.Context, env *serverstate.Env) (string, error) {
 func TraefikVersions(ctx context.Context, env *serverstate.Env) (*apiwrite.Map, error) {
 	latest := apiwrite.M()
 	if raw, err := env.Cache.Values.Get(ctx, env.Cache.Prefix+"coolify:versions").Result(); err == nil {
-		if versions, err := websession.Parse(raw); err == nil {
+		if versions, err := phpserialize.Parse(raw); err == nil {
 			for _, item := range versions.Get("traefik").Items() {
 				version, _ := item.Value.Str()
 				latest.Set(item.Key.String(), version)

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"app/internal/inertia"
+	"app/internal/phpserialize"
 	"app/internal/websession"
 )
 
@@ -124,10 +125,10 @@ func (c *Context) validationErrors() any {
 // Flash is Inertia::flash(): data for the next page, for example a toast.
 func (c *Context) Flash(name string, value any) {
 	data := c.Session.Get("inertia.flash_data")
-	if data.Kind() != websession.Array {
-		data = websession.List()
+	if data.Kind() != phpserialize.Array {
+		data = phpserialize.List()
 	}
-	data.Set(name, websession.From(value))
+	data.Set(name, phpserialize.From(value))
 	c.Session.Flash("inertia.flash_data", data)
 }
 
