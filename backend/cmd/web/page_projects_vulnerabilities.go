@@ -79,7 +79,8 @@ func newFleetListing(c *webauth.Context) (*fleetListing, error) {
 	}, c.Team.ID); err != nil {
 		return nil, err
 	}
-	if l.fleet, err = apivulnerabilities.LoadFleet(c.R, c.App.DB, c.Team.ID, func(project, environment, uuid string) bool {
+	// The fleet keeps its transaction while single queries run.
+	if l.fleet, err = apivulnerabilities.LoadFleet(c.R, c.App.Write.Effects.Writer, c.Team.ID, func(project, environment, uuid string) bool {
 		return access.Allows("read", project, environment, uuid)
 	}); err != nil {
 		return nil, err

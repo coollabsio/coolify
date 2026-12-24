@@ -43,8 +43,8 @@ func RequestBack(c *apiwrite.Call, server *apiwrite.Record, user int64, managerU
 	if err != nil {
 		return err
 	}
-	// The other instance uses the token before it answers.
-	if err := u.Commit(); err != nil {
+	// The other instance uses the token before it answers. A refusal deletes the token, also when the client is gone.
+	if err := u.Detach(); err != nil {
 		return err
 	}
 	if err := askManager(c, manager+"/api/v1/servers/"+url.PathEscape(server.UUID())+"/migrate", manager, token, address, strconv.FormatInt(issued.ID(), 10)+"|"+secret); err != nil {

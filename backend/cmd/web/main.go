@@ -19,6 +19,7 @@ import (
 
 	"app/internal/inertia"
 	"app/internal/ingress"
+	"app/internal/latetx"
 	"app/internal/webauth"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -65,13 +66,16 @@ func run(ctx context.Context) error {
 	if dsn == "" || cache == "" {
 		return errors.New("DATABASE_URL and COOLIFY_CACHE_URL are required")
 	}
-	db, err := sql.Open("pgx", dsn)
+	db, err := openPool(dsn, 8)
 	if err != nil {
-		return errors.New("DATABASE_URL is not valid")
+		return err
 	}
 	defer db.Close()
-	db.SetMaxOpenConns(20)
-	db.SetConnMaxIdleTime(time.Minute)
+	transactions, err := openPool(dsn, 12)
+	if err != nil {
+		return err
+	}
+	defer transactions.Close()
 	options, err := redis.ParseURL(cache)
 	if err != nil {
 		return errors.New("COOLIFY_CACHE_URL is not valid")
@@ -84,7 +88,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	queue, err := enableWrites(handler, db, client)
+	queue, err := enableWrites(handler, db, latetx.Open(transactions, db), client)
 	if err != nil {
 		return err
 	}
@@ -93,6 +97,18 @@ func run(ctx context.Context) error {
 		WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
 	log.Printf("web: listening on %s", address)
 	return ingress.Serve(ctx, server, 20*time.Second)
+}
+
+// openPool opens a part of the connections to the database. Transactions and single queries have their own part, because a request
+// with an open transaction also sends single queries. With one part, a few such requests would wait for each other forever.
+func openPool(dsn string, connections int) (*sql.DB, error) {
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		return nil, errors.New("DATABASE_URL is not valid")
+	}
+	db.SetMaxOpenConns(connections)
+	db.SetConnMaxIdleTime(time.Minute)
+	return db, nil
 }
 
 // files are directories of the PHP application.

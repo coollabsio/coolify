@@ -25,12 +25,12 @@ import (
 
 // enableWrites connects the write service of the form actions: the same parts as the write routes of the API. It needs
 // COOLIFY_QUEUE_URL, REDIS_PREFIX and HORIZON_PREFIX. Close the Redis client of the queue at the end.
-func enableWrites(app *webauth.App, db *sql.DB, cache *redis.Client) (*handoff.Queue, error) {
+func enableWrites(app *webauth.App, db, transactions *sql.DB, cache *redis.Client) (*handoff.Queue, error) {
 	queue, err := handoff.FromEnv()
 	if err != nil {
 		return nil, err
 	}
-	effects := &access.Effects{Writer: db, Redis: cache, Prefix: app.CachePrefix}
+	effects := &access.Effects{Writer: transactions, Redis: cache, Prefix: app.CachePrefix}
 	app.Write = &apiwrite.Service{DB: db, Effects: effects, Crypt: app.Crypt, Queue: queue, HTTP: outbound.New(db, false), Debug: app.Env == "testing"}
 	app.Write.Remote = remote.New(remote.Options{
 		DB: db, Key: app.Crypt, Cache: remote.RedisCache{Values: cache, Locks: queue.Redis.(*redis.Client), Prefix: app.CachePrefix},

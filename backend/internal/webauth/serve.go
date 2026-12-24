@@ -66,7 +66,7 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 		}
 		return Unported("maintenance mode"), nil
 	}
-	input, files, err := a.readInput(w, r)
+	input, files, err := c.readInput(w)
 	defer websession.RemoveFiles(files)
 	switch {
 	case errors.Is(err, websession.ErrTooLarge):
