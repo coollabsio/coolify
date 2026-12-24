@@ -141,7 +141,7 @@ function dataStoragePost(LaravelGoWebBrowser $browser, string $type, string $act
 /** The answers of a server without a surprise. */
 function dataStorageRules(array $rules = []): array
 {
-    return [...$rules, ['match' => 'readlink -f', 'stdout' => "OK\n"], ['match' => 'test -L', 'stdout' => "OK\n"], ['match' => 'test -f', 'stdout' => "OK\n"], ['match' => 'empty-directory', 'stdout' => "1:missing\n"]];
+    return [...$rules, ...optionalReplies([['match' => 'readlink -f', 'stdout' => "OK\n"], ['match' => 'test -L', 'stdout' => "OK\n"], ['match' => 'test -f', 'stdout' => "OK\n"], ['match' => 'empty-directory', 'stdout' => "1:missing\n"]])];
 }
 
 describe('the storage page', function () {

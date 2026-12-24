@@ -41,8 +41,8 @@ function dataImportFile(string $content = 'SELECT 1;'): string
 /** The answers of a server with a backup file. */
 function dataImportRules(string $size = '4096', string $magic = ' 50 47 44 4d 50 01'): array
 {
-    return [['match' => 'stat -c', 'stdout' => $size], ['match' => 'od -An', 'stdout' => $magic], ['match' => 'docker info', 'stdout' => '/var/lib/docker'],
-        ['match' => 'df -Pk', 'stdout' => "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/a 1 1 99999999 1% /"], ['match' => 'ls -l', 'stdout' => '-rw-r--r-- 1 root root 4096 dump.sql']];
+    return optionalReplies([['match' => 'stat -c', 'stdout' => $size], ['match' => 'od -An', 'stdout' => $magic], ['match' => 'docker info', 'stdout' => '/var/lib/docker'],
+        ['match' => 'df -Pk', 'stdout' => "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/a 1 1 99999999 1% /"], ['match' => 'ls -l', 'stdout' => '-rw-r--r-- 1 root root 4096 dump.sql']]);
 }
 
 function dataImportUpload(LaravelGoWebBrowser $browser, ?string $content, array $fields = [], string $name = 'dump.sql', string $path = DATA_IMPORT_UPLOAD): LaravelGoWebReply
@@ -141,7 +141,7 @@ describe('the database import', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $storage, $path, $http, $database) {
             $browser->login($user);
             $ids = dataImports();
-            $browser->outside([], [...$http, ['match' => 'HEAD ', 'status' => 200, 'headers' => ['Content-Length' => 1536]], ['match' => 'list-type=2', 'body' => '<?xml version="1.0"?><ListBucketResult><Name>bucket</Name></ListBucketResult>']]);
+            $browser->outside([], [...$http, ...optionalReplies([['match' => 'HEAD ', 'status' => 200, 'headers' => ['Content-Length' => 1536]], ['match' => 'list-type=2', 'body' => '<?xml version="1.0"?><ListBucketResult><Name>bucket</Name></ListBucketResult>']])]);
             dataPost($browser, DATA_IMPORT."/$database/check-s3", ['storageId' => $ids[$storage], 'path' => $path]);
         });
     })->with([
@@ -160,7 +160,7 @@ describe('the database import', function () {
                 DB::table('servers')->where('team_id', dataTeam())->update(['user' => 'deploy']);
             }
             dataImportFile();
-            $browser->outside([...$rules, ...dataImportRules()], [['match' => 'HEAD ', 'status' => 200, 'headers' => ['Content-Length' => 4096]]]);
+            $browser->outside([...$rules, ...dataImportRules()], optionalReplies([['match' => 'HEAD ', 'status' => 200, 'headers' => ['Content-Length' => 4096]]]));
             dataPost($browser, DATA_IMPORT."/$database/run", [...$form, ...(isset($form['storageId']) ? ['storageId' => $ids[$form['storageId']]] : [])]);
             dataStagedFile($browser);
         });
@@ -246,10 +246,10 @@ function dataUploadStorage(LaravelGoWebBrowser $browser, array $http = [], array
 {
     DB::table('instance_settings')->update(['upload_s3_storage_id' => dataStorage('uploads', ['team_id' => 0, 'endpoint' => 'http://93.184.216.34'])]);
     $browser->outside([...$ssh, ...dataImportRules()], [
-        ...$http, ['match' => '?uploads', 'body' => '<?xml version="1.0"?><InitiateMultipartUploadResult><Bucket>b</Bucket><UploadId>multi/part+1</UploadId></InitiateMultipartUploadResult>'],
-        ['match' => 'GET ', 'body' => '<?xml version="1.0"?><ListPartsResult><IsTruncated>false</IsTruncated><Part><PartNumber>1</PartNumber><ETag>"a&amp;1"</ETag><Size>1</Size></Part></ListPartsResult>'],
-        ['match' => 'POST ', 'body' => '<?xml version="1.0"?><CompleteMultipartUploadResult><ETag>x</ETag></CompleteMultipartUploadResult>'],
-        ['match' => 'HEAD ', 'status' => 200, 'headers' => ['Content-Length' => 4096]], ['match' => 'DELETE ', 'status' => 204],
+        ...$http, ...optionalReplies([['match' => '?uploads', 'body' => '<?xml version="1.0"?><InitiateMultipartUploadResult><Bucket>b</Bucket><UploadId>multi/part+1</UploadId></InitiateMultipartUploadResult>'],
+            ['match' => 'GET ', 'body' => '<?xml version="1.0"?><ListPartsResult><IsTruncated>false</IsTruncated><Part><PartNumber>1</PartNumber><ETag>"a&amp;1"</ETag><Size>1</Size></Part></ListPartsResult>'],
+            ['match' => 'POST ', 'body' => '<?xml version="1.0"?><CompleteMultipartUploadResult><ETag>x</ETag></CompleteMultipartUploadResult>'],
+            ['match' => 'HEAD ', 'status' => 200, 'headers' => ['Content-Length' => 4096]], ['match' => 'DELETE ', 'status' => 204]]),
     ]);
 }
 

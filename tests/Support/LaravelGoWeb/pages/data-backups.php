@@ -139,17 +139,19 @@ describe('database backups', function () {
         });
     })->with(['owner', 'member', 'granted'])->with(['running:healthy', 'exited'])->with([true, false]);
 
-    it('are deleted with their files', function (array $form, string $user = 'owner', array $rules = [], string $host = 'root') {
-        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($form, $user, $rules, $host) {
+    it('are deleted with their files', function (array $form, string $user = 'owner', array $rules = [], string $host = 'root', array $http = []) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($form, $user, $rules, $host, $http) {
             dataSchedules();
             DB::table('servers')->update(['user' => $host]);
             $browser->login($user);
-            $browser->outside($rules);
+            DB::table('s3_storages')->update(['endpoint' => 'http://s3.example.com']);
+            $browser->outside($rules, $http);
             dataPost($browser, DATA_BACKUPS.'/executions/delete', ['executionUuid' => 'execution-1', 'password' => LARAVEL_GO_WEB_PASSWORD, ...$form]);
             dataPost($browser, DATA_SCHEDULE.'/delete', ['password' => LARAVEL_GO_WEB_PASSWORD, ...$form]);
         });
     })->with([
         'records' => [[]], 'local files' => [['selectedActions' => ['delete_associated_backups_locally']]], 'non-root' => [['selectedActions' => ['delete_associated_backups_locally']], 'owner', [], 'deploy'],
+        'copies' => [['selectedActions' => ['delete_backup_s3', 'delete_associated_backups_s3']], 'owner', [], 'root', [['match' => 'DELETE ', 'status' => 204]]], 'refused copies' => [['selectedActions' => ['delete_backup_s3', 'delete_associated_backups_s3']], 'owner', [], 'root', [['match' => 'DELETE ', 'status' => 403]]],
         'wrong password' => [['password' => 'x']], 'no password' => [['password' => null]], 'text' => [['selectedActions' => 'x']], 'failure' => [['selectedActions' => ['delete_associated_backups_locally']], 'owner', [['match' => 'rm ', 'exit_code' => 1, 'stderr' => 'no <space>']]],
         'member' => [[], 'member'], 'granted' => [[], 'granted'], 'undecided' => [[], 'undecided'], 'other run' => [['executionUuid' => 'none']], 'no run' => [['executionUuid' => null]],
     ]);
@@ -184,7 +186,7 @@ describe('database backups', function () {
             }
             DB::table('scheduled_database_backup_executions')->where('uuid', 'execution-1')->update(['filename' => '/data/backups/shop.dmp']);
             $browser->login($user);
-            $browser->outside([['match' => 'stat -L', 'stdout' => $size ?? '', 'exit_code' => $size === null ? 1 : 0]]);
+            $browser->outside([['match' => 'stat -L', 'stdout' => $size ?? '', 'exit_code' => $size === null ? 1 : 0, 'optional' => true]]);
             foreach (['execution-1', 'run-2', 'none'] as $uuid) {
                 dataPost($browser, DATA_BACKUPS.'/executions/download', ['executionUuid' => $uuid]);
             }

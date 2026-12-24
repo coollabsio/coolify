@@ -180,16 +180,16 @@ describe('volume backups', function () {
         'other schedule' => [[], 'owner', 'settings', 'volume-other'],
     ]);
 
-    it('are deleted with their files', function (string $path, array $form, string $user = 'owner', array $rules = [], string $host = 'root', string $type = 'application', bool $running = false) {
-        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($path, $form, $user, $rules, $host, $type, $running) {
+    it('are deleted with their files', function (string $path, array $form, string $user = 'owner', array $rules = [], string $host = 'root', string $type = 'application', bool $running = false, array $http = []) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($path, $form, $user, $rules, $host, $type, $running, $http) {
             dataVolumes($type);
             DB::table('servers')->update(['user' => $host]);
-            // PHP and Go sign the request to the storage with the time, so the copies are in a storage that is gone.
-            DB::table('volume_backup_s3_replicas')->update(['s3_storage_id' => null]);
+            $http === [] ? DB::table('volume_backup_s3_replicas')->update(['s3_storage_id' => null]) : DB::table('volume_backup_s3_replicas')->where('s3_storage_id', '!=', DB::table('s3_storages')->where('uuid', 'one')->value('id'))->delete();
             $running || DB::table('scheduled_volume_backup_executions')->update(['stop_recovery_pending' => false]);
             $running || DB::table('scheduled_volume_backup_executions')->where('status', 'running')->update(['status' => 'failed']);
             $browser->login($user);
-            $browser->outside($rules);
+            DB::table('s3_storages')->update(['endpoint' => 'http://s3.example.com']);
+            $browser->outside($rules, $http);
             if (is_int($form['executionId'] ?? null)) {
                 $form['executionId'] = DB::table('scheduled_volume_backup_executions')->where('uuid', 'volume-run-'.$form['executionId'])->value('id');
             }
@@ -197,10 +197,11 @@ describe('volume backups', function () {
         });
     })->with([
         'schedule' => ['delete', []], 'schedule of a service' => ['delete', [], 'owner', [], 'root', 'service'], 'schedule with files' => ['delete', ['selectedActions' => ['delete_associated_backups_locally']], 'owner', [], 'deploy'],
-        'schedule with copies' => ['delete', ['selectedActions' => 'delete_associated_backups_s3']], 'failure' => ['delete', ['selectedActions' => ['delete_associated_backups_locally']], 'owner', [['match' => 'rm ', 'exit_code' => 1, 'stderr' => 'no <space>']]],
+        'schedule with copies' => ['delete', ['selectedActions' => ['delete_associated_backups_s3']], 'owner', [], 'root', 'application', false, [['match' => 'DELETE ', 'status' => 204]]], 'schedule with refused copies' => ['delete', ['selectedActions' => ['delete_associated_backups_s3']], 'owner', [], 'root', 'application', false, [['match' => 'DELETE ', 'status' => 403]]],
+        'schedule with copies in a storage that is gone' => ['delete', ['selectedActions' => 'delete_associated_backups_s3']], 'failure' => ['delete', ['selectedActions' => ['delete_associated_backups_locally']], 'owner', [['match' => 'rm ', 'exit_code' => 1, 'stderr' => 'no <space>']]],
         'busy schedule' => ['delete', [], 'owner', [], 'root', 'application', true], 'schedule with a wrong password' => ['delete', ['password' => 'x']], 'schedule of a member' => ['delete', [], 'member'], 'schedule of a grant' => ['delete', [], 'granted'],
         'run' => ['executions/delete', ['executionId' => 0]], 'run of a service' => ['executions/delete', ['executionId' => 0], 'owner', [], 'deploy', 'service'], 'run without a file' => ['executions/delete', ['executionId' => 1]],
-        'run with copies' => ['executions/delete', ['executionId' => 0, 'selectedActions' => ['delete_backup_s3']]], 'busy run' => ['executions/delete', ['executionId' => 3], 'owner', [], 'root', 'application', true], 'recovering run' => ['executions/delete', ['executionId' => 2], 'owner', [], 'root', 'application', true],
+        'run with copies' => ['executions/delete', ['executionId' => 0, 'selectedActions' => ['delete_backup_s3']], 'owner', [], 'root', 'application', false, [['match' => 'DELETE ', 'status' => 204]]], 'run with copies in a storage that is gone' => ['executions/delete', ['executionId' => 0, 'selectedActions' => ['delete_backup_s3']]], 'busy run' => ['executions/delete', ['executionId' => 3], 'owner', [], 'root', 'application', true], 'recovering run' => ['executions/delete', ['executionId' => 2], 'owner', [], 'root', 'application', true],
         'run with a failure' => ['executions/delete', ['executionId' => 0], 'owner', [['match' => 'rm ', 'exit_code' => 1, 'stderr' => 'no']]], 'other run' => ['executions/delete', ['executionId' => '999999']], 'no run' => ['executions/delete', ['executionId' => 'x', 'selectedActions' => 'x']],
         'run with a wrong password' => ['executions/delete', ['executionId' => 0, 'password' => null]], 'run of a member' => ['executions/delete', ['executionId' => 0], 'member'],
     ]);
@@ -229,7 +230,7 @@ describe('volume backups', function () {
             DB::table('scheduled_volume_backup_executions')->update(['filename' => '/data/coolify/backups/shop.tar.gz']);
             DB::table('scheduled_database_backup_executions')->update(['filename' => '/data/coolify/backups/shop.tar.gz']);
             $browser->login($user);
-            $browser->outside([['match' => 'stat -L', 'stdout' => $size ?? '', 'exit_code' => $size === null ? 1 : 0]]);
+            $browser->outside([['match' => 'stat -L', 'stdout' => $size ?? '', 'exit_code' => $size === null ? 1 : 0, 'optional' => true]]);
             $runs = DB::table('scheduled_volume_backup_executions')->orderBy('id')->pluck('id');
             foreach ([$runs[0], $runs[1], 999999] as $id) {
                 dataPost($browser, DATA_VOLUME_PAGES[$type].'/volume-nightly/executions/download', ['executionId' => $id]);
@@ -319,7 +320,7 @@ describe('database backups of a service', function () {
         });
     })->with([
         'save' => ['save', 'service'], 'save of an application' => ['save', 'application'], 'save with an error' => ['save', 'service', ['save_s3' => true]], 'save of a member' => ['save', 'service', [], 'member'], 'save of a grant' => ['save', 'application', [], 'granted'],
-        'cassandra' => ['save', 'service', [], 'owner', 'running', true, 'cassandra:5'], 'mongo' => ['save', 'service', [], 'owner', 'running', true, 'mongo:7'], 'switch' => ['toggle', 'service'], 'storage' => ['toggle-s3', 'application'],
+        'cassandra' => ['save', 'service', [], 'owner', 'running', true, 'cassandra:5'], 'mongo' => ['save', 'service', [], 'owner', 'running', true, 'mongo:7'], 'switch' => ['toggle', 'service'], 'storage' => ['toggle-s3', 'application', ['save_s3' => true, 's3_storage_ids' => ['one']]], 'storage without one' => ['toggle-s3', 'application'],
         'now' => ['now', 'service'], 'now of an application' => ['now', 'application'], 'now when stopped' => ['now', 'service', [], 'owner', 'exited'], 'now of a row' => ['now', 'service', [], 'owner', 'running', false],
         'delete' => ['delete', 'service', [], 'owner', 'running', false], 'delete of an application' => ['delete', 'application', ['selectedActions' => ['delete_associated_backups_locally']], 'owner', 'running', false], 'delete of a member' => ['delete', 'service', [], 'member', 'running', false],
     ]);
