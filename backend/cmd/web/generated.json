@@ -1070,6 +1070,7 @@
 {"name":"security.api-tokens.publishers.destroy","methods":"POST","uri":"security/api-tokens/publishers/{publisher_id}/delete","pattern":"(?s)^/security/api\\-tokens/publishers/(?P<publisher_id>[0-9]+)/delete$","middleware":["Authenticate","EnsureEmailIsVerified"]},
 {"name":"team.select","methods":"GET|HEAD","uri":"select-team","middleware":["Authenticate"],"page":true,"default":"livewire","svelte":true},
 {"name":"team.select.store","methods":"POST","uri":"select-team","middleware":["Authenticate"]},
+{"name":"terminal.session.end","methods":"POST","uri":"terminal/session/end","without":["VerifyCsrfToken"]},
 {"name":"source.all","methods":"GET|HEAD","uri":"sources","middleware":["Authenticate","EnsureTeamWideAccess"],"page":true,"default":"livewire","svelte":true},
 {"name":"source.create","methods":"POST","uri":"sources/{provider}","pattern":"(?s)^/sources/(?P<provider>github|gitlab|gitea)$","middleware":["Authenticate","EnsureTeamWideAccess"]},
 {"name":"source.github.show","methods":"GET|HEAD","uri":"source/github/{github_app_uuid}","middleware":["Authenticate","EnsureTeamWideAccess"],"page":true,"default":"livewire","svelte":true},

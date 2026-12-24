@@ -26,7 +26,8 @@ function laravelGoWebManifest(): array
             fn (string $name): string => class_basename(strtok($name, ':')).(str_contains($name, ':') ? ':'.str($name)->after(':') : ''),
             app('router')->gatherRouteMiddleware($route),
         );
-        if (! in_array('VerifyCsrfToken', $middleware, true) || str_starts_with((string) $route->getName(), 'dev.')) {
+        // The terminal server calls terminal.session.end without a CSRF token. Webhooks belong to the Go API.
+        if ((! in_array('VerifyCsrfToken', $middleware, true) && $route->getName() !== 'terminal.session.end') || str_starts_with((string) $route->getName(), 'dev.')) {
             continue;
         }
         $ui = $route->getAction('ui');
