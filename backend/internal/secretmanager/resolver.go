@@ -1,0 +1,113 @@
+package secretmanager
+
+import (
+	"errors"
+	"maps"
+	"strings"
+
+	"app/internal/apiwrite"
+	"app/internal/envvars"
+)
+
+// Error is RemoteSecretException. It has no secret values, so the user can see it.
+type Error struct{ Message string }
+
+func (e *Error) Error() string { return e.Message }
+
+// Resolver replaces the references of the variables of one resource. It asks
+// each source once, also after an error.
+type Resolver struct {
+	unit        *apiwrite.Unit
+	owner       *envvars.Owner
+	settingsURL string
+	secrets     map[string]string // By label. Nil before the first fetch.
+	fetched     map[string]error  // By source.
+	linked      *bool
+}
+
+// For makes the resolver of a resource. Keep it for the whole deployment.
+func For(u *apiwrite.Unit, owner *envvars.Owner, settingsURL string) *Resolver {
+	return &Resolver{unit: u, owner: owner, settingsURL: settingsURL, fetched: map[string]error{}}
+}
+
+// Uses tells if a variable with this resolved value reads a secret. Without a
+// source, a literal variable keeps the reference as text.
+func (r *Resolver) Uses(variable *apiwrite.Record, value string) (bool, error) {
+	if !HasReference(value) {
+		return false, nil
+	}
+	if !apiwrite.Bool(variable.Raw("is_literal")) || r.secrets != nil {
+		return true, nil
+	}
+	if r.linked == nil {
+		linked, err := r.unit.Exists("secret_manager_links WHERE resourceable_type=$1 AND resourceable_id=$2", r.owner.Model.Class, r.owner.ID())
+		if err != nil {
+			return false, err
+		}
+		r.linked = &linked
+	}
+	return *r.linked, nil
+}
+
+// Resolve puts the secrets into a value that has its shared variables already.
+// secret tells that the value came from a source, so it needs Dotenv or
+// ComposeFile. It commits before it asks a source. A missing secret is an *Error.
+func (r *Resolver) Resolve(variable *apiwrite.Record, value string) (resolved string, secret bool, err error) {
+	if secret, err = r.Uses(variable, value); err != nil || !secret {
+		return value, false, err
+	}
+	var missing []string
+	for _, reference := range references(value) {
+		if err := r.fetch(reference.source); err != nil {
+			return "", true, err
+		}
+	}
+	for _, reference := range references(value) {
+		if _, ok := r.secrets[reference.label()]; !ok {
+			missing = append(missing, reference.label())
+		}
+	}
+	if missing != nil {
+		return "", true, &Error{"Missing secret keys: " + strings.Join(missing, ", ") + " (referenced by " + variable.Text("key") + ")."}
+	}
+	return substitute(value, r.secrets), true, nil
+}
+
+func (r *Resolver) fetch(name string) error {
+	if err, done := r.fetched[name]; done {
+		return err
+	}
+	source, err := Find(r.unit, r.owner.Record, r.owner.Team, name)
+	if err != nil {
+		return err
+	}
+	if source == nil {
+		if name == Default {
+			return &Error{"Environment variables reference remote secrets, but no secret manager source is configured."}
+		}
+		return &Error{`Environment variables reference the secret manager source "` + name + `", but this resource has no source with that name.`}
+	}
+	secrets, err := source.Fetch(r.settingsURL)
+	if r.unit.Ctx.Err() != nil {
+		return errors.Join(r.unit.Ctx.Err(), err)
+	}
+	if err != nil {
+		from := ""
+		if name != Default {
+			from = ` of source "` + name + `"`
+		}
+		r.fetched[name] = &Error{"Could not fetch remote secrets" + from + ": " + err.Error()}
+		return r.fetched[name]
+	}
+	if r.secrets == nil {
+		r.secrets = map[string]string{}
+	}
+	for key, value := range secrets {
+		r.secrets[Label(name, key)] = value
+	}
+	r.fetched[name] = nil
+	return nil
+}
+
+// Secrets gives the fetched values, which the logs must not show.
+func (r *Resolver) Secrets() map[string]string { return maps.Clone(r.secrets) }
