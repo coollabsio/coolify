@@ -566,9 +566,9 @@ function comparableWebRun(array $run, LaravelGoWebBrowser $browser): array
     $collect($run);
     preg_match_all('/\.coolify-write-test-[a-z0-9]{12}/', (string) json_encode($run, JSON_PARTIAL_OUTPUT_ON_ERROR), $files);
     $generated += array_fill_keys($files[0], '.coolify-write-test-<random>');
-    // The signature of a presigned URL covers the time.
-    preg_match_all('/(?<=X-Amz-Signature=)[0-9a-f]{64}/', (string) json_encode($run, JSON_PARTIAL_OUTPUT_ON_ERROR), $signatures);
-    $generated += array_fill_keys($signatures[0], '<signature>');
+    // Temporary files of the proxy pages: the copy of acme.json, its backups, and the kept Compose files.
+    preg_match_all('/coolify-acme-[A-Za-z0-9]{6,}|(?<=acme\.json\.coolify-|\.restore-)[0-9a-f]{16}|(?<=\.backup-)[0-9a-f]{8}(?=\.tmp)|\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d|\d{8}T\d{6}Z/', (string) json_encode($run, JSON_PARTIAL_OUTPUT_ON_ERROR), $files);
+    $generated += array_fill_keys($files[0], '<random or time>');
 
     return LaravelGoState::normalize($run, $browser->lab->known, $generated);
 }
@@ -603,6 +603,10 @@ function inBothRuntimes(Closure $scenario): mixed
         }
     } catch (Throwable $e) {
         fwrite(STDERR, $lab->errors());
+        if ($directory = getenv('LARAVEL_GO_WEB_DUMP')) {
+            // Both runs in full, because the message shortens nested values.
+            file_put_contents($directory.'/'.hrtime(true).'.json', json_encode(['test' => test()->name(), ...$seen], JSON_PRETTY_PRINT | JSON_PARTIAL_OUTPUT_ON_ERROR));
+        }
         throw $e;
     }
 

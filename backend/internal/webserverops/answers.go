@@ -5,14 +5,18 @@ import (
 	"html"
 	"net/http"
 	"strings"
+	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/compose/yaml"
+	"app/internal/dns"
 	"app/internal/inertia"
 	"app/internal/live"
+	"app/internal/outbound"
 	"app/internal/proxy"
 	"app/internal/remote"
 	"app/internal/webauth"
+	"app/internal/webservers"
 )
 
 // escape is e().
@@ -51,6 +55,8 @@ func messageOf(err error) (string, bool) {
 		ports   *proxy.ConfigurationError
 		name    *proxy.InvalidContainerName
 		invalid *yaml.ParseError
+		managed *dns.Error
+		api     *outbound.ConnectionError
 	)
 	switch {
 	case errors.As(err, &text):
@@ -61,7 +67,8 @@ func messageOf(err error) (string, bool) {
 		return form.Summary(), true
 	case errors.As(err, &abort) && abort.Status == http.StatusForbidden:
 		return "This action is unauthorized.", true
-	case errors.As(err, &proxied), errors.As(err, &ports), errors.As(err, &name), errors.As(err, &invalid):
+	case errors.As(err, &proxied), errors.As(err, &ports), errors.As(err, &name), errors.As(err, &invalid),
+		errors.As(err, &managed), errors.As(err, &api):
 		return err.Error(), true
 	}
 	return "", false
@@ -122,4 +129,9 @@ func flashToast(c *webauth.Context, kind, html string) {
 		title = "Success"
 	}
 	c.Flash("toast", map[string]any{"type": kind, "title": title, "description": html})
+}
+
+// moment is a time column of a record of apiwrite, which has a space between the date and the time.
+func moment(value any) time.Time {
+	return webservers.Time(strings.Replace(apiwrite.String(value), " ", "T", 1))
 }

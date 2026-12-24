@@ -86,7 +86,7 @@ func deref(text *string) string {
 type finding struct {
 	id, severity, pkg, version, kind string
 	fixState, title, displayID       string
-	namespace                        string
+	namespace, summary               string
 	aliases                          []string
 	fixedIn                          *string
 	kev                              bool
@@ -120,7 +120,7 @@ func readFinding(row any) finding {
 	}
 	f := finding{
 		id: text("id"), severity: text("severity"), pkg: text("package"), version: text("version"), kind: text("type"),
-		fixState: text("fixState"), displayID: text("displayId"), namespace: text("namespace"),
+		fixState: text("fixState"), displayID: text("displayId"), namespace: text("namespace"), summary: text("summary"),
 		fixedIn: nullable(get(row, "fixedIn")), kev: apiwrite.Bool(get(row, "kev")), epss: number("epss"), risk: number("risk"),
 	}
 	if get(row, "severity") == nil {
