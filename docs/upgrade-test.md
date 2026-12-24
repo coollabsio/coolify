@@ -30,13 +30,25 @@ scripts/upgrade-test run local
 After the seeded snapshot, use these commands in place of `run local`.
 
 ```bash
-scripts/upgrade-test run mixed
-scripts/upgrade-test rollback
+scripts/upgrade-test run mixed         # upgrade to the image with the Go services, all of them off
+scripts/upgrade-test routes all        # Go serves the API, pages, webhooks, MCP, jobs and the schedule
+scripts/upgrade-test journeys          # real operations, see below
+scripts/upgrade-test e2e --project=api # the suites of e2e/, more arguments go to Playwright
+scripts/upgrade-test report            # what PHP served while Go was on
+scripts/upgrade-test restart
+scripts/upgrade-test routes off        # PHP serves everything again
+scripts/upgrade-test rollback          # the default PHP image from the same revision
 ```
 
-The first command builds the optional `mixed` target. It checks the private Go health endpoint and reads the saved project with the original API token from inside the container. Chromium checks the Go summary on the initial Svelte page and on an Inertia request. PHP still controls all public routes. The checks repeat after a reboot.
+- `run mixed` builds the optional `mixed` target. It checks that no Go process runs before you turn it on.
+- `routes` writes the [settings of the mixed image](../backend/README.md#turn-go-on-in-the-mixed-image) to the `.env` file of the guest and recreates only the Coolify container. It accepts `all`, `off`, or a list of `api`, `web`, `webhooks` and `mcp`. All jobs and the schedule go to Go, except with `off`. The check reads the route log of Nginx, because a correct answer alone can come from PHP.
+- `journeys [name...]` deploys Nginx, starts and stops a Compose service, starts a database, restores its backup after a data loss, runs a scheduled task, sends a signed GitHub push, calls an MCP tool, and changes a project. Each one checks the result on the server and deletes what it created. It needs access to `github.com`.
+- `e2e` starts an SSH server in the guest for the server tests. The Classic UI is always PHP. To send the pages to Go, run `scripts/upgrade-test routes all svelte` first.
+- `rollback` first turns the Go groups off, so that the worker gives its waiting jobs to Horizon. A PHP-only image cannot read them. Then it replaces the Coolify container, checks that the Go binaries are absent, and repeats the verification and the reboot. The upgraded database and volumes stay in place.
 
-The second command requires that mixed installation. It builds the default PHP image from the same Git revision, replaces only the Coolify container, checks that the Go binaries are absent and repeats verification and reboot. The upgraded database and volumes stay in place. To return to the stable release, use `scripts/upgrade-test reset`, which restores the whole snapshot. Use `scripts/upgrade-test destroy` to remove the disposable VM.
+`journeys` and `e2e` also run against a PHP image, for a comparison. `bench php` and `bench go` measure the selected runtime. They run after `routes`, which also raises the API request limit. See the [results and their limits](laravel-go-benchmark.md#real-installation).
+
+To return to the stable release, use `scripts/upgrade-test reset`, which restores the whole snapshot.
 
 ### Other targets and repeat runs
 
@@ -51,4 +63,4 @@ The command exits with an error on a failed check. A successful run prints the v
 - `scripts/upgrade-test reset` discards changes since the snapshot and verifies the stable installation. Reset before another run.
 - `scripts/upgrade-test destroy` shuts down the guest and deletes its local state, including the snapshot and test credentials. Docker retains its local build cache and image.
 
-VM files are private to the current user under `/tmp/jean/<checkout-name>/upgrade-test`. The directory contains generated credentials. Do not copy it to a report. Destroy the VM before moving the checkout or restarting the host.
+VM files are private to the current user under `/tmp/jean/<checkout-name>/upgrade-test`. Set `COOLIFY_UPGRADE_TEST_DIR` for each command to use another directory, for example when `/tmp` is tmpfs. Set `UPGRADE_TEST_REVISION` to test another commit than HEAD. The directory contains generated credentials. Do not copy it to a report. Destroy the VM before moving the checkout or restarting the host.

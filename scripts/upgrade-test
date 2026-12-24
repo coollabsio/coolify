@@ -260,25 +260,28 @@ check_mixed() {
         guest 'docker exec -i coolify curl -fsS --max-time 10 --header @- http://127.0.0.1:8080/api/v1/projects' |
         jq -e --arg uuid "$(jq -r .project_uuid "$work/data.json")" 'any(.[]; .uuid == $uuid and .name == "Upgrade fixture")' >/dev/null ||
         fail 'Go could not read the project with the original API token'
-    guest 'docker logs --since 1m coolify 2>&1' | grep -F 'route GET /api/v1/projects 200' | grep -qF 'via=[127.0.0.1:8081]' || fail 'PHP answered for Go'
+    guest 'docker logs --since 1m coolify 2>&1' | grep -F 'route GET /api/v1/projects 200' | grep -F 'via=[127.0.0.1:8081]' >/dev/null || fail 'PHP answered for Go'
     echo "Go serves $groups"
 }
 
-# routes <all|api,web,...|off>: recreate the Coolify container with other runtimes. "off" lets PHP do all the work.
+# routes <all|api,web,...|off> [livewire|svelte]: recreate the Coolify container with other runtimes. "off" lets PHP do
+# all the work. The browser reaches the WebSocket server through the web port, the only one that QEMU forwards.
 routes() {
     [[ -s $work/target && -f $work/mixed ]] || fail 'Run a mixed upgrade first'
-    local groups=$1 before image tag
+    local groups=$1 ui=${2:-livewire} before image tag
+    [[ $ui == livewire || $ui == svelte ]] || fail 'Expected livewire or svelte'
     [[ $groups =~ ^[a-z,]+$ ]] || fail 'Expected all, off or a list of groups'
     if [[ $groups == off ]]; then groups=''; fi
     image=$(cat "$work/target")
     tag=${image##*:}
     before=$(workload)
-    guest "bash -se -- $tag $groups" <<'GUEST'
+    guest "bash -se -- $tag $ui $web_port $groups" <<'GUEST'
 cd /data/coolify/source
-sed -i '/^COOLIFY_GO_/d' .env
-if [[ -n ${2:-} ]]; then
-    [[ -z $(tail -c1 .env) ]] || echo >>.env
-    printf 'COOLIFY_GO_ROUTES=%s\nCOOLIFY_GO_JOBS=all\nCOOLIFY_GO_SCHEDULER=true\nCOOLIFY_GO_ROUTE_LOG=true\n' "$2" >>.env
+sed -i -E '/^(COOLIFY_GO_|UI_STACK=|PUSHER_PORT=|API_RATE_LIMIT=)/d' .env
+[[ -z $(tail -c1 .env) ]] || echo >>.env
+printf 'UI_STACK=%s\nPUSHER_PORT=%s\nAPI_RATE_LIMIT=100000000\n' "$2" "$3" >>.env
+if [[ -n ${4:-} ]]; then
+    printf 'COOLIFY_GO_ROUTES=%s\nCOOLIFY_GO_JOBS=all\nCOOLIFY_GO_SCHEDULER=true\nCOOLIFY_GO_ROUTE_LOG=true\n' "$4" >>.env
 fi
 REGISTRY_URL=127.0.0.1:5000 LATEST_IMAGE=$1 docker compose --env-file .env \
     -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps --pull never --wait --wait-timeout 180 coolify
@@ -297,7 +300,7 @@ run_e2e() {
     (
         cd e2e
         BASE_URL="http://127.0.0.1:$web_port" ROOT_USER_EMAIL=$(jq -r .email "$work/data.json") ROOT_USER_PASSWORD=$(jq -r .password "$work/data.json") \
-            SSH_TARGET_HOST=coolify-e2e-ssh-target SSH_TARGET_KEY_FILE="$work/ssh-target-key" npx playwright test --reporter=list "$@"
+            SSH_TARGET_HOST=coolify-e2e-ssh-target SSH_TARGET_KEY_FILE="$work/ssh-target-key" npx playwright test --reporter=list --workers=2 "$@"
     )
 }
 
@@ -372,13 +375,14 @@ case ${1:-} in
     snapshot) snapshot ;;
     run) run_upgrade "${2:-local}" ;;
     rollback) rollback ;;
-    routes) routes "${2:?Expected all, off or a list of groups}" ;;
+    routes) routes "${2:?Expected all, off or a list of groups}" "${3:-}" ;;
     journeys) node scripts/upgrade-test-support/journeys.mjs "$work" "$web_port" "$ssh_port" "${@:2}" ;;
     e2e) run_e2e "${@:2}" ;;
+    bench) node scripts/upgrade-test-support/bench.mjs "$work" "$web_port" "$ssh_port" "${2:?Expected php or go}" "${3:-1}" ;;
     report) guest 'docker logs coolify 2>&1' | node scripts/upgrade-test-support/routes.mjs ;;
     verify) verify ;;
     restart) restart ;;
     reset) reset ;;
     destroy) destroy ;;
-    *) fail 'Usage: scripts/upgrade-test create|seed|snapshot|run [local|mixed|pr-N]|routes <groups|off>|journeys [name...]|e2e [argument...]|report|rollback|verify|restart|reset|destroy' ;;
+    *) fail 'Usage: scripts/upgrade-test create|seed|snapshot|run [local|mixed|pr-N]|routes <groups|off> [livewire|svelte]|journeys [name...]|e2e [argument...]|report|bench <php or go> [round]|rollback|verify|restart|reset|destroy' ;;
 esac

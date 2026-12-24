@@ -39,7 +39,7 @@ postgres=$(docker run -d --network none -e POSTGRES_HOST_AUTH_METHOD=trust -e PO
 net=(--network "container:$postgres")
 redis=$(docker run -d "${net[@]}" redis:7-alpine redis-server --save '' --appendonly no)
 deadline=$((SECONDS + 60))
-until docker exec "$postgres" pg_isready -qh 127.0.0.1 -U postgres && docker exec "$redis" redis-cli ping | grep -q PONG; do
+until docker exec "$postgres" pg_isready -qh 127.0.0.1 -U postgres && docker exec "$redis" redis-cli ping | grep PONG >/dev/null; do
     if (( SECONDS >= deadline )); then echo 'Database startup failed' >&2; exit 1; fi
     sleep 1
 done
@@ -94,14 +94,14 @@ echo 'Default: PHP does all the work'
 start
 wait_ready
 for port in 8081 8082 8089; do if listening "$port"; then echo "Port $port is open by default" >&2; exit 1; fi; done
-if docker exec "$app" ls /etc/nginx/conf.d /etc/nginx/server-opts.d | grep -q coolify-go; then echo 'Nginx has Go routes by default' >&2; exit 1; fi
+if docker exec "$app" ls /etc/nginx/conf.d /etc/nginx/server-opts.d | grep coolify-go >/dev/null; then echo 'Nginx has Go routes by default' >&2; exit 1; fi
 if docker exec "$app" pgrep -fa '^/usr/local/bin/coolify-go'; then echo 'A Go service runs by default' >&2; exit 1; fi
 
 echo 'All groups in Go'
 start COOLIFY_GO_ROUTES=all COOLIFY_GO_JOBS=all COOLIFY_GO_SCHEDULER=true COOLIFY_GO_ROUTE_LOG=true UI_STACK=svelte
 unset APP_KEY
 wait_ready 8081 8082 8089
-docker exec "$postgres" psql -U postgres -d coolify_testing -Atc 'SELECT id FROM instance_settings WHERE id=0' | grep -qx 0
+docker exec "$postgres" psql -U postgres -d coolify_testing -Atc 'SELECT id FROM instance_settings WHERE id=0' | grep -x 0 >/dev/null
 docker exec -i "$app" php <<'PHP'
 <?php
 require 'vendor/autoload.php';
@@ -135,7 +135,7 @@ request 302 302 /projects
 
 # A client cannot choose its own address: the header of the client is replaced, and the audit log has the peer of Nginx.
 docker exec "$app" curl -sS -o /dev/null -H 'X-Coolify-Peer: 198.51.100.7' -H 'Authorization: Bearer 1|wrong' http://127.0.0.1:8080/api/v1/version
-if docker exec "$postgres" psql -U postgres -d coolify_testing -Atc 'SELECT ip_address FROM audit_events' | grep -q 198.51.100.7; then
+if docker exec "$postgres" psql -U postgres -d coolify_testing -Atc 'SELECT ip_address FROM audit_events' | grep 198.51.100.7 >/dev/null; then
     echo 'A client chose its address' >&2; exit 1
 fi
 
@@ -160,7 +160,7 @@ wait_ready 8081 8082
 # Keep credentials out of the log.
 key=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$app" | sed -n 's/^APP_KEY=base64://p')
 [[ ${#key} == 44 ]]
-if docker logs "$app" 2>&1 | grep -qF "$key"; then echo 'The log has the application key' >&2; exit 1; fi
+if docker logs "$app" 2>&1 | grep -F "$key" >/dev/null; then echo 'The log has the application key' >&2; exit 1; fi
 stopping=$SECONDS
 docker stop -t 30 "$app" >/dev/null
 test "$(docker inspect -f '{{.State.ExitCode}}' "$app")" = 0
