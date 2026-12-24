@@ -23,19 +23,23 @@ if count >= tonumber(ARGV[1]) then
     redis.call('DEL', KEYS[1])
 end
 if not reset then
-    reset = tonumber(ARGV[2]) + 60
-    redis.call('SET', KEYS[2], reset, 'EX', 60)
+    reset = tonumber(ARGV[2]) + tonumber(ARGV[3])
+    redis.call('SET', KEYS[2], reset, 'EX', ARGV[3])
 end
 count = redis.call('INCR', KEYS[1])
-if count == 1 then redis.call('EXPIRE', KEYS[1], 60) end
+if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[3]) end
 return {1, count, reset}
 `)
 
 // attempt counts one attempt of a limit for a minute. It returns the attempts left and the seconds to wait.
 func (c *Context) attempt(key string, limit int64) (allowed bool, left, wait int64, err error) {
+	return c.attemptIn(key, limit, 60)
+}
+
+func (c *Context) attemptIn(key string, limit, seconds int64) (allowed bool, left, wait int64, err error) {
 	now := c.App.Now().Unix()
 	key = c.App.CachePrefix + key
-	result, err := hit.Run(c, c.App.Redis, []string{key, key + ":timer"}, limit, now).Int64Slice()
+	result, err := hit.Run(c, c.App.Redis, []string{key, key + ":timer"}, limit, now, seconds).Int64Slice()
 	if err != nil {
 		return false, 0, 0, err
 	}
@@ -95,6 +99,16 @@ func emailIdentity(email string) string {
 		return ""
 	}
 	return local + "@" + domain
+}
+
+// LimitForm is App\Support\FormRateLimit: both interfaces count the submissions of a client address together. The
+// message is empty when the form can go on.
+func (c *Context) LimitForm(form string, limit, seconds int64) (message string, err error) {
+	allowed, _, wait, err := c.attemptIn("form:"+form+":"+c.ClientIP(), limit, seconds)
+	if err != nil || allowed {
+		return "", err
+	}
+	return fmt.Sprintf("Too many requests. Please try again in %d seconds.", wait), nil
 }
 
 // ConfirmPassword is checkCurrentUserPassword(): five attempts in a minute, counted before the check.
