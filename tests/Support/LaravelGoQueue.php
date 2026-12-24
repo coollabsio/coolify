@@ -50,7 +50,14 @@ final class LaravelGoQueue
             $job = unserialize(str_starts_with($command, 'O:') ? $command : Crypt::decrypt($command));
             $class = $job instanceof JobDecorator ? $job->getAction()::class : $job::class;
 
-            return ['class' => $class, 'args' => self::arguments($job), 'queue' => $queue, 'delay' => $payload['delay']];
+            // The next jobs of a chain wait inside the first one.
+            $chained = array_map(function (string $next): array {
+                $next = unserialize($next);
+
+                return ['class' => $next::class, 'args' => self::arguments($next)];
+            }, $job->chained ?? []);
+
+            return ['class' => $class, 'args' => self::arguments($job), 'queue' => $queue, 'delay' => $payload['delay']] + ($chained === [] ? [] : ['chained' => $chained]);
         }, array_values(array_filter(self::payloads(), fn (array $entry): bool => $except === null || json_decode($entry[1], true)['uuid'] !== $except)));
         usort($jobs, fn (array $a, array $b): int => json_encode($a) <=> json_encode($b));
 

@@ -36,6 +36,7 @@ func init() {
 		for _, kind := range []string{"application", "database", "service"} {
 			a.handleWrite(routes, "POST /api/v1/"+kind+"s/{uuid}/move", apiwriteteam.Move(kind))
 		}
+		a.handleWrite(routes, "POST /api/v1/databases/{uuid}/clone", apiwriteteam.Clone("database"))
 	})
 }
 

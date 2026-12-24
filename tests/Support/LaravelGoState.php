@@ -33,6 +33,10 @@ final class LaravelGoState
             foreach (json_decode($table->rows, true, flags: JSON_THROW_ON_ERROR) as $row) {
                 $row = array_diff_key($row, array_flip(self::IGNORED[$table->name] ?? []));
                 $row = $table->name === 'activity_log' ? self::activity($row) : $row;
+                // The path of a new resource has a random ID, so its hash is only checked against the path.
+                if ($table->name === 'local_file_volumes' && $row['fs_path_hash'] === hash('sha256', (string) $row['fs_path'])) {
+                    $row['fs_path_hash'] = '<hash of fs_path>';
+                }
                 $rows[$row['id'] ?? json_encode($row)] = array_map(self::readable(...), $row);
             }
             ksort($rows);
