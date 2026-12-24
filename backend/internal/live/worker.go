@@ -179,7 +179,7 @@ func (w *Worker) admit(ctx context.Context, driver *redisqueue.Driver, r queue.R
 		w.fail(ctx, d, err)
 		return
 	}
-	if err := driver.Push(ctx, w.Queue.ReadyName(), payload, time.Duration(d.Delay)*time.Second); err != nil {
+	if err := driver.Push(ctx, w.Queue.ReadyName(), payload, max(d.Wait, time.Duration(d.Delay)*time.Second)); err != nil {
 		log.Printf("live: cannot admit %s, trying again", d.name)
 		return // The lease ends and another admission finds its own lock.
 	}

@@ -16,7 +16,7 @@ d.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\RestartProxyJob`, Args: handoff.A
 
 ## Add a live job
 
-1. Write the handler in `backend/internal/jobs/<area>` and register it in `init()`. Copy every queue property of the PHP class into `live.Options`: `$tries`, `$timeout`, `backoff()`, `retryUntil()`, `$maxExceptions`, `ShouldBeUnique`, `WithoutOverlapping`, `$deleteWhenMissingModels` and `failed()`. When the arguments set the timeout or the lock time, use `Limits`. `internal/jobs/basic` has examples for SSH, HTTP and database writes.
+1. Write the handler in `backend/internal/jobs/<area>` and register it in `init()`. Copy every queue property of the PHP class into `live.Options`: `$tries`, `$timeout`, `backoff()`, `retryUntil()`, `$maxExceptions`, `ShouldBeUnique`, `WithoutOverlapping`, `$deleteWhenMissingModels`, `failed()`, and a delay that the class sets itself. When the arguments set the timeout or the lock time, use `Limits`. `internal/jobs/basic` has examples for SSH, HTTP and database writes.
 2. Add the package to `backend/cmd/worker/imports.go` and the class to `GoHandoff::ALLOWED`.
 3. Add cases to `tests/Support/LaravelGoLiveJobs/<area>.php` and run `scripts/test-laravel-go-live-jobs <area>`.
 
@@ -41,6 +41,7 @@ A file returns `seed`, a closure that runs once, and `cases` by name. The test c
 | `outcome` | `done`, `failed`, `retried`, or `dropped` (another job holds the unique lock) |
 | `before` | Closure that changes the database or Redis before each run |
 | `ssh`, `http` | Rules for the fake servers, see `Tests\Support\LaravelGoStubs\OutsideWorld` |
+| `delay` | Seconds that the class delays itself, for example in `configureJob()`. The test checks the delay and then runs the job at once. |
 | `cache` | Cache keys whose value and time to live must be equal |
 | `env` | More variables for the Go process |
 | `normalize` | Closure that replaces other random text in a result, for example new certificates |

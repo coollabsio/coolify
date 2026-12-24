@@ -51,6 +51,7 @@ type KeyFunc func(ctx context.Context, d *Deps, args json.RawMessage) (string, e
 type Options struct {
 	Tries         int             // $tries. 0 means 1, the default of Coolify's Horizon workers.
 	Timeout       time.Duration   // $timeout. 0 means the Horizon default of 11 hours.
+	Wait          time.Duration   // A delay() that the class sets itself.
 	Backoff       []time.Duration // backoff(), one entry per attempt; the last one repeats.
 	RetryUntil    time.Duration   // retryUntil(), counted from the dispatch. It replaces Tries.
 	MaxExceptions int             // $maxExceptions

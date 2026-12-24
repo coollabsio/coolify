@@ -34,6 +34,28 @@ final class LaravelGoQueue
     }
 
     /**
+     * Make the delayed jobs of both runtimes ready now. Returns the time that they would wait, in seconds.
+     *
+     * @return list<int>
+     */
+    public static function skipDelays(): array
+    {
+        $due = Redis::connection()->eval(<<<'LUA'
+            local due = {}
+            for _, key in ipairs(redis.call('keys', '*:delayed')) do
+                for _, member in ipairs(redis.call('zrange', key, 0, -1)) do
+                    table.insert(due, redis.call('zscore', key, member))
+                    redis.call('zadd', key, 0, member)
+                end
+            end
+            return due
+            LUA, 0);
+
+        // PHP counts in seconds from the fixed time, and Go in milliseconds from the real time.
+        return array_map(fn (string $at): int => (int) ($at > 1e11 ? round($at / 1000 - microtime(true)) : $at - now()->getTimestamp()), $due);
+    }
+
+    /**
      * The queued jobs, sorted. A model argument reads "Server:0". $except is the uuid of a job to leave out.
      *
      * @return list<array{class: string, args: array<array-key, mixed>, queue: string, delay: int|null}>

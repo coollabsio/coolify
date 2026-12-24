@@ -34,7 +34,7 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
     $this->travelTo('2026-03-04 05:06:07');
     LaravelGoWorker::connect();
     ['seed' => $seed, 'cases' => $cases] = require $file;
-    $case = $cases[$name] + ['args' => [], 'before' => null, 'ssh' => [], 'http' => [], 'env' => [], 'cache' => [], 'check' => null, 'normalize' => null, 'runtimes' => ['php', 'go']];
+    $case = $cases[$name] + ['args' => [], 'before' => null, 'ssh' => [], 'http' => [], 'env' => [], 'cache' => [], 'check' => null, 'delay' => null, 'normalize' => null, 'runtimes' => ['php', 'go']];
     $short = class_basename($case['job']);
     expect(GoHandoff::ALLOWED)->toContain($case['job']);
 
@@ -70,8 +70,8 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
 
         $job = ['class' => $case['job'], 'args' => $case['args']];
         [$outcome, $delay, $retry, $log] = $runtime === 'php'
-            ? [...runInPhp($job), '']
-            : runInGo($job, $case['env'] + $world->goEnvironment() + ['COOLIFY_GO_JOBS' => $short]);
+            ? [...runInPhp($job, $case['delay']), '']
+            : runInGo($job, $case['delay'], $case['env'] + $world->goEnvironment() + ['COOLIFY_GO_JOBS' => $short]);
         LaravelGoQueue::settle();
 
         $result = [
@@ -119,7 +119,7 @@ function cacheEntries(array $keys): array
  *
  * @return array{string, int|null, string|null}
  */
-function runInPhp(array $job): array
+function runInPhp(array $job, ?int $delay): array
 {
     LaravelGoWorker::push($job);
     LaravelGoQueue::settle();
@@ -128,6 +128,9 @@ function runInPhp(array $job): array
         return ['dropped', null, null];
     }
     [$queue, $payload] = $waiting[0];
+    if ($delay !== null) {
+        expect(LaravelGoQueue::skipDelays())->toBe([$delay]);
+    }
     $uuid = json_decode($payload, true)['uuid'];
     Artisan::call('queue:work', ['--once' => true, '--queue' => $queue, '--tries' => 1]);
     if (DB::table('failed_jobs')->exists()) {
@@ -149,10 +152,16 @@ function runInPhp(array $job): array
  * @param  array<string, string>  $env
  * @return array{string, int|null, null, string}
  */
-function runInGo(array $job, array $env): array
+function runInGo(array $job, ?int $delay, array $env): array
 {
     LaravelGoWorker::push($job, $env);
-    $log = LaravelGoWorker::once($env);
+    // The worker runs each job in its queue. A job that it queues itself goes to PHP, where the test can read it.
+    $worker = ['COOLIFY_GO_JOBS' => ''] + $env;
+    $log = LaravelGoWorker::once($worker);
+    if ($delay !== null) {
+        expect(LaravelGoQueue::skipDelays())->toHaveCount(1)->each->toBeBetween($delay - 5, $delay);
+        $log .= LaravelGoWorker::once($worker);
+    }
 
     return match (true) {
         DB::table('failed_jobs')->exists() => ['failed', null, null, $log],
