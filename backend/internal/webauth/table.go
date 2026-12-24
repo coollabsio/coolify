@@ -129,7 +129,7 @@ func (r *Route) has(middleware string) bool { return slices.Contains(r.Middlewar
 
 // Middleware that the pipeline in serve.go runs. ConfigurePasskeys changes only the passkey routes.
 var supported = []string{"Authenticate", "Authenticate:web", "EnsureEmailIsVerified", "EnsureTeamWideAccess", "ForgetStaleTwoFactorChallenge",
-	"CanAccessTerminal", "CanCreateResources", "CanUpdateResource", "ConfigurePasskeys", "RedirectIfAuthenticated:web", "RequirePassword", "ThrottleRequests:login", "ThrottleRequests:two-factor"}
+	`Authorize:create,App\Models\Server`, "CanAccessTerminal", "CanCreateResources", "CanUpdateResource", "ConfigurePasskeys", "RedirectIfAuthenticated:web", "RequirePassword", "ThrottleRequests:login", "ThrottleRequests:two-factor"}
 
 func (r *Route) unsupported() string {
 	for _, name := range r.Middleware {
@@ -137,7 +137,8 @@ func (r *Route) unsupported() string {
 			return name
 		}
 	}
-	if len(r.Without) > 0 {
+	// The CSRF check is the only middleware of the web group that a route can leave out.
+	if len(r.Without) > 0 && !slices.Equal(r.Without, []string{"VerifyCsrfToken"}) {
 		return "web without " + r.Without[0]
 	}
 	return ""

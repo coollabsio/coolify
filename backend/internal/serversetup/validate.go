@@ -37,6 +37,8 @@ var systems = []string{
 type Setup struct {
 	Env    *serverstate.Env
 	Server *serverstate.Server
+	// Started gets the ID of the activity of an installation. It can be nil.
+	Started func(activity int64)
 }
 
 func (s Setup) run(ctx context.Context, ignore bool, commands ...string) (remote.Output, error) {

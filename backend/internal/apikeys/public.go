@@ -29,3 +29,7 @@ func MD5Fingerprint(private string) string {
 	}
 	return strings.Join(pairs, ":")
 }
+
+// Weak tells whether SSH servers refuse the key or should not trust it: DSA, and RSA below 3072 bits. It is
+// PrivateKey::isWeak().
+func Weak(private string) bool { return inspect(private).weak }

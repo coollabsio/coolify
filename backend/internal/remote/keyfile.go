@@ -16,6 +16,13 @@ import (
 
 type privateKey struct{ uuid, path, content string }
 
+// NoKey tells that the server has no private key of its team, a ModelNotFoundException in PHP.
+type NoKey struct{ err *Error }
+
+func (e *NoKey) Error() string { return e.err.Message }
+
+func (e *NoKey) Unwrap() error { return e.err }
+
 func (r *Runner) sshDir(name string) string {
 	return filepath.Join(r.config.StorageDir, "app/ssh", name)
 }
@@ -30,7 +37,7 @@ func (r *Runner) loadKey(ctx context.Context, s *Server) (privateKey, error) {
 		if s.PrivateKeyID.Valid {
 			id = fmt.Sprintf(" %d", s.PrivateKeyID.Int64)
 		}
-		return key, &Error{Message: `No query results for model [App\Models\PrivateKey]` + id}
+		return key, &NoKey{&Error{Message: `No query results for model [App\Models\PrivateKey]` + id}}
 	}
 	if err != nil {
 		return key, fmt.Errorf("read private key: %w", err)

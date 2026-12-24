@@ -3,7 +3,6 @@ package serversetup
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"strings"
 
 	"app/internal/activity"
@@ -11,6 +10,11 @@ import (
 	"app/internal/dbstart/certs"
 	"app/internal/remote"
 )
+
+// Refusal is an exception with a text for the user.
+type Refusal string
+
+func (r Refusal) Error() string { return string(r) }
 
 // family is the name that stands for a group of systems.
 func family(system string) string {
@@ -55,14 +59,17 @@ func (s Setup) InstallCommands(ctx context.Context) error {
 		commands = append([]string{"echo 'Installing Prerequisites for Alpine Linux...'", `sed -i '/^#.*\/community/s/^#//' /etc/apk/repositories 2>/dev/null || true`, "apk update"},
 			install("apk add", "bash", "curl", "wget", "git", "jq")...)
 	default:
-		return errors.New("Server OS type is not supported for automated installation. Please install prerequisites manually.")
+		return Refusal("Server OS type is not supported for automated installation. Please install prerequisites manually.")
 	}
 	return s.start(ctx, append(commands, "echo 'Prerequisites installed successfully.'"))
 }
 
 func (s Setup) start(ctx context.Context, commands []string) error {
 	return s.Env.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		_, err := activity.Start(u, s.Server.Server, commands, activity.Options{})
+		id, err := activity.Start(u, s.Server.Server, commands, activity.Options{})
+		if err == nil && s.Started != nil {
+			s.Started(id)
+		}
 		return err
 	})
 }
@@ -83,7 +90,7 @@ func (s Setup) InstallDocker(ctx context.Context) error {
 	}
 	name := family(system)
 	if name == "" {
-		return errors.New(`Server OS type is not supported for automated installation. Please install Docker manually before continuing: <a target="_blank" class="underline" href="https://coolify.io/docs/installation#manually">documentation</a>.`)
+		return Refusal(`Server OS type is not supported for automated installation. Please install Docker manually before continuing: <a target="_blank" class="underline" href="https://coolify.io/docs/installation#manually">documentation</a>.`)
 	}
 	err = s.Env.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		ca, err := certs.CreateAuthority(u, s.Server.ID)

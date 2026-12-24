@@ -382,6 +382,15 @@ type Invalid struct {
 
 func (e *Invalid) Error() string { return "invalid input" }
 
+// Summary is the message of the ValidationException.
+func (e *Invalid) Summary() string {
+	message := e.Errors[0].Message
+	if more := len(e.Errors) - 1; more > 0 {
+		message += fmt.Sprintf(" (and %d more error%s)", more, map[bool]string{true: "s"}[more > 1])
+	}
+	return message
+}
+
 // Fail makes an *Invalid with one message.
 func Fail(field, message string) *Invalid {
 	return &Invalid{Errors: []websession.FieldError{{Field: field, Message: message}}}
@@ -393,15 +402,11 @@ func (c *Context) invalid(e *Invalid) *Response {
 		for _, item := range e.Errors {
 			messages = messages.With(item.Field, append(stringsOf(messages.Get(item.Field)), item.Message))
 		}
-		message := e.Errors[0].Message
-		if more := len(e.Errors) - 1; more > 0 {
-			message += fmt.Sprintf(" (and %d more error%s)", more, map[bool]string{true: "s"}[more > 1])
-		}
 		status := e.Status
 		if status == 0 {
 			status = http.StatusUnprocessableEntity
 		}
-		r, _ := c.JSON(status, inertia.P("message", message, "errors", messages))
+		r, _ := c.JSON(status, inertia.P("message", e.Summary(), "errors", messages))
 		return r
 	}
 	input := map[string]any{}

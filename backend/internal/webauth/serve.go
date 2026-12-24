@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"app/internal/inertia"
+	"app/internal/remote"
 	"app/internal/websession"
 )
 
@@ -158,7 +159,7 @@ func nullable(text string) any {
 
 // stateful runs the middleware after StartSession.
 func (c *Context) stateful(handler Handler) (*Response, error) {
-	if !c.Session.Verified(c.R, c.Input, c.App.Crypt) {
+	if !slices.Contains(c.Route.Without, "VerifyCsrfToken") && !c.Session.Verified(c.R, c.Input, c.App.Crypt) {
 		// Do not open a remember-me login for a request without a CSRF token.
 		if id, ok := c.Session.Int(loginKey); ok {
 			var err error
@@ -230,9 +231,16 @@ func (c *Context) page(handler Handler) (*Response, error) {
 }
 
 func (c *Context) inner(handler Handler) (*Response, error) {
-	if c.Route.has("EnsureTeamWideAccess") {
-		if err := c.ensureTeamWide(); err != nil {
-			return nil, err
+	for _, name := range c.Route.Middleware {
+		switch name { // The routes have them in both orders.
+		case "EnsureTeamWideAccess":
+			if err := c.ensureTeamWide(); err != nil {
+				return nil, err
+			}
+		case "CanAccessTerminal":
+			if !c.Team.Admin() {
+				return nil, &Abort{Status: http.StatusForbidden, Message: "Access to terminal functionality is restricted to team administrators"}
+			}
 		}
 	}
 	if c.Route.has("ForgetStaleTwoFactorChallenge") {
@@ -255,6 +263,9 @@ func (c *Context) inner(handler Handler) (*Response, error) {
 			return c.Guest(c.Path("password.confirm")), nil
 		}
 	}
+	if c.Route.has(`Authorize:create,App\Models\Server`) && !c.Team.Admin() {
+		return nil, Forbidden
+	}
 	if c.Route.has("CanUpdateResource") {
 		if err := c.canUpdateResource(); err != nil {
 			return nil, err
@@ -265,9 +276,6 @@ func (c *Context) inner(handler Handler) (*Response, error) {
 			return nil, err
 		}
 	}
-	if c.Route.has("CanAccessTerminal") && !c.Team.Admin() {
-		return nil, &Abort{Status: http.StatusForbidden, Message: "Access to terminal functionality is restricted to team administrators"}
-	}
 	return handler(c)
 }
 
@@ -277,8 +285,13 @@ func (c *Context) fail(err error) (*Response, error) {
 	if errors.As(err, &invalid) {
 		return c.invalid(invalid), nil
 	}
-	var abort *Abort
-	if !errors.As(err, &abort) {
+	var (
+		abort *Abort
+		noKey *remote.NoKey
+	)
+	if errors.As(err, &noKey) {
+		abort = &Abort{Status: http.StatusNotFound, Message: noKey.Error()}
+	} else if !errors.As(err, &abort) {
 		logError(c.R.Method+" "+c.Route.URI, err)
 		abort = &Abort{Status: http.StatusInternalServerError, Message: "Server Error"}
 	}

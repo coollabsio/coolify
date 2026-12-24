@@ -38,6 +38,8 @@ type Proxy struct {
 	U      *apiwrite.Unit
 	Server *apiwrite.Record
 	State  *serverstate.Server // The settings and the SSH connection.
+
+	Activity int64 // The activity of the last Start or Restart, or 0.
 }
 
 // Open reads the state of a loaded server.

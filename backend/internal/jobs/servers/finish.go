@@ -212,14 +212,11 @@ func (c *checklist) githubWebhook(ctx context.Context, uuid string) (step, error
 		result.reason = err.Error()
 		return result, failure
 	}
-	var instance string
-	if err := c.DB.QueryRowContext(ctx, `SELECT COALESCE((SELECT fqdn FROM instance_settings WHERE id = 0), '')`).Scan(&instance); err != nil {
+	instance, err := c.instance(ctx)
+	if err != nil {
 		return step{}, err
 	}
-	if instance == "" {
-		instance = notify.AppURL()
-	}
-	if strings.TrimRight(current, "/") == strings.TrimRight(instance, "/")+"/webhooks/source/github/events" {
+	if strings.TrimRight(current, "/") == instance+"/webhooks/source/github/events" {
 		return okay("GitHub sends webhooks to this instance."), nil
 	}
 	if current == "" {
@@ -229,13 +226,19 @@ func (c *checklist) githubWebhook(ctx context.Context, uuid string) (step, error
 }
 
 func (c *checklist) webhookURL(ctx context.Context, app *gitsource.Github) (string, error) {
+	return c.webhookConfig(ctx, app, outbound.Request{})
+}
+
+// webhookConfig sends request to the webhook settings of the GitHub App, and gives the URL of the answer.
+func (c *checklist) webhookConfig(ctx context.Context, app *gitsource.Github, request outbound.Request) (string, error) {
 	token, err := c.git.GithubJWT(app)
 	if err != nil {
 		return "", err
 	}
 	rule := c.HTTP.GitSource()
-	response, err := c.HTTP.Do(ctx, outbound.Request{URL: strings.TrimRight(app.APIURL, "/") + "/app/hook/config", Token: token,
-		Header: map[string]string{"Accept": "application/vnd.github+json"}, Rule: &rule, Redirects: outbound.SameOriginRedirects})
+	request.URL, request.Token, request.Rule, request.Redirects = strings.TrimRight(app.APIURL, "/")+"/app/hook/config", token, &rule, outbound.SameOriginRedirects
+	request.Header = map[string]string{"Accept": "application/vnd.github+json"}
+	response, err := c.HTTP.Do(ctx, request)
 	if err != nil {
 		return "", err
 	}
@@ -306,12 +309,9 @@ func (c *checklist) dnsRecord(ctx context.Context, uuid string) (result step, er
 			result = step{"unchecked", "This instance does not track this record anymore.", ""}
 			return nil
 		}
-		var provider string
-		if err := u.Tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT provider FROM integration_tokens WHERE id = $1), '')`, record.Raw("integration_token_id")).Scan(&provider); err != nil {
+		provider, err := c.dnsProvider(u, record)
+		if err != nil {
 			return err
-		}
-		if provider = (dns.Token{Provider: provider}).ProviderName(); provider == "" {
-			provider = "the DNS provider"
 		}
 		if record.Get("owned") != true {
 			result = todo("This instance does not own the record yet.", "Until it owns the record, this instance does not change or delete it.")
@@ -326,6 +326,15 @@ func (c *checklist) dnsRecord(ctx context.Context, uuid string) (result step, er
 		return err
 	})
 	return result, err
+}
+
+// dnsProvider is dnsProviderName().
+func (c *checklist) dnsProvider(u *apiwrite.Unit, record *apiwrite.Record) (provider string, err error) {
+	err = u.Tx.QueryRowContext(u.Ctx, `SELECT COALESCE((SELECT provider FROM integration_tokens WHERE id = $1), '')`, record.Raw("integration_token_id")).Scan(&provider)
+	if provider = (dns.Token{Provider: provider}).ProviderName(); provider == "" {
+		provider = "the DNS provider"
+	}
+	return provider, err
 }
 
 func (c *checklist) domain(ctx context.Context, host string) step {

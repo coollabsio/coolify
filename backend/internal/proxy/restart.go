@@ -127,9 +127,11 @@ func (p *Proxy) launch(commands []string) (int64, error) {
 	if p.U.Cloud {
 		queue = "deployments"
 	}
-	return activity.Start(p.U, p.State.Server, commands, activity.Options{
+	id, err := activity.Start(p.U, p.State.Server, commands, activity.Options{
 		Event:     "ProxyStatusChanged",
 		EventData: apiwrite.M("server_id", p.Server.ID(), "team_id", p.Server.Raw("team_id")),
 		Queue:     queue,
 	})
+	p.Activity = id
+	return id, err
 }

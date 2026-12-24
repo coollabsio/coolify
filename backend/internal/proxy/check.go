@@ -298,3 +298,17 @@ func containerState(inspected string) string {
 	}
 	return cmp.Or(state.State.Status, "exited")
 }
+
+// serviceState is the state of a Docker service from its replicas, such as "1/1".
+func serviceState(listed string) string {
+	line, _, _ := strings.Cut(listed, "\n")
+	var service struct{ Replicas string }
+	if json.Unmarshal([]byte(line), &service) != nil {
+		return "exited"
+	}
+	active, total, _ := strings.Cut(service.Replicas, "/")
+	if php.Int(active) == php.Int(total) {
+		return "running"
+	}
+	return "starting"
+}
