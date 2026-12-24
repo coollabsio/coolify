@@ -31,6 +31,8 @@ type Deps struct {
 	Key         *crypt.Encrypter
 	Now         func() time.Time
 	Instance    Instance
+
+	pools []*sql.DB // The connections behind DB.
 }
 
 // Instance holds the configuration that PHP reads with config() and isCloud().

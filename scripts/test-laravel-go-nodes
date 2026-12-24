@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Prove that Go workers on several nodes share one Redis and one PostgreSQL: real worker processes run, crash, pause,
+# schedule and hand back synthetic jobs. Pass a part of a test name to run only that test, for example HandBack.
+# It needs root or unprivileged user namespaces, because each process has its own host name.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/laravel-go-containers.sh
+cd backend
+go test -count=1 -parallel 5 -timeout 5m -v ./cmd/worker -run "^TestNodes.*${1:-}"

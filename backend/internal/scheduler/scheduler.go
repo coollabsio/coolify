@@ -32,7 +32,8 @@ func Enabled() bool {
 // Scheduler starts the events of each minute.
 type Scheduler struct {
 	*live.Deps
-	Grace time.Duration // How long running events may continue after shutdown starts.
+	Grace  time.Duration   // How long running events may continue after shutdown starts.
+	Finish <-chan struct{} // As in live.Worker: when it is closed, no new event starts and the running ones have no limit.
 }
 
 func (s *Scheduler) cache() remote.RedisCache {
@@ -40,12 +41,11 @@ func (s *Scheduler) cache() remote.RedisCache {
 	return remote.RedisCache{Values: s.Redis, Locks: locks, Prefix: s.CachePrefix}
 }
 
-// Run works until ctx ends. Like schedule:work, a slow minute does not delay the next one, and a missed minute does not
-// run later. Backups and tasks find their missed runs themselves.
+// Run works until ctx ends or Finish is closed. Like schedule:work, a slow minute does not delay the next one, and
+// a missed minute does not run later. Backups and tasks find their missed runs themselves.
 func (s *Scheduler) Run(ctx context.Context) {
-	running, stop := context.WithCancel(context.WithoutCancel(ctx))
-	defer stop()
-	defer context.AfterFunc(ctx, func() { time.AfterFunc(s.Grace, stop) })()
+	ctx, running, release := live.Lifetimes(ctx, s.Finish, s.Grace)
+	defer release()
 	s.beat(ctx)
 	var ticks sync.WaitGroup
 	for {

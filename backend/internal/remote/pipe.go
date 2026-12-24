@@ -38,6 +38,7 @@ func (r *Runner) Pipe(ctx context.Context, s *Server, command string, w io.Write
 		return 0, result, err
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = jobEnvironment(ctx)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = 2 * time.Second
 	if o.Script {

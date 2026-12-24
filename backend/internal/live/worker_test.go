@@ -57,7 +57,7 @@ func start(t *testing.T, jobs ...string) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fixture{&Worker{Deps: &Deps{DB: db, Redis: client, CachePrefix: name + ":cache:", Queue: q, Key: key, Now: time.Now}, Concurrency: 2, Grace: 5 * time.Second}, t}
+	return fixture{&Worker{Deps: &Deps{DB: db, Redis: client, CachePrefix: name + ":cache:", Queue: q, Key: key, Now: time.Now}, Pools: []Pool{{Name: "default", Queues: handoff.Queues, Slots: 2}}, Grace: 5 * time.Second}, t}
 }
 
 func define(t *testing.T, name string, job Job, options Options) {
@@ -99,7 +99,7 @@ func (f fixture) failures() (exceptions []string) {
 func (f fixture) left() int {
 	f.t.Helper()
 	n := 0
-	for _, name := range []string{f.Queue.InboxName(), f.Queue.ReadyName()} {
+	for _, name := range f.Queue.Names() {
 		s, err := redisqueue.New(f.Queue.Redis, 0).Sizes(f.t.Context(), name)
 		if err != nil {
 			f.t.Fatal(err)
@@ -215,14 +215,14 @@ func TestCrashedWorker(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.admit(t.Context(), driver, inbox)
-		if job, err := driver.Reserve(t.Context(), []string{f.Queue.ReadyName()}); err != nil || job == nil {
+		if job, err := driver.Reserve(t.Context(), []string{f.Queue.ReadyName("default")}); err != nil || job == nil {
 			t.Fatal(job, err)
 		}
 		f.drain()
 		if runs != 0 {
 			t.Fatal("a leased job ran twice")
 		}
-		reserved := "queues:{" + f.Queue.ReadyName() + "}:reserved"
+		reserved := "queues:{" + f.Queue.ReadyName("default") + "}:reserved"
 		id := f.Queue.Redis.ZRange(t.Context(), reserved, 0, 0).Val()[0]
 		f.Queue.Redis.ZAdd(t.Context(), reserved, redis.Z{Score: 1, Member: id})
 		f.drain()
@@ -440,7 +440,7 @@ func TestShutdownWaitsForRunningJobs(t *testing.T) {
 					return nil
 				}
 			}, Options{})
-			f.Concurrency = 1
+			f.Pools[0].Slots = 1
 			f.push("ExampleJob")
 			f.push("ExampleJob")
 			ctx, stop := context.WithCancel(t.Context())
@@ -461,6 +461,80 @@ func TestShutdownWaitsForRunningJobs(t *testing.T) {
 				t.Fatal(failures)
 			}
 		})
+	}
+}
+
+// The state of an operator command: the job has no limit, the node reports that it stops, and no other job starts.
+func TestFinishWaitsForALongJobAndReportsIt(t *testing.T) {
+	f := start(t, "ExampleJob")
+	f.Grace, f.Pools[0].Slots = 50*time.Millisecond, 1
+	finish := make(chan struct{})
+	f.Finish = finish
+	begun, end := make(chan struct{}, 9), make(chan struct{})
+	define(t, "ExampleJob", func(ctx context.Context, _ *Deps, _ json.RawMessage) error {
+		begun <- struct{}{}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-end:
+			return nil
+		}
+	}, Options{})
+	f.push("ExampleJob")
+	f.push("ExampleJob")
+	done := make(chan struct{})
+	go func() { f.Run(t.Context()); close(done) }()
+	<-begun
+	close(finish)
+	until(t, "the node reports that it stops", func() bool { n := f.nodes(); return len(n) == 1 && n[0].State == StateStopping })
+	seen := f.nodes()[0].SeenAt
+	until(t, "the reports continue", func() bool { return f.nodes()[0].SeenAt > seen })
+	if n := f.nodes()[0]; len(n.Jobs) != 1 {
+		t.Fatalf("%+v", n)
+	}
+	select {
+	case <-done:
+		t.Fatal("the worker did not wait for its job")
+	default:
+	}
+	close(end)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the worker did not stop after its last job")
+	}
+	if got := f.failures(); len(got) != 0 || f.left() != 1 || len(f.nodes()) != 0 || len(begun) != 0 {
+		t.Fatal(got, f.left(), f.nodes(), len(begun))
+	}
+}
+
+// "docker stop" can come while the worker waits for a long job. The limit then ends the job, and its result is stored once.
+func TestShutdownLimitsAJobThatFinishWaitsFor(t *testing.T) {
+	f := start(t, "ExampleJob")
+	f.Grace = 50 * time.Millisecond
+	finish := make(chan struct{})
+	f.Finish = finish
+	begun, hooks := make(chan struct{}, 9), 0
+	define(t, "ExampleJob", func(ctx context.Context, _ *Deps, _ json.RawMessage) error {
+		begun <- struct{}{}
+		<-ctx.Done()
+		return ctx.Err()
+	}, Options{Failed: func(context.Context, *Deps, json.RawMessage, error) error { hooks++; return nil }})
+	f.push("ExampleJob")
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { f.Run(ctx); close(done) }()
+	<-begun
+	close(finish)
+	until(t, "the node reports that it stops", func() bool { n := f.nodes(); return len(n) == 1 && n[0].State == StateStopping })
+	stop()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the limit did not end the job")
+	}
+	if got := f.failures(); len(got) != 1 || !strings.Contains(got[0], errShutdown.Error()) || hooks != 1 || f.left() != 0 || len(begun) != 0 {
+		t.Fatal(got, hooks, f.left(), len(begun))
 	}
 }
 

@@ -184,7 +184,7 @@ it('retries a job in PHP that failed in the Go worker', function () {
     for ($attempt = 1; $attempt <= 3; $attempt++) {
         LaravelGoWorker::once();
         // Skip the backoff.
-        $delayed = 'queues:{go-queues:'.config('database.redis.options.prefix').'ready}:delayed';
+        $delayed = 'queues:{go-queues:'.config('database.redis.options.prefix').'ready:default}:delayed';
         $redis = new \Redis;
         $redis->connect(config('database.redis.default.host'), (int) config('database.redis.default.port'));
         foreach ($redis->zRange($delayed, 0, -1) as $id) {

@@ -151,6 +151,15 @@ docker exec "$app" sh -ec '
     s6-svc -wd -T 25000 -d /run/service/coolify-go
     s6-svc -wd -T 25000 -d /run/service/coolify-go-web
 '
+# The operator command restarts the worker of the container after its jobs.
+docker exec "$app" sh -ec '
+    export PATH=/command:$PATH
+    cd /run/service/coolify-go-worker
+    old=$(s6-svstat -o pid .)
+    deadline=$(($(date +%s) + 25))
+    until coolify-go-worker -terminate 2>/dev/null; do test "$(date +%s)" -lt "$deadline"; sleep 1; done
+    until test "$(s6-svstat -o pid .)" != "$old"; do test "$(date +%s)" -lt "$deadline"; sleep 1; done
+'
 request 200 '502, 501 : 200' /api/health
 request 302 '502, 501 : 302' /projects
 request 419 '502, 501 : 419' -X POST -d 'email=a' /login
@@ -162,7 +171,7 @@ key=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$app" | sed
 [[ ${#key} == 44 ]]
 if docker logs "$app" 2>&1 | grep -F "$key" >/dev/null; then echo 'The log has the application key' >&2; exit 1; fi
 stopping=$SECONDS
-docker stop -t 30 "$app" >/dev/null
+docker stop "$app" >/dev/null # With the limit of 10 seconds, as in upgrade.sh.
 test "$(docker inspect -f '{{.State.ExitCode}}' "$app")" = 0
-(( SECONDS - stopping < 28 )) || { echo 'The container did not stop in time' >&2; exit 1; }
+(( SECONDS - stopping < 10 )) || { echo 'The container did not stop in time' >&2; exit 1; }
 echo 'Mixed image passed the default, the Go routes, the PHP fallback, supervision and shutdown checks.'

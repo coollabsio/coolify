@@ -104,11 +104,15 @@ func New(c Config) (*Queue, error) {
 
 // FromEnv uses COOLIFY_QUEUE_URL (the Laravel queue database), REDIS_PREFIX,
 // HORIZON_PREFIX, APP_KEY and COOLIFY_GO_JOBS. Close q.Redis at shutdown.
-func FromEnv() (*Queue, error) {
+func FromEnv() (*Queue, error) { return FromEnvWith(func(*redis.Options) {}) }
+
+// FromEnvWith is FromEnv with other options for the Redis connection.
+func FromEnvWith(change func(*redis.Options)) (*Queue, error) {
 	options, err := redis.ParseURL(os.Getenv("COOLIFY_QUEUE_URL"))
 	if err != nil {
 		return nil, errors.New("set COOLIFY_QUEUE_URL to the Laravel queue database")
 	}
+	change(options)
 	key, err := cryptreader.New()
 	if err != nil {
 		return nil, err
@@ -169,7 +173,21 @@ func (q *Queue) RunsInGo(class string) bool {
 // InboxName and ReadyName are queues that only the Go worker reads. Their keys
 // are "queues:{go-queues:...}", so they never equal a prefixed Horizon key.
 func (q *Queue) InboxName() string { return "go-queues:" + q.Prefix + "inbox" }
-func (q *Queue) ReadyName() string { return "go-queues:" + q.Prefix + "ready" }
+
+// ReadyName is the queue of the jobs that wait for a slot, for one of Queues.
+func (q *Queue) ReadyName(queue string) string { return "go-queues:" + q.Prefix + "ready:" + queue }
+
+// Queues are the queues of config/horizon.php, the most urgent one first.
+var Queues = []string{"high", "deployments", "crons", "webhooks", "sentinel", "default", "maintenance"}
+
+// Names returns all Go queues of this instance: the inbox, and the ready queues in the order of Queues.
+func (q *Queue) Names() []string {
+	names := []string{q.InboxName()}
+	for _, name := range Queues {
+		names = append(names, q.ReadyName(name))
+	}
+	return names
+}
 
 // ShortName removes the namespace of a class.
 func ShortName(class string) string { return class[strings.LastIndexByte(class, '\\')+1:] }

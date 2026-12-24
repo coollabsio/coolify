@@ -13,6 +13,24 @@ import (
 	"time"
 )
 
+// jobVariable names the class of the live job in the environment of each command that the job starts. All jobs run in one
+// process, so HorizonNodeDrainer finds the commands of the jobs that it stops with it.
+const jobVariable = "COOLIFY_GO_JOB"
+
+type jobKey struct{}
+
+// WithJob marks the local ssh and scp processes of a live job with its class.
+func WithJob(ctx context.Context, class string) context.Context {
+	return context.WithValue(ctx, jobKey{}, class)
+}
+
+func jobEnvironment(ctx context.Context) []string {
+	if class, _ := ctx.Value(jobKey{}).(string); class != "" {
+		return append(os.Environ(), jobVariable+"="+class)
+	}
+	return nil // The environment of this process.
+}
+
 type timeoutError struct{ seconds int }
 
 func (e timeoutError) Error() string {
@@ -78,6 +96,7 @@ func executeKeeping(parent context.Context, keep int, argv []string, input *stri
 		}
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Env = jobEnvironment(parent)
 	// The process group holds `timeout` and its ssh. A multiplexing master leaves the group and stays.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {

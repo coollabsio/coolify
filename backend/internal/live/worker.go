@@ -7,10 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"app/internal/handoff"
+	"app/internal/remote"
 	"github.com/redis/go-redis/v9"
 	"go.laravel.com/queue"
 	"go.laravel.com/queue/redisqueue"
@@ -21,63 +24,75 @@ import (
 // Redis holds a lease per running job, so a crashed worker loses no job.
 type Worker struct {
 	*Deps
-	Concurrency int
-	Grace       time.Duration // How long running jobs may continue after shutdown starts.
-	Debug       bool          // Log the errors of jobs. Only for tests.
-	HandBack    bool          // Give each job to PHP when it is due, instead of running it.
+	Pools     []Pool
+	Grace     time.Duration // How long running jobs may continue after shutdown starts.
+	Debug     bool          // Log the errors of jobs. Only for tests.
+	HandBack  bool          // Give each job to PHP when it is due, instead of running it.
+	Scheduler bool          // This process also runs the schedule. Only for the report of the node.
+	// Finish ends the worker without a time limit when it is closed: no new job starts, and all running jobs end. Nil never does.
+	Finish <-chan struct{}
+
+	id, host         string
+	startedAt        time.Time
+	paused, stopping atomic.Bool
+	mu               sync.Mutex
+	jobs             map[string]NodeJob // The jobs that run now, by ID and attempt.
 }
 
 var errShutdown = errors.New("the worker stopped before the job finished")
 
-// Run works until ctx ends, then waits for running jobs up to Grace.
-func (w *Worker) Run(ctx context.Context) {
-	running, stop := context.WithCancelCause(context.WithoutCancel(ctx))
-	defer stop(nil)
-	defer context.AfterFunc(ctx, func() {
-		time.AfterFunc(w.Grace, func() { stop(errShutdown) })
-	})()
-	driver := redisqueue.New(w.Queue.Redis, time.Second)
-	var group sync.WaitGroup
-	group.Go(func() { w.loop(ctx, running, driver, w.Queue.InboxName(), w.admit) })
-	for range max(1, w.Concurrency) {
-		group.Go(func() { w.loop(ctx, running, driver, w.Queue.ReadyName(), w.process) })
+// Lifetimes returns two contexts for a program that stops in two steps. taking ends when the program must start nothing
+// new: when ctx ends or finish is closed. running ends grace after ctx ended, so a closed finish alone sets no limit.
+func Lifetimes(ctx context.Context, finish <-chan struct{}, grace time.Duration) (taking, running context.Context, release func()) {
+	taking, stopTaking := context.WithCancel(ctx)
+	running, stopRunning := context.WithCancelCause(context.WithoutCancel(ctx))
+	forget := context.AfterFunc(ctx, func() {
+		time.AfterFunc(grace, func() { stopRunning(errShutdown) })
+	})
+	go func() {
+		select {
+		case <-finish:
+			stopTaking()
+		case <-taking.Done():
+		}
+	}()
+	return taking, running, func() {
+		forget()
+		stopTaking()
+		stopRunning(nil)
 	}
-	group.Wait()
 }
 
-// Return gives all jobs of the Go queues to PHP and ends when none is left. It waits for delayed jobs and for the lease
-// of a job that ran when another worker stopped.
-func (w *Worker) Return(ctx context.Context) error {
-	w.HandBack = true
-	ctx, stop := context.WithCancel(ctx)
-	defer stop()
-	driver := redisqueue.New(w.Queue.Redis, 0)
-	left := func() (n int, err error) {
-		for _, name := range []string{w.Queue.InboxName(), w.Queue.ReadyName()} {
-			sizes, err := driver.Sizes(ctx, name)
-			if err != nil {
-				return 0, errors.New("cannot read the Go queues")
-			}
-			n += int(sizes.Pending + sizes.Delayed + sizes.Reserved)
+// Run works until ctx ends or Finish is closed, and then waits for the running jobs. After ctx ended they have Grace.
+func (w *Worker) Run(ctx context.Context) {
+	ctx, running, release := Lifetimes(ctx, w.Finish, w.Grace)
+	defer release()
+	defer context.AfterFunc(ctx, func() { w.stopping.Store(true) })()
+	w.id, w.startedAt = rand.Text(), time.Now()
+	w.host, _ = os.Hostname()
+	if !w.HandBack {
+		// A restart ends a pause, as in Horizon.
+		if Continue(ctx, w.Queue, w.host) != nil {
+			log.Print("live: cannot end the pause of this node")
 		}
-		return n, nil
+		// The jobs still store their results after running ended, so the reports do not depend on it.
+		reporting, end := context.WithCancel(context.WithoutCancel(ctx))
+		var report sync.WaitGroup
+		report.Go(func() { w.announce(reporting) })
+		defer report.Wait()
+		defer end()
 	}
-	n, err := left()
-	if n == 0 || err != nil {
-		return err
-	}
-	log.Printf("live: giving %d jobs to PHP", n)
-	var running sync.WaitGroup
-	defer running.Wait()
-	defer stop()
-	running.Go(func() { w.Run(ctx) })
-	for n > 0 && ctx.Err() == nil {
-		pause(ctx, time.Second)
-		if n, err = left(); err != nil && ctx.Err() == nil {
-			return err
+	driver := redisqueue.New(w.Queue.Redis, time.Second)
+	var group sync.WaitGroup
+	group.Go(func() { w.serve(ctx, running, driver, []string{w.Queue.InboxName()}, 1, w.admit) })
+	for _, pool := range w.Pools {
+		names := make([]string, len(pool.Queues))
+		for i, name := range pool.Queues {
+			names[i] = w.Queue.ReadyName(name)
 		}
+		group.Go(func() { w.serve(ctx, running, driver, names, pool.Slots, w.process) })
 	}
-	return nil
+	group.Wait()
 }
 
 // Drain runs the jobs that are ready now, one at a time, and at most limit
@@ -93,7 +108,7 @@ func (w *Worker) Drain(ctx context.Context, limit int) error {
 			w.admit(ctx, driver, inbox)
 			continue
 		}
-		job, err := driver.Reserve(ctx, []string{w.Queue.ReadyName()})
+		job, err := driver.Reserve(ctx, w.Queue.Names()[1:])
 		if job == nil || err != nil {
 			return err
 		}
@@ -105,24 +120,61 @@ func (w *Worker) Drain(ctx context.Context, limit int) error {
 
 type step func(context.Context, *redisqueue.Driver, queue.Reserved)
 
-func (w *Worker) loop(ctx, running context.Context, driver *redisqueue.Driver, name string, next step) {
+// serve takes a job only when a slot is free, so a job never waits in this process. One connection to Redis waits for
+// all slots.
+func (w *Worker) serve(ctx, running context.Context, driver *redisqueue.Driver, names []string, slots int, next step) {
+	free := make(chan struct{}, slots)
+	var jobs sync.WaitGroup
+	defer jobs.Wait()
+	for {
+		select {
+		case free <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
+		job := w.reserve(ctx, running, driver, names)
+		if job == nil {
+			return
+		}
+		jobs.Go(func() {
+			defer func() { <-free }()
+			next(running, driver, job)
+		})
+	}
+}
+
+// reserve waits for a job. It returns nil when ctx ended.
+func (w *Worker) reserve(ctx, running context.Context, driver *redisqueue.Driver, names []string) queue.Reserved {
+	broken := false
 	for ctx.Err() == nil {
-		if w.down(running) {
+		down, err := w.down(running)
+		if err != nil {
+			broken = true
+		}
+		if down || err != nil || w.paused.Load() {
 			pause(ctx, time.Second)
+			continue
+		}
+		if broken {
+			// The leases of running jobs can have ended during the break. Their workers renew them first.
+			pause(ctx, afterBreak)
+			broken = false
 			continue
 		}
 		// A canceled call could leave a claimed job without a runner.
 		// The driver waits one second at most, so shutdown stays fast.
-		job, err := driver.Reserve(running, []string{name})
+		job, err := driver.Reserve(running, names)
 		if err != nil {
 			log.Print("live: cannot read the Go queue")
+			broken = true
 			pause(ctx, time.Second)
 			continue
 		}
 		if job != nil {
-			next(running, driver, job)
+			return job
 		}
 	}
+	return nil
 }
 
 func pause(ctx context.Context, d time.Duration) {
@@ -133,15 +185,21 @@ func pause(ctx context.Context, d time.Duration) {
 }
 
 // down reports maintenance mode, in which Horizon also starts no job.
-func (w *Worker) down(ctx context.Context) bool {
+func (w *Worker) down(ctx context.Context) (bool, error) {
 	n, err := w.Redis.Exists(ctx, w.CachePrefix+"illuminate:foundation:down").Result()
-	return err != nil || n > 0
+	return n > 0, err
 }
 
 // settling lets a job record its result after its own context ended.
 func settling(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 }
+
+// After a break of Redis, every worker waits afterBreak before it takes a job. In this time each running job renews its
+// lease: it tries again each second, for renewFor at most.
+const renewFor = 3 * time.Second
+
+var afterBreak = 10 * time.Second
 
 // copyFor is how long a second copy of a job is recognized. A worker that stops between the push to the ready queue and
 // the delete from the inbox leaves the job in both, and the next admission makes the copy about a minute later.
@@ -221,7 +279,7 @@ func (w *Worker) admit(ctx context.Context, driver *redisqueue.Driver, r queue.R
 		w.fail(ctx, d, err)
 		return
 	}
-	if err := driver.Push(ctx, w.Queue.ReadyName(), payload, max(d.Wait, time.Duration(d.Delay)*time.Second)); err != nil {
+	if err := driver.Push(ctx, w.Queue.ReadyName(w.queueOf(d)), payload, max(d.Wait, time.Duration(d.Delay)*time.Second)); err != nil {
 		log.Printf("live: cannot admit %s, trying again", d.name)
 		return // The lease ends and another admission finds its own lock. See copyFor.
 	}
@@ -251,6 +309,7 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 		w.toPHP(ctx, d)
 		return
 	}
+	defer w.track(d)()
 	limitsErr := w.limit(ctx, d)
 	jobCtx, cancel := context.WithTimeoutCause(ctx, d.Timeout, fmt.Errorf("%s has timed out.", d.Class))
 	defer cancel()
@@ -259,14 +318,22 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 	var heartbeat sync.WaitGroup
 	done := make(chan struct{})
 	heartbeat.Go(func() {
+		wait := queue.Heartbeat
 		for {
 			select {
 			case <-done:
 				return
-			case <-time.After(queue.Heartbeat):
-				if owned, err := r.Renew(context.WithoutCancel(ctx)); err == nil && !owned {
+			case <-time.After(wait):
+				renewing, cancel := context.WithTimeout(context.WithoutCancel(ctx), renewFor)
+				owned, err := r.Renew(renewing)
+				cancel()
+				if err == nil && !owned {
 					lose(errors.New("another worker took the job"))
 					return
+				}
+				wait = queue.Heartbeat
+				if err != nil {
+					wait = time.Second // Be back before another worker takes the job, see afterBreak.
 				}
 			}
 		}
@@ -340,7 +407,7 @@ func (w *Worker) limit(ctx context.Context, d *delivery) error {
 }
 
 func (d *delivery) context(ctx context.Context) context.Context {
-	return context.WithValue(context.WithValue(ctx, attemptKey{}, d.Attempts()), idKey{}, d.ID)
+	return remote.WithJob(context.WithValue(context.WithValue(ctx, attemptKey{}, d.Attempts()), idKey{}, d.ID), d.Class)
 }
 
 // caught turns a panic into an error. A panic that ends the process would come back with the job after each restart.

@@ -11,6 +11,8 @@ if ! go_jobs; then
     idle 'The Go worker'
 fi
 export COOLIFY_GO_WORKER=true
-# "docker stop" waits 30 seconds during an upgrade. A running job needs time to store its result.
-export COOLIFY_GO_WORKER_GRACE="${COOLIFY_GO_WORKER_GRACE:-20}"
+# Seconds for the running jobs after SIGTERM. "docker stop" in upgrade.sh kills the container after 10 seconds, or after
+# stop_grace_period of the Compose file, and a stopped job needs time to store its result.
+# "coolify-go-worker -terminate" sends SIGUSR1 instead, which has no limit.
+export COOLIFY_GO_WORKER_GRACE="${COOLIFY_GO_WORKER_GRACE:-5}"
 run 512MiB /usr/local/bin/coolify-go-worker
