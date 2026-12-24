@@ -8,6 +8,7 @@ import (
 
 	// Add the package of a live handler that replaced a synthetic one.
 	_ "app/internal/jobs/backups"
+	_ "app/internal/jobs/misc"
 	_ "app/internal/jobs/servers"
 	"app/internal/live"
 )

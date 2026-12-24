@@ -15,27 +15,23 @@ import (
 )
 
 type State struct {
-	Cloud           bool            `json:"cloud"`
-	PreviewServers  []PreviewServer `json:"preview_servers"`
-	Invitations     []Invitation    `json:"invitations"`
-	Users           []User          `json:"users"`
-	Throttles       []Throttle      `json:"throttles"`
-	Deployments     []Deployment    `json:"deployments"`
-	Backups         []Schedule      `json:"backups"`
-	NextRetention   time.Time       `json:"next_retention"`
-	NextOrphanSweep time.Time       `json:"next_orphan_sweep"`
-	Uploads         []File          `json:"uploads"`
-	KeyFiles        []File          `json:"key_files"`
-	Keys            []Key           `json:"keys"`
-	Downloads       []Download      `json:"downloads"`
-	Containers      []Container     `json:"containers"`
-	Transfers       []Transfer      `json:"transfers"`
+	Cloud           bool         `json:"cloud"`
+	Invitations     []Invitation `json:"invitations"`
+	Users           []User       `json:"users"`
+	Throttles       []Throttle   `json:"throttles"`
+	Deployments     []Deployment `json:"deployments"`
+	Backups         []Schedule   `json:"backups"`
+	NextRetention   time.Time    `json:"next_retention"`
+	NextOrphanSweep time.Time    `json:"next_orphan_sweep"`
+	Uploads         []File       `json:"uploads"`
+	KeyFiles        []File       `json:"key_files"`
+	Keys            []Key        `json:"keys"`
+	Downloads       []Download   `json:"downloads"`
 }
 
 type request struct {
 	Fixture   int64     `json:"fixture"`
 	Now       time.Time `json:"now"`
-	ServerID  *int64    `json:"server_id"`
 	StorageID *int64    `json:"s3_storage_id"`
 	Key       string    `json:"key"`
 }
@@ -110,12 +106,4 @@ func CleanupUnusedSshKeys(ctx context.Context, tx pgx.Tx, payload json.RawMessag
 
 func DeleteFileDownloadJob(ctx context.Context, tx pgx.Tx, payload json.RawMessage) error {
 	return apply(ctx, tx, payload, deleteDownload)
-}
-
-func CleanupHelperContainersJob(ctx context.Context, tx pgx.Tx, payload json.RawMessage) error {
-	return apply(ctx, tx, payload, cleanupContainers)
-}
-
-func CleanupOrphanedPreviewContainersJob(ctx context.Context, tx pgx.Tx, payload json.RawMessage) error {
-	return apply(ctx, tx, payload, cleanupPreviews)
 }

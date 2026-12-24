@@ -58,7 +58,7 @@ func TestTransactionalCleanup(t *testing.T) {
 		}
 		return state
 	}
-	payload := json.RawMessage(`{"fixture":1,"now":"2026-02-04T12:00:00Z","server_id":0,"s3_storage_id":4,"key":"coolify-file-downloads/file"}`)
+	payload := json.RawMessage(`{"fixture":1,"now":"2026-02-04T12:00:00Z","s3_storage_id":4,"key":"coolify-file-downloads/file"}`)
 	attempt, err := tx.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +72,7 @@ func TestTransactionalCleanup(t *testing.T) {
 	if len(read(1).Invitations) != 5 {
 		t.Fatal("handler committed outside worker transaction")
 	}
-	for _, handler := range []func(context.Context, pgx.Tx, json.RawMessage) error{CleanupInstanceStuffsJob, CleanupLivewireTemporaryUploads, CleanupUnusedSshKeys, DeleteFileDownloadJob, CleanupHelperContainersJob, CleanupOrphanedPreviewContainersJob} {
+	for _, handler := range []func(context.Context, pgx.Tx, json.RawMessage) error{CleanupInstanceStuffsJob, CleanupLivewireTemporaryUploads, CleanupUnusedSshKeys, DeleteFileDownloadJob} {
 		if !errors.Is(handler(ctx, tx, json.RawMessage(`{"fixture":1}`)), errFixture) {
 			t.Fatal("missing timestamp accepted")
 		}
@@ -81,7 +81,7 @@ func TestTransactionalCleanup(t *testing.T) {
 		}
 	}
 	result := read(1)
-	if len(result.Invitations) != 1 || len(result.Uploads) != 3 || len(result.KeyFiles) != 6 || len(result.Downloads) != 2 || len(result.Containers) != 7 {
+	if len(result.Invitations) != 1 || len(result.Uploads) != 3 || len(result.KeyFiles) != 6 || len(result.Downloads) != 2 {
 		t.Fatal("worker did not persist cleanup")
 	}
 	if len(read(2).Invitations) != 5 {

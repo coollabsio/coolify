@@ -21,7 +21,5 @@ The [fixture](testdata/cleanup.json) contains synthetic metadata and uses 2026-0
 | CleanupLivewireTemporaryUploads | None | Removes uploads older than one hour under the temporary upload directory. |
 | CleanupUnusedSshKeys | None | Removes old unused file entries. Preserves locks, referenced keys and both sides of active rotations. |
 | DeleteFileDownloadJob | `s3_storage_id` and `key` | Removes the matching download from its storage. |
-| CleanupHelperContainersJob | `server_id` | Removes finished helper and abandoned transfer containers on that server. |
-| CleanupOrphanedPreviewContainersJob | None | Resolves preview owners on eligible servers and removes previews with missing pull requests. |
 
-The snapshot supplies the results of membership, account, storage, lock, owner and deployment lookups. Keep soft-deleted subjects and previews in the fixture. The tests simulate successful storage operations unless a failure is specified. The jobs do not connect to servers, read key material, access disks or buckets, or dispatch follow-up requests to PHP.
+The snapshot supplies the results of membership, account, storage, lock and deployment lookups. Keep soft-deleted subjects in the fixture. The tests simulate successful storage operations unless a failure is specified. The jobs do not connect to servers, read key material, access disks or buckets, or dispatch follow-up requests to PHP.

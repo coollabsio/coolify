@@ -63,11 +63,11 @@ func TestCleanupInstance(t *testing.T) {
 	}
 }
 
-func TestFileAndContainerCleanup(t *testing.T) {
+func TestFileCleanup(t *testing.T) {
 	s := snapshot(t)
 	before := snapshot(t)
-	server, storage := int64(0), int64(4)
-	r := request{Now: now, ServerID: &server, StorageID: &storage, Key: "coolify-file-downloads/file"}
+	storage := int64(4)
+	r := request{Now: now, StorageID: &storage, Key: "coolify-file-downloads/file"}
 	cleanupUploads(&s, r)
 	cleanupKeys(&s, r)
 	deleteDownload(&s, r)
@@ -78,39 +78,5 @@ func TestFileAndContainerCleanup(t *testing.T) {
 	deleteDownload(&s, r)
 	if !reflect.DeepEqual(s.Downloads, before.Downloads[1:]) {
 		t.Fatal("download job removed unrelated backup")
-	}
-	cleanupInstance(&s, r)
-	cleanupContainers(&s, r)
-	var ids []string
-	for _, c := range s.Containers {
-		ids = append(ids, c.ID)
-	}
-	if !slices.Equal(ids, []string{"2", "4", "5", "6", "7", "8", "10"}) {
-		t.Fatal("incorrect helper or rclone cleanup", ids)
-	}
-}
-
-func TestPreviewCleanupRequiresServerOwnership(t *testing.T) {
-	server := PreviewServer{ID: 1, IP: "192.0.2.1", Reachable: true, Usable: true, Applications: map[string][]int64{"app": {7}}}
-	s := State{Cloud: true, PreviewServers: []PreviewServer{server}, Containers: []Container{
-		{ServerID: 1, Name: "open", Labels: "coolify.applicationUuid=app,coolify.pullRequestId=7"},
-		{ServerID: 1, Name: "closed", Labels: "coolify.pullRequestId=7,coolify.applicationUuid=app,coolify.pullRequestId=42"},
-		{ServerID: 1, Name: "legacy", Labels: "coolify.applicationId=9,com.docker.compose.project=app,coolify.pullRequestId=42"},
-		{ServerID: 2, Name: "other", Labels: "coolify.applicationUuid=app,coolify.pullRequestId=42"},
-		{ServerID: 1, Name: "foreign", Labels: "coolify.applicationUuid=foreign,coolify.pullRequestId=42"},
-		{ServerID: 1, Name: "production", Labels: "coolify.applicationUuid=app,coolify.pullRequestId=0"},
-	}}
-	cleanupPreviews(&s, request{})
-	if len(s.Containers) != 6 {
-		t.Fatal("unpaid server processed")
-	}
-	s.PreviewServers[0].Paid = true
-	cleanupPreviews(&s, request{})
-	var names []string
-	for _, c := range s.Containers {
-		names = append(names, c.Name)
-	}
-	if !slices.Equal(names, []string{"open", "other", "foreign", "production"}) {
-		t.Fatal("incorrect preview cleanup", names)
 	}
 }

@@ -46,22 +46,5 @@
     {"s3_storage_id":4,"key":"coolify-file-downloads/file"},
     {"s3_storage_id":5,"key":"coolify-file-downloads/file"},
     {"s3_storage_id":4,"key":"backups/file"}
-  ],
-  "transfers": [
-    {"kind":"database_import","uuid":"import","status":"queued"},
-    {"kind":"volume_backup","uuid":"volume","status":"running"},
-    {"kind":"database_backup","uuid":"db","status":"running"}
-  ],
-  "containers": [
-    {"id":"1","server_id":0,"name":"failed-job","image":"ghcr.io/coollabsio/coolify-helper:latest"},
-    {"id":"2","server_id":0,"name":"still-running","image":"coollabsio/coolify-helper:latest"},
-    {"id":"3","server_id":0,"name":"backup-of-ended","image":"coollabsio/coolify-helper@digest"},
-    {"id":"4","server_id":0,"name":"backup-of-db","image":"coollabsio/coolify-helper:latest"},
-    {"id":"5","server_id":0,"name":"backup-of-ended","image":"other/helper:latest"},
-    {"id":"6","server_id":7,"name":"failed-job","image":"coollabsio/coolify-helper:latest"},
-    {"id":"7","server_id":0,"name":"volume-upload-volume","rclone_label":true,"created_at":"2026-02-04T11:20:00Z"},
-    {"id":"8","server_id":0,"name":"s3-restore-import","rclone_label":true,"created_at":"2026-02-04T11:20:00Z"},
-    {"id":"9","server_id":0,"name":"volume-upload-ended","rclone_label":true,"created_at":"2026-02-04T11:45:00Z"},
-    {"id":"10","server_id":0,"name":"volume-upload-recent","rclone_label":true,"created_at":"2026-02-04T11:45:01Z"}
   ]
 }
