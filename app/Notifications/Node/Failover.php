@@ -5,6 +5,8 @@ namespace App\Notifications\Node;
 use App\Models\Node;
 use App\Notifications\CustomEmailNotification;
 use App\Notifications\Dto\DiscordMessage;
+use App\Notifications\Dto\GotifyMessage;
+use App\Notifications\Dto\NtfyMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -84,7 +86,27 @@ class Failover extends CustomEmailNotification
             title: $this->title(),
             level: $this->isSuccess() ? 'success' : 'error',
             message: $this->description(),
-            buttons: ['Open server' => $this->url()],
+            buttons: [['text' => 'Open server', 'url' => $this->url()]],
+        );
+    }
+
+    public function toNtfy(): NtfyMessage
+    {
+        return new NtfyMessage(
+            title: $this->title(),
+            message: $this->description(),
+            buttons: [['text' => 'Open server', 'url' => $this->url()]],
+            level: $this->isSuccess() ? 'success' : 'error',
+        );
+    }
+
+    public function toGotify(): GotifyMessage
+    {
+        return new GotifyMessage(
+            title: $this->title(),
+            message: $this->description(),
+            buttons: [['text' => 'Open server', 'url' => $this->url()]],
+            level: $this->isSuccess() ? 'success' : 'error',
         );
     }
 

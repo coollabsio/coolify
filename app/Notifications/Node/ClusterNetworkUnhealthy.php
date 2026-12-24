@@ -5,6 +5,8 @@ namespace App\Notifications\Node;
 use App\Models\NodeCluster;
 use App\Notifications\CustomEmailNotification;
 use App\Notifications\Dto\DiscordMessage;
+use App\Notifications\Dto\GotifyMessage;
+use App\Notifications\Dto\NtfyMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -66,7 +68,27 @@ class ClusterNetworkUnhealthy extends CustomEmailNotification
             title: 'Cluster network '.$this->statusLabel(),
             level: 'error',
             message: trim("{$this->description()}<br/>{$this->affectedNodesLine()}"),
-            buttons: ['Open cluster' => $this->url()],
+            buttons: [['text' => 'Open cluster', 'url' => $this->url()]],
+        );
+    }
+
+    public function toNtfy(): NtfyMessage
+    {
+        return new NtfyMessage(
+            title: 'Cluster network '.$this->statusLabel(),
+            message: trim("{$this->description()}\n{$this->affectedNodesLine()}"),
+            buttons: [['text' => 'Open cluster', 'url' => $this->url()]],
+            level: 'error',
+        );
+    }
+
+    public function toGotify(): GotifyMessage
+    {
+        return new GotifyMessage(
+            title: 'Cluster network '.$this->statusLabel(),
+            message: trim("{$this->description()}\n{$this->affectedNodesLine()}"),
+            buttons: [['text' => 'Open cluster', 'url' => $this->url()]],
+            level: 'error',
         );
     }
 

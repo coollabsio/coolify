@@ -444,6 +444,12 @@ class Application extends BaseModel
         return 'lb_'.Str::lower(Str::random(10));
     }
 
+    /** Whether Coolify chose the name: a random name, or `lb`, the default before the random names. */
+    public static function isGeneratedStickySessionCookieName(?string $name): bool
+    {
+        return preg_match('/\Alb(_[a-z0-9]{10})?\z/', (string) $name) === 1;
+    }
+
     protected static function booted()
     {
         static::creating(function ($application) {

@@ -90,7 +90,8 @@ final class ClusterSearchItems
      */
     public static function resources(int $teamId, bool $includeClusters): array
     {
-        $items = self::workloads($teamId)->merge(self::stacks($teamId));
+        // toBase(): an empty result stays an Eloquent collection, which cannot merge arrays.
+        $items = self::workloads($teamId)->toBase()->merge(self::stacks($teamId));
         if ($includeClusters) {
             $items = $items->merge(self::clusters($teamId))->merge(self::nodes($teamId));
         }

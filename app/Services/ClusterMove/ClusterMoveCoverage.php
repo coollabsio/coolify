@@ -278,6 +278,8 @@ final class ClusterMoveCoverage
         'exposes' => self::PROXY,
         'image' => 'The stack takes the image from the Compose file.',
         'service_id' => self::NEW,
+        'application_id' => 'v4 link of a Compose application database to its application.',
+        'is_domain_removed' => 'v4 state that keeps a removed domain removed; the stack takes its domains from the current ones.',
         'is_include_timestamps' => 'v4 log view setting.',
         'last_online_at' => self::RUNTIME,
         'is_migrated' => 'v4 template migration state.',

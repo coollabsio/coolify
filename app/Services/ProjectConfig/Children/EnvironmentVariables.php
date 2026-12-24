@@ -55,6 +55,10 @@ class EnvironmentVariables implements ChildRecords
             Field::derived('uses_legacy_escaping', 'Coolify sets it for variables saved by old versions.'),
             Field::derived('preserve_compose_null', 'Coolify sets it from the Compose file.'),
             Field::derived('is_production_value_copy', 'Coolify sets it when the preview variable copies the production value.'),
+            Field::state('is_file_secret', 'Only cluster applications use it, and the file does not manage them.'),
+            Field::state('secret_file_uid', 'Only cluster applications use it, and the file does not manage them.'),
+            Field::state('secret_file_gid', 'Only cluster applications use it, and the file does not manage them.'),
+            Field::state('secret_file_mode', 'Only cluster applications use it, and the file does not manage them.'),
         ], ['environment_variables' => ['resourceable_type', 'resourceable_id']]);
     }
 

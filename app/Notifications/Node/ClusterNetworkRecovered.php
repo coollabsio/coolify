@@ -5,6 +5,8 @@ namespace App\Notifications\Node;
 use App\Models\NodeCluster;
 use App\Notifications\CustomEmailNotification;
 use App\Notifications\Dto\DiscordMessage;
+use App\Notifications\Dto\GotifyMessage;
+use App\Notifications\Dto\NtfyMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -61,7 +63,27 @@ class ClusterNetworkRecovered extends CustomEmailNotification
             title: 'Cluster network recovered',
             level: 'success',
             message: $this->description(),
-            buttons: ['Open cluster' => $this->url()],
+            buttons: [['text' => 'Open cluster', 'url' => $this->url()]],
+        );
+    }
+
+    public function toNtfy(): NtfyMessage
+    {
+        return new NtfyMessage(
+            title: 'Cluster network recovered',
+            message: $this->description(),
+            buttons: [['text' => 'Open cluster', 'url' => $this->url()]],
+            level: 'success',
+        );
+    }
+
+    public function toGotify(): GotifyMessage
+    {
+        return new GotifyMessage(
+            title: 'Cluster network recovered',
+            message: $this->description(),
+            buttons: [['text' => 'Open cluster', 'url' => $this->url()]],
+            level: 'success',
         );
     }
 

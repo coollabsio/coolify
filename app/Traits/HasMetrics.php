@@ -53,13 +53,6 @@ trait HasMetrics
             return;
         }
 
-        // A failed server batch is not retried. A Node falls back to one fetch per metric.
-        if (! $server instanceof Node) {
-            foreach ($types as $type) {
-                $this->prefetchedMetricResponses["{$type}:{$mins}:{$container}"] = null;
-            }
-        }
-
         $from = now()->subMinutes($mins)->toIso8601ZuluString();
         $token = $this->metricsToken($server);
         // The token reaches curl on stdin (`-H @-`), so it is not a process argument. The token
@@ -70,6 +63,13 @@ trait HasMetrics
             fn (string $type) => $curl.' -H @- "'.$this->getMetricsEndpoint($type, $from, $mins, container: $container)."\" <<'COOLIFY_SENTINEL_AUTH'\nAuthorization: Bearer {$token}\nCOOLIFY_SENTINEL_AUTH",
             $types
         ));
+
+        // A failed server batch is not retried. A Node falls back to one fetch per metric.
+        if (! $server instanceof Node) {
+            foreach ($types as $type) {
+                $this->prefetchedMetricResponses["{$type}:{$mins}:{$container}"] = null;
+            }
+        }
 
         if ($server instanceof Node) {
             $output = $this->runNodeSentinelScript($server, $script);

@@ -539,7 +539,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/settings/updates/instant-save', [SettingsUpdatesController::class, 'instantSave'])->name('settings.updates.instant-save');
         Route::post('/settings/updates/check', [SettingsUpdatesController::class, 'check'])->name('settings.updates.check');
         Route::ui('/settings/cluster-trust', SettingsFluxTrust::class, [SettingsFluxTrustController::class, 'show'])->name('settings.node-trust');
-        Route::post('/settings/cluster-trust/{step}', [SettingsFluxTrustController::class, 'step'])->whereIn('step', RunFluxTrustStep::STEPS)->name('settings.node-trust.step');
+        Route::post('/settings/cluster-trust/{step}', [SettingsFluxTrustController::class, 'step'])->whereIn('step', RunFluxTrustStep::STEPS)->name('settings.node-trust.step')->middleware('nodes.enabled:create');
         Route::permanentRedirect('/settings/node-trust', '/settings/cluster-trust');
         Route::ui('/settings/image-scanning', InstanceImageScanning::class, [ImageScanningSettingsController::class, 'instance'])->name('settings.image-scanning');
 
@@ -802,7 +802,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
     Route::prefix('project/{project_uuid}/environment/{environment_uuid}')->group(function () {
         Route::ui('/', ResourceIndex::class, [EnvironmentResourcesController::class, 'show'])->name('project.resource.index');
-        Route::prefix('cluster-stack/{stack_uuid}')->group(function () {
+        Route::prefix('cluster-stack/{stack_uuid}')->middleware('nodes.enabled')->group(function () {
             Route::ui('/', ClusterStackShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-stack.show');
             Route::ui('/domains', ClusterStackShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-stack.domains');
             Route::ui('/environment-variables', ClusterStackShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-stack.environment-variables');
@@ -819,7 +819,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             // The mutation routes of the Svelte sections (App\Http\Controllers\Web\Resource\Sections).
             ResourceSections::routes('cluster-stack');
         });
-        Route::prefix('cluster-application/{workload_uuid}')->group(function () {
+        Route::prefix('cluster-application/{workload_uuid}')->middleware('nodes.enabled')->group(function () {
             Route::ui('/', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.show');
             Route::ui('/domains', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.domains');
             Route::ui('/ports', ClusterApplicationShow::class, [ResourceConfigurationController::class, 'show'])->name('project.cluster-application.ports');
@@ -854,11 +854,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::ui('/new', ResourceCreate::class, [ResourceCreateController::class, 'show'])->name('project.resource.create')->middleware('can.create.resources');
         Route::post('/new', [ResourceCreateController::class, 'store'])->name('project.resource.create.store')->middleware('can.create.resources');
         Route::post('/new/choose', [ResourceCreateController::class, 'choose'])->name('project.resource.create.choose')->middleware('can.create.resources');
-        Route::post('/new/cluster', [ClusterResourceCreateController::class, 'store'])->name('project.resource.create.cluster.store')->middleware('can.create.resources');
-        Route::post('/new/cluster/choose', [ClusterResourceCreateController::class, 'choose'])->name('project.resource.create.cluster.choose')->middleware('can.create.resources');
-        Route::post('/new/cluster/repositories', [ClusterResourceCreateController::class, 'repositories'])->name('project.resource.create.cluster.repositories')->middleware('can.create.resources');
-        Route::post('/new/cluster/branches', [ClusterResourceCreateController::class, 'branches'])->name('project.resource.create.cluster.branches')->middleware('can.create.resources');
-        Route::post('/new/cluster/application', [ClusterResourceCreateController::class, 'storeApplication'])->name('project.resource.create.cluster.application')->middleware('can.create.resources');
+        Route::post('/new/cluster', [ClusterResourceCreateController::class, 'store'])->name('project.resource.create.cluster.store')->middleware(['can.create.resources', 'nodes.enabled:create']);
+        Route::post('/new/cluster/choose', [ClusterResourceCreateController::class, 'choose'])->name('project.resource.create.cluster.choose')->middleware(['can.create.resources', 'nodes.enabled:create']);
+        Route::post('/new/cluster/repositories', [ClusterResourceCreateController::class, 'repositories'])->name('project.resource.create.cluster.repositories')->middleware(['can.create.resources', 'nodes.enabled:create']);
+        Route::post('/new/cluster/branches', [ClusterResourceCreateController::class, 'branches'])->name('project.resource.create.cluster.branches')->middleware(['can.create.resources', 'nodes.enabled:create']);
+        Route::post('/new/cluster/application', [ClusterResourceCreateController::class, 'storeApplication'])->name('project.resource.create.cluster.application')->middleware(['can.create.resources', 'nodes.enabled:create']);
         Route::post('/new/public', [ResourceCreateController::class, 'checkPublicRepository'])->name('project.resource.create.public')->middleware('can.create.resources');
         Route::post('/new/scan', [ResourceCreateController::class, 'scan'])->name('project.resource.create.scan')->middleware('can.create.resources');
         Route::post('/new/config-plan', [ResourceCreateController::class, 'configPlan'])->name('project.resource.create.config-plan')->middleware('can.create.resources');
@@ -1058,17 +1058,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // The DNS check poll of the Svelte application and service Domains sections (Livewire pollDnsChecks, authorizes `view`).
     Route::post('/resources/domains/{type}/{uuid}/poll', [DomainsSection::class, 'poll'])->whereIn('type', ['application', 'service'])->name('resource.domains.poll');
     // The poll of a running Move to cluster (components/resource/MoveToCluster.svelte, authorizes `update`).
-    Route::get('/resources/cluster-move/{type}/{uuid}', [MoveToClusterController::class, 'status'])->whereIn('type', ['application', 'database', 'service'])->name('resource.cluster-move.status');
+    Route::get('/resources/cluster-move/{type}/{uuid}', [MoveToClusterController::class, 'status'])->whereIn('type', ['application', 'database', 'service'])->name('resource.cluster-move.status')->middleware('nodes.enabled');
 
     Route::middleware('access.team-wide')->group(function () {
         Route::ui('/servers/new/cluster-server', NodeOnboarding::class, [NodeOnboardingController::class, 'show'])->name('node.onboarding');
-        Route::prefix('servers/new/cluster-server')->name('node.onboarding.')->controller(NodeOnboardingController::class)->group(function () {
+        Route::prefix('servers/new/cluster-server')->name('node.onboarding.')->middleware('nodes.enabled:create')->controller(NodeOnboardingController::class)->group(function () {
             Route::post('/connect', 'connect')->name('connect');
             Route::post('/{node_uuid}/install', 'install')->name('install');
             Route::post('/{node_uuid}/retry', 'retry')->name('retry');
             Route::post('/{node_uuid}/image-storage', 'saveImageStorage')->name('image-storage');
         });
-        Route::prefix('cluster/{cluster_uuid}')->group(function () {
+        Route::prefix('cluster/{cluster_uuid}')->middleware('nodes.enabled')->group(function () {
             Route::ui('/', NodeClusterShow::class, [ClusterPageController::class, 'show'])->name('node-cluster.show');
             Route::ui('/resources', NodeClusterShow::class, [ClusterPageController::class, 'show'])->name('node-cluster.resources');
             Route::ui('/servers', NodeClusterShow::class, [ClusterPageController::class, 'show'])->name('node-cluster.nodes');
@@ -1095,7 +1095,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 Route::delete('/cluster', 'destroy')->name('destroy');
             });
         });
-        Route::prefix('cluster-server/{node_uuid}')->group(function () {
+        Route::prefix('cluster-server/{node_uuid}')->middleware('nodes.enabled')->group(function () {
             Route::ui('/', NodeShow::class, [NodePageController::class, 'show'])->name('node.show');
             Route::ui('/applications', NodeShow::class, [NodePageController::class, 'show'])->name('node.workloads');
             Route::ui('/containers', NodeShow::class, [NodePageController::class, 'show'])->name('node.containers');
@@ -1377,7 +1377,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::ui('/security/cloud-tokens', CloudTokens::class, [SecurityCloudTokenController::class, 'index'])->name('security.cloud-tokens');
         Route::ui('/security/integration-tokens', IntegrationTokens::class, [SecurityIntegrationTokenController::class, 'index'])->name('security.integration-tokens');
         Route::ui('/security/registry-credentials', RegistryCredentials::class, [SecurityRegistryCredentialController::class, 'index'])->name('security.registry-credentials');
-        Route::prefix('security/registry-credentials')->name('security.registry-credentials.')->controller(SecurityRegistryCredentialController::class)->group(function () {
+        Route::prefix('security/registry-credentials')->name('security.registry-credentials.')->middleware('nodes.enabled:create')->controller(SecurityRegistryCredentialController::class)->group(function () {
             Route::post('/', 'store')->name('store');
             Route::post('/{registry_credential_uuid}', 'update')->name('update');
             Route::delete('/{registry_credential_uuid}', 'destroy')->name('destroy');

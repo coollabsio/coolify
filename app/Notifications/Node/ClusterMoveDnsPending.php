@@ -59,7 +59,7 @@ class ClusterMoveDnsPending extends CustomEmailNotification
 
     public function toPushover(): PushoverMessage
     {
-        return new PushoverMessage(title: $this->title(), level: 'warning', message: "{$this->description()}<br/>{$this->action()}", buttons: ['Open resource' => $this->url()]);
+        return new PushoverMessage(title: $this->title(), level: 'warning', message: "{$this->description()}<br/>{$this->action()}", buttons: [['text' => 'Open resource', 'url' => $this->url()]]);
     }
 
     public function toSlack(): SlackMessage

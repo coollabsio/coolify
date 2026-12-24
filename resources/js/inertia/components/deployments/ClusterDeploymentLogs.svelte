@@ -7,6 +7,7 @@
     import { sectionRequest, type SectionRefresh } from '@/components/resource/section';
     import Button from '@/components/ui/Button.svelte';
     import Loading from '@/components/ui/Loading.svelte';
+    import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
     import TableDropdown from '@/components/ui/table/Dropdown.svelte';
     import { toast } from '@/lib/toast';
@@ -90,7 +91,7 @@
     }
 
     async function cancelBuild(): Promise<void> {
-        if (!deployment.build || !window.confirm('Cancel this build?')) {
+        if (!deployment.build) {
             return;
         }
         cancelling = true;
@@ -207,7 +208,11 @@
                         {#if deployment.build?.isActive && canDeploy}
                             <div class="logs-viewer-deployment-actions">
                                 <div class="flex flex-wrap items-center justify-end gap-2">
-                                    <Button isError class="logs-viewer-deployment-btn logs-viewer-cancel-btn" loading={cancelling} onclick={cancelBuild}>Cancel build</Button>
+                                    <ModalConfirmation title="Cancel this build?" actions={['The build stops, and this deployment does not start.']}
+                                        confirmWithText={false} confirmWithPassword={false} step2ButtonText="Cancel build"
+                                        onsubmit={async () => { await cancelBuild(); return true; }}>
+                                        {#snippet content()}<Button isError class="logs-viewer-deployment-btn logs-viewer-cancel-btn" loading={cancelling}>Cancel build</Button>{/snippet}
+                                    </ModalConfirmation>
                                 </div>
                             </div>
                         {/if}

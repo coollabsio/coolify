@@ -81,9 +81,6 @@ class AccessResolver
     /** @var array<string, AccessGrants> */
     private array $layers = [];
 
-    /** @var array<string, object|null> `team_user` rows read in this request, by user and team */
-    private array $memberships = [];
-
     /** @var array<int, array{0: int, 1: int}|null> team and project of each located environment */
     private array $environmentLocations = [];
 
@@ -118,7 +115,6 @@ class AccessResolver
     public function flush(): void
     {
         $this->layers = [];
-        $this->memberships = [];
         $this->environmentLocations = [];
     }
 
@@ -196,8 +192,6 @@ class AccessResolver
      * The `team_user` row of the user. It uses the loaded `teams` relation, the same data `isAdminOfTeam()`
      * reads, but it never loads that relation itself: list queries call this early in a request, and a
      * relation cached then would hide a role change made later in the same request.
-     * Without the relation, the row is read once per request, because every scoped query asks for it;
-     * flush() forgets it after a change to access grants.
      */
     private function membership(User $user, int $teamId): ?object
     {
@@ -205,12 +199,7 @@ class AccessResolver
             return $user->teams->firstWhere('id', $teamId)?->pivot;
         }
 
-        $key = $user->getKey().':'.$teamId;
-        if (! array_key_exists($key, $this->memberships)) {
-            $this->memberships[$key] = $user->teams()->where('teams.id', $teamId)->first()?->pivot;
-        }
-
-        return $this->memberships[$key];
+        return $user->teams()->where('teams.id', $teamId)->first()?->pivot;
     }
 
     public function allows(User $user, AccessLevel $level, Model $target): bool

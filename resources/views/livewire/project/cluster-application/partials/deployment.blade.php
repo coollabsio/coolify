@@ -111,9 +111,14 @@
                         @if (($selectedDeployment['build']['isActive'] ?? false) && auth()->user()->can('deploy', $workload))
                             <div class="logs-viewer-deployment-actions">
                                 <div class="flex flex-wrap items-center justify-end gap-2">
-                                    <x-forms.button isError class="logs-viewer-deployment-btn logs-viewer-cancel-btn"
-                                        wire:click.prevent="cancelBuild({{ \Illuminate\Support\Js::from($selectedDeployment['build']['uuid']) }})"
-                                        wire:confirm="Cancel this build?">Cancel build</x-forms.button>
+                                    <x-modal-confirmation wire:key="cancel-build-{{ $selectedDeployment['build']['uuid'] }}" title="Cancel this build?"
+                                        submitAction="cancelBuild('{{ $selectedDeployment['build']['uuid'] }}')"
+                                        :actions="['The build stops, and this deployment does not start.']"
+                                        :confirmWithText="false" :confirmWithPassword="false" step2ButtonText="Cancel build">
+                                        <x-slot:content>
+                                            <x-forms.button isError class="logs-viewer-deployment-btn logs-viewer-cancel-btn">Cancel build</x-forms.button>
+                                        </x-slot:content>
+                                    </x-modal-confirmation>
                                 </div>
                             </div>
                         @endif

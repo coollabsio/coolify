@@ -62,7 +62,7 @@ class ClusterMetricsSection extends Controller implements ResourceSection
 
     public static function readRoutes(): void
     {
-        Route::get('resources/cluster-metrics/{uuid}', [self::class, 'data'])->name('resource.cluster-metrics');
+        Route::get('resources/cluster-metrics/{uuid}', [self::class, 'data'])->name('resource.cluster-metrics')->middleware('nodes.enabled');
     }
 
     /**

@@ -5,6 +5,9 @@ namespace App\Notifications\Node;
 use App\Models\NodeStack;
 use App\Models\NodeWorkload;
 use App\Notifications\CustomEmailNotification;
+use App\Notifications\Dto\GotifyMessage;
+use App\Notifications\Dto\NtfyMessage;
+use App\Notifications\Dto\PushoverMessage;
 use App\Traits\IncludesDeploymentCommitDetails;
 
 /**
@@ -49,6 +52,23 @@ abstract class ClusterDeploymentNotification extends CustomEmailNotification
             $branch = $resource->git_branch ?? null;
             $this->commit_branch = $parent === null && filled($branch) ? (string) $branch : null;
         }
+    }
+
+    abstract public function toPushover(): PushoverMessage;
+
+    /** The Pushover message of a deployment is plain text, so ntfy and Gotify send the same text. */
+    public function toNtfy(): NtfyMessage
+    {
+        $message = $this->toPushover();
+
+        return new NtfyMessage(title: $message->title, message: $message->message, buttons: $message->buttons, level: $message->level);
+    }
+
+    public function toGotify(): GotifyMessage
+    {
+        $message = $this->toPushover();
+
+        return new GotifyMessage(title: $message->title, message: $message->message, buttons: $message->buttons, level: $message->level);
     }
 
     /** The first domain of a workload, like the first FQDN of a v4 application. */

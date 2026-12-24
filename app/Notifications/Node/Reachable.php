@@ -5,6 +5,8 @@ namespace App\Notifications\Node;
 use App\Models\Node;
 use App\Notifications\CustomEmailNotification;
 use App\Notifications\Dto\DiscordMessage;
+use App\Notifications\Dto\GotifyMessage;
+use App\Notifications\Dto\NtfyMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -61,7 +63,27 @@ class Reachable extends CustomEmailNotification
             title: 'Cluster server reachable again',
             level: 'success',
             message: $this->description(),
-            buttons: ['Open server' => $this->url()],
+            buttons: [['text' => 'Open server', 'url' => $this->url()]],
+        );
+    }
+
+    public function toNtfy(): NtfyMessage
+    {
+        return new NtfyMessage(
+            title: 'Cluster server reachable again',
+            message: $this->description(),
+            buttons: [['text' => 'Open server', 'url' => $this->url()]],
+            level: 'success',
+        );
+    }
+
+    public function toGotify(): GotifyMessage
+    {
+        return new GotifyMessage(
+            title: 'Cluster server reachable again',
+            message: $this->description(),
+            buttons: [['text' => 'Open server', 'url' => $this->url()]],
+            level: 'success',
         );
     }
 

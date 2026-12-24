@@ -7,6 +7,8 @@ use App\Actions\Node\NotifyNodeReachability;
 use App\Models\Node;
 use App\Notifications\CustomEmailNotification;
 use App\Notifications\Dto\DiscordMessage;
+use App\Notifications\Dto\GotifyMessage;
+use App\Notifications\Dto\NtfyMessage;
 use App\Notifications\Dto\PushoverMessage;
 use App\Notifications\Dto\SlackMessage;
 use Carbon\CarbonInterval;
@@ -74,7 +76,27 @@ class Unreachable extends CustomEmailNotification
             title: 'Cluster server unreachable',
             level: 'error',
             message: $this->description(),
-            buttons: ['Open server' => $this->url()],
+            buttons: [['text' => 'Open server', 'url' => $this->url()]],
+        );
+    }
+
+    public function toNtfy(): NtfyMessage
+    {
+        return new NtfyMessage(
+            title: 'Cluster server unreachable',
+            message: $this->description(),
+            buttons: [['text' => 'Open server', 'url' => $this->url()]],
+            level: 'error',
+        );
+    }
+
+    public function toGotify(): GotifyMessage
+    {
+        return new GotifyMessage(
+            title: 'Cluster server unreachable',
+            message: $this->description(),
+            buttons: [['text' => 'Open server', 'url' => $this->url()]],
+            level: 'error',
         );
     }
 

@@ -62,10 +62,10 @@ class MoveToClusterController extends Controller
 
     public static function routes(string $type): void
     {
-        Route::post('/resource-operations/cluster/check', [self::class, 'check'])->name("project.{$type}.resource-operations.cluster.check");
-        Route::post('/resource-operations/cluster/move', [self::class, 'move'])->name("project.{$type}.resource-operations.cluster.move");
-        Route::post('/resource-operations/cluster/move-back', [self::class, 'moveBack'])->name("project.{$type}.resource-operations.cluster.move-back");
-        Route::post('/resource-operations/cluster/stop-forwarding', [self::class, 'stopForwarding'])->name("project.{$type}.resource-operations.cluster.stop-forwarding");
+        Route::post('/resource-operations/cluster/check', [self::class, 'check'])->name("project.{$type}.resource-operations.cluster.check")->middleware('nodes.enabled');
+        Route::post('/resource-operations/cluster/move', [self::class, 'move'])->name("project.{$type}.resource-operations.cluster.move")->middleware('nodes.enabled');
+        Route::post('/resource-operations/cluster/move-back', [self::class, 'moveBack'])->name("project.{$type}.resource-operations.cluster.move-back")->middleware('nodes.enabled');
+        Route::post('/resource-operations/cluster/stop-forwarding', [self::class, 'stopForwarding'])->name("project.{$type}.resource-operations.cluster.stop-forwarding")->middleware('nodes.enabled');
     }
 
     /**

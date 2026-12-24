@@ -89,7 +89,7 @@ class ClusterLogsSection extends Controller implements ResourceSection
 
     public static function readRoutes(): void
     {
-        Route::prefix('resources/cluster-logs/{type}/{uuid}')->whereIn('type', ['cluster-application', 'cluster-stack'])->name('resource.cluster-logs.')->controller(self::class)->group(function () {
+        Route::prefix('resources/cluster-logs/{type}/{uuid}')->whereIn('type', ['cluster-application', 'cluster-stack'])->name('resource.cluster-logs.')->middleware('nodes.enabled')->controller(self::class)->group(function () {
             Route::post('/read', 'read')->name('read');
             Route::post('/copy', 'copy')->name('copy');
             Route::post('/download', 'download')->name('download');

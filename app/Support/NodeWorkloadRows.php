@@ -26,7 +26,8 @@ final class NodeWorkloadRows
             ->where('node_workloads.team_id', $node->team_id)
             ->with([
                 'environment.project',
-                'revisions' => fn ($query) => $query->latest('id')->limit(1),
+                // chaperone(): the image architectures of a revision read its application.
+                'revisions' => fn ($query) => $query->latest('id')->limit(1)->chaperone('workload'),
                 'containers' => fn ($query) => $query->where('node_id', $node->id)->where('is_managed', true),
             ])
             ->orderBy('node_workloads.name')
