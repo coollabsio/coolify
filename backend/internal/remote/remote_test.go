@@ -28,6 +28,21 @@ func TestSudoKeepsQuotedTextAndShellWords(t *testing.T) {
 	}
 }
 
+func TestACommandCannotFillTheMemory(t *testing.T) {
+	result, err := execute(t.Context(), []string{"cat", "/dev/zero"}, nil, 60, nil, nil)
+	if failure, ok := errors.AsType[*Error](err); !ok || failure.Message != "The command wrote more than 128 MB." {
+		t.Errorf("error: %v", err)
+	}
+	if len(result.Stdout) != 128<<20 {
+		t.Errorf("%d bytes are in the memory", len(result.Stdout))
+	}
+	seen := 0
+	result, err = execute(t.Context(), []string{"head", "-c", "150000000", "/dev/zero"}, nil, 60, func(_, chunk string) { seen += len(chunk) }, nil)
+	if err != nil || seen != 150_000_000 || len(result.Stdout) != 128<<20 {
+		t.Errorf("%v: %d bytes seen, %d kept", err, seen, len(result.Stdout))
+	}
+}
+
 func TestTimeoutStopsTheProcessGroupAndHidesTheCommand(t *testing.T) {
 	started := time.Now()
 	_, err := New(Options{Config: &Config{}}).execute(t.Context(), []string{"sh", "-c", "sleep 30 & echo secret-argument; wait"}, nil, 1, nil, nil)

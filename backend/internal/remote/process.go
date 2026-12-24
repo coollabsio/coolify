@@ -19,21 +19,28 @@ func (e timeoutError) Error() string {
 	return fmt.Sprintf("The command on the server timed out after %d seconds.", e.seconds)
 }
 
+// maxOutput is what a command can write to each stream. A server could otherwise fill the memory of the program, which serves all
+// teams. In PHP, the memory limit ends such a request.
+const maxOutput = 128 << 20
+
+var errMaxOutput = fmt.Errorf("The command wrote more than %d MB.", maxOutput>>20)
+
 type streamWriter struct {
 	lock   *sync.Mutex
 	buffer bytes.Buffer
-	keep   int // The number of bytes to keep. 0 keeps all.
+	keep   int // The number of bytes to keep.
 	report func(chunk string)
+	full   func() // Runs when the buffer does not keep a chunk. It can be nil.
 }
 
 func (w *streamWriter) Write(chunk []byte) (int, error) {
 	w.lock.Lock()
 	defer w.lock.Unlock()
-	kept := chunk
-	if w.keep > 0 {
-		kept = chunk[:min(len(chunk), max(0, w.keep-w.buffer.Len()))]
-	}
+	kept := chunk[:min(len(chunk), w.keep-w.buffer.Len())]
 	w.buffer.Write(kept)
+	if len(kept) < len(chunk) && w.full != nil {
+		w.full()
+	}
 	if w.report != nil {
 		w.report(string(chunk))
 	}
@@ -54,12 +61,22 @@ func execute(parent context.Context, argv []string, input *string, seconds int, 
 	return executeKeeping(parent, 0, argv, input, seconds, onOutput, onStart)
 }
 
+// executeKeeping keeps the first bytes of each stream. With 0, a command that writes more than maxOutput stops, unless onOutput
+// takes its output.
 func executeKeeping(parent context.Context, keep int, argv []string, input *string, seconds int, onOutput func(stream, chunk string), onStart func(pid int)) (Result, error) {
 	ctx, cancel := parent, context.CancelFunc(func() {})
 	if seconds > 0 {
 		ctx, cancel = context.WithTimeout(parent, time.Duration(seconds)*time.Second)
 	}
 	defer cancel()
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	var full func()
+	if keep == 0 {
+		if keep = maxOutput; onOutput == nil {
+			full = func() { stop(errMaxOutput) }
+		}
+	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	// The process group holds `timeout` and its ssh. A multiplexing master leaves the group and stays.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -74,7 +91,7 @@ func executeKeeping(parent context.Context, keep int, argv []string, input *stri
 		cmd.Stdin = strings.NewReader(*input)
 	}
 	var lock sync.Mutex
-	stdout, stderr := &streamWriter{lock: &lock, keep: keep}, &streamWriter{lock: &lock, keep: keep}
+	stdout, stderr := &streamWriter{lock: &lock, keep: keep, full: full}, &streamWriter{lock: &lock, keep: keep, full: full}
 	if onOutput != nil {
 		stdout.report = func(chunk string) { onOutput(Stdout, chunk) }
 		stderr.report = func(chunk string) { onOutput(Stderr, chunk) }
@@ -97,6 +114,8 @@ func executeKeeping(parent context.Context, keep int, argv []string, input *stri
 	switch {
 	case parent.Err() != nil:
 		return result, parent.Err()
+	case context.Cause(ctx) == errMaxOutput:
+		return result, &Error{errMaxOutput.Error(), 124}
 	case ctx.Err() != nil && !cmd.ProcessState.Success():
 		return result, timeoutError{seconds}
 	}
