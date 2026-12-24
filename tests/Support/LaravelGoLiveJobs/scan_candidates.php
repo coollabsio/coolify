@@ -48,6 +48,7 @@ return [
         }]),
         'compares a newer build, the patch and the line, and leaves out the major version' => $job($shop(), [$versions, $digest('acme/shop:1.4.1', $sha('5')), $digest('acme/shop:1.4.9', $sha('1')), $digest('acme/shop:1.5.0', $sha('2')), ...$scanned($same, $worse, $same)], ['check' => fn (array $results) => $status('no_better')($results)->entries->toHaveCount(4)->and($result($results)['entries'][3])->scanned_at->toBeNull()]),
         'scans the next major version for information' => $job($shop(), [$tags('1.4.1', '2.0.0'), $digest('acme/shop:1.4.1', $sha('0')), $digest('acme/shop:2.0.0', $sha('3')), ...$scanned('{"eol":{"name":"debian","version":"9"}}')], ['check' => fn (array $results) => $status('no_better')($results)->and($result($results)['entries'][0])->fixes_problems->toBeTrue()->better->toBeFalse()]),
+        'scans the next major version after one version that is no better' => $job($shop(), [$tags('1.4.1', '1.4.9', '2.0.0'), $digest('acme/shop:1.4.1', $sha('0')), $digest('acme/shop:1.4.9', $sha('1')), $digest('acme/shop:2.0.0', $sha('3')), ...$scanned($same, $less)], ['check' => fn (array $results) => $status('no_better')($results)->entries->toHaveCount(2)->and($log($results))->toContain('acme/shop@'.$sha('3'))]),
         'leaves the last scans of the day to the other versions' => $job(function () use ($shop) {
             $shop()();
             DB::table('server_settings')->where('server_id', 1)->update(['image_candidate_scans_today' => 16, 'image_candidate_scans_date' => '2026-03-04']);
