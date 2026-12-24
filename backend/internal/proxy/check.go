@@ -41,7 +41,7 @@ func (p *Proxy) ShouldStart(fromUI bool) (bool, error) {
 		return false, nil
 	}
 	if kind == "NONE" {
-		return false, errors.New("Proxy should not run. You selected the Custom Proxy.")
+		return false, Refusal("Proxy should not run. You selected the Custom Proxy.")
 	}
 	out, err := p.runShort("timeout -k 5s 20s docker inspect --format '{{json .}}' " + remote.Quote(container))
 	if err != nil {

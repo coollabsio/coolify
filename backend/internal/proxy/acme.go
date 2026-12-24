@@ -23,9 +23,14 @@ import (
 type Acme struct{ data *apiwrite.Map }
 
 // Certificate is one certificate of the store. The ID changes when Traefik renews it.
-type Certificate struct{ ID, Domain string }
+type Certificate struct {
+	ID, Resolver, Domain string
+	SANs                 []string
+	Store                any // A text, or nil.
+	encoded              any
+}
 
-var errInvalidAcme = errors.New("The Traefik ACME file contains invalid JSON.")
+const errInvalidAcme = Refusal("The Traefik ACME file contains invalid JSON.")
 
 // ParseAcme reads the JSON text of a certificate store.
 func ParseAcme(contents string) (*Acme, error) {
@@ -70,16 +75,43 @@ func (a *Acme) Certificates() ([]Certificate, error) {
 				if err != nil {
 					return nil, err
 				}
-				out = append(out, Certificate{id, name})
+				sans := []string{}
+				for _, san := range members(domain.Get("sans")) {
+					if san, _ := san.(string); san != "" {
+						sans = append(sans, san)
+					}
+				}
+				found := Certificate{ID: id, Resolver: resolver, Domain: name, SANs: sans, encoded: certificate.Get("certificate")}
+				if text, isText := certificate.Get("Store").(string); isText {
+					found.Store = text
+				}
+				out = append(out, found)
 			}
 		}
 	}
 	return out, nil
 }
 
-// Without gives the store without one certificate.
-func (a *Acme) Without(id string) (string, error) {
-	found := false
+func members(value any) []any {
+	switch value := value.(type) {
+	case []any:
+		return value
+	case *apiwrite.Map:
+		var list []any
+		for _, key := range value.Keys() {
+			list = append(list, value.Get(key))
+		}
+		return list
+	}
+	return nil
+}
+
+// Without gives the store without the certificates. All of them must be in it.
+func (a *Acme) Without(ids ...string) (string, error) {
+	pending := map[string]bool{}
+	for _, id := range ids {
+		pending[id] = true
+	}
 	for _, resolver := range a.data.Keys() {
 		stored, ok := a.stored(resolver)
 		if !ok {
@@ -87,13 +119,13 @@ func (a *Acme) Without(id string) (string, error) {
 		}
 		remaining := []any{}
 		for _, item := range stored {
-			if certificate, isMap := item.(*apiwrite.Map); isMap && !found {
+			if certificate, isMap := item.(*apiwrite.Map); isMap && len(pending) > 0 {
 				current, err := certificateID(resolver, certificate)
 				if err != nil {
 					return "", err
 				}
-				if current == id {
-					found = true
+				if pending[current] {
+					delete(pending, current)
 					continue
 				}
 			}
@@ -101,8 +133,8 @@ func (a *Acme) Without(id string) (string, error) {
 		}
 		a.data.Get(resolver).(*apiwrite.Map).Set("Certificates", remaining)
 	}
-	if !found {
-		return "", errors.New("The selected certificate could not be found.")
+	if len(ids) == 0 || len(pending) > 0 {
+		return "", Refusal("The selected certificate could not be found.")
 	}
 	return a.text()
 }
@@ -154,7 +186,6 @@ func (a *Acme) text() (string, error) {
 const (
 	maxAcmeSize  = 10 * 1024 * 1024
 	acmeTooLarge = "__COOLIFY_ACME_FILE_TOO_LARGE__"
-	acmeBackups  = 10
 )
 
 func (f Files) acmeDirectory() string { return strings.TrimRight(Path(f.Server.ProxyType()), "/") }
@@ -172,11 +203,11 @@ func (f Files) AcmeContents(ctx context.Context) (string, bool, error) {
 	case "":
 		return "", false, nil
 	case acmeTooLarge:
-		return "", false, errors.New("The Traefik ACME file exceeds the 10 MiB size limit.")
+		return "", false, Refusal("The Traefik ACME file exceeds the 10 MiB size limit.")
 	default:
 		contents, err := base64.StdEncoding.DecodeString(text)
 		if err != nil || len(contents) > maxAcmeSize {
-			return "", false, errors.New("The Traefik ACME file could not be read safely.")
+			return "", false, Refusal("The Traefik ACME file could not be read safely.")
 		}
 		return string(contents), true, nil
 	}
@@ -209,19 +240,16 @@ func (f Files) SaveAcme(ctx context.Context, contents string) error {
 		return err
 	}
 
-	backup := randomHex(4)
-	copied := directory + "/.acme.json.backup-" + backup + ".tmp"
-	kept := path + ".backup-" + f.Env.Now().UTC().Format("20060102T150405Z") + "-" + backup
+	backup, copied := f.backupScript()
 	script := strings.Join([]string{
 		"set -e",
 		"trap " + q("rm -f -- "+q(uploaded)+" "+q(temporary)+" "+q(copied)) + " EXIT",
 		"umask 077",
 		"cat -- " + q(uploaded) + " > " + q(temporary),
 		"chmod 600 " + q(temporary),
-		"if [ -f " + q(path) + " ]; then cp -- " + q(path) + " " + q(copied) + "; chmod 600 " + q(copied) + "; mv -- " + q(copied) + " " + q(kept) + "; fi",
+		backup,
 		"mv -- " + q(temporary) + " " + q(path),
-		fmt.Sprintf(`ls -1 -- %s | grep -E %s | sort -r | tail -n +%d | while IFS= read -r name; do rm -f -- %s/"$name"; done`,
-			q(directory), q(`^acme\.json\.backup-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$`), acmeBackups+1, q(directory)),
+		f.pruneScript(),
 	}, "; ")
 	return f.run(ctx, "sh -c "+q(script))
 }

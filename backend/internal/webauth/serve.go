@@ -278,6 +278,7 @@ func (c *Context) fail(err error) (*Response, error) {
 		response, err = c.errorPage(abort, c.inside)
 	default:
 		// PHP renders a classic error page here. The status is the same.
+		err = nil
 		response = respond(abort.Status, "text/plain; charset=utf-8", []byte(http.StatusText(abort.Status)+"\n"))
 		maps.Copy(response.Header, abort.Header)
 	}

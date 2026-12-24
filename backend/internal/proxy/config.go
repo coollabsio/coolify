@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -46,6 +45,23 @@ func (p *Proxy) Configuration() (string, error) {
 	} else if changed {
 		configuration = p.text("last_saved_proxy_configuration")
 	}
+	return p.checkDashboard(configuration)
+}
+
+// Default is GetProxyConfiguration with forceRegenerate: a new default file. The caller saves it.
+func (p *Proxy) Default() (string, error) {
+	if p.kind() == "NONE" {
+		return "OK", nil
+	}
+	configuration, err := p.generate()
+	if err != nil {
+		return "", err
+	}
+	return p.checkDashboard(php.StrTrim(configuration))
+}
+
+// checkDashboard remembers whether the file opens the dashboard of Traefik.
+func (p *Proxy) checkDashboard(configuration string) (string, error) {
 	if configuration == "" || configuration == "0" {
 		return "", errNoConfiguration
 	}
@@ -86,7 +102,7 @@ func (p *Proxy) backfill() (string, error) {
 		return "", err
 	}
 	if output.Text == tooLarge || len(output.Text) > maxSize {
-		return "", errors.New("Proxy configuration exceeds the 5 MiB size limit.")
+		return "", Refusal("Proxy configuration exceeds the 5 MiB size limit.")
 	}
 	if empty(output.Text) {
 		return "", nil

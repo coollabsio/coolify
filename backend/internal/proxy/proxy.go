@@ -6,7 +6,6 @@ import (
 	"crypto/md5"
 	"encoding/base64"
 	"encoding/hex"
-	"errors"
 	"os"
 	"strings"
 	"time"
@@ -145,6 +144,11 @@ func ReleaseRefresh(ctx context.Context, env *serverstate.Env, server *serversta
 	return env.Cache.Forget(ctx, "default-redirect-refresh:"+server.UUID+":"+hash)
 }
 
-var errNoConfiguration = errors.New("Could not get or generate proxy configuration")
+// Refusal is an exception of PHP with a text for the user.
+type Refusal string
+
+func (r Refusal) Error() string { return string(r) }
+
+const errNoConfiguration = Refusal("Could not get or generate proxy configuration")
 
 const transition = 5 * time.Minute

@@ -29,6 +29,14 @@ func ProxyType(server *apiwrite.Record) string {
 // ChangeProxy is $server->changeProxy($type, async: true). It starts the new
 // proxy when the server can run it.
 func ChangeProxy(u *apiwrite.Unit, server, settings *apiwrite.Record, proxyType string) error {
+	return ChangeProxyWith(u, server, settings, proxyType, func() error {
+		u.Dispatch(handoff.Job{Class: `App\Actions\Proxy\StartProxy`, Args: handoff.Args{"server": handoff.Model("Server", server.ID())}})
+		return nil
+	})
+}
+
+// ChangeProxyWith is $server->changeProxy() with start for the start of the new proxy.
+func ChangeProxyWith(u *apiwrite.Unit, server, settings *apiwrite.Record, proxyType string, start func() error) error {
 	if !ValidProxyType(proxyType) {
 		return errors.New("Invalid proxy type.")
 	}
@@ -52,7 +60,9 @@ func ChangeProxy(u *apiwrite.Unit, server, settings *apiwrite.Record, proxyType 
 		return err
 	}
 	if (&serverstate.Env{}).ProxySet(state) {
-		u.Dispatch(handoff.Job{Class: `App\Actions\Proxy\StartProxy`, Args: handoff.Args{"server": handoff.Model("Server", server.ID())}})
+		if err := start(); err != nil {
+			return err
+		}
 	}
 	// Sentinel keeps the traffic log mount, path and log format of the old proxy until it is recreated.
 	if previous != next && apiwrite.Bool(settings.Get("is_sentinel_enabled")) && state.SentinelEnabled() && apiwrite.Bool(settings.Get("is_traffic_analytics_enabled")) {

@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/destinations"
 	"app/internal/remote"
 	"app/internal/serverstate"
-	"app/internal/stopping"
 )
 
 const (
@@ -43,7 +43,7 @@ func CreateDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	errs := in.Validate(apiwrite.APIMessages(nil),
 		apiwrite.F("name", "nullable|string|max:255"),
-		apiwrite.F("network", "required", "string", "max:255", "regex:/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/"),
+		apiwrite.F("network", destinations.NetworkRules...),
 		apiwrite.F("type", "nullable|in:standalone,swarm"),
 	).Extra(in, "name", "network", "type")
 	if errs.Any() {
@@ -150,7 +150,7 @@ func DeleteDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	attached, err := attached(c, destination)
+	attached, err := destinations.Attached(c.Unit, destination)
 	if err != nil {
 		return nil, err
 	}
@@ -165,9 +165,7 @@ func DeleteDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 		if err := c.Commit(); err != nil {
 			return nil, err
 		}
-		network := remote.Quote(apiwrite.String(destination.Raw("network")))
-		_, _ = c.Remote.Run(c.Ctx, target, []string{"docker network disconnect " + network + " coolify-proxy"}, remote.Opts{IgnoreErrors: true})
-		if _, err := c.Remote.Run(c.Ctx, target, []string{stopping.IgnoringError("docker network rm "+network, "network .* not found")}, remote.Opts{}); err != nil {
+		if err := destinations.RemoveNetwork(c.Ctx, c.Remote, target, apiwrite.String(destination.Raw("network"))); err != nil {
 			return nil, err
 		}
 	}
@@ -203,15 +201,6 @@ func destinationOfTeam(c *apiwrite.Call) (destination, server *apiwrite.Record, 
 		return nil, nil, cmp.Or(err, missing("Server"))
 	}
 	return destination, servers[0], nil
-}
-
-// attached is $destination->attachedTo().
-func attached(c *apiwrite.Call, destination *apiwrite.Record) (bool, error) {
-	parts := []string{}
-	for _, kind := range append([]string{"application", "service"}, apiwrite.Databases...) {
-		parts = append(parts, "SELECT 1 FROM "+apiwrite.ModelOf(kind).Table+" WHERE destination_type=$1 AND destination_id=$2 AND deleted_at IS NULL")
-	}
-	return c.Exists("("+strings.Join(parts, " UNION ALL ")+") r", destination.Model.Class, destination.ID())
 }
 
 func destinationContext(c *apiwrite.Call, destination, server *apiwrite.Record) *apiwrite.Map {
