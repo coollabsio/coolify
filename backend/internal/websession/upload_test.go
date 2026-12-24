@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"testing"
 )
 
@@ -52,6 +53,26 @@ func TestReadUploadKeepsTheFileAndTheFields(t *testing.T) {
 	RemoveFiles(files)
 	if left, _ := os.ReadDir(directory); len(left) != 0 {
 		t.Errorf("%d files are left", len(left))
+	}
+}
+
+func TestReadUploadTakesAsManyFilesAsPHP(t *testing.T) {
+	directory := t.TempDir()
+	r := form(t, func(w *multipart.Writer) {
+		for i := range 30 {
+			addFile(w, "file"+strconv.Itoa(i), "a", "1")
+		}
+		for range 1100 {
+			_ = w.WriteField("a[]", "1")
+		}
+	})
+	input, files, err := ReadUpload(r, directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, _ := input["a"].([]any)
+	if left, _ := os.ReadDir(directory); len(files) != 20 || len(left) != 20 || files["file19"].Size != 1 || len(list) != 1000 {
+		t.Errorf("%d files, %d on the disk, %d values", len(files), len(left), len(list))
 	}
 }
 

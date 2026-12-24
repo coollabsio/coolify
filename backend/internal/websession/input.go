@@ -17,7 +17,14 @@ import (
 // Input is $request->input() after TrimStrings and ConvertEmptyStringsToNull.
 type Input map[string]any
 
-const maxBody = 8 << 20
+const (
+	maxBody = 8 << 20
+	// The limits of PHP: json_decode(), max_input_vars and max_file_uploads. PHP reads JSON that is nested deeper as no input,
+	// and ignores the other variables and files.
+	maxDepth     = 511
+	maxVariables = 1000
+	maxFiles     = 20
+)
 
 // ErrTooLarge and ErrBody describe a body that Go does not read.
 var (
@@ -69,7 +76,7 @@ func readInput(r *http.Request, upload bool, directory string) (Input, map[strin
 			decoder.UseNumber()
 			var value map[string]any
 			// PHP reads an invalid body as no input.
-			if decoder.Decode(&value) == nil && !decoder.More() {
+			if !tooDeep(raw) && decoder.Decode(&value) == nil && !decoder.More() {
 				body = value
 			}
 		case kind == "application/x-www-form-urlencoded":
@@ -96,7 +103,7 @@ func readInput(r *http.Request, upload bool, directory string) (Input, map[strin
 		input[key] = value
 	}
 	for key, value := range input {
-		input[key] = clean(key, value)
+		input[key] = clean(name{}.child(key), value)
 	}
 	return input, files, nil
 }
@@ -114,7 +121,7 @@ func readParts(r *http.Request, body Input, upload bool, directory string) (file
 	if err != nil {
 		return files, ErrBody
 	}
-	text := 0
+	text, variables, uploads := 0, 0, 0
 	for {
 		part, err := parts.NextPart()
 		if err == io.EOF {
@@ -133,7 +140,8 @@ func readParts(r *http.Request, body Input, upload bool, directory string) (file
 			if text += len(value); text > maxBody {
 				return files, ErrTooLarge
 			}
-			if key := part.FormName(); key != "" {
+			variables++
+			if key := part.FormName(); key != "" && variables <= maxVariables {
 				place(body, key, string(value))
 			}
 			continue
@@ -145,6 +153,9 @@ func readParts(r *http.Request, body Input, upload bool, directory string) (file
 		key := part.FormName()
 		if !upload || key == "" || strings.Contains(key, "[") {
 			return files, ErrBody
+		}
+		if uploads++; uploads > maxFiles {
+			continue
 		}
 		if old, ok := files[key]; ok {
 			_ = os.Remove(old.Path)
@@ -182,7 +193,14 @@ func ParseQuery(raw string) map[string]any {
 }
 
 func collect(into Input, encoded string) {
+	variables := 0
 	for pair := range strings.SplitSeq(encoded, "&") {
+		if pair == "" {
+			continue
+		}
+		if variables++; variables > maxVariables {
+			return
+		}
 		key, value, _ := strings.Cut(pair, "=")
 		key, keyErr := url.QueryUnescape(key)
 		value, valueErr := url.QueryUnescape(value)
@@ -220,10 +238,53 @@ func place(into map[string]any, key, value string) {
 	target[name] = value
 }
 
-func clean(name string, value any) any {
+// tooDeep tells whether arrays and objects are nested deeper than json_decode() allows.
+func tooDeep(raw []byte) bool {
+	depth, quoted := 0, false
+	for i := 0; i < len(raw); i++ {
+		switch letter := raw[i]; {
+		case quoted && letter == '\\':
+			i++
+		case letter == '"':
+			quoted = !quoted
+		case quoted:
+		case letter == '[' || letter == '{':
+			if depth++; depth > maxDepth {
+				return true
+			}
+		case letter == ']' || letter == '}':
+			depth--
+		}
+	}
+	return false
+}
+
+// name is the path of a value in the input, such as data.0.value. It has only what the exceptions of TrimStrings need, because
+// the whole path of each value can be much longer than the body.
+type name struct {
+	parts int
+	data  bool   // The first part is data.
+	last  string // The last part.
+}
+
+func (n name) child(key string) name {
+	if n.parts == 0 {
+		first, _, _ := strings.Cut(key, ".")
+		n.data = first == "data"
+	}
+	n.parts += strings.Count(key, ".") + 1
+	n.last = key[strings.LastIndexByte(key, '.')+1:]
+	return n
+}
+
+func (n name) untrimmed() bool {
+	return n.parts == 1 && untrimmed[n.last] || n.parts > 2 && n.data && n.last == "value"
+}
+
+func clean(at name, value any) any {
 	switch v := value.(type) {
 	case string:
-		if parts := strings.Split(name, "."); !untrimmed[name] && (len(parts) != 3 || parts[0] != "data" || parts[2] != "value") {
+		if !at.untrimmed() {
 			v = Trim(v)
 		}
 		if v == "" {
@@ -232,11 +293,11 @@ func clean(name string, value any) any {
 		return v
 	case []any:
 		for i := range v {
-			v[i] = clean(name+"."+strconv.Itoa(i), v[i])
+			v[i] = clean(at.child(strconv.Itoa(i)), v[i])
 		}
 	case map[string]any:
 		for key := range v {
-			v[key] = clean(name+"."+key, v[key])
+			v[key] = clean(at.child(key), v[key])
 		}
 	}
 	return value

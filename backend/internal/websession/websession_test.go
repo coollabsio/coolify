@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -178,6 +179,10 @@ func TestInputLikePHP(t *testing.T) {
 		{"application/x-www-form-urlencoded", "email=+a%40b.test%E2%80%8B+&password=+x+&empty=&a%5Bb%5D%5B%5D=1&a%5Bb%5D%5B%5D=2&q=body", `{"a":{"b":["1","2"]},"email":"a@b.test","empty":null,"password":" x ","q":"body"}`},
 		{"application/json", `{"email":" a ","n":1,"data":[{"key":" k ","value":" v "}],"q":true}`, `{"data":[{"key":"k","value":" v "}],"email":"a","n":1,"q":true}`},
 		{"application/json", `not json`, `{"q":"query"}`},
+		{"application/json", `{"data":{"a":{"b":{"value":" v ","other":" o "}}},"list":{"value":" l "},"value":" v "}`, `{"data":{"a":{"b":{"other":"o","value":" v "}}},"list":{"value":"l"},"q":"query","value":" v "}`},
+		{"application/json", `{"a":"` + strings.Repeat("[", 600) + `\"["}`, `{"a":"` + strings.Repeat("[", 600) + `\"[","q":"query"}`},
+		{"application/json", nested(510), strings.TrimSuffix(nested(510), "}") + `,"q":"query"}`},
+		{"application/json", nested(511), `{"q":"query"}`},
 	} {
 		r := httptest.NewRequest("POST", "/?q=query", strings.NewReader(test.body))
 		r.Header.Set("Content-Type", test.kind)
@@ -193,6 +198,40 @@ func TestInputLikePHP(t *testing.T) {
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if _, err := ReadInput(r); err != ErrTooLarge {
 		t.Error("a large body must be refused")
+	}
+}
+
+// nested is an object with that many arrays inside each other.
+func nested(arrays int) string {
+	return `{"a":` + strings.Repeat("[", arrays) + strings.Repeat("]", arrays) + `}`
+}
+
+func TestInputTakesAsManyVariablesAsPHP(t *testing.T) {
+	r := httptest.NewRequest("POST", "/?q=query", strings.NewReader(strings.Repeat("a[]=1&", 1100)+"last=1"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	input, err := ReadInput(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := input["a"].([]any); len(list) != 1000 || input["last"] != nil || input["q"] != "query" {
+		t.Errorf("%d values, last %v, q %v", len(list), input["last"], input["q"])
+	}
+}
+
+// The time must follow the size of the body, not the depth times the length of the names.
+func TestInputWithLongNamesNeedsLittleMemory(t *testing.T) {
+	body := strings.Repeat(`{"`+strings.Repeat("x", 4000)+`":[`, 200) + strings.Repeat("1,", 100_000) + "1" + strings.Repeat("]}", 200)
+	var before, after runtime.MemStats
+	r := httptest.NewRequest("POST", "/", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	runtime.ReadMemStats(&before)
+	input, err := ReadInput(r)
+	runtime.ReadMemStats(&after)
+	if err != nil || len(input) != 1 {
+		t.Fatalf("input: %d, %v", len(input), err)
+	}
+	if used := (after.TotalAlloc - before.TotalAlloc) >> 20; used > 200 {
+		t.Errorf("a body of 1 MB takes %d MB", used)
 	}
 }
 
