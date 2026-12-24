@@ -33,30 +33,31 @@ type engine struct {
 	fields  []field
 	// bare is a create reply with only the uuid.
 	bare bool
-	// backups is the column with the database name that a backup schedule uses
-	// by default. Without it, the engine has no scheduled backups.
-	backups string
+	// backups is $database->isBackupSolutionAvailable(). databaseName is the
+	// column with the database that a schedule backs up by default.
+	backups      bool
+	databaseName string
 }
 
 var engines = []engine{
-	{name: "postgresql", image: "postgres:19-alpine", secrets: []string{"postgres_password"}, backups: "postgres_db", fields: []field{
+	{name: "postgresql", image: "postgres:19-alpine", secrets: []string{"postgres_password"}, backups: true, databaseName: "postgres_db", fields: []field{
 		{"postgres_user", identifier}, {"postgres_password", password}, {"postgres_db", identifier},
 		{"postgres_initdb_args", text}, {"postgres_host_auth_method", text}, {"postgres_conf", config}}},
-	{name: "mysql", secrets: []string{"mysql_root_password", "mysql_password"}, backups: "mysql_database", fields: []field{
+	{name: "mysql", secrets: []string{"mysql_root_password", "mysql_password"}, backups: true, databaseName: "mysql_database", fields: []field{
 		{"mysql_root_password", password}, {"mysql_password", password}, {"mysql_user", identifier}, {"mysql_database", identifier}, {"mysql_conf", config}}},
-	{name: "mariadb", secrets: []string{"mariadb_root_password", "mariadb_password"}, backups: "mariadb_database", fields: []field{
+	{name: "mariadb", secrets: []string{"mariadb_root_password", "mariadb_password"}, backups: true, databaseName: "mariadb_database", fields: []field{
 		{"mariadb_conf", config}, {"mariadb_root_password", password}, {"mariadb_user", identifier}, {"mariadb_password", password}, {"mariadb_database", identifier}}},
-	{name: "mongodb", secrets: []string{"mongo_initdb_root_password"}, fields: []field{
+	{name: "mongodb", backups: true, secrets: []string{"mongo_initdb_root_password"}, fields: []field{
 		{"mongo_conf", config}, {"mongo_initdb_root_username", identifier}, {"mongo_initdb_root_password", password}, {"mongo_initdb_database", identifier}}},
 	{name: "redis", fields: []field{{"redis_password", password}, {"redis_conf", config}}},
 	{name: "keydb", secrets: []string{"keydb_password"}, fields: []field{{"keydb_password", password}, {"keydb_conf", config}}},
 	{name: "dragonfly", secrets: []string{"dragonfly_password"}, bare: true, fields: []field{{"dragonfly_password", password}}},
-	{name: "clickhouse", secrets: []string{"clickhouse_admin_password"}, backups: "clickhouse_db", fields: []field{
+	{name: "clickhouse", secrets: []string{"clickhouse_admin_password"}, backups: true, databaseName: "clickhouse_db", fields: []field{
 		{"clickhouse_admin_user", identifier}, {"clickhouse_admin_password", password}}},
-	{name: "influxdb", secrets: []string{"influxdb_admin_password", "influxdb_admin_token"}, backups: "influxdb_bucket", fields: []field{
+	{name: "influxdb", secrets: []string{"influxdb_admin_password", "influxdb_admin_token"}, backups: true, databaseName: "influxdb_bucket", fields: []field{
 		{"influxdb_admin_user", identifier}, {"influxdb_admin_password", password}, {"influxdb_admin_token", password},
 		{"influxdb_org", identifier}, {"influxdb_bucket", identifier}}},
-	{name: "sqlite", image: "peakimages/sqlite:3.55.0-v0.4.0", bare: true, fields: []field{{"sqlite_databases", fileNames}}},
+	{name: "sqlite", backups: true, image: "peakimages/sqlite:3.55.0-v0.4.0", bare: true, fields: []field{{"sqlite_databases", fileNames}}},
 }
 
 // Engines are the names in the create routes.

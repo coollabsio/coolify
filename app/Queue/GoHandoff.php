@@ -10,6 +10,7 @@ use App\Actions\Database\StartDatabase;
 use App\Actions\Database\StartDatabaseProxy;
 use App\Actions\Database\StopDatabase;
 use App\Actions\Database\StopDatabaseProxy;
+use App\Actions\Docker\GetContainersStatus;
 use App\Actions\Proxy\StartProxy;
 use App\Actions\Server\CleanupDocker;
 use App\Actions\Server\DeleteServer;
@@ -331,6 +332,7 @@ final class GoHandoff
         NotifyResourceStoppedJob::class,
         RefreshDefaultRedirectJob::class,
         ServiceChecked::class,
+        GetContainersStatus::class,
     ];
 
     /**
