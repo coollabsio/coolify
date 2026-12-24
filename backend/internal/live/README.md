@@ -49,6 +49,10 @@ A file returns `seed`, a closure that runs once, and `cases` by name. The test c
 | `check` | Closure with the PHP result. Use it to show that the case does real work. |
 | `runtimes` | `['go']` for a case that PHP cannot run in the test, for example a worker timeout. `check` then gets the Go result and must prove it alone. |
 
+The harness fails a case with the outcome `done` that changes nothing. When that is right, put its name in the `idle` list of the file. A case in this list fails when its job does something.
+
+The harness also fails when no case of a file used a reply in `ssh` or `http`. Many cases can share a reply, so this check runs after the last case of the file. Add `'optional' => true` to a reply that no job always needs.
+
 Set `LARAVEL_GO_DUMP` to a directory to write both results of each case as JSON, for a full `diff`.
 
 ## Run the worker

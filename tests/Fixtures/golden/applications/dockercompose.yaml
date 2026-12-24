@@ -20,7 +20,6 @@ server_replies:
   - { match: 'docker buildx version', stdout: available }
   - { match: 'echo $HOME', stdout: /root }
   - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
-  - { match: 'git ls-tree -r HEAD', stdout: "services:\n  app:\n    image: alpine\n    command: sleep infinity\n" }
   - { match: '__COOLIFY_COMPOSE_SYMLINK__', stdout: "services:\n  app:\n    image: alpine\n    command: sleep infinity\n" }
 variants:
   non-root:
@@ -30,5 +29,4 @@ variants:
       - { match: 'docker buildx version', stdout: available }
       - { match: 'echo $HOME', stdout: /home/ubuntu }
       - { match: 'git ls-remote', stdout: "0123456789abcdef0123456789abcdef01234567\trefs/heads/main" }
-      - { match: 'git ls-tree -r HEAD', stdout: "services:\n  app:\n    image: alpine\n    command: sleep infinity\n" }
       - { match: '__COOLIFY_COMPOSE_SYMLINK__', stdout: "services:\n  app:\n    image: alpine\n    command: sleep infinity\n" }
