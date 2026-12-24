@@ -26,6 +26,14 @@ function dataRunning(bool $key = true): void
     }
 }
 
+/** As dataRunning(), and the application and the service as a whole are running too. Only the part `sleeping` is not. */
+function dataFilesRunning(bool $key = true): void
+{
+    dataRunning($key);
+    DB::table('additional_destinations')->delete();
+    DB::table('service_databases')->where('uuid', 'part-sleeping')->update(['exclude_from_status' => true]);
+}
+
 /** PHP lists these rows without an order. This gives the order of their IDs until the next update. */
 function dataInOrder(): void
 {
@@ -46,9 +54,9 @@ function dataContainerRules(array $rules = []): array
 
     return [
         ...$rules,
-        ['match' => 'docker ps', 'stdout' => $row('app-shop-1', 'running').$row('app-shop-2', 'exited').$row('app-shop-pr-3', 'running', 'coolify.pullRequestId=3')],
-        ['match' => 'WorkingDir', 'stdout' => "/app\n"],
-        ['match' => 'find .', 'stdout' => DATA_LISTING],
+        ...optionalReplies([['match' => 'docker ps', 'stdout' => $row('app-shop-1', 'running').$row('app-shop-2', 'exited').$row('app-shop-pr-3', 'running', 'coolify.pullRequestId=3')],
+            ['match' => 'WorkingDir', 'stdout' => "/app\n"],
+            ['match' => 'find .', 'stdout' => DATA_LISTING]]),
     ];
 }
 
@@ -80,7 +88,7 @@ describe('the file browser', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $type) {
             $browser->login($user);
             $browser->get(DATA_PATHS[$type].'/files?ui=svelte');
-            dataRunning();
+            dataFilesRunning();
             $browser->visit(DATA_PATHS[$type].'/files');
         });
     })->with(['owner', 'member', 'granted', 'undecided'])->with(['application', 'service', 'database']);
@@ -89,19 +97,19 @@ describe('the file browser', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $type) {
             $browser->login($user)->status;
             dataPost($browser, DATA_PATHS[$type].'/files/load');
-            dataRunning();
+            dataFilesRunning();
             $browser->outside(dataContainerRules());
             dataPost($browser, DATA_PATHS[$type].'/files/load');
-            $browser->outside(dataContainerRules([['match' => 'find .', 'stderr' => 'sh: not found', 'exit_code' => 127]]));
+            $browser->outside(dataContainerRules([['match' => 'find .', 'stderr' => 'sh: not found', 'exit_code' => 127, 'optional' => true]]));
             dataPost($browser, DATA_PATHS[$type].'/files/load');
-            $browser->outside([['match' => 'docker ps', 'stderr' => 'Cannot connect <to> the Docker daemon', 'exit_code' => 1], ['match' => 'WorkingDir', 'exit_code' => 1]]);
+            $browser->outside(optionalReplies([['match' => 'docker ps', 'stderr' => 'Cannot connect <to> the Docker daemon', 'exit_code' => 1], ['match' => 'WorkingDir', 'exit_code' => 1]]));
             dataPost($browser, DATA_PATHS[$type].'/files/load');
         });
     })->with(['owner', 'granted', 'undecided'])->with(['application', 'service', 'database']);
 
     it('refuses a request without a login or a token', function (string $action) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($action) {
-            dataRunning();
+            dataFilesRunning();
             dataPost($browser, DATA_PATHS['application']."/files/$action", ['name' => 'x']);
             $browser->login('owner');
             $browser->cookies['XSRF-TOKEN-HTTP'] = 'x';
@@ -111,7 +119,7 @@ describe('the file browser', function () {
 
     it('changes files', function (string $type, string $host) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($type, $host) {
-            dataRunning();
+            dataFilesRunning();
             DB::table('servers')->update(['user' => $host]);
             $browser->login('owner');
             $browser->outside(dataContainerRules());
@@ -134,7 +142,7 @@ describe('the file browser', function () {
 
     it('needs the key of the server', function (string $type) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($type) {
-            dataRunning(false);
+            dataFilesRunning(false);
             $browser->login('owner');
             $at = ['container' => dataContainer($type), 'path' => '/app/', 'useHelper' => false, 'name' => 'x', 'kind' => 'file'];
             foreach (['load', 'list', 'create', 'read', 'delete', 'download'] as $action) {
@@ -145,7 +153,7 @@ describe('the file browser', function () {
 
     it('refuses names and paths that leave the folder', function (array $form) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($form) {
-            dataRunning();
+            dataFilesRunning();
             $browser->login('owner');
             $browser->outside(dataContainerRules());
             $files = DATA_PATHS['service'].'/files';
@@ -164,7 +172,7 @@ describe('the file browser', function () {
 
     it('reads a file', function (string $answer, string $name, int $code = 0) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($answer, $name, $code) {
-            dataRunning();
+            dataFilesRunning();
             $browser->login('owner');
             $browser->outside(dataContainerRules([['match' => 'base64 --', 'stdout' => $answer, 'exit_code' => $code]]));
             dataPost($browser, DATA_PATHS['service'].'/files/read', ['container' => 'web-service-shop', 'path' => '/', 'useHelper' => false, 'name' => $name]);
@@ -176,10 +184,11 @@ describe('the file browser', function () {
 
     it('works through the helper container', function (string $status, string $host) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($status, $host) {
-            dataRunning();
+            $browser->random(['redirect']);
+            dataFilesRunning();
             DB::table('servers')->update(['user' => $host]);
             $browser->login('owner');
-            $browser->outside([['match' => '/proc/1/status', 'stdout' => $status], ...dataContainerRules()]);
+            $browser->outside(dataContainerRules([['match' => 'State.Pid', 'stdout' => $status], ...optionalReplies([['match' => 'base64 --', 'stdout' => "OK\n".base64_encode('A=1')], ['match' => 'if [ -d', 'stdout' => 'file 100']])]));
             $at = ['container' => 'web-service-shop', 'path' => '/app', 'useHelper' => true];
             foreach (['etc', 'current', 'a<b>.env'] as $name) {
                 foreach (['list', 'read', 'download'] as $action) {
@@ -189,22 +198,24 @@ describe('the file browser', function () {
             dataPost($browser, DATA_PATHS['service'].'/files/delete', ['name' => 'etc'] + $at);
         });
     })->with([
-        'user' => ["Uid:\t1000\t1001\t1001\t1001\nGid:\t1000\t1002\t1002\t1002\nGroups:\t10 20 \nCapEff:\t00000000a80425fb\n"],
+        'user' => ["Uid:\t1000\t1001\t1001\t1001\nGid:\t1000\t1002\t1002\t1002\nGroups:\t10 20 \nCapPrm:\t00000000a80425fb\n"],
         'nonsense' => ["Uid:\tx\n"],
     ])->with(['root', 'deploy']);
 
     it('reports a helper image that the server cannot pull', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) {
-            dataRunning();
+            dataFilesRunning();
             $browser->login('owner');
-            $browser->outside(dataContainerRules([['match' => '/proc/1/status', 'stderr' => "Unable to find image 'x' locally", 'exit_code' => 125], ['match' => 'find .', 'exit_code' => 126]]));
+            $browser->outside(dataContainerRules([
+                ['match' => 'State.Pid', 'stdout' => "Uid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\nCapPrm:\t0\n"], ['match' => 'docker run', 'stderr' => "Unable to find image 'x' locally", 'exit_code' => 125], ['match' => 'find .', 'exit_code' => 126],
+            ]));
             dataPost($browser, DATA_PATHS['service'].'/files/list', ['container' => 'web-service-shop', 'path' => '/app']);
         });
     });
 
     it('uploads a file', function (?string $name, string $host = 'root', array $fields = [], string $staged = '/tmp/coolify-upload-abcDEF1234') {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($name, $host, $fields, $staged) {
-            dataRunning();
+            dataFilesRunning();
             DB::table('servers')->update(['user' => $host]);
             $browser->login('owner');
             $browser->outside(dataContainerRules([['match' => 'mktemp', 'stdout' => $staged]]));
@@ -222,10 +233,10 @@ describe('the file browser', function () {
     it('downloads with a link that works once', function (string $kind, string $name, string $host) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($kind, $name, $host) {
             $browser->random(['redirect']);
-            dataRunning();
+            dataFilesRunning();
             DB::table('servers')->update(['user' => $host]);
             $browser->login('owner');
-            $browser->outside(dataContainerRules([['match' => 'if [ -d', 'stdout' => $kind], ['match' => 'cat --', 'stdout' => "\0binär"], ['match' => 'tar czf', 'stdout' => 'an archive']]));
+            $browser->outside(dataContainerRules([['match' => 'if [ -d', 'stdout' => $kind], ...optionalReplies([['match' => 'cat --', 'stdout' => "\0binär"], ['match' => 'tar czf', 'stdout' => 'an archive']])]));
             $link = json_decode(dataPost($browser, DATA_PATHS['application'].'/files/download', ['container' => 'app-shop-1', 'path' => '/app', 'name' => $name])->body, true)['redirect'] ?? null;
             if ($link === null) {
                 return;
@@ -244,7 +255,7 @@ describe('the file browser', function () {
     it('sends large downloads through S3', function (bool $usable, string $size) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($usable, $size) {
             $browser->random(['pending', 'downloadId', 'redirect']);
-            dataRunning();
+            dataFilesRunning();
             $storage = DB::table('s3_storages')->insertGetId(['uuid' => 'storage-files', 'name' => 'Files', 'team_id' => 0, 'type' => BackupStorageType::S3->value, 'is_usable' => $usable, 'region' => 'us-east-1', 'bucket' => 'files', 'endpoint' => 'https://s3.example.com', 'key' => Crypt::encryptString('key'), 'secret' => Crypt::encryptString('secret'), 'created_at' => '2026-01-01', 'updated_at' => '2026-01-01']);
             DB::table('instance_settings')->where('id', 0)->update(['file_download_s3_storage_id' => $storage]);
             $browser->login('owner');

@@ -207,6 +207,9 @@ func (f *Filesystem) List(ctx context.Context, path string) ([]Entry, error) {
 		}
 		return nil, nil
 	}
+	if refused, ok := errors.AsType[Refusal](err); ok && f.Helper {
+		return nil, &ErrShellUnavailable{refused}
+	}
 	if err != nil {
 		return nil, err
 	}
