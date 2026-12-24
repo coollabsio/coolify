@@ -296,6 +296,10 @@ final class LaravelGoWebBrowser
     {
         $transcripts = [...$this->transcripts, $this->lab->world->transcript()];
         foreach ($transcripts as &$transcript) {
+            // Go knows the storage directory without the link of PHP.
+            array_walk_recursive($transcript, function (mixed &$value): void {
+                $value = is_string($value) ? str_replace("{$this->lab->world->directory}/storage", getenv('LARAVEL_GO_WEB_DIR').'/storage', $value) : $value;
+            });
             foreach ($transcript['http'] as &$request) {
                 if (isset($request['headers']['x-amz-date'])) {
                     $request['headers'] = Arr::except($request['headers'], ['amz-sdk-invocation-id', 'amz-sdk-request', 'authorization', 'user-agent', 'x-amz-date', 'x-amz-user-agent']);
