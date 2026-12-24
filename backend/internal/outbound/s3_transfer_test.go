@@ -31,3 +31,18 @@ func TestPresignURL(t *testing.T) {
 		})
 	}
 }
+
+// The URLs come from createPresignedRequest() of the AWS SDK for PHP with ContentDisposition.
+func TestPresignUpload(t *testing.T) {
+	storage := Storage{Endpoint: "https://storage.example.com:8443/storage/v1/s3", Region: "eu-central-1", Bucket: "my-bucket", Key: "AKID", Secret: "SECRET/KEY", PathStyle: true}
+	for _, tc := range []struct{ key, disposition, signature string }{
+		{"coolify-file-downloads/abc", `attachment; filename="a__b_.txt"; filename*=UTF-8''a%20%22b%C3%BC.txt`, "848dcb91a6452b86a1f12ca5fa82ab2ab5f86619b6ba4f1a8a14be39f1280465"},
+		{"x", `attachment;   filename="a"`, "edb082f6b15de03e38d70c1ffd30b116b71b60c227e90232f540a9479660ba10"},
+	} {
+		got, err := PresignUpload(storage, tc.key, tc.disposition, time.Hour, time.Unix(1772600767, 0))
+		want := "https://storage.example.com:8443/storage/v1/s3/my-bucket/" + tc.key + "?X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKID%2F20260304%2Feu-central-1%2Fs3%2Faws4_request&X-Amz-Date=20260304T050607Z&X-Amz-SignedHeaders=content-disposition%3Bhost&X-Amz-Expires=3600&X-Amz-Signature=" + tc.signature
+		if err != nil || got != want {
+			t.Errorf("%v\n got %s\nwant %s", err, got, want)
+		}
+	}
+}

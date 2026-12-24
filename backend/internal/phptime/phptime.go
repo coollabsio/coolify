@@ -104,6 +104,29 @@ func Duration(start, end time.Time) string {
 	return out
 }
 
+// InWords is CarbonInterval::seconds($seconds)->cascade()->forHumans(['parts' => $parts]). A month has 4 weeks there.
+func InWords(seconds int64, parts int) string {
+	const day = 86400
+	var words []string
+	for _, unit := range []struct {
+		name string
+		size int64
+	}{{"year", 336 * day}, {"month", 28 * day}, {"week", 7 * day}, {"day", day}, {"hour", 3600}, {"minute", 60}, {"second", 1}} {
+		if count := seconds / unit.size; count > 0 && len(words) < parts {
+			word := strconv.FormatInt(count, 10) + " " + unit.name
+			if count > 1 {
+				word += "s"
+			}
+			words = append(words, word)
+		}
+		seconds %= unit.size
+	}
+	if len(words) == 0 {
+		return "0 seconds"
+	}
+	return strings.Join(words, " ")
+}
+
 // Zone is the time zone of a server, or UTC when it has none or a wrong one.
 func Zone(name string) *time.Location {
 	if zone := apiwrite.Timezone(name); zone != nil {

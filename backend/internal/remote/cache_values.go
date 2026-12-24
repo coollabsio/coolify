@@ -25,3 +25,8 @@ func (c RedisCache) GetValue(ctx context.Context, key string) (*phpserialize.Val
 func (c RedisCache) PutValue(ctx context.Context, key string, value any, ttl time.Duration) error {
 	return c.Values.Set(ctx, c.Prefix+key, phpserialize.From(value).ForCache(), ttl).Err()
 }
+
+// Release is Cache::restoreLock($key, $owner)->release(). It frees the lock only when owner still holds it.
+func (c RedisCache) Release(ctx context.Context, key, owner string) error {
+	return releaseLock.Run(ctx, c.Locks, []string{c.Prefix + key}, owner).Err()
+}

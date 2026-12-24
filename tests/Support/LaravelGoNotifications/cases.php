@@ -1,7 +1,5 @@
 <?php
 
-use App\Events\ApplicationStopFailed;
-use App\Events\DnsRecordConfigurationFinished;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
@@ -121,8 +119,6 @@ return [
     // Classes that stay in PHP, with the reason.
     'php' => [
         ExploitedProblemFound::class => 'Its constructor takes findings of a scan, which are objects and not data.',
-        ApplicationStopFailed::class => 'It encrypts serialized PHP data for PHP.',
-        DnsRecordConfigurationFinished::class => 'It encrypts serialized PHP data for PHP.',
     ],
 
     'seed' => function () {
@@ -301,6 +297,11 @@ return [
         'ServiceStatusChanged' => ['teamId' => 30],
         'TestEvent' => ['teamId' => 30],
     ]) + [
+        'ApplicationStopFailed' => ['a team' => ['args' => ['teamId' => 30, 'applicationUuid' => 'application-1', 'message' => "The server ü \"1\" is not reachable.\nTry again."]]],
+        'DnsRecordConfigurationFinished' => [
+            'a created record' => ['args' => ['teamId' => 30, 'resourceType' => 'App\Models\Application', 'resourceId' => 1, 'hostname' => 'app.example.com', 'successful' => true, 'credential' => 'Cloudflare', 'message' => 'ü']],
+            'a conflict' => ['args' => ['teamId' => 30, 'resourceType' => null, 'resourceId' => '5', 'hostname' => 'app.example.com', 'successful' => false, 'credential' => '', 'message' => '', 'conflict' => ['zone_id' => 3, 'record_id' => 'r1', 'current' => '10.0.0.1', 'proposed' => '10.0.0.2']]],
+        ],
         'DatabaseStatusChanged' => ['a user' => ['args' => ['userId' => 3]], 'no user' => ['args' => ['userId' => null], 'sent' => false]],
         'DeploymentLogUpdated' => ['a deployment' => ['args' => ['deploymentUuid' => 'deployment-1']]],
         'DockerCleanupDone' => [

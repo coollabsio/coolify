@@ -10,6 +10,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/phpserialize"
 )
 
 // arguments has every constructor parameter of the events.
@@ -25,12 +26,38 @@ type arguments struct {
 	Version        *string           `json:"version"`
 	Server         *handoff.ModelRef `json:"server"`
 	Execution      *handoff.ModelRef `json:"execution"`
+
+	ApplicationUUID string          `json:"applicationUuid"`
+	Message         string          `json:"message"`
+	ResourceType    *string         `json:"resourceType"`
+	ResourceID      json.RawMessage `json:"resourceId"` // A number, a text or null.
+	Hostname        string          `json:"hostname"`
+	Successful      bool            `json:"successful"`
+	Credential      string          `json:"credential"`
+	Conflict        json.RawMessage `json:"conflict"`
+}
+
+// sealed is broadcastWith() of an event that also reaches members without access to the resource: only Coolify can read
+// the data, with decrypt().
+func (a arguments) sealed(d *live.Deps, data *apiwrite.Map) (event, error) {
+	payload := d.Key.EncryptString(phpserialize.From(data).Encode())
+	return event{a.team(), apiwrite.M("payload", payload)}, nil
+}
+
+func decoded(raw json.RawMessage) (any, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	value, err := apiwrite.Decode(raw)
+	if err != nil {
+		return nil, live.Fail(err)
+	}
+	return value, nil
 }
 
 type builder func(ctx context.Context, d *live.Deps, a arguments) (event, error)
 
-// events has the events that a page can receive. ApplicationStopFailed and DnsRecordConfigurationFinished encrypt
-// serialized PHP data for PHP, so PHP sends them.
+// events has the events that a page can receive.
 var events = map[string]builder{
 	"ApplicationConfigurationChanged": teamOnly,
 	"ApplicationStatusChanged":        teamOnly,
@@ -92,6 +119,21 @@ var events = map[string]builder{
 		return event{a.team(), apiwrite.M("teamId", nullable(a.TeamID), "serverUuid", nullable(a.ServerUUID))}, nil
 	},
 	"TransferFinishChanged": serverOnly,
+	"ApplicationStopFailed": func(_ context.Context, d *live.Deps, a arguments) (event, error) {
+		return a.sealed(d, apiwrite.M("teamId", nullable(a.TeamID), "applicationUuid", a.ApplicationUUID, "message", a.Message))
+	},
+	"DnsRecordConfigurationFinished": func(_ context.Context, d *live.Deps, a arguments) (event, error) {
+		resource, err := decoded(a.ResourceID)
+		if err != nil {
+			return event{}, err
+		}
+		conflict, err := decoded(a.Conflict)
+		if err != nil {
+			return event{}, err
+		}
+		return a.sealed(d, apiwrite.M("teamId", nullable(a.TeamID), "resourceType", nullable(a.ResourceType), "resourceId", resource, "hostname", a.Hostname,
+			"successful", a.Successful, "credential", a.Credential, "message", a.Message, "conflict", conflict))
+	},
 }
 
 var errArgument = errors.New("the event has no model")

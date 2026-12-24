@@ -91,6 +91,7 @@ use App\Jobs\ImageScanDigestJob;
 use App\Jobs\MigrateServerToInstanceJob;
 use App\Jobs\NotifyResourceStoppedJob;
 use App\Jobs\PlanEnvironmentConfigJob;
+use App\Jobs\PrepareFileDownloadJob;
 use App\Jobs\PrepareImageScannerJob;
 use App\Jobs\ProcessGithubPullRequestWebhook;
 use App\Jobs\ProvisionGithubRunnerJob;
@@ -106,9 +107,11 @@ use App\Jobs\RegenerateSslCertJob;
 use App\Jobs\ReleaseManagedDnsRecordsJob;
 use App\Jobs\ReleaseRemovedDnsHostnamesJob;
 use App\Jobs\RemoveContainerJob;
+use App\Jobs\RemoveRotatedAuthorizedKeyJob;
 use App\Jobs\RenewTraefikCertificateJob;
 use App\Jobs\RestartProxyJob;
 use App\Jobs\RevalidateUnusableS3StoragesJob;
+use App\Jobs\RotatePrivateKeyJob;
 use App\Jobs\ScanHostPackagesJob;
 use App\Jobs\ScanResourceImagesJob;
 use App\Jobs\ScheduledJobManager;
@@ -292,6 +295,9 @@ final class GoHandoff
         RenewTraefikCertificateJob::class,
         RestartProxyJob::class,
         RevalidateUnusableS3StoragesJob::class,
+        PrepareFileDownloadJob::class,
+        RemoveRotatedAuthorizedKeyJob::class,
+        RotatePrivateKeyJob::class,
         ScanHostPackagesJob::class,
         ScanResourceImagesJob::class,
         SendMessageToDiscordJob::class,

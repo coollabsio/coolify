@@ -1,8 +1,15 @@
 package servers
 
 import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"net/netip"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,7 +18,6 @@ import (
 	"app/internal/dns"
 	"app/internal/remote"
 	"app/internal/serverstate"
-	"net/netip"
 )
 
 // lockedEdit takes the lock that all edits of authorized_keys share, as in
@@ -42,6 +48,9 @@ var lockedEdit = []string{
 	`trap 'exit 1' HUP INT TERM`,
 }
 
+// OldKeyNotFound is the exit code of [AddRotatedKey] when ~/.ssh/authorized_keys has no line with the old key.
+const OldKeyNotFound = 3
+
 // RemoveAuthorizedKey is AuthorizedKeys::remove(): it removes every line with
 // the key of the server from ~/.ssh/authorized_keys of the SSH user. It is false
 // when another server record for the same host and user still uses the key. Call
@@ -51,34 +60,121 @@ func RemoveAuthorizedKey(u *apiwrite.Unit, server, settings, key *apiwrite.Recor
 	if err != nil {
 		return false, err
 	}
-	if apiwrite.TransferredAway(server) || apiwrite.Bool(settings.Get("force_disabled")) || target.HasPlaceholderIP() {
-		return false, errors.New("Coolify does not run commands on this server.")
+	if !acceptsKeyEdits(target) {
+		return false, errNoCommands
 	}
 	if key == nil {
 		return false, errors.New("The server has no SSH key.")
 	}
 	body, _ := apikeys.Body(key.Text("private_key"))
-	used, err := usedOnSameHost(u, server, settings, key.ID(), body)
+	used, err := UsedOnSameHost(u, server, settings, key.ID(), body)
 	if err != nil || used {
 		return false, err
 	}
-	commands := append(slices.Clone(lockedEdit),
-		`f="$HOME/.ssh/authorized_keys"`,
+	err = RemovePublicKey(u.Ctx, u.Remote, target.Server, body, remote.Opts{DisableMultiplexing: true, MaxAttempts: 1})
+	return err == nil, err
+}
+
+var errNoCommands = errors.New("Coolify does not run commands on this server.")
+
+// acceptsKeyEdits is AuthorizedKeys::canRunOn().
+func acceptsKeyEdits(s *serverstate.Server) bool { return !s.IsTransferredAway() && !s.Skip() }
+
+func edit(ctx context.Context, r *remote.Runner, server *remote.Server, o remote.Opts, commands ...string) error {
+	o.NoSudo = true
+	_, err := r.Run(ctx, server, slices.Concat(lockedEdit, []string{`f="$HOME/.ssh/authorized_keys"`}, commands), o)
+	return err
+}
+
+// RemovePublicKey removes every line with the public key, also lines that a cloud provider added. The caller checks
+// [UsedOnSameHost] before.
+func RemovePublicKey(ctx context.Context, r *remote.Runner, server *remote.Server, body string, o remote.Opts) error {
+	return edit(ctx, r, server, o,
 		`if [ ! -f "$f" ]; then exit 0; fi`,
 		`tmp=$(mktemp "$f.cpk-XXXXXX")`,
 		`cp -p "$f" "$tmp"`,
 		`rc=0`,
 		`grep -vF -- `+remote.Quote(body)+` "$f" > "$tmp" || rc=$?`,
 		`if [ "$rc" -gt 1 ]; then exit 1; fi`,
-		`mv -f "$tmp" "$f"`,
-	)
-	_, err = u.Remote.Run(u.Ctx, target.Server, commands, remote.Opts{NoSudo: true, DisableMultiplexing: true, MaxAttempts: 1})
-	return err == nil, err
+		`mv -f "$tmp" "$f"`)
 }
 
-// usedOnSameHost is AuthorizedKeys::isUsedOnSameHost(). It checks the servers of
+// Replacement is a new key that takes the place of an old one in authorized_keys.
+type Replacement struct {
+	Line    string // The line of the new key, see [KeyLine].
+	OldBody string // The type and the data of the old key.
+}
+
+// KeyLine is PrivateKey::authorizedKeysLine(). The comment names the instance and the key.
+func KeyLine(body, uuid string) string {
+	instance := os.Getenv("APP_ID")
+	if instance == "" || instance == "0" {
+		instance = cmp.Or(os.Getenv("APP_URL"), "http://localhost")
+	}
+	sum := sha256.Sum256([]byte(instance))
+	return body + " cpk:" + hex.EncodeToString(sum[:])[:12] + ":" + uuid
+}
+
+// AddRotatedKey is AuthorizedKeys::add(): it adds the new key with the options of every line of the old key. The old key
+// stays. A [remote.Error] with the code [OldKeyNotFound] means that the file has no line with the old key.
+func AddRotatedKey(ctx context.Context, r *remote.Runner, server *remote.Server, key Replacement) error {
+	commands := append([]string{`tmp=$(mktemp "$f.cpk-XXXXXX")`},
+		key.lines(`"$tmp"`, `{ echo "The old key is not in ~/.ssh/authorized_keys of the SSH user." >&2; exit `+strconv.Itoa(OldKeyNotFound)+`; }`)...)
+	return edit(ctx, r, server, remote.Opts{}, append(commands,
+		// A last line without a final newline would be joined with the new line.
+		`if [ -s "$f" ] && [ -n "$(tail -c1 "$f")" ]; then echo >> "$f"; fi`,
+		`while IFS= read -r entry; do grep -qxF -- "$entry" "$f" || printf '%s\n' "$entry" >> "$f"; done < "$tmp"`)...)
+}
+
+// UndoRotatedKey is AuthorizedKeys::undoAdd(): it removes only the exact lines that AddRotatedKey wrote. The caller checks
+// [UsedOnSameHost] before.
+func UndoRotatedKey(ctx context.Context, r *remote.Runner, server *remote.Server, key Replacement) error {
+	commands := append([]string{`if [ ! -f "$f" ]; then exit 0; fi`, `tmp=$(mktemp "$f.cpk-XXXXXX")`, `cp -p "$f" "$tmp"`},
+		key.lines(`"$tmp.lines"`, "exit 0")...)
+	return edit(ctx, r, server, remote.Opts{}, append(commands,
+		`rc=0`,
+		`grep -vxF -f "$tmp.lines" -- "$f" > "$tmp" || rc=$?`,
+		`if [ "$rc" -gt 1 ]; then exit 1; fi`,
+		`mv -f "$tmp" "$f"`)...)
+}
+
+// rotatedLines tokenizes outside quoted options and never reads the options as shell commands.
+const rotatedLines = `function token(    start,c,quoted,escaped) {
+    while (substr($0,pos,1) ~ /[ \t]/ && pos <= length($0)) pos++
+    start=pos; quoted=0; escaped=0
+    while (pos <= length($0)) {
+        c=substr($0,pos,1)
+        if (escaped) escaped=0
+        else if (c == "\\" && quoted) escaped=1
+        else if (c == "\"") quoted=!quoted
+        else if (!quoted && c ~ /[ \t]/) break
+        pos++
+    }
+    return substr($0,start,pos-start)
+}
+{
+    pos=1
+    first=token()
+    if (first == "" || substr(first,1,1) == "#") next
+    prefix=""
+    if (first != type) { prefix=first " "; first=token() }
+    data=token()
+    if (first == type && data == key) { print prefix replacement; found=1 }
+}
+END { if (!found) exit 1 }`
+
+// lines writes the lines of the new key to output and runs notFound when the file has no line with the old key.
+func (key Replacement) lines(output, notFound string) []string {
+	return []string{
+		"old=" + remote.Quote(key.OldBody),
+		"type=${old%% *}; key=${old#* }",
+		`awk -v type="$type" -v key="$key" -v replacement=` + remote.Quote(key.Line) + " " + remote.Quote(rotatedLines) + ` "$f" > ` + output + " || " + notFound,
+	}
+}
+
+// UsedOnSameHost is AuthorizedKeys::isUsedOnSameHost(). It checks the servers of
 // all teams, because removing the key would lock them out.
-func usedOnSameHost(u *apiwrite.Unit, server, settings *apiwrite.Record, key int64, body string) (bool, error) {
+func UsedOnSameHost(u *apiwrite.Unit, server, settings *apiwrite.Record, key int64, body string) (bool, error) {
 	fingerprint := apikeys.BodyFingerprint(body)
 	others, err := u.List("server", "id", `"user"=$1 AND id<>$2 AND (private_key_id=$3 OR private_key_id IN (SELECT id FROM private_keys WHERE fingerprint=$4 OR fingerprint IS NULL))`,
 		server.Raw("user"), server.ID(), key, fingerprint)

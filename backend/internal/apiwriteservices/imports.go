@@ -40,3 +40,15 @@ func Import(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	return databaseimport.Start(c, target, "/api/v1/services/"+c.Param("uuid")+"/databases/"+part.UUID()+"/imports/")
 }
+
+// UploadImport is upload_import() of a database of a service.
+func UploadImport(c *apiwrite.Call) (*apiwrite.Response, error) {
+	if _, err := c.Find("service", c.Param("uuid")); apiwrite.IsNotFound(err) {
+		return nil, apiwrite.NotFound(Database.label)
+	}
+	part, err := Database.find(c, "uploadBackup")
+	if err != nil {
+		return nil, err
+	}
+	return databaseimport.Upload(c, part.Record)
+}

@@ -93,7 +93,13 @@ func Boolean(b bool) *Value {
 	return v
 }
 
-// From converts scalars, slices and maps. Map keys are sorted. It panics on other types, which are a programming error.
+// Ordered is an array with an own key order, for example a phpvalue.Map.
+type Ordered interface {
+	Keys() []string
+	Get(key string) any
+}
+
+// From converts scalars, slices and maps. The keys of a Go map are sorted. It panics on other types, which are a programming error.
 func From(value any) *Value {
 	switch v := value.(type) {
 	case nil:
@@ -128,6 +134,12 @@ func From(value any) *Value {
 			list.Append(From(item))
 		}
 		return list
+	case Ordered:
+		m := List()
+		for _, key := range v.Keys() {
+			m.Set(key, From(v.Get(key)))
+		}
+		return m
 	case map[string]any:
 		keys := make([]string, 0, len(v))
 		for key := range v {

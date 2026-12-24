@@ -14,9 +14,11 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/composestore"
 	"app/internal/instanceupdate"
 	"app/internal/live"
 	"app/internal/outbound"
+	"app/internal/remote"
 )
 
 func init() {
@@ -46,6 +48,35 @@ func init() {
 		}
 		return nil
 	}, live.Options{Timeout: 30 * time.Second})
+	live.Register("PullTemplatesFromCDN", func(ctx context.Context, d *live.Deps, _ json.RawMessage) error {
+		if err := pullTemplates(ctx, d); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			log.Printf("messages: cannot load the service templates: %v", err)
+		}
+		return nil
+	}, live.Options{Timeout: time.Minute})
+}
+
+func pullTemplates(ctx context.Context, d *live.Deps) error {
+	url := composestore.TemplatesURL(d.Instance.Version)
+	if url == "" {
+		return nil
+	}
+	response, err := d.HTTP.Do(ctx, outbound.Request{Method: http.MethodGet, URL: url, Timeout: time.Minute, ConnectTimeout: 10 * time.Second,
+		Retry: outbound.Retry{Times: 3, Delay: func(int, error) time.Duration { return time.Second }}})
+	if err != nil {
+		return err
+	}
+	if response.Status < 200 || response.Status >= 300 {
+		return fmt.Errorf("status %d", response.Status)
+	}
+	stored, err := composestore.StoreTemplates(ctx, remote.RedisCache{Values: d.Redis, Prefix: d.CachePrefix}, d.Instance.Root, d.Instance.Version, response.Body, d.Now())
+	if err == nil && !stored {
+		err = errors.New("the bundle is not valid")
+	}
+	return err
 }
 
 const isoMicroseconds = "2006-01-02T15:04:05.000000Z"

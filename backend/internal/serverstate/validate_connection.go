@@ -2,6 +2,7 @@ package serverstate
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -13,6 +14,20 @@ import (
 // ValidateConnection is Server::validateConnection(). It tests a fresh SSH login once and saves whether the server is
 // reachable. problem is "" when the login works, and err means that the state could not be read or saved.
 func (e *Env) ValidateConnection(ctx context.Context, s *Server) (problem string, err error) {
+	return e.validate(ctx, s, false)
+}
+
+// KeyWorks tests a login with another key. A failure does not make the server unreachable, because its own key still works.
+func (e *Env) KeyWorks(ctx context.Context, s *Server, privateKeyID int64) (bool, error) {
+	base, probe := *s.Server, *s
+	base.PrivateKeyID = sql.NullInt64{Int64: privateKeyID, Valid: true}
+	probe.Server = &base
+	problem, err := e.validate(ctx, &probe, true)
+	s.Settings = base.Settings
+	return problem == "", err
+}
+
+func (e *Env) validate(ctx context.Context, s *Server, justCheckingNewKey bool) (problem string, err error) {
 	// A validation enables a disabled self-hosted server again, but only when the connection works.
 	enabling := s.Settings.ForceDisabled && !e.Cloud && !s.IsTransferredAway() && !s.HasPlaceholderIP()
 	if enabling {
@@ -34,7 +49,7 @@ func (e *Env) ValidateConnection(ctx context.Context, s *Server) (problem string
 		if err := e.forceDisabled(ctx, s, true); err != nil {
 			return "", err
 		}
-		if err := e.Remote.DeleteKey("id.root@" + s.UUID); err != nil {
+		if err := e.Remote.DeleteServerKey(s.UUID); err != nil {
 			return "", err
 		}
 	}
@@ -45,6 +60,9 @@ func (e *Env) ValidateConnection(ctx context.Context, s *Server) (problem string
 		} else if !changed {
 			problem = "SSH host key verification failed, but the server still sends the trusted host key."
 		}
+	}
+	if justCheckingNewKey {
+		return problem, nil
 	}
 	return problem, e.setReachable(ctx, s, false)
 }

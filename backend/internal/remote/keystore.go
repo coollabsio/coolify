@@ -29,8 +29,15 @@ func (r *Runner) StoreKey(uuid, content string) error {
 }
 
 // DeleteKey is PrivateKey::deleteFromStorage(). A missing file is no error.
-func (r *Runner) DeleteKey(uuid string) error {
-	if err := os.Remove(r.keyPath(uuid)); !errors.Is(err, fs.ErrNotExist) {
+func (r *Runner) DeleteKey(uuid string) error { return removeKey(r.keyPath(uuid)) }
+
+// DeleteServerKey deletes the key file of a server that an older version of Coolify left, as Server::forceDisableServer().
+func (r *Runner) DeleteServerKey(serverUUID string) error {
+	return removeKey(filepath.Join(r.sshDir("keys"), "id.root@"+serverUUID))
+}
+
+func removeKey(path string) error {
+	if err := os.Remove(path); !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil

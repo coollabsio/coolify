@@ -27,3 +27,15 @@ func TestTimesReadAsInPHP(t *testing.T) {
 		t.Error("server time zone")
 	}
 }
+
+// The texts are the output of CarbonInterval::seconds($seconds)->cascade()->forHumans(['parts' => 2]).
+func TestInWords(t *testing.T) {
+	for seconds, want := range map[int64]string{
+		1: "1 second", 3600: "1 hour", 3601: "1 hour 1 second", 3900: "1 hour 5 minutes", 7265: "2 hours 1 minute", 90061: "1 day 1 hour",
+		604800: "1 week", 700000: "1 week 1 day", 3000000: "1 month 6 days", 40000000: "1 year 4 months",
+	} {
+		if got := InWords(seconds, 2); got != want {
+			t.Errorf("%d seconds: %q, PHP %q", seconds, got, want)
+		}
+	}
+}

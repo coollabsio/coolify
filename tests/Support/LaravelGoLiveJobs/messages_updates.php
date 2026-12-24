@@ -3,6 +3,7 @@
 use App\Jobs\CheckForUpdatesJob;
 use App\Jobs\CheckHelperImageJob;
 use App\Jobs\PullChangelog;
+use App\Jobs\PullTemplatesFromCDN;
 use App\Jobs\UpdateCoolifyJob;
 use App\Models\InstanceSettings;
 use App\Models\Server;
@@ -58,6 +59,22 @@ $changelog = fn (array $http, array $more = []): array => [
     'normalize' => $files(fn (): array => glob(base_path('changelogs/*'))),
     ...$more,
 ];
+$bundle = 'coolify:service-templates-bundle:https://cdn.coollabs.io/coolify/';
+/** The job overwrites the older file. */
+$templates = fn (array $http, bool $stored, array $more = [], string $version = '4.9.0', string $path = ''): array => [
+    'job' => PullTemplatesFromCDN::class, 'http' => $http, 'outcome' => 'done', 'cache' => [$bundle.$path.'service-templates-latest.json'],
+    'before' => function () use ($version) {
+        config(['constants.coolify.version' => $version]);
+        mkdir(storage_path('base/templates'), recursive: true);
+        file_put_contents(storage_path('base/templates/service-templates-latest.json'), 'old');
+        app()->setBasePath(storage_path('base'));
+    },
+    'normalize' => $files(fn (): array => glob(base_path('templates/*'))),
+    'check' => fn (array $result) => expect($result['files']['service-templates-latest.json'] !== 'old')->toBe($stored)
+        ->and($result['cache'][$bundle.$path.'service-templates-latest.json'][0] !== null)->toBe($stored),
+    ...$more,
+];
+$catalog = '{"activepieces": {"slogan": "ü \/ \u00fc", "compose": "c2VydmljZXM6"}, "0": {}}';
 
 return [
     'seed' => (require __DIR__.'/backups_database.php')['seed'],
@@ -109,6 +126,17 @@ return [
         'update: does not start after a failed backup' => $update(['before' => $settings(['is_backup_before_update_enabled' => true]), 'ssh' => [['match' => 'pg_dump', 'exit_code' => 1, 'stderr' => 'pg_dump: no | space'], ['match' => 'du -b', 'stdout' => "4096\t/data\n"]], 'check' => fn (array $result) => expect($queued($result))->toContain('The database backup failed')->not->toContain('CoolifyTask')]),
         'update: needs no backup when the schedule is off' => $update(['before' => $all($settings(['is_backup_before_update_enabled' => true]), fn () => DB::table('scheduled_database_backups')->where('id', 0)->update(['enabled' => false])), 'check' => fn (array $result) => expect($queued($result))->toContain('CoolifyTask')->not->toContain('Backup')]),
         'update: the host is gone' => $update(['before' => fn () => DB::table('servers')->where('id', 0)->update(['deleted_at' => '2026-03-01 00:00:00'])]),
+
+        'templates: stores the bundle' => $templates([['match' => '/coolify/service-templates-latest.json', 'body' => $catalog]], true),
+        'templates: follows the preview channel' => $templates([['match' => '/coolify/preview/service-templates-latest.json', 'body' => $catalog]], true, version: '4.9.0-rc.2', path: 'preview/'),
+        'templates: follows the nightly channel' => $templates([['match' => '/coolify/nightly/service-templates-latest.json', 'body' => $catalog]], true, version: '4.9.0-beta.1.20260304.1', path: 'nightly/'),
+        'templates: a custom image has no channel' => $templates([], false, version: 'pr-44'),
+        'templates: tries again' => $templates([['match' => 'service-templates', 'sequence' => [['status' => 500], ['body' => $catalog]]]], true),
+        'templates: the CDN has no file' => $templates([], false),
+        'templates: the CDN sends an error page' => $templates([['match' => 'service-templates', 'body' => '<html>']], false),
+        'templates: the CDN sends an empty object' => $templates([['match' => 'service-templates', 'body' => '{}']], false),
+        'templates: the CDN sends a list' => $templates([['match' => 'service-templates', 'body' => '[{"a": 1}]']], false),
+        'templates: the CDN sends an object with the keys of a list' => $templates([['match' => 'service-templates', 'body' => '{"0": 1, "1": 2}']], false),
 
         'changelog: saves the last ten releases by month' => $changelog([['match' => 'releases.json', 'body' => $notes]], ['check' => fn (array $result) => expect(array_keys($result['files']))->toBe(['2026-01.json', '2026-02.json'])->and($result['files']['2026-01.json'])->not->toContain('v4.11.0')]),
         'changelog: tries again' => $changelog([['match' => 'releases.json', 'sequence' => [['status' => 500], ['body' => $notes]]]], ['check' => fn (array $result) => expect($result['files'])->toHaveCount(2)]),

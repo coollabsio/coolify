@@ -104,7 +104,7 @@ func setForceDisabled(ctx context.Context, d *live.Deps, team int64, server *api
 	class := `App\Notifications\Server\ForceEnabled`
 	if disable {
 		class = `App\Notifications\Server\ForceDisabled`
-		if err := d.Remote.DeleteKey("id.root@" + server.UUID()); err != nil {
+		if err := d.Remote.DeleteServerKey(server.UUID()); err != nil {
 			return err
 		}
 	}

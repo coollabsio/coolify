@@ -177,6 +177,13 @@ function checkedReverbRequest(array $request): array
     expect($signature)->toBe(hash_hmac('sha256', "POST\n$path\n".urldecode(http_build_query($query)), config('broadcasting.connections.reverb.secret')))
         ->and(abs(time() - (int) Arr::pull($query, 'auth_timestamp')))->toBeLessThan(60);
     unset($request['headers']['x-pusher-library']);
+    $data = json_decode($request['body']['data'], true);
+    if (isset($data['payload'])) {
+        // Each encryption is different, so compare the serialized text.
+        $data['payload'] = decrypt($data['payload'], false);
+        $request['body']['data'] = $data;
+        unset($request['headers']['content-length'], $query['body_md5']);
+    }
 
     return ['url' => strtok($request['url'], '?'), 'query' => $query] + $request;
 }
