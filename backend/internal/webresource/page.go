@@ -49,8 +49,12 @@ func OpenUUID(c *webauth.Context, u *apiwrite.Unit, kind, uuid string) (*Page, e
 	if err != nil {
 		return nil, err
 	}
+	c.ActIn(u, place.Team)
 	return Of(c, place), nil
 }
+
+// Acting is the write service for the user in the team of the resource.
+func (p *Page) Acting() *apiwrite.Service { return (&apiwrite.Call{Unit: p.Unit}).Acting() }
 
 // noDatabase tells whether the lookup in all database models failed, and not that of the project or the environment.
 func noDatabase(err error) bool {

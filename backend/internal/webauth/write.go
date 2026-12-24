@@ -15,9 +15,23 @@ func (c *Context) Acting() *apiwrite.Service {
 	p := access.Principal{UserID: c.User.ID}
 	if c.Team != nil {
 		// The grants of a member decide which shared variables a value can name.
-		p = access.Member(c.User.ID, c.Team.ID, c.Team.Role, c.Team.access)
+		p = c.member(c.Team)
 	}
 	return c.App.Write.ActingAsUser(c.R, p)
+}
+
+func (c *Context) member(team *Team) access.Principal {
+	return access.Member(c.User.ID, team.ID, team.Role, team.access)
+}
+
+// ActIn gives a transaction the rights that the user has in the team of its record. A page can stay open after the user
+// switched to another team, where the role can be higher.
+func (c *Context) ActIn(u *apiwrite.Unit, team int64) {
+	p := access.Principal{UserID: c.User.ID}
+	if membership := c.User.TeamByID(team); membership != nil {
+		p = c.member(membership)
+	}
+	u.ActIn(p)
 }
 
 // Write runs fn in one transaction for the signed-in user. The model audits, queued jobs and cleared caches are those of

@@ -5,6 +5,7 @@ use App\Models\EnvironmentVariable;
 use App\Models\PrivateKey;
 use App\Models\Service;
 use App\Models\ServiceApplication;
+use App\Models\Team;
 use Illuminate\Support\Facades\DB;
 
 const COMPOSE_APP = '/project/project-shop/environment/env-production/application/app-shop';
@@ -313,6 +314,29 @@ describe('compose general form', function () {
             'without the right' => ['member', [[]], [], fn (array $replies) => expect($replies[0]->status)->toBe(403), [], true],
         ];
     });
+
+    it('checks the shared variables of the file in the team of the application', function (string $user, string $scope, bool $loads) {
+        [$reply, $app] = inBothRuntimes(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($user, $scope, $loads): array {
+            composeShop(['docker_compose_raw' => null]);
+            shareVariables();
+            $member = fn (string $team) => DB::table('team_user')->where('user_id', $lab->ids['users'][$user])->where('team_id', $lab->ids['teams'][$team]);
+            if ($user === 'granted') {
+                $member('bakery')->update(['access' => json_encode([['scope' => 'resource', 'uuid' => 'app-shop', 'levels' => ['write']]])]);
+                DB::table('team_user')->insert(['user_id' => $lab->ids['users'][$user], 'team_id' => $lab->ids['teams']['garage'], 'role' => 'owner']);
+            }
+            $browser->onlyRefusals(! $loads)->login($user);
+            // The page stays open while the user opens another team in another tab.
+            $lab->writeSession($browser->sessionId(), [...$lab->rawSession($browser->sessionId()), 'currentTeam' => Team::find($lab->ids['teams']['garage'])]);
+            $browser->outside([['match' => 'cat-file blob', 'stdout' => "services:\n  web:\n    image: nginx\n    environment:\n      - 'TOKEN={{{$scope}.ZED}}'"]]);
+
+            return [composeSend($browser, '/resources/layout/application/app-shop/actions/load-compose', []), composeRow()];
+        });
+        if ($loads) {
+            expect(composeToast($reply))->toStartWith('success: ')->and($app->docker_compose_raw)->toContain("$scope.ZED");
+        } else {
+            expect(composeToast($reply))->toContain("You cannot reference the shared variable $scope.ZED")->and($app->docker_compose_raw)->toBeNull();
+        }
+    })->with(['project as member with a grant' => ['granted', 'project', false], 'environment as member with a grant' => ['granted', 'environment', false], 'project as owner' => ['owner', 'project', true]]);
 
     it('hides the application of another team', function (string $user) {
         $status = inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user) {

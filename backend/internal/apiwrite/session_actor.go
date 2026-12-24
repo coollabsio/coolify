@@ -11,9 +11,12 @@ import (
 // and the team of their context, else the session team p.TeamID.
 func (s *Service) ActingAsUser(r *http.Request, p access.Principal) *Service {
 	acting := *s
-	acting.actor = &actor{R: r, P: p, session: true}
+	acting.actor = &actor{R: r, P: p, session: true, team: p.TeamID}
 	return &acting
 }
+
+// ActIn gives the user the rights in the team of an open record, which can be another one than the session team.
+func (u *Unit) ActIn(p access.Principal) { u.actor.P = p }
 
 // OfSession tells whether a user of the web UI makes the changes, and not an API token.
 func (u *Unit) OfSession() bool { return u.actor != nil && u.actor.session }

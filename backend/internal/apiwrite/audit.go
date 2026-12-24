@@ -232,7 +232,7 @@ func (u *Unit) recordAudit(event string, context, changes *Map, level string) er
 		user = u.actor.P.UserID
 		if !context.Has("team_id") {
 			if team, err = u.contextTeam(context); err == nil && team == nil {
-				team = u.actor.P.TeamID
+				team = u.actor.team
 			}
 			if err != nil {
 				return err
@@ -309,7 +309,8 @@ type actor struct {
 	R       *http.Request
 	P       access.Principal
 	ip      *string
-	session bool // A browser session has no token.
+	session bool  // A browser session has no token.
+	team    int64 // The session team, for an audit event whose context has no team. P can be for another team.
 }
 
 func (u *Unit) clearSearchCache(rec *Record) error {
