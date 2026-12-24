@@ -102,12 +102,12 @@ describe('preview deployments section', function () {
             if ($github) {
                 webGithubSource();
             }
-            $browser->outside([], [
+            $browser->outside([], optionalReplies([
                 ['match' => '/access_tokens', 'status' => 201, 'body' => ['token' => 'installation-secret', 'expires_at' => '2030-01-01T00:00:00Z']],
                 ['match' => '/pulls', 'status' => $status, 'headers' => ['X-RateLimit-Remaining' => '42', 'X-RateLimit-Reset' => '1777600000'], 'body' => $body ?? [
                     ['number' => 9, 'title' => 'Nine <b>', 'html_url' => 'https://github.com/shop/app/pull/9'], ['number' => 7, 'title' => null, 'html_url' => 'javascript:x'], ['title' => 'None']]],
                 ['match' => 'api.github.com', 'status' => 200, 'headers' => ['Date' => gmdate('D, d M Y H:i:s').' GMT'], 'body' => ['ok' => true]],
-            ])->random(['authorization'])->login($user);
+            ]))->random(['authorization'])->login($user);
             $browser->post(WEB_PREVIEWS.'/pull-requests', [], WEB_JSON);
         });
     })->with(['owner' => ['owner', true], 'no GitHub App' => ['owner', false], 'member' => ['member', true], 'failure' => ['owner', true, 404, ['message' => 'Not <found>']]]);
@@ -145,10 +145,10 @@ describe('preview deployments section', function () {
             if ($row !== null) {
                 webPreview(7, $row);
             }
-            $browser->outside([], [
+            $browser->outside([], optionalReplies([
                 ['match' => '/access_tokens', 'status' => 201, 'body' => ['token' => 'installation-secret', 'expires_at' => '2030-01-01T00:00:00Z']], ['match' => '/pulls/7', 'status' => 200, 'body' => ['head' => ['repo' => ['id' => 5]], 'base' => ['repo' => ['id' => 5]]]],
                 ['match' => 'api.github.com', 'status' => 200, 'headers' => ['Date' => gmdate('D, d M Y H:i:s').' GMT'], 'body' => ['ok' => true]],
-            ])->random(['uuid', 'authorization'])->login();
+            ]))->random(['uuid', 'authorization'])->login();
             $browser->post(WEB_PREVIEWS.'/add', $form, WEB_JSON);
         });
     })->with([
@@ -162,7 +162,7 @@ describe('preview deployments section', function () {
             webPreview(7);
             webPreview(8);
             $container = fn (string $name, int $pull): string => json_encode(['ID' => $name, 'Names' => $name, 'Image' => 'x', 'State' => 'running', 'Labels' => 'coolify.managed=true,coolify.applicationId='.webApp()->id.",coolify.pullRequestId=$pull"]);
-            $browser->outside($ssh ?? [['match' => 'docker ps', 'stdout' => implode("\n", [$container('app-shop-1', 0), $container('app-shop-pr-7', 7), $container('app-shop-pr-8', 8)])]])->login($user);
+            $browser->outside($ssh ?? [['match' => 'docker ps', 'stdout' => implode("\n", [$container('app-shop-1', 0), $container('app-shop-pr-7', 7), $container('app-shop-pr-8', 8)]), 'optional' => true]])->login($user);
             $browser->post(WEB_PREVIEWS.'/stop', $form, WEB_JSON);
         });
     })->with(['owner' => ['owner', ['pullRequestId' => 7]], 'other user' => ['owner', ['pullRequestId' => 7], ['user' => 'ubuntu']], 'member' => ['member', ['pullRequestId' => 7]], 'nothing' => ['owner', []], 'failure' => ['owner', ['pullRequestId' => 7], [], [['match' => 'docker', 'exit_code' => 1, 'stderr' => 'no <docker>']]]]);

@@ -1090,9 +1090,450 @@
     "dataset \"stopped database\"": {"refused":true},
     "dataset \"wrong\"": {"refused":true}
   },
+  "deployments  domains >  domains and DNS providers > it creates a record": {
+    "dataset \"a missing zone\"": {"refused":true},
+    "dataset \"another address\"": {"refused":true},
+    "dataset \"another host\"": {"refused":true},
+    "dataset \"granted and used\"": {"refused":true},
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"nothing\"": {"refused":true},
+    "dataset \"private address\"": {"refused":true},
+    "dataset \"refused\"": {"refused":true}
+  },
+  "deployments  domains >  domains and DNS providers > it lists the zones": {
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"member\"": {"refused":true}
+  },
+  "deployments  domains >  domains and DNS providers > it replaces a record after the conflict": {
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"member\"": {"refused":true}
+  },
+  "deployments  domains >  domains and DNS providers > it shows the end of a configuration": {
+    "dataset \"conflict\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"nothing\"": {"refused":true}
+  },
+  "deployments  domains >  domains section > it changes the domains of a service": {
+    "dataset \"add a bad host\"": {"refused":true},
+    "dataset \"add as granted\"": {"refused":true},
+    "dataset \"add as member\"": {"refused":true},
+    "dataset \"add nothing\"": {"refused":true},
+    "dataset \"add to a missing part\"": {"refused":true},
+    "dataset \"add twice\"": {"refused":true},
+    "dataset \"add without a part\"": {"refused":true},
+    "dataset \"check as member\"": {"refused":true},
+    "dataset \"generate as member\"": {"refused":true},
+    "dataset \"generate for a missing part\"": {"refused":true},
+    "dataset \"generate without a part\"": {"refused":true},
+    "dataset \"no setting\"": {"refused":true},
+    "dataset \"remove as member\"": {"refused":true},
+    "dataset \"remove nothing\"": {"refused":true},
+    "dataset \"setting as member\"": {"refused":true},
+    "dataset \"setting of a missing part\"": {"refused":true},
+    "dataset \"update a bad redirect\"": {"refused":true},
+    "dataset \"update as member\"": {"refused":true},
+    "dataset \"update nothing\"": {"refused":true}
+  },
+  "deployments  domains >  domains section > it changes the domains of an application": {
+    "dataset \"add a URL as the host\"": {"refused":true},
+    "dataset \"add a bad host\"": {"refused":true},
+    "dataset \"add a bad port\"": {"refused":true},
+    "dataset \"add as granted\"": {"refused":true},
+    "dataset \"add as member\"": {"refused":true},
+    "dataset \"add nothing\"": {"refused":true},
+    "dataset \"add to no service\"": {"refused":true},
+    "dataset \"add twice\"": {"refused":true},
+    "dataset \"add with writable labels\"": {"refused":true},
+    "dataset \"add wrong fields\"": {"refused":true},
+    "dataset \"another setting\"": {"refused":true},
+    "dataset \"bad indexing\"": {"refused":true},
+    "dataset \"check as member\"": {"refused":true},
+    "dataset \"generate as member\"": {"refused":true},
+    "dataset \"hide with writable labels\"": {"refused":true},
+    "dataset \"no setting\"": {"refused":true},
+    "dataset \"regenerate as member\"": {"refused":true},
+    "dataset \"regenerate nothing\"": {"refused":true},
+    "dataset \"remove as member\"": {"refused":true},
+    "dataset \"remove nothing\"": {"refused":true},
+    "dataset \"remove with writable labels\"": {"refused":true},
+    "dataset \"setting as member\"": {"refused":true},
+    "dataset \"update a bad redirect\"": {"refused":true},
+    "dataset \"update as member\"": {"refused":true},
+    "dataset \"update nothing\"": {"refused":true},
+    "dataset \"update to another row\"": {"refused":true}
+  },
+  "deployments  domains >  domains section > it has the same props for each access": {
+    "('root')": {"refused":true}
+  },
+  "deployments  domains >  domains section > it polls the DNS checks": {
+    "('root')": {"refused":true}
+  },
+  "deployments  domains >  vulnerabilities section > it has the same props for each access": {
+    "('root')": {"refused":true}
+  },
+  "deployments  previews >  preview deployments section > it adds a preview": {
+    "dataset \"add a bad URL\"": {"refused":true},
+    "dataset \"add a bad tag\"": {"refused":true},
+    "dataset \"add and deploy as member\"": {"refused":true},
+    "dataset \"add as granted\"": {"refused":true},
+    "dataset \"add as member\"": {"refused":true},
+    "dataset \"add nothing\"": {"refused":true},
+    "dataset \"add without a URL\"": {"refused":true},
+    "dataset \"deploy a bad URL\"": {"refused":true},
+    "dataset \"deploy as granted\"": {"refused":true},
+    "dataset \"deploy as member\"": {"refused":true},
+    "dataset \"deploy nothing\"": {"refused":true},
+    "dataset \"deploy without a URL\"": {"refused":true},
+    "dataset \"manual as member\"": {"refused":true},
+    "dataset \"manual with bad values\"": {"refused":true},
+    "dataset \"manual without a tag\"": {"refused":true},
+    "dataset \"manual without an image\"": {"refused":true}
+  },
+  "deployments  previews >  preview deployments section > it adds a preview of a Compose application": {
+    "dataset \"without a URL\"": {"refused":true}
+  },
+  "deployments  previews >  preview deployments section > it approves a commit": {
+    "dataset \"another commit\"": {"refused":true},
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"missing\"": {"refused":true},
+    "dataset \"no commit\"": {"refused":true},
+    "dataset \"nothing waits\"": {"refused":true},
+    "dataset \"preview of another application\"": {"refused":true}
+  },
+  "deployments  previews >  preview deployments section > it changes the domains": {
+    "dataset \"add a bad host\"": {"refused":true},
+    "dataset \"add as member\"": {"refused":true},
+    "dataset \"add to a database\"": {"refused":true},
+    "dataset \"add twice\"": {"refused":true},
+    "dataset \"add without a host\"": {"refused":true},
+    "dataset \"missing preview\"": {"refused":true},
+    "dataset \"nothing\"": {"refused":true},
+    "dataset \"remove as member\"": {"refused":true},
+    "dataset \"unknown action\"": {"refused":true},
+    "dataset \"update a bad host\"": {"refused":true}
+  },
+  "deployments  previews >  preview deployments section > it deletes a preview": {
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"missing\"": {"refused":true},
+    "dataset \"nothing\"": {"refused":true}
+  },
+  "deployments  previews >  preview deployments section > it has the same props for each access": {
+    "('root')": {"refused":true}
+  },
+  "deployments  previews >  preview deployments section > it lists the pull requests": {
+    "dataset \"failure\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"no GitHub App\"": {"refused":true}
+  },
+  "deployments  previews >  preview deployments section > it saves the image tag": {
+    "dataset \"bad tag\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"missing\"": {"refused":true}
+  },
+  "deployments  previews >  preview deployments section > it saves the settings": {
+    "dataset \"approval as member\"": {"refused":true},
+    "dataset \"no approval\"": {"refused":true},
+    "dataset \"no settings\"": {"refused":true},
+    "dataset \"no template\"": {"refused":true},
+    "dataset \"settings as granted\"": {"refused":true},
+    "dataset \"settings as member\"": {"refused":true},
+    "dataset \"template as member\"": {"refused":true}
+  },
+  "deployments  previews >  preview deployments section > it stops a preview": {
+    "dataset \"failure\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"nothing\"": {"refused":true}
+  },
+  "deployments  sections >  rollback section > it deploys an image": {
+    "dataset \"empty\"": {"refused":true},
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"not a reference\"": {"refused":true},
+    "dataset \"unknown\"": {"refused":true}
+  },
+  "deployments  sections >  rollback section > it has the same props for each access": {
+    "('root')": {"refused":true}
+  },
+  "deployments  sections >  rollback section > it lists the images": {
+    "dataset \"failure\"": {"refused":true}
+  },
+  "deployments  sections >  rollback section > it refuses a full queue": {
+    "": {"refused":true}
+  },
+  "deployments  sections >  rollback section > it saves how many images stay": {
+    "('granted', 7)": {"refused":true},
+    "('member', 7)": {"refused":true},
+    "('owner', 'x')": {"refused":true},
+    "('owner', 101)": {"refused":true},
+    "('owner', null)": {"refused":true}
+  },
+  "deployments  sections >  servers and scaling sections > it change the servers": {
+    "dataset \"add as granted\"": {"refused":true},
+    "dataset \"add build server\"": {"refused":true},
+    "dataset \"add foreign\"": {"refused":true},
+    "dataset \"add other proxy\"": {"refused":true},
+    "dataset \"add to replicas\"": {"refused":true},
+    "dataset \"promote as member\"": {"refused":true},
+    "dataset \"promote elsewhere\"": {"refused":true},
+    "dataset \"promote wrong network\"": {"refused":true},
+    "dataset \"redeploy as member\"": {"refused":true},
+    "dataset \"redeploy elsewhere\"": {"refused":true},
+    "dataset \"redeploy foreign\"": {"refused":true},
+    "dataset \"redeploy offline\"": {"refused":true},
+    "dataset \"redeploy without an image\"": {"refused":true},
+    "dataset \"redeploy wrong network\"": {"refused":true},
+    "dataset \"remove as member\"": {"refused":true},
+    "dataset \"remove foreign\"": {"refused":true},
+    "dataset \"remove main\"": {"refused":true},
+    "dataset \"remove without the password\"": {"refused":true},
+    "dataset \"stop as granted\"": {"refused":true},
+    "dataset \"stop as member\"": {"refused":true},
+    "dataset \"stop elsewhere\"": {"refused":true},
+    "dataset \"stop fails\"": {"refused":true},
+    "dataset \"stop foreign\"": {"refused":true},
+    "dataset \"stop nothing\"": {"refused":true},
+    "dataset \"stop offline\"": {"refused":true}
+  },
   "deployments  sections >  servers and scaling sections > it have the same props for each access": {
     "('root') / ('/project/project-shop/environ…caling')": {"refused":true},
     "('root') / ('/project/project-shop/environ…ervers')": {"refused":true}
+  },
+  "deployments  sections >  servers and scaling sections > it save the scaling": {
+    "dataset \"Compose\"": {"refused":true},
+    "dataset \"bad cookie\"": {"refused":true},
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"invalid\"": {"refused":true},
+    "dataset \"long cookie\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"no cookie\"": {"refused":true},
+    "dataset \"text\"": {"refused":true},
+    "dataset \"unavailable strategy\"": {"refused":true}
+  },
+  "deployments  sections >  site archive > it deploys a staged upload": {
+    "dataset \"another kind\"": {"refused":true},
+    "dataset \"empty\"": {"refused":true},
+    "dataset \"expired\"": {"refused":true},
+    "dataset \"full queue\"": {"refused":true},
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"not an ID\"": {"refused":true}
+  },
+  "deployments  sections >  site archive > it prepares an upload to S3": {
+    "dataset \"another kind\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"no storage\"": {"refused":true}
+  },
+  "deployments  sections >  webhooks section > it has the same props for each access": {
+    "('granted') / ('/project/project-shop/environ…e-shop')": {"refused":true},
+    "('root') / ('/project/project-shop/environ…e-shop')": {"refused":true},
+    "('root') / ('/project/project-shop/environ…p-shop')": {"refused":true},
+    "('root') / ('/project/project-shop/environ…s-shop')": {"refused":true}
+  },
+  "deployments  sections >  webhooks section > it makes a secret": {
+    "('member', 'gitea')": {"refused":true},
+    "('owner', 'svn')": {"refused":true},
+    "('owner', null)": {"refused":true}
+  },
+  "deployments  sections >  webhooks section > it saves the secrets": {
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"new short\"": {"refused":true}
+  },
+  "deployments  service >  old pages of a service part > it open the general section": {
+    "('granted') / ('/none')": {"refused":true},
+    "('granted') / ('/part-db')": {"refused":true},
+    "('granted') / ('/part-web')": {"refused":true},
+    "('granted') / ('/part-web/advanced')": {"refused":true},
+    "('root') / ('/none')": {"refused":true},
+    "('root') / ('/part-db')": {"refused":true},
+    "('root') / ('/part-web')": {"refused":true},
+    "('root') / ('/part-web/advanced')": {"refused":true}
+  },
+  "deployments  service >  parts of a service > it converts a part": {
+    "dataset \"member\"": {"refused":true},
+    "dataset \"proxy failure\"": {"refused":true},
+    "dataset \"taken application\"": {"refused":true},
+    "dataset \"taken\"": {"refused":true}
+  },
+  "deployments  service >  parts of a service > it deletes a part": {
+    "dataset \"member\"": {"refused":true},
+    "dataset \"no password\"": {"refused":true},
+    "dataset \"writer\"": {"refused":true},
+    "dataset \"wrong password\"": {"refused":true}
+  },
+  "deployments  service >  parts of a service > it makes a database public and private": {
+    "dataset \"application\"": {"refused":true},
+    "dataset \"invalid\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"port in use\"": {"refused":true},
+    "dataset \"start failure\"": {"refused":true},
+    "dataset \"stop failure\"": {"refused":true},
+    "dataset \"stopped\"": {"refused":true},
+    "dataset \"without a port\"": {"refused":true}
+  },
+  "deployments  service >  parts of a service > it restarts a part": {
+    "('granted', 'part-web')": {"refused":true},
+    "('member', 'nothing')": {"refused":true},
+    "('member', 'part-web')": {"refused":true},
+    "('owner', 'nothing')": {"refused":true},
+    "('owner', 'part-web', [['docker restart', 1, 'no <c>']])": {"refused":true}
+  },
+  "deployments  service >  parts of a service > it saves a part": {
+    "dataset \"bad resolver\"": {"refused":true},
+    "dataset \"bad values\"": {"refused":true},
+    "dataset \"database as member\"": {"refused":true},
+    "dataset \"database bad port\"": {"refused":true},
+    "dataset \"database port\"": {"refused":true},
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"missing\"": {"refused":true},
+    "dataset \"resolver name none\"": {"refused":true},
+    "dataset \"unknown resolver\"": {"refused":true},
+    "dataset \"without an image\"": {"refused":true}
+  },
+  "deployments  service >  parts of a service > it shows the proxy logs of a database": {
+    "('member', 'part-db/proxy-logs', [])": {"refused":true},
+    "('member', 'part-db/proxy-logs/download', [])": {"refused":true},
+    "('owner', 'part-db/proxy-logs/copy', ['x'])": {"refused":true},
+    "('owner', 'part-web/proxy-logs', [])": {"refused":true}
+  },
+  "deployments  service >  service configuration section > it changes the switches": {
+    "('granted', 'label-escape', [false])": {"refused":true},
+    "('member', 'network', [true])": {"refused":true},
+    "('owner', 'label-escape', ['x'])": {"refused":true},
+    "('owner', 'network', [])": {"refused":true}
+  },
+  "deployments  service >  service configuration section > it checks the Compose file on the server": {
+    "dataset \"list\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"not YAML\"": {"refused":true},
+    "dataset \"refused\"": {"refused":true}
+  },
+  "deployments  service >  service configuration section > it has the same props for each access": {
+    "('granted')": {"refused":true},
+    "('root')": {"refused":true}
+  },
+  "deployments  service >  service configuration section > it saves the service": {
+    "dataset \"bad name\"": {"refused":true},
+    "dataset \"empty field\"": {"refused":true},
+    "dataset \"granted\"": {"refused":true},
+    "dataset \"injection without a hash\"": {"refused":true},
+    "dataset \"injection\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"no name\"": {"refused":true},
+    "dataset \"not YAML\"": {"refused":true},
+    "dataset \"refused by Docker\"": {"refused":true},
+    "dataset \"two errors\"": {"refused":true}
+  },
+  "deployments  service >  service template section > it changes the Compose file": {
+    "dataset \"all stale\"": {"refused":true},
+    "dataset \"apply as member\"": {"refused":true},
+    "dataset \"apply stale\"": {"refused":true},
+    "dataset \"dismiss as member\"": {"refused":true},
+    "dataset \"editor empty\"": {"refused":true},
+    "dataset \"editor injection\"": {"refused":true},
+    "dataset \"editor invalid\"": {"refused":true},
+    "dataset \"restore as member\"": {"refused":true},
+    "dataset \"restore invalid\"": {"refused":true},
+    "dataset \"restore missing\"": {"refused":true},
+    "dataset \"seed invalid\"": {"refused":true}
+  },
+  "deployments  service >  service template section > it has the same props for each access": {
+    "('granted')": {"refused":true},
+    "('root')": {"refused":true}
+  },
+  "deployments  source >  scheduled tasks section > it changes a task": {
+    "dataset \"add as granted\"": {"refused":true},
+    "dataset \"add as member\"": {"refused":true},
+    "dataset \"add invalid\"": {"refused":true},
+    "dataset \"add nothing\"": {"refused":true},
+    "dataset \"add with a bad schedule\"": {"refused":true},
+    "dataset \"delete a missing task\"": {"refused":true},
+    "dataset \"delete as member\"": {"refused":true},
+    "dataset \"execute as member\"": {"refused":true},
+    "dataset \"toggle as granted\"": {"refused":true},
+    "dataset \"update another task\"": {"refused":true},
+    "dataset \"update as member\"": {"refused":true},
+    "dataset \"update nothing\"": {"refused":true},
+    "dataset \"update with a bad schedule\"": {"refused":true}
+  },
+  "deployments  source >  scheduled tasks section > it shows the executions": {
+    "('root')": {"refused":true}
+  },
+  "deployments  source >  source section > it fetches the host keys": {
+    "dataset \"GitHub is down\"": {"refused":true},
+    "dataset \"GitHub without keys\"": {"refused":true},
+    "dataset \"failure\"": {"refused":true},
+    "dataset \"no SSH\"": {"refused":true},
+    "dataset \"no answer\"": {"refused":true}
+  },
+  "deployments  source >  source section > it has the same props for each access": {
+    "('root')": {"refused":true}
+  },
+  "deployments  source >  source section > it saves the source": {
+    "dataset \"accept bad host keys\"": {"refused":true},
+    "dataset \"accept no host keys\"": {"refused":true},
+    "dataset \"change to GitLab of another host\"": {"refused":true},
+    "dataset \"change to a foreign source\"": {"refused":true},
+    "dataset \"change to an unconnected GitLab\"": {"refused":true},
+    "dataset \"change to an unconnected source\"": {"refused":true},
+    "dataset \"change to another class\"": {"refused":true},
+    "dataset \"change to nothing\"": {"refused":true},
+    "dataset \"not a Git application\"": {"refused":true},
+    "dataset \"remove no host key\"": {"refused":true},
+    "dataset \"set a foreign key\"": {"refused":true},
+    "dataset \"set a key with errors\"": {"refused":true},
+    "dataset \"set no key\"": {"refused":true},
+    "dataset \"submit a bad repository\"": {"refused":true},
+    "dataset \"submit a username alone\"": {"refused":true},
+    "dataset \"submit a wrong ID at GitHub\"": {"refused":true},
+    "dataset \"submit an array\"": {"refused":true},
+    "dataset \"submit another host at GitHub\"": {"refused":true},
+    "dataset \"submit as granted\"": {"refused":true},
+    "dataset \"submit as member\"": {"refused":true},
+    "dataset \"submit bad credentials\"": {"refused":true},
+    "dataset \"submit bad host keys\"": {"refused":true},
+    "dataset \"submit host keys of GitHub\"": {"refused":true},
+    "dataset \"submit invalid\"": {"refused":true},
+    "dataset \"submit missing at GitHub\"": {"refused":true},
+    "dataset \"too long host keys\"": {"refused":true},
+    "dataset \"unknown action as member\"": {"refused":true},
+    "dataset \"unknown action\"": {"refused":true}
+  },
+  "deployments >  deployment pages > it answer a wrong place as PHP": {
+    "('/project/project-cars/environ…oyment')": {"refused":true},
+    "('/project/project-shop/environ…ment/x')": {"refused":true}
+  },
+  "deployments >  deployments > it cancel": {
+    "('granted') / ('done-1')": {"refused":true},
+    "('granted') / ('queued-1')": {"refused":true},
+    "('granted') / ('running-1')": {"refused":true},
+    "('member') / ('done-1')": {"refused":true},
+    "('member') / ('queued-1')": {"refused":true},
+    "('member') / ('running-1')": {"refused":true}
+  },
+  "deployments >  deployments > it deploy a blocked image anyway": {
+    "dataset \"member\"": {"refused":true},
+    "dataset \"newer deployment\"": {"refused":true},
+    "dataset \"not blocked\"": {"refused":true}
+  },
+  "deployments >  deployments > it hide in the log what each user may not see": {
+    "('root') / dataset \"debug\"": {"refused":true},
+    "('root') / dataset \"no debug\"": {"refused":true}
+  },
+  "deployments >  deployments > it start now": {
+    "('granted') / ('queued-1')": {"refused":true},
+    "('granted') / ('running-1')": {"refused":true},
+    "('member') / ('queued-1')": {"refused":true},
+    "('member') / ('running-1')": {"refused":true}
+  },
+  "deployments >  deployments > it toggle the debug log": {
+    "('granted')": {"refused":true},
+    "('member')": {"refused":true},
+    "('root')": {"refused":true}
   },
   "gaps  images >  destination actions > it create a destination": {
     "('member') / dataset \"bad network\"": {"refused":true},

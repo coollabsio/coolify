@@ -38,11 +38,11 @@ function webSources(): array
 /** Replies of GitHub for one repository. */
 function webGithub(array $repository = ['id' => 77], int $status = 200): array
 {
-    return [
+    return optionalReplies([
         ['match' => '/access_tokens', 'status' => 201, 'body' => ['token' => 'installation-secret', 'expires_at' => '2030-01-01T00:00:00Z']],
         ['match' => 'api.github.com/repos/', 'status' => $status, 'body' => $repository],
         ['match' => 'api.github.com', 'status' => 200, 'headers' => ['Date' => gmdate('D, d M Y H:i:s').' GMT'], 'body' => ['ok' => true]],
-    ];
+    ]);
 }
 
 describe('source section', function () {
@@ -60,6 +60,7 @@ describe('source section', function () {
             webApp($app(webSources()));
             $browser->random(['gitApp'], false);
             foreach (['owner', 'member'] as $user) {
+                $browser->cookies = [];
                 $browser->login($user);
                 $browser->visit(WEB_APP.'/source');
             }

@@ -1,9 +1,3 @@
-deployments
-deployments_domains
-deployments_previews
-deployments_sections
-deployments_service
-deployments_source
 oauth
 passkeys
 projects

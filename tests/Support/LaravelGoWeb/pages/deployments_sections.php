@@ -81,7 +81,7 @@ describe('rollback section', function () {
     it('lists the images', function (string $user, array $server, ?array $ssh = null) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $server, $ssh) {
             webServersWork($server);
-            $browser->outside($ssh ?? webImages())->login($user);
+            $browser->outside($ssh ?? optionalReplies(webImages()))->login($user);
             $browser->post(WEB_APP.'/rollback/images', [], WEB_JSON);
             $browser->post(WEB_APP.'/rollback/images', ['showToast' => true], WEB_JSON);
             $browser->post(WEB_APP.'/rollback/images', ['showToast' => 'x'], WEB_JSON);
@@ -113,7 +113,7 @@ describe('rollback section', function () {
             foreach ($deployments as $uuid => $row) {
                 webDeployment($uuid, 'finished', $row);
             }
-            $browser->outside(webImages())->random(['deployment_uuid', 'redirect'])->login($user);
+            $browser->outside(optionalReplies(webImages()))->random(['deployment_uuid', 'redirect'])->login($user);
             $browser->post(WEB_APP.'/rollback/deploy', ['commit' => $commit], WEB_JSON);
         });
     })->with([
@@ -153,6 +153,7 @@ describe('webhooks section', function () {
                 DB::table('instance_settings')->update($instance);
             }
             foreach (['owner', 'granted'] as $user) {
+                $browser->cookies = [];
                 $browser->login($user);
                 $browser->visit(WEB_APP.'/webhooks');
             }
@@ -328,7 +329,7 @@ describe('servers and scaling sections', function () {
             $application = webApp($app);
             $prepare?->__invoke();
             $container = fn (string $name): string => json_encode(['ID' => $name, 'Names' => $name, 'Image' => 'app-shop:1', 'State' => 'running', 'Labels' => "coolify.managed=true,coolify.applicationId=$application->id,coolify.pullRequestId=0"]);
-            $browser->outside($ssh ?? [['match' => 'docker ps', 'stdout' => $container('app-shop-1')."\n".$container('app-shop-2')]])->random(['deployment_uuid', 'redirect'])->login($user);
+            $browser->outside($ssh ?? [['match' => 'docker ps', 'stdout' => $container('app-shop-1')."\n".$container('app-shop-2'), 'optional' => true]])->random(['deployment_uuid', 'redirect'])->login($user);
             $browser->post(WEB_APP."/scaling/$action", $form(), WEB_JSON);
         });
     })->with(function () {

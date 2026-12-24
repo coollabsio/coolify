@@ -125,7 +125,7 @@ describe('deployments', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $uuid) {
             webDeploymentLab();
             webServersWork();
-            $browser->outside(ssh: [['match' => 'docker ps', 'stdout' => '']])->random(['timestamp'])->login($user);
+            $browser->outside(ssh: [['match' => 'docker ps', 'stdout' => '', 'optional' => true]])->random(['timestamp'])->login($user);
             $browser->post("/resources/deployments/app-shop/$uuid/cancel", [], WEB_JSON);
         });
     })->with(['owner', 'member', 'granted'])->with(['running-1', 'queued-1', 'done-1']);

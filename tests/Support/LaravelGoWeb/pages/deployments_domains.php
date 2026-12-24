@@ -52,13 +52,13 @@ function webDnsRecord(string $id = 'record-1', string $name = 'a.example.com', s
 
 function webCloudflare(array $records = [], array $first = []): array
 {
-    return [...$first,
+    return [...$first, ...optionalReplies([
         ['match' => 'GET https://api.cloudflare.com/client/v4/zones/zone-1/dns_records/', 'body' => ['success' => true, 'result' => $records[0] ?? null]],
         ['match' => 'GET https://api.cloudflare.com', 'body' => ['success' => true, 'result' => $records]],
         ['match' => 'POST https://api.cloudflare.com', 'body' => ['success' => true, 'result' => webDnsRecord('record-new', 'a.example.com', '93.184.216.34')]],
         ['match' => 'PATCH https://api.cloudflare.com', 'body' => ['success' => true, 'result' => webDnsRecord('record-1', 'a.example.com', '93.184.216.34')]],
         ['match' => 'DELETE https://api.cloudflare.com', 'body' => ['success' => true, 'result' => ['id' => 'record-1']]],
-    ];
+    ])];
 }
 
 function webDomainParts(string $host, string $port = '', string $scheme = 'https', string $path = ''): array
@@ -127,7 +127,7 @@ describe('domains section', function () {
         return [
             'add' => ['owner', 'add', webDomainParts('New.example.com', '3000')], 'add nothing' => ['owner', 'add', []], 'add wrong fields' => ['owner', 'add', ['parts' => ['scheme' => str_repeat('a', 17), 'host' => [], 'port' => 5], 'partsChanged' => 'x', 'force' => 'x', 'service' => str_repeat('a', 256)]],
             'add as member' => ['member', 'add', webDomainParts('new.example.com')], 'add as granted' => ['granted', 'add', webDomainParts('new.example.com')], 'add as another team' => ['undecided', 'add', webDomainParts('new.example.com')], 'add as guest' => ['guarded', 'add', webDomainParts('new.example.com')],
-            'add a bad host' => ['owner', 'add', webDomainParts('a b')], 'add a bad port' => ['owner', 'add', webDomainParts('new.example.com', '70000')], 'add a bad scheme' => ['owner', 'add', webDomainParts('new.example.com', '', 'ftp')], 'add a pasted URL' => ['owner', 'add', webDomainParts('https://new.example.com:3000/path')],
+            'add a bad host' => ['owner', 'add', webDomainParts('a b')], 'add a bad port' => ['owner', 'add', webDomainParts('new.example.com', '70000')], 'add a bad scheme' => ['owner', 'add', webDomainParts('new.example.com', '', 'ftp')], 'add a URL as the host' => ['owner', 'add', webDomainParts('https://new.example.com:3000/path')],
             'add twice' => ['owner', 'add', webDomainParts('a.example.com')], 'add another port' => ['owner', 'add', webDomainParts('new.example.com', '99')], 'add another port anyway' => ['owner', 'add', ['forcePort' => true] + webDomainParts('new.example.com', '99', 'http', '/p')], 'add sslip' => ['owner', 'add', webDomainParts('x.10.0.0.1.sslip.io')],
             'add a used domain' => ['owner', 'add', webDomainParts('used.example.com'), [], [], 'https://used.example.com'], 'add a used domain anyway' => ['owner', 'add', ['force' => true] + webDomainParts('used.example.com'), [], [], 'https://used.example.com'], 'add with writable labels' => ['owner', 'add', webDomainParts('new.example.com'), [], $labels],
             'add to a service' => ['owner', 'add', ['service' => 'api_v2'] + webDomainParts('new.example.com', '8080'), webComposeApp()], 'add to a missing service' => ['owner', 'add', ['service' => 'gone'] + webDomainParts('new.example.com'), webComposeApp()], 'add to no service' => ['owner', 'add', webDomainParts('new.example.com'), webComposeApp()],

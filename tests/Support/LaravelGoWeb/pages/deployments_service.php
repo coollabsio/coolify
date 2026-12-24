@@ -302,7 +302,7 @@ describe('parts of a service', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $path, $form, $server) {
             webStack(database: ['is_public' => true, 'public_port' => 5433]);
             webServersWork($server);
-            $browser->outside([['match' => 'docker logs', 'stdout' => "2026-05-01T10:00:00.000000000Z pg-secret connected\n2026-05-01T10:00:01.000000000Z token=abc"]])->login(webServiceUser($user));
+            $browser->outside([['match' => 'docker logs', 'stdout' => "2026-05-01T10:00:00.000000000Z pg-secret connected\n2026-05-01T10:00:01.000000000Z token=abc", 'optional' => true]])->login(webServiceUser($user));
             $browser->post(WEB_SERVICE."/configuration/stack/$path", $form, WEB_JSON);
         });
     })->with([
