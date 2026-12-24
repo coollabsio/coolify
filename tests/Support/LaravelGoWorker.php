@@ -65,14 +65,27 @@ final class LaravelGoWorker
     }
 
     /**
+     * Start the worker of a node, which runs until the test stops it.
+     *
+     * @param  array<string, string>  $env
+     */
+    public static function start(string $binary, array $env = []): Process
+    {
+        $process = self::process($binary, [], $env + ['COOLIFY_GO_WORKER' => 'true'], null, null);
+        $process->start();
+
+        return $process;
+    }
+
+    /**
      * Symfony's process, because TestCase refuses unfaked SSH commands of Laravel's process.
      *
      * @param  list<string>  $arguments
      * @param  array<string, string>  $env
      */
-    private static function run(array $arguments, array $env, ?string $input = null): string
+    private static function process(string $binary, array $arguments, array $env, ?string $input, ?float $timeout): Process
     {
-        $process = new Process([getenv('LARAVEL_GO_WORKER'), ...$arguments], base_path(), $env + [
+        return new Process([$binary, ...$arguments], base_path(), $env + [
             'APP_ENV' => 'testing',
             'APP_KEY' => config('app.key'),
             'COOLIFY_TEST_NOW' => now()->toRfc3339String(true),
@@ -83,7 +96,16 @@ final class LaravelGoWorker
             'REDIS_PREFIX' => config('database.redis.options.prefix'),
             'CACHE_PREFIX' => config('cache.prefix'),
             'HORIZON_PREFIX' => config('horizon.prefix'),
-        ], $input, 60);
+        ], $input, $timeout);
+    }
+
+    /**
+     * @param  list<string>  $arguments
+     * @param  array<string, string>  $env
+     */
+    private static function run(array $arguments, array $env, ?string $input = null): string
+    {
+        $process = self::process(getenv('LARAVEL_GO_WORKER'), $arguments, $env, $input, 60);
         $process->mustRun();
 
         return $process->getErrorOutput();

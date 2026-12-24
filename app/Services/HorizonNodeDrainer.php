@@ -19,12 +19,14 @@ use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\MasterSupervisor;
 use Throwable;
 
 /**
- * Moves the running deployments and cron jobs of this Coolify Cloud worker node to the other node.
+ * Moves the running deployments and cron jobs of this Coolify Cloud worker node to the other node. The node can run
+ * the Go worker next to Horizon (backend/internal/live). Both store the same host name with their work.
  *
  * @phpstan-type DrainedItem array{kind: string, resource: string, old_id: string, new_id: ?string, failure: ?string}
  * @phpstan-type CronRun array{kind: string, id: int, resource: string, execution: Model, server: ?Server, lock_key: string, containers: list<string>, restart: Closure(): mixed}
@@ -43,6 +45,21 @@ class HorizonNodeDrainer
 
     private const PAUSE_WAIT_SECONDS = 30;
 
+    /** The report of a Go worker that crashed stays for 45 seconds. */
+    private const GO_PAUSE_WAIT_SECONDS = 60;
+
+    /** Must be equal to pausedFor in backend/internal/live/nodes.go. */
+    private const GO_PAUSE_SECONDS = 7 * 24 * 60 * 60;
+
+    /** The commands of these Go jobs are stopped. The other commands of the Go worker continue. */
+    private const GO_CRON_JOBS = [ScheduledTaskJob::class, DatabaseBackupJob::class, VolumeBackupJob::class];
+
+    public function __construct(private GoWorkers $goWorkers) {}
+
+    /**
+     * PHP queues the moved work, and PHP queues each job for Horizon. So another node must run Horizon, also when it
+     * runs the Go worker. The Go worker of another node is needed only for the jobs that wait in the Go queues.
+     */
     public function preflightError(): ?string
     {
         if (! isCloud()) {
@@ -54,13 +71,55 @@ class HorizonNodeDrainer
             return 'No Horizon master of another node is running, so no node can take the work.';
         }
 
+        $otherGoNodes = $this->goNodes(ofThisNode: false);
+        if ($this->runsGo() && $otherGoNodes->isNotEmpty() && ! $otherGoNodes->contains('state', 'running')) {
+            return 'The Go workers of the other nodes are paused or stopping, so no node can take the waiting Go jobs.';
+        }
+
         return null;
+    }
+
+    public function runsGo(): bool
+    {
+        return $this->goNodes(ofThisNode: true)->isNotEmpty();
+    }
+
+    /**
+     * True when this node has the only Go worker. Another node can still give the waiting Go jobs to Horizon, but that
+     * is not visible here.
+     */
+    public function hasTheOnlyGoWorker(): bool
+    {
+        return $this->runsGo() && $this->goNodes(ofThisNode: false)->isEmpty();
+    }
+
+    /**
+     * Ends the pause of the Go worker. `horizon:continue` calls it.
+     */
+    public static function continueGo(): bool
+    {
+        return (bool) Redis::connection()->del(self::goPauseKey());
+    }
+
+    private static function goPauseKey(): string
+    {
+        return 'go-workers:paused:'.gethostname();
+    }
+
+    /**
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function goNodes(bool $ofThisNode): Collection
+    {
+        return collect($this->goWorkers->status()['nodes'])
+            ->filter(fn (array $node) => ($node['host'] === gethostname()) === $ofThisNode)
+            ->values();
     }
 
     /**
      * Sends SIGUSR2 to the Horizon masters of this host and waits until they report paused.
      * Paused workers finish their current job and take no new one. Workers are never killed,
-     * because Horizon restarts a killed worker unpaused.
+     * because Horizon restarts a killed worker unpaused. The Go worker reads its pause from Redis.
      */
     public function pauseThisNode(): bool
     {
@@ -71,9 +130,15 @@ class HorizonNodeDrainer
             }
         }
 
-        $deadline = time() + self::PAUSE_WAIT_SECONDS;
+        $runsGo = $this->runsGo();
+        if ($runsGo) {
+            Redis::connection()->setex(self::goPauseKey(), self::GO_PAUSE_SECONDS, time());
+        }
+
+        $deadline = time() + ($runsGo ? self::GO_PAUSE_WAIT_SECONDS : self::PAUSE_WAIT_SECONDS);
         do {
-            if ($this->masters()->doesntContain(fn ($master) => $this->isThisNode($master->name) && $master->status !== 'paused')) {
+            if ($this->masters()->doesntContain(fn ($master) => $this->isThisNode($master->name) && $master->status !== 'paused')
+                && $this->goNodes(ofThisNode: true)->every('state', 'paused')) {
                 return true;
             }
             sleep(1);
@@ -87,7 +152,7 @@ class HorizonNodeDrainer
      */
     public function runningWork(): array
     {
-        $deployments = $this->runningDeployments()->map(fn (ApplicationDeploymentQueue $deployment) => $this->item(self::DEPLOYMENT, $deployment->application_name, $deployment->deployment_uuid));
+        $deployments = $this->runningDeployments()->map(fn (ApplicationDeploymentQueue $deployment) => $this->item(self::DEPLOYMENT, (string) $deployment->application_name, $deployment->deployment_uuid));
         $crons = $this->cronRuns()->map(fn (array $run) => $this->item($run['kind'], $run['resource'], $run['execution']->uuid));
 
         return $deployments->concat($crons)->values()->all();
@@ -135,7 +200,7 @@ class HorizonNodeDrainer
      */
     private function moveDeployment(ApplicationDeploymentQueue $old): array
     {
-        $item = fn (?string $newId, ?string $failure = null) => $this->item(self::DEPLOYMENT, $old->application_name, $old->deployment_uuid, $newId, $failure);
+        $item = fn (?string $newId, ?string $failure = null) => $this->item(self::DEPLOYMENT, (string) $old->application_name, $old->deployment_uuid, $newId, $failure);
 
         $application = Application::query()->find($old->application_id);
         if (! $application) {
@@ -415,12 +480,31 @@ class HorizonNodeDrainer
 
             return in_array('horizon:work', $arguments, true) && in_array('--queue='.crons_queue(), $arguments, true);
         });
+        $goCommands = $this->goCronCommands($parents);
 
         foreach (array_keys($parents) as $pid) {
-            if (array_intersect($targets, $this->arguments($pid)) !== [] && $this->descendsFrom($pid, $cronWorkers, $parents)) {
+            if (array_intersect($targets, $this->arguments($pid)) !== []
+                && (in_array($pid, $goCommands, true) || $this->descendsFrom($pid, [...$cronWorkers, ...$goCommands], $parents))) {
                 posix_kill($pid, SIGKILL);
             }
         }
+    }
+
+    /**
+     * All jobs of the Go worker run in one process, so the worker marks the commands of each job with its class
+     * (WithJob in backend/internal/remote/process.go). A shared SSH master also has the mark, but it left the process
+     * tree of the worker.
+     *
+     * @param  array<int, int>  $parents
+     * @return list<int>
+     */
+    private function goCronCommands(array $parents): array
+    {
+        $workers = array_filter(array_keys($parents), fn (int $pid) => basename($this->arguments($pid)[0] ?? '') === 'coolify-go-worker');
+        $marks = array_map(fn (string $class) => "COOLIFY_GO_JOB={$class}", self::GO_CRON_JOBS);
+
+        return array_values(array_filter(array_keys($parents), fn (int $pid) => $this->descendsFrom($pid, $workers, $parents)
+            && array_intersect($marks, explode("\0", (string) @file_get_contents("/proc/{$pid}/environ"))) !== []));
     }
 
     /**
