@@ -47,7 +47,7 @@ var staysPHP = []struct{ prefix, reason string }{
 }
 
 // missingWebRoutes is the number of other routes that only PHP serves. It can only go down.
-const missingWebRoutes = 53
+const missingWebRoutes = 17
 
 func TestWebRouteInventory(t *testing.T) {
 	missing, used := 0, map[string]bool{}

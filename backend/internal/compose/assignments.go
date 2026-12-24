@@ -127,26 +127,7 @@ func (info *VariableInfo) read(value, key string) {
 }
 
 // UsesVariable is isEnvironmentVariableUsedInDockerCompose(): a service sets the variable, or refers to it as $NAME.
-func UsesVariable(source, key string) bool {
-	document, err := ParseDocument(source)
-	if err != nil || php.Blank(source) {
-		return false
-	}
-	services, _ := get(document, "services").(*php.Array)
-	for _, name := range services.Keys() {
-		environment, ok := get(services.Get(name), "environment").(*php.Array)
-		if !ok {
-			continue
-		}
-		for _, variable := range environment.Keys() {
-			value, isText := environment.Get(variable).(string)
-			if variable == any(key) || isText && strings.Contains(value, "$"+key) {
-				return true
-			}
-		}
-	}
-	return false
-}
+func UsesVariable(source, key string) bool { return VariableUse(source, key) != "" }
 
 // EndpointVariables is Service::endpointVariableKeys(): the variables with the URLs that the Domains page edits.
 func EndpointVariables(s *Service) (keys []string, err error) {

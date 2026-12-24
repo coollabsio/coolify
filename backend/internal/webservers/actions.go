@@ -107,10 +107,10 @@ func Message(err error) (text string, ok bool) {
 	return "", false
 }
 
-// failed answers an error that PHP does not catch, or an action that Go cannot do.
+// failed answers an error that PHP does not catch, or an action on the server of a development instance.
 func failed(err error) (*webauth.Response, error) {
 	if errors.Is(err, live.ErrRunInPHP) {
-		return webauth.Unported("this kind of server"), nil
+		return webauth.Unported("development only"), nil
 	}
 	return nil, err
 }

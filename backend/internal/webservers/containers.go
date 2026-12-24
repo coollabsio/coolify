@@ -34,25 +34,38 @@ func Unmanaged(c *webauth.Context) (*webauth.Response, error) {
 }
 
 func (s *Server) unmanaged(c *webauth.Context) ([]inertia.Props, error) {
-	out := []inertia.Props{}
-	if !s.Functional() {
-		return out, nil
-	}
-	listed, err := c.App.Write.Remote.Run(c, s.Server.Server, []string{"timeout -k 5s 30s docker ps -a --format '{{json .}}'"}, remote.Opts{Timeout: 45 * time.Second})
+	containers, err := s.UnmanagedContainers(c)
 	if err != nil {
 		return nil, err
 	}
-	for line := range strings.Lines(listed.Text) {
-		container, _ := decoded(strings.TrimSpace(line)).(*apiwrite.Map)
-		if container == nil || strings.Contains(apiwrite.String(container.Get("Labels")), "coolify.managed") {
-			continue
-		}
+	out := []inertia.Props{}
+	for _, container := range containers {
 		state := "unknown"
 		if container.Has("State") {
 			state = apiwrite.String(container.Get("State"))
 		}
 		out = append(out, inertia.P("id", apiwrite.String(container.Get("ID")), "name", apiwrite.String(container.Get("Names")), "image", apiwrite.String(container.Get("Image")),
 			"state", state, "stateLabel", apiwrite.Headline(state)))
+	}
+	return out, nil
+}
+
+// UnmanagedContainers is Server::loadUnmanagedContainers(): the rows of docker ps.
+func (s *Server) UnmanagedContainers(c *webauth.Context) ([]*apiwrite.Map, error) {
+	if !s.Functional() {
+		return nil, nil
+	}
+	listed, err := c.App.Write.Remote.Run(c, s.Server.Server, []string{"timeout -k 5s 30s docker ps -a --format '{{json .}}'"}, remote.Opts{Timeout: 45 * time.Second})
+	if err != nil {
+		return nil, err
+	}
+	var out []*apiwrite.Map
+	for line := range strings.Lines(listed.Text) {
+		container, _ := decoded(strings.TrimSpace(line)).(*apiwrite.Map)
+		if container == nil || strings.Contains(apiwrite.String(container.Get("Labels")), "coolify.managed") {
+			continue
+		}
+		out = append(out, container)
 	}
 	return out, nil
 }
