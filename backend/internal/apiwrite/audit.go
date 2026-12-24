@@ -241,6 +241,13 @@ func (u *Unit) recordAudit(event string, context, changes *Map, level string) er
 			return err
 		}
 	}
+	// Another program can send the request for the browser of the user.
+	if value := context.Get("actor_ip"); value != nil {
+		ip = value
+	}
+	if value := context.Get("actor_user_agent"); value != nil {
+		agent = value
+	}
 	uuid := contextValue(context, resource+"_uuid", "_uuid")
 	created := u.Now().Format(timeFormat)
 	return u.auditWrite(func() error {

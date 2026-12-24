@@ -1,7 +1,6 @@
 package webservers
 
 import (
-	"errors"
 	"maps"
 	"net/http"
 	"slices"
@@ -179,7 +178,7 @@ func CreateKeyGenerate(c *webauth.Context) (*webauth.Response, error) {
 
 // CreateKeyInspect is ServerCreateController::inspectPrivateKey().
 func CreateKeyInspect(c *webauth.Context) (*webauth.Response, error) {
-	return c.JSON(http.StatusOK, webcredentials.InspectKey(c.Input["value"]))
+	return c.JSON(http.StatusOK, webcredentials.InspectKey(c.Form().Get("value")))
 }
 
 // CreateKeyStore is ServerCreateController::storePrivateKey().
@@ -339,20 +338,9 @@ func CreateTokenStore(c *webauth.Context) (*webauth.Response, error) {
 
 // CreateCloudInitScript is ServerCreateController::cloudInitScript(): a saved script of the session team.
 func CreateCloudInitScript(c *webauth.Context) (response *webauth.Response, err error) {
-	kind, ok := newServerKindOf(c.Params["type"])
-	if !ok {
-		return nil, webauth.NotFound
-	}
-	if errors.Is(openedForTeam(c), switchedTeam) {
-		return nil, &webauth.Abort{Status: http.StatusForbidden}
-	}
 	err = c.Write(func(u *apiwrite.Unit) error {
-		tokens, err := u.List("cloud_provider_token", "id", "team_id=$1 AND provider=$2 AND uuid=$3", c.Team.ID, kind.provider, c.Params["token_uuid"])
-		if err != nil {
+		if _, _, err := newServerToken(c, u); err != nil {
 			return err
-		}
-		if len(tokens) == 0 {
-			return webauth.Missing("CloudProviderToken")
 		}
 		id, err := strconv.ParseInt(c.Params["id"], 10, 64)
 		if err != nil {

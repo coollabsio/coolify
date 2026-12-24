@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/cloudprovider"
@@ -160,11 +161,39 @@ func (s *Server) Change(c *webauth.Context, fn func(u *apiwrite.Unit, server, se
 		if server == nil {
 			return webauth.Missing("Server")
 		}
+		if err := defaultProxy(server); err != nil {
+			return err
+		}
 		settings, err := u.ServerSettings(s.ID)
 		if err != nil {
 			return err
 		}
 		return fn(u, server, settings)
+	})
+}
+
+// defaultProxy is the retrieved event of the Server model: the first save of a new server also writes this default.
+func defaultProxy(server *apiwrite.Record) error {
+	attributes := apiwrite.ServerProxy(server)
+	if attributes.Get("redirect_enabled") != nil {
+		return nil
+	}
+	attributes.Set("redirect_enabled", true)
+	return server.Set("proxy", attributes)
+}
+
+// saveValidation stores the state and the result of a validation. logs is HTML of this package or of
+// serversetup.CleanLogs, or nil.
+func (s *Server) saveValidation(c *webauth.Context, logs any, more ...any) error {
+	return s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+		if err := server.Fill(apiwrite.M(more...)); err != nil {
+			return err
+		}
+		if err := u.Save(server); err != nil {
+			return err
+		}
+		_, err := u.Tx.ExecContext(u.Ctx, `UPDATE servers SET validation_logs=$2,updated_at=$3 WHERE id=$1`, s.ID, logs, u.Now().UTC().Format(time.DateTime))
+		return err
 	})
 }
 
@@ -193,7 +222,7 @@ func Environment(c *webauth.Context) (*serverstate.Env, error) {
 	if !ok {
 		return nil, errors.New("webservers: no Redis cache")
 	}
-	return &serverstate.Env{DB: c.App.DB, Cache: redis, Remote: service.Remote, Queue: service.Queue, Write: service, Now: c.App.Now, Cloud: service.Cloud,
+	return &serverstate.Env{DB: c.App.DB, Cache: redis, Remote: service.Remote, Queue: service.Queue, Write: service, Now: utcNow(c), Cloud: service.Cloud,
 		Version: c.App.Version, Root: cmp.Or(os.Getenv("COOLIFY_ROOT"), ".."), Storage: remote.ConfigFromEnv().StorageDir}, nil
 }
 
@@ -233,5 +262,10 @@ func dependencies(c *webauth.Context) *live.Deps {
 	service := c.Acting()
 	queue, _ := service.Queue.(*handoff.Queue)
 	return &live.Deps{DB: c.App.DB, Redis: c.App.Redis, CachePrefix: c.App.CachePrefix, Queue: queue, Remote: service.Remote, HTTP: service.HTTP,
-		Write: service, Key: c.App.Crypt, Now: c.App.Now, Instance: live.Instance{Version: c.App.Version, Cloud: service.Cloud, Root: cmp.Or(os.Getenv("COOLIFY_ROOT"), "..")}}
+		Write: service, Key: c.App.Crypt, Now: utcNow(c), Instance: live.Instance{Version: c.App.Version, Cloud: service.Cloud, Root: cmp.Or(os.Getenv("COOLIFY_ROOT"), "..")}}
+}
+
+// utcNow is the clock with the time zone of the texts that Laravel writes.
+func utcNow(c *webauth.Context) func() time.Time {
+	return func() time.Time { return c.App.Now().UTC() }
 }

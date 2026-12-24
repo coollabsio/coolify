@@ -171,6 +171,11 @@ func changeServer(u *apiwrite.Unit, id int64, change func(rec *apiwrite.Record) 
 	return u.Commit()
 }
 
+// StartSentinel is StartSentinel::run($server, $restart): a page starts Sentinel in its request.
+func StartSentinel(ctx context.Context, d *live.Deps, env *serverstate.Env, server int64, restart bool) error {
+	return startSentinel(ctx, d, env, server, sentinelStart{Restart: restart})
+}
+
 // startSentinel replaces the Sentinel container with one that has the current settings.
 func startSentinel(ctx context.Context, d *live.Deps, env *serverstate.Env, id int64, options sentinelStart) error {
 	server, err := serverstate.Load(ctx, d.DB, id)

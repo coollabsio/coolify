@@ -166,10 +166,8 @@ func TransferMigrate(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	input := func(name string) string { return apiwrite.String(scalar(c.Form(), name)) }
-	form := inertia.P("targetUrl", input("targetUrl"), "managerUrl", input("managerUrl"), "thisInstanceUrl", input("thisInstanceUrl"))
-	warnings := onlyTexts(c.Form().Get("lastWarnings"))
-	if err := s.migrate(c, input("targetUrl"), input("targetToken")); err != nil {
+	form, warnings := transferInput(c)
+	if err := s.migrate(c, transferField(c, "targetUrl"), transferField(c, "targetToken")); err != nil {
 		// A failed check is saved in the transfer log, so the page shows it.
 		if !flashFailure(c, err) {
 			return failed(err)
@@ -177,6 +175,45 @@ func TransferMigrate(c *webauth.Context) (*webauth.Response, error) {
 	} else {
 		warnings = nil
 		Toast(c, "success", "All checks passed. The transfer started.")
+	}
+	RenderAs(c, s, "server.transfer")
+	return transferPage(c, form, warnings)
+}
+
+func transferField(c *webauth.Context, name string) string {
+	return apiwrite.String(scalar(c.Form(), name))
+}
+
+// transferInput keeps the typed values without the tokens.
+func transferInput(c *webauth.Context) (form inertia.Props, warnings []string) {
+	for _, name := range []string{"targetUrl", "managerUrl", "thisInstanceUrl"} {
+		form = form.With(name, transferField(c, name))
+	}
+	return form, onlyTexts(c.Form().Get("lastWarnings"))
+}
+
+// TransferBack is ServerTransferController::transferBack().
+func TransferBack(c *webauth.Context) (*webauth.Response, error) {
+	s, err := Find(c, c.Params["server_uuid"])
+	if err != nil {
+		return nil, err
+	}
+	form, warnings := transferInput(c)
+	manager := transferField(c, "managerUrl")
+	err = s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+		if err := s.Authorize(c); err != nil {
+			return err
+		}
+		if err := servertransfer.RequestBack(&apiwrite.Call{Unit: u, R: c.R, P: *u.Principal()}, server, c.User.ID, manager, transferField(c, "managerToken"),
+			transferField(c, "thisInstanceUrl")); err != nil {
+			return err
+		}
+		return u.Audit("ui.server.transfer_back", apiwrite.M("team_id", s.TeamID, "server_uuid", s.UUID, "from", servertransfer.AuditURL(manager)))
+	})
+	if err == nil {
+		Toast(c, "success", "The other instance started the transfer back.")
+	} else if !flashFailure(c, err) {
+		return failed(err)
 	}
 	RenderAs(c, s, "server.transfer")
 	return transferPage(c, form, warnings)

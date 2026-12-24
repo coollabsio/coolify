@@ -11,6 +11,7 @@ import (
 	"app/internal/cloudprovider"
 	"app/internal/cryptreader"
 	"app/internal/inertia"
+	"app/internal/servertransfer"
 	"app/internal/webauth"
 )
 
@@ -279,3 +280,44 @@ func (s *Server) link(c *webauth.Context, p *cloudProvider, token int64, id stri
 	}
 	return s.setColumns(c, columns)
 }
+
+// ShowEnableManagement is ServerShowController::enableManagement(): this instance takes a transferred server back.
+var ShowEnableManagement = ownAction(func(c *webauth.Context, s *Server) (*webauth.Response, error) {
+	if s.IsLocalhost() || !s.IsTransferredAway() {
+		return toasts(c, nil)
+	}
+	limited := false
+	err := c.Write(func(u *apiwrite.Unit) (err error) {
+		// The archive does not use a server slot, so taking it back needs a free slot.
+		limited, err = u.ServerLimitReached(s.TeamID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if limited {
+		return toasts(c, nil, toast{kind: "error", html: "Your team is over its server limit. Upgrade your subscription or remove a server first."})
+	}
+	// The claim connects to the host over SSH, so it uses the same Cloud limit as a validation.
+	if err = s.throttleValidation(c); err == nil {
+		err = c.Write(func(u *apiwrite.Unit) error {
+			_, err := servertransfer.Claim(u, s.ID)
+			return err
+		})
+	}
+	if err != nil {
+		return toastFailure(c, err, nil)
+	}
+	if err := c.Write(func(u *apiwrite.Unit) error { return servertransfer.RestoreAfterTakeBack(u, s.ID) }); err != nil {
+		return nil, err
+	}
+	err = s.Change(c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+		// Sentinel must report here. While it reports to the other instance, that instance does not read the owner marker.
+		u.RestartSentinel(s.ID)
+		return u.Audit("ui.server.management_enabled", AuditContext(server))
+	})
+	if err != nil {
+		return nil, err
+	}
+	return toasts(c, nil, toast{kind: "success", html: "This Coolify instance now manages the server."})
+})

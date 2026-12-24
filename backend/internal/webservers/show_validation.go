@@ -62,7 +62,7 @@ var ShowValidationStep = ownAction(func(c *webauth.Context, s *Server) (*webauth
 	}
 	if s.IsTransferredAway() {
 		const text = "This server was transferred to another Coolify instance and cannot be revalidated here."
-		if err := env.Save(c, c.App.DB, s.Server, apiwrite.M("validation_logs", text, "is_validating", false), nil); err != nil {
+		if err := s.saveValidation(c, text, "is_validating", false); err != nil {
 			return nil, err
 		}
 		return toasts(c, inertia.P("error", htmlsegments.Of(text), "next", nil), toast{"error", "Cannot revalidate", text})
@@ -82,7 +82,7 @@ var ShowValidationStep = ownAction(func(c *webauth.Context, s *Server) (*webauth
 	v.setup = serversetup.Setup{Env: env, Server: s.Server, Started: func(id int64) { activity = id }}
 	result, err := v.run(step)
 	if err == nil && result.problem != "" {
-		err = env.Save(c, c.App.DB, s.Server, apiwrite.M("validation_logs", serversetup.CleanLogs(result.problem)), nil)
+		err = s.saveValidation(c, serversetup.CleanLogs(result.problem))
 	}
 	if err != nil {
 		return toastFailure(c, err, inertia.P("error", nil, "next", nil))
@@ -259,7 +259,13 @@ func (v *validation) version() (validationResult, error) {
 	if err != nil || problem != "" {
 		return validationResult{problem: problem}, err
 	}
-	if err := v.env.Save(v.c, v.c.App.DB, v.s.Server, apiwrite.M("is_validating", false), nil); err != nil {
+	err = v.s.Change(v.c, func(u *apiwrite.Unit, server, _ *apiwrite.Record) error {
+		if err := server.Set("is_validating", false); err != nil {
+			return err
+		}
+		return u.Save(server)
+	})
+	if err != nil {
 		return validationResult{}, err
 	}
 	v.s.saveDetails(v.c, v.setup)

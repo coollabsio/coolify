@@ -1,6 +1,7 @@
 package apiwritecloud
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -35,6 +36,7 @@ type order struct {
 	validate bool
 	token    *apiwrite.Record
 	key      *apiwrite.Record
+	page     *Page // nil for the API
 }
 
 // kind holds what differs between the providers before the order.
@@ -264,6 +266,11 @@ func (o *order) insert(create func() (*apiwrite.Record, error)) (server *apiwrit
 	if err := o.Save(server); err != nil {
 		return nil, false, err
 	}
+	if o.page != nil && o.page.ScanImages {
+		if err := scanImages(o.Unit, server); err != nil {
+			return nil, false, err
+		}
+	}
 	if err := o.Commit(); err != nil {
 		found := true
 		if failed := o.Effects.Writer.QueryRowContext(o.Ctx, "SELECT EXISTS(SELECT 1 FROM servers WHERE uuid=$1)", server.UUID()).Scan(&found); failed != nil {
@@ -321,6 +328,9 @@ func (o *order) address(server *apiwrite.Record, ip, statusColumn string, status
 
 // finish queues the validation, writes the audit event and replies.
 func (o *order) finish(server *apiwrite.Record, event, idField string, id any, ip string, more ...any) (*apiwrite.Response, error) {
+	if o.page != nil {
+		return nil, o.page.finish(o, server)
+	}
 	if o.validate {
 		o.Dispatch(handoff.Job{Class: `App\Jobs\ValidateNewCloudServerJob`, Args: handoff.Args{"server": handoff.Model("Server", server.ID())}})
 	}
@@ -412,10 +422,14 @@ func createHetzner(o *order) (*apiwrite.Response, error) {
 		} else if apiwrite.Bool(o.in.Get("enable_ipv6")) && v6 != nil {
 			ip = cloudprovider.HetznerServerIPv6(apiwrite.String(v6))
 		}
-		if ip == "" {
+		if ip == "" && o.page == nil {
 			return nil, errors.New("no public IP address available")
 		}
-		return o.attributes(ip, "hetzner_server_id", created.Get("id"), "hetzner_server_status", created.Get("status")), nil
+		values := o.attributes(cmp.Or(ip, placeholderIP), "hetzner_server_id", created.Get("id"), "hetzner_server_status", created.Get("status"))
+		if o.page != nil {
+			values.Set("name", o.page.Name)
+		}
+		return values, nil
 	})
 	if err != nil {
 		return nil, err
@@ -560,6 +574,11 @@ func createHostinger(o *order) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	service := cloudprovider.NewHostinger(o.HTTP, secret)
+	if o.page != nil {
+		if err := o.offered(service); err != nil {
+			return nil, err
+		}
+	}
 	setup := apiwrite.M("data_center_id", apiwrite.Int(o.in.Get("data_center_id")), "template_id", apiwrite.Int(o.in.Get("template_id")), "hostname", o.name,
 		"enable_backups", o.in.Boolean("enable_backups", false), "public_key", apiwrite.M("name", o.key.Text("name"), "key", o.publicKey()))
 	if o.in.Filled("post_install_script_id") {
@@ -584,6 +603,9 @@ func createHostinger(o *order) (*apiwrite.Response, error) {
 		}
 		if err := o.Restart(); err != nil {
 			return nil, err
+		}
+		if o.page != nil {
+			return nil, &PurchaseNotSaved{id, err}
 		}
 		return lost()
 	}

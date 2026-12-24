@@ -16,7 +16,8 @@ function richWebServer(array $server = [], array $settings = [], array $proxy = 
     DB::table('servers')->update(['sentinel_updated_at' => '2026-01-01 00:00:00']);
     DB::table('servers')->where('id', $id)->update([
         'private_key_id' => $key,
-        'proxy' => json_encode(['type' => 'TRAEFIK', 'status' => 'running', 'last_saved_settings' => 'a', 'last_applied_settings' => 'b', 'redirect_enabled' => true, ...$proxy]),
+        // One port, because the checks of several ports run at the same time.
+        'proxy' => json_encode(['type' => 'TRAEFIK', 'status' => 'running', 'last_saved_proxy_configuration' => "services:\n  traefik:\n    image: 'traefik:v3.8'\n    ports:\n      - '80:80'\n", 'last_saved_settings' => 'a', 'last_applied_settings' => 'b', 'redirect_enabled' => true, ...$proxy]),
         'ip' => '10.0.0.10', 'detected_traefik_version' => 'v3.1.0', 'traefik_outdated_info' => json_encode(['current' => '3.1.0', 'type' => 'patch_update']),
         'sentinel_updated_at' => '2026-01-01 00:00:00', ...$server,
     ]);
@@ -31,6 +32,17 @@ function roundSentinelExpiry(LaravelGoWebBrowser $browser): void
     foreach ($browser->log as &$reply) {
         $reply = json_decode(preg_replace('/("sentinelExpiresInMilliseconds":\d+)\d{6}/', '${1}000000', json_encode($reply)));
     }
+}
+
+/**
+ * Removes the control commands of the shared connection and the scans of the host key. PHP runs them before a login
+ * with a new key, because it saves the key first. Go runs them after the login, when the new key is saved.
+ */
+function withoutConnectionControl(LaravelGoWebLab $lab): void
+{
+    $file = "{$lab->world->directory}/ssh.jsonl";
+    $kept = array_filter(is_file($file) ? file($file) : [], fn (string $line): bool => preg_match('#"-O"|known_hosts/scan_#', $line) !== 1);
+    file_put_contents($file, implode('', $kept));
 }
 
 function webServerUuid(string $name): string

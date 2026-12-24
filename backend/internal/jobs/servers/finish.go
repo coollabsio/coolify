@@ -2,6 +2,7 @@ package servers
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -91,10 +92,27 @@ func finishOf(metadata *apiwrite.Map) *apiwrite.Map {
 
 // save changes only transfer.finish in the current row, because a user can mark a step or finish the transfer meanwhile.
 func (c *checklist) save(ctx context.Context, change func(finish *apiwrite.Map)) error {
-	err := c.env.ChangeMetadata(ctx, c.server, func(metadata *apiwrite.Map) {
+	err := c.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+		server, err := u.Load("server", "id=$1 AND deleted_at IS NULL", c.server.ID)
+		if err != nil {
+			return err
+		}
+		if server == nil {
+			return sql.ErrNoRows
+		}
+		metadata, _ := server.Get("server_metadata").(*apiwrite.Map)
+		if metadata == nil {
+			metadata = apiwrite.M()
+		}
 		finish := finishOf(metadata)
 		change(finish)
 		metadata.SetPath("transfer.finish", finish)
+		c.server.Metadata = metadata
+		if err := server.Set("server_metadata", metadata); err != nil {
+			return err
+		}
+		// In a web request, the audit log gets the change.
+		return u.Save(server)
 	})
 	if err != nil {
 		return err

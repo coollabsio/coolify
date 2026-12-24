@@ -137,8 +137,8 @@ func (h *Host) History(ctx context.Context, metric, field string) Series {
 	width := BucketMs(h.Range)
 	sums, counts := map[int64]float64{}, map[int64]float64{}
 	for _, row := range rows {
-		bucket := int64(number(row.Get("time"))) / width * width
-		sums[bucket] += number(row.Get(field))
+		bucket := int64(apiwrite.Float(row.Get("time"))) / width * width
+		sums[bucket] += apiwrite.Float(row.Get(field))
 		counts[bucket]++
 	}
 	points := Series{}

@@ -120,23 +120,13 @@ func (s *Source) rows(kind string) ([]*apiwrite.Map, error) {
 	return out, nil
 }
 
-func number(value any) float64 {
-	switch v := value.(type) {
-	case int64:
-		return float64(v)
-	case float64:
-		return v
-	}
-	return 0
-}
-
 func series(rows []*apiwrite.Map, field string, minutes int) Series {
 	if rows == nil {
 		return nil
 	}
 	points := make(Series, len(rows))
 	for i, row := range rows {
-		points[i] = apimetrics.Point{math.Trunc(number(row.Get("time"))), number(row.Get(field))}
+		points[i] = apimetrics.Point{math.Trunc(apiwrite.Float(row.Get("time"))), apiwrite.Float(row.Get(field))}
 	}
 	return apimetrics.Reduce(points, minutes)
 }

@@ -1,6 +1,7 @@
 package webservers
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -8,11 +9,11 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
-	"app/internal/live"
+	"app/internal/jobs/ops"
 	"app/internal/logdrain"
 	"app/internal/phpvalue"
-	"app/internal/remote"
 	"app/internal/serversetup"
+	"app/internal/serverstate"
 	"app/internal/webauth"
 	"app/internal/webcredentials"
 )
@@ -161,7 +162,7 @@ func KeyUse(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	key, valid := integer(c.Input["privateKeyId"])
+	key, valid := integer(c.Form().Get("privateKeyId"))
 	var owned bool
 	if valid {
 		if err := c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM private_keys WHERE id=$1 AND team_id=$2)`, key, s.TeamID).Scan(&owned); err != nil {
@@ -275,7 +276,7 @@ func KeyInspect(c *webauth.Context) (*webauth.Response, error) {
 	if err := canCreateKey(c); err != nil {
 		return nil, err
 	}
-	return c.JSON(http.StatusOK, webcredentials.InspectKey(c.Input["value"]))
+	return c.JSON(http.StatusOK, webcredentials.InspectKey(c.Form().Get("value")))
 }
 
 const switchedTeam = Refusal("You switched to another team after this page was opened. Nothing was created. Reload the page and try again.")
@@ -420,7 +421,7 @@ func TokenUse(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	var token *apiwrite.Record
-	if id, valid := integer(c.Input["tokenId"]); valid {
+	if id, valid := integer(c.Form().Get("tokenId")); valid {
 		if token, err = s.cloudToken(c, id); err != nil {
 			return nil, err
 		}
@@ -605,7 +606,7 @@ func LogDrainsSubmit(c *webauth.Context) (*webauth.Response, error) {
 	return logDrainAnswer(c, s, form, err, selected)
 }
 
-// LogDrainsToggle is ServerLogDrainsController::instant(). PHP starts a log drain: its configuration is not ported.
+// LogDrainsToggle is ServerLogDrainsController::instant().
 func LogDrainsToggle(c *webauth.Context) (*webauth.Response, error) {
 	s, err := Find(c, c.Params["server_uuid"])
 	if err != nil {
@@ -616,16 +617,18 @@ func LogDrainsToggle(c *webauth.Context) (*webauth.Response, error) {
 	if sent, isText := c.Input["type"].(string); isText {
 		kind = logdrain.Type(sent)
 	}
+	success := "Log drain service started."
 	switch {
 	case !s.Admin(c):
 		err = webauth.Forbidden
 	case kind.Label() == "":
 		err = Refusal("Unknown log drain type.")
 	case s.LogDrain.String == string(kind):
-		err = s.stopLogDrain(c, kind)
+		success = "Log drain service stopped."
+		err = s.switchLogDrain(c, nil, nil, "ui.server.log_drain.disabled", kind, logdrain.Stop)
 	default:
 		if err = validateLogDrains(config, kind); err == nil {
-			err = live.ErrRunInPHP
+			err = s.switchLogDrain(c, string(kind), config, "ui.server.log_drain.enabled", kind, logdrain.Start)
 		}
 	}
 	var invalid invalidForm
@@ -633,30 +636,50 @@ func LogDrainsToggle(c *webauth.Context) (*webauth.Response, error) {
 		form = nil
 	}
 	if err == nil {
-		Toast(c, "success", "Log drain service stopped.")
+		Toast(c, "success", success)
 	}
 	return logDrainAnswer(c, s, form, err, selected)
 }
 
-func (s *Server) stopLogDrain(c *webauth.Context, kind logdrain.Type) error {
-	setType := func(u *apiwrite.Unit, settings *apiwrite.Record, value any) error {
+// switchLogDrain saves the log drain type, and the fields of every type unless config is nil, and applies it on the
+// server. A server that refuses it keeps the previous type.
+func (s *Server) switchLogDrain(c *webauth.Context, value any, config *apiwrite.Map, event string, kind logdrain.Type, apply func(context.Context, *serverstate.Env, *serverstate.Server) error) error {
+	err := s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
 		if err := settings.Set("logdrain_type", value); err != nil {
 			return err
 		}
-		return u.Save(settings)
-	}
-	err := s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
-		if err := setType(u, settings, nil); err != nil {
+		if config != nil {
+			if err := settings.Set("logdrain_config", storedLogDrains(config)); err != nil {
+				return err
+			}
+		}
+		if err := u.Save(settings); err != nil {
 			return err
 		}
-		return u.Audit("ui.server.log_drain.disabled", AuditContext(server, "provider", string(kind)))
+		return u.Audit(event, AuditContext(server, "provider", string(kind)))
 	})
 	if err != nil {
 		return err
 	}
-	_, err = c.App.Write.Remote.Run(c, s.Server.Server, []string{"docker rm -f coolify-log-drain"}, remote.Opts{IgnoreErrors: true})
+	env, err := Environment(c)
 	if err != nil {
-		return errors.Join(err, s.Change(c, func(u *apiwrite.Unit, _, settings *apiwrite.Record) error { return setType(u, settings, string(kind)) }))
+		return err
+	}
+	changed, err := s.reload(c)
+	if err != nil {
+		return err
+	}
+	if err := apply(c, env, changed.Server); err != nil {
+		var previous any
+		if s.LogDrain.Valid {
+			previous = s.LogDrain.String
+		}
+		return errors.Join(err, s.Change(c, func(u *apiwrite.Unit, _, settings *apiwrite.Record) error {
+			if err := settings.Set("logdrain_type", previous); err != nil {
+				return err
+			}
+			return u.Save(settings)
+		}))
 	}
 	return nil
 }
@@ -707,24 +730,21 @@ func MetricsSave(c *webauth.Context) (*webauth.Response, error) {
 	return metricsAnswer(c, s, props(in), err, "Metrics settings updated. Restarting Sentinel.")
 }
 
-// MetricsToggle is ServerMetricsController::toggle(). PHP turns metrics on, because it starts Sentinel in the request.
+// MetricsToggle is ServerMetricsController::toggle().
 func MetricsToggle(c *webauth.Context) (*webauth.Response, error) {
 	s, err := findOrPlain404(c, c.Params["server_uuid"])
 	if err != nil {
 		return nil, err
 	}
-	success := ""
+	enable, success := !s.Is("is_metrics_enabled"), "Metrics enabled. Starting Sentinel."
 	err = s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
 		if err := s.Authorize(c); err != nil {
 			return err
 		}
-		if !s.Is("is_metrics_enabled") {
-			if reason := s.sentinelUnavailable(); reason != "" {
-				return Refusal(reason)
-			}
-			return live.ErrRunInPHP
+		if reason := s.sentinelUnavailable(); enable && reason != "" {
+			return Refusal(reason)
 		}
-		if err := settings.Set("is_metrics_enabled", false); err != nil {
+		if err := settings.Set("is_metrics_enabled", enable); err != nil {
 			return err
 		}
 		if err := u.SaveQuietly(settings); err != nil {
@@ -732,6 +752,9 @@ func MetricsToggle(c *webauth.Context) (*webauth.Response, error) {
 		}
 		if err := u.Audit("ui.server.sentinel.updated", AuditContext(server, "changed_fields", []string{"is_metrics_enabled"})); err != nil {
 			return err
+		}
+		if enable {
+			return nil
 		}
 		// Without metrics, Sentinel has no reason to run on a build server where it is off.
 		if s.IsBuild() && !s.BuildSentinel {
@@ -745,6 +768,13 @@ func MetricsToggle(c *webauth.Context) (*webauth.Response, error) {
 		u.RestartSentinel(s.ID)
 		return nil
 	})
+	if err == nil && enable {
+		var env *serverstate.Env
+		if env, err = Environment(c); err != nil {
+			return nil, err
+		}
+		err = ops.StartSentinel(c, dependencies(c), env, s.ID, true)
+	}
 	return metricsAnswer(c, s, nil, err, success)
 }
 

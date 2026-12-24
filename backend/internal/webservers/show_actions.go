@@ -270,15 +270,6 @@ func (s *Server) refreshProvider(c *webauth.Context, p *cloudProvider) (status s
 	return apiwrite.String(value), nil
 }
 
-// saveLogs stores the result of a validation. An empty message removes it.
-func (s *Server) saveLogs(c *webauth.Context, columns *apiwrite.Map) error {
-	env, err := Environment(c)
-	if err != nil {
-		return err
-	}
-	return env.Save(c, c.App.DB, s.Server, columns, nil)
-}
-
 const vultrGone = "Vultr instance is deleted or no longer accessible. Relink this server before validating."
 
 // ShowValidate is ServerShowController::startValidation().
@@ -301,7 +292,7 @@ var ShowValidate = ownAction(func(c *webauth.Context, s *Server) (*webauth.Respo
 		}
 	}
 	if s.Row.Get("validation_logs") != nil {
-		if err := s.saveLogs(c, apiwrite.M("validation_logs", nil)); err != nil {
+		if err := s.saveValidation(c, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -315,6 +306,10 @@ var ShowCheckLocalhost = ownAction(func(c *webauth.Context, s *Server) (*webauth
 		return failed(err)
 	}
 	if !saved {
+		// PHP decodes the answer of save() to an array first, so an empty object becomes a list.
+		if reset, _ := props.Get("reset").(inertia.Props); len(reset) == 0 {
+			props = props.With("reset", []any{})
+		}
 		return toasts(c, props, shown...)
 	}
 	if err := s.throttleValidation(c); err != nil {

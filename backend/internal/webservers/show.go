@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/htmlsegments"
@@ -134,7 +135,7 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 			"checkLocalhost", show("check-localhost"), "metadata", show("metadata"), "providerStatus", show("provider-status"), "powerOn", show("power-on"),
 			"providerSearch", show("provider-search"), "providerLink", show("provider-link"), "enableManagement", show("enable-management"),
 			"security", page("server.security")+"#server-host-key-section", "transfer", page("server.transfer"),
-			"transferFinishRefresh", page("server.transfer-finish.refresh"), "activity", c.Path("server.layout.activity", "uuid", s.UUID)),
+			"transferFinishRefresh", page("server.transfer-finish.refresh"), "activity", strings.TrimSuffix(c.Path("server.layout.status", "uuid", s.UUID), "/status")+"/activity"),
 	))
 }
 

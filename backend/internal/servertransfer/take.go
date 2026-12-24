@@ -31,6 +31,9 @@ func Claim(u *apiwrite.Unit, id int64) (result *apiwrite.Map, err error) {
 	if must(overLimit(u, server)) {
 		return nil, Problem("Your team is over its server limit. Upgrade your subscription or remove a server first.")
 	}
+	// The first connection pins the host key in the settings over its own database connection. With the settings locked
+	// below, it would wait forever.
+	check1(u.Remote.LearnHostKey(u.Ctx, must(remote.LoadServer(u.Ctx, u.Tx, id)), false))
 	atomic(u, func() {
 		if settings := must(u.ServerSettings(id)); settings != nil {
 			check1(settings.Set("sentinel_custom_url", instance))

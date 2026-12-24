@@ -263,18 +263,13 @@ func (p *Proxy) generate() (string, error) {
 	var config *php.Array
 	switch p.kind() {
 	case Traefik:
-		commands, err := p.accessLog(traefikCommands(swarm), analytics)
+		commands, err := p.accessLog(php.Strings(traefikCommands(swarm)...).Values(), analytics)
 		if err != nil {
 			return "", err
 		}
 		config = php.Map("name", container, "networks", external, "services", php.Map("traefik", traefikService(swarm, path, names, commands)))
 		if analytics && !swarm {
-			config.Array("services").Set("traefik-logrotate", php.Map(
-				"container_name", rotationContainer, "image", "alpine:3.24", "restart", restartMode, "network_mode", "none",
-				"volumes", php.Strings(path+":/traefik"), "labels", php.Strings("coolify.managed=true"),
-				// Docker Compose interpolates `$VAR`, so every `$` is escaped as `$$`.
-				"entrypoint", php.Strings("/bin/sh", "-c", strings.ReplaceAll(rotationScript, "$", "$$")),
-			))
+			config.Array("services").Set("traefik-logrotate", logRotation(path))
 		}
 	case Caddy:
 		service := caddyService(path, names)
@@ -329,47 +324,7 @@ var accessLogCommands = []string{
 	"--accesslog.fields.headers.names.Referer=keep",
 }
 
-// accessLog is applyTraefikAccessLogCommands() for default commands, which have no access log flags. It remembers that
-// Coolify added its flags, or gives back the flags of the user when traffic analytics is off.
-func (p *Proxy) accessLog(commands []string, enabled bool) ([]string, error) {
-	stored := p.get(userLogs)
-	var user []string
-	switch list := stored.(type) {
-	case []any:
-		for _, item := range list {
-			user = append(user, apiwrite.String(item))
-		}
-	case *apiwrite.Map:
-		for _, key := range list.Keys() {
-			user = append(user, apiwrite.String(list.Get(key)))
-		}
-	default:
-		stored = nil
-	}
-	if enabled {
-		commands = append(commands, accessLogCommands...)
-		if _, isList := stored.([]any); isList {
-			return commands, nil
-		}
-		return commands, p.save(userLogs, append([]string{}, user...))
-	}
-	if stored == nil {
-		return commands, nil
-	}
-	for _, command := range user {
-		if !slices.Contains(commands, command) {
-			commands = append(commands, command)
-		}
-	}
-	attributes := apiwrite.ServerProxy(p.Server)
-	attributes.Delete(userLogs)
-	if err := p.Server.Set("proxy", attributes); err != nil {
-		return nil, err
-	}
-	return commands, p.U.Save(p.Server)
-}
-
-func traefikService(swarm bool, path string, networks *php.Array, commands []string) *php.Array {
+func traefikService(swarm bool, path string, networks *php.Array, commands []any) *php.Array {
 	labels := php.Strings("traefik.enable=false", "coolify.managed=true", "coolify.proxy=true")
 	service := php.NewArray()
 	if !swarm {
@@ -384,7 +339,7 @@ func traefikService(swarm bool, path string, networks *php.Array, commands []str
 	service.Set("ports", php.Strings("80:80", "443:443", "443:443/udp", "8080:8080"))
 	service.Set("healthcheck", php.Map("test", "wget -qO- http://localhost:80/ping || exit 1", "interval", "4s", "timeout", "2s", "retries", 5))
 	service.Set("volumes", php.Strings("/var/run/docker.sock:/var/run/docker.sock:ro", path+":/traefik"))
-	service.Set("command", php.Strings(commands...))
+	service.Set("command", php.List(commands...))
 	if swarm {
 		service.Set("deploy", php.Map("labels", labels, "placement", php.Map("constraints", php.Strings("node.role==manager"))))
 	} else {

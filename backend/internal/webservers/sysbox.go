@@ -186,7 +186,11 @@ func withNetworkSettings(current, bridge string) (string, error) {
 		}
 		config.Set("default-address-pools", append(standard, apiwrite.M("base", "192.168.0.0/16", "size", 20)))
 	}
-	raw, err := apiwrite.Encode(config)
+	object, err := objects(config)
+	if err != nil {
+		return "", err
+	}
+	raw, err := apiwrite.Encode(object)
 	if err != nil {
 		return "", err
 	}
@@ -195,4 +199,41 @@ func withNetworkSettings(current, bridge string) (string, error) {
 		return "", err
 	}
 	return strings.ReplaceAll(out.String(), `\/`, "/") + "\n", nil
+}
+
+// objects keeps every object an object: Encode writes a map without text keys as a list, as PHP does for an array.
+func objects(value any) (any, error) {
+	switch v := value.(type) {
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			var err error
+			if out[i], err = objects(item); err != nil {
+				return nil, err
+			}
+		}
+		return out, nil
+	case *apiwrite.Map:
+		out := []byte("{")
+		for i, key := range v.Keys() {
+			name, err := apiwrite.Encode(key)
+			if err != nil {
+				return nil, err
+			}
+			item, err := objects(v.Get(key))
+			if err != nil {
+				return nil, err
+			}
+			text, err := apiwrite.Encode(item)
+			if err != nil {
+				return nil, err
+			}
+			if i > 0 {
+				out = append(out, ',')
+			}
+			out = append(append(append(out, name...), ':'), text...)
+		}
+		return json.RawMessage(append(out, '}')), nil
+	}
+	return value, nil
 }
