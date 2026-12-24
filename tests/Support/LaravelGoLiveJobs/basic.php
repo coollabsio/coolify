@@ -16,6 +16,11 @@ $date = ['Date' => now()->toRfc7231String()];
 $permissions = ['contents' => 'read', 'metadata' => 'read', 'pull_requests' => 'write', 'administration' => 'write'];
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'skips a non-root server',
+        'skips a server that is not usable',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0]);
         $team = Team::factory()->create(['id' => 0]);

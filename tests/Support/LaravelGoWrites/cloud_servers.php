@@ -114,10 +114,10 @@ return [
         // Hetzner: addresses, lists and backups
         $url = '/api/v1/servers/hetzner';
         $body = $orders['hetzner'];
-        $call->outside(http: [$keys['hetzner'], $hetzner(), ['match' => '/actions/enable_backup', 'status' => 201, 'body' => ['action' => []]]]);
+        $call->outside(http: [$keys['hetzner'], ['match' => '/actions/enable_backup', 'status' => 201, 'body' => ['action' => []]], $hetzner()]);
         $call('POST', $url, $body + ['enable_ipv4' => false, 'enable_backups' => true, 'hetzner_ssh_key_ids' => [7, '9', 9], 'hetzner_firewall_ids' => [3, '3', '4'], 'hetzner_network_ids' => [6, 6]], 201);
         $call('POST', $url, $body + ['enable_ipv4' => 0, 'enable_ipv6' => false], 422);
-        $call->outside(http: [$keys['hetzner'], $hetzner(), ['match' => '/actions/enable_backup', 'status' => 500]]);
+        $call->outside(http: [$keys['hetzner'], ['match' => '/actions/enable_backup', 'status' => 500], $hetzner()]);
         $call('POST', $url, $body + ['enable_backups' => true], 201);
         $call->outside(http: [$keys['hetzner'], $hetzner(null), $delete]);
         $call('POST', $url, $body, 201);

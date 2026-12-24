@@ -1,12 +1,15 @@
 <?php
 
 use App\Queue\GoHandoff;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
 use Tests\Support\LaravelGoDatabases;
+use Tests\Support\LaravelGoProof;
 use Tests\Support\LaravelGoQueue;
+use Tests\Support\LaravelGoShard;
 use Tests\Support\LaravelGoState;
 use Tests\Support\LaravelGoStubs\OutsideWorld;
 use Tests\Support\LaravelGoWorker;
@@ -19,7 +22,7 @@ use Tests\Support\LaravelGoWorker;
 
 dataset('live jobs', function () {
     $selected = array_filter(explode(',', (string) getenv('LARAVEL_GO_CASES')));
-    foreach (glob(dirname(__DIR__).'/Support/LaravelGoLiveJobs/*.php') as $file) {
+    foreach (LaravelGoShard::of(glob(dirname(__DIR__).'/Support/LaravelGoLiveJobs/*.php')) as $file) {
         $area = basename($file, '.php');
         if ($selected === [] || in_array($area, $selected, true)) {
             foreach (array_keys((require $file)['cases']) as $case) {
@@ -33,21 +36,16 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
     // A fixed time, so a stored time must come from now() in both runtimes.
     $this->travelTo('2026-03-04 05:06:07');
     LaravelGoWorker::connect();
-    ['seed' => $seed, 'cases' => $cases] = require $file;
+    ['seed' => $seed, 'cases' => $cases, 'idle' => $idle] = (require $file) + ['idle' => []];
     $case = $cases[$name] + ['args' => [], 'before' => null, 'ssh' => [], 'http' => [], 'env' => [], 'cache' => [], 'check' => null, 'delay' => null, 'normalize' => null, 'runtimes' => ['php', 'go']];
     $short = class_basename($case['job']);
     expect(GoHandoff::ALLOWED)->toContain($case['job']);
 
-    // The seed of a case file runs once, because factories use random values.
-    static $seeded = [];
-    $seedKey = isset($case['seed']) ? "$file: $name" : $file;
-    if (! isset($seeded[$seedKey])) {
-        $seeded[$seedKey] = LaravelGoDatabases::clone(LaravelGoDatabases::template());
-        LaravelGoDatabases::use($seeded[$seedKey]);
+    $seeded = LaravelGoDatabases::seeded(isset($case['seed']) ? "$file: $name" : $file, function () use ($case, $seed) {
         // Older rows, so that a write of updated_at is visible.
         $this->travelTo('2026-03-01 00:00:00', $case['seed'] ?? $seed);
         $this->travelTo('2026-03-04 05:06:07');
-    }
+    });
     $world = OutsideWorld::start(ssh: $case['ssh'], http: $case['http']);
     $world->usePhp();
     $databases = [];
@@ -59,7 +57,7 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
 
     $results = [];
     foreach ($case['runtimes'] as $runtime) {
-        $databases[] = $database = LaravelGoDatabases::clone($seeded[$seedKey]);
+        $databases[] = $database = LaravelGoDatabases::clone($seeded);
         LaravelGoDatabases::use($database);
         LaravelGoWorker::connect();
         $world->reset();
@@ -83,12 +81,20 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
             'outside' => $world->transcript(),
             'cache' => cacheEntries($case['cache']),
         ];
+        if ($runtime === $case['runtimes'][0]) {
+            $unused = LaravelGoProof::unusedReplies($file, $name, count($cases), $world);
+            if ($outcome === 'done') {
+                $changes = [...Arr::except($result, ['outcome', 'cache']), 'cache' => array_filter(array_column($result['cache'], 0))];
+                LaravelGoProof::somethingHappened($changes, ! in_array($name, $idle, true), 'The job');
+            }
+        }
         $results[$runtime] = LaravelGoState::normalize($case['normalize'] ? $case['normalize']($result) : $result);
         if ($dump = getenv('LARAVEL_GO_DUMP')) {
             file_put_contents($dump.'/'.preg_replace('/\W+/', '-', $name).".$runtime.json", json_encode($results[$runtime], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
         }
     }
 
+    LaravelGoProof::everyReplyWasUsed($unused);
     if ($case['runtimes'] === ['go']) {
         expect($results['go']['outcome'])->toBe($case['outcome'], "The log of the Go worker:\n$log");
         $case['check']($results['go']);

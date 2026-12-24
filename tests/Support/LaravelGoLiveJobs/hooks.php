@@ -21,7 +21,6 @@ use Tests\Support\LaravelGoWrites\Support\Webhooks;
 $model = fn (string $class, int $id): array => ['model' => $class, 'id' => $id];
 $token = [
     ['match' => '/access_tokens', 'status' => 201, 'body' => ['token' => 'ghs_token', 'expires_at' => '2030-01-01T00:00:00Z']],
-    ['match' => '/zen', 'body' => 'ok', 'headers' => ['Date' => now()->toRfc7231String()]],
 ];
 $message = fn (string $text): array => ['match' => '/commits/', 'body' => ['commit' => ['message' => $text]]];
 $files = fn (array $names): array => ['match' => '/files', 'body' => array_map(fn (string $name): array => ['filename' => $name], $names)];
@@ -75,6 +74,22 @@ $limit = fn (?int $limit, array $case = []): array => $case + [
 ];
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'skips an application without preview deployments',
+        'skips other actions',
+        'skips a missing application',
+        'closes a pull request without a preview',
+        'does not comment for a public source',
+        'does not comment without a source',
+        'does not repeat a state',
+        'does not report a waiting deployment',
+        'does not report a deployment that never started',
+        'does not report a cancelled unknown deployment',
+        'keeps an inactive deployment',
+        'skips an app without the permission',
+        'skips a missing deployment',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0, 'fqdn' => 'https://coolify.example.com']);
         Team::factory()->create(['id' => 0]);

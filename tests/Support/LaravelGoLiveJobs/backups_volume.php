@@ -82,6 +82,13 @@ $recover = fn (array $more = []): array => ['job' => VolumeBackupRecoveryJob::cl
 $recovery = fn (array $values): Closure => fn (array $result) => expect(array_map(fn (array $change) => $change[1], $result['rows']['scheduled_volume_backup_executions']['changed'][101]))->toMatchArray($values);
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'does not run an occurrence twice',
+        'waits for a user after a failed recovery',
+        'does nothing without a pending recovery',
+        'does not recover during a backup',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0, 'fqdn' => 'https://coolify.example.com']);
         $team = Team::factory()->create(['id' => 0, 'name' => 'Root Team']);

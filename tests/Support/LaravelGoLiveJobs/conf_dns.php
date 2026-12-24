@@ -53,6 +53,14 @@ $event = fn (string ...$text): Closure => fn (array $result) => expect(json_enco
 $status = fn (string ...$text): Closure => fn (array $result) => expect(json_encode($result['rows']['applications']['changed'][1]['domain_dns_statuses'] ?? null, JSON_UNESCAPED_SLASHES))->toContain(...$text);
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'keeps the record of a hostname that is used again',
+        'ignores the hostnames of a deleted resource',
+        'ignores an unknown resource type',
+        'ignores the result of an older check',
+        'ignores a removed domain',
+    ],
     'seed' => function (): void {
         $f = Fixtures::seed();
         $token = IntegrationToken::forceCreate(['uuid' => 'store-cloudflare', 'team_id' => $f->team->id, 'provider' => 'cloudflare', 'name' => 'Cloudflare', 'token' => 'store-secret', 'capabilities' => ['dns'], 'metadata' => ['proxied_dns' => true]]);

@@ -13,6 +13,10 @@ $status = fn (array $expected): Closure => fn (array $result) => expect(collect(
     ->mapWithKeys(fn ($row) => [$row->uuid => data_get(json_decode($row->summary, true), 'security.status')])->all())->toBe($expected);
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'skips the scans of a deleted resource',
+    ],
     'seed' => $seed,
 
     'cases' => [

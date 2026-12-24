@@ -7,7 +7,6 @@ use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Cookie\CookieValuePrefix;
 use Illuminate\Encryption\Encrypter;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -16,9 +15,11 @@ use Illuminate\Support\Str;
 use Illuminate\Support\ViewErrorBag;
 use Psr\Http\Message\ResponseInterface;
 use Symfony\Component\Process\Process;
+use Tests\Support\LaravelGoProof;
 use Tests\Support\LaravelGoQueue;
 use Tests\Support\LaravelGoState;
 use Tests\Support\LaravelGoStubs\OutsideWorld;
+use Tests\Support\LaravelGoStubs\Rclone;
 use Tests\Support\LaravelGoWorker;
 
 /**
@@ -86,8 +87,10 @@ final class LaravelGoWebLab
     private function start(string $directory): void
     {
         $db = DB::connection()->getConfig();
+        // LARAVEL_GO_WEB_APP_ENV=local compares the features of a development instance, for example the migration of a resource.
+        $environment = getenv('LARAVEL_GO_WEB_APP_ENV');
         $common = [
-            'APP_ENV' => 'production', 'APP_DEBUG' => 'false', 'APP_NAME' => 'Coolify', 'APP_KEY' => config('app.key'), 'APP_URL' => self::ORIGIN,
+            'APP_ENV' => $environment ?: 'production', 'APP_DEBUG' => 'false', 'APP_NAME' => 'Coolify', 'APP_KEY' => config('app.key'), 'APP_URL' => self::ORIGIN,
             'SELF_HOSTED' => 'true', 'COOLIFY_VERSION' => '4.7.13', 'BCRYPT_ROUNDS' => '4', 'PUSHER_APP_KEY' => 'realtime-key', 'PUSHER_HOST' => '', 'PUSHER_PORT' => '',
             'CACHE_PREFIX' => 'pilot_cache_', 'REDIS_PREFIX' => 'pilot_database_', 'HORIZON_PREFIX' => 'pilot_horizon:', 'SESSION_DRIVER' => 'database', 'UI_STACK' => '', 'DATABASE_URL' => false,
             'RESEND_BASE_URL' => 'http://api.resend.com',
@@ -105,7 +108,7 @@ final class LaravelGoWebLab
         ]);
         // The jobs stay on the queue. Go sends its requests to the stub only when APP_ENV is testing.
         $go = new Process([getenv('LARAVEL_GO_WEB_BINARY')], base_path(), [
-            ...$common, ...$this->world->goEnvironment(), 'COOLIFY_QUEUE_URL' => 'redis://127.0.0.1:'.getenv('REDIS_PORT').'/0', 'COOLIFY_GO_WEB_LISTEN' => "127.0.0.1:{$this->ports['go']}", 'COOLIFY_ROOT' => base_path(),
+            ...$common, ...$this->world->goEnvironment(), ...$environment ? ['APP_ENV' => $environment] : [], 'COOLIFY_QUEUE_URL' => 'redis://127.0.0.1:'.getenv('REDIS_PORT').'/0', 'COOLIFY_GO_WEB_LISTEN' => "127.0.0.1:{$this->ports['go']}", 'COOLIFY_ROOT' => base_path(),
             'COOLIFY_STORAGE' => "$directory/storage", 'COOLIFY_PUBLIC' => "$directory/public",
             'COOLIFY_CACHE_URL' => 'redis://127.0.0.1:'.getenv('REDIS_PORT').'/1',
             'DATABASE_URL' => sprintf('postgres://%s:%s@%s:%s/%s?sslmode=disable', $db['username'], $db['password'], $db['host'], $db['port'], $db['database']),
@@ -141,16 +144,16 @@ final class LaravelGoWebLab
         return DB::table('pg_tables')->where('schemaname', 'public')->where('tablename', '!=', 'migrations')->orderBy('tablename')->pluck('tablename')->all();
     }
 
-    /** Puts every row back and clears Redis. The first environment of a project is the first one in the table, so it keeps its order. */
+    /** Puts every row back and clears Redis. TRUNCATE gives empty files, so a query without an ORDER BY reads the rows in the same order in each run. */
     public function reset(): void
     {
         static $tables;
         $tables ??= $this->tables();
-        $sql = "SET session_replication_role = replica;\n";
+        $sql = "SET session_replication_role = replica;\nTRUNCATE ".implode(', ', array_map(fn (string $table): string => "public.\"$table\"", $tables)).";\n";
         foreach ($tables as $table) {
-            $sql .= "DELETE FROM public.\"$table\"; INSERT INTO public.\"$table\" SELECT * FROM snapshot.\"$table\";\n";
+            $sql .= "INSERT INTO public.\"$table\" SELECT * FROM snapshot.\"$table\";\n";
         }
-        DB::unprepared("BEGIN;\n$sql CLUSTER public.environments USING environments_pkey;\nSET session_replication_role = DEFAULT;\nCOMMIT;");
+        DB::unprepared("BEGIN;\n$sql SET session_replication_role = DEFAULT;\nCOMMIT;");
         LaravelGoWorker::connect();
         LaravelGoState::resetSequences();
         $this->world->rules([], []);
@@ -258,6 +261,21 @@ final class LaravelGoWebBrowser
     /** @var list<array<string, mixed>> */
     private array $transcripts = [];
 
+    /** @var list<array{string, bool}> each request that changes something, and whether it was refused */
+    private array $changes = [];
+
+    /** @var list<array{string, bool}> each page, and whether it was refused */
+    private array $reads = [];
+
+    /** @var array<string, bool> each reply of outside(), and whether a request of the scenario needed it */
+    private array $replies = [];
+
+    /** Whether PHP accepted a request since outside(). */
+    private bool $accepted = false;
+
+    /** What the scenario says about its requests, instead of refusals.json. */
+    private ?bool $onlyRefusals = null;
+
     /** Compare the order of the commands of each server only, for a page that reads the servers at the same time. */
     public bool $groupServers = false;
 
@@ -289,6 +307,7 @@ final class LaravelGoWebBrowser
     public function outside(array $ssh = [], array $http = []): self
     {
         $this->transcripts[] = $this->lab->world->transcript();
+        $this->collectUnreached();
         foreach (['ssh' => $ssh, 'http' => $http] as $name => $rules) {
             file_put_contents("{$this->lab->world->directory}/$name-rules.json", json_encode($rules, JSON_THROW_ON_ERROR));
         }
@@ -306,6 +325,7 @@ final class LaravelGoWebBrowser
             array_walk_recursive($transcript, function (mixed &$value): void {
                 $value = is_string($value) ? str_replace("{$this->lab->world->directory}/storage", getenv('LARAVEL_GO_WEB_DIR').'/storage', $value) : $value;
             });
+            $transcript = Rclone::reveal($transcript);
             // A script of a Git check names its files after a random id. The status of an upgrade has the time.
             array_walk_recursive($transcript['ssh'], function (mixed &$value): void {
                 if (is_string($value)) {
@@ -337,6 +357,32 @@ final class LaravelGoWebBrowser
         }
 
         return $transcripts;
+    }
+
+    /** States that PHP refuses every request of the scenario, or that it accepts one. */
+    public function onlyRefusals(bool $stated = true): self
+    {
+        $this->onlyRefusals = $stated;
+
+        return $this;
+    }
+
+    /** Fails when the scenario compared less than its name says. */
+    public function prove(): void
+    {
+        $this->collectUnreached();
+        $test = str_replace(['__pest_evaluable_', '__→_', '_'], ['', ' > ', ' '], test()->name());
+        LaravelGoProof::matchesTheList(trim($test), (string) test()->dataName(), $this->changes ?: $this->reads, array_keys($this->replies, false, true), $this->onlyRefusals);
+    }
+
+    /** A refused request does not need the replies. */
+    private function collectUnreached(): void
+    {
+        if ($this->accepted) {
+            $this->replies = array_fill_keys($this->lab->world->replies(true), true) + $this->replies;
+            $this->replies += array_fill_keys($this->lab->world->replies(false), false);
+        }
+        $this->accepted = false;
     }
 
     public function get(string $path, array $headers = []): LaravelGoWebReply
@@ -375,8 +421,30 @@ final class LaravelGoWebBrowser
                 $this->cookies[$name] = $cookie['value'];
             }
         }
+        $change = [strtok("$method $path", '?')." $reply->status", $this->refused($reply, $method, $path)];
+        $this->accepted = $this->accepted || ! $change[1];
+        in_array($method, ['GET', 'HEAD'], true) ? $this->reads[] = $change : $this->changes[] = $change;
 
         return $reply;
+    }
+
+    private function refused(LaravelGoWebReply $reply, string $method, string $path): bool
+    {
+        if ($reply->status >= 400) {
+            return true;
+        }
+        // The page of the next step is a refusal, but not of a request that belongs to that step.
+        if (preg_match('~/(login|two-factor-challenge|force-password-reset|onboarding)(\?|$)~', (string) $reply->location(), $page) === 1 && ! str_starts_with($path, "/$page[1]")) {
+            return true;
+        }
+        $body = json_decode($reply->body, true);
+        if (is_array($body) && ! isset($body['component'])) {
+            return ($body['success'] ?? true) === false || ! empty($body['error']) || ! empty($body['errors']) || in_array($body['toast']['type'] ?? $body['type'] ?? null, ['error', 'danger'], true);
+        }
+        $session = $method === 'GET' || $this->sessionId() === null ? null : $this->lab->rawSession($this->sessionId());
+        $new = $session['_flash']['new'] ?? [];
+
+        return in_array('errors', $new, true) || in_array('inertia.flash_data', $new, true) && ($session['inertia']['flash_data']['toast']['type'] ?? null) === 'error';
     }
 
     /**
@@ -421,7 +489,30 @@ final class LaravelGoWebBrowser
         expect($changed)->toBeTrue()->and(curl_getinfo($curl, CURLINFO_RESPONSE_CODE))->toBe(200);
     }
 
+    /** Signs the user in, also with the second factor or without a password. It fails when the user is not signed in after it. */
     public function login(string $user = 'owner', array $form = []): LaravelGoWebReply
+    {
+        [$changes, $reads] = [$this->changes, $this->reads];
+        // A user of single sign-on has no password, so the user gets one for this request.
+        $noPassword = DB::table('users')->where('email', "$user@coolify.test")->whereNull('password');
+        $noPassword = $noPassword->update(['password' => bcrypt(LARAVEL_GO_WEB_PASSWORD)]) === 1;
+        $reply = $this->submitLogin($user, $form);
+        if ($noPassword) {
+            DB::table('users')->where('email', "$user@coolify.test")->update(['password' => null]);
+        }
+        if (str_contains((string) $reply->location(), 'two-factor-challenge')) {
+            $reply = $this->post('/two-factor-challenge?ui=svelte', ['recovery_code' => 'recovery-one-1']);
+        }
+        if (DB::table('sessions')->where('id', $this->sessionId())->value('user_id') !== DB::table('users')->where('email', "$user@coolify.test")->value('id')) {
+            throw new RuntimeException("The login of [$user] did not sign in. Use submitLogin() for a login that is refused.");
+        }
+        [$this->changes, $this->reads] = [$changes, $reads];
+
+        return $reply;
+    }
+
+    /** Sends the login form. A user with a second factor then has the challenge, and is not signed in. */
+    public function submitLogin(string $user = 'owner', array $form = []): LaravelGoWebReply
     {
         // The login page itself stays in PHP. Both runs start with its session and token.
         $runtime = $this->runtime;
@@ -583,22 +674,13 @@ function comparableWebRun(array $run, LaravelGoWebBrowser $browser): array
     preg_match_all('/(?<=X-Amz-Signature=)[0-9a-f]{64}/', (string) json_encode($run, JSON_PARTIAL_OUTPUT_ON_ERROR), $signatures);
     $generated += array_fill_keys($signatures[0], '<signature>');
     // Temporary files of the proxy pages: the copy of acme.json, its backups, and the kept Compose files.
-    preg_match_all('/coolify-acme-[A-Za-z0-9]{6,}|(?<=acme\.json\.coolify-|\.restore-)[0-9a-f]{16}|(?<=\.backup-)[0-9a-f]{8}(?=\.tmp)|\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d|\d{8}T\d{6}Z/', (string) json_encode($run, JSON_PARTIAL_OUTPUT_ON_ERROR), $files);
+    preg_match_all('/coolify-acme-[A-Za-z0-9]{6,}|(?<=acme\.json\.coolify-|\.restore-)[0-9a-f]{16}|(?<=\.backup-)[0-9a-f]{8}(?=\.tmp)|\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d|\d{8}T\d{6}Z?/', (string) json_encode($run, JSON_PARTIAL_OUTPUT_ON_ERROR), $files);
     $generated += array_fill_keys($files[0], '<random or time>');
-    // The runs start some seconds after each other. A time that is whole hours away from now depends on the real time.
     $text = (string) json_encode($run, JSON_PARTIAL_OUTPUT_ON_ERROR);
     preg_match_all('/\b\d seconds? ago\b/', $text, $ages);
     $generated += array_fill_keys($ages[0], '<seconds> ago');
-    preg_match_all('/\b(?:Retry|Try again) in \d+ seconds\b/', $text, $waits);
+    preg_match_all('/\b(?:Retry|[Tt]ry again) in \d+ seconds?\b/', $text, $waits);
     $generated += array_fill_keys($waits[0], 'Try again in <n> seconds');
-    preg_match_all('/\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d/', $text, $times);
-    foreach (array_unique($times[0]) as $time) {
-        $seconds = (int) round(Carbon::parse($time, 'UTC')->getTimestamp() - microtime(true));
-        $hours = (int) round($seconds / 3600);
-        if ($hours !== 0 && abs($hours) < 24 * 100 && abs($seconds - $hours * 3600) < 60) {
-            $generated[$time] = "<real now + $hours hours>";
-        }
-    }
 
     return LaravelGoState::normalize($run, $browser->lab->known, $generated);
 }
@@ -612,6 +694,7 @@ function inBothRuntimes(Closure $scenario): mixed
 {
     $lab = LaravelGoWebLab::get();
     $seen = $results = [];
+    $started = microtime(true);
     foreach (['php', 'go'] as $runtime) {
         $lab->reset();
         $before = $lab->rows();
@@ -622,7 +705,11 @@ function inBothRuntimes(Closure $scenario): mixed
             'log' => $browser->log, 'session' => $browser->session(), 'state' => $lab->state(), 'rows' => LaravelGoState::diff($before, $lab->rows()),
             'jobs' => LaravelGoQueue::jobs(), 'outside' => $browser->transcripts(),
         ], $browser);
+        if ($runtime === 'php') {
+            $browser->prove();
+        }
     }
+    $seen['go'] = LaravelGoState::alignTimes($seen['php'], $seen['go'], (int) ceil(microtime(true) - $started));
     try {
         foreach ($seen['php']['log'] as $i => $reply) {
             expect($seen['go']['log'][$i] ?? null)->toEqual($reply, "Response $i");

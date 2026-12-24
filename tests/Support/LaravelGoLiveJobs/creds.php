@@ -30,6 +30,10 @@ $normalize = function (array $result): array {
 $case = fn (array $more = []): array => $more + ['job' => RevalidateUnusableS3StoragesJob::class, 'outcome' => 'done', 'cache' => [$cursor], 'normalize' => $normalize, 'env' => ['RESEND_BASE_URL' => 'http://api.resend.com']];
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'does nothing without an unusable storage',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0, 'fqdn' => 'https://coolify.example.com']);
         $team = Team::factory()->create(['id' => 0]);

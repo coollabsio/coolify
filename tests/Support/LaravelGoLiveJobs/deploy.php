@@ -123,7 +123,6 @@ return (function (): array {
 
     $githubApp = ['api_url' => 'https://api.github.com', 'html_url' => 'https://github.com', 'custom_user' => 'git', 'custom_port' => 22, 'app_id' => 12, 'installation_id' => 34, 'client_id' => 'c', 'client_secret' => 's', 'webhook_secret' => 'w', 'is_public' => false];
     $github = [
-        ['match' => 'GET https://api.github.com/zen', 'body' => 'ok', 'headers' => ['Date' => 'Wed, 04 Mar 2026 05:06:07 GMT']],
         ['match' => '/access_tokens', 'status' => 201, 'body' => ['token' => 'ghs_live', 'expires_at' => '2026-03-04T06:06:07Z']],
         ['match' => 'GET https://api.github.com/repos/', 'body' => ['id' => 77]],
     ];
@@ -161,7 +160,7 @@ return (function (): array {
         'stops on a server that is not usable' => $case($nginx, seed: fn () => Server::first()->settings->forceFill(['force_disabled' => true])->saveQuietly(), more: $failed),
         'fails when the build fails' => $case($node, [['match' => 'bash /artifacts/build.sh', 'stderr' => 'npm error', 'exit_code' => 1]], more: ['check' => $finished('failed', 'npm error')] + $failed),
         'fails when the repository cannot be read' => $case($node, [['match' => 'git ls-remote', 'stderr' => 'fatal: repository not found', 'exit_code' => 128]], more: ['check' => $finished('failed')] + $failed),
-        'fails when the new container does not start' => $case($nginx, [['match' => 'up --build -d', 'stderr' => 'port is already allocated', 'exit_code' => 1], ['match' => 'up -d', 'stderr' => 'port is already allocated', 'exit_code' => 1], $running], more: ['check' => $finished('failed')] + $failed),
+        'fails when the new container does not start' => $case($nginx, [['match' => 'up --build -d', 'stderr' => 'port is already allocated', 'exit_code' => 1], $running], more: ['check' => $finished('failed')] + $failed),
         'fails when the SSH connection closes in the build' => $case($node, [['match' => 'bash /artifacts/build.sh', 'stderr' => 'Connection closed', 'exit_code' => 255]], more: $failed),
         'connects again when SSH refuses a connection' => $case($nginx, [['match' => 'docker run -d', 'sequence' => [['stderr' => 'ssh: connect to host 10.0.0.1 port 22: Connection refused', 'exit_code' => 255], ['stdout' => 'pulled']]]], more: ['check' => $finished('finished', 'SSH connection failed. Retrying')]),
         'tells the team about a failed deployment' => $case($node, [['match' => 'bash /artifacts/build.sh', 'stderr' => 'npm error', 'exit_code' => 1]], fn () => Team::first()->emailNotificationSettings->forceFill(['use_instance_email_settings' => true, 'deployment_failure_email_notifications' => true])->save(), $failed),
@@ -275,7 +274,7 @@ return (function (): array {
         'deploys to every node of a swarm with a GPU' => $case($nginx, seed: $swarm([], ['is_swarm_only_worker_nodes' => false, 'is_gpu_enabled' => true, 'gpu_count' => '1'])),
         'builds a Dockerfile for a swarm' => $case($node, seed: $swarm()),
         'deploys a pull request to a swarm' => $case($node, $checkedOut, $pullRequest('github', $git(GithubApp::class, $githubApp + ['uuid' => 'x'])), ['change' => fn () => $swarm(['swarm_replicas' => 3])(ApplicationDeploymentQueue::firstOrFail(), Application::firstOrFail()), 'http' => $github] + $preview),
-        'deploys a Compose application to a swarm' => $case(['build_pack' => 'dockercompose', 'docker_compose_location' => '/docker-compose.yaml', 'domains' => null] + $node, [['match' => 'git ls-tree -r HEAD', 'stdout' => $compose], ['match' => '__COOLIFY_COMPOSE_SYMLINK__', 'stdout' => $compose]], $swarm()),
+        'deploys a Compose application to a swarm' => $case(['build_pack' => 'dockercompose', 'docker_compose_location' => '/docker-compose.yaml', 'domains' => null] + $node, [['match' => '__COOLIFY_COMPOSE_SYMLINK__', 'stdout' => $compose]], $swarm()),
         'reports a stack that does not start' => $case($nginx, [['match' => 'docker stack deploy', 'exit_code' => 1, 'stderr' => 'this node is not a swarm manager']], $swarm(), ['check' => $finished('failed', 'Rolling update failed')] + $failed),
         'stops when the server is still unreachable' => $case($nginx, [['match' => 'owner.json', 'exit_code' => 255, 'stderr' => 'ssh: connect to host 10.0.0.1 port 22: Connection refused']], $unreachable, ['check' => $finished('failed', 'Server is not functional.')] + $failed),
         'stops on an unreachable server that is disabled' => $case($nginx, seed: fn () => Server::firstOrFail()->settings->forceFill(['is_reachable' => false, 'force_disabled' => true])->saveQuietly(), more: ['check' => $finished('failed', 'Server is not functional.')] + $failed),

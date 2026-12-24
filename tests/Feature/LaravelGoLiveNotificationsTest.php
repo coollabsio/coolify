@@ -13,7 +13,6 @@ use Illuminate\Support\Facades\RateLimiter as RateLimiterFacade;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Once;
 use Symfony\Component\Finder\Finder;
-use Symfony\Component\Process\Process;
 use Tests\Support\LaravelGoDatabases;
 use Tests\Support\LaravelGoQueue;
 use Tests\Support\LaravelGoState;
@@ -84,21 +83,12 @@ it('sends the notification from Go as PHP does', function (string $group, string
     }
     $world = OutsideWorld::start(http: [...$case['http'], ['match' => 'POST ', 'body' => ['id' => 'one']]]);
     $world->usePhp();
-    $smtp = null;
-    if ($case['smtp'] !== null) {
-        $smtp = new Process([PHP_BINARY, __DIR__.'/../Support/LaravelGoStubs/smtp-server.php', "$world->directory/smtp-port", "$world->directory/smtp.jsonl", $case['smtp']], timeout: null);
-        $smtp->start();
-        for ($i = 0; $i < 250 && ! is_file("$world->directory/smtp-port"); $i++) {
-            usleep(20_000);
-        }
-        $smtpPort = (int) file_get_contents("$world->directory/smtp-port");
-    }
+    $smtpPort = $case['smtp'] === null ? 0 : $world->smtp($case['smtp']);
     putenv('RESEND_BASE_URL=http://api.resend.com');
     config(['broadcasting.default' => 'reverb', 'broadcasting.connections.reverb.options.host' => 'reverb.test']);
     Broadcast::purge('reverb');
     $databases = [];
-    $this->beforeApplicationDestroyed(function () use (&$databases, $world, $smtp) {
-        $smtp?->stop(1);
+    $this->beforeApplicationDestroyed(function () use (&$databases, $world) {
         $world->stop();
         putenv('RESEND_BASE_URL');
         DB::purge('pgsql');
@@ -116,7 +106,7 @@ it('sends the notification from Go as PHP does', function (string $group, string
         RateLimiterFacade::clearResolvedInstances();
         $world->reset();
         if ($case['before']) {
-            $case['before']($smtpPort ?? 0);
+            $case['before']($smtpPort);
         }
         LaravelGoQueue::clear();
         $before = LaravelGoState::snapshot();
@@ -144,7 +134,7 @@ it('sends the notification from Go as PHP does', function (string $group, string
         usort($requests, fn (array $a, array $b): int => json_encode($a) <=> json_encode($b));
         $results[$runtime] = LaravelGoState::normalize([
             'requests' => $requests,
-            'emails' => is_file("$world->directory/smtp.jsonl") ? array_map(fn (string $line): array => json_decode($line, true), file("$world->directory/smtp.jsonl")) : [],
+            'emails' => $world->emails(),
             'retries' => $delays,
             'failed' => DB::table('failed_jobs')->count(),
             'rows' => array_diff_key(LaravelGoState::diff($before, LaravelGoState::snapshot()), ['failed_jobs' => true]),

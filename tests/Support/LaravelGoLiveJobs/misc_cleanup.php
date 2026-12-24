@@ -41,7 +41,7 @@ $occurrence = ['occurrenceUuid' => 'occurrence-1'];
 $container = fn (string $id, string $name, array $labels): string => json_encode(['ID' => $id, 'Names' => $name, 'Labels' => implode(',', array_map(fn ($key, $value) => "$key=$value", array_keys($labels), $labels))]);
 $helper = fn (string $id, string $name): array => ['ID' => $id, 'Names' => $name, 'Image' => 'ghcr.io/coollabsio/coolify-helper:1.0'];
 $rclone = fn (string $id, string $name, string $created): string => json_encode(['ID' => $id, 'Names' => $name, 'CreatedAt' => $created]);
-$helpers = ['match' => '| jq -s', 'stdout' => json_encode([
+$helpers = ['match' => 'jq -s \'map(', 'stdout' => json_encode([
     $helper('h1', 'deployment-finished'), $helper('h2', 'deployment-active'), $helper('h3', 'deployment-unknown'), $helper('h4', 'backup-of-database-running'), $helper('h5', 'backup-of-gone'),
     $helper("h6'; reboot", 'backup-of-database-done'), $helper('h7', 'backup-of-import-running'), $helper('', 'backup-of-gone'), ['ID' => 'h9', 'Names' => ''],
 ])];
@@ -51,6 +51,11 @@ $rclones = ['match' => 'label=coolify.type=rclone', 'stdout' => implode("\n", [
 ])];
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'drops an occurrence that another run has',
+        'drops a cleanup after a stop while another one runs',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0, 'fqdn' => 'https://coolify.example.com']);
         Team::factory()->create(['id' => 0])->webhookNotificationSettings->update(['webhook_enabled' => true, 'webhook_url' => 'https://hooks.example.com/team', 'docker_cleanup_success_webhook_notifications' => true]);

@@ -27,8 +27,11 @@ return static function (object $f, Closure $get): void {
     foreach ([$list, ...array_values($urls)] as $url) {
         $get($url, 401, 'anonymous');
         $get($url, 403, 'deploy');
-        foreach (['read', 'root', 'sensitive', 'member', 'project', 'application', 'server', 'foreign'] as $role) {
-            $get($url, null, $role);
+        foreach (['read', 'root', 'sensitive', 'member', 'project'] as $role) {
+            $get($url, 200, $role);
+        }
+        foreach (['application', 'server', 'foreign'] as $role) {
+            $get($url, $url === $list || ($role === 'application' && $url === $urls['application']) ? 200 : 404, $role);
         }
     }
     foreach ($urls as $type => $url) {
@@ -40,17 +43,23 @@ return static function (object $f, Closure $get): void {
         ['scope' => 'resource', 'uuid' => $f->application->uuid, 'levels' => ['deploy']],
     ])]);
     foreach ([$list, ...array_values($urls)] as $url) {
-        $get($url, null, 'member');
+        $get($url, 403, 'member');
     }
     $get("/api/v1/databases/{$f->application->uuid}/vulnerabilities", 404);
 
-    // Invalid filters.
-    foreach (['page=0', 'per_page=101', 'per_page=x', 'status=x', 'status[]=ok', 'status=OK, ,no_fix,0', 'status=', 'page=&per_page=', 'status=ok&page=x', 'per_page=100&page=2'] as $query) {
-        $get("$list?$query", null);
+    // Invalid and unusual filters.
+    foreach (['page=0', 'per_page=101', 'per_page=x', 'status=x', 'status[]=ok', 'status=ok&page=x'] as $query) {
+        $get("$list?$query", 422);
     }
-    foreach (['page=0', 'per_page=201', 'per_page=200', 'per_page=x&page=1.5', 'page=99999999999999999999', 'state=x', 'state[]=fixed', 'severity=urgent', 'severity=HIGH,%20low', 'state=x&severity=x', 'state=0',
-        'image='.str_repeat('a', 1001), 'search='.str_repeat('é', 201), 'search='.str_repeat('é', 200), 'image[]=a&per_page=0', 'page=46116860184273879'] as $query) {
-        $get("{$urls['application']}?$query", null);
+    foreach (['status=OK, ,no_fix,0', 'status=', 'page=&per_page=', 'per_page=100&page=2'] as $query) {
+        $get("$list?$query", 200);
+    }
+    foreach (['page=0', 'per_page=201', 'per_page=x&page=1.5', 'page=99999999999999999999', 'state=x', 'state[]=fixed', 'severity=urgent', 'state=x&severity=x',
+        'image='.str_repeat('a', 1001), 'search='.str_repeat('é', 201), 'image[]=a&per_page=0'] as $query) {
+        $get("{$urls['application']}?$query", 422);
+    }
+    foreach (['per_page=200', 'severity=HIGH,%20low', 'state=0', 'search='.str_repeat('é', 200), 'page=46116860184273879'] as $query) {
+        $get("{$urls['application']}?$query", 200);
     }
 
     // Scanning is off by default. Turn it on for the server, and then for the application.

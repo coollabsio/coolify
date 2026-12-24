@@ -243,7 +243,7 @@ return [
         $release('foreign', [], 200, owned: false);
         $release('keep', [], 200, query: '?delete_record=false');
         $release('keep2', [], 200, query: '?delete_record=0');
-        $release('odd', [$one('odd'), $delete], 200, query: '?delete_record=x');
+        $release('odd', [], 200, query: '?delete_record=x');
         $release('shared', [], 200, users: [$f->compose]);
         $release('label', [], 200, name: 'label.example.com');
         $release('caddy', [], 200, name: 'caddy.example.com');

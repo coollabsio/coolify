@@ -77,6 +77,12 @@ $templates = fn (array $http, bool $stored, array $more = [], string $version = 
 $catalog = '{"activepieces": {"slogan": "ü \/ \u00fc", "compose": "c2VydmljZXM6"}, "0": {}}';
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'check: not on Coolify Cloud',
+        'helper: keeps a newer version',
+        'templates: a custom image has no channel',
+    ],
     'seed' => (require __DIR__.'/backups_database.php')['seed'],
 
     'cases' => [

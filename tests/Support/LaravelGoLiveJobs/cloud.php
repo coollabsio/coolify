@@ -153,6 +153,17 @@ $cases = [
 ];
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'status: skips a server without a provider',
+        'status: skips a server without a provider id',
+        'status: does not ask for a transferred server',
+        'status: a token that cannot be read is no failure',
+        'validate: skips a server that is validated now',
+        'validate: skips a server that works',
+        'validate: skips a transferred server',
+        'validate: ends when the server is gone',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0]);
         $team = Team::factory()->create(['id' => 0]);

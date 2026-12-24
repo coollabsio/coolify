@@ -36,6 +36,12 @@ $deploy = fn (int $id, int $application, string $commit, array $more = []) => Ap
 $old = fn (string $class, int $id, string $ref, int $day, array $more = []) => $scan($class, $id, $ref, [], ['scanned_at' => sprintf('2026-02-%02d 00:00:00', $day), 'created_at' => '2026-02-01 00:00:00', 'updated_at' => '2026-02-01 00:00:00', ...$more]);
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'does nothing for a server without scans',
+        'does nothing for a server that is not reachable',
+        'does nothing for a server that moved away',
+    ],
     'seed' => $seed,
 
     'cases' => [

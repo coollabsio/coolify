@@ -71,6 +71,14 @@ $pull = fn (string $body, int $status = 200): array => [['match' => 'api/push-pa
 $reply = fn (array $payload, ?string $version = '1.1.5'): array => $pull(json_encode(['payload' => $payload, 'version' => $version]));
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'connection: skips a server without an address',
+        'pull: skips a server that is not usable',
+        'storage: usage at the threshold is not high',
+        'storage: keeps the last report just below the threshold',
+        'storage: skips a server that is not usable',
+    ],
     'seed' => function () use ($hostKey) {
         InstanceSettings::forceCreate(['id' => 0]);
         $team = Team::factory()->create(['id' => 0]);

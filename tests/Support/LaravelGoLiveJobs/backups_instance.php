@@ -56,6 +56,12 @@ $throttle = fn (string $type, int $id): Closure => fn () => DB::table('notificat
 $invitation = fn (string $email, int $seconds): Closure => fn () => DB::table('team_invitations')->insert(['team_id' => 0, 'uuid' => "invitation-$email", 'email' => $email, 'role' => 'member', 'link' => 'x', 'created_at' => now()->subDays(3)->subSeconds($seconds)]);
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'does not delete another object',
+        'has nothing to delete in a deleted storage',
+        'does not start twice',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0, 'fqdn' => 'https://coolify.example.com']);
         $team = Team::factory()->create(['id' => 0, 'name' => 'Root Team']);

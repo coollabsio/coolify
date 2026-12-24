@@ -68,10 +68,9 @@ foreach (json_decode((string) file_get_contents("$directory/ssh-rules.json"), tr
     }
     $reply = $rule;
     if (isset($rule['sequence'])) {
-        $step = min($state[$index] ?? 0, count($rule['sequence']) - 1);
-        $state[$index] = ($state[$index] ?? 0) + 1;
-        $reply = $rule['sequence'][$step];
+        $reply = $rule['sequence'][min($state[$index] ?? 0, count($rule['sequence']) - 1)];
     }
+    $state[$index] = ($state[$index] ?? 0) + 1;
     break;
 }
 $timeout = getenv('FAKE_SSH_TIMEOUT');

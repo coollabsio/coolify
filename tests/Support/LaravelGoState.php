@@ -109,6 +109,36 @@ final class LaravelGoState
     }
 
     /**
+     * Go runs some seconds after PHP. A time in a text of Go that is at most $seconds later than the time at the same place
+     * in PHP becomes the time of PHP. All other times stay as they are, so a wrong fixed time is still a difference.
+     */
+    public static function alignTimes(mixed $php, mixed $go, int $seconds): mixed
+    {
+        if (is_string($php) && is_string($go) && $php !== $go) {
+            $time = '/\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d/';
+            preg_match_all($time, $php, $times);
+            $index = 0;
+
+            return preg_replace_callback($time, function (array $match) use ($times, &$index, $seconds): string {
+                $expected = $times[0][$index++] ?? $match[0];
+                $later = Carbon::parse($match[0], 'UTC')->getTimestamp() - Carbon::parse($expected, 'UTC')->getTimestamp();
+
+                return $later >= 0 && $later <= $seconds ? $expected : $match[0];
+            }, $go);
+        }
+        if (get_debug_type($php) !== get_debug_type($go) || ! is_array($go) && ! $go instanceof \stdClass) {
+            return $go;
+        }
+        $expected = (array) $php;
+        $aligned = [];
+        foreach ((array) $go as $key => $value) {
+            $aligned[$key] = array_key_exists($key, $expected) ? self::alignTimes($expected[$key], $value, $seconds) : $value;
+        }
+
+        return is_array($go) ? $aligned : (object) $aligned;
+    }
+
+    /**
      * Let both runtimes insert the same IDs, also after a failed insert used up a sequence value in one of them.
      */
     public static function resetSequences(): void

@@ -4,8 +4,6 @@ use App\Models\Environment;
 use App\Models\Project;
 use Illuminate\Support\Facades\DB;
 
-const LARAVEL_GO_WEB_ACCESS = ['root', 'owner', 'member', 'granted', 'guarded', 'undecided'];
-
 /** Gives the granted user more rights than the fixtures do. */
 function grantInBakery(LaravelGoWebLab $lab, array ...$grants): void
 {

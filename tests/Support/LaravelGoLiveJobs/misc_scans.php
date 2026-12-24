@@ -59,6 +59,11 @@ $host = fn (int $id, array $ssh, array $more = []): array => $scan(ScanHostPacka
 $error = fn (string $code) => fn (array $result) => expect(json_encode($result['rows']['server_host_scans'] ?? null))->toContain('"'.$code.'"')->and(json_encode($result['queued']))->toContain('ServerPatchCheckFinished');
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'does not prepare a server without image scanning',
+        'does not prepare a server that moved away',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0, 'fqdn' => 'https://coolify.example.com']);
         Team::factory()->create(['id' => 0]);

@@ -24,7 +24,7 @@ return [
         $path = "/api/v1/applications/$app->uuid";
         $container = fn (string $id, string $labels = '', string $state = 'running'): string => json_encode(['ID' => $id, 'Names' => "name-$id", 'Labels' => $labels, 'State' => $state]);
         $text = "\e[32mstart\e[0m\nplain-value-one locked-value-two preview-value-three\nPASSWORD=abc https://user:pass@example.com";
-        $docker = fn (string ...$containers): array => [['match' => 'docker logs', 'stdout' => $text], ['match' => 'service logs', 'stdout' => $text], ['match' => 'docker ps', 'stdout' => implode("\n", $containers)]];
+        $docker = fn (string ...$containers): array => [['match' => 'docker logs', 'stdout' => $text], ['match' => 'docker ps', 'stdout' => implode("\n", $containers)]];
         $all = $docker($container('old', 'com.docker.compose.service=db,x=y', 'exited'), $container('web', 'a,com.docker.compose.service=web'), $container('pr', 'coolify.pullRequestId=3,com.docker.compose.service=web'));
 
         // Access

@@ -4,7 +4,6 @@ use App\Models\GithubApp;
 use Illuminate\Support\Facades\DB;
 
 const WEB_PREVIEWS = WEB_APP.'/preview-deployments';
-const WEB_PREVIEW_FILE = "services:\n  web:\n    image: nginx\n    expose:\n      - 3000\n  api_v2:\n    image: ghcr.io/shop/api\n    ports:\n      - '9000:8080'\n  db:\n    image: postgres:16\n";
 
 /** A preview of "app-shop"; its id is the pull request plus 500. */
 function webPreview(int $pullRequest = 7, array $row = []): int

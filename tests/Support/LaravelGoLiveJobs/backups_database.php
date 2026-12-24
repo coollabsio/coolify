@@ -99,6 +99,10 @@ foreach (['postgresql' => 1, 'mysql' => 2, 'mariadb' => 3, 'mongodb' => 4, 'clic
 $environment = fn (string $text): array => ['match' => ' env', 'stdout' => $text];
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'does not run an occurrence twice',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0, 'fqdn' => 'https://coolify.example.com']);
         $team = Team::factory()->create(['id' => 0, 'name' => 'Root Team']);
@@ -225,7 +229,7 @@ return [
         }, $admins), 'http' => [['match' => 'api.resend.com', 'body' => ['id' => 'email-1']]], 'env' => ['RESEND_BASE_URL' => 'http://api.resend.com'],
             'check' => fn (array $result) => expect($result['rows']['s3_storages']['changed'][1])->toMatchArray(['is_usable' => [true, false], 'unusable_email_sent' => [false, true]])
                 ->and(json_encode($result['outside']['http']))->toContain('owner@example.com', 'admin@example.com')->not->toContain('member@example.com')]),
-        'sends the answer of the storage in the email' => $upload(more: ['before' => $all($copies(1), $admins), 'http' => [['body' => '<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>The session timeout has passed.</Message></Error>'] + $closed, ['match' => 'api.resend.com', 'body' => ['id' => 'email-1']]], 'env' => ['RESEND_BASE_URL' => 'http://api.resend.com'],
+        'sends the answer of the storage in the email' => $upload(more: ['before' => $all($copies(1), $admins), 'http' => [['match' => 'api.resend.com', 'body' => ['id' => 'email-1']], ['body' => '<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>The session timeout has passed.</Message></Error>'] + $closed], 'env' => ['RESEND_BASE_URL' => 'http://api.resend.com'],
             'check' => fn (array $result) => expect(json_encode($result['outside']['http']))->toContain('Unable to list contents for', 'The session timeout has passed.')]),
         'does not repeat the email about a storage' => $upload(more: ['before' => $all($copies(1), fn () => DB::table('s3_storages')->where('id', 1)->update(['endpoint' => 'http://10.0.0.1:9000', 'unusable_email_sent' => true]),
             fn () => InstanceSettings::find(0)->update(['resend_enabled' => true, 'resend_api_key' => 'resend-key'])), 'check' => fn (array $result) => expect($result['outside']['http'])->toBe([])]),

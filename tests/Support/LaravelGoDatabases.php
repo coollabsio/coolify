@@ -2,6 +2,7 @@
 
 namespace Tests\Support;
 
+use Closure;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -16,6 +17,9 @@ use RuntimeException;
 final class LaravelGoDatabases
 {
     private const TEMPLATE = 'laravel_go_template';
+
+    /** @var array<string, string> */
+    private static array $seeded = [];
 
     /**
      * The database with all migrations and no other data. The dump is kept between runs until a migration changes.
@@ -50,6 +54,21 @@ final class LaravelGoDatabases
         rename($partial, $dump);
 
         return self::TEMPLATE;
+    }
+
+    /**
+     * A database with the rows of $seed. It runs once for each key, because factories use random values.
+     */
+    public static function seeded(string $key, Closure $seed): string
+    {
+        if (! isset(self::$seeded[$key])) {
+            $database = self::clone(self::template());
+            self::use($database);
+            $seed();
+            self::$seeded[$key] = $database;
+        }
+
+        return self::$seeded[$key];
     }
 
     /**

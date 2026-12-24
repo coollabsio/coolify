@@ -58,6 +58,12 @@ $describe = function (array $result): array {
 $run = fn (array $args = [], array $more = []): array => $more + ['job' => RegenerateSslCertJob::class, 'args' => $args, 'outcome' => 'done', 'normalize' => $describe];
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'keeps a certificate that ends later',
+        'tells nothing without a new certificate',
+        'renews nothing on an unknown server',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0, 'public_ipv4' => '192.0.2.200']);
         Team::factory()->create(['id' => 0])->webhookNotificationSettings->update(['webhook_enabled' => true, 'webhook_url' => 'https://hooks.example.com/root', 'ssl_certificate_renewal_webhook_notifications' => true]);

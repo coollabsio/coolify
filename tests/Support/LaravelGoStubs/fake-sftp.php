@@ -5,7 +5,8 @@
  * file outside the directory of the test. fake-ssh.php includes it.
  *
  * The first rule whose match is in "sftp <user>@<address>:<port>" gives the reply: stderr and exit_code before the
- * login, host_key, version, directories and files that exist, sizes of files, refuse (["mkdir /base" => [status, message]]), and
+ * login, host_key, version, directories and files that exist, sizes of files, contents of files, part (the most bytes
+ * that one read gives), refuse (["mkdir /base" => [status, message]]), and
  * lose (a request that closes the connection). Without a rule the login works and the server is empty.
  *
  * @var string $directory
@@ -21,9 +22,15 @@ foreach ($input as $name => $file) {
 }
 $address = $after('-l').'@'.$arguments[array_search('--', $arguments, true) + 1].':'.$after('-p');
 $reply = [];
-foreach (json_decode((string) file_get_contents("$directory/ssh-rules.json"), true) as $rule) {
+foreach (json_decode((string) file_get_contents("$directory/ssh-rules.json"), true) as $index => $rule) {
     if (str_contains("sftp $address", $rule['match'])) {
         $reply = $rule;
+        $lock = fopen("$directory/ssh.lock", 'c');
+        flock($lock, LOCK_EX);
+        $state = json_decode((string) @file_get_contents("$directory/ssh-state.json"), true) ?: [];
+        $state[$index] = ($state[$index] ?? 0) + 1;
+        file_put_contents("$directory/ssh-state.json", json_encode($state));
+        fclose($lock);
         break;
     }
 }
@@ -69,8 +76,10 @@ $send = static function (string $packet) use ($text): void {
     fwrite(STDOUT, $text($packet));
     fflush(STDOUT);
 };
-$names = [3 => 'open', 4 => 'close', 6 => 'write', 7 => 'lstat', 11 => 'opendir', 12 => 'readdir', 13 => 'remove', 14 => 'mkdir', 15 => 'rmdir', 16 => 'realpath', 17 => 'stat'];
-$found = [...array_fill_keys(['.', '/', ...($reply['directories'] ?? [])], 040755), ...array_fill_keys($reply['files'] ?? [], 0100644), ...array_fill_keys(array_keys($reply['sizes'] ?? []), 0100644)];
+$contents = $reply['contents'] ?? [];
+$reply['sizes'] = ($reply['sizes'] ?? []) + array_map(strlen(...), $contents);
+$names = [3 => 'open', 4 => 'close', 5 => 'read', 6 => 'write', 7 => 'lstat', 11 => 'opendir', 12 => 'readdir', 13 => 'remove', 14 => 'mkdir', 15 => 'rmdir', 16 => 'realpath', 17 => 'stat'];
+$found = [...array_fill_keys(['.', '/', ...($reply['directories'] ?? [])], 040755), ...array_fill_keys($reply['files'] ?? [], 0100644), ...array_fill_keys(array_keys($reply['sizes']), 0100644)];
 $listed = [];
 while (($size = $read(4)) !== null && ($packet = $read(unpack('N', $size)[1])) !== null) {
     if (ord($packet[0]) === 1) {
@@ -90,11 +99,17 @@ while (($size = $read(4)) !== null && ($packet = $read(unpack('N', $size)[1])) !
     }
     $status = static fn (int $code, string $message): string => chr(101).$id.pack('N', $code).$text($message).$text('');
     [$name] = explode(' ', $request, 2);
+    $data = '';
+    if ($name === 'read') {
+        ['offset' => $offset, 'length' => $wanted] = unpack('Joffset/Nlength', $packet, 9 + $length);
+        $data = substr($contents[substr($operand, strlen('handle '))] ?? '', $offset, min($wanted, $reply['part'] ?? $wanted));
+    }
     $send(match (true) {
         isset($reply['refuse'][$request]) => $status(...$reply['refuse'][$request]),
         in_array($name, ['stat', 'lstat'], true) => isset($found[$operand]) ? chr(105).$id.(isset($reply['sizes'][$operand]) ? pack('NJN', 5, $reply['sizes'][$operand], $found[$operand]) : pack('NN', 4, $found[$operand])) : $status(2, 'No such file'),
         $name === 'opendir' && ! isset($found[$operand]) => $status(2, 'No such file'),
         $name === 'opendir', $name === 'open' => chr(102).$id.$text("handle $operand"),
+        $name === 'read' => $data === '' ? $status(1, 'End of file') : chr(103).$id.$text($data),
         $name === 'readdir' && ! isset($listed[$operand]) => chr(104).$id.pack('N', 3).implode('', array_map(fn (string $entry): string => $text($entry).$text($entry).pack('NN', 4, 0100644), ['.', '..', 'backup.dmp'])),
         $name === 'readdir' => $status(1, 'End of file'),
         in_array($name, ['close', 'write', 'remove', 'mkdir', 'rmdir'], true) => $status(0, 'Success'),

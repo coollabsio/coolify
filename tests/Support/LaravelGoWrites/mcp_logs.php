@@ -73,7 +73,7 @@ return [
 
         // Values of a secret manager, also when it does not answer
         Vault::link($f->application, $f->team->id);
-        Vault::variables($f->application, ['REMOTE' => '{{vault.TOKEN}}', 'OPS' => ['value' => '{{vault.ops.TOKEN}}', 'is_preview' => true]]);
+        Vault::variables($f->application, ['REMOTE' => '{{vault.TOKEN}}', 'OPS' => '{{vault.ops.TOKEN}}']);
         $call->mayLog('cannot read the remote secrets');
         foreach ([Vault::replies(), Vault::refusal(), Vault::replies(['OTHER' => 'x'])] as $http) {
             $call->outside([['match' => 'docker logs', 'stdout' => 'remote-secret-one ops-secret-two {{vault.TOKEN}} plain-value-one'], ...$docker($container('web'))], $http);

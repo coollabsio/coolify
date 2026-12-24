@@ -39,7 +39,7 @@ $everything = ['deleteBackups' => true];
 $fromCoolifyOnly = ['deleteFromCoolifyOnly' => true];
 $nothing = ['deleteVolumes' => false, 'deleteConnectedNetworks' => false, 'deleteConfigurations' => false, 'dockerCleanup' => false];
 $container = fn (string $id, string $name, string $labels = ''): string => json_encode(['ID' => $id, 'Names' => $name, 'Labels' => $labels])."\n";
-$containers = ['match' => 'docker ps -a --filter=\'label=coolify.applicationId', 'stdout' => $container('a1', 'shop-1', 'coolify.pullRequestId=0').$container('c3', 'shop-pr-7', 'coolify.pullRequestId=7')];
+$containers = ['match' => 'docker ps -a --filter \'label=coolify.applicationUuid=', 'stdout' => $container('a1', 'shop-1', 'coolify.pullRequestId=0').$container('c3', 'shop-pr-7', 'coolify.pullRequestId=7')];
 $refused = ['stderr' => 'Error response from daemon: permission denied', 'exit_code' => 1];
 $inUse = ['stderr' => 'Error response from daemon: remove data: volume is in use', 'exit_code' => 1];
 $unreachable = ['match' => '', 'stderr' => 'ssh: connect to host 192.0.2.10 port 22: Connection refused', 'exit_code' => 255];

@@ -73,8 +73,8 @@ return static function (object $f, Closure $get): void {
         $get($export, 403)->assertJsonPath('message', 'Exporting needs the read:sensitive ability.');
         $get($export, 403, 'member');
         $get($export, 404, 'foreign');
-        $get($export, null, 'project');
-        $get($export, null, 'server');
+        $get($export, 403, 'project');
+        $get($export, $export === $application ? 404 : 403, 'server');
         $get($export, 200, 'root', ordered: true);
     }
     $get($application, 403, 'application');
@@ -92,9 +92,10 @@ return static function (object $f, Closure $get): void {
     $granted = $scoped($f->member, ['scope' => 'project', 'uuid' => $f->project->uuid]);
     $only = $scoped($f->user, ['scope' => 'resource', 'uuid' => $f->application->uuid]);
     $whole = $scoped($f->user, ['scope' => 'environment', 'uuid' => $f->environment->uuid]);
-    foreach ([$granted, $only, $whole] as $token) {
-        $get($environment, null, $token);
-        $get($application, null, $token);
+    // A grant or a token for a part of the team does not export an environment.
+    foreach ([[$granted, 403], [$only, 200], [$whole, 200]] as [$token, $status]) {
+        $get($environment, 403, $token);
+        $get($application, $status, $token);
     }
 
     $export = function () use ($get, $environment, $application, $only): array {

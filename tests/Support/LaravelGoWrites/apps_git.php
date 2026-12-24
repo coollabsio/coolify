@@ -112,7 +112,7 @@ return [
         $github = '/api/v1/applications/private-github-app';
         $token = ['match' => '/access_tokens', 'status' => 201, 'body' => ['token' => 'installation-secret', 'expires_at' => '2030-01-01T00:00:00Z']];
         $repo = fn (array $reply = []) => ['match' => '/repos/', ...$reply];
-        $answer = fn (array ...$rules) => $call->outside(http: [$token, ['match' => '/zen', 'body' => 'ok', 'headers' => ['Date' => now()->toRfc7231String()]], ...$rules]);
+        $answer = fn (array ...$rules) => $call->outside(http: [$token, ...$rules]);
         $private = ['git_repository' => 'acme/shop', 'github_app_uuid' => 'store-github'] + $base;
         foreach (['anonymous' => 401, 'read' => 403, 'member' => 403, 'foreign' => 404, 'granted' => 403] as $role => $status) {
             $call('POST', $github, $private, $status, $role);

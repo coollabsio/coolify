@@ -61,6 +61,11 @@ $comment = fn (array $case = []): array => $case + [
 $sent = fn (string ...$text): Closure => fn (array $result) => expect(json_encode($result['outside']['http'], JSON_UNESCAPED_SLASHES))->toContain(...$text);
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'ignores a removed link',
+        'does not comment for another source',
+    ],
     'seed' => function (): void {
         $f = Fixtures::seed();
         openssl_pkey_export(openssl_pkey_new(['private_key_bits' => 2048]), $pem);

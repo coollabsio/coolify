@@ -26,6 +26,10 @@ $notifies = fn (string $type): Closure => fn (array $result) => expect(json_enco
 $silent = fn (array $result) => expect(json_encode($result['queued']))->not->toContain('TraefikVersionOutdated');
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'changes nothing without old data',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0]);
         Team::factory()->create(['id' => 0])->webhookNotificationSettings->update(['webhook_enabled' => true, 'webhook_url' => 'https://hooks.example.com/root', 'traefik_outdated_webhook_notifications' => true]);

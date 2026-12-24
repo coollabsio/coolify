@@ -65,13 +65,12 @@ return [
 
             // Pushes. GitHub tells the net change for the watch paths.
             $token = ['match' => '/access_tokens', 'status' => 201, 'body' => ['token' => 'ghs_token', 'expires_at' => '2030-01-01T00:00:00Z']];
-            $zen = ['match' => '/zen', 'body' => 'ok', 'headers' => ['Date' => now()->toRfc7231String()]];
             $compare = fn (array $files): array => ['match' => '/compare/', 'body' => ['files' => $files]];
             foreach ([
                 $compare([['filename' => 'readme.md']]), $compare([['filename' => 'b.md', 'previous_filename' => 'api/a.go']]), $compare(array_fill(0, 300, ['filename' => 'readme.md'])),
                 ['match' => '/compare/', 'status' => 404, 'body' => ['message' => 'Not Found']], $compare([]),
             ] as $rule) {
-                $call->outside(http: [$token, $zen, $rule]);
+                $call->outside(http: [$token, $rule]);
                 $send('push', $push());
             }
             $send('push', $push(['before' => Webhooks::ZEROS]));

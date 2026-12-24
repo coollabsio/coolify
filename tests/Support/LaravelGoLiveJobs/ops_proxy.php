@@ -60,6 +60,17 @@ $legacy = "# mine\nservices:\n  web:\n    labels:\n      - traefik.enable=true\n
 $written = fn (array $result): string => json_encode($result['rows'], JSON_UNESCAPED_SLASHES);
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'does not start a stopped proxy',
+        'does not start a proxy on a build server',
+        'does not start without a proxy type',
+        'does not start a stopped proxy and does not wait',
+        'does not refresh a stopped proxy',
+        'does not refresh a proxy that must stop',
+        'does not refresh another proxy',
+        'does not refresh an unreachable server',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0]);
         $team = Team::factory()->create(['id' => 0]);

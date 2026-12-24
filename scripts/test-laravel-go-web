@@ -1,13 +1,23 @@
 #!/usr/bin/env bash
 # Compare signed-in web pages of PHP and Go. Both runtimes use one disposable
 # PostgreSQL database and one disposable Redis, so each one reads the sessions of the other.
-# Usage: scripts/test-laravel-go-web [pest arguments, for example --filter=login]
+# Usage: scripts/test-laravel-go-web [--core | --shard=1/5] [pest arguments, for example --filter=login or --group=page-settings]
+# --core       only the tests of the session, the login and the shared props
+# --shard=1/5  only the first of five parts of the pages, without the Go tests
 # LARAVEL_GO_WEB_FILES="backend/a.go backend/b/"  build HEAD with only these uncommitted paths, and skip the Go tests. Use it
 # when other people edit this worktree. "path=file" takes the content of the path from another file.
 # LARAVEL_GO_WEB_PAGES="settings,storage"  load only these files of tests/Support/LaravelGoWeb/pages.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
+arguments=()
+for argument in "$@"; do
+    case "$argument" in
+        --core) arguments+=(--exclude-group=pages) ;;
+        --shard=*) export LARAVEL_GO_SHARD="${argument#*=}"; arguments+=(--group=shard) ;;
+        *) arguments+=("$argument") ;;
+    esac
+done
 source scripts/laravel-go-containers.sh
 export LARAVEL_GO_WEB_BINARY="$work/web" LARAVEL_GO_WEB_DIR="$work"
 if [[ -n "${LARAVEL_GO_WEB_FILES:-}" ]]; then
@@ -21,9 +31,11 @@ if [[ -n "${LARAVEL_GO_WEB_FILES:-}" ]]; then
     go -C "$work/source/backend" build -p 2 -trimpath -o "$LARAVEL_GO_WEB_BINARY" ./cmd/web
 else
     cd backend
-    go vet ./internal/websession ./internal/webauth ./internal/inertia ./cmd/web
-    go test -p 2 -race -count=1 ./internal/websession ./internal/webauth ./internal/inertia ./cmd/web
+    if [[ -z "${LARAVEL_GO_SHARD:-}" ]]; then
+        go vet ./internal/websession ./internal/webauth ./internal/inertia ./cmd/web
+        go test -p 2 -race -count=1 ./internal/websession ./internal/webauth ./internal/inertia ./cmd/web
+    fi
     go build -o "$LARAVEL_GO_WEB_BINARY" ./cmd/web
     cd ..
 fi
-vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoWebAuthTest.php "$@"
+vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoWebAuthTest.php ${arguments[@]+"${arguments[@]}"}

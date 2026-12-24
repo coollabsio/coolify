@@ -1,54 +1,15 @@
 #!/usr/bin/env bash
-# Compare both runtimes on synthetic data without touching the development DB.
+# Run all Go tests with the race detector, and compare both runtimes on synthetic
+# data without touching the development database. test-laravel-go-extended has the
+# other read routes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ ! -x vendor/bin/pest ]]; then
-    echo "Install the PHP dependencies with composer install first." >&2
-    exit 1
-fi
-
-work=$(mktemp -d "${TMPDIR:-/tmp}/coolify-go.XXXXXXXX")
-container=''
-redis=''
-cleanup() {
-    if [[ -n "$redis" ]]; then
-        docker stop "$redis" >/dev/null
-    fi
-    if [[ -n "$container" ]]; then
-        docker stop "$container" >/dev/null
-    fi
-    for binary in coolify-go maintenance web-projects; do
-        if [[ -f "$work/$binary" ]]; then
-            unlink "$work/$binary"
-        fi
-    done
-    rmdir "$work"
-}
-trap cleanup EXIT
-container=$(docker run --rm -d -e POSTGRES_DB=coolify_testing -e POSTGRES_PASSWORD=postgres \
-    -p 127.0.0.1::5432 postgres:15)
-redis=$(docker run --rm -d -p 127.0.0.1::6379 redis:7-alpine redis-server --save '' --appendonly no)
-redis_port=$(docker port "$redis" 6379/tcp)
-unset REDIS_URL REDIS_USERNAME REDIS_PASSWORD
-export REDIS_HOST=127.0.0.1 REDIS_PORT="${redis_port##*:}" REDIS_CACHE_DB=1 REDIS_PREFIX=pilot_database_ CACHE_PREFIX=pilot_cache_
-export TEST_REDIS_URL="redis://127.0.0.1:$REDIS_PORT/1"
-export COOLIFY_QUEUE_URL="redis://127.0.0.1:$REDIS_PORT/0" HORIZON_PREFIX=pilot_horizon:
-deadline=$((SECONDS + 60))
-until docker exec "$container" pg_isready -q -h 127.0.0.1 -U postgres -d coolify_testing && docker exec "$redis" redis-cli ping | grep -q PONG; do
-    if (( SECONDS >= deadline )); then
-        echo "PostgreSQL or Redis did not become ready in one minute." >&2
-        exit 1
-    fi
-    sleep 1
-done
-port=$(docker port "$container" 5432/tcp)
-export DB_HOST=127.0.0.1 DB_PORT="${port##*:}" DB_USERNAME=postgres DB_PASSWORD=postgres
+source scripts/laravel-go-containers.sh
 export LARAVEL_GO_BINARY="$work/coolify-go"
 export LARAVEL_GO_MAINTENANCE="$work/maintenance"
 export COOLIFY_TEST_WEB_PROJECTS="$work/web-projects"
 (
     cd backend
-    export TEST_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:$DB_PORT/coolify_testing?sslmode=disable"
     go test -race -count=1 ./...
     go build -o "$LARAVEL_GO_BINARY" .
     go build -o "$LARAVEL_GO_MAINTENANCE" ./cmd/maintenance
@@ -56,5 +17,5 @@ export COOLIFY_TEST_WEB_PROJECTS="$work/web-projects"
 )
 vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoApiParityTest.php tests/Feature/ApiTokenFailureNotificationTest.php \
     tests/Feature/LaravelGoProjectPatchTest.php tests/Feature/LaravelGoProjectCrudTest.php \
-    tests/Feature/LaravelGoExtendedApiTest.php \
-    tests/Feature/LaravelGoMaintenanceTest.php tests/Feature/LaravelGoWebProjectsTest.php
+    tests/Feature/LaravelGoMaintenanceTest.php tests/Feature/LaravelGoWebProjectsTest.php \
+    tests/Feature/LaravelGoMcpMetadataTest.php tests/Feature/LaravelGoRouteAbilitiesTest.php

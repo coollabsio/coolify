@@ -7,8 +7,6 @@ use App\Models\StandalonePostgresql;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 
-const DATA_STAMPS = ['created_at' => '2026-01-01', 'updated_at' => '2026-01-01'];
-
 function dataTeam(): int
 {
     return DB::table('projects')->where('uuid', 'project-shop')->value('team_id');

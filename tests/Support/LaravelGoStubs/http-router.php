@@ -27,10 +27,9 @@ foreach ($rules as $index => $rule) {
     $matched = true;
     $reply = $rule;
     if (isset($rule['sequence'])) {
-        $step = min($state[$index] ?? 0, count($rule['sequence']) - 1);
-        $state[$index] = ($state[$index] ?? 0) + 1;
-        $reply = $rule['sequence'][$step];
+        $reply = $rule['sequence'][min($state[$index] ?? 0, count($rule['sequence']) - 1)];
     }
+    $state[$index] = ($state[$index] ?? 0) + 1;
     break;
 }
 file_put_contents("$directory/http-state.json", json_encode($state));

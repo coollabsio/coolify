@@ -112,6 +112,7 @@ describe('resource states', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($prepare) {
             $prepare();
             foreach (['owner', 'member'] as $user) {
+                $browser->cookies = [];
                 $browser->login($user);
                 $browser->visit(RESOURCE_APP.'/tags');
             }

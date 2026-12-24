@@ -44,7 +44,6 @@ function runnerGithub(int $status = 201, array $group = ['id' => 31]): array
         ['match' => 'POST https://api.github.com/app/installations/20/access_tokens', 'status' => 201, 'body' => ['token' => 'ghs_token', 'expires_at' => '2036-01-01T00:00:00Z']],
         ['match' => 'GET https://api.github.com/orgs/acme/actions/runner-groups/', 'status' => $status === 201 ? 200 : $status, 'body' => ['default' => true, ...$group]],
         ['match' => 'POST https://api.github.com/orgs/acme/actions/runner-groups', 'status' => $status, 'body' => $group],
-        ['match' => 'GET https://api.github.com/zen', 'status' => 200, 'body' => 'x'],
     ];
 }
 

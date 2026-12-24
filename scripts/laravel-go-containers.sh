@@ -14,8 +14,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# PHP reads some lists without an ORDER BY. Autovacuum and parallel scans would change their order at a random time.
 containers+=("$(docker run --rm -d -e POSTGRES_DB=coolify_testing -e POSTGRES_PASSWORD=postgres \
-    -p 127.0.0.1::5432 postgres:15 -c fsync=off -c full_page_writes=off)")
+    -p 127.0.0.1::5432 postgres:15 -c fsync=off -c full_page_writes=off -c autovacuum=off \
+    -c synchronize_seqscans=off -c max_parallel_workers_per_gather=0)")
 containers+=("$(docker run --rm -d -p 127.0.0.1::6379 redis:7-alpine redis-server --save '' --appendonly no)")
 deadline=$((SECONDS + 60))
 until docker exec "${containers[0]}" pg_isready -qh 127.0.0.1 -U postgres -d coolify_testing &&

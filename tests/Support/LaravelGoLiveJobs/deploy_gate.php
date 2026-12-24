@@ -40,7 +40,7 @@ return (function (): array {
     $node = ['uuid' => $uuid, 'name' => 'live-node', 'build_pack' => 'dockerfile', 'git_repository' => 'https://github.com/coollabsio/coolify-examples', 'git_branch' => 'main', 'base_directory' => '/', 'dockerfile_location' => '/Dockerfile', 'ports_exposes' => '3000', 'domains' => 'https://live.example.com'];
     $file = "services:\n  web:\n    image: 'nginx:alpine'\n  cache:\n    image: 'redis:7.2'\n  copy:\n    image: 'docker.io/library/redis:7.2'\n";
     $stack = ['build_pack' => 'dockercompose', 'docker_compose_location' => '/docker-compose.yaml', 'domains' => null] + $node;
-    $repository = fn (string $text): array => [['match' => 'git ls-tree -r HEAD', 'stdout' => $text], ['match' => '__COOLIFY_COMPOSE_SYMLINK__', 'stdout' => $text]];
+    $repository = fn (string $text): array => [['match' => '__COOLIFY_COMPOSE_SYMLINK__', 'stdout' => $text]];
 
     $mode = fn (string $mode = 'on', array $more = [], string $scope = 'Team'): Closure => fn () => $policy($scope, match ($scope) {
         'Team' => Team::firstOrFail()->id, 'Server' => Server::firstOrFail()->id, default => Application::firstOrFail()->id,

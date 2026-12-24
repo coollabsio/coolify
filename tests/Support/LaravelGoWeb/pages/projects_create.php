@@ -76,7 +76,6 @@ function gitHubReplies(): array
         ['match' => '/branches/main', 'status' => 200, 'headers' => ['X-RateLimit-Remaining' => '58', 'X-RateLimit-Reset' => '1893456000'], 'body' => '{"name":"main"}'],
         ['match' => '/branches/missing', 'status' => 404, 'headers' => ['X-RateLimit-Remaining' => '57', 'X-RateLimit-Reset' => '1893456000'], 'body' => '{"message":"Branch not found"}'],
         ['match' => '/branches', 'status' => 200, 'body' => json_encode([['name' => 'trunk'], ['name' => 'Feature/1'], ['name' => 'main']])],
-        ['match' => '/zen', 'status' => 200, 'body' => 'Keep it logically awesome.'],
     ];
 }
 

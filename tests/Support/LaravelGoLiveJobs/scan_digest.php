@@ -31,6 +31,14 @@ $silent = fn (array $result) => expect($queued($result))->not->toContain('Vulner
 $failures = fn (int $server, array $value) => Cache::put("image-rescan:failures:$server", $value, 604800);
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'digest: does not repeat a fix',
+        'digest: does not tell about a problem without a fix',
+        'digest: waits for the first version check',
+        'digest: does not repeat a server, and skips one that moved away',
+        'alert: does nothing for a scan that is gone',
+    ],
     'seed' => $seed,
 
     'cases' => [

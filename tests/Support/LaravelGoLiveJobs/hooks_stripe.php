@@ -85,6 +85,25 @@ $owned = $stripe('customers/cus_1', ['id' => 'cus_1', 'object' => 'customer', 'e
 $open = fn (string $id, string $customer, array $metadata = [], string $status = 'active'): array => ['id' => $id, 'object' => 'subscription', 'customer' => $customer, 'status' => $status, 'metadata' => (object) $metadata];
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'ignores other checkouts',
+        'ignores another reference',
+        'ignores a checkout without a reference',
+        'reminds one time in 7 days',
+        'does not remind a paying team',
+        'does not remind a member',
+        'ignores an excluded plan',
+        'ignores an unknown customer',
+        'does not warn a paying team',
+        'ignores a failed payment',
+        'keeps the paid subscription',
+        'ignores a change of an excluded plan',
+        'ignores the end of an unknown subscription',
+        'changes no email for an admin',
+        'changes no email without a subscription',
+        'changes no email on a self-hosted instance',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0, 'fqdn' => 'https://coolify.example.com', 'resend_enabled' => true, 'resend_api_key' => 're_instance', 'resend_from_address' => 'coolify@example.com', 'resend_from_name' => 'Coolify']);
         foreach ([0, 1, 2, 3, 4] as $id) {

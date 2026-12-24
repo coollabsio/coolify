@@ -4,21 +4,6 @@ use App\Models\PrivateKey;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 
-const DATA_JSON = ['Accept' => 'application/json', 'Content-Type' => 'application/json', 'X-Requested-With' => 'XMLHttpRequest'];
-
-const DATA_PATHS = [
-    'application' => '/project/project-shop/environment/env-production/application/app-shop',
-    'service' => '/project/project-shop/environment/env-production/service/service-shop',
-    'database' => '/project/project-shop/environment/env-staging/database/postgres-shop',
-];
-
-/** The resources and their models. */
-const DATA_MODELS = [
-    'application' => ['applications', 'app-shop', 'App\Models\Application'],
-    'service' => ['services', 'service-shop', 'App\Models\Service'],
-    'database' => ['standalone_postgresqls', 'postgres-shop', 'App\Models\StandalonePostgresql'],
-];
-
 /** Sends a form as JSON, as the Svelte sections do. */
 function dataPost(LaravelGoWebBrowser $browser, string $path, array $body = [], string $method = 'POST'): LaravelGoWebReply
 {

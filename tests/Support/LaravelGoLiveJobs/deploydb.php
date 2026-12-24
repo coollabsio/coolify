@@ -469,6 +469,11 @@ return (function (): array {
     ];
 
     return [
+        // These jobs must change nothing.
+        'idle' => [
+            'refuses a second queued start',
+            'publishes nothing without a port',
+        ],
         'seed' => function () {
             InstanceSettings::forceCreate(['id' => 0]);
             Team::factory()->create(['id' => 0])->webhookNotificationSettings->update(['webhook_enabled' => true, 'webhook_url' => 'https://hooks.example.com/root', 'status_change_webhook_notifications' => true]);

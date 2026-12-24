@@ -13,6 +13,27 @@ use Illuminate\Support\Facades\DB;
 const LARAVEL_GO_WEB_PASSWORD = 'correct horse battery';
 const LARAVEL_GO_WEB_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 
+// Constants that several page files use.
+const WEB_APP = '/project/project-shop/environment/env-production/application/app-shop';
+const WEB_SERVICE = '/project/project-shop/environment/env-production/service/service-shop';
+const WEB_DATABASE = '/project/project-shop/environment/env-staging/database/postgres-shop';
+const WEB_ACCESS = ['owner', 'member', 'granted', 'root', 'undecided'];
+const DATA_PATHS = [
+    'application' => '/project/project-shop/environment/env-production/application/app-shop',
+    'service' => '/project/project-shop/environment/env-production/service/service-shop',
+    'database' => '/project/project-shop/environment/env-staging/database/postgres-shop',
+];
+/** The resources and their models. */
+const DATA_MODELS = [
+    'application' => ['applications', 'app-shop', 'App\Models\Application'],
+    'service' => ['services', 'service-shop', 'App\Models\Service'],
+    'database' => ['standalone_postgresqls', 'postgres-shop', 'App\Models\StandalonePostgresql'],
+];
+const DATA_JSON = ['Accept' => 'application/json', 'Content-Type' => 'application/json', 'X-Requested-With' => 'XMLHttpRequest'];
+const DATA_STAMPS = ['created_at' => '2026-01-01', 'updated_at' => '2026-01-01'];
+const LARAVEL_GO_WEB_ACCESS = ['root', 'owner', 'member', 'granted', 'guarded', 'undecided'];
+const WEB_PREVIEW_FILE = "services:\n  web:\n    image: nginx\n    expose:\n      - 3000\n  api_v2:\n    image: ghcr.io/shop/api\n    ports:\n      - '9000:8080'\n  db:\n    image: postgres:16\n";
+
 /**
  * One instance with every kind of account that the web middleware treats in its own way.
  *
@@ -95,6 +116,9 @@ function laravelGoWebFixtures(): array
     $join('new', $new);
     $join('sso', $bakery, 'admin');
     DB::table('oauth_identities')->insert(['user_id' => $users['sso']->id, 'provider' => 'github', 'issuer' => 'github', 'provider_user_id' => '1', 'created_at' => now(), 'updated_at' => now()]);
+
+    // Older than each request, so that a write of updated_at is visible.
+    DB::table('users')->update(['updated_at' => '2026-02-01 00:00:00']);
 
     return ['users' => array_map(fn (User $user): int => $user->id, $users), 'teams' => ['bakery' => $bakery->id, 'garage' => $garage->id, 'strict' => $strict->id, 'new' => $new->id]];
 }

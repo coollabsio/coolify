@@ -15,12 +15,13 @@ final class FtpsServer
 
     /**
      * @param  array<string, mixed>  $rules  See ftps-server.php.
+     * @param  string|null  $directory  The directory of the OutsideWorld. Without it, the world must be in use in this process.
      * @return int The port on localhost.
      */
-    public static function start(array $rules = []): int
+    public static function start(array $rules = [], ?string $directory = null): int
     {
         // OutsideWorld puts its directory first.
-        $directory = explode(':', (string) getenv('PATH'))[0];
+        $directory ??= explode(':', (string) getenv('PATH'))[0];
         file_put_contents("$directory/ftps.json", json_encode($rules, JSON_THROW_ON_ERROR));
         if (! isset(self::$servers[$directory])) {
             $server = new Process([PHP_BINARY, __DIR__.'/ftps-server.php', "$directory/ftps-port", (string) getenv('LARAVEL_GO_CERTIFICATE'), $directory], timeout: null);

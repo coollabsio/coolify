@@ -99,6 +99,8 @@ return [
         }
     },
 
+    // These jobs must change nothing.
+    'idle' => array_values(preg_grep('/: does not send to /', array_keys($cases))),
     'cases' => $cases + [
         'Slack: sends to Mattermost' => ['job' => SendMessageToSlackJob::class, 'args' => ['webhookUrl' => 'https://chat.customer.net/hooks/1'] + $jobs['Slack'][1], 'http' => $ok, 'outcome' => 'done'],
         'Ntfy: signs in with a password' => ['job' => SendMessageToNtfyJob::class, 'args' => ['ntfyToken' => null, 'ntfyUsername' => 'me', 'ntfyPassword' => 'pässword'] + $jobs['Ntfy'][1], 'http' => $ok, 'outcome' => 'done'],

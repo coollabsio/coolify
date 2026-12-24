@@ -51,13 +51,12 @@ return [
 
         // A queued job. The payload does not tell the event of the workflow run.
         $token = ['match' => '/access_tokens', 'status' => 201, 'body' => ['token' => 'ghs_token', 'expires_at' => '2030-01-01T00:00:00Z']];
-        $zen = ['match' => '/zen', 'body' => 'ok', 'headers' => ['Date' => now()->toRfc7231String()]];
         foreach (['push', 'pull_request', 'pull_request_target', null] as $event) {
-            $call->outside(http: [$token, $zen, ['match' => '/actions/runs/2000', 'body' => ['event' => $event]]]);
+            $call->outside(http: [$token, ['match' => '/actions/runs/2000', 'body' => ['event' => $event]]]);
             $send($job('queued'));
             $clear();
         }
-        $call->outside(http: [$token, $zen, ['match' => '/actions/runs/2000', 'status' => 500, 'body' => ['message' => 'down']]]);
+        $call->outside(http: [$token, ['match' => '/actions/runs/2000', 'status' => 500, 'body' => ['message' => 'down']]]);
         $send($job('queued', ['name' => str_repeat('é', 300), 'html_url' => 'https://x/'.str_repeat('a', 300), 'workflow_name' => null]));
         $send($job('queued'));
         $clear();

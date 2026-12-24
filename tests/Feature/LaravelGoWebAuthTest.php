@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\MessageBag;
 use Illuminate\Support\ViewErrorBag;
 use PragmaRX\Google2FA\Google2FA;
+use Tests\Support\LaravelGoShard;
 
 require_once __DIR__.'/../Support/LaravelGoWeb/fixtures.php';
 require_once __DIR__.'/../Support/LaravelGoWeb/manifest.php';
@@ -255,7 +256,7 @@ describe('login', function () {
 
     it('refuses wrong credentials with one message', function (array $form, array $headers) {
         [$status, $duration] = inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($form, $headers) {
-            $browser->on($browser->runtime)->login('owner', ['password' => 'wrong']);
+            $browser->on($browser->runtime)->submitLogin('owner', ['password' => 'wrong']);
             $start = hrtime(true);
             $reply = $browser->post('/login?ui=svelte', $form, $headers);
             $duration = hrtime(true) - $start;
@@ -283,7 +284,7 @@ describe('login', function () {
     it('counts attempts of both runtimes together', function () {
         $statuses = inBothRuntimes(function (LaravelGoWebBrowser $browser) {
             $first = $browser->runtime;
-            $browser->login('owner', ['password' => 'wrong']);
+            $browser->submitLogin('owner', ['password' => 'wrong']);
             $statuses = [];
             foreach (range(1, 6) as $i) {
                 $statuses[] = $browser->switched()->post('/login?ui=svelte', ['email' => 'OWNER@coolify.test', 'password' => $i === 6 ? LARAVEL_GO_WEB_PASSWORD : 'wrong'])->status;
@@ -434,14 +435,14 @@ describe('two-factor challenge', function () {
     it('accepts a code once', function (array $headers) {
         freshTwoFactorStep();
         $statuses = inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($headers) {
-            $browser->login('guarded', ['remember' => 'on']);
+            $browser->submitLogin('guarded', ['remember' => 'on']);
             $browser->visit('/projects');
             $browser->post('/two-factor-challenge?ui=svelte', ['code' => '000000'], $headers);
             $browser->post('/two-factor-challenge?ui=svelte', ['code' => twoFactorCode()], $headers);
             $statuses = [$browser->visit('/projects')->status];
             foreach (['php', 'go'] as $runtime) {
                 $again = new LaravelGoWebBrowser($browser->lab, $browser->runtime);
-                $again->login('guarded');
+                $again->submitLogin('guarded');
                 $again->on($runtime)->post('/two-factor-challenge?ui=svelte', ['code' => twoFactorCode()]);
                 $statuses[] = $again->visit('/projects')->status;
             }
@@ -456,7 +457,7 @@ describe('two-factor challenge', function () {
         inGo(function (LaravelGoWebBrowser $browser) {
             foreach ([[-2, false], [2, false], [1, true], [1, false], [0, true]] as [$steps, $accepted]) {
                 $browser->cookies = [];
-                $browser->login('guarded');
+                $browser->submitLogin('guarded');
                 $browser->post('/two-factor-challenge?ui=svelte', ['code' => twoFactorCode($steps)]);
                 expect($browser->session()['user_id'] !== null)->toBe($accepted, "step $steps");
             }
@@ -468,7 +469,7 @@ describe('two-factor challenge', function () {
             $statuses = [];
             foreach (['recovery-two-2', 'recovery-two-2', 'recovery-one-1', ''] as $code) {
                 $browser->cookies = [];
-                $browser->login('guarded');
+                $browser->submitLogin('guarded');
                 $browser->post('/two-factor-challenge?ui=svelte', ['recovery_code' => $code]);
                 $statuses[] = $browser->session()['user_id'] !== null;
             }
@@ -483,7 +484,7 @@ describe('two-factor challenge', function () {
         inGo(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($form) {
             $browsers = array_map(fn (): LaravelGoWebBrowser => new LaravelGoWebBrowser($lab, 'go'), range(1, 4));
             foreach ($browsers as $browser) {
-                $browser->login('guarded');
+                $browser->submitLogin('guarded');
             }
             LaravelGoWebBrowser::together($browsers, '/two-factor-challenge?ui=svelte', $form());
             expect(DB::table('sessions')->whereNotNull('user_id')->count())->toBe(1);
@@ -505,7 +506,7 @@ describe('two-factor challenge', function () {
     it('ends when the password changes', function () {
         freshTwoFactorStep();
         $user = inBothRuntimes(function (LaravelGoWebBrowser $browser) {
-            $browser->login('guarded');
+            $browser->submitLogin('guarded');
             DB::table('users')->where('name', 'guarded')->update(['password' => LARAVEL_GO_WEB_CHANGED_PASSWORD]);
             $browser->post('/two-factor-challenge?ui=svelte', ['code' => twoFactorCode()]);
             DB::table('users')->where('name', 'guarded')->update(['password' => null]);
@@ -517,7 +518,7 @@ describe('two-factor challenge', function () {
 
     it('limits the attempts', function () {
         $status = inBothRuntimes(function (LaravelGoWebBrowser $browser) {
-            $browser->login('guarded');
+            $browser->submitLogin('guarded');
             foreach (range(1, 6) as $i) {
                 $status = $browser->switched()->post('/two-factor-challenge?ui=svelte', ['code' => '000000'])->status;
             }
@@ -590,7 +591,6 @@ it('leaves to PHP what it cannot answer', function () {
         };
         $unported($browser->get('/projects'));
         $unported($browser->get('/projects?ui=livewire'));
-        $unported($browser->get('/servers?ui=svelte'));
         $unported($browser->get('/login/magic/x?ui=svelte'));
         $lab->redis()->set('pilot_database_pilot_cache_illuminate:foundation:down', 's:0:"";');
         $unported($browser->get('/projects?ui=svelte'));
@@ -605,8 +605,14 @@ it('refuses an invalid host', function () {
     });
 });
 
-// The pages of each area. LARAVEL_GO_WEB_PAGES="settings,storage" loads only these files.
+// The pages of each area. Each file is a group, for example "page-settings". LARAVEL_GO_WEB_PAGES="settings,storage" loads
+// only these files, and works when they use nothing of the other files.
 $pages = getenv('LARAVEL_GO_WEB_PAGES') ? '{'.getenv('LARAVEL_GO_WEB_PAGES').'}' : '*';
-foreach (glob(__DIR__."/../Support/LaravelGoWeb/pages/{$pages}.php", GLOB_BRACE) as $file) {
-    require $file;
+$pages = glob(__DIR__."/../Support/LaravelGoWeb/pages/{$pages}.php", GLOB_BRACE);
+$shard = LaravelGoShard::of($pages);
+foreach ($pages as $file) {
+    $area = basename($file, '.php');
+    describe($area, function () use ($file) {
+        require_once $file;
+    })->group('pages', "page-$area", in_array($file, $shard, true) ? 'shard' : 'other-shard');
 }

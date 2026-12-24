@@ -51,7 +51,7 @@ return [
 
         // Repositories
         $page = fn (int $from): array => array_map(fn (int $id): array => ['id' => $id, 'name' => "r$id", 'full_name' => "acme/r$id", 'private' => $id % 2 === 0, 'html_url' => "https://github.com/acme/r$id", 'default_branch' => 'main', 'secret' => 'x'], range($from, $from + 99));
-        $call->outside(http: [$token, ['match' => 'page=1', 'body' => ['repositories' => $page(1)]], ['match' => 'page=2', 'body' => ['repositories' => [['id' => 200, 'name' => 'ünicode/"last"']]]]]);
+        $call->outside(http: [$token, ['match' => 'page=2', 'body' => ['repositories' => [['id' => 200, 'name' => 'ünicode/"last"']]]], ['match' => '/installation/repositories', 'body' => ['repositories' => $page(1)]]]);
         $mcp->ok('list_github_repositories', $app);
         $mcp->ok('list_github_repositories', ['github_app_uuid' => 'shared-github'], 'read');
         foreach ([401, 403, 404, 500] as $status) {

@@ -38,6 +38,8 @@ final class OutsideWorld
 
     private ?object $redirectedHttp = null;
 
+    private ?SymfonyProcess $smtp = null;
+
     private function __construct(
         public readonly string $directory,
         private readonly SymfonyProcess $server,
@@ -208,11 +210,58 @@ final class OutsideWorld
     }
 
     /**
+     * The rules that a call reached since the last rules() or reset(), or the ones that no call reached. A rule for an
+     * answer that is not always read has 'optional' => true.
+     *
+     * @return list<string>
+     */
+    public function replies(bool $reached): array
+    {
+        $replies = [];
+        foreach (['ssh', 'http'] as $name) {
+            $state = json_decode((string) @file_get_contents("$this->directory/$name-state.json"), true) ?: [];
+            foreach (json_decode((string) file_get_contents("$this->directory/$name-rules.json"), true) as $index => $rule) {
+                if (isset($state[$index]) === $reached && ! ($rule['optional'] ?? false)) {
+                    $replies[] = "$name: {$rule['match']}";
+                }
+            }
+        }
+
+        return $replies;
+    }
+
+    /**
+     * Start a mail server on a loopback port.
+     *
+     * @param  string  $mode  see smtp-server.php
+     */
+    public function smtp(string $mode): int
+    {
+        $port = "$this->directory/smtp-port";
+        $this->smtp = new SymfonyProcess([PHP_BINARY, __DIR__.'/smtp-server.php', $port, "$this->directory/smtp.jsonl", $mode], timeout: null);
+        $this->smtp->start();
+        for ($i = 0; $i < 250 && ! is_file($port); $i++) {
+            usleep(20_000);
+        }
+
+        return (int) file_get_contents($port);
+    }
+
+    /** @return list<array<string, mixed>> the emails that the mail server received */
+    public function emails(): array
+    {
+        $file = "$this->directory/smtp.jsonl";
+
+        return is_file($file) ? array_map(fn (string $line): array => json_decode($line, true), file($file)) : [];
+    }
+
+    /**
      * Stop the server and restore the environment. Call it in afterEach() or finally.
      */
     public function stop(): void
     {
         $this->server->stop(1);
+        $this->smtp?->stop(1);
         foreach ($this->environment as $name => $value) {
             $value === false ? putenv($name) : putenv("$name=$value");
             if ($value === false) {

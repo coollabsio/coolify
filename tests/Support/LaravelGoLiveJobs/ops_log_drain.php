@@ -31,6 +31,10 @@ $axiom = ['api_key' => 'xaat-1', 'dataset_name' => 'logs'];
 $custom = "[INPUT]\n    Name forward\n[OUTPUT]\n    Name stdout\n    Match *\n";
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'does nothing without a drain',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0]);
         Team::factory()->create(['id' => 0]);

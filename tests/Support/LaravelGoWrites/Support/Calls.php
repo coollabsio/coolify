@@ -15,6 +15,7 @@ use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\Process\Process;
 use Tests\Support\LaravelGoDatabases;
+use Tests\Support\LaravelGoProof;
 use Tests\Support\LaravelGoQueue;
 use Tests\Support\LaravelGoState;
 use Tests\Support\LaravelGoStubs\OutsideWorld;
@@ -54,6 +55,9 @@ final class Calls
     /** @var array<string, string>|null */
     private ?array $files = null;
 
+    /** @var array<string, bool> each reply of outside(), and whether a call of the area reached it */
+    private array $replies = [];
+
     private readonly string $guard;
 
     /**
@@ -72,12 +76,15 @@ final class Calls
     public function start(bool $go, object $fixtures): void
     {
         [$this->go, $this->fixtures, $this->step, $this->random, $this->watched, $this->warnings] = [$go, $fixtures, 0, [], [], []];
-        $this->files = null;
+        [$this->files, $this->replies] = [null, []];
         $this->world->rules([], []);
     }
 
     public function finish(): void
     {
+        if (! $this->go) {
+            LaravelGoProof::everyReplyWasUsed(array_keys($this->replies, false, true));
+        }
         if ($this->go && $this->step !== count($this->recorded)) {
             $this->failures[] = 'PHP made '.count($this->recorded)." calls, Go made $this->step";
         }
@@ -124,6 +131,7 @@ final class Calls
         $response = $this->go ? $this->sendToGo($method, $path, $body, $headers) : $this->sendToPhp($method, $path, $body, $headers);
         $this->resetRequest();
         LaravelGoQueue::settle();
+        $this->replies = array_fill_keys($this->world->replies(true), true) + $this->replies + array_fill_keys($this->world->replies(false), false);
 
         $result = $this->comparable([
             'status' => $response['status'],

@@ -25,6 +25,10 @@ $report = implode("\n", [$row('CVE-2025-1', ['risk' => 3]), $row('CVE-2025-2', [
 $manyPackages = implode("\n", ['{"layers":[]}', 'not json', '{"id":"","name":"x"}', ...array_map(fn (int $i): string => json_encode(['id' => "p$i", 'name' => "package-$i", 'version' => '1.0', 'type' => 'npm', 'licenses' => $i === 1 ? array_map(fn ($n) => "License-$n", range(1, 40)) : ['MIT', '', 7, null], 'purl' => 'pkg:npm/ü', 'layer' => 5]), range(1, 10005))]);
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'drops the scan of a resource that is gone',
+    ],
     'seed' => $seed,
 
     'cases' => [

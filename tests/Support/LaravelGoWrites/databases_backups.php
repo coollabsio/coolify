@@ -56,7 +56,7 @@ return [
 
         // Messages without the values of a secret manager
         Vault::link($f->database, $f->team->id);
-        Vault::variables($f->database, ['REMOTE' => '{{vault.TOKEN}}']);
+        Vault::variables($f->database, ['REMOTE' => '{{vault.TOKEN}}', 'OPS' => '{{vault.ops.TOKEN}}']);
         $call->mayLog('cannot read the remote secrets');
         foreach ([Vault::replies(), Vault::refusal()] as $http) {
             $call->outside([], $http);
@@ -67,7 +67,7 @@ return [
         $call->outside();
         $call->mayLog();
         SecretManagerLink::query()->delete();
-        EnvironmentVariable::query()->where('key', 'REMOTE')->delete();
+        EnvironmentVariable::query()->whereIn('key', ['REMOTE', 'OPS'])->delete();
 
         // Access
         foreach (['anonymous' => 401, 'read' => 403, 'deploy' => 403, 'member' => 403, 'foreign' => 404, 'scopedElsewhere' => 404, 'scopedResource' => 404] as $role => $status) {

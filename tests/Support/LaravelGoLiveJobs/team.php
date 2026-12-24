@@ -55,6 +55,11 @@ $runs = fn (string ...$texts): Closure => fn (array $result) => expect($scripts(
 $nothing = fn (array $result) => expect($scripts($result))->not->toContain('docker volume create', 'docker run');
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'volume: the same name on one server is no copy',
+        'path: the same path on one server is no copy',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0]);
         Team::factory()->create(['id' => 0]);

@@ -3,10 +3,14 @@
 # the handoff from Go to Horizon. Pass case file stems from
 # tests/Support/LaravelGoLiveJobs to run only these, "handoff" for the handoff,
 # "scheduler" for the scheduler, or "notifications" for the notifications.
+# --shard=1/3 runs only the first of three parts of the case files.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tests=(tests/Feature/LaravelGoHandoffTest.php tests/Feature/LaravelGoLiveJobsTest.php tests/Feature/LaravelGoLiveNotificationsTest.php tests/Feature/LaravelGoSchedulerTest.php)
-if (( $# > 0 )); then
+if [[ ${1:-} == --shard=* ]]; then
+    export LARAVEL_GO_SHARD="${1#*=}"
+    tests=(tests/Feature/LaravelGoLiveJobsTest.php)
+elif (( $# > 0 )); then
     printf -v selected '%s,' "$@"
     export LARAVEL_GO_CASES="${selected%,}"
     tests=(tests/Feature/LaravelGoLiveJobsTest.php)

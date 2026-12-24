@@ -3,42 +3,11 @@
 # stems, e.g. scripts/test-laravel-go-extended base, or omit them for all cases.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ ! -x vendor/bin/pest ]]; then
-    echo 'Install PHP dependencies with composer install first.' >&2
-    exit 1
-fi
 if (( $# > 0 )); then
     printf -v selected '%s,' "$@"
     export LARAVEL_GO_CASES="${selected%,}"
 fi
-
-work=$(mktemp -d "${TMPDIR:-/tmp}/coolify-reads.XXXXXXXX")
-container=''
-redis=''
-cleanup() {
-    if [[ -n "$container" ]]; then docker stop "$container" >/dev/null || true; fi
-    if [[ -n "$redis" ]]; then docker stop "$redis" >/dev/null || true; fi
-    if [[ -f "$work/coolify-go" ]]; then unlink "$work/coolify-go"; fi
-    rmdir "$work"
-}
-trap cleanup EXIT
-export LARAVEL_GO_BINARY="$work/coolify-go"
-(cd backend && go build -o "$LARAVEL_GO_BINARY" .)
-container=$(docker run --rm -d -e POSTGRES_DB=coolify_testing -e POSTGRES_PASSWORD=postgres \
-    -p 127.0.0.1::5432 postgres:15)
-redis=$(docker run --rm -d -p 127.0.0.1::6379 redis:7-alpine redis-server --save '' --appendonly no)
-deadline=$((SECONDS + 60))
-until docker exec "$container" pg_isready -qh 127.0.0.1 -U postgres -d coolify_testing; do
-    if (( SECONDS >= deadline )); then
-        echo 'PostgreSQL did not become ready in one minute.' >&2
-        exit 1
-    fi
-    sleep 1
-done
-port=$(docker port "$container" 5432/tcp)
-redis_port=$(docker port "$redis" 6379/tcp)
-export LARAVEL_GO_CACHE_URL="redis://127.0.0.1:${redis_port##*:}/1"
-export COOLIFY_QUEUE_URL="redis://127.0.0.1:${redis_port##*:}/0" HORIZON_PREFIX=pilot_horizon:
-unset DB_URL DB_READ_HOST DATABASE_URL
-export DB_HOST=127.0.0.1 DB_PORT="${port##*:}" DB_USERNAME=postgres DB_PASSWORD=postgres
+source scripts/laravel-go-containers.sh
+export LARAVEL_GO_BINARY="$work/coolify-go" LARAVEL_GO_CACHE_URL="$COOLIFY_CACHE_URL"
+go -C backend build -p 2 -o "$LARAVEL_GO_BINARY" .
 vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoExtendedApiTest.php

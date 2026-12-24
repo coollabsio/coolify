@@ -53,6 +53,10 @@ $refresh = fn (array $volumes, array $ssh, array $case = [], string $class = App
 ];
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'save a detached storage',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0]);
         Team::factory()->create(['id' => 0]);
@@ -116,7 +120,7 @@ return [
         'files that cannot be read' => $refresh([['content' => null], ['content' => 'x']], [$state('file', 'file'), $inside, ['match' => 'test -f', 'exit_code' => 1, 'stderr' => 'boom']]),
         'files of the repository that cannot be read' => $refresh([['content' => 'x', 'is_based_on_git' => true], ['content' => 'y', 'is_directory' => true]], [$state('file', 'file'), $inside, ['match' => 'test -f', 'exit_code' => 1, 'stderr' => 'boom']], $failed),
         'directories that exist' => $refresh([['content' => null], ['content' => 'x', 'is_directory' => true], ['content' => 'keep'], ['content' => 'write'], ['content' => 'out', 'fs_path' => '/etc/a']],
-            [['match' => ' sh \'/data/coolify/applications/app-1/file-1.conf\'', 'stdout' => "1:directory\n2:empty-directory\n3:directory\n4:empty-directory\n5:empty-directory\n"], $inside, $state('empty-directory')]),
+            [['match' => "/file-1.conf'\\'' '\\''/data", 'stdout' => "1:directory\n2:empty-directory\n3:directory\n4:empty-directory\n5:empty-directory\n"], $inside, $state('empty-directory')]),
         'missing storages' => $refresh([['content' => "a\n"], ['content' => ''], ['content' => null], ['content' => null, 'is_directory' => true], ['content' => 'x', 'fs_path' => '/etc/a'], ['content' => null, 'fs_path' => '/srv/a', 'is_directory' => true]],
             [$state('missing', 'missing', 'missing', 'missing', 'missing', 'missing'), $inside]),
         'missing storages as root' => $refresh([['content' => 'x', 'fs_path' => './a.conf'], ['content' => null, 'fs_path' => './dir', 'is_directory' => true]], [$state('missing', 'missing'), $inside], [], Application::class, 2),

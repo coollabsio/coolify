@@ -174,17 +174,20 @@ return [
         // DNS records: the provider still has the comment of the source, or the user changed the record.
         $comment = data_get($f->bundle, 'managed_dns_records.0.ownership_comment');
         $record = data_get($f->bundle, 'managed_dns_records.0');
+        // Each import has another record, because a zone manages a record once.
         foreach (['match' => $record['content'], 'changed' => '192.0.2.99'] as $name => $content) {
             $call->outside(http: [
-                ['match' => 'GET https://api.cloudflare.com', 'body' => ['success' => true, 'result' => ['id' => $record['provider_record_id'], 'type' => $record['type'], 'name' => $record['name'], 'content' => $content, 'comment' => $comment]]],
+                ['match' => 'GET https://api.cloudflare.com', 'body' => ['success' => true, 'result' => ['id' => "record-$name", 'type' => $record['type'], 'name' => $record['name'], 'content' => $content, 'comment' => $comment]]],
                 ['match' => 'PATCH https://api.cloudflare.com', 'body' => ['success' => true, 'result' => []]],
             ]);
-            $send(['bundle' => $with(["$resource.applications.0.previews" => []], $other($f->bundle, $name === 'match' ? '10.88.0.15' : '10.88.0.16', $name))], 201);
+            $send(['bundle' => $with(["$resource.applications.0.previews" => [], 'managed_dns_records.0.provider_record_id' => "record-$name"], $other($f->bundle, $name === 'match' ? '10.88.0.15' : '10.88.0.16', $name))], 201);
         }
 
         // The claim fails: the import stays
-        $call->outside(ssh: [['match' => 'owner.json', 'exit_code' => 1, 'stderr' => 'No space left on device'], ['match' => 'mkdir -p', 'exit_code' => 1, 'stderr' => 'Permission denied']]);
-        $send(['bundle' => $with(["$resource.applications.0.previews" => []], $other($f->bundle, '10.88.0.17', 'claim'))], 201);
+        foreach (['10.88.0.17' => ['mkdir -p', 'Permission denied'], '10.88.0.19' => ['owner.json', 'No space left on device']] as $ip => [$match, $error]) {
+            $call->outside(ssh: [['match' => $match, 'exit_code' => 1, 'stderr' => $error]]);
+            $send(['bundle' => $with(["$resource.applications.0.previews" => []], $other($f->bundle, $ip, "claim$ip[-1]"))], 201);
+        }
         $call->outside();
 
         // The server exists already

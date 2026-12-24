@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\DB;
 use Scripts\LaravelGoWrites\ModelMetadata;
 use Tests\Support\LaravelGoDatabases;
+use Tests\Support\LaravelGoShard;
 use Tests\Support\LaravelGoState;
 use Tests\Support\LaravelGoStubs\OutsideWorld;
 use Tests\Support\LaravelGoWorker;
@@ -35,7 +36,7 @@ beforeEach(function () {
 dataset('write areas', function () {
     $selected = array_filter(explode(',', (string) getenv('LARAVEL_GO_CASES')));
     $files = [];
-    foreach (glob(dirname(__DIR__).'/Support/LaravelGoWrites/*.php') as $file) {
+    foreach (LaravelGoShard::of(glob(dirname(__DIR__).'/Support/LaravelGoWrites/*.php')) as $file) {
         $files[basename($file, '.php')] = [$file];
     }
     if ($unknown = array_diff($selected, array_keys($files))) {

@@ -104,7 +104,7 @@ return [
                 $call('DELETE', "$storages/store-volume-$type-one", null, $status, $role);
             }
             $call('DELETE', "$storages/store-volume-$type-one", null, 403, 'write');
-            
+
             // Validation of new storages
             foreach ([
                 ['type' => 'other'], ['type' => null], ['type' => 5], ['name' => 5], ['name' => 'a b'], ['name' => '-a'], ['name' => null], ['mount_path' => null], ['mount_path' => 'relative'], ['mount_path' => '/a:b'],

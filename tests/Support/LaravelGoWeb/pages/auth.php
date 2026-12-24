@@ -110,7 +110,7 @@ describe('sign-in pages', function () {
 
     it('ask for the code of a pending login', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) {
-            $browser->login('guarded');
+            $browser->submitLogin('guarded');
             $browser->visit('/two-factor-challenge');
             $browser->post('/two-factor-challenge', ['code' => '000000']);
             $browser->visit('/two-factor-challenge');
@@ -458,7 +458,7 @@ describe('sign-in invitations', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) {
             invitationFor($lab, 'member@coolify.test');
             invitationFor($lab, 'nobody@coolify.test', ['uuid' => 'invitation-two']);
-            $browser->login('guarded');
+            $browser->submitLogin('guarded');
             $browser->login('granted');
             foreach (['one', 'two', 'three'] as $name) {
                 expect($browser->get("/invitations/invitation-$name?ui=svelte")->status)->toBe($name === 'one' ? 400 : 404);

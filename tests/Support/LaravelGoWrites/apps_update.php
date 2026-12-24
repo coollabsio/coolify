@@ -224,8 +224,7 @@ return [
 
         // Git sources
         $token = ['match' => '/access_tokens', 'status' => 201, 'body' => ['token' => 'installation-secret', 'expires_at' => '2030-01-01T00:00:00Z']];
-        $clock = ['match' => '/zen', 'body' => 'ok', 'headers' => ['Date' => now()->toRfc7231String()]];
-        $answer = fn (mixed $body, int $status = 200) => $call->outside(http: [$token, $clock, ['match' => '/repos/', 'body' => $body, 'status' => $status], ['match' => '/projects/', 'body' => $body, 'status' => $status]]);
+        $answer = fn (mixed $body, int $status = 200) => $call->outside(http: [$token, ['match' => '/repos/', 'body' => $body, 'status' => $status], ['match' => '/projects/', 'body' => $body, 'status' => $status]]);
         $patch('store-web', ['github_app_uuid' => 'store-github', 'gitea_app_uuid' => 'store-gitea'], 422);
         foreach (['store-image', 'store-deploy-key'] as $app) {
             $patch($app, ['github_app_uuid' => 'store-github'], 422);

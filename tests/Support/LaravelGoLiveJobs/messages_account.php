@@ -55,6 +55,21 @@ $verify = fn (array $case): array => [
 ];
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'stopped: runs again',
+        'stopped: still runs on another server',
+        'stopped: reached the restart limit',
+        'stopped: a preview at the restart limit',
+        'stopped: Coolify stopped it',
+        'stopped: a deployment waits',
+        'stopped: a deployment of a preview runs',
+        'stopped: the application is deleted',
+        'stopped: the project has no team any more',
+        'tokens: warns one time and not after the end',
+        'tokens: only for members of the team',
+        'tokens: not for the root team',
+    ],
     'seed' => function () {
         (require __DIR__.'/servers_containers.php')['seed']();
         $team = Team::factory()->create(['id' => 30]);

@@ -58,7 +58,6 @@ return [
     'run' => function (object $f, Calls $call) use ($deployment): void {
         $path = '/api/v1/deploy';
         $app = $f->application->refresh();
-        $files = [['match' => 'readlink -f', 'stdout' => 'OK']];
         $idle = function (): void {
             ApplicationDeploymentQueue::query()->delete();
             DB::table('activity_log')->delete();
@@ -66,7 +65,7 @@ return [
                 Cache::forget("database-operation-pending:$uuid");
             }
         };
-        $call->outside(ssh: $files);
+        $call->outside();
 
         // Go logs the reason of each 500.
         $call->mayLog('No space left on device', 'only an application has previews');
@@ -103,7 +102,7 @@ return [
         $idle();
 
         // Databases and services
-        $call->outside(ssh: [['match' => 'docker inspect', 'stdout' => 'volume 0123abc'], ...$files]);
+        $call->outside(ssh: [['match' => 'docker inspect', 'stdout' => 'volume 0123abc']]);
         $call('POST', $path, ['uuid' => $all], 200, 'deploy');
         $call('POST', $path, ['uuid' => $all], 200, 'granted');
         $idle();
@@ -113,9 +112,9 @@ return [
         $call('POST', $path, ['uuid' => 'store-stack']);
         $f->server->update(['user' => 'root']);
         $idle();
-        $call->outside(ssh: [['match' => 'docker-compose.yml', 'exit_code' => 1, 'stderr' => 'No space left on device'], ...$files]);
+        $call->outside(ssh: [['match' => 'docker-compose.yml', 'exit_code' => 1, 'stderr' => 'No space left on device']]);
         $call('POST', $path, ['uuid' => 'store-second,store-stack,store-database'], 500);
-        $call->outside(ssh: $files);
+        $call->outside();
         $idle();
 
         // Tags

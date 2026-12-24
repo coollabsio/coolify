@@ -50,6 +50,10 @@ $both = fn (string $status): array => ['server-1' => $status, 'server-2' => $sta
 $hostKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI';
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'does nothing without the old key',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0, 'fqdn' => 'https://coolify.example.com']);
         Team::factory()->create(['id' => 0]);

@@ -33,9 +33,11 @@ return static function (object $f, Closure $get): void {
         'read', 'sensitive', 'root', 'write', 'member', 'project',
         $scoped($sensitive, 'project', $f->project->uuid),
         $scoped($sensitive, 'environment', $f->environment->uuid),
-        ...array_map(fn ($resource) => $scoped($sensitive, 'resource', $resource->uuid), [$f->application, $f->service, $f->database]),
-        $scoped($sensitive, 'server', $f->server->uuid),
     ];
+    $narrow = ['server' => $scoped($sensitive, 'server', $f->server->uuid)];
+    foreach (['application', 'service', 'database'] as $type) {
+        $narrow[$type] = $scoped($sensitive, 'resource', $f->{$type}->uuid);
+    }
     $members = [];
     foreach ([$f->member, $writer] as $user) {
         $scope = $user->is($writer) ? ['scope' => 'environment', 'uuid' => $f->environment->uuid] : ['scope' => 'project', 'uuid' => $f->project->uuid];
@@ -43,10 +45,13 @@ return static function (object $f, Closure $get): void {
         $token->accessToken->update(['scopes' => [$scope]]);
         $members[] = $readers[] = $token->plainTextToken;
     }
-    $everywhere = function (string $path) use ($get, $readers): void {
+    // $visible: the tokens for one server or one resource that see the path. The others must get a 404.
+    $everywhere = function (string $path, string ...$visible) use ($get, $readers, $narrow): void {
         foreach ($readers as $reader) {
-            // The status depends on the scope of the token.
-            $get($path, null, $reader);
+            $get($path, $reader === 'write' ? 403 : 200, $reader);
+        }
+        foreach ($narrow as $type => $token) {
+            $get($path, in_array($type, $visible, true) ? 200 : 404, $token);
         }
     };
 
@@ -128,18 +133,19 @@ return static function (object $f, Closure $get): void {
                 ->update(['message' => $second === 4 ? 'plain end' : $message, 'created_at' => "2025-01-03 02:00:0$second"]);
         }
         $base = "/api/v1/databases/{$database->uuid}/backups";
-        $everywhere($base);
-        $everywhere("$base/{$backup->uuid}/executions");
+        $visible = $database->is($f->database) ? ['database'] : [];
+        $everywhere($base, ...$visible);
+        $everywhere("$base/{$backup->uuid}/executions", ...$visible);
         $shown = $get("$base/{$backup->uuid}/executions", 200, 'sensitive')->json('4.message');
         expect($shown)->not->toContain($secret)->not->toContain('team-locked-value')->not->toContain('locked/välue');
         expect($get("$base/{$backup->uuid}/executions", 200)->json('4.message'))->toBeNull();
     }
-    $everywhere('/api/v1/databases');
+    $everywhere('/api/v1/databases', ...array_keys($narrow));
 
     $volume = LocalPersistentVolume::create(['name' => 'data', 'mount_path' => '/data', 'resource_id' => $f->database->id, 'resource_type' => $f->database->getMorphClass()]);
     $backup = ScheduledVolumeBackup::create(['team_id' => $f->team->id, 'backupable_id' => $volume->id, 'backupable_type' => $volume->getMorphClass(), 'frequency' => '0 3 * * *']);
     $backup->executions()->create(['status' => 'failed', 'message' => $text]);
-    $everywhere("/api/v1/databases/{$f->database->uuid}/storages/{$volume->uuid}/backups/executions");
+    $everywhere("/api/v1/databases/{$f->database->uuid}/storages/{$volume->uuid}/backups/executions", 'database');
 
     // Import and activity output.
     $component = ServiceDatabase::create(['service_id' => $f->service->id, 'name' => 'store', 'image' => 'postgres:17']);
@@ -154,11 +160,11 @@ return static function (object $f, Closure $get): void {
     ];
     foreach ([$log, [], 'not json', ''] as $value) {
         $import = $activity($f->database->uuid, 'database_import', $value);
-        $everywhere("/api/v1/databases/{$f->database->uuid}/imports/{$import->id}");
+        $everywhere("/api/v1/databases/{$f->database->uuid}/imports/{$import->id}", 'database');
         $start = $activity($f->service->uuid, null, $value);
-        $everywhere("/api/v1/services/{$f->service->uuid}/activities/{$start->id}");
+        $everywhere("/api/v1/services/{$f->service->uuid}/activities/{$start->id}", 'service');
         $import = $activity($component->uuid, 'database_import', $value);
-        $everywhere("/api/v1/services/{$f->service->uuid}/databases/{$component->uuid}/imports/{$import->id}");
+        $everywhere("/api/v1/services/{$f->service->uuid}/databases/{$component->uuid}/imports/{$import->id}", 'service');
     }
 
     // Generated Compose files.
@@ -183,7 +189,7 @@ return static function (object $f, Closure $get): void {
             }
             foreach ($composes as $compose) {
                 DB::table($type)->where('id', $resource->id)->update(['docker_compose_raw' => $compose ?? ($type === 'services' ? '' : null), 'docker_compose' => $generated]);
-                $everywhere("/api/v1/$type/{$resource->uuid}");
+                $everywhere("/api/v1/$type/{$resource->uuid}", rtrim($type, 's'));
             }
         }
         $shown = $get("/api/v1/$type/{$resource->uuid}", 200, 'sensitive')->json('docker_compose');
@@ -191,7 +197,7 @@ return static function (object $f, Closure $get): void {
         foreach ($members as $member) {
             expect($get("/api/v1/$type/{$resource->uuid}", 200, $member)->json('docker_compose'))->not->toContain('team-open-value')->not->toContain('server-open-value');
         }
-        $everywhere("/api/v1/$type");
+        $everywhere("/api/v1/$type", ...array_keys($narrow));
     }
 
     // Connection URLs that contain a password from a variable.
@@ -215,6 +221,6 @@ return static function (object $f, Closure $get): void {
     $database->environment_variables()->where('key', 'REDIS_PASSWORD')->update(['is_shown_once' => false]);
     $get("/api/v1/databases/{$redis->uuid}", 200, 'sensitive')->assertJsonPath('internal_db_url', null);
     $environment = "/api/v1/projects/{$f->project->uuid}/{$f->environment->uuid}";
-    $everywhere($environment);
-    $everywhere('/api/v1/resources');
+    $everywhere($environment, 'application', 'service', 'database');
+    $everywhere('/api/v1/resources', ...array_keys($narrow));
 };

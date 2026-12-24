@@ -101,8 +101,9 @@ return [
         $token = ['match' => '/access_tokens', 'status' => 201, 'body' => ['token' => 'installation-secret']];
         $repositories = "$path/$f->github/repositories";
         foreach (['anonymous' => 401, 'write' => 403, 'read' => 200, 'root' => 200] as $role => $status) {
-            $call->outside(http: [$token, ['match' => 'page=1', 'body' => ['repositories' => [['id' => 2, 'name' => 'b'], ['id' => 1, 'name' => 'a'], ['id' => 3, 'name' => '10'], ['id' => 4, 'name' => '9'], ['id' => 5, 'name' => 'B'], ['id' => 6, 'name' => 'a', 'x' => (object) []]]]],
-                ['match' => 'page=2', 'body' => ['repositories' => [['id' => 7, 'name' => 'A', 'private' => true]]]], ['match' => 'page=3', 'body' => ['repositories' => []]]]);
+            // The rule of the first page is last, because "per_page=100" contains "page=1".
+            $call->outside(http: [$token, ['match' => 'page=2', 'body' => ['repositories' => [['id' => 7, 'name' => 'A', 'private' => true]]]], ['match' => 'page=3', 'body' => ['repositories' => []]],
+                ['match' => 'page=1', 'body' => ['repositories' => [['id' => 2, 'name' => 'b'], ['id' => 1, 'name' => 'a'], ['id' => 3, 'name' => '10'], ['id' => 4, 'name' => '9'], ['id' => 5, 'name' => 'B'], ['id' => 6, 'name' => 'a', 'x' => (object) []]]]]]);
             // The write token has no read ability, and a read token of an admin has write access on the whole team.
             $call('GET', $repositories, null, $status, $role);
         }

@@ -8,11 +8,6 @@ use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-const WEB_APP = '/project/project-shop/environment/env-production/application/app-shop';
-const WEB_SERVICE = '/project/project-shop/environment/env-production/service/service-shop';
-const WEB_DATABASE = '/project/project-shop/environment/env-staging/database/postgres-shop';
-const WEB_ACCESS = ['owner', 'member', 'granted', 'root', 'undecided'];
-
 /** Another application next to "app-shop"; its id. */
 function webOtherApp(array $values = []): int
 {

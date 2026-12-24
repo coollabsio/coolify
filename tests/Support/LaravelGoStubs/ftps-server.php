@@ -4,7 +4,7 @@
  * An FTP server with explicit TLS for one test: ftps-server.php <port file> <certificate with key> <directory>. It
  * appends each command to ssh.jsonl of the directory, and an upload as "data". It keeps a few names in memory.
  *
- * ftps.json in the directory gives the directories and the files (name => size) that exist, and refuse (["MKD db" => "550 no"]).
+ * ftps.json in the directory gives the directories and the files (name => size) that exist, contents (name => text) and refuse (["MKD db" => "550 no"]).
  */
 [, $portFile, $certificate, $directory] = $argv;
 $context = stream_context_create(['ssl' => ['local_cert' => $certificate, 'verify_peer' => false]]);
@@ -48,11 +48,16 @@ while ($control = stream_socket_accept($server, -1)) {
 
             continue;
         }
-        if ($command === 'NLST' || $command === 'STOR') {
+        $content = $rules['contents'][$target] ?? null;
+        if ($command === 'NLST' || $command === 'STOR' || $command === 'RETR' && $content !== null) {
             $say('150 Opening');
             $connection = stream_socket_accept($data, 10);
             stream_socket_enable_crypto($connection, true, STREAM_CRYPTO_METHOD_TLS_SERVER);
-            $command === 'NLST' ? fwrite($connection, "backup.dmp\r\n") : $record('data '.stream_get_contents($connection));
+            match ($command) {
+                'NLST' => fwrite($connection, "backup.dmp\r\n"),
+                'RETR' => fwrite($connection, $content),
+                'STOR' => $record('data '.stream_get_contents($connection)),
+            };
             fclose($connection);
             $say('226 Done');
 
@@ -63,7 +68,7 @@ while ($control = stream_socket_accept($server, -1)) {
         } elseif ($command === 'CWD' && isset($existing[$target])) {
             $current = $target;
         }
-        $size = $rules['files'][$target] ?? null;
+        $size = $rules['files'][$target] ?? ($content === null ? null : strlen($content));
         $say(match ($command) {
             'USER' => '331 Password',
             'PASS' => '230 Logged in',
@@ -73,6 +78,7 @@ while ($control = stream_socket_accept($server, -1)) {
             'DELE', 'RMD' => '250 Deleted',
             'SIZE' => $size === null ? '550 No such file' : "213 $size",
             'MDTM' => $size === null ? '550 No such file' : '213 20260102030405',
+            'RETR' => '550 No such file',
             'REST' => '350 Restarting',
             'PBSZ', 'PROT', 'TYPE' => '200 OK',
             default => '502 Not implemented',

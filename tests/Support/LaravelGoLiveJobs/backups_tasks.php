@@ -41,10 +41,14 @@ $execution = fn (array $result): array => array_values($result['rows']['schedule
 $queued = fn (array $result): string => json_encode($result['queued']);
 $remote = function (): void {
     Vault::link(Application::findOrFail(1));
-    Vault::variables(Application::findOrFail(1), ['TOKEN' => '{{vault.TOKEN}}', 'LINES' => '{{vault.LINES}}']);
+    Vault::variables(Application::findOrFail(1), ['TOKEN' => '{{vault.TOKEN}}', 'LINES' => '{{vault.LINES}}', 'OPS' => '{{vault.ops.TOKEN}}']);
 };
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'does not run an occurrence twice',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0, 'fqdn' => 'https://coolify.example.com']);
         $team = Team::factory()->create(['id' => 0]);
@@ -116,10 +120,10 @@ return [
             'job' => ScheduledTaskJob::class,
             'args' => $run(1),
             'before' => $remote,
-            'ssh' => [$one, ['match' => 'docker exec', 'stdout' => "remote-secret-one second-line {{vault.TOKEN}}\n"]],
+            'ssh' => [$one, ['match' => 'docker exec', 'stdout' => "remote-secret-one second-line ops-secret-two {{vault.TOKEN}}\n"]],
             'http' => Vault::replies(),
             'outcome' => 'done',
-            'check' => fn (array $result) => expect($execution($result)['message'])->toBe('<REDACTED> <REDACTED> <REDACTED>'),
+            'check' => fn (array $result) => expect($execution($result)['message'])->toBe('<REDACTED> <REDACTED> <REDACTED> <REDACTED>'),
         ],
         'hides the reference when the secret manager refuses' => [
             'job' => ScheduledTaskJob::class,

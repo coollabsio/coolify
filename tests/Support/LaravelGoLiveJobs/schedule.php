@@ -58,6 +58,10 @@ $skipped = fn (array $result) => expect($result['rows']['scheduled_job_states'][
 $nothing = fn (array $result) => expect($result['rows'])->toBe([])->and($result['queued'])->toBe([]);
 
 return [
+    // These jobs must change nothing.
+    'idle' => [
+        'does not start twice',
+    ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0, 'fqdn' => 'https://coolify.example.com']);
         foreach ([0, 5] as $id) {
