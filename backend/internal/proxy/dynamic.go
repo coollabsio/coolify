@@ -81,21 +81,24 @@ var unsafeInName = [][2]string{{" ", "whitespace"}, {"*", "glob wildcard"}, {"?"
 	{"]", "glob character class"}, {"~", "tilde expansion"}, {`"`, "double quote"}, {"'", "single quote"}}
 
 // CheckDynamicName is validateFilenameSafe(): the name must be one path component without shell characters.
-func CheckDynamicName(name string) error {
-	if err := dockerconf.ShellSafePath(name, dynamicName); err != nil {
+func CheckDynamicName(name string) error { return CheckFileName(name, dynamicName) }
+
+// CheckFileName is validateFilenameSafe($name, $what).
+func CheckFileName(name, what string) error {
+	if err := dockerconf.ShellSafePath(name, what); err != nil {
 		return Refusal(err.Error())
 	}
 	switch {
 	case strings.Contains(name, "\x00"):
-		return Refusal("Invalid " + dynamicName + ": contains null byte. Null bytes are not allowed in filenames for security reasons.")
+		return Refusal("Invalid " + what + ": contains null byte. Null bytes are not allowed in filenames for security reasons.")
 	case strings.ContainsAny(name, `/\`):
-		return Refusal("Invalid " + dynamicName + `: directory separators ('/' or '\') are not allowed. Provide a plain filename without path components.`)
+		return Refusal("Invalid " + what + `: directory separators ('/' or '\') are not allowed. Provide a plain filename without path components.`)
 	case strings.Contains(name, ".."):
-		return Refusal("Invalid " + dynamicName + ": parent directory sequence ('..') is not allowed.")
+		return Refusal("Invalid " + what + ": parent directory sequence ('..') is not allowed.")
 	}
 	for _, char := range unsafeInName {
 		if strings.Contains(name, char[0]) {
-			return Refusal(fmt.Sprintf("Invalid %s: contains forbidden character '%s' (%s).", dynamicName, char[0], char[1]))
+			return Refusal(fmt.Sprintf("Invalid %s: contains forbidden character '%s' (%s).", what, char[0], char[1]))
 		}
 	}
 	return nil

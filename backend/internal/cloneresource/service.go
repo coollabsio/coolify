@@ -17,8 +17,8 @@ func Service(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 		r.Name = CloneName(r.Source.Text("name"), uuid)
 	}
 	c := &copier{Unit: u, Request: r, clone: u.Replicate(r.Source, "config_key", "config_meta")}
-	if err := c.save(c.clone, apiwrite.M("name", r.Name, "uuid", uuid, "destination_id", r.Destination.ID(),
-		"destination_type", r.Destination.Model.Class, "server_id", r.Destination.Server.ID())); err != nil {
+	if err := c.save(c.clone, c.place(apiwrite.M("name", r.Name, "uuid", uuid, "destination_id", r.Destination.ID(),
+		"destination_type", r.Destination.Model.Class, "server_id", r.Destination.Server.ID()))); err != nil {
 		return nil, err
 	}
 	if err := c.tags(); err != nil {

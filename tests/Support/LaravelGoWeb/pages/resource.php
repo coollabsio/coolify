@@ -1,5 +1,6 @@
 <?php
 
+use App\Helpers\SslHelper;
 use App\Models\Application;
 use App\Models\EnvironmentVariable;
 use App\Models\PrivateKey;
@@ -448,7 +449,35 @@ describe('resource operations', function () {
             resourcePost($browser, "$page/resource-operations/clone", ['cloneVolumeData' => 'x']);
         });
     })->with(['owner', 'member', 'granted'])->with([RESOURCE_APP, RESOURCE_SERVICE, RESOURCE_DATABASE])->with(['network-ten', 'network-foreign', 'none']);
+
+    it('clones a resource to another environment', function (string $user, string $page, string $environment) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $page, $environment) {
+            DB::table('standalone_dockers')->where('server_id', DB::table('servers')->where('name', 'Node 10')->value('id'))->update(['uuid' => 'network-ten']);
+            $browser->random(array_map(fn (string $host): string => "manual_webhook_secret_$host", ['github', 'gitlab', 'bitbucket', 'gitea']))->login($user);
+            resourcePost($browser, "$page/resource-operations/clone", ['destinationUuid' => 'network-ten', 'environmentId' => DB::table('environments')->where('uuid', $environment)->value('id') ?? 99999]);
+        });
+    })->with(['owner', 'granted'])->with([RESOURCE_APP, RESOURCE_SERVICE, RESOURCE_DATABASE])->with(['env-blog', 'env-cars', 'none']);
 });
+
+/** Sends form requests to the General section of a new database `typed-shop`. */
+function resourceDatabaseRequests(string $class, array $values, array $requests, string $user = 'owner', array $replies = [], array $random = [], bool $sameLength = true, ?Closure $prepare = null): void
+{
+    inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($class, $values, $requests, $user, $replies, $random, $sameLength, $prepare) {
+        resourceKey();
+        $database = StandalonePostgresql::firstWhere('uuid', 'postgres-shop');
+        $class::forceCreate([...$values, 'name' => 'Typed', 'uuid' => 'typed-shop', 'environment_id' => $database->environment_id, 'destination_type' => $database->destination_type, 'destination_id' => $database->destination_id]);
+        if ($prepare) {
+            $prepare();
+        }
+        $page = str_replace('postgres-shop', 'typed-shop', RESOURCE_DATABASE);
+        $browser->outside(ssh: $replies)->random($random, $sameLength)->login($user);
+        $browser->visit($page);
+        foreach ($requests as [$path, $body]) {
+            resourcePost($browser, "$page/general$path", $body);
+        }
+        $browser->visit($page);
+    });
+}
 
 describe('database settings', function () {
     it('shows the settings of a type', function (string $user, string $class, array $values) {
@@ -465,7 +494,92 @@ describe('database settings', function () {
         'mongodb' => [StandaloneMongodb::class, ['mongo_initdb_root_password' => 'secret', 'enable_ssl' => true]],
         'clickhouse' => [StandaloneClickhouse::class, ['clickhouse_admin_password' => 'secret', 'is_public' => true, 'public_port' => 9999]],
         'influxdb' => [StandaloneInfluxdb::class, ['influxdb_admin_password' => 'secret', 'influxdb_admin_token' => 'token']],
+        'redis' => [StandaloneRedis::class, ['enable_ssl' => true, 'redis_conf' => 'maxmemory 1', 'is_public' => true, 'public_port' => 6666]],
+        'old redis' => [StandaloneRedis::class, ['image' => 'redis:5.0', 'status' => 'running:healthy']],
+        'keydb' => [StandaloneKeydb::class, ['keydb_password' => 'secret', 'keydb_conf' => 'x 1']],
+        'dragonfly' => [StandaloneDragonfly::class, ['dragonfly_password' => 'secret', 'enable_ssl' => true]],
     ]);
+
+    it('saves the settings', function (string $class, array $values, array $bodies) {
+        resourceDatabaseRequests($class, $values, array_map(fn (array $body): array => ['', $body], $bodies));
+    })->with([
+        'postgresql' => [StandalonePostgresql::class, ['postgres_password' => 'secret'], [
+            ['name' => 'New <b>name</b>', 'description' => 'About', 'portsMappings' => '1000:5432, 2000:5432', 'postgresConf' => 'a = 2', 'publicPort' => '5433', 'publicPortTimeout' => 20],
+            ['postgresPassword' => 'wrong pass', 'postgresUser' => '1x', 'image' => '', 'publicPort' => 70000], ['name' => 'x'], ['name' => null, 'publicPort' => '', 'portsMappings' => 'x'],
+            ['isPublic' => true, 'publicPort' => null], ['image' => 'postgres:18', 'customDockerRunOptions' => '--cap-add X', 'initScripts' => [['index' => 1]]], []]],
+        'an old value' => [StandaloneMysql::class, ['mysql_root_password' => 'old password', 'mysql_password' => 'secret'], [['name' => 'Kept'], ['mysqlRootPassword' => 'other password'], ['mysqlConf' => 'x', 'mysqlDatabase' => 'shop']]],
+        'mariadb' => [StandaloneMariadb::class, ['mariadb_root_password' => 'root', 'mariadb_password' => 'secret'], [['mariadbUser' => 'a b', 'mariadbPassword' => 'a|b'], ['mariadbUser' => 'shop', 'mariadbConf' => '']]],
+        'mongodb' => [StandaloneMongodb::class, ['mongo_initdb_root_password' => 'secret'], [['mongoConf' => ''], ['mongoConf' => 'a: 1', 'mongoInitdbDatabase' => str_repeat('a', 64)]]],
+        'clickhouse before its start' => [StandaloneClickhouse::class, ['clickhouse_admin_password' => 'secret'], [['clickhouseAdminUser' => 'shop', 'clickhouseAdminPassword' => 'new'], ['clickhouseAdminUser' => 'x y']]],
+        'influxdb after its start' => [StandaloneInfluxdb::class, ['influxdb_admin_password' => 'secret', 'influxdb_admin_token' => 'token', 'started_at' => '2026-01-01'], [['influxdbOrg' => 'other', 'name' => 'Other'], ['image' => ['x']]]],
+        'keydb' => [StandaloneKeydb::class, ['keydb_password' => 'secret'], [['keydbPassword' => 'new', 'keydbConf' => 'a 1'], ['name' => '', 'publicPort' => 'x', 'isLogDrainEnabled' => 'x']]],
+        'dragonfly' => [StandaloneDragonfly::class, ['dragonfly_password' => 'secret'], [['dragonflyPassword' => 'new']]],
+        'redis' => [StandaloneRedis::class, [], [['redisUsername' => 'shop', 'redisPassword' => 'new', 'redisConf' => 'a 1'], ['redisPassword' => 'a b', 'redisUsername' => ''], ['image' => 'redis:5.0', 'redisUsername' => 'later'], ['redisUsername' => 'old']]],
+    ]);
+
+    it('saves the settings only with the rights', function (string $user, string $class, array $values) {
+        resourceDatabaseRequests($class, $values, [['', ['name' => 'Other']], ['/public', ['isPublic' => true]], ['/log-drain', ['isLogDrainEnabled' => true]], ['/ssl', ['enableSsl' => true]], ['/ssl/regenerate', []],
+            ['/init-scripts', ['new_filename' => 'a.sql', 'new_content' => 'x']], ['/init-scripts/save', ['originalFilename' => 'a.sql']], ['/init-scripts/delete', ['filename' => 'a.sql']], ['/keep-data-volume', []],
+            ['/proxy-logs', []], ['/proxy-logs/copy', []], ['/proxy-logs/download', []]], $user);
+    })->with(['member', 'granted', 'undecided'])->with([
+        [StandalonePostgresql::class, ['postgres_password' => 'secret']], [StandaloneRedis::class, []], [StandaloneClickhouse::class, ['clickhouse_admin_password' => 'secret']],
+    ]);
+
+    it('opens and closes the public port', function (array $values, array $bodies, array $replies = []) {
+        resourceDatabaseRequests(StandalonePostgresql::class, ['postgres_password' => 'secret', ...$values], array_map(fn (array $body): array => ['/public', $body], $bodies), replies: $replies);
+    })->with([
+        'stopped' => [[], [['isPublic' => true], ['isPublic' => true, 'publicPort' => 5555], ['isPublic' => 'x'], []]],
+        'running' => [['status' => 'running:healthy'], [['isPublic' => true, 'publicPort' => 5555, 'name' => 'Open'], ['isPublic' => false]]],
+        'an IPv6 network' => [['status' => 'running:healthy', 'public_port' => 5555, 'public_port_timeout' => 9], [['isPublic' => true]], [['match' => 'EnableIPv6', 'stdout' => 'true']]],
+        'used port' => [['status' => 'running:healthy', 'public_port' => 5555], [['isPublic' => true]], [['match' => 'docker compose', 'stderr' => 'Bind for 0.0.0.0:5555 failed: port is already allocated', 'exit_code' => 1]]],
+        'failed start' => [['status' => 'running:healthy', 'public_port' => 5555], [['isPublic' => true]], [['match' => 'docker compose', 'stderr' => 'no <space>', 'exit_code' => 1]]],
+        'failed stop' => [['status' => 'running:healthy', 'public_port' => 5555, 'is_public' => true], [['isPublic' => false]], [['match' => 'docker rm', 'stderr' => 'no', 'exit_code' => 1]]],
+        'wrong name' => [['status' => 'running:healthy', 'public_port' => 5555], [['isPublic' => true, 'name' => 'x']]],
+    ]);
+
+    it('changes the log drain', function (bool $drained) {
+        resourceDatabaseRequests(StandalonePostgresql::class, ['postgres_password' => 'secret'], [['/log-drain', ['isLogDrainEnabled' => true, 'description' => 'Drained']], ['/log-drain', ['isLogDrainEnabled' => false]],
+            ['/log-drain', ['isLogDrainEnabled' => true, 'name' => 'x']], ['/log-drain', []]], prepare: fn () => $drained && DB::table('server_settings')->update(['logdrain_type' => 'custom']));
+    })->with([true, false]);
+
+    it('changes the SSL settings', function (string $class, array $values) {
+        resourceDatabaseRequests($class, $values, [['/ssl', ['enableSsl' => true, 'sslMode' => 'verify-full']], ['/ssl', ['enableSsl' => false]], ['/ssl', ['sslMode' => 'x']], ['/ssl/regenerate', []]]);
+    })->with([
+        [StandalonePostgresql::class, ['postgres_password' => 'secret']], [StandaloneMysql::class, ['mysql_root_password' => 'root', 'mysql_password' => 'secret']], [StandaloneRedis::class, []],
+        [StandaloneClickhouse::class, ['clickhouse_admin_password' => 'secret']],
+    ]);
+
+    it('makes a new certificate', function (string $class, array $values) {
+        resourceDatabaseRequests($class, $values, [['/ssl/regenerate', []]], random: ['ssl_certificate', 'ssl_private_key', 'content', 'validUntil', 'valid_until'], sameLength: false, prepare: function () {
+            $server = StandalonePostgresql::firstWhere('uuid', 'postgres-shop')->destination->server;
+            SslHelper::generateSslCertificate(commonName: 'Coolify CA Certificate', serverId: $server->id, isCaCertificate: true, validityDays: 3650);
+            $typed = collect([StandalonePostgresql::class, StandaloneMongodb::class])->map(fn (string $class) => $class::firstWhere('uuid', 'typed-shop'))->filter()->sole();
+            DB::table('ssl_certificates')->insert(['ssl_certificate' => encrypt('old', false), 'ssl_private_key' => encrypt('old', false), 'resource_type' => $typed->getMorphClass(), 'resource_id' => $typed->id, 'server_id' => $server->id,
+                'configuration_dir' => '/data/coolify/databases/typed-shop', 'mount_path' => '/certs', 'subject_alternative_names' => '["DNS:other.test"]', 'common_name' => 'typed-shop', 'valid_until' => '2026-01-01', 'created_at' => now(), 'updated_at' => now()]);
+        });
+    })->with([[StandalonePostgresql::class, ['postgres_password' => 'secret']], [StandaloneMongodb::class, ['mongo_initdb_root_password' => 'secret']]]);
+
+    it('changes the init scripts', function (array $replies) {
+        resourceDatabaseRequests(StandalonePostgresql::class, ['postgres_password' => 'secret', 'init_scripts' => [['index' => 0, 'filename' => "old it's.sql", 'content' => 'SELECT 0']]], [
+            ['/init-scripts', ['new_filename' => 'one.sql', 'new_content' => 'SELECT 1']], ['/init-scripts', ['new_filename' => 'one.sql', 'new_content' => 'x']], ['/init-scripts', ['new_filename' => '../<one>.sql', 'new_content' => 'x']],
+            ['/init-scripts', ['new_filename' => 'a b.sql', 'new_content' => 'x']], ['/init-scripts', []], ['/init-scripts/save', ['originalFilename' => 'one.sql', 'filename' => 'two.sql', 'content' => 'SELECT 2']],
+            ['/init-scripts/save', ['originalFilename' => "old it's.sql", 'filename' => "old it's.sql", 'content' => '']], ['/init-scripts/save', ['originalFilename' => 'two.sql', 'filename' => "old it's.sql", 'content' => 'x']],
+            ['/init-scripts/save', ['originalFilename' => 'none.sql', 'filename' => 'three.sql', 'content' => 'x']], ['/init-scripts/save', ['originalFilename' => 'three.sql', 'filename' => 'a/b', 'content' => 'x']],
+            ['/init-scripts/delete', ['filename' => "old it's.sql"]], ['/init-scripts/delete', ['filename' => 'none.sql']], ['/init-scripts/delete', []],
+        ], replies: $replies);
+    })->with(['works' => [[]], 'failed command' => [[['match' => 'rm -f', 'stderr' => 'no <space>', 'exit_code' => 1]]]]);
+
+    it('keeps the data volume', function (string $mounts, bool $stored) {
+        resourceDatabaseRequests(StandaloneClickhouse::class, ['clickhouse_admin_password' => 'secret'], [['/keep-data-volume', []], ['/keep-data-volume', []]], replies: [['match' => 'docker inspect', 'stdout' => $mounts]],
+            prepare: fn () => $stored || DB::table('local_persistent_volumes')->delete());
+    })->with(['volume '.str_repeat('a1', 32), 'bind /data', ''])->with([true, false]);
+
+    it('reads the logs of the public port', function (array $replies, bool $reachable) {
+        resourceDatabaseRequests(StandalonePostgresql::class, ['postgres_password' => 'secret', 'is_public' => true, 'public_port' => 5555], [
+            ['/proxy-logs', []], ['/proxy-logs', ['lines' => 5, 'since' => '2026-01-01T00:00:00.000000000Z']], ['/proxy-logs', ['lines' => -1, 'since' => 'x']], ['/proxy-logs/copy', ['timestamps' => false]], ['/proxy-logs/copy', ['hide_secrets' => 'x']],
+            ['/proxy-logs/copy', ['hide_secrets' => false, 'lines' => 70000]], ['/proxy-logs/download', []], ['/proxy-logs/download', ['timestamps' => false]],
+        ], replies: $replies, prepare: fn () => $reachable || DB::table('server_settings')->update(['is_reachable' => false]));
+    })->with(['lines' => [[['match' => 'docker logs', 'stdout' => "2026-01-01T00:00:01.000000000Z password secret\n2026-01-01T00:00:02.000000000Z <b>"]], true], 'failed' => [[['match' => 'docker logs', 'stderr' => 'no', 'exit_code' => 1]], true], 'unreachable' => [[], false]]);
 
     it('shows the end of a certificate', function (string $until) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($until) {

@@ -230,11 +230,25 @@ func cloneResource(p *Page) (*webauth.Response, error) {
 	if in.Boolean("cloneVolumeData", false) {
 		return nil, Unported("Go does not clone volume data for a page yet")
 	}
-	if in.Filled("environmentId") && apiwrite.Int(in.Get("environmentId")) != p.Environment.ID {
-		return nil, Unported("Go clones only into the same environment")
+	target := apiwrite.Int(in.Get("environmentId"))
+	if !in.Filled("environmentId") {
+		target = p.Environment.ID
 	}
-	if !p.Access.Allows("write", p.Project.UUID, p.Environment.UUID, "") {
-		return operation(p, "", refusal("This action is unauthorized."))
+	environment, project, err := p.target(target)
+	if err != nil {
+		return operation(p, "", err)
+	}
+	if environment == nil {
+		return Error(p.Context, "Environment not found.")
+	}
+	if environment.ID() != p.Environment.ID {
+		owner, err := envvars.OwnerOf(p.Unit, p.Record)
+		if err != nil {
+			return nil, err
+		}
+		if err := owner.AuthorizeMove(project.ID(), environment.UUID(), project.UUID()); err != nil {
+			return operation(p, "", err)
+		}
 	}
 	call := p.call()
 	to, err := cloneresource.FindDestination(call, in.Text("destinationUuid"))
@@ -255,15 +269,15 @@ func cloneResource(p *Page) (*webauth.Response, error) {
 		return nil, Unported("the resource has no destination")
 	}
 	if err := p.Unit.Audit("ui.resource.clone_started", apiwrite.M("team_id", p.TeamID, "resource_uuid", p.Record.UUID(), "resource_name", p.Record.Get("name"),
-		"resource_type", p.model().Model, "destination_uuid", to.UUID(), "environment_id", p.Environment.ID)); err != nil {
+		"resource_type", p.model().Model, "destination_uuid", to.UUID(), "environment_id", environment.ID())); err != nil {
 		return nil, err
 	}
-	clone, err := cloners[p.Type](p.Unit, cloneresource.Request{Team: p.TeamID, TeamWide: call.P.Allows("write", "", "", ""), Source: p.Record, From: from.Server, Destination: to, Unmanaged: true})
+	clone, err := cloners[p.Type](p.Unit, cloneresource.Request{Team: p.TeamID, TeamWide: call.P.Allows("write", "", "", ""), Source: p.Record, From: from.Server, Destination: to, Unmanaged: true, Environment: environment.ID()})
 	if _, refused := apiwrite.Failure(err); refused || errors.As(err, new(*cloneresource.VolumeError)) {
 		return nil, Unported("PHP keeps the rows of a clone that stops halfway")
 	}
 	if err != nil {
 		return nil, err
 	}
-	return operation(p, p.operationsURL(p.Project.UUID, p.Environment.UUID, clone.UUID()), nil)
+	return operation(p, p.operationsURL(project.UUID(), environment.UUID(), clone.UUID()), nil)
 }

@@ -15,13 +15,15 @@ func Application(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 		return nil, err
 	}
 	source, target := r.Source, r.Destination
-	volumes, err := Volumes(u, source)
-	if err != nil {
-		return nil, err
-	}
-	// The controller checked the volumes already. PHP checks them again here.
-	if err := EnsureVolumes(u, volumes, r.From, target.Server); err != nil {
-		return nil, err
+	if !r.VolumesChecked {
+		volumes, err := Volumes(u, source)
+		if err != nil {
+			return nil, err
+		}
+		// The controller of the API checked the volumes already. PHP checks them again here.
+		if err := EnsureVolumes(u, volumes, r.From, target.Server); err != nil {
+			return nil, err
+		}
 	}
 	settings, err := u.List("application_setting", "id", "application_id=$1", source.ID())
 	if err != nil {
@@ -47,7 +49,7 @@ func Application(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 	}
 	c := &copier{Unit: u, Request: r, clone: u.Replicate(source, "docker_compose", "config_key",
 		"manual_webhook_secret_github", "manual_webhook_secret_gitlab", "manual_webhook_secret_bitbucket", "manual_webhook_secret_gitea")}
-	if err := c.save(c.clone, values); err != nil {
+	if err := c.save(c.clone, c.place(values)); err != nil {
 		return nil, err
 	}
 	if labels {
