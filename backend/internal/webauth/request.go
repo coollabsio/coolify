@@ -21,11 +21,14 @@ import (
 // Context is one request after the web middleware.
 type Context struct {
 	context.Context
-	App     *App
-	R       *http.Request
-	Route   *Route
-	Params  map[string]string
-	Input   websession.Input
+	App    *App
+	R      *http.Request
+	Route  *Route
+	Params map[string]string
+	Input  websession.Input
+	// Files are the uploads of a route that HandleUpload registered, by the field name. Files that the handler does
+	// not move away are deleted after the response.
+	Files   map[string]websession.File
 	Session *websession.Session
 	Cookies *websession.Jar
 	// User is nil for a guest. Team is nil until DecideWhatToDoWithUser found the current team.

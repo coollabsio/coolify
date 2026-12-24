@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"unicode"
@@ -27,9 +28,29 @@ var (
 // The middleware keeps the spaces of passwords.
 var untrimmed = map[string]bool{"current_password": true, "password": true, "password_confirmation": true, "value": true}
 
-// ReadInput merges the query with a JSON, URL-encoded or multipart body. The body wins. Files are not supported.
+// File is an uploaded file in a temporary file. The handler can move it away.
+type File struct {
+	Path string
+	Size int64
+	// Name is the last part of the file name that the browser sent. Never use it as a path.
+	Name string
+}
+
+// ReadInput merges the query with a JSON, URL-encoded or multipart body. The body wins. It refuses a file.
 func ReadInput(r *http.Request) (Input, error) {
+	input, _, err := readInput(r, false, "")
+	return input, err
+}
+
+// ReadUpload is ReadInput for a request with files. The caller limits the size of the body, and removes the files.
+// They are in new temporary files in the directory, or in the default directory for "".
+func ReadUpload(r *http.Request, directory string) (Input, map[string]File, error) {
+	return readInput(r, true, directory)
+}
+
+func readInput(r *http.Request, upload bool, directory string) (Input, map[string]File, error) {
 	input, body := Input{}, Input{}
+	var files map[string]File
 	collect(input, r.URL.RawQuery)
 	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if r.Body != nil && r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -37,11 +58,13 @@ func ReadInput(r *http.Request) (Input, error) {
 		case strings.Contains(kind, "/json") || strings.Contains(kind, "+json"):
 			raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
 			if err != nil {
-				return nil, ErrBody
+				return nil, nil, ErrBody
 			}
 			if len(raw) > maxBody {
-				return nil, ErrTooLarge
+				return nil, nil, ErrTooLarge
 			}
+			// A handler can read the body as it was sent: $request->getContent().
+			r.Body = io.NopCloser(strings.NewReader(string(raw)))
 			decoder := json.NewDecoder(strings.NewReader(string(raw)))
 			decoder.UseNumber()
 			var value map[string]any
@@ -52,25 +75,20 @@ func ReadInput(r *http.Request) (Input, error) {
 		case kind == "application/x-www-form-urlencoded":
 			raw, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
 			if err != nil {
-				return nil, ErrBody
+				return nil, nil, ErrBody
 			}
 			if len(raw) > maxBody {
-				return nil, ErrTooLarge
+				return nil, nil, ErrTooLarge
 			}
 			collect(body, string(raw))
 		case kind == "multipart/form-data":
-			r.Body = http.MaxBytesReader(nil, r.Body, maxBody)
-			if err := r.ParseMultipartForm(maxBody); err != nil {
-				return nil, ErrBody
+			if !upload {
+				r.Body = http.MaxBytesReader(nil, r.Body, maxBody)
 			}
-			defer r.MultipartForm.RemoveAll()
-			if len(r.MultipartForm.File) > 0 {
-				return nil, ErrBody
-			}
-			for key, values := range r.MultipartForm.Value {
-				for _, value := range values {
-					place(body, key, value)
-				}
+			var err error
+			if files, err = readParts(r, body, upload, directory); err != nil {
+				RemoveFiles(files)
+				return nil, nil, err
 			}
 		}
 	}
@@ -80,7 +98,80 @@ func ReadInput(r *http.Request) (Input, error) {
 	for key, value := range input {
 		input[key] = clean(key, value)
 	}
-	return input, nil
+	return input, files, nil
+}
+
+// RemoveFiles deletes the temporary files that a handler did not move away.
+func RemoveFiles(files map[string]File) {
+	for _, file := range files {
+		_ = os.Remove(file.Path)
+	}
+}
+
+func readParts(r *http.Request, body Input, upload bool, directory string) (files map[string]File, err error) {
+	files = map[string]File{}
+	parts, err := r.MultipartReader()
+	if err != nil {
+		return files, ErrBody
+	}
+	text := 0
+	for {
+		part, err := parts.NextPart()
+		if err == io.EOF {
+			return files, nil
+		}
+		if err != nil {
+			return files, bodyError(err)
+		}
+		_, attributes, _ := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
+		name, isFile := attributes["filename"]
+		if !isFile {
+			value, err := io.ReadAll(io.LimitReader(part, int64(maxBody-text)+1))
+			if err != nil {
+				return files, bodyError(err)
+			}
+			if text += len(value); text > maxBody {
+				return files, ErrTooLarge
+			}
+			if key := part.FormName(); key != "" {
+				place(body, key, string(value))
+			}
+			continue
+		}
+		if name == "" {
+			// A file input without a choice.
+			continue
+		}
+		key := part.FormName()
+		if !upload || key == "" || strings.Contains(key, "[") {
+			return files, ErrBody
+		}
+		if old, ok := files[key]; ok {
+			_ = os.Remove(old.Path)
+		}
+		target, err := os.CreateTemp(directory, "upload-*")
+		if err != nil {
+			return files, err
+		}
+		file := File{Path: target.Name(), Name: name[strings.LastIndexAny(name, `/\`)+1:]}
+		files[key] = file
+		file.Size, err = io.Copy(target, part)
+		if err = errors.Join(err, target.Close()); err != nil {
+			return files, bodyError(err)
+		}
+		files[key] = file
+	}
+}
+
+// bodyError keeps a full disk apart from a body that the client broke.
+func bodyError(err error) error {
+	if errors.As(err, new(*http.MaxBytesError)) {
+		return ErrTooLarge
+	}
+	if errors.As(err, new(*os.PathError)) {
+		return err
+	}
+	return ErrBody
 }
 
 // ParseQuery is parse_str().

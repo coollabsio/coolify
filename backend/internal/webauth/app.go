@@ -119,6 +119,7 @@ type App struct {
 	AssetVersion string
 
 	handlers map[string]Handler
+	uploads  map[string]int64 // The size limit of each route of HandleUpload.
 }
 
 // Handler serves one route. It returns an *Abort or a *Invalid as error to stop with a PHP-equal error response.

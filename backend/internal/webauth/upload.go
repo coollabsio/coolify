@@ -1,0 +1,44 @@
+package webauth
+
+import (
+	"net/http"
+	"time"
+
+	"app/internal/websession"
+)
+
+// MaxUpload is post_max_size of the production image.
+const MaxUpload = 256 << 20
+
+// uploadTime is the time for one slow upload. The server allows much less for other requests.
+const uploadTime = 30 * time.Minute
+
+// HandleUpload is Handle for a POST route that takes files in Context.Files. A body over limit bytes gets a 413.
+func (a *App) HandleUpload(name string, limit int64, h Handler) {
+	if a.uploads == nil {
+		a.uploads = map[string]int64{}
+	}
+	if limit <= 0 || limit > MaxUpload {
+		panic("webauth: " + name + " needs an upload limit up to MaxUpload")
+	}
+	a.Handle(name, h)
+	a.uploads[name] = limit
+}
+
+func (a *App) readInput(w http.ResponseWriter, r *http.Request) (websession.Input, map[string]websession.File, error) {
+	route, _, _ := a.Table.Find(r.Method, r.URL.Path)
+	if route == nil || r.Method != http.MethodPost || a.uploads[route.Name] == 0 {
+		input, err := websession.ReadInput(r)
+		return input, nil, err
+	}
+	limit := a.uploads[route.Name]
+	if r.ContentLength > limit {
+		return nil, nil, websession.ErrTooLarge
+	}
+	// A test recorder has no deadlines.
+	control, until := http.NewResponseController(w), time.Now().Add(uploadTime)
+	_ = control.SetReadDeadline(until)
+	_ = control.SetWriteDeadline(until)
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	return websession.ReadUpload(r, "")
+}

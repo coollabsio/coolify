@@ -4,7 +4,6 @@ import (
 	"crypto/dsa" //nolint:staticcheck // DSA keys are what this looks for.
 	"crypto/rsa"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -139,16 +138,14 @@ func popups(c *webauth.Context) (any, error) {
 		"announcement", announcement, "currentVersion", "v"+c.App.Version), nil
 }
 
-// shellBreadcrumbs is ShellBreadcrumbs::forRequest(). The pages of one storage, destination or git source also need a
-// switcher, which the port of these pages must add here.
+// shellBreadcrumbs is ShellBreadcrumbs::forRequest().
 func shellBreadcrumbs(c *webauth.Context) (any, error) {
 	if c.User == nil {
 		return nil, nil
 	}
-	for _, name := range []string{"storage_uuid", "destination_uuid", "github_app_uuid", "gitlab_app_uuid", "gitea_app_uuid"} {
-		if c.Params[name] != "" {
-			return nil, errors.New("the breadcrumb switcher of " + name + " is not ported")
-		}
+	list, err := switchers(c)
+	if err != nil {
+		return nil, err
 	}
 	var section any
 	if c.Params["project_uuid"] == "" {
@@ -162,7 +159,7 @@ func shellBreadcrumbs(c *webauth.Context) (any, error) {
 			}
 		}
 	}
-	return inertia.P("context", section, "switchers", []any{}), nil
+	return inertia.P("context", section, "switchers", list), nil
 }
 
 // weakKeys is PrivateKey::teamHasWeakKeys(). It reads the PHP cache and does not fill it.
@@ -171,7 +168,7 @@ func weakKeys(c *webauth.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if v, err := phpserialize.Parse(cached); err == nil && v.Kind() == websession.Bool {
+	if v, err := phpserialize.Parse(cached); err == nil && v.Kind() == phpserialize.Bool {
 		return v.Truthy(), nil
 	}
 	rows, err := c.App.DB.QueryContext(c, `SELECT k.private_key,EXISTS(SELECT 1 FROM github_apps g WHERE g.private_key_id=k.id)

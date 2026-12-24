@@ -25,7 +25,7 @@ func marshal(value any) ([]byte, error) {
 
 // ServeHTTP runs a request through the web middleware of app/Http/Kernel.php in the order that PHP sorts it.
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	response, c := a.serve(r)
+	response, c := a.serve(w, r)
 	if response.Status == http.StatusOK && r.Method == http.MethodHead {
 		defer func() { response.Body = nil }()
 	}
@@ -40,7 +40,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (a *App) serve(r *http.Request) (*Response, *Context) {
+func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context) {
 	c := &Context{Context: r.Context(), App: a, R: r}
 	var ok bool
 	if c.scheme, c.host, ok = origin(r); !ok {
@@ -55,14 +55,15 @@ func (a *App) serve(r *http.Request) (*Response, *Context) {
 		}
 		return Unported("maintenance mode"), nil
 	}
-	input, err := websession.ReadInput(r)
+	input, files, err := a.readInput(w, r)
+	defer websession.RemoveFiles(files)
 	switch {
 	case errors.Is(err, websession.ErrTooLarge):
 		return respond(http.StatusRequestEntityTooLarge, "text/plain; charset=utf-8", nil), nil
 	case err != nil:
 		return Unported("the request body"), nil
 	}
-	c.Input = input
+	c.Input, c.Files = input, files
 	method := r.Method
 	if method == http.MethodPost {
 		override := strings.ToUpper(input.String("_method"))
