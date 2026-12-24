@@ -21,6 +21,7 @@ use App\Jobs\ScheduledJobManager;
 use App\Jobs\ServerManagerJob;
 use App\Jobs\UpdateCoolifyJob;
 use App\Models\InstanceSettings;
+use App\Queue\GoScheduler;
 use App\Services\ScheduledJobDeliveryService;
 use Cron\CronExpression;
 use Illuminate\Console\Scheduling\Schedule;
@@ -126,6 +127,7 @@ class Kernel extends ConsoleKernel
 
         // Scheduled Jobs (Backups & Tasks). Last, because in sequential mode the scheduler waits for it.
         $this->scheduleScheduledJobManager();
+        GoScheduler::handOver($schedule);
     }
 
     /**

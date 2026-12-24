@@ -10,24 +10,27 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/scheduler"
 )
 
 func main() {
 	drain := flag.Bool("drain", false, "run the jobs that are ready now, then exit")
 	once := flag.Bool("once", false, "run one attempt of the next ready job, then exit")
 	push := flag.Bool("push", false, "queue one JSON job from stdin, then exit")
+	tick := flag.Bool("tick", false, "start the events of the schedule that are due now, then exit")
 	flag.Parse()
-	if err := run(*drain, *once, *push); err != nil {
+	if err := run(*drain, *once, *push, *tick); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(drain, once, push bool) error {
+func run(drain, once, push, tick bool) error {
 	if push {
 		return pushJob()
 	}
@@ -49,6 +52,11 @@ func run(drain, once, push bool) error {
 	defer deps.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	schedule := scheduler.Scheduler{Deps: deps, Grace: time.Duration(grace) * time.Second}
+	if tick {
+		schedule.Tick(ctx)
+		return nil
+	}
 	w := live.Worker{Deps: deps, Concurrency: concurrency, Grace: time.Duration(grace) * time.Second, Debug: os.Getenv("APP_ENV") == "testing"}
 	if once {
 		return w.Drain(ctx, 1)
@@ -57,7 +65,13 @@ func run(drain, once, push bool) error {
 		return w.Drain(ctx, 0)
 	}
 	log.Printf("Go worker started with %d slots and %d jobs", concurrency, len(live.Names()))
+	var scheduling sync.WaitGroup
+	if scheduler.Enabled() {
+		log.Print("Go scheduler started")
+		scheduling.Go(func() { schedule.Run(ctx) })
+	}
 	w.Run(ctx)
+	scheduling.Wait()
 	return nil
 }
 

@@ -55,6 +55,16 @@ final class LaravelGoWorker
     }
 
     /**
+     * Start the events of the Go scheduler that are due now. Returns the log.
+     *
+     * @param  array<string, string>  $env
+     */
+    public static function tick(array $env = []): string
+    {
+        return self::run(['--tick'], $env + ['COOLIFY_GO_WORKER' => 'true']);
+    }
+
+    /**
      * Symfony's process, because TestCase refuses unfaked SSH commands of Laravel's process.
      *
      * @param  list<string>  $arguments

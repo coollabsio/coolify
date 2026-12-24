@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # Compare jobs between PHP and the Go worker on disposable databases, and check
 # the handoff from Go to Horizon. Pass case file stems from
-# tests/Support/LaravelGoLiveJobs to run only these, "handoff" for the handoff, or
-# "notifications" for the notifications.
+# tests/Support/LaravelGoLiveJobs to run only these, "handoff" for the handoff,
+# "scheduler" for the scheduler, or "notifications" for the notifications.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-tests=(tests/Feature/LaravelGoHandoffTest.php tests/Feature/LaravelGoLiveJobsTest.php tests/Feature/LaravelGoLiveNotificationsTest.php)
+tests=(tests/Feature/LaravelGoHandoffTest.php tests/Feature/LaravelGoLiveJobsTest.php tests/Feature/LaravelGoLiveNotificationsTest.php tests/Feature/LaravelGoSchedulerTest.php)
 if (( $# > 0 )); then
     printf -v selected '%s,' "$@"
     export LARAVEL_GO_CASES="${selected%,}"
     tests=(tests/Feature/LaravelGoLiveJobsTest.php)
     if [[ "$*" == handoff ]]; then tests=(tests/Feature/LaravelGoHandoffTest.php); fi
+    if [[ "$*" == scheduler ]]; then tests=(tests/Feature/LaravelGoSchedulerTest.php); fi
     # "notifications", then parts of case names.
     if [[ $1 == notifications ]]; then
         tests=(tests/Feature/LaravelGoLiveNotificationsTest.php)

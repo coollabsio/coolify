@@ -29,6 +29,8 @@ return [
         'releases_url' => env('RELEASES_URL', 'https://cdn.coollabs.io/coolify/releases.json'),
         // "sequential" or "concurrent". Empty uses sequential on self-hosted and concurrent on Coolify Cloud.
         'scheduled_jobs_dispatch_mode' => env('SCHEDULED_JOBS_DISPATCH_MODE'),
+        // The Go worker starts the events of App\Queue\GoScheduler.
+        'go_scheduler' => env('COOLIFY_GO_SCHEDULER', false),
     ],
 
     'cloud' => [
