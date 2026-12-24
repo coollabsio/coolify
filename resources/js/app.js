@@ -5,6 +5,7 @@ import { initializeRuntimeLogsComponent } from './runtime-logs.js';
 import { initializeTerminalComponent } from './terminal.js';
 import './traffic-globe.js';
 import './traffic-table.js';
+import { callLivewire } from './livewire-call.js';
 import { registerLivewireRequestFailureHandler } from './livewire-request-failure.js';
 import { registerLivewireUpdateDedupe } from './livewire-update-dedupe.js';
 import { parseSubmitAction } from './modal-confirmation.js';
@@ -33,6 +34,9 @@ document.addEventListener('livewire:navigated', loadCanvases);
 
 // Used by the modal-confirmation Blade component to call its submitAction.
 window.parseModalSubmitAction = parseSubmitAction;
+
+// Used by Alpine code that must handle a failed Livewire request.
+window.callLivewire = callLivewire;
 
 // Used by the command palette (global-search.blade.php) for vulnerability IDs.
 window.vulnerabilitySearchItem = vulnerabilitySearchItem;

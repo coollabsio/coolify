@@ -131,7 +131,7 @@
         if (this.selectedActions.length > 0) {
             params.push(this.selectedActions);
         }
-        return $wire[methodName](...params)
+        return window.callLivewire($wire, methodName, ...params)
             .then(result => {
                 if (result === true) {
                     return true;

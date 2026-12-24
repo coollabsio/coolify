@@ -70,12 +70,19 @@ class Actions extends Component
             : [];
     }
 
-    public function loadPricePreview(int $quantity): void
+    /**
+     * Load the price preview into $pricePreview.
+     *
+     * @return string|null The error to show, or null when the preview is loaded.
+     */
+    public function loadPricePreview(int $quantity): ?string
     {
         $team = $this->authorizedTeam();
         $this->quantity = $quantity;
         $result = (new UpdateSubscriptionQuantity)->fetchPricePreview($team, $quantity);
         $this->pricePreview = $result['success'] ? $result['preview'] : null;
+
+        return $result['error'];
     }
 
     // Password validation is intentionally skipped for quantity updates.
