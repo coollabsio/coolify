@@ -91,9 +91,9 @@ describe('account search', function () {
         'member who can write' => ['member', fn (LaravelGoWebLab $lab) => DB::table('team_user')->where('user_id', $lab->ids['users']['member'])->update(['access' => json_encode([['scope' => 'team', 'uuid' => null, 'levels' => ['write']]])])],
     ]);
 
-    it('creates the resource in the place', function (array $form, string $user = 'owner') {
+    it('creates the resource in the place', function (array $form, string $user = 'owner', array $grant = []) {
         $place = ['server' => 'server:Node 10', 'destination' => 'network:Node 10', 'project' => 'project-shop', 'environment' => 'env-staging'];
-        createIn(fn (LaravelGoWebBrowser $browser) => $browser->post('/shell/search/choose', array_filter(fillCreate([...$place, ...$form]), fn (mixed $value): bool => $value !== null), CREATE_JSON), $user);
+        createIn(fn (LaravelGoWebBrowser $browser) => $browser->post('/shell/search/choose', array_filter(fillCreate([...$place, ...$form]), fn (mixed $value): bool => $value !== null), CREATE_JSON), $user, grant: $grant);
     })->with([
         'mysql' => [['type' => 'mysql']], 'sqlite' => [['type' => 'sqlite']], 'postgresql' => [['type' => 'postgresql']], 'redis' => [['type' => 'redis']],
         'service' => [['type' => 'one-click-service-ghost']], 'unknown service' => [['type' => 'one-click-service-none']], 'public' => [['type' => 'public']], 'image' => [['type' => 'docker-image']],
@@ -102,7 +102,7 @@ describe('account search', function () {
         'foreign server' => [['type' => 'mysql', 'server' => 'server:Foreign', 'destination' => 'network:Foreign']], 'other network' => [['type' => 'mysql', 'destination' => 'network:node 2']],
         'build server' => [['type' => 'mysql', 'server' => 'server:builder', 'destination' => 'network:builder']], 'form on a build server' => [['type' => 'public', 'server' => 'server:builder', 'destination' => 'network:builder']],
         'foreign project' => [['type' => 'mysql', 'project' => 'project-cars', 'environment' => 'env-cars']], 'environment of another project' => [['type' => 'mysql', 'environment' => 'env-blog']], 'no environment' => [['type' => 'mysql', 'environment' => 'none']],
-        'by a member' => [['type' => 'mysql'], 'member'], 'with a grant' => [['type' => 'mysql'], 'granted'],
+        'by a member' => [['type' => 'mysql'], 'member'], 'with a grant on the environment' => [['type' => 'mysql'], 'granted'], 'with a grant on the team' => [['type' => 'mysql'], 'granted', ['team', null, 'write']],
     ]);
 
     it('creates a project or a team', function (string $user, array $form) {
@@ -114,7 +114,7 @@ describe('account search', function () {
             $browser->visit('/team');
         });
     })->with(['owner', 'member', 'granted', 'root'])->with([
-        'both' => [['name' => 'New <b>one</b>', 'description' => 'A text']], 'no text' => [['name' => 'New one']], 'nothing' => [[]], 'short' => [['name' => 'ab', 'description' => str_repeat('x', 256)]],
+        'both' => [['name' => 'New (one)', 'description' => "A 'text' & more"]], 'markup' => [['name' => 'New <b>one</b>', 'description' => 'A text']], 'no text' => [['name' => 'New one']], 'nothing' => [[]], 'short' => [['name' => 'ab', 'description' => str_repeat('x', 256)]],
         'signs' => [['name' => 'a;b$c', 'description' => 'x`y']], 'lists' => [['name' => ['a'], 'description' => ['b']]],
     ]);
 

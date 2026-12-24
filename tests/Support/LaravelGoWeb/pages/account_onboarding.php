@@ -74,7 +74,6 @@ describe('account onboarding', function () {
                 boardingLocalhost();
             }
             $ids = fn (array $values): array => array_map(fn (mixed $value): mixed => is_string($value) && str_contains($value, ':') && ! str_contains($value, '::') ? boardingId(...explode(':', $value)) : $value, $values);
-            $browser->outside(ssh: BOARDING_READY);
             boarding($browser, $action, $ids($state), $ids($form));
             $browser->visit('/onboarding');
         });

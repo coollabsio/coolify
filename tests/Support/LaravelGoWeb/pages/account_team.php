@@ -173,8 +173,15 @@ describe('account team settings', function () {
 
     it('shows the picture of a user', function (string $user) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($user) {
+            foreach (['member', 'strict', $user] as $name) {
+                $path = "avatars/{$lab->ids['users'][$name]}/avatar.jpg";
+                $file = "{$lab->world->directory}/storage/app/images/$path";
+                is_dir(dirname($file)) || mkdir(dirname($file), 0700, true);
+                file_put_contents($file, accountPicture());
+                DB::table('users')->where('id', $lab->ids['users'][$name])->update(['avatar_path' => $path, 'avatar_storage_type' => 'local']);
+            }
             accountLogin($browser, $user);
-            foreach (['owner', 'member', 'strict', $user] as $name) {
+            foreach (['owner', 'member', 'strict', 'forced', $user] as $name) {
                 $browser->get("/team/members/{$lab->ids['users'][$name]}/avatar?ui=svelte");
             }
             $browser->get('/team/members/9999/avatar?ui=svelte');
@@ -304,8 +311,9 @@ describe('account team invitations', function () {
             $browser->random(['uuid', 'link', 'invitation_uuid', 'html']);
             DB::table('instance_settings')->update(['resend_enabled' => true, 'resend_api_key' => Crypt::encryptString('re_1'), 'smtp_from_address' => Crypt::encryptString('coolify@example.com'), 'smtp_from_name' => Crypt::encryptString('Coolify')]);
             $browser->login();
-            $browser->outside(http: [['match' => 'api.resend.com', 'status' => $status, 'body' => $status === 200 ? '{"id":"1"}' : '{"message":"No","name":"error","statusCode":422}']]);
-            $browser->post('/team/members/invitations', ['teamId' => $lab->ids['teams']['bakery'], 'email' => 'strict@coolify.test', 'role' => 'admin', 'via' => 'email'], ACCOUNT_JSON);
+            $browser->outside(http: [['match' => 'api.resend.com', 'status' => $status, 'headers' => ['Content-Type' => 'application/json'], 'body' => $status === 200 ? '{"id":"1"}' : '{"message":"No","name":"error","statusCode":422}']]);
+            $reply = $browser->post('/team/members/invitations', ['teamId' => $lab->ids['teams']['bakery'], 'email' => 'strict@coolify.test', 'role' => 'admin', 'via' => 'email'], ACCOUNT_JSON);
+            expect($reply->body)->toContain($status === 200 ? 'Invitation sent via email.' : 'No');
         });
     })->with([200, 422]);
 

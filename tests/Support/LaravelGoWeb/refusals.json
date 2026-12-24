@@ -2,6 +2,464 @@
   "CSRF > it needs the token of the session": {
     "('/user/confirm-password?ui=svelte')": {"refused":true}
   },
+  "account  onboarding >  account onboarding > it checks the server": {
+    "dataset \"again for a foreign server\"": {"refused":true},
+    "dataset \"again with bad values\"": {"unused replies":["ssh: command -v","ssh: docker version|head -2"]},
+    "dataset \"foreign server\"": {"refused":true},
+    "dataset \"installed but never reached\"": {"unused replies":["ssh: command -v","ssh: docker version|head -2"]},
+    "dataset \"installed too often\"": {"unused replies":["ssh: os-release"]}
+  },
+  "account  onboarding >  account onboarding > it goes on": {
+    "dataset \"key of another team\"": {"refused":true},
+    "dataset \"localhost of another team\"": {"refused":true},
+    "dataset \"new resource of a foreign project\"": {"refused":true},
+    "dataset \"new resource on a foreign server\"": {"refused":true},
+    "dataset \"new resource without a project\"": {"refused":true},
+    "dataset \"new resource without an environment\"": {"refused":true},
+    "dataset \"unknown action\"": {"refused":true}
+  },
+  "account  onboarding >  account onboarding > it needs a user": {
+    "('POST', '/onboarding/server/x/validation-step')": {"refused":true},
+    "('POST', '/onboarding/skip')": {"refused":true}
+  },
+  "account  onboarding >  account onboarding > it saves a server": {
+    "dataset \"foreign key\"": {"refused":true},
+    "dataset \"no key\"": {"refused":true}
+  },
+  "account  onboarding >  account onboarding > it validates in the dialog": {
+    "('granted', 'Node 10')": {"refused":true},
+    "('member', 'Node 10')": {"refused":true},
+    "('owner', 'Foreign')": {"refused":true},
+    "('owner', 'Node 10')": {"unused replies":["ssh: command -v","ssh: docker version|head -2"]}
+  },
+  "account  profile >  account other pages > it show the image scans and no subscription": {
+    "('granted')": {"refused":true}
+  },
+  "account  profile >  account password and passkeys > it renames a passkey": {
+    "('own', 'x', false)": {"refused":true}
+  },
+  "account  profile >  account profile > it needs a user": {
+    "('DELETE', '/profile')": {"refused":true},
+    "('DELETE', '/profile/avatar')": {"refused":true},
+    "('DELETE', '/profile/email')": {"refused":true},
+    "('PATCH', '/profile/passkeys/1')": {"refused":true},
+    "('POST', '/profile')": {"refused":true},
+    "('POST', '/profile/avatar')": {"refused":true},
+    "('POST', '/profile/email')": {"refused":true},
+    "('POST', '/profile/email/resend')": {"refused":true},
+    "('POST', '/profile/email/verify')": {"refused":true},
+    "('POST', '/profile/passkeys/registered')": {"refused":true},
+    "('PUT', '/profile/password')": {"refused":true}
+  },
+  "account  profile >  account profile > it shows the icon of a project": {
+    "('granted', 'project-blog')": {"refused":true},
+    "('owner', 'project-cars')": {"refused":true},
+    "('owner', 'project-shop')": {"refused":true},
+    "('owner', 'project-x')": {"refused":true},
+    "('root', 'project-blog')": {"refused":true}
+  },
+  "account  profile >  account removal > it deletes the own account": {
+    "dataset \"root\"": {"refused":true},
+    "dataset \"the only owner with members\"": {"refused":true}
+  },
+  "account  search >  account search > it creates a project or a team": {
+    "('granted') / dataset \"lists\"": {"refused":true},
+    "('granted') / dataset \"markup\"": {"refused":true},
+    "('granted') / dataset \"nothing\"": {"refused":true},
+    "('granted') / dataset \"short\"": {"refused":true},
+    "('granted') / dataset \"signs\"": {"refused":true},
+    "('member') / dataset \"lists\"": {"refused":true},
+    "('member') / dataset \"markup\"": {"refused":true},
+    "('member') / dataset \"nothing\"": {"refused":true},
+    "('member') / dataset \"short\"": {"refused":true},
+    "('member') / dataset \"signs\"": {"refused":true},
+    "('owner') / dataset \"lists\"": {"refused":true},
+    "('owner') / dataset \"markup\"": {"refused":true},
+    "('owner') / dataset \"nothing\"": {"refused":true},
+    "('owner') / dataset \"short\"": {"refused":true},
+    "('owner') / dataset \"signs\"": {"refused":true},
+    "('root') / dataset \"lists\"": {"refused":true},
+    "('root') / dataset \"markup\"": {"refused":true},
+    "('root') / dataset \"nothing\"": {"refused":true},
+    "('root') / dataset \"short\"": {"refused":true},
+    "('root') / dataset \"signs\"": {"refused":true}
+  },
+  "account  search >  account search > it creates the resource in the place": {
+    "dataset \"build server\"": {"refused":true},
+    "dataset \"by a member\"": {"refused":true},
+    "dataset \"canvas\"": {"refused":true},
+    "dataset \"environment of another project\"": {"refused":true},
+    "dataset \"foreign project\"": {"refused":true},
+    "dataset \"foreign server\"": {"refused":true},
+    "dataset \"lists\"": {"refused":true},
+    "dataset \"long type\"": {"refused":true},
+    "dataset \"no environment\"": {"refused":true},
+    "dataset \"no type\"": {"refused":true},
+    "dataset \"nothing\"": {"refused":true},
+    "dataset \"other case\"": {"refused":true},
+    "dataset \"other network\"": {"refused":true},
+    "dataset \"project\"": {"refused":true},
+    "dataset \"unknown service\"": {"refused":true},
+    "dataset \"with a grant on the environment\"": {"refused":true}
+  },
+  "account  search >  account search > it gives the forms for new records": {
+    "('granted')": {"refused":true},
+    "('member')": {"refused":true}
+  },
+  "account  search >  account search > it needs a user": {
+    "('POST', '/choose')": {"refused":true},
+    "('POST', '/project')": {"refused":true},
+    "('POST', '/team')": {"refused":true}
+  },
+  "account  search >  account search > it offers the places for a new resource": {
+    "('granted')": {"refused":true},
+    "('member')": {"refused":true}
+  },
+  "account  sources >  account GitHub App > it asks GitHub": {
+    "dataset \"check without values\"": {"refused":true},
+    "dataset \"check-permissions by a member\"": {"refused":true},
+    "dataset \"check-permissions refused\"": {"refused":true},
+    "dataset \"check-permissions with a wrong key\"": {"refused":true},
+    "dataset \"check-permissions works\"": {"unused replies":["http: access_tokens"]},
+    "dataset \"manual by a member\"": {"refused":true},
+    "dataset \"sync with a foreign key\"": {"refused":true},
+    "dataset \"sync with bad values\"": {"refused":true},
+    "dataset \"sync without a key\"": {"refused":true},
+    "dataset \"sync without an ID\"": {"refused":true},
+    "dataset \"sync-name by a member\"": {"refused":true},
+    "dataset \"sync-name refused\"": {"refused":true},
+    "dataset \"sync-name with a wrong key\"": {"refused":true},
+    "dataset \"sync-name works\"": {"unused replies":["http: access_tokens","http: /app/installations/20"]},
+    "dataset \"test not installed\"": {"refused":true},
+    "dataset \"test without a key\"": {"refused":true},
+    "dataset \"test without a token\"": {"refused":true},
+    "dataset \"test-connection by a member\"": {"refused":true},
+    "dataset \"test-connection refused\"": {"refused":true},
+    "dataset \"test-connection with a wrong key\"": {"refused":true},
+    "dataset \"test-connection works\"": {"unused replies":["http: /app/installations/20"]}
+  },
+  "account  sources >  account GitHub App > it is saved": {
+    "dataset \"bad\"": {"refused":true},
+    "dataset \"by a member\"": {"refused":true},
+    "dataset \"empty\"": {"refused":true},
+    "dataset \"foreign key\"": {"refused":true},
+    "dataset \"foreign\"": {"refused":true},
+    "dataset \"shared by an owner\"": {"refused":true},
+    "dataset \"shared source by an owner\"": {"refused":true}
+  },
+  "account  sources >  account GitHub App > it shows": {
+    "dataset \"foreign\"": {"refused":true},
+    "dataset \"registered for a member with grants\"": {"refused":true}
+  },
+  "account  sources >  account source > it asks its provider": {
+    "('gitea') / dataset \"by a member\"": {"refused":true},
+    "('gitea') / dataset \"not connected\"": {"refused":true},
+    "('gitea') / dataset \"not renewed\"": {"refused":true},
+    "('gitea') / dataset \"refused\"": {"refused":true},
+    "('gitea') / dataset \"without a message\"": {"refused":true},
+    "('gitlab') / dataset \"by a member\"": {"refused":true},
+    "('gitlab') / dataset \"not connected\"": {"refused":true},
+    "('gitlab') / dataset \"not renewed\"": {"refused":true},
+    "('gitlab') / dataset \"refused\"": {"refused":true},
+    "('gitlab') / dataset \"without a message\"": {"refused":true}
+  },
+  "account  sources >  account source > it is deleted": {
+    "('github', 'member')": {"refused":true},
+    "('gitlab', 'member')": {"refused":true},
+    "dataset \"shared by an owner\"": {"refused":true},
+    "dataset \"used github\"": {"refused":true},
+    "dataset \"used gitlab\"": {"refused":true},
+    "dataset \"with runners\"": {"refused":true}
+  },
+  "account  sources >  account source > it is saved": {
+    "dataset \"gitea bad address\"": {"refused":true},
+    "dataset \"gitea bad\"": {"refused":true},
+    "dataset \"gitea by a member\"": {"refused":true},
+    "dataset \"gitea checkbox by a member\"": {"refused":true},
+    "dataset \"gitea checkbox on\"": {"refused":true},
+    "dataset \"gitea checkbox text\"": {"refused":true},
+    "dataset \"gitea foreign key\"": {"refused":true},
+    "dataset \"gitea one error\"": {"refused":true},
+    "dataset \"gitea shared by an owner\"": {"refused":true},
+    "dataset \"gitlab bad address\"": {"refused":true},
+    "dataset \"gitlab bad\"": {"refused":true},
+    "dataset \"gitlab by a member\"": {"refused":true},
+    "dataset \"gitlab checkbox by a member\"": {"refused":true},
+    "dataset \"gitlab checkbox on\"": {"refused":true},
+    "dataset \"gitlab checkbox text\"": {"refused":true},
+    "dataset \"gitlab foreign key\"": {"refused":true},
+    "dataset \"gitlab one error\"": {"refused":true},
+    "dataset \"gitlab shared by an owner\"": {"refused":true}
+  },
+  "account  sources >  account source > it lists its applications": {
+    "('gitea') / ('granted')": {"refused":true},
+    "('gitlab') / ('granted')": {"refused":true}
+  },
+  "account  sources >  account source > it shows": {
+    "('gitea') / dataset \"foreign\"": {"refused":true},
+    "('gitlab') / dataset \"foreign\"": {"refused":true}
+  },
+  "account  sources >  account sources > it are created": {
+    "dataset \"gitea without values\"": {"refused":true},
+    "dataset \"github bad values\"": {"refused":true},
+    "dataset \"github by a member\"": {"refused":true},
+    "dataset \"github from another team\"": {"refused":true},
+    "dataset \"github runners without an organization\"": {"refused":true},
+    "dataset \"github shared by an owner\"": {"refused":true},
+    "dataset \"github without a team\"": {"refused":true},
+    "dataset \"github without values\"": {"refused":true},
+    "dataset \"gitlab bad values\"": {"refused":true},
+    "dataset \"gitlab shared\"": {"refused":true}
+  },
+  "account  sources >  account sources > it are listed": {
+    "('granted')": {"refused":true}
+  },
+  "account  sources >  account sources > it need a user": {
+    "('DELETE', '/source/github/github-one')": {"refused":true},
+    "('POST', '/source/github/github-one/save')": {"refused":true},
+    "('POST', '/source/gitlab/gitlab-one/save')": {"refused":true},
+    "('POST', '/sources/github')": {"refused":true}
+  },
+  "account  team >  account team deletion > it deletes a user of the instance": {
+    "('owner', 'member')": {"refused":true},
+    "('root', '')": {"refused":true},
+    "('root', '9999')": {"refused":true},
+    "('root', 'root')": {"refused":true},
+    "('root', 'x')": {"refused":true},
+    "dataset \"a higher role\"": {"refused":true}
+  },
+  "account  team >  account team deletion > it deletes the team": {
+    "dataset \"by a member\"": {"refused":true},
+    "dataset \"by an admin\"": {"refused":true},
+    "dataset \"foreign\"": {"refused":true}
+  },
+  "account  team >  account team invitations > it are made": {
+    "dataset \"bad values\"": {"refused":true},
+    "dataset \"by member\"": {"refused":true},
+    "dataset \"foreign project\"": {"refused":true},
+    "dataset \"foreign team\"": {"refused":true},
+    "dataset \"member already\"": {"refused":true},
+    "dataset \"no levels\"": {"refused":true},
+    "dataset \"owner by admin\"": {"refused":true},
+    "dataset \"pending\"": {"refused":true},
+    "dataset \"without email settings\"": {"refused":true},
+    "dataset \"without values\"": {"refused":true}
+  },
+  "account  team >  account team invitations > it are revoked": {
+    "('member', 'known')": {"refused":true},
+    "('owner', '')": {"refused":true},
+    "('owner', 'foreign')": {"refused":true},
+    "('owner', 'foreign', 'strict')": {"refused":true},
+    "('owner', 'x')": {"refused":true}
+  },
+  "account  team >  account team invitations > it are sent": {
+    "(422)": {"refused":true}
+  },
+  "account  team >  account team members > it gets access": {
+    "dataset \"by a member\"": {"refused":true},
+    "dataset \"foreign team\"": {"refused":true},
+    "dataset \"missing\"": {"refused":true},
+    "dataset \"not a list\"": {"refused":true},
+    "dataset \"nothing chosen\"": {"refused":true}
+  },
+  "account  team >  account team members > it gets another role": {
+    "('guarded', 'member', 'owner')": {"refused":true},
+    "('guarded', 'undecided', 'member')": {"refused":true},
+    "('member', 'granted', 'admin')": {"refused":true},
+    "('owner', '', '')": {"refused":true},
+    "('owner', 'member', 'admin', …)": {"refused":true},
+    "('owner', 'member', 'king')": {"refused":true},
+    "('owner', 'strict', 'admin')": {"refused":true},
+    "('owner', 'strict', 'member', …)": {"refused":true},
+    "('owner', 'undecided', 'owner', …)": {"refused":true},
+    "('owner', 'x', 'admin')": {"refused":true},
+    "('root', 'root', 'admin', …)": {"refused":true}
+  },
+  "account  team >  account team members > it leaves": {
+    "('guarded', 'undecided')": {"refused":true},
+    "('member', 'granted')": {"refused":true},
+    "('owner', '')": {"refused":true},
+    "('owner', 'strict')": {"refused":true},
+    "('owner', 'strict', 'strict')": {"refused":true},
+    "('root', 'root', '0')": {"refused":true}
+  },
+  "account  team >  account team members > it needs a confirmed membership for every action": {
+    "('/team')": {"refused":true},
+    "('/team/admin/users/delete')": {"refused":true},
+    "('/team/danger/delete')": {"refused":true},
+    "('/team/danger/refresh')": {"refused":true},
+    "('/team/members/access')": {"refused":true},
+    "('/team/members/invitation-access')": {"refused":true},
+    "('/team/members/invitations')": {"refused":true},
+    "('/team/members/invitations/revoke')": {"refused":true},
+    "('/team/members/remove')": {"refused":true},
+    "('/team/members/role')": {"refused":true}
+  },
+  "account  team >  account team pages > it follows the session team": {
+    "('/team/danger')": {"refused":true}
+  },
+  "account  team >  account team pages > it shows": {
+    "('/team') / ('granted')": {"refused":true},
+    "('/team/admin') / ('granted')": {"refused":true},
+    "('/team/audit-log') / ('granted')": {"refused":true},
+    "('/team/audit-log') / ('member')": {"refused":true},
+    "('/team/danger') / ('granted')": {"refused":true},
+    "('/team/danger') / ('member')": {"refused":true},
+    "('/team/danger') / dataset \"sso-admin\"": {"refused":true},
+    "('/team/members') / ('granted')": {"refused":true}
+  },
+  "account  team >  account team settings > it keeps a picture": {
+    "('owner', 'strict')": {"refused":true}
+  },
+  "account  team >  account team settings > it saves": {
+    "dataset \"foreign team\"": {"refused":true}
+  },
+  "account >  account feedback > it goes to the Cloud API": {
+    "dataset \"empty\"": {"refused":true},
+    "dataset \"long\"": {"refused":true},
+    "dataset \"refused\"": {"refused":true},
+    "dataset \"short\"": {"refused":true}
+  },
+  "account >  account shell > it hides the instance admin page": {
+    "('owner')": {"refused":true},
+    "('root')": {"refused":true}
+  },
+  "account >  account shell > it keeps the interface": {
+    "('')": {"refused":true},
+    "('x')": {"refused":true},
+    "(['a'])": {"refused":true}
+  },
+  "account >  account shell > it needs a user and a token": {
+    "('/admin/search')": {"refused":true},
+    "('/profile/appearance/interface')": {"refused":true},
+    "('/select-team')": {"refused":true},
+    "('/shell/feedback')": {"refused":true},
+    "('/shell/team')": {"refused":true},
+    "('/shell/whats-new/read')": {"refused":true}
+  },
+  "account >  account shell > it saves starred pages": {
+    "dataset \"bad items\"": {"refused":true},
+    "dataset \"bad menu\"": {"refused":true},
+    "dataset \"nothing\"": {"refused":true},
+    "dataset \"too many\"": {"refused":true}
+  },
+  "account >  account shell > it switches the team": {
+    "('member') / ('')": {"refused":true},
+    "('member') / ('999')": {"refused":true},
+    "('member') / ('garage')": {"refused":true},
+    "('member') / ('strict')": {"refused":true},
+    "('member') / ('x')": {"refused":true},
+    "('owner') / ('')": {"refused":true},
+    "('owner') / ('999')": {"refused":true},
+    "('owner') / ('strict')": {"refused":true},
+    "('owner') / ('x')": {"refused":true}
+  },
+  "account >  account upgrade start > it needs a user": {
+    "": {"refused":true}
+  },
+  "account >  account upgrade start > it starts after the answer": {
+    "dataset \"custom image without a tag\"": {"unused replies":["http: versions.json"]},
+    "dataset \"custom image\"": {"unused replies":["http: versions.json"]},
+    "dataset \"no admin\"": {"refused":true},
+    "dataset \"no server\"": {"unused replies":["http: versions.json"]}
+  },
+  "account >  account upgrade status > it reads the status file of the instance server": {
+    "dataset \"no admin\"": {"refused":true}
+  },
+  "auth >  sign in email verification > it accepts only a signed link for the signed in user": {
+    "dataset \"expired\"": {"refused":true},
+    "dataset \"more input\"": {"refused":true},
+    "dataset \"no signature\"": {"refused":true},
+    "dataset \"old address\"": {"refused":true},
+    "dataset \"other user\"": {"refused":true},
+    "dataset \"wrong signature\"": {"refused":true}
+  },
+  "auth >  sign in email verification > it tells that no email can be sent": {
+    "": {"refused":true}
+  },
+  "auth >  sign in invitations > it are only for the invited user": {
+    "": {"refused":true}
+  },
+  "auth >  sign in invitations > it limit the attempts with a link": {
+    "": {"refused":true}
+  },
+  "auth >  sign in invitations > it open and join a team": {
+    "dataset \"expired\"": {"refused":true},
+    "dataset \"forced password\"": {"refused":true},
+    "dataset \"invited account\"": {"refused":true}
+  },
+  "auth >  sign in invitations > it refuse a link that is not in an invitation": {
+    "dataset \"no parts\"": {"refused":true},
+    "dataset \"nothing\"": {"refused":true},
+    "dataset \"own link\"": {"refused":true},
+    "dataset \"text\"": {"refused":true},
+    "dataset \"unknown account\"": {"refused":true}
+  },
+  "auth >  sign in invitations > it sign in with the link of a new account once": {
+    "dataset \"expired\"": {"refused":true},
+    "dataset \"password changed\"": {"refused":true}
+  },
+  "auth >  sign in pages > it have the same props": {
+    "('/register') / dataset \"provider registration\"": {"refused":true},
+    "('/register') / dataset \"providers\"": {"refused":true},
+    "('/two-factor-challenge') / dataset \"no passkeys\"": {"refused":true},
+    "('/two-factor-challenge') / dataset \"open registration\"": {"refused":true},
+    "('/two-factor-challenge') / dataset \"plain\"": {"refused":true},
+    "('/two-factor-challenge') / dataset \"provider registration\"": {"refused":true},
+    "('/two-factor-challenge') / dataset \"providers\"": {"refused":true}
+  },
+  "auth >  sign in password change > it is forced on an account with a temporary password": {
+    "dataset \"list\"": {"unused replies":["http: api.pwnedpasswords.com"]},
+    "dataset \"not forced\"": {"unused replies":["http: api.pwnedpasswords.com"]},
+    "dataset \"nothing\"": {"unused replies":["http: api.pwnedpasswords.com"]},
+    "dataset \"two errors\"": {"unused replies":["http: api.pwnedpasswords.com"]},
+    "dataset \"weak\"": {"unused replies":["http: api.pwnedpasswords.com"]}
+  },
+  "auth >  sign in password change > it needs the current password and ends every session": {
+    "dataset \"nothing\"": {"unused replies":["http: api.pwnedpasswords.com"]},
+    "dataset \"weak\"": {"unused replies":["http: api.pwnedpasswords.com"]},
+    "dataset \"wrong json\"": {"refused":true,"unused replies":["http: api.pwnedpasswords.com"]}
+  },
+  "auth >  sign in password change > it stops after five wrong passwords": {
+    "": {"refused":true}
+  },
+  "auth >  sign in password reset > it limits the requests of a client": {
+    "": {"refused":true}
+  },
+  "auth >  sign in password reset > it needs an email provider and an address": {
+    "dataset \"off\"": {"refused":true}
+  },
+  "auth >  sign in personal team > it gives a user without a team a personal one at the login": {
+    "('member')": {"refused":true}
+  },
+  "auth >  sign in registration > it limits a client and an address in both runtimes together": {
+    "dataset \"address\"": {"refused":true},
+    "dataset \"client\"": {"refused":true}
+  },
+  "auth >  sign in registration > it makes the first account the root user while the setup window is open": {
+    "dataset \"closed\"": {"unused replies":["http: api.pwnedpasswords.com"]},
+    "dataset \"pending\"": {"unused replies":["http: api.pwnedpasswords.com"]}
+  },
+  "auth >  sign in registration > it refuses bad input in the same way": {
+    "dataset \"digits\"": {"unused replies":["http: api.pwnedpasswords.com"]},
+    "dataset \"lists\"": {"unused replies":["http: api.pwnedpasswords.com"]},
+    "dataset \"nothing\"": {"unused replies":["http: api.pwnedpasswords.com"]},
+    "dataset \"short\"": {"unused replies":["http: api.pwnedpasswords.com"]},
+    "dataset \"spaces\"": {"unused replies":["http: api.pwnedpasswords.com"]},
+    "dataset \"weak\"": {"unused replies":["http: api.pwnedpasswords.com"]}
+  },
+  "auth >  sign in registration > it stays closed when an admin closed it": {
+    "dataset \"closed\"": {"refused":true},
+    "dataset \"only providers\"": {"refused":true}
+  },
+  "auth >  sign in two factor authentication > it changes on the profile page with the password": {
+    "('member') / dataset \"nothing\"": {"refused":true},
+    "('member') / dataset \"wrong\"": {"refused":true}
+  },
+  "deployments  sections >  servers and scaling sections > it have the same props for each access": {
+    "('root') / ('/project/project-shop/environ…caling')": {"refused":true},
+    "('root') / ('/project/project-shop/environ…ervers')": {"refused":true}
+  },
   "gaps  images >  destination actions > it create a destination": {
     "('member') / dataset \"bad network\"": {"refused":true},
     "('member') / dataset \"empty form\"": {"refused":true},
@@ -370,6 +828,46 @@
   "gaps  routes >  the return from GitHub > it stores an installation": {
     "dataset \"of another app as JSON\"": {"refused":true}
   },
+  "projects  edit >  project settings pages > it have the same props for each access": {
+    "('granted') / ('/project/project-blog/edit')": {"refused":true},
+    "('granted') / ('/project/project-blog/environ…g/edit')": {"refused":true},
+    "('granted') / ('/project/project-cars/edit')": {"refused":true},
+    "('granted') / ('/project/project-none/edit')": {"refused":true},
+    "('granted') / ('/project/project-shop/edit')": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…e/edit')": {"refused":true},
+    "('granted') / ('/project/project-shop/environ…n/edit')": {"refused":true},
+    "('guarded') / ('/project/project-blog/environ…g/edit')": {"refused":true},
+    "('guarded') / ('/project/project-cars/edit')": {"refused":true},
+    "('guarded') / ('/project/project-none/edit')": {"refused":true},
+    "('guarded') / ('/project/project-shop/environ…e/edit')": {"refused":true},
+    "('member') / ('/project/project-blog/edit')": {"refused":true},
+    "('member') / ('/project/project-blog/environ…g/edit')": {"refused":true},
+    "('member') / ('/project/project-cars/edit')": {"refused":true},
+    "('member') / ('/project/project-none/edit')": {"refused":true},
+    "('member') / ('/project/project-shop/edit')": {"refused":true},
+    "('member') / ('/project/project-shop/environ…e/edit')": {"refused":true},
+    "('member') / ('/project/project-shop/environ…g/edit')": {"refused":true},
+    "('member') / ('/project/project-shop/environ…n/edit')": {"refused":true},
+    "('owner') / ('/project/project-blog/environ…g/edit')": {"refused":true},
+    "('owner') / ('/project/project-none/edit')": {"refused":true},
+    "('owner') / ('/project/project-shop/environ…e/edit')": {"refused":true},
+    "('root') / ('/project/project-blog/edit')": {"refused":true},
+    "('root') / ('/project/project-blog/environ…g/edit')": {"refused":true},
+    "('root') / ('/project/project-cars/edit')": {"refused":true},
+    "('root') / ('/project/project-none/edit')": {"refused":true},
+    "('root') / ('/project/project-shop/edit')": {"refused":true},
+    "('root') / ('/project/project-shop/environ…e/edit')": {"refused":true},
+    "('root') / ('/project/project-shop/environ…g/edit')": {"refused":true},
+    "('root') / ('/project/project-shop/environ…n/edit')": {"refused":true},
+    "('undecided') / ('/project/project-blog/environ…g/edit')": {"refused":true},
+    "('undecided') / ('/project/project-cars/edit')": {"refused":true},
+    "('undecided') / ('/project/project-shop/environ…e/edit')": {"refused":true}
+  },
+  "projects >  project pages > it have the same props for each access": {
+    "('granted') / ('/project/project-empty')": {"refused":true},
+    "('root') / ('/project/project-empty')": {"refused":true},
+    "('root') / ('/project/project-shop')": {"refused":true}
+  },
   "resource  actions >  SQLite settings > it shows the settings and the applications": {
     "('root') / (false)": {"refused":true},
     "('root') / (true)": {"refused":true}
@@ -607,6 +1105,19 @@
   "resource >  resource states > it sends a guest to the login": {
     "": {"refused":true}
   },
+  "servers >  server pages > it have the same props for each access": {
+    "('granted') / ('advanced')": {"refused":true},
+    "('granted') / ('cloud-provider-token')": {"refused":true},
+    "('granted') / ('log-drains')": {"refused":true},
+    "('granted') / ('metrics')": {"refused":true},
+    "('granted') / ('private-key')": {"refused":true},
+    "('granted') / ('resources')": {"refused":true},
+    "('granted') / ('swarm')": {"refused":true},
+    "('root') / ('cloud-provider-token')": {"refused":true},
+    "('root') / ('log-drains')": {"refused":true},
+    "('root') / ('metrics')": {"refused":true},
+    "('root') / ('private-key')": {"refused":true}
+  },
   "session > it is not opened by a foreign or old id": {
     "": {"refused":true}
   },
@@ -616,5 +1127,13 @@
     "('new') / dataset \"json\"": {"refused":true},
     "('new') / dataset \"page\"": {"refused":true},
     "('strict') / dataset \"json\"": {"refused":true}
+  },
+  "terminal >  terminal pages > it have the same props and answers for each access": {
+    "('granted')": {"refused":true,"unused replies":["ssh: docker ps","ssh: OpenStdin","ssh: docker exec","ssh: docker inspect"]},
+    "('guarded')": {"unused replies":["ssh: OpenStdin","ssh: docker exec","ssh: docker inspect"]},
+    "('member')": {"refused":true,"unused replies":["ssh: docker ps","ssh: OpenStdin","ssh: docker exec","ssh: docker inspect"]},
+    "('owner')": {"unused replies":["ssh: OpenStdin","ssh: docker exec","ssh: docker inspect"]},
+    "('root')": {"unused replies":["ssh: docker ps","ssh: OpenStdin","ssh: docker exec","ssh: docker inspect"]},
+    "('undecided')": {"unused replies":["ssh: OpenStdin","ssh: docker exec","ssh: docker inspect"]}
   }
 }

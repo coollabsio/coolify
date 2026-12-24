@@ -89,7 +89,13 @@ describe('sign-in pages', function () {
             foreach ($providers as $name => $values) {
                 DB::table('oauth_settings')->updateOrInsert(['provider' => $name], ['enabled' => true, 'client_id' => 'id', 'client_secret' => encrypt('secret'), ...$values]);
             }
-            $browser->get("$path?ui=svelte");
+            match ($path) {
+                '/two-factor-challenge' => $browser->submitLogin('guarded'),
+                '/user/confirm-password' => $browser->login(),
+                '/verify' => DB::table('users')->where('name', 'member')->update(['email_verified_at' => null]) && $browser->login('member'),
+                default => null,
+            };
+            expect($browser->get("$path?ui=svelte")->status)->toBe($path === '/register' && $providers !== [] ? 302 : 200);
             $browser->visit($path);
             $browser->get("$path?ui=svelte&email=%20a@b.c", ['Host' => 'localhost:8000']);
         });
