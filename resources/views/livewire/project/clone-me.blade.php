@@ -17,6 +17,16 @@
                 </div>
             </div>
             <div class="application-settings-section-body">
+                @if ($omittedSources)
+                    <x-callout type="warning" title="The clone will omit these secret manager sources">
+                        <ul class="list-disc pl-4">
+                            @foreach ($omittedSources as $source)
+                                <li>{{ $source }}</li>
+                            @endforeach
+                        </ul>
+                        The clone keeps the variable references. Link replacement sources before deployment.
+                    </x-callout>
+                @endif
                 <div class="max-w-md">
                     <x-forms.input required id="newName" label="New name" />
                 </div>

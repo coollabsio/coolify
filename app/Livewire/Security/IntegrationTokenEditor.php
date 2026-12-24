@@ -10,6 +10,7 @@ use App\Services\IntegrationTokenValidator;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class IntegrationTokenEditor extends Component
@@ -23,6 +24,14 @@ class IntegrationTokenEditor extends Component
     public string $newToken = '';
 
     public array $capabilities = [];
+
+    public bool $restrictToEnvironments = false;
+
+    public array $environmentUuids = [];
+
+    /** @var list<string>|null The environment access that the form shows as saved. Null means all team environments. */
+    #[Locked]
+    public ?array $savedEnvironmentAccess = null;
 
     public array $metadata = [];
 
@@ -45,6 +54,7 @@ class IntegrationTokenEditor extends Component
 
         $this->name = $this->integrationToken->name;
         $this->capabilities = $this->integrationToken->capabilities;
+        $this->loadEnvironmentAccess();
         $this->metadata = $this->integrationToken->metadata ?? [];
         $this->loadZones();
         $this->automaticDns = $this->integrationToken->automaticDnsEnabled();
@@ -81,6 +91,7 @@ class IntegrationTokenEditor extends Component
     public function save(IntegrationTokenValidator $validator): void
     {
         $this->authorize('update', $this->integrationToken);
+        $this->validate(['environmentUuids' => ['array', 'list'], 'environmentUuids.*' => ['string', 'distinct']]);
         $validated = $this->validate();
 
         try {
@@ -93,8 +104,19 @@ class IntegrationTokenEditor extends Component
                 $validated['automaticDns'],
                 $validated['proxiedDns'],
                 'ui',
+                [
+                    'environment_uuids' => $this->restrictToEnvironments ? $this->environmentUuids : null,
+                    'loaded_environment_uuids' => $this->savedEnvironmentAccess,
+                ],
             );
         } catch (ValidationException $e) {
+            if (isset($e->errors()['environment_uuids'])) {
+                $this->integrationToken->refresh();
+                $this->loadEnvironmentAccess();
+                $this->addError('environmentUuids', $e->errors()['environment_uuids'][0]);
+
+                return;
+            }
             $this->addError('newToken', $e->validator->errors()->first('token'));
 
             return;
@@ -109,11 +131,13 @@ class IntegrationTokenEditor extends Component
         }
 
         $this->newToken = '';
+        $this->loadEnvironmentAccess();
         $this->loadZones();
         $this->dispatch(
             'integration-token-updated',
             uuid: $this->integrationToken->uuid,
             name: $this->integrationToken->name,
+            restricted: $this->integrationToken->restrict_to_environments,
             capabilities: $this->integrationToken->capabilities,
         );
         $this->dispatch('success', 'Integration token updated successfully.');
@@ -149,7 +173,28 @@ class IntegrationTokenEditor extends Component
 
     public function render()
     {
-        return view('livewire.security.integration-token-editor');
+        $this->authorize('view', $this->integrationToken);
+
+        return view('livewire.security.integration-token-editor', [
+            'affectedResources' => $this->restrictToEnvironments ? $this->affectedResources() : [],
+        ]);
+    }
+
+    private function loadEnvironmentAccess(): void
+    {
+        $this->savedEnvironmentAccess = $this->integrationToken->environmentAccess();
+        $this->restrictToEnvironments = $this->savedEnvironmentAccess !== null;
+        $this->environmentUuids = $this->savedEnvironmentAccess ?? [];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function affectedResources(): array
+    {
+        return collect($this->integrationToken->resourcesWithAccess())
+            ->reject(fn (array $resource): bool => in_array($resource['environmentUuid'], $this->environmentUuids, true))
+            ->pluck('label')->values()->all();
     }
 
     private function loadZones(): void

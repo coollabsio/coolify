@@ -1,4 +1,6 @@
 <script lang="ts" module>
+    import type { EnvironmentProject, ResourceWithAccess } from './EnvironmentAccessPicker.svelte';
+
     export type IntegrationTokenData = {
         uuid: string;
         name: string;
@@ -12,6 +14,9 @@
         dnsZonesCount: number;
         zones: { id: number; name: string; accountName: string | null; managedRecordsCount: number }[];
         zonesSyncedAgo: string | null;
+        /** The UUIDs of the environments that can use a secret manager token; null means all team environments. */
+        environmentAccess: string[] | null;
+        resourcesWithAccess: ResourceWithAccess[];
         canUpdate: boolean;
         urls: { update: string; zones: string; delete: string };
     };
@@ -21,17 +26,20 @@
     // livewire/security/integration-token-editor.blade.php (Livewire\Security\IntegrationTokenEditor): the edit dialog
     // of a row of the list. The controller answers with the list; a saved token keeps the dialog open, like Livewire.
     import { router, useForm } from '@inertiajs/svelte';
+    import { tick } from 'svelte';
     import Button from '@/components/ui/Button.svelte';
     import Checkbox from '@/components/ui/Checkbox.svelte';
     import DnsProviderTokenHelp from './DnsProviderTokenHelp.svelte';
+    import EnvironmentAccessPicker, { accessOf, selectionOf } from './EnvironmentAccessPicker.svelte';
     import Input from '@/components/ui/Input.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
     import type { ConfirmationPayload } from '@/lib/confirmation';
     import { postAction } from './api';
 
-    let { token, cloudflareTemplateUrls, ondeleted }: {
+    let { token, cloudflareTemplateUrls, environmentProjects, ondeleted }: {
         token: IntegrationTokenData;
         cloudflareTemplateUrls: { dns: string; tunnel: string };
+        environmentProjects: EnvironmentProject[];
         ondeleted?: () => void;
     } = $props();
 
@@ -47,7 +55,12 @@
         metadata: metadataOf(token),
         automaticDns: token.automaticDns,
         proxiedDns: token.proxiedDns,
+        environmentAccess: selectionOf(token.environmentAccess),
     });
+    // The access that the form was opened with. `token` can change while the form is open, for example when another
+    // token is saved, and the server must know which access the user saw.
+    // svelte-ignore state_referenced_locally
+    let loadedEnvironmentAccess = token.environmentAccess;
     const errors = $derived(form.errors as Record<string, string | undefined>);
     let refreshing = $state(false);
 
@@ -67,15 +80,28 @@
         form.metadata = { ...form.metadata, [key]: value };
     }
 
+    // Livewire loadEnvironmentAccess(): the form shows the stored access after a save and after a conflict.
+    async function loadEnvironmentAccess(): Promise<void> {
+        await tick();
+        loadedEnvironmentAccess = token.environmentAccess;
+        form.environmentAccess = selectionOf(token.environmentAccess);
+    }
+
     function submit(event: SubmitEvent): void {
         event.preventDefault();
-        form.post(token.urls.update, {
+        form.transform((data) => ({ ...data, environmentAccess: accessOf(data.environmentAccess), loadedEnvironmentAccess })).post(token.urls.update, {
             preserveScroll: true,
             preserveState: true,
-            only: ['tokens', 'errors'],
-            onSuccess: (page) => {
+            only: ['tokens', 'environmentProjects', 'errors'],
+            onSuccess: async (page) => {
                 if ((page as { flash?: Record<string, unknown> }).flash?.integrationTokenSaved === token.uuid) {
                     form.newToken = '';
+                    await loadEnvironmentAccess();
+                }
+            },
+            onError: async (submitErrors) => {
+                if (submitErrors.environmentAccess) {
+                    await loadEnvironmentAccess();
                 }
             },
         });
@@ -246,6 +272,11 @@
                     </div>
                 {/if}
             </div>
+        {/if}
+
+        {#if !token.isDnsProvider}
+            <EnvironmentAccessPicker id="edit-environment-access-{token.uuid}" projects={environmentProjects} resourcesWithAccess={token.resourcesWithAccess}
+                bind:selection={form.environmentAccess} error={errors.environmentAccess} />
         {/if}
 
         <div class="flex items-center justify-between gap-2 border-t border-neutral-200 pt-4 dark:border-white/[0.08]">

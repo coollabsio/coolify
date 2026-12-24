@@ -531,7 +531,7 @@ class ApplicationAdapter implements ResourceAdapter
      */
     private function validateChildren(string $base, array $desired, ApplyContext $ctx): array
     {
-        $errors = SecretManager::errors($base, $desired['secret_manager'] ?? null, $ctx->teamId);
+        $errors = SecretManager::errors($base, $desired['secret_manager'] ?? null, $ctx);
         $errors = [...$errors, ...SecretManager::referenceErrors($base, $desired['secret_manager'] ?? null, $desired['env'] ?? null)];
         if (($desired['build']['pack'] ?? null) !== 'dockercompose') {
             $errors = [...$errors, ...EnvironmentVariables::containerErrors($base, $desired['env'] ?? null, null)];

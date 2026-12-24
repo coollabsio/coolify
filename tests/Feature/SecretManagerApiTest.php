@@ -1,6 +1,8 @@
 <?php
 
+use App\Exceptions\RemoteSecretException;
 use App\Models\Application;
+use App\Models\AuditEvent;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\IntegrationToken;
@@ -313,4 +315,115 @@ test('a read-only member cannot change a named source', function () {
         ->assertForbidden();
 
     expect($this->application->secretManagerLinks()->exists())->toBeFalse();
+});
+
+test('environment restrictions apply to discovery, explicit links and previously linked sources', function () {
+    Http::fake(['https://api.doppler.com/v3/me' => Http::response([], 200)]);
+    $this->withHeaders(secretManagerApiHeaders($this->bearerToken));
+    $tokens = '/api/v1/security/integration-tokens';
+    $source = "/api/v1/applications/{$this->application->uuid}/secret-manager";
+    $sandbox = Environment::factory()->create(['project_id' => $this->environment->project_id]);
+    $uuid = $this->postJson($tokens, [
+        'name' => 'Production', 'provider' => 'doppler', 'token' => 'dp.st.test',
+        'environment_uuids' => [$sandbox->uuid],
+    ])->assertCreated()->json('uuid');
+
+    $this->getJson($source)->assertOk()->assertJsonCount(0, 'available_tokens');
+    $this->patchJson($source, ['integration_token_uuid' => $uuid])->assertNotFound();
+    $this->patchJson("$tokens/$uuid", ['environment_uuids' => [$this->environment->uuid]])->assertOk();
+    $this->patchJson($source, ['integration_token_uuid' => $uuid])->assertOk();
+    $link = $this->application->secretManagerLink()->with('integrationToken')->firstOrFail();
+    $this->patchJson("$tokens/$uuid", ['environment_uuids' => []])->assertOk();
+    $this->patchJson("$tokens/$uuid", ['name' => 'Revoked'])->assertOk();
+    $this->getJson("$tokens/$uuid")->assertJsonPath('environment_uuids', []);
+    expect(fn () => $link->fetchSecrets())->toThrow(RemoteSecretException::class);
+    Http::assertSentCount(1);
+    $this->patchJson("$tokens/$uuid", ['environment_uuids' => null])->assertOk();
+    $this->getJson($source)->assertOk()->assertJsonCount(1, 'available_tokens');
+});
+
+test('invalid grants cannot change an allowlist and deleting the last environment denies access', function () {
+    $allowed = Environment::factory()->create(['project_id' => $this->environment->project_id]);
+    $other = Project::factory()->create(['team_id' => Team::factory()->create()->id]);
+    $foreign = Environment::factory()->create(['project_id' => $other->id]);
+    $token = IntegrationToken::factory()->create(['team_id' => $this->team->id, 'provider' => 'doppler', 'capabilities' => ['secrets']]);
+    $token->syncEnvironmentAccess([$allowed->uuid]);
+    $this->withHeaders(secretManagerApiHeaders($this->bearerToken));
+    $path = "/api/v1/security/integration-tokens/{$token->uuid}";
+    foreach ([[$foreign->uuid], [$allowed->uuid, $allowed->uuid], ['unknown']] as $invalid) {
+        $this->patchJson($path, ['environment_uuids' => $invalid])->assertUnprocessable();
+    }
+    $this->getJson($path)->assertJsonPath('environment_uuids', [$allowed->uuid]);
+    $allowed->delete();
+    $this->getJson($path)->assertJsonPath('environment_uuids', []);
+    $this->getJson("/api/v1/applications/{$this->application->uuid}/secret-manager")->assertJsonCount(0, 'available_tokens');
+});
+
+test('a cached value is unavailable after its environment grant is revoked', function () {
+    Http::fake(['https://api.doppler.com/*' => Http::response(['DEMO' => 'value'])]);
+    $token = IntegrationToken::factory()->create(['team_id' => $this->team->id, 'provider' => 'doppler', 'capabilities' => ['secrets']]);
+    $token->syncEnvironmentAccess([$this->environment->uuid]);
+    $this->application->secretManagerLink()->create(['integration_token_id' => $token->id]);
+    $variable = $this->application->environment_variables()->create(['key' => 'DEMO', 'value' => '{{vault.DEMO}}']);
+    expect($this->application->resolveSecretManagerEnvironmentVariable($variable))->toBe('value');
+    $token->syncEnvironmentAccess([]);
+    expect(fn () => $this->application->resolveSecretManagerEnvironmentVariable($variable))->toThrow(RemoteSecretException::class);
+    Http::assertSentCount(1);
+});
+
+test('the api does not move a resource to an environment that its secret manager token does not allow', function (string $type) {
+    $target = Environment::factory()->create(['project_id' => $this->environment->project_id]);
+    $token = secretManagerApiDopplerToken($this);
+    $token->syncEnvironmentAccess([$this->environment->uuid]);
+    $resource = secretManagerApiResource($this, $type);
+    $resource->secretManagerLinks()->create(['name' => 'urls', 'integration_token_id' => $token->id]);
+    $this->withHeaders(secretManagerApiHeaders($this->bearerToken));
+    $path = "/api/v1/{$type}/{$resource->uuid}/move";
+
+    $error = $this->postJson($path, ['environment_uuid' => $target->uuid])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('environment_uuid')
+        ->json('errors.environment_uuid.0');
+    expect($error)->toContain('urls')
+        ->and($resource->fresh()->environment_id)->toBe($this->environment->id);
+
+    $token->syncEnvironmentAccess([$this->environment->uuid, $target->uuid]);
+    $this->postJson($path, ['environment_uuid' => $target->uuid])->assertOk();
+    expect($resource->fresh()->environment_id)->toBe($target->id);
+})->with(['applications', 'services', 'databases']);
+
+test('the api shows a source without access as unavailable and hides its details', function () {
+    $token = secretManagerApiDopplerToken($this);
+    $this->application->secretManagerLink()->create(['integration_token_id' => $token->id, 'settings' => ['project' => 'website']]);
+    $this->withHeaders(secretManagerApiHeaders($this->bearerToken));
+    $path = "/api/v1/applications/{$this->application->uuid}/secret-manager";
+
+    $this->getJson($path)->assertOk()->assertJson([
+        'linked' => true, 'available' => true, 'integration_token_uuid' => $token->uuid, 'provider' => 'doppler', 'settings' => ['project' => 'website'],
+        'sources' => [['name' => 'default', 'available' => true, 'integration_token_uuid' => $token->uuid]],
+    ]);
+
+    $token->syncEnvironmentAccess([]);
+    $hidden = ['available' => false, 'integration_token_uuid' => null, 'provider' => null, 'settings' => null];
+    $this->getJson($path)->assertOk()->assertExactJson([
+        'name' => 'default', 'linked' => true, ...$hidden, 'available_tokens' => [], 'sources' => [['name' => 'default', ...$hidden]],
+    ]);
+});
+
+test('the audit log records the environment access of a token', function () {
+    Http::fake(['https://api.doppler.com/v3/me' => Http::response([], 200)]);
+    $this->withHeaders(secretManagerApiHeaders($this->bearerToken));
+    $tokens = '/api/v1/security/integration-tokens';
+    $uuid = $this->postJson($tokens, [
+        'name' => 'Production', 'provider' => 'doppler', 'token' => 'dp.st.test', 'environment_uuids' => [$this->environment->uuid],
+    ])->assertCreated()->json('uuid');
+    $this->patchJson("$tokens/$uuid", ['environment_uuids' => null])->assertOk();
+    $this->patchJson("$tokens/$uuid", ['name' => 'Renamed'])->assertOk();
+
+    $events = AuditEvent::query()->where('resource_uuid', $uuid)->orderBy('id')->get();
+    expect($events->pluck('event')->all())->toBe(['api.integration_token.created', 'api.integration_token.updated', 'api.integration_token.updated'])
+        ->and($events[0]->metadata['environment_uuids'])->toBe([$this->environment->uuid])
+        ->and($events[1]->metadata['previous_environment_uuids'])->toBe([$this->environment->uuid])
+        ->and($events[1]->metadata['environment_uuids'])->toBe('all')
+        ->and($events[2]->metadata)->not->toHaveKey('environment_uuids');
 });

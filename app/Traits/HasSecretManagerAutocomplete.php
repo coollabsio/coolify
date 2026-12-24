@@ -16,7 +16,10 @@ trait HasSecretManagerAutocomplete
 {
     public function hasSecretManagerSource(): bool
     {
-        return $this->secretManagerLinkForAutocomplete() !== null;
+        $link = $this->secretManagerLinkForAutocomplete();
+        $resource = $this->secretManagerResource();
+
+        return $link !== null && $link->integrationToken?->allowsEnvironment($resource->team()?->id, $resource->environment_id);
     }
 
     /** Seconds that fetched key names are reused for the same secret manager source. */
@@ -41,6 +44,7 @@ trait HasSecretManagerAutocomplete
         // Same ability as SecretManagerLinks::loadKeys(): key names are for users who can manage the source.
         $this->authorize('update', $link->resourceable);
 
+        $link->ensureEnvironmentAccess();
         // Only key names are cached. Another token or other settings use another cache entry.
         $cacheKey = 'secret-manager-keys:'.$link->id.':'.hash('sha256', json_encode([
             $link->integration_token_id,

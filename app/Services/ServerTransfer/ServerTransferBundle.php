@@ -15,7 +15,17 @@ use Throwable;
 
 class ServerTransferBundle
 {
-    public const SCHEMA_VERSION = 1;
+    /**
+     * Increase this when an older instance would lose an access limit or data that it does not know.
+     * Version 2 adds the environment access of integration tokens.
+     */
+    public const SCHEMA_VERSION = 2;
+
+    /**
+     * The oldest version that the importer still reads. Version 1 comes from instances where every
+     * integration token has access to all environments.
+     */
+    public const OLDEST_SUPPORTED_SCHEMA_VERSION = 1;
 
     /**
      * Every `uuid`, `*_uuid`, and `*_uuids` value in a bundle. Coolify ids are random lowercase
@@ -63,6 +73,11 @@ class ServerTransferBundle
         'post_transfer_checklist' => 1000,
     ];
 
+    public static function supportsSchemaVersion(int $version): bool
+    {
+        return $version >= self::OLDEST_SUPPORTED_SCHEMA_VERSION && $version <= self::SCHEMA_VERSION;
+    }
+
     /**
      * @param  array<string, mixed>  $payload
      */
@@ -87,8 +102,8 @@ class ServerTransferBundle
 
         if (! isset($bundle['schema_version'])) {
             $errors[] = 'Missing schema_version.';
-        } elseif ((int) $bundle['schema_version'] !== self::SCHEMA_VERSION) {
-            $errors[] = 'Unsupported schema_version '.$bundle['schema_version'].'. Expected '.self::SCHEMA_VERSION.'.';
+        } elseif (! self::supportsSchemaVersion((int) $bundle['schema_version'])) {
+            $errors[] = 'Unsupported schema_version '.$bundle['schema_version'].'. Expected '.self::OLDEST_SUPPORTED_SCHEMA_VERSION.' to '.self::SCHEMA_VERSION.'.';
         }
 
         $bundleVersion = data_get($bundle, 'coolify_version');

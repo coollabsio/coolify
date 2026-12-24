@@ -337,7 +337,7 @@ class StandaloneDatabaseAdapter implements ResourceAdapter
     public function validate(string $key, array $desired, ApplyContext $ctx, ?Model $current = null): array
     {
         $base = "resources.{$key}";
-        $errors = SecretManager::errors($base, $desired['secret_manager'] ?? null, $ctx->teamId);
+        $errors = SecretManager::errors($base, $desired['secret_manager'] ?? null, $ctx);
         $errors = [...$errors, ...SecretManager::referenceErrors($base, $desired['secret_manager'] ?? null, $desired['env'] ?? null)];
         $errors = [...$errors, ...EnvironmentVariables::containerErrors($base, $desired['env'] ?? null, null)];
 

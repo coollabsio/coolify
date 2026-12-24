@@ -4,10 +4,12 @@ namespace App\Livewire\Security;
 
 use App\Actions\IntegrationToken\CreateIntegrationToken;
 use App\Livewire\Concerns\CreatesInMountedTeam;
+use App\Models\Environment;
 use App\Models\IntegrationToken;
 use App\Services\IntegrationTokenValidator;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 
 class IntegrationTokenForm extends Component
@@ -25,6 +27,10 @@ class IntegrationTokenForm extends Component
 
     public array $capabilities = ['dns'];
 
+    public bool $restrictToEnvironments = false;
+
+    public array $environmentUuids = [];
+
     public array $metadata = [];
 
     public bool $automaticDns = true;
@@ -38,6 +44,7 @@ class IntegrationTokenForm extends Component
 
     public function updatedProvider(): void
     {
+        $this->reset(['restrictToEnvironments', 'environmentUuids']);
         if (in_array($this->provider, IntegrationToken::DNS_PROVIDERS, true)) {
             $this->capabilities = ['dns'];
             $this->metadata = [];
@@ -78,6 +85,7 @@ class IntegrationTokenForm extends Component
     {
         $this->authorize('create', IntegrationToken::class);
 
+        $this->validate(['environmentUuids' => ['array', 'list'], 'environmentUuids.*' => ['string', 'distinct']]);
         $validated = $this->validate();
 
         try {
@@ -91,6 +99,7 @@ class IntegrationTokenForm extends Component
                 data_get($validated, 'metadata', []),
                 $validated['automaticDns'],
                 $validated['proxiedDns'],
+                in_array($this->provider, IntegrationToken::SECRET_MANAGER_PROVIDERS, true) ? ['environment_uuids' => $this->restrictToEnvironments ? Environment::existingUuidsOfTeam($teamId, $this->environmentUuids) : null] : [],
             );
 
             auditLog('ui.integration_token.created', [
@@ -98,9 +107,10 @@ class IntegrationTokenForm extends Component
                 'integration_token_uuid' => $integrationToken->uuid,
                 'integration_token_name' => $integrationToken->name,
                 'provider' => $integrationToken->provider,
+                ...($integrationToken->isSecretManager() ? ['environment_uuids' => $integrationToken->environmentAccess() ?? 'all'] : []),
             ]);
 
-            $this->reset(['name', 'token']);
+            $this->reset(['name', 'token', 'restrictToEnvironments', 'environmentUuids']);
             $this->dispatch('integrationTokenAdded');
 
             if ($this->modal_mode) {
@@ -108,6 +118,8 @@ class IntegrationTokenForm extends Component
             }
 
             $this->dispatch('success', 'Integration token added successfully.');
+        } catch (ValidationException $e) {
+            $this->addError('environmentUuids', $e->getMessage());
         } catch (ConnectionException) {
             $this->dispatch('error', $validator->connectionErrorMessage($validated['provider']));
         } catch (\Throwable $e) {

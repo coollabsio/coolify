@@ -385,10 +385,16 @@ class ServerTransferImporter
                 $created['cloud_provider_tokens']++;
             }
 
+            $grants = [];
             foreach (data_get($bundle, 'integration_tokens', []) as $tokenPayload) {
                 $token = $this->importIntegrationToken($tokenPayload, $teamId, $preserveUuids);
                 $this->integrationTokenMap[(string) data_get($tokenPayload, 'uuid', $token->uuid)] = $token;
                 $this->integrationTokenMap[$token->uuid] = $token;
+                if ($token->restrict_to_environments) {
+                    foreach ($tokenPayload['environment_uuids'] ?? [] as $environmentUuid) {
+                        $grants[$environmentUuid][] = $token;
+                    }
+                }
                 $created['integration_tokens']++;
             }
 
@@ -404,10 +410,20 @@ class ServerTransferImporter
             $this->importServerSharedEnvVars(data_get($bundle, 'shared_environment_variables.server', []), $server, $teamId);
             $this->importTeamSharedEnvVars(data_get($bundle, 'shared_environment_variables.team', []), $teamId);
 
+            // A new project creates its `production` environment itself, so importEnvironment() cannot tell that it is new.
+            $existingEnvironmentIds = Environment::ownedByCurrentTeamAPI($teamId)->pluck('id');
             foreach (data_get($bundle, 'projects', []) as $projectPayload) {
                 $project = $this->importProject($projectPayload, $teamId, $preserveUuids, $created);
                 foreach (data_get($projectPayload, 'environments', []) as $environmentPayload) {
                     $environment = $this->importEnvironment($environmentPayload, $project, $preserveUuids, $created);
+
+                    // Only restore grants for environments actually mapped by this transfer. A reused token gets no access
+                    // to an environment that existed before, because an admin may have removed that access.
+                    foreach ($grants[$environmentPayload['uuid'] ?? ''] ?? [] as $token) {
+                        if ($token->wasRecentlyCreated || ! $existingEnvironmentIds->contains($environment->id)) {
+                            $environment->integrationTokens()->syncWithoutDetaching([$token->id]);
+                        }
+                    }
 
                     foreach (data_get($environmentPayload, 'applications', []) as $appPayload) {
                         $app = $this->importApplication($appPayload, $environment, $destinationMap, $preserveUuids, $adoptMode, $teamId);
@@ -2163,6 +2179,7 @@ class ServerTransferImporter
             'provider' => (string) data_get($payload, 'provider'),
             'name' => data_get($payload, 'name') ?: 'Imported integration token',
             'token' => (string) data_get($payload, 'token'),
+            'restrict_to_environments' => (bool) data_get($payload, 'restrict_to_environments', false),
             'capabilities' => (array) data_get($payload, 'capabilities', []),
             'metadata' => data_get($payload, 'metadata'),
         ]);
@@ -2223,6 +2240,12 @@ class ServerTransferImporter
             "{$label}: its secret manager token was not found on this instance; link the secret manager source again.",
         );
         if ($tokenId === null) {
+            return;
+        }
+
+        if (! IntegrationToken::whereKey($tokenId)->allowedInEnvironment($resource->environment_id)->exists()) {
+            $this->importWarnings[] = "{$label}: a secret manager token is unavailable in the destination environment.";
+
             return;
         }
 

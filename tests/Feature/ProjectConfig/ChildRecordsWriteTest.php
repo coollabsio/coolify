@@ -386,3 +386,15 @@ it('reads back secret manager settings with empty values as the file has them', 
 
     expect($this->adapter->read($app, $this->ctx)['secret_manager'])->toBe($this->adapter->canonical('api', $desired)['secret_manager']);
 });
+
+it('rejects restricted sources during planning and rechecks grants before replacing links', function () {
+    $token = IntegrationToken::factory()->create(['team_id' => $this->ctx->teamId, 'provider' => 'doppler', 'name' => 'restricted', 'capabilities' => ['secrets']]);
+    $desired = ['secret_manager' => ['token' => 'restricted']];
+    $token->syncEnvironmentAccess([$this->ctx->environment->uuid]);
+    expect($this->adapter->validate('api', childWriteDesired($desired), $this->ctx))->toBeEmpty();
+    $token->syncEnvironmentAccess([]);
+    $errors = $this->adapter->validate('api', childWriteDesired($desired), $this->ctx);
+    expect(array_column($errors, 'path'))->toContain('resources.api.secret_manager.token');
+    expect(fn () => childWrite($desired))->toThrow(LogicException::class, 'unavailable in this environment');
+    expect($this->application->secretManagerLinks()->exists())->toBeFalse();
+});

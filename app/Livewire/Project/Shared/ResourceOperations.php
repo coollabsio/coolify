@@ -11,6 +11,7 @@ use App\Actions\Shared\ResourceOperationTargets;
 use App\Models\EnvironmentVariable;
 use App\Models\Project;
 use App\Models\Server;
+use App\Services\SecretManagers\ResourceSecretManager;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -176,6 +177,7 @@ class ResourceOperations extends Component
     public function render()
     {
         return view('livewire.project.shared.resource-operations', [
+            'restrictedSources' => Gate::allows('update', $this->resource) ? app(ResourceSecretManager::class)->restrictedSources($this->resource) : [],
             'isTeamAdmin' => ExportResourceConfig::allows(auth()->user(), $this->resource),
         ]);
     }

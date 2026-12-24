@@ -85,6 +85,7 @@ class CreateIntegrationToken
         array $metadata = [],
         bool $automaticDns = true,
         bool $proxiedDns = false,
+        array $access = [],
     ): IntegrationToken {
         $metadata = array_filter($metadata, fn ($value) => filled($value));
         $isDnsProvider = in_array($provider, IntegrationToken::DNS_PROVIDERS, true);
@@ -99,11 +100,14 @@ class CreateIntegrationToken
             throw new RuntimeException($this->validator->errorMessage($provider));
         }
 
-        return DB::transaction(function () use ($teamId, $provider, $name, $token, $capabilities, $metadata, $isDnsProvider): IntegrationToken {
+        return DB::transaction(function () use ($teamId, $provider, $name, $token, $capabilities, $metadata, $isDnsProvider, $access): IntegrationToken {
             $integrationToken = IntegrationToken::query()->create([
                 'team_id' => $teamId, 'provider' => $provider, 'name' => $name, 'token' => $token,
                 'capabilities' => $capabilities, 'metadata' => $metadata ?: null,
             ]);
+            if (array_key_exists('environment_uuids', $access)) {
+                $integrationToken->syncEnvironmentAccess($access['environment_uuids']);
+            }
             if ($isDnsProvider) {
                 $this->dnsRecords->syncZones($integrationToken);
             }

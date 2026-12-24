@@ -291,6 +291,8 @@ test('the secret key autocomplete reuses recently fetched key names', function (
 
     expect($component->fetchSecretManagerKeys())->toBe(['A_KEY', 'B_KEY'])
         ->and($component->fetchSecretManagerKeys())->toBe(['A_KEY', 'B_KEY']);
+    $this->token->syncEnvironmentAccess([]);
+    expect(fn () => $component->fetchSecretManagerKeys())->toThrow(RemoteSecretException::class);
     Http::assertSentCount(1);
 });
 

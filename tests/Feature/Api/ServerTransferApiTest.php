@@ -683,6 +683,14 @@ describe('GET /api/v1/servers/import/check', function () {
             ->assertJsonPath('message', fn ($message) => str_contains($message, 'Upgrade both instances'));
     });
 
+    test('accepts the transfer bundle version of an older source', function () {
+        $checks = $this->withHeaders(transferHeaders($this->importToken))
+            ->getJson('/api/v1/servers/import/check?server_uuid=new-server-uuid&ip=127.0.0.1&port=1&schema_version=1')
+            ->json('checks');
+
+        expect(collect($checks)->pluck('ok', 'label')->get('the transfer bundle version is supported'))->toBeTrue();
+    });
+
     test('lists every check with its result when a server already exists on this instance', function () {
         $listener = stream_socket_server('tcp://127.0.0.1:0');
         $port = (int) substr(strrchr(stream_socket_get_name($listener, false), ':'), 1);

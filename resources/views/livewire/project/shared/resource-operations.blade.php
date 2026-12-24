@@ -4,6 +4,12 @@
     selectedCloneDestination: null,
     selectedCloneProject: null,
     selectedCloneEnvironment: null,
+    restrictedSources: @js($restrictedSources),
+    unavailableSources(environmentId) {
+        if (!environmentId) return [];
+        return this.restrictedSources.filter(source => !source.allowed.includes(Number(environmentId)))
+            .map(source => source.name);
+    },
     selectedMigrateServer: null,
     selectedMigrateDestination: null,
     selectedMoveProject: null,
@@ -180,6 +186,13 @@
                     placeholder="Choose an environment…" />
             </div>
 
+            <div x-cloak x-show="unavailableSources(selectedCloneEnvironment).length" class="mt-4" role="status">
+                <x-callout type="warning" title="The clone will omit these secret manager sources">
+                    <p class="font-mono" x-text="unavailableSources(selectedCloneEnvironment).join(', ')"></p>
+                    The clone keeps the variable references. Link replacement sources before deployment.
+                </x-callout>
+            </div>
+
             <div class="mt-4 flex">
                 <x-forms.checkbox id="cloneVolumeData" live label="Clone volume data"
                     helper="Copies the data of the persistent volumes to the clone. A running source resource is stopped while the data is copied and started again afterwards." />
@@ -282,6 +295,13 @@
                         x-model="selectedMoveEnvironment" x-effect="options = moveEnvironmentOptions"
                         x-bind:disabled="!selectedMoveProject || availableEnvironments.length === 0"
                         placeholder="Choose an environment…" />
+                </div>
+
+                <div x-cloak x-show="unavailableSources(selectedMoveEnvironment).length" class="mt-4" role="status">
+                    <x-callout type="warning" title="These secret manager sources block the move">
+                        <p class="font-mono" x-text="unavailableSources(selectedMoveEnvironment).join(', ')"></p>
+                        Remove them, or allow their tokens in the target environment.
+                    </x-callout>
                 </div>
 
                 <div x-show="selectedMoveEnvironment" x-cloak
