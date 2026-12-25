@@ -194,7 +194,7 @@ func (s updates) store(c *webauth.Context, u *apiwrite.Unit, settings *apiwrite.
 			return err
 		}
 	}
-	if err := switchChannel(settings, in.Text("update_channel")); err != nil {
+	if err := SwitchChannel(settings, in.Text("update_channel")); err != nil {
 		return err
 	}
 	if err := settings.Set("update_custom_tag", in.Get("update_custom_tag")); err != nil {
@@ -203,15 +203,17 @@ func (s updates) store(c *webauth.Context, u *apiwrite.Unit, settings *apiwrite.
 	if err := u.Commit(); err != nil {
 		return err
 	}
-	server, err := remote.LoadServer(u.Ctx, u.DB, 0)
-	if err != nil {
-		return err
-	}
-	if _, err := u.Remote.Run(u.Ctx, server, registryCommands(in.Text("docker_registry_url")), remote.Opts{}); err != nil {
-		if u.Ctx.Err() != nil {
-			return u.Ctx.Err()
+	if !u.Cloud {
+		server, err := remote.LoadServer(u.Ctx, u.DB, 0)
+		if err != nil {
+			return err
 		}
-		return webform.Refusal("Failed to sync REGISTRY_URL to .env. Settings were not saved.")
+		if _, err := u.Remote.Run(u.Ctx, server, registryCommands(in.Text("docker_registry_url")), remote.Opts{}); err != nil {
+			if u.Ctx.Err() != nil {
+				return u.Ctx.Err()
+			}
+			return webform.Refusal("Failed to sync REGISTRY_URL to .env. Settings were not saved.")
+		}
 	}
 	dirty, changed := settings.Dirty(), settings.ChangedFields()
 	if err := u.Save(settings); err != nil {
@@ -248,9 +250,9 @@ func registryCommands(registry string) []string {
 	}
 }
 
-// switchChannel is InstanceSettings::switchUpdateChannel(): after a switch to a more stable channel, the instance keeps the
+// SwitchChannel is InstanceSettings::switchUpdateChannel(): after a switch to a more stable channel, the instance keeps the
 // updates of the channel it left until the stable release of its version is out.
-func switchChannel(settings *apiwrite.Record, channel string) error {
+func SwitchChannel(settings *apiwrite.Record, channel string) error {
 	channels := []string{"stable", "preview", "nightly"}
 	rank := func(name any) int {
 		text, _ := name.(string)

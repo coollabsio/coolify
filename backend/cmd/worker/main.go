@@ -6,14 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
-	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -32,7 +28,7 @@ func main() {
 	end := flag.Bool("terminate", false, "tell the worker of this container to finish its running jobs without a time limit and restart, then exit")
 	flag.Parse()
 	if *end {
-		if err := terminate(); err != nil {
+		if err := live.Terminate(); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -106,29 +102,6 @@ func onFinish() <-chan struct{} {
 		close(finish)
 	}()
 	return finish
-}
-
-const service = "/run/service/coolify-go-worker"
-
-// terminate is horizon:terminate for the worker that s6 runs in this container. s6 starts it again. It needs no settings.
-func terminate() error {
-	out, err := exec.Command("/command/s6-svstat", "-o", "pid", service).Output()
-	if err != nil {
-		return errors.New("cannot find the Go worker; run this command in the Coolify container")
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
-	if err != nil || pid <= 0 {
-		return errors.New("the Go worker does not run")
-	}
-	// The service is a shell, PHP or "sleep" while the worker is off or starts.
-	if program, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/exe"); err != nil || filepath.Base(program) != filepath.Base(service) {
-		return errors.New("the Go worker is off or starts now")
-	}
-	if err := syscall.Kill(pid, syscall.SIGUSR1); err != nil {
-		return errors.New("cannot signal the Go worker")
-	}
-	fmt.Println("The Go worker takes no new job. It restarts when its running jobs have ended.")
-	return nil
 }
 
 // pushJob reads {"class","args","queue","delay"}, with the delay in seconds.

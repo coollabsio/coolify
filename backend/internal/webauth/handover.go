@@ -2,6 +2,7 @@ package webauth
 
 import (
 	"strconv"
+	"time"
 
 	"app/internal/apiwrite"
 )
@@ -15,12 +16,34 @@ type handover struct {
 // handOver removes every way into an account that an earlier holder could have set up: passkeys, two-factor
 // authentication, remember-me cookies, API tokens, and the invitations and other members of the personal team.
 func (c *Context) handOver(u *apiwrite.Unit, user int64, reason string) (*handover, error) {
+	return handOver(u, user, reason, c.App.timestamp())
+}
+
+// HandOver does the same outside a request, and ends the sessions of the user.
+func HandOver(u *apiwrite.Unit, user int64, reason string) error {
+	out, err := handOver(u, user, reason, u.Now().UTC().Format(time.DateTime))
+	if err != nil {
+		return err
+	}
+	for _, context := range out.audits {
+		if err := u.Audit("system.api_token.revoked", context); err != nil {
+			return err
+		}
+	}
+	for _, key := range out.forget {
+		u.ForgetCache(key)
+	}
+	_, err = u.Tx.ExecContext(u.Ctx, `DELETE FROM sessions WHERE user_id=$1`, user)
+	return err
+}
+
+func handOver(u *apiwrite.Unit, user int64, reason, now string) (*handover, error) {
 	out := &handover{}
 	if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM passkeys WHERE user_id=$1`, user); err != nil {
 		return nil, err
 	}
 	if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET remember_token=$2,two_factor_secret=NULL,two_factor_recovery_codes=NULL,two_factor_confirmed_at=NULL,updated_at=$3 WHERE id=$1`,
-		user, newRememberToken(), c.App.timestamp()); err != nil {
+		user, newRememberToken(), now); err != nil {
 		return nil, err
 	}
 	if err := out.revoke(u, reason, `tokenable_id=$1`, user); err != nil {
@@ -47,7 +70,7 @@ func (c *Context) handOver(u *apiwrite.Unit, user int64, reason string) (*handov
 			if err := out.revoke(u, reason, `tokenable_id=$1 AND team_id=$2`, member, strconv.FormatInt(team, 10)); err != nil {
 				return nil, err
 			}
-			if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET current_team_id=NULL,updated_at=$3 WHERE id=$1 AND current_team_id=$2`, member, team, c.App.timestamp()); err != nil {
+			if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET current_team_id=NULL,updated_at=$3 WHERE id=$1 AND current_team_id=$2`, member, team, now); err != nil {
 				return nil, err
 			}
 			id := strconv.FormatInt(member, 10)

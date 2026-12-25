@@ -130,5 +130,8 @@ func hashPassword(password string) (string, error) {
 	return hash.Hasher{Rounds: bcryptRounds()}.Make(password[:min(len(password), 72)])
 }
 
+// HashPassword does the same for a command.
+func HashPassword(password string) (string, error) { return hashPassword(password) }
+
 // unusablePassword is a password that nobody knows.
 func unusablePassword() string { return websession.Random(64) }

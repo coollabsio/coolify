@@ -31,7 +31,7 @@ func CheckNow(ctx context.Context, d *live.Deps, tries int) (done bool, err erro
 	if os.Getenv("APP_ENV") == "local" || d.Instance.Cloud {
 		return false, nil
 	}
-	err = checkResult(ctx, d)
+	err = CheckResult(ctx, d)
 	var v Versions
 	var ok bool
 	if err == nil {

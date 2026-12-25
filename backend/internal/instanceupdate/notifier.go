@@ -52,8 +52,8 @@ func failed(ctx context.Context, d *live.Deps, reason string) error {
 	return nil
 }
 
-// checkResult is AutoUpdateNotifier::checkResult(): it reports the result of the saved attempt one time.
-func checkResult(ctx context.Context, d *live.Deps) error {
+// CheckResult is AutoUpdateNotifier::CheckResult(): it reports the result of the saved attempt one time.
+func CheckResult(ctx context.Context, d *live.Deps) error {
 	settings, err := notify.InstanceSettings(ctx, d)
 	if err != nil {
 		return err

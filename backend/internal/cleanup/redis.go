@@ -25,29 +25,47 @@ var (
 // phpredis: it takes a string for a list and a list for a set. So it never removes duplicates from a queue, and it
 // deletes a redundant string or list also when that is not empty. It also reads no key for stuck jobs. Go does the same.
 func Redis(ctx context.Context, d *live.Deps) error {
-	store := horizon{Client: d.Queue.Redis, prefix: d.Queue.HorizonPrefix}
+	_, err := RedisWith(ctx, d, RedisOptions{ClearLocks: true})
+	return err
+}
+
+// RedisOptions are the options of cleanup:redis. A dry run only counts.
+type RedisOptions struct{ DryRun, SkipOverlapping, ClearLocks bool }
+
+// RedisWith returns the number of deleted keys.
+func RedisWith(ctx context.Context, d *live.Deps, o RedisOptions) (deleted int, err error) {
+	store := &horizon{Client: d.Queue.Redis, prefix: d.Queue.HorizonPrefix, dryRun: o.DryRun}
 	keys, err := store.keys(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	for _, key := range keys {
 		if err := store.deleteOld(ctx, key, d.Now()); err != nil {
-			return err
+			return store.deleted, err
 		}
 	}
-	if err := store.deleteRedundantQueues(ctx); err != nil {
-		return err
+	if !o.SkipOverlapping {
+		if err := store.deleteRedundantQueues(ctx); err != nil {
+			return store.deleted, err
+		}
 	}
-	return deleteStaleLocks(ctx, d)
+	if o.ClearLocks {
+		locks := &horizon{Client: d.Queue.Redis, dryRun: o.DryRun}
+		err = locks.deleteStale(ctx, d.Queue.Prefix)
+		store.deleted += locks.deleted
+	}
+	return store.deleted, err
 }
 
 // horizon is the Redis connection of Horizon. Its keys have no prefix here.
 type horizon struct {
-	Client redis.UniversalClient
-	prefix string
+	Client  redis.UniversalClient
+	prefix  string
+	dryRun  bool
+	deleted int
 }
 
-func (h horizon) keys(ctx context.Context) ([]string, error) {
+func (h *horizon) keys(ctx context.Context) ([]string, error) {
 	keys, err := h.Client.Keys(ctx, h.prefix+"*").Result()
 	for i, key := range keys {
 		if h.prefix != "" {
@@ -57,12 +75,16 @@ func (h horizon) keys(ctx context.Context) ([]string, error) {
 	return keys, err
 }
 
-func (h horizon) delete(ctx context.Context, key string) error {
+func (h *horizon) delete(ctx context.Context, key string) error {
+	h.deleted++
+	if h.dryRun {
+		return nil
+	}
 	return h.Client.Del(ctx, h.prefix+key).Err()
 }
 
 // deleteOld deletes finished jobs, the lists and metrics of Horizon, and data that is older than seven days.
-func (h horizon) deleteOld(ctx context.Context, key string, now time.Time) error {
+func (h *horizon) deleteOld(ctx context.Context, key string, now time.Time) error {
 	kind, err := h.Client.Type(ctx, h.prefix+key).Result()
 	if err != nil {
 		return err
@@ -85,7 +107,7 @@ func (h horizon) deleteOld(ctx context.Context, key string, now time.Time) error
 }
 
 // deleteRedundantQueues keeps the first key of the queues whose names differ only in a number or a state.
-func (h horizon) deleteRedundantQueues(ctx context.Context) error {
+func (h *horizon) deleteRedundantQueues(ctx context.Context) error {
 	keys, err := h.keys(ctx)
 	if err != nil {
 		return err
@@ -127,9 +149,9 @@ func (h horizon) deleteRedundantQueues(ctx context.Context) error {
 	return nil
 }
 
-// deleteStaleLocks deletes locks without an end. The command adds the prefix of the connection a second time to each key.
-func deleteStaleLocks(ctx context.Context, d *live.Deps) error {
-	keys, err := d.Queue.Redis.Keys(ctx, d.Queue.Prefix+"*").Result()
+// deleteStale deletes locks without an end. The command adds the prefix of the connection a second time to each key.
+func (h *horizon) deleteStale(ctx context.Context, prefix string) error {
+	keys, err := h.Client.Keys(ctx, prefix+"*").Result()
 	if err != nil {
 		return err
 	}
@@ -137,13 +159,12 @@ func deleteStaleLocks(ctx context.Context, d *live.Deps) error {
 		if !overlapKey.MatchString(key) {
 			continue
 		}
-		key = d.Queue.Prefix + key
-		if left, err := d.Queue.Redis.TTL(ctx, key).Result(); err != nil {
+		if left, err := h.Client.TTL(ctx, prefix+key).Result(); err != nil {
 			return err
 		} else if left != -1 {
 			continue
 		}
-		if err := d.Queue.Redis.Del(ctx, key).Err(); err != nil {
+		if err := h.delete(ctx, prefix+key); err != nil {
 			return err
 		}
 	}

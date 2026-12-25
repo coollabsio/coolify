@@ -3,11 +3,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
 	"slices"
 	"syscall"
+
+	"app/internal/config"
+	"app/internal/operator"
 )
 
 type command struct {
@@ -33,13 +37,31 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
-	found, ok := commands[os.Args[1]]
+	name := os.Args[1]
+	switch name {
+	case "list", "help", "--help", "-h":
+		usage()
+		return
+	case "--version", "-V":
+		if err := config.Load(); err != nil {
+			fmt.Fprintln(os.Stderr, "coolify:", err)
+			os.Exit(1)
+		}
+		fmt.Println("Coolify", os.Getenv("COOLIFY_VERSION"))
+		return
+	}
+	found, ok := commands[name]
 	if !ok {
-		fmt.Fprintf(os.Stderr, "coolify: unknown command %q\n", os.Args[1])
+		fmt.Fprintf(os.Stderr, "coolify: unknown command %q\n", name)
 		usage()
 		os.Exit(2)
 	}
-	if err := found.run(ctx, os.Args[2:]); err != nil {
+	err := found.run(ctx, os.Args[2:])
+	var code operator.Exit
+	if errors.As(err, &code) { // The command printed the reason.
+		os.Exit(int(code))
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "coolify:", err)
 		os.Exit(1)
 	}
