@@ -70,7 +70,20 @@ describe('service template section', function () {
             $browser->login(webServiceUser($user));
             $browser->visit(WEB_SERVICE.'/template');
         });
-    })->with(WEB_SERVICE_ACCESS);
+    })->with(['owner', 'writer', 'root', 'undecided']);
+
+    it('shows the Compose files only with write access', function (string $user, bool $readable) {
+        // An intended difference: Go does not send the files to a user who can only read the service.
+        inGo(function (LaravelGoWebBrowser $browser) use ($user, $readable) {
+            $service = webTemplate(WEB_KUMA.'# current-secret');
+            DB::table('service_template_revisions')->insert(['service_id' => $service->id, 'docker_compose_raw' => WEB_KUMA.'# old-secret', 'created_at' => '2026-01-01', 'updated_at' => '2026-01-01']);
+            $browser->login(webServiceUser($user));
+            $page = $browser->get(WEB_SERVICE.'/template?ui=svelte');
+            $seed = $browser->post(WEB_SERVICE.'/template/seed', ['accepted' => [0]], WEB_JSON);
+            expect($page->status)->toBe(200)->and($page->body)->toContain('ServiceTemplate')
+                ->and([str_contains($page->body, 'current-secret'), str_contains($page->body, 'old-secret'), $seed->status])->toBe([$readable, $readable, $readable ? 200 : 403]);
+        });
+    })->with([['owner', true], ['writer', true], ['member', false]]);
 
     it('has the same props for each template', function (?string $type, ?string $compose) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($type, $compose) {
@@ -105,7 +118,7 @@ describe('service template section', function () {
         });
     })->with([
         'dismiss' => ['owner', 'dismiss', []], 'dismiss as member' => ['member', 'dismiss', []], 'dismiss as writer' => ['writer', 'dismiss', []],
-        'seed' => ['member', 'seed', []], 'seed of parts' => ['owner', 'seed', ['accepted' => [0]]], 'seed invalid' => ['owner', 'seed', ['accepted' => ['x', -1]]],
+        'seed' => ['owner', 'seed', []], 'seed of parts' => ['owner', 'seed', ['accepted' => [0]]], 'seed invalid' => ['owner', 'seed', ['accepted' => ['x', -1]]],
         'apply' => ['owner', 'apply', ['reviewedHash' => 'current', 'accepted' => [0, 1]]], 'apply nothing' => ['owner', 'apply', ['reviewedHash' => 'current']],
         'apply stale' => ['owner', 'apply', ['reviewedHash' => 'x', 'accepted' => [0]]], 'apply as member' => ['member', 'apply', ['accepted' => [0]]],
         'all' => ['owner', 'replace-all', ['reviewedHash' => 'current']], 'all stale' => ['owner', 'replace-all', []],
@@ -182,19 +195,29 @@ describe('service configuration section', function () {
 
             return Service::where('uuid', 'service-shop')->value('docker_compose_raw');
         });
-        // PHP keeps a refused file when the service has no hash yet.
-        expect(str_contains($source, '$(id)'))->toBe($service !== [] && isset($form['dockerComposeRaw']));
+        expect($source)->not->toContain('$(id)');
     })->with([
         'owner' => ['owner', ['fields' => ['SERVICE_USER_POSTGRES' => 'new', 'SERVICE_PASSWORD_GRAFANA' => 'p$w"d', 'UNKNOWN' => 'x', 'GF_SECURITY_ADMIN_USER' => 'admin']]],
         'member' => ['member', []], 'writer' => ['writer', ['fields' => ['SERVICE_USER_POSTGRES' => 'new']]], 'granted' => ['granted', []],
         'no name' => ['owner', ['name' => '']], 'bad name' => ['owner', ['name' => 'a<b>']], 'two errors' => ['owner', ['name' => 'a', 'description' => '<x>', 'dockerComposeRaw' => '']],
         'empty field' => ['owner', ['fields' => ['SERVICE_USER_POSTGRES' => '']]], 'compose change' => ['owner', ['dockerComposeRaw' => str_replace('grafana:11', 'grafana:12', WEB_COMPOSE)]],
         'injection' => ['owner', ['dockerComposeRaw' => "services:\n  a:\n    image: x\n    volumes: ['/tmp/\$(id):/a']\n"]], 'not YAML' => ['owner', ['dockerComposeRaw' => "a: [<b>\n"]],
-        'injection without a hash' => ['owner', ['dockerComposeRaw' => "services:\n  a:\n    image: x\n    volumes: ['/tmp/\$(id):/a']\n"], [], ['config_hash' => null]],
         'refused by Docker' => ['owner', ['dockerComposeRaw' => str_replace('grafana:11', 'grafana:12', WEB_COMPOSE)], [['match' => 'docker compose', 'exit_code' => 15, 'stderr' => 'bad <file>']]],
         'write failure' => ['owner', [], [['match' => 'mkdir', 'exit_code' => 1, 'stderr' => 'disk full']]], 'without a hash' => ['owner', [], [], ['config_hash' => null]],
         'other user' => ['owner', [], [], [], ['user' => 'ubuntu']], 'network' => ['owner', ['connectToDockerNetwork' => 'off']],
     ]);
+
+    it('does not keep a refused file of a service without a hash', function () {
+        // An intended difference: PHP stores the refused file together with the first hash.
+        inGo(function (LaravelGoWebBrowser $browser) {
+            webStack(['config_hash' => null]);
+            $browser->login();
+            $reply = $browser->post(WEB_SERVICE.'/configuration', ['name' => 'New name', 'connectToDockerNetwork' => true, 'dockerComposeRaw' => "services:\n  a:\n    image: x\n    volumes: ['/tmp/\$(id):/a']\n",
+                'fields' => ['GF_SECURITY_ADMIN_USER' => 'admin', 'SERVICE_PASSWORD_GRAFANA' => 'graf', 'SERVICE_USER_POSTGRES' => 'shop', 'SERVICE_PASSWORD_POSTGRES' => 'pg', 'POSTGRES_DB' => 'shop']], WEB_JSON);
+            $service = Service::where('uuid', 'service-shop')->sole();
+            expect($reply->body)->toContain('volume')->and($service->docker_compose_raw)->toBe(WEB_COMPOSE)->and($service->name)->not->toBe('New name');
+        });
+    });
 
     it('changes the switches', function (string $user, string $path, array $form) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $path, $form) {

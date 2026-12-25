@@ -653,10 +653,6 @@
     "('member') / ('backup') / ('root')": {"refused":true},
     "('member') / ('volume-backup') / ('deploy')": {"refused":true},
     "('member') / ('volume-backup') / ('root')": {"refused":true},
-    "('root') / ('backup') / ('deploy')": {"refused":true},
-    "('root') / ('backup') / ('root')": {"refused":true},
-    "('root') / ('volume-backup') / ('deploy')": {"refused":true},
-    "('root') / ('volume-backup') / ('root')": {"refused":true},
     "('undecided') / ('backup') / ('deploy')": {"unused replies":["ssh: stat -c %s","ssh: cat --"]},
     "('undecided') / ('backup') / ('root')": {"unused replies":["ssh: stat -c %s","ssh: cat --"]},
     "('undecided') / ('volume-backup') / ('deploy')": {"unused replies":["ssh: stat -c %s","ssh: cat --"]},
@@ -669,8 +665,6 @@
     "dataset \"unusable storage\" / (true)": {"refused":true}
   },
   "data downloads >  backup downloads > it follow the team": {
-    "dataset \"deleted environment\"": {"refused":true},
-    "dataset \"deleted resources\"": {"refused":true},
     "dataset \"deleted server\"": {"refused":true},
     "dataset \"key of another team\"": {"refused":true},
     "dataset \"two-factor authentication\"": {"unused replies":["ssh: stat -c %s","ssh: cat --"]}
@@ -1527,7 +1521,6 @@
     "dataset \"bad name\"": {"refused":true},
     "dataset \"empty field\"": {"refused":true},
     "dataset \"granted\"": {"refused":true},
-    "dataset \"injection without a hash\"": {"refused":true},
     "dataset \"injection\"": {"refused":true},
     "dataset \"member\"": {"refused":true},
     "dataset \"no name\"": {"refused":true},

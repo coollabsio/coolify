@@ -254,6 +254,10 @@ func saveService(p *webresource.Page) (*webauth.Response, error) {
 		if message, known = refusal(err); !known {
 			return nil, err
 		}
+		// The hash below saves the record, and must not save the refused form with it.
+		if err := p.Unit.Refresh(p.Record); err != nil {
+			return nil, err
+		}
 	}
 	if p.Record.Raw("config_hash") == nil {
 		if _, err := servicefiles.Changed(p.Unit, p.Record, true); err != nil {

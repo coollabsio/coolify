@@ -115,9 +115,14 @@ func templateProps(p *webresource.Page) (inertia.Props, error) {
 		}
 	}
 	url := func(name string) string { return p.Link("template." + name) }
-	return inertia.P("canUpdate", update, "hasTemplate", template.found, "updateAvailable", template.hash != nil && template.hash != p.Record.Raw("template_reference_hash"),
+	props := inertia.P("canUpdate", update, "hasTemplate", template.found, "updateAvailable", template.hash != nil && template.hash != p.Record.Raw("template_reference_hash"),
 		"latestUpdatedAt", template.updated, "reviewedHash", template.hash, "currentCompose", current, "latestCompose", latest, "hunks", hunks, "keep", keptRevisions, "revisions", revisions,
-		"urls", inertia.P("dismiss", url("dismiss"), "seed", url("seed"), "apply", url("apply"), "replaceAll", url("replace-all"), "applyEditor", url("apply-editor"), "restore", url("restore"))), nil
+		"urls", inertia.P("dismiss", url("dismiss"), "seed", url("seed"), "apply", url("apply"), "replaceAll", url("replace-all"), "applyEditor", url("apply-editor"), "restore", url("restore")))
+	if !p.CanIgnoringFile() {
+		// The Compose files can contain secrets, so a user who can only read the service gets none of them.
+		return props.With("currentCompose", "").With("latestCompose", "").With("hunks", []compose.Hunk{}).With("revisions", []inertia.Props{}).With("composeHidden", true), nil
+	}
+	return props, nil
 }
 
 func dismissTemplate(p *webresource.Page) (*webauth.Response, error) {
@@ -144,6 +149,9 @@ func acceptedHunks(in apiwrite.Input) (accepted []int64) {
 }
 
 func seedTemplate(p *webresource.Page) (*webauth.Response, error) {
+	if !p.CanIgnoringFile() {
+		return nil, webauth.Forbidden
+	}
 	in, err := validate(p.Context, acceptedRules...)
 	if err != nil {
 		return nil, err
