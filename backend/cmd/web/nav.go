@@ -98,7 +98,7 @@ func navigation(c *webauth.Context) (any, error) {
 }
 
 func navigationLinks(c *webauth.Context) ([]link, error) {
-	access, err := c.AccessTo(c.Team.ID)
+	access, err := c.MenuAccess()
 	if err != nil {
 		return nil, err
 	}

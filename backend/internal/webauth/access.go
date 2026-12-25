@@ -41,6 +41,12 @@ func (c *Context) AccessTo(teamID int64) (*Access, error) {
 	return resolveAccess(c, c.App.DB, c.User.TeamByID(teamID))
 }
 
+// MenuAccess is the access that decides about the links of the menu. A team that still waits for the two-factor
+// authentication of the user has its full menu. Its records stay closed: use AccessTo for them.
+func (c *Context) MenuAccess() (*Access, error) {
+	return resolveAccess(c, c.App.DB, c.User.Membership(c.Team.ID))
+}
+
 func resolveAccess(ctx context.Context, db *sql.DB, team *Team) (*Access, error) {
 	a := &Access{}
 	if team == nil {
