@@ -40,6 +40,7 @@ You need Go 1.27.3 with a C compiler, PHP with the PostgreSQL and Redis extensio
 | `scripts/test-laravel-go-extended [group...]` | All other `GET` routes of the API |
 | `scripts/test-laravel-go-writes [area...]` | API routes that change something, webhooks and MCP tools |
 | `scripts/test-laravel-go-live-jobs [area...]` | Jobs and actions. Also `handoff`, `scheduler`, `notifications` and `drain`, one for each run. |
+| `scripts/test-laravel-go-commands [area...]` | The artisan commands that the program `coolify` has, and the generator of the service templates |
 | `scripts/test-laravel-go-web [--core]` | Web pages and forms, and with `--core` only the sign-in and the session |
 | `scripts/test-laravel-go-remote` | SSH, SCP and HTTP calls |
 | `scripts/test-laravel-go-git-source` | Access to Git providers |
