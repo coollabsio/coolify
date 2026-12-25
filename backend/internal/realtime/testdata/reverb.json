@@ -1,0 +1,684 @@
+{
+ "api": {
+  "channel": {
+   "body": {
+    "occupied": true,
+    "subscription_count": 2
+   },
+   "status": 200
+  },
+  "channels": {
+   "body": {
+    "channels": {
+     "private-team.1": {
+      "subscription_count": 2
+     }
+    }
+   },
+   "status": 200
+  },
+  "connections": {
+   "body": {
+    "connections": 2
+   },
+   "status": 200
+  },
+  "health": {
+   "health": "OK"
+  },
+  "noChannel": {
+   "body": {
+    "occupied": false
+   },
+   "status": 200
+  },
+  "noChannels": {
+   "body": {
+    "channels": []
+   },
+   "status": 200
+  },
+  "noUsers": 404,
+  "users": 400
+ },
+ "auth": {
+  "empty": [
+   {
+    "data": {
+     "code": 4009,
+     "message": "Connection is unauthorized"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "missing": [
+   {
+    "data": {
+     "code": 4009,
+     "message": "Connection is unauthorized"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "otherChannel": [
+   {
+    "data": {
+     "code": 4009,
+     "message": "Connection is unauthorized"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "otherSocket": [
+   {
+    "data": {
+     "code": 4009,
+     "message": "Connection is unauthorized"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "publicKeyOnly": [
+   {
+    "data": {
+     "code": 4009,
+     "message": "Connection is unauthorized"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "unsignedData": [
+   {
+    "data": {
+     "code": 4009,
+     "message": "Connection is unauthorized"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "wrong": [
+   {
+    "data": {
+     "code": 4009,
+     "message": "Connection is unauthorized"
+    },
+    "event": "pusher:error"
+   }
+  ]
+ },
+ "batch": [
+  {
+   "body": {
+    "batch": {}
+   },
+   "status": 200
+  },
+  {
+   "body": {
+    "batch": [
+     {
+      "subscription_count": 2
+     },
+     {}
+    ]
+   },
+   "status": 200
+  },
+  {
+   "status": 422
+  },
+  [
+   {
+    "channel": "private-team.1",
+    "data": {},
+    "event": "One"
+   },
+   {
+    "channel": "private-team.1",
+    "data": {},
+    "event": "X"
+   }
+  ],
+  [
+   {
+    "channel": "private-team.1",
+    "data": {},
+    "event": "One"
+   },
+   {
+    "channel": "private-team.1",
+    "data": {},
+    "event": "Two"
+   },
+   {
+    "channel": "private-team.1",
+    "data": {},
+    "event": "X"
+   }
+  ]
+ ],
+ "client": {
+  "member": [],
+  "noData": [],
+  "notMember": [
+   {
+    "data": {
+     "code": 4009,
+     "message": "The client is not a member of the specified channel."
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "other": [],
+  "received": [
+   {
+    "channel": "private-team.1",
+    "data": {
+     "a": [
+      1,
+      "é/"
+     ]
+    },
+    "event": "client-typing",
+    "user_id": "7"
+   },
+   {
+    "channel": "private-team.1",
+    "data": {
+     "a": 1
+    },
+    "event": "client-text",
+    "user_id": "7"
+   },
+   {
+    "channel": "private-team.1",
+    "data": null,
+    "event": "client-none",
+    "user_id": "7"
+   }
+  ],
+  "textData": []
+ },
+ "closeCode": 1000,
+ "echo": {
+  "failed": "AuthError",
+  "last": "disconnected",
+  "received": [
+   {
+    "n": 2
+   },
+   {
+    "teamId": 1,
+    "text": "é </script> 😀 \"quoted\" a/b\n"
+   }
+  ],
+  "states": [
+   "connected",
+   "disconnected"
+  ],
+  "whispered": {
+   "channel": "private-team.1",
+   "data": {
+    "by": "echo"
+   },
+   "event": "client-typing"
+  }
+ },
+ "established": [
+  {
+   "data": {
+    "activity_timeout": 30,
+    "socket_id": "A"
+   },
+   "event": "pusher:connection_established"
+  },
+  {
+   "data": {
+    "activity_timeout": 30,
+    "socket_id": "B"
+   },
+   "event": "pusher:connection_established"
+  }
+ ],
+ "formats": {
+  "\"text\"": [
+   {
+    "data": {
+     "code": 4200,
+     "message": "Invalid message format"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "[]": [
+   {
+    "data": {
+     "code": 4200,
+     "message": "Invalid message format"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "null": [
+   {
+    "data": {
+     "code": 4200,
+     "message": "Invalid message format"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "{": [
+   {
+    "data": {
+     "code": 4200,
+     "message": "Invalid message format"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "{\"event\":\"\"}": [
+   {
+    "data": {
+     "code": 4200,
+     "message": "Invalid message format"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "{\"event\":\"client-x\",\"channel\":\"x\",\"data\":\"text\"}": [
+   {
+    "data": {
+     "code": 4200,
+     "message": "Invalid message format"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "{\"event\":\"other\",\"channel\":\"x\"}": [],
+  "{\"event\":\"other\"}": [
+   {
+    "data": {
+     "code": 4200,
+     "message": "Invalid message format"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "{\"event\":\"pusher:pong\"}": [],
+  "{\"event\":\"pusher:subscribe\",\"data\":\"text\"}": [
+   {
+    "data": {
+     "code": 4200,
+     "message": "Invalid message format"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "{\"event\":\"pusher:subscribe\",\"data\":{\"channel\":\"private-x\",\"auth\":[\"x\"]}}": [
+   {
+    "data": {
+     "code": 4200,
+     "message": "Invalid message format"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "{\"event\":\"pusher:subscribe\",\"data\":{\"channel\":\"x\",\"channel_data\":\"{\"}}": [
+   {
+    "data": {
+     "code": 4200,
+     "message": "Invalid message format"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "{\"event\":\"pusher:subscribe\",\"data\":{\"channel\":[\"x\"]}}": [
+   {
+    "data": {
+     "code": 4200,
+     "message": "Invalid message format"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "{\"event\":\"pusher:subscribe\",\"data\":{}}": [
+   {
+    "data": {
+     "code": 4200,
+     "message": "Invalid message format"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "{\"event\":\"pusher:subscribe\"}": [
+   {
+    "data": {
+     "code": 4200,
+     "message": "Invalid message format"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "{\"event\":\"pusher:unknown\"}": [
+   {
+    "data": {
+     "code": 4200,
+     "message": "Invalid message format"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "{\"event\":5}": [
+   {
+    "data": {
+     "code": 4200,
+     "message": "Invalid message format"
+    },
+    "event": "pusher:error"
+   }
+  ],
+  "{}": [
+   {
+    "data": {
+     "code": 4200,
+     "message": "Invalid message format"
+    },
+    "event": "pusher:error"
+   }
+  ]
+ },
+ "largeMessage": [
+  [],
+  1009
+ ],
+ "longNames": [
+  {
+   "channel": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "data": {
+    "error": "Channel name is too long",
+    "status": 4300,
+    "type": "InvalidChannelName"
+   },
+   "event": "pusher:subscription_error"
+  },
+  {
+   "channel": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+   "data": {},
+   "event": "pusher_internal:subscription_succeeded"
+  }
+ ],
+ "notSubscribed": "200 []",
+ "published": {
+  "channel": [
+   {
+    "body": {},
+    "status": 200
+   },
+   [
+    {
+     "channel": "private-team.1",
+     "data": {
+      "teamId": 1,
+      "text": "é </script> 😀 \"quoted\" a/b\n"
+     },
+     "event": "App\\Events\\ServiceChecked"
+    }
+   ],
+   [
+    {
+     "channel": "private-team.1",
+     "data": {
+      "teamId": 1,
+      "text": "é </script> 😀 \"quoted\" a/b\n"
+     },
+     "event": "App\\Events\\ServiceChecked"
+    }
+   ]
+  ],
+  "channels": [
+   {
+    "body": {},
+    "status": 200
+   },
+   [
+    {
+     "channel": "private-team.1",
+     "data": {
+      "teamId": 1,
+      "text": "é </script> 😀 \"quoted\" a/b\n"
+     },
+     "event": "Two"
+    },
+    {
+     "channel": "open",
+     "data": {
+      "teamId": 1,
+      "text": "é </script> 😀 \"quoted\" a/b\n"
+     },
+     "event": "Two"
+    }
+   ],
+   [
+    {
+     "channel": "private-team.1",
+     "data": {
+      "teamId": 1,
+      "text": "é </script> 😀 \"quoted\" a/b\n"
+     },
+     "event": "Two"
+    }
+   ]
+  ],
+  "dataObject": [
+   {
+    "status": 422
+   },
+   [],
+   []
+  ],
+  "exceptA": [
+   {
+    "body": {},
+    "status": 200
+   },
+   [],
+   [
+    {
+     "channel": "private-team.1",
+     "data": {
+      "teamId": 1,
+      "text": "é </script> 😀 \"quoted\" a/b\n"
+     },
+     "event": "Except"
+    }
+   ]
+  ],
+  "info": [
+   {
+    "body": {
+     "channels": {
+      "nobody": {},
+      "private-team.1": {
+       "subscription_count": 2
+      }
+     }
+    },
+    "status": 200
+   },
+   [
+    {
+     "channel": "private-team.1",
+     "data": {
+      "teamId": 1,
+      "text": "é </script> 😀 \"quoted\" a/b\n"
+     },
+     "event": "Info"
+    }
+   ],
+   [
+    {
+     "channel": "private-team.1",
+     "data": {
+      "teamId": 1,
+      "text": "é </script> 😀 \"quoted\" a/b\n"
+     },
+     "event": "Info"
+    }
+   ]
+  ],
+  "noChannel": [
+   {
+    "status": 422
+   },
+   [],
+   []
+  ],
+  "noData": [
+   {
+    "status": 422
+   },
+   [],
+   []
+  ],
+  "noName": [
+   {
+    "status": 422
+   },
+   [],
+   []
+  ],
+  "unknownSocket": [
+   {
+    "body": {},
+    "status": 200
+   },
+   [
+    {
+     "channel": "private-team.1",
+     "data": {
+      "teamId": 1,
+      "text": "é </script> 😀 \"quoted\" a/b\n"
+     },
+     "event": "Unknown"
+    }
+   ],
+   [
+    {
+     "channel": "private-team.1",
+     "data": {
+      "teamId": 1,
+      "text": "é </script> 😀 \"quoted\" a/b\n"
+     },
+     "event": "Unknown"
+    }
+   ]
+  ]
+ },
+ "quota": [
+  1001,
+  {
+   "channel": "channel-999",
+   "data": {},
+   "event": "pusher_internal:subscription_succeeded"
+  },
+  {
+   "channel": "channel-1000",
+   "data": {
+    "error": "Connection is over channel quota",
+    "status": 4300,
+    "type": "LimitReached"
+   },
+   "event": "pusher:subscription_error"
+  }
+ ],
+ "refused": {
+  "app": 404,
+  "body": 401,
+  "frames": [
+   [
+    {
+     "channel": "private-team.1",
+     "data": {},
+     "event": "X"
+    }
+   ],
+   [
+    {
+     "channel": "private-team.1",
+     "data": {},
+     "event": "X"
+    }
+   ]
+  ],
+  "future": 401,
+  "large": 413,
+  "method": 405,
+  "noSignature": 401,
+  "noTime": 401,
+  "old": 401,
+  "path": 404,
+  "recent": 200,
+  "signature": 401
+ },
+ "subscribed": [
+  [
+   {
+    "channel": "private-team.1",
+    "data": {},
+    "event": "pusher_internal:subscription_succeeded"
+   },
+   {
+    "channel": "private-team.1",
+    "data": {},
+    "event": "pusher_internal:subscription_succeeded"
+   },
+   {
+    "channel": "open",
+    "data": {},
+    "event": "pusher_internal:subscription_succeeded"
+   }
+  ],
+  [
+   {
+    "channel": "private-team.1",
+    "data": {},
+    "event": "pusher_internal:subscription_succeeded"
+   }
+  ]
+ ],
+ "terminated": [
+  {
+   "body": {},
+   "status": 200
+  },
+  [],
+  {
+   "body": {},
+   "status": 200
+  },
+  1006,
+  []
+ ],
+ "unsubscribed": [
+  200,
+  [
+   {
+    "channel": "private-team.1",
+    "data": {},
+    "event": "X"
+   }
+  ],
+  []
+ ],
+ "wrongKey": [
+  {
+   "data": {
+    "code": 4001,
+    "message": "Application does not exist"
+   },
+   "event": "pusher:error"
+  },
+  1006
+ ]
+}
