@@ -6,7 +6,7 @@ import "testing"
 func TestRoutesOfOtherClientsBelongToPHP(t *testing.T) {
 	app := testApp(t)
 	for path, method := range map[string]string{
-		"/broadcasting/auth": "POST", "/livewire/livewire.js": "GET", "/livewire/livewire.min.js": "GET",
+		"/livewire/livewire.js": "GET", "/livewire/livewire.min.js": "GET",
 		"/mcp": "POST", "/webhooks/source/github/events": "POST",
 	} {
 		if route, _, _ := app.Table.Find(method, path); route == nil || !route.PHP {

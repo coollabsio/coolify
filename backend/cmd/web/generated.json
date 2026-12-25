@@ -61,7 +61,7 @@
 {"name":"livewire.upload-file","methods":"POST","uri":"livewire/upload-file","middleware":["Authenticate","ThrottleRequests:60,1","LimitLivewireUploads"]},
 {"name":"livewire.preview-file","methods":"GET|HEAD","uri":"livewire/preview-file/{filename}"},
 {"name":"resend.webhook","methods":"POST","uri":"resend/webhook","php":true},
-{"methods":"GET|POST|HEAD","uri":"broadcasting/auth","php":true},
+{"methods":"GET|POST|HEAD","uri":"broadcasting/auth","without":["VerifyCsrfToken"]},
 {"methods":"GET|HEAD","uri":"webhooks/source/github/redirect","middleware":["Authenticate","ThrottleRequests:60,1"]},
 {"methods":"GET|HEAD","uri":"webhooks/source/github/install","middleware":["Authenticate","ThrottleRequests:60,1"]},
 {"methods":"GET|HEAD","uri":"webhooks/source/gitlab/redirect","middleware":["Authenticate","ThrottleRequests:60,1"]},

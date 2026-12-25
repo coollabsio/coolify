@@ -127,7 +127,7 @@ request 401 401 /api/v1/version
 request 404 '501 : 404' /api/v1/unknown
 head -c 3000000 /dev/zero | tr '\0' x | docker exec -i "$app" sh -c 'cat > /tmp/large'
 request 404 '501 : 404' -X POST --data-binary @/tmp/large /api/v1/unknown
-request 403 '501 : 403' -X POST /broadcasting/auth
+request 403 403 -X POST /broadcasting/auth
 request 200 '501 : 200' /livewire/livewire.min.js
 request 404 404 -X POST -H 'Content-Type: application/json' -d '{}' /mcp
 request 200 '501 : 200' '/login?ui=livewire'

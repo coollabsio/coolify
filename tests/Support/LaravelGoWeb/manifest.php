@@ -30,10 +30,10 @@ function laravelGoWebManifest(): array
         if (preg_match('~^(?:api|_boost)/~', $route->uri()) || str_starts_with((string) $route->getName(), 'dev.')) {
             continue;
         }
-        // Other clients than the pages use these routes, for example broadcasting/auth and livewire.js. Go gives them to
+        // Other clients than the pages use these routes, for example livewire.js. Go gives them to
         // PHP, and needs to know them: a path that is not in the list gets the 404 page of Go. The terminal server calls
-        // terminal.session.end without a CSRF token.
-        $php = ! in_array('VerifyCsrfToken', $middleware, true) && $route->getName() !== 'terminal.session.end';
+        // terminal.session.end without a CSRF token, and the pages do the same with broadcasting/auth.
+        $php = ! in_array('VerifyCsrfToken', $middleware, true) && $route->getName() !== 'terminal.session.end' && $route->uri() !== 'broadcasting/auth';
         $ui = $route->getAction('ui');
         // Go has no possessive quantifiers.
         $pattern = str_replace('++', '+', preg_replace('/^\{(.*)\}sDu$/', '(?s)$1', $route->toSymfonyRoute()->compile()->getRegex()));
