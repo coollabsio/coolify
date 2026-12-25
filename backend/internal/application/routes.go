@@ -77,11 +77,12 @@ type Application struct {
 
 // Open reads the settings, the destination and the server of an application.
 func Open(u *apiwrite.Unit, app *apiwrite.Record) (*Application, error) {
-	settings, err := u.Load("application_setting", "application_id=$1", app.ID())
+	// Without a lock, as in PHP. Pages call this too, and the views of one application would wait for each other.
+	settings, err := u.List("application_setting", "id", "application_id=$1", app.ID())
 	if err != nil {
 		return nil, err
 	}
-	if settings == nil {
+	if len(settings) == 0 {
 		return nil, errors.New("the application has no settings")
 	}
 	kind := "standalone_docker"
@@ -99,7 +100,7 @@ func Open(u *apiwrite.Unit, app *apiwrite.Record) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Join(u, app, settings, destinations[0], server), nil
+	return Join(u, app, settings[0], destinations[0], server), nil
 }
 
 // Join makes an Application from records that the caller already has.
