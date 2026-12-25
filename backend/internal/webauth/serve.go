@@ -68,11 +68,17 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 	switch {
 	case errors.Is(err, websession.ErrTooLarge):
 		return respond(http.StatusRequestEntityTooLarge, "text/plain; charset=utf-8", nil), nil
-	case err != nil:
-		if nophp.On() {
-			return a.standalone(&Abort{Status: http.StatusBadRequest}), nil
-		}
+	case err != nil && !nophp.On():
 		return Unported("the request body"), nil
+	case err != nil:
+		// A guest gets the answer of the middleware, for example the way to the sign-in, without his file.
+		session, failed := a.Sessions.Load(c, c.Cookies.SessionID())
+		if failed == nil {
+			if _, signedIn := session.Int(loginKey); signedIn {
+				return a.standalone(&Abort{Status: http.StatusBadRequest}), nil
+			}
+		}
+		input = websession.Input{}
 	}
 	c.Input, c.Files = input, files
 	method := r.Method

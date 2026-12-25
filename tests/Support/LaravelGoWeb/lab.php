@@ -664,6 +664,10 @@ final class LaravelGoWebReply
             if (getenv('COOLIFY_GO_ONLY') === 'true') {
                 // Without PHP there is no classic interface and no Horizon, and the pages do not mention them.
                 unset($page->props->uiAlphaBadge, $page->props->withoutHorizon);
+                // The error page of PHP shows the answer of the provider, which can hold a secret. The page of Go does not.
+                if (str_starts_with($page->props->message ?? '', 'HTTP request returned status code')) {
+                    $page->props->message = 'Server Error';
+                }
             }
             $body = ['page' => $page];
             if (! $this->header('X-Inertia')) {

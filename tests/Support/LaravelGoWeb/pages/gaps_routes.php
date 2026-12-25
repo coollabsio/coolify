@@ -98,7 +98,9 @@ describe('routes without a page', function () {
             foreach (['livewire', 'svelte'] as $ui) {
                 $browser->setCookie('coolify_ui_stack', $ui);
                 foreach ([['POST', '/api/feedback'], ['GET', '/api/nothing'], ['GET', '/api']] as [$method, $path]) {
-                    expect($browser->send($method, $path, null)->header('X-Coolify-Runtime'))->toBe('unported');
+                    $reply = $browser->send($method, $path, null);
+                    // Without PHP, this program has no such path.
+                    expect([$reply->status, $reply->header('X-Coolify-Runtime')])->toBe(getenv('COOLIFY_GO_ONLY') === 'true' ? [404, null] : [501, 'unported']);
                 }
             }
             expect($browser->get('/apis')->header('X-Coolify-Runtime'))->toBeNull();

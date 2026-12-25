@@ -153,6 +153,9 @@ describe('the access to records', function () {
         $lab = LaravelGoWebLab::get();
         $go = securityStatuses($lab, 'go', $user);
         $ported = array_filter($go, fn (array $seen): bool => $seen[0] !== 'unported');
+        if (getenv('COOLIFY_GO_ONLY') === 'true') {
+            unset($ported['GET /sanctum/csrf-cookie']); // No page asks for it.
+        }
         $php = securityStatuses($lab, 'php', $user, array_keys($ported));
         if ($file = getenv('LARAVEL_GO_WEB_ACCESS')) {
             file_put_contents("$file/$user.json", json_encode(['go' => $go, 'php' => $php], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
@@ -229,7 +232,10 @@ describe('an upload', function () {
         inGo(function (LaravelGoWebBrowser $browser) {
             guestSession($browser);
             $upload = fn (): LaravelGoWebReply => dataUpload($browser, '/upload/backup/postgres-shop', [['name' => 'file', 'contents' => 'SELECT 1;', 'filename' => 'dump.sql']]);
-            expect($upload()->header('X-Coolify-Runtime'))->toBe('unported');
+            $reply = $upload();
+            getenv('COOLIFY_GO_ONLY') === 'true'
+                ? expect($reply->status)->toBe(401)
+                : expect($reply->header('X-Coolify-Runtime'))->toBe('unported');
             $browser->login();
             expect($upload()->header('X-Coolify-Runtime'))->toBeNull();
         });
