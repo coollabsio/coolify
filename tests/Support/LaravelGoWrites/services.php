@@ -4,6 +4,7 @@ use App\Models\PrivateKey;
 use App\Models\Server;
 use App\Models\ServiceApplication;
 use App\Models\SwarmDocker;
+use Illuminate\Support\Facades\Cache;
 use Tests\Support\LaravelGoWrites\Support\Calls;
 
 return [
@@ -84,6 +85,15 @@ return [
         $call('POST', $url, ['urls' => [['name' => 'uptime-kuma', 'url' => 'https://app.example.com']]] + $template, 409);
         $call('POST', $url, ['force_domain_override' => true, 'urls' => [['name' => 'uptime-kuma', 'url' => 'https://taken.example.com']]] + $template, 201);
         $call('POST', $url, ['server_uuid' => 'store-double', 'destination_uuid' => 'store-double-swarm'] + $template, 201);
+
+        // A template with environment lines. No template of the release has them.
+        $lines = "TITLE=a=b\r\n PADDED = x \rEMPTY=\n0\n\nNOVALUE\nTITLE=again\nADMIN=\$SERVICE_PASSWORD_64_ADMIN\nHEX=\$SERVICE_HEX_32_X\nUNKNOWN=\$SERVICE_NOTHING_X\nEARLY=\$SERVICE_SUPABASEANON_KEY\n"
+            ."SERVICE_PASSWORD_JWT=0123456789abcdef0123456789abcdef\nANON=\$SERVICE_SUPABASEANON_KEY\nROLE=\$SERVICE_SUPABASESERVICE_KEY\nMODE=preview";
+        Cache::forever(service_templates_cache_key(), ['fetched_at' => '2026-02-03T00:00:00+00:00', 'json' => json_encode([
+            'with-lines' => ['compose' => base64_encode($web), 'envs' => base64_encode($lines)],
+        ])]);
+        $call('POST', $url, ['type' => 'with-lines'] + $place, 201);
+        Cache::forget(service_templates_cache_key());
 
         // A custom Compose file
         foreach (['services: [', "services:\n  web:\n    image: nginx\n    volumes:\n      - \"/a;id:/b\"\n", "services:\n  \"web; id\":\n    image: nginx\n", 'just text', '{}'] as $yaml) {

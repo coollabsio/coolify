@@ -1,12 +1,13 @@
 package apiwriteservices
 
 import (
-	"errors"
 	"slices"
+	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/composestore"
+	"app/internal/envvars"
 )
 
 // NewService is a service to create from a Compose file.
@@ -26,9 +27,6 @@ func CreateFromCompose(u *apiwrite.Unit, n NewService) (*apiwrite.Record, error)
 	attributes := apiwrite.M("docker_compose_raw", n.Compose, "environment_id", n.Environment, "server_id", n.Server,
 		"destination_id", n.Destination.ID(), "destination_type", n.Destination.Model.Class, "service_type", nil, "template_reference_hash", nil)
 	if n.Template != nil {
-		if n.Template.HasEnvs {
-			return nil, errors.New("the environment lines of a service template are not ported")
-		}
 		prefix = n.Template.Key
 		attributes.Set("service_type", prefix)
 		attributes.Set("template_reference_hash", compose.Fingerprint(n.Template.Compose))
@@ -54,8 +52,52 @@ func CreateFromCompose(u *apiwrite.Unit, n NewService) (*apiwrite.Record, error)
 	if err := u.Save(service); err != nil {
 		return nil, err
 	}
+	if n.Template != nil {
+		if err := addTemplateVariables(u, service, n.Template.Envs); err != nil {
+			return nil, err
+		}
+	}
 	if _, err := composestore.ParseService(u, service); err != nil {
 		return nil, err
 	}
 	return service, applyPrerequisites(u, service)
+}
+
+// addTemplateVariables saves the "KEY=value" lines of a template. A value such as $SERVICE_PASSWORD_64_ADMIN is a new secret.
+func addTemplateVariables(u *apiwrite.Unit, service *apiwrite.Record, lines []string) error {
+	if len(lines) == 0 {
+		return nil
+	}
+	owner, err := envvars.OwnerOf(u, service)
+	if err != nil {
+		return err
+	}
+	for _, line := range lines {
+		key, text, found := strings.Cut(line, "=")
+		if !found {
+			text = line
+		}
+		var value any = text
+		if _, command, magic := strings.Cut(text, "SERVICE_"); magic {
+			if i := strings.LastIndex(command, "_"); i >= 0 {
+				command = command[:i]
+			}
+			// A token needs the variables of the lines before it.
+			stored, err := composestore.LoadService(u, service)
+			if err != nil {
+				return err
+			}
+			secret, err := stored.State.Generate(key, command)
+			if err != nil {
+				return err
+			}
+			if value = nil; secret != nil {
+				value = *secret
+			}
+		}
+		if _, err := owner.UpdateOrCreate(strings.TrimSpace(key), false, apiwrite.M("value", value, "is_preview", false)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

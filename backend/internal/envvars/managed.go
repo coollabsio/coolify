@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
@@ -99,7 +98,8 @@ func (o *Owner) IsGenerated(key string) (bool, error) {
 	}), err
 }
 
-var templates = sync.OnceValues(func() (map[string]struct{ Envs string }, error) {
+// templates reads the file each time, because another program of Coolify replaces it.
+func templates() (map[string]struct{ Envs string }, error) {
 	root := os.Getenv("COOLIFY_ROOT")
 	if root == "" {
 		root = ".."
@@ -110,7 +110,7 @@ var templates = sync.OnceValues(func() (map[string]struct{ Envs string }, error)
 	}
 	var out map[string]struct{ Envs string }
 	return out, json.Unmarshal(raw, &out)
-})
+}
 
 func templateVariables(service string) ([]string, error) {
 	all, err := templates()

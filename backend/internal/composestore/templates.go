@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,9 +23,7 @@ import (
 type Template struct {
 	Key     string
 	Compose string
-	// Envs are the "KEY=value" lines of the template. HasEnvs is false without any.
-	Envs    string
-	HasEnvs bool
+	Envs    []string // "KEY=value" lines
 	Port    int
 }
 
@@ -149,7 +148,8 @@ func parseTemplates(raw []byte) (map[string]*Template, error) {
 			if err != nil {
 				return nil, errors.New("the variables of the template " + key + " are not valid base64")
 			}
-			t.Envs, t.HasEnvs = string(envs), true
+			t.Envs = slices.DeleteFunc(strings.FieldsFunc(string(envs), func(c rune) bool { return c == '\n' || c == '\r' }),
+				func(line string) bool { return line == "0" }) // empty() of PHP
 		}
 		all[key] = t
 	}

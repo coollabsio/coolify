@@ -112,6 +112,12 @@ func (p *parser) secret(variable, command string, preview bool) *string {
 	return ptr(p.Generator.Secret(variable, command))
 }
 
+// Generate is generateEnvValue() for a variable of the service. It returns nil for an unknown command.
+func (s *Service) Generate(variable, command string) (value *string, err error) {
+	defer recoverError(&err)
+	return newServiceParser(s).secret(variable, command, false), nil
+}
+
 // supabaseToken signs a JWT for 100 years with SERVICE_PASSWORD_JWT.
 func (p *parser) supabaseToken(role string, preview bool) *string {
 	variable := p.variable("SERVICE_PASSWORD_JWT", preview)
