@@ -33,7 +33,7 @@ A registered route only shows that Go can answer. The comparisons show that the 
 ## Limits of the evidence
 
 - The comparisons use synthetic data, and recorded replies in place of servers and providers. They do not prove that a real provider or server accepts a command.
-- The [disposable VM test](upgrade-test.md#test-the-laravel-go-pilot-and-recover-the-php-image) covers a real installation on AMD64: the upgrade, a deployment and the way back to PHP. Nothing has run on ARM64 or in the cloud.
+- The [disposable VM test](upgrade-test.md#test-the-laravel-go-pilot-and-recover-the-php-image) covers a real installation on AMD64: the upgrade, a deployment, a service, a database backup and its restore, a scheduled task, a webhook, an MCP call and the way back to PHP. The [measurements](laravel-go-benchmark.md#real-installation) come from the same VM. Nothing has run on ARM64 or in the cloud.
 - The cases cover the options that their files name. An option without a case can differ.
 
 ## Who owns what
@@ -51,7 +51,7 @@ A registered route only shows that Go can answer. The comparisons show that the 
 | Step | Needed proof |
 | --- | --- |
 | 1. Test instances | All comparisons pass on the released commit. A second person reviews the authorization of each area. |
-| 2. Opt-in for self-hosted users | A real deployment, backup, restore and server transfer with Go. An upgrade between two mixed images, and the way back to PHP with jobs in the queue. A run on ARM64. |
+| 2. Opt-in for self-hosted users | A real server transfer with Go, and real accounts of the Git, DNS and cloud providers. An upgrade between two mixed images. A run on ARM64. |
 | 3. Cloud | Billing, limits and worker load under real traffic, with an agreed error and memory budget |
 | 4. Go by default | Results of steps 2 and 3, and instructions for the way back |
 | 5. Without PHP | A decision about the Classic interface, a realtime server for self-hosted use, a Go owner for the schema and the operator commands, and no waiting PHP jobs |
