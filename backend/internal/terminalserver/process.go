@@ -35,7 +35,8 @@ type process struct {
 	terminal *os.File
 	attach   bool // The session shares the main process of the container, so it must detach and not kill.
 	exited   chan struct{}
-	ended    chan struct{} // Closed after the last output and the call of onEnd.
+	over     chan struct{} // Closed after the last output and before the call of onEnd.
+	ended    chan struct{} // Closed after the call of onEnd.
 	stopOnce sync.Once
 	wake     chan struct{} // Has room for one signal: input waits.
 
@@ -71,7 +72,8 @@ func startSSH(args []string, onOutput func([]byte), onEnd func(reason string)) (
 		return nil, err
 	}
 	p := &process{
-		command: command, terminal: terminal, attach: attachCommand.MatchString(args[len(args)-1]), exited: make(chan struct{}), ended: make(chan struct{}),
+		command: command, terminal: terminal, attach: attachCommand.MatchString(args[len(args)-1]), exited: make(chan struct{}),
+		over: make(chan struct{}), ended: make(chan struct{}),
 		wake: make(chan struct{}, 1), lastActivity: time.Now(),
 	}
 	go func() {
@@ -84,6 +86,7 @@ func startSSH(args []string, onOutput func([]byte), onEnd func(reason string)) (
 		p.readOutput(onOutput)
 		terminal.Close()
 		<-p.exited
+		close(p.over) // The page can ask for the state as soon as it knows the end.
 		onEnd(p.endReason())
 		close(p.ended)
 	}()
@@ -207,7 +210,7 @@ func (p *process) endReason() string {
 
 func (p *process) active() bool {
 	select {
-	case <-p.ended:
+	case <-p.over:
 		return false
 	default:
 		return true
@@ -231,7 +234,7 @@ func (p *process) signal(signal syscall.Signal) {
 	}
 }
 
-// stop ends the process and tells whether it ended. The first reason counts.
+// stop ends the process and tells whether it ended and onEnd returned. The first reason counts.
 func (p *process) stop(reason string) bool {
 	p.mu.Lock()
 	if p.reason == "" {
@@ -239,7 +242,12 @@ func (p *process) stop(reason string) bool {
 	}
 	p.mu.Unlock()
 	p.stopOnce.Do(p.end)
-	return !p.active()
+	select {
+	case <-p.ended:
+		return true
+	default:
+		return false
+	}
 }
 
 func (p *process) end() {

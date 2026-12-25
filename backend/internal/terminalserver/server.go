@@ -308,7 +308,8 @@ func (c *session) redeem(token string) *refusal {
 		c.server.debug("Coolify refused a token.", "status", response.status, "error", err)
 		return rejected
 	}
-	if c.active() && !c.process.stop("replaced") {
+	// Also waits for the "pty-exited" of a shell that is over, which must come before the next "pty-ready".
+	if c.process != nil && !c.process.stop("replaced") {
 		c.server.reportEnd(grant.ID, "rejected")
 		c.sendText("unprocessable")
 		return nil

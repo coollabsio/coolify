@@ -80,6 +80,7 @@ type coolify struct {
 	*httptest.Server
 	mu      sync.Mutex
 	remote  string
+	shown   bool // The page got the first output. Before that, Coolify allows the session.
 	checks  func() (status int, body string)
 	reasons chan string
 }
@@ -99,7 +100,10 @@ func newCoolify(t *testing.T) *coolify {
 			answer, _ := json.Marshal(map[string]string{"command": command, "session_id": "id"})
 			body = string(answer)
 		case "/terminal/session/check":
-			status, body = c.checks()
+			body = `{"active":true}`
+			if c.shown {
+				status, body = c.checks()
+			}
 		case "/terminal/session/end":
 			var end struct{ Reason string }
 			json.NewDecoder(r.Body).Decode(&end)
@@ -180,6 +184,9 @@ func open(t *testing.T, c *coolify, address, remote string) *websocket.Conn {
 	say(t, socket, "terminalToken", strings.Repeat("a", 64))
 	texts(t, socket, "pty-ready")
 	output(t, socket, "READY")
+	c.mu.Lock()
+	c.shown = true
+	c.mu.Unlock()
 	return socket
 }
 
@@ -230,8 +237,8 @@ func TestCoolifyAndTheTimeLimitsEndASession(t *testing.T) {
 			revokeAfter = count
 			return []int{302, 500, 200}[count%3], "<html>"
 		}, "Coolify could not verify access to this terminal.", "revoked"},
-		"maximum duration": {func(s *Server) { s.maxDuration = 100 * time.Millisecond }, nil, "it reached the maximum duration of", "max_duration"},
-		"idle":             {func(s *Server) { s.idleTimeout = 100 * time.Millisecond }, nil, "no input or output for", "idle"},
+		"maximum duration": {func(s *Server) { s.maxDuration = 2 * time.Second }, nil, "it reached the maximum duration of", "max_duration"},
+		"idle":             {func(s *Server) { s.idleTimeout = 2 * time.Second }, nil, "no input or output for", "idle"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newCoolify(t)
@@ -261,6 +268,20 @@ func TestCoolifyAndTheTimeLimitsEndASession(t *testing.T) {
 	}
 	if revokeAfter != 6 {
 		t.Errorf("the session ended after check %d, want 6", revokeAfter)
+	}
+}
+
+// The page can ask for the state as soon as it gets "pty-exited".
+func TestProcessIsNotActiveWhenThePageLearnsItsEnd(t *testing.T) {
+	useFakeSSH(t)
+	started, active := make(chan *process, 1), make(chan bool, 1)
+	p, err := startSSH([]string{"true"}, func([]byte) {}, func(string) { active <- (<-started).active() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	started <- p
+	if <-active {
+		t.Error("the process is active after its end")
 	}
 }
 
