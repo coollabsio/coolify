@@ -157,13 +157,7 @@ func profilePage(c *webauth.Context, failed inertia.Props, dialog string) (*weba
 	if err != nil {
 		return nil, err
 	}
-	var blocked, actions []string
-	err = c.Write(func(u *apiwrite.Unit) (err error) {
-		if blocked, err = accounts.Blockers(u, c.User.ID); err == nil {
-			actions, err = accounts.Actions(u, c.User.ID)
-		}
-		return err
-	})
+	blocked, actions, err := deletionTexts(c, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -565,30 +559,16 @@ func renamePasskey(c *webauth.Context) (*webauth.Response, error) {
 }
 
 func deleteAccount(c *webauth.Context) (*webauth.Response, error) {
-	if c.Cloud() {
-		return webauth.Unported("the subscriptions of a deleted account"), nil
-	}
 	if message, _, err := c.AskPassword(c.Input["password"], true); err != nil {
 		return nil, err
 	} else if message != "" {
 		return c.WrongPassword(message)
 	}
-	var teamPurged bool
-	err := c.Write(func(u *apiwrite.Unit) (err error) {
-		teamPurged, err = accounts.DeleteOwn(u, c.User.ID, c.Team.ID)
-		return err
-	})
+	err := deleteOwnAccount(c, 0)
 	if reasons := accounts.Refusal(""); errors.As(err, &reasons) {
 		return c.JSON(http.StatusInternalServerError, inertia.P("message", reasons.Error()))
 	}
 	if err != nil {
-		return nil, err
-	}
-	if teamPurged {
-		c.Team = nil
-		c.Session.Forget("currentTeam")
-	}
-	if err := c.SignOut(); err != nil {
 		return nil, err
 	}
 	return c.JSON(http.StatusOK, inertia.P("redirect", c.Path("login")))

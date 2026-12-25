@@ -17,7 +17,7 @@ func jobs(c *webauth.Context) *live.Deps {
 	service := c.Acting()
 	queue, _ := service.Queue.(*handoff.Queue)
 	return &live.Deps{DB: c.App.DB, Redis: c.App.Redis, CachePrefix: c.App.CachePrefix, Queue: queue, Remote: service.Remote, HTTP: service.HTTP,
-		Write: service, Key: c.App.Crypt, Now: c.App.Now, Instance: live.Instance{Version: c.App.Version, Root: directories.root}}
+		Write: service, Key: c.App.Crypt, Now: c.App.Now, Instance: live.Instance{Version: c.App.Version, Cloud: service.Cloud, Root: directories.root}}
 }
 
 // upgradeTarget is CheckCoolifyUpgrade::handle()['latestVersion']. It takes back the flag of a version that is not newer.

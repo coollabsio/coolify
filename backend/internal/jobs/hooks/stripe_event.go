@@ -18,14 +18,12 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/notify"
+	"app/internal/stripe"
 )
 
 func init() { live.Register("StripeProcessJob", processStripe, live.Options{Tries: 3}) }
 
-const (
-	minServers, maxServers = 2, 100 // UpdateSubscriptionQuantity
-	checkAgain             = 20 * time.Second
-)
+const checkAgain = 20 * time.Second
 
 // errPHP is an \Error of PHP. The job catches only an \Exception, so it runs again.
 type errPHP string
@@ -62,21 +60,7 @@ type stripeEvent struct {
 }
 
 // get is data_get() with list indexes.
-func (e stripeEvent) get(path string) any {
-	value := e.data
-	for name := range strings.SplitSeq(path, ".") {
-		if list, ok := value.([]any); ok {
-			i, err := strconv.Atoi(name)
-			if err != nil || i < 0 || i >= len(list) {
-				return nil
-			}
-			value = list[i]
-			continue
-		}
-		value = member(value, name)
-	}
-	return value
-}
+func (e stripeEvent) get(path string) any { return stripe.Field(e.data, path) }
 
 func (e stripeEvent) text(path string) string { return apiwrite.String(e.get(path)) }
 
@@ -384,7 +368,7 @@ func (e stripeEvent) subscriptionUpdated(ctx context.Context) error {
 		return err
 	}
 	if strings.Contains(e.text("items.data.0.price.lookup_key"), "dynamic") && team != nil {
-		if err := e.limitServers(ctx, team); err != nil {
+		if err := e.limitServers(ctx, team, ClampServers(e.get("items.data.0.quantity"))); err != nil {
 			return err
 		}
 	}
@@ -423,23 +407,6 @@ func (e stripeEvent) follow(ctx context.Context, subscription, team *apiwrite.Re
 		return errors.New("No team found in Coolify for customer: " + e.text("customer"))
 	}
 	return e.ended(ctx, team.ID(), subscription)
-}
-
-func (e stripeEvent) limitServers(ctx context.Context, team *apiwrite.Record) error {
-	quantity := int64(minServers)
-	if stored := e.get("items.data.0.quantity"); stored != nil {
-		quantity = max(minServers, min(apiwrite.Int(stored), maxServers))
-	}
-	err := e.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		if err := team.Set("custom_server_limit", quantity); err != nil {
-			return err
-		}
-		return u.Save(team)
-	})
-	if err != nil {
-		return err
-	}
-	return e.push(ctx, "ServerLimitCheckJob", 0, handoff.Args{"team": handoff.Model("Team", team.ID())})
 }
 
 func (e stripeEvent) subscriptionDeleted(ctx context.Context) error {

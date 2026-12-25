@@ -14,6 +14,8 @@ use Illuminate\Http\Request;
 use Laravel\Socialite\Facades\Socialite;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
+use Stripe\Stripe;
+use Stripe\StripeClient;
 use Tests\Support\LaravelGoStubs\OutsideWorld;
 
 define('LARAVEL_START', microtime(true));
@@ -38,6 +40,9 @@ Socialite::swap(new class(Socialite::getFacadeRoot(), new Client(['handler' => $
         return $this->manager->$method(...$arguments)->setHttpClient($this->client);
     }
 });
+// The Stripe SDK has its own HTTP client, which reaches the stub through http_proxy.
+Stripe::$apiBase = 'http://api.stripe.com';
+$app->bind(StripeClient::class, fn (): StripeClient => new StripeClient(['api_key' => config('subscription.stripe_api_key'), 'api_base' => 'http://api.stripe.com']));
 // Servers and providers are stubs. The names resolve as in tests/TestCase.php.
 OutsideWorld::attach(getenv('LARAVEL_GO_WEB_WORLD'), getenv('LARAVEL_GO_WEB_WORLD_URL'))->usePhp();
 SafeWebhookUrl::resolveHostsUsing(fn (string $host): array => match (true) {

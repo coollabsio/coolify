@@ -95,6 +95,7 @@ final class LaravelGoWebLab
             'SELF_HOSTED' => getenv('LARAVEL_GO_WEB_CLOUD') ? 'false' : 'true', 'COOLIFY_VERSION' => '4.7.13', 'BCRYPT_ROUNDS' => '4', 'PUSHER_APP_KEY' => 'realtime-key', 'PUSHER_HOST' => '', 'PUSHER_PORT' => '',
             'CACHE_PREFIX' => 'pilot_cache_', 'REDIS_PREFIX' => 'pilot_database_', 'HORIZON_PREFIX' => 'pilot_horizon:', 'SESSION_DRIVER' => 'database', 'UI_STACK' => getenv('COOLIFY_GO_ONLY') === 'true' ? 'svelte' : '', 'DATABASE_URL' => false,
             'RESEND_BASE_URL' => 'http://api.resend.com',
+            'STRIPE_API_KEY' => 'sk_test', 'STRIPE_PRICE_ID_DYNAMIC_MONTHLY' => 'price_monthly', 'STRIPE_PRICE_ID_DYNAMIC_YEARLY' => 'price_yearly',
         ];
         foreach (['php', 'go'] as $runtime) {
             $socket = stream_socket_server('tcp://127.0.0.1:0');
@@ -344,6 +345,17 @@ final class LaravelGoWebBrowser
                 usort($transcript['ssh'], fn (array $a, array $b): int => $a['host'] <=> $b['host']);
             }
             foreach ($transcript['http'] as &$request) {
+                if (str_contains($request['url'], '//api.stripe.com/')) {
+                    $request['headers'] = array_intersect_key($request['headers'], array_flip(['authorization', 'idempotency-key', 'stripe-version']));
+                    if (! str_starts_with($request['headers']['idempotency-key'] ?? '', 'coolify-')) {
+                        unset($request['headers']['idempotency-key']);
+                    }
+                    // The SDK does not encode the brackets of a name. A checkout expires some minutes after the request.
+                    $request['url'] = str_replace(['%5B', '%5D'], ['[', ']'], $request['url']);
+                    $fields = explode('&', str_replace(['%5B', '%5D'], ['[', ']'], preg_replace_callback('/(?<=expires_at=)\d+/', fn (array $time): string => 'in '.round(($time[0] - time()) / 300) * 5 .' minutes', $request['body'])));
+                    sort($fields);
+                    $request['body'] = implode('&', $fields);
+                }
                 if (str_starts_with($request['headers']['user-agent'] ?? '', 'aws-sdk-php/')) {
                     // An anonymous request of the AWS SDK.
                     $request['headers'] = ['user-agent' => 'GuzzleHttp/7', ...Arr::except($request['headers'], ['amz-sdk-invocation-id', 'amz-sdk-request', 'user-agent', 'x-amz-user-agent'])];
@@ -733,6 +745,8 @@ function inBothRuntimes(Closure $scenario): mixed
         $before = $lab->rows();
         $browser = new LaravelGoWebBrowser($lab, $runtime);
         $results[$runtime] = $scenario($browser, $lab);
+        // The class of a job selects its queue, which differs on Coolify Cloud.
+        config(['constants.coolify.self_hosted' => ! getenv('LARAVEL_GO_WEB_CLOUD')]);
         LaravelGoQueue::settle();
         $seen[$runtime] = comparableWebRun([
             'log' => $browser->log, 'session' => $browser->session(), 'state' => $lab->state(), 'rows' => LaravelGoState::diff($before, $lab->rows()),

@@ -257,6 +257,11 @@ func (c *Context) CheckPassword(password any, wrong string) (message string, err
 
 // AskPassword is verifyPasswordConfirmation(). The message is empty when the password is right, or not needed.
 func (c *Context) AskPassword(password any, honorTwoStepSetting bool) (message string, checked bool, err error) {
+	return c.AskPasswordOr(password, honorTwoStepSetting, "The provided password is incorrect.")
+}
+
+// AskPasswordOr is AskPassword with another message for a wrong password.
+func (c *Context) AskPasswordOr(password any, honorTwoStepSetting bool, wrong string) (message string, checked bool, err error) {
 	settings, err := c.Settings()
 	if err != nil {
 		return "", false, err
@@ -265,7 +270,7 @@ func (c *Context) AskPassword(password any, honorTwoStepSetting bool) (message s
 	if err != nil || !required || c.RecentlyConfirmed() || honorTwoStepSetting && settings.DisableTwoStepConfirmation {
 		return "", false, err
 	}
-	message, err = c.CheckPassword(password, "The provided password is incorrect.")
+	message, err = c.CheckPassword(password, wrong)
 	return message, true, err
 }
 

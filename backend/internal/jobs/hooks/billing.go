@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"app/internal/apiwrite"
+	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/stripe"
 )
@@ -23,6 +24,49 @@ func (b Billing) Stripe() stripe.Client { return b.stripe }
 // End is Team::subscriptionEnded().
 func (b Billing) End(ctx context.Context, team int64, subscription *apiwrite.Record) error {
 	return b.ended(ctx, team, subscription)
+}
+
+// Of is the subscription of a team, or nil.
+func (b Billing) Of(ctx context.Context, team int64) (*apiwrite.Record, error) {
+	return b.find(ctx, "team_id=$1", team)
+}
+
+// Change saves the columns at once, so a later error does not undo them.
+func (b Billing) Change(ctx context.Context, subscription *apiwrite.Record, pairs ...any) error {
+	return b.update(ctx, subscription, pairs...)
+}
+
+// MinServers and MaxServers are the limits of UpdateSubscriptionQuantity.
+const MinServers, MaxServers = 2, 100
+
+// ClampServers is the server limit for a quantity from Stripe.
+func ClampServers(quantity any) int64 {
+	if quantity == nil {
+		return MinServers
+	}
+	return max(MinServers, min(apiwrite.Int(quantity), MaxServers))
+}
+
+// LimitServers saves the server limit of a team, and disables the servers above it.
+func (b Billing) LimitServers(ctx context.Context, id, limit int64) error {
+	team, err := b.one(ctx, "team", "id=$1", id)
+	if err != nil || team == nil {
+		return err
+	}
+	return b.limitServers(ctx, team, limit)
+}
+
+func (b billing) limitServers(ctx context.Context, team *apiwrite.Record, limit int64) error {
+	err := b.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+		if err := team.Set("custom_server_limit", limit); err != nil {
+			return err
+		}
+		return u.Save(team)
+	})
+	if err != nil {
+		return err
+	}
+	return b.push(ctx, "ServerLimitCheckJob", 0, handoff.Args{"team": handoff.Model("Team", team.ID())})
 }
 
 // Open is FindOpenStripeSubscriptions: the subscriptions that did not end, of the customers and of every customer with one of

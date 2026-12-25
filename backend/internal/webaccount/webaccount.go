@@ -18,6 +18,7 @@ func Register(app *webauth.App) {
 	registerTeam(app)
 	registerProfile(app)
 	registerSources(app)
+	registerSubscription(app)
 	registerOther(app)
 }
 

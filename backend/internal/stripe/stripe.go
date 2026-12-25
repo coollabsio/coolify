@@ -3,7 +3,9 @@
 package stripe
 
 import (
+	"cmp"
 	"context"
+	crypto "crypto/rand"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -31,6 +33,8 @@ type Client struct {
 	HTTP *outbound.Client
 	// Retries is Stripe::setMaxNetworkRetries().
 	Retries int
+	// Key makes a repeated POST request harmless. A client with retries gets a random one for each request.
+	Key string
 }
 
 // Error is an ApiErrorException.
@@ -45,6 +49,29 @@ func (e *Error) Error() string { return e.Message }
 func Missing(err error) bool {
 	var failed *Error
 	return errors.As(err, &failed) && failed.Code == "resource_missing" && (failed.Status == http.StatusNotFound || failed.Status == http.StatusBadRequest)
+}
+
+// Invalid is an InvalidRequestException: Stripe refuses the values of the request, and its text says why.
+func Invalid(err error) bool {
+	var failed *Error
+	return errors.As(err, &failed) && (failed.Status == http.StatusNotFound || failed.Status == http.StatusBadRequest) && failed.Code != "rate_limit"
+}
+
+// Field is data_get() of an object, for example "items.data.0.price.id".
+func Field(value any, path string) any {
+	for name := range strings.SplitSeq(path, ".") {
+		if list, ok := value.([]any); ok {
+			i, err := strconv.Atoi(name)
+			if err != nil || i < 0 || i >= len(list) {
+				return nil
+			}
+			value = list[i]
+			continue
+		}
+		object, _ := value.(*apiwrite.Map)
+		value = object.Get(name)
+	}
+	return value
 }
 
 // Path adds an object ID to the name of a collection.
@@ -125,8 +152,8 @@ func (c Client) Do(ctx context.Context, method, path string, fields url.Values) 
 	} else if req.Form = fields; fields == nil {
 		req.Form = url.Values{}
 	}
-	if c.Retries > 0 && method == http.MethodPost {
-		return nil, errors.New("a Stripe request with retries needs an idempotency key")
+	if method == http.MethodPost && (c.Key != "" || c.Retries > 0) {
+		req.Header["Idempotency-Key"] = cmp.Or(c.Key, crypto.Text())
 	}
 	for try := 0; ; try++ {
 		response, err := c.HTTP.Do(ctx, req)

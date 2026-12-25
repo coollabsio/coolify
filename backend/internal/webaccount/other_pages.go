@@ -32,9 +32,6 @@ func registerOther(app *webauth.App) {
 		}
 		return c.Render("Team/ImageScanning", inertia.P("title", "Team Image Scanning | Coolify", "teamLayout", layout, "scanSettings", settings))
 	})
-	for _, page := range []string{"subscription.show", "subscription.index"} {
-		app.Handle(page, func(c *webauth.Context) (*webauth.Response, error) { return c.Redirect(c.Path("dashboard")), nil })
-	}
 	app.Handle("GET realtime", testRealtime)
 	app.Handle("GET {any}", unknownPath)
 }

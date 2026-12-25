@@ -13,6 +13,8 @@ if ($_SERVER['REQUEST_URI'] === '/__ready') {
 }
 // A client that uses this server as its HTTP proxy sends the complete URL in the request line.
 $url = $headers['x-fixture-url'] ?? (str_starts_with($_SERVER['REQUEST_URI'], 'http') ? $_SERVER['REQUEST_URI'] : 'http://'.($headers['host'] ?? '').$_SERVER['REQUEST_URI']);
+// The Stripe SDK sends http:// so that its request reaches this proxy.
+$url = preg_replace('~^http://(?=api\.stripe\.com/)~', 'https://', $url);
 $method = $_SERVER['REQUEST_METHOD'];
 $body = (string) file_get_contents('php://input');
 

@@ -50,21 +50,18 @@ func memberships(u *apiwrite.Unit, user int64) ([]membership, error) {
 }
 
 // removesData tells whether the deletion of the account also removes the data of the team. On Coolify Cloud, the user of a team
-// without a plan cannot open its pages to delete the data first.
-func (m membership) removesData(cloud bool) bool {
-	return cloud && m.team != 0 && m.role == "owner" && m.alone && !m.paying && m.records > 0
+// without a plan cannot open its pages to delete the data first. cancelled is the team whose subscription ends together with the
+// account, or 0. It does not count as paying.
+func (m membership) removesData(cloud bool, cancelled int64) bool {
+	return cloud && m.team != 0 && m.role == "owner" && m.alone && (!m.paying || m.team == cancelled) && m.records > 0
 }
 
-// Actions is DeleteUserAccount::confirmationActions(): what the user confirms. The names of the subscriptions are at Stripe, so
-// this has the general text that PHP shows without an answer from Stripe.
-func Actions(u *apiwrite.Unit, user int64) ([]string, error) {
+// Actions is DeleteUserAccount::confirmationActions(): what the user confirms, after the subscriptions that end.
+func Actions(u *apiwrite.Unit, user, cancelled int64) ([]string, error) {
 	list, err := memberships(u, user)
 	var out []string
-	if u.Cloud {
-		out = append(out, "Every subscription of your teams and your email will be cancelled immediately. This is required.")
-	}
 	for _, m := range list {
-		if m.removesData(u.Cloud) {
+		if m.removesData(u.Cloud, cancelled) {
 			out = append(out, `The servers, projects, and Git sources of the team "`+m.name+`" will be removed from Coolify. Nothing is stopped on the servers.`)
 		}
 	}
@@ -72,15 +69,15 @@ func Actions(u *apiwrite.Unit, user int64) ([]string, error) {
 }
 
 // Blockers is DeleteUserAccount::blockers(): why the user cannot delete the own account.
-func Blockers(u *apiwrite.Unit, user int64) ([]string, error) {
+func Blockers(u *apiwrite.Unit, user, cancelled int64) ([]string, error) {
 	if user == 0 {
 		return []string{"The root user cannot be deleted."}, nil
 	}
 	list, err := memberships(u, user)
-	return blockers(list, u.Cloud), err
+	return blockers(list, u.Cloud, cancelled), err
 }
 
-func blockers(list []membership, cloud bool) []string {
+func blockers(list []membership, cloud bool, cancelled int64) []string {
 	out := []string{}
 	for _, m := range list {
 		switch {
@@ -89,7 +86,7 @@ func blockers(list []membership, cloud bool) []string {
 				out = append(out, "You are the only member of the root team.")
 			}
 		case m.role != "owner":
-		case m.alone && m.records > 0 && !m.removesData(cloud):
+		case m.alone && m.records > 0 && !m.removesData(cloud, cancelled):
 			out = append(out, `Delete all projects, servers, and Git sources of the team "`+m.name+`".`)
 		case !m.alone && m.owners+m.admins == 0:
 			out = append(out, `Make another member of the team "`+m.name+`" an admin or owner.`)
@@ -182,7 +179,7 @@ func leaveAfter(u *apiwrite.Unit, teams []membership, step teamStep, user int64)
 // DeleteOwn deletes the user of the session (DeleteUserAccount) and writes the audit event of the page. PHP writes all events
 // after the transaction, with the user as it was. teamPurged tells that the session no longer has its team. PHP keeps a team
 // that it only deleted, because the team of the session is in the cache.
-func DeleteOwn(u *apiwrite.Unit, id, sessionTeam int64) (teamPurged bool, err error) {
+func DeleteOwn(u *apiwrite.Unit, id, sessionTeam, cancelled int64) (teamPurged bool, err error) {
 	var name, email string
 	var last int64
 	if err := u.Tx.QueryRowContext(u.Ctx, `SELECT name,email,(SELECT COALESCE(MAX(id),0) FROM audit_events) FROM users WHERE id=$1`, id).Scan(&name, &email, &last); err != nil {
@@ -193,7 +190,7 @@ func DeleteOwn(u *apiwrite.Unit, id, sessionTeam int64) (teamPurged bool, err er
 		return false, err
 	}
 	teamPurged = slices.ContainsFunc(teams, func(m membership) bool { return m.team == sessionTeam && m.alone && m.role == "owner" })
-	if err := u.InTransaction(func() error { return deleteOwn(u, id) }); err != nil {
+	if err := u.InTransaction(func() error { return deleteOwn(u, id, cancelled) }); err != nil {
 		return false, err
 	}
 	if err := u.Audit("ui.user.account_deleted", apiwrite.M("resource", "user")); err != nil {
@@ -208,7 +205,7 @@ func DeleteOwn(u *apiwrite.Unit, id, sessionTeam int64) (teamPurged bool, err er
 	return teamPurged, err
 }
 
-func deleteOwn(u *apiwrite.Unit, id int64) error {
+func deleteOwn(u *apiwrite.Unit, id, cancelled int64) error {
 	user, err := u.Load("user", "id=$1", id)
 	if err != nil {
 		return err
@@ -216,7 +213,7 @@ func deleteOwn(u *apiwrite.Unit, id int64) error {
 	if user == nil {
 		return errors.New("the user is gone")
 	}
-	if reasons, err := Blockers(u, id); err != nil {
+	if reasons, err := Blockers(u, id, cancelled); err != nil {
 		return err
 	} else if len(reasons) > 0 {
 		return Refusal(strings.Join(reasons, " "))

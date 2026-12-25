@@ -521,6 +521,48 @@
   "cloud >  cloud settings > it save": {
     "dataset \"a bad limit\"": {"refused":true}
   },
+  "cloud >  cloud subscription > it changes the server limit": {
+    "dataset \"below the minimum\"": {"refused":true},
+    "dataset \"of no plan\"": {"refused":true},
+    "dataset \"that Stripe refuses\"": {"refused":true},
+    "dataset \"while Stripe is down\"": {"refused":true},
+    "dataset \"without a payment and a way back\"": {"refused":true},
+    "dataset \"without a payment\"": {"refused":true},
+    "dataset \"without an item\"": {"refused":true}
+  },
+  "cloud >  cloud subscription > it ends": {
+    "dataset \"at the end of the period only once\"": {"refused":true},
+    "dataset \"at the end of the period without Stripe\"": {"refused":true},
+    "dataset \"but keeps the account\"": {"refused":true},
+    "dataset \"not after a refund\"": {"refused":true},
+    "dataset \"not for a team of others\"": {"refused":true},
+    "dataset \"not with a wrong password\"": {"refused":true},
+    "dataset \"not without a cancellation\"": {"refused":true},
+    "dataset \"now without Stripe\"": {"refused":true},
+    "dataset \"only with a refund\"": {"refused":true},
+    "dataset \"with a refused refund\"": {"refused":true},
+    "dataset \"without a payment\"": {"refused":true},
+    "dataset \"without an invoice\"": {"refused":true}
+  },
+  "cloud >  cloud subscription > it ends with the account": {
+    "dataset \"but not when Stripe is down\"": {"refused":true},
+    "dataset \"but not when Stripe refuses\"": {"refused":true}
+  },
+  "cloud >  cloud subscription > it is read again from Stripe": {
+    "dataset \"failing\"": {"refused":true}
+  },
+  "cloud >  cloud subscription > it starts a checkout": {
+    "dataset \"of a customer who is active\"": {"refused":true},
+    "dataset \"of a customer who is incomplete\"": {"refused":true},
+    "dataset \"of a customer who is past_due\"": {"refused":true},
+    "dataset \"of a customer who is paused\"": {"refused":true},
+    "dataset \"of a customer who is trialing\"": {"refused":true},
+    "dataset \"of a customer who is unpaid\"": {"refused":true},
+    "dataset \"that Stripe refuses\"": {"refused":true},
+    "dataset \"with a plan\"": {"refused":true},
+    "dataset \"without a billing portal\"": {"refused":true},
+    "dataset \"without a customer\"": {"refused":true}
+  },
   "data backups >  database backups > it are deleted on a server that is gone": {
     "": {"refused":true}
   },
