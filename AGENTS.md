@@ -79,7 +79,7 @@ The VM tool calls the published shell updater directly. To test release discover
 
 - Use `scripts/test-laravel-go` for the isolated PostgreSQL and Redis comparisons, including API writes and synthetic jobs. Run `scripts/test-laravel-go-extended resources` for the resource list alone.
 - With this branch running in Jean, use `scripts/seed-laravel-go-dev --all` to [seed persistent development fixtures and check Go reads](scripts/laravel-go-dev-support/README.md). The script removes its temporary tokens. Keep write tests on disposable databases.
-- Check [route and job coverage](docs/laravel-go-roadmap.md#pilot-status) with `(cd backend && go test -v -count=1 -run '^(TestRouteInventory|TestJobRegistryCoverage)$' . ./cmd/jobs)`. Keep production requests and live jobs on PHP.
+- Check [route and job coverage](docs/laravel-go-roadmap.md#pilot-status) with `(cd backend && go test -v -count=1 -run '^(TestRouteInventory|TestWebRouteInventory|TestLiveJobCoverage)$' . ./cmd/web ./cmd/worker)`. Keep production requests and live jobs on PHP.
 
 ## Common Commands
 
