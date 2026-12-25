@@ -83,7 +83,11 @@ func domainsProps(p *webresource.Page) (inertia.Props, error) {
 			"isForceHttpsEnabled", apiwrite.Bool(s.settings.Raw("is_force_https_enabled")), "isPermanentRedirectEnabled", apiwrite.Bool(s.settings.Raw("is_permanent_redirect_enabled")))...)
 		props = inertia.P("labelsUrl", p.Link("configuration")+"#container-labels-section")
 	}
-	view = append(append(view, inertia.P("rows", s.rowProps())...), s.dnsProps()...)
+	records, err := s.dnsProps()
+	if err != nil {
+		return nil, err
+	}
+	view = append(append(view, inertia.P("rows", s.rowProps())...), records...)
 	urls := inertia.Props{}
 	for _, pair := range [][2]string{{"add", "add"}, {"generate", "generate"}, {"update", "update"}, {"regenerate", "regenerate"}, {"remove", "remove"}, {"checkDns", "check-dns"},
 		{"setting", "setting"}, {"dnsProposals", "dns.proposals"}, {"dnsCreate", "dns.create"}, {"dnsReplace", "dns.replace"}, {"dnsFinished", "dns.finished"},

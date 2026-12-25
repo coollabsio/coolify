@@ -157,9 +157,11 @@ func profilePage(c *webauth.Context, failed inertia.Props, dialog string) (*weba
 	if err != nil {
 		return nil, err
 	}
-	var blocked []string
+	var blocked, actions []string
 	err = c.Write(func(u *apiwrite.Unit) (err error) {
-		blocked, err = accounts.Blockers(u, c.User.ID)
+		if blocked, err = accounts.Blockers(u, c.User.ID); err == nil {
+			actions, err = accounts.Actions(u, c.User.ID)
+		}
 		return err
 	})
 	if err != nil {
@@ -167,7 +169,7 @@ func profilePage(c *webauth.Context, failed inertia.Props, dialog string) (*weba
 	}
 	props := inertia.P("title", "Profile | Coolify", "profile", inertia.P("name", name, "email", email, "avatarUrl", avatar, "initial", asciiInitial(name, email)),
 		"usesSso", provider != nil, "ssoProviderLabel", label, "emailChange", change, "twoFactor", second, "passkeys", keys,
-		"accountDeletion", inertia.P("blockers", blocked, "actions", []string{"Your account will be permanently deleted from Coolify."}),
+		"accountDeletion", inertia.P("blockers", blocked, "actions", actions),
 		"apiTokensUrl", c.Path("security.api-tokens"), "hasSessionErrors", c.Session.Has("errors"))
 	if len(failed) > 0 {
 		props = props.With("errors", failed)
@@ -329,7 +331,7 @@ func requestEmail(c *webauth.Context) (step, error) {
 	if err != nil {
 		return step{}, err
 	}
-	if !settings.Mail {
+	if !settings.Mail && !c.Cloud() {
 		return step{kind: "error", text: "Email functionality is not configured. Please contact your administrator."}, nil
 	}
 	form := apiwrite.Input{Map: apiwrite.M("new_email", c.Form().Get("new_email"))}
@@ -420,7 +422,11 @@ func verifyEmail(c *webauth.Context) (step, error) {
 		}
 	}
 	const wrong = refusal("Invalid or expired verification code.")
-	err := c.Write(func(u *apiwrite.Unit) error {
+	plan, err := c.Plan()
+	if err != nil {
+		return step{}, err
+	}
+	err = c.Write(func(u *apiwrite.Unit) error {
 		pending, err := readPending(u, c.User.ID)
 		if err != nil {
 			return err
@@ -430,6 +436,10 @@ func verifyEmail(c *webauth.Context) (step, error) {
 		}
 		if err := clearPending(c, u, *pending.address); err != nil {
 			return err
+		}
+		if plan.ID != 0 {
+			u.Dispatch(handoff.Job{Class: `App\Jobs\UpdateStripeCustomerEmailJob`, Args: handoff.Args{
+				"team": handoff.Model("Team", c.Team.ID), "userId": c.User.ID, "newEmail": *pending.address, "oldEmail": c.User.Email}})
 		}
 		return u.Audit("ui.user.email_changed", userContext(c, c.User.Name))
 	})
@@ -555,6 +565,9 @@ func renamePasskey(c *webauth.Context) (*webauth.Response, error) {
 }
 
 func deleteAccount(c *webauth.Context) (*webauth.Response, error) {
+	if c.Cloud() {
+		return webauth.Unported("the subscriptions of a deleted account"), nil
+	}
 	if message, _, err := c.AskPassword(c.Input["password"], true); err != nil {
 		return nil, err
 	} else if message != "" {

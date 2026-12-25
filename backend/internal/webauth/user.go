@@ -32,6 +32,7 @@ type User struct {
 	Avatar             Image
 	TwoFactor          bool // enabled and confirmed
 	ForcePasswordReset bool
+	Verified           bool // the user proved the email address
 	currentTeam        *int64
 	password           string
 	rememberToken      string
@@ -91,9 +92,9 @@ func loadUser(ctx context.Context, db queryer, where string, arg any) (*User, er
 	u := &User{}
 	var updated sql.NullTime
 	err := db.QueryRowContext(ctx, `SELECT id,name,email,COALESCE(avatar_path,''),COALESCE(avatar_storage_type,''),avatar_s3_storage_id,updated_at,COALESCE(force_password_reset,false),current_team_id,
- COALESCE(password,''),COALESCE(remember_token,''),COALESCE(two_factor_secret,''),COALESCE(two_factor_recovery_codes,''),two_factor_confirmed_at IS NOT NULL
+ COALESCE(password,''),COALESCE(remember_token,''),COALESCE(two_factor_secret,''),COALESCE(two_factor_recovery_codes,''),two_factor_confirmed_at IS NOT NULL,email_verified_at IS NOT NULL
  FROM users WHERE `+where, arg).Scan(&u.ID, &u.Name, &u.Email, &u.Avatar.Path, &u.Avatar.Storage, &u.Avatar.StorageID, &updated, &u.ForcePasswordReset, &u.currentTeam,
-		&u.password, &u.rememberToken, &u.secret, &u.recovery, &u.TwoFactor)
+		&u.password, &u.rememberToken, &u.secret, &u.recovery, &u.TwoFactor, &u.Verified)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

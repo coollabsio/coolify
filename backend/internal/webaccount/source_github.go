@@ -100,7 +100,7 @@ func githubPage(c *webauth.Context, tab string) (*webauth.Response, error) {
 	props := inertia.P("title", title+" | Sources | Coolify", "activeTab", tab, "isRegistered", registered,
 		"githubApp", inertia.P("uuid", uuid, "name", name, "displayName", shown, "derivedApiUrl", derived, "organization", app.Get("organization"),
 			"isInstalled", filled(app.Get("installation_id")), "isConnected", githubConnected(app)),
-		"can", inertia.P("update", updates, "delete", updates, "create", c.Team.Admin(), "makeSystemWide", c.User.InstanceAdmin()), "isCloud", false,
+		"can", inertia.P("update", updates, "delete", updates, "create", c.Team.Admin(), "makeSystemWide", c.User.InstanceAdmin()), "isCloud", c.Cloud(),
 		"urls", inertia.P("save", github.path(c, "save", uuid), "checkPermissions", github.path(c, "check-permissions", uuid), "testConnection", github.path(c, "test-connection", uuid),
 			"syncName", github.path(c, "sync-name", uuid), "manual", github.path(c, "manual", uuid), "delete", github.path(c, "delete", uuid), "settings", c.Path("settings.index"),
 			"installation", installation, "rename", rename, "permissions", settings))
@@ -196,7 +196,7 @@ func githubRegistration(c *webauth.Context, app *apiwrite.Record, updates bool, 
 		}
 		manifest = inertia.P("name", shown, "organization", organization, "htmlUrl", app.Get("html_url"), "state", state, "isDev", c.App.Env == "local", "devWebhook", hook)
 	}
-	return inertia.P("showEndpointChoice", true, "endpointOptions", endpointOptions(addresses.all()), "webhookEndpoint", addresses.first(), "hasPublicWebhookEndpoint", addresses.public(),
+	return inertia.P("showEndpointChoice", choosesEndpoint(c), "endpointOptions", endpointOptions(addresses.all()), "webhookEndpoint", addresses.first(c), "hasPublicWebhookEndpoint", addresses.public(),
 		"previewDeploymentPermissions", !form.Has("previews") || truthy(form.Get("previews")), "githubRunners", filled(organization) && truthy(form.Get("runners")),
 		"hasOrganization", filled(organization), "manifest", manifest), nil
 }

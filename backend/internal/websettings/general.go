@@ -112,7 +112,7 @@ func (g general) save(c *webauth.Context) (*webauth.Response, error) {
 			if _, err := php.NewURL(address); err != nil {
 				return webform.Refusal(err.Error())
 			}
-			if apiwrite.Bool(settings.Get("is_dns_validation_enabled")) {
+			if server != nil && apiwrite.Bool(settings.Get("is_dns_validation_enabled")) {
 				guidance, err := dns.New(u).Mismatch(address, server)
 				if err != nil {
 					return err
@@ -172,6 +172,9 @@ func (v viewer) Link(kind string, p domains.Place) string {
 // applyDashboardAddress commits and writes the proxy routes of the dashboard to the localhost server. The saved settings stay
 // when the server refuses them.
 func applyDashboardAddress(u *apiwrite.Unit) error {
+	if u.Cloud {
+		return nil
+	}
 	if err := u.Commit(); err != nil {
 		return err
 	}

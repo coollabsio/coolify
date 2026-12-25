@@ -128,8 +128,22 @@ func (c *Context) decideWhatToDo() (*Response, error) {
 	default:
 		return c.Redirect(c.Path("team.select")), nil
 	}
+	if c.Cloud() {
+		if response, done, err := c.decideOnCloud(); done || err != nil {
+			return response, err
+		}
+	}
 	if c.App.Env != "local" && c.Team.Role != "member" && c.Team.ShowBoarding && !c.PathIs(c.App.Table.BoardingPaths...) && !strings.HasPrefix(c.path, "onboarding/") {
+		if c.Cloud() && strings.HasPrefix(c.path, "invitations") {
+			return nil, nil
+		}
 		return c.Redirect(c.Path("onboarding")), nil
+	}
+	if c.Cloud() {
+		plan, err := c.Plan()
+		if err != nil || c.path == "verify" || plan.Active && c.Route.Name == "subscription.index" {
+			return c.Redirect("/"), err
+		}
 	}
 	return nil, nil
 }

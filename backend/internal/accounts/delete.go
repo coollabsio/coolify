@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/pictures"
 )
 
 // Refusal has the reasons why an account cannot be deleted.
@@ -22,6 +21,7 @@ type membership struct {
 	// owners and admins count the other members with these roles.
 	owners, admins int64
 	records        int64
+	paying         bool
 }
 
 func memberships(u *apiwrite.Unit, user int64) ([]membership, error) {
@@ -31,7 +31,8 @@ func memberships(u *apiwrite.Unit, user int64) ([]membership, error) {
  (SELECT COUNT(*) FROM team_user o JOIN users ON users.id=o.user_id WHERE o.team_id=t.id AND o.user_id<>$1 AND o.role='admin'),
  (SELECT COUNT(*) FROM projects WHERE team_id=t.id)+(SELECT COUNT(*) FROM servers WHERE team_id=t.id AND deleted_at IS NULL)
  +(SELECT COUNT(*) FROM github_apps WHERE team_id=t.id AND NOT is_system_wide)+(SELECT COUNT(*) FROM gitlab_apps WHERE team_id=t.id AND NOT is_system_wide)
- +(SELECT COUNT(*) FROM gitea_apps WHERE team_id=t.id AND NOT is_system_wide)
+ +(SELECT COUNT(*) FROM gitea_apps WHERE team_id=t.id AND NOT is_system_wide),
+ EXISTS(SELECT 1 FROM subscriptions WHERE team_id=t.id AND (stripe_invoice_paid OR stripe_past_due))
  FROM teams t JOIN team_user m ON m.team_id=t.id WHERE m.user_id=$1`, user)
 	if err != nil {
 		return nil, err
@@ -40,7 +41,7 @@ func memberships(u *apiwrite.Unit, user int64) ([]membership, error) {
 	var out []membership
 	for rows.Next() {
 		var m membership
-		if err := rows.Scan(&m.team, &m.name, &m.role, &m.alone, &m.owners, &m.admins, &m.records); err != nil {
+		if err := rows.Scan(&m.team, &m.name, &m.role, &m.alone, &m.owners, &m.admins, &m.records, &m.paying); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -48,16 +49,38 @@ func memberships(u *apiwrite.Unit, user int64) ([]membership, error) {
 	return out, rows.Err()
 }
 
-// Blockers is DeleteUserAccount::blockers() of a self-hosted instance: why the user cannot delete the own account.
+// removesData tells whether the deletion of the account also removes the data of the team. On Coolify Cloud, the user of a team
+// without a plan cannot open its pages to delete the data first.
+func (m membership) removesData(cloud bool) bool {
+	return cloud && m.team != 0 && m.role == "owner" && m.alone && !m.paying && m.records > 0
+}
+
+// Actions is DeleteUserAccount::confirmationActions(): what the user confirms. The names of the subscriptions are at Stripe, so
+// this has the general text that PHP shows without an answer from Stripe.
+func Actions(u *apiwrite.Unit, user int64) ([]string, error) {
+	list, err := memberships(u, user)
+	var out []string
+	if u.Cloud {
+		out = append(out, "Every subscription of your teams and your email will be cancelled immediately. This is required.")
+	}
+	for _, m := range list {
+		if m.removesData(u.Cloud) {
+			out = append(out, `The servers, projects, and Git sources of the team "`+m.name+`" will be removed from Coolify. Nothing is stopped on the servers.`)
+		}
+	}
+	return append(out, "Your account will be permanently deleted from Coolify."), err
+}
+
+// Blockers is DeleteUserAccount::blockers(): why the user cannot delete the own account.
 func Blockers(u *apiwrite.Unit, user int64) ([]string, error) {
 	if user == 0 {
 		return []string{"The root user cannot be deleted."}, nil
 	}
 	list, err := memberships(u, user)
-	return blockers(list), err
+	return blockers(list, u.Cloud), err
 }
 
-func blockers(list []membership) []string {
+func blockers(list []membership, cloud bool) []string {
 	out := []string{}
 	for _, m := range list {
 		switch {
@@ -66,89 +89,13 @@ func blockers(list []membership) []string {
 				out = append(out, "You are the only member of the root team.")
 			}
 		case m.role != "owner":
-		case m.alone && m.records > 0:
+		case m.alone && m.records > 0 && !m.removesData(cloud):
 			out = append(out, `Delete all projects, servers, and Git sources of the team "`+m.name+`".`)
 		case !m.alone && m.owners+m.admins == 0:
 			out = append(out, `Make another member of the team "`+m.name+`" an admin or owner.`)
 		}
 	}
 	return out
-}
-
-// Rows of an empty team that PHP deletes with queries, before the events of the team.
-var teamRows = []string{
-	`DELETE FROM github_runner_executions WHERE github_app_id IN (SELECT id FROM github_apps WHERE team_id=$1 AND NOT is_system_wide)`,
-	`DELETE FROM github_runner_configs WHERE github_app_id IN (SELECT id FROM github_apps WHERE team_id=$1 AND NOT is_system_wide)`,
-	`DELETE FROM scheduled_database_backup_executions WHERE scheduled_database_backup_id IN (SELECT id FROM scheduled_database_backups WHERE team_id=$1)`,
-	`DELETE FROM scheduled_database_backups WHERE team_id=$1`,
-	`DELETE FROM scheduled_task_executions WHERE scheduled_task_id IN (SELECT id FROM scheduled_tasks WHERE team_id=$1)`,
-	`DELETE FROM scheduled_tasks WHERE team_id=$1`,
-	`DELETE FROM secret_manager_links WHERE integration_token_id IN (SELECT id FROM integration_tokens WHERE team_id=$1)`,
-	`DELETE FROM managed_dns_records WHERE team_id=$1`,
-	`DELETE FROM dns_provider_zones WHERE integration_token_id IN (SELECT id FROM integration_tokens WHERE team_id=$1)`,
-	`DELETE FROM integration_tokens WHERE team_id=$1`,
-	`DELETE FROM scheduled_volume_backup_executions WHERE scheduled_volume_backup_id IN (SELECT id FROM scheduled_volume_backups WHERE team_id=$1)`,
-	`DELETE FROM scheduled_volume_backups WHERE team_id=$1`,
-	`DELETE FROM cloud_provider_tokens WHERE team_id=$1`,
-	`DELETE FROM cloud_init_scripts WHERE team_id=$1`,
-	`DELETE FROM shared_environment_variables WHERE team_id=$1`,
-	`DELETE FROM team_invitations WHERE team_id=$1`,
-	`DELETE FROM subscriptions WHERE team_id=$1`,
-	`DELETE FROM email_notification_settings WHERE team_id=$1`,
-	`DELETE FROM discord_notification_settings WHERE team_id=$1`,
-	`DELETE FROM slack_notification_settings WHERE team_id=$1`,
-	`DELETE FROM telegram_notification_settings WHERE team_id=$1`,
-	`DELETE FROM pushover_notification_settings WHERE team_id=$1`,
-	`DELETE FROM gotify_notification_settings WHERE team_id=$1`,
-	`DELETE FROM webhook_notification_settings WHERE team_id=$1`,
-	`DELETE FROM ntfy_notification_settings WHERE team_id=$1`,
-}
-
-// Rows of the deleted servers of the team.
-var serverRows = []string{
-	`DELETE FROM github_runner_executions WHERE server_id IN (SELECT id FROM servers WHERE team_id=$1)`,
-	`DELETE FROM github_runner_configs WHERE server_id IN (SELECT id FROM servers WHERE team_id=$1)`,
-	`DELETE FROM application_deployment_queues WHERE server_id IN (SELECT id FROM servers WHERE team_id=$1)`,
-	`DELETE FROM docker_cleanup_executions WHERE server_id IN (SELECT id FROM servers WHERE team_id=$1)`,
-}
-
-// deleteTeamData is App\Actions\Team\DeleteTeamData for a team without projects, git sources, and servers in use. Deleted
-// servers can still have rows.
-func deleteTeamData(u *apiwrite.Unit, team int64) error {
-	for _, query := range serverRows {
-		if _, err := u.Tx.ExecContext(u.Ctx, query, team); err != nil {
-			return err
-		}
-	}
-	archived, err := u.ListTrashed("server", "id", "team_id=$1", team)
-	if err != nil {
-		return err
-	}
-	for _, server := range archived {
-		if err := u.ForceDelete(server); err != nil {
-			return err
-		}
-	}
-	for _, query := range teamRows {
-		if _, err := u.Tx.ExecContext(u.Ctx, query, team); err != nil {
-			return err
-		}
-	}
-	if err := ForgetTeamOfMembers(u, team); err != nil {
-		return err
-	}
-	for _, query := range []string{`DELETE FROM sessions WHERE user_id IN (SELECT user_id FROM team_user WHERE team_id=$1)`, `DELETE FROM team_user WHERE team_id=$1`} {
-		if _, err := u.Tx.ExecContext(u.Ctx, query, team); err != nil {
-			return err
-		}
-	}
-	record, err := u.Load("team", "id=$1", team)
-	if err != nil || record == nil {
-		return err
-	}
-	// The query of PHP counts the members, and the audit event has every attribute.
-	record.WithCount("members", 1)
-	return u.Delete(record)
 }
 
 func deleteTeam(u *apiwrite.Unit, id int64) error {
@@ -166,7 +113,10 @@ func deleteAlone(u *apiwrite.Unit, m membership, _ int64) (bool, error) {
 	if !m.alone || m.role != "owner" {
 		return false, nil
 	}
-	return false, u.InTransaction(func() error { return deleteTeamData(u, m.team) })
+	return false, u.InTransaction(func() error {
+		_, err := DeleteTeam(u, m.team, true)
+		return err
+	})
 }
 
 func deleteTeamOfOthers(u *apiwrite.Unit, m membership, _ int64) (bool, error) {
@@ -273,17 +223,5 @@ func deleteOwn(u *apiwrite.Unit, id int64) error {
 	if err := u.Refresh(user); err != nil {
 		return err
 	}
-	// PHP deletes the account also when the picture stays.
-	_ = pictures.Delete(u, user, "avatar", true)
-	for _, query := range []string{`DELETE FROM oauth_identities WHERE user_id=$1`, `DELETE FROM user_changelog_reads WHERE user_id=$1`,
-		`DELETE FROM password_reset_tokens WHERE email=(SELECT email FROM users WHERE id=$1)`} {
-		if _, err := u.Tx.ExecContext(u.Ctx, query, id); err != nil {
-			return err
-		}
-	}
-	if err := u.Delete(user); err != nil {
-		return err
-	}
-	_, err = u.Tx.ExecContext(u.Ctx, `DELETE FROM sessions WHERE user_id=$1`, id)
-	return err
+	return DeleteTeamless(u, user)
 }

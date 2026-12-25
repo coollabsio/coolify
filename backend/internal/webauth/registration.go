@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"app/internal/apiwrite"
+	"app/internal/handoff"
 	"app/internal/websession"
 )
 
@@ -98,6 +99,10 @@ func (c *Context) storeRegistration() (*Response, error) {
 	var id, team int64
 	err = c.App.Write.InTx(c, func(u *apiwrite.Unit) (err error) {
 		id, team, err = c.createUser(u, c.Input.String("name"), c.Input.String("email"), c.Input.String("password"), !users)
+		if err == nil && users && u.Cloud {
+			// A registration does not prove the address, and Coolify Cloud opens only for a user with a proved one.
+			u.Dispatch(handoff.Job{Class: `App\Jobs\SendVerificationEmailJob`, Args: handoff.Args{"user": handoff.Model("User", id)}})
+		}
 		return err
 	})
 	if apiwrite.IsUniqueViolation(err) {

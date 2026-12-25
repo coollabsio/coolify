@@ -73,8 +73,11 @@ func read(c *webauth.Context, fn func(u *apiwrite.Unit, settings *apiwrite.Recor
 	})
 }
 
-// localhost is Server::findOrFail(0).
+// localhost is Server::findOrFail(0). It is nil on Coolify Cloud, which does not run on a server of its own.
 func localhost(u *apiwrite.Unit) (*apiwrite.Record, error) {
+	if u.Cloud {
+		return nil, nil
+	}
 	server, err := u.Load("server", "id=0")
 	if err == nil && server == nil {
 		err = &webauth.Abort{Status: 404, Message: `No query results for model [App\Models\Server] 0`}

@@ -22,12 +22,6 @@ import (
 	"app/internal/webresource"
 )
 
-// Cloudflare Domain Connect works only on Coolify Cloud, which the Go web server does not serve.
-const (
-	noDomainConnect    = "Automated DNS configuration is only available on Coolify Cloud when Domain Connect is configured."
-	noDomainConnectKey = "Automated DNS configuration is only available on Coolify Cloud when a Domain Connect private key is configured."
-)
-
 var domainTypes = []string{"application", "service"}
 
 func init() {
@@ -79,7 +73,7 @@ func typedHost(text string) string {
 }
 
 // dnsProps is dnsView(): the records that the domains need.
-func (s *domainSet) dnsProps() inertia.Props {
+func (s *domainSet) dnsProps() (inertia.Props, error) {
 	hints, lines, width := []inertia.Props{}, [][3]string{}, 0
 	for _, host := range s.hostnames(false) {
 		if host = typedHost(host); !strings.Contains(host, ".") || net.ParseIP(host) != nil {
@@ -101,8 +95,9 @@ func (s *domainSet) dnsProps() inertia.Props {
 	if address == "" {
 		address = "Unavailable"
 	}
-	return inertia.P("serverIp", s.address, "domainConnectAvailable", false, "cloudflare", inertia.P("hosts", s.hostnames(true), "ip", address),
-		"dnsHints", hints, "dnsCopyText", text.String(), "noPublicAddressMessage", dns.NoPublicAddressMessage)
+	key, err := s.connectKey()
+	return inertia.P("serverIp", s.address, "domainConnectAvailable", key != "", "cloudflare", inertia.P("hosts", s.hostnames(true), "ip", address),
+		"dnsHints", hints, "dnsCopyText", text.String(), "noPublicAddressMessage", dns.NoPublicAddressMessage), err
 }
 
 func (s *domainSet) records() *dns.Resource {
@@ -438,32 +433,6 @@ func items(value any) []any {
 		return list
 	}
 	return nil
-}
-
-func openCloudflare(p *webresource.Page) (*webauth.Response, error) {
-	typed, err := candidates(p)
-	if err != nil {
-		return nil, err
-	}
-	s, err := changeable(p)
-	if err != nil {
-		return nil, err
-	}
-	r := &domainResult{}
-	r.toast("error", noDomainConnect)
-	return domainAnswer(p, r, "cloudflareOpen", false, "cloudflareHosts", s.hostnames(true, typed...))
-}
-
-func applyCloudflare(p *webresource.Page) (*webauth.Response, error) {
-	if _, err := candidates(p); err != nil {
-		return nil, err
-	}
-	if _, err := changeable(p); err != nil {
-		return nil, err
-	}
-	r := &domainResult{}
-	r.toast("error", noDomainConnectKey)
-	return domainAnswer(p, r, "cloudflareOpen", true)
 }
 
 // configure is ConfigureDnsForNewDomains: it tells whether a DNS provider of the team handles the domains.

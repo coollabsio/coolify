@@ -10,6 +10,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/nophp"
 	"app/internal/notify"
 	"app/internal/outbound"
 	"app/internal/serversetup"
@@ -26,9 +27,10 @@ func registerShell(app *webauth.App) {
 	app.Handle("profile.appearance.interface", chooseInterface)
 	app.Handle("team.select", selectTeam)
 	app.Handle("team.select.store", storeTeam)
-	for _, name := range []string{"admin.index", "admin.search", "admin.switch-user", "admin.back"} {
-		app.Handle(name, administer)
-	}
+	app.Handle("admin.index", rootOnly(adminPage))
+	app.Handle("admin.search", rootOnly(findUsers))
+	app.Handle("admin.switch-user", rootOnly(switchUser))
+	app.Handle("admin.back", rootOnly(returnToRoot))
 }
 
 // askedTeam is the switch to the team of a form. It is false for a team that the user is not a member of.
@@ -194,7 +196,11 @@ func starMenuItems(c *webauth.Context) (*webauth.Response, error) {
 	return c.Empty(http.StatusNoContent), nil
 }
 
+// appearance offers the choice of the interface only with PHP, which serves the classic one.
 func appearance(c *webauth.Context) (*webauth.Response, error) {
+	if nophp.On() {
+		return c.Render("Profile/Appearance", inertia.P("title", "Appearance | Coolify"))
+	}
 	stack := c.PreferredUI()
 	if stack == "" {
 		stack = "livewire"
@@ -203,18 +209,13 @@ func appearance(c *webauth.Context) (*webauth.Response, error) {
 }
 
 func chooseInterface(c *webauth.Context) (*webauth.Response, error) {
+	if nophp.On() {
+		return nil, &webauth.Abort{Status: http.StatusNotFound}
+	}
 	form := c.Form()
 	if errs := form.Validate(nil, apiwrite.F("interface", "required|string|in:livewire,svelte")); errs.Any() {
 		return nil, webauth.Errors(errs)
 	}
 	c.Cookies.Set("coolify_ui_stack", form.Text("interface"), 365*24*time.Hour)
 	return c.JSON(http.StatusOK, inertia.P("interface", form.Text("interface"), "redirect", c.Path("profile.appearance")))
-}
-
-// administer is the instance admin page. It exists only on Coolify Cloud, which PHP serves, and in development.
-func administer(c *webauth.Context) (*webauth.Response, error) {
-	if c.App.Env == "local" {
-		return webauth.Unported("development only"), nil
-	}
-	return nil, refused
 }

@@ -46,6 +46,8 @@ type Context struct {
 	clientKnown  bool
 	pulledFlash  *websession.Value
 	settings     *Settings
+	plan         *Plan // of the team planOf
+	planOf       int64
 	shownAs      string
 	left         bool // the request signed a user out, so an audit event has no user until the next login ends
 	inside       bool // HandleInertiaRequests runs, so an error page has the shared props
@@ -236,7 +238,7 @@ func (c *Context) ClientIP() string {
 		} else {
 			logError("read trusted proxies", err)
 		}
-		c.clientIP, c.clientKnown = access.ClientIP(c.R, trusted, false), true
+		c.clientIP, c.clientKnown = access.ClientIP(c.R, trusted, c.Cloud()), true
 	}
 	if !c.clientIP.IsValid() {
 		return ""

@@ -7,6 +7,7 @@
 # LARAVEL_GO_WEB_FILES="backend/a.go backend/b/"  build HEAD with only these uncommitted paths, and skip the Go tests. Use it
 # when other people edit this worktree. "path=file" takes the content of the path from another file.
 # LARAVEL_GO_WEB_PAGES="settings,storage"  load only these files of tests/Support/LaravelGoWeb/pages.
+# LARAVEL_GO_WEB_CLOUD=1  compare Coolify Cloud with the cases of the file "cloud".
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077
@@ -18,6 +19,10 @@ for argument in "$@"; do
         *) arguments+=("$argument") ;;
     esac
 done
+if [[ -n "${LARAVEL_GO_WEB_CLOUD:-}" ]]; then
+    export COOLIFY_CLOUD=true SUBSCRIPTION_PROVIDER=stripe LARAVEL_GO_SHARD=1/1
+    arguments+=(--group=page-cloud)
+fi
 source scripts/laravel-go-containers.sh
 export LARAVEL_GO_WEB_BINARY="$work/web" LARAVEL_GO_WEB_DIR="$work"
 if [[ -n "${LARAVEL_GO_WEB_FILES:-}" ]]; then

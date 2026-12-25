@@ -121,6 +121,9 @@ func OnboardingAction(c *webauth.Context) (*webauth.Response, error) {
 	})}
 	switch c.Params["action"] {
 	case "explanation":
+		if c.Cloud() {
+			return o.chooseServerType("remote") // Coolify Cloud has no localhost server.
+		}
 		o.state.step = "select-server-type"
 		return o.next()
 	case "skip":
@@ -358,7 +361,7 @@ func (o *onboarding) show(errors, validation inertia.Props, keepKeyFields bool) 
 	if errors == nil {
 		errors = inertia.Props{}
 	}
-	return c.Render("Boarding/Index", inertia.P("title", "Onboarding | Coolify", "state", state.props(), "isCloud", false, "minDockerVersion", "24",
+	return c.Render("Boarding/Index", inertia.P("title", "Onboarding | Coolify", "state", state.props(), "isCloud", c.Cloud(), "minDockerVersion", "24",
 		"defaults", inertia.P("privateKeyName", keyName, "remoteServerName", serverName), "privateKeys", keys, "generatedKey", generated, "createdPrivateKeyId", keyID,
 		"createdServer", shownServer, "projects", projects, "createdProject", project, "providers", providers, "teamId", c.Team.ID, "validation", validation, "errors", errors,
 		"urls", inertia.P("onboarding", c.Path("onboarding"), "dashboard", c.Path("dashboard"), "actions", c.Path("onboarding.action", "action", "__action__"),

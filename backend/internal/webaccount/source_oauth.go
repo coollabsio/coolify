@@ -57,13 +57,13 @@ func (p provider) page(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	known, endpoint, custom := addresses.all(), addresses.first(), ""
+	known, endpoint, custom := addresses.all(), addresses.first(c), ""
 	if saved := source.Text("redirect_uri"); filled(saved) {
 		base, _, _ := strings.Cut(saved, p.callback())
 		base = strings.TrimRight(base, "/")
 		if slices.ContainsFunc(known, func(address string) bool { return strings.TrimRight(address, "/") == base }) {
 			endpoint = base
-		} else if filled(base) {
+		} else if filled(base) && choosesEndpoint(c) {
 			custom = base
 		}
 	}
@@ -115,7 +115,7 @@ func (p provider) page(c *webauth.Context) (*webauth.Response, error) {
 		"source", inertia.P("uuid", uuid, "name", source.Text("name"), "isConnected", oauthConnected(source), "hasClientSecret", filled(source.Get("client_secret"))),
 		"form", form, "endpoint", inertia.P("webhook_endpoint", endpoint, "use_custom_webhook_endpoint", custom != "", "custom_webhook_endpoint", custom),
 		"endpointOptions", endpointOptions(choices), "redirectUri", p.redirectURI(apiwrite.Input{Map: selected}), "oauthState", state,
-		"can", inertia.P("view", true, "update", updates, "delete", updates, "makeSystemWide", c.User.InstanceAdmin()), "isCloud", false, "showEndpointChoice", true,
+		"can", inertia.P("view", true, "update", updates, "delete", updates, "makeSystemWide", c.User.InstanceAdmin()), "isCloud", c.Cloud(), "showEndpointChoice", choosesEndpoint(c),
 		"privateKeys", keys, "applications", applications,
 		"urls", inertia.P("save", p.path(c, "save", uuid), "systemWide", p.path(c, "system-wide", uuid), "redirectUri", p.path(c, "redirect-uri", uuid),
 			"testConnection", p.path(c, "test-connection", uuid), "delete", p.path(c, "delete", uuid))))

@@ -10,7 +10,10 @@ func writers(_ *webauth.Context, writer bool) bool   { return writer }
 func admins(c *webauth.Context, _ bool) bool         { return c.Team.Admin() }
 func owners(c *webauth.Context, _ bool) bool         { return c.Team.Role == "owner" }
 func instanceAdmins(c *webauth.Context, _ bool) bool { return c.User.InstanceAdmin() }
-func rootTeam(c *webauth.Context, _ bool) bool       { return c.Team.ID == 0 }
+
+// rootTeam sees the settings of a self-hosted instance. payers see the subscription of Coolify Cloud.
+func rootTeam(c *webauth.Context, _ bool) bool { return c.Team.ID == 0 && !c.Cloud() }
+func payers(c *webauth.Context, _ bool) bool   { return c.Team.Admin() && c.Cloud() }
 
 // creatableItem has the name, the description, the quick command, the type and the category, and then more names and values.
 type creatableItem struct {
@@ -91,6 +94,7 @@ var searchNavigation = []navigationItem{
 	{anyone, "Gotify Notifications", "Configure Gotify notifications", "notifications.gotify", "notifications alerts gotify push"},
 	{anyone, "Webhook Notifications", "Configure webhook notifications", "notifications.webhook", "notifications alerts webhook http"},
 	{anyone, "Appearance", "Change theme and display preferences", "profile.appearance", "profile appearance theme dark light mode preferences"},
+	{payers, "Subscription", "Manage your subscription and billing", "subscription.show", "subscription billing plan payment invoices"},
 	{rootTeam, "Settings", "Instance settings and configuration", "settings.index", "settings general configuration instance url domain name timezone public ip https redirect"},
 	{rootTeam, "Advanced Settings", "Registration, API access, MCP server, DNS validation and telemetry", "settings.advanced", "settings advanced registration api access allowed ips mcp server dns validation custom dns domain connect confirmation telemetry sponsorship cdn"},
 	{rootTeam, "Update Settings", "Configure Coolify auto updates", "settings.updates", "settings updates auto update upgrade version frequency"},

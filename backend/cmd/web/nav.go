@@ -31,17 +31,33 @@ func (l link) props(c *webauth.Context) inertia.Props {
 	return out.With("href", href).With("active", c.PathIs(l.active...)).With("warning", l.warning).With("sectionStart", l.section).With("experimental", l.experimental)
 }
 
-// navigation is Navigation::forRequest()->toArray() of a self-hosted instance.
+// navigation is Navigation::forRequest()->toArray().
 func navigation(c *webauth.Context) (any, error) {
 	if c.User == nil {
 		return nil, nil
 	}
+	cloud := c.Cloud()
+	plan, err := c.Plan()
+	if err != nil {
+		return nil, err
+	}
+	workspace := !cloud || plan.Active
+	// A team of Coolify Cloud without a plan has only this entry.
+	var subscription any
+	if !workspace {
+		route := "subscription.index"
+		if plan.Ending {
+			route = "subscription.show"
+		}
+		subscription = inertia.P("href", c.RouteURL(route), "active", c.PathIs("subscription*"), "canDeleteTeam", len(c.User.Teams()) > 1,
+			"isTeamOwner", c.Team != nil && c.Team.Role == "owner")
+	}
 	var admin any
-	if c.User.ID == 0 && c.App.Env == "local" {
+	if c.User.ID == 0 && (cloud || c.App.Env == "local") {
 		admin = inertia.P("label", "Admin", "icon", "fire", "href", c.RouteURL("admin.index"), "active", c.PathIs("admin"))
 	}
 	sections, submenu := []inertia.Props{}, any(nil)
-	if c.Team != nil {
+	if workspace && c.Team != nil {
 		links, err := navigationLinks(c)
 		if err != nil {
 			return nil, err
@@ -78,7 +94,7 @@ func navigation(c *webauth.Context) (any, error) {
 			}
 		}
 	}
-	return inertia.P("showWorkspace", true, "sections", sections, "activeSubmenu", submenu, "admin", admin, "subscription", nil), nil
+	return inertia.P("showWorkspace", workspace, "sections", sections, "activeSubmenu", submenu, "admin", admin, "subscription", subscription), nil
 }
 
 func navigationLinks(c *webauth.Context) ([]link, error) {
@@ -152,6 +168,7 @@ func navigationLinks(c *webauth.Context) ([]link, error) {
 				{label: "Integration Tokens", icon: "network", route: "security.integration-tokens", active: []string{"security/integration-tokens"}, hidden: !wide || !admin},
 				{label: "Cloud-Init Scripts", icon: "file-content", route: "security.cloud-init-scripts", active: []string{"security/cloud-init-scripts*"}, hidden: !wide || !admin, section: true},
 			}},
+			{label: "Subscription", icon: "subscription", route: "subscription.show", active: []string{"subscription*"}, hidden: !wide || !admin || !c.Cloud()},
 			{label: "Tags", icon: "tags", route: "tags.show", active: []string{"tags*", "canvas/tags"}, hidden: !wide},
 			{label: "Settings", icon: "settings", hidden: !wide || !instance, children: []link{
 				{label: "General", icon: "settings", route: "settings.index", active: []string{"settings"}},

@@ -31,7 +31,8 @@ func enableWrites(app *webauth.App, db, transactions *sql.DB, cache *redis.Clien
 		return nil, err
 	}
 	effects := &access.Effects{Writer: transactions, Redis: cache, Prefix: app.CachePrefix}
-	app.Write = &apiwrite.Service{DB: db, Effects: effects, Crypt: app.Crypt, Queue: queue, HTTP: outbound.New(db, false), Debug: app.Env == "testing"}
+	cloud := webauth.Cloud()
+	app.Write = &apiwrite.Service{Cloud: cloud, DB: db, Effects: effects, Crypt: app.Crypt, Queue: queue, HTTP: outbound.New(db, cloud), Debug: app.Env == "testing"}
 	app.Write.Remote = remote.New(remote.Options{
 		DB: db, Key: app.Crypt, Cache: remote.RedisCache{Values: cache, Locks: queue.Redis.(*redis.Client), Prefix: app.CachePrefix},
 		OnHostKeyMismatch: func(ctx context.Context, id int64) {

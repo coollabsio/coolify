@@ -13,11 +13,12 @@ import (
 	"app/internal/apikeys"
 	"app/internal/cryptreader"
 	"app/internal/inertia"
+	"app/internal/nophp"
 	"app/internal/phpserialize"
 	"app/internal/webauth"
 )
 
-// shell makes the shared props of HandleInertiaRequests::share() for a self-hosted instance.
+// shell makes the shared props of HandleInertiaRequests::share() .
 type shell struct{ files }
 
 func (s shell) props(c *webauth.Context) inertia.Props {
@@ -30,7 +31,7 @@ func (s shell) props(c *webauth.Context) inertia.Props {
 		"breadcrumbs", inertia.Lazy(func() (any, error) { return shellBreadcrumbs(c) }),
 		"upgrade", inertia.Lazy(func() (any, error) { return s.upgrade(c) }),
 		"popups", inertia.Lazy(func() (any, error) { return popups(c) }),
-		"uiAlphaBadge", c.App.Env != "local",
+		"uiAlphaBadge", c.App.Env != "local" && !nophp.On(),
 		"changelogUnreadCount", inertia.Lazy(func() (any, error) { return s.unreadChanges(c) }),
 		"confirmation", inertia.Lazy(func() (any, error) { return confirmation(c) }),
 	)
@@ -56,11 +57,15 @@ func instanceProps(c *webauth.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	plan, err := c.Plan()
+	if err != nil {
+		return nil, err
+	}
 	version := ""
 	if c.User != nil {
 		version = c.App.Version
 	}
-	return inertia.P("version", version, "isCloud", false, "isSubscribed", false, "isInstanceAdmin", c.User != nil && c.User.InstanceAdmin(),
+	return inertia.P("version", version, "isCloud", c.Cloud(), "isSubscribed", plan.Active, "isInstanceAdmin", c.User != nil && c.User.InstanceAdmin(),
 		"titleDisplayName", settings.TitlePrefix(), "iconSprite", c.App.Table.IconSprite), nil
 }
 
@@ -100,9 +105,23 @@ func popups(c *webauth.Context) (any, error) {
 	if c.User == nil || c.Team == nil {
 		return nil, nil
 	}
+	cloud := c.Cloud()
+	plan, err := c.Plan()
+	if err != nil || cloud && !plan.Active {
+		return nil, err
+	}
 	settings, err := c.Settings()
 	if err != nil {
 		return nil, err
+	}
+	overflow := false
+	if cloud && c.Team.ID != 0 {
+		// Team::serverOverflow(): more servers than the plan allows.
+		err := c.App.DB.QueryRowContext(c, `SELECT (SELECT count(*) FROM servers s WHERE s.team_id=t.id AND s.deleted_at IS NULL
+ AND COALESCE(s.server_metadata#>>'{transfer,status}','')<>'transferred')>COALESCE(t.custom_server_limit,2) FROM teams t WHERE t.id=$1`, c.Team.ID).Scan(&overflow)
+		if err != nil {
+			return nil, err
+		}
 	}
 	var notifies bool
 	err = c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM email_notification_settings WHERE team_id=$1 AND (resend_enabled OR smtp_enabled OR use_instance_email_settings))
@@ -129,8 +148,8 @@ func popups(c *webauth.Context) (any, error) {
 	}
 	local := c.App.Env == "local"
 	truthy := func(name string) bool { value := c.Query(name); return value != "" && value != "0" }
-	return inertia.P("isDevelopment", local, "realtimeWarning", true, "sponsorship", local || settings.SponsorshipPopup, "subscriptionPastDue", false,
-		"serverOverflow", false, "notificationReminder", !notifies, "subscriptionCancelled", truthy("cancelled"), "subscriptionActivated", truthy("success"),
+	return inertia.P("isDevelopment", local, "realtimeWarning", !cloud, "sponsorship", !cloud && (local || settings.SponsorshipPopup), "subscriptionPastDue", plan.PastDue,
+		"serverOverflow", overflow, "notificationReminder", !cloud && !notifies, "subscriptionCancelled", truthy("cancelled"), "subscriptionActivated", truthy("success"),
 		"subscriptionUrl", c.Path("subscription.show"), "notificationsUrl", c.Path("notifications.email"), "contactUrl", c.App.Table.ContactURL,
 		"announcement", announcement, "currentVersion", "v"+c.App.Version), nil
 }
@@ -252,7 +271,7 @@ func (s shell) entries(now time.Time) []entry {
 }
 
 func (s shell) upgrade(c *webauth.Context) (any, error) {
-	if c.User == nil || !c.User.InstanceAdmin() {
+	if c.User == nil || !c.User.InstanceAdmin() || c.Cloud() {
 		return nil, nil
 	}
 	settings, err := c.Settings()

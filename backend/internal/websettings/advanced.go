@@ -9,6 +9,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/backupstorage"
+	"app/internal/domainconnect"
 	"app/internal/inertia"
 	"app/internal/live"
 	"app/internal/notify"
@@ -120,12 +121,16 @@ func storageValue(settings *apiwrite.Record, column, none string) string {
 // advanced renders the page. A nil form shows the saved values.
 func advanced(c *webauth.Context, form *apiwrite.Map, fieldErrors inertia.Props) (*webauth.Response, error) {
 	var theme, base string
+	var connect any
 	options := []any{inertia.P("value", "local", "label", "Local storage")}
 	err := read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 		if form == nil {
 			form = savedAdvanced(settings)
 		}
 		theme, base = settings.Text("custom_theme"), notify.BaseURL(settings)
+		if u.Cloud {
+			connect = inertia.P("keyConfigured", filled(settings.Text("domain_connect_private_key")), "envKeyConfigured", filled(webauth.Setting("DOMAIN_CONNECT_PRIVATE_KEY", "")))
+		}
 		storages, err := u.List("s3_storage", "name", "type='s3' AND team_id=0 AND is_usable")
 		for _, storage := range storages {
 			options = append(options, inertia.P("value", "s3:"+strconv.FormatInt(storage.ID(), 10), "label", storage.Text("name")+" (S3)"))
@@ -152,8 +157,8 @@ func advanced(c *webauth.Context, form *apiwrite.Map, fieldErrors inertia.Props)
 	}
 	return c.Render("Settings/Advanced", inertia.P(
 		"title", "Advanced Settings | Coolify", "form", shown, "fieldErrors", fieldErrors, "canUpdate", admin, "storageOptions", options,
-		"isCloud", false, "isDev", c.App.Env == "local", "mcpUrl", c.URL("/mcp"), "baseUrl", strings.TrimRight(base, "/"),
-		"apiTokensUrl", c.Path("security.api-tokens"), "domainConnect", nil,
+		"isCloud", c.Cloud(), "isDev", c.App.Env == "local", "mcpUrl", c.URL("/mcp"), "baseUrl", strings.TrimRight(base, "/"),
+		"apiTokensUrl", c.Path("security.api-tokens"), "domainConnect", connect,
 		"customTheme", inertia.P("code", code, "canUpdate", admin, "url", c.Path("settings.advanced.custom-theme")),
 		"urls", inertia.P("submit", c.Path("settings.advanced.submit"), "instantSave", c.Path("settings.advanced.instant-save"),
 			"clearDomainConnectPrivateKey", c.Path("settings.advanced.domain-connect-key.clear")),
@@ -211,6 +216,11 @@ func changeAdvanced(c *webauth.Context, submit bool) (*webauth.Response, error) 
 		}
 		form.Set("trusted_proxies", proxies)
 		return read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
+			if submit && u.Cloud {
+				if err := fillCloud(settings, form); err != nil {
+					return err
+				}
+			}
 			if err := fillAdvanced(settings, form, hosts, submit); err != nil {
 				return err
 			}
@@ -252,6 +262,24 @@ func normalizeAdvanced(form *apiwrite.Map) ([]string, error) {
 	}
 	form.Set("webhook_allowed_internal_hosts", strings.Join(hosts, ","))
 	return hosts, nil
+}
+
+// fillCloud sets the fields that only Coolify Cloud has. A saved key leaves the form.
+func fillCloud(settings *apiwrite.Record, form *apiwrite.Map) error {
+	for _, field := range advancedNumbers {
+		if err := settings.Set(field, apiwrite.Int(form.Get(field))); err != nil {
+			return err
+		}
+	}
+	key := apiwrite.String(form.Get("domain_connect_private_key"))
+	if !filled(key) {
+		return nil
+	}
+	if err := settings.Set("domain_connect_private_key", domainconnect.NormalizeKey(trim(key))); err != nil {
+		return err
+	}
+	form.Set("domain_connect_private_key", nil)
+	return nil
 }
 
 // fillAdvanced is UpdateAdvancedSettings::fill().
@@ -367,13 +395,28 @@ func chooseStorages(u *apiwrite.Unit, settings *apiwrite.Record, form *apiwrite.
 	return nil, nil
 }
 
-// advancedClearKey does nothing on a self-hosted instance: only Coolify Cloud has a Domain Connect key.
+// advancedClearKey removes the Domain Connect key. A self-hosted instance has none.
 func advancedClearKey(c *webauth.Context) (*webauth.Response, error) {
 	if !c.User.InstanceAdmin() {
 		return nil, webauth.Forbidden
 	}
 	c.RenderAs(c.Path("settings.advanced"))
 	form, _ := advancedForm(c)
+	if !c.Cloud() {
+		return advanced(c, form, nil)
+	}
+	err := read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
+		if err := settings.Set("domain_connect_private_key", nil); err != nil {
+			return err
+		}
+		return save(u, settings, settingsUpdated, "advanced")
+	})
+	if err == nil && form != nil {
+		form.Set("domain_connect_private_key", nil)
+	}
+	if err := answer(c, err, "Domain Connect private key removed."); err != nil {
+		return nil, err
+	}
 	return advanced(c, form, nil)
 }
 

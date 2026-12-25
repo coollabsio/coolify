@@ -616,6 +616,16 @@ it('answers everything itself without PHP', function () {
     });
 })->skip(getenv('COOLIFY_GO_ONLY') !== 'true', 'Set COOLIFY_GO_ONLY=true');
 
+it('offers no classic interface without PHP', function () {
+    inGo(function (LaravelGoWebBrowser $browser) {
+        $browser->login();
+        $browser->cookies['coolify_ui_stack'] = 'livewire';
+        $page = $browser->get('/profile/appearance?ui=livewire')->page();
+        expect($page->component)->toBe('Profile/Appearance')->and($page->props)->not->toHaveKeys(['interface', 'interfaceUrl'])->and($page->props->uiAlphaBadge)->toBeFalse()
+            ->and($browser->post('/profile/appearance/interface', ['interface' => 'livewire'], ['Accept' => 'application/json'])->status)->toBe(404);
+    });
+})->skip(getenv('COOLIFY_GO_ONLY') !== 'true', 'Set COOLIFY_GO_ONLY=true');
+
 it('refuses an invalid host', function () {
     inGo(function (LaravelGoWebBrowser $browser) {
         foreach (['Host' => 'evil.test"><x', 'X-Forwarded-Host' => 'a b'] as $name => $value) {

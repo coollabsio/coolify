@@ -170,7 +170,7 @@ func createForms(c *webauth.Context) (inertia.Props, error) {
 		all := inertia.P("name", name[:min(30, len(name))])
 		all = append(all, inertia.P(values...)...)
 		all = append(all, inertia.P("custom_user", "git", "custom_port", 22, "is_system_wide", false)...)
-		return inertia.P("url", c.Path("source.create", "provider", kind), "canCreate", c.Team.Admin(), "showsSystemWide", shared, "values", all)
+		return inertia.P("url", c.Path("source.create", "provider", kind), "canCreate", c.Team.Admin(), "showsSystemWide", shared && !c.Cloud(), "values", all)
 	}
 	hosted := func(host string) inertia.Props { return inertia.P("html_url", host, "api_url", host+"/api/v1") }
 	forms := inertia.P("teamId", c.Team.ID,
@@ -359,9 +359,13 @@ type endpoints struct {
 	domain, ipv4, ipv6, app string
 }
 
+// readEndpoints reads the addresses of the instance. The IP addresses of Coolify Cloud stay private.
 func readEndpoints(c *webauth.Context, brackets bool) (endpoints, error) {
 	e := endpoints{app: webauth.Setting("APP_URL", "http://localhost")}
 	err := c.App.DB.QueryRowContext(c, `SELECT COALESCE(fqdn,''),COALESCE(public_ipv4,''),COALESCE(public_ipv6,'') FROM instance_settings WHERE id=0`).Scan(&e.domain, &e.ipv4, &e.ipv6)
+	if c.Cloud() {
+		e.ipv4, e.ipv6 = "", ""
+	}
 	port := ":" + webauth.Setting("APP_PORT", "8000")
 	if e.ipv4 != "" {
 		e.ipv4 = "http://" + e.ipv4 + port
@@ -379,12 +383,19 @@ func (e endpoints) all() []string {
 	return slices.DeleteFunc([]string{e.domain, e.ipv4, e.ipv6, e.app}, func(address string) bool { return address == "" })
 }
 
-func (e endpoints) first() string {
+// first is the address that a source uses until the user chooses one. Coolify Cloud always uses its own.
+func (e endpoints) first(c *webauth.Context) string {
+	if !choosesEndpoint(c) {
+		return e.app
+	}
 	if all := e.all(); len(all) > 0 {
 		return all[0]
 	}
 	return ""
 }
+
+// choosesEndpoint tells whether the user can choose the address that a Git provider calls.
+func choosesEndpoint(c *webauth.Context) bool { return !c.Cloud() || c.App.Env == "local" }
 
 func endpointOptions(addresses []string) []inertia.Props {
 	out := []inertia.Props{}

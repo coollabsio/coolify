@@ -12,7 +12,8 @@
     type UiInterface = 'livewire' | 'svelte';
 
     // AppearanceController::show(): the interface of this browser (App\Support\UiStack::COOKIE) and the URL that saves it.
-    let { interface: savedInterface, interfaceUrl }: { interface: UiInterface; interfaceUrl: string } = $props();
+    // An installation without PHP has no classic interface and sends neither.
+    let { interface: savedInterface, interfaceUrl }: { interface?: UiInterface; interfaceUrl?: string } = $props();
 
     type ThemeControls = CustomThemeEditor & {
         theme: string;
@@ -91,7 +92,7 @@
 
     // The server opens each full page load in the saved interface, so the page loads itself in full after the save.
     async function chooseInterface(value: UiInterface): Promise<void> {
-        if (value === savedInterface || savingInterface) {
+        if (!interfaceUrl || value === savedInterface || savingInterface) {
             return;
         }
         savingInterface = value;
@@ -366,42 +367,44 @@
         </section>
 
         <!-- The interface lives in a cookie, so the server opens the next full page load in it (App\Support\UiStack). -->
-        <section class="application-settings-section">
-            <div class="application-settings-section-header">
-                <div>
-                    <h2>Interface</h2>
-                    <p>Choose the interface of Coolify in this browser.</p>
+        {#if interfaceUrl}
+            <section class="application-settings-section">
+                <div class="application-settings-section-header">
+                    <div>
+                        <h2>Interface</h2>
+                        <p>Choose the interface of Coolify in this browser.</p>
+                    </div>
                 </div>
-            </div>
-            <div class="application-settings-section-body flex flex-col gap-3">
-                <div class="grid gap-3 sm:grid-cols-2">
-                    {#each interfaceOptions as option (option.value)}
-                        <button type="button" onclick={() => chooseInterface(option.value)} disabled={savingInterface !== null}
-                            aria-pressed={savedInterface === option.value}
-                            class={['group disabled:cursor-wait', cardClass, savedInterface === option.value && selectedClass]}>
-                            <div class="p-3">
-                                <div class="flex items-center justify-between gap-2">
-                                    <span class="flex items-center gap-1.5 text-sm font-semibold text-black dark:text-fg">
-                                        {option.label}
-                                        {#if option.alpha}
-                                            <AlphaBadge />
-                                        {/if}
-                                    </span>
-                                    <Reicon name="check-circle" class="text-coollabs dark:text-brand-light"
-                                        shown={savedInterface === option.value} />
+                <div class="application-settings-section-body flex flex-col gap-3">
+                    <div class="grid gap-3 sm:grid-cols-2">
+                        {#each interfaceOptions as option (option.value)}
+                            <button type="button" onclick={() => chooseInterface(option.value)} disabled={savingInterface !== null}
+                                aria-pressed={savedInterface === option.value}
+                                class={['group disabled:cursor-wait', cardClass, savedInterface === option.value && selectedClass]}>
+                                <div class="p-3">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="flex items-center gap-1.5 text-sm font-semibold text-black dark:text-fg">
+                                            {option.label}
+                                            {#if option.alpha}
+                                                <AlphaBadge />
+                                            {/if}
+                                        </span>
+                                        <Reicon name="check-circle" class="text-coollabs dark:text-brand-light"
+                                            shown={savedInterface === option.value} />
+                                    </div>
+                                    <p class="mt-1 text-xs leading-5 text-neutral-500 dark:text-fg-dim">{option.description}</p>
                                 </div>
-                                <p class="mt-1 text-xs leading-5 text-neutral-500 dark:text-fg-dim">{option.description}</p>
-                            </div>
-                        </button>
-                    {/each}
+                            </button>
+                        {/each}
+                    </div>
+                    <Callout type="warning" title="The new interface is in alpha">
+                        It has the same pages and functions as the classic interface, rewritten in Svelte for faster page loads and a smoother feel. Because it is new, some pages can still have bugs or small differences. Please
+                        <a class="underline" href="https://github.com/coollabsio/coolify/issues" target="_blank" rel="noopener">report problems on GitHub</a>.
+                        You can switch back here at any time.
+                    </Callout>
                 </div>
-                <Callout type="warning" title="The new interface is in alpha">
-                    It has the same pages and functions as the classic interface, rewritten in Svelte for faster page loads and a smoother feel. Because it is new, some pages can still have bugs or small differences. Please
-                    <a class="underline" href="https://github.com/coollabsio/coolify/issues" target="_blank" rel="noopener">report problems on GitHub</a>.
-                    You can switch back here at any time.
-                </Callout>
-            </div>
-        </section>
+            </section>
+        {/if}
 
         <CustomThemeDialog {c} bind:shareCodeInput description="Colors of Coolify in this browser. Text stays readable on every color." />
     </div>

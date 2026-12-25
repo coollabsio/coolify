@@ -48,7 +48,7 @@ func upgradeTarget(c *webauth.Context) (string, error) {
 }
 
 func upgradeStatus(c *webauth.Context) (*webauth.Response, error) {
-	if !c.User.InstanceAdmin() {
+	if !c.User.InstanceAdmin() || c.Cloud() {
 		return nil, &webauth.Abort{Status: http.StatusForbidden}
 	}
 	target, err := upgradeTarget(c)
@@ -74,7 +74,7 @@ func upgradeStatus(c *webauth.Context) (*webauth.Response, error) {
 const upgradeLimit = 2 * time.Hour
 
 func startUpgrade(c *webauth.Context) (*webauth.Response, error) {
-	if !c.User.InstanceAdmin() {
+	if !c.User.InstanceAdmin() || c.Cloud() {
 		return nil, &webauth.Abort{Status: http.StatusForbidden}
 	}
 	target, err := upgradeTarget(c)

@@ -148,7 +148,10 @@ func (d *document) render(c *webauth.Context, page inertia.Props) ([]byte, error
 		title = prefix + " " + title
 	}
 	markers := map[string]any{"uris": c.SvelteURIs(), "page": page}
-	signedIn := "    "
+	signedIn, analytics := "    ", ""
+	if c.App.Name == "Coolify Cloud" {
+		analytics = `    <script defer data-domain="app.coolify.io" src="https://analytics.coollabs.io/js/plausible.js"></script>` + "\n        "
+	}
 	if c.User != nil {
 		port := webauth.Setting("PUSHER_PORT", "")
 		if _, given, err := net.SplitHostPort(c.Host()); port == "" && err == nil && given != "" {
@@ -167,7 +170,7 @@ func (d *document) render(c *webauth.Context, page inertia.Props) ([]byte, error
 		csrf = c.Session.Token()
 	}
 	replace := []string{"{{root}}", c.URL("/"), "{{css}}", strings.ReplaceAll(d.css, "{{root}}", c.URL("/")), "{{app}}", strings.ReplaceAll(d.app, "{{root}}", c.URL("/")),
-		"{{title}}", escape(title), "{{csrf}}", escape(csrf), "{{theme}}", jsText(theme(settings.CustomTheme)), "{{preferred}}", strings.ReplaceAll(jsText(c.PreferredUI()), "'", `"`), "{{auth}}", signedIn}
+		"{{title}}", escape(title), "{{csrf}}", escape(csrf), "{{theme}}", jsText(theme(settings.CustomTheme)), "{{preferred}}", strings.ReplaceAll(jsText(c.PreferredUI()), "'", `"`), "{{auth}}", analytics + signedIn}
 	for name, value := range markers {
 		text, err := script(value)
 		if err != nil {

@@ -43,7 +43,7 @@ var staysPHP = []struct{ prefix, reason string }{
 	{"default.livewire.", "the classic interface"},
 	{"livewire.", "the classic interface"},
 	{"sanctum.", "the CSRF cookie of the Sanctum package, which no page asks for"},
-	{"subscription.", "the billing of Coolify Cloud. Go refuses to start on a cloud instance"},
+	{"subscription.", "the billing of Coolify Cloud"},
 }
 
 // missingWebRoutes is the number of other routes that only PHP serves. It can only go down.

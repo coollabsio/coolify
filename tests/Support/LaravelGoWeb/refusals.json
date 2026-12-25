@@ -501,6 +501,26 @@
     "('member') / dataset \"nothing\"": {"refused":true},
     "('member') / dataset \"wrong\"": {"refused":true}
   },
+  "cloud >  cloud admin > it shows and searches": {
+    "('owner')": {"refused":true}
+  },
+  "cloud >  cloud domains > it open at Cloudflare": {
+    "dataset \"as granted\"": {"refused":true},
+    "dataset \"as member\"": {"refused":true},
+    "dataset \"host name\"": {"refused":true},
+    "dataset \"private address\"": {"refused":true},
+    "dataset \"too many domains\"": {"refused":true},
+    "dataset \"without a key\"": {"refused":true}
+  },
+  "cloud >  cloud plan > it comes before the onboarding": {
+    "dataset \"no plan\" / ('/invitations/unknown')": {"refused":true},
+    "dataset \"paid\" / ('/invitations/unknown')": {"refused":true},
+    "dataset \"paid\" / ('/projects')": {"refused":true},
+    "dataset \"paid\" / ('/verify')": {"refused":true}
+  },
+  "cloud >  cloud settings > it save": {
+    "dataset \"a bad limit\"": {"refused":true}
+  },
   "data backups >  database backups > it are deleted on a server that is gone": {
     "": {"refused":true}
   },

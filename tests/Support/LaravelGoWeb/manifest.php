@@ -59,6 +59,8 @@ function laravelGoWebManifest(): array
     return [
         'iconSprite' => Reicons::spriteUrl(),
         'boardingPaths' => allowedPathsForBoardingAccounts(),
+        'unverifiedPaths' => allowedPathsForInvalidAccounts(),
+        'unsubscribedPaths' => allowedPathsForUnsubscribedAccounts(),
         'twoFactorPaths' => allowedPathsForTwoFactorSetup(),
         'announcements' => (object) collect(config('announcements'))->map(fn (array $announcement, string $version): array => ['identifier' => 'announcement:'.$version] + $announcement)->all(),
         'contactUrl' => config('constants.urls.contact'),

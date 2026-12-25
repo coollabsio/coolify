@@ -112,7 +112,7 @@ func showEmail(c *webauth.Context, form *apiwrite.Map, isNew, failed bool) (*web
 		}
 		props = inertia.P(
 			"title", "Notifications | Coolify", "form", form, "isNewSmtpServer", isNew, "failed", failed, "activeEmailProvider", provider(settings),
-			"providerLabels", inertia.P("none", "None", "smtp", "SMTP", "resend", "Resend"), "isCloud", false, "canUpdate", c.Team.Admin(), "eventGroups", lists,
+			"providerLabels", inertia.P("none", "None", "smtp", "SMTP", "resend", "Resend"), "isCloud", c.Cloud(), "canUpdate", c.Team.Admin(), "eventGroups", lists,
 			"activeSmtpServerName", smtpservers.Name(settings), "smtpServerOptions", smtpservers.Options(settings), "smtpPresets", smtpservers.PresetProps(),
 			"sendTest", inertia.P("enabled", canTest && (notify.Provider(settings) != "" || apiwrite.Bool(settings.Get("use_instance_email_settings"))), "disabledTitle", disabled),
 			"searchItems", search,

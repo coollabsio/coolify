@@ -68,8 +68,9 @@ func LoadConfig() (Config, error) {
 	if Setting("SESSION_SERIALIZATION", "php") != "php" || !flag("SESSION_ENCRYPT", true) {
 		return c, errors.New("sessions must be encrypted PHP payloads")
 	}
-	if !flag("SELF_HOSTED", true) {
-		return c, errors.New("cloud instances stay on PHP")
+	if !flag("SELF_HOSTED", true) && !Cloud() {
+		// The start command computes COOLIFY_CLOUD. Without it, Go would open Coolify Cloud to teams without a plan.
+		return c, errors.New("COOLIFY_CLOUD must be true when SELF_HOSTED is false")
 	}
 	if Setting("ASSET_URL", "") != "" {
 		return c, errors.New("ASSET_URL is not supported")

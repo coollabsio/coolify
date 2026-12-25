@@ -506,7 +506,7 @@ func sourceForm(c *webauth.Context, provider string) (inertia.Props, error) {
 		values = values.With("use_for_pull_request_previews", true).With("use_for_github_runners", false)
 	}
 	values = values.With("custom_user", "git").With("custom_port", 22).With("is_system_wide", false)
-	form := inertia.P("url", c.Path("source.create", "provider", provider), "canCreate", c.Team.Admin(), "showsSystemWide", provider == "gitea" || c.User.InstanceAdmin(), "values", values)
+	form := inertia.P("url", c.Path("source.create", "provider", provider), "canCreate", c.Team.Admin(), "showsSystemWide", !c.Cloud() && (provider == "gitea" || c.User.InstanceAdmin()), "values", values)
 	if provider == "gitea" {
 		hosted := inertia.Props{}
 		for _, host := range []string{"gitea.com", "codeberg.org"} {
