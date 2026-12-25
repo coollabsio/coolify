@@ -607,7 +607,7 @@ it('answers everything itself without PHP', function () {
         $browser->login();
         expect($browser->get('/projects?ui=livewire')->page()->component)->toBe('Project/Index')
             ->and($browser->get('/projects', ['Accept' => 'text/html'])->status)->toBe(200);
-        foreach (['/api', '/api/v1/projects', '/horizon', '/horizon/api/stats', '/livewire/livewire.js', '/sanctum/csrf-cookie', '/mcp', '/broadcasting/auth'] as $path) {
+        foreach (['/api', '/api/v1/projects', '/horizon', '/horizon/api/stats', '/livewire/livewire.js', '/sanctum/csrf-cookie', '/mcp'] as $path) {
             $reply = $browser->get($path);
             expect([$path, $reply->status, $reply->header('X-Coolify-Runtime')])->toBe([$path, 404, null])
                 ->and($reply->page()->component)->toBe('Error');

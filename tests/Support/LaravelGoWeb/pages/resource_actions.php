@@ -205,6 +205,9 @@ describe('traffic of a resource', function () {
             DB::table('service_applications')->insert(['uuid' => 'part-front', 'name' => 'front', 'service_id' => Service::firstWhere('uuid', 'service-shop')->id, 'fqdn' => 'https://stack.example.com']);
             $browser->login($user);
             $browser->outside(ssh: [['match' => 'traffic/', 'stdout' => json_encode(actionsTraffic())]]);
+            while ((int) date('s') >= 45) {
+                usleep(200_000); // The cached answer of the first question belongs to its minute, and the last question needs it.
+            }
 
             return array_map(fn (array $query): object => actionsGet($browser, "/resources/insights/$type/$uuid/analytics", $query), [[], ['range' => '7d'], ['range' => 'x']]);
         });
