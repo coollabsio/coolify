@@ -1,0 +1,624 @@
+{
+ "active": [
+  "ok",
+  [],
+  [
+   "true"
+  ]
+ ],
+ "afterExit": [],
+ "attach": [
+  "pty-exited",
+  "10 11",
+  [
+   [
+    {
+     "reason": "replaced",
+     "session_id": "id-e"
+    },
+    {
+     "content-type": "application/json"
+    }
+   ]
+  ]
+ ],
+ "beforeStart": [
+  [
+   "false",
+   "false"
+  ]
+ ],
+ "disconnected": [
+  1000,
+  [
+   [
+    {
+     "reason": "disconnected",
+     "session_id": "id-d"
+    },
+    {
+     "content-type": "application/json"
+    }
+   ]
+  ]
+ ],
+ "exit": [
+  "pty-exited",
+  "last",
+  [
+   [
+    {
+     "reason": "exited",
+     "session_id": "id-a"
+    },
+    {
+     "content-type": "application/json"
+    }
+   ]
+  ]
+ ],
+ "forced": [
+  "pty-exited",
+  [
+   [
+    {
+     "reason": "replaced",
+     "session_id": "id-c"
+    },
+    {
+     "content-type": "application/json"
+    }
+   ]
+  ],
+  []
+ ],
+ "hostile": {
+  "cloudflare": [
+   "pty-ready",
+   [],
+   [
+    [
+     {
+      "reason": "replaced",
+      "session_id": "id-h"
+     },
+     {
+      "content-type": "application/json"
+     }
+    ]
+   ],
+   false
+  ],
+  "empty": [
+   "Invalid SSH command: No target host found",
+   [],
+   [
+    [
+     {
+      "reason": "rejected",
+      "session_id": "id-h"
+     },
+     {
+      "content-type": "application/json"
+     }
+    ]
+   ],
+   false
+  ],
+  "localShell": [
+   "Invalid SSH command: No target host found",
+   [],
+   [
+    [
+     {
+      "reason": "rejected",
+      "session_id": "id-h"
+     },
+     {
+      "content-type": "application/json"
+     }
+    ]
+   ],
+   false
+  ],
+  "noHost": [
+   "Invalid SSH command: No target host found",
+   [],
+   [
+    [
+     {
+      "reason": "rejected",
+      "session_id": "id-h"
+     },
+     {
+      "content-type": "application/json"
+     }
+    ]
+   ],
+   false
+  ],
+  "optionUser": [
+   "Invalid SSH command: Unsupported SSH arguments",
+   [],
+   [
+    [
+     {
+      "reason": "rejected",
+      "session_id": "id-h"
+     },
+     {
+      "content-type": "application/json"
+     }
+    ]
+   ],
+   false
+  ],
+  "otherHost": [
+   "Unauthorized: Target host 127.0.0.1 not in authorized list",
+   [],
+   [
+    [
+     {
+      "reason": "rejected",
+      "session_id": "id-h"
+     },
+     {
+      "content-type": "application/json"
+     }
+    ]
+   ],
+   false
+  ],
+  "proxyCommand": [
+   "Invalid SSH command: Unsupported SSH arguments",
+   [],
+   [
+    [
+     {
+      "reason": "rejected",
+      "session_id": "id-h"
+     },
+     {
+      "content-type": "application/json"
+     }
+    ]
+   ],
+   false
+  ],
+  "secondHost": [
+   "Invalid SSH command: Unsupported SSH arguments",
+   [],
+   [
+    [
+     {
+      "reason": "rejected",
+      "session_id": "id-h"
+     },
+     {
+      "content-type": "application/json"
+     }
+    ]
+   ],
+   false
+  ]
+ },
+ "http": {
+  "other": [
+   404,
+   "Not Found"
+  ],
+  "otherUpgrade": 400,
+  "ready": [
+   200,
+   "OK"
+  ],
+  "requests": 0,
+  "socketWithoutUpgrade": 404
+ },
+ "large": 3000000,
+ "login": {
+  "emptyToken": {
+   "frames": [
+    4401,
+    "Unauthorized: Missing required tokens"
+   ],
+   "requests": []
+  },
+  "lineBreak": {
+   "frames": [
+    1011,
+    "Internal Server Error"
+   ],
+   "requests": []
+  },
+  "many": {
+   "frames": [
+    4401,
+    "Unauthorized: Invalid credentials"
+   ],
+   "requests": [
+    [
+     "POST",
+     "/terminal/auth",
+     {
+      "cookie": "XSRF-TOKEN=1; XSRF-TOKEN=2; XSRF-TOKEN=3; XSRF-TOKEN=4; XSRF-TOKEN=5; XSRF-TOKEN=6; XSRF-TOKEN=7; XSRF-TOKEN=8; XSRF-TOKEN=9",
+      "x-forwarded-proto": "https",
+      "x-xsrf-token": "1"
+     },
+     ""
+    ],
+    [
+     "POST",
+     "/terminal/auth",
+     {
+      "cookie": "XSRF-TOKEN=1; XSRF-TOKEN=2; XSRF-TOKEN=3; XSRF-TOKEN=4; XSRF-TOKEN=5; XSRF-TOKEN=6; XSRF-TOKEN=7; XSRF-TOKEN=8; XSRF-TOKEN=9",
+      "x-forwarded-proto": "https",
+      "x-xsrf-token": "2"
+     },
+     ""
+    ],
+    [
+     "POST",
+     "/terminal/auth",
+     {
+      "cookie": "XSRF-TOKEN=1; XSRF-TOKEN=2; XSRF-TOKEN=3; XSRF-TOKEN=4; XSRF-TOKEN=5; XSRF-TOKEN=6; XSRF-TOKEN=7; XSRF-TOKEN=8; XSRF-TOKEN=9",
+      "x-forwarded-proto": "https",
+      "x-xsrf-token": "3"
+     },
+     ""
+    ],
+    [
+     "POST",
+     "/terminal/auth",
+     {
+      "cookie": "XSRF-TOKEN=1; XSRF-TOKEN=2; XSRF-TOKEN=3; XSRF-TOKEN=4; XSRF-TOKEN=5; XSRF-TOKEN=6; XSRF-TOKEN=7; XSRF-TOKEN=8; XSRF-TOKEN=9",
+      "x-forwarded-proto": "https",
+      "x-xsrf-token": "4"
+     },
+     ""
+    ],
+    [
+     "POST",
+     "/terminal/auth",
+     {
+      "cookie": "XSRF-TOKEN=1; XSRF-TOKEN=2; XSRF-TOKEN=3; XSRF-TOKEN=4; XSRF-TOKEN=5; XSRF-TOKEN=6; XSRF-TOKEN=7; XSRF-TOKEN=8; XSRF-TOKEN=9",
+      "x-forwarded-proto": "https",
+      "x-xsrf-token": "5"
+     },
+     ""
+    ]
+   ]
+  },
+  "noCookie": {
+   "frames": [
+    4401,
+    "Unauthorized: Missing required tokens"
+   ],
+   "requests": []
+  },
+  "noHosts": [
+   1011,
+   "Failed to fetch terminal authorization data"
+  ],
+  "noToken": {
+   "frames": [
+    4401,
+    "Unauthorized: Missing required tokens"
+   ],
+   "requests": []
+  },
+  "otherOrigin": {
+   "frames": [],
+   "requests": [
+    [
+     "POST",
+     "/terminal/auth",
+     {
+      "cookie": "XSRF-TOKEN=a%zz",
+      "x-forwarded-proto": "https",
+      "x-xsrf-token": "a%zz"
+     },
+     ""
+    ],
+    [
+     "POST",
+     "/terminal/auth/ips",
+     {
+      "cookie": "XSRF-TOKEN=a%zz",
+      "x-forwarded-proto": "https",
+      "x-xsrf-token": "a%zz"
+     },
+     ""
+    ]
+   ]
+  },
+  "pageScheme": {
+   "frames": [],
+   "requests": [
+    [
+     "POST",
+     "/terminal/auth",
+     {
+      "cookie": "XSRF-TOKEN-HTTP=plain; XSRF-TOKEN=secure",
+      "x-forwarded-proto": "https",
+      "x-xsrf-token": "secure"
+     },
+     ""
+    ],
+    [
+     "POST",
+     "/terminal/auth/ips",
+     {
+      "cookie": "XSRF-TOKEN-HTTP=plain; XSRF-TOKEN=secure",
+      "x-forwarded-proto": "https",
+      "x-xsrf-token": "secure"
+     },
+     ""
+    ]
+   ]
+  },
+  "redirect": {
+   "frames": [
+    4401,
+    "Unauthorized: Invalid credentials"
+   ],
+   "requests": [
+    [
+     "POST",
+     "/terminal/auth",
+     {
+      "cookie": "XSRF-TOKEN=bad",
+      "x-forwarded-proto": "https",
+      "x-xsrf-token": "bad"
+     },
+     ""
+    ]
+   ]
+  },
+  "refused": {
+   "frames": [
+    4401,
+    "Unauthorized: Invalid credentials"
+   ],
+   "requests": [
+    [
+     "POST",
+     "/terminal/auth",
+     {
+      "cookie": "XSRF-TOKEN=bad",
+      "x-forwarded-proto": "https",
+      "x-xsrf-token": "bad"
+     },
+     ""
+    ]
+   ]
+  },
+  "second": {
+   "frames": [],
+   "requests": [
+    [
+     "POST",
+     "/terminal/auth",
+     {
+      "cookie": "XSRF-TOKEN=other; XSRF-TOKEN=good; XSRF-TOKEN=good",
+      "x-forwarded-proto": "https",
+      "x-xsrf-token": "other"
+     },
+     ""
+    ],
+    [
+     "POST",
+     "/terminal/auth",
+     {
+      "cookie": "XSRF-TOKEN=other; XSRF-TOKEN=good; XSRF-TOKEN=good",
+      "x-forwarded-proto": "https",
+      "x-xsrf-token": "good"
+     },
+     ""
+    ],
+    [
+     "POST",
+     "/terminal/auth/ips",
+     {
+      "cookie": "XSRF-TOKEN=other; XSRF-TOKEN=good; XSRF-TOKEN=good",
+      "x-forwarded-proto": "https",
+      "x-xsrf-token": "good"
+     },
+     ""
+    ]
+   ]
+  },
+  "unavailable": {
+   "frames": [
+    1011,
+    "Internal Server Error"
+   ],
+   "requests": [
+    [
+     "POST",
+     "/terminal/auth",
+     {
+      "cookie": "XSRF-TOKEN=x",
+      "x-forwarded-proto": "https",
+      "x-xsrf-token": "x"
+     },
+     ""
+    ]
+   ]
+  }
+ },
+ "longInput": "3000",
+ "messageAtLimit": "pong",
+ "messageOverLimit": 1009,
+ "modes": "brkint cs8 echoctl echoe echok echoke icanon icrnl iexten imaxbel isig iutf8 ixany ixon onlcr",
+ "paused": true,
+ "replaced": [
+  "pty-exited",
+  "pty-ready",
+  [
+   [
+    {
+     "reason": "replaced",
+     "session_id": "id-b"
+    },
+    {
+     "content-type": "application/json"
+    }
+   ]
+  ]
+ ],
+ "resumed": 1000000,
+ "size": [
+  "30 80",
+  "43 132",
+  "30 80",
+  "30 80",
+  "30 80",
+  "20 100"
+ ],
+ "spoof": [
+  "pty-exitedTerminal session ended: x",
+  []
+ ],
+ "start": [
+  "pty-ready",
+  [
+   [
+    "POST",
+    "/terminal/session",
+    {
+     "content-type": "application/json",
+     "cookie": "coolify_session=s; XSRF-TOKEN-HTTP=good%3D",
+     "x-forwarded-proto": "http",
+     "x-xsrf-token": "good="
+    },
+    "{\"token\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+   ]
+  ],
+  [
+   "-i",
+   "/var/www/html/storage/app/ssh/keys/ssh_key@cm123",
+   "-o",
+   "StrictHostKeyChecking=no",
+   "-o",
+   "UserKnownHostsFile=/dev/null",
+   "-o",
+   "PasswordAuthentication=no",
+   "-o",
+   "ConnectTimeout=10",
+   "-o",
+   "ServerAliveInterval=20",
+   "-F",
+   "/dev/null",
+   "-o",
+   "IdentitiesOnly=yes",
+   "-o",
+   "ClearAllForwardings=yes",
+   "-o",
+   "ForwardAgent=no",
+   "-o",
+   "RequestTTY=yes",
+   "-o",
+   "LogLevel=ERROR",
+   "-p",
+   "22",
+   "--",
+   "root@10.0.0.5",
+   " exec sh -c \"stty -echo; echo READY; while IFS= read -r line; do eval \\\"\\$line\\\"; done\" ",
+   ""
+  ],
+  [
+   "TERM=xterm-color",
+   "TUNNEL_SERVICE_TOKEN_ID=tunnel-id",
+   ""
+  ]
+ ],
+ "startAgain": "pty-ready",
+ "text": "é 😀 漢字",
+ "tokens": {
+  "command": [
+   [
+    4403,
+    "Unauthorized: Invalid terminal token"
+   ],
+   [],
+   []
+  ],
+  "list": [
+   [
+    4403,
+    "Unauthorized: Invalid terminal token"
+   ],
+   [],
+   []
+  ],
+  "long": [
+   [
+    4403,
+    "Unauthorized: Invalid terminal token"
+   ],
+   [],
+   []
+  ],
+  "newline": [
+   [
+    4403,
+    "Unauthorized: Invalid terminal token"
+   ],
+   [],
+   []
+  ],
+  "null": [
+   [
+    4403,
+    "Unauthorized: Invalid terminal token"
+   ],
+   [],
+   []
+  ],
+  "number": [
+   [
+    4403,
+    "Unauthorized: Invalid terminal token"
+   ],
+   [],
+   []
+  ],
+  "short": [
+   [
+    4403,
+    "Unauthorized: Invalid terminal token"
+   ],
+   [],
+   []
+  ],
+  "sign": [
+   [
+    4403,
+    "Unauthorized: Invalid terminal token"
+   ],
+   [],
+   []
+  ],
+  "unknown": [
+   [
+    4403,
+    "Unauthorized: Terminal token was rejected"
+   ],
+   [],
+   [
+    [
+     "POST",
+     "/terminal/session",
+     {
+      "content-type": "application/json",
+      "cookie": "coolify_session=s; XSRF-TOKEN-HTTP=good%3D",
+      "x-forwarded-proto": "http",
+      "x-xsrf-token": "good="
+     },
+     "{\"token\":\"uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu\"}"
+    ]
+   ]
+  ]
+ }
+}
