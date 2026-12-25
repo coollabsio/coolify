@@ -523,7 +523,7 @@ final class LaravelGoWebBrowser
      */
     public function refusedWithoutTeamList(): void
     {
-        $refused = array_filter($this->log, fn (array $reply): bool => is_array($reply['body']) && ($reply['body']['page'] ?? null)?->component === 'Error' && $reply['status'] === 403);
+        $refused = array_filter($this->log, fn (array $reply): bool => is_array($reply['body'] ?? null) && ($reply['body']['page'] ?? null)?->component === 'Error' && $reply['status'] === 403);
         expect($refused)->not->toBeEmpty();
         foreach ($refused as $reply) {
             $breadcrumbs = $reply['body']['page']->props->breadcrumbs;
