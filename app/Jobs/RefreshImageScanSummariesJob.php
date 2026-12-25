@@ -20,9 +20,15 @@ class RefreshImageScanSummariesJob implements ShouldQueue
 
     public $tries = 1;
 
-    /** With a server, only the resources that have scans on that server, for example after its rescan days changed. */
-    public function __construct(public int $teamId, public ?int $serverId = null)
+    /**
+     * With a server, only the resources that have scans on that server, for example after its rescan days changed.
+     * Not promoted: a job that an older release queued does not have it, and then this default counts.
+     */
+    public ?int $serverId = null;
+
+    public function __construct(public int $teamId, ?int $serverId = null)
     {
+        $this->serverId = $serverId;
         $this->onQueue(isCloud() ? maintenance_queue() : 'default');
     }
 
