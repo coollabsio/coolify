@@ -99,6 +99,7 @@ function goAccessTeams(): Instance
         };
         [$store, $other] = [Team::factory()->create(['name' => 'Store', 'show_boarding' => false, 'is_mcp_server_enabled' => true]), Team::factory()->create(['name' => 'Other', 'show_boarding' => false])];
         $users = ['owner' => $user('owner', $store, 'owner'), 'member' => $user('member', $store, 'member'), 'stranger' => $user('stranger', $other, 'owner')];
+        $users['admin'] = $user('admin', Team::findOrFail(0), 'admin');
         $sides = [];
         foreach (['other' => 700_000, 'sibling' => 800_000, 'store' => 5_000] as $side => $id) {
             Instance::countFrom($id);
@@ -282,6 +283,28 @@ it('opens nothing in a team that requires two-factor authentication for a user w
     }
     expect($failures)->toBe([], implode("\n", $failures));
 })->with(['the team is open' => 'owner', 'another team is open' => 'stranger']);
+
+it('opens the areas of the instance only for an instance admin', function () {
+    $instance = goAccessTeams();
+    [$failures, $pages, $answers] = [[], 0, []];
+    foreach (goAccessRoutes() as $route) {
+        if ($route['api'] || ! preg_match('#^(settings|admin|horizon|team/admin-view|shell/upgrade)(/|$)#', $route['uri'])) {
+            continue;
+        }
+        $path = goAccessPath($instance->fixtures->sides['store'], $route);
+        $body = ['name' => 'new', 'password' => 'password', 'search' => 'o', 'email' => 'new@example.com', 'is_registration_enabled' => true, 'enabled' => true];
+        $opens = fn (array $answer): bool => $answer['status'] === 200 && $answer['body'] !== '[]';
+        $answer = goAccessSend($instance, 'owner', $route, $path, $body);
+        if ($route['method'] === 'GET' && $opens($answer) || array_diff($answer['effects'], ['INSERT audit_events']) !== []) {
+            $failures[] = "{$route['method']} {$route['uri']}: {$answer['status']} ".implode(',', $answer['effects']).' '.mb_substr($answer['body'], 0, 300);
+        }
+        $admin = $route['method'] === 'GET' ? goAccessSend($instance, 'admin', $route, $path) : null;
+        $pages += $admin !== null && $opens($admin);
+        $answers[] = "{$route['method']} {$route['uri']}: {$answer['status']} {$answer['location']} ".mb_substr($answer['body'], 0, 120).' | admin: '.($admin['status'] ?? '');
+    }
+    goAccessNote('instance.txt', $answers);
+    expect($failures)->toBe([], implode("\n", $failures))->and($pages)->toBeGreaterThan(6);
+});
 
 it('shows and changes only records that the user can see through the MCP server', function (string $actor, string $side) {
     $instance = goAccessTeams();
