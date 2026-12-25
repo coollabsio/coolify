@@ -153,11 +153,11 @@ func (d Deps) resetRestarts(ctx context.Context, table, where string, withLimit 
 }
 
 // DatabaseOptions are the arguments of StopDatabase::handle(). The zero value removes the container and resets the restart count.
+// The caller answers keepAnonymousDataVolume: a ClickHouse container with an unnamed data volume must stay.
 type DatabaseOptions struct {
-	DockerCleanup     bool
-	KeepRestartCount  bool
-	KeepContainer     bool
-	KeepAnonymousData bool // keepAnonymousDataVolume. Only for callers that checked that ClickHouse has no unnamed data volume.
+	DockerCleanup    bool
+	KeepRestartCount bool
+	KeepContainer    bool
 }
 
 // Database is StopDatabase. The text is the message that PHP returns, empty on success. The error is what PHP throws.
@@ -173,9 +173,6 @@ func (d Deps) Database(ctx context.Context, r *Resource, o DatabaseOptions) (str
 	}
 	if !d.functional(r.Server) {
 		return "Server is not functional", nil
-	}
-	if o.KeepAnonymousData && !o.KeepContainer && r.Class == `App\Models\StandaloneClickhouse` {
-		return "", errors.New("the unnamed data volume of ClickHouse is not ported")
 	}
 	if err := d.stopDatabase(ctx, r, o); err != nil {
 		if ctx.Err() != nil {
