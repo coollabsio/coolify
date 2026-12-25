@@ -3,6 +3,11 @@
 use Illuminate\Support\Facades\DB;
 use Tests\Support\LaravelGoWorkers;
 
+function changeFailedJob(LaravelGoWebBrowser $browser, string $method, string $path): LaravelGoWebReply
+{
+    return $browser->send($method, $path, [], ['X-XSRF-TOKEN' => rawurldecode($browser->cookies['XSRF-TOKEN-HTTP'] ?? ''), 'Accept' => 'application/json', 'Content-Type' => 'application/json']);
+}
+
 describe('workers page', function () {
     it('shows the nodes and queues to an instance admin', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) {
@@ -13,6 +18,9 @@ describe('workers page', function () {
             LaravelGoWorkers::fill();
             expect($workers($browser->visit('/settings/workers')))->toBe(LaravelGoWorkers::expected())
                 ->and($workers($browser->get('/settings/workers?ui=svelte')))->toBe(LaravelGoWorkers::expected());
+
+            LaravelGoWorkers::fail();
+            expect(json_decode(json_encode($browser->visit('/settings/workers')->page()->props->failedJobs), true))->toBe(LaravelGoWorkers::failed());
 
             // The page reads only this prop again.
             $again = $browser->visit('/settings/workers', ['X-Inertia-Partial-Component' => 'Settings/Workers', 'X-Inertia-Partial-Data' => 'workers']);
@@ -41,6 +49,29 @@ describe('workers page', function () {
             }
         });
     })->with(['owner of another team' => ['owner'], 'admin of another team' => ['guarded'], 'member' => ['member'], 'member of the root team' => ['member', 'member'], 'guest' => ['guest']]);
+
+    it('retries and deletes failed jobs', function () {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) {
+            [$php, $go, $broken] = LaravelGoWorkers::fail();
+            $path = '/settings/workers/failed-jobs';
+            $browser->login('root');
+            expect(changeFailedJob($browser, 'POST', "$path/$php/retry")->status)->toBe(200)
+                ->and(changeFailedJob($browser, 'DELETE', "$path/$go")->status)->toBe(200)
+                ->and(changeFailedJob($browser, 'POST', "$path/$php/retry")->status)->toBe(404)
+                ->and(changeFailedJob($browser, 'DELETE', "$path/$go")->status)->toBe(404)
+                ->and(DB::table('failed_jobs')->pluck('uuid')->all())->toBe([$broken]);
+        });
+    });
+
+    it('lets nobody else change failed jobs', function (string $user) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user) {
+            [$php] = LaravelGoWorkers::fail();
+            $browser->login($user);
+            expect(changeFailedJob($browser, 'POST', "/settings/workers/failed-jobs/$php/retry")->status)->toBe(403)
+                ->and(changeFailedJob($browser, 'DELETE', "/settings/workers/failed-jobs/$php")->status)->toBe(403)
+                ->and(DB::table('failed_jobs')->count())->toBe(3);
+        });
+    })->with(['owner', 'member']);
 
     it('fails when Redis cannot give the queues', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) {

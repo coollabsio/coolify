@@ -17,6 +17,9 @@
         queues: { name: string; waiting: number; delayed: number; running: number }[];
     };
 
+    /** App\Services\FailedJobs::latest(). */
+    type FailedJob = { uuid: string; class: string; error: string; failed_at: number };
+
     /** The two largest units of a time, for example "1h 5m". Livewire\Settings\Workers::formatDuration(). */
     function formatDuration(seconds: number): string {
         let rest = Math.max(0, Math.floor(seconds));
@@ -38,17 +41,22 @@
     // livewire/settings/workers.blade.php: the Go worker nodes, their running jobs, and the Go queues.
     import { router } from '@inertiajs/svelte';
     import SettingsLayout from '@/components/settings/SettingsLayout.svelte';
+    import Button from '@/components/ui/Button.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
+    import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
+    import Reicon from '@/components/ui/Reicon.svelte';
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
+    import { submitConfirmation } from '@/lib/confirmation';
 
     // An installation without PHP has no Horizon.
-    let { workers, withoutHorizon = false }: { workers: Workers; withoutHorizon?: boolean } = $props();
+    let { workers, failedJobs, withoutHorizon = false }: { workers: Workers; failedJobs: FailedJob[]; withoutHorizon?: boolean } = $props();
 
     const nodeGrid = 'grid-cols-[minmax(12rem,1fr)_7rem_6rem_6rem_12rem_7rem_9rem]';
     const jobGrid = 'grid-cols-[minmax(12rem,1fr)_8rem_5rem_7rem_minmax(12rem,1fr)]';
     const queueGrid = 'grid-cols-[minmax(10rem,1fr)_6rem_6rem_6rem]';
+    const failedGrid = 'grid-cols-[minmax(12rem,16rem)_minmax(16rem,1fr)_12rem_8rem]';
     const row = 'data-table-row border-b border-neutral-200 text-[13px] text-neutral-700 last:border-b-0 dark:border-white/[0.07] dark:text-fg-dim';
     const strong = 'min-w-0 truncate font-medium text-neutral-950 dark:text-fg';
     const states: Record<string, [string, StatusBadgeType]> = { running: ['Running', 'success'], paused: ['Paused', 'warning'], stopping: ['Stopping', 'warning'] };
@@ -57,11 +65,25 @@
     // The time of the last load, so "Last report" changes with the data.
     const loadedAt = $derived((void workers, Date.now() / 1000));
 
+    let retrying = $state<string | null>(null);
+
+    async function retry(uuid: string): Promise<void> {
+        retrying = uuid;
+        try {
+            await submitConfirmation(`/settings/workers/failed-jobs/${uuid}/retry`, { password: '', selectedActions: [] }, { only: ['workers', 'failedJobs'] });
+        } catch {
+            // submitConfirmation() shows the reason. The job can be gone, so the list loads again.
+            router.reload({ only: ['workers', 'failedJobs'] });
+        } finally {
+            retrying = null;
+        }
+    }
+
     /** wire:poll.5s */
     $effect(() => {
         const timer = setInterval(() => {
             if (document.visibilityState === 'visible') {
-                router.reload({ only: ['workers'] });
+                router.reload({ only: ['workers', 'failedJobs'] });
             }
         }, 5000);
         return () => clearInterval(timer);
@@ -159,6 +181,45 @@
                     {/each}
                 </div>
             </div>
+        </SettingsSection>
+
+        <SettingsSection title="Failed jobs" flush={failedJobs.length > 0}
+            helper="The newest 100 jobs that failed. Coolify deletes a failed job after one day.">
+            {#if failedJobs.length === 0}
+                <Empty size="sm" title="No failed jobs" />
+            {:else}
+                <div class="overflow-x-auto">
+                    <div class="data-table min-w-[56rem]">
+                        <div class="data-table-header {failedGrid}">
+                            <span>Job</span>
+                            <span>Error</span>
+                            <span>Failed</span>
+                            <span class="text-right">Actions</span>
+                        </div>
+                        {#each failedJobs as job (job.uuid)}
+                            {@const name = job.class.split('\\').pop()}
+                            <div class="{row} {failedGrid}">
+                                <span class={strong} title={job.class}>{name}</span>
+                                <span class="min-w-0 truncate" title={job.error}>{job.error}</span>
+                                <span class="tabular-nums">{formatTime(job.failed_at)} UTC</span>
+                                <span class="flex items-center justify-end gap-1">
+                                    <Button onclick={() => retry(job.uuid)} loading={retrying === job.uuid} disabled={retrying !== null} aria-label="Retry {name}">Retry</Button>
+                                    <ModalConfirmation title="Delete failed job?" confirmWithText={false} confirmWithPassword={false} step2ButtonText="Delete job"
+                                        actions={[`The failed job ${name} is removed from this list. It does not run again.`]}
+                                        onsubmit={(payload) => submitConfirmation(`/settings/workers/failed-jobs/${job.uuid}`, payload, { method: 'DELETE', only: ['failedJobs'] })}>
+                                        {#snippet trigger()}
+                                            <button type="button" title="Delete" aria-label="Delete {name}"
+                                                class="icon-button text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300">
+                                                <Reicon name="trash" class="size-3.5" />
+                                            </button>
+                                        {/snippet}
+                                    </ModalConfirmation>
+                                </span>
+                            </div>
+                        {/each}
+                    </div>
+                </div>
+            {/if}
         </SettingsSection>
     </div>
 </SettingsLayout>

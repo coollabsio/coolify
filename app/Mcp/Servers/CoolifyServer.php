@@ -73,6 +73,7 @@ use App\Mcp\Tools\ManageDatabase;
 use App\Mcp\Tools\ManageDestination;
 use App\Mcp\Tools\ManageDns;
 use App\Mcp\Tools\ManageEnv;
+use App\Mcp\Tools\ManageFailedJobs;
 use App\Mcp\Tools\ManageGitSource;
 use App\Mcp\Tools\ManageImageScanning;
 use App\Mcp\Tools\ManageIntegrationTokens;
@@ -225,6 +226,7 @@ MD;
         ManageNotifications::class,
         ListAuditEvents::class,
         ListWorkers::class,
+        ManageFailedJobs::class,
         GetServerMetrics::class,
         GetResourceMetrics::class,
         GetTrafficAnalytics::class,
@@ -254,6 +256,7 @@ MD;
         ListGithubBranches::class,
         ListAuditEvents::class,
         ListWorkers::class,
+        ManageFailedJobs::class,
         ManageTags::class,
         ManageServer::class,
         ManageProxy::class,

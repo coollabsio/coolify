@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Settings;
 
+use App\Services\FailedJobs;
 use App\Services\GoWorkers;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
@@ -23,9 +24,23 @@ class Workers extends Component
         abort_unless(isInstanceAdmin(), 403);
     }
 
-    public function render(GoWorkers $workers): View
+    public function render(GoWorkers $workers, FailedJobs $failedJobs): View
     {
-        return view('livewire.settings.workers', $workers->status());
+        return view('livewire.settings.workers', [...$workers->status(), 'failedJobs' => $failedJobs->latest()]);
+    }
+
+    public function retryFailedJob(string $uuid, FailedJobs $failedJobs): void
+    {
+        $failedJobs->retry($uuid, 'ui')
+            ? $this->dispatch('success', 'The job is in the queue again.')
+            : $this->dispatch('error', 'Failed job not found.');
+    }
+
+    public function deleteFailedJob(string $uuid, FailedJobs $failedJobs): void
+    {
+        $failedJobs->delete($uuid, 'ui')
+            ? $this->dispatch('success', 'Failed job deleted.')
+            : $this->dispatch('error', 'Failed job not found.');
     }
 
     /**

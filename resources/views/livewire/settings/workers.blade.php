@@ -7,6 +7,7 @@
         $nodeGrid = 'grid-cols-[minmax(12rem,1fr)_7rem_6rem_6rem_12rem_7rem_9rem]';
         $jobGrid = 'grid-cols-[minmax(12rem,1fr)_8rem_5rem_7rem_minmax(12rem,1fr)]';
         $queueGrid = 'grid-cols-[minmax(10rem,1fr)_6rem_6rem_6rem]';
+        $failedGrid = 'grid-cols-[minmax(12rem,16rem)_minmax(16rem,1fr)_12rem_8rem]';
         $row = 'data-table-row border-b border-neutral-200 text-[13px] text-neutral-700 last:border-b-0 dark:border-white/[0.07] dark:text-fg-dim';
         $strong = 'min-w-0 truncate font-medium text-neutral-950 dark:text-fg';
         $states = ['running' => ['Running', 'success'], 'paused' => ['Paused', 'warning'], 'stopping' => ['Stopping', 'warning']];
@@ -108,6 +109,46 @@
                         @endforeach
                     </div>
                 </div>
+            </x-application.settings-section>
+
+            <x-application.settings-section title="Failed jobs" :flush="$failedJobs !== []"
+                helper="The newest 100 jobs that failed. Coolify deletes a failed job after one day.">
+                @if ($failedJobs === [])
+                    <x-empty size="sm" title="No failed jobs" />
+                @else
+                    <div class="overflow-x-auto">
+                        <div class="data-table min-w-[56rem]">
+                            <div class="data-table-header {{ $failedGrid }}">
+                                <span>Job</span>
+                                <span>Error</span>
+                                <span>Failed</span>
+                                <span class="text-right">Actions</span>
+                            </div>
+                            @foreach ($failedJobs as $job)
+                                <div wire:key="failed-job-{{ $job['uuid'] }}" class="{{ $row }} {{ $failedGrid }}">
+                                    <span class="{{ $strong }}" title="{{ $job['class'] }}">{{ class_basename($job['class']) }}</span>
+                                    <span class="min-w-0 truncate" title="{{ $job['error'] }}">{{ $job['error'] }}</span>
+                                    <span class="tabular-nums">{{ gmdate('Y-m-d H:i:s', $job['failed_at']) }} UTC</span>
+                                    <span class="flex items-center justify-end gap-1">
+                                        <x-forms.button wire:click="retryFailedJob('{{ $job['uuid'] }}')"
+                                            aria-label="Retry {{ class_basename($job['class']) }}">Retry</x-forms.button>
+                                        <x-modal-confirmation title="Delete failed job?"
+                                            submitAction="deleteFailedJob('{{ $job['uuid'] }}')"
+                                            :actions="['The failed job ' . class_basename($job['class']) . ' is removed from this list. It does not run again.']"
+                                            :confirmWithText="false" :confirmWithPassword="false" step2ButtonText="Delete job">
+                                            <x-slot:trigger>
+                                                <button type="button" title="Delete" aria-label="Delete {{ class_basename($job['class']) }}"
+                                                    class="icon-button text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300">
+                                                    <x-reicon name="trash" class="size-3.5" />
+                                                </button>
+                                            </x-slot:trigger>
+                                        </x-modal-confirmation>
+                                    </span>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
             </x-application.settings-section>
         </div>
     </x-settings.layout>

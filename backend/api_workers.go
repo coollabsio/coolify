@@ -1,16 +1,34 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"app/internal/access"
+	"app/internal/horizon"
 	"app/internal/live"
 	"go.laravel.com/routing"
 )
 
 func (a *api) registerWorkers(routes *routing.Router) {
-	routes.Handle("GET /api/v1/workers", a.protected(func(w http.ResponseWriter, r *http.Request, p access.Principal) {
+	// Only the effects need the queue, so a server that only reads has none.
+	a.handleInstance(routes, "GET /api/v1/workers", func(ctx context.Context) (any, error) {
+		if a.queue == nil {
+			return nil, errors.New("no queue")
+		}
+		return live.Status(ctx, a.queue)
+	})
+	a.handleInstance(routes, "GET /api/v1/workers/failed-jobs", func(ctx context.Context) (any, error) {
+		jobs, err := horizon.FailedJobs(ctx, a.db, horizon.FailedLimit)
+		return map[string]any{"failed_jobs": jobs}, err
+	})
+}
+
+// handleInstance registers a route that only an instance admin with a token of the root team reads.
+func (a *api) handleInstance(routes *routing.Router, pattern string, read func(context.Context) (any, error)) {
+	routes.Handle(pattern, a.protected(func(w http.ResponseWriter, r *http.Request, p access.Principal) {
 		reply := func(code int, body any) {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Cache-Control", "no-cache, private")
@@ -26,13 +44,11 @@ func (a *api) registerWorkers(routes *routing.Router) {
 			reply(http.StatusForbidden, map[string]string{"message": "You are not authorized to perform this action.", "error": "Unauthorized"})
 			return
 		}
-		// Only the effects need the queue, so a server that only reads has none.
-		if a.queue != nil {
-			if status, err := live.Status(r.Context(), a.queue); err == nil {
-				reply(http.StatusOK, status)
-				return
-			}
+		body, err := read(r.Context())
+		if err != nil {
+			reply(http.StatusInternalServerError, map[string]string{"message": "Server Error"})
+			return
 		}
-		reply(http.StatusInternalServerError, map[string]string{"message": "Server Error"})
+		reply(http.StatusOK, body)
 	}))
 }

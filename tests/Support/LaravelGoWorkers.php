@@ -2,6 +2,10 @@
 
 namespace Tests\Support;
 
+use App\Jobs\RemoveContainerJob;
+use App\Models\Server;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Redis;
 
 /**
@@ -40,6 +44,39 @@ final class LaravelGoWorkers
         foreach (['delayed', 'reserved'] as $set) {
             $redis->zAdd(self::queue('crons').":$set", $past, 'old', $future, 'new');
         }
+    }
+
+    /**
+     * Three failed jobs, the oldest one first: one of PHP that can run again, one of Go, and one with a broken payload.
+     *
+     * @return list<string> the UUIDs
+     */
+    public static function fail(): array
+    {
+        LaravelGoQueue::clear();
+        Queue::connection('redis')->push(new RemoveContainerJob(Server::query()->orderBy('id')->firstOrFail()->id, 'failed'));
+        [[$queue, $payload]] = LaravelGoQueue::payloads();
+        LaravelGoQueue::clear();
+        $rows = [
+            '00000000-0000-4000-8000-000000000001' => [$queue, $payload, "RuntimeException: Größe unknown in /app/x.php:1\nStack trace:\n#0 secret"],
+            '00000000-0000-4000-8000-000000000002' => ['high', json_encode(['displayName' => 'App\\Queue\\GoHandoff', 'data' => ['class' => 'App\\Jobs\\DatabaseBackupJob', 'args' => 'secret']]), str_repeat('ß', 600)],
+            '00000000-0000-4000-8000-000000000003' => ['default', 'broken', ''],
+        ];
+        foreach ($rows as $uuid => [$queue, $payload, $exception]) {
+            DB::table('failed_jobs')->insert(['uuid' => $uuid, 'connection' => 'redis', 'queue' => $queue, 'payload' => $payload, 'exception' => $exception, 'failed_at' => '2026-01-02 03:04:05']);
+        }
+
+        return array_keys($rows);
+    }
+
+    /** @return list<array{uuid: string, class: string, error: string, failed_at: int}> what the page and the API show after fail() */
+    public static function failed(): array
+    {
+        return [
+            ['uuid' => '00000000-0000-4000-8000-000000000003', 'class' => 'Unknown', 'error' => '', 'failed_at' => 1_767_323_045],
+            ['uuid' => '00000000-0000-4000-8000-000000000002', 'class' => 'App\\Jobs\\DatabaseBackupJob', 'error' => str_repeat('ß', 500), 'failed_at' => 1_767_323_045],
+            ['uuid' => '00000000-0000-4000-8000-000000000001', 'class' => 'App\\Jobs\\RemoveContainerJob', 'error' => 'RuntimeException: Größe unknown in /app/x.php:1', 'failed_at' => 1_767_323_045],
+        ];
     }
 
     /** Makes each read of the queues fail. */

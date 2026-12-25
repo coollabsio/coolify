@@ -557,6 +557,9 @@ Route::group([
     Route::post('/services/{uuid}/scheduled-tasks/{task_uuid}/execute', [ScheduledTasksController::class, 'execute_scheduled_task_by_service_uuid'])->middleware(['api.ability:deploy']);
 
     Route::get('/workers', [WorkersController::class, 'index'])->middleware(['api.ability:read']);
+    Route::get('/workers/failed-jobs', [WorkersController::class, 'failedJobs'])->middleware(['api.ability:read']);
+    Route::post('/workers/failed-jobs/{uuid}/retry', [WorkersController::class, 'retryFailedJob'])->middleware(['api.ability:write']);
+    Route::delete('/workers/failed-jobs/{uuid}', [WorkersController::class, 'deleteFailedJob'])->middleware(['api.ability:delete']);
 });
 
 Route::group([

@@ -1,11 +1,13 @@
 <?php
 
 use App\Livewire\Settings\Workers;
+use App\Models\AuditEvent;
 use App\Models\InstanceSettings;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Once;
 use Inertia\Testing\AssertableInertia;
 use Livewire\Livewire;
@@ -158,3 +160,21 @@ test('the MCP tool does not exist for other tokens', function (string $who) {
     expect(goWorkersMcp($token, 'tools/list'))->toContain('"get_current_team"')->not->toContain('"list_workers"')
         ->and(goWorkersMcp($token, 'tools/call', ['name' => 'list_workers', 'arguments' => ['action' => 'list']]))->not->toContain('coolify-a');
 })->with(['root team member', 'other team owner']);
+
+test('an instance admin sees, retries and deletes failed jobs on the Classic page', function () {
+    FakeGoWorkersRedis::use();
+    goWorkersUser('instance admin');
+    foreach (['first' => 'RetriedJob', 'second' => 'DeletedJob'] as $uuid => $class) {
+        DB::table('failed_jobs')->insert(['uuid' => $uuid, 'connection' => 'sync', 'queue' => 'default', 'payload' => json_encode(['displayName' => "App\\Jobs\\{$class}"]), 'exception' => "It failed.\n#0 trace", 'failed_at' => now()]);
+    }
+
+    Livewire::test(Workers::class)
+        ->assertSeeInOrder(['DeletedJob', 'It failed.', 'RetriedJob'])
+        ->assertDontSee('#0 trace')
+        ->call('retryFailedJob', 'first')->assertDispatched('success')
+        ->call('deleteFailedJob', 'second')->assertDispatched('success')
+        ->call('retryFailedJob', 'second')->assertDispatched('error');
+
+    expect(DB::table('failed_jobs')->count())->toBe(0)
+        ->and(AuditEvent::query()->pluck('event')->all())->toContain('ui.failed_job.retried', 'ui.failed_job.deleted');
+});

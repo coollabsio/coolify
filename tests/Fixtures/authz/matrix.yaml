@@ -56,6 +56,7 @@ fixture:
     service_application: {type: service_application, service: service, key: id, uuid: mxserviceapp0000000000001, status: running:healthy, fqdn: https://app.matrix.example.com}
     service_database: {type: service_database, service: service, uuid: mxservicedb00000000000001, status: exited}
     service_volume: {type: volume, resource: service_application, uuid: mxvolume00000000000000002, backup_schedule: true}
+    failed_job: {type: failed_job, uuid: 00000000-0000-4000-8000-00000000fa11}
     service_hostname: {type: route_value, value: app.matrix.example.com}
     production_variable: {type: shared_variable, environment: production, key: id, name: MATRIX_ENV_VAR}
     server_variable: {type: shared_variable, server: server, key: id, name: MATRIX_SERVER_VAR}
@@ -1950,6 +1951,62 @@ operations:
       guest: login
       token_read: 403
       token_scoped_server: 403
+  - operation: GET /api/v1/workers/failed-jobs
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+      grant_env_root: 403
+      other_team: 403
+      guest: login
+      token_read: 403
+      token_scoped_server: 403
+  - operation: POST /api/v1/workers/failed-jobs/{failed_job}/retry
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+      grant_env_root: 403
+      other_team: 403
+      guest: login
+      token_read: 403
+      token_scoped_server: 403
+  - operation: DELETE /api/v1/workers/failed-jobs/{failed_job}
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+      grant_env_root: 403
+      other_team: 403
+      guest: login
+      token_read: 403
+      token_scoped_server: 403
+  - operation: POST /settings/workers/failed-jobs/{failed_job}/retry
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+      grant_env_root: 403
+      other_team: 403
+      guest: login
+  - operation: DELETE /settings/workers/failed-jobs/{failed_job}
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+      grant_env_root: 403
+      other_team: 403
+      guest: login
   # UI actions without a route of their own.
   - operation: ui instance.upgrade
     effect: the Coolify upgrade starts

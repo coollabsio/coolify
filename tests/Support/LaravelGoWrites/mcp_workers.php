@@ -16,6 +16,7 @@ return [
         $f->tokens['rootMember'] = $member->createToken('root member', ['read'], teamId: 0)->plainTextToken;
         $f->tokens['instanceReader'] = $f->instanceAdmin->createToken('reader', ['read'], teamId: 0)->plainTextToken;
         $f->tokens['instanceWriter'] = $f->instanceAdmin->createToken('writer', ['write'], teamId: 0)->plainTextToken;
+        $f->failed = LaravelGoWorkers::fail();
     },
     'run' => function (object $f, Calls $call): void {
         $mcp = new Mcp($call);
@@ -38,5 +39,17 @@ return [
         }
         $mcp->error('list_workers', ['action' => 'other'], 'action must be one of', 'instance');
         LaravelGoWorkers::clear();
+
+        // The failed jobs
+        [$php, $go] = $f->failed;
+        foreach (['rootMember', 'root', 'reader'] as $role) {
+            $mcp->rpc('tools/call', ['name' => 'manage_failed_jobs', 'arguments' => ['action' => 'list']], 400, $role);
+        }
+        $same($mcp->ok('manage_failed_jobs', ['action' => 'list'], 'instanceReader'), ['failed_jobs' => LaravelGoWorkers::failed()]);
+        $mcp->error('manage_failed_jobs', ['action' => 'retry', 'uuid' => $php], 'Missing required permissions: write', 'instanceReader');
+        $mcp->ok('manage_failed_jobs', ['action' => 'retry', 'uuid' => $php], 'instance');
+        $mcp->error('manage_failed_jobs', ['action' => 'retry', 'uuid' => $php], 'Failed job not found.', 'instance');
+        $mcp->error('manage_failed_jobs', ['action' => 'delete', 'uuid' => $go], 'requires confirm=true', 'instance');
+        $mcp->ok('manage_failed_jobs', ['action' => 'delete', 'uuid' => $go, 'confirm' => true], 'instance');
     },
 ];

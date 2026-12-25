@@ -1,11 +1,10 @@
 package operator
 
 import (
-	"cmp"
-	"database/sql"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -184,70 +183,49 @@ func runningWork(c *Console) error {
 }
 
 func failedJobs(c *Console) error {
-	rows, err := c.DB.QueryContext(c, `SELECT uuid,to_char(failed_at,'YYYY-MM-DD HH24:MI:SS'),payload,exception FROM failed_jobs ORDER BY id DESC`)
+	jobs, err := horizon.FailedJobs(c, c.DB, 0)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	var out [][]string
-	for rows.Next() {
-		var id, at, payload, cause string
-		if err := rows.Scan(&id, &at, &payload, &cause); err != nil {
-			return err
-		}
-		var job struct {
-			DisplayName string
-			Data        struct{ Class string }
-		}
-		_ = json.Unmarshal([]byte(payload), &job)
-		cause, _, _ = strings.Cut(cause, "\n")
-		out = append(out, []string{at, id, cmp.Or(job.Data.Class, job.DisplayName), cause})
-	}
-	if len(out) == 0 {
+	if len(jobs) == 0 {
 		c.Line("No failed jobs found.")
-		return rows.Err()
+		return nil
+	}
+	var out [][]string
+	for _, job := range jobs {
+		out = append(out, []string{time.Unix(job.FailedAt, 0).UTC().Format(time.DateTime), job.UUID, job.Class, job.Error})
 	}
 	c.Table([]string{"Failed at", "ID", "Job", "Error"}, out)
-	return rows.Err()
+	return nil
 }
 
 // retryJobs queues failed jobs again, also the ones that failed in PHP.
 func retryJobs(c *Console) error {
-	where, args := "uuid=$1", []any{c.Text("id")}
+	ids := []string{c.Text("id")}
 	if c.Text("id") == "all" {
-		where, args = "true", nil
-	}
-	rows, err := c.DB.QueryContext(c, `SELECT uuid,payload FROM failed_jobs WHERE `+where+` ORDER BY id`, args...)
-	if err != nil {
-		return err
-	}
-	found := map[string]string{}
-	var order []string
-	for rows.Next() {
-		var id, payload string
-		if err := rows.Scan(&id, &payload); err != nil {
-			rows.Close()
+		jobs, err := horizon.FailedJobs(c, c.DB, 0)
+		if err != nil {
 			return err
 		}
-		found[id], order = payload, append(order, id)
+		ids = nil
+		for _, job := range slices.Backward(jobs) {
+			ids = append(ids, job.UUID)
+		}
 	}
-	if err := cmpErr(rows.Err(), rows.Close()); err != nil {
-		return err
-	}
-	if len(order) == 0 {
+	if len(ids) == 0 {
 		return c.Fail("No retryable jobs found.")
 	}
 	failed := false
-	for _, id := range order {
-		if err := c.retry(found[id]); err != nil {
+	for _, id := range ids {
+		switch err := c.retry(id); {
+		case errors.Is(err, horizon.ErrNotFailed):
+			return c.Fail("No retryable jobs found.")
+		case err != nil:
 			c.Line("%s cannot run again: %v", id, err)
 			failed = true
-			continue
+		default:
+			c.Line("%s is in the queue again.", id)
 		}
-		if _, err := c.DB.ExecContext(c, `DELETE FROM failed_jobs WHERE uuid=$1`, id); err != nil && err != sql.ErrNoRows {
-			return err
-		}
-		c.Line("%s is in the queue again.", id)
 	}
 	if failed {
 		return Failed
@@ -255,10 +233,14 @@ func retryJobs(c *Console) error {
 	return nil
 }
 
-func (c *Console) retry(payload string) error {
-	job, err := horizon.Read(c, c.DB, c.Queue, []byte(payload))
+func (c *Console) retry(id string) error {
+	tx, err := c.DB.BeginTx(c, nil)
 	if err != nil {
 		return err
 	}
-	return c.Queue.PushSealed(c, job)
+	defer tx.Rollback()
+	if _, err := horizon.Retry(c, tx, c.DB, c.Queue, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

@@ -35,6 +35,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Queue\CallQueuedClosure;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
@@ -285,6 +286,11 @@ function authzMatrixBuildRecord(string $name, array $record, array $world): mixe
                 'custom_port' => 22,
                 'team_id' => $world["team:{$record['team']}"]->id,
             ]);
+        case 'failed_job':
+            // The sync connection drops the payload of a retry.
+            DB::table('failed_jobs')->insert(['uuid' => $record['uuid'], 'connection' => 'sync', 'queue' => 'default', 'payload' => '{}', 'exception' => 'It failed.', 'failed_at' => now()]);
+
+            return $record['uuid'];
         case 'route_value':
             return $record['value'];
         case 'config_link':

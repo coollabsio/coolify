@@ -16,6 +16,13 @@ return static function (object $f, Closure $get): void {
         LaravelGoWorkers::fill();
         $get($path, 200, 'instance', $go, true)->assertExactJson(LaravelGoWorkers::expected());
 
+        $get("$path/failed-jobs", 200, 'instance', $go, true)->assertExactJson(['failed_jobs' => []]);
+        LaravelGoWorkers::fail();
+        $get("$path/failed-jobs", 200, 'instance', $go, true)->assertExactJson(['failed_jobs' => LaravelGoWorkers::failed()]);
+        foreach (['anonymous' => 401, 'read' => 403, 'root' => 403, $rootMember => 403] as $role => $status) {
+            $get("$path/failed-jobs", $status, $role, $go)->assertJsonMissingPath('failed_jobs');
+        }
+
         $get($path, 401, 'anonymous', $go);
         foreach (['read', 'root', 'member', 'foreign'] as $role) {
             $get($path, 403, $role, $go)->assertExactJson(['message' => 'Workers require a root-team API token.']);

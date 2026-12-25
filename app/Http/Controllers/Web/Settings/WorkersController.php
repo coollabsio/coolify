@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Web\Settings;
 
 use App\Http\Controllers\Controller;
+use App\Services\FailedJobs;
 use App\Services\GoWorkers;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -13,7 +15,7 @@ use Inertia\Response;
  */
 class WorkersController extends Controller
 {
-    public function show(GoWorkers $workers): Response|RedirectResponse
+    public function show(GoWorkers $workers, FailedJobs $failedJobs): Response|RedirectResponse
     {
         if (! isInstanceAdmin()) {
             return redirect()->route('dashboard');
@@ -22,6 +24,28 @@ class WorkersController extends Controller
         return Inertia::render('Settings/Workers', [
             'title' => 'Workers | Coolify',
             'workers' => $workers->status(),
+            'failedJobs' => $failedJobs->latest(),
         ]);
+    }
+
+    public function retryFailedJob(string $uuid, FailedJobs $failedJobs): JsonResponse
+    {
+        $this->authorize('update', instanceSettings());
+        abort_unless($failedJobs->retry($uuid, 'ui'), 404, 'Failed job not found.');
+
+        return $this->done('The job is in the queue again.');
+    }
+
+    public function deleteFailedJob(string $uuid, FailedJobs $failedJobs): JsonResponse
+    {
+        $this->authorize('update', instanceSettings());
+        abort_unless($failedJobs->delete($uuid, 'ui'), 404, 'Failed job not found.');
+
+        return $this->done('Failed job deleted.');
+    }
+
+    private function done(string $message): JsonResponse
+    {
+        return response()->json(['toast' => ['type' => 'success', 'title' => 'Success', 'description' => $message]]);
     }
 }

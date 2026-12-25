@@ -234,6 +234,8 @@
 {"name":"settings.updates.instant-save","methods":"POST","uri":"settings/updates/instant-save","middleware":["Authenticate","EnsureEmailIsVerified","EnsureTeamWideAccess"]},
 {"name":"settings.updates.check","methods":"POST","uri":"settings/updates/check","middleware":["Authenticate","EnsureEmailIsVerified","EnsureTeamWideAccess"]},
 {"name":"settings.workers","methods":"GET|HEAD","uri":"settings/workers","middleware":["Authenticate","EnsureEmailIsVerified","EnsureTeamWideAccess"],"page":true,"default":"livewire","svelte":true},
+{"name":"settings.workers.failed-jobs.retry","methods":"POST","uri":"settings/workers/failed-jobs/{uuid}/retry","middleware":["Authenticate","EnsureEmailIsVerified","EnsureTeamWideAccess"]},
+{"name":"settings.workers.failed-jobs.delete","methods":"DELETE","uri":"settings/workers/failed-jobs/{uuid}","middleware":["Authenticate","EnsureEmailIsVerified","EnsureTeamWideAccess"]},
 {"name":"settings.image-scanning","methods":"GET|HEAD","uri":"settings/image-scanning","middleware":["Authenticate","EnsureEmailIsVerified","EnsureTeamWideAccess"],"page":true,"default":"livewire","svelte":true},
 {"name":"settings.backup","methods":"GET|HEAD","uri":"settings/backup","middleware":["Authenticate","EnsureEmailIsVerified","EnsureTeamWideAccess"],"page":true,"default":"livewire","svelte":true},
 {"name":"settings.backup.configure","methods":"POST","uri":"settings/backup/configure","middleware":["Authenticate","EnsureEmailIsVerified","EnsureTeamWideAccess"]},

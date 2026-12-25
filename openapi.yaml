@@ -19720,6 +19720,99 @@ paths:
       security:
         -
           bearerAuth: []
+  /workers/failed-jobs:
+    get:
+      tags:
+        - Settings
+      summary: 'List failed jobs'
+      description: 'List the newest 100 background jobs that failed, newest first. Coolify deletes a failed job after one day. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: list-failed-jobs
+      responses:
+        '200':
+          description: 'The failed jobs.'
+          content:
+            application/json:
+              schema:
+                required:
+                  - failed_jobs
+                properties:
+                  failed_jobs: { type: array, items: { required: [uuid, class, error, failed_at], properties: { uuid: { type: string }, class: { type: string }, error: { description: 'The first line of the error.', type: string }, failed_at: { description: 'Unix seconds.', type: integer } }, type: object } }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+      security:
+        -
+          bearerAuth: []
+  '/workers/failed-jobs/{uuid}/retry':
+    post:
+      tags:
+        - Settings
+      summary: 'Retry a failed job'
+      description: 'Queue a failed background job again and remove it from the list of failed jobs. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: retry-failed-job
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the failed job.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The job is in the queue again.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+        '422':
+          description: 'The job cannot run again.'
+      security:
+        -
+          bearerAuth: []
+  '/workers/failed-jobs/{uuid}':
+    delete:
+      tags:
+        - Settings
+      summary: 'Delete a failed job'
+      description: 'Remove a job from the list of failed jobs. It does not run again. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: delete-failed-job
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the failed job.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The job was deleted.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
 components:
   schemas:
     DatabaseImportRequest:

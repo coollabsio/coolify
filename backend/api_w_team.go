@@ -32,6 +32,8 @@ func init() {
 			Field: "is_mcp_server_enabled", Value: false, Event: "api.mcp.disabled", DeniedEvent: "api.mcp.disable_denied",
 			Done: "MCP server disabled.", Denied: "You are not allowed to disable the MCP server.",
 		}.Handle)
+		a.handleWrite(routes, "POST /api/v1/workers/failed-jobs/{uuid}/retry", apiwriteteam.RetryFailedJob)
+		a.handleWrite(routes, "DELETE /api/v1/workers/failed-jobs/{uuid}", apiwriteteam.DeleteFailedJob)
 		routes.Handle("POST /api/feedback", a.feedback())
 		for _, kind := range []string{"application", "database", "service"} {
 			a.handleWrite(routes, "POST /api/v1/"+kind+"s/{uuid}/move", apiwriteteam.Move(kind))

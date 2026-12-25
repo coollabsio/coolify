@@ -3762,5 +3762,9 @@
   "terminal >  terminal sessions > it open a container of a resource": {
     "dataset \"unknown resource\"": {"refused":true},
     "dataset \"wrong type\"": {"refused":true}
+  },
+  "workers >  workers page > it lets nobody else change failed jobs": {
+    "('member')": {"refused":true},
+    "('owner')": {"refused":true}
   }
 }
