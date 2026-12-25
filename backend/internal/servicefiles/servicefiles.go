@@ -40,7 +40,7 @@ type Files struct {
 // Read collects the rows of a service after its parse. The caller holds the lock of the service.
 func Read(u *apiwrite.Unit, service *apiwrite.Record, server *remote.Server) (*Files, error) {
 	f := &Files{Service: service, Workdir: composestore.Workdir(service), write: u.Service, names: compose.ServiceNames(service.Text("docker_compose"))}
-	f.content = dockerconf.Files{Remote: u.Remote, Queue: u.Queue, Server: server, Directories: []string{f.Workdir}, Bind: f.bind}
+	f.content = dockerconf.Files{Remote: u.Remote, Queue: u.Queue, Server: server, Directories: storages.Directories(service), Bind: f.bind}
 	for _, kind := range []string{"service_application", "service_database"} {
 		parts, err := u.List(kind, "ctid", "service_id=$1", service.ID())
 		if err != nil {

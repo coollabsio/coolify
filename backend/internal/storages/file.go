@@ -92,10 +92,13 @@ func (f *File) UsesBindSource() bool {
 }
 
 // Directories is contentBaseDirectories(): the working directory, and the directory of "./" sources when it differs.
-func (f *File) Directories() []string {
-	directories := []string{Workdir(f.Owner)}
-	if f.Owner.Model.Type == "service" && apiwrite.Int(f.Owner.Raw("compose_parsing_version")) == 3 {
-		directories = append(directories, configured+"applications/"+f.Owner.UUID())
+func (f *File) Directories() []string { return Directories(f.Owner) }
+
+// Directories are the ones of each file of the resource.
+func Directories(owner *apiwrite.Record) []string {
+	directories := []string{Workdir(owner)}
+	if owner.Model.Type == "service" && apiwrite.Int(owner.Raw("compose_parsing_version")) == 3 {
+		directories = append(directories, configured+"applications/"+owner.UUID())
 	}
 	return directories
 }
