@@ -365,3 +365,19 @@ it('forbids a team member from restoring a revision', function () {
 
     expect($service->refresh()->docker_compose_raw)->toContain('nginx:2');
 });
+
+it('shows the compose files only to users with write access', function () {
+    $service = makeDemoService();
+    $service->templateRevisions()->create(['docker_compose_raw' => "services:\n  app:\n    image: nginx:0\n"]);
+    $member = User::factory()->create();
+    $this->team->members()->attach($member, ['role' => 'member']);
+    $this->actingAs($member);
+    session(['currentTeam' => $this->team]);
+
+    Livewire::test(TemplateUpdate::class, ['service' => $service])
+        ->assertSee('Update available')
+        ->assertDontSee('nginx:')
+        ->call('setMode', 'edit')
+        ->assertForbidden();
+    Livewire::test(TemplateUpdate::class, ['service' => $service])->call('seedFromCurrent')->assertForbidden();
+});
