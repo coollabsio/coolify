@@ -306,14 +306,17 @@ journeys() {
 
 # The image without PHP has no program or process of PHP and Node, and Go never needed them.
 check_go() {
-    guest 'docker exec -i coolify sh -es' <<'GUEST' || fail 'The image has PHP or Node'
-for name in php-fpm php-fpm84 php84 node composer; do ! command -v "$name"; done
-head -c 2 "$(command -v php)" | grep -q '#!'
-! ps -eo args= | grep -iE '(^|/)(php|node)|php-fpm|horizon|artisan'
-for service in 'nginx: master.*' '/usr/local/bin/coolify-go .*' /usr/local/bin/coolify-go-web /usr/local/bin/coolify-go-worker '/usr/local/bin/coolify realtime' '/usr/local/bin/coolify terminal'; do
-    pgrep -fx "$service" >/dev/null
-done
-GUEST
+    local processes programs
+    # The worker is the last service of the start.
+    guest 'for i in {1..90}; do if docker top coolify -eo pid,args | grep -q "/coolify-go-worker$"; then exit 0; fi; sleep 1; done; exit 1' || fail 'The Go worker does not run'
+    processes=$(guest 'docker top coolify -eo pid,args')
+    if grep -iE '(^|[ /])(php|node)|fpm|horizon|artisan' <<<"$processes"; then fail 'A process of PHP or Node runs'; fi
+    for service in 'nginx: master' /coolify-go /coolify-go-web /coolify-go-worker 'coolify realtime' 'coolify terminal'; do
+        grep -qE -- "$service( |$)" <<<"$processes" || fail "$service does not run"
+    done
+    programs=$(guest 'docker exec -u root coolify find / -xdev -type f \( -name "php*" -o -name node -o -name "composer*" \) -perm -100')
+    [[ $programs == /usr/local/bin/php ]] || fail "Programs of PHP or Node: $programs"
+    [[ $(guest 'docker exec coolify head -c 2 /usr/local/bin/php') == '#!' ]] || fail '/usr/local/bin/php is a program'
     if guest 'docker logs coolify 2>&1' | grep 'no php:'; then fail 'Go needed PHP'; fi
     echo 'Go serves everything. The container has no PHP and no Node.'
 }
