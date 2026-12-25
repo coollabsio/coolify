@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Check the access rules of the Go API and the Go web pages on an installation without PHP: the authorization matrix of
+# tests/Fixtures/authz/matrix.yaml, and that no route opens a record of another team, works without a login, or lets a member without write access change something.
+# Usage: scripts/test-laravel-go-access [pest arguments, for example --filter=matrix]
+# LARAVEL_GO_ACCESS_ONLY=pattern  only the routes that match, for example '^POST server/'
+# LARAVEL_GO_ACCESS_BODIES=1      also send ids of other records in the body of each request (half an hour for each actor)
+# LARAVEL_GO_ACCESS_NOTES=dir     write what each request answered, also the answers that prove nothing
+set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 077
+source scripts/laravel-go-containers.sh
+export LARAVEL_GO_BINARY="$work/coolify-go" LARAVEL_GO_WEB_BINARY="$work/web"
+go -C backend build -p 2 -o "$LARAVEL_GO_BINARY" .
+go -C backend build -p 2 -o "$LARAVEL_GO_WEB_BINARY" ./cmd/web
+vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoAccessTest.php "$@"
