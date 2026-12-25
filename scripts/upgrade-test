@@ -224,6 +224,8 @@ docker inspect upgrade-registry >/dev/null 2>&1 || docker run -d --restart unles
 curl -fsS --retry 10 --retry-connrefused "http://$registry/v2/" >/dev/null
 docker image inspect "coollabsio/coolify-helper:$2" >/dev/null 2>&1 || docker pull "coollabsio/coolify-helper:$2"
 docker tag "$3" "$registry/coollabsio/coolify:sha-$1"
+# With a second name, the Docker cleanup can remove the name that the container uses.
+docker rmi "$3" >/dev/null
 docker tag "coollabsio/coolify-helper:$2" "$registry/coollabsio/coolify-helper:$2"
 docker push -q "$registry/coollabsio/coolify:sha-$1"
 docker push -q "$registry/coollabsio/coolify-helper:$2"
@@ -438,7 +440,7 @@ rollback() {
     [[ $(guest 'docker inspect -f "{{.Config.Image}}" coolify') == "$target" ]] || fail 'Wrong rollback source'
     if [[ -f $work/mixed ]]; then routes off; fi
     load_local "$revision" "coolify-upgrade-test:$revision"
-    guest "docker tag coolify-upgrade-test:$revision 127.0.0.1:5000/coollabsio/coolify:php-$revision"
+    guest "docker tag coolify-upgrade-test:$revision 127.0.0.1:5000/coollabsio/coolify:php-$revision && docker rmi coolify-upgrade-test:$revision" >/dev/null
     if [[ -f $work/go ]]; then
         journeys queue
         guest "docker stop coolify && $(compose "sha-$revision") run --rm --no-deps -T coolify coolify queue:hand-back"
