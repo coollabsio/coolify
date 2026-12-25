@@ -89,7 +89,7 @@ function goAccessTeams(): Instance
     $instance = new Instance(function (): object {
         $queue = Queue::getFacadeRoot();
         Queue::fake();
-        InstanceSettings::forceCreate(['id' => 0, 'is_api_enabled' => true]);
+        InstanceSettings::forceCreate(['id' => 0, 'is_api_enabled' => true, 'is_mcp_server_enabled' => true]);
         Team::factory()->create(['id' => 0, 'name' => 'Root', 'show_boarding' => false]);
         $user = function (string $name, Team $team, string $role, ?array $access = null): User {
             $user = User::factory()->create(['name' => $name, 'email' => "$name@example.com", 'current_team_id' => $team->id]);
@@ -97,7 +97,7 @@ function goAccessTeams(): Instance
 
             return $user;
         };
-        [$store, $other] = [Team::factory()->create(['name' => 'Store', 'show_boarding' => false]), Team::factory()->create(['name' => 'Other', 'show_boarding' => false])];
+        [$store, $other] = [Team::factory()->create(['name' => 'Store', 'show_boarding' => false, 'is_mcp_server_enabled' => true]), Team::factory()->create(['name' => 'Other', 'show_boarding' => false])];
         $users = ['owner' => $user('owner', $store, 'owner'), 'member' => $user('member', $store, 'member'), 'stranger' => $user('stranger', $other, 'owner')];
         $sides = [];
         foreach (['other' => 700_000, 'sibling' => 800_000, 'store' => 5_000] as $side => $id) {
@@ -248,6 +248,75 @@ it('lets a member without write access change nothing and read no secret', funct
     }
     expect($failures)->toBe([], implode("\n", $failures));
 })->with(['a member of the team' => 'member', 'a token that can only read' => 'read']);
+
+it('opens nothing in a team that requires two-factor authentication for a user without it', function () {
+    $instance = goAccessTeams();
+    foreach (['public', 'snapshot'] as $schema) {
+        DB::table("$schema.teams")->where('name', 'Store')->update(['is_two_factor_required' => true]);
+    }
+    Cache::flush();
+    $instance->reset();
+    $failures = [];
+    // Without a login, the setup itself, the change to another team, and the check of an open terminal, which uses the team of its server.
+    $open = '#^(select-team|terminal/session/check|login|register|logout|forgot-password|reset-password|two-factor|passkeys/|user/|auth/|reicons\.svg|webhooks/|resend/|mcp$|livewire/|sanctum/|terminal/session/end|force-password-reset|api/)#';
+    foreach (goAccessRoutes() as $route) {
+        if (preg_match($open, $route['uri'])) {
+            continue;
+        }
+        $answer = goAccessSend($instance, 'owner', $route, goAccessPath($instance->fixtures->sides['store'], $route), ['name' => 'new', 'password' => 'password']);
+        $refused = in_array($answer['status'], [403, 404], true) || $answer['status'] === 302 && str_contains($answer['location'], 'two-factor');
+        if (! $refused || $answer['effects'] !== [] && $answer['effects'] !== ['INSERT audit_events']) {
+            $failures[] = "{$route['method']} {$route['uri']}: {$answer['status']} {$answer['location']} ".implode(',', $answer['effects']);
+        }
+    }
+    expect($failures)->toBe([], implode("\n", $failures));
+});
+
+it('shows and changes only records that the user can see through the MCP server', function (string $actor, string $side) {
+    $instance = goAccessTeams();
+    ['store' => $own, $side => $foreign] = $instance->fixtures->sides;
+    $call = fn (string $method, array $parameters) => json_decode((string) $instance->api($instance->fixtures->tokens[$actor], 'POST', '/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => (object) $parameters], ['Accept' => 'application/json, text/event-stream'])->getBody(), true);
+    [$tools, $cursor] = [[], null];
+    do {
+        $page = $call('tools/list', array_filter(['cursor' => $cursor]))['result'];
+        [$tools, $cursor] = [[...$tools, ...$page['tools']], $page['nextCursor'] ?? null];
+    } while ($cursor !== null);
+    [$failures, $answered, $checks] = [[], [], 0];
+    $kinds = ['server', 'project', 'environment', 'application', 'database', 'service', 'service_application', 'service_database', 'task', 'backup', 'deployment', 's3', 'key', 'cloud_token', 'integration', 'script', 'github', 'gitlab', 'tag', 'destination', 'revision', 'config_link', 'volume', 'file'];
+    foreach ($tools as $tool) {
+        $properties = $tool['inputSchema']['properties'] ?? [];
+        $actions = $properties['action']['enum'] ?? [null];
+        foreach ($actions as $action) {
+            foreach (isset($properties['resource']) ? ['application', 'database', 'service', 'server'] : [null] as $resource) {
+                $base = array_filter(['action' => $action, 'resource' => $resource, 'confirm' => isset($properties['confirm']) ?: null], fn (mixed $value): bool => $value !== null);
+                foreach ($properties as $name => $property) {
+                    if (! str_ends_with($name, 'uuid')) {
+                        continue;
+                    }
+                    foreach ($kinds as $kind) {
+                        if ($name !== 'uuid' && ! str_starts_with(str_replace(['github_app', 'scheduled_backup', 'storage'], ['github', 'backup', 's3'], $name), $kind.'_uuid')) {
+                            continue;
+                        }
+                        $key = $foreign->of[$kind]->{$kind === 'deployment' ? 'deployment_uuid' : 'uuid'};
+                        $reply = $call('tools/call', ['name' => $tool['name'], 'arguments' => (object) ([$name => $key] + $base)]);
+                        $text = str_replace($key, '', json_encode($reply));
+                        $effects = array_diff($instance->effects(), ['INSERT audit_events']);
+                        if (preg_match("/hush-$side|(?<![\w-]){$side}[- ]\w+/", $text, $match) || $effects !== []) {
+                            $failures[] = "{$tool['name']} $action $resource $name=$kind: ".($match[0] ?? '').' '.implode(',', $effects);
+                        }
+                        $answered[] = "{$tool['name']} $action $resource $name=$kind: ".mb_substr($text, 0, 200);
+                        $checks++;
+                        if ($effects !== []) {
+                            $instance->reset();
+                        }
+                    }
+                }
+            }
+        }
+    }
+    goAccessNote("mcp-$side.txt", $answered);
+    expect($failures)->toBe([], implode("\n", $failures).$instance->errors())->and($checks)->toBeGreaterThan(100);
+})->with(['another team' => ['owner', 'other'], 'a project without a grant' => ['granted', 'sibling']]);
 
 /** A value for a field that a request refused with $error. */
 function goAccessGuess(string $field, string $error, int $try, mixed $own): mixed

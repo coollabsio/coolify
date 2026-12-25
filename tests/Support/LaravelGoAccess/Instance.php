@@ -128,11 +128,11 @@ final class Instance
     }
 
     /** @param array<string, mixed>|null $body */
-    public function api(?string $token, string $method, string $path, ?array $body = null): ResponseInterface
+    public function api(?string $token, string $method, string $path, ?array $body = null, array $headers = []): ResponseInterface
     {
         return (new Client)->request($method, $this->origins['api'].$path, [
             'http_errors' => false, 'allow_redirects' => false, 'timeout' => 60,
-            'headers' => ['Accept' => 'application/json'] + ($token === null ? [] : ['Authorization' => "Bearer $token"]),
+            'headers' => $headers + ['Accept' => 'application/json'] + ($token === null ? [] : ['Authorization' => "Bearer $token"]),
             ...$method === 'GET' ? [] : ['json' => (object) $body],
         ]);
     }
