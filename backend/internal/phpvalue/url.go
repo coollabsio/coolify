@@ -7,9 +7,9 @@ import (
 
 // URL holds the parts of parse_url() that Coolify reads.
 type URL struct {
-	Scheme, Host, Path, Query string
-	HasPort, HasQuery         bool
-	Port                      int
+	Scheme, User, Pass, Host, Path, Query string
+	HasPort, HasQuery                     bool
+	Port                                  int
 }
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
@@ -106,6 +106,8 @@ func (u URL) host(s string) (URL, bool) {
 	}
 	authority, rest := s[:e], s[e:]
 	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
+		user, pass, _ := strings.Cut(authority[:at], ":")
+		u.User, u.Pass = clean(user), clean(pass)
 		authority = authority[at+1:]
 	}
 	if !strings.HasPrefix(authority, "[") || !strings.HasSuffix(authority, "]") {

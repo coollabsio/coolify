@@ -30,7 +30,7 @@ const (
 )
 
 // BasePath is base_configuration_dir().
-var BasePath = cmp.Or(os.Getenv("BASE_CONFIG_PATH"), "/data/coolify")
+func BasePath() string { return cmp.Or(os.Getenv("BASE_CONFIG_PATH"), "/data/coolify") }
 
 // Proxy is the proxy of one server inside a unit of work. The server record is the model that PHP keeps in memory,
 // so its proxy attributes can be older than the row.
@@ -52,13 +52,13 @@ func Open(u *apiwrite.Unit, server *apiwrite.Record) (*Proxy, error) {
 func Path(kind string) string {
 	switch kind {
 	case Traefik:
-		return BasePath + "/proxy/"
+		return BasePath() + "/proxy/"
 	case Caddy:
-		return BasePath + "/proxy/caddy"
+		return BasePath() + "/proxy/caddy"
 	case "NGINX":
-		return BasePath + "/proxy/nginx"
+		return BasePath() + "/proxy/nginx"
 	}
-	return BasePath + "/proxy"
+	return BasePath() + "/proxy"
 }
 
 func (p *Proxy) get(name string) any     { return apiwrite.ServerProxy(p.Server).Get(name) }

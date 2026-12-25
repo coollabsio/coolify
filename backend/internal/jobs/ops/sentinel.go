@@ -332,7 +332,7 @@ func sentinelCommands(ctx context.Context, u *apiwrite.Unit, env *serverstate.En
 		return nil, err
 	}
 
-	files, file := proxy.HostPath(server, proxy.BasePath+"/sentinel"), proxy.HostPath(server, proxy.BasePath+"/sentinel.env")
+	files, file := proxy.HostPath(server, proxy.BasePath()+"/sentinel"), proxy.HostPath(server, proxy.BasePath()+"/sentinel.env")
 	network, mount := "", ""
 	if server.ID == 0 || server.IP == "host.docker.internal" {
 		network = " --network coolify"

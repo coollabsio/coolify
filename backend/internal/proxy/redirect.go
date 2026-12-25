@@ -132,7 +132,7 @@ func (f Files) setupPages(ctx context.Context) error {
 	if !used {
 		return f.run(ctx, "docker rm -f "+pageContainer+" >/dev/null 2>&1 || true")
 	}
-	path := BasePath + "/proxy/error-pages"
+	path := BasePath() + "/proxy/error-pages"
 	if err := f.run(ctx, "mkdir -p "+path, "mkdir -p "+path+"/cgi-bin"); err != nil {
 		return err
 	}
@@ -177,7 +177,7 @@ func HostPath(server *serverstate.Server, path string) string {
 	if !dockerNetwork.MatchString(volume) {
 		volume = "coolify_dev_coolify_data"
 	}
-	return "/var/lib/docker/volumes/" + volume + "/_data" + path[len(BasePath):]
+	return "/var/lib/docker/volumes/" + volume + "/_data" + path[len(BasePath()):]
 }
 
 // upload is uploadProxyFile(): a page can be larger than a shell command. The file gets its mode before it replaces
