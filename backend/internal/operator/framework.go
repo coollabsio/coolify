@@ -39,7 +39,7 @@ func init() {
 	}
 	for _, name := range []string{"tinker", "db", "serve"} {
 		add(Command{Name: name, Input: "{include?*} {--execute=}", Offline: true, Help: "Not available: it runs PHP code", Run: func(c *Console) error {
-			return c.Fail("This installation has no PHP, so it cannot run %s. Use the API, or psql in the coolify-db container.", name)
+			return c.Fail("This installation has no PHP, so it cannot run %s. Use the API, or psql in the coolify-db container. To reset the two-factor authentication of an account, run user:reset-2fa.", name)
 		}})
 	}
 }

@@ -16,6 +16,8 @@ func init() {
 	add(Command{Name: "user:allow-sso-link", Input: "{email : The email address of the account} {--force : Do not ask for confirmation}",
 		Help: "Let the next SSO sign-in link an account that an invitation created, and remove its password, passkeys, two-factor authentication, sessions, API tokens, and the members and invitations of its personal team",
 		Run:  allowSSOLink})
+	add(Command{Name: "user:reset-2fa", Input: "{email? : The email address of the account, or nothing for the root user} {--force : Do not ask for confirmation}",
+		Help: "Remove the authenticator and the recovery codes of an account that cannot sign in", Run: resetTwoFactor})
 	add(Command{Name: "oauth:rekey", Input: `{provider : The OAuth provider, e.g. gitlab or azure} {--from= : The previous base URL, tenant, or OIDC issuer}
  {--to= : The new base URL, tenant, or OIDC issuer (defaults to the configured instance)} {--force : Rekey without asking for confirmation}`,
 		Help: "Move linked OAuth identities to a new provider instance key after the same instance was renamed", Run: rekeyOAuth})
@@ -157,6 +159,56 @@ func allowSSOLink(c *Console) error {
 		return err
 	}
 	c.Line("The next SSO sign-in of %s links this account.", email)
+	return nil
+}
+
+// resetTwoFactor replaces the tinker lines of the documentation. The password and the sessions stay.
+func resetTwoFactor(c *Console) error {
+	where, value := "email=$1", any(strings.ToLower(strings.TrimSpace(c.Text("email"))))
+	if value == "" {
+		where, value = "id=$1", 0
+	}
+	var id int64
+	var email string
+	var enabled bool
+	err := c.DB.QueryRowContext(c, `SELECT id,email,two_factor_secret IS NOT NULL OR two_factor_recovery_codes IS NOT NULL OR two_factor_confirmed_at IS NOT NULL FROM users WHERE `+where, value).
+		Scan(&id, &email, &enabled)
+	if err == sql.ErrNoRows {
+		return c.Fail("No account found.")
+	}
+	if err != nil {
+		return err
+	}
+	if !enabled {
+		c.Line("%s has no two-factor authentication.", email)
+		return nil
+	}
+	if !c.Flag("force") {
+		if yes, err := c.Confirm("Remove the two-factor authentication of "+email+"?", false); err != nil || !yes {
+			return cmp.Or(err, error(Failed))
+		}
+	}
+	if err := c.Write.InTx(c, func(u *apiwrite.Unit) error {
+		user, err := u.Load("user", "id=$1", id)
+		if err != nil {
+			return err
+		}
+		if user == nil {
+			return c.Fail("No account found.")
+		}
+		for _, field := range []string{"two_factor_secret", "two_factor_recovery_codes", "two_factor_confirmed_at"} {
+			if err := user.Set(field, nil); err != nil {
+				return err
+			}
+		}
+		if err := u.Save(user); err != nil {
+			return err
+		}
+		return u.Audit("cli.user.two_factor_reset", apiwrite.M("resource", "user", "target_user_id", id, "target_user_email", email))
+	}); err != nil {
+		return err
+	}
+	c.Line("%s can sign in with the password alone. Set up two-factor authentication again in the profile.", email)
 	return nil
 }
 

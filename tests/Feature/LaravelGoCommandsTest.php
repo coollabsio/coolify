@@ -1,10 +1,12 @@
 <?php
 
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Process\Factory;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Console\Input\StringInput;
@@ -123,6 +125,41 @@ it('runs the command in Go with the same results as in PHP', function (string $f
         $case['check']($results['php']);
     }
 })->with('commands')->skip(! getenv('LARAVEL_GO_COOLIFY'), 'Run scripts/test-laravel-go-commands.');
+
+it('generates the service templates in Go like in PHP', function () {
+    $root = sys_get_temp_dir().'/coolify-templates-'.bin2hex(random_bytes(4));
+    $this->beforeApplicationDestroyed(function () use ($root) {
+        app()->setBasePath(dirname(__DIR__, 2));
+        File::deleteDirectory($root);
+    });
+    File::copyDirectory(base_path('templates/compose'), "$root/templates/compose");
+    File::copy(base_path('release.json'), "$root/release.json");
+    $date = ['GIT_AUTHOR_DATE' => '2026-03-04T05:06:07+02:00', 'GIT_COMMITTER_DATE' => '2026-03-04T05:06:07+02:00'];
+    foreach ([['init', '-q'], ['add', '.'], ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'Templates']] as $arguments) {
+        (new Process(['git', ...$arguments], $root, $date))->mustRun();
+    }
+    // Not in a commit, with a gap in the tags, without a slogan, and with every flag.
+    file_put_contents("$root/templates/compose/new-tool_x.yml", "# tags: a,, B\n# amd_only: true\n# arm_only: yes\n# outdated: 1\n# env_file: new.env\nservices:\n  a:\n    image: 'a/b:1'\n    environment:\n      - SERVICE_URL_A=ü\n");
+    file_put_contents("$root/templates/compose/new.env", "A=\$SERVICE_URL_A\n");
+
+    $results = [];
+    foreach (['php', 'go'] as $runtime) {
+        if ($runtime === 'php') {
+            app()->setBasePath($root);
+            Illuminate\Support\Facades\Process::swap(new Factory);
+            expect(Artisan::call('generate:services'))->toBe(0);
+        } else {
+            (new Process([getenv('LARAVEL_GO_COOLIFY'), 'generate:services'], null, ['COOLIFY_ROOT' => $root]))->setTimeout(120)->mustRun();
+        }
+        foreach (['service-templates-latest.json', 'service-templates.json'] as $file) {
+            $results[$runtime][$file] = file_get_contents("$root/templates/$file");
+            unlink("$root/templates/$file");
+        }
+    }
+
+    expect(count(json_decode($results['php']['service-templates.json'], true)))->toBeGreaterThan(300)
+        ->and($results['go'] === $results['php'])->toBeTrue();
+})->skip(! getenv('LARAVEL_GO_COOLIFY'), 'Run scripts/test-laravel-go-commands.');
 
 function setCommandEnvironment(string $name, ?string $value): void
 {

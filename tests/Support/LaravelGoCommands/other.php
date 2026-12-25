@@ -11,6 +11,7 @@ use App\Models\Service;
 use App\Models\StandaloneDocker;
 use App\Models\StandalonePostgresql;
 use App\Models\Team;
+use Illuminate\Support\Facades\DB;
 
 $logs = function (string $storage): void {
     file_put_contents("$storage/logs/scheduled-2026-03-03.log", implode("\n", [
@@ -33,6 +34,15 @@ $delete = fn (string $answers, Closure $check): array => ['command' => 'services
 $queues = fn (string $class, int $id): Closure => fn (array $result) => expect($result['queued'])->toHaveCount(1)
     ->and($result['queued'][0]['class'])->toBe(DeleteResourceJob::class)->and($result['queued'][0]['args']['resource'])->toBe(class_basename($class).":$id")
     ->and($result['rows'])->toBe([])->and(implode("\n", $result['output']))->not->toContain('secret');
+
+// Only the name, the batch, and the status of each line are equal.
+$migrations = function (array $result): array {
+    $lines = array_filter($result['output'], fn (string $line): bool => ! str_contains($line, 'Migration name'));
+    $result['output'] = array_values(array_map(fn (string $line): string => trim(preg_replace(['/ \.* /', '/^INFO +|\.$/'], [' ', ''], $line)), $lines));
+
+    return $result;
+};
+$forget = fn () => DB::table('migrations')->where('migration', '2014_10_12_000000_create_users_table')->delete();
 
 return [
     'seed' => function () {
@@ -60,6 +70,12 @@ return [
         'shows the lines of a task' => $log('--task-id=7', $lines('nightly cleanup')),
         'shows the lines of daily schedules' => $log('--daily', $lines('nightly cleanup')),
         'shows both logs by time' => $log('--all', $lines('00:00:01', '01:00:01', '01:30:00', '02:00:01')),
+
+        'shows that all migrations ran' => ['command' => 'migrate:status --no-ansi', 'idle' => true, 'different' => $migrations],
+        'shows no pending migration' => ['command' => 'migrate:status --pending', 'idle' => true, 'different' => $migrations],
+        'shows a pending migration' => ['command' => 'migrate:status --pending=3', 'exit' => 3, 'idle' => true, 'different' => $migrations, 'before' => $forget],
+        'shows a pending migration among the others' => ['command' => 'migrate:status', 'idle' => true, 'different' => $migrations, 'before' => $forget],
+        'migrates with the options that scripts use' => ['command' => 'start:migration --force --isolated --step --no-interaction', 'runtimes' => ['go'], 'check' => fn (array $result) => expect($result['output'])->toBe(['Nothing to migrate.'])],
 
         'shows one setting' => ['command' => 'config:show api.rate_limit', 'env' => ['API_RATE_LIMIT' => '1000'], 'runtimes' => ['go'], 'check' => fn (array $result) => expect($result['output'][0])->toMatch('/^api\.rate_limit \.+ 1000$/')],
         'shows no secret' => ['command' => 'config:show app.key', 'exit' => 1, 'runtimes' => ['go'], 'check' => fn (array $result) => expect(implode($result['output']))->toContain('not available')->not->toContain(config('app.key'))],

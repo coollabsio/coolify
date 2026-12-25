@@ -52,6 +52,16 @@ return [
         'lets the next sign-in link an invited account' => ['command' => 'user:allow-sso-link taken@example.com --force', 'different' => $unusable],
         'asks before it lets a sign-in link an account' => ['command' => 'user:allow-sso-link taken@example.com', 'input' => "no\n", 'exit' => 1, 'idle' => true],
         'knows no account with the email' => ['command' => 'user:allow-sso-link nobody@example.com --force', 'exit' => 1, 'idle' => true],
+        'removes the two-factor authentication of an account' => [
+            'command' => 'user:reset-2fa Taken@example.com', 'input' => "yes\n", 'runtimes' => ['go'],
+            'check' => function (array $result) {
+                expect($result['rows']['users']['changed'][5]['two_factor_secret'])->toBe(['x', null])
+                    ->and($result['rows']['users']['changed'][5])->not->toHaveKey('password')
+                    ->and($result['rows']['sessions']['removed'] ?? [])->toBe([]);
+            },
+        ],
+        'keeps the two-factor authentication without the consent' => ['command' => 'user:reset-2fa taken@example.com', 'input' => "no\n", 'exit' => 1, 'runtimes' => ['go'], 'check' => fn (array $result) => expect($result['rows'])->toBe([])],
+        'takes the root user without an email' => ['command' => 'user:reset-2fa', 'runtimes' => ['go'], 'check' => fn (array $result) => expect($result['output'])->toBe(['root@example.com has no two-factor authentication.'])],
         'moves the identities of a renamed GitLab' => ['command' => 'oauth:rekey gitlab --from=https://git.old.example.com --to=https://git.example.com --force'],
         'finds no identity to move' => ['command' => 'oauth:rekey gitlab --from=https://other.example.com --to=https://git.example.com --force', 'exit' => 0, 'idle' => true],
         'refuses an unknown provider' => ['command' => 'oauth:rekey nothing --from=a --force', 'exit' => 1, 'idle' => true],

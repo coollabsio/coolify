@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	"app/internal/access"
@@ -19,11 +20,18 @@ import (
 
 func init() {
 	register("migrate", "Create the database schema, or upgrade the database of an older release", migrate)
+	register("start:migration", "The same as migrate", migrate)
 }
 
+// migrateOptions are the options of php artisan migrate that Go accepts. It always waits for another run, asks nothing,
+// and cannot roll back, so they change nothing.
+var migrateOptions = []string{"--force", "--isolated", "--step", "--graceful", "--no-interaction", "-n", "--ansi", "--no-ansi"}
+
 func migrate(ctx context.Context, args []string) error {
-	if len(args) > 0 {
-		return errors.New("migrate takes no arguments")
+	for _, arg := range args {
+		if !slices.Contains(migrateOptions, arg) {
+			return fmt.Errorf("migrate does not accept %q", arg)
+		}
 	}
 	if err := config.Load(); err != nil {
 		return err

@@ -123,6 +123,29 @@ func Names() []string {
 	return names
 }
 
+// Batches gives the batch of each migration that ran, or nil when the database has no table for them.
+func Batches(ctx context.Context, db querier) (map[string]int, error) {
+	var found bool
+	if err := db.QueryRowContext(ctx, "SELECT to_regclass('migrations') IS NOT NULL").Scan(&found); err != nil || !found {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, "SELECT migration, batch FROM migrations")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ran := map[string]int{}
+	for rows.Next() {
+		var name string
+		var batch int
+		if err := rows.Scan(&name, &batch); err != nil {
+			return nil, err
+		}
+		ran[name] = batch
+	}
+	return ran, rows.Err()
+}
+
 func (m *Migrator) pending(ctx context.Context, conn *sql.Conn) (names []string, batch int, err error) {
 	// The table of DatabaseMigrationRepository::createRepository().
 	if _, err := conn.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS "migrations" ("id" serial not null primary key, "migration" varchar(255) not null, "batch" integer not null)`); err != nil {
@@ -131,28 +154,19 @@ func (m *Migrator) pending(ctx context.Context, conn *sql.Conn) (names []string,
 	if err := conn.QueryRowContext(ctx, "SELECT coalesce(max(batch), 0) + 1 FROM migrations").Scan(&batch); err != nil {
 		return nil, 0, err
 	}
-	rows, err := conn.QueryContext(ctx, "SELECT migration FROM migrations")
+	ran, err := Batches(ctx, conn)
 	if err != nil {
 		return nil, 0, err
-	}
-	defer rows.Close()
-	ran := map[string]bool{}
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, 0, err
-		}
-		ran[name] = true
 	}
 	for _, name := range Names() {
 		if m.until != "" && name > m.until {
 			break
 		}
-		if !ran[name] {
+		if ran[name] == 0 {
 			names = append(names, name)
 		}
 	}
-	return names, batch, rows.Err()
+	return names, batch, nil
 }
 
 func (m *Migrator) migrate(ctx context.Context, conn *sql.Conn, name string, batch int) error {
