@@ -122,5 +122,5 @@ func serve(port int, handler http.Handler) error {
 		// PHP-FPM allows 99 seconds for a request. Nginx keeps an idle connection for 60 seconds, so Go must not close
 		// it first: Nginx cannot send a POST again when that happens.
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: time.Minute, WriteTimeout: 99 * time.Second, IdleTimeout: 2 * time.Minute,
-	}, 20*time.Second)
+	}, ingress.StopTime)
 }

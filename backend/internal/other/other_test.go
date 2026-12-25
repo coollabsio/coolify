@@ -4,8 +4,6 @@ import (
 	"database/sql"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
-	"slices"
 	"testing"
 
 	"app/internal/other"
@@ -17,24 +15,6 @@ func TestVersion(t *testing.T) {
 	other.Version(w, "4.8.0-rc.2")
 	if w.Code != 200 || w.Body.String() != "4.8.0-rc.2" || w.Header().Get("Content-Type") != "text/html; charset=utf-8" {
 		t.Errorf("wrong version response: %d %q %v", w.Code, w.Body.String(), w.Header())
-	}
-}
-
-func TestMigrationNames(t *testing.T) {
-	root := t.TempDir()
-	dir := filepath.Join(root, "database", "migrations")
-	if err := os.MkdirAll(filepath.Join(dir, "nested"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	for _, file := range []string{"02_second.php", "01_first.php", "nested/03_inner.php", "notes.php", "04_later.php.txt", ".01_copy.php"} {
-		if err := os.WriteFile(filepath.Join(dir, file), nil, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	names, err := other.MigrationNames(root)
-	if err != nil || !slices.Equal(names, []string{"01_first", "02_second"}) {
-		t.Fatalf("got migrations %v, error %v", names, err)
 	}
 }
 

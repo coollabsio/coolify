@@ -55,6 +55,9 @@ func CORS(next http.Handler) http.Handler {
 	})
 }
 
+// StopTime is the time of the running requests after SIGTERM. "docker stop" kills the container after 10 seconds.
+const StopTime = 7 * time.Second
+
 // Serve answers requests until ctx ends. Then it takes no new request, which Nginx gives to PHP, and running requests
 // have the time of grace to finish.
 func Serve(ctx context.Context, server *http.Server, grace time.Duration) error {

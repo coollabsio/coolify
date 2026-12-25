@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"app/internal/handoff"
-	"app/internal/other"
+	"app/internal/schema"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 )
@@ -126,10 +126,7 @@ func run(port int) error {
 		a.queue = queue
 	}
 	if a.enabled {
-		a.migrations, err = other.MigrationNames(root)
-		if err != nil {
-			return err
-		}
+		a.migrations = schema.Names()
 	}
 	rt, err := a.router()
 	if err != nil {

@@ -5,29 +5,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
-
-// MigrationNames mirrors Laravel's non-recursive *_*.php discovery.
-// Coolify currently registers no additional migration directories.
-func MigrationNames(root string) ([]string, error) {
-	files, err := os.ReadDir(filepath.Join(root, "database", "migrations"))
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, file := range files {
-		name := file.Name()
-		if !file.IsDir() && !strings.HasPrefix(name, ".") && strings.Contains(name, "_") && strings.HasSuffix(name, ".php") {
-			names = append(names, strings.TrimSuffix(name, ".php"))
-		}
-	}
-	return names, nil
-}
 
 func Health(w http.ResponseWriter, r *http.Request, db *sql.DB, enabled bool, migrations []string) {
 	if enabled {

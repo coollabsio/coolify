@@ -96,7 +96,7 @@ func run(ctx context.Context) error {
 	server := &http.Server{Addr: address, Handler: ingress.Peer(withSprite(handler)), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
 		WriteTimeout: 60 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
 	log.Printf("web: listening on %s", address)
-	return ingress.Serve(ctx, server, 20*time.Second)
+	return ingress.Serve(ctx, server, ingress.StopTime)
 }
 
 // openPool opens a part of the connections to the database. Transactions and single queries have their own part, because a request

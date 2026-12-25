@@ -28,6 +28,7 @@ func main() {
 	push := flag.Bool("push", false, "queue one JSON job from stdin, then exit")
 	tick := flag.Bool("tick", false, "start the events of the schedule that are due now, then exit")
 	back := flag.Bool("hand-back", false, "give the jobs of the Go queues to PHP while no other Go worker runs; on Cloud this does not exit")
+	only := flag.Bool("schedule", false, "run only the schedule, for a node whose jobs run on other nodes")
 	end := flag.Bool("terminate", false, "tell the worker of this container to finish its running jobs without a time limit and restart, then exit")
 	flag.Parse()
 	if *end {
@@ -36,12 +37,12 @@ func main() {
 		}
 		return
 	}
-	if err := run(*drain, *once, *push, *tick, *back, *take); err != nil {
+	if err := run(*drain, *once, *push, *tick, *back, *take, *only); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(drain, once, push, tick, back, take bool) error {
+func run(drain, once, push, tick, back, take, only bool) error {
 	if push {
 		return pushJob()
 	}
@@ -67,6 +68,11 @@ func run(drain, once, push, tick, back, take bool) error {
 	schedule := scheduler.Scheduler{Deps: deps, Grace: time.Duration(grace) * time.Second, Finish: finish}
 	if tick {
 		schedule.Tick(ctx)
+		return nil
+	}
+	if only {
+		log.Print("Go scheduler started without a worker")
+		schedule.Run(ctx)
 		return nil
 	}
 	pools, err := live.PoolsFromEnv(deps.Instance.Cloud)
