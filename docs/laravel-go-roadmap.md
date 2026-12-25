@@ -14,7 +14,7 @@ PHP serves all traffic by default. In the optional mixed image, the operator can
 | Webhooks and MCP | The deliveries of Git providers, GitHub runners and Stripe, and all MCP tools and prompts | `resend/webhook`, a package route that does nothing in Coolify |
 | Svelte interface | All pages, forms and redirects, also the pages of Coolify Cloud | |
 | Routes of PHP packages | | 26 routes of Horizon, Livewire and Sanctum, and the files of Livewire |
-| Compose files | Parser version 5, which each new resource gets | Resources with an older `compose_parsing_version` |
+| Compose files | All values of `compose_parsing_version`, 1 to 5 | |
 | Classic interface | | All of it (Livewire) |
 | Maintenance mode | All answers, the bypass and the error pages | |
 | Realtime and terminal | Go sends the events and checks the terminal access | Reverb and the Node terminal server |

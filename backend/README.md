@@ -57,8 +57,9 @@ You need Go 1.27.3 with a C compiler, PHP with the PostgreSQL and Redis extensio
 | `scripts/test-laravel-go-git-source` | Access to Git providers |
 | `scripts/test-laravel-go-transfer` | A server transfer in all four directions |
 | `scripts/test-laravel-go-nodes [test]` | Nothing with PHP. It runs Go workers of several nodes on one queue, and stops some of them. |
-| `scripts/compare-laravel-go-compose [part]` | The Compose parsers. It uses the PHP code of `HEAD`. |
+| `scripts/compare-laravel-go-compose [part]` | The Compose parsers of all versions. It uses the PHP code of `HEAD`. |
 
+- `LARAVEL_GO_COMPOSE_VERSION=2` before `writes`, `live-jobs` or `web` gives all applications and services this `compose_parsing_version`. A case that states the result of version 5 then fails in the PHP run.
 - `writes`, `live-jobs` and `web` take `--shard=1/4` for the first of four parts. The [workflow](../.github/workflows/laravel-go.yaml) runs all scripts this way.
 - To run a part of the web pages, use `--group=page-<file>` or `--filter='<name>'`.
 - `COOLIFY_GO_ONLY=true scripts/test-laravel-go-web` runs the same scenarios as on an installation without PHP. A scenario fails when Go needs PHP.

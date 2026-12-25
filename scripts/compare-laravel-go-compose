@@ -8,8 +8,8 @@ PHP runs in a temporary copy of HEAD, where a wrapper records the rows before
 and after each parser call. Go repeats each call with the recorded random
 values and compares every column. Go also runs the steps of
 ServiceParserReferenceTest and compares the snapshots. The output has one line
-per difference. Snapshots exist only for version 5. Go comes from the working tree. Requires Composer dependencies
-in vendor. Nothing is deployed.
+per difference. Snapshots exist only for version 5. Go comes from the working
+tree. Requires Composer dependencies in vendor. Nothing is deployed.
 
 Usage: scripts/compare-laravel-go-compose [--workers N] [--versions 1,2,3,4,5] [case ...]
 A case is a template name, "reference" (all reference cases) or "scenarios".
@@ -102,7 +102,7 @@ def pest(work, file, pattern=None, may_fail=False, version='5'):
         raise SystemExit(result.stdout)
 
 
-def compare(work, cases, workers, versions, keep=os.environ.get('KEEP')):
+def compare(work, cases, workers, versions):
     prepare(work)
     names = sorted(p.stem for p in (work / 'templates/compose').glob('*.y*ml'))
     if not names or len(set(names)) != len(names):
@@ -140,8 +140,6 @@ def compare(work, cases, workers, versions, keep=os.environ.get('KEEP')):
     environment = {**os.environ, 'COOLIFY_COMPOSE_TRACE': str(work / 'trace'), 'TMPDIR': str(work)}
     if templates and '5' in versions:
         environment['COOLIFY_COMPOSE_REFERENCE'] = str(work)
-    if keep:
-        shutil.copytree(work / 'trace', keep)
     result = subprocess.run(
         ['go', 'test', '-count=1', '-json', '-run', 'Reference|Replay', './internal/compose'],
         cwd=ROOT / 'backend', text=True, stdout=subprocess.PIPE, env=environment,
