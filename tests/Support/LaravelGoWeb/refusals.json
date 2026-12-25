@@ -2,29 +2,50 @@
   "CSRF > it needs the token of the session": {
     "('/user/confirm-password?ui=svelte')": {"refused":true}
   },
+  "account  onboarding >  account onboarding > it checks at most a few times": {
+    "": {"refused":true}
+  },
   "account  onboarding >  account onboarding > it checks the server": {
+    "dataset \"Docker fails\"": {"refused":true},
     "dataset \"again for a foreign server\"": {"refused":true},
-    "dataset \"again with bad values\"": {"unused replies":["ssh: command -v","ssh: docker version|head -2"]},
+    "dataset \"again with bad values\"": {"refused":true},
     "dataset \"foreign server\"": {"refused":true},
     "dataset \"installed but never reached\"": {"unused replies":["ssh: command -v","ssh: docker version|head -2"]},
-    "dataset \"installed too often\"": {"unused replies":["ssh: os-release"]}
+    "dataset \"installed too often\"": {"refused":true},
+    "dataset \"no Docker\"": {"refused":true},
+    "dataset \"old Docker\"": {"refused":true},
+    "dataset \"unknown system\"": {"refused":true},
+    "dataset \"unreachable\"": {"refused":true}
   },
   "account  onboarding >  account onboarding > it goes on": {
+    "dataset \"foreign project\"": {"refused":true},
     "dataset \"key of another team\"": {"refused":true},
     "dataset \"localhost of another team\"": {"refused":true},
+    "dataset \"localhost without a server\"": {"refused":true},
     "dataset \"new resource of a foreign project\"": {"refused":true},
     "dataset \"new resource on a foreign server\"": {"refused":true},
     "dataset \"new resource without a project\"": {"refused":true},
     "dataset \"new resource without an environment\"": {"refused":true},
+    "dataset \"no key\"": {"refused":true},
+    "dataset \"no project\"": {"refused":true},
     "dataset \"unknown action\"": {"refused":true}
   },
   "account  onboarding >  account onboarding > it needs a user": {
     "('POST', '/onboarding/server/x/validation-step')": {"refused":true},
     "('POST', '/onboarding/skip')": {"refused":true}
   },
+  "account  onboarding >  account onboarding > it saves a key": {
+    "dataset \"long\"": {"refused":true},
+    "dataset \"not a key\"": {"refused":true},
+    "dataset \"nothing\"": {"refused":true},
+    "dataset \"wrong types\"": {"refused":true}
+  },
   "account  onboarding >  account onboarding > it saves a server": {
+    "dataset \"bad values\"": {"refused":true},
     "dataset \"foreign key\"": {"refused":true},
-    "dataset \"no key\"": {"refused":true}
+    "dataset \"no key\"": {"refused":true},
+    "dataset \"nothing\"": {"refused":true},
+    "dataset \"used\"": {"refused":true}
   },
   "account  onboarding >  account onboarding > it validates in the dialog": {
     "('granted', 'Node 10')": {"refused":true},
@@ -32,8 +53,19 @@
     "('owner', 'Foreign')": {"refused":true},
     "('owner', 'Node 10')": {"unused replies":["ssh: command -v","ssh: docker version|head -2"]}
   },
+  "account  profile >  account email address > it changes": {
+    "dataset \"bad addresses\"": {"refused":true},
+    "dataset \"expired code\"": {"refused":true},
+    "dataset \"resent too early\"": {"refused":true},
+    "dataset \"too many codes\"": {"refused":true},
+    "dataset \"without email settings\"": {"refused":true}
+  },
   "account  profile >  account other pages > it show the image scans and no subscription": {
     "('granted')": {"refused":true}
+  },
+  "account  profile >  account password and passkeys > it changes the password": {
+    "dataset \"bad values\"": {"refused":true},
+    "dataset \"wrong\"": {"refused":true}
   },
   "account  profile >  account password and passkeys > it renames a passkey": {
     "('own', 'x', false)": {"refused":true}
@@ -50,6 +82,11 @@
     "('POST', '/profile/email/verify')": {"refused":true},
     "('POST', '/profile/passkeys/registered')": {"refused":true},
     "('PUT', '/profile/password')": {"refused":true}
+  },
+  "account  profile >  account profile > it saves the name": {
+    "([''])": {"refused":true},
+    "([['a']])": {"refused":true},
+    "([])": {"refused":true}
   },
   "account  profile >  account profile > it shows the icon of a project": {
     "('granted', 'project-blog')": {"refused":true},
@@ -2814,9 +2851,10 @@
     "('member')": {"refused":true}
   },
   "servers create >  new server > it saves a token that the provider accepts": {
-    "dataset \"incomplete\"": {"unused replies":["http: GET https://api.hetzner.cloud/v1/servers"]},
+    "dataset \"incomplete\"": {"refused":true,"unused replies":["http: GET https://api.hetzner.cloud/v1/servers"]},
     "dataset \"member\"": {"refused":true,"unused replies":["http: GET https://api.hetzner.cloud/v1/servers"]},
-    "dataset \"other team\"": {"unused replies":["http: GET https://api.hetzner.cloud/v1/servers"]}
+    "dataset \"other team\"": {"refused":true,"unused replies":["http: GET https://api.hetzner.cloud/v1/servers"]},
+    "dataset \"refused\"": {"refused":true}
   },
   "servers runners >  server runners > it check and install Sysbox": {
     "dataset \"member\"": {"unused replies":["ssh: command -v apt-get","ssh: dpkg","ssh: uname","ssh: daemon.json","ssh: network inspect"]},

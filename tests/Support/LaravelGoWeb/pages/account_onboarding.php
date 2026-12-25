@@ -28,8 +28,10 @@ function boardingShop(LaravelGoWebBrowser $browser, string $user = 'owner'): voi
     $browser->login($user);
 }
 
+/** The server that runs Coolify, with a key of its own team. */
 function boardingLocalhost(): void
 {
+    DB::table('private_keys')->where('name', 'Servers')->update(['team_id' => 0]);
     Server::factory()->create(['id' => 0, 'uuid' => 'server-localhost', 'name' => 'localhost', 'ip' => 'host.docker.internal', 'user' => 'root', 'team_id' => 0, 'private_key_id' => boardingId('private_keys', 'Servers')]);
 }
 
@@ -72,6 +74,7 @@ describe('account onboarding', function () {
             boardingShop($browser, $user);
             if ($localhost) {
                 boardingLocalhost();
+                $browser->outside(ssh: optionalReplies(BOARDING_READY));
             }
             $ids = fn (array $values): array => array_map(fn (mixed $value): mixed => is_string($value) && str_contains($value, ':') && ! str_contains($value, '::') ? boardingId(...explode(':', $value)) : $value, $values);
             boarding($browser, $action, $ids($state), $ids($form));
