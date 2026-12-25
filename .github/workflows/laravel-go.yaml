@@ -88,6 +88,7 @@ jobs:
           - { part: transfer, run: scripts/test-laravel-go-transfer }
           - { part: compose, run: scripts/compare-laravel-go-compose }
           - { part: web core, run: scripts/test-laravel-go-web --core }
+          - { part: web core without PHP, run: COOLIFY_GO_ONLY=true scripts/test-laravel-go-web --core }
           - { part: web 1, run: scripts/test-laravel-go-web --shard=1/12 }
           - { part: web 2, run: scripts/test-laravel-go-web --shard=2/12 }
           - { part: web 3, run: scripts/test-laravel-go-web --shard=3/12 }
