@@ -308,3 +308,21 @@ describe('root team admin', function () {
         expect(GithubApp::sole()->is_system_wide)->toBeTrue();
     });
 });
+
+test('a team admin cannot make a source system-wide in the svelte forms with a text value', function (string $value) {
+    config()->set('app.maintenance.store', 'array');
+    Team::factory()->create(['id' => 0]);
+    ['team' => $team, 'user' => $user, 'privateKey' => $privateKey] = systemWideSourceTestTeam(['show_boarding' => false]);
+    $githubApp = systemWideSourceGithubApp($team, $privateKey);
+    $gitlabApp = systemWideSourceGitlabApp($team);
+    $form = ['name' => 'Changed', 'apiUrl' => 'https://gitlab.com/api/v4', 'htmlUrl' => 'https://gitlab.com', 'customUser' => 'git', 'customPort' => 22, 'isSystemWide' => $value,
+        'webhook_endpoint' => 'https://coolify.example.com', 'use_custom_webhook_endpoint' => false];
+    $this->actingAs($user);
+
+    $this->postJson(route('source.github.save', ['github_app_uuid' => $githubApp->uuid]), $form);
+    $this->postJson(route('source.gitlab.save', ['gitlab_app_uuid' => $gitlabApp->uuid]), $form);
+    $this->postJson(route('source.gitlab.system-wide', ['gitlab_app_uuid' => $gitlabApp->uuid]), $form);
+
+    expect($githubApp->fresh()->only(['name', 'is_system_wide']))->toBe(['name' => 'Existing GitHub App', 'is_system_wide' => false])
+        ->and($gitlabApp->fresh()->only(['name', 'is_system_wide']))->toBe(['name' => 'Existing GitLab App', 'is_system_wide' => false]);
+})->with(['1', 'true']);

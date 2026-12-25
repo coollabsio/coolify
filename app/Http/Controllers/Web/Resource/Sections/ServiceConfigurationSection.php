@@ -165,6 +165,9 @@ class ServiceConfigurationSection extends Controller implements ResourceSection,
 
             return SectionResponse::success('Service saved.');
         } catch (\Throwable $e) {
+            // The hash below saves the model, and must not save the refused form with it.
+            $service->refresh();
+
             return SectionResponse::error(self::errorMessage($e));
         } finally {
             if (is_null($service->config_hash)) {

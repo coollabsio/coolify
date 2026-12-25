@@ -166,14 +166,13 @@ class ServerShowController extends Controller
             return response()->json(['message' => 'The selected server role is invalid.'], 422);
         }
 
-        if (! $request->boolean('confirmed')) {
-            try {
-                if (ChangeServerRole::make()->check($server, $role) === 'confirm') {
-                    return response()->json(['confirm' => true, 'toasts' => []]);
-                }
-            } catch (\RuntimeException $e) {
-                return response()->json(['toasts' => [['error', null, e($e->getMessage())]], 'saved' => false]);
-            }
+        try {
+            $next = ChangeServerRole::make()->check($server, $role);
+        } catch (\RuntimeException $e) {
+            return response()->json(['toasts' => [['error', null, e($e->getMessage())]], 'saved' => false]);
+        }
+        if ($next === 'confirm' && ! $request->boolean('confirmed')) {
+            return response()->json(['confirm' => true, 'toasts' => []]);
         }
 
         $toasts = ChangeServerRole::run($server, $role)
@@ -549,7 +548,7 @@ class ServerShowController extends Controller
     private function server(Request $request, string $uuid): Server
     {
         return Server::query()
-            ->whereIn('team_id', $request->user()->teams()->pluck('teams.id'))
+            ->whereIn('team_id', $request->user()->teams->pluck('id'))
             ->where('uuid', $uuid)
             ->firstOrFail();
     }
