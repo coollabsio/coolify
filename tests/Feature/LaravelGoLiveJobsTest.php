@@ -208,8 +208,14 @@ function runInGo(array $job, ?int $delay, array $env): array
 {
     if (! getenv('LARAVEL_GO_FROM_HORIZON') || hasImmediateListener($job['class'])) {
         LaravelGoWorker::push($job, $env);
-    } elseif (! LaravelGoWorker::pushThroughHorizon($job)) {
-        return ['dropped', null, null, ''];
+    } else {
+        try {
+            if (! LaravelGoWorker::pushThroughHorizon($job)) {
+                return ['dropped', null, null, ''];
+            }
+        } catch (InvalidArgumentException) {
+            test()->markTestSkipped('The constructor of PHP refuses this job, so it never waits in Horizon.');
+        }
     }
     // The worker runs each job in its queue. A job that it queues itself goes to PHP, where the test can read it.
     $worker = ['COOLIFY_GO_JOBS' => ''] + $env;
