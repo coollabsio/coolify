@@ -12,14 +12,14 @@ import (
 
 // Schedule is an enabled schedule for the commands of an operator.
 type Schedule struct {
-	ID          int64
-	Name        string // Empty for a backup, which has no name.
-	Kind        string // The class of the database.
-	Frequency   string
-	Server      string // The name. Empty when the server is gone.
-	Zone        *time.Location
-	resource    *scheduled
-	isTask      bool
+	ID        int64
+	Name      string // Empty for a backup, which has no name.
+	Kind      string // The class of the database.
+	Frequency string
+	Server    string // The name. Empty when the server is gone.
+	Zone      *time.Location
+	resource  *scheduled
+	isTask    bool
 }
 
 // List returns the enabled "backups" or "tasks".

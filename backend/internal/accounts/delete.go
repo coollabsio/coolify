@@ -106,8 +106,7 @@ func deleteTeam(u *apiwrite.Unit, id int64) error {
 	return u.Delete(team)
 }
 
-// The steps of DeleteUserAccount and DeleteUserTeams for each team, in their order. They tell whether the user still has to
-// leave the team.
+// The steps of DeleteUserAccount and DeleteUserTeams for each team, in their order.
 
 func deleteAlone(u *apiwrite.Unit, m membership, _ int64) (bool, error) {
 	if !m.alone || m.role != "owner" {
@@ -136,6 +135,11 @@ func transfer(u *apiwrite.Unit, m membership, user int64) (bool, error) {
 	return true, err
 }
 
+// paysAlone tells that the team has a running subscription, which can be the one of the user.
+func paysAlone(u *apiwrite.Unit, team int64) (bool, error) {
+	return u.Exists(`subscriptions WHERE team_id=$1 AND stripe_customer_id<>'' AND stripe_subscription_id<>'' AND stripe_invoice_paid`, team)
+}
+
 func leave(u *apiwrite.Unit, m membership, _ int64) (bool, error) {
 	if m.alone || m.onlyOwner() {
 		return false, nil
@@ -143,11 +147,36 @@ func leave(u *apiwrite.Unit, m membership, _ int64) (bool, error) {
 	if m.role != "owner" {
 		return true, nil
 	}
-	paid, err := u.Exists(`subscriptions WHERE team_id=$1 AND stripe_customer_id<>'' AND stripe_subscription_id<>'' AND stripe_invoice_paid`, m.team)
+	paid, err := paysAlone(u, m.team)
 	if err == nil && paid {
 		err = Refusal("Edge cases detected during execution. This should not happen.")
 	}
 	return true, err
+}
+
+// teamStep tells whether the user still has to leave the team.
+type teamStep func(u *apiwrite.Unit, m membership, user int64) (bool, error)
+
+func leaveAfter(u *apiwrite.Unit, teams []membership, step teamStep, user int64) error {
+	for _, m := range teams {
+		if m.team == 0 {
+			continue
+		}
+		left, err := step(u, m, user)
+		if err != nil {
+			return err
+		}
+		if !left {
+			continue
+		}
+		if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM team_user WHERE team_id=$1 AND user_id=$2`, m.team, user); err != nil {
+			return err
+		}
+		if err := RevokeTokens(u, "user_deleted", "tokenable_id=$2 AND team_id=$3", user, apiwrite.String(m.team)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // DeleteOwn deletes the user of the session (DeleteUserAccount) and writes the audit event of the page. PHP writes all events
@@ -196,24 +225,9 @@ func deleteOwn(u *apiwrite.Unit, id int64) error {
 	if err != nil {
 		return err
 	}
-	for _, step := range []func(*apiwrite.Unit, membership, int64) (bool, error){deleteAlone, deleteTeamOfOthers, transfer, leave} {
-		for _, m := range teams {
-			if m.team == 0 {
-				continue
-			}
-			left, err := step(u, m, id)
-			if err != nil {
-				return err
-			}
-			if !left {
-				continue
-			}
-			if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM team_user WHERE team_id=$1 AND user_id=$2`, m.team, id); err != nil {
-				return err
-			}
-			if err := RevokeTokens(u, "user_deleted", "tokenable_id=$2 AND team_id=$3", id, apiwrite.String(m.team)); err != nil {
-				return err
-			}
+	for _, step := range []teamStep{deleteAlone, deleteTeamOfOthers, transfer, leave} {
+		if err := leaveAfter(u, teams, step, id); err != nil {
+			return err
 		}
 	}
 	// The team_user table has no foreign keys.

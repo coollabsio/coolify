@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\MasterSupervisor;
+use Symfony\Component\Process\Process;
 use Tests\Support\LaravelGoDatabases;
 use Tests\Support\LaravelGoQueue;
 use Tests\Support\LaravelGoStubs\OutsideWorld;
@@ -28,6 +29,7 @@ use Tests\Support\LaravelGoWorker;
 /*
  * `horizon:drain` on a Cloud node that runs the Go worker next to Horizon. The Horizon masters are fakes without a
  * process. The Go worker of this node is the real one where it has work, and the other nodes are reports in Redis.
+ * The command of the coolify program does the same without Horizon.
  */
 
 beforeEach(function () {
@@ -79,7 +81,31 @@ function waitFor(string $what, Closure $ready): void
     }
 }
 
-it('moves the work of the Go worker of this node to the other node', function (string $file, string $case, array $ssh, string $class, Closure $execution, ?Closure $lock, string $status) {
+/**
+ * @return array{int, string}
+ */
+function drainNode(string $runtime, array $env, string $command): array
+{
+    if ($runtime === 'php') {
+        $code = Artisan::call($command);
+
+        return [$code, Artisan::output()];
+    }
+    $process = Process::fromShellCommandline('exec '.escapeshellarg(getenv('LARAVEL_GO_COOLIFY'))." $command", base_path(), $env + [
+        'APP_KEY' => config('app.key'),
+        'SELF_HOSTED' => 'false',
+        'COOLIFY_ROOT' => base_path(),
+        'COOLIFY_TEST_NOW' => now()->toRfc3339String(true),
+        'COOLIFY_VERSION' => config('constants.coolify.version'),
+        'DATABASE_URL' => LaravelGoDatabases::url(config('database.connections.pgsql.database')),
+        'DB_DATABASE' => config('database.connections.pgsql.database'),
+    ], timeout: 120);
+    $process->run();
+
+    return [$process->getExitCode(), $process->getOutput().$process->getErrorOutput()];
+}
+
+it('moves the work of the Go worker of this node to the other node', function (string $runtime, string $file, string $case, array $ssh, string $class, Closure $execution, ?Closure $lock, string $status) {
     [$seed, $case] = drainCase($file, $case);
     ($this->useDatabase)("$file: drain $class", $seed);
     ($case['before'] ?? fn () => null)();
@@ -108,10 +134,10 @@ it('moves the work of the Go worker of this node to the other node', function (s
     $old = $execution()->sole();
     LaravelGoQueue::clear();
 
-    $code = Artisan::call('horizon:drain', ['--timeout' => 20]);
+    [$code, $output] = drainNode($runtime, $env, 'horizon:drain --timeout=20');
 
     $log = $worker->getErrorOutput();
-    expect($code)->toBe(0, Artisan::output()."\n$log")
+    expect($code)->toBe(0, "$output\n$log")
         ->and($log)->not->toContain('RemoveContainerJob failed')
         ->and($old->refresh()->status)->toBe($status)
         ->and($old->message ?? $old->logs)->toContain(HorizonNodeDrainer::MOVED_MESSAGE)
@@ -130,11 +156,11 @@ it('moves the work of the Go worker of this node to the other node', function (s
         expect($commands())->toContain('docker start');
     }
 
-    Artisan::call('horizon:continue');
+    drainNode($runtime, $env, 'horizon:continue');
 
     expect(Redis::connection()->exists($this->pauseKey))->toBe(0);
     waitFor('the Go worker continues', fn () => collect(app(GoWorkers::class)->status()['nodes'])->firstWhere('host', gethostname())['state'] === 'running');
-})->with([
+})->with(['php', 'go'])->with([
     'scheduled task' => ['backups_tasks', 'runs a task in the only container', [['match' => 'docker exec', 'delay_ms' => 60000]], ScheduledTaskJob::class,
         fn () => ScheduledTaskExecution::query(), fn () => (new ScheduledTaskJob(ScheduledTask::find(1)))->middleware()[0]->getLockKey(new ScheduledTaskJob(ScheduledTask::find(1))), 'failed'],
     'database backup' => ['backups_database', 'backs up postgresql', [['match' => 'pg_dump', 'delay_ms' => 60000]], DatabaseBackupJob::class,
@@ -164,6 +190,21 @@ it('refuses to drain when no other node can take the work', function (?string $h
     'the other Go worker is paused' => ['running', 'paused', 'The Go workers of the other nodes are paused or stopping'],
     'the other Go worker stops' => ['running', 'stopping', 'The Go workers of the other nodes are paused or stopping'],
 ]);
+
+it('refuses to drain without PHP when no other worker runs', function (?string $other) {
+    ($this->goNode)(gethostname(), 'running');
+    if ($other) {
+        ($this->goNode)('other-node', $other);
+    }
+    $world = OutsideWorld::start(ssh: []);
+    $this->beforeApplicationDestroyed(fn () => $world->stop());
+
+    [$code, $output] = drainNode('go', $world->goEnvironment(), 'horizon:drain');
+
+    expect($code)->toBe(1)
+        ->and($output)->toContain('No worker of another node is running')
+        ->and(Redis::connection()->exists($this->pauseKey))->toBe(0);
+})->with([null, 'paused', 'stopping']);
 
 it('drains a node with the only Go worker and says what happens to its waiting jobs', function () {
     ($this->useDatabase)('backups_tasks: drain', drainCase('backups_tasks', 'runs a task in the only container')[0]);

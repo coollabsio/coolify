@@ -104,7 +104,7 @@ func movedToOtherNode(ctx context.Context, d *live.Deps, kind string, id int64) 
 	if err != nil {
 		return false
 	}
-	_, found, err := cache(d).Get(ctx, "horizon-drain:moved:"+host+":"+kind+":"+big.NewInt(id).String())
+	_, found, err := cache(d).Get(ctx, movedKey(host, kind, id))
 	return err == nil && found
 }
 

@@ -147,3 +147,6 @@ func executeKeeping(parent context.Context, keep int, argv []string, input *stri
 	}
 	return result, nil
 }
+
+// JobMark is the entry in the environment of the commands of a job.
+func JobMark(class string) string { return jobVariable + "=" + class }

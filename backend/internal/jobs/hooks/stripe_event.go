@@ -18,7 +18,6 @@ import (
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/notify"
-	"app/internal/stripe"
 )
 
 func init() { live.Register("StripeProcessJob", processStripe, live.Options{Tries: 3}) }
@@ -492,7 +491,7 @@ func (e stripeEvent) fraudWarning(ctx context.Context) error {
 		}
 		email = apiwrite.String(found.Get("email"))
 	}
-	open, err := e.openSubscriptions(ctx, email, customer)
+	open, err := e.Open(ctx, []string{email}, apiwrite.String(customer))
 	if err != nil {
 		return err
 	}
@@ -532,7 +531,7 @@ func (e stripeEvent) fraudWarning(ctx context.Context) error {
 	}
 	var failed []string
 	for _, id := range cancel {
-		if ok, err := e.cancel(ctx, id); err != nil {
+		if ok, err := e.Cancel(ctx, id); err != nil {
 			return err
 		} else if !ok {
 			failed = append(failed, id)
@@ -544,44 +543,6 @@ func (e stripeEvent) fraudWarning(ctx context.Context) error {
 	}
 	notify.Internal(ctx, e.Deps, "Early fraud warning created Refunded, subscriptions canceled: "+strings.Join(cancel, ", ")+". Email: "+email+", "+about)
 	return nil
-}
-
-// openSubscriptions is FindOpenStripeSubscriptions. One email can have more than
-// one Stripe customer.
-func (e stripeEvent) openSubscriptions(ctx context.Context, email string, customer any) ([]*apiwrite.Map, error) {
-	client := stripe.Client{HTTP: e.HTTP, Retries: 2}
-	var ids []string
-	if apiwrite.Bool(customer) {
-		ids = append(ids, apiwrite.String(customer))
-	}
-	if email != "" && email != "0" {
-		// The email filter of Stripe is case-sensitive.
-		for _, address := range slices.Compact([]string{email, apiwrite.Lower(email)}) {
-			found, err := client.All(ctx, customers, url.Values{"email": {address}})
-			if err != nil {
-				return nil, err
-			}
-			for _, other := range found {
-				if id := apiwrite.String(other.Get("id")); !slices.Contains(ids, id) {
-					ids = append(ids, id)
-				}
-			}
-		}
-	}
-	var open []*apiwrite.Map
-	for _, id := range ids {
-		// Without a status filter, Stripe lists every subscription that is not canceled.
-		found, err := client.All(ctx, subscriptions, url.Values{"customer": {id}})
-		if err != nil {
-			return nil, err
-		}
-		for _, subscription := range found {
-			if subscription.Get("status") != "incomplete_expired" {
-				open = append(open, subscription)
-			}
-		}
-	}
-	return open, nil
 }
 
 // unrelatedTeam reports a subscription of another customer whose team shares no
@@ -605,42 +566,4 @@ func (e stripeEvent) unrelatedTeam(ctx context.Context, subscription *apiwrite.M
   SELECT 1 FROM team_user a JOIN team_user b ON b.user_id=a.user_id WHERE a.team_id=$1 AND a.role='owner' AND b.role='owner' AND b.team_id IN (SELECT team_id FROM charged))`,
 		team, customer).Scan(&unrelated)
 	return unrelated, err
-}
-
-// cancel is CancelSubscription::cancelById(). A subscription that ended at Stripe counts as cancelled.
-func (e stripeEvent) cancel(ctx context.Context, id string) (bool, error) {
-	if !e.Instance.Cloud {
-		return false, nil
-	}
-	remote, err := e.stripe.Get(ctx, subscriptions, id)
-	switch {
-	case stripe.Missing(err):
-		err = nil
-	case err == nil && remote.Get("status") != "canceled" && remote.Get("status") != "incomplete_expired":
-		_, err = e.stripe.Delete(ctx, subscriptions, id)
-	}
-	if err != nil {
-		log.Print("cannot cancel a Stripe subscription")
-		return false, nil
-	}
-	var stored []*apiwrite.Record
-	err = e.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		stored, err = u.List("subscription", "id", "stripe_subscription_id=$1", id)
-		return err
-	})
-	if err != nil {
-		return false, err
-	}
-	for _, subscription := range stored {
-		team, err := e.team(ctx, subscription)
-		if err != nil {
-			return false, err
-		}
-		if team != nil {
-			if err := e.ended(ctx, team.ID(), subscription); err != nil {
-				return false, err
-			}
-		}
-	}
-	return true, nil
 }

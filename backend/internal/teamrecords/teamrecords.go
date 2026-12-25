@@ -86,8 +86,11 @@ func steps(u *apiwrite.Unit, team int64) ([]step, error) {
 	}), nil
 }
 
-func deleteOwned(u *apiwrite.Unit, team *apiwrite.Record) error {
-	list, err := steps(u, team.ID())
+func deleteOwned(u *apiwrite.Unit, team *apiwrite.Record) error { return DeleteOwned(u, team.ID()) }
+
+// DeleteOwned deletes the records and keeps the team.
+func DeleteOwned(u *apiwrite.Unit, team int64) error {
+	list, err := steps(u, team)
 	for _, run := range list {
 		if err == nil {
 			err = run(u)

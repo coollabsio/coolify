@@ -19,18 +19,18 @@ func init() {
 	})
 }
 
-func init() {
-	// Team::createDefaultNotificationSettings().
-	RegisterHook("team", "created", func(u *Unit, team *Record) error {
-		for _, channel := range []string{"email", "discord", "slack", "telegram", "pushover", "webhook", "ntfy", "gotify"} {
-			fields := M("team_id", team.ID())
-			if channel == "email" {
-				fields.Set("use_instance_email_settings", os.Getenv("APP_ENV") == "local")
-			}
-			if _, err := u.Create(channel+"_notification_settings", fields); err != nil {
-				return err
-			}
+func init() { RegisterHook("team", "created", (*Unit).DefaultNotificationSettings) }
+
+// DefaultNotificationSettings is Team::createDefaultNotificationSettings().
+func (u *Unit) DefaultNotificationSettings(team *Record) error {
+	for _, channel := range []string{"email", "discord", "slack", "telegram", "pushover", "webhook", "ntfy", "gotify"} {
+		fields := M("team_id", team.ID())
+		if channel == "email" {
+			fields.Set("use_instance_email_settings", os.Getenv("APP_ENV") == "local")
 		}
-		return nil
-	})
+		if _, err := u.Create(channel+"_notification_settings", fields); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Console\Input\StringInput;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Process\Process;
@@ -48,7 +49,11 @@ it('runs the command in Go with the same results as in PHP', function (string $f
     $world->usePhp();
     file_put_contents("$world->directory/curl", "#!/bin/sh\ncase \"\$*\" in *-4s*) echo '{$case['curl'][0]}';; *) echo '{$case['curl'][1]}';; esac\n");
     chmod("$world->directory/curl", 0700);
-    // A seed can run a command, which must find only the files of this test.
+    // A seed or a command must find only the files of this test.
+    foreach (['backups', 'images'] as $disk) {
+        config(["filesystems.disks.$disk.root" => storage_path("app/$disk")]);
+        Storage::forgetDisk($disk);
+    }
     expect(storage_path())->toStartWith($world->directory);
     $seeded = LaravelGoDatabases::seeded($file, function () use ($seed) {
         $this->travelTo('2026-03-01 00:00:00', $seed);
@@ -184,7 +189,7 @@ function commandLines(string $output, string $directory): array
     $output = str_replace($directory, '<directory>', preg_replace('/\e\[[0-9;?]*[A-Za-z]/', '', $output));
     $lines = array_map(fn (string $line): string => preg_replace('/^[\s│┌└┐┘─>❯]+|[\s│┌└┐┘─]+$/u', '', $line), explode("\n", $output));
 
-    return array_values(array_filter($lines, fn (string $line): bool => $line !== '' && ! str_ends_with($line, ':') && ! str_ends_with($line, ']')));
+    return array_values(array_filter($lines, fn (string $line): bool => $line !== '' && ! str_ends_with($line, ':') && ! str_ends_with($line, ']') && ! preg_match('/\d+\/\d+ \[/', $line)));
 }
 
 /**
