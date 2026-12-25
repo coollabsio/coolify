@@ -31,7 +31,10 @@ func validateFields(w http.ResponseWriter, r *http.Request, requireName, allowDe
 	w.Header().Set("Cache-Control", "no-cache, private")
 	invalid := func(reason string) (map[string]*string, bool) {
 		w.WriteHeader(http.StatusBadRequest)
-		json.MarshalWrite(w, map[string]string{"message": "Invalid request.", "error": reason})
+		json.MarshalWrite(w, struct {
+			Message string `json:"message"`
+			Error   string `json:"error"`
+		}{"Invalid request.", reason})
 		return nil, false
 	}
 	contentType := r.Header.Get("Content-Type")
@@ -149,7 +152,11 @@ func validateFields(w http.ResponseWriter, r *http.Request, requireName, allowDe
 
 func patchErrors(w http.ResponseWriter, errs any) {
 	w.WriteHeader(http.StatusUnprocessableEntity)
-	json.MarshalWrite(w, map[string]any{"message": "Validation failed.", "errors": errs})
+	// Without Deterministic, a map has another order in each answer.
+	json.MarshalWrite(w, struct {
+		Message string `json:"message"`
+		Errors  any    `json:"errors"`
+	}{"Validation failed.", errs}, json.Deterministic(true))
 }
 
 // Parse in order as PHP does. URL.Query drops parameters containing semicolons

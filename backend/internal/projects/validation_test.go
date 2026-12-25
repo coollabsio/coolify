@@ -46,3 +46,15 @@ func TestPatchInput(t *testing.T) {
 		})
 	}
 }
+
+func TestPatchErrorsKeepTheOrderOfPHP(t *testing.T) {
+	want := `{"message":"Validation failed.","errors":{"color":["This field is not allowed."],"password":["This field is not allowed."],"team":["This field is not allowed."]}}`
+	for range 50 {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPatch, "/", strings.NewReader(`{"team":1,"password":"x","color":"red"}`))
+		req.Header.Set("Content-Type", "application/json")
+		if _, ok := validatePatch(w, req); ok || strings.TrimSpace(w.Body.String()) != want {
+			t.Fatalf("got %s", w.Body)
+		}
+	}
+}
