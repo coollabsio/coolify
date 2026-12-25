@@ -460,9 +460,11 @@ forward() {
     target=$(cat "$work/target")
     [[ -f $work/was-go && $target == *:php-* ]] || fail 'Run "run go" and "rollback" first'
     journeys queue
+    # The Docker cleanup of the installation removes images that it does not use.
+    guest "docker pull -q 127.0.0.1:5000/coollabsio/coolify:sha-${target##*:php-}"
+    replace "sha-${target##*:php-}"
     unlink "$work/was-go"
     touch "$work/go"
-    replace "sha-${target##*:php-}"
     journeys queued
     verify
     restart
