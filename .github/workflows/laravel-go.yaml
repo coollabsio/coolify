@@ -95,6 +95,7 @@ jobs:
           - { part: drain, run: scripts/test-laravel-go-live-jobs drain }
           # Each worker gets its own host name in a user namespace, which Ubuntu restricts.
           - { part: nodes, run: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0 && scripts/test-laravel-go-nodes }
+          - { part: access, run: scripts/test-laravel-go-access }
           - { part: remote, run: scripts/test-laravel-go-remote }
           - { part: git source, run: scripts/test-laravel-go-git-source }
           - { part: transfer, run: scripts/test-laravel-go-transfer }

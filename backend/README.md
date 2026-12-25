@@ -72,6 +72,7 @@ You need Go 1.27.3 with a C compiler, PHP with the PostgreSQL and Redis extensio
 | `scripts/test-laravel-go-live-jobs [area...]` | Jobs and actions. Also `handoff`, `scheduler`, `notifications` and `drain`, one for each run. |
 | `scripts/test-laravel-go-commands [area...]` | The artisan commands that the program `coolify` has, and the generator of the service templates |
 | `scripts/test-laravel-go-web [--core]` | Web pages and forms, and with `--core` only the sign-in and the session |
+| `scripts/test-laravel-go-access` | The access rules of all routes without PHP: the authorization matrix, records of another team or outside a grant, no login, read-only access, the MCP server, and a team that requires 2FA |
 | `scripts/test-laravel-go-remote` | SSH, SCP and HTTP calls |
 | `scripts/test-laravel-go-git-source` | Access to Git providers |
 | `scripts/test-laravel-go-transfer` | A server transfer in all four directions |
