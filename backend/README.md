@@ -26,7 +26,7 @@ The `mixed` target of `docker/production/Dockerfile` has PHP and all Go programs
 
 The [guide of the worker](internal/live/README.md#run-the-worker) has the settings for its slots, its connections and its stop.
 
-When Go has no handler for a request, it changes nothing and PHP serves the request. To go back to PHP, remove the settings and restart the container. The worker then gives its waiting jobs to Horizon. Do this before you change to an image without Go, which cannot read these jobs. The data needs no change, because both runtimes use the same tables, sessions, cache keys and locks.
+When Go has no handler for a request, it changes nothing and PHP serves the request. To go back to PHP, remove the settings and restart the container. The worker then gives its waiting jobs to Horizon, and a delayed job when it is due, which can take minutes. Do this before you change to an image without Go, which cannot read these jobs. Change the image when `docker exec coolify pgrep -f 'coolify-go-worker -hand-back'` prints nothing. The data needs no change, because both runtimes use the same tables, sessions, cache keys and locks.
 
 Test the image with `scripts/test-laravel-go-image`, and an upgrade with the [upgrade test](../docs/upgrade-test.md).
 

@@ -32,7 +32,7 @@ guest() {
 }
 
 boot() {
-    qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 3072 -display none -daemonize \
+    qemu-system-x86_64 -enable-kvm -cpu host -smp "${UPGRADE_TEST_CPUS:-2}" -m "${UPGRADE_TEST_MEMORY:-3072}" -display none -daemonize \
         -pidfile "$work/pid" -serial "file:$work/console.log" -monitor "unix:$work/monitor,server=on,wait=off" \
         -drive "file=$work/disk.qcow2,if=virtio,format=qcow2,discard=unmap" -cdrom "$work/seed.iso" \
         -nic "user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:$ssh_port-:22,hostfwd=tcp:127.0.0.1:$web_port-:8000" 9>&-
@@ -248,6 +248,12 @@ check_mixed() {
     local groups=''
     if [[ -s $work/routes ]]; then groups=$(cat "$work/routes"); fi
     if [[ -z $groups ]]; then
+        # After Go was on, the worker first gives its waiting jobs to Horizon, and a delayed job when it is due. An image
+        # without Go cannot read them, so a rollback waits for that.
+        for _ in {1..250}; do
+            guest 'docker exec coolify pgrep -f "^/usr/local/bin/coolify-go-worker -hand-back"' >/dev/null || break
+            sleep 3
+        done
         guest 'docker exec coolify sh -c "! pgrep -f ^/usr/local/bin/coolify-go && ! ls /etc/nginx/conf.d | grep coolify-go"' >/dev/null ||
             fail 'Go must be off by default'
         echo 'PHP serves all routes'
