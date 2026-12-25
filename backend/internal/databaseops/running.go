@@ -43,7 +43,7 @@ func failStale(u *apiwrite.Unit, where string, args ...any) (live bool, _ error)
 	for _, a := range activities {
 		if !a.stale(u) {
 			live = true
-		} else if err := a.fail(u); err != nil {
+		} else if err := a.fail(u, staleMessage); err != nil {
 			return false, err
 		}
 	}

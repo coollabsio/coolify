@@ -245,3 +245,9 @@ func serviceNetworks(uuid, source string) []string {
 func external(value any) bool {
 	return !php.IsArray(value) && slices.Contains([]string{"1", "true", "on", "yes"}, php.Lower(php.StrTrim(php.String(value))))
 }
+
+// UnusedNetworks are the networks of resources on this server that do not run.
+func (p *Proxy) UnusedNetworks() ([]string, error) {
+	all, running, err := p.networks()
+	return slices.DeleteFunc(all, func(network string) bool { return slices.Contains(running, network) }), err
+}

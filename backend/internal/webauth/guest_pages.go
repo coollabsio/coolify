@@ -163,11 +163,7 @@ type setupWindow struct{ predefined, pending, open bool }
 const setupWindowKey = "root-setup-window-closes-at"
 
 func (c *Context) setupWindow() (setupWindow, error) {
-	given := func(name string) bool {
-		value := Setting(name, "")
-		return value != "" && value != "0" && !strings.EqualFold(value, "false")
-	}
-	if given("ROOT_USER_EMAIL") && given("ROOT_USER_PASSWORD") {
+	if predefinedRoot() {
 		return setupWindow{predefined: true}, nil
 	}
 	stored, err := c.App.Cached(c, setupWindowKey)

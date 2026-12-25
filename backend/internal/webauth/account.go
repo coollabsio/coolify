@@ -46,11 +46,25 @@ func join(u *apiwrite.Unit, user, team int64, role string, access any) error {
 // createUser inserts a user with the events of User::boot(): the installed release is read, and the user gets a
 // personal team. The first user gets the id 0, the root team, and turns off the registration.
 func (c *Context) createUser(u *apiwrite.Unit, name, email, password string, first bool) (user, team int64, err error) {
+	announcement := ""
+	if c.App.Table.Announcements[c.App.Version] != nil {
+		announcement = c.App.Version
+	}
+	return createUser(u, name, email, password, c.App.timestamp(), announcement, first)
+}
+
+// CreateRoot creates the first user for RootUserSeeder. The root team must exist. The user never sees the popup of the
+// installed release, also when that release has none.
+func CreateRoot(u *apiwrite.Unit, name, email, password, version string) error {
+	_, _, err := createUser(u, name, email, password, u.Now().UTC().Format("2006-01-02 15:04:05"), version, true)
+	return err
+}
+
+func createUser(u *apiwrite.Unit, name, email, password, now, announcement string, first bool) (user, team int64, err error) {
 	hashed, err := hashPassword(password)
 	if err != nil {
 		return 0, 0, err
 	}
-	now := c.App.timestamp()
 	if first {
 		_, err = u.Tx.ExecContext(u.Ctx, `INSERT INTO users(id,name,email,password,created_at,updated_at) VALUES(0,$1,$2,$3,$4,$4)`, name, asciiLower(email), hashed, now)
 	} else {
@@ -60,8 +74,8 @@ func (c *Context) createUser(u *apiwrite.Unit, name, email, password string, fir
 	if err != nil {
 		return 0, 0, err
 	}
-	if c.App.Table.Announcements[c.App.Version] != nil {
-		if _, err := u.Create("user_changelog_read", apiwrite.M("user_id", user, "release_tag", "announcement:"+c.App.Version, "read_at", now)); err != nil {
+	if announcement != "" {
+		if _, err := u.Create("user_changelog_read", apiwrite.M("user_id", user, "release_tag", "announcement:"+announcement, "read_at", now)); err != nil {
 			return 0, 0, err
 		}
 	}

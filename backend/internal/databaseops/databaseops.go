@@ -23,6 +23,7 @@ const (
 	InProgress = "Another start, restart or import of this database is already in progress."
 	Expired    = "The queued start or restart waited too long in the queue and was not run. Start the database again."
 
+	interruptedMessage     = "Interrupted by a Coolify restart."
 	staleMessage           = "Marked as failed: no progress was recorded for too long."
 	importStoppedMessage   = "The import was stopped. The database may be partly restored."
 	importUnstoppedMessage = "The database may be partly restored."
@@ -158,8 +159,12 @@ type activity struct {
 }
 
 func list(u *apiwrite.Unit, where string, args ...any) ([]*activity, error) {
+	return activities(u, "properties->>'type_uuid'=$1 AND "+where, args...)
+}
+
+func activities(u *apiwrite.Unit, where string, args ...any) ([]*activity, error) {
 	rows, err := u.Tx.QueryContext(u.Ctx, `SELECT id,COALESCE(description,''),COALESCE(properties::text,'{}'),created_at,updated_at
- FROM activity_log WHERE properties->>'type_uuid'=$1 AND `+where, args...)
+ FROM activity_log WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -234,18 +239,30 @@ func (a *activity) cleanup() handoff.Args {
 	return out
 }
 
-// fail is ResourceStartActivity::fail() for a stale activity. For an import it
-// also queues the stop of the restore that can still run.
-func (a *activity) fail(u *apiwrite.Unit) error {
+// FailInterrupted is ResourceStartActivity::failInterrupted(): a restart of Coolify ended the starts and imports that did
+// not finish. It runs before any queue worker starts.
+func FailInterrupted(u *apiwrite.Unit) (int, error) {
+	interrupted, err := activities(u, `properties->>'status' IN ('queued','in_progress') AND (properties->>'operation' IN ($1,$2)
+ OR EXISTS(SELECT 1 FROM services s WHERE s.uuid=properties->>'type_uuid' AND s.deleted_at IS NULL)) ORDER BY id`, Start, Import)
+	for _, a := range interrupted {
+		if err := a.fail(u, interruptedMessage); err != nil {
+			return 0, err
+		}
+	}
+	return len(interrupted), err
+}
+
+// fail is ResourceStartActivity::fail(). For an import it also queues the stop of the restore that can still run.
+func (a *activity) fail(u *apiwrite.Unit, reason string) error {
 	if a.text("operation") != Import {
-		return a.markFailed(u, staleMessage)
+		return a.markFailed(u, reason)
 	}
 	cleanup := a.cleanup()
 	if cleanup == nil {
-		return a.markFailed(u, staleMessage+" "+importUnstoppedMessage)
+		return a.markFailed(u, reason+" "+importUnstoppedMessage)
 	}
 	a.properties.Set("stop_requested_at", iso8601(u.Now()))
-	if err := a.markFailed(u, staleMessage+" "+importStoppedMessage); err != nil {
+	if err := a.markFailed(u, reason+" "+importStoppedMessage); err != nil {
 		return err
 	}
 	cleanup["stopRestore"] = true

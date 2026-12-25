@@ -1,6 +1,7 @@
 package webauth
 
 import (
+	"context"
 	"crypto/sha1"
 	"encoding/hex"
 	"net/http"
@@ -37,10 +38,19 @@ func (c *Context) NewPassword(field string, value, confirmation any) []string {
 		}
 		return append(out, label+"confirmation does not match.")
 	}
+	out = WeakPassword(c, c.App.Write.HTTP, field, password, c.App.Env == "production" || c.App.Env == "testing")
+	if again, ok := confirmation.(string); !ok || again != password {
+		out = append(out, label+"confirmation does not match.")
+	}
+	return out
+}
+
+// WeakPassword is Password::min(8)->letters(), and with strict also ->mixedCase()->numbers()->symbols()->uncompromised().
+func WeakPassword(ctx context.Context, client *outbound.Client, field, password string, strict bool) (out []string) {
+	label := "The " + strings.ReplaceAll(field, "_", " ") + " field "
 	if utf8.RuneCountInString(password) < 8 {
 		out = append(out, label+"must be at least 8 characters.")
 	}
-	strict := c.App.Env == "production" || c.App.Env == "testing"
 	for _, rule := range []struct {
 		pattern *regexp.Regexp
 		message string
@@ -50,20 +60,17 @@ func (c *Context) NewPassword(field string, value, confirmation any) []string {
 			out = append(out, label+"must contain at least "+rule.message+".")
 		}
 	}
-	if len(out) == 0 && strict && c.leaked(password) {
+	if len(out) == 0 && strict && leaked(ctx, client, password) {
 		out = append(out, "The given "+strings.ReplaceAll(field, "_", " ")+" has appeared in a data leak. Please choose a different "+strings.ReplaceAll(field, "_", " ")+".")
-	}
-	if again, ok := confirmation.(string); !ok || again != password {
-		out = append(out, label+"confirmation does not match.")
 	}
 	return out
 }
 
 // leaked asks Have I Been Pwned with the first five digits of the hash. An error accepts the password, as in Laravel.
-func (c *Context) leaked(password string) bool {
+func leaked(ctx context.Context, client *outbound.Client, password string) bool {
 	sum := sha1.Sum([]byte(password))
 	digest := strings.ToUpper(hex.EncodeToString(sum[:]))
-	response, err := c.App.Write.HTTP.Do(c, outbound.Request{Method: http.MethodGet, URL: "https://api.pwnedpasswords.com/range/" + digest[:5],
+	response, err := client.Do(ctx, outbound.Request{Method: http.MethodGet, URL: "https://api.pwnedpasswords.com/range/" + digest[:5],
 		Header: map[string]string{"Add-Padding": "1"}, Timeout: 30 * time.Second})
 	if err != nil {
 		logError("check a password for leaks", err)
