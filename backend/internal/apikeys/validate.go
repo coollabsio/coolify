@@ -86,11 +86,11 @@ var puttyEncryption = regexp.MustCompile(`\APuTTY-User-Key-File-[23]: [^\r\n]+\r
 // isOtherFormat finds keys that phpseclib loads although Coolify does not
 // accept their format: PuTTY files, and DER data with or without base64.
 func isOtherFormat(private string) bool {
+	raw := []byte(private) // The last byte of DER data can look like a space.
 	private = phpvalue.Trim(private)
 	if puttyEncryption.MatchString(private) {
 		return strings.Contains(private, "Private-Lines:") && strings.Contains(private, "Private-MAC:")
 	}
-	raw := []byte(private)
 	if decoded, err := base64.StdEncoding.DecodeString(private); err == nil {
 		raw = decoded
 	}
