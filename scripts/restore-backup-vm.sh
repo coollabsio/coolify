@@ -389,7 +389,7 @@ LATEST_IMAGE=$LATEST_IMAGE docker compose --env-file .env $COMPOSE_FILES up -d -
 echo "Waiting for migrations to finish (progress: docker logs -f coolify in the VM)..."
 started=$SECONDS
 next_report=$((SECONDS + 60))
-while docker exec coolify sh -c "ps aux | grep -q '[a]rtisan start:migration'"; do
+while docker exec coolify sh -c "ps aux | grep -qE '([a]rtisan start:migration|[c]oolify migrate)'"; do
     sleep 5
     if [ "$SECONDS" -ge "$next_report" ]; then
         echo "  migrations still running ($(((SECONDS - started) / 60)) min)"
@@ -399,7 +399,7 @@ done
 
 echo
 echo "--- Migration output (docker logs coolify) ---"
-docker logs coolify 2>&1 | sed -n '/Migration is enabled/,/Seeder is enabled/p'
+docker logs coolify 2>&1 | sed -n '/Migration is enabled\|^[0-9_]*_[a-z_]* (/,/Seeder is enabled/p'
 echo
 echo "--- Errors after start ---"
 docker logs coolify 2>&1 | grep -iE 'error|exception|fail' | tail -n 30 || true
@@ -408,7 +408,7 @@ echo "--- Pending migrations ---"
 docker exec coolify php artisan migrate:status --pending || true
 echo
 echo "--- Queue workers and scheduler ---"
-if docker exec coolify sh -c "ps aux | grep -qE '[a]rtisan (horizon|schedule:work|queue:work)'"; then
+if docker exec coolify sh -c "ps aux | grep -qE '[a]rtisan (horizon|schedule:work|queue:work)|[c]oolify-go-worker'"; then
     echo "ERROR: A queue worker or the scheduler runs."
     exit 1
 fi

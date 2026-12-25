@@ -187,8 +187,53 @@ const journeys = {
     },
 };
 
+// "queue" leaves work in the queues, and "queued" checks it after the container was replaced: the start of a database (an
+// action), a Docker cleanup, and with PHP also two encrypted webhook messages, one of them delayed.
+const waiting = {
+    async queue() {
+        const php = !guest('docker exec coolify php -v').toString().includes('without PHP');
+        guest('docker exec coolify php artisan horizon:pause');
+        await until('paused worker', 60, () => /paused/i.test(guest('docker exec coolify php artisan horizon:status || true').toString()));
+        const before = Number(guest('docker exec coolify-db psql -U coolify -d coolify -Atc "SELECT count(*) FROM docker_cleanup_executions"'));
+        await api('POST', `databases/${data.database}/start`, {});
+        await api('POST', `servers/${data.server_uuid}/docker-cleanup/run`, {});
+        if (php) {
+            const gateway = guest(`docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' coolify`).toString().trim();
+            guest(`cat >/root/journey-sink.py <<'PY'
+import http.server
+class Sink(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        open('/root/journey-sink.log', 'ab').write(self.rfile.read(int(self.headers['Content-Length'])) + b'\n')
+        self.send_response(200); self.end_headers()
+    def log_message(self, *_): pass
+http.server.ThreadingHTTPServer(('${gateway}', 9098), Sink).serve_forever()
+PY
+rm -f /root/journey-sink.log; systemctl stop journey-sink 2>/dev/null; systemd-run -q --collect --unit journey-sink python3 /root/journey-sink.py`);
+            guest('docker exec -i -u www-data coolify php', `<?php
+require 'vendor/autoload.php';
+(require 'bootstrap/app.php')->make(Illuminate\\Contracts\\Console\\Kernel::class)->bootstrap();
+instanceSettings()->forceFill(['webhook_allowed_internal_hosts' => ['${gateway}']])->save();
+App\\Jobs\\SendWebhookJob::dispatch(['journey' => 'ready'], 'http://${gateway}:9098/');
+App\\Jobs\\SendWebhookJob::dispatch(['journey' => 'delayed'], 'http://${gateway}:9098/')->delay(120);`);
+        }
+        guest(`echo '${before} ${php}' >/root/journey-queue`);
+    },
+    async queued() {
+        const [before, php] = guest('cat /root/journey-queue').toString().trim().split(' ');
+        await until('started database', 240, async () => (await api('GET', 'databases/' + data.database)).status === 'running:healthy');
+        await until('Docker cleanup', 240, () => Number(guest(`docker exec coolify-db psql -U coolify -d coolify -Atc "SELECT count(*) FROM docker_cleanup_executions WHERE status='success'"`)) > Number(before));
+        if (php === 'true') {
+            await until('two webhook messages', 240, () => guest('cat /root/journey-sink.log 2>/dev/null || true').toString().trim().split('\n').length === 2);
+            assert.deepEqual(guest('sort /root/journey-sink.log').toString().trim().split('\n').map(line => JSON.parse(line).journey), ['delayed', 'ready']);
+            guest('systemctl stop journey-sink');
+        }
+        await api('POST', `databases/${data.database}/stop`, {});
+        await until('stopped database', 120, () => !guest(`docker ps -q --filter name=${data.database}`).toString().trim());
+    },
+};
+
 let failed = false;
-for (const [name, run] of Object.entries(journeys)) {
+for (const [name, run] of Object.entries(selected.length ? { ...journeys, ...waiting } : journeys)) {
     if (selected.length && !selected.includes(name)) continue;
     const begin = Date.now();
     try {

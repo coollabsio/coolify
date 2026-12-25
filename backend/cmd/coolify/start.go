@@ -19,6 +19,7 @@ import (
 
 func init() {
 	register("start", "Prepares the installation and runs all services. The container without PHP starts with it", start)
+	register("queue:hand-back", "Give the waiting jobs to Horizon before a change to an image with PHP. Stop the container first", handBack)
 }
 
 // service is a program that must always run. It gets the settings of the installation and its own ones.
@@ -90,6 +91,11 @@ func start(ctx context.Context, _ []string) error {
 	<-ctx.Done()
 	running.Wait()
 	return nil
+}
+
+// handBack ends when Horizon has all jobs. A delayed job moves when it is due.
+func handBack(ctx context.Context, _ []string) error {
+	return service{[]string{binaries + "coolify-go-worker", "-hand-back"}, map[string]string{"COOLIFY_GO_ONLY": "false", "COOLIFY_GO_JOBS": ""}}.run(ctx, os.Environ())
 }
 
 // awaitStores waits for PostgreSQL and Redis. After a restart of the host, Docker starts all containers at once.

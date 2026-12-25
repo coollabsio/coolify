@@ -50,7 +50,12 @@ check_installation() {
 
 read_version() {
 	# Copy the file out of the container, because this also works when the mitigation advice was followed and the container is stopped
-	current_version="$(docker cp coolify:/var/www/html/config/constants.php - 2> /dev/null | tar -xO 2> /dev/null | awk -F "'" "/'version' =>/ && !found { print \$(NF - 1); found = 1 }")" && [ -n "$current_version" ] || die "could not read the Coolify version from the coolify container"
+	current_version="$(docker cp coolify:/var/www/html/config/constants.php - 2> /dev/null | tar -xO 2> /dev/null | awk -F "'" "/'version' =>/ && !found { print \$(NF - 1); found = 1 }")" || true
+	if [ -z "$current_version" ]; then
+		# The image without PHP has no such file.
+		current_version="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' coolify 2> /dev/null | sed -n 's/^COOLIFY_VERSION=//p' | head -n1)"
+	fi
+	[ -n "$current_version" ] || die "could not read the Coolify version from the coolify container"
 	ok "Coolify $BOLD$current_version$RESET is installed"
 }
 
