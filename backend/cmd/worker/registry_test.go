@@ -12,7 +12,7 @@ import (
 // TestLiveJobCoverage lists the PHP jobs that a real Go handler can run.
 // Lower the limit when a job gets a handler.
 func TestLiveJobCoverage(t *testing.T) {
-	const missingLimit = 92
+	const missingLimit = 3
 	files, err := os.ReadDir("../../../app/Jobs")
 	if err != nil {
 		t.Fatal(err)

@@ -72,8 +72,8 @@ func TestRouteInventory(t *testing.T) {
 	for key := range registered {
 		t.Errorf("not in inventory: %s", key)
 	}
-	if missing > 267 {
-		t.Error("unregistered PHP operation count increased")
+	if missing > 0 {
+		t.Error("a PHP operation has no Go route")
 	}
 	t.Logf("Registered %d of %d PHP operations %v, %d remaining", len(rows)-1-missing, len(rows)-1, counts, missing)
 }

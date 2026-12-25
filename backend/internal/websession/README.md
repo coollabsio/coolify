@@ -1,6 +1,6 @@
 # Signed-in web pages in Go
 
-`backend/cmd/web` serves Svelte (Inertia) pages with the sessions, cookies and rate limits of the PHP application. It is off by default, listens on loopback only, and nothing routes requests to it. A user can move between PHP and Go with each request.
+`backend/cmd/web` serves Svelte (Inertia) pages with the sessions, cookies and rate limits of the PHP application. It is off by default and listens on loopback only. The mixed image routes requests to it with `COOLIFY_GO_ROUTES=web`. A user can move between PHP and Go with each request.
 
 | Package | Contents |
 | --- | --- |
@@ -44,5 +44,9 @@ scripts/test-laravel-go-web --filter='project pages'
 LARAVEL_GO_WEB_FILES="backend/cmd/web/page_x.go backend/internal/webx" scripts/test-laravel-go-web --filter='x pages'   # HEAD with only these uncommitted paths
 UPDATE_LARAVEL_GO_WEB=1 scripts/test-laravel-go-web --filter='generated files'   # after a change of routes/web.php or layouts/base.blade.php
 ```
+
+`$browser->login('member')` signs in and fails when it did not. `submitLogin()` only sends the login form.
+
+A scenario fails when PHP refuses each of its requests and the scenario does not say so. Call `$browser->onlyRefusals()` when the name of the case says that, or `onlyRefusals(false)` when a request must succeed. The older cases have a line in `tests/Support/LaravelGoWeb/refusals.json` instead, which also lists the replies of `outside()` that PHP did not use. `UPDATE_LARAVEL_GO_WEB=1` writes the lines of the selected cases. Read each changed line before you commit it.
 
 Cover the owner, a member, a member with grants, a guest, and a user of another team. Break the Go code once and see the test fail.

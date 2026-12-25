@@ -50,26 +50,35 @@ var staysPHP = []struct{ prefix, reason string }{
 const missingWebRoutes = 0
 
 func TestWebRouteInventory(t *testing.T) {
-	missing, used := 0, map[string]bool{}
+	app := testApp(t)
+	missing, kept, used := 0, 0, map[string]bool{}
 routes:
-	for _, name := range testApp(t).Missing() {
-		for _, kept := range staysPHP {
-			if strings.HasPrefix(name, kept.prefix) {
-				used[kept.prefix] = true
+	for _, name := range app.Missing() {
+		for _, route := range staysPHP {
+			if strings.HasPrefix(name, route.prefix) {
+				used[route.prefix] = true
+				kept++
 				continue routes
 			}
 		}
 		t.Log("PHP only:", name)
 		missing++
 	}
-	for _, kept := range staysPHP {
-		if !used[kept.prefix] {
-			t.Errorf("no route needs the exception %s", kept.prefix)
+	for _, route := range staysPHP {
+		if !used[route.prefix] {
+			t.Errorf("no route needs the exception %s", route.prefix)
 		}
 	}
 	if missing > missingWebRoutes {
 		t.Errorf("%d routes have no Go handler, at most %d are allowed", missing, missingWebRoutes)
 	}
+	pages := 0
+	for _, route := range app.Table.Routes {
+		if !route.PHP {
+			pages++
+		}
+	}
+	t.Logf("Go serves %d of %d web routes, %d stay in PHP on purpose", pages-missing-kept, pages, kept)
 	if missing < missingWebRoutes {
 		t.Errorf("%d routes have no Go handler: lower missingWebRoutes to this number", missing)
 	}

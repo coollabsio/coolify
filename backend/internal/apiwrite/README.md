@@ -86,5 +86,5 @@ return [
 - After each call the harness compares the status, headers, body, all changed rows, audit events, queued jobs, cleared caches, SSH commands and HTTP requests.
 - `$f` has the team `store` with one resource of each kind, and `$f->other` with the same for another team. See `Fixtures.php` for the roles.
 - The default role is `root`, a token with the root ability of a team admin. Cover `anonymous`, `read`, `deploy`, `write`, `member`, `granted`, `foreign`, `scoped` and `scopedElsewhere`.
-- `$call->outside(ssh: [...], http: [...])` sets the replies of servers and providers. `$call->random(['postgres_password'])` names generated values. `$call->watchCache('key')` checks another cache key.
+- `$call->outside(ssh: [...], http: [...])` sets the replies of servers and providers. PHP must use each reply when a call succeeds; add `'optional' => true` to a reply that it does not always need. `$call->random(['postgres_password'])` names generated values. `$call->watchCache('key')` checks another cache key.
 - Break each group of routes once in Go, and see the case fail.
