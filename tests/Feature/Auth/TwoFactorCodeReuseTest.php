@@ -10,6 +10,14 @@ uses(RefreshDatabase::class);
 
 beforeEach(function () {
     InstanceSettings::forceCreate(['id' => 0]);
+    // The library reads time() directly. A fixed time step keeps a code valid when a step ends during the test.
+    app()->instance(Google2FA::class, new class extends Google2FA
+    {
+        public function getTimestamp(): int
+        {
+            return 60_000_000;
+        }
+    });
     $this->secret = app(Google2FA::class)->generateSecretKey();
     $this->user = User::factory()->create();
     $this->user->forceFill([

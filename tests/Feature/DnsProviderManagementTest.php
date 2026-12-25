@@ -789,6 +789,28 @@ test('replacing a managed dns record uses the server ip and live cloudflare reco
     expect(ManagedDnsRecord::query()->where('name', 'app.example.com')->where('content', '203.0.113.10')->where('owned', false)->exists())->toBeTrue();
 });
 
+test('a database error while a dns record is created or replaced shows no query', function (string $method, array $liveRecords) {
+    ['application' => $application, 'zone' => $zone] = prepareManagedDnsApplication();
+    Http::fake([
+        'https://api.cloudflare.com/client/v4/zones/zone-1/dns_records?*' => fn ($request) => Http::response([
+            'success' => true,
+            'result' => $request->method() === 'GET' ? $liveRecords : ['id' => 'record-1'],
+        ]),
+        'https://api.cloudflare.com/client/v4/zones/zone-1/dns_records*' => Http::response(['success' => true, 'result' => ['id' => 'record-1']]),
+    ]);
+    $page = Livewire::test(Domains::class, ['application' => $application->fresh()]);
+    if ($method === 'replaceManagedDnsRecord') {
+        $page->call('createManagedDnsRecord', 'app.example.com', $zone->id);
+    }
+    ManagedDnsRecord::saving(fn () => ManagedDnsRecord::query()->from('missing_table')->where('name', 'private-value')->get());
+
+    $page->call($method, 'app.example.com', $zone->id)
+        ->assertDispatched('error', 'A database error occurred. The Coolify log has the details.');
+})->with([
+    'create' => ['createManagedDnsRecord', []],
+    'replace' => ['replaceManagedDnsRecord', [['id' => 'record-1', 'type' => 'A', 'name' => 'app.example.com', 'content' => '198.51.100.50']]],
+]);
+
 test('dns provider state cannot be changed from the browser', function (string $property, mixed $value) {
     ['application' => $application] = prepareManagedDnsApplication();
 
