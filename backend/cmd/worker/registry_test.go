@@ -1,11 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
+	"app/internal/handoff"
 	"app/internal/live"
 )
 
@@ -48,5 +51,29 @@ func TestLiveJobCoverage(t *testing.T) {
 		len(names)-len(missing), len(names), strings.Join(live.Names(), ", "), strings.Join(missing, ", "))
 	if len(missing) > missingLimit {
 		t.Errorf("%d PHP jobs have no live handler, the limit is %d", len(missing), missingLimit)
+	}
+}
+
+// TestEveryClassOfTheQueueHasAHandler covers each class of GoHandoff::ALLOWED: the jobs, actions, events and notifications
+// that Go queues. Without PHP, a class without a handler fails.
+func TestEveryClassOfTheQueueHasAHandler(t *testing.T) {
+	source, err := os.ReadFile("../../../app/Queue/GoHandoff.php")
+	if err != nil {
+		t.Fatal(err)
+	}
+	classes := map[string]string{}
+	for _, use := range regexp.MustCompile(`(?m)^use (App\\[\w\\]+?)(?: as (\w+))?;`).FindAllStringSubmatch(string(source), -1) {
+		classes[cmp.Or(use[2], handoff.ShortName(use[1]))] = use[1]
+	}
+	_, list, _ := strings.Cut(string(source), "public const ALLOWED = [")
+	list, _, _ = strings.Cut(list, "];")
+	names := regexp.MustCompile(`(\w+)::class`).FindAllStringSubmatch(list, -1)
+	if len(names) < 150 {
+		t.Fatalf("read only %d classes", len(names))
+	}
+	for _, name := range names {
+		if class := cmp.Or(classes[name[1]], `App\Queue\`+name[1]); !live.Handles(class) {
+			t.Errorf("%s has no handler", class)
+		}
 	}
 }

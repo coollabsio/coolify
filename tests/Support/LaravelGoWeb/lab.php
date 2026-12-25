@@ -661,6 +661,10 @@ final class LaravelGoWebReply
                 // The query has no order, so the database can return the teams of the user in any order.
                 usort($page->props->teams, fn (object $a, object $b): int => $a->id <=> $b->id);
             }
+            if (getenv('COOLIFY_GO_ONLY') === 'true') {
+                // Without PHP there is no classic interface and no Horizon, and the pages do not mention them.
+                unset($page->props->uiAlphaBadge, $page->props->withoutHorizon);
+            }
             $body = ['page' => $page];
             if (! $this->header('X-Inertia')) {
                 // The document around the page. Whitespace has no meaning there, and the token is random.
@@ -765,6 +769,8 @@ function inBothRuntimes(Closure $scenario): mixed
         foreach (['session', 'state', 'rows', 'jobs', 'outside'] as $part) {
             expect($seen['go'][$part])->toEqual($seen['php'][$part], $part);
         }
+        // With COOLIFY_GO_ONLY, Go logs each request or job that needs PHP.
+        expect($lab->errors())->not->toContain('no php:');
     } catch (Throwable $e) {
         fwrite(STDERR, $lab->errors());
         if ($directory = getenv('LARAVEL_GO_WEB_DUMP')) {

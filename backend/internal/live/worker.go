@@ -379,11 +379,6 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 	case err == nil:
 		w.unlockUnique(ctx, d)
 		w.check(r.Delete(ctx))
-	case errors.Is(err, ErrRunInPHP) && nophp.On():
-		w.fail(ctx, d, nophp.Refused(d.name, err.Error()))
-	case errors.Is(err, ErrRunInPHP):
-		log.Printf("live: PHP runs %s%s", d.name, w.detail(err))
-		w.toPHP(ctx, d)
 	case errors.As(err, &release):
 		log.Printf("live: %s runs again in %.0f seconds", d.name, time.Duration(release).Seconds())
 		w.check(r.Release(ctx, time.Duration(release)))

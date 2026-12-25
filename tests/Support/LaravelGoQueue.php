@@ -23,6 +23,7 @@ final class LaravelGoQueue
      */
     public static function settle(): void
     {
+        self::takeGoJobs();
         foreach (self::payloads() as [$queue, $payload]) {
             if (json_decode($payload, true)['job'] !== GoHandoff::class.'@handle') {
                 continue;
@@ -31,6 +32,26 @@ final class LaravelGoQueue
             Redis::connection()->lpop("queues:$queue:notify");
             (new RedisJob(app(), Queue::connection('redis'), $payload, $payload, 'redis', $queue))->fire();
         }
+    }
+
+    /**
+     * Without PHP, Go gives its jobs only to its own worker. Queue them as GoHandoff, so that they compare with those of PHP.
+     */
+    private static function takeGoJobs(): void
+    {
+        $redis = fn (string ...$command): mixed => Redis::connection()->command('rawCommand', $command);
+        $inbox = 'queues:{go-queues:'.config('database.redis.options.prefix').'inbox}';
+        if (getenv('COOLIFY_GO_ONLY') !== 'true') {
+            return;
+        }
+        foreach ($redis('LRANGE', $inbox, '0', '-1') ?: [] as $id) {
+            $job = json_decode((string) $redis('HGET', "$inbox:payloads", $id), true);
+            if ($job === null) {
+                continue; // LaravelGoWorkers::fill() writes jobs without a payload.
+            }
+            Redis::connection()->rpush('queues:high', json_encode(['uuid' => $job['id'], 'job' => GoHandoff::class.'@handle', 'data' => $job, 'attempts' => 0]));
+        }
+        $redis('DEL', $inbox, "$inbox:payloads", "$inbox:notify");
     }
 
     /**

@@ -2,9 +2,11 @@
 package webauth
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"regexp"
@@ -15,6 +17,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
 	"app/internal/inertia"
+	"app/internal/nophp"
 	"app/internal/websession"
 
 	"github.com/redis/go-redis/v9"
@@ -62,18 +65,27 @@ func LoadConfig() (Config, error) {
 	c := Config{Env: Setting("APP_ENV", "production"), Name: Setting("APP_NAME", "Laravel"), Key: os.Getenv("APP_KEY"), Version: os.Getenv("COOLIFY_VERSION"),
 		UIStack: Setting("UI_STACK", ""), CachePrefix: Setting("REDIS_PREFIX", "") + Setting("CACHE_PREFIX", ""),
 		PasswordTimeout: 10800 * time.Second}
-	if driver := Setting("SESSION_DRIVER", "database"); driver != "database" {
-		return c, errors.New("SESSION_DRIVER must be database")
+	// Without PHP nobody else reads the sessions, so an old setting must not keep Coolify down. The users sign in again.
+	unsupported := func(bad bool, reason string) error {
+		if bad && nophp.On() {
+			log.Printf("web: this setting has no effect: %s", reason)
+			return nil
+		}
+		if bad {
+			return errors.New(reason)
+		}
+		return nil
 	}
-	if Setting("SESSION_SERIALIZATION", "php") != "php" || !flag("SESSION_ENCRYPT", true) {
-		return c, errors.New("sessions must be encrypted PHP payloads")
+	if err := cmp.Or(
+		unsupported(Setting("SESSION_DRIVER", "database") != "database", "SESSION_DRIVER must be database"),
+		unsupported(Setting("SESSION_SERIALIZATION", "php") != "php" || !flag("SESSION_ENCRYPT", true), "sessions must be encrypted PHP payloads"),
+		unsupported(Setting("ASSET_URL", "") != "", "ASSET_URL is not supported"),
+	); err != nil {
+		return c, err
 	}
 	if !flag("SELF_HOSTED", true) && !Cloud() {
 		// The start command computes COOLIFY_CLOUD. Without it, Go would open Coolify Cloud to teams without a plan.
 		return c, errors.New("COOLIFY_CLOUD must be true when SELF_HOSTED is false")
-	}
-	if Setting("ASSET_URL", "") != "" {
-		return c, errors.New("ASSET_URL is not supported")
 	}
 	if c.Version == "" {
 		return c, errors.New("COOLIFY_VERSION is required")

@@ -161,3 +161,19 @@ func TestAFailedFormKeepsTheURLOfItsPage(t *testing.T) {
 		}
 	}
 }
+
+func TestOldSessionSettingsStopTheServerOnlyWhilePHPReadsTheSessions(t *testing.T) {
+	for name, value := range map[string]string{"SESSION_DRIVER": "redis", "SESSION_ENCRYPT": "false", "SESSION_SERIALIZATION": "json", "ASSET_URL": "https://cdn.example.com"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("COOLIFY_VERSION", "4.0.0")
+			t.Setenv(name, value)
+			if _, err := LoadConfig(); err == nil {
+				t.Error("the mixed image must refuse the setting")
+			}
+			t.Setenv("COOLIFY_GO_ONLY", "true")
+			if _, err := LoadConfig(); err != nil {
+				t.Error("without PHP:", err)
+			}
+		})
+	}
+}

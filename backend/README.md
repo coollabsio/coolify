@@ -28,6 +28,17 @@ The [guide of the worker](internal/live/README.md#run-the-worker) has the settin
 
 When Go has no handler for a request, it changes nothing and PHP serves the request. To go back to PHP, remove the settings and restart the container. The worker then gives its waiting jobs to Horizon, and a delayed job when it is due, which can take minutes. Do this before you change to an image without Go, which cannot read these jobs. Change the image when `docker exec coolify pgrep -f 'coolify-go-worker -hand-back'` prints nothing. The data needs no change, because both runtimes use the same tables, sessions, cache keys and locks.
 
+## Run without PHP
+
+`COOLIFY_GO_ONLY=true` says that the installation has no PHP. Set it for all Go programs. They then never give work back:
+
+- The web server and the API answer each path. A path that Go does not have gets 404, also the paths of the PHP packages (`/horizon`, `/livewire`, `/sanctum/csrf-cookie`, `/resend/webhook`).
+- The worker takes all classes, and `COOLIFY_GO_JOBS` has no effect. At its start it also takes the jobs that wait in Horizon (ready, delayed and reserved), after Horizon of the old container stopped. `coolify-go-worker -import` does this once. A job that Go cannot read goes to the failed jobs.
+- `SESSION_DRIVER`, `SESSION_ENCRYPT`, `SESSION_SERIALIZATION` and `ASSET_URL` have no effect. Go writes a line to the log when one has another value than the default.
+- Work that needs PHP is a defect. The program logs a line that starts with `no php:`, answers 500 or fails the job, and never answers 501.
+
+`Settings` > `Workers`, `/api/v1/workers/failed-jobs` and the MCP tool `manage_failed_jobs` show the failed jobs, retry them and delete them. The same work from the shell is `coolify queue:failed`, `queue:retry` and `queue:forget`.
+
 Test the image with `scripts/test-laravel-go-image`, and an upgrade with the [upgrade test](../docs/upgrade-test.md).
 
 ## Compare Go with PHP
@@ -50,6 +61,9 @@ You need Go 1.27.3 with a C compiler, PHP with the PostgreSQL and Redis extensio
 
 - `writes`, `live-jobs` and `web` take `--shard=1/4` for the first of four parts. The [workflow](../.github/workflows/laravel-go.yaml) runs all scripts this way.
 - To run a part of the web pages, use `--group=page-<file>` or `--filter='<name>'`.
+- `COOLIFY_GO_ONLY=true scripts/test-laravel-go-web` runs the same scenarios as on an installation without PHP. A scenario fails when Go needs PHP.
+- `LARAVEL_GO_FROM_HORIZON=1 scripts/test-laravel-go-live-jobs` lets PHP queue each job, and Go takes it from Horizon.
+- `LARAVEL_GO_WEB_CLOUD=1 scripts/test-laravel-go-web` compares the pages of Coolify Cloud.
 - Set `COOLIFY_TEST_CLI` to the path of a Coolify CLI to include it in `scripts/test-laravel-go`.
 - `go test ./...` without `TEST_DATABASE_URL` and `TEST_REDIS_URL` skips the tests that need them.
 

@@ -27,7 +27,7 @@ Rules for a handler:
 - Read a model argument into a `handoff.ModelRef`. Return `live.ErrMissingModel` when the model is gone.
 - Use `d.Now()`, `d.Remote`, `d.HTTP`, and `d.Write.InTx` for model writes. Do not hold a transaction open during SSH or HTTP calls.
 - `live.Attempt(ctx)` is `attempts()`, `live.ID(ctx)` is the uuid of the job, `live.Release(delay)` is `release()`, and `live.Fail(err)` is `fail()`. Any other error counts as an exception.
-- Return `live.ErrRunInPHP` before the first change when the job needs a feature that Go does not have. Horizon then runs it.
+- A handler must run every job of its class, because an installation without PHP has no Horizon.
 - Stop when `ctx` ends. The worker cannot stop a handler that ignores it.
 - A job can run again after a crash if it has tries left, as in PHP.
 

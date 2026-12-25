@@ -8,19 +8,19 @@ PHP serves all traffic by default. In the optional mixed image, the operator can
 
 | Part | In Go | Only in PHP |
 | --- | --- | --- |
-| [REST API](laravel-go-api.csv) | 392 of 392 operations | |
-| Jobs | 92 of 95 | Three cleanups of files that only PHP makes: `CleanupLivewireTemporaryUploads`, `CleanupStaleMultiplexedConnections`, `CleanupUnusedSshKeys` |
-| Schedule | All events except one | `horizon:snapshot` |
-| Webhooks and MCP | The deliveries of Git providers, GitHub runners and Stripe, and all MCP tools and prompts | `resend/webhook` |
-| Svelte interface | 1065 web routes: all pages, forms and redirects | 11 billing routes of Coolify Cloud. The Go web server does not start on a cloud instance. |
+| [REST API](laravel-go-api.csv) | 395 of 395 operations | |
+| Jobs | 92 of 95. Three cleanups (`CleanupLivewireTemporaryUploads`, `CleanupStaleMultiplexedConnections`, `CleanupUnusedSshKeys`) run in the Go schedule, and nothing queues them. | |
+| Schedule | All events except `horizon:snapshot`, which only stores metrics of Horizon | |
+| Webhooks and MCP | The deliveries of Git providers, GitHub runners and Stripe, and all MCP tools and prompts | `resend/webhook`, a package route that does nothing in Coolify |
+| Svelte interface | All pages, forms and redirects, also the pages of Coolify Cloud | |
 | Routes of PHP packages | | 26 routes of Horizon, Livewire and Sanctum, and the files of Livewire |
 | Compose files | Parser version 5, which each new resource gets | Resources with an older `compose_parsing_version` |
 | Classic interface | | All of it (Livewire) |
-| Maintenance mode | | All requests while `artisan down` is active |
+| Maintenance mode | All answers, the bypass and the error pages | |
 | Realtime and terminal | Go sends the events and checks the terminal access | Reverb and the Node terminal server |
 | Database schema, install and upgrade commands | | All of it |
 
-Go recognizes the work that only PHP can do before it changes something. Nginx then sends the request to PHP, and the worker gives the job to Horizon. The same happens with rare data that Go does not know, and with a few actions of a development instance.
+Go recognizes the work that only PHP can do before it changes something. Nginx then sends the request to PHP, and the worker gives the job to Horizon. [Without PHP](../backend/README.md#run-without-php), Go answers all requests and runs all jobs.
 
 These tests count the routes and jobs, and fail when one loses its Go handler.
 

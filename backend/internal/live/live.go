@@ -90,10 +90,6 @@ type Overlap struct {
 // fails such a job before handle() runs.
 var ErrMissingModel = errors.New("a model of the job no longer exists")
 
-// ErrRunInPHP hands the job to Horizon. Return it only before the job changed
-// anything, for a job whose data needs a feature that Go does not have.
-var ErrRunInPHP = errors.New("PHP runs this job")
-
 type (
 	attemptKey struct{}
 	idKey      struct{}

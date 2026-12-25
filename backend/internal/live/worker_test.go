@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"app/internal/handoff"
+	"app/internal/nophp"
 	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 	"go.laravel.com/crypt"
@@ -361,9 +362,10 @@ func TestOnlySelectedJobsWithAHandlerRunInGo(t *testing.T) {
 	}
 }
 
-func TestHandlerCanGiveTheJobToPHP(t *testing.T) {
+func TestActionRunsUnderItsOwnClass(t *testing.T) {
 	f := start(t, "StopThing")
-	RegisterAction(`Database\StopThing`, func(context.Context, *Deps, json.RawMessage) error { return ErrRunInPHP })
+	ran := 0
+	RegisterAction(`Database\StopThing`, func(context.Context, *Deps, json.RawMessage) error { ran++; return nil })
 	t.Cleanup(func() { delete(registry, "StopThing") })
 	if Handles(`App\Jobs\StopThing`) || !Handles(`App\Actions\Database\StopThing`) {
 		t.Fatal("an action has its own class")
@@ -371,12 +373,20 @@ func TestHandlerCanGiveTheJobToPHP(t *testing.T) {
 	if err := f.Queue.Push(t.Context(), handoff.Job{Class: `App\Actions\Database\StopThing`}); err != nil {
 		t.Fatal(err)
 	}
-	if f.phpQueue() != 0 {
-		t.Fatal("the action must go to the Go worker")
-	}
 	f.drain()
-	if f.phpQueue() != 1 || f.left() != 0 || len(f.failures()) != 0 {
-		t.Fatal(f.phpQueue(), f.left(), f.failures())
+	if ran != 1 || f.phpQueue() != 0 || f.left() != 0 || len(f.failures()) != 0 {
+		t.Fatal(ran, f.phpQueue(), f.left(), f.failures())
+	}
+}
+
+func TestWithoutPHPAJobWithoutHandlerFails(t *testing.T) {
+	t.Setenv("COOLIFY_GO_ONLY", "true")
+	f := start(t, "")
+	before := nophp.Count()
+	f.push("MissingJob")
+	f.drain()
+	if nophp.Count() != before+1 || f.phpQueue() != 0 || f.left() != 0 || len(f.failures()) != 1 {
+		t.Fatal(nophp.Count()-before, f.phpQueue(), f.left(), f.failures())
 	}
 }
 
