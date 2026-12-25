@@ -16,3 +16,6 @@ A released migration does not change, in PHP or in Go.
 
 - A second container waits until the first one has finished. `migrate --isolated` of PHP ends at once and reports success.
 - A migration and its row in the table `migrations` commit together. An error stops the upgrade, and the next start continues with the same migration. Some PHP files catch the error, and count as done with their work undone. Go does this only for the files with `-- a failure undoes this file, as in PHP`.
+- Go imports the service domains of `2026_11_26_160000` in every upgrade. The PHP file saves a column that a later migration adds, so an upgrade that runs both leaves the domains behind.
+- Go skips this import for a service with an environment variable that the `APP_KEY` cannot read.
+- PHP of today cannot upgrade a database with servers from before `v4.0.0-beta.361`. Go can.

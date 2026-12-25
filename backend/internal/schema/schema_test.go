@@ -114,6 +114,7 @@ func newDatabase(t *testing.T) *testDatabase {
 		}
 		admin.Close()
 	})
+	t.Setenv("COOLIFY_ROOT", "../../..")
 	t.Setenv("APP_KEY", "base64:MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=")
 	key, err := cryptreader.New()
 	if err != nil {

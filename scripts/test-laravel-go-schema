@@ -3,6 +3,7 @@
 #
 #   scripts/test-laravel-go-schema                   an empty database and the releases below
 #   scripts/test-laravel-go-schema v4.6.0 v4.7.2     only an empty database and these releases (git tags)
+#   scripts/test-laravel-go-schema 2026_10_15_213357 the state just before this migration
 #   scripts/test-laravel-go-schema --all             also the schema from every release with other migrations
 #
 # For each release, PHP migrates a database with the files of that tag, and fill.php fills all tables. Then PHP and Go
@@ -28,7 +29,7 @@ go_migrate() { DB_DATABASE=$1 "$work/coolify" migrate >"$work/go.log" 2>&1; }
 # Here it gets the column for its run, as the Go one does.
 php_finish() {
     local last=2026_11_26_160000_import_service_endpoint_domains batch
-    if [[ $(query php "SELECT count(*) FROM migrations WHERE migration >= '$last'") == 0 ]]; then
+    if [[ $(query php "SELECT count(*) FROM migrations WHERE migration IN ('$last', '2026_12_22_120000_add_is_domain_removed_to_service_applications')") == 0 ]]; then
         batch=$(query php 'SELECT max(batch) + 1 FROM migrations')
         rm -rf "$work/until" && mkdir "$work/until"
         find database/migrations -name '*.php' | while read -r file; do
@@ -66,13 +67,29 @@ compare_schema() {
 release() {
     local files="$work/$1" file
     [[ -d $files ]] && return
-    mkdir "$files"
+    mkdir -p "$files/database/migrations"
+    if [[ $1 != v* ]]; then
+        for file in database/migrations/*.php; do
+            [[ $(basename "$file") < $1 ]] && cp "$file" "$files/database/migrations/"
+        done
+        return
+    fi
     git archive "$1" database/migrations | tar x -C "$files"
     if [[ $1 == *beta* ]]; then
         for file in "$files"/database/migrations/*; do
             [[ ! -f database/migrations/${file##*/} ]] || cp "database/migrations/${file##*/}" "$file"
         done
     fi
+}
+
+# The number of queued jobs, which it removes.
+queued_jobs() {
+    docker exec "${containers[1]}" redis-cli eval "local n = 0
+        for _, key in ipairs(redis.call('keys', '*queues:*')) do
+            if not key:find(':notify') and redis.call('type', key).ok == 'list' then n = n + redis.call('llen', key) end
+        end
+        redis.call('flushall')
+        return n" 0
 }
 
 # start <release>: the database "old" with the schema of the release
@@ -98,7 +115,8 @@ compare_filled() {
     start "$1" || return 0
     DB_DATABASE=old php "$support/fill.php" "${ROWS:-130}" "${SEED:-1}" || { fail 'the fixture'; return 0; }
     create php old
-    local begin
+    local begin go_jobs php_jobs
+    queued_jobs >/dev/null
     begin=$(date -u '+%F %T')
     if [[ $(query old "SELECT count(*) FROM migrations WHERE migration = '2024_10_16_120026_move_redis_password_to_envs'") == 0 ]]; then
         # The models of today cannot read such an old database, so PHP stops or leaves the redis passwords behind.
@@ -109,7 +127,11 @@ compare_filled() {
         return 0
     fi
     finish || return 0
+    go_jobs=$(queued_jobs)
     php_finish || { tail -20 "$work/php.log"; fail 'PHP stopped'; return 0; }
+    php_jobs=$(queued_jobs)
+    echo "  queued jobs: $php_jobs"
+    [[ $go_jobs == "$php_jobs" ]] || fail "PHP queued $php_jobs jobs, Go $go_jobs"
     compare_schema php go
     php "$support/compare.php" php go "$begin" || fail 'the rows are different'
     echo "  service applications with imported domains: $(query go 'SELECT count(*) FROM service_applications WHERE domain_endpoints IS NOT NULL')"
@@ -128,7 +150,7 @@ php "$support/compare.php" php go "$(date -u -d '5 minutes ago' '+%F %T')" || fa
 all=
 if [[ ${1:-} == --all ]]; then all=1; shift; fi
 if (( $# == 0 )); then
-    set -- v4.0.0-beta.18 v4.0.0-beta.200 v4.0.0-beta.360 v4.0.0-beta.380 v4.0.0-beta.420 v4.0.0 v4.3.0 v4.5.0 v4.7.0
+    set -- v4.0.0-beta.18 v4.0.0-beta.200 v4.0.0-beta.360 v4.0.0-beta.361 v4.0.0-beta.420 v4.0.0 v4.3.0 v4.5.0 v4.7.0
 fi
 for tag in "$@"; do compare_filled "$tag"; done
 

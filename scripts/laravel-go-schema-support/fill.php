@@ -47,6 +47,7 @@ $compose = [
 
 // The migration that changes the proxies of the servers saves the models of PHP, which gives two servers with forms of
 // one IPv6 address the same address, and removes brackets. The later migration for the addresses, and Go, leave them alone.
+$hasCleanVariables = DB::table('migrations')->where('migration', 'like', '2025_01_22_101105%')->exists();
 $sameAddresses = DB::table('migrations')->where('migration', 'like', '2026_09_25_210000%')->exists();
 
 // The first pattern that matches "table.column" gives the value: a list to pick from, or a function of the row.
@@ -68,6 +69,9 @@ $pools = [
     '/^servers\.proxy$/' => fn () => $chance(10) ? null : json_encode($pick($proxies)),
     '/\.sentinel_custom_url$/' => [null, 'http://2A01:4f8::0:1:8000', 'https://1.2.3.4:8000', 'http://[2a01::1]:8000', 'http://2a01:4f8::1:8000/x', 'http://host:8000'],
     '/^server_settings\.server_id$/' => fn ($n) => $n - 1, // Each server has its settings.
+    // Few resources, so that some have the same variable or destination twice.
+    '/^environment_variables\.resourceable_id$/' => fn () => mt_rand(1, 6),
+    '/^additional_destinations\.(application|server|standalone_docker)_id$/' => [1, 2],
     '/^private_keys\.private_key$/' => [$pem, 'garbage'],
     '/^personal_access_tokens\.abilities$/' => ['["*"]', '["read-only"]', '["view:sensitive"]', '["read-only","view:sensitive"]', '["write"]', '["write","delete"]', '["read","write"]', '["root"]', '[]'],
     '/\.smtp_encryption$/' => ['tls', 'ssl', '', 'starttls', null],
@@ -118,7 +122,7 @@ $morphs = [
     '/^source/' => ['GithubApp', 'GitlabApp'],
     '/^database/' => $databases,
     '/^backupable/' => ['LocalPersistentVolume', 'LocalFileVolume'],
-    '/./' => ['Application', 'Service', 'ServiceApplication', 'Server', ...$databases, 'StandaloneRedis'],
+    '/./' => ['Application', 'Application', 'Application', 'Application', 'Service', 'ServiceApplication', 'Server', ...$databases, 'StandaloneRedis'],
 ];
 
 $tables = DB::table('pg_tables')->where('schemaname', 'public')->where('tablename', '!=', 'migrations')->orderBy('tablename')->pluck('tablename')->all();
@@ -145,7 +149,7 @@ foreach ($tables as $table) {
         continue;
     }
     $hasId = $columns[$table]->contains(fn ($column) => $column->column_name === 'id' && $column->data_type === 'bigint');
-    $ids = $table === 'instance_settings' ? [0] : range(in_array($table, $withRoot, true) && $hasId ? 0 : 1, $rows);
+    $ids = $table === 'instance_settings' ? [0] : range(in_array($table, $withRoot, true) && $hasId ? 0 : 1, $table === 'server_settings' ? $rows + 1 : $rows);
     $have = DB::table($table)->count();
     if ($have > 0 && $table !== 'image_scan_policies') {
         throw new RuntimeException("{$table} is not empty");
@@ -213,6 +217,24 @@ foreach ($tables as $table) {
                     $value = str_starts_with($value, 'eyJ') && strlen($value) > $column->character_maximum_length ? 'plain' : mb_substr($value, 0, $column->character_maximum_length);
                 }
                 $row[$name] = $value;
+            }
+            // Before resourceable_id, a variable had one column for each kind of resource, and only one of them had a value.
+            if ($table === 'environment_variables' && $columns[$table]->contains('column_name', 'application_id')) {
+                $owners = array_values(preg_grep('/^(application|service|standalone_\w+)_id$/', array_keys($row)));
+                foreach ($owners as $i => $owner) {
+                    $row[$owner] = $n % 20 !== 0 && $i === $n % count($owners) ? mt_rand(1, $rows) : null;
+                }
+            }
+            // Go does not import the domains of a service with a variable that the key cannot read. README.md of the schema.
+            if ($table === 'environment_variables' && ($row['value'] ?? null) === 'plain' && (isset($row['service_id']) || ($row['resourceable_type'] ?? null) === $class('Service'))) {
+                $row['value'] = null;
+            }
+            // An early mistake that 2025_01_22_101105 cleans up.
+            if ($table === 'environment_variables' && isset($row['resourceable_id']) && $n % 25 === 0 && ! $hasCleanVariables) {
+                $row['resourceable_id'] = null;
+            }
+            if (isset($row['fs_path_hash'])) {
+                $row['fs_path_hash'] = hash('sha256', (string) $row['fs_path']);
             }
             // insertOrIgnore, because a unique index of several columns can refuse the row.
             try {

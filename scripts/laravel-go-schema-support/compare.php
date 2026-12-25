@@ -62,7 +62,13 @@ $errors = [];
 foreach ($tables as $table) {
     $lists = array_map(function (PDO $pdo) use ($table): array {
         $list = $pdo->query("SELECT * FROM \"$table\"")->fetchAll(PDO::FETCH_ASSOC);
-        usort($list, fn (array $a, array $b): int => isset($a['id']) ? strnatcmp($a['id'], $b['id']) : strcmp(json_encode($a), json_encode($b)));
+        $key = 'id';
+        // PHP creates these rows for the teams in no fixed order, so only the team identifies a row.
+        if (str_ends_with($table, '_notification_settings')) {
+            $key = 'team_id';
+            $list = array_map(fn (array $row): array => array_diff_key($row, ['id' => 0]), $list);
+        }
+        usort($list, fn (array $a, array $b): int => isset($a[$key]) ? strnatcmp($a[$key], $b[$key]) : strcmp(json_encode($a), json_encode($b)));
 
         return $list;
     }, $databases);
