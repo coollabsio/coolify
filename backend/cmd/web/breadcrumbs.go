@@ -81,6 +81,10 @@ func switchers(c *webauth.Context) ([]any, error) {
 	if c.Team == nil {
 		return out, nil
 	}
+	// The error page of a refused request has breadcrumbs too.
+	if access, err := c.AccessTo(c.Team.ID); err != nil || !access.Allows("read", "", "", "") {
+		return out, err
+	}
 	add := func(uuid, query string, sorted bool, p pick) error {
 		list, err := choices(c, query)
 		if err != nil {
