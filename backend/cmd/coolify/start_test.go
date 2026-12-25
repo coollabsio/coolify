@@ -4,13 +4,12 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestServicesOfEachNode(t *testing.T) {
+func TestWorkerOfEachNode(t *testing.T) {
 	for _, test := range []struct{ jobs, schedule, argv, scheduler string }{
 		{"", "", "/usr/local/bin/coolify-go-worker", "true"},
 		{"true", "false", "/usr/local/bin/coolify-go-worker", "false"},
@@ -21,18 +20,11 @@ func TestServicesOfEachNode(t *testing.T) {
 			t.Setenv("HORIZON_ENABLED", test.jobs)
 			t.Setenv("SCHEDULER_ENABLED", test.schedule)
 		}
-		list := services()
-		i := slices.IndexFunc(list, func(s service) bool { return strings.HasSuffix(s.argv[0], "worker") })
-		if i < 0 {
-			if test.argv != "" {
-				t.Errorf("%+v has no worker", test)
-			}
-		} else if argv := strings.Join(list[i].argv, " "); argv != test.argv || list[i].settings["COOLIFY_GO_SCHEDULER"] != test.scheduler {
-			t.Errorf("%+v gives %q with the schedule %s", test, argv, list[i].settings["COOLIFY_GO_SCHEDULER"])
-		}
-		// The dashboard, its API, the live updates and the terminal run on each node.
-		if len(list) < 4 {
-			t.Errorf("%+v has only %d services", test, len(list))
+		s, runs := worker()
+		if runs != (test.argv != "") {
+			t.Errorf("%+v runs a worker: %v", test, runs)
+		} else if argv := strings.Join(s.argv, " "); runs && (argv != test.argv || s.settings["COOLIFY_GO_SCHEDULER"] != test.scheduler) {
+			t.Errorf("%+v gives %q with the schedule %s", test, argv, s.settings["COOLIFY_GO_SCHEDULER"])
 		}
 	}
 }

@@ -78,7 +78,9 @@ wait_ready() {
         curl --fail http://127.0.0.1:8080/api/health && curl --fail http://127.0.0.1:6001/up
         curl --fail http://127.0.0.1:6002/ready
         curl --fail http://127.0.0.1:8080/login'
+    until_true 'all services run' started
 }
+started() { docker logs "$app" 2>&1 | grep 'Coolify is started.'; }
 # The PID of a service, by its command line.
 pid() { inside "pgrep -fx '$1'"; }
 # request <expected status> <curl arguments...>

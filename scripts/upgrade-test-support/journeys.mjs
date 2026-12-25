@@ -187,15 +187,17 @@ const journeys = {
     },
 };
 
-// "queue" leaves work in the queues, and "queued" checks it after the container was replaced: the start of a database (an
-// action), a Docker cleanup, and with PHP also two encrypted webhook messages, one of them delayed.
+// "queue" leaves work in the queues, and "queued" checks it after the container was replaced: the stop of a database (an
+// action; a start does not survive a restart of Coolify), a Docker cleanup, and with PHP also two encrypted webhook messages, one of them delayed.
 const waiting = {
     async queue() {
         const php = !guest('docker exec coolify php -v').toString().includes('without PHP');
+        await api('POST', `databases/${data.database}/start`, {});
+        await until('started database', 240, async () => (await api('GET', 'databases/' + data.database)).status === 'running:healthy');
         guest('docker exec coolify php artisan horizon:pause');
         await until('paused worker', 60, () => /paused/i.test(guest('docker exec coolify php artisan horizon:status || true').toString()));
         const before = Number(guest('docker exec coolify-db psql -U coolify -d coolify -Atc "SELECT count(*) FROM docker_cleanup_executions"'));
-        await api('POST', `databases/${data.database}/start`, {});
+        await api('POST', `databases/${data.database}/stop`, {});
         await api('POST', `servers/${data.server_uuid}/docker-cleanup/run`, {});
         if (php) {
             const gateway = guest(`docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' coolify`).toString().trim();
@@ -203,7 +205,7 @@ const waiting = {
 import http.server
 class Sink(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
-        open('/root/journey-sink.log', 'ab').write(self.rfile.read(int(self.headers['Content-Length'])) + b'\n')
+        open('/root/journey-sink.log', 'ab').write(self.rfile.read(int(self.headers['Content-Length'])) + b'\\n')
         self.send_response(200); self.end_headers()
     def log_message(self, *_): pass
 http.server.ThreadingHTTPServer(('${gateway}', 9098), Sink).serve_forever()
@@ -220,15 +222,13 @@ App\\Jobs\\SendWebhookJob::dispatch(['journey' => 'delayed'], 'http://${gateway}
     },
     async queued() {
         const [before, php] = guest('cat /root/journey-queue').toString().trim().split(' ');
-        await until('started database', 240, async () => (await api('GET', 'databases/' + data.database)).status === 'running:healthy');
+        await until('stopped database', 120, () => !guest(`docker ps -q --filter name=${data.database}`).toString().trim());
         await until('Docker cleanup', 240, () => Number(guest(`docker exec coolify-db psql -U coolify -d coolify -Atc "SELECT count(*) FROM docker_cleanup_executions WHERE status='success'"`)) > Number(before));
         if (php === 'true') {
             await until('two webhook messages', 240, () => guest('cat /root/journey-sink.log 2>/dev/null || true').toString().trim().split('\n').length === 2);
             assert.deepEqual(guest('sort /root/journey-sink.log').toString().trim().split('\n').map(line => JSON.parse(line).journey), ['delayed', 'ready']);
             guest('systemctl stop journey-sink');
         }
-        await api('POST', `databases/${data.database}/stop`, {});
-        await until('stopped database', 120, () => !guest(`docker ps -q --filter name=${data.database}`).toString().trim());
     },
 };
 
