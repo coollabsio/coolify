@@ -10,7 +10,9 @@ import (
 )
 
 // TestLiveJobCoverage lists the PHP jobs that a real Go handler can run.
-// Lower the limit when a job gets a handler.
+//
+// CleanupLivewireTemporaryUploads, CleanupStaleMultiplexedConnections and CleanupUnusedSshKeys have none, because the Go
+// scheduler runs their work itself and nothing queues them.
 func TestLiveJobCoverage(t *testing.T) {
 	const missingLimit = 3
 	files, err := os.ReadDir("../../../app/Jobs")
@@ -34,7 +36,8 @@ func TestLiveJobCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range live.Names() {
-		if action, _ := filepath.Glob("../../../app/Actions/*/" + name + ".php"); !names[name] && action == nil {
+		// PHP queues GoVolumeTransfer as a chain, see handoff.VolumeTransfer.
+		if action, _ := filepath.Glob("../../../app/Actions/*/" + name + ".php"); !names[name] && action == nil && name != "GoVolumeTransfer" {
 			t.Errorf("%s is not a PHP job or action", name)
 		}
 		if !strings.Contains(string(allowed), " "+name+"::class") {

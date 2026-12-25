@@ -105,33 +105,37 @@ func reserved(ctx context.Context, d *live.Deps, raw json.RawMessage, run func(d
 }
 
 func stopDatabase(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
+	_, err := Stop(ctx, d, raw) // The action returns the message of a failed stop, so the job succeeds.
+	return err
+}
+
+// Stop is StopDatabase::run() with the arguments by name. It returns the message of a failed stop.
+func Stop(ctx context.Context, d *live.Deps, raw json.RawMessage) (string, error) {
 	args := struct {
 		Database                                                                   handoff.ModelRef
 		DockerCleanup, ResetRestartCount, RemoveContainer, KeepAnonymousDataVolume bool
 	}{DockerCleanup: true, ResetRestartCount: true, RemoveContainer: true, KeepAnonymousDataVolume: true}
 	if err := json.Unmarshal(raw, &args); err != nil {
-		return err
+		return "", err
 	}
 	database, err := stopping.LoadResource(ctx, d.DB, args.Database.Model, args.Database.ID, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if database == nil {
-		return live.ErrMissingModel
+		return "", live.ErrMissingModel
 	}
 	if args.RemoveContainer && args.KeepAnonymousDataVolume && args.Database.Model == "StandaloneClickhouse" {
 		// A removed container loses the link to the unnamed volume that holds the data.
 		unnamed, err := unnamedVolume(ctx, d, args.Database.ID)
 		if err != nil {
-			return err
+			return "", err
 		}
 		args.RemoveContainer = !unnamed
 	}
-	// The action returns the message of a failed stop, so the job succeeds.
-	_, err = stopping.Deps{Env: envOf(d)}.Database(ctx, database, stopping.DatabaseOptions{
+	return stopping.Deps{Env: envOf(d)}.Database(ctx, database, stopping.DatabaseOptions{
 		DockerCleanup: args.DockerCleanup, KeepRestartCount: !args.ResetRestartCount, KeepContainer: !args.RemoveContainer,
 	})
-	return err
 }
 
 func unnamedVolume(ctx context.Context, d *live.Deps, id int64) (found bool, err error) {

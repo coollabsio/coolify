@@ -35,6 +35,46 @@ final class LaravelGoWorker
     }
 
     /**
+     * Queue the job in PHP, as an earlier version did, and give it to the Go worker as after an upgrade. The other jobs
+     * that PHP queues with it stay in Horizon. It is false when PHP queued nothing, for example because of a unique lock.
+     *
+     * @param  array<string, mixed>  $job
+     */
+    public static function pushThroughHorizon(array $job): bool
+    {
+        self::push($job);
+        LaravelGoQueue::settle();
+        $queued = collect(LaravelGoQueue::payloads());
+        $chosen = $queued->first(fn (array $entry): bool => json_decode($entry[1], true)['displayName'] === $job['class']) ?? $queued->first();
+        if ($chosen === null) {
+            return false;
+        }
+        $others = [];
+        foreach (LaravelGoQueue::queueNames() as $queue) {
+            foreach (Redis::connection()->lrange("queues:$queue", 0, -1) as $payload) {
+                if ($payload !== $chosen[1]) {
+                    $others[] = [$queue, $payload];
+                    Redis::connection()->lrem("queues:$queue", 1, $payload);
+                }
+            }
+        }
+        self::import();
+        foreach ($others as [$queue, $payload]) {
+            Redis::connection()->rpush("queues:$queue", $payload);
+        }
+
+        return true;
+    }
+
+    /**
+     * Give all jobs that wait in Horizon to the Go worker. Returns the log.
+     */
+    public static function import(): string
+    {
+        return self::run(['--import'], ['COOLIFY_GO_WORKER' => 'true']);
+    }
+
+    /**
      * Run one attempt of the next job. Returns the log of the worker.
      *
      * @param  array<string, string>  $env
@@ -62,6 +102,20 @@ final class LaravelGoWorker
     public static function tick(array $env = []): string
     {
         return self::run(['--tick'], $env + ['COOLIFY_GO_WORKER' => 'true']);
+    }
+
+    /**
+     * Run a command of the coolify program. Returns its output.
+     *
+     * @param  list<string>  $arguments
+     * @param  array<string, string>  $env
+     */
+    public static function operator(array $arguments, array $env = []): string
+    {
+        $process = self::process(getenv('LARAVEL_GO_COOLIFY'), $arguments, $env, null, 60);
+        $process->mustRun();
+
+        return $process->getOutput().$process->getErrorOutput();
     }
 
     /**

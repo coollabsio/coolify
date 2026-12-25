@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/databaseops"
 	"app/internal/handoff"
 	"app/internal/imagescan"
 	"app/internal/inertia"
@@ -403,11 +402,6 @@ func imageScanningLimit(c *webauth.Context) (*webauth.Response, error) {
 	})(c)
 }
 
-// hostScanKey marks a requested scan of the packages of a server.
-func hostScanKey(s *webservers.Server) string {
-	return "server-host-scan-running:" + strconv.FormatInt(s.ID, 10)
-}
-
 func imageScanningHostScan(c *webauth.Context) (*webauth.Response, error) {
 	s, err := scanServer(c)
 	if err != nil {
@@ -432,20 +426,12 @@ func imageScanningHostScan(c *webauth.Context) (*webauth.Response, error) {
 	return c.JSON(http.StatusOK, inertia.P("toasts", shown, "host", host))
 }
 
-// requestHostScan is ScanHostPackagesJob::dispatchManual(). The mark lasts for the longest wait and the longest run.
 func requestHostScan(c *webauth.Context, s *webservers.Server) error {
 	env, err := webservers.Environment(c)
 	if err != nil {
 		return err
 	}
-	scanner, err := imagescan.New(c, c.App.DB, s.Server, env.Root)
-	if err != nil {
-		return err
-	}
-	if err := env.Cache.Put(c, hostScanKey(s), databaseops.UUID(), 2*scanner.LockTime()); err != nil {
-		return err
-	}
-	return env.Push(c, `App\Jobs\ScanHostPackagesJob`, handoff.Args{"server": handoff.Model("Server", s.ID)})
+	return imagescan.RequestHostScan(c, env, s.Server)
 }
 
 // canScan is ImageRescanJob::canRunOn().

@@ -14,6 +14,7 @@ import (
 
 	"app/internal/downtime"
 	"app/internal/handoff"
+	"app/internal/nophp"
 	"app/internal/remote"
 	"github.com/redis/go-redis/v9"
 	"go.laravel.com/queue"
@@ -214,6 +215,9 @@ type delivery struct {
 	queue.Reserved
 }
 
+// Attempts also counts the attempts of PHP for a job that waited in Horizon.
+func (d *delivery) Attempts() int { return d.Before + d.Reserved.Attempts() }
+
 // open returns false when it settled the delivery itself.
 func (w *Worker) open(ctx context.Context, r queue.Reserved) (*delivery, bool) {
 	d := &delivery{Reserved: r}
@@ -225,6 +229,10 @@ func (w *Worker) open(ctx context.Context, r queue.Reserved) (*delivery, bool) {
 	d.name = nameOf(d.Class)
 	var found bool
 	if d.registration, found = registry[d.name]; !found || d.Class != d.class {
+		if nophp.On() {
+			w.fail(ctx, d, nophp.Refused(d.name, "it has no Go handler"))
+			return nil, false
+		}
 		log.Printf("live: %s has no Go handler, PHP runs it", d.name)
 		w.unlockUnique(ctx, d) // PHP takes the lock itself.
 		if w.Queue.PushPHP(ctx, d.Envelope) == nil {
@@ -261,7 +269,14 @@ func (w *Worker) admit(ctx context.Context, driver *redisqueue.Driver, r queue.R
 			return
 		}
 		key := "laravel_unique_job:" + d.Class + ":" + id
-		got, err := w.lock(ctx, key, d.ID, d.Unique.For)
+		if d.FromPHP {
+			// The job holds this lock with the owner that PHP made up.
+			err = w.Queue.Redis.SetArgs(ctx, w.CachePrefix+key, d.ID, redis.SetArgs{Mode: "XX", KeepTTL: true}).Err()
+		}
+		got := false
+		if err == nil || errors.Is(err, redis.Nil) {
+			got, err = w.lock(ctx, key, d.ID, d.Unique.For)
+		}
 		if err != nil {
 			log.Printf("live: cannot lock %s, trying again", d.name)
 			w.check(r.Release(ctx, time.Second))
@@ -280,7 +295,11 @@ func (w *Worker) admit(ctx context.Context, driver *redisqueue.Driver, r queue.R
 		w.fail(ctx, d, err)
 		return
 	}
-	if err := driver.Push(ctx, w.Queue.ReadyName(w.queueOf(d)), payload, max(d.Wait, time.Duration(d.Delay)*time.Second)); err != nil {
+	delay := time.Duration(d.Delay) * time.Second
+	if !d.FromPHP {
+		delay = max(d.Wait, delay)
+	}
+	if err := driver.Push(ctx, w.Queue.ReadyName(w.queueOf(d)), payload, delay); err != nil {
 		log.Printf("live: cannot admit %s, trying again", d.name)
 		return // The lease ends and another admission finds its own lock. See copyFor.
 	}
@@ -298,7 +317,7 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 		w.check(r.Delete(ctx))
 		return
 	}
-	if d.RetryUntil == 0 && r.Attempts() > d.Tries {
+	if d.RetryUntil == 0 && d.Attempts() > d.Tries {
 		w.fail(ctx, d, fmt.Errorf(`%s has been attempted too many times.`, d.Class))
 		return
 	}
@@ -360,6 +379,8 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 	case err == nil:
 		w.unlockUnique(ctx, d)
 		w.check(r.Delete(ctx))
+	case errors.Is(err, ErrRunInPHP) && nophp.On():
+		w.fail(ctx, d, nophp.Refused(d.name, err.Error()))
 	case errors.Is(err, ErrRunInPHP):
 		log.Printf("live: PHP runs %s%s", d.name, w.detail(err))
 		w.toPHP(ctx, d)
@@ -373,9 +394,9 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 	default:
 		var backoff time.Duration
 		if n := len(d.Backoff); n > 0 {
-			backoff = d.Backoff[min(r.Attempts(), n)-1]
+			backoff = d.Backoff[min(d.Attempts(), n)-1]
 		}
-		log.Printf("live: %s failed attempt %d and runs again in %.0f seconds%s", d.name, r.Attempts(), backoff.Seconds(), w.detail(err))
+		log.Printf("live: %s failed attempt %d and runs again in %.0f seconds%s", d.name, d.Attempts(), backoff.Seconds(), w.detail(err))
 		w.check(r.Release(ctx, backoff))
 	}
 }

@@ -210,7 +210,26 @@ func exploitedAction(problems []any) any {
 	return plainText(slices.MinFunc(all, func(a, b tally) int { return cmp.Or(b.count-a.count, a.order-b.order) }).sentence)
 }
 
-func exploitedProblemFound(b *builder) *Notification {
+// exploitedProblems are the values that PHP keeps in the queued notification.
+type exploitedProblems struct {
+	Name       string          `json:"resourceName"`
+	UUID       string          `json:"resourceUuid"`
+	URL        string          `json:"url"`
+	Count      int             `json:"count"`
+	Exploited  bool            `json:"exploited"`
+	Action     any             `json:"action"` // The sentence, or nil.
+	Incomplete bool            `json:"checkIncomplete"`
+	Why        json.RawMessage `json:"why"`
+	why        []any
+}
+
+func (b *builder) exploitedProblems() (p exploitedProblems) {
+	if b.read("stored", &p) { // A notification that waited in Horizon.
+		decoded, err := apiwrite.Decode(p.Why)
+		check(err)
+		p.why = items(decoded)
+		return p
+	}
 	var ref handoff.ModelRef
 	b.read("owner", &ref)
 	owner, err := apivulnerabilities.LoadOwner(b.Unit, ref.Model, ref.ID)
@@ -223,14 +242,21 @@ func exploitedProblemFound(b *builder) *Notification {
 	decoded, err := apiwrite.Decode(raw)
 	check(err)
 	problems := items(decoded)
-	findings, incomplete := make([]any, len(problems)), false
+	findings := make([]any, len(problems))
 	for i, item := range problems {
 		problem := item.(*apiwrite.Map)
 		findings[i] = problem.Get("finding")
-		incomplete = incomplete || apiwrite.Bool(problem.Get("incomplete"))
+		p.Incomplete = p.Incomplete || apiwrite.Bool(problem.Get("incomplete"))
 	}
-	why, exploited := apivulnerabilities.AlertReasons(findings, 10)
-	action := exploitedAction(problems)
+	p.why, p.Exploited = apivulnerabilities.AlertReasons(findings, 10)
+	p.Name, p.UUID, p.URL = owner.Page.Name, owner.Page.UUID, strings.TrimRight(b.base, "/")+owner.Page.Path()
+	p.Count, p.Action = len(problems), exploitedAction(problems)
+	return p
+}
+
+func exploitedProblemFound(b *builder) *Notification {
+	page := b.exploitedProblems()
+	action, incomplete, exploited, url := page.Action, page.Incomplete, page.Exploited, page.URL
 
 	title, status := "No fix yet", "no_fix"
 	if action != nil {
@@ -252,11 +278,10 @@ func exploitedProblemFound(b *builder) *Notification {
 		}
 		return text + ", and no fixed version exists yet."
 	}
-	short, long := sentence("problems"), sentence(sprint("%d problems", len(problems)))
-	if len(problems) == 1 {
+	short, long := sentence("problems"), sentence(sprint("%d problems", page.Count))
+	if page.Count == 1 {
 		short, long = sentence("a problem"), sentence("1 problem")
 	}
-	page, url := owner.Page, strings.TrimRight(b.base, "/")+owner.Page.Path()
 	size := utf8.RuneCountInString
 	// fit takes the longest name and sentence that fit in the budget of characters.
 	fit := func(budget int, build func(name, text string) string) (text string) {
@@ -281,7 +306,7 @@ func exploitedProblemFound(b *builder) *Notification {
 	n.webhook = apiwrite.M("success", false, "message", title, "event", "image_exploited_problem", "resource_name", page.Name, "resource_uuid", page.UUID,
 		"url", url, "status", status, "text", plainText(page.Name)+": "+short, "action", action)
 	row := digestResource{Name: markdownEscape(page.Name), URL: url, Summary: markdownEscape(ucfirst(long))}
-	for _, entry := range why {
+	for _, entry := range page.why {
 		row.Why = append(row.Why, reason(entry.(*apiwrite.Map)))
 	}
 	n.mail = email("Coolify: "+title+": "+plainText(page.Name), "image-vulnerabilities", "intro", "A new check found security problems that attackers are using or are likely to use.",

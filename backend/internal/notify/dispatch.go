@@ -45,7 +45,7 @@ func Options(name string) live.Options {
 const namespace = handoff.Notifications
 
 // onlyChannel is an argument that selects one channel. PHP gives each channel its own queued job. Go does that only
-// for the email, because the other channels just queue a message.
+// for the email, because the other channels just queue a message. A job that waited in Horizon can select any channel.
 const onlyChannel = "onlyChannel"
 
 // Notify is $notifiable->notify(new $class(...)). It queues the messages of the channels that are on, and one more
@@ -66,10 +66,27 @@ func Notify(ctx context.Context, d *live.Deps, name string, raw json.RawMessage)
 		return err
 	}
 	if only != nil {
+		var channel string
+		if err := json.Unmarshal(only, &channel); err != nil {
+			return live.Fail(err)
+		}
 		if n.personal != "" {
 			return n.sendPersonal(ctx, d)
 		}
-		return n.sendEmail(ctx, d, name, notified.ID())
+		if n.stale {
+			return nil
+		}
+		if channel == "email" {
+			return n.sendEmail(ctx, d, name, notified.ID())
+		}
+		settings, err := teamSettings(ctx, d, notified.ID())
+		if err != nil {
+			return err
+		}
+		if job := n.message(channel, settings[channel]); job != nil {
+			return d.Queue.Push(ctx, *job)
+		}
+		return nil
 	}
 	if err := n.fanOut(ctx, d, name, notified, args); err != nil && !errors.Is(err, live.ErrRunInPHP) {
 		return live.Fail(err) // A second run could send a message again.

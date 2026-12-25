@@ -13,6 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Queue;
+use Lorisleiva\Actions\Decorators\JobDecorator;
 
 uses(RefreshDatabase::class);
 
@@ -91,6 +92,20 @@ function goQueueOf(string $class): string
     return $pushed['queue'] ?? 'default';
 }
 
+/** @return list<string> The parameters of the constructor, or of the action, by which the Go worker reads a payload of Horizon. */
+function goQueueParameters(string $class): array
+{
+    $action = method_exists($class, 'makeJob');
+    $method = $action ? new ReflectionMethod($class, method_exists($class, 'asJob') ? 'asJob' : 'handle') : (new ReflectionClass($class))->getConstructor();
+    $parameters = $method?->getParameters() ?? [];
+    $type = ($parameters[0] ?? null)?->getType();
+    if ($action && $type instanceof ReflectionNamedType && is_a($type->getName(), JobDecorator::class, true)) {
+        array_shift($parameters);
+    }
+
+    return array_map(fn (ReflectionParameter $parameter): string => $parameter->getName(), $parameters);
+}
+
 /** @return array<string, int> The pools of Horizon on Cloud and their default number of processes for each node. */
 function goQueueCloudPools(): array
 {
@@ -120,6 +135,9 @@ it('gives the Go worker the queue of each class and the pools of Horizon', funct
         foreach (GoHandoff::ALLOWED as $class) {
             $classes[$class][$installation] = goQueueOf($class);
         }
+    }
+    foreach (array_keys($classes) as $class) {
+        $classes[$class]['arguments'] = goQueueParameters($class);
     }
     ksort($classes);
     $pools = goQueueCloudPools();

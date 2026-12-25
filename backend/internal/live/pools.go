@@ -73,6 +73,8 @@ type queueTable struct {
 	Classes    map[string]struct {
 		SelfHosted string `json:"self_hosted"`
 		Cloud      string `json:"cloud"`
+		// The names of the parameters of the constructor or the action.
+		Arguments []string `json:"arguments"`
 	} `json:"classes"`
 }
 
@@ -82,6 +84,12 @@ var queues = func() (table queueTable) {
 	}
 	return table
 }()
+
+// Arguments returns the parameters of a PHP class in their order. It reports false for a class that Go never starts.
+func Arguments(class string) ([]string, bool) {
+	entry, found := queues.Classes[class]
+	return entry.Arguments, found
+}
 
 // queueOf is the queue on which PHP runs the job. A name that no pool serves would leave the job without a worker, so it
 // counts as no name.

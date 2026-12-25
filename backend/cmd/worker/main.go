@@ -1,4 +1,4 @@
-// Command worker runs the Go jobs of internal/live. It never reads Horizon queues.
+// Command worker runs the Go jobs of internal/live. It reads the queues of Horizon only on an installation without PHP.
 package main
 
 import (
@@ -15,13 +15,16 @@ import (
 	"time"
 
 	"app/internal/handoff"
+	"app/internal/horizon"
 	"app/internal/live"
+	"app/internal/nophp"
 	"app/internal/scheduler"
 )
 
 func main() {
 	drain := flag.Bool("drain", false, "run the jobs that are ready now, then exit")
 	once := flag.Bool("once", false, "run one attempt of the next ready job, then exit")
+	take := flag.Bool("import", false, "take the jobs that PHP left in the queues of Horizon, then exit")
 	push := flag.Bool("push", false, "queue one JSON job from stdin, then exit")
 	tick := flag.Bool("tick", false, "start the events of the schedule that are due now, then exit")
 	back := flag.Bool("hand-back", false, "give the jobs of the Go queues to PHP while no other Go worker runs; on Cloud this does not exit")
@@ -33,12 +36,12 @@ func main() {
 		}
 		return
 	}
-	if err := run(*drain, *once, *push, *tick, *back); err != nil {
+	if err := run(*drain, *once, *push, *tick, *back, *take); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(drain, once, push, tick, back bool) error {
+func run(drain, once, push, tick, back, take bool) error {
 	if push {
 		return pushJob()
 	}
@@ -57,6 +60,10 @@ func run(drain, once, push, tick, back bool) error {
 	defer deps.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if take {
+		_, err := horizon.Import(ctx, deps)
+		return err
+	}
 	schedule := scheduler.Scheduler{Deps: deps, Grace: time.Duration(grace) * time.Second, Finish: finish}
 	if tick {
 		schedule.Tick(ctx)
@@ -68,6 +75,9 @@ func run(drain, once, push, tick, back bool) error {
 	}
 	w := live.Worker{Deps: deps, Pools: pools, Scheduler: scheduler.Enabled(), Grace: time.Duration(grace) * time.Second, Finish: finish, Debug: os.Getenv("APP_ENV") == "testing"}
 	if back {
+		if nophp.On() {
+			return errors.New("this installation has no PHP to give the jobs to")
+		}
 		return w.Return(ctx)
 	}
 	if once {
@@ -82,6 +92,9 @@ func run(drain, once, push, tick, back bool) error {
 	}
 	log.Printf("Go worker started with %d slots in %d pools and %d jobs", slots, len(pools), len(live.Names()))
 	var scheduling sync.WaitGroup
+	if nophp.On() {
+		scheduling.Go(func() { horizon.Follow(ctx, deps) })
+	}
 	if scheduler.Enabled() {
 		log.Print("Go scheduler started")
 		scheduling.Go(func() { schedule.Run(ctx) })

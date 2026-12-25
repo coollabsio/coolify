@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"app/internal/cryptreader"
+	"app/internal/nophp"
 	"github.com/redis/go-redis/v9"
 	"go.laravel.com/crypt"
 	"go.laravel.com/queue"
@@ -67,6 +68,9 @@ type Envelope struct {
 	CreatedAt int64  `json:"created_at,omitempty"`
 	Lock      string `json:"lock,omitempty"` // The unique lock that the job holds.
 	Copy      string `json:"copy,omitempty"` // Tells apart two admissions of one job.
+	// Only for a job that waited in Horizon, see internal/horizon.
+	FromPHP bool `json:"from_php,omitempty"` // PHP took its unique lock already, and its delay is what is left.
+	Before  int  `json:"before,omitempty"`   // The attempts in PHP.
 }
 
 // Config locates the queues of one Coolify instance.
@@ -130,15 +134,25 @@ func (q *Queue) Push(ctx context.Context, job Job) error {
 	if err != nil {
 		return err
 	}
-	if q.RunsInGo(job.Class) {
-		e.ID, e.CreatedAt = uuid(), q.Now().Unix()
-		payload, err := json.Marshal(e)
-		if err != nil {
-			return err
-		}
-		return q.goPush.Push(ctx, q.InboxName(), payload, 0)
+	return q.PushSealed(ctx, e)
+}
+
+// PushSealed starts a job that has the form of Seal. It counts as a new job.
+func (q *Queue) PushSealed(ctx context.Context, e Envelope) error {
+	if q.RunsInGo(e.Class) {
+		e.ID, e.CreatedAt, e.Lock, e.Copy, e.FromPHP, e.Before = uuid(), q.Now().Unix(), "", "", false, 0
+		return q.PushInbox(ctx, e)
 	}
 	return q.PushPHP(ctx, e)
+}
+
+// PushInbox gives an envelope with an ID to the Go worker. A second one with the same ID does not run.
+func (q *Queue) PushInbox(ctx context.Context, e Envelope) error {
+	payload, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	return q.goPush.Push(ctx, q.InboxName(), payload, 0)
 }
 
 // COOLIFY_GO_JOBS selects all classes of these namespaces with one name: Notifications or Events.
@@ -146,6 +160,9 @@ const (
 	Notifications = `App\Notifications\`
 	Events        = `App\Events\`
 )
+
+// VolumeTransfer copies the volumes of a resource. PHP queues a chain of jobs for it.
+const VolumeTransfer = `App\Queue\GoVolumeTransfer`
 
 // Group is that name for a class, or empty for a class that is selected by its own short name.
 func Group(class string) string {
@@ -160,14 +177,16 @@ func Group(class string) string {
 
 // RunsInGo reports whether COOLIFY_GO_JOBS selects the class. "all" selects each class, also one that Go does not have:
 // the worker gives it to PHP.
+// Without PHP, each job runs in Go.
 func (q *Queue) RunsInGo(class string) bool {
-	if q.goJobs["all"] {
-		return Group(class) != "" || strings.HasPrefix(class, `App\Jobs\`) || strings.HasPrefix(class, `App\Actions\`)
+	if nophp.On() {
+		return true
 	}
 	if group := Group(class); group != "" {
-		return q.goJobs[group]
+		return q.goJobs["all"] || q.goJobs[group]
 	}
-	return q.goJobs[ShortName(class)] && (strings.HasPrefix(class, `App\Jobs\`) || strings.HasPrefix(class, `App\Actions\`))
+	job := class == VolumeTransfer || strings.HasPrefix(class, `App\Jobs\`) || strings.HasPrefix(class, `App\Actions\`)
+	return job && (q.goJobs["all"] || q.goJobs[ShortName(class)])
 }
 
 // InboxName and ReadyName are queues that only the Go worker reads. Their keys
@@ -240,7 +259,7 @@ type payload struct {
 // writes for a string job. A failed_jobs row with it can use queue:retry.
 func (q *Queue) Payload(e Envelope) (string, []byte, error) {
 	now, id := q.Now(), uuid()
-	e.ID, e.CreatedAt, e.Lock, e.Copy = "", 0, "", ""
+	e.ID, e.CreatedAt, e.Lock, e.Copy, e.FromPHP, e.Before = "", 0, "", "", false, 0
 	data, err := json.Marshal(payload{
 		UUID: id, DisplayName: handler, Job: handler + "@handle", Data: e, CreatedAt: now.Unix(),
 		ID: id, Type: "job", Tags: []string{}, PushedAt: microtime(now),
@@ -262,6 +281,9 @@ redis.call('rpush', KEYS[2], 1)
 
 // PushPHP hands an envelope to Horizon, regardless of COOLIFY_GO_JOBS.
 func (q *Queue) PushPHP(ctx context.Context, e Envelope) error {
+	if nophp.On() {
+		return nophp.Refused(ShortName(e.Class), "a job goes to Horizon")
+	}
 	id, data, err := q.Payload(e)
 	if err != nil {
 		return err

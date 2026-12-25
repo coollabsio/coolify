@@ -288,6 +288,40 @@ func (v *Value) WithProtected(name string, value *Value) *Value {
 	return v
 }
 
+// Class returns the class of an inert object, or "Class:Case" of an enum case.
+func (v *Value) Class() string {
+	if kind := v.Kind(); kind != Object && kind != Enum {
+		return ""
+	}
+	return v.resolve().text
+}
+
+// Property reads a property of an inert object. PHP puts the scope of a protected or private one in front of its name.
+func (v *Value) Property(name string) *Value {
+	if v.Kind() != Object {
+		return nil
+	}
+	for _, item := range v.resolve().items {
+		if key := item.Key.String(); key[strings.LastIndexByte(key, 0)+1:] == name {
+			return item.Value
+		}
+	}
+	return nil
+}
+
+// Properties lists the properties of an inert object with their plain names.
+func (v *Value) Properties() []Item {
+	if v.Kind() != Object {
+		return nil
+	}
+	var items []Item
+	for _, item := range v.resolve().items {
+		key := item.Key.String()
+		items = append(items, Item{Name(key[strings.LastIndexByte(key, 0)+1:]), item.Value})
+	}
+	return items
+}
+
 func protected(name string) Key { return Key{name: "\x00*\x00" + name} }
 
 // MarshalJSON encodes arrays as json_encode does: a list only for the keys 0 to n-1 in order.

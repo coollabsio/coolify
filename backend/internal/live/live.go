@@ -157,6 +157,11 @@ func RegisterEvent(name string, job Job, options ...Options) {
 	register(handoff.Events+name, job, options...)
 }
 
+// RegisterQueue adds a class below App\Queue, which PHP has only for Go.
+func RegisterQueue(name string, job Job, options ...Options) {
+	register(`App\Queue\`+name, job, options...)
+}
+
 func register(class string, job Job, options ...Options) {
 	name := nameOf(class)
 	if _, found := registry[name]; found || name == "" || job == nil || len(options) > 1 {

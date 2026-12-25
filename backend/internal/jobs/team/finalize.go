@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 
 	"app/internal/apiwrite"
-	"app/internal/cloneresource"
 	"app/internal/handoff"
 	"app/internal/live"
 )
@@ -23,17 +22,7 @@ func finalizeMigration(ctx context.Context, d *live.Deps, raw json.RawMessage) e
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return err
 	}
-	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		resource, err := find(u, args.Resource)
-		if err != nil {
-			return err
-		}
-		destination, err := find(u, args.Destination)
-		if err != nil {
-			return err
-		}
-		return cloneresource.ApplyDestination(u, resource, &cloneresource.Destination{Record: destination})
-	})
+	return finalize(ctx, d, args.Resource, args.Destination)
 }
 
 func find(u *apiwrite.Unit, ref handoff.ModelRef) (*apiwrite.Record, error) {

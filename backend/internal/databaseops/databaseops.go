@@ -270,6 +270,22 @@ func (a *activity) fail(u *apiwrite.Unit, reason string) error {
 	return nil
 }
 
+// FinishStop is DatabaseImportCleanup::finishStop(): the imports of an operation that wait for the stop of their failed task fail now.
+func FinishStop(u *apiwrite.Unit, operation string) error {
+	waiting, err := activities(u, `properties->>'operation_uuid'=$1 AND properties->>'operation'=$2 AND properties->>'status' IN ('queued','in_progress')`, operation, Import)
+	if err != nil {
+		return err
+	}
+	for _, a := range waiting {
+		if reason := a.text("stop_reason"); !apiwrite.Blank(a.properties.Get("stop_reason")) {
+			if err := a.markFailed(u, reason+" "+importStoppedMessage); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func iso8601(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05-07:00") }
 
 func (a *activity) markFailed(u *apiwrite.Unit, message string) error {

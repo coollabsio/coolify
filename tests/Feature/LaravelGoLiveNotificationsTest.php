@@ -118,12 +118,20 @@ it('sends the notification from Go as PHP does', function (string $group, string
             'PUSHER_BACKEND_HOST' => 'reverb.test',
             'COOLIFY_GO_JOBS' => 'Events,Notifications,SendMessageToDiscordJob,SendMessageToGotifyJob,SendMessageToNtfyJob,SendMessageToPushoverJob,SendMessageToSlackJob,SendMessageToTelegramJob,SendWebhookJob',
         ];
-        LaravelGoWorker::push($job, $env);
+        $queuedByPhp = $runtime === 'go' && getenv('LARAVEL_GO_FROM_HORIZON');
+        LaravelGoWorker::push($job, $queuedByPhp ? [] : $env);
+        if ($queuedByPhp) {
+            if ($results['php']['failed'] > 0 && $results['php']['requests'] === []) {
+                $this->markTestSkipped('PHP cannot queue this notification.');
+            }
+            LaravelGoQueue::settle();
+            $imported = LaravelGoWorker::import();
+        }
         if ($runtime === 'php') {
             Artisan::call('queue:work', ['--stop-when-empty' => true, '--queue' => 'high,default,low', '--tries' => 1, '--sleep' => 0, '--timeout' => 0]);
             $delays = array_map(fn (float $due): int => (int) $due - now()->getTimestamp(), array_values(Redis::connection()->zrange('queues:high:delayed', 0, -1, true)));
         } else {
-            $logs = LaravelGoWorker::drain($env);
+            $logs = ($imported ?? '').LaravelGoWorker::drain($env).DB::table('failed_jobs')->pluck('exception')->map(fn (string $text): string => substr($text, 0, 300))->implode("\n");
             preg_match_all('/runs again in (\d+) seconds/', $logs, $matches);
             $delays = array_values(array_filter(array_map(intval(...), $matches[1])));
             expect(array_column(LaravelGoQueue::jobs(), 'class'))->toBe([], "Go left jobs to PHP:\n$logs");
@@ -143,7 +151,7 @@ it('sends the notification from Go as PHP does', function (string $group, string
     }
 
     expect([...$results['php']['requests'], ...$results['php']['emails']] !== [])->toBe($case['sent'], 'PHP must send something, so that the case compares something.')
-        ->and($results['go'])->toEqual($results['php'], "The log of the Go worker:\n$logs");
+        ->and($results['go'])->toEqual($results['php'], "$class: $name. The log of the Go worker:\n$logs");
     if ($case['check']) {
         $case['check']($results['php']);
     }

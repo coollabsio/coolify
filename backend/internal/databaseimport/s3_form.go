@@ -57,10 +57,19 @@ func depsOf(c *apiwrite.Call) *live.Deps { return (&run{Call: c}).deps() }
 
 // FindS3Upload is DatabaseImportS3Upload::findFor(): the upload for a database in the team of c.P, or nil.
 func FindS3Upload(c *apiwrite.Call, database *apiwrite.Record, id string) (*S3Upload, error) {
+	upload, err := findUpload(c.P.TeamID, id)
+	if err != nil || upload == nil || upload.Resource != database.UUID() {
+		return nil, err
+	}
+	return upload, nil
+}
+
+// findUpload is DatabaseImportS3Upload::find().
+func findUpload(team int64, id string) (*S3Upload, error) {
 	if !uuidPattern.MatchString(id) {
 		return nil, nil
 	}
-	marker := path.Join(s3Markers, strconv.FormatInt(c.P.TeamID, 10), id+".json")
+	marker := path.Join(s3Markers, strconv.FormatInt(team, 10), id+".json")
 	raw, err := os.ReadFile(storage(marker))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -68,11 +77,7 @@ func FindS3Upload(c *apiwrite.Call, database *apiwrite.Record, id string) (*S3Up
 	if err != nil {
 		return nil, err
 	}
-	upload := readMarker(marker, raw)
-	if upload == nil || upload.Resource != database.UUID() {
-		return nil, nil
-	}
-	return upload, nil
+	return readMarker(marker, raw), nil
 }
 
 // save writes the marker. Its new time also starts the day until the cleanup again.

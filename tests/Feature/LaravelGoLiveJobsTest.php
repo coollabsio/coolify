@@ -1,6 +1,13 @@
 <?php
 
+use App\Events\CloudflareTunnelChanged;
+use App\Events\ServerPackagesUpdateFinished;
+use App\Events\ServiceStartFinished;
+use App\Jobs\FinalizeResourceMigrationJob;
+use App\Jobs\HostPathCloneJob;
+use App\Jobs\VolumeCloneJob;
 use App\Queue\GoHandoff;
+use App\Queue\GoVolumeTransfer;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -55,7 +62,7 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
         array_map(LaravelGoDatabases::drop(...), $databases);
     });
 
-    $results = [];
+    $results = $logs = [];
     foreach ($case['runtimes'] as $runtime) {
         $databases[] = $database = LaravelGoDatabases::clone($seeded);
         LaravelGoDatabases::use($database);
@@ -69,7 +76,7 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
 
         $job = ['class' => $case['job'], 'args' => $case['args']];
         [$outcome, $delay, $retry, $log] = $runtime === 'php'
-            ? [...runInPhp($job, $case['delay']), '']
+            ? [...runInPhp($job, $case['delay']), (string) DB::table('failed_jobs')->value('exception')]
             : runInGo($job, $case['delay'], $case['env'] + $world->goEnvironment() + ['COOLIFY_GO_JOBS' => $short]);
         LaravelGoQueue::settle();
 
@@ -88,6 +95,7 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
                 LaravelGoProof::somethingHappened($changes, ! in_array($name, $idle, true), 'The job');
             }
         }
+        $logs[$runtime] = $log;
         $results[$runtime] = LaravelGoState::normalize($case['normalize'] ? $case['normalize']($result) : $result);
         if ($dump = getenv('LARAVEL_GO_DUMP')) {
             file_put_contents($dump.'/'.preg_replace('/\W+/', '-', $name).".$runtime.json", json_encode($results[$runtime], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
@@ -101,7 +109,7 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
 
         return;
     }
-    expect($results['php']['outcome'])->toBe($case['outcome'], 'The outcome in PHP is not the one that the case expects.')
+    expect($results['php']['outcome'])->toBe($case['outcome'], "The outcome in PHP is not the one that the case expects.\n".substr($logs['php'] ?? '', 0, 1500))
         ->and($results['go'])->toEqual($results['php'], "The log of the Go worker:\n$log");
     if ($case['check']) {
         $case['check']($results['php']);
@@ -133,6 +141,9 @@ function runInPhp(array $job, ?int $delay): array
 {
     LaravelGoWorker::push($job);
     LaravelGoQueue::settle();
+    if (hasImmediateListener($job['class'])) {
+        return ['done', null, null];
+    }
     $waiting = LaravelGoQueue::payloads();
     if ($waiting === []) {
         return ['dropped', null, null];
@@ -147,6 +158,9 @@ function runInPhp(array $job, ?int $delay): array
     }
     $uuid = json_decode($payload, true)['uuid'];
     Artisan::call('queue:work', ['--once' => true, '--queue' => $queue, '--tries' => 1]);
+    if ($job['class'] === GoVolumeTransfer::class) {
+        runChainInPhp();
+    }
     if (DB::table('failed_jobs')->exists()) {
         return ['failed', null, null];
     }
@@ -161,6 +175,27 @@ function runInPhp(array $job, ?int $delay): array
 }
 
 /**
+ * PHP runs the listener of these events in the process that sends the event, so they are never on a queue of PHP.
+ */
+function hasImmediateListener(string $class): bool
+{
+    return in_array($class, [ServiceStartFinished::class, CloudflareTunnelChanged::class, ServerPackagesUpdateFinished::class], true);
+}
+
+/**
+ * The other steps of the chain that PHP queues for a GoVolumeTransfer. Jobs that a step queues stay on the queue.
+ */
+function runChainInPhp(): void
+{
+    $steps = ['Closure', class_basename(VolumeCloneJob::class), class_basename(HostPathCloneJob::class), class_basename(FinalizeResourceMigrationJob::class)];
+    while ($next = collect(LaravelGoQueue::payloads())->first(fn (array $entry): bool => $entry[0] === 'high' && str_starts_with(class_basename(json_decode($entry[1], true)['displayName']), 'Closure') || in_array(class_basename(json_decode($entry[1], true)['displayName']), $steps, true))) {
+        Redis::connection()->lrem('queues:high', 1, $next[1]);
+        Redis::connection()->lpush('queues:high', $next[1]);
+        Artisan::call('queue:work', ['--once' => true, '--queue' => 'high', '--tries' => 1]);
+    }
+}
+
+/**
  * One attempt with the Go worker. The last value is its log.
  *
  * @param  array<string, string>  $env
@@ -168,7 +203,11 @@ function runInPhp(array $job, ?int $delay): array
  */
 function runInGo(array $job, ?int $delay, array $env): array
 {
-    LaravelGoWorker::push($job, $env);
+    if (! getenv('LARAVEL_GO_FROM_HORIZON') || hasImmediateListener($job['class'])) {
+        LaravelGoWorker::push($job, $env);
+    } elseif (! LaravelGoWorker::pushThroughHorizon($job)) {
+        return ['dropped', null, null, ''];
+    }
     // The worker runs each job in its queue. A job that it queues itself goes to PHP, where the test can read it.
     $worker = ['COOLIFY_GO_JOBS' => ''] + $env;
     $log = LaravelGoWorker::once($worker);

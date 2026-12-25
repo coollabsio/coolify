@@ -14,6 +14,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/compose/php"
+	"app/internal/imagescan"
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
@@ -185,7 +186,7 @@ func hostState(c *webauth.Context, s *webservers.Server, started bool) (inertia.
 	if err != nil {
 		return nil, err
 	}
-	_, running, err := env.Cache.Get(c, hostScanKey(s))
+	_, running, err := env.Cache.Get(c, imagescan.HostScanKey(s.ID))
 	if err != nil {
 		return nil, err
 	}

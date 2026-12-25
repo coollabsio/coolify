@@ -279,7 +279,9 @@ func approvalRequired(b *builder) *Notification {
 	name, commit, pull := app.Text("name"), preview.Text("pending_approval_commit"), apiwrite.Int(preview.Raw("pull_request_id"))
 	page := app.page(b.base)
 	approve, project, place := page+"/preview-deployments", text(app.project, "name"), text(app.environment, "name")
-	n := &Notification{event: "deployment_failure", stale: trim(commit) == ""}
+	// Only a job that waited in Horizon knows the commit that it was queued for.
+	replaced := b.text("commit") != "" && b.text("commit") != commit
+	n := &Notification{event: "deployment_failure", stale: trim(commit) == "" || replaced}
 	title := sprint("Pull request #%d waits for approval", pull)
 	n.alert(DiscordWarning, ":raised_hand: Preview waits for approval", sprint("Pull request #%d comes from a fork. An admin must approve commit %s.", pull, commit),
 		title, sprint("Pull request #%d of %s comes from a fork. An admin must approve commit %s.\n\n*Project:* %s\n*Environment:* %s\n*<%s|Approve>*", pull, name, commit, project, place, approve))

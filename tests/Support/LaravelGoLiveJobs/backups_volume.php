@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Shared\DeleteScheduledVolumeBackup;
 use App\Jobs\VolumeBackupJob;
 use App\Jobs\VolumeBackupRecoveryJob;
 use App\Models\Application;
@@ -81,6 +82,9 @@ $stopped = ['s3_cleanup_pending' => false, 'stop_recovery_pending' => true];
 $recover = fn (array $more = []): array => ['job' => VolumeBackupRecoveryJob::class, 'args' => ['execution' => ['model' => 'ScheduledVolumeBackupExecution', 'id' => 101]], 'before' => $pending(), 'http' => [$deleted], 'outcome' => 'done', 'normalize' => $unsigned, ...$more];
 $recovery = fn (array $values): Closure => fn (array $result) => expect(array_map(fn (array $change) => $change[1], $result['rows']['scheduled_volume_backup_executions']['changed'][101]))->toMatchArray($values);
 
+$delete = fn (Closure $before, array $more = []): array => ['job' => DeleteScheduledVolumeBackup::class, 'args' => ['backup' => ['model' => 'ScheduledVolumeBackup', 'id' => 1]], 'before' => $before, 'outcome' => 'done', 'normalize' => $unsigned, ...$more];
+$noVolume = fn () => DB::table('local_persistent_volumes')->where('id', 11)->delete();
+
 return [
     // These jobs must change nothing.
     'idle' => [
@@ -88,6 +92,8 @@ return [
         'waits for a user after a failed recovery',
         'does nothing without a pending recovery',
         'does not recover during a backup',
+        'keeps a schedule while its backup runs',
+        'keeps a schedule whose archives are on an unknown server',
     ],
     'seed' => function () {
         InstanceSettings::forceCreate(['id' => 0, 'fqdn' => 'https://coolify.example.com']);
@@ -209,5 +215,13 @@ return [
         'does nothing without a pending recovery' => $recover(['before' => $pending(['s3_cleanup_pending' => false]), 'check' => fn (array $result) => expect($result['rows'])->toBe([])]),
         'does not recover during a backup' => $recover(['before' => $all($pending(), fn () => Cache::lock(VolumeBackupJob::lockKey(1), 600)->get()), 'check' => fn (array $result) => expect($result['rows'])->toBe([])]),
         'recovers once at a time' => $recover(['before' => $all($pending(), fn () => Cache::lock('laravel_unique_job:'.VolumeBackupRecoveryJob::class.':101', 600)->get()), 'outcome' => 'dropped', 'check' => null]),
+
+        'deletes a schedule with its archives and their copies' => $delete($history([1 => ['copies' => [1 => true]], 2 => ['local_storage_deleted' => true, 'copies' => [2 => true]], 3 => []]), ['http' => [$deleted],
+            'check' => fn (array $result) => expect($ssh($result))->toContain('day-1.tar.gz', 'day-3.tar.gz')->and($result['outside']['http'])->toHaveCount(2)
+                ->and($result['rows']['scheduled_volume_backups'])->toHaveKey('removed')]),
+        'deletes a schedule whose volume is gone' => $delete($all($history([1 => ['local_storage_deleted' => true, 'copies' => [1 => true]]]), $noVolume), ['http' => [$deleted]]),
+        'keeps a schedule whose copy cannot be deleted' => $delete($all($history([1 => ['copies' => [1 => true]], 2 => ['copies' => [2 => true]]])), ['http' => [$denied('AccessDenied')]]),
+        'keeps a schedule whose archives are on an unknown server' => $delete($all($history([1 => []]), $noVolume)),
+        'keeps a schedule while its backup runs' => $delete($history([1 => ['status' => 'running']])),
     ],
 ];
