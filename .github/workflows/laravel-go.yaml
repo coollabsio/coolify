@@ -100,6 +100,7 @@ jobs:
           - { part: web 10, run: scripts/test-laravel-go-web --shard=10/12 }
           - { part: web 11, run: scripts/test-laravel-go-web --shard=11/12 }
           - { part: web 12, run: scripts/test-laravel-go-web --shard=12/12 }
+          - { part: web cloud, run: LARAVEL_GO_WEB_CLOUD=1 scripts/test-laravel-go-web }
           # Only a development instance migrates resources.
           - { part: web local, run: INERTIA_DEVTOOLS_ENABLED=false SERVER_TIMING_ENABLED=false LARAVEL_GO_WEB_APP_ENV=local scripts/test-laravel-go-web --filter='migrates in development' }
     steps:
