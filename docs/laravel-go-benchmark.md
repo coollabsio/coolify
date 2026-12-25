@@ -134,3 +134,93 @@ Each revision had one run with one second of warmup and five seconds of measurem
 | 1,000 | 8 | 8.38 | 894.39 | 221.57 |
 
 At 1,000 projects and eight clients, Go p95 latency fell from 1,103.31 ms to 23.45 ms. PHP p95 was 58.78 ms. Sampled peak memory for the Go container fell from 118.4 MiB to 17.0 MiB. The native writer reached its highest throughput at four clients in both datasets. Each client updated a separate project. These short runs on a shared host do not measure contention on a single project, denied requests or other write endpoints. Repeat the matrix on an idle host before setting rollout targets.
+
+## Real installation
+
+`scripts/upgrade-test bench php` and `scripts/upgrade-test bench go` measure the two runtimes in the [disposable VM of the upgrade test](upgrade-test.md), with one image, one database and one set of limits. In the Go runs, Go serves the API, the pages, the webhooks and MCP, and it runs the jobs and the schedule.
+
+**Go answers API requests, pages and short jobs faster and with less CPU time. Jobs that wait for SSH and Docker have the same throughput. The mixed image needs about 40 MiB more memory, because the PHP processes keep running.**
+
+### Method
+
+- **Commit:** [be37596ff0](https://github.com/coollabsio/coolify/commit/be37596ff04ed57ea7af2dfc4f1faae00a569965), 2026-12-25. The application page was measured again in a separate block on [b8a9599d02](https://github.com/coollabsio/coolify/commit/b8a9599d02), after a fix for that page.
+- **Machine:** a KVM guest with 3 virtual CPUs and 5 GiB of memory, on a desktop PC with an Intel Core i5-12400F. Everything runs in this guest: Coolify, PostgreSQL 15, Redis 7, Traefik, Sentinel and the deployed containers. The load generator runs on the host.
+- **Order:** PHP, Go, PHP, Go, five runs for each runtime. Each run starts with a new Coolify container. The other test lane on the PC was stopped. A development VM and the containers of the desktop stayed on.
+- **Load:** 1 or 8 clients, and each sends the next request when it has the last answer. Three seconds of warmup, then eight seconds of measurement. The fixture has 101 projects and one deployed application.
+- **Checks:** a wrong status or body stops the run. The writes are read back, each webhook must arrive, and each task must end with its output. No run stopped.
+- **PHP settings:** as shipped, with OPcache and cached config, routes, events and views. PHP-FPM can start 20 processes. Horizon and the Go worker both run 4 jobs at a time.
+- **Raw numbers:** [all workloads](benchmarks/laravel-go-installation.csv) and [the application page](benchmarks/laravel-go-installation-application-page.csv).
+
+```bash
+UPGRADE_TEST_CPUS=3 UPGRADE_TEST_MEMORY=5120 scripts/upgrade-test reset
+scripts/upgrade-test run mixed
+scripts/upgrade-test routes off svelte && scripts/upgrade-test bench php 1
+scripts/upgrade-test routes all svelte && scripts/upgrade-test bench go 1
+```
+
+### Results
+
+Each cell is the median of five runs, with the lowest and the highest run in parentheses.
+
+| Request | Clients | Runtime | Per second | p50 ms | p95 ms | CPU ms of the container for each |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| API: list of projects | 1 | PHP | 43.6 (42.4 to 45.2) | 21.1 (21.0 to 21.7) | 25.6 (23.7 to 27.1) | 14.7 (14.3 to 20.7) |
+| API: list of projects | 1 | Go | 1,141 (1,050 to 1,164) | 0.8 (0.8 to 0.8) | 1.0 (1.0 to 1.1) | 0.5 (0.5 to 0.5) |
+| API: list of projects | 8 | PHP | 122 (116 to 123) | 65.6 (64.8 to 65.8) | 87.5 (86.7 to 91.9) | 14.6 (14.6 to 14.7) |
+| API: list of projects | 8 | Go | 3,016 (2,758 to 3,084) | 2.4 (2.4 to 2.4) | 3.9 (3.8 to 4.0) | 0.4 (0.4 to 0.4) |
+| API: one application | 1 | PHP | 28.4 (26.4 to 28.6) | 33.2 (32.8 to 33.2) | 38.8 (37.9 to 42.9) | 18.4 (18.2 to 25.9) |
+| API: one application | 1 | Go | 404 (375 to 435) | 2.3 (2.1 to 2.3) | 2.9 (2.7 to 3.0) | 1.1 (1.0 to 1.2) |
+| API: one application | 8 | PHP | 77.2 (71.2 to 79.2) | 103 (101 to 112) | 138 (137 to 157) | 18.7 (18.5 to 22.9) |
+| API: one application | 8 | Go | 1,035 (962 to 1,146) | 7.3 (6.7 to 7.3) | 10.7 (9.7 to 11.2) | 0.9 (0.9 to 1.0) |
+| API: rename a project | 1 | PHP | 38.1 (36.7 to 38.9) | 25.7 (25.4 to 26.0) | 29.4 (27.6 to 30.3) | 14.5 (14.2 to 20.0) |
+| API: rename a project | 1 | Go | 460 (453 to 486) | 2.0 (2.0 to 2.1) | 2.5 (2.4 to 2.5) | 0.7 (0.7 to 0.8) |
+| API: rename a project | 8 | PHP | 106 (105 to 110) | 72.8 (72.3 to 74.6) | 94.4 (93.0 to 95.5) | 14.8 (14.8 to 14.9) |
+| API: rename a project | 8 | Go | 2,065 (1,972 to 2,155) | 3.7 (3.7 to 3.8) | 5.2 (5.0 to 5.5) | 0.4 (0.4 to 0.5) |
+| Page: projects | 1 | PHP | 6.7 (6.6 to 7.0) | 143 (141 to 144) | 169 (156 to 177) | 94.3 (93.3 to 95.4) |
+| Page: projects | 1 | Go | 129 (126 to 132) | 7.2 (7.1 to 7.4) | 8.9 (8.7 to 9.3) | 5.0 (4.9 to 5.6) |
+| Page: projects | 8 | PHP | 17.0 (15.8 to 17.4) | 461 (448 to 495) | 590 (583 to 680) | 106 (106 to 118) |
+| Page: projects | 8 | Go | 342 (337 to 362) | 22.1 (21.7 to 22.2) | 29.8 (28.9 to 30.2) | 4.6 (4.5 to 4.6) |
+| Page: application | 1 | PHP | 10.3 (10.2 to 10.4) | 92.1 (91.0 to 93.6) | 104 (100 to 105) | 53.5 (53.2 to 54.5) |
+| Page: application | 1 | Go | 78.0 (77.5 to 78.5) | 12.1 (12.0 to 12.2) | 14.2 (14.0 to 14.3) | 9.3 (9.2 to 9.4) |
+| Page: application | 8 | PHP | 27.8 (27.5 to 28.2) | 282 (275 to 288) | 387 (370 to 396) | 58.3 (58.1 to 59.0) |
+| Page: application | 8 | Go | 185 (180 to 188) | 40.3 (40.1 to 41.5) | 55.4 (51.2 to 57.1) | 9.0 (8.6 to 9.3) |
+
+| Work | PHP | Go |
+| --- | ---: | ---: |
+| Webhook jobs per second | 475 (411 to 546) | 2,247 (2,105 to 2,311) |
+| CPU ms for each webhook job | 3.4 (3.1 to 3.6) | 0.5 (0.5 to 0.5) |
+| Scheduled tasks per second | 9.3 (8.3 to 9.8) | 9.1 (8.8 to 10.8) |
+| CPU ms for each scheduled task | 85.2 (84.8 to 86.6) | 53.2 (52.6 to 53.5) |
+| Deployment of Nginx, seconds | 10.6 (10.5 to 10.7) | 8.2 (8.1 to 8.6) |
+| CPU ms for the deployment | 2,750 (2,621 to 2,896) | 821 (813 to 833) |
+| CPU of the container at rest, % of one CPU | 3.3 (3.2 to 3.4) | 1.8 (1.8 to 1.9) |
+| Memory of the container at rest, MiB | 439 (431 to 539) | 477 (471 to 480) |
+| Memory after the webhook jobs, MiB | 634 (484 to 709) | 511 (504 to 519) |
+
+### What limits each number
+
+- **PHP requests with 8 clients:** the CPU of the guest, 280 to 290% of 300%.
+- **Go reads and pages with 8 clients:** also mostly the CPU of the guest, 246 to 267%. PostgreSQL and Nginx use a large part of it. Go writes use 210%, and their limit was not examined.
+- **Webhook jobs in Go:** the receiver, a small Python server in the same guest, can be the limit. Read this rate as "at least". It counts the middle 80% of 2,000 jobs.
+- **Scheduled tasks and the deployment:** SSH and Docker.
+- **The load generator:** a static file reaches about 28,000 answers per second with 8 clients, far above every other row.
+
+### Where Go is not faster
+
+- **Scheduled tasks:** 9.1 jobs per second against 9.3, which is no measurable difference. Go uses 38% less CPU time for each one.
+- **Memory:** the container needs 477 MiB at rest in the Go runs, and 439 MiB in the PHP runs. The three Go programs add about 120 MiB of resident memory. Horizon, PHP-FPM, Reverb and the PHP schedule stay on as the fallback, so the numbers do not show what an installation without PHP needs. One PHP run had 539 MiB at rest, because it caught a running schedule command.
+- **Static files:** Nginx serves them in both runs. The Go runs were 7 to 8% slower, and the whole guest used more CPU time. They had `COOLIFY_GO_ROUTE_LOG=true`, which writes a log line for each request. The cost of the log was not measured alone.
+- **The deployment:** 8.2 s against 10.6 s for a prebuilt Nginx image. Most deployments build an image, and that part does not change.
+
+### What the numbers do not prove
+
+- They come from one PC, one guest size and a small database. They say nothing about Coolify Cloud, many servers, many teams or a long run.
+- All clients use one token or one session, so most requests skip the update of the token.
+- They cover two API reads, one API write, two pages, two job types and one deployment. Other routes can behave differently.
+- The Livewire pages always run in PHP. The pages in the table are the Svelte pages of both runtimes.
+- The Go worker took its jobs from a queue that a test script filled, so the cost of starting a job is not included.
+
+### Two defects that the load found
+
+- The Go services kept at most two idle database connections. With 8 clients, almost every query opened a new PostgreSQL session. The project list gave 852 answers per second with 8 clients, and about 3,900 after the fix ([cbaf600a1f](https://github.com/coollabsio/coolify/commit/cbaf600a1f)). These are single short runs, the first with 4 and the second with 3 virtual CPUs.
+- Each view of an application page locked the settings of the application, so parallel views waited for each other. The page gave 115 answers per second with 8 clients (110 to 121), and 185 (180 to 188) after the fix ([b8a9599d02](https://github.com/coollabsio/coolify/commit/b8a9599d02)). Both are medians of five runs.
