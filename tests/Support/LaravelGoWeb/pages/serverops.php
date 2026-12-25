@@ -33,6 +33,7 @@ describe('destination pages', function () {
             $browser->login($user);
             $browser->get("$path?ui=svelte");
             $browser->visit($path);
+            $user === 'granted' && $browser->refusedWithoutTeamList();
         });
     })->with(['root', 'owner', 'member', 'granted', 'guarded'])->with([
         '/destination/network-ten', '/destination/network-ten/danger', '/destination/network-ten/resources', '/destination/network-empty/resources',

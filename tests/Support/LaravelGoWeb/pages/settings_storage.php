@@ -106,6 +106,7 @@ describe('storage pages', function () {
             storageSchedules();
             $user === 'guest' || $browser->login($user);
             $browser->visit($path);
+            $user === 'granted' && $browser->refusedWithoutTeamList();
         });
     })->with(['owner', 'member', 'granted', 'root', 'guest'])->with(['/storages', '/storages/store-s3', '/storages/store-s3/resources', '/storages/store-s3/danger', '/storages/store-foreign', '/storages/none/danger']);
 
@@ -136,6 +137,7 @@ describe('storage pages', function () {
             jsonForm($browser, "/storages$path", $form);
             inertiaForm($browser, "/storages$path", $form, page: '/storages');
             $path === '/store-s3' && jsonForm($browser, "/storages$path", method: 'DELETE');
+            $user === 'granted' && $browser->refusedWithoutTeamList();
         });
     })->with(['member', 'granted', 'guest'])->with(['', '/store-s3', '/store-s3/test-connection', '/store-s3/reset-host-key', '/store-s3/backups/move', '/store-s3/backups/remove']);
 

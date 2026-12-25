@@ -131,3 +131,4 @@ go run . --port 8081
 - A refused Compose file of a service is never stored, also when the service has no configuration hash yet.
 - A team that requires two-factor authentication is closed for a user without it, also while the session of the user has another team open. PHP checks only the team of the session.
 - An application can only be removed from a server that it uses.
+- A page that refuses a user with only a project grant does not list the storages, destinations or Git sources of the team.

@@ -517,6 +517,20 @@ final class LaravelGoWebBrowser
         expect($changed)->toBeTrue()->and(curl_getinfo($curl, CURLINFO_RESPONSE_CODE))->toBe(200);
     }
 
+    /**
+     * An intended difference: a page that refuses a user with only a project grant lists the storages, destinations or sources
+     * of the team in PHP, and nothing in Go. Every other part of the answers stays in the comparison.
+     */
+    public function refusedWithoutTeamList(): void
+    {
+        $refused = array_filter($this->log, fn (array $reply): bool => is_array($reply['body']) && ($reply['body']['page'] ?? null)?->component === 'Error' && $reply['status'] === 403);
+        expect($refused)->not->toBeEmpty();
+        foreach ($refused as $reply) {
+            $breadcrumbs = $reply['body']['page']->props->breadcrumbs;
+            $this->runtime === 'php' ? $breadcrumbs->switchers = [] : expect($breadcrumbs->switchers)->toBe([]);
+        }
+    }
+
     /** Signs the user in, also with the second factor or without a password. It fails when the user is not signed in after it. */
     public function login(string $user = 'owner', array $form = []): LaravelGoWebReply
     {

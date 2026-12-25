@@ -148,6 +148,7 @@ describe('account GitHub App', function () {
             sourceState($browser, 'github-app-setup-state', $shown->props->registration->manifest->state ?? null);
             parse_str((string) parse_url($shown->props->urls->installation ?? '', PHP_URL_QUERY), $query);
             sourceState($browser, 'github-app-setup-state', $query['state'] ?? null);
+            $user === 'granted' && $browser->refusedWithoutTeamList();
         });
     })->with(function () {
         $new = fn (array $attributes = []) => fn () => $attributes;
@@ -334,6 +335,7 @@ describe('account source', function () {
             sourceUse($kind);
             $browser->login($user);
             $browser->get("$page?ui=svelte");
+            $user === 'granted' && $browser->refusedWithoutTeamList();
         });
     })->with(['gitlab', 'gitea'])->with(['owner', 'member', 'granted']);
 
