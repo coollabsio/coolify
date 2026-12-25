@@ -17,7 +17,12 @@ func newServiceParser(s *Service) *parser {
 func ParseService(s *Service) (document *php.Array, err error) {
 	defer recoverError(&err)
 	s.MovedDomains, s.Changes = nil, nil
-	return newServiceParser(s).parseService(), nil
+	if p := newServiceParser(s); s.isLegacy() {
+		document = p.parseLegacyService()
+	} else {
+		document = p.parseService()
+	}
+	return document, nil
 }
 
 func (p *parser) parseService() *php.Array {
@@ -62,7 +67,7 @@ func (p *parser) parseService() *php.Array {
 	}
 
 	document := top.document()
-	p.finish(document)
+	p.finish(document, p.ComposeRaw, contentFields)
 	p.fillBareDefaults(existing)
 	p.syncRequired()
 	if len(used) > 0 {
@@ -175,7 +180,7 @@ func (p *parser) declareReadURL(part *Part, key, command string) {
 	name := php.Lower(after(key, "SERVICE_"+command+"_"))
 	generated := strings.ReplaceAll(name, "_", "-") + "-" + p.UUID
 	url := p.Server.generateURL(generated, false)
-	values := map[string]string{"URL": url, "FQDN": p.Server.generateHost(generated)}
+	values := map[string]string{"URL": url, "FQDN": p.generateFQDN(generated)}
 	twin := map[string]string{"URL": "FQDN", "FQDN": "URL"}[command]
 
 	withPort := regexp.MustCompile(`^` + regexp.QuoteMeta(key) + `_[0-9]+$`)

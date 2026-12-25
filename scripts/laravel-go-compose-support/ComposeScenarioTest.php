@@ -49,7 +49,7 @@ it('runs scenario', function (array $steps) {
     $resource = ($steps[0]['application'] ?? false)
         ? Application::factory()->create($attributes + ['build_pack' => 'dockercompose', 'git_branch' => 'main', 'preview_url_template' => '{{pr_id}}.{{domain}}'])
         : Service::factory()->create($attributes + ['server_id' => $server->id]);
-    $resource->forceFill(['uuid' => 'scenario0000000000000001'])->save();
+    $resource->forceFill(['uuid' => 'scenario0000000000000001', 'compose_parsing_version' => getenv('COMPOSE_VERSION')])->save();
 
     foreach ($steps as $step) {
         composeScenarioChange($resource->fresh(), $server, $step);
@@ -76,7 +76,7 @@ it('runs scenario', function (array $steps) {
         }
     }
     expect(true)->toBeTrue();
-})->with(fn () => array_map(fn (array $steps) => [$steps], Yaml::parseFile(__DIR__.'/scenarios.yaml')));
+})->with(fn () => array_map(fn (array $steps) => [$steps], Yaml::parseFile(__DIR__.'/scenarios.yaml') + composeScenarioReferences() + composeScenarioTemplates()));
 
 it('validates the templates', function () {
     foreach (glob(base_path('templates/compose/*.y*ml')) as $template) {
@@ -88,6 +88,56 @@ it('validates the templates', function () {
     }
     expect(true)->toBeTrue();
 });
+
+/**
+ * Each service of the reference files alone, as a service and as an application. The legacy
+ * parser refuses some of them, which ends the parse of the whole file.
+ */
+function composeScenarioReferences(): array
+{
+    $cases = [];
+    foreach (['service', 'application'] as $file) {
+        $compose = file_get_contents(__DIR__."/../Fixtures/parser/{$file}-reference.yaml");
+        [$start, $services, $end] = preg_split('/^services:\n|^(?=volumes:)/m', $compose);
+        foreach (preg_split('/^(?=  [\w.-]+:)/m', $services, flags: PREG_SPLIT_NO_EMPTY) as $service) {
+            if (preg_match('/^  ([\w.-]+):/', $service, $match)) {
+                $alone = "services:\n{$service}{$end}";
+                $cases["{$file} reference {$match[1]}"] = [
+                    ['compose' => $alone], [],
+                    ['proxy' => 'CADDY', 'server' => ['generate_exact_labels' => true, 'logdrain_type' => 'custom'], 'attributes' => ['is_container_label_escape_enabled' => false]],
+                    ['proxy' => 'TRAEFIK', 'attributes' => ['include_coolify_default_variables' => false]],
+                ];
+                $cases["{$file} reference {$match[1]} as an application"] = composeScenarioApplication($alone, [$match[1]]);
+            }
+        }
+    }
+
+    return $cases;
+}
+
+/** ServiceParserReferenceTest parses the templates as services. */
+function composeScenarioTemplates(): array
+{
+    $cases = [];
+    foreach (glob(__DIR__.'/../../templates/compose/*.y*ml') as $template) {
+        $compose = file_get_contents($template);
+        $cases['application template '.basename($template)] = composeScenarioApplication($compose, array_keys(Yaml::parse($compose)['services']));
+    }
+
+    return $cases;
+}
+
+function composeScenarioApplication(string $compose, array $names): array
+{
+    $domains = array_fill_keys($names, ['domain' => 'https://www.example.com:3000/api,http://example.org', 'redirect' => 'non-www']);
+
+    return [
+        ['application' => true, 'compose' => $compose], [],
+        ['pull_request' => 7, 'preview' => ['pull_request_id' => 7]],
+        ['attributes' => ['docker_compose_domains' => json_encode($domains)], 'settings' => ['connect_to_docker_network' => true, 'is_log_drain_enabled' => true], 'server' => ['logdrain_type' => 'custom']],
+        ['pull_request' => 8, 'preview' => ['pull_request_id' => 8]],
+    ];
+}
 
 function composeScenarioChange(Service|Application $resource, Server $server, array $step): void
 {

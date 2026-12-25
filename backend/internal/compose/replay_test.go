@@ -11,9 +11,11 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 
 	"app/internal/compose/php"
@@ -24,6 +26,7 @@ import (
 type record struct {
 	Kind    string
 	Test    string
+	Version string // compose_parsing_version
 	Options struct {
 		ApplicationParse
 		PullRequest int
@@ -38,6 +41,7 @@ type record struct {
 	Error         string
 	Skipped       string
 	Warnings      []string
+	FilesRead     []string // names of the parts, "" for the application
 }
 
 // recordedValues returns the random values that PHP generated in the call.
@@ -53,7 +57,7 @@ func (r recordedValues) PublicID(name string) string {
 	if id, ok := r.ids[name]; ok {
 		return id
 	}
-	return r.ids[hostOf(name)]
+	return r.ids[php.Lower(hostOf(name))]
 }
 
 func hostOf(domain string) string {
@@ -78,26 +82,38 @@ func TestReplay(t *testing.T) {
 	different := map[string]bool{}
 	cases := map[string]bool{}
 	skipped := 0
-	for _, name := range files {
-		readRecords(t, name, func(r record) {
-			if r.Skipped != "" {
-				skipped++
-				return
-			}
-			calls[r.Kind]++
-			cases[r.Test] = true
-			for _, line := range replay(t, r) {
-				different[r.Test] = true
-				t.Errorf("%s | %s %d | %s", r.Test, r.Kind, r.Options.PullRequest, line)
-			}
-		})
-	}
+	var counts sync.Mutex
+	t.Run("files", func(t *testing.T) {
+		for _, name := range files {
+			t.Run(filepath.Base(name), func(t *testing.T) {
+				t.Parallel()
+				readRecords(t, name, func(r record) {
+					var differences []string
+					if r.Skipped == "" {
+						differences = replay(t, r)
+					}
+					counts.Lock()
+					defer counts.Unlock()
+					if r.Skipped != "" {
+						skipped++
+						return
+					}
+					calls[r.Kind+" "+r.Version]++
+					cases[r.Test+r.Version] = true
+					for _, line := range differences {
+						different[r.Test+r.Version] = true
+						t.Errorf("%s | version %s %s %d | %s", r.Test, r.Version, r.Kind, r.Options.PullRequest, line)
+					}
+				})
+			})
+		}
+	})
 	kinds := slices.Sorted(maps.Keys(calls))
-	var counts []string
+	var list []string
 	for _, kind := range kinds {
-		counts = append(counts, fmt.Sprintf("%d %s", calls[kind], kind))
+		list = append(list, fmt.Sprintf("%d %s", calls[kind], kind))
 	}
-	fmt.Printf("Replayed calls: %s. Skipped: %d without saved rows. Equal cases: %d of %d.\n", strings.Join(counts, ", "), skipped, len(cases)-len(different), len(cases))
+	fmt.Printf("Replayed calls: %s. Skipped: %d without saved rows. Equal cases: %d of %d.\n", strings.Join(list, ", "), skipped, len(cases)-len(different), len(cases))
 }
 
 func readRecords(t *testing.T, name string, visit func(record)) {
@@ -144,7 +160,7 @@ func replay(t *testing.T, r record) (differences []string) {
 	var document *php.Array
 	var err error
 	var got, want any
-	var warnings []string
+	var warnings, filesRead []string
 	if r.Kind == "validate" {
 		if failure := errorText(Validate(r.Options.Source)); failure != r.Error {
 			return []string{fmt.Sprintf("Go %q, PHP %q for %q", failure, r.Error, r.Options.Source)}
@@ -155,7 +171,7 @@ func replay(t *testing.T, r record) (differences []string) {
 		before, after := new(Service), new(Service)
 		decodeStrict(t, r.Before, before)
 		decodeStrict(t, r.After, after)
-		before.Generator = valuesOf(&after.Resource, after.Parts, nil)
+		before.Generator = valuesOf(&after.Resource, after.Parts, nil, nil)
 		part := before.part(r.Options.Part, r.Options.IsDatabase)
 		switch r.Kind {
 		case "service":
@@ -166,20 +182,25 @@ func replay(t *testing.T, r record) (differences []string) {
 			err = UpdateCompose(before, part)
 		}
 		warnings, before.Warnings, before.MovedDomains = before.Warnings, nil, nil
+		filesRead = partsRead(&before.Resource)
 		before.Parts = before.allParts()
 		got, want = before, after
 	} else {
 		before, after := new(Application), new(Application)
 		decodeStrict(t, r.Before, before)
 		decodeStrict(t, r.After, after)
-		before.Generator = valuesOf(&after.Resource, nil, after.Previews)
+		before.Generator = valuesOf(&after.Resource, nil, after.Previews, r.Result)
 		if r.Kind == "application" {
 			r.Options.ApplicationParse.PullRequest = r.Options.PullRequest
 			document, err = ParseApplication(before, r.Options.ApplicationParse)
 		} else {
 			err = GeneratePreviewDomains(before, before.preview(0, r.Options.PullRequest), r.Options.PreviewDomains)
 		}
+		if r.Kind == "preview" && before.isLegacy() {
+			before.Compose = after.Compose // The record of the parse has it. Its random domains are not the saved ones.
+		}
 		warnings, before.Warnings = before.Warnings, nil
+		filesRead = partsRead(&before.Resource)
 		for _, database := range before.Databases {
 			database.DisableBackups = false
 		}
@@ -187,19 +208,47 @@ func replay(t *testing.T, r record) (differences []string) {
 	}
 	// PHP adds its own file and line to a TypeError.
 	r.Error, _, _ = strings.Cut(r.Error, ", called in ")
-	if failure := errorText(err); failure != r.Error {
+	if class, _, _ := strings.Cut(r.Error, ":"); class == "UniqueConstraintViolationException" {
+		r.Error = "" // The message comes from the database driver.
+		if failure := errorText(err); !strings.HasPrefix(failure, class) {
+			differences = append(differences, fmt.Sprintf("error: Go %q, PHP %q", failure, class))
+		}
+	} else if failure := errorText(err); failure != r.Error {
 		differences = append(differences, fmt.Sprintf("error: Go %q, PHP %q", failure, r.Error))
 	}
 	if !slices.Equal(warnings, r.Warnings) {
 		differences = append(differences, fmt.Sprintf("warnings: Go %q, PHP %q", warnings, r.Warnings))
 	}
-	if r.Error == "" && (r.Kind == "service" || r.Kind == "application") {
-		differences = append(differences, compareValues("result", document, php.DecodeJSON(string(r.Result)))...)
+	if r.Kind != "preview" && !slices.Equal(filesRead, r.FilesRead) { // PHP counts the parse in the preview call separately.
+		differences = append(differences, fmt.Sprintf("files read: Go %q, PHP %q", filesRead, r.FilesRead))
+	}
+	if err == nil && r.Error == "" && (r.Kind == "service" || r.Kind == "application") {
+		var result any
+		if document != nil {
+			result = document
+		}
+		differences = append(differences, compareValues("result", result, php.DecodeJSON(string(r.Result)))...)
 	}
 	return append(differences, compareValues("", plain(t, got), plain(t, want))...)
 }
 
-func valuesOf(r *Resource, parts []*Part, previews []*Preview) recordedValues {
+func partsRead(r *Resource) (names []string) {
+	for _, change := range r.Changes {
+		if part, ok := change.Row.(*Part); ok && change.Kind == FilesRead {
+			names = append(names, part.Name)
+		} else if change.Kind == FilesRead {
+			names = append(names, "")
+		}
+	}
+	return names
+}
+
+// generatedHost finds the {{random}} part of a preview domain, also the one of a domain without a host.
+var generatedHost = regexp.MustCompile("`(?:://)?([a-z0-9]{24})\\.([^`]*)`")
+
+var routerLabel = regexp.MustCompile(`^traefik\.http\.routers\.https?-(\d+)-([a-z0-9]+)\.rule=`)
+
+func valuesOf(r *Resource, parts []*Part, previews []*Preview, result json.RawMessage) recordedValues {
 	values := recordedValues{map[string]string{}, map[string]string{}}
 	for _, variable := range r.Variables {
 		if variable.Value != nil {
@@ -212,12 +261,35 @@ func valuesOf(r *Resource, parts []*Part, previews []*Preview) recordedValues {
 	for _, preview := range previews {
 		for domain := range strings.SplitSeq(textOf(preview.FQDN), ",") {
 			if id, host, ok := strings.Cut(hostOf(domain), "."); ok {
-				values.ids[host] = id
+				values.ids[php.Lower(host)] = id
+			}
+		}
+	}
+	var compose any
+	if r.isLegacy() && r.Compose != nil {
+		compose, _ = ParseDocument(*r.Compose)
+	}
+	document := php.DecodeJSON(string(result))
+	if document != nil {
+		compose = document
+	}
+	services := collect(get(compose, "services"))
+	for _, service := range services.Keys() {
+		for _, label := range collect(get(services.Get(service), "labels")).Values() {
+			if router := routerLabel.FindStringSubmatch(php.String(label)); router != nil {
+				values.ids["router:"+pullRequestSuffix.ReplaceAllString(php.String(service), "")+":"+router[1]] = router[2]
+			}
+			for _, generated := range generatedHost.FindAllStringSubmatch(php.String(label), -1) {
+				if host := php.Lower(generated[2]); values.ids[host] == "" || document != nil {
+					values.ids[host] = generated[1]
+				}
 			}
 		}
 	}
 	return values
 }
+
+var pullRequestSuffix = regexp.MustCompile(`-pr-\d+$`)
 
 func errorText(err error) string {
 	var failure *Error

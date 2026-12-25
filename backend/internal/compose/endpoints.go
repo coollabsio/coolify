@@ -64,6 +64,9 @@ func endpointByKey(endpoints []endpoint, key any) *endpoint {
 
 // endpoints is serviceEndpoints() of a service application.
 func (p *parser) endpoints(part *Part) []endpoint {
+	if p.isLegacy() {
+		return nil // The legacy parser routes the URL variables itself.
+	}
 	endpoints := imageEndpoints(part.Image)
 	if len(endpoints) == 0 {
 		return p.composeEndpoints(part)

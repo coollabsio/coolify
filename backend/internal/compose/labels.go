@@ -34,7 +34,8 @@ type proxyRoute struct {
 	certificateResolver string
 	analytics           bool
 	logAppend           bool
-	application         *applicationRoute // nil for a Compose service
+	application         *applicationRoute      // nil for a Compose service
+	routerID            func(index int) string // replaces uuid in the Traefik labels of each domain; nil keeps it
 }
 
 // addProxyLabels adds the labels for the proxies of the server.
@@ -49,11 +50,17 @@ func (p *parser) addProxyLabels(labels *php.Array, route proxyRoute, usesNetwork
 			labels.Append("traefik.docker.network=" + network)
 		}
 	}
+	return p.mergeProxyLabels(labels, route, route)
+}
+
+// mergeProxyLabels adds the labels of the routes for the proxies of the server.
+func (p *parser) mergeProxyLabels(labels *php.Array, traefik, caddy proxyRoute) *php.Array {
+	exact := p.Server.ExactLabels
 	if !exact || p.Server.ProxyType == "TRAEFIK" {
-		labels = labels.Merge(route.traefikLabels(labels))
+		labels = labels.Merge(traefik.traefikLabels(labels))
 	}
 	if !exact || p.Server.ProxyType == "CADDY" {
-		labels = labels.Merge(route.caddyLabels())
+		labels = labels.Merge(caddy.caddyLabels())
 	}
 	return labels
 }
@@ -134,8 +141,12 @@ func (r *proxyRoute) traefikLabels(serviceLabels *php.Array) *php.Array {
 		custom = append(custom, r.application.traefikMiddlewares(labels, r.uuid)...)
 	}
 	for i, domain := range r.domains {
+		route := *r
+		if r.routerID != nil {
+			route.uuid = r.routerID(i)
+		}
 		if url, err := php.NewURL(domain); err == nil {
-			for _, label := range r.traefikDomain(strconv.Itoa(i), domain, url, redirectToHTTPS, custom) {
+			for _, label := range route.traefikDomain(strconv.Itoa(i), domain, url, redirectToHTTPS, custom) {
 				labels.Append(label)
 			}
 		}

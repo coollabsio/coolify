@@ -23,11 +23,19 @@ func newApplicationParser(a *Application, options ApplicationParse) *parser {
 }
 
 // ParseApplication is applicationParser(). It returns the generated document,
-// and an empty one for a Compose file that is not valid YAML.
+// and an empty one for a Compose file that is not valid YAML. The legacy parser
+// returns nil for such a file.
 func ParseApplication(a *Application, options ApplicationParse) (document *php.Array, err error) {
 	defer recoverError(&err)
 	a.Changes = nil
-	return newApplicationParser(a, options).parseApplication(options), nil
+	return newApplicationParser(a, options).parse(options), nil
+}
+
+func (p *parser) parse(options ApplicationParse) *php.Array {
+	if p.isLegacy() {
+		return p.parseLegacyApplication(options)
+	}
+	return p.parseApplication(options)
 }
 
 func (a *Application) preview(id, pullRequest int) *Preview {
@@ -46,8 +54,9 @@ func (a *Application) preview(id, pullRequest int) *Preview {
 
 // renamesServices is renamesPreviewComposeServices(). A preview on a network
 // of the user needs its own service names, because the names resolve there.
+// The legacy parser always renames them.
 func (a *Application) renamesServices() bool {
-	if a.Settings.ConnectToDockerNetwork {
+	if a.isLegacy() || a.Settings.ConnectToDockerNetwork {
 		return true
 	}
 	document, err := ParseDocument(a.ComposeRaw)
@@ -125,7 +134,7 @@ func (p *parser) parseApplication(options ApplicationParse) *php.Array {
 
 	document := top.document()
 	if !isPreview {
-		p.finish(document)
+		p.finish(document, p.ComposeRaw, contentFields)
 	} else if p.composeForgotten {
 		p.Compose = nil
 	}
@@ -231,7 +240,7 @@ func (p *parser) declareApplicationURL(services *php.Array, key, value string) {
 		path = value
 	}
 	if strings.HasPrefix(key, "SERVICE_FQDN_") {
-		domain := p.Server.generateHost(p.UUID)
+		domain := p.generateFQDN(p.UUID)
 		if !blank(a.FQDN) {
 			domain = *a.FQDN
 		}

@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Compare the Go Compose parsers with PHP for the reference cases, all
-templates, the scenarios in laravel-go-compose-support/scenarios.yaml, and the
-calls that the other Pest tests make.
+templates and the scenarios in laravel-go-compose-support/scenarios.yaml, each
+in every compose_parsing_version, and for the calls that the other Pest tests
+make.
 
 PHP runs in a temporary copy of HEAD, where a wrapper records the rows before
 and after each parser call. Go repeats each call with the recorded random
 values and compares every column. Go also runs the steps of
 ServiceParserReferenceTest and compares the snapshots. The output has one line
-per difference. Go comes from the working tree. Requires Composer dependencies
+per difference. Snapshots exist only for version 5. Go comes from the working tree. Requires Composer dependencies
 in vendor. Nothing is deployed.
 
-Usage: scripts/compare-laravel-go-compose [--workers N] [case ...]
+Usage: scripts/compare-laravel-go-compose [--workers N] [--versions 1,2,3,4,5] [case ...]
 A case is a template name, "reference" (all reference cases) or "scenarios".
 The default is everything.
 """
@@ -33,7 +34,14 @@ PARSERS = {
     'serviceParser': 'recordedServiceParser',
     'applicationParser': 'recordedApplicationParser',
     'updateCompose': 'recordedUpdateCompose',
+    'parseDockerComposeFile': 'recordedLegacyParser',
     'validateDockerComposeForInjection': 'recordedValidation',
+}
+# The copy of the reference test runs in the version of COMPOSE_VERSION.
+REFERENCE_CHANGES = {
+    "0001'])->save()": "0001', 'compose_parsing_version' => getenv('COMPOSE_VERSION')])->save()",
+    '    Queue::fake();\n': "    Queue::fake();\n    @mkdir(base_path('tests/Fixtures/parser/'.getenv('COMPOSE_EXPECTED')), 0755, true);\n",
+    'tests/Fixtures/parser/expected/{$expectedName}': 'tests/Fixtures/parser/".getenv(\'COMPOSE_EXPECTED\')."/{$expectedName}',
 }
 
 
@@ -55,12 +63,21 @@ def prepare(work):
         for name, recorded in PARSERS.items():
             source, count = re.subn(rf'^function {name}\(', f'function {recorded}(', source, flags=re.M)
             renamed += [name] * count
-        path.write_text(source)
+        source = source.replace('dispatch(new ServerFilesFromServerJob(', 'composeTraceFilesRead((')
+        # Go writes the files of a legacy service after the parse, see the cases of test-laravel-go-live-jobs.
+        path.write_text(source.replace('$resource->saveComposeConfigs();', ''))
     if sorted(renamed) != sorted(PARSERS):
         raise SystemExit(f'Expected one definition of each parser, found {renamed}.')
     shutil.copy(SUPPORT / 'trace.php', work / 'bootstrap/helpers/composeTrace.php')
     for name in ('ComposeScenarioTest.php', 'scenarios.yaml'):
         shutil.copy(SUPPORT / name, work / 'tests/Feature' / name)
+    reference = work / 'tests/Feature/ServiceParserReferenceTest.php'
+    source = reference.read_text()
+    for old, new in REFERENCE_CHANGES.items():
+        if old not in source:
+            raise SystemExit(f'Expected {old} in {reference.name}.')
+        source = source.replace(old, new)
+    reference.write_text(source)
     preview = work / 'app/Models/ApplicationPreview.php'
     source, count = re.subn(
         r'^    public function generate_preview_fqdn_compose\(.*\)$', (SUPPORT / 'preview.txt').read_text().rstrip(),
@@ -72,19 +89,20 @@ def prepare(work):
     (work / 'trace').mkdir()
 
 
-def pest(work, file, pattern=None, may_fail=False):
+def pest(work, file, pattern=None, may_fail=False, version='5'):
     command = ['php', '-d', 'pcov.enabled=0', '-d', 'memory_limit=1G', 'vendor/bin/pest', '--compact']
     if pattern:
         command += ['--filter', pattern]
     result = subprocess.run(command + [str(file)], cwd=work, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={
         **os.environ, 'TMPDIR': str(work), 'APP_ENV': 'testing', 'DB_CONNECTION': 'testing',
-        'COMPOSE_TRACE': str(work / 'trace'),
+        'COMPOSE_TRACE': str(work / 'trace'), 'COMPOSE_VERSION': version,
+        'COMPOSE_EXPECTED': 'expected' if version == '5' else f'expected-{version}',
     })
     if result.returncode and not may_fail:
         raise SystemExit(result.stdout)
 
 
-def compare(work, cases, workers):
+def compare(work, cases, workers, versions, keep=os.environ.get('KEEP')):
     prepare(work)
     names = sorted(p.stem for p in (work / 'templates/compose').glob('*.y*ml'))
     if not names or len(set(names)) != len(names):
@@ -96,29 +114,34 @@ def compare(work, cases, workers):
     reference = 'tests/Feature/ServiceParserReferenceTest.php'
     jobs = []
     if not cases or 'reference' in cases:
-        jobs.append((reference, '/^(?!.*"template )/'))
+        jobs += [(reference, '/^(?!.*"template )/', False, version) for version in versions]
     if not cases or 'scenarios' in cases:
         # A record is valid even when the test fails later, for example because
         # the copy has no frontend files.
-        calls = re.compile(r'(?:serviceParser|applicationParser|updateCompose|validateDockerComposeForInjection|generate_preview_fqdn_compose|->parse)\(')
+        calls = re.compile(r'(?:serviceParser|applicationParser|updateCompose|parseDockerComposeFile|validateDockerComposeForInjection|generate_preview_fqdn_compose|->parse)\(')
         for path in sorted((work / 'tests').rglob('*Test.php')):
             if path.name != Path(reference).name and 'Browser' not in path.parts and calls.search(path.read_text()):
-                may_fail = path.name != 'ComposeScenarioTest.php'
-                jobs.append((path.relative_to(work), None, may_fail))
+                if path.name == 'ComposeScenarioTest.php':
+                    jobs += [(path.relative_to(work), None, False, version) for version in versions]
+                elif not cases:
+                    jobs.append((path.relative_to(work), None, True))
     # Pest gives each case a quoted data set name. Match whole names so each
     # job owns distinct snapshots. Each process has its own in-memory DB.
     groups = len(jobs)
     chunks = min(4 * workers, len(templates))
-    for i in range(chunks):
-        jobs.append((reference, 'template (?:' + '|'.join(map(re.escape, templates[i::chunks])) + ')"'))
-    print(f'Recording PHP for {len(templates)} of {len(names)} templates and {groups} other test groups', flush=True)
+    for version in versions:
+        for i in range(chunks):
+            jobs.append((reference, 'template (?:' + '|'.join(map(re.escape, templates[i::chunks])) + ')"', False, version))
+    print(f'Recording PHP for {len(templates)} of {len(names)} templates and {groups} other test groups in the versions {", ".join(versions)}', flush=True)
     with ThreadPoolExecutor(workers) as pool:
         for task in [pool.submit(pest, work, *job) for job in jobs]:
             task.result()
 
     environment = {**os.environ, 'COOLIFY_COMPOSE_TRACE': str(work / 'trace'), 'TMPDIR': str(work)}
-    if templates:
+    if templates and '5' in versions:
         environment['COOLIFY_COMPOSE_REFERENCE'] = str(work)
+    if keep:
+        shutil.copytree(work / 'trace', keep)
     result = subprocess.run(
         ['go', 'test', '-count=1', '-json', '-run', 'Reference|Replay', './internal/compose'],
         cwd=ROOT / 'backend', text=True, stdout=subprocess.PIPE, env=environment,
@@ -137,7 +160,7 @@ def report(result):
             passed += 1
         output = event.get('Output', '')
         if difference := re.match(r'\s+\w+_test\.go:\d+: (.*)', output):
-            print(f'{test} | {difference[1]}' if '/' in test else difference[1])
+            print(f'{test} | {difference[1]}' if '/' in test and not test.startswith('TestReplay') else difference[1])
         elif event['Action'] in ('output', 'build-output') and not re.match(r'\s*(===|---|PASS|FAIL|ok)', output):
             print(output, end='')
     print(f'Committed reference snapshots: {passed} of {len(list((ROOT / "tests/Fixtures/parser/expected").glob("*.yaml")))} equal.')
@@ -146,7 +169,8 @@ def report(result):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--workers', type=int, default=3)
+    parser.add_argument('--versions', type=lambda value: value.split(','), default=['1', '2', '3', '4', '5'])
     parser.add_argument('cases', nargs='*')
     options = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='coolify-compose.') as directory:
-        sys.exit(compare(Path(directory), options.cases, max(1, options.workers)))
+        sys.exit(compare(Path(directory), options.cases, max(1, options.workers), options.versions))

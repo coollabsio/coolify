@@ -36,10 +36,24 @@ function applicationParser(Application $resource, int $pull_request_id = 0, ?int
     ], fn () => recordedApplicationParser($resource, $pull_request_id, $preview_id, $commit));
 }
 
+function parseDockerComposeFile(Service|Application $resource, bool $isNew = false, int $pull_request_id = 0, ?int $preview_id = null)
+{
+    return composeTraceCall($resource instanceof Service ? 'service' : 'application', $resource, $resource instanceof Service ? [] : [
+        'PullRequest' => $pull_request_id,
+        'PreviewID' => $preview_id ?? 0,
+    ], fn () => recordedLegacyParser($resource, $isNew, $pull_request_id, $preview_id));
+}
+
+/** Replaces the dispatch of ServerFilesFromServerJob in the legacy parser. */
+function composeTraceFilesRead(Application|ServiceApplication|ServiceDatabase $resource): void
+{
+    $GLOBALS['composeTraceFilesRead'][] = $resource instanceof Application ? '' : (string) $resource->name;
+}
+
 function updateCompose(ServiceApplication|ServiceDatabase $resource)
 {
     return composeTraceCall('update', $resource->service, [
-        'Part' => $resource->name,
+        'Part' => (string) $resource->name,
         'IsDatabase' => $resource instanceof ServiceDatabase,
     ], fn () => recordedUpdateCompose($resource));
 }
@@ -83,13 +97,15 @@ function composeTracePreviewDomains(ApplicationPreview $preview, bool $withoutAp
 
 function composeTraceCall(string $kind, Service|Application|null $resource, array $options, Closure $call): mixed
 {
-    if ((int) $resource?->compose_parsing_version !== 5) {
+    if ($resource === null) {
         return $call();
     }
+    $filesRead = $GLOBALS['composeTraceFilesRead'] ?? [];
+    $GLOBALS['composeTraceFilesRead'] = [];
     // A fixed time makes the container names and the Supabase tokens repeatable.
     $testNow = Carbon::getTestNow();
     Carbon::setTestNow($testNow ?? now()->startOfSecond());
-    $record = ['Kind' => $kind, 'Test' => composeTraceTest(), 'Options' => (object) $options];
+    $record = ['Kind' => $kind, 'Test' => composeTraceTest(), 'Version' => (string) $resource->compose_parsing_version, 'Options' => (object) $options];
     try {
         $record['Before'] = composeTraceState($resource);
     } catch (Throwable $e) {
@@ -105,11 +121,15 @@ function composeTraceCall(string $kind, Service|Application|null $resource, arra
         throw $e;
     } finally {
         if (! isset($record['Skipped'])) {
+            $record['FilesRead'] = $GLOBALS['composeTraceFilesRead'];
             $record['Warnings'] = $resource->composeVolumeWarnings();
-            $record['After'] = composeTraceState($resource);
+            // updateCompose() saves another model of the service during a legacy parse.
+            $isLegacyService = $resource instanceof Service && (int) $resource->compose_parsing_version < 3;
+            $record['After'] = composeTraceState($isLegacyService ? $resource->fresh() : $resource);
         }
         composeTraceWrite($record);
         Carbon::setTestNow($testNow);
+        $GLOBALS['composeTraceFilesRead'] = [...$filesRead, ...$GLOBALS['composeTraceFilesRead']];
     }
 }
 
@@ -142,6 +162,7 @@ function composeTraceState(Service|Application $resource): array
     $state = [
         'UUID' => $resource->uuid,
         'Name' => $resource->name,
+        'ParsingVersion' => $resource->compose_parsing_version ?? '0',
         'ComposeRaw' => $compose ?? '',
         'Compose' => $resource->docker_compose,
         'Variables' => EnvironmentVariable::where('resourceable_type', $resource::class)->where('resourceable_id', $resource->id)
@@ -256,7 +277,7 @@ function composeTraceService(Service $service): array
         'Parts' => $parts->map(fn (ServiceApplication|ServiceDatabase $part) => composeTraceStorages($part) + [
             'ID' => $part->id,
             'UUID' => $part->uuid,
-            'Name' => $part->name,
+            'Name' => (string) $part->name,
             'HumanName' => $part->human_name,
             'IsDatabase' => $part instanceof ServiceDatabase,
             'Image' => $part->getRawOriginal('image'),

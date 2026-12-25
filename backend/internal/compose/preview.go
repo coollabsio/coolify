@@ -20,10 +20,29 @@ type PreviewDomains struct {
 func GeneratePreviewDomains(a *Application, preview *Preview, options PreviewDomains) (err error) {
 	defer recoverError(&err)
 	a.Changes = nil
+	// The legacy parser saves domains of the preview, which the model in memory does not see.
+	loaded := *preview
 	document := newApplicationParser(a, ApplicationParse{PullRequest: preview.PullRequestID}).
-		parseApplication(ApplicationParse{PullRequest: preview.PullRequestID})
-	a.generatePreviewDomains(preview, a.routableServices(document, preview.PullRequestID), options)
+		parse(ApplicationParse{PullRequest: preview.PullRequestID})
+	generated := loaded
+	a.generatePreviewDomains(&generated, a.routableServices(document, preview.PullRequestID), options)
+	if !sameText(generated.FQDN, loaded.FQDN) {
+		preview.FQDN = generated.FQDN
+	}
+	if !sameText(generated.ComposeDomains, loaded.ComposeDomains) {
+		preview.ComposeDomains = generated.ComposeDomains
+	}
+	if !php.Identical(portsOrNil(generated.DomainPortOverrides), portsOrNil(loaded.DomainPortOverrides)) {
+		preview.DomainPortOverrides = generated.DomainPortOverrides
+	}
 	return nil
+}
+
+func portsOrNil(ports *php.Array) any {
+	if ports == nil {
+		return nil
+	}
+	return ports
 }
 
 // routableServices returns the original names of the services that are not databases.

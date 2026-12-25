@@ -83,17 +83,19 @@ func (t *topLevel) document() *php.Array {
 // contentFields are the keys that only Coolify reads.
 var contentFields = []string{"content", "isDirectory", "is_directory"}
 
-func forgetContentFields(volume any) {
+func forgetContentFields(volume any) { forgetFields(volume, contentFields) }
+
+func forgetFields(volume any, fields []string) {
 	if array, ok := volume.(*php.Array); ok {
-		for _, field := range contentFields {
+		for _, field := range fields {
 			array.Delete(field)
 		}
 	}
 }
 
-// withoutContentFields removes the Coolify volume fields from the text of a
+// withoutVolumeFields removes the fields of the volumes from the text of a
 // Compose file. ok is false when the file has none.
-func withoutContentFields(source string) (cleaned string, ok bool) {
+func withoutVolumeFields(source string, fields []string) (cleaned string, ok bool) {
 	document, err := ParseDocument(source)
 	if err != nil {
 		return "", false
@@ -103,7 +105,7 @@ func withoutContentFields(source string) (cleaned string, ok bool) {
 		for _, name := range services.Keys() {
 			if volumes, isArray := get(services.Get(name), "volumes").(*php.Array); isArray {
 				for _, volume := range volumes.Values() {
-					forgetContentFields(volume)
+					forgetFields(volume, fields)
 				}
 			}
 		}
@@ -111,7 +113,7 @@ func withoutContentFields(source string) (cleaned string, ok bool) {
 	if php.Identical(document, original) {
 		return "", false
 	}
-	return removeVolumeFields(source, document, contentFields), true
+	return removeVolumeFields(source, document, fields), true
 }
 
 var (

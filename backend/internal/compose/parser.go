@@ -292,13 +292,17 @@ func (p *parser) provideDefaults(s *composeService) {
 	if !p.IncludeDefaults {
 		return
 	}
-	for _, variable := range [][2]string{
-		{"COOLIFY_APP_NAME", p.Name}, {"COOLIFY_PROJECT_NAME", p.Project},
-		{"COOLIFY_ENVIRONMENT_NAME", p.Environment}, {"COOLIFY_SERVER_IP", p.Server.IP},
-	} {
+	for _, variable := range p.defaultVariables() {
 		if !p.hasLoadedVariable(variable[0]) && !s.environment.Has(variable[0]) {
 			s.provided.Set(variable[0], escapeDollar(variable[1]))
 		}
+	}
+}
+
+func (r *Resource) defaultVariables() [][2]string {
+	return [][2]string{
+		{"COOLIFY_APP_NAME", r.Name}, {"COOLIFY_PROJECT_NAME", r.Project},
+		{"COOLIFY_ENVIRONMENT_NAME", r.Environment}, {"COOLIFY_SERVER_IP", r.Server.IP},
 	}
 }
 
@@ -409,9 +413,9 @@ func EnvironmentFile(service string) string {
 	return ".coolify." + unsafeFileName.ReplaceAllString(service, "_") + ".env"
 }
 
-// finish writes the generated Compose file and drops the Coolify volume fields from the source.
-func (p *parser) finish(document *php.Array) {
-	generated, source := dumpDocument(document), p.ComposeRaw
+// finish writes the generated Compose file, and drops the given volume fields from the source, which is written only when it has one.
+func (p *parser) finish(document *php.Array, source string, fields []string) {
+	generated, saved := dumpDocument(document), p.ComposeRaw
 	if p.composeForgotten && textOf(p.Compose) == generated {
 		// Eloquent sees no change, so the column stays empty until the next parse.
 		p.Compose = nil
@@ -419,11 +423,11 @@ func (p *parser) finish(document *php.Array) {
 		p.Compose = &generated
 	}
 	p.composeForgotten = false
-	if cleaned, ok := withoutContentFields(p.ComposeRaw); ok {
+	if cleaned, ok := withoutVolumeFields(source, fields); ok {
 		p.ComposeRaw = cleaned
 	}
 	columns := Columns{{"docker_compose", &generated}}
-	if p.ComposeRaw != source {
+	if p.ComposeRaw != saved {
 		columns = append(columns, Column{"docker_compose_raw", ptr(p.ComposeRaw)})
 	}
 	p.record(Updated, columns)

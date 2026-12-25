@@ -10,19 +10,24 @@ func (s *Service) EndpointLinks(part *Part, parsingVersion int64) (urls []string
 	if len(endpoints) == 0 || parsingVersion >= 3 && (part.DomainEndpoints != nil || len(p.endpoints(part)) == 0) {
 		return nil, false, nil
 	}
+	return p.endpointURLs(part, endpoints), true, nil
+}
+
+// endpointURLs is generateServiceSpecificFqdns(). It gives an empty variable a URL.
+func (p *parser) endpointURLs(part *Part, endpoints []endpoint) (urls []string) {
 	for _, e := range endpoints {
 		if p.variable(e.variable, false) == nil {
-			return nil, true, nil
+			return nil
 		}
 	}
 	for _, e := range endpoints {
 		variable := p.variable(e.variable, false)
 		if textOf(variable.Value) == "" {
-			p.updateValue(variable, ptr(s.Server.generateURL(e.prefix+part.UUID, e.forceHTTPS)))
+			p.updateValue(variable, ptr(p.Server.generateURL(e.prefix+part.UUID, e.forceHTTPS)))
 		}
 		urls = append(urls, textOf(variable.Value)+":"+strconv.Itoa(e.port))
 	}
-	return urls, true, nil
+	return urls
 }
 
 // URLWithoutPort is getFqdnWithoutPort().

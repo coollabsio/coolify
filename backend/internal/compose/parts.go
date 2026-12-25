@@ -49,8 +49,12 @@ func (p *parser) resolvePart(name string, isDatabaseImage bool) *Part {
 			return part
 		}
 	}
-	part := &Part{UUID: p.Generator.PublicID(name), Name: name, IsDatabase: isDatabaseImage, ForceHTTPS: true, Gzip: true, StripPrefix: true}
-	if !isDatabaseImage {
+	return p.addPart(name, isDatabaseImage)
+}
+
+func (p *parser) addPart(name string, isDatabase bool) *Part {
+	part := &Part{UUID: p.Generator.PublicID(name), Name: name, IsDatabase: isDatabase, ForceHTTPS: true, Gzip: true, StripPrefix: true}
+	if !isDatabase {
 		part.Redirect = ptr("both")
 	}
 	p.service.Parts = append(p.service.Parts, part)

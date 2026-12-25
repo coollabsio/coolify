@@ -1,5 +1,6 @@
-// Package compose is a port of Coolify's Compose parsers for
-// compose_parsing_version 5. It never reads a database, a host or the clock:
+// Package compose is a port of Coolify's Compose parsers. The files legacy*.go
+// have the parser of compose_parsing_version 1 and 2, the other files the one
+// of version 3 to 5. It never reads a database, a host or the clock:
 // the caller passes the rows, and the parser changes them in place. The caller
 // writes the changed rows. New rows have ID 0.
 package compose
@@ -16,6 +17,7 @@ import (
 type Resource struct {
 	UUID            string
 	Name            string
+	ParsingVersion  string // compose_parsing_version, "" for the current version
 	ComposeRaw      string
 	Compose         *string // written by the parser
 	EscapeLabels    bool    // is_container_label_escape_enabled
@@ -192,9 +194,20 @@ type Database struct {
 
 const configurationDirectory = "/data/coolify"
 
-// directory is the directory of the resource on its server.
+// parsing is (int) $resource->compose_parsing_version.
+func (r *Resource) parsing() int {
+	if r.ParsingVersion == "" {
+		return 5
+	}
+	return php.Int(r.ParsingVersion)
+}
+
+// isLegacy tells whether parseDockerComposeFile() parses the resource.
+func (r *Resource) isLegacy() bool { return r.parsing() < 3 }
+
+// directory is the directory of "./" sources on the server. Services before version 4 use the one of the applications.
 func (r *Resource) directory() string {
-	if r.isApplication {
+	if r.isApplication || r.parsing() < 4 {
 		return configurationDirectory + "/applications/" + r.UUID
 	}
 	return configurationDirectory + "/services/" + r.UUID

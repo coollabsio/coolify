@@ -231,7 +231,7 @@ func domainForPort(domains, port string, overrides *php.Array) string {
 	return list[0]
 }
 
-// generateURL is generateUrl(). generateHost is generateFqdn(), which has no scheme since parsing version 5.
+// generateURL is generateUrl(). generateHost is generateFqdn() without a scheme.
 func (s *Server) generateURL(prefix string, forceHTTPS bool) string {
 	url := s.baseURL()
 	if forceHTTPS {
@@ -246,6 +246,14 @@ func (s *Server) generateHost(prefix string) string {
 		url.Path = ""
 	}
 	return prefix + "." + url.Host + url.Path
+}
+
+// generateFQDN is generateFqdn() with the parsing version of the resource. Before version 5, the host has a scheme.
+func (p *parser) generateFQDN(prefix string) string {
+	if p.parsing() < 5 {
+		return p.Server.generateURL(prefix, false)
+	}
+	return p.Server.generateHost(prefix)
 }
 
 func (s *Server) baseURL() *php.URL {

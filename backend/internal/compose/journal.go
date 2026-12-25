@@ -8,6 +8,7 @@ const (
 	Updated
 	Deleted
 	CreatedPreviewCopy // the preview copy of a variable, which has no audit event
+	FilesRead          // ServerFilesFromServerJob for a *Part, or for the application with a nil Row
 )
 
 // Change is one write of the parser. The caller repeats the writes in this
