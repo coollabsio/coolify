@@ -7,7 +7,7 @@ Use `scripts/upgrade-test` from the repository root on Linux x86-64. The tool in
 - Access to KVM, QEMU with user networking, qemu-img, xorriso, OpenSSH, curl, jq, flock, Python 3 and Git.
 - Docker with BuildKit for a local build. Use a trusted checkout. The build uses the committed files from HEAD.
 - Node.js 22 or later. Install the existing browser dependencies with `(cd e2e && npm ci && npx playwright install chromium)`.
-- Two virtual CPUs and 3 GiB of guest RAM. Allow space for the Docker build and a sparse 32 GiB guest disk. The guest disk grows as the guest writes data. Check free space and memory if your temporary directory uses tmpfs.
+- Two virtual CPUs and 3 GiB of guest RAM. For the journeys and the suites of `e2e/`, use `UPGRADE_TEST_CPUS=4 UPGRADE_TEST_MEMORY=6144`. Allow space for the Docker build and a sparse 32 GiB guest disk. The guest disk grows as the guest writes data. Check free space and memory if your temporary directory uses tmpfs.
 
 The guest needs outbound internet access. QEMU forwards SSH and the Coolify web port to dynamically allocated loopback ports. This is a separate Docker host with network access. Use only synthetic data and trusted code. For an offline database migration test with a real backup, use `scripts/restore-backup-vm.sh` instead.
 
@@ -49,6 +49,26 @@ scripts/upgrade-test rollback          # the default PHP image from the same rev
 `journeys` and `e2e` also run against a PHP image, for a comparison. `bench php` and `bench go` measure the selected runtime. They run after `routes`, which also raises the API request limit. See the [results and their limits](laravel-go-benchmark.md#real-installation).
 
 To return to the stable release, use `scripts/upgrade-test reset`, which restores the whole snapshot.
+
+### Test the image without PHP
+
+The `go` target of `docker/production/Dockerfile` has no PHP and no Node. See [the guide of the image](../backend/README.md#the-image-without-php). After the seeded snapshot, use these commands.
+
+```bash
+scripts/upgrade-test run go            # upgrade from the stable release, while jobs wait in Horizon
+scripts/upgrade-test journeys
+scripts/upgrade-test e2e --project=api
+scripts/upgrade-test e2e --project=ui
+scripts/upgrade-test rollback          # the PHP image from the same revision
+scripts/upgrade-test forward           # the image without PHP again
+```
+
+- Before each change of the image, the journey `queue` pauses the worker and leaves jobs in the queue: the stop of a database, a Docker cleanup and, with PHP, two webhook messages, one of them delayed. The journey `queued` then checks on the server that the new image ran them.
+- `run` prints the time in which `/api/health` and `/login` gave no `200`. Compare it with `run local` after a `reset`.
+- Each verification fails when the container has a process or a program of PHP or Node, when a Go service does not run, or when the log has a `no php:` line. Chromium opens only the Svelte interface.
+- `rollback` stops the container, gives the waiting jobs to Horizon with `coolify queue:hand-back`, and then starts the PHP image.
+
+To test a new installation in place of an upgrade, destroy the VM and run `scripts/upgrade-test create go`. It runs `scripts/install.sh` of the checkout with the image, and registers the root user in the browser. `seed`, `journeys` and `e2e` work after that.
 
 ### Other targets and repeat runs
 

@@ -2,13 +2,14 @@
 
 This module is a Go port of Coolify's PHP backend. It uses the [Laravel for Go](https://github.com/laravel/go-framework/tree/v0.5.0) router and HTTP kernel, and reads PostgreSQL through pgx. PHP is the reference: Go must give the same answers, rows, jobs, commands and requests.
 
-PHP owns the database schema, and it serves all traffic by default. Go runs only where a setting turns it on. The [roadmap](../docs/laravel-go-roadmap.md#pilot-status) has the coverage and the open work.
+PHP serves all traffic in the published image. Go runs in two other targets of the Dockerfile: `mixed`, where a setting turns each part on, and [`go`](#the-image-without-php), which has no PHP. The [roadmap](../docs/laravel-go-roadmap.md#pilot-status) has the coverage and the open work.
 
 | Program | Work | Guide |
 | --- | --- | --- |
 | `.` | REST API, webhooks and MCP | [apiwrite](internal/apiwrite/README.md), [remote](internal/remote/README.md) |
 | `cmd/web` | Signed-in pages of the Svelte interface | [websession](internal/websession/README.md) |
 | `cmd/worker` | Queued jobs and the schedule | [live](internal/live/README.md) |
+| `cmd/coolify` | Schema, start, realtime server, terminal server and the operator commands (`coolify list`) | |
 | `cmd/web-projects` | Reads the Svelte project list for PHP (`COOLIFY_GO_WEB_PROJECTS`) | |
 | `cmd/maintenance`, `cmd/jobs` | Synthetic checks that never run on an installation | [jobs](cmd/jobs/README.md) |
 
@@ -39,7 +40,25 @@ When Go has no handler for a request, it changes nothing and PHP serves the requ
 
 `Settings` > `Workers`, `/api/v1/workers/failed-jobs` and the MCP tool `manage_failed_jobs` show the failed jobs, retry them and delete them. The same work from the shell is `coolify queue:failed`, `queue:retry` and `queue:forget`.
 
-Test the image with `scripts/test-laravel-go-image`, and an upgrade with the [upgrade test](../docs/upgrade-test.md).
+## The image without PHP
+
+The `go` target of `docker/production/Dockerfile` replaces the production image: the same container name, port 8080, volumes, user (`www-data`, 9999), health check and `.env` file. It is not published.
+
+`tini` starts `coolify start`, which runs these steps and then supervises the services:
+
+1. Start Nginx. It answers `502` with the page "Coolify is starting" until Go listens.
+2. Wait for PostgreSQL and Redis, and run `coolify migrate`. A step that fails writes an `ERROR` line to the log and the start goes on, so that people can sign in and find the reason.
+3. Run `coolify start:seeder`. When the instance settings exist, start the API (8081), the web server (8082), the realtime server (6001) and the terminal server (6002) at the same time.
+4. Run `coolify app:init`, then start the worker, which also has the schedule.
+
+- A service that ends starts again after one second. It reads `.env` again, so `docker exec coolify coolify-go-worker -terminate` applies a change for the worker after its running jobs. The variables of the container win over `.env`.
+- `HORIZON_ENABLED=false` and `SCHEDULER_ENABLED=false` set the role of a Cloud node, as in the PHP image. With both, no worker starts. With only the first, the worker runs the schedule and no jobs.
+- `docker stop` ends the servers after 7 seconds at most and gives running jobs `COOLIFY_GO_WORKER_GRACE` seconds (5).
+- Nginx serves the static files, compresses, sets the security headers, limits the body to 2 GiB and keeps uploads in a file until Go reads them. The Go servers have short read timeouts and rely on that.
+- `/usr/local/bin/php` is a shell script, so that `docker exec coolify php artisan <command>` in existing scripts runs the same command of `coolify`.
+- Before a change back to the PHP image, stop the container and run `coolify queue:hand-back` in a new one with the same settings. It gives the waiting jobs to Horizon. PHP cannot read them otherwise.
+
+`scripts/test-go-image [image]` builds and checks this image. `scripts/test-laravel-go-image` checks the mixed image. The [upgrade test](../docs/upgrade-test.md#test-the-image-without-php) runs an upgrade, a rollback and a new installation in a VM.
 
 ## Compare Go with PHP
 

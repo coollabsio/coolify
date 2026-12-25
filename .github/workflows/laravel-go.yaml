@@ -5,7 +5,9 @@ on:
     paths:
       - backend/**
       - .env.testing
+      - docker/production/**
       - scripts/*laravel-go*
+      - scripts/test-go-image
       - scripts/laravel-go-*/**
       - tests/Feature/LaravelGo*Test.php
       - tests/Feature/ApiTokenFailureNotificationTest.php
@@ -58,6 +60,16 @@ jobs:
           test -z "$(gofmt -l .)"
           go vet ./...
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o "$RUNNER_TEMP/coolify-go-arm64/" . ./cmd/...
+
+  image:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and check the image without PHP
+        run: scripts/test-go-image
 
   # Each part starts its own PostgreSQL 15 and Redis 7. A --shard option splits the case files, so a new file needs no change here.
   compare:

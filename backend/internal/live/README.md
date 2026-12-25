@@ -57,7 +57,7 @@ Set `LARAVEL_GO_DUMP` to a directory to write both results of each case as JSON,
 
 ## Run the worker
 
-Set `COOLIFY_GO_WORKER=true`, `COOLIFY_GO_JOBS`, `DATABASE_URL`, `COOLIFY_QUEUE_URL` (Laravel's queue database), `COOLIFY_CACHE_URL` (Laravel's cache database), `REDIS_PREFIX`, `CACHE_PREFIX`, `HORIZON_PREFIX`, `APP_KEY` and `COOLIFY_ROOT`, then run `go run ./cmd/worker` in `backend`. After SIGTERM, running jobs have `COOLIFY_GO_WORKER_GRACE` seconds to finish: 60 by default, 5 in the mixed image, because Docker kills the container after 10 seconds. Then their contexts end. `coolify-go-worker -terminate` in the container lets them finish without a limit, and then s6 restarts the worker.
+Set `COOLIFY_GO_WORKER=true`, `COOLIFY_GO_JOBS`, `DATABASE_URL`, `COOLIFY_QUEUE_URL` (Laravel's queue database), `COOLIFY_CACHE_URL` (Laravel's cache database), `REDIS_PREFIX`, `CACHE_PREFIX`, `HORIZON_PREFIX`, `APP_KEY` and `COOLIFY_ROOT`, then run `go run ./cmd/worker` in `backend`. After SIGTERM, running jobs have `COOLIFY_GO_WORKER_GRACE` seconds to finish: 60 by default, 5 in the mixed image, because Docker kills the container after 10 seconds. Then their contexts end. `coolify-go-worker -terminate` in the container lets them finish without a limit, and then s6 or `coolify start` starts the worker again.
 
 A running job holds a lease of one minute, which the worker renews. Failed jobs go to `failed_jobs`, and `php artisan queue:retry` runs them in PHP. The log has no error texts, because they can hold secrets.
 
