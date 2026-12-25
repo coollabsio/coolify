@@ -8,6 +8,14 @@ use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\Utils;
 use Illuminate\Support\Facades\DB;
 
+/** Go refuses more than PHP on purpose: the status in PHP, then in Go. Neither changes a row. */
+const SECURITY_STRICTER_IN_GO = [
+    // Go does not tell whether a backup exists that the user cannot download.
+    'GET /download/backup/1' => [403, 404], 'GET /download/volume-backup/1' => [403, 404],
+    // The template shows the Compose file and needs the access to change it.
+    'POST /project/project-shop/environment/env-production/service/service-shop/template/seed' => [200, 403],
+];
+
 /**
  * Every address that Go serves, for users who must not reach the records in it. Both runtimes have to give the same status and to
  * change the same tables. A new route is part of this without a change here.
@@ -159,6 +167,11 @@ describe('the access to records', function () {
         $php = securityStatuses($lab, 'php', $user, array_keys($ported));
         if ($file = getenv('LARAVEL_GO_WEB_ACCESS')) {
             file_put_contents("$file/$user.json", json_encode(['go' => $go, 'php' => $php], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+        }
+        foreach (SECURITY_STRICTER_IN_GO as $name => [$inPHP, $inGo]) {
+            if (($php[$name] ?? null) === [$inPHP, []] && $ported[$name] === [$inGo, []]) {
+                $php[$name] = $ported[$name];
+            }
         }
         expect(count($ported))->toBeGreaterThan(getenv('LARAVEL_GO_WEB_ONLY') ? 0 : 900)->and($ported)->toEqual($php);
     })->with(explode(',', getenv('LARAVEL_GO_WEB_USERS') ?: 'outsider,member,granted'));

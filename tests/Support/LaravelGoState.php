@@ -110,7 +110,8 @@ final class LaravelGoState
 
     /**
      * Go runs some seconds after PHP. A time in a text of Go that is at most $seconds later than the time at the same place
-     * in PHP becomes the time of PHP. All other times stay as they are, so a wrong fixed time is still a difference.
+     * in PHP becomes the time of PHP. All other times stay as they are, so a wrong fixed time is still a difference. Times
+     * that are cut to the minute differ by a minute when a minute ended during the runs.
      */
     public static function alignTimes(mixed $php, mixed $go, int $seconds): mixed
     {
@@ -118,12 +119,15 @@ final class LaravelGoState
             $time = '/\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d/';
             preg_match_all($time, $php, $times);
             $index = 0;
+            $minutes = intdiv(time(), 60) - intdiv(time() - $seconds, 60);
 
-            return preg_replace_callback($time, function (array $match) use ($times, &$index, $seconds): string {
+            return preg_replace_callback($time, function (array $match) use ($times, &$index, $seconds, $minutes): string {
                 $expected = $times[0][$index++] ?? $match[0];
                 $later = Carbon::parse($match[0], 'UTC')->getTimestamp() - Carbon::parse($expected, 'UTC')->getTimestamp();
 
-                return $later >= 0 && $later <= $seconds ? $expected : $match[0];
+                $wholeMinutes = str_ends_with($expected, ':00') && str_ends_with($match[0], ':00');
+
+                return $later >= 0 && $later <= ($wholeMinutes ? max($seconds, $minutes * 60) : $seconds) ? $expected : $match[0];
             }, $go);
         }
         if (get_debug_type($php) !== get_debug_type($go) || ! is_array($go) && ! $go instanceof \stdClass) {
