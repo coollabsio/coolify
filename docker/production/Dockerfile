@@ -11,6 +11,8 @@ ARG POSTGRES_VERSION=18
 ARG NGINX_VERSION=1.31.11-r1
 # https://hub.docker.com/r/peakimages/aube/tags?name=node26
 ARG AUBE_IMAGE=docker.io/peakimages/aube:2.12.1-node26-v0.2.2@sha256:2dd2c71460a384e72090db6ca8b5f9b238b4c4d1039875b2edc273e7ee551772
+# https://hub.docker.com/_/alpine
+ARG ALPINE_IMAGE=docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 # https://pecl.php.net/package/uv
 ARG PHP_UV_VERSION=0.3.1
 
@@ -280,6 +282,79 @@ COPY docker/production/mixed/nginx/proxy.conf /etc/nginx/coolify-go-proxy.conf
 COPY --chmod=755 docker/production/mixed/entrypoint.d/ /etc/entrypoint.d/
 COPY --chmod=755 docker/production/mixed/s6-overlay/ /etc/s6-overlay/
 LABEL io.coolify.image.variant="mixed"
+
+# =================================================================
+# Coolify without PHP, Composer packages and Node.js: docker build --target go
+# =================================================================
+FROM go-pilot AS go-programs
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/coolify ./cmd/coolify
+
+FROM ${ALPINE_IMAGE} AS go
+ARG USER_ID
+ARG GROUP_ID
+ARG POSTGRES_VERSION
+ARG COOLIFY_VERSION
+ENV COOLIFY_VERSION=${COOLIFY_VERSION} COOLIFY_GO_ONLY=true
+
+# ssh and scp for all remote work, ssh-keygen and openssl for keys, pg_dump for cleanup:database, ps (procps) for the
+# cleanup of SSH connections, and curl for the health check and the public address.
+# OpenSSH 10.6 for ML-DSA keys, until this image uses Alpine 3.25.
+RUN echo "@v3.25 https://dl-cdn.alpinelinux.org/alpine/v3.25/main" >> /etc/apk/repositories && \
+    apk upgrade --no-cache && \
+    apk add --no-cache ca-certificates curl nginx openssl postgresql${POSTGRES_VERSION}-client procps-ng tini tzdata \
+        openssh-client-default@v3.25 openssh-keygen@v3.25 && \
+    { delgroup www-data 2>/dev/null || true; } && \
+    addgroup -g $GROUP_ID www-data && \
+    adduser -D -u $USER_ID -G www-data -h /home/www-data www-data && \
+    chown -R www-data:www-data /var/lib/nginx /run/nginx && \
+    printf "alias ll='ls -al'\nalias a=coolify\n" > /etc/profile.d/coolify.sh
+
+WORKDIR /var/www/html
+COPY --from=cloudflared /usr/local/bin/cloudflared /usr/local/bin/cloudflared
+COPY public ./public
+COPY --from=static-assets /app/public/build ./public/build
+RUN rm -rf public/index.php public/vendor
+COPY resources/image-scan ./resources/image-scan
+COPY openapi.yaml release.json upstream.json ./
+# Coolify writes the current service templates and changelogs here.
+COPY --chown=www-data:www-data templates ./templates
+COPY --chown=www-data:www-data changelogs ./changelogs
+COPY --chown=www-data:www-data storage ./storage
+COPY docker/production/go/nginx.conf /etc/nginx/nginx.conf
+COPY --chmod=755 docker/production/php-shim /usr/local/bin/php
+COPY --from=go-programs /out/ /usr/local/bin/
+
+ARG ALPINE_IMAGE
+ARG DISTRO
+ARG CREATED
+ARG GIT_SHA
+LABEL org.opencontainers.image.title="Coolify" \
+    org.opencontainers.image.description="An open-source, self-hostable PaaS alternative to Vercel, Heroku & Netlify that lets you easily deploy static sites, databases, full-stack applications and 360+ one-click services on your own servers." \
+    org.opencontainers.image.version="${COOLIFY_VERSION}" \
+    org.opencontainers.image.revision="${GIT_SHA}" \
+    org.opencontainers.image.created="${CREATED}" \
+    org.opencontainers.image.licenses="Apache-2.0" \
+    org.opencontainers.image.authors="coolLabs" \
+    org.opencontainers.image.vendor="coolLabs" \
+    org.opencontainers.image.url="https://coolify.io" \
+    org.opencontainers.image.documentation="https://coolify.io/docs" \
+    org.opencontainers.image.source="https://github.com/coollabsio/coolify" \
+    org.opencontainers.image.base.name="${ALPINE_IMAGE%@*}" \
+    org.opencontainers.image.base.digest="${ALPINE_IMAGE#*@}" \
+    io.coolify.image.version="${COOLIFY_VERSION}" \
+    io.coolify.image.distro="${DISTRO}" \
+    io.coolify.image.variant="go" \
+    io.coolify.image.flavor="" \
+    io.coolify.image.shell="busybox" \
+    io.coolify.image.package-manager="apk"
+
+USER www-data
+EXPOSE 8080 6001 6002
+HEALTHCHECK --interval=10s --timeout=3s --start-period=1m CMD curl -fsS http://127.0.0.1:8080/api/health
+# tini removes the ended SSH connections, which have no other parent.
+ENTRYPOINT ["tini", "--"]
+CMD ["coolify", "start"]
 
 # Keep the default release image and its service graph PHP-only.
 FROM runtime AS production
