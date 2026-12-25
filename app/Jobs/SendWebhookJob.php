@@ -34,12 +34,18 @@ class SendWebhookJob implements ShouldBeEncrypted, ShouldQueue
      */
     public int $maxExceptions = 5;
 
+    /**
+     * Not promoted: a message that an older release queued does not have it, and then this default counts.
+     */
+    public ?string $authorizationHeader = null;
+
     public function __construct(
         public array $payload,
         public string $webhookUrl,
         public ?WebhookNotificationSettings $settings = null,
-        public ?string $authorizationHeader = null,
+        ?string $authorizationHeader = null,
     ) {
+        $this->authorizationHeader = $authorizationHeader;
         $this->onQueue('high');
     }
 

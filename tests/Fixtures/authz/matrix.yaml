@@ -1619,7 +1619,7 @@ operations:
       member_other_session: 404
       other_team: 404
       guest: login
-  # The Template page of a service (Svelte section): reading and the editor seed need view access, changes need write access.
+  # The Template page of a service (Svelte section): reading needs view access. The Compose files, the editor seed, and changes need write access.
   - operation: GET /project/{project}/environment/{production}/service/{service}/template
     expect:
       owner: allow
@@ -1636,7 +1636,7 @@ operations:
     expect:
       owner: allow
       admin: allow
-      member: allow
+      member: 403
       grant_env_root: allow
       grant_app_root: 404
       grant_staging_root: 404

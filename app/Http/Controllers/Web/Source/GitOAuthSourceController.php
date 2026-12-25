@@ -63,7 +63,7 @@ class GitOAuthSourceController extends Controller
         $isSystemWide = $this->boolean($request, 'isSystemWide');
         try {
             $this->authorize('update', $source);
-            $this->authorizeSystemWideChange($source, $isSystemWide);
+            $this->authorizeSystemWideChange($source, filter_var($isSystemWide, FILTER_VALIDATE_BOOL));
             Validator::make(['isSystemWide' => $isSystemWide], ['isSystemWide' => 'required|bool'])->validate();
             $source->is_system_wide = $isSystemWide;
             $source->save();
@@ -258,7 +258,7 @@ class GitOAuthSourceController extends Controller
         ];
         try {
             $this->authorize('update', $source);
-            $this->authorizeSystemWideChange($source, $values['isSystemWide'] === true);
+            $this->authorizeSystemWideChange($source, filter_var($values['isSystemWide'], FILTER_VALIDATE_BOOL));
             Validator::make([...$values, ...$endpoint], [
                 ...$action::rules($source),
                 'webhook_endpoint' => ['required', 'string', 'url'],

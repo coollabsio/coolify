@@ -158,7 +158,7 @@ class GithubAppController extends Controller
 
         try {
             $this->authorize('update', $githubApp);
-            if ($values['isSystemWide'] === true && ! $githubApp->is_system_wide) {
+            if (filter_var($values['isSystemWide'], FILTER_VALIDATE_BOOL) && ! $githubApp->is_system_wide) {
                 $this->authorize('makeSystemWide', GithubApp::class);
             }
             Validator::make($values, SaveGithubApp::rules($githubApp))->validate();

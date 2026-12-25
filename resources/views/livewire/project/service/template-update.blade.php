@@ -45,6 +45,11 @@
                 </div>
             </x-application.settings-section>
 
+            @if (! $this->showsCompose)
+                <x-application.settings-section title="Compose">
+                    <p class="text-[13px] text-neutral-500 dark:text-fg-dim">You need write access on this service to see its Compose file.</p>
+                </x-application.settings-section>
+            @else
             {{-- Compose: review (diff) or edit (inline editor) --}}
             <x-application.settings-section title="Compose"
                 helper="Review the template's changes hunk by hunk, or edit the compose directly. Environment variables live in the compose, so their changes appear here too.">
@@ -201,6 +206,7 @@
                     </p>
                 @endforelse
             </x-application.settings-section>
+            @endif
         @endif
     </div>
 </div>

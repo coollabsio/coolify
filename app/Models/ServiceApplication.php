@@ -13,6 +13,7 @@ use App\Traits\ReleasesManagedDnsRecords;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Schema;
 use Symfony\Component\Yaml\Exception\ParseException;
 
 class ServiceApplication extends BaseModel
@@ -436,6 +437,11 @@ class ServiceApplication extends BaseModel
         $endpoints = $this->serviceEndpoints();
         $server = $this->service?->server;
         if ($endpoints === [] || $this->domain_endpoints !== null || $server === null) {
+            return;
+        }
+        // An upgrade runs the first import before the migration that adds the column. A failed save would abort the
+        // transaction of that import on PostgreSQL, so a later migration imports the domains.
+        if (! Schema::hasColumn('service_applications', 'is_domain_removed')) {
             return;
         }
         if (ServiceEndpoints::for($this) === []) {

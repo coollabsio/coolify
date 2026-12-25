@@ -87,7 +87,7 @@ class EnvironmentEditController extends Controller
     private function find(Request $request, string $projectUuid, string $environmentUuid): array
     {
         $project = Project::query()
-            ->whereIn('team_id', $request->user()->teams()->pluck('teams.id'))
+            ->whereIn('team_id', $request->user()->teams->pluck('id'))
             ->where('uuid', $projectUuid)
             ->firstOrFail();
 
