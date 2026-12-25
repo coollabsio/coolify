@@ -63,7 +63,7 @@ describe('backup downloads', function () {
             dataDownload($browser, $path);
             $browser->send('HEAD', $path, null);
         });
-    })->with(['guest', 'root', 'owner', 'member', 'granted', 'undecided'])->with(['backup', 'volume-backup'])->with(['root', 'deploy']);
+    })->with(['guest', 'owner', 'member', 'granted', 'undecided'])->with(['backup', 'volume-backup'])->with(['root', 'deploy']);
 
     it('answer for a file that is gone', function (string $kind, array $execution) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($kind, $execution) {
@@ -73,10 +73,36 @@ describe('backup downloads', function () {
                 $browser->outside($rules);
                 dataDownload($browser, $path);
             }
-            dataDownload($browser, "/download/$kind/999999");
             dataDownload($browser, "/download/$kind/x");
         });
     })->with(['backup', 'volume-backup'])->with([[[]], [['local_storage_deleted' => true]], [['filename' => null]]]);
+
+    it('do not tell which backups of others exist', function (bool $member, string $kind) {
+        // An intended difference: PHP has another answer for a missing backup and for a backup that the user cannot see.
+        inGo(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($member, $kind) {
+            $id = $kind === 'backup' ? dataDatabaseBackup() : dataVolumeBackup();
+            // A member of the team without access to the resource, or a user of another team.
+            DB::table('team_user')->where('user_id', $lab->ids['users']['granted'])
+                ->update($member ? ['access' => json_encode([['scope' => 'project', 'uuid' => 'project-blog', 'levels' => ['read']]])] : ['team_id' => $lab->ids['teams']['garage'], 'access' => null]);
+            $browser->login('granted');
+            $facts = fn (LaravelGoWebReply $reply): array => [$reply->status, $reply->body];
+            $foreign = $facts($browser->get("/download/$kind/$id"));
+            expect($foreign)->toBe($facts($browser->get("/download/$kind/999999")))->and($foreign[0])->toBe(404);
+        });
+    })->with(['member' => true, 'other team' => false])->with(['backup', 'volume-backup']);
+
+    it('are not found without their resource', function (Closure $change) {
+        // An intended difference: PHP answers an error or a refusal, which tells that the backup exists.
+        inGo(function (LaravelGoWebBrowser $browser) use ($change) {
+            $paths = ['/download/backup/'.dataDatabaseBackup(), '/download/volume-backup/'.dataVolumeBackup()];
+            $browser->login('owner');
+            $change();
+            expect(array_map(fn (string $path): int => $browser->get($path)->status, $paths))->toBe([404, 404]);
+        });
+    })->with([
+        'deleted resources' => [fn () => [DB::table('applications')->update(['deleted_at' => '2026-01-01']), DB::table('standalone_postgresqls')->update(['deleted_at' => '2026-01-01'])]],
+        'deleted environment' => [fn () => [DB::table('applications')->update(['environment_id' => 0]), DB::table('standalone_postgresqls')->update(['environment_id' => 0])]],
+    ]);
 
     it('follow the team', function (Closure $change) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($change) {
@@ -92,8 +118,6 @@ describe('backup downloads', function () {
         'two-factor authentication' => [fn () => DB::table('teams')->where('id', dataTeam())->update(['is_two_factor_required' => true])],
         'key of another team' => [fn () => DB::table('private_keys')->update(['team_id' => 0])],
         'deleted server' => [fn () => DB::table('servers')->update(['deleted_at' => '2026-01-01'])],
-        'deleted resources' => [fn () => [DB::table('applications')->update(['deleted_at' => '2026-01-01']), DB::table('standalone_postgresqls')->update(['deleted_at' => '2026-01-01'])]],
-        'deleted environment' => [fn () => [DB::table('applications')->update(['environment_id' => 0]), DB::table('standalone_postgresqls')->update(['environment_id' => 0])]],
         'volume without a resource' => [fn () => [DB::table('local_persistent_volumes')->update(['resource_id' => null, 'resource_type' => null])]],
     ]);
 

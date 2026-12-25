@@ -106,3 +106,6 @@ go run . --port 8081
 - Go keeps the SSH host key that it saw during a failed claim of a server.
 - Go looks up DNS records for each request. PHP keeps the answers for 60 seconds.
 - For PuTTY and XML keys, and for curves outside the Go standard library, Go shows `Error loading private key` as the public key.
+- The download of a backup answers `404 Backup not found.` for a backup that does not exist and for one that the user cannot see.
+- The template page of a service shows the Compose files only to users with write access to the service.
+- A refused Compose file of a service is never stored, also when the service has no configuration hash yet.

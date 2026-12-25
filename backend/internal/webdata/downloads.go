@@ -41,6 +41,10 @@ type refused struct {
 
 func (r refused) Error() string { return r.message }
 
+// unknownBackup is the answer for a backup that does not exist, and for one that the user cannot see. One answer for both
+// does not tell which IDs exist.
+var unknownBackup = refused{http.StatusNotFound, "Backup not found."}
+
 // backupFile is a finished run of a schedule.
 type backupFile struct {
 	team      int64
@@ -118,6 +122,18 @@ func blocked(c *webauth.Context, team int64) error {
 	return nil
 }
 
+// permits checks an ability on the owner of a backup. Its error is denied, or unknownBackup when the user cannot see the owner.
+func permits(c *webauth.Context, u *apiwrite.Unit, class string, id int64, ability string, denied refused) error {
+	allowed, err := can(c, u, class, id, ability)
+	if err != nil || allowed {
+		return err
+	}
+	if visible, err := can(c, u, class, id, "view"); err != nil || visible {
+		return cmp.Or(err, error(denied))
+	}
+	return unknownBackup
+}
+
 // can checks an ability on the application, service or standalone database.
 func can(c *webauth.Context, u *apiwrite.Unit, class string, id int64, ability string) (bool, error) {
 	if class == `App\Models\StandalonePostgresql` && id == 0 {
@@ -141,10 +157,16 @@ func databaseBackup(c *webauth.Context, u *apiwrite.Unit, id int64) (*backupFile
 	err := u.Tx.QueryRowContext(u.Ctx, `SELECT x.filename,x.local_storage_deleted,b.database_type,b.database_id,b.disable_local_backup,b.save_s3,b.s3_storage_id
  FROM scheduled_database_backup_executions x JOIN scheduled_database_backups b ON b.id=x.scheduled_database_backup_id WHERE x.id=$1`, id).
 		Scan(&file, &gone, &class, &database, &noLocal, &toS3, &primary)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, unknownBackup
+	}
 	if err != nil {
 		return nil, err
 	}
 	owner, ownerID, err := ownerOf(u, class, database)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, unknownBackup
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -153,18 +175,14 @@ func databaseBackup(c *webauth.Context, u *apiwrite.Unit, id int64) (*backupFile
 		return nil, err
 	}
 	if !found {
-		if exists, err := u.Exists(tableOf(owner)+" WHERE id=$1 AND deleted_at IS NULL", ownerID); err != nil || !exists {
-			return nil, cmp.Or(err, errors.New("the database is gone"))
-		}
-		return nil, refused{http.StatusNotFound, "Team not found."}
+		return nil, unknownBackup
 	}
 	if err := blocked(c, team); err != nil {
 		return nil, err
 	}
-	if allowed, err := can(c, u, owner, ownerID, "manageBackups"); err != nil {
+	denied := refused{http.StatusForbidden, "You need write access on this database to download its backups."}
+	if err := permits(c, u, owner, ownerID, "manageBackups", denied); err != nil {
 		return nil, err
-	} else if !allowed {
-		return nil, refused{http.StatusForbidden, "You need write access on this database to download its backups."}
 	}
 	b := &backupFile{team: team, name: file.String, kind: "application/octet-stream", storages: "database_backup_s3_replicas", execution: id, primary: primary.Int64,
 		onServer: !gone.Bool && strings.TrimSpace(file.String) != "", missing: "Backup not found locally on the server."}
@@ -189,11 +207,14 @@ func volumeBackup(c *webauth.Context, u *apiwrite.Unit, id int64) (*backupFile, 
 	err := u.Tx.QueryRowContext(u.Ctx, `SELECT x.filename,x.local_storage_deleted,b.team_id,b.backupable_type,b.backupable_id,x.s3_storage_id
  FROM scheduled_volume_backup_executions x JOIN scheduled_volume_backups b ON b.id=x.scheduled_volume_backup_id WHERE x.id=$1`, id).
 		Scan(&file, &gone, &team, &kind, &target, &primary)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, unknownBackup
+	}
 	if err != nil {
 		return nil, err
 	}
-	if !team.Valid {
-		return nil, refused{http.StatusNotFound, "Team not found."}
+	if c.User.TeamByID(team.Int64) == nil || !team.Valid {
+		return nil, unknownBackup
 	}
 	if err := blocked(c, team.Int64); err != nil {
 		return nil, err
@@ -219,10 +240,8 @@ func volumeBackup(c *webauth.Context, u *apiwrite.Unit, id int64) (*backupFile, 
 	if err != nil {
 		return nil, err
 	}
-	if allowed, err := can(c, u, owner, ownerID, "update"); err != nil {
+	if err := permits(c, u, owner, ownerID, "update", denied); err != nil {
 		return nil, err
-	} else if !allowed {
-		return nil, denied
 	}
 	b := &backupFile{team: team.Int64, name: file.String, kind: "application/gzip", storages: "volume_backup_s3_replicas", execution: id, primary: primary.Int64,
 		missing: "Backup not found locally on the server."}
