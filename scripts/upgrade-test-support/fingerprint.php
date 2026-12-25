@@ -13,7 +13,8 @@ require 'vendor/autoload.php';
 $database = StandalonePostgresql::whereName('upgrade-db')->sole();
 $web = Service::whereName('upgrade-compose')->sole()->applications()->sole();
 $volume = $web->persistentStorages()->sole();
-$members = DB::table('team_user')->orderBy('user_id')->orderBy('team_id')->get(['team_id', 'user_id', 'role', 'access']);
+// The end-to-end suite adds a team of its own. The fixture has the root team and the personal team of the member.
+$members = DB::table('team_user')->whereIn('team_id', [0, 1])->orderBy('user_id')->orderBy('team_id')->get(['team_id', 'user_id', 'role', 'access']);
 $project = Project::whereName('Upgrade fixture')->sole();
 $grant = json_decode($members->firstWhere('role', 'member')->access, true, flags: JSON_THROW_ON_ERROR);
 if ($grant[0]['uuid'] !== $project->uuid || $grant[0]['levels'] !== ['read'] || ! $database->postgres_password) {
