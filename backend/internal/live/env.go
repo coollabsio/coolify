@@ -58,7 +58,7 @@ func FromEnv() (*Deps, error) {
 	}
 	cfg.RuntimeParams["timezone"] = "UTC"
 	cfg.ConnectTimeout = 3 * time.Second
-	db, parts := openParts(cfg, connections, cloud)
+	db, parts := openParts(cfg, connections)
 	d := &Deps{
 		DB: db, pools: parts, Redis: redis.NewClient(cache), CachePrefix: os.Getenv("REDIS_PREFIX") + os.Getenv("CACHE_PREFIX"),
 		Queue: queue, Key: queue.Key, Now: time.Now, Instance: Instance{Version: os.Getenv("COOLIFY_VERSION"), Root: os.Getenv("COOLIFY_ROOT"), Cloud: cloud},
@@ -117,18 +117,14 @@ func databaseConnections(cloud bool) (int, error) {
 // openParts divides the connections between transactions and single queries. A job with an open transaction also sends
 // single queries, so with one part, many such jobs would wait for each other forever. latetx also takes a connection only
 // at the first statement of a transaction. Without it, a unit of work keeps one during its SSH commands.
-func openParts(cfg *pgx.ConnConfig, connections int, cloud bool) (*sql.DB, []*sql.DB) {
+func openParts(cfg *pgx.ConnConfig, connections int) (*sql.DB, []*sql.DB) {
 	queries, transactions := openDB(cfg), openDB(cfg)
 	single := max(1, connections*3/8)
 	for db, limit := range map[*sql.DB]int{queries: single, transactions: connections - single} {
 		db.SetMaxOpenConns(limit)
-		// Two idle connections in total, as many as one pool keeps by default. Cloud keeps more, because opening one for
-		// almost each query is slow.
-		db.SetMaxIdleConns(1)
-		if cloud {
-			db.SetMaxIdleConns(limit)
-			db.SetConnMaxIdleTime(time.Minute)
-		}
+		// With fewer idle connections, parallel jobs open a new one for almost each query, which is slow.
+		db.SetMaxIdleConns(limit)
+		db.SetConnMaxIdleTime(time.Minute)
 	}
 	return latetx.Open(transactions, queries), []*sql.DB{transactions, queries}
 }

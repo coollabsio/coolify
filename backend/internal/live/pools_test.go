@@ -197,7 +197,7 @@ func TestDatabaseConnections(t *testing.T) {
 		}
 	}
 	for _, limit := range []int{2, 3, 16, 64} {
-		_, parts := openParts(&pgx.ConnConfig{}, limit, false)
+		_, parts := openParts(&pgx.ConnConfig{}, limit)
 		total := 0
 		for _, part := range parts {
 			n := part.Stats().MaxOpenConnections
@@ -239,7 +239,7 @@ func TestOpenTransactionsDoNotBlockTheJobs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, parts := openParts(cfg, 4, true)
+	db, parts := openParts(cfg, 4)
 	t.Cleanup(func() {
 		for _, part := range parts {
 			part.Close()
@@ -289,6 +289,9 @@ func TestOpenTransactionsDoNotBlockTheJobs(t *testing.T) {
 	open := 0
 	for _, part := range parts {
 		open += part.Stats().OpenConnections
+		if closed := part.Stats().MaxIdleClosed; closed > 0 {
+			t.Errorf("a part closed %d connections that the next job needs", closed)
+		}
 	}
 	if open > 4 {
 		t.Errorf("%d connections are open, the limit is 4", open)

@@ -51,6 +51,9 @@ func openDB(url string, readOnly bool) (*sql.DB, error) {
 	cfg.ConnectTimeout = 3 * time.Second
 	db := stdlib.OpenDB(*cfg)
 	db.SetMaxOpenConns(8)
+	// The default of two idle connections opens a new one for almost each query of parallel requests.
+	db.SetMaxIdleConns(8)
+	db.SetConnMaxIdleTime(time.Minute)
 	return db, nil
 }
 

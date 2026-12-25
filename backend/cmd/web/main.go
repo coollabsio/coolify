@@ -107,6 +107,7 @@ func openPool(dsn string, connections int) (*sql.DB, error) {
 		return nil, errors.New("DATABASE_URL is not valid")
 	}
 	db.SetMaxOpenConns(connections)
+	db.SetMaxIdleConns(connections) // With the default of two, parallel requests open a new one for almost each query.
 	db.SetConnMaxIdleTime(time.Minute)
 	return db, nil
 }
