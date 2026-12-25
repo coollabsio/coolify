@@ -88,12 +88,18 @@ jobs:
           - { part: transfer, run: scripts/test-laravel-go-transfer }
           - { part: compose, run: scripts/compare-laravel-go-compose }
           - { part: web core, run: scripts/test-laravel-go-web --core }
-          - { part: web 1, run: scripts/test-laravel-go-web --shard=1/6 }
-          - { part: web 2, run: scripts/test-laravel-go-web --shard=2/6 }
-          - { part: web 3, run: scripts/test-laravel-go-web --shard=3/6 }
-          - { part: web 4, run: scripts/test-laravel-go-web --shard=4/6 }
-          - { part: web 5, run: scripts/test-laravel-go-web --shard=5/6 }
-          - { part: web 6, run: scripts/test-laravel-go-web --shard=6/6 }
+          - { part: web 1, run: scripts/test-laravel-go-web --shard=1/12 }
+          - { part: web 2, run: scripts/test-laravel-go-web --shard=2/12 }
+          - { part: web 3, run: scripts/test-laravel-go-web --shard=3/12 }
+          - { part: web 4, run: scripts/test-laravel-go-web --shard=4/12 }
+          - { part: web 5, run: scripts/test-laravel-go-web --shard=5/12 }
+          - { part: web 6, run: scripts/test-laravel-go-web --shard=6/12 }
+          - { part: web 7, run: scripts/test-laravel-go-web --shard=7/12 }
+          - { part: web 8, run: scripts/test-laravel-go-web --shard=8/12 }
+          - { part: web 9, run: scripts/test-laravel-go-web --shard=9/12 }
+          - { part: web 10, run: scripts/test-laravel-go-web --shard=10/12 }
+          - { part: web 11, run: scripts/test-laravel-go-web --shard=11/12 }
+          - { part: web 12, run: scripts/test-laravel-go-web --shard=12/12 }
           # Only a development instance migrates resources.
           - { part: web local, run: INERTIA_DEVTOOLS_ENABLED=false SERVER_TIMING_ENABLED=false LARAVEL_GO_WEB_APP_ENV=local scripts/test-laravel-go-web --filter='migrates in development' }
     steps:
