@@ -163,6 +163,7 @@ check() {
 
 seed() {
     [[ ! -e $work/snapshot ]] || fail 'The baseline is frozen. Use reset.'
+    [[ ! -e $work/go ]] || fail 'The seed needs the stable release. Use e2e.'
     healthy
     if [[ ! -s $work/data.json ]]; then
         guest 'docker exec -i -u www-data coolify php' < scripts/upgrade-test-support/seed.php >"$work/data.json"
@@ -320,6 +321,7 @@ check_go() {
     [[ $programs == /usr/local/bin/php ]] || fail "Programs of PHP or Node: $programs"
     [[ $(guest 'docker exec coolify head -c 2 /usr/local/bin/php') == '#!' ]] || fail '/usr/local/bin/php is a program'
     if guest 'docker logs coolify 2>&1' | grep 'no php:'; then fail 'Go needed PHP'; fi
+    if guest "docker exec coolify-db psql -U coolify -d coolify -Atc \"SELECT left(exception,300) FROM failed_jobs WHERE exception LIKE 'panic:%'\"" | grep .; then fail 'A Go job panicked'; fi
     echo 'Go serves everything. The container has no PHP and no Node.'
 }
 
@@ -397,6 +399,7 @@ run_e2e() {
         BASE_URL="http://127.0.0.1:$web_port" ROOT_USER_EMAIL=$(jq -r .email "$work/data.json") ROOT_USER_PASSWORD=$(jq -r .password "$work/data.json") \
             SSH_TARGET_HOST=coolify-e2e-ssh-target SSH_TARGET_KEY_FILE="$work/ssh-target-key" npx playwright test --reporter=list --workers=2 "$@"
     )
+    check_runtime
 }
 
 restart() {

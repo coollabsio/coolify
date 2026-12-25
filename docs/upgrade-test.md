@@ -68,7 +68,7 @@ scripts/upgrade-test forward           # the image without PHP again
 - Each verification fails when the container has a process or a program of PHP or Node, when a Go service does not run, or when the log has a `no php:` line. Chromium opens only the Svelte interface.
 - `rollback` stops the container, gives the waiting jobs to Horizon with `coolify queue:hand-back`, and then starts the PHP image.
 
-To test a new installation in place of an upgrade, destroy the VM and run `scripts/upgrade-test create go`. It runs `scripts/install.sh` of the checkout with the image, and registers the root user in the browser. `seed`, `journeys` and `e2e` work after that.
+To test a new installation in place of an upgrade, destroy the VM and run `scripts/upgrade-test create go`. It runs `scripts/install.sh` of the checkout with the image, and registers the root user in the browser. `e2e` works after that. The other steps need the seeded data, and the seed needs PHP.
 
 ### Other targets and repeat runs
 
