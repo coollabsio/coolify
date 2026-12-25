@@ -194,7 +194,9 @@ describe('compose general form', function () {
             fn (array $replies, object $app) => expect(composeToast($replies[0]))->toBe('success: Application settings updated!')->and($app->name)->toBe('Stack')->and($app->docker_compose_custom_build_command)->toBe('docker compose build')
                 ->and($app->docker_compose_domains)->toBe('[]')->and($replies[0]->body->networkingSaved)->toBeTrue()],
         'the domains get the names of the services' => ['owner', [['']], fn (array $replies, object $app) => expect(composeToast($replies[0]))->toBe('success: Application settings updated!')
-            ->and(json_decode($app->docker_compose_domains, true))->toBe(['web-app' => ['domain' => 'https://a.test,https://b.test:8080'], 'gone' => ['domain' => null]])->and($app->fqdn)->toBeNull(),
+            ->and(json_decode($app->docker_compose_domains, true))->toBe(['web-app' => ['domain' => 'https://a.test,https://b.test:8080'], 'gone' => ['domain' => null]])
+                // The parser of version 4 gives the application a domain of the server.
+            ->and($app->fqdn)->toBe(getenv('LARAVEL_GO_COMPOSE_VERSION') === '4' ? 'http://app-shop.apps.test' : null),
             fn () => composeShop(['fqdn' => 'https://old.test', 'docker_compose_domains' => '{"web_app":{"domain":"HTTPS://A.test , https://b.test:8080"},"web-app":{"domain":""},"gone":{"domain":""}}'])],
         'without the right' => ['member', [['', ['name' => 'Other']], ['/instant-save'], ['/build-pack'], ['/reset-labels'], ['/load-compose']],
             fn (array $replies) => expect(array_column($replies, 'status'))->toBe([403, 403, 403, 403, 403]), null, true],
