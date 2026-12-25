@@ -268,6 +268,14 @@ type deleteError struct {
 func (e *deleteError) Error() string { return e.message }
 func (e *deleteError) Unwrap() error { return e.cause }
 
+// Reason is the text of an error that DeleteCopies gives for the user.
+func Reason(err error) (text string, ok bool) {
+	if failure := (*deleteError)(nil); errors.As(err, &failure) {
+		return failure.message, true
+	}
+	return ErrNoStorage.Error(), errors.Is(err, ErrNoStorage)
+}
+
 // DeleteObjects is deleteBackupsS3(): it removes files from the storage. A file that is gone counts as removed.
 func (s *Storage) DeleteObjects(ctx context.Context, d *live.Deps, files []string) error {
 	if !s.IsS3() {

@@ -22,6 +22,9 @@ return [
         foreach (['one', 'two', 'three'] as $name) {
             $storages[$name] = S3Storage::withoutEvents(fn () => S3Storage::forceCreate(['uuid' => "store-s3-$name", 'name' => $name, 'region' => 'eu-central-1', 'key' => 'key', 'secret' => 'secret', 'bucket' => "bucket-$name", 'endpoint' => 'http://s3.example.com', 'team_id' => $f->team->id, 'is_usable' => $name !== 'three']));
         }
+        foreach (['sftp' => ['endpoint' => 'sftp://files.example.com/x', 'sftp_host_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f'], 'webdav' => ['endpoint' => 'http://dav.example.com']] as $name => $more) {
+            $storages[$name] = S3Storage::withoutEvents(fn () => S3Storage::forceCreate($more + ['uuid' => "store-$name", 'name' => $name, 'type' => $name, 'region' => 'eu', 'key' => 'login', 'secret' => 'files secret', 'team_id' => $f->team->id, 'is_usable' => true]));
+        }
         S3Storage::withoutEvents(fn () => S3Storage::forceCreate(['uuid' => 'other-s3', 'name' => 'other', 'region' => 'eu', 'key' => 'key', 'secret' => 'secret', 'bucket' => 'other', 'endpoint' => 'http://s3.example.com', 'team_id' => $f->other->team->id, 'is_usable' => true]));
 
         $f->web = ServiceApplication::create(['service_id' => $f->service->id, 'name' => 'web', 'image' => 'nginx']);
@@ -33,6 +36,7 @@ return [
         $backups = [
             'local' => [['filename' => '/data/coolify/backups/volumes/x/a.tar.gz'], ['filename' => "/data/coolify/backups/volumes/x/it's.tar.gz", 'status' => 'failed'], ['filename' => '/data/coolify/backups/volumes/y/b.tar.gz'], ['filename' => null], ['filename' => '/gone', 'local_storage_deleted' => true]],
             's3' => [['filename' => '/data/a b.tar.gz', 'local_storage_deleted' => true, 's3' => ['one' => [true, false], 'two' => [true, false]]], ['filename' => '/data/c.tar.gz', 'local_storage_deleted' => true, 's3' => ['one' => [true, true], 'two' => [false, false]]]],
+            'files' => [['filename' => '/data/f.tar.gz', 'local_storage_deleted' => true, 's3' => ['sftp' => [true, false], 'webdav' => [true, false]]]],
             'running' => [['status' => 'running']],
             'recovery' => [['stop_recovery_pending' => true]],
             'cleanup' => [['s3_cleanup_pending' => true]],
@@ -144,6 +148,14 @@ return [
             $call('DELETE', $url('s3'), null, 409);
             $call->outside(http: [['match' => 'DELETE', 'status' => 204]]);
             $call('DELETE', $url('s3'));
+            $sftp = ['match' => 'sftp ', 'sizes' => ['/x/data/f.tar.gz' => 5]];
+            $entry = ['match' => 'PROPFIND ', 'status' => 207, 'headers' => ['Content-Type' => 'application/xml'], 'body' => '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/x</d:href><d:propstat><d:prop><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>'];
+            $call->outside([['refuse' => ['remove /x/data/f.tar.gz' => [3, 'Permission denied']]] + $sftp], [$entry]);
+            $call('DELETE', $url('files'), null, 409);
+            $call->outside([$sftp], [$entry, ['match' => 'DELETE ', 'status' => 423]]);
+            $call('DELETE', $url('files'), null, 409);
+            $call->outside([$sftp], [$entry, ['match' => 'DELETE ', 'status' => 204]]);
+            $call('DELETE', $url('files'));
             $call->outside();
         }
         $call->outside(ssh: [$empty]);

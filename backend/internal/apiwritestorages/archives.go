@@ -3,20 +3,15 @@ package apiwritestorages
 import (
 	"errors"
 	"slices"
-	"strings"
 	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/backupstorage"
 	"app/internal/live"
-	"app/internal/outbound"
 	"app/internal/remote"
 )
 
-const (
-	defaultBackupTimeout = 36000 // ScheduledVolumeBackup::DEFAULT_TIMEOUT, also the default of the column.
-	liveCopies           = "s3_uploaded AND NOT s3_storage_deleted"
-)
+const defaultBackupTimeout = 36000 // ScheduledVolumeBackup::DEFAULT_TIMEOUT, also the default of the column.
 
 // conflict is a failure that destroy() replies with status 409.
 type conflict string
@@ -79,9 +74,6 @@ func (t *target) deleteBackup(backup *apiwrite.Record) error {
 	if slices.ContainsFunc(executions, isActive) {
 		return conflict(activeBackup)
 	}
-	if err := t.refuseFileStorages(backup); err != nil {
-		return err
-	}
 	var files []string
 	for _, execution := range executions {
 		if !apiwrite.Bool(execution.Raw("local_storage_deleted")) && apiwrite.Bool(execution.Raw("filename")) {
@@ -105,16 +97,6 @@ func (t *target) deleteBackup(backup *apiwrite.Record) error {
 	return c.Commit()
 }
 
-// refuseFileStorages stops before any archive is deleted: only PHP can delete a copy on SFTP, FTPS or WebDAV.
-func (t *target) refuseFileStorages(backup *apiwrite.Record) error {
-	found, err := t.call.Exists(`volume_backup_s3_replicas r JOIN scheduled_volume_backup_executions x ON x.id=r.execution_id JOIN s3_storages s ON s.id=r.s3_storage_id
- WHERE x.scheduled_volume_backup_id=$1 AND r.s3_uploaded AND NOT r.s3_storage_deleted AND s.type<>'s3'`, backup.ID())
-	if err == nil && found {
-		err = conflict("One or more backup files could not be deleted from the SFTP, FTPS or WebDAV storage.")
-	}
-	return err
-}
-
 // deleteFiles deletes the archives on the server.
 func (t *target) deleteFiles(files []string) error {
 	server, err := t.server()
@@ -135,57 +117,16 @@ func (t *target) deleteFiles(files []string) error {
 	return err
 }
 
-// deleteCopies is deleteS3Copies().
+// deleteCopies deletes the copies of an execution. The storage gives a reason that the API can show.
 func (t *target) deleteCopies(execution *apiwrite.Record) error {
 	c := t.call
-	copies, err := c.List("volume_backup_s3_replica", "id", "execution_id=$1 AND "+liveCopies, execution.ID())
-	if err != nil || len(copies) == 0 {
+	if err := c.Commit(); err != nil {
 		return err
 	}
-	failed := func() error {
-		for _, copy := range copies {
-			if copy.Raw("s3_storage_id") == nil {
-				return conflict("The S3 storage used by an existing backup is unavailable.")
-			}
-			if strings.TrimSpace(execution.Text("filename")) != "" {
-				storage, err := outbound.LoadStorage(c.Ctx, c.Effects.Writer, c.Crypt, apiwrite.Int(copy.Raw("s3_storage_id")))
-				if err == nil {
-					_, err = c.HTTP.S3(c.Ctx, storage, "DeleteObject", strings.TrimLeft(execution.Text("filename"), "/"), nil, nil)
-				}
-				if err != nil {
-					return conflict("One or more S3 backup files could not be deleted.")
-				}
-			}
-			if err := copy.Set("s3_storage_deleted", true); err != nil {
-				return err
-			}
-			if err := c.Save(copy); err != nil {
-				return err
-			}
-			if err := c.Commit(); err != nil {
-				return err
-			}
-		}
-		return nil
-	}()
-	if reason := conflict(""); failed != nil && !errors.As(failed, &reason) {
-		return failed
+	d := &live.Deps{DB: c.Effects.Writer, HTTP: c.HTTP, Write: c.Service, Now: c.Now, Key: c.Crypt}
+	err := backupstorage.Volume.DeleteCopies(c.Ctx, d, execution.ID())
+	if text, shown := backupstorage.Reason(err); shown {
+		return conflict(text)
 	}
-	// The columns of the execution summarize its copies, also after a failure.
-	all, err := c.List("volume_backup_s3_replica", "id", "execution_id=$1", execution.ID())
-	if err != nil {
-		return err
-	}
-	uploaded, deleted, hasUploaded := true, true, false
-	for _, copy := range all {
-		if apiwrite.Bool(copy.Raw("s3_uploaded")) {
-			hasUploaded, deleted = true, deleted && apiwrite.Bool(copy.Raw("s3_storage_deleted"))
-		} else {
-			uploaded = false
-		}
-	}
-	if err := execution.Fill(apiwrite.M("s3_uploaded", uploaded, "s3_storage_deleted", hasUploaded && deleted)); err != nil {
-		return err
-	}
-	return errors.Join(c.Save(execution), c.Commit(), failed)
+	return err
 }
