@@ -98,14 +98,17 @@ func run(drain, once, push, tick, back, take, only bool) error {
 	}
 	log.Printf("Go worker started with %d slots in %d pools and %d jobs", slots, len(pools), len(live.Names()))
 	var scheduling sync.WaitGroup
+	following, stopFollowing := context.WithCancel(ctx)
+	defer stopFollowing()
 	if nophp.On() {
-		scheduling.Go(func() { horizon.Follow(ctx, deps) })
+		scheduling.Go(func() { horizon.Follow(following, deps) })
 	}
 	if scheduler.Enabled() {
 		log.Print("Go scheduler started")
 		scheduling.Go(func() { schedule.Run(ctx) })
 	}
 	w.Run(ctx)
+	stopFollowing() // After -terminate, ctx has not ended.
 	scheduling.Wait()
 	return nil
 }
