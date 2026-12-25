@@ -31,7 +31,7 @@ func init() {
 	add(Command{Name: "cleanup:database", Input: "{--yes : Delete the rows instead of a dry run} {--keep-days= : Days to keep the rows, 60 by default}", Help: "Cleanup database", Run: cleanupDatabase})
 	add(Command{Name: "cleanup:names", Input: `{--dry-run : Preview changes without applying them} {--model= : Clean specific model (e.g., Project, Server)}
  {--backup : Create database backup before changes} {--force : Skip confirmation prompt}`, Help: "Sanitize name fields by removing dangerous characters", Run: cleanupNames})
-	add(Command{Name: "cleanup:deployment-queue", Input: "{--team-id= : Only the servers of this team}", Help: "Cleanup application deployment queue.", Run: cleanupDeployments})
+	add(Command{Name: "cleanup:deployment-queue", Input: "{--team-id= : The team of the servers}", Help: "Cleanup application deployment queue.", Run: cleanupDeployments})
 	add(Command{Name: "check:deployment-queue", Input: "{--force : Ask no question} {--seconds=3600 : The age of a stuck deployment}", Help: "Check application deployment queue.", Run: checkDeployments})
 	add(Command{Name: "search:clear", Input: "{--team= : Clear cache for specific team ID} {--all : Clear cache for all teams}", Help: "Clear the global search cache for testing or manual refresh", Run: clearSearch})
 	// The schedule runs these too. They print no counts, but the log names each failure.
@@ -287,11 +287,11 @@ func (c *Console) failDeployment(d deployment) error {
 
 // cleanupDeployments quotes the name of the container, which PHP does not.
 func cleanupDeployments(c *Console) error {
-	where, args := "EXISTS(SELECT 1 FROM servers s WHERE s.id=server_id AND s.deleted_at IS NULL)", []any(nil)
-	if c.Has("team-id") {
-		where, args = "EXISTS(SELECT 1 FROM servers s WHERE s.id=server_id AND s.deleted_at IS NULL AND s.team_id=$1)", []any{c.Number("team-id")}
+	if !c.Has("team-id") {
+		c.Line("Nothing was changed. Name the team with --team-id.")
+		return nil
 	}
-	list, err := c.deployments(where, args...)
+	list, err := c.deployments("EXISTS(SELECT 1 FROM servers s WHERE s.id=server_id AND s.deleted_at IS NULL AND s.team_id=$1)", c.Number("team-id"))
 	if err != nil {
 		return err
 	}

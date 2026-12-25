@@ -23,7 +23,8 @@ use Tests\Support\LaravelGoWorker;
  * A case has the command line, and optionally: "php" (the command line of PHP when it is another one), "input" (the answers
  * to the questions, or one list for each runtime), "exit", "env" (both runtimes), "config" (what PHP made of the
  * environment, or a closure), "before", "after", "ssh", "http", "curl" (the public IPv4 and IPv6 address), "output" (false when the texts differ),
- * "unordered" (SSH commands run at the same time), "different" (a closure that removes a stated difference), "idle", and "check".
+ * "unordered" (SSH commands run at the same time), "different" (a closure that removes a stated difference), "idle", "runtimes" (only Go, for a
+ * command that fails in PHP), and "check".
  */
 
 dataset('commands', function () {
@@ -42,7 +43,7 @@ it('runs the command in Go with the same results as in PHP', function (string $f
     $this->travelTo('2026-03-04 05:06:07');
     LaravelGoWorker::connect();
     ['seed' => $seed, 'cases' => $cases] = require $file;
-    $case = $cases[$name] + ['php' => null, 'input' => '', 'exit' => 0, 'env' => [], 'config' => [], 'before' => null, 'after' => null, 'ssh' => [], 'http' => [], 'curl' => ['', ''], 'output' => true, 'different' => null, 'idle' => false, 'unordered' => false, 'check' => null];
+    $case = $cases[$name] + ['php' => null, 'input' => '', 'exit' => 0, 'env' => [], 'config' => [], 'before' => null, 'after' => null, 'ssh' => [], 'http' => [], 'curl' => ['', ''], 'output' => true, 'different' => null, 'idle' => false, 'unordered' => false, 'runtimes' => ['php', 'go'], 'check' => null];
     $world = OutsideWorld::start(ssh: $case['ssh'], http: $case['http']);
     $world->usePhp();
     file_put_contents("$world->directory/curl", "#!/bin/sh\ncase \"\$*\" in *-4s*) echo '{$case['curl'][0]}';; *) echo '{$case['curl'][1]}';; esac\n");
@@ -63,7 +64,7 @@ it('runs the command in Go with the same results as in PHP', function (string $f
 
     $results = [];
     $log = '';
-    foreach (['php', 'go'] as $runtime) {
+    foreach ($case['runtimes'] as $runtime) {
         $databases[] = $database = LaravelGoDatabases::clone($seeded);
         LaravelGoDatabases::use($database);
         LaravelGoWorker::connect();
@@ -94,16 +95,22 @@ it('runs the command in Go with the same results as in PHP', function (string $f
             'cache' => cachedValues(),
             'files' => storedFiles("$world->directory/storage"),
         ];
+        if ($dump = getenv('LARAVEL_GO_DUMP')) {
+            file_put_contents("$dump/".preg_replace('/\W+/', '-', $name).".$runtime.txt", "$output\n--- log\n$log\n--- state\n".json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR));
+        }
         if ($runtime === 'php') {
             $unused = $world->replies(false);
             LaravelGoProof::somethingHappened(Arr::only($result, ['rows', 'queued', 'outside']), ! $case['idle'], 'The command');
         }
-        if ($dump = getenv('LARAVEL_GO_DUMP')) {
-            file_put_contents("$dump/".preg_replace('/\W+/', '-', $name).".$runtime.txt", "$output\n--- log\n$log\n--- state\n".json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR));
-        }
         $results[$runtime] = LaravelGoState::normalize($case['different'] ? $case['different']($result, $runtime) : $result);
     }
 
+    if ($case['runtimes'] === ['go']) {
+        expect($results['go']['exit'])->toBe($case['exit'], "The log of Go:\n$log");
+        $case['check']($results['go']);
+
+        return;
+    }
     expect($results['php']['exit'])->toBe($case['exit'], 'The exit code of PHP is not the one that the case expects.')
         ->and($results['go'])->toEqual($results['php'], "The log of Go:\n$log")
         ->and($unused)->toBe([]);

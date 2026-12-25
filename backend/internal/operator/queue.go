@@ -4,14 +4,13 @@ import (
 	"cmp"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 
-	"app/internal/handoff"
+	"app/internal/horizon"
 	"app/internal/live"
 )
 
@@ -212,7 +211,7 @@ func failedJobs(c *Console) error {
 	return rows.Err()
 }
 
-// retryJobs queues failed jobs again. Only the rows of the Go worker have arguments that Go can read.
+// retryJobs queues failed jobs again, also the ones that failed in PHP.
 func retryJobs(c *Console) error {
 	where, args := "uuid=$1", []any{c.Text("id")}
 	if c.Text("id") == "all" {
@@ -257,21 +256,9 @@ func retryJobs(c *Console) error {
 }
 
 func (c *Console) retry(payload string) error {
-	var job struct{ Data handoff.Envelope }
-	if err := json.Unmarshal([]byte(payload), &job); err != nil || job.Data.Class == "" || job.Data.Args == "" {
-		return errors.New("the PHP worker of an earlier version stored it")
-	}
-	raw, err := c.Queue.Open(job.Data)
+	job, err := horizon.Read(c, c.DB, c.Queue, []byte(payload))
 	if err != nil {
 		return err
 	}
-	var values map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &values); err != nil {
-		return err
-	}
-	args := handoff.Args{}
-	for name, value := range values {
-		args[name] = value
-	}
-	return c.Queue.Push(c, handoff.Job{Class: job.Data.Class, Args: args, Queue: job.Data.Queue})
+	return c.Queue.PushSealed(c, job)
 }
