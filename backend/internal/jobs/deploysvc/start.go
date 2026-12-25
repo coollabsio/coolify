@@ -232,6 +232,7 @@ func deployServiceApplication(ctx context.Context, d *live.Deps, raw json.RawMes
 // prepare parses the Compose file and reads what the start needs.
 func prepare(ctx context.Context, d *live.Deps, id int64) (*start, error) {
 	s := &start{Deps: d}
+	var unwritten *composestore.FilesError
 	err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		// A queued job also gets a service in the trash.
 		found, err := u.Exists("(SELECT 1 FROM services WHERE id=$1 FOR UPDATE) s", id)
@@ -257,7 +258,9 @@ func prepare(ctx context.Context, d *live.Deps, id int64) (*start, error) {
 		if err != nil {
 			return err
 		}
-		if _, err := parsed.Parse(); err != nil {
+		if _, err := parsed.Parse(); errors.As(err, &unwritten) {
+			return nil // PHP keeps the rows of the parse.
+		} else if err != nil {
 			return err
 		}
 		s.warnings = parsed.State.Warnings
@@ -285,6 +288,9 @@ func prepare(ctx context.Context, d *live.Deps, id int64) (*start, error) {
  LEFT JOIN server_settings t ON t.server_id=coalesce(sd.server_id, wd.server_id, s.server_id) WHERE s.id=$1`, id).
 			Scan(&s.team, &s.network, &s.drain, &s.scan)
 	})
+	if err == nil && unwritten != nil {
+		return s, unwritten.Err
+	}
 	return s, err
 }
 

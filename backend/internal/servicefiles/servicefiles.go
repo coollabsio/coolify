@@ -31,7 +31,7 @@ type Files struct {
 
 	skip    func(part, mount *apiwrite.Record) bool // leaves a new mount for the next start
 	content dockerconf.Files
-	write   *apiwrite.Service
+	inTx    func(context.Context, func(*apiwrite.Unit) error) error
 	names   []string // Of the Compose services.
 	lines   []string // KEY=value
 	scopes  map[string][]string
@@ -39,7 +39,7 @@ type Files struct {
 
 // Read collects the rows of a service after its parse. The caller holds the lock of the service.
 func Read(u *apiwrite.Unit, service *apiwrite.Record, server *remote.Server) (*Files, error) {
-	f := &Files{Service: service, Workdir: composestore.Workdir(service), write: u.Service, names: compose.ServiceNames(service.Text("docker_compose"))}
+	f := &Files{Service: service, Workdir: composestore.Workdir(service), inTx: u.InTx, names: compose.ServiceNames(service.Text("docker_compose"))}
 	f.content = dockerconf.Files{Remote: u.Remote, Queue: u.Queue, Server: server, Directories: storages.Directories(service), Bind: f.bind}
 	for _, kind := range []string{"service_application", "service_database"} {
 		parts, err := u.List(kind, "ctid", "service_id=$1", service.ID())
@@ -61,10 +61,12 @@ func init() {
 			return err
 		}
 		files, err := ReadForEdit(u, service, server)
-		if err == nil {
-			u.AfterCommit(files.Save)
+		if err != nil {
+			return err
 		}
-		return err
+		// PHP writes the files in the transaction of the caller too, so a refused change stops before the commit.
+		files.inTx = func(_ context.Context, fn func(*apiwrite.Unit) error) error { return fn(u) }
+		return files.Save(u.Ctx)
 	}
 }
 
@@ -80,7 +82,7 @@ func ReadForEdit(u *apiwrite.Unit, service *apiwrite.Record, server *remote.Serv
 // Environment builds the lines of the .env file and asks the secret managers of the service. A secret that it cannot
 // read is a *secretmanager.Error. Save calls it when the caller did not.
 func (f *Files) Environment(ctx context.Context) error {
-	return f.write.InTx(ctx, f.environment)
+	return f.inTx(ctx, f.environment)
 }
 
 // environment reads the variables in the order of the table, because the query of PHP has no order.
@@ -298,7 +300,7 @@ func (f *Files) skipped(ctx context.Context, action string, mount *apiwrite.Reco
 }
 
 func (f *Files) mounts(ctx context.Context, part *apiwrite.Record, where string) (mounts []*apiwrite.Record, err error) {
-	err = f.write.InTx(ctx, func(u *apiwrite.Unit) error {
+	err = f.inTx(ctx, func(u *apiwrite.Unit) error {
 		mounts, err = u.List("local_file_volume", "id", "resource_type=$1 AND resource_id=$2"+where, part.Model.Class, part.ID())
 		return err
 	})
@@ -306,7 +308,7 @@ func (f *Files) mounts(ctx context.Context, part *apiwrite.Record, where string)
 }
 
 func (f *Files) update(ctx context.Context, mount *apiwrite.Record, change func(*apiwrite.Unit, *apiwrite.Record) error) error {
-	return f.write.InTx(ctx, func(u *apiwrite.Unit) error {
+	return f.inTx(ctx, func(u *apiwrite.Unit) error {
 		row, err := u.Load("local_file_volume", "id=$1", mount.ID())
 		if err != nil || row == nil {
 			return err

@@ -46,6 +46,9 @@ final class LaravelGoDatabases
             throw new RuntimeException('The migrations failed: '.Artisan::output());
         }
         self::use($previous);
+        if (getenv('LARAVEL_GO_COMPOSE_VERSION')) {
+            return self::TEMPLATE; // The dump would keep the trigger of the version.
+        }
         if (! is_dir($directory)) {
             mkdir($directory, 0700, true);
         }

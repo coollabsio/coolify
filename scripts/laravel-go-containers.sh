@@ -28,6 +28,23 @@ until docker exec "${containers[0]}" pg_isready -qh 127.0.0.1 -U postgres -d coo
     fi
     sleep 1
 done
+# LARAVEL_GO_COMPOSE_VERSION=2 gives each application and service of any comparison this compose_parsing_version.
+if [[ "${LARAVEL_GO_COMPOSE_VERSION:-}" =~ ^[0-9]+$ ]]; then
+    for database in template1 coolify_testing; do
+        docker exec -i "${containers[0]}" psql -qU postgres -v ON_ERROR_STOP=1 -d "$database" <<SQL
+CREATE FUNCTION public.old_compose_version() RETURNS trigger LANGUAGE plpgsql AS
+    'BEGIN NEW.compose_parsing_version := $LARAVEL_GO_COMPOSE_VERSION; RETURN NEW; END';
+CREATE FUNCTION public.old_compose_versions() RETURNS event_trigger LANGUAGE plpgsql AS \$\$
+DECLARE command record;
+BEGIN
+    FOR command IN SELECT * FROM pg_event_trigger_ddl_commands() WHERE object_identity ~ '\.(applications|services)\$' LOOP
+        EXECUTE 'CREATE TRIGGER old_compose_version BEFORE INSERT OR UPDATE ON ' || command.object_identity || ' FOR EACH ROW EXECUTE FUNCTION public.old_compose_version()';
+    END LOOP;
+END \$\$;
+CREATE EVENT TRIGGER old_compose_versions ON ddl_command_end WHEN TAG IN ('CREATE TABLE') EXECUTE FUNCTION public.old_compose_versions();
+SQL
+    done
+fi
 port=$(docker port "${containers[0]}" 5432/tcp)
 unset DB_URL DB_READ_HOST DATABASE_URL REDIS_URL REDIS_USERNAME REDIS_PASSWORD
 export LARAVEL_GO_PG_CONTAINER="${containers[0]}"

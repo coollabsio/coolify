@@ -1,6 +1,7 @@
 package webdeployments
 
 import (
+	"errors"
 	"net"
 	"net/http"
 	"slices"
@@ -339,10 +340,16 @@ func parsePart(p *webresource.Page) ([]toast, error) {
 	if err := p.Authorize("update"); err != nil {
 		return refused(err)
 	}
+	var unwritten *composestore.FilesError
 	err := p.Unit.Savepoint(func() error {
-		_, err := composestore.ParseService(p.Unit, p.Record)
-		return err
+		if _, err := composestore.ParseService(p.Unit, p.Record); !errors.As(err, &unwritten) {
+			return err
+		}
+		return nil // PHP keeps the rows of the parse.
 	})
+	if unwritten != nil {
+		err = unwritten.Err
+	}
 	return refused(err)
 }
 

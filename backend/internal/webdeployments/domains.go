@@ -2,6 +2,7 @@ package webdeployments
 
 import (
 	"encoding/base64"
+	"errors"
 	"slices"
 
 	"app/internal/apiwrite"
@@ -884,6 +885,9 @@ func saveDomainSetting(p *webresource.Page) (*webauth.Response, error) {
 			return nil, err
 		}
 		if _, err := composestore.ParseService(p.Unit, p.Record); err != nil {
+			if _, unwritten := errors.AsType[*composestore.FilesError](err); unwritten {
+				return nil, errors.Join(p.Unit.Commit(), err) // PHP keeps the setting.
+			}
 			return nil, err
 		}
 	} else {

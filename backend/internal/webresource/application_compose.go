@@ -65,11 +65,13 @@ func (p *Page) prepareRawCompose() error {
 // mountToasts are the errors of the Compose file when the page opens.
 func (p *Page) mountToasts() ([]any, error) {
 	toasts := []any{}
-	_, err := p.parseCompose()
-	if err == nil {
+	document, err := p.parseCompose()
+	text, ok := "Failed to parse your docker-compose file. Please check the syntax and try again.", true
+	if err != nil {
+		text, ok = thrown(err)
+	} else if document != nil || apiwrite.Blank(p.Record.Raw("docker_compose_raw")) {
 		return toasts, nil
 	}
-	text, ok := thrown(err)
 	if !ok {
 		return nil, err
 	}

@@ -20,17 +20,19 @@ func (o *auditOrder) level(fn func() error) error {
 }
 
 // InTransaction is DB::transaction() of PHP code that also uses AsSavepoint. It
-// changes only the order of the audit events: all writes of a Unit are in one
-// database transaction anyway.
+// changes the order of the audit events and drops the jobs of a failed fn: all
+// writes of a Unit are in one database transaction anyway.
 func (u *Unit) InTransaction(fn func() error) error {
 	if u.audits != nil {
 		return u.audits.level(fn)
 	}
 	u.audits = &auditOrder{}
+	jobs := len(u.after)
 	err := u.audits.level(fn)
 	events := u.audits.finished
 	u.audits = nil
 	if err != nil {
+		u.after = u.after[:min(jobs, len(u.after))] // fn can commit, which empties the list.
 		return err
 	}
 	for _, write := range events {

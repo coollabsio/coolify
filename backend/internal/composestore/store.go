@@ -77,13 +77,21 @@ func (s *Service) Parse() (*php.Array, error) {
 		return nil, err
 	}
 	if s.State.IsLegacy() {
-		return document, WriteLegacyFiles(s.unit, s.Record)
+		if err := WriteLegacyFiles(s.unit, s.Record); err != nil {
+			return document, &FilesError{err}
+		}
 	}
 	return document, nil
 }
 
-// WriteLegacyFiles is the saveComposeConfigs() call of the legacy service parser: it writes the files on the server after
-// the commit. The package servicefiles, which needs this one, sets it.
+// FilesError tells that the legacy parser saved the rows, but not the files on the server.
+type FilesError struct{ Err error }
+
+func (e *FilesError) Error() string { return e.Err.Error() }
+func (e *FilesError) Unwrap() error { return e.Err }
+
+// WriteLegacyFiles is the saveComposeConfigs() call of the legacy service parser: it writes the files on the server. The
+// package servicefiles, which needs this one, sets it.
 var WriteLegacyFiles = func(*apiwrite.Unit, *apiwrite.Record) error {
 	return errors.New("composestore: servicefiles is not linked")
 }
