@@ -292,7 +292,7 @@ describe('migration of a resource', function () {
     })->with(['owner', 'member', 'granted', 'root'])->with(ACTIONS_PAGES);
 });
 
-// INERTIA_DEVTOOLS_ENABLED=false LARAVEL_GO_WEB_APP_ENV=local scripts/test-laravel-go-web --filter='migrates in development'
+// INERTIA_DEVTOOLS_ENABLED=false SERVER_TIMING_ENABLED=false LARAVEL_GO_WEB_APP_ENV=local scripts/test-laravel-go-web --filter='migrates in development'
 describe('migration of a resource in development', function () {
     it('migrates in development', function (string $user, string $destination, bool $copyData, string $type, string $uuid, string $page) {
         $answer = inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $destination, $copyData, $type, $uuid, $page) {
@@ -310,7 +310,7 @@ describe('migration of a resource in development', function () {
         if ($user === 'owner' && $destination === 'network-two') {
             expect(actionsToast($answer)[0])->toBe('success')->and($answer->body->redirect)->toEndWith('#resource-operations');
         }
-    })->with([['owner', 'network-two', true], ['owner', 'network-two', false], ['owner', 'network-ten', true], ['owner', 'network-foreign', true], ['granted', 'network-ten', true], ['member', 'network-two', true]])->with(ACTIONS_PAGES);
+    })->with([['owner', 'network-two', true], ['owner', 'network-two', false], ['owner', 'network-ten', true], ['owner', 'network-foreign', true], ['granted', 'network-ten', true], ['granted', 'network-two', true], ['member', 'network-two', true]])->with(ACTIONS_PAGES);
 })->skip(fn (): bool => getenv('LARAVEL_GO_WEB_APP_ENV') !== 'local', 'Only a development instance migrates resources.');
 
 describe('clone of a resource with its data', function () {

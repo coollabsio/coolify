@@ -2327,6 +2327,22 @@
     "('root') / (false)": {"refused":true},
     "('root') / (true)": {"refused":true}
   },
+  "resource  actions >  migration of a resource in development > it migrates in development": {
+    "('granted', 'network-ten', true) / dataset \"application\"": {"refused":true},
+    "('granted', 'network-ten', true) / dataset \"database\"": {"refused":true},
+    "('granted', 'network-ten', true) / dataset \"service\"": {"refused":true},
+    "('granted', 'network-two', true) / dataset \"application\"": {"refused":true},
+    "('granted', 'network-two', true) / dataset \"database\"": {"refused":true},
+    "('granted', 'network-two', true) / dataset \"service\"": {"refused":true},
+    "('member', 'network-two', true) / dataset \"application\"": {"refused":true},
+    "('member', 'network-two', true) / dataset \"database\"": {"refused":true},
+    "('member', 'network-two', true) / dataset \"service\"": {"refused":true},
+    "('owner', 'network-foreign', true) / dataset \"application\"": {"refused":true},
+    "('owner', 'network-foreign', true) / dataset \"database\"": {"refused":true},
+    "('owner', 'network-foreign', true) / dataset \"service\"": {"refused":true},
+    "('owner', 'network-ten', true) / dataset \"application\"": {"refused":true},
+    "('owner', 'network-ten', true) / dataset \"database\"": {"refused":true}
+  },
   "resource  actions >  unusual database settings > it answers a list in a field": {
     "dataset \"keydb\"": {"refused":true}
   },
