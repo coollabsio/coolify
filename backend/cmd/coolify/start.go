@@ -156,7 +156,13 @@ func (s service) run(ctx context.Context, container []string) error {
 		command.Env = append(command.Env, name+"="+value)
 	}
 	slices.Sort(command.Env)
-	return command.Run()
+	// The workers of an Nginx that was killed keep its port.
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := command.Start(); err != nil {
+		return err
+	}
+	defer syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+	return command.Wait()
 }
 
 // wait returns false when ctx ends first.

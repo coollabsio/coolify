@@ -35,8 +35,9 @@ fi
 
 echo 'No PHP and no Node'
 docker run --rm --network none --entrypoint sh -u root "$image" -ec '
-    ! find / -xdev \( -name "php*" -o -name "node" -o -name "composer*" -o -name "vendor" -o -name "node_modules" -o -name "*.blade.php" -o -name "*.php" \) \
-        ! -path "/proc/*" ! -path /usr/local/bin/php ! -path "*/svgs/*" | grep .
+    # The editor of the dashboard and a service template have files with these names.
+    test -z "$(find / -xdev \( -name "php*" -o -name node -o -name "composer*" -o -name vendor -o -name node_modules -o -name "*.php" \) \
+        ! -path /usr/local/bin/php ! -path "/var/www/html/public/js/*" ! -path "/var/www/html/public/svgs/*" ! -path "/var/www/html/templates/compose/*" | tee /dev/stderr)"
     head -c 2 /usr/local/bin/php | grep -q "#!"
     test "$(id -u www-data):$(id -g www-data)" = 9999:9999
     ssh -V; scp 2>&1 | grep -q usage; ssh-keygen --help 2>&1 | grep -q usage; cloudflared --version; pg_dump --version; openssl version; ps -ww -eo pid=,ppid=,etimes=,args= >/dev/null
@@ -76,7 +77,7 @@ wait_ready() {
     until_true 'the container is ready' inside '
         curl --fail http://127.0.0.1:8080/api/health && curl --fail http://127.0.0.1:6001/up
         curl --fail http://127.0.0.1:6002/ready
-        curl --fail -H "X-Inertia: true" http://127.0.0.1:8080/login'
+        curl --fail http://127.0.0.1:8080/login'
 }
 # The PID of a service, by its command line.
 pid() { inside "pgrep -fx '$1'"; }
@@ -118,6 +119,7 @@ request 404 -X POST -H 'Content-Type: application/json' -d '{}' /mcp
 # A body that Nginx keeps in a file reaches Go.
 head -c 3000000 /dev/zero | tr '\0' x | docker exec -i "$app" sh -c 'cat > /tmp/large'
 request 404 -X POST --data-binary @/tmp/large /api/v1/unknown
+# shellcheck disable=SC2016 # The shell of the container expands it.
 headers=$(inside 'curl -sD - -o /dev/null -H "Accept-Encoding: gzip" "http://127.0.0.1:8080/build/$(sed -n "s/.*\"file\": \"\(assets\/app-[^\"]*\.js\)\".*/\1/p" public/build/manifest.json | head -1)"' | tr -d '\r')
 for header in 'HTTP/1.1 200 OK' 'Content-Encoding: gzip' 'Content-Type: application/javascript; charset=utf-8' 'X-Frame-Options: SAMEORIGIN' 'X-Content-Type-Options: nosniff' 'Referrer-Policy: strict-origin-when-cross-origin'; do
     grep -qxF "$header" <<<"$headers" || fail "A file of the frontend has no \"$header\": $headers"

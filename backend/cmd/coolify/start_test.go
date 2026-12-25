@@ -37,14 +37,14 @@ func TestServicesOfEachNode(t *testing.T) {
 	}
 }
 
-// The script writes a line for each start, and one when it stops with SIGTERM.
+// The script writes a line for each start, one when it stops with SIGTERM.
 func TestSuperviseRestartsAndStops(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("COOLIFY_ROOT", root)
 	log, program := filepath.Join(root, "log"), filepath.Join(root, "service")
 	script := `#!/bin/sh
 echo "start $OWN $FROM_FILE" >> ` + log + `
-[ $(wc -l < ` + log + `) -gt 1 ] || exit 1
+[ $(wc -l < ` + log + `) -gt 1 ] || { (sleep 0.5; echo "left over" >> ` + log + `) & exit 1; }
 trap 'sleep 0.3; echo stopped >> ` + log + `; exit 0' TERM
 while :; do sleep 0.05; done
 `
