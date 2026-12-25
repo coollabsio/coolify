@@ -355,13 +355,13 @@ check_runtime() {
 }
 
 # routes <all|api,web,...|off> [livewire|svelte]: recreate the Coolify container with other runtimes. "off" lets PHP do
-# all the work. The browser reaches the WebSocket server through the web port, the only one that QEMU forwards.
+# all the work. The browser reaches the realtime and terminal servers through the web port, the only one that QEMU forwards.
 routes() {
     [[ -s $work/target && -f $work/mixed ]] || fail 'Run a mixed upgrade first'
     serve "$@"
 }
 
-# The end-to-end suite needs the port of the WebSocket server and a high limit of the API.
+# The end-to-end suite needs the port of the WebSocket servers and a high limit of the API.
 serve_browser() { serve off "$1"; }
 
 serve() {
@@ -374,9 +374,9 @@ serve() {
     before=$(workload)
     guest "bash -se -- $tag $ui $web_port $groups" <<'GUEST'
 cd /data/coolify/source
-sed -i -E '/^(COOLIFY_GO_|UI_STACK=|PUSHER_PORT=|API_RATE_LIMIT=)/d' .env
+sed -i -E '/^(COOLIFY_GO_|UI_STACK=|PUSHER_PORT=|TERMINAL_PORT=|API_RATE_LIMIT=)/d' .env
 [[ -z $(tail -c1 .env) ]] || echo >>.env
-printf 'UI_STACK=%s\nPUSHER_PORT=%s\nAPI_RATE_LIMIT=100000000\n' "$2" "$3" >>.env
+printf 'UI_STACK=%s\nPUSHER_PORT=%s\nTERMINAL_PORT=%s\nAPI_RATE_LIMIT=100000000\n' "$2" "$3" "$3" >>.env
 if [[ -n ${4:-} ]]; then
     printf 'COOLIFY_GO_ROUTES=%s\nCOOLIFY_GO_JOBS=all\nCOOLIFY_GO_SCHEDULER=true\nCOOLIFY_GO_ROUTE_LOG=true\n' "$4" >>.env
 fi
