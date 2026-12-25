@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
-	"html"
 	"maps"
 	"net/http"
 	"net/url"
@@ -13,6 +12,7 @@ import (
 	"strings"
 
 	"app/internal/inertia"
+	"app/internal/nophp"
 	"app/internal/remote"
 	"app/internal/websession"
 )
@@ -60,12 +60,8 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 	}
 	c.path = strings.Trim(r.URL.Path, "/")
 	c.Cookies = a.Session.Jar(r, c.scheme == "https", a.Crypt, a.Now())
-	if down, err := a.Redis.Exists(c, a.CachePrefix+"illuminate:foundation:down").Result(); err != nil || down != 0 {
-		// PHP decides about the bypass cookie, the redirect and the template of the maintenance mode.
-		if err != nil {
-			logError("read maintenance mode", err)
-		}
-		return Unported("maintenance mode"), nil
+	if closed := c.maintenance(); closed != nil {
+		return closed, nil
 	}
 	input, files, err := c.readInput(w)
 	defer websession.RemoveFiles(files)
@@ -73,6 +69,9 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 	case errors.Is(err, websession.ErrTooLarge):
 		return respond(http.StatusRequestEntityTooLarge, "text/plain; charset=utf-8", nil), nil
 	case err != nil:
+		if nophp.On() {
+			return a.standalone(&Abort{Status: http.StatusBadRequest}), nil
+		}
 		return Unported("the request body"), nil
 	}
 	c.Input, c.Files = input, files
@@ -92,29 +91,37 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 	var known bool
 	if c.Route, c.Params, known = a.Table.Find(method, r.URL.Path); c.Route == nil {
 		if known || c.uiStack("") != "svelte" {
-			return Unported("no route"), nil
+			return c.absent(), nil
 		}
 		response, err := c.errorPage(&Abort{Status: http.StatusNotFound}, false)
 		if err != nil {
 			logError("render error page", err)
-			return Unported("error page"), nil
+			response = a.standalone(&Abort{Status: http.StatusNotFound})
 		}
 		return response, nil
 	}
 	if c.Route.URI == "{any}" && c.unlisted() {
-		return Unported("no route"), nil
+		return c.absent(), nil
 	}
 	handler := a.handlers[c.Route.key()]
 	if handler == nil {
-		return Unported("route"), nil
+		if c.Route.PHP || c.Route.ofPackage() {
+			return c.absent(), nil
+		}
+		return c.cannot("route"), nil
 	}
 	// The classic (Livewire) version of a page is a PHP page.
 	if (c.Route.Page || c.Route.Svelte) && method != http.MethodPost && c.uiStack(c.Route.Default) != "svelte" {
 		return Unported("classic UI"), nil
 	}
-	if c.Session, err = a.Sessions.Load(c, c.Cookies.SessionID()); err != nil {
+	c.Session, err = a.Sessions.Load(c, c.Cookies.SessionID())
+	if errors.Is(err, websession.ErrUnreadable) && nophp.On() {
+		// No PHP can read the old value, so the user signs in again.
+		c.Session, err = a.Sessions.Load(c, "")
+	}
+	if err != nil {
 		logError("open session", err)
-		return Unported("session"), nil
+		return c.noSession(), nil
 	}
 	if err := a.Sessions.Collect(c); err != nil {
 		logError("delete expired sessions", err)
@@ -125,15 +132,18 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 	if err != nil {
 		if response, err = c.fail(err); err != nil {
 			logError("answer "+c.Route.URI, err)
-			response = respond(http.StatusInternalServerError, "text/plain; charset=utf-8", []byte("Server Error\n"))
+			response = c.broken()
 		}
 	}
 	if response.intact {
+		if nophp.On() && response.Status == http.StatusNotImplemented {
+			response = c.cannot(response.Header.Get("X-Coolify-Reason"))
+		}
 		return response, c
 	}
 	if err := a.Sessions.KeepConcurrentTeam(c, c.Session, teamAtStart, hadTeam); err != nil {
 		logError("read team of the session", err)
-		return Unported("session"), nil
+		return c.noSession(), nil
 	}
 	if method == http.MethodGet && !c.ajax() && !c.prefetch() {
 		c.Session.Put("_previous.url", c.FullURL())
@@ -146,7 +156,7 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 	if err := a.Sessions.Save(c, c.Session, visitor); err != nil {
 		logError("save session", err)
 		c.Session = nil
-		return respond(http.StatusInternalServerError, "text/plain; charset=utf-8", []byte("Server Error\n")), nil
+		return c.broken(), nil
 	}
 	if location := response.Header.Get("Location"); location != "" && c.Query("ui") == "svelte" && !c.inertia() {
 		response.Header.Set("Location", c.keepSvelte(location))
@@ -362,18 +372,12 @@ func (c *Context) fail(err error) (*Response, error) {
 	return response, err
 }
 
-// classicError is a plain page with the status and the headers of the classic error page, which only PHP can render.
+// classicError has the status and the headers of the classic error page.
 func (c *Context) classicError(abort *Abort) *Response {
-	text := http.StatusText(abort.Status)
-	if abort.Message != "" && (abort.Status == http.StatusForbidden || abort.Status == http.StatusUnprocessableEntity) {
-		text = abort.Message
-	}
-	text = html.EscapeString(text)
-	response := respond(abort.Status, "text/html; charset=utf-8", []byte("<!DOCTYPE html>\n<title>"+text+"</title>\n<p>"+text+"</p>\n<p><a href=\"/\">Go back home</a></p>\n"))
+	response := c.App.standalone(abort)
 	if c.inside {
 		response.Header.Set("Cache-Control", response.Header.Get("Cache-Control")+", no-transform")
 	}
-	maps.Copy(response.Header, abort.Header)
 	return response
 }
 
@@ -392,6 +396,9 @@ func (c *Context) chosenUI() string {
 
 // PreferredUI is the version that the user or the instance chose, or "".
 func (c *Context) PreferredUI() string {
+	if nophp.On() {
+		return "svelte" // The classic interface is PHP.
+	}
 	for _, ui := range []string{c.Cookies.Get("coolify_ui_stack"), c.App.UIStack} {
 		if ui == "svelte" || ui == "livewire" {
 			return ui
@@ -401,6 +408,9 @@ func (c *Context) PreferredUI() string {
 }
 
 func (c *Context) uiStack(fallback string) string {
+	if nophp.On() {
+		return "svelte" // The classic interface is PHP.
+	}
 	for _, ui := range []string{c.chosenUI(), c.PreferredUI(), fallback} {
 		if ui != "" {
 			return ui

@@ -91,8 +91,9 @@ final class LaravelGoWebLab
         $environment = getenv('LARAVEL_GO_WEB_APP_ENV');
         $common = [
             'APP_ENV' => $environment ?: 'production', 'APP_DEBUG' => 'false', 'APP_NAME' => 'Coolify', 'APP_KEY' => config('app.key'), 'APP_URL' => self::ORIGIN,
-            'SELF_HOSTED' => 'true', 'COOLIFY_VERSION' => '4.7.13', 'BCRYPT_ROUNDS' => '4', 'PUSHER_APP_KEY' => 'realtime-key', 'PUSHER_HOST' => '', 'PUSHER_PORT' => '',
-            'CACHE_PREFIX' => 'pilot_cache_', 'REDIS_PREFIX' => 'pilot_database_', 'HORIZON_PREFIX' => 'pilot_horizon:', 'SESSION_DRIVER' => 'database', 'UI_STACK' => '', 'DATABASE_URL' => false,
+            // LARAVEL_GO_WEB_CLOUD=1 compares an instance of Coolify Cloud.
+            'SELF_HOSTED' => getenv('LARAVEL_GO_WEB_CLOUD') ? 'false' : 'true', 'COOLIFY_VERSION' => '4.7.13', 'BCRYPT_ROUNDS' => '4', 'PUSHER_APP_KEY' => 'realtime-key', 'PUSHER_HOST' => '', 'PUSHER_PORT' => '',
+            'CACHE_PREFIX' => 'pilot_cache_', 'REDIS_PREFIX' => 'pilot_database_', 'HORIZON_PREFIX' => 'pilot_horizon:', 'SESSION_DRIVER' => 'database', 'UI_STACK' => getenv('COOLIFY_GO_ONLY') === 'true' ? 'svelte' : '', 'DATABASE_URL' => false,
             'RESEND_BASE_URL' => 'http://api.resend.com',
         ];
         foreach (['php', 'go'] as $runtime) {
@@ -102,14 +103,15 @@ final class LaravelGoWebLab
         }
         $php = new Process([PHP_BINARY, '-q', '-S', "127.0.0.1:{$this->ports['php']}", '-t', "$directory/public", base_path('tests/Support/LaravelGoWeb/server.php')], base_path(), [
             ...$common, 'LARAVEL_GO_WEB_DIR' => $directory, 'LARAVEL_GO_WEB_WORLD' => $this->world->directory, 'LARAVEL_GO_WEB_WORLD_URL' => $this->world->url, 'VIEW_COMPILED_PATH' => "$directory/views", 'LOG_CHANNEL' => 'single', 'DB_CONNECTION' => 'pgsql', 'DB_DATABASE' => $db['database'],
-            'CACHE_STORE' => 'redis', 'CACHE_DRIVER' => 'redis', 'QUEUE_CONNECTION' => 'redis', 'BROADCAST_DRIVER' => 'null', 'MAIL_MAILER' => 'array',
+            'APP_MAINTENANCE_DRIVER' => 'cache', 'APP_MAINTENANCE_STORE' => 'redis', 'CACHE_STORE' => 'redis', 'CACHE_DRIVER' => 'redis', 'QUEUE_CONNECTION' => 'redis', 'BROADCAST_DRIVER' => 'null', 'MAIL_MAILER' => 'array',
             // cURL reads these names, for the clients that do not use the Http facade (the AWS SDK).
             'http_proxy' => $this->world->url, 'no_proxy' => '127.0.0.1,localhost',
         ]);
         // The jobs stay on the queue. Go sends its requests to the stub only when APP_ENV is testing.
         $go = new Process([getenv('LARAVEL_GO_WEB_BINARY')], base_path(), [
             ...$common, ...$this->world->goEnvironment(), ...$environment ? ['APP_ENV' => $environment] : [], 'COOLIFY_QUEUE_URL' => 'redis://127.0.0.1:'.getenv('REDIS_PORT').'/0', 'COOLIFY_GO_WEB_LISTEN' => "127.0.0.1:{$this->ports['go']}", 'COOLIFY_ROOT' => base_path(),
-            'COOLIFY_STORAGE' => "$directory/storage", 'COOLIFY_PUBLIC' => "$directory/public",
+            // COOLIFY_GO_ONLY=true runs the same scenarios as on an installation without PHP.
+            'COOLIFY_GO_ONLY' => (string) getenv('COOLIFY_GO_ONLY'), 'COOLIFY_STORAGE' => "$directory/storage", 'COOLIFY_PUBLIC' => "$directory/public",
             'COOLIFY_CACHE_URL' => 'redis://127.0.0.1:'.getenv('REDIS_PORT').'/1',
             'DATABASE_URL' => sprintf('postgres://%s:%s@%s:%s/%s?sslmode=disable', $db['username'], $db['password'], $db['host'], $db['port'], $db['database']),
         ]);

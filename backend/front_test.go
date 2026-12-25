@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"app/internal/access"
+	"app/internal/nophp"
 	"github.com/redis/go-redis/v9"
 	"go.laravel.com/crypt"
 )
@@ -41,11 +42,74 @@ func TestFrontGivesOtherRequestsToPHP(t *testing.T) {
 	}
 }
 
-func TestFrontGivesMaintenanceModeToPHP(t *testing.T) {
+func TestFrontWithoutPHPAnswersEachRequest(t *testing.T) {
+	t.Setenv("COOLIFY_GO_ONLY", "true")
+	t.Setenv("APP_KEY", crypt.GenerateKey(crypt.AES256CBC))
+	a := &api{extended: true, writes: true, apiWrites: true, effects: &access.Effects{}, rate: 200, failed: 30}
+	rt, err := a.router()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.effects = nil
+	front := a.front(rt, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	before := nophp.Count()
+	for _, test := range []struct {
+		method, path string
+		code         int
+	}{
+		{"GET", "/api/v1/projects/", 204}, {"PUT", "/api/v1/projects/abc", 404}, {"GET", "/api/v1/unknown", 404}, {"GET", "/api", 404},
+		{"GET", "/mcp", 404}, {"POST", "/webhooks/unknown", 404}, {"OPTIONS", "/api/v1/projects", 404},
+	} {
+		w, r := httptest.NewRecorder(), httptest.NewRequest(test.method, test.path, nil)
+		front.ServeHTTP(w, r)
+		if w.Code != test.code || w.Header().Get("X-Coolify-Runtime") != "" {
+			t.Errorf("%s %s: %d, want %d", test.method, test.path, w.Code, test.code)
+		}
+	}
+	if nophp.Count() != before {
+		t.Error("a request needed PHP")
+	}
+}
+
+func TestBrowsersOfOtherSitesCanUseTheAPI(t *testing.T) {
+	t.Setenv("COOLIFY_GO_ONLY", "true")
+	a := &api{rate: 200}
+	rt, err := a.router()
+	if err != nil {
+		t.Fatal(err)
+	}
+	front := a.front(rt, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	w, r := httptest.NewRecorder(), httptest.NewRequest("OPTIONS", "/api/v1/projects", nil)
+	r.Header.Set("Origin", "https://example.com")
+	r.Header.Set("Access-Control-Request-Method", "patch")
+	r.Header.Set("Access-Control-Request-Headers", "authorization")
+	front.ServeHTTP(w, r)
+	if w.Code != 204 || w.Header().Get("Access-Control-Allow-Origin") != "*" || w.Header().Get("Access-Control-Allow-Methods") != "PATCH" ||
+		w.Header().Get("Access-Control-Allow-Headers") != "authorization" {
+		t.Errorf("preflight: %d %v", w.Code, w.Header())
+	}
+	w = httptest.NewRecorder()
+	front.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/projects", nil))
+	if w.Header().Get("Access-Control-Allow-Origin") != "*" || w.Header().Get("Access-Control-Expose-Headers") != "X-Total-Count" {
+		t.Errorf("request: %v", w.Header())
+	}
+}
+
+func TestFrontNeedsRedisForTheMaintenanceMode(t *testing.T) {
 	client := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1", MaxRetries: -1})
 	defer client.Close()
 	a := &api{effects: &access.Effects{Redis: client}}
-	if !a.down(t.Context()) {
-		t.Error("PHP must decide when Redis does not answer")
+	rt, err := (&api{}).router()
+	if err != nil {
+		t.Fatal(err)
+	}
+	front := a.front(rt, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("served without a check") }))
+	for only, code := range map[string]int{"false": 501, "true": 503} {
+		t.Setenv("COOLIFY_GO_ONLY", only)
+		w := httptest.NewRecorder()
+		front.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/projects", nil))
+		if w.Code != code {
+			t.Errorf("COOLIFY_GO_ONLY=%s gives %d", only, w.Code)
+		}
 	}
 }

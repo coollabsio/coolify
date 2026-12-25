@@ -2,20 +2,25 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"app/internal/downtime"
 	"app/internal/ingress"
+	"app/internal/nophp"
 	"go.laravel.com/routing"
 )
 
-// front is what Nginx reaches. It gives PHP each request that Go must not answer: a route that is not registered, a
-// wrong method, and maintenance mode, whose answer depends on the settings of "artisan down".
+// front is what Nginx reaches. In the mixed image it gives PHP each request for a route that is not registered. Without PHP
+// it answers all requests itself.
 func (a *api) front(rt *routing.Router, next http.Handler) http.Handler {
 	known := http.NewServeMux()
 	seen := map[string]bool{}
@@ -28,21 +33,83 @@ func (a *api) front(rt *routing.Router, next http.Handler) http.Handler {
 			}
 		}
 	}
-	return ingress.Peer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, pattern := known.Handler(r); pattern == "" || a.down(r.Context()) {
+	return ingress.Peer(ingress.CORS(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if nophp.On() {
+			r = withoutTrailingSlash(r)
+		}
+		_, pattern := known.Handler(r)
+		if pattern == "" && !nophp.On() {
 			ingress.Unported(w)
 			return
 		}
+		if !downtime.Open(r.URL.Path) {
+			mode, err := a.down(r.Context())
+			switch {
+			case err != nil && nophp.On():
+				redisUnavailable(w)
+				return
+			case err != nil:
+				ingress.Unported(w)
+				return
+			case mode != nil && !mode.Bypassed(r, time.Now()):
+				closed(w, r, mode)
+				return
+			}
+		}
+		if pattern == "" {
+			a.notFound(w, r)
+			return
+		}
 		next.ServeHTTP(w, r)
-	}))
+	})))
 }
 
-func (a *api) down(ctx context.Context) bool {
-	if a.effects == nil {
-		return false
+// withoutTrailingSlash finds the route of "/api/v1/projects/" too, as Laravel does.
+func withoutTrailingSlash(r *http.Request) *http.Request {
+	path := strings.TrimRight(r.URL.Path, "/")
+	if path == "" || path == r.URL.Path {
+		return r
 	}
-	n, err := a.effects.Redis.Exists(ctx, a.effects.Prefix+"illuminate:foundation:down").Result()
-	return err != nil || n > 0
+	r = r.Clone(r.Context())
+	r.URL.Path, r.URL.RawPath = path, strings.TrimRight(r.URL.RawPath, "/")
+	return r
+}
+
+// down returns nil when the instance is up.
+func (a *api) down(ctx context.Context) (*downtime.Mode, error) {
+	if a.effects == nil {
+		return nil, nil
+	}
+	return downtime.Read(ctx, a.effects.Redis, a.effects.Prefix)
+}
+
+// closed answers a request during the maintenance mode. An API client always gets JSON.
+func closed(w http.ResponseWriter, r *http.Request, mode *downtime.Mode) {
+	maps.Copy(w.Header(), mode.Header())
+	if target := mode.Target(r); target != "" {
+		w.Header().Set("Location", "/"+strings.TrimPrefix(target, "/"))
+		w.WriteHeader(http.StatusFound)
+		return
+	}
+	message(w, mode.Status, map[string]string{"message": "Service Unavailable"})
+}
+
+// notFound is the last route of routes/api.php. It counts for the limits, so nobody can search for paths without one.
+func (a *api) notFound(w http.ResponseWriter, r *http.Request) {
+	a.countFailures(w, r, func(w *statusWriter, now int64) {
+		if a.limits.allow(r.Context(), w, a.client(r), a.rate, now) {
+			message(w, http.StatusNotFound, map[string]string{"message": "Not found.", "docs": "https://coolify.io/docs"})
+		}
+	})
+}
+
+func message(w http.ResponseWriter, status int, body map[string]string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-cache, private")
+	w.WriteHeader(status)
+	encoder := json.NewEncoder(w)
+	encoder.SetEscapeHTML(false)
+	_ = encoder.Encode(body)
 }
 
 // serve listens on loopback until SIGTERM. A handler that needs more time than WriteTimeout calls SlowReply.

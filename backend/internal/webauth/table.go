@@ -50,12 +50,15 @@ func (r *Route) params(path string) (map[string]string, bool) {
 type Table struct {
 	IconSprite string `json:"iconSprite"`
 	// Announcements has the popup of a release by its version.
-	Announcements  map[string]json.RawMessage `json:"announcements"`
-	ContactURL     string                     `json:"contactUrl"`
-	BoardingPaths  []string                   `json:"boardingPaths"`
-	TwoFactorPaths []string                   `json:"twoFactorPaths"`
-	Routes         []*Route                   `json:"routes"`
-	names          map[string]*Route
+	Announcements map[string]json.RawMessage `json:"announcements"`
+	ContactURL    string                     `json:"contactUrl"`
+	BoardingPaths []string                   `json:"boardingPaths"`
+	// The paths of Coolify Cloud for a user without a proved email address, and for a team without a plan.
+	UnverifiedPaths   []string `json:"unverifiedPaths"`
+	UnsubscribedPaths []string `json:"unsubscribedPaths"`
+	TwoFactorPaths    []string `json:"twoFactorPaths"`
+	Routes            []*Route `json:"routes"`
+	names             map[string]*Route
 }
 
 var parameter = regexp.MustCompile(`\\\{(\w+)\\\}`)
@@ -94,6 +97,12 @@ func (r *Route) key() string {
 	}
 	method, _, _ := strings.Cut(r.Methods, "|")
 	return method + " " + r.URI
+}
+
+// ofPackage tells whether a PHP package serves the route: Horizon, Livewire or Sanctum. Nothing replaces these routes.
+// Settings > Workers has the queues, and the Svelte interface reads the CSRF token from its page.
+func (r *Route) ofPackage() bool {
+	return slices.ContainsFunc([]string{"horizon.", "default.livewire.", "livewire.", "sanctum."}, func(prefix string) bool { return strings.HasPrefix(r.Name, prefix) })
 }
 
 // Find returns the first route for a decoded path. known tells whether the path exists with another method.

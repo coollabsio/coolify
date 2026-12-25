@@ -148,7 +148,7 @@ describe('shared props', function () {
             return [$partial, $old, $bag];
         });
         expect(array_keys((array) $partial->props))->toBe(['errors', 'auth', 'viewMode', 'urls'])
-            ->and($old->status)->toBe(409)->and($old->header('X-Inertia-Location'))->toBe('http://coolify.test/projects?a=1&b=2&ui=svelte')
+            ->and($old->status)->toBe(409)->and($old->header('X-Inertia-Location'))->toBe('http://coolify.test/projects?a=1&b=2'.(getenv('COOLIFY_GO_ONLY') === 'true' ? '' : '&ui=svelte'))
             ->and($bag->props->errors->create->name)->toBe('First.');
     });
 });
@@ -217,6 +217,12 @@ describe('session', function () {
             $payload = base64_encode($lab->encrypter()->encrypt('a:1:{s:1:"x";C:11:"ArrayObject":21:{x:i:0;a:0:{};m:a:0:{}}}'));
             DB::table('sessions')->where('id', $browser->sessionId())->update(['payload' => $payload]);
             $reply = $browser->visit('/projects');
+            if (getenv('COOLIFY_GO_ONLY') === 'true') {
+                // No PHP can read it either, so the user signs in again.
+                expect($reply->location())->toBe(LaravelGoWebLab::ORIGIN.'/login');
+
+                return;
+            }
             expect($reply->status)->toBe(501)->and($reply->header('X-Coolify-Runtime'))->toBe('unported')->and($reply->setCookies)->toBe([])
                 ->and(DB::table('sessions')->where('id', $browser->sessionId())->value('payload'))->toBe($payload);
         });
@@ -592,9 +598,23 @@ it('leaves to PHP what it cannot answer', function () {
         $unported($browser->get('/projects'));
         $unported($browser->get('/projects?ui=livewire'));
         $lab->redis()->set('pilot_database_pilot_cache_illuminate:foundation:down', 's:0:"";');
-        $unported($browser->get('/projects?ui=svelte'));
+        $unported($browser->get('/projects'));
     });
-});
+})->skip(getenv('COOLIFY_GO_ONLY') === 'true', 'Without PHP, Go answers all requests');
+
+it('answers everything itself without PHP', function () {
+    inGo(function (LaravelGoWebBrowser $browser) {
+        $browser->login();
+        expect($browser->get('/projects?ui=livewire')->page()->component)->toBe('Project/Index')
+            ->and($browser->get('/projects', ['Accept' => 'text/html'])->status)->toBe(200);
+        foreach (['/api', '/api/v1/projects', '/horizon', '/horizon/api/stats', '/livewire/livewire.js', '/sanctum/csrf-cookie', '/mcp', '/broadcasting/auth'] as $path) {
+            $reply = $browser->get($path);
+            expect([$path, $reply->status, $reply->header('X-Coolify-Runtime')])->toBe([$path, 404, null])
+                ->and($reply->page()->component)->toBe('Error');
+        }
+        expect($browser->post('/livewire/update')->status)->toBe(404);
+    });
+})->skip(getenv('COOLIFY_GO_ONLY') !== 'true', 'Set COOLIFY_GO_ONLY=true');
 
 it('refuses an invalid host', function () {
     inGo(function (LaravelGoWebBrowser $browser) {

@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"app/internal/downtime"
 	"app/internal/handoff"
 	"app/internal/remote"
 	"github.com/redis/go-redis/v9"
@@ -186,7 +187,7 @@ func pause(ctx context.Context, d time.Duration) {
 
 // down reports maintenance mode, in which Horizon also starts no job.
 func (w *Worker) down(ctx context.Context) (bool, error) {
-	n, err := w.Redis.Exists(ctx, w.CachePrefix+"illuminate:foundation:down").Result()
+	n, err := w.Redis.Exists(ctx, w.CachePrefix+downtime.Key).Result()
 	return n > 0, err
 }
 

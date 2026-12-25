@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"app/internal/downtime"
 	"app/internal/live"
 	"app/internal/remote"
 	"github.com/redis/go-redis/v9"
@@ -77,7 +78,7 @@ func (s *Scheduler) beat(ctx context.Context) {
 func (s *Scheduler) Tick(ctx context.Context) {
 	s.beat(ctx)
 	now := s.Now().UTC()
-	if n, err := s.Redis.Exists(ctx, s.CachePrefix+"illuminate:foundation:down").Result(); err != nil || n > 0 {
+	if n, err := s.Redis.Exists(ctx, s.CachePrefix+downtime.Key).Result(); err != nil || n > 0 {
 		return
 	}
 	settings, err := loadSettings(ctx, s.Deps)
