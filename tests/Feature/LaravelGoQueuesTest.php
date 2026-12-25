@@ -96,7 +96,11 @@ function goQueueOf(string $class): string
 function goQueueParameters(string $class): array
 {
     $action = method_exists($class, 'makeJob');
-    $method = $action ? new ReflectionMethod($class, method_exists($class, 'asJob') ? 'asJob' : 'handle') : (new ReflectionClass($class))->getConstructor();
+    if ($action) {
+        $method = new ReflectionFunction(method_exists($class, 'asJob') ? app($class)->asJob(...) : app($class)->handle(...));
+    } else {
+        $method = (new ReflectionClass($class))->getConstructor();
+    }
     $parameters = $method?->getParameters() ?? [];
     $type = ($parameters[0] ?? null)?->getType();
     if ($action && $type instanceof ReflectionNamedType && is_a($type->getName(), JobDecorator::class, true)) {
