@@ -1,13 +1,16 @@
 <?php
 
+use App\Http\Middleware\RequireTeamTwoFactor;
 use App\Livewire\SwitchTeam;
 use App\Livewire\Team\Index;
 use App\Models\InstanceSettings;
 use App\Models\OauthIdentity;
 use App\Models\Project;
+use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 
@@ -331,4 +334,62 @@ test('a page that stayed open keeps working after a team switch when its team do
         ->assertOk();
 
     expect($project->fresh()->name)->toBe('after');
+});
+
+describe('a record of a team that requires 2fa, while another team is open', function () {
+    beforeEach(function () {
+        config()->set('app.maintenance.store', 'array');
+        $this->team->update(['is_two_factor_required' => true]);
+        $this->project = Project::factory()->create(['team_id' => $this->team->id, 'name' => 'Closed project']);
+        $this->server = Server::factory()->create(['team_id' => $this->team->id, 'name' => 'Closed server']);
+        $this->open = function (bool $twoFactorEnabled): User {
+            $user = twoFactorTeamUser($this->team, 'owner', $twoFactorEnabled);
+            $this->actingAs($user)->withSession(['currentTeam' => twoFactorPersonalTeam($user)]);
+
+            return $user;
+        };
+    });
+
+    test('a user without 2fa cannot change it', function () {
+        ($this->open)(false);
+
+        $this->postJson("/project/{$this->project->uuid}/environments", ['name' => 'staging'])->assertNotFound();
+        $this->postJson(route('server.show.save', ['server_uuid' => $this->server->uuid]), ['name' => 'Changed'])->assertNotFound();
+
+        expect($this->project->environments()->where('name', 'staging')->exists())->toBeFalse()
+            ->and($this->server->fresh()->name)->toBe('Closed server');
+    });
+
+    test('a user with 2fa can change it', function () {
+        ($this->open)(true);
+
+        $this->post("/project/{$this->project->uuid}/environments", ['name' => 'staging']);
+
+        expect($this->project->environments()->where('name', 'staging')->exists())->toBeTrue();
+    });
+
+    test('policies refuse it for a user without 2fa and allow the open team', function () {
+        $user = ($this->open)(false);
+        $openTeam = twoFactorPersonalTeam($user);
+        $openServer = Server::factory()->create(['team_id' => $openTeam->id]);
+        session(['currentTeam' => $openTeam]);
+        $request = Request::create('/any-page', 'POST')->setUserResolver(fn () => $user);
+
+        $response = app(RequireTeamTwoFactor::class)->handle($request, fn () => response()->json([
+            'closed' => [$user->can('update', $this->project), $user->can('update', $this->server)],
+            'open' => $user->can('update', $openServer),
+        ]));
+
+        expect($response->getData(true))->toBe(['closed' => [false, false], 'open' => true]);
+    });
+
+    test('a user without 2fa still sees it in the team switcher and can switch to the setup page', function () {
+        ($this->open)(false);
+        $this->get('/profile')->assertOk()->assertSee($this->team->name);
+
+        $page = $this->get('/profile')->getContent();
+        twoFactorLivewireUpdate($this, $page, [['switch-team', 'switch_to', [], [$this->team->id]]])->assertOk();
+
+        $this->get('/profile')->assertRedirect(route('two-factor.required'));
+    });
 });

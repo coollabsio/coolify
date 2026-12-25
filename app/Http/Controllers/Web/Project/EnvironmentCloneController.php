@@ -73,7 +73,7 @@ class EnvironmentCloneController extends Controller
     public function store(Request $request, string $project_uuid, string $environment_uuid): JsonResponse
     {
         $project = Project::query()
-            ->whereIn('team_id', $request->user()->teams()->pluck('teams.id'))
+            ->whereIn('team_id', $request->user()->teams->pluck('id'))
             ->where('uuid', $project_uuid)
             ->firstOrFail();
         $environment = $project->environments()->where('uuid', $environment_uuid)->first();

@@ -441,7 +441,7 @@ class DatabaseImportController extends Controller
     {
         $user = $request->user();
         if ($kind === 'service-database') {
-            $teamIds = $user->teams()->pluck('teams.id');
+            $teamIds = $user->teams->pluck('id');
             $resource = ServiceDatabase::query()
                 ->where('uuid', $uuid)
                 ->whereHas('service.environment.project', fn ($project) => $project->whereIn('team_id', $teamIds))

@@ -199,7 +199,7 @@ class ServerTransferFinishController extends Controller
     private function server(Request $request, string $uuid): Server
     {
         return Server::query()
-            ->whereIn('team_id', $request->user()->teams()->pluck('teams.id'))
+            ->whereIn('team_id', $request->user()->teams->pluck('id'))
             ->where('uuid', $uuid)
             ->firstOrFail();
     }

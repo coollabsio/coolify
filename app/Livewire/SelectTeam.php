@@ -16,7 +16,7 @@ class SelectTeam extends Component
         $user = auth()->user();
 
         // A team is already active, or the user has at most one team: nothing to pick.
-        if ($user->currentTeam() || $user->teams->count() <= 1) {
+        if ($user->currentTeam() || $user->teams()->count() <= 1) {
             $resolved = $user->resolveStoredTeam();
             if ($resolved) {
                 refreshSession($resolved);
@@ -38,7 +38,7 @@ class SelectTeam extends Component
     public function render(): View
     {
         return view('livewire.select-team', [
-            'teams' => auth()->user()->teams,
+            'teams' => auth()->user()->teams()->get(),
         ])->layout('layouts.simple');
     }
 }
