@@ -86,9 +86,7 @@ func (r *reader) command(v *phpserialize.Value) (handoff.Job, error) {
 	if job, found, err := r.volumes(v); found || err != nil {
 		return job, err
 	}
-	switch v.Class() {
-	case `Lorisleiva\Actions\Decorators\JobDecorator`, `Lorisleiva\Actions\Decorators\UniqueJobDecorator`:
-		class, _ := v.Property("actionClass").Str()
+	if class, isAction := v.Property("actionClass").Str(); isAction { // Any JobDecorator.
 		names, found := live.Arguments(class)
 		if !found {
 			return handoff.Job{}, unknown(class)
@@ -108,6 +106,8 @@ func (r *reader) command(v *phpserialize.Value) (handoff.Job, error) {
 			}
 		}
 		return handoff.Job{Class: class, Args: args}, nil
+	}
+	switch v.Class() {
 	case `Illuminate\Broadcasting\BroadcastEvent`:
 		return r.object(v.Property("event"))
 	case `Illuminate\Events\CallQueuedListener`:

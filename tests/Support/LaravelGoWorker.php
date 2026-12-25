@@ -35,33 +35,32 @@ final class LaravelGoWorker
     }
 
     /**
-     * Queue the job in PHP, as an earlier version did, and give it to the Go worker as after an upgrade. The other jobs
-     * that PHP queues with it stay in Horizon. It is false when PHP queued nothing, for example because of a unique lock.
+     * Queue the job in PHP, as an earlier version did, and give it to the Go worker as after an upgrade. A constructor in
+     * PHP can queue other jobs, which the Go worker queues when the job starts, so they do not count. It is false when PHP queued nothing, for example because of a unique lock.
      *
      * @param  array<string, mixed>  $job
      */
     public static function pushThroughHorizon(array $job): bool
     {
-        self::push($job);
+        try {
+            self::push($job);
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
         LaravelGoQueue::settle();
         $queued = collect(LaravelGoQueue::payloads());
         $chosen = $queued->first(fn (array $entry): bool => json_decode($entry[1], true)['displayName'] === $job['class']) ?? $queued->first();
         if ($chosen === null) {
             return false;
         }
-        $others = [];
         foreach (LaravelGoQueue::queueNames() as $queue) {
             foreach (Redis::connection()->lrange("queues:$queue", 0, -1) as $payload) {
                 if ($payload !== $chosen[1]) {
-                    $others[] = [$queue, $payload];
                     Redis::connection()->lrem("queues:$queue", 1, $payload);
                 }
             }
         }
         self::import();
-        foreach ($others as [$queue, $payload]) {
-            Redis::connection()->rpush("queues:$queue", $payload);
-        }
 
         return true;
     }

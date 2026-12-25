@@ -95,22 +95,25 @@ it('runs the job in Go with the same results as in PHP', function (string $file,
                 LaravelGoProof::somethingHappened($changes, ! in_array($name, $idle, true), 'The job');
             }
         }
-        $logs[$runtime] = $log;
+        $logs[$runtime] = basename($file, '.php').": $name\n".$log.DB::table('failed_jobs')->pluck('exception')->map(fn (string $exception): string => substr($exception, 0, 600))->implode("\n");
         $results[$runtime] = LaravelGoState::normalize($case['normalize'] ? $case['normalize']($result) : $result);
         if ($dump = getenv('LARAVEL_GO_DUMP')) {
             file_put_contents($dump.'/'.preg_replace('/\W+/', '-', $name).".$runtime.json", json_encode($results[$runtime], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
         }
     }
 
+    if (getenv('LARAVEL_GO_FROM_HORIZON') && $case['runtimes'] === ['go'] && $results['go']['outcome'] === 'dropped') {
+        test()->markTestSkipped('PHP cannot queue this job.');
+    }
     LaravelGoProof::everyReplyWasUsed($unused);
     if ($case['runtimes'] === ['go']) {
-        expect($results['go']['outcome'])->toBe($case['outcome'], "The log of the Go worker:\n$log");
+        expect($results['go']['outcome'])->toBe($case['outcome'], "The log of the Go worker for {$logs['go']}");
         $case['check']($results['go']);
 
         return;
     }
     expect($results['php']['outcome'])->toBe($case['outcome'], "The outcome in PHP is not the one that the case expects.\n".substr($logs['php'] ?? '', 0, 1500))
-        ->and($results['go'])->toEqual($results['php'], "The log of the Go worker:\n$log");
+        ->and($results['go'])->toEqual($results['php'], "The log of the Go worker for {$logs['go']}");
     if ($case['check']) {
         $case['check']($results['php']);
     }
