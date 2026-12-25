@@ -449,7 +449,7 @@ class ApplicationConfigurationSnapshot
             'sensitive' => $sensitive,
             'diff_mode' => $diffMode,
             'compare_value' => $sensitive ? $this->sensitiveHash($normalizedValue) : $normalizedValue,
-            'display_value' => $displayValue ?? $this->displayValue($normalizedValue),
+            'display_value' => $displayValue ?? ($sensitive && filled($normalizedValue) ? 'Hidden' : $this->displayValue($normalizedValue)),
             'display_full' => $sensitive ? null : $this->expandableText($displayFull ?? $this->stringifyValue($normalizedValue)),
         ];
     }

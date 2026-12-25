@@ -830,7 +830,7 @@ it('prevents another team from downloading a volume backup', function () {
     $otherTeam = Team::factory()->create();
     signInForVolumeBackups($this, $otherTeam);
 
-    $this->get(route('download.volume-backup', $execution->id))->assertForbidden();
+    $this->get(route('download.volume-backup', $execution->id))->assertNotFound();
 });
 
 it('enables and disables volume backups from the title action', function () {

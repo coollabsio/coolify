@@ -410,3 +410,22 @@ it('builds host file commands that the non-root sudo parser keeps whole', functi
     expect(parseCommandsByLineForSudo(collect([$upload, $size]), $nonRoot))->toBe(['sudo '.$upload, 'sudo '.$size])
         ->and(fn () => FileDownloadStorageService::buildHostFileSizeCommand('/data/a;rm -rf /'))->toThrow(Exception::class);
 });
+
+it('gives the same answer for a backup of another team and a backup that does not exist', function (string $route) {
+    $volume = LocalPersistentVolume::create([
+        'name' => 'data', 'mount_path' => '/data',
+        'resource_id' => $this->database->id, 'resource_type' => $this->database->getMorphClass(),
+    ]);
+    $execution = $route === 'download.backup'
+        ? $this->execution
+        : $volume->scheduledBackups()->create(['team_id' => $this->team->id, 'frequency' => 'daily'])->executions()->create(['filename' => '/data/volume.tar.gz']);
+    $outsider = User::factory()->create();
+    $outsider->teams()->attach($this->otherTeam, ['role' => 'owner']);
+    session(['currentTeam' => $this->otherTeam]);
+
+    $foreign = $this->actingAs($outsider)->get(route($route, $execution->id));
+    $missing = $this->get(route($route, 999999));
+
+    expect([$foreign->status(), $foreign->getContent()])->toBe([$missing->status(), $missing->getContent()])
+        ->and($foreign->status())->toBe(404);
+})->with(['download.backup', 'download.volume-backup']);

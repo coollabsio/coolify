@@ -1364,7 +1364,7 @@ class DatabaseBackupJob implements ShouldBeEncrypted, ShouldQueue
         try {
             $database = $this->database ?? $this->backup->database;
             $s3 = $this->s3 ?? $this->backup->s3;
-            $lockedSecrets = [$this->postgres_password, $this->mongo_root_password, $s3?->key, $s3?->secret];
+            $lockedSecrets = [$this->postgres_password, $this->mongo_root_password, $this->mysql_account[1] ?? null, $s3?->key, $s3?->secret];
             foreach ($this->backup->selectedS3Storages() as $storage) {
                 $lockedSecrets[] = $storage->key;
                 $lockedSecrets[] = $storage->secret;
