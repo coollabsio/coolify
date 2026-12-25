@@ -346,10 +346,17 @@
     "('/team/members') / ('granted')": {"refused":true}
   },
   "account  team >  account team settings > it keeps a picture": {
+    "('member')": {"refused":true},
     "('owner', 'strict')": {"refused":true}
   },
   "account  team >  account team settings > it saves": {
-    "dataset \"foreign team\"": {"refused":true}
+    "dataset \"bad description\"": {"refused":true},
+    "dataset \"bad name\"": {"refused":true},
+    "dataset \"bad values\"": {"refused":true},
+    "dataset \"foreign team\"": {"refused":true},
+    "dataset \"member\"": {"refused":true},
+    "dataset \"nothing\"": {"refused":true},
+    "dataset \"without a second factor\"": {"refused":true}
   },
   "account >  account feedback > it goes to the Cloud API": {
     "dataset \"empty\"": {"refused":true},
@@ -446,11 +453,12 @@
     "('/two-factor-challenge') / dataset \"providers\"": {"refused":true}
   },
   "auth >  sign in password change > it is forced on an account with a temporary password": {
-    "dataset \"list\"": {"unused replies":["http: api.pwnedpasswords.com"]},
+    "dataset \"list\"": {"refused":true,"unused replies":["http: api.pwnedpasswords.com"]},
     "dataset \"not forced\"": {"unused replies":["http: api.pwnedpasswords.com"]},
-    "dataset \"nothing\"": {"unused replies":["http: api.pwnedpasswords.com"]},
-    "dataset \"two errors\"": {"unused replies":["http: api.pwnedpasswords.com"]},
-    "dataset \"weak\"": {"unused replies":["http: api.pwnedpasswords.com"]}
+    "dataset \"nothing\"": {"refused":true,"unused replies":["http: api.pwnedpasswords.com"]},
+    "dataset \"one error\"": {"refused":true},
+    "dataset \"two errors\"": {"refused":true,"unused replies":["http: api.pwnedpasswords.com"]},
+    "dataset \"weak\"": {"refused":true,"unused replies":["http: api.pwnedpasswords.com"]}
   },
   "auth >  sign in password change > it needs the current password and ends every session": {
     "dataset \"nothing\"": {"unused replies":["http: api.pwnedpasswords.com"]},
@@ -1581,7 +1589,14 @@
     "('member') / dataset \"other user\"": {"refused":true},
     "('member') / dataset \"root user\"": {"refused":true},
     "('member') / dataset \"taken network\"": {"refused":true},
-    "('member') / dataset \"unknown server\"": {"refused":true}
+    "('member') / dataset \"unknown server\"": {"refused":true},
+    "('owner') / dataset \"bad network\"": {"refused":true},
+    "('owner') / dataset \"empty form\"": {"refused":true},
+    "('owner') / dataset \"long network\"": {"refused":true},
+    "('owner') / dataset \"no number\"": {"refused":true},
+    "('owner') / dataset \"other team\"": {"refused":true},
+    "('owner') / dataset \"taken network\"": {"refused":true},
+    "('owner') / dataset \"unknown server\"": {"refused":true}
   },
   "gaps  images >  destination actions > it delete a destination": {
     "dataset \"in use\"": {"refused":true},
@@ -2248,7 +2263,7 @@
     "('?', ['full'], 'parts')": {"unused replies":["ssh: resource/","ssh: traffic/apps"]},
     "('?app=app-shop', ['full'], 'parts')": {"unused replies":["ssh: resource/"]},
     "('?scoped=<Foreign>')": {"unused replies":["ssh: traffic/"]},
-    "('?scoped=<Node 10>', ['full'], 'bundle', …)": {"refused":true,"unused replies":["ssh: traffic/"]},
+    "('?scoped=<Node 10>', ['full'], 'bundle', …)": {"unused replies":["ssh: traffic/"]},
     "('?scoped=<node 2>')": {"unused replies":["ssh: traffic/"]},
     "('?scoped=nope')": {"unused replies":["ssh: traffic/"]}
   },

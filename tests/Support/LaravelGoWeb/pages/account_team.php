@@ -134,17 +134,20 @@ describe('account team settings', function () {
     it('saves', function (string $user, array $form, string $team = 'bakery') {
         inBothRuntimes(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($user, $form, $team) {
             accountLogin($browser, $user);
-            $browser->post('/team', ['teamId' => $lab->ids['teams'][$team] ?? $team, ...$form], TEAM_PAGE);
+            // The page always sends every toggle.
+            $toggles = $form === [] ? [] : ['is_mcp_server_enabled' => '1', 'is_build_server_fallback_enabled' => '1', 'is_two_factor_required' => '0', 'is_terminal_api_enabled' => '0'];
+            $browser->post('/team', ['teamId' => $lab->ids['teams'][$team] ?? $team, ...$toggles, ...$form], TEAM_PAGE);
             $browser->visit('/team');
         });
     })->with([
-        'all' => ['owner', ['name' => ' New name ', 'description' => 'About <b>', 'is_mcp_server_enabled' => '0', 'is_build_server_fallback_enabled' => '0', 'is_two_factor_required' => '0', 'is_terminal_api_enabled' => '1']],
+        'all' => ['owner', ['name' => ' New name ', 'description' => 'About us (new)', 'is_mcp_server_enabled' => '0', 'is_build_server_fallback_enabled' => '0', 'is_two_factor_required' => '0', 'is_terminal_api_enabled' => '1']],
         'loaded toggles' => ['owner', ['name' => 'Bakery', 'is_mcp_server_enabled' => '1', 'is_terminal_api_enabled' => '0', 'loadedToggles' => ['is_mcp_server_enabled' => '1', 'is_terminal_api_enabled' => '1']]],
         'without a second factor' => ['owner', ['name' => 'Other', 'is_two_factor_required' => '1']],
         'with a second factor' => ['owner', ['name' => 'Other', 'is_two_factor_required' => '1', 'loadedToggles' => ['is_two_factor_required' => '1']]],
         'nothing' => ['owner', []],
         'bad values' => ['owner', ['name' => str_repeat('a', 256), 'description' => '<script>{{', 'is_mcp_server_enabled' => 'x']],
         'bad name' => ['owner', ['name' => 'a`$(b)']],
+        'bad description' => ['owner', ['name' => 'Bakery', 'description' => 'About <b>']],
         'member' => ['member', ['name' => 'Mine']],
         'admin' => ['guarded', ['name' => 'Mine']],
         'other team of the user' => ['owner', ['name' => 'Garage 2'], 'garage'],

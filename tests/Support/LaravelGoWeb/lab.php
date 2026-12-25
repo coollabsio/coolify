@@ -703,6 +703,11 @@ function comparableWebRun(array $run, LaravelGoWebBrowser $browser): array
     preg_match_all('/coolify-acme-[A-Za-z0-9]{6,}|(?<=acme\.json\.coolify-|\.restore-)[0-9a-f]{16}|(?<=\.backup-)[0-9a-f]{8}(?=\.tmp)|\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d|\d{8}T\d{6}Z?/', (string) json_encode($run, JSON_PARTIAL_OUTPUT_ON_ERROR), $files);
     $generated += array_fill_keys($files[0], '<random or time>');
     $text = (string) json_encode($run, JSON_PARTIAL_OUTPUT_ON_ERROR);
+    // A generated time of day can be the time of a row of the same second.
+    $times = preg_grep('/^\d\d:\d\d:\d\d$/', array_map(strval(...), array_keys($generated)));
+    foreach ($times as $time) {
+        $generated += array_fill_keys([gmdate('Y-m-d')."T$time", gmdate('Y-m-d')." $time"], '<real now>');
+    }
     preg_match_all('/\b\d seconds? ago\b/', $text, $ages);
     $generated += array_fill_keys($ages[0], '<seconds> ago');
     preg_match_all('/\b(?:Retry|[Tt]ry again) in \d+ seconds?\b/', $text, $waits);

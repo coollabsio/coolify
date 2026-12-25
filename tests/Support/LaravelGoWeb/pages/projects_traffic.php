@@ -70,7 +70,7 @@ describe('traffic pages', function () {
         ['?'], ['?range=7d'], ['?range=1h&server=nope&app=nope'], ['?app=app-shop'], ['?app=traffic-service&range=30d'], ['?server=<Node 10>&app=app-shop'], ['?scoped=<Node 10>'], ['?scoped=<node 2>'], ['?scoped=nope'], ['?scoped=<Foreign>'],
         ['?', ['Node 10' => 'off']], ['?', ['Node 10' => 'anonymized', 'node 2' => 'off']], ['?', ['Node 10' => 'full', 'node 2' => 'full']], ['?', ['Node 10' => 'full'], 'bundle', 'owner', false],
         ['?', ['Node 10' => 'full'], 'parts'], ['?app=app-shop', ['Node 10' => 'full'], 'parts'], ['?', ['Node 10' => 'full'], 'half'], ['?', ['Node 10' => 'full'], 'empty'], ['?', ['Node 10' => 'full'], 'down'], ['?app=app-shop', ['Node 10' => 'full'], 'down'],
-        ['?', ['Node 10' => 'full'], 'bundle', 'member'], ['?', ['Node 10' => 'full'], 'bundle', 'granted'], ['?scoped=<Node 10>', ['Node 10' => 'full'], 'bundle', 'outsider'],
+        ['?', ['Node 10' => 'full'], 'bundle', 'member'], ['?', ['Node 10' => 'full'], 'bundle', 'granted'], ['?scoped=<Node 10>', ['Node 10' => 'full'], 'bundle', 'strict'],
     ]);
 
     it('answers without a server that collects traffic', function (string $query) {
