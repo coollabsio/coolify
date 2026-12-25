@@ -551,6 +551,11 @@ func removeServer(p *webresource.Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	if found, err := attachedNetwork(p, networkID, server.ID()); err != nil {
+		return nil, err
+	} else if !found {
+		return nil, &webauth.Abort{Status: http.StatusNotFound}
+	}
 	env, err := environment(p.Context)
 	if err != nil {
 		return nil, err

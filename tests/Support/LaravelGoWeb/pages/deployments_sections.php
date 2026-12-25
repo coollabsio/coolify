@@ -356,4 +356,15 @@ describe('servers and scaling sections', function () {
             'remove foreign' => ['remove', 'owner', fn () => $foreign() + ['password' => LARAVEL_GO_WEB_PASSWORD]], 'remove as member' => ['remove', 'member', $two],
         ];
     });
+
+    it('does not remove an application from a server without it', function () {
+        // An intended difference: PHP connects to each server of the team.
+        inGo(function (LaravelGoWebBrowser $browser) {
+            webServersWork();
+            webApp();
+            $browser->login();
+            $reply = $browser->post(WEB_APP.'/scaling/remove', webPlace('Internal') + ['password' => LARAVEL_GO_WEB_PASSWORD], WEB_JSON);
+            expect($reply->status)->toBe(404)->and($reply->body)->not->toContain('Internal');
+        });
+    });
 });

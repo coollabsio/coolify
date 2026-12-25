@@ -422,6 +422,9 @@ it('refuses a record that the user cannot see in the body of a request', functio
             $texts = ['answer' => str_replace(array_map(fn (mixed $value): string => trim(json_encode($value), '[]'), array_values($fields)), '', $answer['body'])] + $answer['written'];
             // The backup form has the names of the S3 storages of the team.
             $texts['answer'] = preg_replace('/"s3Storages":\[.*?\]/', '', $texts['answer']);
+            if (str_ends_with($route['uri'], '/tags/attach') && $actor === 'granted') {
+                unset($texts['taggables']); // The tags belong to the whole team.
+            }
             foreach ($texts as $place => $text) {
                 if (preg_match("/hush-$side|(?<!\d)$mark\d{4}(?!\d)|(?<![\w-])$side-\w+/", $text, $match, PREG_OFFSET_CAPTURE)) {
                     $failures[] = "{$route['method']} {$route['uri']} | $kind: {$answer['status']} $place: ".mb_substr(str_replace("\n", ' ', substr($text, max(0, $match[0][1] - 80), 220)), 0, 220);

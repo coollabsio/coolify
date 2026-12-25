@@ -130,3 +130,4 @@ go run . --port 8081
 - The template page of a service shows the Compose files only to users with write access to the service.
 - A refused Compose file of a service is never stored, also when the service has no configuration hash yet.
 - A team that requires two-factor authentication is closed for a user without it, also while the session of the user has another team open. PHP checks only the team of the session.
+- An application can only be removed from a server that it uses.
