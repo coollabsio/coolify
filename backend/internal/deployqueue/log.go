@@ -1,6 +1,8 @@
 package deployqueue
 
 import (
+	"database/sql"
+	"errors"
 	"log"
 	"strings"
 
@@ -67,7 +69,9 @@ func (l *Log) Add(u *apiwrite.Unit, e Entry) error {
 	hint := !l.hinted && l.hidesUnlocked(text+" "+apiwrite.String(e.Command))
 
 	var stored *string
-	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT logs FROM application_deployment_queues WHERE id=$1 FOR UPDATE", l.deployment.ID()).Scan(&stored); err != nil {
+	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT logs FROM application_deployment_queues WHERE id=$1 FOR UPDATE", l.deployment.ID()).Scan(&stored); errors.Is(err, sql.ErrNoRows) {
+		return nil // The deployment was deleted. The job still has to clean up on the server.
+	} else if err != nil {
 		return err
 	}
 	entries := []any{}

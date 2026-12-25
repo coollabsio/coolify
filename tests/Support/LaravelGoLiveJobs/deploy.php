@@ -108,6 +108,10 @@ return (function (): array {
         $row->replicate()->forceFill(['deployment_uuid' => 'livedeploymentmain000001', 'status' => 'finished'])->save();
         $row->forceFill(['server_id' => $other->id, 'destination_id' => StandaloneDocker::where('server_id', $other->id)->value('id'), 'parent_deployment_uuid' => 'livedeploymentmain000001', 'commit' => '0123456789abcdef0123456789abcdef01234567'])->save();
     };
+    $deleteWhen = fn (string $log): Closure => function () use ($log) {
+        DB::unprepared("CREATE FUNCTION delete_now() RETURNS trigger AS $$ BEGIN DELETE FROM application_deployment_queues WHERE id = NEW.id; RETURN NULL; END $$ LANGUAGE plpgsql;
+            CREATE TRIGGER delete_now AFTER UPDATE ON application_deployment_queues FOR EACH ROW WHEN (NEW.logs LIKE '%$log%') EXECUTE FUNCTION delete_now()");
+    };
     $cancelWhen = fn (string $log): Closure => function () use ($log) {
         DB::unprepared("CREATE FUNCTION cancel_now() RETURNS trigger AS $$ BEGIN IF NEW.logs LIKE '%$log%' THEN NEW.status = 'cancelled-by-user'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql;
             CREATE TRIGGER cancel_now BEFORE UPDATE ON application_deployment_queues FOR EACH ROW EXECUTE FUNCTION cancel_now()");
@@ -156,6 +160,8 @@ return (function (): array {
         'does nothing for a cancelled deployment' => $case($nginx, seed: fn ($row) => $row->forceFill(['status' => 'cancelled-by-user'])->save()),
         'does nothing for a failed deployment' => $case($nginx, seed: fn ($row) => $row->forceFill(['status' => 'failed'])->save()),
         'stops when a user cancels during the build' => $case($node, more: ['change' => $cancelWhen('Building docker image started'), 'check' => $finished('cancelled-by-user')] + $failed),
+        // The user deletes the application, and its deployments go with it.
+        'ends when the deployment is deleted during the build' => $case($node, more: ['change' => $deleteWhen('Building docker image started')] + $failed),
         'stops when a user cancels during the rolling update' => $case($nginx, [$running], more: ['change' => $cancelWhen('Rolling update started'), 'check' => $finished('cancelled-by-user')] + $failed),
         'stops on a server that is not usable' => $case($nginx, seed: fn () => Server::first()->settings->forceFill(['force_disabled' => true])->saveQuietly(), more: $failed),
         'fails when the build fails' => $case($node, [['match' => 'bash /artifacts/build.sh', 'stderr' => 'npm error', 'exit_code' => 1]], more: ['check' => $finished('failed', 'npm error')] + $failed),

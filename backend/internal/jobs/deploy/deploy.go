@@ -57,5 +57,8 @@ func failed(ctx context.Context, d *live.Deps, raw json.RawMessage, cause error)
 	if err != nil {
 		return err
 	}
-	return deploy.Died(ctx, d, id, cause)
+	if err := deploy.Died(ctx, d, id, cause); !errors.Is(err, live.ErrMissingModel) {
+		return err
+	}
+	return nil // The application was deleted, with its deployments.
 }

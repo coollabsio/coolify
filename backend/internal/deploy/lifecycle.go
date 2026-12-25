@@ -488,7 +488,7 @@ func (d *deployment) failed(fresh core, cause *exception) {
 	f.core, f.batch = fresh, d.batch
 	f.tx(func(u *apiwrite.Unit) error {
 		rows, err := u.List(queueKind, "id", "id=$1", d.id)
-		if err != nil {
+		if err != nil || len(rows) == 0 {
 			return err
 		}
 		f.row = rows[0]
@@ -500,6 +500,9 @@ func (d *deployment) failed(fresh core, cause *exception) {
 		f.setting, err = u.Load("application_setting", "application_id=$1", app.ID())
 		return err
 	})
+	if f.row == nil {
+		return // The application was deleted in the meantime, with its deployments.
+	}
 	f.log = deployqueue.LogOf(f.row)
 	f.transition(deployqueue.Failed)
 	// A failed remote command can store the status with a query update, which fires no model event.
