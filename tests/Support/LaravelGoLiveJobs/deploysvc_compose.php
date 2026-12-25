@@ -217,9 +217,5 @@ return [
         'refuses a file that is not YAML' => $refused('is not safe to use', ['ssh' => [$answers("services:\n  web: [\n")]]),
         'refuses a new reference to a shared variable' => $refused('Coolify did not load the Docker Compose file', ['ssh' => [$answers($with("    environment:\n      - 'TOKEN={{team.TOKEN}}'\n"))]]),
         'keeps a reference to a shared variable that a user saved' => $load(['before' => $set(['docker_compose_raw' => $with("    environment:\n      - 'TOKEN={{team.TOKEN}}'\n")]), 'ssh' => [$answers($with("    environment:\n      - 'KEY={{ team.TOKEN }}'\n"))]]),
-        'gives an application of an old parser to PHP' => $load([
-            'runtimes' => ['go'], 'before' => $set(['compose_parsing_version' => '2']),
-            'check' => fn (array $result) => expect($result['rows'])->toBe([])->and($result['outside']['ssh'])->toBe([])->and(array_column($result['queued'], 'class'))->toBe([LoadComposeFile::class]),
-        ]),
     ],
 ];

@@ -69,31 +69,33 @@ func ParseApplication(u *apiwrite.Unit, application *apiwrite.Record, options co
 
 // Parse runs serviceParser() and saves the rows.
 func (s *Service) Parse() (*php.Array, error) {
-	if String(s.Record.Raw("compose_parsing_version")) != "5" {
-		return nil, ErrOldParser
-	}
 	document, err := compose.ParseService(s.State)
 	if err != nil {
 		return nil, err
 	}
-	return document, s.Save()
+	if err := s.Save(); err != nil {
+		return nil, err
+	}
+	if s.State.IsLegacy() {
+		return document, WriteLegacyFiles(s.unit, s.Record)
+	}
+	return document, nil
+}
+
+// WriteLegacyFiles is the saveComposeConfigs() call of the legacy service parser: it writes the files on the server after
+// the commit. The package servicefiles, which needs this one, sets it.
+var WriteLegacyFiles = func(*apiwrite.Unit, *apiwrite.Record) error {
+	return errors.New("composestore: servicefiles is not linked")
 }
 
 // Parse runs applicationParser() and saves the rows.
 func (a *Application) Parse(options compose.ApplicationParse) (*php.Array, error) {
-	if String(a.Record.Raw("compose_parsing_version")) != "5" {
-		return nil, ErrOldParser
-	}
 	document, err := compose.ParseApplication(a.State, options)
 	if err != nil {
 		return nil, err
 	}
 	return document, a.Save()
 }
-
-// ErrOldParser is returned for a resource with an older parsing version. Go has
-// only version 5, so PHP must handle the resource.
-var ErrOldParser = errors.New("the resource uses an old Compose parser that only PHP has")
 
 // Part gives the state of a service application or database, or nil.
 func (s *Service) Part(rec *apiwrite.Record) *compose.Part {
@@ -126,6 +128,14 @@ func (s *Service) UpdateCompose(part *compose.Part) error {
 		return err
 	}
 	return s.Save()
+}
+
+// ParsingVersion is the compose_parsing_version of a service or an application for the parser.
+func ParsingVersion(rec *apiwrite.Record) string {
+	if version := rec.Raw("compose_parsing_version"); version != nil && String(version) != "" {
+		return String(version)
+	}
+	return "0"
 }
 
 // String is (string) $value of a raw column.

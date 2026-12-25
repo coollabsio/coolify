@@ -57,7 +57,7 @@ func throw(err error) {
 	if errors.As(err, &thrown) {
 		panic(thrown)
 	}
-	if errors.Is(err, live.ErrRunInPHP) || errors.Is(err, live.ErrMissingModel) {
+	if errors.Is(err, live.ErrMissingModel) {
 		panic(aborted{err})
 	}
 	e := &exception{class: "Exception", message: err.Error(), cause: err}

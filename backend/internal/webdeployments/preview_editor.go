@@ -184,14 +184,7 @@ func (e *previewEditor) shownServices() ([]string, error) {
 	if _, refused := errors.AsType[*compose.Error](err); refused || err == nil {
 		return append([]string{}, names...), nil
 	}
-	return nil, oldParser(err)
-}
-
-func oldParser(err error) error {
-	if errors.Is(err, composestore.ErrOldParser) {
-		return webresource.Unported(composestore.ErrOldParser.Error())
-	}
-	return err
+	return nil, err
 }
 
 // persist saves the domains of the rows. saved is nil when the Compose file cannot be read; nothing changed then.
@@ -205,7 +198,7 @@ func (e *previewEditor) persist(rows []domainRow) (saved []domainRow, err error)
 			return nil, nil
 		}
 		if err != nil {
-			return nil, oldParser(err)
+			return nil, err
 		}
 		existing := decodedDomains(e.preview)
 		domains = php.NewArray()

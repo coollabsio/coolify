@@ -9,7 +9,6 @@ import (
 	"app/internal/apiexport"
 	"app/internal/apiwrite"
 	"app/internal/cloneresource"
-	"app/internal/composestore"
 	"app/internal/dockerconf"
 	"app/internal/envvars"
 	"app/internal/inertia"
@@ -298,9 +297,6 @@ func cloneResource(p *Page) (*webauth.Response, error) {
 	}
 	clone, err := cloners[p.Type](p.Unit, cloneresource.Request{Team: p.TeamID, TeamWide: p.Access.Allows("write", "", "", ""), Source: p.Record, From: source,
 		CopyData: copyData, Destination: to, Unmanaged: true, Environment: environment.ID()})
-	if errors.Is(err, composestore.ErrOldParser) {
-		return nil, Unported(err.Error())
-	}
 	if errors.Is(err, cloneresource.ErrNoServer) && from == nil {
 		return Error(p.Context, noServer)
 	}

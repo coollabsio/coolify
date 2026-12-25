@@ -68,20 +68,6 @@ $maintained = fn (int $id, string $proxy): Closure => function () use ($id, $pro
     // PHP reads the variables without an order, and an index gives changed rows in another order than the table.
     DB::statement('CLUSTER environment_variables USING environment_variables_pkey');
 };
-// Go changes nothing and queues the same job for Horizon.
-$handedOver = fn (string $job, array $columns, ?Closure $before = null): array => [
-    'job' => $job,
-    'args' => $start(1),
-    'runtimes' => ['go'],
-    'before' => function () use ($columns, $before) {
-        DB::table('services')->where('id', 1)->update(['updated_at' => now(), ...$columns]);
-        $before && $before();
-    },
-    'outcome' => 'done',
-    'check' => fn (array $result) => expect($result['rows'])->toBe([])
-        ->and($result['outside']['ssh'])->toBe([])
-        ->and(array_column($result['queued'], 'class'))->toBe([$job]),
-];
 
 return [
     'seed' => function () {
@@ -269,7 +255,6 @@ return [
         'starts a service whose maintenance page cannot be written' => ['job' => StartService::class, 'args' => $start(1), 'normalize' => $anyHash, 'before' => $maintained(1, 'TRAEFIK'), 'ssh' => [['match' => 'error-pages', ...$refused]], 'outcome' => 'done'],
         'starts one application of a service in maintenance mode' => ['job' => DeployServiceApplication::class, 'args' => $deploy('ServiceApplication', 1), 'normalize' => $anyHash, 'before' => $maintained(1, 'TRAEFIK'), 'outcome' => 'done',
             'check' => fn (array $result) => expect(json_encode($result['outside']['ssh']))->not->toContain('coolify-maintenance')],
-        'gives a service of an old parser to PHP' => $handedOver(StartService::class, ['compose_parsing_version' => '2']),
         ...array_map(fn (array $case): array => ['normalize' => $anyHash, 'http' => Vault::replies(), 'ssh' => [$printed, $confined, $missing(1), $removed], 'outcome' => 'done', ...$case], [
             'starts a service with remote secrets' => ['job' => StartService::class, 'args' => $start(1), 'before' => $remote(1), 'check' => $hidden],
             'restarts a service with remote secrets and sudo' => ['job' => RestartService::class, 'args' => $start(2, ['pullLatestImages' => false]), 'before' => $remote(2), 'check' => $hidden],

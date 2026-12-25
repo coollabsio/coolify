@@ -80,14 +80,10 @@ func run(c *apiwrite.Call, service *apiwrite.Record, pull, stopFirst bool) (int6
 	if err := c.Commit(); err != nil {
 		return 0, err
 	}
-	activity, err := deploysvc.Start(c.Ctx, &live.Deps{
+	return deploysvc.Start(c.Ctx, &live.Deps{
 		DB: c.Effects.Writer, Redis: c.Effects.Redis, CachePrefix: c.Effects.Prefix, Queue: queue, Remote: c.Remote,
 		HTTP: c.HTTP, Write: c.Acting(), Key: c.Crypt, Now: c.Now, Instance: live.Instance{Cloud: c.Cloud},
 	}, service.ID(), pull, stopFirst)
-	if errors.Is(err, live.ErrRunInPHP) {
-		return 0, apiwrite.FailMessage(501, "Go cannot start this service yet.")
-	}
-	return activity, err
 }
 
 // Stop queues the stop of all containers of a service.

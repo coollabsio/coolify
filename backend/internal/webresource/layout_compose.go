@@ -3,7 +3,6 @@ package webresource
 import (
 	"errors"
 
-	"app/internal/composestore"
 	"app/internal/inertia"
 	"app/internal/loadcompose"
 	"app/internal/remote"
@@ -37,10 +36,7 @@ func loadCompose(p *Page) (outcome, error) {
 	}
 	services, err := loadcompose.LoadInto(p.Unit.Ctx, &loadcompose.Deps{DB: p.App.DB, Remote: service.Remote, HTTP: service.HTTP, Write: service, Cache: redis},
 		p.Record, loadcompose.Options{PageOpen: onPageOpen})
-	switch {
-	case errors.Is(err, composestore.ErrOldParser):
-		return outcome{}, Unported(err.Error())
-	case p.Unit.Ctx.Err() != nil || err != nil && isDatabaseError(err):
+	if p.Unit.Ctx.Err() != nil || err != nil && isDatabaseError(err) {
 		return outcome{}, errors.Join(err, p.Unit.Ctx.Err())
 	}
 	if err := p.Unit.Refresh(p.Record); err != nil {

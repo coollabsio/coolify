@@ -18,11 +18,8 @@ func loadComposeFile(ctx context.Context, d *live.Deps, raw json.RawMessage) err
 		return err
 	}
 	err := loadcompose.Load(ctx, &loadcompose.Deps{DB: d.DB, Remote: d.Remote, HTTP: d.HTTP, Write: d.Write, Cache: stops(d).Cache}, args.Application.ID)
-	switch {
-	case errors.Is(err, loadcompose.ErrNotFound):
+	if errors.Is(err, loadcompose.ErrNotFound) {
 		return live.ErrMissingModel
-	case errors.Is(err, loadcompose.ErrOldParser):
-		return live.ErrRunInPHP
 	}
 	return err
 }

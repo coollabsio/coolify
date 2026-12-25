@@ -140,7 +140,7 @@ func generatePreviewDomain(p *webresource.Page, editor *previewEditor, in apiwri
 	}
 	if !editor.isCompose() || service == nil && len(rows) == 0 {
 		if err := previews.GenerateDomain(p.Unit, p.Record, editor.preview, compose.PreviewDomains{WithoutApplicationDomain: true}); err != nil {
-			return nil, oldParser(err)
+			return nil, err
 		}
 		return done()
 	}

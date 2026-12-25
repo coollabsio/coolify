@@ -124,7 +124,7 @@ func (s *store) resource() (*compose.Resource, error) {
 		return nil, err
 	}
 	r := &compose.Resource{
-		UUID: rec.UUID(), Name: rec.Text("name"), ComposeRaw: rec.Text("docker_compose_raw"), Compose: text(rec, "docker_compose"),
+		UUID: rec.UUID(), Name: rec.Text("name"), ParsingVersion: ParsingVersion(rec), ComposeRaw: rec.Text("docker_compose_raw"), Compose: text(rec, "docker_compose"),
 		Version: version, Now: u.Now(), Generator: compose.RandomGenerator{},
 	}
 	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT p.name,e.name FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", s.owner.Environment).Scan(&r.Project, &r.Environment); err != nil {

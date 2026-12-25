@@ -18,6 +18,14 @@ import (
 func (d *deployment) addRepositoryEnvironmentFiles(file *php.Array) {
 	directory := strings.Trim(parentDirectory(d.composeLocation), "/")
 	services := composeServices(file)
+	if d.composeVersion() < 3 {
+		for _, name := range services.Keys() {
+			service := services.Array(name).Clone()
+			service.Set("env_file", php.List(compose.EnvironmentFile(php.String(name))))
+			services.Set(name, service)
+		}
+		return
+	}
 	entries := func(service *php.Array) (own []any) {
 		for _, entry := range environmentFileEntries(service.Get("env_file")) {
 			if !compose.IsCoolifyFile(environmentFilePath(entry)) {

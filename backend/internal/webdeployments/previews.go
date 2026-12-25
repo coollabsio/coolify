@@ -469,7 +469,7 @@ func addAndDeploy(p *webresource.Page, in previewInput, deploy bool) (*webauth.R
 			text, ok = refusal(err)
 		}
 		if !ok {
-			return nil, oldParser(err)
+			return nil, err
 		}
 		toasts = append(toasts, failure(e(text)))
 	} else if p.Record.Text("build_pack") != "dockercompose" {

@@ -32,7 +32,7 @@ func ServiceURLVariables(domains string, stored []string, overrides *php.Array) 
 	return values, nil
 }
 
-// RenamesPreviewServices is renamesPreviewComposeServices() for the current parser.
-func RenamesPreviewServices(source string, connectToNetwork bool) bool {
-	return (&Application{ComposeRaw: source, Settings: ApplicationSettings{ConnectToDockerNetwork: connectToNetwork}}).renamesServices()
+// RenamesPreviewServices is renamesPreviewComposeServices().
+func RenamesPreviewServices(version, source string, connectToNetwork bool) bool {
+	return (&Application{ComposeRaw: source, ParsingVersion: version, Settings: ApplicationSettings{ConnectToDockerNetwork: connectToNetwork}}).renamesServices()
 }

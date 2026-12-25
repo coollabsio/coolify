@@ -37,9 +37,9 @@ func DefaultLabels(version, uuid, project, name, environment string, pullRequest
 type NamedValue struct{ Name, Value string }
 
 // SharedNetworkWarnings is previewSharedNetworkHostnameWarnings(). variables are the ones of the previews.
-func SharedNetworkWarnings(source string, connectToNetwork bool, variables []NamedValue) []string {
+func SharedNetworkWarnings(version, source string, connectToNetwork bool, variables []NamedValue) []string {
 	services := Services(source)
-	if services.Len() == 0 || !RenamesPreviewServices(source, connectToNetwork) {
+	if services.Len() == 0 || php.Int(version) < 3 || !RenamesPreviewServices(version, source, connectToNetwork) {
 		return nil
 	}
 	values := php.NewArray()

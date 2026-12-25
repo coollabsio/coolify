@@ -4,14 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"strings"
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/composestore"
 	"app/internal/deployqueue"
 	"app/internal/gitsource"
 	"app/internal/live"
@@ -57,11 +55,7 @@ func processPullRequest(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 	case "closed", "close":
 		return pr.close(ctx, d)
 	case "opened", "synchronize", "reopened":
-		err := pr.open(ctx, d)
-		if errors.Is(err, composestore.ErrOldParser) {
-			return live.ErrRunInPHP // The failed transaction had the first change.
-		}
-		return err
+		return pr.open(ctx, d)
 	}
 	return nil
 }

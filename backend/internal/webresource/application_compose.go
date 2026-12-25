@@ -22,21 +22,10 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// needsNewParser stops before the first change when only PHP has the parser of the Compose file.
-func (p *Page) needsNewParser() error {
-	if apiwrite.String(p.Record.Raw("compose_parsing_version")) != "5" {
-		return Unported(composestore.ErrOldParser.Error())
-	}
-	return nil
-}
-
 // parseCompose is $application->parse(). The document is nil without a Compose file.
 func (p *Page) parseCompose() (*php.Array, error) {
 	if apiwrite.Blank(p.Record.Raw("docker_compose_raw")) {
 		return nil, nil
-	}
-	if err := p.needsNewParser(); err != nil {
-		return nil, err
 	}
 	return composestore.ParseApplication(p.Unit, p.Record, compose.ApplicationParse{})
 }

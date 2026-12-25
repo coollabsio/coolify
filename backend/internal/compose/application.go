@@ -32,7 +32,7 @@ func ParseApplication(a *Application, options ApplicationParse) (document *php.A
 }
 
 func (p *parser) parse(options ApplicationParse) *php.Array {
-	if p.isLegacy() {
+	if p.IsLegacy() {
 		return p.parseLegacyApplication(options)
 	}
 	return p.parseApplication(options)
@@ -56,7 +56,7 @@ func (a *Application) preview(id, pullRequest int) *Preview {
 // of the user needs its own service names, because the names resolve there.
 // The legacy parser always renames them.
 func (a *Application) renamesServices() bool {
-	if a.isLegacy() || a.Settings.ConnectToDockerNetwork {
+	if a.IsLegacy() || a.Settings.ConnectToDockerNetwork {
 		return true
 	}
 	document, err := ParseDocument(a.ComposeRaw)

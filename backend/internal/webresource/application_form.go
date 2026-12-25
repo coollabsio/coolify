@@ -128,11 +128,6 @@ func (e *applicationEditor) open() error {
 		return err
 	}
 	form, _ := in.Get("form").(*apiwrite.Map)
-	if composePack(e.Record) || form.Get("buildPack") == "dockercompose" {
-		if err := e.needsNewParser(); err != nil {
-			return err
-		}
-	}
 	var err error
 	if e.host, err = e.destinationHost(); err != nil {
 		return err

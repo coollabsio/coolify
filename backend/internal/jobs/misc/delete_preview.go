@@ -48,15 +48,6 @@ func deletePreview(ctx context.Context, d *live.Deps, id int64) error {
 			return e.err
 		})
 	}
-	if t.app.BuildPack == "dockercompose" {
-		var version sql.NullString
-		if err := d.DB.QueryRowContext(ctx, `SELECT compose_parsing_version FROM applications WHERE id=$1`, t.ID).Scan(&version); err != nil {
-			return err
-		}
-		if version.String != "5" {
-			return live.ErrRunInPHP
-		}
-	}
 	if !trashed {
 		err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 			e := &eraser{Unit: u}
@@ -167,11 +158,15 @@ func removePreviewVolumes(ctx context.Context, d *live.Deps, t *target, pullRequ
 
 func removeComposePreview(ctx context.Context, d *live.Deps, t *target, pullRequest int64) error {
 	var volumes *php.Array
+	separator := "_"
 	var network sql.NullString
 	err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		app, err := model(u, "application", t.ID)
 		if err != nil {
 			return err
+		}
+		if php.Int(composestore.ParsingVersion(app)) < 3 {
+			separator = "-"
 		}
 		document, err := composestore.ParseApplication(u, app, compose.ApplicationParse{PullRequest: int(pullRequest)})
 		if err != nil {
@@ -187,7 +182,7 @@ func removeComposePreview(ctx context.Context, d *live.Deps, t *target, pullRequ
 	if err != nil {
 		return err
 	}
-	names := previewVolumes(t.UUID, volumes, pullRequest)
+	names := previewVolumes(t.UUID+separator, volumes, pullRequest)
 	for _, name := range names {
 		// Docker does not remove a volume that a container still uses, also with -f.
 		if _, err := run(ctx, d, t.Server, true, "docker volume rm -f "+remote.Quote(name)); err != nil {
@@ -202,12 +197,12 @@ func removeComposePreview(ctx context.Context, d *live.Deps, t *target, pullRequ
 }
 
 // previewVolumes is generatedComposeVolumeNames(): the volumes that Coolify named for this pull request.
-func previewVolumes(uuid string, volumes *php.Array, pullRequest int64) []string {
+func previewVolumes(prefix string, volumes *php.Array, pullRequest int64) []string {
 	names := []string{}
 	if volumes == nil {
 		return names
 	}
-	prefix, suffix := uuid+"_", withPreview("", pullRequest)
+	suffix := withPreview("", pullRequest)
 	for _, key := range volumes.Keys() {
 		name, declaration := php.String(key), volumes.Get(key)
 		if compose.IsExternalVolume(declaration) {

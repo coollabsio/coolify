@@ -86,11 +86,6 @@ type refused struct {
 func (r *refused) Error() string { return r.text }
 func (r *refused) Unwrap() error { return r.cause }
 
-// inPHP is the reason why PHP must run an action. Nothing changed then.
-type inPHP string
-
-func (r inPHP) Error() string { return string(r) }
-
 func escape(text string) string {
 	return strings.NewReplacer("&#34;", "&quot;", "&#39;", "&#039;").Replace(html.EscapeString(strings.ToValidUTF8(text, "�")))
 }
@@ -111,10 +106,6 @@ func post(action func(*page) (toast, error)) webauth.Handler {
 			if r.restore != nil {
 				err = c.Write(r.restore)
 			}
-		}
-		var reason inPHP
-		if errors.As(err, &reason) {
-			return webauth.Unported(string(reason)), nil
 		}
 		var invalid *invalidIgnore
 		if errors.As(err, &invalid) {

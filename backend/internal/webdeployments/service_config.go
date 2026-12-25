@@ -15,7 +15,6 @@ import (
 	"app/internal/redaction"
 	"app/internal/remote"
 	"app/internal/servicefiles"
-	"app/internal/storages"
 	"app/internal/webauth"
 	"app/internal/webresource"
 )
@@ -371,12 +370,9 @@ func writeServiceFiles(p *webresource.Page) error {
 	if err != nil {
 		return err
 	}
-	files, err := servicefiles.Read(p.Unit, p.Record, server)
+	files, err := servicefiles.ReadForEdit(p.Unit, p.Record, server)
 	if err != nil {
 		return err
-	}
-	files.Skip = func(part, mount *apiwrite.Record) bool {
-		return storages.New(p.Unit, mount, part, p.Record).IsOutside()
 	}
 	return files.Save(context.Context(p))
 }

@@ -17,7 +17,7 @@ func newServiceParser(s *Service) *parser {
 func ParseService(s *Service) (document *php.Array, err error) {
 	defer recoverError(&err)
 	s.MovedDomains, s.Changes = nil, nil
-	if p := newServiceParser(s); s.isLegacy() {
+	if p := newServiceParser(s); s.IsLegacy() {
 		document = p.parseLegacyService()
 	} else {
 		document = p.parseService()

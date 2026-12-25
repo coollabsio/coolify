@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -61,9 +62,23 @@ func LoadServer(u *apiwrite.Unit, id int64) (*compose.Server, error) {
 		s.LogDrain = logDrain(settings, String(drain))
 	}
 	if isDevelopment() && server.IP == "coolify-testing-host" {
-		return nil, errors.New("the paths of the testing host are not ported")
+		s.HostPaths = []compose.HostPath{
+			{Container: "/data/coolify/backups", Host: developmentVolume("DEV_COOLIFY_BACKUPS_VOLUME", "coolify_dev_backups_data")},
+			{Container: "/data/coolify", Host: developmentVolume("DEV_COOLIFY_DATA_VOLUME", "coolify_dev_coolify_data")},
+		}
 	}
 	return s, nil
+}
+
+var volumeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+
+// developmentVolume is devDockerVolumeDataPath(): the testing host uses the Docker daemon of the development machine.
+func developmentVolume(variable, fallback string) string {
+	name := os.Getenv(variable)
+	if !volumeName.MatchString(name) {
+		name = fallback
+	}
+	return "/var/lib/docker/volumes/" + name + "/_data"
 }
 
 func caddySupportsLogAppend(proxy *php.Array, kind string) bool {

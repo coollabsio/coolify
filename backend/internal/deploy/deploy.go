@@ -16,7 +16,6 @@ import (
 	"app/internal/application"
 	"app/internal/compose"
 	"app/internal/compose/php"
-	"app/internal/composestore"
 	"app/internal/deployqueue"
 	"app/internal/handoff"
 	"app/internal/live"
@@ -331,9 +330,6 @@ func (d *deployment) construct() {
 			d.previewImageTag = d.preview.Text("docker_registry_image_tag")
 		}
 		err = previews.GenerateDomain(u, app, d.preview, compose.PreviewDomains{KeepExisting: true})
-		if errors.Is(err, composestore.ErrOldParser) {
-			return live.ErrRunInPHP
-		}
 		return err
 	})
 	if d.githubApp() {

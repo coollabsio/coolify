@@ -94,6 +94,15 @@ func (a *Application) Save() error {
 // new row. owner finds the resource of a new volume or file.
 func (s *store) replay(changes []compose.Change, directory string, owner func(any) *apiwrite.Record) error {
 	for _, change := range changes {
+		if change.Kind == compose.FilesRead {
+			resource := s.owner.Record
+			if part, ok := change.Row.(*compose.Part); ok {
+				resource = s.rows[part]
+			}
+			s.unit.Dispatch(handoff.Job{Class: `App\Jobs\ServerFilesFromServerJob`, Args: handoff.Args{
+				"resource": handoff.Model(handoff.ShortName(resource.Model.Class), resource.ID())}})
+			continue
+		}
 		var err error
 		switch row := change.Row.(type) {
 		case compose.Columns:

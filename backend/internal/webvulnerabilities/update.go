@@ -307,9 +307,6 @@ func (p *page) resetVariables(old []oldVariable) error {
 }
 
 func (p *page) updateService(changes []*apivulnerabilities.ImageChange) ([]string, error) {
-	if apiwrite.Int(p.Resource.Raw("compose_parsing_version")) < 3 {
-		return nil, inPHP("only PHP can start a service with an old Compose version")
-	}
 	if _, running, err := databaseops.RunningActivity(p.u, p.Resource.UUID()); err != nil {
 		return nil, err
 	} else if running {

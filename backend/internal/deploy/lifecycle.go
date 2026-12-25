@@ -24,21 +24,17 @@ import (
 // failedCleanupDelay lets the finally block of handle() finish, because failed() runs before it.
 const failedCleanupDelay = 10 * time.Minute
 
-// Run runs a deployment. The error is live.ErrRunInPHP when PHP must run it, and nothing changed then.
+// Run runs a deployment.
 func Run(ctx context.Context, deps *live.Deps, id int64) (err error) {
 	d := newDeployment(ctx, deps, id)
 	if thrown := attemptRun(d.construct); thrown != nil {
-		if errors.Is(thrown, live.ErrRunInPHP) || errors.Is(thrown, live.ErrMissingModel) || ctx.Err() != nil {
+		if errors.Is(thrown, live.ErrMissingModel) || ctx.Err() != nil {
 			return thrown
 		}
 		return deps.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 			_, err := deployqueue.Fail(u, id, "Deployment could not be started: "+thrown.Error())
 			return err
 		})
-	}
-	if reason := d.onlyPHP(); reason != "" {
-		log.Printf("deploy: PHP runs deployment %d: %s", id, reason)
-		return live.ErrRunInPHP
 	}
 	limited, cancel := context.WithTimeoutCause(ctx, d.timeout, errTimeout)
 	defer cancel()

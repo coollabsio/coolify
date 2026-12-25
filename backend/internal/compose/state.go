@@ -202,8 +202,8 @@ func (r *Resource) parsing() int {
 	return php.Int(r.ParsingVersion)
 }
 
-// isLegacy tells whether parseDockerComposeFile() parses the resource.
-func (r *Resource) isLegacy() bool { return r.parsing() < 3 }
+// IsLegacy tells whether parseDockerComposeFile() parses the resource.
+func (r *Resource) IsLegacy() bool { return r.parsing() < 3 }
 
 // directory is the directory of "./" sources on the server. Services before version 4 use the one of the applications.
 func (r *Resource) directory() string {

@@ -129,17 +129,13 @@ func RecordOrigin(u *apiwrite.Unit, preview *apiwrite.Record, fork bool, commit 
 }
 
 // GenerateDomain is generate_preview_fqdn(), or generate_preview_fqdn_compose()
-// for a Compose application. An application with an old Compose parser gives
-// composestore.ErrOldParser.
+// for a Compose application.
 func GenerateDomain(u *apiwrite.Unit, app, preview *apiwrite.Record, options compose.PreviewDomains) error {
 	state := &compose.Preview{
 		ID: int(preview.ID()), PullRequestID: int(apiwrite.Int(preview.Raw("pull_request_id"))),
 		FQDN: textOrNil(preview, "fqdn"), DomainPortOverrides: array(preview, "domain_port_overrides"), ComposeDomains: textOrNil(preview, "docker_compose_domains"),
 	}
 	if app.Raw("build_pack") == "dockercompose" {
-		if apiwrite.String(app.Raw("compose_parsing_version")) != "5" {
-			return composestore.ErrOldParser
-		}
 		loaded, err := composestore.LoadApplication(u, app)
 		if err != nil {
 			return err

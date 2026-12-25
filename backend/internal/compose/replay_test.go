@@ -196,7 +196,7 @@ func replay(t *testing.T, r record) (differences []string) {
 		} else {
 			err = GeneratePreviewDomains(before, before.preview(0, r.Options.PullRequest), r.Options.PreviewDomains)
 		}
-		if r.Kind == "preview" && before.isLegacy() {
+		if r.Kind == "preview" && before.IsLegacy() {
 			before.Compose = after.Compose // The record of the parse has it. Its random domains are not the saved ones.
 		}
 		warnings, before.Warnings = before.Warnings, nil
@@ -266,7 +266,7 @@ func valuesOf(r *Resource, parts []*Part, previews []*Preview, result json.RawMe
 		}
 	}
 	var compose any
-	if r.isLegacy() && r.Compose != nil {
+	if r.IsLegacy() && r.Compose != nil {
 		compose, _ = ParseDocument(*r.Compose)
 	}
 	document := php.DecodeJSON(string(result))

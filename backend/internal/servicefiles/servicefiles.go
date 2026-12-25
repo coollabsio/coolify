@@ -20,6 +20,7 @@ import (
 	"app/internal/notify"
 	"app/internal/remote"
 	"app/internal/secretmanager"
+	"app/internal/storages"
 )
 
 // Files are the files of a parsed service.
@@ -27,9 +28,8 @@ type Files struct {
 	Service *apiwrite.Record
 	Parts   []*apiwrite.Record // The applications, then the databases.
 	Workdir string
-	// Skip leaves a new mount for the next start. A save of the Compose file must not write outside the resource directory.
-	Skip func(part, mount *apiwrite.Record) bool
 
+	skip    func(part, mount *apiwrite.Record) bool // leaves a new mount for the next start
 	content dockerconf.Files
 	write   *apiwrite.Service
 	names   []string // Of the Compose services.
@@ -49,6 +49,32 @@ func Read(u *apiwrite.Unit, service *apiwrite.Record, server *remote.Server) (*F
 		f.Parts = append(f.Parts, parts...)
 	}
 	return f, nil
+}
+
+func init() {
+	composestore.WriteLegacyFiles = func(u *apiwrite.Unit, service *apiwrite.Record) error {
+		if !php.Truthy(service.Text("docker_compose_raw")) {
+			return nil
+		}
+		server, err := remote.LoadServer(u.Ctx, u.Tx, apiwrite.Int(service.Raw("server_id")))
+		if err != nil {
+			return err
+		}
+		files, err := ReadForEdit(u, service, server)
+		if err == nil {
+			u.AfterCommit(files.Save)
+		}
+		return err
+	}
+}
+
+// ReadForEdit is Read for a save without a start. It leaves the new mounts outside the resource directory for the next start.
+func ReadForEdit(u *apiwrite.Unit, service *apiwrite.Record, server *remote.Server) (*Files, error) {
+	f, err := Read(u, service, server)
+	if err == nil {
+		f.skip = func(part, mount *apiwrite.Record) bool { return storages.New(u, mount, part, service).IsOutside() }
+	}
+	return f, err
 }
 
 // Environment builds the lines of the .env file and asks the secret managers of the service. A secret that it cannot
@@ -229,7 +255,7 @@ func (f *Files) saveMounts(ctx context.Context) error {
 			return err
 		}
 		for _, mount := range pending {
-			if f.Skip != nil && f.Skip(part, mount) {
+			if f.skip != nil && f.skip(part, mount) {
 				continue
 			}
 			adopted, err := f.content.Save(ctx, mount)

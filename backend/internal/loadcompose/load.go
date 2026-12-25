@@ -36,12 +36,8 @@ type Deps struct {
 	Credentials *gitclone.Credentials
 }
 
-var (
-	// ErrNotFound is returned for an application that does not exist.
-	ErrNotFound = errors.New("the application does not exist")
-	// ErrOldParser is returned before the first change for an application whose Compose parser only PHP has.
-	ErrOldParser = composestore.ErrOldParser
-)
+// ErrNotFound is returned for an application that does not exist.
+var ErrNotFound = errors.New("the application does not exist")
 
 // Options are the arguments of loadComposeFile() for a record that LoadInto changes.
 type Options struct {
@@ -162,9 +158,6 @@ func (l *load) read(ctx context.Context, id int64) error {
 				return ErrNotFound
 			}
 			l.app = rows[0]
-		}
-		if apiwrite.String(l.app.Raw("compose_parsing_version")) != "5" {
-			return ErrOldParser
 		}
 		settings, err := u.List("application_setting", "id", "application_id=$1", id)
 		if err != nil {

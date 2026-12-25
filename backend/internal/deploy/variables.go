@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
+	"app/internal/composestore"
 	"app/internal/dns"
 	"app/internal/envvars"
 	"app/internal/notify"
@@ -219,7 +220,7 @@ func (d *deployment) composeServiceNames() *php.Array {
 	if d.pullRequest != 0 || yes(d.setting, "is_raw_compose_deployment_enabled") {
 		source = "docker_compose_raw"
 	}
-	if d.pullRequest != 0 && (d.composeVersion() < 3 || compose.RenamesPreviewServices(d.application.Text("docker_compose_raw"), yes(d.setting, "connect_to_docker_network"))) {
+	if d.pullRequest != 0 && compose.RenamesPreviewServices(composestore.ParsingVersion(d.application), d.application.Text("docker_compose_raw"), yes(d.setting, "connect_to_docker_network")) {
 		pullRequest = d.pullRequest
 	}
 	names, err := compose.ServiceNameVariables(d.application.Text(source), int(pullRequest))

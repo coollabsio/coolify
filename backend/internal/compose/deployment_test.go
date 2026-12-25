@@ -41,7 +41,7 @@ func TestDeploymentMatchesPHP(t *testing.T) {
 		for _, variable := range c.Variables {
 			variables = append(variables, NamedValue{variable[0], variable[1]})
 		}
-		if got := SharedNetworkWarnings(c.Source, c.Connect, variables); !slices.Equal(got, c.Want) {
+		if got := SharedNetworkWarnings("5", c.Source, c.Connect, variables); !slices.Equal(got, c.Want) {
 			t.Errorf("%s\n got %q\nwant %q", c.Source, got, c.Want)
 		}
 	}

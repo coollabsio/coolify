@@ -71,8 +71,7 @@ func restartService(ctx context.Context, d *live.Deps, raw json.RawMessage) erro
 	return err
 }
 
-// Start is StartService::run(). It returns the ID of the activity, and live.ErrRunInPHP before anything changed for a
-// service that only PHP can start.
+// Start is StartService::run(). It returns the ID of the activity.
 func Start(ctx context.Context, d *live.Deps, id int64, pull, stopFirst bool) (int64, error) {
 	s, err := prepare(ctx, d, id)
 	if err != nil {
@@ -230,7 +229,7 @@ func deployServiceApplication(ctx context.Context, d *live.Deps, raw json.RawMes
 	return err
 }
 
-// prepare parses the Compose file and reads what the start needs. It changes nothing when PHP must start the service.
+// prepare parses the Compose file and reads what the start needs.
 func prepare(ctx context.Context, d *live.Deps, id int64) (*start, error) {
 	s := &start{Deps: d}
 	err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
@@ -258,9 +257,7 @@ func prepare(ctx context.Context, d *live.Deps, id int64) (*start, error) {
 		if err != nil {
 			return err
 		}
-		if _, err := parsed.Parse(); errors.Is(err, composestore.ErrOldParser) {
-			return live.ErrRunInPHP
-		} else if err != nil {
+		if _, err := parsed.Parse(); err != nil {
 			return err
 		}
 		s.warnings = parsed.State.Warnings

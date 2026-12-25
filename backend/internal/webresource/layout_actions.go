@@ -493,13 +493,9 @@ func serviceChecked(p *Page) (outcome, error) {
 	return outcome{}, err
 }
 
-// runService is StartService::run(). A service that only PHP can start gives Unported.
+// runService is StartService::run().
 func (p *Page) runService(pull, stopFirst bool) (int64, error) {
-	id, err := apiwriteservices.Run(&apiwrite.Call{Unit: p.Unit, R: p.R}, p.Record, pull, stopFirst)
-	if reply, failed := apiwrite.Failure(err); failed && reply.Status == http.StatusNotImplemented {
-		return 0, Unported("only PHP can start this service")
-	}
-	return id, err
+	return apiwriteservices.Run(&apiwrite.Call{Unit: p.Unit, R: p.R}, p.Record, pull, stopFirst)
 }
 
 func startService(p *Page) (outcome, error) {

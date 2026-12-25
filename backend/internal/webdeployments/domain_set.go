@@ -92,9 +92,6 @@ func storedKey(url string, service *string) string {
 
 func openDomains(p *webresource.Page) (*domainSet, error) {
 	s := &domainSet{Page: p}
-	if p.Type == "service" && p.Record.Text("compose_parsing_version") != "5" {
-		return nil, webresource.Unported(composestore.ErrOldParser.Error())
-	}
 	return s, s.load()
 }
 

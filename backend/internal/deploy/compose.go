@@ -236,7 +236,7 @@ func (d *deployment) sharedNetworkWarnings() []string {
 		}
 		return nil
 	})
-	return compose.SharedNetworkWarnings(d.application.Text("docker_compose_raw"), yes(d.setting, "connect_to_docker_network"), variables)
+	return compose.SharedNetworkWarnings(composestore.ParsingVersion(d.application), d.application.Text("docker_compose_raw"), yes(d.setting, "connect_to_docker_network"), variables)
 }
 
 // readRawComposeFile is oldRawParser(). As in PHP, it makes the directories on the server of the main destination, also
@@ -274,9 +274,14 @@ func (d *deployment) composeProjectName() string {
 	return withPreviewSuffix(d.application.UUID(), d.pullRequest)
 }
 
-// fileStoragePullRequest is previewFileStoragePullRequestId(). Only the old Compose parsers, which PHP keeps, mount the
-// files of the application in a preview.
-func (d *deployment) fileStoragePullRequest() int64 { return d.pullRequest }
+// fileStoragePullRequest is previewFileStoragePullRequestId(). The legacy Compose parser mounts the files of the
+// application in a preview.
+func (d *deployment) fileStoragePullRequest() int64 {
+	if d.buildPack == "dockercompose" && d.composeVersion() < 3 {
+		return 0
+	}
+	return d.pullRequest
+}
 
 // writeMissingContentFiles is write_missing_content_files(). "" is null.
 func (d *deployment) writeMissingContentFiles(composeFile, projectDirectory, envFile string) {

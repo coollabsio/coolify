@@ -14,21 +14,6 @@ import (
 	"app/internal/proxy"
 )
 
-// onlyPHP is the reason why PHP must run this deployment, "" when Go can. It runs before the first change.
-func (d *deployment) onlyPHP() (reason string) {
-	if err := attemptRun(func() { reason = d.phpReason() }); err != nil {
-		return "the deployment cannot be checked: " + err.Error()
-	}
-	return reason
-}
-
-func (d *deployment) phpReason() string {
-	if d.buildPack == "dockercompose" && apiwrite.Int(d.application.Raw("compose_parsing_version")) != 5 {
-		return "the Compose application uses an old parser"
-	}
-	return ""
-}
-
 // destinationServer is the main server of the application, nil without one. The deployment can run on another server.
 func (d *deployment) destinationServer(u *apiwrite.Unit) (id *int64, err error) {
 	table := "standalone_dockers"
