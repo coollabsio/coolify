@@ -433,6 +433,10 @@ return [
             },
         ],
         'keeps the containers of a deleted server' => ['job' => DeleteServer::class, 'args' => ['serverId' => 1, 'removeResourcesFromServer' => false], 'before' => $trashed(1), 'outcome' => 'done', 'check' => fn (array $result) => expect($ssh($result))->toContain('coolify-sentinel')->not->toContain('volume rm')],
+        'finishes the deletion of a server without settings' => ['job' => DeleteServer::class, 'args' => ['serverId' => 1], 'before' => function () use ($trashed) {
+            $trashed(1)();
+            DB::table('server_settings')->where('server_id', 1)->delete();
+        }, 'outcome' => 'done', 'runtimes' => ['go'], 'check' => $gone('servers', 1)],
         'deletes a server that is not usable' => ['job' => DeleteServer::class, 'args' => ['serverId' => 2], 'before' => $trashed(2), 'outcome' => 'done', 'check' => $gone('servers', 2)],
         'deletes a swarm server' => ['job' => DeleteServer::class, 'args' => ['serverId' => 3], 'before' => $trashed(3), 'outcome' => 'done', 'check' => $gone('servers', 3)],
         'deletes a server that does not respond' => ['job' => DeleteServer::class, 'args' => ['serverId' => 1], 'before' => $trashed(1), 'ssh' => [$unreachable], 'outcome' => 'done', 'check' => $gone('servers', 1)],

@@ -49,18 +49,20 @@ func DeleteServer(ctx context.Context, d *live.Deps, id int64, fromServer bool) 
 }
 
 func (args serverDeletion) run(ctx context.Context, d *live.Deps) error {
+	// An earlier deletion in PHP can have stopped after it deleted the settings, which every step here reads.
+	if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+		incomplete, err := u.Exists("servers s WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM server_settings WHERE server_id=s.id)", args.ServerID)
+		if err != nil || !incomplete {
+			return err
+		}
+		_, err = u.Create("server_setting", apiwrite.M("server_id", args.ServerID))
+		return err
+	}); err != nil {
+		return err
+	}
 	server, err := stopping.LoadServer(ctx, d.DB, args.ServerID, true)
 	if err != nil {
 		return err
-	}
-	if server == nil {
-		found, err := column[int64](ctx, d.DB, `SELECT id FROM servers WHERE id=$1`, args.ServerID)
-		if err != nil {
-			return err
-		}
-		if len(found) > 0 {
-			return live.ErrRunInPHP // An earlier deletion in PHP stopped after it deleted the settings.
-		}
 	}
 	if server != nil && server.IsTransferredAway() {
 		// Another Coolify instance manages the cloud server.

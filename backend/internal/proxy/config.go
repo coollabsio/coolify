@@ -9,6 +9,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
+	"app/internal/dockerconf"
 	"app/internal/remote"
 )
 
@@ -236,9 +237,9 @@ func (p *Proxy) strings(query string) (list []string, err error) {
 	return list, rows.Err()
 }
 
-// generate is generateDefaultProxyConfiguration() without the extra flags of a development instance.
+// generate is generateDefaultProxyConfiguration().
 func (p *Proxy) generate() (string, error) {
-	swarm, path := p.State.IsSwarm(), p.path()
+	swarm, path := p.State.IsSwarm(), p.hostPath()
 	networks, err := p.destinationNetworks()
 	if err != nil {
 		return "", err
@@ -302,7 +303,11 @@ func traefikCommands(swarm bool) []string {
 		"--certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=http",
 		"--certificatesresolvers.letsencrypt.acme.storage=/traefik/acme.json",
 		"--certificatesresolvers.letsencrypt.acme.keytype=EC384",
-		"--api.insecure=false",
+	}
+	if dockerconf.Dev() {
+		commands = append(commands, "--api.insecure=true", "--log.level=debug", "--accesslog.bufferingsize=100")
+	} else {
+		commands = append(commands, "--api.insecure=false")
 	}
 	if swarm {
 		return append(commands, "--providers.swarm.endpoint=unix:///var/run/docker.sock", "--providers.swarm.exposedbydefault=false")

@@ -9,9 +9,6 @@ import (
 
 // Restart is RestartProxyJob. It starts one activity that replaces the container.
 func (p *Proxy) Restart() error {
-	if err := p.CheckStart(); err != nil {
-		return err
-	}
 	cache, err := p.U.Cache()
 	if err != nil {
 		return err
@@ -97,9 +94,6 @@ func (p *Proxy) prepare(force, restarting bool) ([]string, error) {
 	kind := p.kind()
 	if !force && (kind == "" || kind == "NONE" || apiwrite.Bool(p.get("force_stop")) || p.State.IsBuild()) {
 		return nil, nil
-	}
-	if err := p.CheckStart(); err != nil {
-		return nil, err
 	}
 	configuration, err := p.checkedConfiguration()
 	if err != nil {

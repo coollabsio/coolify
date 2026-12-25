@@ -6,15 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"app/internal/dockerconf"
 	"app/internal/live"
 	"app/internal/outbound"
 	"app/internal/remote"
@@ -260,25 +257,6 @@ func Code(err error) int {
 // FileMount is dockerReadOnlyFileMountOption(): a missing file fails and does not become a directory.
 func FileMount(source, target string) string {
 	return "--mount " + remote.Quote("type=bind,source="+source+",target="+target+",readonly")
-}
-
-var volumeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
-
-// HostPath is devHostDockerPath(): in development, Docker of the testing host sees other paths.
-func HostPath(s *remote.Server, file string) string {
-	if !dockerconf.Dev() || s.IP != "coolify-testing-host" {
-		return file
-	}
-	for _, mount := range [][3]string{{"/data/coolify/backups", "DEV_COOLIFY_BACKUPS_VOLUME", "coolify_dev_backups_data"}, {"/data/coolify", "DEV_COOLIFY_DATA_VOLUME", "coolify_dev_coolify_data"}} {
-		if rest, ok := strings.CutPrefix(file, mount[0]); ok && (rest == "" || rest[0] == '/') {
-			volume := os.Getenv(mount[1])
-			if !volumeName.MatchString(volume) {
-				volume = mount[2]
-			}
-			return "/var/lib/docker/volumes/" + volume + "/_data" + rest
-		}
-	}
-	return file
 }
 
 // deleteError has the text that PHP shows. Its cause names the reason.

@@ -819,7 +819,7 @@ func (r *databaseRun) uploadTo(ctx context.Context, storage *backupstorage.Stora
 		if _, err := r.Remote.Run(ctx, r.server, []string{
 			"docker rm -f " + helper + " >/dev/null 2>&1 || true",
 			"docker run -d --network " + remote.Quote(*r.source.parent.network) + " --name " + helper + " --rm " + storage.EnvOptions() + " " +
-				backupstorage.FileMount(backupstorage.HostPath(r.server, r.location), r.location) + " " + image,
+				backupstorage.FileMount(dockerconf.DevHostPath(r.server.IP, r.location), r.location) + " " + image,
 		}, remote.Opts{Timeout: left, DisableMultiplexing: true}); err != nil {
 			return err
 		}
@@ -844,7 +844,7 @@ func (r *databaseRun) uploadWithRclone(ctx context.Context, storage *backupstora
 	if err != nil {
 		return err
 	}
-	if err := rclone.Start(ctx, [][2]string{{backupstorage.HostPath(r.server, r.location), r.location}}, left); err != nil {
+	if err := rclone.Start(ctx, [][2]string{{dockerconf.DevHostPath(r.server.IP, r.location), r.location}}, left); err != nil {
 		return err
 	}
 	if left, err = r.left(); err != nil {

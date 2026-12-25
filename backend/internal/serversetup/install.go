@@ -8,6 +8,7 @@ import (
 	"app/internal/activity"
 	"app/internal/apiwrite"
 	"app/internal/dbstart/certs"
+	"app/internal/dockerconf"
 	"app/internal/remote"
 )
 
@@ -114,6 +115,15 @@ func (s Setup) InstallDocker(ctx context.Context) error {
 	})
 	if err != nil {
 		return err
+	}
+	if dockerconf.Dev() && s.Server.ID == 0 { // The machine of a developer keeps its Docker.
+		return s.start(ctx, []string{
+			"echo 'Installing Docker Engine...'",
+			"echo 'Configuring Docker Engine (merging existing configuration with the required)...'",
+			"sleep 4",
+			"echo 'Restarting Docker Engine...'",
+			"ls -l /tmp",
+		})
 	}
 	config := base64.StdEncoding.EncodeToString([]byte(daemonConfig))
 	commands := []string{

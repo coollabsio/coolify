@@ -495,7 +495,7 @@ func (e *applicationEditor) submit(force bool) error {
 	if e.values.Get("buildPack") == "dockercompose" && (location != e.values.Get("dockerComposeLocation") || directory != e.values.Get("baseDirectory")) {
 		loaded, err := e.loadCompose(false, directory, location)
 		if err != nil {
-			return e.late(err)
+			return err
 		}
 		if !loaded {
 			e.values.Set("baseDirectory", directory)
@@ -503,7 +503,7 @@ func (e *applicationEditor) submit(force bool) error {
 			return e.refresh()
 		}
 	}
-	return e.late(e.store(ports, escaped, hostnames, warned, force))
+	return e.store(ports, escaped, hostnames, warned, force)
 }
 
 func (e *applicationEditor) trimPaths() error {
@@ -541,14 +541,6 @@ func (e *applicationEditor) store(ports, escaped any, hostnames map[dns.Key][]st
 		e.toast("success", "Success", "Application settings updated!")
 	}
 	return nil
-}
-
-// late is an error after a commit, when PHP cannot serve the request any more.
-func (e *applicationEditor) late(err error) error {
-	if reason, ok := errors.AsType[Unported](err); ok {
-		return errors.New(string(reason))
-	}
-	return err
 }
 
 // afterSave writes the labels and the values that follow from others.
@@ -620,7 +612,7 @@ func (e *applicationEditor) checkDomains(list string, force bool) (bool, error) 
 	if clear, err := e.unused(wanted, force); err != nil || !clear {
 		return false, err
 	}
-	return true, e.late(e.resetLabels(false))
+	return true, e.resetLabels(false)
 }
 
 // checkRecords is validateDNSEntry() of each domain. It commits first.

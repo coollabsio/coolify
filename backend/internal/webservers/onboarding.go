@@ -519,7 +519,7 @@ func attemptsOf(form apiwrite.Input) int64 {
 func (o *onboarding) problem(err error, validation inertia.Props) (*webauth.Response, error) {
 	text, ok := Message(err)
 	if !ok {
-		return failed(err)
+		return nil, err
 	}
 	return o.failed(text, nil, validation, false)
 }

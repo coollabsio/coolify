@@ -566,7 +566,7 @@ func logDrainAnswer(c *webauth.Context, s *Server, form inertia.Props, err error
 	var messages inertia.Props
 	if err != nil {
 		if !flashFailure(c, err) {
-			return failed(err)
+			return nil, err
 		}
 		var invalid invalidForm
 		if errors.As(err, &invalid) {
@@ -698,7 +698,7 @@ func metricsAnswer(c *webauth.Context, s *Server, form inertia.Props, err error,
 		form = nil
 		Toast(c, "success", success)
 	} else if !flashFailure(c, err) {
-		return failed(err)
+		return nil, err
 	}
 	RenderAs(c, s, "server.metrics")
 	return metricsPage(c, form)

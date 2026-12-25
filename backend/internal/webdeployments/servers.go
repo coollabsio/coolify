@@ -36,7 +36,7 @@ func serverAction(ability string, run func(p *webresource.Page) (*webauth.Respon
 			return response, nil
 		}
 		switch err.(type) {
-		case *webauth.Abort, *webauth.Invalid, webresource.Unported:
+		case *webauth.Abort, *webauth.Invalid:
 			return nil, err
 		}
 		if reply, ok := apiwrite.Failure(err); ok && (reply.Status == http.StatusForbidden || reply.Status == http.StatusNotFound) {

@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/dockerconf"
 	"app/internal/jobs/cloud"
 	"app/internal/live"
 	"app/internal/serversetup"
@@ -38,9 +37,6 @@ func validateOnly(ctx context.Context, d *live.Deps, raw json.RawMessage) error 
 	if server.IsTransferredAway() {
 		const reason = "This server was transferred to another Coolify instance and cannot be revalidated here."
 		return errors.Join(env.Save(ctx, d.DB, server, apiwrite.M("validation_logs", reason, "is_validating", false), nil), errors.New(reason))
-	}
-	if dockerconf.Dev() && server.ID == 0 {
-		return live.ErrRunInPHP
 	}
 	machine, err := record(ctx, d, server.ID)
 	if err != nil {

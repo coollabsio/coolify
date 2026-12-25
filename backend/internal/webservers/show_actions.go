@@ -53,7 +53,7 @@ func errorToast(err error) (toast, error) {
 func toastFailure(c *webauth.Context, err error, props inertia.Props) (*webauth.Response, error) {
 	shown, err := errorToast(err)
 	if err != nil {
-		return failed(err)
+		return nil, err
 	}
 	return toasts(c, props, shown)
 }
@@ -200,7 +200,7 @@ var ShowSave = ownAction(func(c *webauth.Context, s *Server) (*webauth.Response,
 func (s *Server) answerSaved(c *webauth.Context, role string, before []toast) (*webauth.Response, error) {
 	props, shown, saved, err := s.saveForm(c, role)
 	if err != nil {
-		return failed(err)
+		return nil, err
 	}
 	if saved {
 		shown = []toast{{kind: "success", html: "Server settings updated."}}
@@ -303,7 +303,7 @@ var ShowValidate = ownAction(func(c *webauth.Context, s *Server) (*webauth.Respo
 var ShowCheckLocalhost = ownAction(func(c *webauth.Context, s *Server) (*webauth.Response, error) {
 	props, shown, saved, err := s.saveForm(c, "")
 	if err != nil {
-		return failed(err)
+		return nil, err
 	}
 	if !saved {
 		// PHP decodes the answer of save() to an array first, so an empty object becomes a list.

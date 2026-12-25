@@ -19,8 +19,6 @@ import (
 const databaseDirectory = "/data/coolify/databases/"
 
 var (
-	// ErrRunInPHP means that the database needs a feature that Go does not have. Nothing changed yet.
-	ErrRunInPHP = errors.New("PHP starts this database")
 	// ErrMissing means that the row of the database is gone.
 	ErrMissing = errors.New("the database no longer exists")
 

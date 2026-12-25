@@ -4,7 +4,6 @@ package serverupdates
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -12,9 +11,6 @@ import (
 	"app/internal/remote"
 	"app/internal/serverstate"
 )
-
-// ErrRunInPHP means that the output of zypper is not XML. PHP saves the text of its XML parser.
-var ErrRunInPHP = errors.New("PHP reports this parser error")
 
 const notReady = "Server is not reachable or not ready."
 
@@ -70,8 +66,6 @@ func Check(ctx context.Context, env *serverstate.Env, server *serverstate.Server
 	switch {
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
-	case errors.Is(err, errXML):
-		return nil, ErrRunInPHP
 	case err != nil:
 		return apiwrite.M("osId", id, "package_manager", manager, "error", err.Error()), nil
 	case out == nil:

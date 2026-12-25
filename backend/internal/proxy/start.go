@@ -9,20 +9,10 @@ import (
 	"app/internal/compose/php"
 	"app/internal/databaseops"
 	"app/internal/dockerconf"
-	"app/internal/live"
 	"app/internal/metadata"
 	"app/internal/remote"
 	"app/internal/stopping"
 )
-
-// CheckStart returns live.ErrRunInPHP for a development instance, whose Traefik has other flags and paths. Call it
-// before any change.
-func (p *Proxy) CheckStart() error {
-	if dockerconf.Dev() {
-		return live.ErrRunInPHP
-	}
-	return nil
-}
 
 const (
 	onServer = `((a.destination_type='App\Models\StandaloneDocker' AND a.destination_id IN (SELECT id FROM standalone_dockers WHERE server_id=$1))

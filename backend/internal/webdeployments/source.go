@@ -284,7 +284,7 @@ func saveSource(p *webresource.Page) (*webauth.Response, error) {
 		return nil, field.Invalid
 	}
 	switch err.(type) {
-	case *webauth.Abort, webresource.Unported:
+	case *webauth.Abort:
 		return nil, err
 	}
 	if reply, ok := apiwrite.Failure(err); ok && (reply.Status == http.StatusForbidden || reply.Status == http.StatusNotFound) {

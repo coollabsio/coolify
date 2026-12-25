@@ -106,9 +106,6 @@ func (d Deps) StartProxy(ctx context.Context, p *Public) error {
 		return err
 	}
 	server := p.server.Server.Server
-	if dockerconf.Dev() && server.IP == "coolify-testing-host" {
-		return ErrRunInPHP // Its containers run on the Docker of the development host, with other paths.
-	}
 	out, err := d.Remote.Run(ctx, server, []string{"docker network inspect " + remote.Quote(p.network) + " --format '{{.EnableIPv6}}'"}, remote.Opts{IgnoreErrors: true})
 	if err != nil {
 		return err
@@ -119,7 +116,7 @@ func (d Deps) StartProxy(ctx context.Context, p *Public) error {
 	_, err = d.Remote.Run(ctx, server, []string{
 		"mkdir -p " + dir,
 		writeFile(dir+"/nginx.conf", p.nginx(upstream, php.TrimSpace(out.Text) == "true")),
-		writeFile(dir+"/docker-compose.yaml", p.proxyCompose(name, dir)),
+		writeFile(dir+"/docker-compose.yaml", p.proxyCompose(name, dockerconf.DevHostPath(server.IP, dir))),
 		docker + " pull",
 		// After the pull, so a failed pull keeps the old proxy.
 		stopping.RemoveCommand(name),

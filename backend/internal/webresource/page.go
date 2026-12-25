@@ -117,11 +117,6 @@ func (p *Page) setting(name string) (any, error) {
 	return settings.Raw(name), nil
 }
 
-// Unported stops the request without a change, so that PHP serves it.
-type Unported string
-
-func (e Unported) Error() string { return "unported: " + string(e) }
-
 // write runs fn in the transaction of one request.
 func write(c *webauth.Context, fn func(*apiwrite.Unit) (*webauth.Response, error)) (*webauth.Response, error) {
 	var response *webauth.Response
@@ -129,9 +124,6 @@ func write(c *webauth.Context, fn func(*apiwrite.Unit) (*webauth.Response, error
 		response, err = fn(u)
 		return err
 	})
-	if reason, ok := errors.AsType[Unported](err); ok {
-		return webauth.Unported(string(reason)), nil
-	}
 	if err != nil {
 		return nil, err
 	}

@@ -66,13 +66,3 @@ func oneAtATime(prefix string, expire time.Duration) *live.Overlap {
 }
 
 func timedOut(cause error) bool { return strings.Contains(cause.Error(), "has timed out") }
-
-// runInPHP starts the same job again in PHP, for a rare case that is not ported. The delay lets this run release its
-// overlap lock first, because PHP drops a job that finds the lock.
-func runInPHP(ctx context.Context, d *live.Deps, class string, args handoff.Args) error {
-	envelope, err := d.Queue.Seal(handoff.Job{Class: `App\Jobs\` + class, Args: args, Delay: 5 * time.Second})
-	if err != nil {
-		return err
-	}
-	return d.Queue.PushPHP(ctx, envelope)
-}

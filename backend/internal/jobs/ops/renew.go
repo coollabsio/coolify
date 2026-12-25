@@ -38,10 +38,6 @@ func renewTraefikCertificate(ctx context.Context, d *live.Deps, raw json.RawMess
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return err
 	}
-	// A proxy of a development instance, which only PHP can start, must not lose its certificate first.
-	if err := withProxy(ctx, d, raw, (*proxy.Proxy).CheckStart); err != nil {
-		return err
-	}
 	env, server, err := load(ctx, d, raw)
 	if err != nil {
 		return err

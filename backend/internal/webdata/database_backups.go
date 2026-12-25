@@ -183,9 +183,6 @@ func inTransaction(c *webauth.Context, fn func(*apiwrite.Unit) (*webauth.Respons
 		response, err = fn(u)
 		return err
 	})
-	if reason, ok := errors.AsType[webresource.Unported](err); ok {
-		return webauth.Unported(string(reason)), nil
-	}
 	return response, err
 }
 

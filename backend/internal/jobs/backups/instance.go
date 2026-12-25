@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"slices"
 	"strings"
 	"time"
 
+	"app/internal/accounts"
 	"app/internal/apiwrite"
 	"app/internal/backupstorage"
 	"app/internal/deployqueue"
@@ -79,12 +79,6 @@ func deleteFileDownload(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 }
 
 func cleanupInstance(ctx context.Context, d *live.Deps, _ json.RawMessage) error {
-	if needs, err := cleanupNeedsPHP(ctx, d); err != nil || needs {
-		if err == nil {
-			err = live.ErrRunInPHP
-		}
-		return err
-	}
 	for _, step := range []func(context.Context, *live.Deps) error{expireInvitations, expireEmailChanges, enforceRetention, deleteOrphanedThrottles, failStoppedDeployments} {
 		if err := step(ctx, d); err != nil {
 			if ctx.Err() != nil {
@@ -97,19 +91,23 @@ func cleanupInstance(ctx context.Context, d *live.Deps, _ json.RawMessage) error
 	return nil
 }
 
-// cleanupNeedsPHP finds work that Go cannot do: the deletion of an unused invited account with its team, and throttles of an unknown model.
-func cleanupNeedsPHP(ctx context.Context, d *live.Deps) (needs bool, err error) {
-	if err := d.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM team_invitations i JOIN users u ON u.email = i.email
-		WHERE i.created_at < $1 AND u.email_verified_at IS NULL AND u.force_password_reset)`, stamp(d.Now().AddDate(0, 0, -invitationDays))).Scan(&needs); err != nil || needs {
-		return needs, err
-	}
-	types, err := throttledTypes(ctx, d)
-	return slices.ContainsFunc(types, func(class string) bool { return throttled[class] == "" }), err
-}
-
+// expireInvitations deletes the invitations that are too old, each with the account that it made and nobody used.
 func expireInvitations(ctx context.Context, d *live.Deps) error {
-	_, err := d.DB.ExecContext(ctx, `DELETE FROM team_invitations WHERE created_at < $1`, stamp(d.Now().AddDate(0, 0, -invitationDays)))
-	return err
+	emails, err := column[string](ctx, d, `SELECT email FROM team_invitations WHERE created_at < $1 ORDER BY id`, stamp(d.Now().AddDate(0, 0, -invitationDays)))
+	if err != nil {
+		return err
+	}
+	for _, email := range emails {
+		if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+			if _, err := u.Tx.ExecContext(ctx, `DELETE FROM team_invitations WHERE email = $1 AND created_at < $2`, email, stamp(d.Now().AddDate(0, 0, -invitationDays))); err != nil {
+				return err
+			}
+			return accounts.DeleteUnused(u, email)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func expireEmailChanges(ctx context.Context, d *live.Deps) error {
@@ -173,22 +171,18 @@ func enforceRetention(ctx context.Context, d *live.Deps) error {
 	})
 }
 
-func throttledTypes(ctx context.Context, d *live.Deps) ([]string, error) {
-	return column[string](ctx, d, `SELECT DISTINCT notifiable_type FROM notification_throttles`)
-}
-
 func deleteOrphanedThrottles(ctx context.Context, d *live.Deps) error {
 	return claimed(ctx, d, throttleClaim, time.Hour, func() error {
-		types, err := throttledTypes(ctx, d)
+		types, err := column[string](ctx, d, `SELECT DISTINCT notifiable_type FROM notification_throttles`)
 		if err != nil {
 			return err
 		}
 		for _, class := range types {
-			table := throttled[class]
-			if table == "" {
-				continue // It appeared after the check. The next run gives it to PHP.
+			orphans := `DELETE FROM notification_throttles t WHERE notifiable_type = $1`
+			if table := throttled[class]; table != "" {
+				orphans += ` AND NOT EXISTS (SELECT 1 FROM ` + table + ` x WHERE x.id = t.notifiable_id)`
 			}
-			if _, err := d.DB.ExecContext(ctx, `DELETE FROM notification_throttles t WHERE notifiable_type = $1 AND NOT EXISTS (SELECT 1 FROM `+table+` x WHERE x.id = t.notifiable_id)`, class); err != nil {
+			if _, err := d.DB.ExecContext(ctx, orphans, class); err != nil {
 				return err
 			}
 		}

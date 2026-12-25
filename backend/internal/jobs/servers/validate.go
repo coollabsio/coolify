@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/dockerconf"
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/proxy"
@@ -41,15 +40,6 @@ func validateServer(ctx context.Context, d *live.Deps, raw json.RawMessage) erro
 	}
 	if server.IsTransferredAway() {
 		return finish("This server was transferred to another Coolify instance and cannot be revalidated here.")
-	}
-	if dockerconf.Dev() && server.ID == 0 {
-		return live.ErrRunInPHP
-	}
-	if server.ProxyShouldRun() {
-		// The proxy starts at the end, when it is too late to hand the job to PHP.
-		if err := withProxy(ctx, d, server.ID, (*proxy.Proxy).CheckStart); err != nil {
-			return err
-		}
 	}
 	message, valid, err := validate(ctx, d, env, server, args.NumberOfTries, finish)
 	if ctx.Err() != nil {

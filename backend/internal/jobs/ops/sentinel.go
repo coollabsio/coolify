@@ -309,7 +309,7 @@ func sentinelCommands(ctx context.Context, u *apiwrite.Unit, env *serverstate.En
 	on := func(field string) bool { return apiwrite.Bool(settings.Get(field)) }
 	analytics := on("is_traffic_analytics_enabled")
 	hasProxyLog := server.ProxyType() == proxy.Traefik || server.ProxyType() == proxy.Caddy
-	logs := proxy.HostPath(server, strings.TrimRight(proxy.Path(server.ProxyType()), "/"))
+	logs := dockerconf.DevHostPath(server.IP, strings.TrimRight(proxy.Path(server.ProxyType()), "/"))
 
 	environment, err := sentinelEnvironment(settings, token, address, analytics && hasProxyLog, logs+"/access.log")
 	if err != nil {
@@ -332,7 +332,7 @@ func sentinelCommands(ctx context.Context, u *apiwrite.Unit, env *serverstate.En
 		return nil, err
 	}
 
-	files, file := proxy.HostPath(server, proxy.BasePath()+"/sentinel"), proxy.HostPath(server, proxy.BasePath()+"/sentinel.env")
+	files, file := dockerconf.DevHostPath(server.IP, proxy.BasePath()+"/sentinel"), dockerconf.DevHostPath(server.IP, proxy.BasePath()+"/sentinel.env")
 	network, mount := "", ""
 	if server.ID == 0 || server.IP == "host.docker.internal" {
 		network = " --network coolify"

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/dockerconf"
 	"app/internal/handoff"
 	"app/internal/remote"
 	"app/internal/serverstate"
@@ -65,6 +66,7 @@ func (p *Proxy) get(name string) any     { return apiwrite.ServerProxy(p.Server)
 func (p *Proxy) text(name string) string { return apiwrite.String(p.get(name)) }
 func (p *Proxy) kind() string            { return p.text("type") }
 func (p *Proxy) path() string            { return Path(p.kind()) }
+func (p *Proxy) hostPath() string        { return dockerconf.DevHostPath(p.Server.Text("ip"), p.path()) }
 
 // save sets proxy attributes, as name and value, and saves the server.
 func (p *Proxy) save(pairs ...any) error {

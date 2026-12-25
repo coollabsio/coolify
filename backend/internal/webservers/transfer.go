@@ -170,7 +170,7 @@ func TransferMigrate(c *webauth.Context) (*webauth.Response, error) {
 	if err := s.migrate(c, transferField(c, "targetUrl"), transferField(c, "targetToken")); err != nil {
 		// A failed check is saved in the transfer log, so the page shows it.
 		if !flashFailure(c, err) {
-			return failed(err)
+			return nil, err
 		}
 	} else {
 		warnings = nil
@@ -213,7 +213,7 @@ func TransferBack(c *webauth.Context) (*webauth.Response, error) {
 	if err == nil {
 		Toast(c, "success", "The other instance started the transfer back.")
 	} else if !flashFailure(c, err) {
-		return failed(err)
+		return nil, err
 	}
 	RenderAs(c, s, "server.transfer")
 	return transferPage(c, form, warnings)

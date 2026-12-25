@@ -133,6 +133,10 @@ return [
 
         'installs Docker on Debian' => $on(1, [$os('raspbian'), ...$tools, $fail('command -v docker')], null, $tried(2)),
         'installs Docker on Rocky' => $on(0, [$os('rocky'), ...$tools, $fail('command -v docker')], $with($ports('"80:80"'))),
+        'installs nothing on the machine of a developer' => ['env' => ['APP_ENV' => 'local']] + $on(0, [$os('debian'), ...$tools, $fail('command -v docker')], function () use ($with, $ports) {
+            config(['app.env' => 'local']);
+            $with($ports('"80:80"'))();
+        }),
         'installs Docker on SUSE' => $on(1, [$os('opensuse-leap'), ...$tools, $fail('command -v docker')]),
         'installs Docker on Arch' => $on(1, [$os('arch'), ...$tools, $fail('command -v docker')]),
         'installs Docker on Alpine' => $on(1, [$os('alpine'), ...$tools, $fail('command -v docker')]),

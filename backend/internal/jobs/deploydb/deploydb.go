@@ -54,7 +54,7 @@ func databaseStart(ctx context.Context, d *live.Deps, raw json.RawMessage) error
 	if err != nil {
 		return err
 	}
-	return inPHP(starts(d).RunQueued(ctx, dbstart.Request{Database: db, Team: args.TeamID, Activity: args.ActivityID, User: args.UserID}))
+	return starts(d).RunQueued(ctx, dbstart.Request{Database: db, Team: args.TeamID, Activity: args.ActivityID, User: args.UserID})
 }
 
 func databaseStartFailed(ctx context.Context, d *live.Deps, raw json.RawMessage, cause error) error {
@@ -63,13 +63,6 @@ func databaseStartFailed(ctx context.Context, d *live.Deps, raw json.RawMessage,
 		return err
 	}
 	return starts(d).Failed(ctx, args.ActivityID, args.UserID, cause)
-}
-
-func inPHP(err error) error {
-	if errors.Is(err, dbstart.ErrRunInPHP) {
-		return live.ErrRunInPHP
-	}
-	return err
 }
 
 // load reads the database of an action, also one in the trash.
@@ -171,7 +164,7 @@ func startDatabaseProxy(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 		}
 		public = db.Public()
 	}
-	return inPHP(starts(d).StartProxy(ctx, public))
+	return starts(d).StartProxy(ctx, public)
 }
 
 func stopDatabaseProxy(ctx context.Context, d *live.Deps, raw json.RawMessage) error {

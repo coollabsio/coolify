@@ -47,6 +47,12 @@ $stop = fn (string $outcome, int $id, array $more = [], array $args = []): array
 $announced = fn (string $outcome, int $id, array $more = [], ?int $team = 0): array => $run(ProxyStatusChanged::class, $outcome, ['data' => ['server_id' => $id, 'team_id' => $team]], $more + ['env' => ['COOLIFY_GO_JOBS' => 'Events'], 'before' => function () use ($id) {
     Cache::put("proxy-transition:server-$id", true, 300);
 }]);
+// A development instance, whose testing host uses the Docker daemon of the machine.
+$local = fn (Closure $before): array => ['env' => ['APP_ENV' => 'local'], 'before' => function () use ($before) {
+    config(['app.env' => 'local']);
+    $before();
+}];
+$testing = fn (int $id) => DB::table('servers')->where('id', $id)->update(['ip' => Server::DEV_TESTING_HOST_IP]);
 $state = fn (string $state): array => ['match' => 'docker inspect --format \'{{json .}}\'', 'stdout' => json_encode(['State' => ['Status' => $state]])];
 $maintain = function (): void {
     DB::table('applications')->update(['is_maintenance_enabled' => true]);
@@ -180,6 +186,10 @@ return [
         'keeps the state when a dynamic file cannot be written' => $announced('failed', 0, ['ssh' => [$state('running'), ['match' => 'default_redirect_', 'exit_code' => 1, 'stderr' => 'read-only file system']]]),
         'ignores a change of another team' => $announced('done', 0, [], 5),
         'ignores a change without a team' => $announced('done', 0, [], null),
+
+        'restarts Traefik in development' => $restart('done', 0, $local(fn () => $settings(0, ['is_traffic_analytics_enabled' => true])()) + ['check' => fn (array $result) => expect($written($result))->toContain('--api.insecure=true')]),
+        'restarts Traefik on the testing host' => $restart('done', 0, $local(fn () => [$settings(0, ['is_traffic_analytics_enabled' => true])(), $testing(0)]) + ['check' => fn (array $result) => expect($written($result))->toContain('/var/lib/docker/volumes/')]),
+        'restarts Caddy on the testing host' => $restart('done', 1, $local(fn () => [$settings(1, ['is_traffic_analytics_enabled' => true])(), $testing(1)]) + ['check' => fn (array $result) => expect($written($result))->toContain('/var/lib/docker/volumes/')]),
 
         'refreshes the catch-all of Traefik' => $refresh('done', 0, ['before' => fn () => Cache::put('default-redirect-refresh:server-0:abc', true, 600), 'cache' => ['default-redirect-refresh:server-0:abc']], ['claimedHash' => 'abc']),
         'refreshes the catch-all of Caddy' => $refresh('done', 1),

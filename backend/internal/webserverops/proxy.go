@@ -119,26 +119,7 @@ func proxySelect(c *webauth.Context, s *webservers.Server) (*webauth.Response, e
 		return nil, refusal("Invalid proxy type.")
 	}
 	err := s.Change(c, func(u *apiwrite.Unit, server, settings *apiwrite.Record) error {
-		// PHP must serve a start that Go cannot do, and nothing may change before.
-		if kind = strings.ToUpper(kind); kind != "NONE" {
-			next, err := u.Load("server", "id=$1", s.ID)
-			if err != nil {
-				return err
-			}
-			attributes := apiwrite.ServerProxy(next)
-			attributes.Set("type", kind)
-			if err := next.Set("proxy", attributes); err != nil {
-				return err
-			}
-			p, err := proxy.Open(u, next)
-			if err != nil {
-				return err
-			}
-			if err := p.CheckStart(); err != nil {
-				return err
-			}
-		}
-		return servers.ChangeProxyWith(u, server, settings, kind, func() error {
+		return servers.ChangeProxyWith(u, server, settings, strings.ToUpper(kind), func() error {
 			p, err := proxy.Open(u, server)
 			if err != nil {
 				return err

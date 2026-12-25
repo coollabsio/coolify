@@ -199,11 +199,7 @@ func deleteServers(ctx context.Context, d *live.Deps) error {
 		return err
 	}
 	for _, id := range list {
-		err := misc.DeleteServer(ctx, d, id, false)
-		if errors.Is(err, live.ErrRunInPHP) {
-			err = d.Queue.Push(ctx, handoff.Job{Class: `App\Actions\Server\DeleteServer`, Args: handoff.Args{"serverId": id, "removeResourcesFromServer": false}})
-		}
-		if err != nil {
+		if err := misc.DeleteServer(ctx, d, id, false); err != nil {
 			return err
 		}
 	}

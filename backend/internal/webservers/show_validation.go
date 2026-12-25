@@ -110,7 +110,7 @@ func (v *validation) answer(key, step string, r validationResult) (*webauth.Resp
 		if r.proxyProblem != nil {
 			text, ok := Escaped(r.proxyProblem)
 			if !ok {
-				return failed(r.proxyProblem)
+				return nil, r.proxyProblem
 			}
 			shown = append(shown, toast{kind: "error", html: "Server validated, but the proxy cannot start. " + text})
 		}

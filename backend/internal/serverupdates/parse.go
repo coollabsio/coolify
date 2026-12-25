@@ -2,7 +2,6 @@ package serverupdates
 
 import (
 	"encoding/xml"
-	"errors"
 	"io"
 	"path"
 	"regexp"
@@ -117,8 +116,6 @@ func parseDnf(output, installed string) []update {
 	return updates
 }
 
-var errXML = errors.New("the output of zypper is not XML")
-
 func parseZypper(output string) (*object, error) {
 	if output == "" {
 		out := result(nil)
@@ -149,7 +146,9 @@ func parseZypper(output string) (*object, error) {
 			return result(updates), nil
 		}
 		if err != nil {
-			return nil, errXML
+			out := result(nil)
+			out.Set("error", "Error parsing zypper output: "+err.Error())
+			return out, nil
 		}
 		switch t := token.(type) {
 		case xml.StartElement:

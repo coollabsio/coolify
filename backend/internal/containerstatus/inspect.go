@@ -2,7 +2,6 @@ package containerstatus
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -293,9 +292,6 @@ func (i Inspected) publicProxy(ctx context.Context, env *serverstate.Env, server
 	}
 	if err == nil {
 		err = deps.StartProxy(ctx, public)
-	}
-	if errors.Is(err, dbstart.ErrRunInPHP) {
-		return databaseProxy(ctx, env, "StartDatabaseProxy", database)
 	}
 	return err
 }

@@ -60,14 +60,14 @@ func (p *Proxy) withAnalytics(configuration string, enabled bool) (string, error
 		services := config.Array("services")
 		services.Delete("traefik-logrotate")
 		if enabled && !p.State.IsSwarm() {
-			services.Set("traefik-logrotate", logRotation(p.path()))
+			services.Set("traefik-logrotate", logRotation(p.hostPath()))
 		}
 	case Caddy:
 		err = changeList(config, "caddy", "volumes", "Caddy volumes must be a YAML list.", func(volumes []any) ([]any, error) {
 			// Coolify owns /traffic, so an older mount with another source goes away.
 			volumes = slices.DeleteFunc(slices.Clone(volumes), isTrafficVolume)
 			if enabled {
-				volumes = append(volumes, strings.TrimRight(p.path(), "/")+":/traffic")
+				volumes = append(volumes, strings.TrimRight(p.hostPath(), "/")+":/traffic")
 			}
 			return volumes, nil
 		})

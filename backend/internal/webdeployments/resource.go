@@ -148,9 +148,6 @@ func inUnit(h handler) webauth.Handler {
 			response, err = h(c, u)
 			return err
 		})
-		if reason, ok := errors.AsType[webresource.Unported](err); ok {
-			return webauth.Unported(string(reason)), nil
-		}
 		return response, err
 	}
 }

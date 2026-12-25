@@ -120,8 +120,9 @@ return [
         'patches of zypper with a non-root user' => $on(ServerPatchCheckJob::class, 1, ['ssh' => [$os('"opensuse-leap"'), ...$zypper]]),
         'patches of zypper without output' => $on(ServerPatchCheckJob::class, 0, ['ssh' => [$os('sles')]]),
         'patches of zypper with a message instead of XML' => $on(ServerPatchCheckJob::class, 0, ['ssh' => [$os('sles'), $say('zypper -tx', "\n\nSystem management is locked by <1234>.\n")]]),
-        'patches of zypper with broken XML go to PHP' => $on(ServerPatchCheckJob::class, 0, ['ssh' => [$os('sles'), $say('zypper -tx', '<stream><update-list>')], 'runtimes' => ['go'],
-            'check' => fn (array $result) => expect(array_column($result['queued'], 'class'))->toContain(ServerPatchCheckJob::class)]),
+        // The parsers of PHP and Go describe the same error with other words.
+        'patches of zypper with broken XML' => $on(ServerPatchCheckJob::class, 0, ['ssh' => [$os('sles'), $say('zypper -tx', '<stream><update-list>')], 'runtimes' => ['go'],
+            'check' => fn (array $result) => expect(json_encode($result['rows']['server_settings']))->toContain('Error parsing zypper output: ')]),
         'patches of pacman' => $on(ServerPatchCheckJob::class, 1, ['ssh' => [$os('manjaro-arm'), ...$pacman]]),
         'patches of apk' => $on(ServerPatchCheckJob::class, 1, ['ssh' => [$os('alpine'), ...$apk]]),
         'patches of apk with a failed simulation' => $on(ServerPatchCheckJob::class, 0, ['ssh' => [$os('alpine'), $say('apk upgrade -s', "ERROR: unable to select packages\n"), ...$apk]]),

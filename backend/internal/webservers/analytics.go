@@ -176,7 +176,7 @@ func AnalyticsSave(c *webauth.Context) (*webauth.Response, error) {
 		form = nil
 		Toast(c, "success", "Traffic analytics settings updated. Restarting Sentinel.")
 	} else if !flashFailure(c, err) {
-		return failed(err)
+		return nil, err
 	}
 	RenderAs(c, s, "server.analytics")
 	return analyticsPage(c, form)
@@ -201,7 +201,7 @@ func AnalyticsToggle(c *webauth.Context) (*webauth.Response, error) {
 	if err == nil {
 		Toast(c, "success", message)
 	} else if !flashFailure(c, err) {
-		return failed(err)
+		return nil, err
 	}
 	RenderAs(c, s, "server.analytics")
 	return analyticsPage(c, nil)

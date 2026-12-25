@@ -95,6 +95,13 @@ return [
 
         'has nothing to clean up' => $cleanup(['check' => fn (array $result) => expect($result['rows'])->toBe([])]),
         'deletes expired invitations' => $cleanup(['before' => $all($invitation('new@example.com', 1), $invitation('member@example.com', 60), $invitation('later@example.com', 0)), 'check' => fn (array $result) => expect($result['rows']['team_invitations']['removed'])->toHaveCount(2)]),
+        'deletes the unused account of an expired invitation' => $cleanup(['before' => $all($invitation('unused@example.com', 1), $invitation('invited@example.com', 1), $invitation('joined@example.com', 1), function () {
+            foreach (['unused', 'invited', 'joined'] as $i => $name) {
+                User::factory()->create(['id' => 20 + $i, 'email' => "$name@example.com", 'email_verified_at' => null, 'force_password_reset' => true]);
+            }
+            Team::factory()->create(['id' => 7, 'personal_team' => false])->members()->attach(22, ['role' => 'member']);
+            DB::table('team_invitations')->insert(['team_id' => 7, 'uuid' => 'invitation-of-another-team', 'email' => 'invited@example.com', 'role' => 'member', 'link' => 'x', 'created_at' => now()]);
+        }), 'check' => fn (array $result) => expect($result['rows']['team_invitations']['removed'])->toHaveCount(3)->and($result['rows']['users']['removed'])->toBe([20])]),
         'forgets expired changes of an email' => $cleanup(['before' => function () {
             foreach ([11 => now()->subSecond(), 12 => now(), 13 => null] as $id => $expires) {
                 User::factory()->create(['id' => $id, 'email' => "user-$id@example.com"]);
@@ -110,6 +117,7 @@ return [
 
         'deletes throttles without a subject' => $cleanup(['before' => $all($throttle(Server::class, 1), $throttle(Server::class, 9), $throttle(ScheduledTask::class, 1), $throttle(ScheduledTask::class, 2), $throttle(ScheduledDatabaseBackup::class, 7), $throttle(Server::class, 2), fn () => DB::table('servers')->where('id', 2)->update(['deleted_at' => now()])),
             'check' => fn (array $result) => expect($result['rows']['notification_throttles']['removed'])->toHaveCount(3)]),
+        'deletes throttles of an unknown class' => $cleanup(['before' => $all($throttle('App\\Models\\Gone', 1), $throttle(Server::class, 1)), 'check' => fn (array $result) => expect($result['rows']['notification_throttles']['removed'])->toHaveCount(1)]),
         'deletes throttles once in an hour' => $cleanup(['before' => $all($throttle(Server::class, 9), fn () => Cache::add('notification-throttle-orphan-cleanup', true, 3000)), 'check' => fn (array $result) => expect($result['rows'])->toBe([])]),
 
         'fails the deployment of a stopped worker' => $cleanup(['before' => $deployment(1), 'check' => $status([1 => 'failed'])]),

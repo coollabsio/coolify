@@ -229,7 +229,7 @@ var FinishCheckAll = ownAction(func(c *webauth.Context, s *Server) (*webauth.Res
 func (s *Server) finishFailure(c *webauth.Context, err error) (*webauth.Response, error) {
 	shown, err := errorToast(err)
 	if err != nil {
-		return failed(err)
+		return nil, err
 	}
 	return answerFinish(c, s, shown)
 }

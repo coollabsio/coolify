@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"time"
 
@@ -63,7 +64,7 @@ func FromEnv() (*Deps, error) {
 		DB: db, pools: parts, Redis: redis.NewClient(cache), CachePrefix: os.Getenv("REDIS_PREFIX") + os.Getenv("CACHE_PREFIX"),
 		Queue: queue, Key: queue.Key, Now: time.Now, Instance: Instance{Version: os.Getenv("COOLIFY_VERSION"), Root: os.Getenv("COOLIFY_ROOT"), Cloud: cloud},
 	}
-	if raw := os.Getenv("COOLIFY_TEST_NOW"); raw != "" && os.Getenv("APP_ENV") == "testing" {
+	if raw := os.Getenv("COOLIFY_TEST_NOW"); raw != "" && slices.Contains([]string{"testing", "local"}, os.Getenv("APP_ENV")) {
 		now, err := time.Parse(time.RFC3339Nano, raw)
 		if err != nil {
 			return nil, errors.New("invalid COOLIFY_TEST_NOW")

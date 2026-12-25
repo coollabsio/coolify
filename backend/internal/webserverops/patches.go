@@ -548,13 +548,34 @@ func reboot(c *webauth.Context, s *webservers.Server) error {
 	return env.Queue.Push(c, handoff.Job{Class: `App\Jobs\ServerPatchCheckJob`, Args: handoff.Args{"server": handoff.Model("Server", s.ID), "manual": true}, Delay: rebootDelay})
 }
 
-// patchesTestEmail is ServerSecurityPatchesController::testEmail(). PHP sends the mail of a development instance.
+// patchesTestEmail is ServerSecurityPatchesController::testEmail().
 func patchesTestEmail(c *webauth.Context) (*webauth.Response, error) {
-	if _, err := ownServer(c); err != nil {
+	s, err := ownServer(c)
+	if err != nil {
 		return nil, err
 	}
-	if c.App.Env == "local" {
-		return webauth.Unported("the test mail of a development instance"), nil
+	if c.App.Env != "local" {
+		return dialog(c, "error", "Test email functionality is only available in development mode.")
 	}
-	return dialog(c, "error", "Test email functionality is only available in development mode.")
+	data := jsonColumn(s, "patch_check_result")
+	if len(updatesOf(data, "updates")) == 0 {
+		example := func(name, current, next, repository string) any {
+			return apiwrite.M("package", name, "current_version", current, "new_version", next, "architecture", "amd64", "repository", repository)
+		}
+		data = apiwrite.M("total_updates", 3, "updates", []any{
+			example("docker-ce", "24.0.7-1", "25.0.1-1", "stable"),
+			example("openssh-server", "8.9p1-3", "9.0p1-1", "noble-security"),
+			example("curl", "7.81.0-1", "7.85.0-1", "noble-updates"),
+		}, "osId", "ubuntu", "package_manager", "apt")
+	}
+	env, err := webservers.Environment(c)
+	if err != nil {
+		return nil, err
+	}
+	if err := env.Push(c, handoff.Notifications+`Server\ServerPatchCheck`, handoff.Args{
+		"notifiable": handoff.Model("Team", s.TeamID), "server": handoff.Model("Server", s.ID), "patchData": data,
+	}); err != nil {
+		return nil, err
+	}
+	return dialog(c, "success", "Test email sent successfully! Check your email inbox.")
 }

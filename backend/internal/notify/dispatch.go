@@ -59,7 +59,7 @@ func Notify(ctx context.Context, d *live.Deps, name string, raw json.RawMessage)
 	delete(args, onlyChannel)
 	make, found := classes[name]
 	if !found {
-		return live.ErrRunInPHP
+		return live.Fail(errors.New("unknown notification " + name))
 	}
 	n, notified, err := render(ctx, d, make, args)
 	if err != nil {
@@ -88,10 +88,8 @@ func Notify(ctx context.Context, d *live.Deps, name string, raw json.RawMessage)
 		}
 		return nil
 	}
-	if err := n.fanOut(ctx, d, name, notified, args); err != nil && !errors.Is(err, live.ErrRunInPHP) {
+	if err := n.fanOut(ctx, d, name, notified, args); err != nil {
 		return live.Fail(err) // A second run could send a message again.
-	} else if err != nil {
-		return err
 	}
 	return nil
 }

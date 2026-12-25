@@ -60,9 +60,6 @@ func checkPatches(ctx context.Context, d *live.Deps, raw json.RawMessage) error 
 		return err
 	}
 	err = patches(ctx, d, env, server, args.Manual)
-	if errors.Is(err, serverupdates.ErrRunInPHP) {
-		return runInPHP(ctx, d, "ServerPatchCheckJob", handoff.Args{"server": handoff.Model("Server", server.ID), "manual": args.Manual})
-	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

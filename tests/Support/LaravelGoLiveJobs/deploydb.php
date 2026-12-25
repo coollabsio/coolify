@@ -430,6 +430,10 @@ return (function (): array {
         'does not publish an unknown image' => $ofService(StartDatabaseProxy::class, $part(['image' => 'nginx']), ['outcome' => 'failed']),
         'does not publish an unsafe name' => $ofService(StartDatabaseProxy::class, $part(['name' => 'a;b']), ['outcome' => 'failed']),
         'disables the proxy of a service database' => $ofService(StartDatabaseProxy::class, $part([]), ['ssh' => [$more('nginx.conf', 'port is already allocated', 1)], 'check' => fn (array $result) => expect(json_encode($result['queued']))->toContain('ContainerRestarted')]),
+        'publishes a service database on the testing host' => ['env' => ['APP_ENV' => 'local']] + $ofService(StartDatabaseProxy::class, ['then' => function () use ($part) {
+            $part([])['then']();
+            config(['app.env' => 'local']);
+        }] + $part([], ['ip' => Server::DEV_TESTING_HOST_IP]), ['check' => fn (array $result) => expect(json_encode($result['outside']))->toContain('nginx.conf')]),
         'stops the proxy of a service database' => $ofService(StopDatabaseProxy::class, $part([])),
     ];
 

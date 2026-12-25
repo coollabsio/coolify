@@ -141,7 +141,7 @@ func searchAnswer(c *webauth.Context, problem string) (*webauth.Response, error)
 func searchFailure(c *webauth.Context, before string, err error) (*webauth.Response, error) {
 	text, ok := Message(err)
 	if !ok {
-		return failed(err)
+		return nil, err
 	}
 	return searchAnswer(c, before+text)
 }

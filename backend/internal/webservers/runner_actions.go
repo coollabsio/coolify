@@ -100,7 +100,7 @@ var RunnersToggle = ownRunners(func(c *webauth.Context, s *Server) (*webauth.Res
 	if err != nil {
 		shown, err := errorToast(err)
 		if err != nil {
-			return failed(err)
+			return nil, err
 		}
 		list = []any{apiwrite.M("type", shown.kind, "title", "Error", "description", shown.html)}
 	}

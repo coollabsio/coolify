@@ -59,7 +59,7 @@ func proxyAction(fn func(*webauth.Context, *Server) (*webauth.Response, error)) 
 func layoutFailure(c *webauth.Context, err error) (*webauth.Response, error) {
 	text, ok := Message(err)
 	if !ok {
-		return failed(err)
+		return nil, err
 	}
 	return c.JSON(http.StatusUnprocessableEntity, inertia.P("message", text))
 }
@@ -128,7 +128,7 @@ var LayoutProxyCheck = proxyAction(func(c *webauth.Context, s *Server) (*webauth
 	if err != nil {
 		text, ok := Message(err)
 		if !ok {
-			return failed(err)
+			return nil, err
 		}
 		problem = text
 	}

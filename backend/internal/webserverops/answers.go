@@ -11,7 +11,6 @@ import (
 	"app/internal/compose/yaml"
 	"app/internal/dns"
 	"app/internal/inertia"
-	"app/internal/live"
 	"app/internal/outbound"
 	"app/internal/proxy"
 	"app/internal/remote"
@@ -91,9 +90,6 @@ func success(c *webauth.Context, text string, data inertia.Props) (*webauth.Resp
 
 // errorToast is AnswersWithToasts::errorToast().
 func errorToast(c *webauth.Context, err error, data inertia.Props) (*webauth.Response, error) {
-	if errors.Is(err, live.ErrRunInPHP) {
-		return webauth.Unported("development only"), nil
-	}
 	text, ok := messageOf(err)
 	if !ok {
 		return nil, err

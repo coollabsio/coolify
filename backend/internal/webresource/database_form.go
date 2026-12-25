@@ -9,7 +9,6 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/dbstart"
 	"app/internal/dbstart/certs"
-	"app/internal/dockerconf"
 	"app/internal/envvars"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
@@ -358,9 +357,6 @@ func (e *databaseEditor) public() (*webauth.Response, error) {
 	host, err := e.Host()
 	if err != nil {
 		return nil, err
-	}
-	if host != nil && dockerconf.Dev() && host.IP == "coolify-testing-host" {
-		return nil, Unported("the proxy runs on the Docker of the development host")
 	}
 	problem := e.validate(values)
 	if problem == nil {
