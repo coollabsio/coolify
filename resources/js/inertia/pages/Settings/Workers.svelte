@@ -43,7 +43,8 @@
     import SettingsSection from '@/components/ui/SettingsSection.svelte';
     import StatusBadge, { type StatusBadgeType } from '@/components/ui/StatusBadge.svelte';
 
-    let { workers }: { workers: Workers } = $props();
+    // An installation without PHP has no Horizon.
+    let { workers, withoutHorizon = false }: { workers: Workers; withoutHorizon?: boolean } = $props();
 
     const nodeGrid = 'grid-cols-[minmax(12rem,1fr)_7rem_6rem_6rem_12rem_7rem_9rem]';
     const jobGrid = 'grid-cols-[minmax(12rem,1fr)_8rem_5rem_7rem_minmax(12rem,1fr)]';
@@ -70,12 +71,12 @@
 <SettingsLayout>
     <div class="application-settings-form flex min-w-0 flex-col gap-6">
         <SettingsSection title="Workers" flush={workers.nodes.length > 0}
-            helper="Each Go worker process of this Coolify instance. Horizon runs the jobs that no Go worker runs.">
+            helper={withoutHorizon ? 'Each worker process of this Coolify instance.' : 'Each Go worker process of this Coolify instance. Horizon runs the jobs that no Go worker runs.'}>
             {#snippet actions()}
                 <ExperimentalBadge />
             {/snippet}
             {#if workers.nodes.length === 0}
-                <Empty size="sm" title="No Go worker is active" description="Horizon runs all jobs." iconName="servers" />
+                <Empty size="sm" title="No Go worker is active" description={withoutHorizon ? 'No job runs until a worker starts.' : 'Horizon runs all jobs.'} iconName="servers" />
             {:else}
                 <div class="overflow-x-auto">
                     <div class="data-table min-w-[68rem]">
@@ -139,7 +140,7 @@
         {/if}
 
         <SettingsSection title="Queues" flush
-            helper="The jobs that wait for a Go worker. The queues of Horizon are not in this list.">
+            helper={withoutHorizon ? 'The jobs that wait for a worker.' : 'The jobs that wait for a Go worker. The queues of Horizon are not in this list.'}>
             <div class="overflow-x-auto">
                 <div class="data-table min-w-[34rem]">
                     <div class="data-table-header {queueGrid}">

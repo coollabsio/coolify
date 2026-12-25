@@ -8,6 +8,7 @@ import (
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/live"
+	"app/internal/nophp"
 	"app/internal/webauth"
 )
 
@@ -25,5 +26,9 @@ func workersPage(c *webauth.Context) (*webauth.Response, error) {
 		log.Printf("workers page: %v", err)
 		return nil, &webauth.Abort{Status: http.StatusInternalServerError, Message: "Cannot read the Go queues."}
 	}
-	return c.Render("Settings/Workers", inertia.P("title", "Workers | Coolify", "workers", workers))
+	props := inertia.P("title", "Workers | Coolify", "workers", workers)
+	if nophp.On() {
+		props = props.With("withoutHorizon", true)
+	}
+	return c.Render("Settings/Workers", props)
 }

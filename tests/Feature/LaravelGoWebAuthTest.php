@@ -618,11 +618,12 @@ it('answers everything itself without PHP', function () {
 
 it('offers no classic interface without PHP', function () {
     inGo(function (LaravelGoWebBrowser $browser) {
-        $browser->login();
+        $browser->login('root');
         $browser->cookies['coolify_ui_stack'] = 'livewire';
         $page = $browser->get('/profile/appearance?ui=livewire')->page();
         expect($page->component)->toBe('Profile/Appearance')->and($page->props)->not->toHaveKeys(['interface', 'interfaceUrl'])->and($page->props->uiAlphaBadge)->toBeFalse()
-            ->and($browser->post('/profile/appearance/interface', ['interface' => 'livewire'], ['Accept' => 'application/json'])->status)->toBe(404);
+            ->and($browser->post('/profile/appearance/interface', ['interface' => 'livewire'], ['Accept' => 'application/json'])->status)->toBe(404)
+            ->and($browser->visit('/settings/workers')->page()->props->withoutHorizon)->toBeTrue();
     });
 })->skip(getenv('COOLIFY_GO_ONLY') !== 'true', 'Set COOLIFY_GO_ONLY=true');
 
