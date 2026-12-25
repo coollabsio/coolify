@@ -737,6 +737,9 @@ function comparableWebRun(array $run, LaravelGoWebBrowser $browser): array
     $generated += array_fill_keys($ages[0], '<seconds> ago');
     preg_match_all('/\b(?:Retry|[Tt]ry again) in \d+ seconds?\b/', $text, $waits);
     $generated += array_fill_keys($waits[0], 'Try again in <n> seconds');
+    // A limit of 120 seconds, some seconds after it started. Another limit is still a difference.
+    preg_match_all('/\bwait 1(?:1\d|20) seconds\b/', $text, $waits);
+    $generated += array_fill_keys($waits[0], 'wait <almost 120> seconds');
 
     return LaravelGoState::normalize($run, $browser->lab->known, $generated);
 }
