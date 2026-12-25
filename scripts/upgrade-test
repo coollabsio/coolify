@@ -105,7 +105,7 @@ install_go() {
         fail 'Install failed. See /root/install.log inside VM.'
     healthy
     check_runtime
-    jq -n --arg password "$(openssl rand -hex 24)" '{email: "owner@example.test", password: $password}' >"$work/data.json"
+    jq -n --arg password "Aa1-$(openssl rand -hex 24)" '{email: "owner@example.test", password: $password}' >"$work/data.json"
     check register
     serve_browser svelte
     check_runtime
