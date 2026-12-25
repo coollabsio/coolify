@@ -50,6 +50,7 @@ use Carbon\CarbonImmutable;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -697,6 +698,21 @@ function refreshSession(?Team $team = null): void
         $user->saveQuietly();
     }
 }
+/**
+ * The message of an error for the user. A database error contains the SQL query with its values, so it goes to the
+ * log and the user gets a neutral text.
+ */
+function userErrorMessage(Throwable $error): string
+{
+    if ($error instanceof QueryException) {
+        report($error);
+
+        return 'A database error occurred. The Coolify log has the details.';
+    }
+
+    return $error->getMessage();
+}
+
 function handleError(?Throwable $error = null, ?Component $livewire = null, ?string $customErrorMessage = null)
 {
     if ($error instanceof TooManyRequestsException) {

@@ -203,3 +203,19 @@ it('needs the deploy ability to resume with confirm and to retry', function () {
     expect($link->fresh()->isSuspended())->toBeTrue()
         ->and(EnvironmentConfigRevision::where('link_id', $link->id)->count())->toBe(2);
 });
+
+it('shows the plan of a resume without values to a token without read:sensitive', function () {
+    $uuid = linkApiCreate();
+    $app = linkApiApp();
+    $app['build']['install_command'] = 'npm ci && echo marker9731';
+    linkApi('POST', "/config/links/{$uuid}/apply", ['file' => linkApiFile(['api' => $app])])->assertAccepted();
+    linkApi('POST', "/config/links/{$uuid}/suspend")->assertOk();
+    Application::where('config_key', 'api')->update(['install_command' => 'npm ci']);
+    $writeToken = $this->fx['user']->createToken('w', ['read', 'write'], teamId: $this->fx['team']->id)->plainTextToken;
+
+    $limited = linkApi('POST', "/config/links/{$uuid}/resume", [], $writeToken)->assertOk();
+
+    expect($limited->json('changes'))->not->toBeEmpty()
+        ->and($limited->getContent())->not->toContain('marker9731')
+        ->and(linkApi('POST', "/config/links/{$uuid}/resume")->assertOk()->getContent())->toContain('marker9731');
+});

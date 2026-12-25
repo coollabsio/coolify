@@ -166,3 +166,18 @@ it('releases a revision that stayed in applying', function () {
         ->and($stuck->fresh()->error)->toBe('Apply did not finish.')
         ->and($running->fresh()->status)->toBe(ConfigRevisionStatus::Applying);
 });
+
+it('does not keep the query of a database error in the revision and the held deployments', function () {
+    $held = Application::factory()->create(['environment_id' => $this->fx['environment']->id, 'destination_id' => $this->fx['destination']->id, 'destination_type' => $this->fx['destination']->getMorphClass()]);
+    $revision = applierRecord(['api' => applierApp(['build' => ['pack' => 'dockerfile', 'install_command' => 'echo marker9731']])], [
+        'heldDeployments' => [['application_uuid' => $held->uuid, 'commit_sha' => 'abc']],
+    ]);
+    Application::creating(fn (Application $application) => $application->setAttribute('no_such_column', 'x'));
+
+    app(ConfigApplier::class)->apply($revision);
+
+    expect($revision->refresh()->status)->toBe(ConfigRevisionStatus::Failed)
+        ->and($revision->error)->toBe('A database error occurred. The Coolify log has the details.')
+        ->and(ApplicationDeploymentQueue::where('application_id', $held->id)->value('status'))->toBe('failed')
+        ->and((string) ApplicationDeploymentQueue::where('application_id', $held->id)->value('logs'))->not->toContain('marker9731');
+});
