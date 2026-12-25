@@ -301,6 +301,9 @@ describe('resource vulnerabilities', function () {
     })->with([['compose', 'web'], ['compose', 'web', '{"web":{"from":"nginx:1.27.0","to":"nginx:1.27.1"}}'], ['compose', 'x'], ['compose', ''], ['compose', ['web']], ['compose', 'web', 'null'], ['update now', 'web'], ['database', 'web']]);
 
     it('update an image', function (string $case, array $body, ?Closure $change = null, string $user = 'owner', string $action = 'update-image') {
+        if ($case === 'old compose' && getenv('LARAVEL_GO_COMPOSE_VERSION') > 2) {
+            test()->markTestSkipped('Only the versions 1 and 2 refuse a new image, and this run gives each application a later version.');
+        }
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($case, $body, $change, $user, $action) {
             $path = vulnerabilities($case);
             $change !== null && $change();
