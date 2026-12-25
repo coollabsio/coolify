@@ -1,0 +1,10 @@
+alter table "standalone_postgresqls" add column "enable_ssl" boolean not null default '0';
+alter table "standalone_postgresqls" add column "ssl_mode" varchar(255) check ("ssl_mode" in ('allow', 'prefer', 'require', 'verify-ca', 'verify-full')) not null default 'require';
+alter table "standalone_mysqls" add column "enable_ssl" boolean not null default '0';
+alter table "standalone_mysqls" add column "ssl_mode" varchar(255) check ("ssl_mode" in ('PREFERRED', 'REQUIRED', 'VERIFY_CA', 'VERIFY_IDENTITY')) not null default 'REQUIRED';
+alter table "standalone_mariadbs" add column "enable_ssl" boolean not null default '0';
+alter table "standalone_redis" add column "enable_ssl" boolean not null default '0';
+alter table "standalone_keydbs" add column "enable_ssl" boolean not null default '0';
+alter table "standalone_dragonflies" add column "enable_ssl" boolean not null default '0';
+alter table "standalone_mongodbs" add column "enable_ssl" boolean not null default '1';
+alter table "standalone_mongodbs" add column "ssl_mode" varchar(255) check ("ssl_mode" in ('allow', 'prefer', 'require', 'verify-full')) not null default 'require';

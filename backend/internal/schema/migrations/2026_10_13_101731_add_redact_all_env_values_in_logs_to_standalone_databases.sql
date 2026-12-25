@@ -1,0 +1,9 @@
+alter table "standalone_postgresqls" add column if not exists "redact_all_env_values_in_logs" boolean not null default '1';
+alter table "standalone_redis" add column if not exists "redact_all_env_values_in_logs" boolean not null default '1';
+alter table "standalone_mongodbs" add column if not exists "redact_all_env_values_in_logs" boolean not null default '1';
+alter table "standalone_mysqls" add column if not exists "redact_all_env_values_in_logs" boolean not null default '1';
+alter table "standalone_mariadbs" add column if not exists "redact_all_env_values_in_logs" boolean not null default '1';
+alter table "standalone_keydbs" add column if not exists "redact_all_env_values_in_logs" boolean not null default '1';
+alter table "standalone_dragonflies" add column if not exists "redact_all_env_values_in_logs" boolean not null default '1';
+alter table "standalone_clickhouses" add column if not exists "redact_all_env_values_in_logs" boolean not null default '1';
+alter table "standalone_sqlites" add column if not exists "redact_all_env_values_in_logs" boolean not null default '1';

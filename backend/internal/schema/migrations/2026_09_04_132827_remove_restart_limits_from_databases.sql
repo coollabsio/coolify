@@ -1,0 +1,30 @@
+alter table "standalone_postgresqls"
+    drop column "max_restart_count",
+    drop column "restart_limit_reached";
+alter table "standalone_redis"
+    drop column "max_restart_count",
+    drop column "restart_limit_reached";
+alter table "standalone_mongodbs"
+    drop column "max_restart_count",
+    drop column "restart_limit_reached";
+alter table "standalone_mysqls"
+    drop column "max_restart_count",
+    drop column "restart_limit_reached";
+alter table "standalone_mariadbs"
+    drop column "max_restart_count",
+    drop column "restart_limit_reached";
+alter table "standalone_keydbs"
+    drop column "max_restart_count",
+    drop column "restart_limit_reached";
+alter table "standalone_dragonflies"
+    drop column "max_restart_count",
+    drop column "restart_limit_reached";
+alter table "standalone_clickhouses"
+    drop column "max_restart_count",
+    drop column "restart_limit_reached";
+alter table "service_databases"
+    drop column "restart_count",
+    drop column "max_restart_count",
+    drop column "restart_limit_reached",
+    drop column "last_restart_at",
+    drop column "last_restart_type";

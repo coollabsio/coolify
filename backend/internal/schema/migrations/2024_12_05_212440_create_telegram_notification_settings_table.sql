@@ -1,0 +1,33 @@
+create table "telegram_notification_settings" (
+    "id" bigserial not null primary key,
+    "team_id" bigint not null,
+    "telegram_enabled" boolean not null default '0',
+    "telegram_token" text null,
+    "telegram_chat_id" text null,
+    "deployment_success_telegram_notifications" boolean not null default '0',
+    "deployment_failure_telegram_notifications" boolean not null default '1',
+    "status_change_telegram_notifications" boolean not null default '0',
+    "backup_success_telegram_notifications" boolean not null default '0',
+    "backup_failure_telegram_notifications" boolean not null default '1',
+    "scheduled_task_success_telegram_notifications" boolean not null default '0',
+    "scheduled_task_failure_telegram_notifications" boolean not null default '1',
+    "docker_cleanup_success_telegram_notifications" boolean not null default '0',
+    "docker_cleanup_failure_telegram_notifications" boolean not null default '1',
+    "server_disk_usage_telegram_notifications" boolean not null default '1',
+    "server_reachable_telegram_notifications" boolean not null default '0',
+    "server_unreachable_telegram_notifications" boolean not null default '1',
+    "telegram_notifications_deployment_success_thread_id" text null,
+    "telegram_notifications_deployment_failure_thread_id" text null,
+    "telegram_notifications_status_change_thread_id" text null,
+    "telegram_notifications_backup_success_thread_id" text null,
+    "telegram_notifications_backup_failure_thread_id" text null,
+    "telegram_notifications_scheduled_task_success_thread_id" text null,
+    "telegram_notifications_scheduled_task_failure_thread_id" text null,
+    "telegram_notifications_docker_cleanup_success_thread_id" text null,
+    "telegram_notifications_docker_cleanup_failure_thread_id" text null,
+    "telegram_notifications_server_disk_usage_thread_id" text null,
+    "telegram_notifications_server_reachable_thread_id" text null,
+    "telegram_notifications_server_unreachable_thread_id" text null
+);
+alter table "telegram_notification_settings" add constraint "telegram_notification_settings_team_id_foreign" foreign key ("team_id") references "teams" ("id") on delete cascade;
+alter table "telegram_notification_settings" add constraint "telegram_notification_settings_team_id_unique" unique ("team_id");

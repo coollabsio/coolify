@@ -1,0 +1,12 @@
+alter table "applications" add column "last_online_at" timestamp(0) without time zone not null default '{now}';
+alter table "application_previews" add column "last_online_at" timestamp(0) without time zone not null default '{now}';
+alter table "service_applications" add column "last_online_at" timestamp(0) without time zone not null default '{now}';
+alter table "service_databases" add column "last_online_at" timestamp(0) without time zone not null default '{now}';
+alter table "standalone_postgresqls" add column "last_online_at" timestamp(0) without time zone not null default '{now}';
+alter table "standalone_redis" add column "last_online_at" timestamp(0) without time zone not null default '{now}';
+alter table "standalone_mongodbs" add column "last_online_at" timestamp(0) without time zone not null default '{now}';
+alter table "standalone_mysqls" add column "last_online_at" timestamp(0) without time zone not null default '{now}';
+alter table "standalone_mariadbs" add column "last_online_at" timestamp(0) without time zone not null default '{now}';
+alter table "standalone_keydbs" add column "last_online_at" timestamp(0) without time zone not null default '{now}';
+alter table "standalone_dragonflies" add column "last_online_at" timestamp(0) without time zone not null default '{now}';
+alter table "standalone_clickhouses" add column "last_online_at" timestamp(0) without time zone not null default '{now}';

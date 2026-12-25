@@ -1,0 +1,9 @@
+alter table "standalone_postgresqls" add column "config_hash" varchar(255) null;
+alter table "standalone_redis" add column "config_hash" varchar(255) null;
+alter table "standalone_mysqls" add column "config_hash" varchar(255) null;
+alter table "standalone_mariadbs" add column "config_hash" varchar(255) null;
+alter table "standalone_mongodbs" add column "config_hash" varchar(255) null;
+alter table "standalone_keydbs" add column "config_hash" varchar(255) null;
+alter table "standalone_dragonflies" add column "config_hash" varchar(255) null;
+alter table "standalone_clickhouses" add column "config_hash" varchar(255) null;
+alter table "services" add column "config_hash" varchar(255) null;

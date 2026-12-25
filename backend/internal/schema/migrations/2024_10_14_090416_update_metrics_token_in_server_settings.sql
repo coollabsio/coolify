@@ -1,0 +1,11 @@
+alter table "server_settings" drop column "metrics_token";
+alter table "server_settings" drop column "metrics_refresh_rate_seconds";
+alter table "server_settings" drop column "metrics_history_days";
+alter table "server_settings" drop column "is_server_api_enabled";
+alter table "server_settings" add column "is_sentinel_enabled" boolean not null default '0';
+alter table "server_settings" add column "sentinel_token" text null;
+alter table "server_settings" add column "sentinel_metrics_refresh_rate_seconds" integer not null default '10';
+alter table "server_settings" add column "sentinel_metrics_history_days" integer not null default '7';
+alter table "server_settings" add column "sentinel_push_interval_seconds" integer not null default '60';
+alter table "server_settings" add column "sentinel_custom_url" varchar(255) null;
+alter table "servers" add column "sentinel_updated_at" timestamp(0) without time zone not null default '{now}';

@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# Compare "coolify migrate" of Go with "php artisan migrate" on a disposable PostgreSQL 15.
+#
+#   scripts/test-laravel-go-schema                   an empty database and the releases below
+#   scripts/test-laravel-go-schema v4.6.0 v4.7.2     only an empty database and these releases (git tags)
+#   scripts/test-laravel-go-schema --all             also the schema from every release with other migrations
+#
+# For each release, PHP migrates a database with the files of that tag, and fill.php fills all tables. Then PHP and Go
+# finish a copy each, and the schema, the table "migrations" and all rows must be equal. VERBOSE=1 lists the columns in
+# which two different values have the same meaning. ROWS and SEED give other rows.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/laravel-go-containers.sh
+
+export APP_ENV=production CACHE_DRIVER=array QUEUE_CONNECTION=redis BROADCAST_DRIVER=null COOLIFY_ROOT="$PWD"
+APP_KEY="base64:$(openssl rand -base64 32)"
+export APP_KEY
+support=scripts/laravel-go-schema-support
+failed=0
+
+(cd backend && go build -o "$work/coolify" ./cmd/coolify)
+
+query() { docker exec "$LARAVEL_GO_PG_CONTAINER" psql -XqAt -U postgres -d "$1" -c "$2"; }
+create() { query postgres "DROP DATABASE IF EXISTS $1"; query postgres "CREATE DATABASE $1 TEMPLATE ${2:-template0}"; }
+php_migrate() { DB_DATABASE=$1 php artisan migrate --force "${@:2}" >"$work/php.log" 2>&1; }
+go_migrate() { DB_DATABASE=$1 "$work/coolify" migrate >"$work/go.log" 2>&1; }
+# The PHP file 2026_11_26_160000 saves a column that 2026_12_22_120000 adds, and then leaves the service domains behind.
+# Here it gets the column for its run, as the Go one does.
+php_finish() {
+    local last=2026_11_26_160000_import_service_endpoint_domains batch
+    if [[ $(query php "SELECT count(*) FROM migrations WHERE migration >= '$last'") == 0 ]]; then
+        batch=$(query php 'SELECT max(batch) + 1 FROM migrations')
+        rm -rf "$work/until" && mkdir "$work/until"
+        find database/migrations -name '*.php' | while read -r file; do
+            [[ $(basename "$file" .php) > $last ]] || ln -s "$PWD/$file" "$work/until/"
+        done
+        # The first files before the import, then the import with the column, then the others.
+        mv "$work/until/$last.php" "$work/import.php"
+        php_migrate php --realpath --path="$work/until" || return 1
+        mv "$work/import.php" "$work/until/$last.php"
+        query php 'ALTER TABLE service_applications ADD COLUMN is_domain_removed boolean NOT NULL DEFAULT false'
+        php_migrate php --realpath --path="$work/until" || return 1
+        query php 'ALTER TABLE service_applications DROP COLUMN is_domain_removed'
+        php_migrate php || return 1
+        query php "UPDATE migrations SET batch = $batch WHERE batch > $batch"
+    else
+        php_migrate php
+    fi
+}
+# PHP writes the time of the migration as the default of some columns.
+schema() {
+    docker exec "$LARAVEL_GO_PG_CONTAINER" pg_dump -U postgres --schema-only --restrict-key=x "$1" |
+        sed -E "s/DEFAULT '20[0-9]{2}-[0-9: -]+'::timestamp/DEFAULT 'time of the run'::timestamp/"
+    query "$1" 'SELECT id, migration, batch FROM migrations ORDER BY id'
+}
+fail() { echo "  FAILED: $1"; failed=1; }
+
+compare_schema() {
+    schema "$1" >"$work/php.sql"
+    schema "$2" >"$work/go.sql"
+    diff "$work/php.sql" "$work/go.sql" | head -40 && cmp -s "$work/php.sql" "$work/go.sql" || fail 'the schema or the table "migrations" is different'
+}
+
+# The files of a release. A beta gets today's version of the files that still exist: some of the old versions use
+# methods that the models of today do not have.
+release() {
+    local files="$work/$1" file
+    [[ -d $files ]] && return
+    mkdir "$files"
+    git archive "$1" database/migrations | tar x -C "$files"
+    if [[ $1 == *beta* ]]; then
+        for file in "$files"/database/migrations/*; do
+            [[ ! -f database/migrations/${file##*/} ]] || cp "database/migrations/${file##*/}" "$file"
+        done
+    fi
+}
+
+# start <release>: the database "old" with the schema of the release
+start() {
+    release "$1"
+    create old
+    php_migrate old --realpath --path="$work/$1/database/migrations" || { tail -20 "$work/php.log"; fail "PHP cannot create $1"; return 1; }
+}
+
+finish() {
+    create go old
+    go_migrate go || { tail -5 "$work/go.log"; fail 'Go stopped'; return 1; }
+}
+
+compare_empty() {
+    start "$1" && create php old && finish || return 0
+    php_migrate php || { fail 'PHP stopped'; return 0; }
+    compare_schema php go
+}
+
+compare_filled() {
+    echo "== $1"
+    start "$1" || return 0
+    DB_DATABASE=old php "$support/fill.php" "${ROWS:-130}" "${SEED:-1}" || { fail 'the fixture'; return 0; }
+    create php old
+    local begin
+    begin=$(date -u '+%F %T')
+    if [[ $(query old "SELECT count(*) FROM migrations WHERE migration = '2024_10_16_120026_move_redis_password_to_envs'") == 0 ]]; then
+        # The models of today cannot read such an old database, so PHP stops or leaves the redis passwords behind.
+        finish || return 0
+        create php
+        start "$1" && php_migrate old && compare_schema old go
+        echo '  only the schema: PHP cannot upgrade the rows of this release'
+        return 0
+    fi
+    finish || return 0
+    php_finish || { tail -20 "$work/php.log"; fail 'PHP stopped'; return 0; }
+    compare_schema php go
+    php "$support/compare.php" php go "$begin" || fail 'the rows are different'
+    echo "  service applications with imported domains: $(query go 'SELECT count(*) FROM service_applications WHERE domain_endpoints IS NOT NULL')"
+    # The way back: PHP has nothing left to do.
+    DB_DATABASE=go php artisan migrate --force | grep -q 'Nothing to migrate' || fail 'PHP still finds pending migrations'
+    grep -E 'left out|Could not|Kept|failed' "$work/go.log" | sed -E 's/(server|application|storage) [0-9]+/\1 N/; s/^/  Go: /' | sort | uniq -c || true
+}
+
+echo '== empty database'
+create php && create go
+php_migrate php --isolated
+go_migrate go || { tail -5 "$work/go.log"; fail 'Go stopped'; }
+compare_schema php go
+php "$support/compare.php" php go "$(date -u -d '5 minutes ago' '+%F %T')" || fail 'the rows are different'
+
+all=
+if [[ ${1:-} == --all ]]; then all=1; shift; fi
+if (( $# == 0 )); then
+    set -- v4.0.0-beta.18 v4.0.0-beta.200 v4.0.0-beta.360 v4.0.0-beta.380 v4.0.0-beta.420 v4.0.0 v4.3.0 v4.5.0 v4.7.0
+fi
+for tag in "$@"; do compare_filled "$tag"; done
+
+if [[ $all ]]; then
+    declare -A seen=()
+    while read -r tag; do
+        tree=$(git rev-parse "$tag:database/migrations" 2>/dev/null) || continue
+        [[ -z ${seen[$tree]:-} ]] || continue
+        seen[$tree]=1
+        echo "== $tag, schema"
+        compare_empty "$tag"
+        rm -rf -- "${work:?}/$tag"
+    done < <(git tag -l 'v4.*' --sort=v:refname)
+fi
+if (( failed )); then echo 'The schema test found differences.' >&2; exit 1; fi
+echo 'PHP and Go give the same databases.'

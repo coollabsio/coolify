@@ -1,0 +1,32 @@
+create table "standalone_postgresqls" (
+    "id" bigserial not null primary key,
+    "uuid" varchar(255) not null,
+    "name" varchar(255) not null,
+    "description" varchar(255) null,
+    "postgres_user" varchar(255) not null default 'postgres',
+    "postgres_password" text not null,
+    "postgres_db" varchar(255) not null default 'postgres',
+    "postgres_initdb_args" varchar(255) null,
+    "postgres_host_auth_method" varchar(255) null,
+    "init_scripts" json null,
+    "status" varchar(255) not null default 'exited',
+    "image" varchar(255) not null default 'postgres:15-alpine',
+    "is_public" boolean not null default '0',
+    "public_port" integer null,
+    "ports_mappings" text null,
+    "limits_memory" varchar(255) not null default '0',
+    "limits_memory_swap" varchar(255) not null default '0',
+    "limits_memory_swappiness" integer not null default '60',
+    "limits_memory_reservation" varchar(255) not null default '0',
+    "limits_cpus" varchar(255) not null default '0',
+    "limits_cpuset" varchar(255) null default '0',
+    "limits_cpu_shares" integer not null default '1024',
+    "started_at" timestamp(0) without time zone null,
+    "destination_type" varchar(255) not null,
+    "destination_id" bigint not null,
+    "environment_id" bigint null,
+    "created_at" timestamp(0) without time zone null,
+    "updated_at" timestamp(0) without time zone null
+);
+create index "standalone_postgresqls_destination_type_destination_id_index" on "standalone_postgresqls" ("destination_type", "destination_id");
+alter table "standalone_postgresqls" add constraint "standalone_postgresqls_uuid_unique" unique ("uuid");

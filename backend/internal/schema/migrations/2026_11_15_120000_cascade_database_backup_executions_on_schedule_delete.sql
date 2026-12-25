@@ -1,0 +1,2 @@
+delete from "scheduled_database_backup_executions" where not exists (select 1 from "scheduled_database_backups" where "scheduled_database_backups"."id" = "scheduled_database_backup_executions"."scheduled_database_backup_id");
+alter table "scheduled_database_backup_executions" add constraint "db_backup_executions_backup_fk" foreign key ("scheduled_database_backup_id") references "scheduled_database_backups" ("id") on delete cascade;

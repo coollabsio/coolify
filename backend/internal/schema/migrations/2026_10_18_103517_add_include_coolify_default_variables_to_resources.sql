@@ -1,0 +1,11 @@
+alter table "application_settings" add column "include_coolify_default_variables" boolean not null default '1';
+alter table "services" add column "include_coolify_default_variables" boolean not null default '1';
+alter table "standalone_postgresqls" add column "include_coolify_default_variables" boolean not null default '1';
+alter table "standalone_mysqls" add column "include_coolify_default_variables" boolean not null default '1';
+alter table "standalone_mariadbs" add column "include_coolify_default_variables" boolean not null default '1';
+alter table "standalone_mongodbs" add column "include_coolify_default_variables" boolean not null default '1';
+alter table "standalone_redis" add column "include_coolify_default_variables" boolean not null default '1';
+alter table "standalone_keydbs" add column "include_coolify_default_variables" boolean not null default '1';
+alter table "standalone_dragonflies" add column "include_coolify_default_variables" boolean not null default '1';
+alter table "standalone_clickhouses" add column "include_coolify_default_variables" boolean not null default '1';
+alter table "standalone_sqlites" add column "include_coolify_default_variables" boolean not null default '1';

@@ -1,0 +1,9 @@
+alter table "application_settings" add column "is_log_drain_enabled" boolean not null default '0';
+alter table "standalone_redis" add column "is_log_drain_enabled" boolean not null default '0';
+alter table "standalone_mysqls" add column "is_log_drain_enabled" boolean not null default '0';
+alter table "standalone_mariadbs" add column "is_log_drain_enabled" boolean not null default '0';
+alter table "standalone_postgresqls" add column "is_log_drain_enabled" boolean not null default '0';
+alter table "standalone_mongodbs" add column "is_log_drain_enabled" boolean not null default '0';
+alter table "service_applications" add column "is_log_drain_enabled" boolean not null default '0';
+alter table "service_databases" add column "is_log_drain_enabled" boolean not null default '0';
+alter table "servers" add column "log_drain_notification_sent" boolean not null default '0';
