@@ -606,8 +606,9 @@ it('refuses an invalid host', function () {
 
 // The pages of each area. Each file is a group, for example "page-settings". LARAVEL_GO_WEB_PAGES="settings,storage" loads
 // only these files, and works when they use nothing of the other files.
+// Without the script, the test suite does not load the thousands of cases, which would all be skipped.
 $pages = getenv('LARAVEL_GO_WEB_PAGES') ? '{'.getenv('LARAVEL_GO_WEB_PAGES').'}' : '*';
-$pages = glob(__DIR__."/../Support/LaravelGoWeb/pages/{$pages}.php", GLOB_BRACE);
+$pages = getenv('LARAVEL_GO_WEB_BINARY') ? glob(__DIR__."/../Support/LaravelGoWeb/pages/{$pages}.php", GLOB_BRACE) : [];
 $shard = LaravelGoShard::of($pages);
 foreach ($pages as $file) {
     $area = basename($file, '.php');
