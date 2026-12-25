@@ -483,7 +483,7 @@ describe('sign-in invitations', function () {
             $browser->get('/auth/link?ui=svelte&token='.urlencode($token));
             $planted = $browser->sessionId();
             $reply = $browser->post('/auth/link?ui=svelte', ['token' => $token]);
-            expect($reply->location())->toContain($accepted ? LaravelGoWebLab::ORIGIN.'?' : '/login');
+            expect(strtok($reply->location(), '?'))->toBe(LaravelGoWebLab::ORIGIN.($accepted ? '' : '/login'));
             if ($accepted) {
                 expect($browser->sessionId())->not->toBe($planted)->and($lab->rawSession($planted))->toBeNull();
             }

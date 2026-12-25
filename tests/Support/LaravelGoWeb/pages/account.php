@@ -130,7 +130,7 @@ describe('account shell', function () {
 
             return $browser->cookie('coolify_ui_stack');
         });
-    })->with(['svelte', 'livewire', 'x', '', [['a']]]);
+    })->with(['svelte', 'livewire', 'x', '', [['a']]])->skip(getenv('COOLIFY_GO_ONLY') === 'true', 'Without PHP there is one interface');
 
     it('hides the instance admin page', function (string $user) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user) {
