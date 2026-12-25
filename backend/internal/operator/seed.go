@@ -85,7 +85,7 @@ func seedRows(u *apiwrite.Unit) error {
 		return err
 	}
 	return cmpErr(
-		ensure(u, "instance_settings", apiwrite.M("auto_update_frequency", apiwrite.RandomAutoUpdateFrequency())),
+		ensure(u, "instance_settings", apiwrite.M()),
 		ensure(u, "github_app", apiwrite.M("name", "Public GitHub", "api_url", "https://api.github.com", "html_url", "https://github.com", "is_public", true, "team_id", 0)),
 		ensure(u, "gitlab_app", apiwrite.M("name", "Public GitLab", "api_url", "https://gitlab.com/api/v4", "html_url", "https://gitlab.com", "is_public", true, "team_id", 0)),
 	)
@@ -387,7 +387,7 @@ func seedRootUser(c *Console) error {
 		if err := ensure(u, "team", apiwrite.M("name", "Root Team", "personal_team", true, "show_boarding", true)); err != nil {
 			return err
 		}
-		if err := ensure(u, "instance_settings", apiwrite.M("auto_update_frequency", apiwrite.RandomAutoUpdateFrequency())); err != nil {
+		if err := ensure(u, "instance_settings", apiwrite.M()); err != nil {
 			return err
 		}
 		return webauth.CreateRoot(u, name, email, password, c.Instance.Version)

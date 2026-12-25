@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Compare the artisan commands of PHP with the same commands of the Go program on disposable databases. Pass case file
+# stems from tests/Support/LaravelGoCommands to run only these.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if (( $# > 0 )); then
+    printf -v selected '%s,' "$@"
+    export LARAVEL_GO_CASES="${selected%,}"
+fi
+source scripts/laravel-go-containers.sh
+# app:init and optimize must not write the caches of this checkout.
+export APP_CONFIG_CACHE="$work/config.php" APP_ROUTES_CACHE="$work/routes.php" APP_EVENTS_CACHE="$work/events.php"
+export LARAVEL_GO_COOLIFY="$work/coolify"
+(cd backend && go build -p 2 -o "$LARAVEL_GO_COOLIFY" ./cmd/coolify)
+vendor/bin/pest -c phpunit.pgsql.xml --compact tests/Feature/LaravelGoCommandsTest.php

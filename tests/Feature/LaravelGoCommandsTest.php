@@ -1,0 +1,229 @@
+<?php
+
+use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
+use Symfony\Component\Console\Input\StringInput;
+use Symfony\Component\Console\Output\BufferedOutput;
+use Symfony\Component\Process\Process;
+use Tests\Support\LaravelGoDatabases;
+use Tests\Support\LaravelGoProof;
+use Tests\Support\LaravelGoQueue;
+use Tests\Support\LaravelGoState;
+use Tests\Support\LaravelGoStubs\OutsideWorld;
+use Tests\Support\LaravelGoWorker;
+
+/*
+ * Runs each case of tests/Support/LaravelGoCommands in two copies of one seeded database: with artisan, and with the Go
+ * program. Both must leave the same exit code, rows, queued jobs, SSH commands, HTTP requests, cache keys, and files.
+ *
+ * A case has the command line, and optionally: "php" (the command line of PHP when it is another one), "input" (the answers
+ * to the questions, or one list for each runtime), "exit", "env" (both runtimes), "config" (what PHP made of the
+ * environment, or a closure), "before", "after", "ssh", "http", "curl" (the public IPv4 and IPv6 address), "output" (false when the texts differ),
+ * "unordered" (SSH commands run at the same time), "different" (a closure that removes a stated difference), "idle", and "check".
+ */
+
+dataset('commands', function () {
+    $selected = array_filter(explode(',', (string) getenv('LARAVEL_GO_CASES')));
+    foreach (glob(dirname(__DIR__).'/Support/LaravelGoCommands/*.php') as $file) {
+        $area = basename($file, '.php');
+        if ($selected === [] || in_array($area, $selected, true)) {
+            foreach (array_keys((require $file)['cases']) as $case) {
+                yield "$area: $case" => [$file, $case];
+            }
+        }
+    }
+});
+
+it('runs the command in Go with the same results as in PHP', function (string $file, string $name) {
+    $this->travelTo('2026-03-04 05:06:07');
+    LaravelGoWorker::connect();
+    ['seed' => $seed, 'cases' => $cases] = require $file;
+    $case = $cases[$name] + ['php' => null, 'input' => '', 'exit' => 0, 'env' => [], 'config' => [], 'before' => null, 'after' => null, 'ssh' => [], 'http' => [], 'curl' => ['', ''], 'output' => true, 'different' => null, 'idle' => false, 'unordered' => false, 'check' => null];
+    $world = OutsideWorld::start(ssh: $case['ssh'], http: $case['http']);
+    $world->usePhp();
+    file_put_contents("$world->directory/curl", "#!/bin/sh\ncase \"\$*\" in *-4s*) echo '{$case['curl'][0]}';; *) echo '{$case['curl'][1]}';; esac\n");
+    chmod("$world->directory/curl", 0700);
+    // A seed can run a command, which must find only the files of this test.
+    expect(storage_path())->toStartWith($world->directory);
+    $seeded = LaravelGoDatabases::seeded($file, function () use ($seed) {
+        $this->travelTo('2026-03-01 00:00:00', $seed);
+        $this->travelTo('2026-03-04 05:06:07');
+    });
+    $databases = [];
+    $this->beforeApplicationDestroyed(function () use (&$databases, $world, $case) {
+        $world->stop();
+        array_map(fn (string $name) => setCommandEnvironment($name, null), array_keys($case['env']));
+        DB::purge('pgsql');
+        array_map(LaravelGoDatabases::drop(...), $databases);
+    });
+
+    $results = [];
+    $log = '';
+    foreach (['php', 'go'] as $runtime) {
+        $databases[] = $database = LaravelGoDatabases::clone($seeded);
+        LaravelGoDatabases::use($database);
+        LaravelGoWorker::connect();
+        $world->reset();
+        if ($case['before']) {
+            $case['before']("$world->directory/storage");
+        }
+        LaravelGoQueue::clear();
+        $before = LaravelGoState::snapshot();
+        $input = is_array($case['input']) ? $case['input'][$runtime] : $case['input'];
+        if ($runtime === 'php') {
+            array_map(setCommandEnvironment(...), array_keys($case['env']), $case['env']);
+            is_array($case['config']) ? config($case['config']) : $case['config']();
+            [$exit, $output] = artisanCommand($case['php'] ?? $case['command'], $input);
+        } else {
+            [$exit, $output, $log] = coolifyCommand($case['command'], $input, $case['env'] + $world->goEnvironment());
+        }
+        if ($case['after']) {
+            $case['after']();
+        }
+        LaravelGoQueue::settle();
+        $result = [
+            'exit' => $exit,
+            'output' => $case['output'] ? commandLines($output, $world->directory) : [],
+            'rows' => LaravelGoState::diff($before, LaravelGoState::snapshot()),
+            'queued' => LaravelGoQueue::jobs(),
+            'outside' => transcript($world, $case['unordered']),
+            'cache' => cachedValues(),
+            'files' => storedFiles("$world->directory/storage"),
+        ];
+        if ($runtime === 'php') {
+            $unused = $world->replies(false);
+            LaravelGoProof::somethingHappened(Arr::only($result, ['rows', 'queued', 'outside']), ! $case['idle'], 'The command');
+        }
+        if ($dump = getenv('LARAVEL_GO_DUMP')) {
+            file_put_contents("$dump/".preg_replace('/\W+/', '-', $name).".$runtime.txt", "$output\n--- log\n$log\n--- state\n".json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR));
+        }
+        $results[$runtime] = LaravelGoState::normalize($case['different'] ? $case['different']($result, $runtime) : $result);
+    }
+
+    expect($results['php']['exit'])->toBe($case['exit'], 'The exit code of PHP is not the one that the case expects.')
+        ->and($results['go'])->toEqual($results['php'], "The log of Go:\n$log")
+        ->and($unused)->toBe([]);
+    if ($case['check']) {
+        $case['check']($results['php']);
+    }
+})->with('commands')->skip(! getenv('LARAVEL_GO_COOLIFY'), 'Run scripts/test-laravel-go-commands.');
+
+function setCommandEnvironment(string $name, ?string $value): void
+{
+    if ($value === null) {
+        putenv($name);
+        unset($_ENV[$name], $_SERVER[$name]);
+
+        return;
+    }
+    putenv("$name=$value");
+    $_ENV[$name] = $_SERVER[$name] = $value;
+}
+
+/**
+ * @return array{int, string}
+ */
+function artisanCommand(string $line, string $answers): array
+{
+    // The caches of the framework belong to this checkout. Only the cache of the application is compared.
+    Artisan::command('optimize', fn () => 0);
+    Artisan::command('optimize:clear', fn () => Cache::flush());
+    $input = new StringInput($line);
+    $stream = fopen('php://memory', 'r+');
+    fwrite($stream, $answers);
+    rewind($stream);
+    $input->setStream($stream);
+    $output = new BufferedOutput;
+    ob_start();
+    try {
+        $exit = app(Kernel::class)->handle($input, $output);
+    } finally {
+        $echoed = ob_get_clean();
+    }
+
+    return [$exit, $echoed.$output->fetch()];
+}
+
+/**
+ * @param  array<string, string>  $env
+ * @return array{int, string, string}
+ */
+function coolifyCommand(string $line, string $answers, array $env): array
+{
+    $process = Process::fromShellCommandline('exec '.escapeshellarg(getenv('LARAVEL_GO_COOLIFY')).' '.$line, base_path(), $env + [
+        'APP_KEY' => config('app.key'),
+        'COOLIFY_TEST_NOW' => now()->toRfc3339String(true),
+        'DB_DATABASE' => config('database.connections.pgsql.database'),
+        'DATABASE_URL' => LaravelGoDatabases::url(config('database.connections.pgsql.database')),
+        'COOLIFY_ROOT' => base_path(),
+        'COOLIFY_VERSION' => config('constants.coolify.version'),
+    ], $answers, 120);
+    $process->run();
+
+    return [$process->getExitCode(), $process->getOutput(), $process->getErrorOutput()];
+}
+
+/**
+ * The texts without colors, boxes, questions, and empty lines.
+ *
+ * @return list<string>
+ */
+function commandLines(string $output, string $directory): array
+{
+    $output = str_replace($directory, '<directory>', preg_replace('/\e\[[0-9;?]*[A-Za-z]/', '', $output));
+    $lines = array_map(fn (string $line): string => preg_replace('/^[\s│┌└┐┘─>❯]+|[\s│┌└┐┘─]+$/u', '', $line), explode("\n", $output));
+
+    return array_values(array_filter($lines, fn (string $line): bool => $line !== '' && ! str_ends_with($line, ':') && ! str_ends_with($line, ']')));
+}
+
+/**
+ * The name of a known hosts file has a hash of its content, which has the random ID of a server.
+ *
+ * @return array{ssh: list<array<string, mixed>>, http: list<array<string, mixed>>}
+ */
+function transcript(OutsideWorld $world, bool $unordered): array
+{
+    $calls = json_decode(preg_replace('/(known_hosts_[a-z0-9]{24}_)[0-9a-f]{16}/', '$1<hash>', json_encode($world->transcript(), JSON_THROW_ON_ERROR)), true);
+    if ($unordered) {
+        usort($calls['ssh'], fn (array $a, array $b): int => json_encode($a) <=> json_encode($b));
+    }
+
+    return $calls;
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function cachedValues(): array
+{
+    $prefix = config('database.redis.options.prefix').config('cache.prefix');
+    $values = [];
+    foreach (Redis::connection('cache')->keys(config('cache.prefix').'*') as $key) {
+        $values[substr($key, strlen($prefix))] = Cache::get(substr($key, strlen($prefix)));
+    }
+    ksort($values);
+
+    return $values;
+}
+
+/**
+ * @return array<string, array{string, int, string}> the mode, the owner, and the content of each file
+ */
+function storedFiles(string $directory): array
+{
+    $files = [];
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::SELF_FIRST) as $file) {
+        $path = substr((string) $file, strlen($directory) + 1);
+        if (! str_starts_with($path, 'app/ssh/known_hosts/') && ! str_starts_with($path, 'framework')) {
+            $content = $file->isFile() ? file_get_contents((string) $file) : '';
+            $files[$path] = [decoct($file->getPerms() & 0777), $file->getOwner(), str_ends_with($path, '.gz') ? gzdecode($content) : $content];
+        }
+    }
+    ksort($files);
+
+    return $files;
+}

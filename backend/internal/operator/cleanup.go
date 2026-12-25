@@ -19,6 +19,7 @@ import (
 	"app/internal/dns"
 	"app/internal/live"
 	"app/internal/projectconfig"
+	"app/internal/remote"
 	"app/internal/serverstate"
 	"github.com/jackc/pgx/v5"
 )
@@ -147,10 +148,8 @@ func cleanupNames(c *Console) error {
 		}
 	}
 	type change struct {
-		Model     string `json:"model"`
-		ID        int64  `json:"id"`
-		Original  string `json:"original"`
-		Sanitized string `json:"sanitized"`
+		Model, Original, Sanitized string
+		ID                         int64
 	}
 	var changes []change
 	processed := 0
@@ -194,12 +193,19 @@ func cleanupNames(c *Console) error {
 		return nil
 	}
 	if len(changes) > 0 {
+		now := c.Now().UTC().Format("2006-01-02T15:04:05.000000Z")
+		list := make([]any, len(changes))
+		for i, one := range changes {
+			list[i] = apiwrite.M("model", one.Model, "id", one.ID, "original", one.Original, "sanitized", one.Sanitized, "timestamp", now)
+		}
 		var record bytes.Buffer
-		encoder := json.NewEncoder(&record)
-		encoder.SetIndent("", "    ")
-		err := encoder.Encode(map[string]any{"timestamp": c.Now().UTC().Format("2006-01-02T15:04:05.000000Z"), "total_processed": processed, "total_cleaned": len(changes), "changes": changes})
+		text, err := apiwrite.Encode(apiwrite.M("timestamp", now, "total_processed", processed, "total_cleaned", len(changes), "changes", list))
 		if err == nil {
-			err = appendFile(filepath.Join(c.Instance.Root, "storage/logs/name-cleanup.log"), record.Bytes())
+			err = json.Indent(&record, text, "", "    ")
+			record.WriteByte('\n')
+		}
+		if err == nil {
+			err = appendFile(filepath.Join(remote.ConfigFromEnv().StorageDir, "logs/name-cleanup.log"), record.Bytes())
 		}
 		if err != nil {
 			log.Printf("operator: cannot write the log of the name cleanup: %v", err)
@@ -211,7 +217,7 @@ func cleanupNames(c *Console) error {
 
 // dumpDatabase writes a backup. The command stops when that fails.
 func (c *Console) dumpDatabase() error {
-	path := filepath.Join(c.Instance.Root, "storage/backups/name-cleanup-backup-"+c.Now().UTC().Format("2006-01-02-15-04-05")+".sql")
+	path := filepath.Join(remote.ConfigFromEnv().StorageDir, "backups/name-cleanup-backup-"+c.Now().UTC().Format("2006-01-02-15-04-05")+".sql")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
