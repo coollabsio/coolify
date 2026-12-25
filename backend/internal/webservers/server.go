@@ -36,7 +36,7 @@ func Find(c *webauth.Context, uuid string) (*Server, error) {
 // FindOwn finds a server in every team of the user: the actions use it, because the user can switch teams in another tab.
 func FindOwn(c *webauth.Context, uuid string) (*Server, error) {
 	teams := []int64{}
-	for _, team := range c.User.Teams() {
+	for _, team := range c.User.OpenTeams() {
 		teams = append(teams, team.ID)
 	}
 	return find(c, teams, uuid)

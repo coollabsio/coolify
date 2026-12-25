@@ -8,7 +8,7 @@ import (
 
 // SwitchTeam is App\Actions\Team\SwitchCurrentTeam. It is false for a team that the user is not a member of.
 func (c *Context) SwitchTeam(id int64) (bool, error) {
-	team := c.User.TeamByID(id)
+	team := c.User.Membership(id)
 	if team == nil {
 		return false, nil
 	}
@@ -39,7 +39,7 @@ func (c *Context) LeaveDeletedTeam(id int64) error {
 	}
 	next := c.User.resolveStoredTeam()
 	if next == nil && c.Team.ID != id {
-		next = c.User.TeamByID(c.Team.ID)
+		next = c.User.Membership(c.Team.ID)
 	}
 	if next != nil {
 		return c.openTeam(next)

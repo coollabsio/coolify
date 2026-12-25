@@ -150,8 +150,16 @@ func (c *Context) decideWhatToDo() (*Response, error) {
 
 const twoFactorMessage = "Your team requires two-factor authentication. Configure it to continue."
 
+// requireTeamTwoFactor closes each team that requires more than the user has: an action can name a record of a team that
+// is not the one of the session. PHP checks only the team of the session.
 func (c *Context) requireTeamTwoFactor() (*Response, error) {
-	if c.User == nil || c.Team == nil || !c.Team.TwoFactorRequired || c.User.TwoFactor || c.User.ForcePasswordReset {
+	if c.User == nil || c.User.TwoFactor || c.User.ForcePasswordReset {
+		return nil, nil
+	}
+	for _, team := range c.User.teams {
+		team.closed = team.TwoFactorRequired
+	}
+	if c.Team == nil || !c.Team.TwoFactorRequired {
 		return nil, nil
 	}
 	for _, path := range c.App.Table.TwoFactorPaths {

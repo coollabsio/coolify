@@ -279,7 +279,7 @@ func picture(c *webauth.Context, kind, field string, id int64) (*webauth.Respons
 
 func teamPicture(c *webauth.Context) (*webauth.Response, error) {
 	id, err := strconv.ParseInt(c.Params["team_id"], 10, 64)
-	if err != nil || c.User.TeamByID(id) == nil {
+	if err != nil || c.User.Membership(id) == nil {
 		return nil, webauth.Missing("Team")
 	}
 	return picture(c, "team", "avatar", id)

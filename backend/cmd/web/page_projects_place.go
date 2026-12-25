@@ -40,7 +40,7 @@ func findPlace(c *webauth.Context, everyTeam bool) (*place, error) {
 	teams := []int64{c.Team.ID}
 	if everyTeam {
 		teams = teams[:0]
-		for _, team := range c.User.Teams() {
+		for _, team := range c.User.OpenTeams() {
 			teams = append(teams, team.ID)
 		}
 	}

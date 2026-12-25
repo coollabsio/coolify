@@ -18,7 +18,7 @@ func (c *Context) Audit(event, level string, context *apiwrite.Map) {
 func (c *Context) auditLogin(event string, user *User) {
 	var team, id, name, email any
 	if user != nil {
-		if current, ok := c.Session.TeamID(); ok && user.TeamByID(current) != nil {
+		if current, ok := c.Session.TeamID(); ok && user.Membership(current) != nil {
 			team = current
 		}
 		id, name, email = user.ID, user.Name, user.Email

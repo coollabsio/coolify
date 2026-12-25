@@ -249,10 +249,13 @@ it('lets a member without write access change nothing and read no secret', funct
     expect($failures)->toBe([], implode("\n", $failures));
 })->with(['a member of the team' => 'member', 'a token that can only read' => 'read']);
 
-it('opens nothing in a team that requires two-factor authentication for a user without it', function () {
+it('opens nothing in a team that requires two-factor authentication for a user without it', function (string $actor) {
     $instance = goAccessTeams();
+    $store = $instance->fixtures->sides['store'];
     foreach (['public', 'snapshot'] as $schema) {
         DB::table("$schema.teams")->where('name', 'Store')->update(['is_two_factor_required' => true]);
+        // The session of this user has the other team open.
+        DB::table("$schema.team_user")->insert(['id' => 900_000, 'team_id' => $store->team->id, 'user_id' => $instance->fixtures->users['stranger']->id, 'role' => 'owner']);
     }
     Cache::flush();
     $instance->reset();
@@ -260,17 +263,25 @@ it('opens nothing in a team that requires two-factor authentication for a user w
     // Without a login, the setup itself, the change to another team, and the check of an open terminal, which uses the team of its server.
     $open = '#^(select-team|terminal/session/check|login|register|logout|forgot-password|reset-password|two-factor|passkeys/|user/|auth/|reicons\.svg|webhooks/|resend/|mcp$|livewire/|sanctum/|terminal/session/end|force-password-reset|api/)#';
     foreach (goAccessRoutes() as $route) {
-        if (preg_match($open, $route['uri'])) {
+        $isOfTeam = array_filter($route['parameters'], fn (string $parameter): bool => $store->key($route['uri'], $route['method'], $parameter) !== null) !== [];
+        if (preg_match($open, $route['uri']) || $actor === 'stranger' && ! $isOfTeam) {
             continue;
         }
-        $answer = goAccessSend($instance, 'owner', $route, goAccessPath($instance->fixtures->sides['store'], $route), ['name' => 'new', 'password' => 'password']);
+        if ($actor === 'stranger') {
+            $instance->reset();
+        }
+        $answer = goAccessSend($instance, $actor, $route, goAccessPath($store, $route), ['name' => 'new', 'password' => 'password']);
         $refused = in_array($answer['status'], [403, 404], true) || $answer['status'] === 302 && str_contains($answer['location'], 'two-factor');
-        if (! $refused || $answer['effects'] !== [] && $answer['effects'] !== ['INSERT audit_events']) {
-            $failures[] = "{$route['method']} {$route['uri']}: {$answer['status']} {$answer['location']} ".implode(',', $answer['effects']);
+        // Some actions check the form first, or tell in a message that they found nothing.
+        $shown = str_replace(array_map(fn (string $parameter): string => (string) $store->key($route['uri'], $route['method'], $parameter), $route['parameters']), '', $answer['body']);
+        $refused = $refused || $actor === 'stranger' && ! preg_match('/hush-store|(?<![\w-])store[- ]\w+/', $shown);
+        // A direct link opens the team of its record first, and the user keeps this choice.
+        if (! $refused || array_diff($answer['effects'], ['INSERT audit_events', ...$route['method'] === 'GET' ? ['UPDATE users'] : []]) !== []) {
+            $failures[] = "{$route['method']} {$route['uri']}: {$answer['status']} {$answer['location']} ".implode(',', $answer['effects']).' '.mb_substr($answer['body'], 0, 200);
         }
     }
     expect($failures)->toBe([], implode("\n", $failures));
-});
+})->with(['the team is open' => 'owner', 'another team is open' => 'stranger']);
 
 it('shows and changes only records that the user can see through the MCP server', function (string $actor, string $side) {
     $instance = goAccessTeams();

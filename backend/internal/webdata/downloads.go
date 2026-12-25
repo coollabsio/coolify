@@ -116,7 +116,7 @@ func serverOf(u *apiwrite.Unit, class string, id int64) (server int64, err error
 
 // blocked is RequireTeamTwoFactor::blocks().
 func blocked(c *webauth.Context, team int64) error {
-	if member := c.User.TeamByID(team); member != nil && member.TwoFactorRequired && !c.User.TwoFactor && !c.User.ForcePasswordReset {
+	if member := c.User.Membership(team); member != nil && member.TwoFactorRequired && !c.User.TwoFactor && !c.User.ForcePasswordReset {
 		return refused{http.StatusForbidden, "Your team requires two-factor authentication. Configure it to continue."}
 	}
 	return nil
@@ -213,7 +213,7 @@ func volumeBackup(c *webauth.Context, u *apiwrite.Unit, id int64) (*backupFile, 
 	if err != nil {
 		return nil, err
 	}
-	if c.User.TeamByID(team.Int64) == nil || !team.Valid {
+	if c.User.Membership(team.Int64) == nil || !team.Valid {
 		return nil, unknownBackup
 	}
 	if err := blocked(c, team.Int64); err != nil {

@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -48,6 +49,8 @@ type Team struct {
 	ShowBoarding      bool
 	TwoFactorRequired bool
 	access            []byte
+	// closed is set while the user lacks the two-factor authentication that the team requires.
+	closed bool
 }
 
 // Image is an avatar or an icon. Version is the time of the last change of its record.
@@ -120,10 +123,24 @@ func loadUser(ctx context.Context, db queryer, where string, arg any) (*User, er
 	return u, rows.Err()
 }
 
+// Teams are all memberships, for lists. Look for records in OpenTeams.
 func (u *User) Teams() []*Team { return u.teams }
 
-// TeamByID returns a membership, or nil.
+// OpenTeams are the teams whose records the user can work with.
+func (u *User) OpenTeams() []*Team {
+	return slices.DeleteFunc(slices.Clone(u.teams), func(t *Team) bool { return t.closed })
+}
+
+// TeamByID returns one of OpenTeams, or nil.
 func (u *User) TeamByID(id int64) *Team {
+	if t := u.Membership(id); t != nil && !t.closed {
+		return t
+	}
+	return nil
+}
+
+// Membership returns a membership or nil, also when the team requires a two-factor authentication that the user lacks.
+func (u *User) Membership(id int64) *Team {
 	for _, t := range u.teams {
 		if t.ID == id {
 			return t
@@ -140,7 +157,7 @@ func (u *User) InstanceAdmin() bool {
 
 func (u *User) resolveStoredTeam() *Team {
 	if u.currentTeam != nil {
-		if t := u.TeamByID(*u.currentTeam); t != nil {
+		if t := u.Membership(*u.currentTeam); t != nil {
 			return t
 		}
 	}

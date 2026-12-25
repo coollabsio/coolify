@@ -122,7 +122,7 @@ func (c *Context) magicLink(db queryer, token, lock string) (*User, *invitation,
 		if c.App.expired(i) || user.password == "" || !hash.Check(password, user.password) {
 			return nil, nil, nil
 		}
-		i.alreadyMember = user.TeamByID(i.team) != nil
+		i.alreadyMember = user.Membership(i.team) != nil
 		return user, i, nil
 	}
 	return nil, nil, nil
@@ -245,7 +245,7 @@ func (c *Context) ownInvitation() (*invitation, error) {
 		}
 		return refuse("Invitation expired.")
 	}
-	i.alreadyMember, i.withToken = c.User.TeamByID(i.team) != nil, created
+	i.alreadyMember, i.withToken = c.User.Membership(i.team) != nil, created
 	return i, nil
 }
 

@@ -19,7 +19,7 @@ func (c *Context) actAsToken() (*Response, error) {
 		return c.JSON(http.StatusBadRequest, map[string]string{"message": "Missing canvas team."})
 	}
 	id, err := strconv.ParseInt(header, 10, 64)
-	team := c.User.TeamByID(id)
+	team := c.User.Membership(id)
 	if err != nil || team == nil {
 		return c.JSON(http.StatusUnauthorized, map[string]string{"message": "Invalid token."})
 	}
