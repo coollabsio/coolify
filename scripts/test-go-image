@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# Build committed HEAD with --target go, or check a local image of it. All services share one private loopback network,
+# with no published ports or host data mounts.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if (( $# > 1 )) || [[ ${1:-} == -* ]]; then
+    echo "Usage: scripts/test-go-image [local-go-image]" >&2
+    exit 2
+fi
+fail() { echo "$*" >&2; exit 1; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/coolify-go-image.XXXXXXXX")
+app='' redis='' postgres='' built=''
+cleanup() {
+    for id in "$app" "$redis" "$postgres"; do
+        if [[ -n "$id" ]]; then docker rm -fv "$id" >/dev/null 2>&1 || true; fi
+    done
+    if [[ -n "$built" ]]; then docker image rm "$built" >/dev/null 2>&1 || true; fi
+    if [[ -f "$work/.env" ]]; then unlink "$work/.env"; fi
+    rmdir "$work"
+}
+trap cleanup EXIT
+trap 'echo "Go image check failed on line $LINENO" >&2' ERR
+
+image=${1:-}
+if [[ -z "$image" ]]; then
+    revision=$(git rev-parse HEAD)
+    echo "Building the Go image from $revision"
+    built="coolify-go-test:$(openssl rand -hex 10)"
+    git archive "$revision" | docker build -f docker/production/Dockerfile --target go \
+        --build-arg "GIT_SHA=$revision" --build-arg COOLIFY_VERSION=4.99.0-test -t "$built" -
+    image=$built
+fi
+[[ $(docker image inspect -f '{{index .Config.Labels "io.coolify.image.variant"}}' "$image") == go ]] || fail 'Expected a local --target go image'
+
+echo 'No PHP and no Node'
+docker run --rm --network none --entrypoint sh -u root "$image" -ec '
+    ! find / -xdev \( -name "php*" -o -name "node" -o -name "composer*" -o -name "vendor" -o -name "node_modules" -o -name "*.blade.php" -o -name "*.php" \) \
+        ! -path "/proc/*" ! -path /usr/local/bin/php ! -path "*/svgs/*" | grep .
+    head -c 2 /usr/local/bin/php | grep -q "#!"
+    test "$(id -u www-data):$(id -g www-data)" = 9999:9999
+    ssh -V; scp 2>&1 | grep -q usage; ssh-keygen --help 2>&1 | grep -q usage; cloudflared --version; pg_dump --version; openssl version; ps -ww -eo pid=,ppid=,etimes=,args= >/dev/null
+' || fail 'The image has a file that it must not have, or a tool is missing'
+
+APP_KEY="base64:$(openssl rand -base64 32)" ROOT_USER_PASSWORD="Aa1-$(openssl rand -hex 16)"
+export APP_KEY ROOT_USER_PASSWORD
+postgres=$(docker create --network none -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=coolify_testing postgres:15)
+docker start "$postgres" >/dev/null
+net=(--network "container:$postgres")
+sql() { docker exec -i "$postgres" psql -h 127.0.0.1 -U postgres -d coolify_testing -v ON_ERROR_STOP=1 -Atc "$1"; }
+inside() { docker exec "$app" sh -ec "$1"; }
+
+# start [line of .env...]: replace the application container.
+start() {
+    if [[ -n "$app" ]]; then docker rm -fv "$app" >/dev/null; fi
+    printf '%s\n' "$@" >"$work/.env"
+    chmod 644 "$work/.env"
+    app=$(docker create --pull never "${net[@]}" -e APP_KEY -e ROOT_USER_PASSWORD -e ROOT_USERNAME=Root -e ROOT_USER_EMAIL=root@example.com \
+        -e DB_HOST=127.0.0.1 -e DB_DATABASE=coolify_testing -e DB_USERNAME=postgres -e REDIS_HOST=127.0.0.1 "$image")
+    docker cp -q "$work/.env" "$app:/var/www/html/.env"
+    docker start "$app" >/dev/null
+}
+until_true() {
+    local what=$1 deadline=$((SECONDS + 90))
+    shift
+    until "$@" >/dev/null 2>&1; do
+        if (( SECONDS >= deadline )) || [[ $(docker inspect -f '{{.State.Running}}' "$app") != true ]]; then
+            docker logs --tail 40 "$app" >&2
+            fail "Timed out: $what"
+        fi
+        sleep 0.5
+    done
+}
+# The first line is the health check of docker-compose.prod.yml.
+wait_ready() {
+    until_true 'the container is ready' inside '
+        curl --fail http://127.0.0.1:8080/api/health && curl --fail http://127.0.0.1:6001/up
+        curl --fail http://127.0.0.1:6002/ready
+        curl --fail -H "X-Inertia: true" http://127.0.0.1:8080/login'
+}
+# The PID of a service, by its command line.
+pid() { inside "pgrep -fx '$1'"; }
+# request <expected status> <curl arguments...>
+request() {
+    local got
+    got=$(docker exec -i "$app" curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "${@:2:$#-2}" "http://127.0.0.1:8080${*: -1}")
+    [[ $got == "$1" ]] || fail "${*: -1} gave $got instead of $1"
+}
+
+echo 'The start waits for PostgreSQL and Redis'
+start 'UNUSED="a value with spaces"'
+until_true 'the page for the time of the start' inside 'curl -s http://127.0.0.1:8080/ | grep "Coolify is starting"'
+request 502 /api/health
+redis=$(docker run -d "${net[@]}" redis:7-alpine redis-server --save '' --appendonly no)
+wait_ready
+if inside 'ps -eo comm=,args=' | grep -iE 'php|node|fpm'; then fail 'PHP or Node runs'; fi
+[[ $(inside 'ps -o user= -p 1') == www-data ]] || fail 'The container runs as another user'
+# Only the ports of the Compose files are open for other containers.
+open=$(inside "cat /proc/net/tcp /proc/net/tcp6" | awk '$4=="0A" {split($2,a,":"); if (a[1] !~ /^(0100007F|0{24}01000000)$/) print a[2]}' | sort -u | xargs)
+[[ $open == '1538 1771 1772 18EB 1F90' ]] || fail "Open ports: $open" # PostgreSQL, 6001, 6002, Redis and 8080.
+
+echo 'Requests'
+[[ $(inside 'php artisan migrate:status --pending') != *Pending* ]] || fail 'Pending migrations'
+[[ $(sql 'SELECT email FROM users WHERE id=0') == root@example.com ]] || fail 'The seeder created no root user'
+token=$(openssl rand -hex 20)
+sql "UPDATE instance_settings SET is_api_enabled=true;
+    INSERT INTO personal_access_tokens (tokenable_type, tokenable_id, name, token, team_id, abilities, created_at, updated_at)
+    VALUES ('App\\Models\\User', 0, 'image', '$(printf %s "$token" | sha256sum | cut -d' ' -f1)', '0', '[\"root\"]', now(), now())" >/dev/null
+inside 'php artisan cache:clear' >/dev/null
+[[ $(docker exec "$app" curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:8080/api/v1/version) == 4.99.0-test ]] || fail 'The API does not work'
+request 401 /api/v1/version
+request 404 -H "Authorization: Bearer $token" /api/v1/projects/.hidden
+request 404 -X POST /livewire/update
+request 302 /projects
+request 200 /healthcheck
+request 403 /.env
+request 404 -X POST -H 'Content-Type: application/json' -d '{}' /mcp
+# A body that Nginx keeps in a file reaches Go.
+head -c 3000000 /dev/zero | tr '\0' x | docker exec -i "$app" sh -c 'cat > /tmp/large'
+request 404 -X POST --data-binary @/tmp/large /api/v1/unknown
+headers=$(inside 'curl -sD - -o /dev/null -H "Accept-Encoding: gzip" "http://127.0.0.1:8080/build/$(sed -n "s/.*\"file\": \"\(assets\/app-[^\"]*\.js\)\".*/\1/p" public/build/manifest.json | head -1)"' | tr -d '\r')
+for header in 'HTTP/1.1 200 OK' 'Content-Encoding: gzip' 'Content-Type: application/javascript; charset=utf-8' 'X-Frame-Options: SAMEORIGIN' 'X-Content-Type-Options: nosniff' 'Referrer-Policy: strict-origin-when-cross-origin'; do
+    grep -qxF "$header" <<<"$headers" || fail "A file of the frontend has no \"$header\": $headers"
+done
+# The WebSocket servers through the port of the dashboard.
+key=$(sed -n 's/^PUSHER_APP_KEY=//p' "$work/.env")
+for path in "/app/${key:-coolify}" /terminal/ws; do
+    inside "curl -s -i -N --max-time 2 --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' http://127.0.0.1:8080$path || true" |
+        grep -a '^HTTP/1.1 101' >/dev/null || fail "$path is no WebSocket"
+done
+# A client cannot choose its own address.
+request 401 -H 'X-Coolify-Peer: 198.51.100.7' -H 'Authorization: Bearer 1|wrong' /api/v1/version
+[[ -z $(sql "SELECT 1 FROM audit_events WHERE ip_address='198.51.100.7'") ]] || fail 'A client chose its address'
+
+echo 'Supervision'
+for service in '/usr/local/bin/coolify-go --port 8081' /usr/local/bin/coolify-go-web /usr/local/bin/coolify-go-worker '/usr/local/bin/coolify realtime' '/usr/local/bin/coolify terminal' 'nginx: master process .*'; do
+    old=$(pid "$service")
+    inside "kill -9 $old"
+    until_true "$service starts again" inside "new=\$(pgrep -fx '$service') && test \"\$new\" != '$old'"
+done
+wait_ready
+old=$(pid /usr/local/bin/coolify-go-worker)
+inside 'php artisan horizon:terminate' >/dev/null
+until_true 'the worker starts again' inside "new=\$(pgrep -fx /usr/local/bin/coolify-go-worker) && test \"\$new\" != '$old'"
+if docker logs "$app" 2>&1 | grep -F -e "${APP_KEY#base64:}" -e "$ROOT_USER_PASSWORD"; then fail 'The log has a secret'; fi
+if docker logs "$app" 2>&1 | grep 'no php:'; then fail 'Go needed PHP'; fi
+
+# "docker stop" with the limit of 10 seconds, as in upgrade.sh.
+stop_clean() {
+    local begin=$SECONDS
+    docker stop "$app" >/dev/null
+    [[ $(docker inspect -f '{{.State.ExitCode}}' "$app") == 0 ]] || fail 'The container did not stop cleanly'
+    (( SECONDS - begin < 10 )) || fail 'The container did not stop in time'
+}
+stop_clean
+
+echo 'Nodes of Coolify Cloud'
+export -n ROOT_USER_PASSWORD
+node() {
+    local worker=$1
+    shift
+    start SELF_HOSTED=false "$@"
+    wait_ready
+    [[ $(inside 'pgrep -fa "^/usr/local/bin/coolify-go-worker" | cut -d" " -f2-' || true) == "$worker" ]] || fail "Wrong worker with $*"
+    stop_clean
+}
+node /usr/local/bin/coolify-go-worker SCHEDULER_ENABLED=false
+if docker logs "$app" 2>&1 | grep 'Go scheduler started'; then fail 'The scheduler runs'; fi
+node '/usr/local/bin/coolify-go-worker -schedule' HORIZON_ENABLED=false
+node '' HORIZON_ENABLED=false SCHEDULER_ENABLED=false
+echo 'The Go image passed the files, start, requests, supervision, nodes and shutdown checks.'
