@@ -271,6 +271,7 @@ func prepare(ctx context.Context, d *live.Deps, id int64) (*start, error) {
 		if err != nil {
 			return err
 		}
+		s.files.Reuse(parsed.Written)
 		for _, part := range s.files.Parts {
 			mounts, err := u.Exists("local_file_volumes WHERE resource_type=$1 AND resource_id=$2", part.Model.Class, part.ID())
 			if err != nil {

@@ -52,21 +52,28 @@ func Read(u *apiwrite.Unit, service *apiwrite.Record, server *remote.Server) (*F
 }
 
 func init() {
-	composestore.WriteLegacyFiles = func(u *apiwrite.Unit, service *apiwrite.Record) error {
+	composestore.WriteLegacyFiles = func(u *apiwrite.Unit, service *apiwrite.Record) (any, error) {
 		if !php.Truthy(service.Text("docker_compose_raw")) {
-			return nil
+			return nil, nil
 		}
 		server, err := remote.LoadServer(u.Ctx, u.Tx, apiwrite.Int(service.Raw("server_id")))
 		if err != nil {
-			return err
+			return nil, err
 		}
 		files, err := ReadForEdit(u, service, server)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		// PHP writes the files in the transaction of the caller too, so a refused change stops before the commit.
 		files.inTx = func(_ context.Context, fn func(*apiwrite.Unit) error) error { return fn(u) }
-		return files.Save(u.Ctx)
+		return files, files.Save(u.Ctx)
+	}
+}
+
+// Reuse takes the variables that the legacy parser wrote, because PHP asks a secret manager only once.
+func (f *Files) Reuse(written any) {
+	if files, ok := written.(*Files); ok {
+		f.lines, f.scopes = files.lines, files.scopes
 	}
 }
 
@@ -82,6 +89,9 @@ func ReadForEdit(u *apiwrite.Unit, service *apiwrite.Record, server *remote.Serv
 // Environment builds the lines of the .env file and asks the secret managers of the service. A secret that it cannot
 // read is a *secretmanager.Error. Save calls it when the caller did not.
 func (f *Files) Environment(ctx context.Context) error {
+	if f.lines != nil {
+		return nil
+	}
 	return f.inTx(ctx, f.environment)
 }
 
@@ -206,10 +216,8 @@ func (f *Files) Save(ctx context.Context) error {
 	if err := f.content.Remote.WriteFile(ctx, server, f.Workdir+"/docker-compose.yml", document, remote.Opts{}); err != nil {
 		return err
 	}
-	if f.lines == nil {
-		if err := f.Environment(ctx); err != nil {
-			return err
-		}
+	if err := f.Environment(ctx); err != nil {
+		return err
 	}
 	// Each file gets its name after it is complete, so Docker Compose never reads a part of it.
 	temporary, err := f.temporary(ctx, f.lines)

@@ -36,8 +36,9 @@ type store struct {
 // the methods of the parser, then call Save.
 type Service struct {
 	store
-	Record *apiwrite.Record
-	State  *compose.Service
+	Record  *apiwrite.Record
+	State   *compose.Service
+	Written any // The *servicefiles.Files that the legacy parser wrote.
 }
 
 // Application is a Compose application with the state for the parser.
@@ -77,7 +78,7 @@ func (s *Service) Parse() (*php.Array, error) {
 		return nil, err
 	}
 	if s.State.IsLegacy() {
-		if err := WriteLegacyFiles(s.unit, s.Record); err != nil {
+		if s.Written, err = WriteLegacyFiles(s.unit, s.Record); err != nil {
 			return document, &FilesError{err}
 		}
 	}
@@ -92,8 +93,8 @@ func (e *FilesError) Unwrap() error { return e.Err }
 
 // WriteLegacyFiles is the saveComposeConfigs() call of the legacy service parser: it writes the files on the server. The
 // package servicefiles, which needs this one, sets it.
-var WriteLegacyFiles = func(*apiwrite.Unit, *apiwrite.Record) error {
-	return errors.New("composestore: servicefiles is not linked")
+var WriteLegacyFiles = func(*apiwrite.Unit, *apiwrite.Record) (any, error) {
+	return nil, errors.New("composestore: servicefiles is not linked")
 }
 
 // Parse runs applicationParser() and saves the rows.
