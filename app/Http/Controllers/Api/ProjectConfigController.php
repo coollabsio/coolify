@@ -29,6 +29,8 @@ use OpenApi\Attributes as OA;
 
 class ProjectConfigController extends Controller
 {
+    private const AUTO_APPLY_MESSAGE = 'A link with auto_apply needs the deploy ability. Send auto_apply=false to approve each change.';
+
     #[OA\Get(
         summary: 'Export coolify.json',
         description: 'Export an environment as a coolify.json file. Variable values are never exported. Requires the `read:sensitive` or `root` token ability, because commands and Compose files can hold credentials.',
@@ -128,10 +130,7 @@ class ProjectConfigController extends Controller
         try {
             $resolved = $revisions->resolve($link, $request->input('file'));
         } catch (ConfigException $e) {
-            return response()->json([
-                'message' => 'The file is not valid.',
-                'errors' => array_map(fn ($error) => $error->toArray(), $e->errors()),
-            ], 422);
+            return self::invalidFile($e);
         }
 
         $plan = $planner->plan($resolved, ApplyContext::for($link, $request->user()))->toArray();
@@ -287,7 +286,7 @@ class ProjectConfigController extends Controller
             new OA\Property(property: 'project', type: 'string'),
             new OA\Property(property: 'environment', type: 'string'),
             new OA\Property(property: 'mode', type: 'string', enum: ['api', 'git']),
-            new OA\Property(property: 'auto_apply', type: 'boolean'),
+            new OA\Property(property: 'auto_apply', type: 'boolean', default: true, description: 'Apply safe changes automatically. Needs the deploy ability.'),
             new OA\Property(property: 'server_uuid', type: 'string', description: 'Required for git. Reads the file, and resources that name no server go to it.'),
             new OA\Property(property: 'destination_uuid', type: 'string', description: 'The destination on that server. Needed when the server has more than one.'),
         ], type: 'object')),
@@ -314,6 +313,10 @@ class ProjectConfigController extends Controller
         ]);
         if ($validator->fails()) {
             return response()->json(['message' => 'Validation failed.', 'errors' => $validator->errors()], 422);
+        }
+
+        if ($request->boolean('auto_apply', true) && ! self::canDeploy($request)) {
+            return response()->json(['message' => self::AUTO_APPLY_MESSAGE], 403);
         }
 
         try {
@@ -351,11 +354,11 @@ class ProjectConfigController extends Controller
     #[OA\Patch(summary: 'Update a coolify.json link', path: '/config/links/{uuid}', operationId: 'update-config-link', security: [['bearerAuth' => []]], tags: ['Project config'],
         parameters: [new OA\Parameter(name: 'uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string'))],
         requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(properties: [
-            new OA\Property(property: 'auto_apply', type: 'boolean'),
+            new OA\Property(property: 'auto_apply', type: 'boolean', description: 'Apply safe changes automatically. To turn it on, the token needs the deploy ability.'),
             new OA\Property(property: 'server_uuid', type: 'string', description: 'Another server for the link. Plans the file again; resources that move wait for approval. Needs the deploy ability.'),
             new OA\Property(property: 'destination_uuid', type: 'string', description: 'The destination on that server. Needed when the server has more than one.'),
         ], type: 'object')),
-        responses: [new OA\Response(response: 200, description: 'The link.'), new OA\Response(response: 403, description: 'Team admins only, and the deploy ability for a server change.'), new OA\Response(response: 422, description: 'Validation failed.')]
+        responses: [new OA\Response(response: 200, description: 'The link.'), new OA\Response(response: 403, description: 'Team admins only, and the deploy ability for a server change or to turn on auto_apply.'), new OA\Response(response: 422, description: 'Validation failed.')]
     )]
     public function updateLink(Request $request, string $uuid, ConfigLinks $links): JsonResponse
     {
@@ -373,8 +376,13 @@ class ProjectConfigController extends Controller
         }
         $changesServer = $request->filled('server_uuid');
         // A server change plans the file again and can apply safe changes, like /apply.
-        if ($changesServer && ! $request->user()->tokenCan('root') && ! $request->user()->tokenCan('deploy')) {
+        if ($changesServer && ! self::canDeploy($request)) {
             return response()->json(['message' => 'Changing the server needs the deploy ability.'], 403);
+        }
+        // Other users get the refusal of setAutoApply().
+        $isTeamAdmin = $request->user()->isAdminOfTeam($link->teamId());
+        if ($isTeamAdmin && $request->boolean('auto_apply') && ! $link->auto_apply && ! self::canDeploy($request)) {
+            return response()->json(['message' => self::AUTO_APPLY_MESSAGE], 403);
         }
         try {
             if ($request->has('auto_apply')) {
@@ -514,7 +522,7 @@ class ProjectConfigController extends Controller
 
     #[OA\Post(summary: 'Resume a link', description: 'Without confirm=1, returns the plan of the latest file. With confirm=1, resumes and applies, which needs the deploy ability.', path: '/config/links/{uuid}/resume', operationId: 'resume-config-link', security: [['bearerAuth' => []]], tags: ['Project config'],
         parameters: [new OA\Parameter(name: 'uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')), new OA\Parameter(name: 'confirm', in: 'query', schema: new OA\Schema(type: 'boolean'))],
-        responses: [new OA\Response(response: 200, description: 'The plan, or the link and its new revision.'), new OA\Response(response: 403, description: 'Team admins only.')]
+        responses: [new OA\Response(response: 200, description: 'The plan, or the link and its new revision.'), new OA\Response(response: 403, description: 'Team admins only.'), new OA\Response(response: 422, description: 'The stored file is not valid.')]
     )]
     public function resume(Request $request, string $uuid, ConfigLinks $links): JsonResponse
     {
@@ -523,10 +531,14 @@ class ProjectConfigController extends Controller
             return $link;
         }
         // A confirmed resume applies the file and deploys, like /apply.
-        if ($request->boolean('confirm') && ! $request->user()->tokenCan('root') && ! $request->user()->tokenCan('deploy')) {
+        if ($request->boolean('confirm') && ! self::canDeploy($request)) {
             return response()->json(['message' => 'Resuming with confirm=1 needs the deploy ability.'], 403);
         }
-        $result = $links->resume($link, $request->user(), $request->boolean('confirm'));
+        try {
+            $result = $links->resume($link, $request->user(), $request->boolean('confirm'));
+        } catch (ConfigException $e) {
+            return self::invalidFile($e);
+        }
 
         return response()->json(match (true) {
             $result instanceof ConfigPlan => $result->toArray(),
@@ -608,6 +620,19 @@ class ProjectConfigController extends Controller
                 ->mapWithKeys(fn (string $provider) => [$provider => "{$base}/webhooks/source/{$provider}/events/manual"])
                 ->all(),
         ];
+    }
+
+    private static function canDeploy(Request $request): bool
+    {
+        return $request->user()->tokenCan('root') || $request->user()->tokenCan('deploy');
+    }
+
+    private static function invalidFile(ConfigException $e): JsonResponse
+    {
+        return response()->json([
+            'message' => 'The file is not valid.',
+            'errors' => array_map(fn ($error) => $error->toArray(), $e->errors()),
+        ], 422);
     }
 
     private static function canReadSensitive(): bool

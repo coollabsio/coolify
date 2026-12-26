@@ -70,6 +70,8 @@ final class ScanSettingsScope
 
         if ($this->isResourceScope($scope)) {
             Gate::authorize('view', $scope);
+        } else {
+            abort_unless(app(AccessResolver::class)->coversWholeTeam($user, $teamId), 404);
         }
 
         return $scope;

@@ -854,12 +854,13 @@ class EnvironmentVariable extends BaseModel
      * for content that a user did not save, such as a Compose file that a deployment reads from the repository.
      * $denyEveryNewReference rejects every new reference also with a user: use it for content that is saved
      * without an action of the user, such as a Compose file that is loaded when the user opens a page.
+     * $actor is the user to check when it is not the logged-in user.
      *
      * @throws ValidationException
      */
-    public static function authorizeAddedSharedVariableReferencesIn(?Model $resource, ?string $storedValue, ?string $value, string $field, bool $denyWithoutUser = false, bool $denyEveryNewReference = false): void
+    public static function authorizeAddedSharedVariableReferencesIn(?Model $resource, ?string $storedValue, ?string $value, string $field, bool $denyWithoutUser = false, bool $denyEveryNewReference = false, ?User $actor = null): void
     {
-        $user = $denyEveryNewReference ? null : auth()->user();
+        $user = $denyEveryNewReference ? null : ($actor ?? auth()->user());
         $denyWithoutUser = $denyWithoutUser || $denyEveryNewReference;
         if (! str_contains((string) $value, '{{') || (! $user instanceof User && ! $denyWithoutUser)) {
             return;
@@ -946,9 +947,9 @@ class EnvironmentVariable extends BaseModel
      *
      * @throws ValidationException
      */
-    public static function authorizeAddedSharedVariableReferencesInCompose(?Model $resource, ?string $storedCompose, ?string $compose, bool $denyWithoutUser = false, bool $denyEveryNewReference = false): void
+    public static function authorizeAddedSharedVariableReferencesInCompose(?Model $resource, ?string $storedCompose, ?string $compose, bool $denyWithoutUser = false, bool $denyEveryNewReference = false, ?User $actor = null): void
     {
-        self::authorizeAddedSharedVariableReferencesIn($resource, self::composeReferenceText($storedCompose), self::composeReferenceText($compose), 'docker_compose_raw', $denyWithoutUser, $denyEveryNewReference);
+        self::authorizeAddedSharedVariableReferencesIn($resource, self::composeReferenceText($storedCompose), self::composeReferenceText($compose), 'docker_compose_raw', $denyWithoutUser, $denyEveryNewReference, $actor);
     }
 
     /**
