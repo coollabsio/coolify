@@ -41,6 +41,9 @@ func compress(contents []byte) ([]byte, error) {
 	target := image.NewRGBA(image.Rect(0, 0, pictureSize, pictureSize))
 	draw.Draw(target, target.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
 	draw.CatmullRom.Scale(target, target.Bounds(), source, image.Rectangle{Min: corner, Max: corner.Add(image.Pt(side, side))}, draw.Over, nil)
+	if kind == jpeg {
+		target = turn(target, orientation(contents))
+	}
 	var out bytes.Buffer
 	if err := stdjpeg.Encode(&out, target, &stdjpeg.Options{Quality: quality}); err != nil {
 		return nil, err
