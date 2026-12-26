@@ -6,7 +6,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/loadcompose"
 	"app/internal/remote"
-	"app/internal/webservers"
+	"app/internal/webaction"
 )
 
 // loadCompose reads the Compose file from the repository. The page asks for it when it opens an application without one.
@@ -43,7 +43,7 @@ func loadCompose(p *Page) (outcome, error) {
 		return outcome{}, err
 	}
 	if err != nil {
-		text, ok := webservers.Message(err)
+		text, ok := webaction.Message(err)
 		if !ok {
 			text = err.Error()
 		}

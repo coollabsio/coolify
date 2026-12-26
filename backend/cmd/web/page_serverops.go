@@ -1,8 +1,8 @@
 package main
 
 import (
-	"app/internal/webserverops"
+	"app/handlers/web/serverops"
 	"app/routes"
 )
 
-func init() { routes.Pages = append(routes.Pages, webserverops.Register) }
+func init() { routes.Pages = append(routes.Pages, serverops.Register) }

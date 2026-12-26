@@ -21,8 +21,8 @@ import (
 	"app/internal/secretmanager"
 	"app/internal/services"
 	"app/internal/stopping"
+	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webservers"
 )
 
 // layoutRoutes are the endpoints of components/resource/ResourceLayout.svelte: ResourceLayoutController.
@@ -202,7 +202,7 @@ func caught(err error) (text string, ok bool) {
 	case errors.Is(err, stopping.ErrNoServer):
 		return err.Error(), true
 	}
-	return webservers.Message(err)
+	return webaction.Message(err)
 }
 
 // missingServer is what PHP says when it calls $resource->destination->server->method() without a server.
@@ -369,7 +369,7 @@ func startDatabase(p *Page, start startNow, verb string, toasts ...Toast) (outco
 	if err := p.Unit.Commit(); err != nil {
 		return outcome{}, err
 	}
-	env, err := webservers.Environment(p.Context)
+	env, err := webaction.Environment(p.Context)
 	if err != nil {
 		return outcome{}, err
 	}

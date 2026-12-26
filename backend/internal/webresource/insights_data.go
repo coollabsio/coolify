@@ -15,9 +15,9 @@ import (
 	"app/internal/sentineltraffic"
 	"app/internal/serverstate"
 	"app/internal/stopping"
+	"app/internal/traffic"
+	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webservers"
-	"app/internal/webtraffic"
 )
 
 func init() {
@@ -32,7 +32,7 @@ func layoutActivity(c *webauth.Context) (*webauth.Response, error) {
 	if _, err := viewed(c, func(*Page) error { return nil }); err != nil {
 		return nil, err
 	}
-	output, exit, err := webservers.Activity(c, c.Params["activity"])
+	output, exit, err := webaction.Activity(c, c.Params["activity"])
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +108,7 @@ func metricsData(c *webauth.Context) (*webauth.Response, error) {
 	if err == nil {
 		return c.JSON(http.StatusOK, props)
 	}
-	text, ok := webservers.Escaped(err)
+	text, ok := webaction.Escaped(err)
 	if !ok {
 		return nil, err
 	}
@@ -117,9 +117,9 @@ func metricsData(c *webauth.Context) (*webauth.Response, error) {
 
 func (ch *chart) read(c *webauth.Context, minutes int, requested string) (inertia.Props, error) {
 	if ch == nil {
-		return nil, webservers.Refusal("Call to a member function isMetricsEnabled() on null")
+		return nil, webaction.Refusal("Call to a member function isMetricsEnabled() on null")
 	}
-	env, err := webservers.Environment(c)
+	env, err := webaction.Environment(c)
 	if err != nil {
 		return nil, err
 	}
@@ -211,25 +211,25 @@ func analyticsData(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	span := webtraffic.Range(c)
+	span := traffic.Range(c)
 	answer := func(data, problem any) (*webauth.Response, error) {
 		return c.JSON(http.StatusOK, inertia.P("range", span, "data", data, "error", problem))
 	}
 	if server == nil {
 		return answer(nil, nil)
 	}
-	env, err := webservers.Environment(c)
+	env, err := webaction.Environment(c)
 	if err != nil {
 		return nil, err
 	}
-	data, err := webtraffic.OfResource(c, env, server, mode, p.TeamID, p.Record.UUID(), span)
+	data, err := traffic.OfResource(c, env, server, mode, p.TeamID, p.Record.UUID(), span)
 	if err == nil {
 		return answer(data, nil)
 	}
 	if problem, ok := errors.AsType[sentineltraffic.Problem](err); ok {
 		return answer(nil, E(string(problem)))
 	}
-	text, ok := webservers.Escaped(err)
+	text, ok := webaction.Escaped(err)
 	if !ok {
 		return nil, err
 	}

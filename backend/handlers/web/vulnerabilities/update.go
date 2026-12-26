@@ -13,9 +13,9 @@ import (
 	"app/internal/envvars"
 	"app/internal/services"
 	"app/internal/vulnerabilities"
+	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webplace"
-	"app/internal/webservers"
 )
 
 // UpdateImage is UpdateImageFromSecurityCard::handle().
@@ -175,7 +175,7 @@ func (p *page) updateDatabase(change *vulnerabilities.ImageChange) error {
 }
 
 func (p *page) restartDatabase() (reason string, err error) {
-	env, err := webservers.Environment(p.c)
+	env, err := webaction.Environment(p.c)
 	if err != nil {
 		return "", err
 	}

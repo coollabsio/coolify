@@ -7,11 +7,11 @@ import (
 	"slices"
 	"strings"
 
+	"app/handlers/web/servers"
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/inertia"
 	"app/internal/webauth"
-	"app/internal/webservers"
 	"app/internal/webshell"
 	"app/routes"
 )
@@ -264,8 +264,8 @@ func dashboardGraph(c *canvasAPI) (*webauth.Response, error) {
 		With("deployments", append(append([]inertia.Props{}, active...), recent...)))
 }
 
-func (c *canvasAPI) server() (*webservers.Server, *webauth.Response, error) {
-	s, err := webservers.Find(c.Context, c.Params["uuid"])
+func (c *canvasAPI) server() (*servers.Server, *webauth.Response, error) {
+	s, err := servers.Find(c.Context, c.Params["uuid"])
 	if isMissing(err) {
 		response, err := canvasMissing(c.Context, "Server")
 		return nil, response, err

@@ -6,8 +6,8 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/sentineltraffic"
+	"app/internal/traffic"
 	"app/internal/webauth"
-	"app/internal/webtraffic"
 	"app/routes"
 )
 
@@ -24,17 +24,17 @@ func trafficState(c *webauth.Context, scoped string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return webtraffic.State(c, env, scoped)
+	return traffic.State(c, env, scoped)
 }
 
 func analyticsPage(c *webauth.Context) (*webauth.Response, error) {
-	servers, err := webtraffic.Servers(c)
+	servers, err := traffic.Servers(c)
 	if err != nil {
 		return nil, err
 	}
 	state := inertia.Defer(func() (any, error) { return trafficState(c, "") })
 	// Without a server that collects traffic no server is read, so the page does not wait.
-	if webtraffic.Collecting(servers) == nil {
+	if traffic.Collecting(servers) == nil {
 		if state, err = trafficState(c, ""); err != nil {
 			return nil, err
 		}
@@ -60,7 +60,7 @@ func analyticsData(c *webauth.Context) (*webauth.Response, error) {
 }
 
 func dashboardTraffic(c *webauth.Context) (*webauth.Response, error) {
-	servers, err := webtraffic.Servers(c)
+	servers, err := traffic.Servers(c)
 	if err != nil {
 		return nil, err
 	}
@@ -68,10 +68,10 @@ func dashboardTraffic(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	servers = webtraffic.Collecting(servers)
+	servers = traffic.Collecting(servers)
 	var captures []sentineltraffic.Capture
 	for _, s := range servers {
-		client := &sentineltraffic.Client{Env: env, Server: s.Server, Range: webtraffic.Range(c)}
+		client := &sentineltraffic.Client{Env: env, Server: s.Server, Range: traffic.Range(c)}
 		capture, err := client.Summary(c)
 		if err != nil {
 			return nil, err
@@ -80,5 +80,5 @@ func dashboardTraffic(c *webauth.Context) (*webauth.Response, error) {
 			captures = append(captures, *capture)
 		}
 	}
-	return c.JSON(http.StatusOK, webtraffic.Summary(webtraffic.Range(c), len(servers), captures))
+	return c.JSON(http.StatusOK, traffic.Summary(traffic.Range(c), len(servers), captures))
 }

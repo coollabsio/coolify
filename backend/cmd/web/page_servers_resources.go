@@ -5,18 +5,18 @@ import (
 	"errors"
 	"strings"
 
+	"app/handlers/web/servers"
 	"app/internal/apiwrite"
 	"app/internal/composestore"
 	"app/internal/inertia"
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
-	"app/internal/webservers"
 	"app/internal/webshell"
 )
 
 // serverResources is ServerResourcesController::show().
 func serverResources(c *webauth.Context) (*webauth.Response, error) {
-	s, err := webservers.Find(c, c.Params["server_uuid"])
+	s, err := servers.Find(c, c.Params["server_uuid"])
 	if errors.As(err, new(*webauth.Abort)) {
 		return c.Redirect(c.Path("server.index")), nil
 	}
@@ -31,7 +31,7 @@ func serverResources(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return webservers.Render(c, s, "server.resources", "Server/Resources", inertia.P("title", webshell.Limit(s.Name, 10)+" > Server Resources | Coolify",
+	return servers.Render(c, s, "server.resources", "Server/Resources", inertia.P("title", webshell.Limit(s.Name, 10)+" > Server Resources | Coolify",
 		"resources", rows, "canUpdate", s.Admin(c),
 		"urls", inertia.P("list", link("server.resources"), "canvas", link("server.canvas"), "unmanaged", link("server.resources.unmanaged"),
 			"containerAction", link("server.resources.unmanaged.action"))))
@@ -83,7 +83,7 @@ func orEmpty(text *string) string {
 	return *text
 }
 
-func serverResourceRows(c *webauth.Context, s *webservers.Server) ([]inertia.Props, error) {
+func serverResourceRows(c *webauth.Context, s *servers.Server) ([]inertia.Props, error) {
 	markers, err := vulnerabilities.Markers(c.R, c.App.DB, s.TeamID, "")
 	if err != nil {
 		return nil, err
