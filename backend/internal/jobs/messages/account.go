@@ -68,12 +68,11 @@ const warningDays = 7 * 24 * time.Hour
 
 // warnAboutTokens tells teams about API tokens that expire soon. A token that lives seven days or less gets the
 // warning on its last day, so not right after it is created.
-// PHP reads the team id 0 as no team, so the root team gets no warning.
 func warnAboutTokens(ctx context.Context, d *live.Deps, _ json.RawMessage) error {
 	const due = `t.expires_at > $1 AND t.expires_at <= $2 AND t.api_token_expiration_warning_sent_at IS NULL`
 	now := d.Now().UTC().Truncate(time.Second)
 	rows, err := d.DB.QueryContext(ctx, `SELECT t.id, t.team_id::bigint FROM personal_access_tokens t
-		JOIN teams ON teams.id = t.team_id::bigint AND teams.id <> 0 JOIN team_user m ON m.team_id = teams.id AND m.user_id = t.tokenable_id
+		JOIN teams ON teams.id = t.team_id::bigint JOIN team_user m ON m.team_id = teams.id AND m.user_id = t.tokenable_id
 		WHERE t.tokenable_type = 'App\Models\User' AND `+due+`
 		AND (t.expires_at - t.created_at > interval '7 days' OR t.expires_at <= $3) GROUP BY t.id, t.team_id ORDER BY t.id`,
 		now, now.Add(warningDays), now.Add(24*time.Hour))
