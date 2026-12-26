@@ -150,3 +150,4 @@ go run . --port 8081
 - The scan settings of a team and a server open only for a user with access to the whole team.
 - The import page of a database lists the S3 storages only for a user who can use the credentials of the team.
 - The tags page of a resource offers a user without access to the whole team only the tags of resources that the user can see.
+- The import of a server checks the imported values with the rules of the forms and the API, and names each value that must change on the source instance. PHP checks fewer values. Stored database credentials and the install, build and start commands stay as they are.

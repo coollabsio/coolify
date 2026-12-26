@@ -4,6 +4,7 @@ namespace Tests\Support;
 
 use App\Models\Application;
 use App\Models\ApplicationPreview;
+use App\Models\ApplicationSetting;
 use App\Models\CloudProviderToken;
 use App\Models\DnsProviderZone;
 use App\Models\Environment;
@@ -42,6 +43,7 @@ use App\Models\StandaloneMongodb;
 use App\Models\StandaloneMysql;
 use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
+use App\Models\StandaloneSqlite;
 use App\Models\SwarmDocker;
 use App\Models\Tag;
 use App\Models\Team;
@@ -185,8 +187,18 @@ final class ServerTransferFixture
         $values = [
             Server::class => ['proxy' => ['type' => 'TRAEFIK', 'status' => 'running', 'redirect_enabled' => false, 'redirect_url' => 'https://fuzz.example.test', 'unknown_host_status' => 404]],
             // The import accepts only valid host key lines and cron expressions.
-            ServerSetting::class => ['ssh_host_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKgKlP9E2JBLjQ8DDxZUaI5vOJlvo8Uv06UAyqDbyC2I', 'docker_cleanup_frequency' => '0 5 * * *', 'server_disk_usage_check_frequency' => '0 6 * * *', 'patch_check_frequency' => '0 7 * * 1'],
-            Application::class => ['fqdn' => 'https://fuzz-a.example.test,https://fuzz-b.example.test', 'domain_port_overrides' => null, 'noindex_domains' => ['https://fuzz-b.example.test'], 'http_basic_auth_bcrypt_cost' => 11, 'http_basic_auth_argon2id_memory_cost' => 16384, 'http_basic_auth_argon2id_time_cost' => 3],
+            ServerSetting::class => ['ssh_host_key' => 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKgKlP9E2JBLjQ8DDxZUaI5vOJlvo8Uv06UAyqDbyC2I', 'docker_cleanup_frequency' => '0 5 * * *', 'server_disk_usage_check_frequency' => '0 6 * * *', 'patch_check_frequency' => '0 7 * * 1',
+                'wildcard_domain' => 'https://fuzz.example.test', 'public_ipv4' => '203.0.113.7', 'public_ipv6' => '2001:db8::7', 'server_timezone' => 'Europe/Budapest', 'traffic_ip_mode' => 'off',
+                'logdrain_type' => 'axiom', 'logdrain_config' => ['axiom' => ['dataset_name' => 'fuzz-logs', 'api_key' => 'fuzz-key']]],
+            Application::class => ['fqdn' => 'https://fuzz-a.example.test,https://fuzz-b.example.test', 'domain_port_overrides' => null, 'noindex_domains' => ['https://fuzz-b.example.test'], 'http_basic_auth_bcrypt_cost' => 11, 'http_basic_auth_argon2id_memory_cost' => 16384, 'http_basic_auth_argon2id_time_cost' => 3,
+                // Go checks the values of an application like the API does.
+                'git_repository' => 'https://git.example.test/fuzz/app.git', 'git_branch' => 'fuzz-branch', 'git_commit_sha' => 'fuzz-commit', 'build_pack' => 'dockerfile', 'ports_exposes' => '3000,3001', 'ports_mappings' => '13000:3000',
+                'base_directory' => '/fuzz', 'publish_directory' => '/fuzz/dist', 'dockerfile_location' => '/fuzz.Dockerfile', 'docker_compose_location' => '/fuzz.yaml', 'dockerfile_target_build' => 'fuzz',
+                'docker_registry_image_name' => 'ghcr.io/fuzz/app', 'docker_registry_image_tag' => 'fuzz-1', 'static_image' => 'nginx:alpine', 'redirect' => 'www', 'ip_allowlist' => '203.0.113.0/24', 'custom_docker_run_options' => '--cap-add=NET_ADMIN', 'custom_docker_build_options' => '--pull', 'sticky_session_cookie_name' => 'fuzz_session', 'sticky_session_max_age' => 3600,
+                'health_check_type' => 'cmd', 'health_check_command' => 'curl -f http://localhost', 'health_check_path' => '/fuzz', 'health_check_port' => '3000', 'health_check_host' => 'fuzz.example.test', 'health_check_method' => 'HEAD', 'health_check_scheme' => 'https', 'health_check_return_code' => 204,
+                'limits_cpus' => '1.5', 'limits_cpuset' => '0-1', 'limits_memory' => '512m', 'limits_memory_swap' => '1g', 'limits_memory_reservation' => '256m', 'http_basic_auth_hash_algorithm' => 'argon2id'],
+            ApplicationSetting::class => ['gpu_count' => '2', 'gpu_options' => 'fuzz=1', 'traefik_certificate_resolver' => 'fuzz-resolver', 'custom_internal_name' => 'fuzz-app', 'custom_container_name_prefix' => 'fuzz-prefix', 'stop_grace_period' => 33, 'docker_images_to_keep' => 5],
+            Service::class => ['docker_compose_raw' => "services:\n  fuzz:\n    image: 'nginx:1'\n"],
             ApplicationPreview::class => ['fqdn' => 'https://pr-fuzz.example.test', 'domain_port_overrides' => null],
             // A part with a domain never has a removed domain.
             ServiceApplication::class => ['fqdn' => 'https://fuzz-service.example.test', 'domain_port_overrides' => null, 'noindex_domains' => [], 'is_domain_removed' => false],
@@ -203,7 +215,7 @@ final class ServerTransferFixture
             ScheduledTask::class => ['frequency' => '*/7 * * * *'],
             ScheduledDatabaseBackup::class => ['frequency' => '0 3 * * *'],
             ScheduledVolumeBackup::class => ['frequency' => '0 4 * * *'],
-            StandalonePostgresql::class => ['postgres_user' => 'fuzz_user', 'postgres_db' => 'fuzz_db', 'ports_mappings' => '15432:5432', 'public_port' => 15432],
+            StandalonePostgresql::class => ['postgres_user' => 'fuzz_user', 'postgres_db' => 'fuzz_db', 'init_scripts' => [['index' => 0, 'filename' => 'fuzz.sql', 'content' => 'select 1']], 'ports_mappings' => '15432:5432', 'public_port' => 15432],
             StandaloneMongodb::class => ['mongo_initdb_root_username' => 'fuzz_user', 'mongo_initdb_database' => 'fuzz_db', 'ports_mappings' => '17017:27017', 'public_port' => 17017],
             StandaloneMysql::class => ['mysql_user' => 'fuzz_user', 'mysql_database' => 'fuzz_db', 'ports_mappings' => '13306:3306', 'public_port' => 13306],
             StandaloneMariadb::class => ['mariadb_user' => 'fuzz_user', 'mariadb_database' => 'fuzz_db', 'ports_mappings' => '13307:3306', 'public_port' => 13307],
@@ -212,8 +224,13 @@ final class ServerTransferFixture
             StandaloneRedis::class => ['ports_mappings' => '16379:6379', 'public_port' => 16379],
             StandaloneKeydb::class => ['ports_mappings' => '16380:6379', 'public_port' => 16380],
             StandaloneDragonfly::class => ['ports_mappings' => '16381:6379', 'public_port' => 16381],
+            StandaloneSqlite::class => ['sqlite_databases' => 'fuzz.db'],
         ];
+        $limits = ['image' => 'fuzz/image:1', 'limits_cpus' => '1.5', 'limits_cpuset' => '0-1'];
         foreach (array_keys(ServerTransferCoverage::TRANSFERRED) as $class) {
+            if (str_starts_with(class_basename($class), 'Standalone') && $class !== StandaloneDocker::class) {
+                $values[$class] = [...$limits, ...$values[$class] ?? []];
+            }
             $class::query()->withoutGlobalScopes()->get()
                 // Coolify sets the predefined server variables itself.
                 ->reject(fn (Model $record) => $record instanceof SharedEnvironmentVariable && str_starts_with($record->key, 'COOLIFY_'))

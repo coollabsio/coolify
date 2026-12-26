@@ -13,6 +13,7 @@ use App\Services\ServerTransfer\ServerTransferCoverage;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Tests\Support\LaravelGoDatabases;
 use Tests\Support\LaravelGoTransfer\Decisions;
 use Tests\Support\LaravelGoTransfer\Instances;
@@ -158,3 +159,57 @@ it('keeps nothing of an import that stops on a database error, and does not show
     data_set($bundle, 'volume_backups.0.timeout', 60);
     expect($instances->send('go', ['bundle' => $bundle])['status'])->toBe(201);
 })->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-transfer.');
+
+it('refuses imported values that the forms and the API refuse', function () {
+    $instances = transferInstances($this);
+    $bundle = $instances->export('php');
+    $environment = 'projects.0.environments.0';
+    $application = "$environment.applications.0";
+    $service = "$environment.services.0";
+    $database = fn (string $type): string => "$environment.databases.".array_search($type, array_column(data_get($bundle, "$environment.databases"), 'type'), true);
+    $cases = [
+        "$application.attributes.custom_docker_run_options" => '--privileged; id', "$application.attributes.custom_docker_build_options" => '--secret id=a',
+        "$application.attributes.docker_registry_image_name" => 'app$(id)', "$application.attributes.docker_registry_image_tag" => '1;id', "$application.attributes.git_branch" => 'main;id',
+        "$application.attributes.git_repository" => "https://git.example.com/a';id;'", "$application.attributes.git_commit_sha" => '--upload-pack=id', "$application.attributes.build_pack" => 'none',
+        "$application.attributes.base_directory" => '/a;id', "$application.attributes.publish_directory" => '/$(id)', "$application.attributes.dockerfile_location" => '/a;id', "$application.attributes.dockerfile_target_build" => 'a b',
+        "$application.attributes.docker_compose_custom_build_command" => 'docker compose build; id', "$application.attributes.pre_deployment_command_container" => 'a;id', "$application.attributes.ports_mappings" => '80:80;id',
+        "$application.attributes.health_check_host" => 'a;id', "$application.attributes.health_check_command" => 'a | id', "$application.attributes.limits_cpus" => 'x', "$application.attributes.ip_allowlist" => 'x',
+        "$application.settings.custom_internal_name" => 'a;id', "$application.settings.custom_container_name_prefix" => 'a;id', "$application.settings.gpu_options" => 'a', "$application.settings.traefik_certificate_resolver" => 'a`b',
+        "$application.previews.0.docker_registry_image_tag" => '1;id', "$application.previews.0.approved_commit" => 'a;id', "$application.persistent_storages.0.name" => 'a;id',
+        "$service.attributes.docker_compose_raw" => "services:\n  a:\n    image: a\n    volumes: ['/\$(id):/a']\n", "$service.applications.0.attributes.redirect" => 'x',
+        $database('StandaloneRedis').'.attributes.image' => 'a;id', $database('StandaloneRedis').'.attributes.limits_cpuset' => 'x', $database('StandaloneSqlite').'.attributes.sqlite_databases' => '../a.db',
+        $database('StandalonePostgresql').'.attributes.init_scripts.0.filename' => '../a.sql',
+        'server.settings.wildcard_domain' => 'x', 'server.settings.server_timezone' => 'x;id', 'server.settings.traefik_certificate_resolver' => 'a`b', 'server.settings.logdrain_config.axiom.api_key' => "a\nb", 'server.proxy.type' => 'x', 'github_apps.0.custom_port' => 'x',
+    ];
+    foreach ($cases as $path => $value) {
+        expect(Arr::has($bundle, Str::beforeLast($path, '.')))->toBeTrue($path);
+        $changed = $bundle;
+        data_set($changed, $path, $value);
+        $response = $instances->import('go', $changed);
+        expect($response['status'])->toBe(422, "$path: ".json_encode($response['body']))
+            ->and(json_encode($response['body']))->toContain($path)->and(DB::table('servers')->count())->toBe(0);
+    }
+    // These values can be older than the rules. The forms keep them too.
+    $old = $bundle;
+    data_set($old, "$application.attributes.install_command", 'npm ci || true; id');
+    data_set($old, $database('StandaloneRedis').'.attributes.redis_password', "a'b$");
+    $response = $instances->import('go', $old);
+    expect($response['status'])->toBe(201, json_encode($response['body']));
+})->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-transfer.');
+
+it('imports a server with the values of new and empty fields', function (?string $empty) {
+    $this->travelTo(TRANSFER_TIME);
+    $instances = Instances::start($this, function () use ($empty): Server {
+        $server = transferSource();
+        foreach (['server_settings', 'applications', 'application_settings', 'standalone_postgresqls', 'standalone_redis', 'standalone_sqlites'] as $table) {
+            DB::table($table)->update(collect(Schema::getColumns($table))
+                ->reject(fn (array $column): bool => preg_match('/(^|_)(id|uuid|type|at|config|domains|raw|key)$|^(name|fqdn|status)$|secret|password|token|_conf$|_frequency$/', $column['name']) === 1 || ! $column['nullable'] && $column['default'] === null)
+                ->mapWithKeys(fn (array $column): array => [$column['name'] => DB::raw($column['default'] ?? ($empty !== null && in_array($column['type_name'], ['varchar', 'text'], true) ? "'$empty'" : 'NULL'))])->all());
+        }
+
+        return $server;
+    });
+    $this->beforeApplicationDestroyed($instances->stop(...));
+    $response = $instances->import('go', $instances->export('go'));
+    expect($response['status'])->toBe(201, json_encode($response['body'], JSON_PRETTY_PRINT));
+})->with(['no value' => [null], 'an empty text' => ['']])->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-transfer.');

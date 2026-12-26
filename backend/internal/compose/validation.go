@@ -167,10 +167,15 @@ func checkExternalVolume(key string, declaration *php.Array) {
 		names = append(names, external.Get("name"))
 	}
 	for _, name := range names {
-		if text, ok := name.(string); !ok || (!dockerName.MatchString(text) && !hasNameVariables(text)) {
+		if text, ok := name.(string); !ok || !ValidExternalVolumeName(text) {
 			fail("Invalid external Docker Compose volume %s. The name must be a Docker volume name (alphanumeric characters, dots, hyphens, and underscores) and can contain variables such as ${NAME} or ${NAME:-default}.", key)
 		}
 	}
+}
+
+// ValidExternalVolumeName tells whether a volume that Coolify does not create can have the name.
+func ValidExternalVolumeName(name string) bool {
+	return dockerName.MatchString(name) || hasNameVariables(name)
 }
 
 // hasNameVariables is isComposeVolumeNameWithVariables().

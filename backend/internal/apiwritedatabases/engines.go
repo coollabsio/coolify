@@ -167,6 +167,18 @@ func sharedRules(port string) []apiwrite.FieldRules {
 	}
 }
 
+// StoredRules are the rules for the stored columns of a database that reach its Compose file or a file path. An older database
+// can have other credentials: the forms keep them, and Go quotes them where it uses them.
+func StoredRules(kind string) []apiwrite.FieldRules {
+	e, rules := engineNamed(strings.TrimPrefix(kind, "standalone_")), sharedRules("")
+	for i, f := range e.fields {
+		if f.rules == fileNames {
+			rules = append(rules, e.rules()[i])
+		}
+	}
+	return slices.DeleteFunc(rules, func(rule apiwrite.FieldRules) bool { return slices.Contains([]string{"name", "description", "public_port"}, rule.Name) })
+}
+
 // removeUnnecessaryFields is removeUnnecessaryFieldsFromRequest().
 func removeUnnecessaryFields(in apiwrite.Input) {
 	in.Delete(

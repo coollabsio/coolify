@@ -3,15 +3,22 @@ package servertransfer
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"app/internal/apiwrite"
+	"app/internal/apiwriteapps"
+	"app/internal/apiwritedatabases"
 	"app/internal/compose"
 	"app/internal/dbstart/certs"
 	"app/internal/dockerconf"
+	"app/internal/logdrain"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
+	"app/internal/proxy"
+	"app/internal/servers"
 	"app/internal/storageprobe"
 )
 
@@ -225,12 +232,92 @@ func pattern(name string) apiwrite.RuleFunc {
 	}
 }
 
+// stored gives the columns of a record the rules of the forms and the API. An older instance can have a value from before
+// the rules, so the message says what to do.
+func (v *validator) stored(where string, values *apiwrite.Map, rules ...apiwrite.FieldRules) {
+	for _, rule := range rules {
+		value := values.Get(rule.Name)
+		if value == nil {
+			continue
+		}
+		before := len(v.errors)
+		v.check(where+"."+rule.Name, value, rule.Rules...)
+		for i := before; i < len(v.errors); i++ {
+			if v.errors[i] += changeOnSource; !strings.Contains(v.errors[i], where+"."+rule.Name) {
+				v.errors[i] = where + "." + rule.Name + ": " + v.errors[i]
+			}
+		}
+	}
+}
+
+const changeOnSource = " Change it on the source instance, then export the server again."
+
 func (v *validator) server(bundle *apiwrite.Map) {
+	settings := logdrain.ConvertLegacy(asMap(at(bundle, "server", "settings")))
+	v.stored("server.settings", settings, serverRules...)
+	for _, field := range logdrain.Fields {
+		v.stored("server.settings.logdrain_config."+string(field.Type), asMap(at(settings, "logdrain_config", string(field.Type))), apiwrite.F(field.Key, field.Rules...))
+	}
+	if kind := at(bundle, "server", "proxy", "type"); !apiwrite.Blank(kind) && !servers.ValidProxyType(text1(kind)) {
+		v.errors = append(v.errors, "The server.proxy.type is invalid.")
+	}
 	// Coolify writes an MD5 hash here, and the proxy save puts it into shell commands.
 	v.check("server.proxy.last_saved_settings", at(bundle, "server", "proxy", "last_saved_settings"), "nullable", "string", `regex:/\A[0-9a-f]{32}\z/`)
 	// Line breaks would add blocks to the proxy configuration. Older servers can have any other text.
 	v.check("server.proxy.redirect_url", at(bundle, "server", "proxy", "redirect_url"), "nullable", "string", `not_regex:/[\x00-\x1F\x7F]/`)
 }
+
+var resolverRule = apiwrite.F("traefik_certificate_resolver", "nullable|string|max:255", `regex:/^[A-Za-z0-9_-]+$/`)
+
+var serverRules = []apiwrite.FieldRules{
+	resolverRule,
+	apiwrite.F("wildcard_domain", "nullable|url"),
+	apiwrite.F("public_ipv4", "nullable|ipv4"),
+	apiwrite.F("public_ipv6", "nullable|ipv6"),
+	apiwrite.F("server_timezone", "string|timezone"),
+	apiwrite.F("traffic_ip_mode", "string|in:full,anonymized,off"),
+}
+
+// applicationRules are the rules of the API, for the columns of applications and application_settings.
+var applicationRules = sync.OnceValue(func() []apiwrite.FieldRules {
+	var rules []apiwrite.FieldRules
+	for _, rule := range apiwriteapps.SharedRules() {
+		switch rule.Name {
+		case "install_command", "build_command", "start_command":
+			// The form keeps a stored command, and a deployment quotes it.
+			continue
+		case "domains", "docker_compose_domains", "noindex_domains", "noindex_domains.*", "http_basic_auth_bcrypt_cost", "http_basic_auth_argon2id_memory_cost", "http_basic_auth_argon2id_time_cost":
+			// environment() checks these like PHP.
+			continue
+		case "manual_webhook_secret_github", "manual_webhook_secret_gitlab", "manual_webhook_secret_bitbucket", "manual_webhook_secret_gitea":
+			// The rule is for a new secret.
+			continue
+		case "build_pack":
+			rule = apiwrite.F(rule.Name, "in:nixpacks,railpack,static,dockerfile,dockercompose,dockerimage")
+		case "git_repository":
+			rule = apiwrite.F(rule.Name, "string", apiwrite.GitRepositoryURL(true))
+		case "custom_container_name_prefix":
+			// The API makes a slug of it.
+			rule.Rules = append(slices.Clone(rule.Rules), pattern("CONTAINER_NAME_PATTERN"))
+		}
+		rules = append(rules, rule)
+	}
+	return rules
+})
+
+// previewRules are the rules of an application for the same values of a preview.
+var previewRules = sync.OnceValue(func() []apiwrite.FieldRules {
+	var rules []apiwrite.FieldRules
+	for _, rule := range apiwriteapps.SharedRules() {
+		switch rule.Name {
+		case "docker_registry_image_tag":
+			rules = append(rules, rule)
+		case "git_commit_sha":
+			rules = append(rules, apiwrite.F("approved_commit", rule.Rules...), apiwrite.F("pending_approval_commit", rule.Rules...))
+		}
+	}
+	return rules
+})
 
 // gitSources accepts only http and https URLs. The target may not reach the host yet, so nothing resolves it here:
 // each later request checks the address.
@@ -246,6 +333,7 @@ func (v *validator) gitSources(bundle *apiwrite.Map) {
 			for _, field := range []string{"html_url", "api_url"} {
 				v.check(key+"."+source.key+"."+field, source.Get(field), "nullable", "string", "url", web)
 			}
+			v.stored(key+"."+source.key, source.Map, apiwrite.F("custom_user", "nullable|string|max:255"), apiwrite.F("custom_port", "nullable|integer|min:1|max:65535"))
 		}
 	}
 }
@@ -321,22 +409,39 @@ func (v *validator) environment(where string, environment item) {
 		for _, cost := range [][2]string{{"http_basic_auth_bcrypt_cost", "min:4|max:14"}, {"http_basic_auth_argon2id_memory_cost", "min:8192|max:262144"}, {"http_basic_auth_argon2id_time_cost", "min:1|max:12"}} {
 			v.check(at1+".attributes."+cost[0], attributes.Get(cost[0]), "nullable|integer|"+cost[1])
 		}
+		v.stored(at1+".attributes", attributes, applicationRules()...)
+		v.stored(at1+".settings", asMap(app.Get("settings")), applicationRules()...)
+		if attributes.Get("build_pack") == "dockercompose" {
+			v.compose(at1+".attributes.docker_compose_raw", attributes.Get("docker_compose_raw"))
+		}
 		for _, preview := range items(app.Get("previews")) {
 			at2 := at1 + ".previews." + preview.key
 			v.domains(at2+".fqdn", preview.Get("fqdn"))
 			v.composeDomains(at2+".docker_compose_domains", preview.Get("docker_compose_domains"))
+			v.stored(at2, preview.Map, previewRules()...)
 			v.mounts(at2, preview)
 		}
 		v.partDatabases(at1, app)
 	}
 	for _, database := range items(environment.Get("databases")) {
 		at1 := where + ".databases." + database.key
-		v.ports(at1, asMap(database.Get("attributes")))
+		attributes := asMap(database.Get("attributes"))
+		v.ports(at1, attributes)
+		if kind := databaseKind(database.Map); kind != "" {
+			v.stored(at1+".attributes", attributes, apiwritedatabases.StoredRules(kind)...)
+		}
+		for _, script := range items(attributes.Get("init_scripts")) {
+			where := at1 + ".attributes.init_scripts." + script.key + ".filename"
+			if err := proxy.CheckFileName(text1(script.Get("filename")), where); err != nil {
+				v.errors = append(v.errors, err.Error()+changeOnSource)
+			}
+		}
 		v.mounts(at1, database)
 		v.backups(at1, database)
 	}
 	for _, service := range items(environment.Get("services")) {
 		at1 := where + ".services." + service.key
+		v.compose(at1+".attributes.docker_compose_raw", at(service.Map, "attributes", "docker_compose_raw"))
 		v.tasks(at1, service)
 		for _, app := range items(service.Get("applications")) {
 			at2 := at1 + ".applications." + app.key
@@ -346,6 +451,7 @@ func (v *validator) environment(where string, environment item) {
 				domains = attributes.Get("fqdn")
 			}
 			v.domains(at2+".fqdn", domains)
+			v.storedPart(at2, app, resolverRule, apiwrite.F("redirect", "in:both,www,non-www"))
 			v.mounts(at2, app)
 		}
 		v.partDatabases(at1, service)
@@ -357,8 +463,26 @@ func (v *validator) partDatabases(where string, owner item) {
 	for _, database := range items(owner.Get("databases")) {
 		at1 := where + ".databases." + database.key
 		v.partName(at1+".name", database)
+		v.storedPart(at1, database, apiwrite.F("public_port", "nullable|integer|between:1,65535"))
 		v.mounts(at1, database)
 		v.backups(at1, database)
+	}
+}
+
+// storedPart checks the columns of a part of a service. Older bundles have them in the part itself.
+func (v *validator) storedPart(where string, part item, rules ...apiwrite.FieldRules) {
+	columns := part.Map
+	if attributes := asMap(part.Get("attributes")); attributes.Len() > 0 {
+		where, columns = where+".attributes", attributes
+	}
+	v.stored(where, columns, rules...)
+}
+
+func (v *validator) compose(where string, value any) {
+	if text, ok := value.(string); ok && strings.TrimSpace(text) != "" {
+		if err := compose.Validate(text); err != nil {
+			v.errors = append(v.errors, where+": "+err.Error()+changeOnSource)
+		}
 	}
 }
 
@@ -420,6 +544,9 @@ func (v *validator) mounts(where string, resource item) {
 	for _, volume := range items(resource.Get("persistent_storages")) {
 		v.path(where+".persistent_storages."+volume.key+".mount_path", volume.Get("mount_path"))
 		v.path(where+".persistent_storages."+volume.key+".host_path", volume.Get("host_path"))
+		if name := volume.Get("name"); !flag(volume.Map, "is_external", false) || !compose.ValidExternalVolumeName(text1(name)) {
+			v.stored(where+".persistent_storages."+volume.key, volume.Map, apiwrite.F("name", apiwrite.RulesOf("volumeNameRules(required: false)")...))
+		}
 	}
 	for _, file := range items(resource.Get("file_storages")) {
 		v.path(where+".file_storages."+file.key+".fs_path", file.Get("fs_path"))

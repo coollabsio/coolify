@@ -156,13 +156,21 @@ func (i *importer) application(payload *apiwrite.Map, environment *apiwrite.Reco
 	i.count("previews", asMap(payload.Get("previews")).Len())
 }
 
-func (i *importer) database(payload *apiwrite.Map, environment *apiwrite.Record) {
+// databaseKind is the model of a database, or empty for an unknown type.
+func databaseKind(payload *apiwrite.Map) string {
 	class := text1(get(payload, "type", "StandalonePostgresql"))
 	at := slices.IndexFunc(apiwrite.Databases, func(kind string) bool { return apiwrite.ModelOf(kind).Class == `App\Models\`+class })
 	if at < 0 {
-		panic(stop{Problem("Unsupported database type: " + class)})
+		return ""
 	}
-	kind := apiwrite.Databases[at]
+	return apiwrite.Databases[at]
+}
+
+func (i *importer) database(payload *apiwrite.Map, environment *apiwrite.Record) {
+	kind := databaseKind(payload)
+	if kind == "" {
+		panic(stop{Problem("Unsupported database type: " + text1(payload.Get("type")))})
+	}
 	uuid := i.resourceUUID(payload, "database")
 	attributes := columns(kind, payload.Get("attributes"), "id", "environment_id", "destination_id", "destination_type")
 	i.place(attributes, payload, uuid, environment)
