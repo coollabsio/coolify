@@ -327,3 +327,6 @@ func Keys(first any, more []any) []any { return unique(append([]any{first}, more
 
 // Unique is array_values(array_unique($items)).
 func Unique(items []any) []any { return unique(items) }
+
+// Labels name the providers in messages.
+var Labels = map[string]string{"hetzner": "Hetzner", "digitalocean": "DigitalOcean", "vultr": "Vultr", "hostinger": "Hostinger"}

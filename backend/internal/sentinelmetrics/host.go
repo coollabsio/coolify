@@ -9,7 +9,6 @@ import (
 	"slices"
 	"time"
 
-	"app/internal/apimetrics"
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
 	"app/internal/sentinelreport"
@@ -153,5 +152,5 @@ var Fields = map[string]string{"cpu": "percent", "memory": "used", "disk": "used
 
 // Since keeps the points from a time in milliseconds.
 func Since(points Series, from int64) Series {
-	return slices.DeleteFunc(slices.Clone(points), func(p apimetrics.Point) bool { return p[0] < float64(from) })
+	return slices.DeleteFunc(slices.Clone(points), func(p pointAlias) bool { return p[0] < float64(from) })
 }

@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/apimetrics"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/sentineltraffic"
@@ -227,7 +226,7 @@ func load(c *webauth.Context, env *serverstate.Env, team *resources, targets []*
 			return nil, err
 		}
 	}
-	var captures []apimetrics.Capture
+	var captures []sentineltraffic.Capture
 	var apps, hosts volumes
 	attributed := false
 	for _, client := range clients {
@@ -271,7 +270,7 @@ func load(c *webauth.Context, env *serverstate.Env, team *resources, targets []*
 			return nil, err
 		}
 	}
-	return props(c, apimetrics.Format(span, true, captures), mode, span, apps.top(), hosts.top()), nil
+	return props(c, sentineltraffic.Format(span, true, captures), mode, span, apps.top(), hosts.top()), nil
 }
 
 // OfResource is LoadResourceTrafficAnalytics with TrafficAnalyticsProps: the traffic of one application or service. mode is
@@ -300,11 +299,11 @@ func OfResource(c *webauth.Context, env *serverstate.Env, server *serverstate.Se
 			}
 		}
 	}
-	return props(c, apimetrics.Format(span, true, captures), mode, span, nil, nil), nil
+	return props(c, sentineltraffic.Format(span, true, captures), mode, span, nil, nil), nil
 }
 
 // complete adds the domains of the paths, and drops coordinates that are not on the globe.
-func complete(ctx context.Context, team *resources, capture *apimetrics.Capture) error {
+func complete(ctx context.Context, team *resources, capture *sentineltraffic.Capture) error {
 	capture.Domains = map[string]string{}
 	for _, row := range capture.Paths {
 		if row.App == "" || row.Path == "__other__" {

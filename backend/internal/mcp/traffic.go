@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/apimetrics"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/sentineltraffic"
@@ -70,7 +69,7 @@ func trafficAnalytics(c *call) (*response, error) {
 			}
 		}
 	}
-	report, err := apiwrite.Encode(apimetrics.Format(window, c.p.Sensitive, captures))
+	report, err := apiwrite.Encode(sentineltraffic.Format(window, c.p.Sensitive, captures))
 	if err != nil {
 		return nil, err
 	}

@@ -3,7 +3,6 @@ package main
 import (
 	"net/http"
 
-	"app/internal/apimetrics"
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/sentineltraffic"
@@ -69,7 +68,7 @@ func dashboardTraffic(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	servers = webtraffic.Collecting(servers)
-	var captures []apimetrics.Capture
+	var captures []sentineltraffic.Capture
 	for _, s := range servers {
 		client := &sentineltraffic.Client{Env: env, Server: s.Server, Range: webtraffic.Range(c)}
 		capture, err := client.Summary(c)

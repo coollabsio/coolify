@@ -7,7 +7,7 @@ import (
 	"maps"
 	"strings"
 
-	"app/internal/apiservers"
+	"app/internal/apiview"
 	"app/internal/metadata"
 )
 
@@ -90,9 +90,9 @@ func (q *reader) attachServers(ctx context.Context, data map[string]any, id int6
 		server, ok := q.servers[d.serverID]
 		if !ok {
 			if environment || d.status != nil {
-				server, err = apiservers.NestedPublicSettings(ctx, q.db, q.p, d.serverID)
+				server, err = apiview.NestedServerPublicSettings(ctx, q.db, q.p, d.serverID)
 			} else {
-				server, err = apiservers.Nested(ctx, q.db, q.p, d.serverID)
+				server, err = apiview.NestedServer(ctx, q.db, q.p, d.serverID)
 			}
 			if errors.Is(err, sql.ErrNoRows) {
 				continue

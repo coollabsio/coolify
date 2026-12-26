@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"app/internal/access"
-	"app/internal/apiservers"
+	"app/internal/apiview"
 )
 
 // Only expose columns listed here. New columns can hold secrets and may require
@@ -152,9 +152,9 @@ func (rec record) payload(ctx context.Context, db *sql.DB, p access.Principal, n
 		server, ok := servers[rec.server]
 		if !ok {
 			var err error
-			load := apiservers.Nested
+			load := apiview.NestedServer
 			if nested {
-				load = apiservers.NestedPublicSettings
+				load = apiview.NestedServerPublicSettings
 			}
 			server, err = load(ctx, db, p, rec.server)
 			if err != nil {

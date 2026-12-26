@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"sync"
 
-	"app/internal/apimetrics"
 	"app/internal/apiwrite"
 )
 
@@ -67,7 +66,7 @@ func (c *Client) serverBundle(ctx context.Context) (*apiwrite.Map, error) {
 
 // ServerWide reads the traffic of the whole server and of its keys. The capture is nil when the server gave no
 // overview. A server that fails later keeps what it gave before.
-func (c *Client) ServerWide(ctx context.Context, attribution bool) (*apimetrics.Capture, []Leader, error) {
+func (c *Client) ServerWide(ctx context.Context, attribution bool) (*Capture, []Leader, error) {
 	c.setWindow()
 	bundle, err := c.serverBundle(ctx)
 	if err != nil {
@@ -131,7 +130,7 @@ func (c *Client) leaders(ctx context.Context, apps []any) (out []Leader, err err
 }
 
 // Summary reads the overview and the series of the whole server. It is nil when the server does not answer.
-func (c *Client) Summary(ctx context.Context) (*apimetrics.Capture, error) {
+func (c *Client) Summary(ctx context.Context) (*Capture, error) {
 	c.setWindow()
 	bundle := apiwrite.M()
 	for _, part := range [][2]string{{"overview", c.overviewURL(serverWide)}, {"series", c.seriesURL()}} {

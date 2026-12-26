@@ -3,14 +3,14 @@ package main
 import (
 	"net/http"
 
+	"app/handlers/api/servers"
 	"app/internal/access"
-	"app/internal/apiservers"
 	"go.laravel.com/routing"
 )
 
 func (a *api) registerServers(routes *routing.Router) {
 	server := func(w http.ResponseWriter, r *http.Request, p access.Principal) {
-		apiservers.Serve(w, r, a.db, p, a.effects, a.cloud)
+		servers.Serve(w, r, a.db, p, a.effects, a.cloud)
 	}
 	routes.Handle("GET /api/v1/servers", a.protected(server))
 	routes.Handle("GET /api/v1/servers/{uuid}", a.protected(server))

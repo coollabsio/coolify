@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apimetrics"
 	"app/internal/apiwrite"
 	"app/internal/remote"
 	"app/internal/serverstate"
@@ -48,7 +47,7 @@ type Problem string
 func (p Problem) Error() string { return string(p) }
 
 // Collect gives one capture for the resource, or one for each of its keys when Sentinel is too old to merge them.
-func (c *Client) Collect(ctx context.Context) ([]apimetrics.Capture, error) {
+func (c *Client) Collect(ctx context.Context) ([]Capture, error) {
 	c.setWindow()
 	if !safeKey.MatchString(c.UUID) {
 		return nil, Problem("Invalid traffic analytics app key.")
@@ -97,7 +96,7 @@ func (c *Client) flag(ctx context.Context, key string) (bool, error) {
 func (c *Client) dashboardAbsent() string { return "traffic:dashboard-absent:" + c.Server.UUID }
 
 // collectKeys is prefetchResource() with a capture of each key.
-func (c *Client) collectKeys(ctx context.Context) ([]apimetrics.Capture, error) {
+func (c *Client) collectKeys(ctx context.Context) ([]Capture, error) {
 	absent, err := c.flag(ctx, c.dashboardAbsent())
 	if err != nil {
 		return nil, err
@@ -244,8 +243,8 @@ func (c *Client) reads(dimension string) bool {
 	return c.IPMode != "off" || dimension != "ip" && dimension != "city"
 }
 
-func (c *Client) captures(bundles ...*apiwrite.Map) ([]apimetrics.Capture, error) {
-	out := make([]apimetrics.Capture, len(bundles))
+func (c *Client) captures(bundles ...*apiwrite.Map) ([]Capture, error) {
+	out := make([]Capture, len(bundles))
 	for i, bundle := range bundles {
 		clean := apiwrite.M()
 		for _, name := range []string{"overview", "series", "paths", "breakdowns", "attribution"} {

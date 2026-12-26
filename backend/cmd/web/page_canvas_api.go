@@ -3,13 +3,13 @@ package main
 import (
 	"net/http"
 
+	"app/handlers/api/cloudproviders"
 	"app/handlers/api/credentials"
+	"app/handlers/api/destinations"
+	"app/handlers/api/servers"
 	"app/internal/access"
 	"app/internal/apiapps"
 	"app/internal/apideploys"
-	"app/internal/apidestinations"
-	"app/internal/apiproviders"
-	"app/internal/apiservers"
 	"app/internal/apiwrite"
 	"app/internal/apiwriteapps"
 	"app/internal/apiwritedatabases"
@@ -49,13 +49,13 @@ var canvasReads = map[string]func(*webauth.App, http.ResponseWriter, *http.Reque
 		projectWriter(a).Environment(w, r, p)
 	},
 	"GET canvas/api/servers": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
-		apiservers.Serve(w, r, a.DB, p, a.Write.Effects, false)
+		servers.Serve(w, r, a.DB, p, a.Write.Effects, false)
 	},
 	"GET canvas/api/servers/{server_uuid}/destinations": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
-		apidestinations.Serve(w, r, a.DB, p)
+		destinations.Serve(w, r, a.DB, p)
 	},
 	"GET canvas/api/github-apps": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
-		apiproviders.Serve(w, r, a.DB, p, a.Write.Effects, false)
+		cloudproviders.Serve(w, r, a.DB, p, a.Write.Effects, false)
 	},
 	"GET canvas/api/security/keys": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
 		credentials.Keys{DB: a.DB, Effects: a.Write.Effects}.Serve(w, r, p)

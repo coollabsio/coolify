@@ -11,8 +11,8 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwritecloud"
 	"app/internal/cloudprovider"
+	"app/internal/cloudservers"
 	"app/internal/inertia"
 	"app/internal/serversetup"
 	"app/internal/webauth"
@@ -55,7 +55,7 @@ func CreateProviderData(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	lists, err := apiwritecloud.PageLists(c, c.App.Write.HTTP, kind.provider, secret)
+	lists, err := cloudprovider.PageLists(c, c.App.Write.HTTP, kind.provider, secret)
 	if err != nil {
 		message, ok := Message(err)
 		if !ok {
@@ -217,14 +217,14 @@ func CreateCloudStore(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		page := apiwritecloud.Page{Provider: kind.provider, Name: form.Text("server_name"), Token: token, Key: key, Input: in, ScanImages: c.Input["scan_images"] == "on"}
+		page := cloudservers.Page{Provider: kind.provider, Name: form.Text("server_name"), Token: token, Key: key, Input: in, ScanImages: c.Input["scan_images"] == "on"}
 		if form.Boolean("save_cloud_init_script", false) {
 			if name := form.Text("cloud_init_script_name"); apiwrite.Bool(name) {
 				page.SaveScript = name
 			}
 		}
 		server, err = page.Order(&apiwrite.Call{Unit: u, R: c.R, P: *u.Principal()})
-		if apiwritecloud.LimitReached(err) {
+		if cloudservers.LimitReached(err) {
 			if kind.route == "hetzner" {
 				return Refusal(overServerLimit)
 			}
@@ -247,7 +247,7 @@ func CreateCloudStore(c *webauth.Context) (*webauth.Response, error) {
 }
 
 func newServerFailure(c *webauth.Context, err error) (*webauth.Response, error) {
-	if gone, ok := errors.AsType[*apiwritecloud.NotOffered](err); ok {
+	if gone, ok := errors.AsType[*cloudservers.NotOffered](err); ok {
 		pageField := map[string]string{}
 		for page, field := range newServerFields["hostinger"] {
 			pageField[field] = page
@@ -258,7 +258,7 @@ func newServerFailure(c *webauth.Context, err error) (*webauth.Response, error) 
 		}
 		return c.JSON(http.StatusUnprocessableEntity, inertia.P("errors", out))
 	}
-	if paid, ok := errors.AsType[*apiwritecloud.PurchaseNotSaved](err); ok {
+	if paid, ok := errors.AsType[*cloudservers.PurchaseNotSaved](err); ok {
 		log.Printf("the Hostinger VPS %d was purchased but could not be saved for the team %d: %v", paid.ID, c.Team.ID, paid.Cause)
 		shown := []toast{{kind: "error", html: serversetup.EscapeHTML(paid.Error())}}
 		if text, ok := Escaped(paid.Cause); ok {
@@ -280,7 +280,7 @@ func newServerProblems(c *webauth.Context, provider string, in apiwrite.Input, t
 		if err != nil {
 			return nil, err
 		}
-		if apiwritecloud.OutOfStock(types, in.Text("server_type"), in.Text("location")) {
+		if cloudprovider.OutOfStock(types, in.Text("server_type"), in.Text("location")) {
 			return inertia.P("selected_server_type", "This server type is out of stock in the selected location. Select a different server type or location."), nil
 		}
 		if in.Get("enable_ipv4") != true && in.Get("enable_ipv6") != true {

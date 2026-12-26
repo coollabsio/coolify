@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apimetrics"
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
 	"app/internal/serverstate"
@@ -34,7 +33,7 @@ type Source struct {
 }
 
 // Series are the points of a chart. PHP answers null without a reply of Sentinel.
-type Series = []apimetrics.Point
+type Series = []pointAlias
 
 func (s *Source) endpoint(kind, from string, minutes int) string {
 	path := "http://localhost:8888/api"
@@ -127,9 +126,9 @@ func series(rows []*apiwrite.Map, field string, minutes int) Series {
 	}
 	points := make(Series, len(rows))
 	for i, row := range rows {
-		points[i] = apimetrics.Point{math.Trunc(apiwrite.Float(row.Get("time"))), apiwrite.Float(row.Get(field))}
+		points[i] = pointAlias{math.Trunc(apiwrite.Float(row.Get("time"))), apiwrite.Float(row.Get(field))}
 	}
-	return apimetrics.Reduce(points, minutes)
+	return reduceAlias(points, minutes)
 }
 
 // CPU is getCpuMetrics().

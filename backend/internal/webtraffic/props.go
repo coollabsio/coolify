@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"strings"
 
-	"app/internal/apimetrics"
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/sentineltraffic"
 	"app/internal/webauth"
 )
 
@@ -58,7 +58,7 @@ func list[T any](items []T, of func(T) (requests, bytes int64), row func(T) iner
 }
 
 // spark is one value of each bucket of the series.
-func spark[T any](report apimetrics.Report, value func(i int) T) []T {
+func spark[T any](report sentineltraffic.Report, value func(i int) T) []T {
 	out := make([]T, len(report.Series))
 	for i := range out {
 		out[i] = value(i)
@@ -66,7 +66,7 @@ func spark[T any](report apimetrics.Report, value func(i int) T) []T {
 	return out
 }
 
-func props(c *webauth.Context, report apimetrics.Report, mode, span string, apps, hosts []*volume) inertia.Props {
+func props(c *webauth.Context, report sentineltraffic.Report, mode, span string, apps, hosts []*volume) inertia.Props {
 	total, series := report.Overview, report.Series
 	countries, cities := countryRows(report), cityRows(report)
 	labels, devices := deviceChart(report)
@@ -123,7 +123,7 @@ func statusCodes(counts ...int64) inertia.Props {
 
 const others = "__other__"
 
-func pathRows(report apimetrics.Report) []inertia.Props {
+func pathRows(report sentineltraffic.Report) []inertia.Props {
 	highest, out := int64(1), []inertia.Props{}
 	for _, path := range report.TopPaths {
 		highest = max(highest, path.Requests)
@@ -164,7 +164,7 @@ func countryName(code string) string {
 	return cmp.Or(countries[strings.ToUpper(phpvalue.Trim(code))], "Unknown")
 }
 
-func countryRows(report apimetrics.Report) (out []place) {
+func countryRows(report sentineltraffic.Report) (out []place) {
 	for _, row := range report.Breakdowns["country"] {
 		if row.Requests > 0 {
 			out = append(out, place{value: strings.ToUpper(row.Value), requests: row.Requests, bytes: row.BytesOut})
@@ -176,7 +176,7 @@ func countryRows(report apimetrics.Report) (out []place) {
 var region = regexp.MustCompile(`\A[A-Z]{2,3}\z`)
 
 // cityRows is trafficCityRows(). A value is CC|subdivision|City.
-func cityRows(report apimetrics.Report) []place {
+func cityRows(report sentineltraffic.Report) []place {
 	var out []place
 	byKey, hasCity := map[string]int{}, false
 	other := place{value: others, label: "Other", name: "Other"}
@@ -279,7 +279,7 @@ func deviceLabel(device string) string {
 	return apiwrite.Title(value)
 }
 
-func deviceChart(report apimetrics.Report) (labels []string, series []int64) {
+func deviceChart(report sentineltraffic.Report) (labels []string, series []int64) {
 	totals := map[string]int64{}
 	labels, series = []string{}, []int64{}
 	for _, row := range report.Breakdowns["device"] {
@@ -314,7 +314,7 @@ var (
 	}
 )
 
-func breakdowns(report apimetrics.Report, mode string) []inertia.Props {
+func breakdowns(report sentineltraffic.Report, mode string) []inertia.Props {
 	out := []inertia.Props{}
 	for _, section := range sections {
 		if section.dimension == "ip" {
@@ -336,7 +336,7 @@ func breakdowns(report apimetrics.Report, mode string) []inertia.Props {
 			case row.Value == others:
 				display = "Other"
 			case section.dimension == "referer":
-				host = apimetrics.RefererHost(row.Value)
+				host = sentineltraffic.RefererHost(row.Value)
 				display = cmp.Or(host, "Direct / none")
 			case section.dimension == "status" && row.Value == "0":
 				display = "No response status (0)"
@@ -354,8 +354,8 @@ func breakdowns(report apimetrics.Report, mode string) []inertia.Props {
 }
 
 // Summary is the answer of DashboardController::traffic().
-func Summary(span string, servers int, captures []apimetrics.Capture) inertia.Props {
-	report := apimetrics.Format(span, true, captures)
+func Summary(span string, servers int, captures []sentineltraffic.Capture) inertia.Props {
+	report := sentineltraffic.Format(span, true, captures)
 	overview := any(nil)
 	if total := report.Overview; total != nil {
 		overview = inertia.P("requests", total.Requests, "requestsCompact", phpvalue.CompactNumber(total.Requests), "requestsTitle", thousands(total.Requests)+" requests",

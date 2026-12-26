@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"app/internal/access"
-	"app/internal/apiservers"
+	"app/internal/apiview"
 	"app/internal/metadata"
 	"app/internal/redaction"
 )
@@ -131,7 +131,7 @@ func (s service) destination(ctx context.Context, db *sql.DB, p access.Principal
 	if err != nil {
 		return nil, err
 	}
-	item["server"], err = apiservers.Nested(ctx, db, p, server)
+	item["server"], err = apiview.NestedServer(ctx, db, p, server)
 	return item, err
 }
 
@@ -213,7 +213,7 @@ func hydrate(ctx context.Context, db *sql.DB, p access.Principal, services []ser
 			server, cached = servers[s.server.Int64]
 			if !cached {
 				// The top-level server never makes hidden settings visible.
-				server, err = apiservers.NestedPublicSettings(ctx, db, p, s.server.Int64)
+				server, err = apiview.NestedServerPublicSettings(ctx, db, p, s.server.Int64)
 				if err != nil && !errors.Is(err, sql.ErrNoRows) {
 					return nil, 0, err
 				}
