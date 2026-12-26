@@ -1,6 +1,7 @@
 package projectconfig
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"app/internal/compose/yaml"
 	"app/internal/composestore"
 	"app/internal/domains"
+	"app/internal/envvars"
 	"app/internal/secretmanager"
 )
 
@@ -96,6 +98,53 @@ func (c *Context) rights(base string, d Desired, p *Plan) error {
 		p.Errors.add(base+"."+path, "Using team credentials needs write access to the whole team.")
 	}
 	return nil
+}
+
+// sharedReferences checks that the actor can read each shared variable that the file adds to a resource. The jobs that
+// apply the plan have no user to check.
+func (c *Context) sharedReferences(d Desired, stored *apiwrite.Map, p *Plan) error {
+	if !c.Actor {
+		return nil
+	}
+	var project string
+	if err := c.Tx.QueryRowContext(c.Ctx, "SELECT uuid FROM projects WHERE id=$1", c.Link.Environment.Raw("project_id")).Scan(&project); err != nil {
+		return err
+	}
+	owner := envvars.PlaceOf(c.Unit, c.Link.Team, project, c.Link.Environment.UUID())
+	add := func(path string, err error) error {
+		refused, ok := errors.AsType[*apiwrite.ValidationError](err)
+		if !ok {
+			return err
+		}
+		p.Errors.add("resources."+d.Key+"."+path, "%s", refused.Message)
+		return nil
+	}
+	for _, e := range cast(d.Entry.Get("env")) {
+		before := get(stored, "env", e.key)
+		known := writtenValue(before) + " " + writtenValue(get(before, "preview"))
+		if err := add("env."+e.key, owner.AuthorizeReferences(known, writtenValue(e.value), "value", envvars.AllowWithoutUser)); err != nil {
+			return err
+		}
+		if err := add("env."+e.key+".preview", owner.AuthorizeReferences(known, writtenValue(get(e.value, "preview")), "value", envvars.AllowWithoutUser)); err != nil {
+			return err
+		}
+	}
+	if source, ok := d.Entry.Get("compose").(string); ok {
+		before, _ := stored.Get("compose").(string)
+		return add("compose", owner.AuthorizeComposeReferences(before, source, envvars.AllowWithoutUser))
+	}
+	return nil
+}
+
+// writtenValue is the value that a variable of the file gets.
+func writtenValue(variable any) string {
+	if ref, ok := get(variable, "ref").(string); ok {
+		return "{{" + ref + "}}"
+	}
+	if value, ok := variable.(string); ok {
+		return value
+	}
+	return text(get(variable, "value"))
 }
 
 func credentialPaths(entry *apiwrite.Map) []string {

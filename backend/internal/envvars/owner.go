@@ -28,6 +28,11 @@ type Owner struct {
 	settings *apiwrite.Record
 }
 
+// PlaceOf is the owner for a resource that the environment does not have yet. It can only check references.
+func PlaceOf(u *apiwrite.Unit, team int64, projectUUID, environmentUUID string) *Owner {
+	return &Owner{Team: team, ProjectUUID: projectUUID, EnvironmentUUID: environmentUUID, unit: u}
+}
+
 // OwnerOf reads the parents of a resource that the caller already authorized.
 func OwnerOf(u *apiwrite.Unit, resource *apiwrite.Record) (*Owner, error) {
 	o := &Owner{Record: resource, unit: u}
