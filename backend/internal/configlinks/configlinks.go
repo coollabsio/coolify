@@ -1,3 +1,5 @@
+// Package configlinks ports ConfigLinks: it creates, suspends and resumes the coolify.json link of an environment, and
+// approves, retries and releases its revisions.
 package configlinks
 
 import (

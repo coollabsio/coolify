@@ -1,3 +1,4 @@
+// Package apitokens makes the random secrets of API tokens and Git sources.
 package apitokens
 
 import (
@@ -8,11 +9,12 @@ import (
 
 // NewSecret is PersonalAccessToken::generateSecret().
 func NewSecret() string {
-	entropy := RandomText(40)
+	entropy := RandomToken(40)
 	return fmt.Sprintf("%s%08x", entropy, crc32.ChecksumIEEE([]byte(entropy)))
 }
 
-func RandomText(length int) string {
+// RandomToken is Str::random().
+func RandomToken(length int) string {
 	const letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	out := make([]byte, 0, length)
 	for len(out) < length {
@@ -27,6 +29,3 @@ func RandomText(length int) string {
 	}
 	return string(out)
 }
-
-// RandomToken is Str::random().
-func RandomToken(length int) string { return RandomText(length) }

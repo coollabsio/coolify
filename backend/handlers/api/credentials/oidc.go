@@ -15,7 +15,6 @@ import (
 	"app/internal/apitokens"
 	"app/internal/apiwrite"
 	"app/internal/idtoken"
-	"app/internal/integrationtokens"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 )
@@ -227,7 +226,7 @@ func (p publisher) matches(claims *apiwrite.Map) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	expected := integrationtokens.PHPArray(stored)
+	expected := idtoken.Array(stored)
 	for _, name := range expected.Keys() {
 		var actual string
 		switch value := claims.Get(name).(type) {
@@ -331,7 +330,7 @@ func fetchDocument(c *apiwrite.Call, url string) (*apiwrite.Map, error) {
 		case *apiwrite.Map:
 			return value, nil
 		case []any:
-			return integrationtokens.PHPArray(value), nil
+			return idtoken.Array(value), nil
 		}
 	}
 	return nil, &jwksError{fmt.Sprintf("%s returned HTTP %d or invalid JSON.", url, response.Status)}
@@ -343,7 +342,7 @@ func issue(c *apiwrite.Call, p publisher, issuer string, claims *apiwrite.Map) (
 		return "", 0, err
 	}
 	abilities, encoded := []string{}, []any{}
-	list := integrationtokens.PHPArray(stored)
+	list := idtoken.Array(stored)
 	for _, key := range list.Keys() {
 		if ability := apiwrite.String(list.Get(key)); slices.Contains(publisherAbilities, ability) {
 			abilities, encoded = append(abilities, ability), append(encoded, ability)
@@ -360,7 +359,7 @@ func issue(c *apiwrite.Call, p publisher, issuer string, claims *apiwrite.Map) (
 		return "", 0, &refusedToken{"The owner of the trusted publisher no longer has this access.", "owner_lacks_access", issuer, nil}
 	}
 
-	entropy := apitokens.RandomText(40)
+	entropy := apitokens.RandomToken(40)
 	secret := fmt.Sprintf("%s%08x", entropy, crc32.ChecksumIEEE([]byte(entropy)))
 	now := c.Now().Truncate(time.Second)
 	expires := now.Add(time.Duration(p.minutes) * time.Minute)

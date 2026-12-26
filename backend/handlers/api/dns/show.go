@@ -1,5 +1,5 @@
-// Package dns reads provider zones and managed DNS records. It contacts no
-// DNS provider.
+// Package dns has the API actions of provider zones and managed DNS records.
+// Its reads contact no DNS provider.
 package dns
 
 import (

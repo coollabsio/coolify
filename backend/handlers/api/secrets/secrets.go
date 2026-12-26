@@ -1,3 +1,4 @@
+// Package secrets has the API actions of the secret manager sources of applications, databases and services.
 package secrets
 
 import (

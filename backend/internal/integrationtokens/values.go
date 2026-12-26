@@ -16,8 +16,8 @@ func anyList(texts []string) []any {
 	return out
 }
 
-// PHPArray gives a list the keys that it has in PHP. Other values give an empty map.
-func PHPArray(value any) *apiwrite.Map { return idtoken.Array(value) }
+// phpArray gives a list the keys that it has in PHP. Other values give an empty map.
+func phpArray(value any) *apiwrite.Map { return idtoken.Array(value) }
 
 func filledOnly(metadata *apiwrite.Map) *apiwrite.Map {
 	out := apiwrite.M()
@@ -55,7 +55,7 @@ func looselyEqual(a, b *apiwrite.Map) bool {
 		case isArray(x) != isArray(y):
 			return false
 		case isArray(x):
-			if !looselyEqual(PHPArray(x), PHPArray(y)) {
+			if !looselyEqual(phpArray(x), phpArray(y)) {
 				return false
 			}
 		case phpvalue.Compare(apiwrite.String(x), apiwrite.String(y)) != 0:

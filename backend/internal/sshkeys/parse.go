@@ -1,3 +1,4 @@
+// Package sshkeys reads, checks and makes SSH private keys, as PrivateKey does.
 package sshkeys
 
 import (

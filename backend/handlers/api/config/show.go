@@ -1,4 +1,5 @@
-// Package config reads the config link and its last 50 revisions.
+// Package config has the API actions of coolify.json: the link of an
+// environment, its last 50 revisions, plans and templates.
 package config
 
 import (

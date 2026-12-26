@@ -1,4 +1,3 @@
-// Package credentials reads team-owned credential metadata.
 package credentials
 
 import (

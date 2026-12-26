@@ -1,5 +1,3 @@
-// Package dns ports the write actions of DnsController,
-// SecretManagerController and ProjectConfigController.
 package dns
 
 import (

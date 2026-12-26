@@ -1,4 +1,4 @@
-package credentials_test
+package secrets_test
 
 import (
 	"database/sql"
@@ -7,7 +7,7 @@ import (
 	"os"
 	"testing"
 
-	"app/handlers/api/credentials"
+	"app/handlers/api/secrets"
 	"app/internal/access"
 	"app/internal/scopes"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -40,7 +40,7 @@ func TestManagerSkipsLinksOutsideTheResourceTeam(t *testing.T) {
     `); err != nil {
 		t.Fatal(err)
 	}
-	h := credentials.Handler{DB: db}
+	h := secrets.Handler{DB: db}
 	p := access.Principal{TeamID: 0, Layers: [][]scopes.Location{{{Project: "p", Environment: "env", Resource: "app"}}}}
 	r := httptest.NewRequest("GET", "/api/v1/applications/app/secret-manager", nil)
 	r.SetPathValue("uuid", "app")

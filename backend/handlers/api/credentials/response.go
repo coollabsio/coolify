@@ -1,5 +1,5 @@
-// Package credentials ports the write actions of the credentials of a team:
-// Git sources, SSH keys, S3 storages, integration tokens and OIDC logins.
+// Package credentials has the API actions of the credentials of a team: Git
+// sources, SSH keys, S3 storages, integration tokens and OIDC logins.
 package credentials
 
 import (

@@ -38,7 +38,7 @@ func CreateGithub(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	organization, err := gitsource.OrganizationOf(in.Get("organization"))
+	organization, err := gitsource.NormalizeOrganization(in.Get("organization"))
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +73,7 @@ func CreateGithub(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	api := in.Get("api_url")
 	if !in.Filled("api_url") {
-		if api, err = gitsource.APIURLOfGithub(in.Text("html_url")); err != nil {
+		if api, err = gitsource.GithubAPIURL(in.Text("html_url")); err != nil {
 			return nil, err
 		}
 	}
@@ -126,7 +126,7 @@ func UpdateGithub(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	in := apiwrite.OnlyInOrder(all, allowed)
 	if in.Has("organization") {
-		organization, err := gitsource.OrganizationOf(in.Get("organization"))
+		organization, err := gitsource.NormalizeOrganization(in.Get("organization"))
 		if err != nil {
 			return nil, err
 		}
@@ -150,7 +150,7 @@ func UpdateGithub(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, validationError(errs)
 	}
 	if html := in.Get("html_url"); html != nil && !in.Filled("api_url") {
-		api, err := gitsource.APIURLOfGithub(apiwrite.String(html))
+		api, err := gitsource.GithubAPIURL(apiwrite.String(html))
 		if err != nil {
 			return nil, err
 		}

@@ -9,9 +9,9 @@ import (
 	"app/internal/phpvalue"
 )
 
-// OrganizationOf is normalizeGithubOrganization(), which accepts only
+// NormalizeOrganization is normalizeGithubOrganization(), which accepts only
 // text, as its parameter type does.
-func OrganizationOf(value any) (any, error) {
+func NormalizeOrganization(value any) (any, error) {
 	switch value.(type) {
 	case []any, *apiwrite.Map:
 		return nil, errors.New("the organization must be text")
@@ -22,8 +22,8 @@ func OrganizationOf(value any) (any, error) {
 	return strings.Trim(apiwrite.String(value), "/ \t\n\r\x00\x0b"), nil
 }
 
-// APIURLOfGithub is githubApiUrlFromHtmlUrl().
-func APIURLOfGithub(html string) (string, error) {
+// GithubAPIURL is githubApiUrlFromHtmlUrl().
+func GithubAPIURL(html string) (string, error) {
 	parts, ok := phpvalue.ParseURL(html)
 	host := strings.ToLower(parts.Host)
 	switch {
@@ -40,9 +40,3 @@ func APIURLOfGithub(html string) (string, error) {
 	}
 	return origin + "/api/v3", nil
 }
-
-// GithubAPIURL is githubApiUrlFromHtmlUrl().
-func GithubAPIURL(html string) (string, error) { return APIURLOfGithub(html) }
-
-// NormalizeOrganization is normalizeGithubOrganization().
-func NormalizeOrganization(value any) (any, error) { return OrganizationOf(value) }

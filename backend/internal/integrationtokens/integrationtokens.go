@@ -1,3 +1,5 @@
+// Package integrationtokens validates, checks, saves and deletes the integration tokens of a team: DNS providers and
+// secret managers.
 package integrationtokens
 
 import (
@@ -15,9 +17,6 @@ type Token struct {
 	Metadata               *apiwrite.Map
 	Automatic, Proxied     bool
 }
-
-// Flags are automaticDnsEnabled() and proxiedDnsEnabled() of a token.
-func Flags(token *apiwrite.Record) (automatic, proxied bool) { return FlagsOf(token) }
 
 // Store is CreateIntegrationToken::handle().
 func Store(c *apiwrite.Call, team int64, in Token) (*apiwrite.Record, error) {
@@ -67,8 +66,9 @@ func setFlags(metadata *apiwrite.Map, provider string, automatic, proxied bool) 
 	}
 }
 
-func FlagsOf(token *apiwrite.Record) (automatic, proxied bool) {
-	provider, metadata := token.Text("provider"), PHPArray(token.Get("metadata"))
+// Flags are automaticDnsEnabled() and proxiedDnsEnabled() of a token.
+func Flags(token *apiwrite.Record) (automatic, proxied bool) {
+	provider, metadata := token.Text("provider"), phpArray(token.Get("metadata"))
 	return IsDNSProvider(provider) && metadata.Get("automatic_dns") != false, provider == "cloudflare" && metadata.Get("proxied_dns") == true
 }
 
@@ -79,11 +79,11 @@ var connectionFields = map[string][]string{"vault": {"base_url", "namespace"}, "
 func Change(c *apiwrite.Call, token *apiwrite.Record, in Token, source string) error {
 	provider := token.Text("provider")
 	forDNS := IsDNSProvider(provider)
-	stored := PHPArray(token.Get("metadata"))
+	stored := phpArray(token.Get("metadata"))
 	capabilities, secret, rotated := in.Capabilities, in.Secret, in.Secret != ""
 	metadata := filledOnly(in.Metadata)
 	if forDNS {
-		metadata = PHPArray(stored)
+		metadata = phpArray(stored)
 		setFlags(metadata, provider, in.Automatic, in.Proxied)
 	}
 	changed := []string{}

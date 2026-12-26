@@ -47,7 +47,7 @@ func TokenRules(provider, secret string) []apiwrite.FieldRules {
 // CapabilityList is array_values(array_unique($capabilities)) for text values.
 func CapabilityList(value any) []string {
 	out := []string{}
-	items := PHPArray(value)
+	items := phpArray(value)
 	for _, key := range items.Keys() {
 		if text, ok := items.Get(key).(string); ok && !slices.Contains(out, text) {
 			out = append(out, text)

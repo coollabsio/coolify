@@ -52,7 +52,7 @@ func CreateGitlab(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	webhook := in.Get("webhook_token")
 	if !apiwrite.Bool(webhook) {
-		webhook = apitokens.RandomText(32)
+		webhook = apitokens.RandomToken(32)
 	}
 	fields := apiwrite.M(
 		"name", in.Get("name"), "html_url", html, "api_url", api,

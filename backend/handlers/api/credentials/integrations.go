@@ -7,6 +7,7 @@ import (
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/dns"
+	"app/internal/idtoken"
 	"app/internal/integrationtokens"
 )
 
@@ -42,7 +43,7 @@ func CreateIntegration(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, apiwrite.Invalid(errs)
 	}
 	token, err := integrationtokens.Store(c, c.P.TeamID, integrationtokens.Token{Provider: provider, Name: in.Text("name"), Secret: in.Text("token"), Capabilities: integrationtokens.CapabilityList(in.Get("capabilities")),
-		Metadata: integrationtokens.Settings(provider, integrationtokens.PHPArray(in.Get("metadata"))), Automatic: apiwrite.Bool(inputOr(in, "automatic_dns", true)), Proxied: apiwrite.Bool(in.Get("proxied_dns"))})
+		Metadata: integrationtokens.Settings(provider, idtoken.Array(in.Get("metadata"))), Automatic: apiwrite.Bool(inputOr(in, "automatic_dns", true)), Proxied: apiwrite.Bool(in.Get("proxied_dns"))})
 	if err != nil {
 		return nil, err
 	}
@@ -74,8 +75,8 @@ func UpdateIntegration(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, err
 	}
 	provider := token.Text("provider")
-	metadata := integrationtokens.PHPArray(token.Get("metadata"))
-	sent := integrationtokens.PHPArray(in.Get("metadata"))
+	metadata := idtoken.Array(token.Get("metadata"))
+	sent := idtoken.Array(in.Get("metadata"))
 	for _, key := range sent.Keys() {
 		metadata.Set(key, sent.Get(key))
 	}
@@ -92,7 +93,7 @@ func UpdateIntegration(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if errs.Any() || flags.Any() {
 		return nil, apiwrite.Invalid(errs.Merge(flags))
 	}
-	automatic, proxied := integrationtokens.FlagsOf(token)
+	automatic, proxied := integrationtokens.Flags(token)
 	change := integrationtokens.Token{Name: merged.Text("name"), Capabilities: integrationtokens.CapabilityList(merged.Get("capabilities")), Metadata: metadata,
 		Automatic: apiwrite.Bool(or("automatic_dns", automatic)), Proxied: apiwrite.Bool(or("proxied_dns", proxied))}
 	if in.Filled("token") {
@@ -112,7 +113,7 @@ func tokenData(c *apiwrite.Call, token *apiwrite.Record) (*apiwrite.Response, er
 	}
 	data := apiwrite.M("uuid", token.UUID(), "name", token.Get("name"), "provider", provider, "capabilities", capabilities)
 	if integrationtokens.IsDNSProvider(provider) {
-		automatic, proxied := integrationtokens.FlagsOf(token)
+		automatic, proxied := integrationtokens.Flags(token)
 		data.Set("automatic_dns", automatic)
 		if provider == "cloudflare" {
 			data.Set("proxied_dns", proxied)
@@ -122,7 +123,7 @@ func tokenData(c *apiwrite.Call, token *apiwrite.Record) (*apiwrite.Response, er
 			return nil, err
 		}
 		data.Set("dns_zones_count", zones)
-		data.Set("zones_synced_at", integrationtokens.PHPArray(token.Get("metadata")).Get("zones_synced_at"))
+		data.Set("zones_synced_at", idtoken.Array(token.Get("metadata")).Get("zones_synced_at"))
 	}
 	data.Set("created_at", token.Get("created_at"))
 	data.Set("updated_at", token.Get("updated_at"))

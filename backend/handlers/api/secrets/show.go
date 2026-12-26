@@ -1,4 +1,4 @@
-package credentials
+package secrets
 
 import (
 	"context"
@@ -13,6 +13,25 @@ import (
 )
 
 var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+
+type Handler struct {
+	DB *sql.DB
+}
+
+func respond(w http.ResponseWriter, status int, result any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-cache, private")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(result)
+}
+
+func failure(w http.ResponseWriter) {
+	respond(w, 500, map[string]string{"message": "Server Error"})
+}
+
+func missing(w http.ResponseWriter, kind string) {
+	respond(w, 404, map[string]string{"message": kind + " not found."})
+}
 
 type resource struct {
 	id                          int64
