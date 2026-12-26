@@ -440,6 +440,8 @@ func destroyTag(c *webauth.Context, t *tag) (*webauth.Response, error) {
 }
 
 func redeployTag(c *webauth.Context, t *tag) (*webauth.Response, error) {
+	started := false
+	var refused []string
 	err := c.Write(func(u *apiwrite.Unit) error {
 		var targets []*webplace.Place
 		for _, table := range []string{"applications", "services"} {
@@ -460,8 +462,14 @@ func redeployTag(c *webauth.Context, t *tag) (*webauth.Response, error) {
 		}
 		call := &apiwrite.Call{Unit: u, R: c.R, P: *u.Principal()}
 		for _, place := range targets {
-			if err := apiwritelife.Redeploy(call, &apiwrite.Resource{Record: place.Resource, Project: place.Project.UUID, Environment: place.Environment.UUID}); err != nil {
+			refusal, err := apiwritelife.Redeploy(call, &apiwrite.Resource{Record: place.Resource, Project: place.Project.UUID, Environment: place.Environment.UUID})
+			if err != nil {
 				return err
+			}
+			if refusal == "" {
+				started = true
+			} else {
+				refused = append(refused, serversetup.EscapeHTML(place.Resource.Text("name")+": "+refusal))
 			}
 		}
 		return nil
@@ -472,6 +480,12 @@ func redeployTag(c *webauth.Context, t *tag) (*webauth.Response, error) {
 			return nil, err
 		}
 		return errorReply(c, http.StatusOK, text)
+	}
+	switch {
+	case len(refused) > 0:
+		return c.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", "error", "title", "Some applications were not deployed.", "description", strings.Join(refused, "<br>"))))
+	case !started:
+		return c.JSON(http.StatusOK, inertia.Props{})
 	}
 	return c.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", "success", "title", "Mass deployment started.")))
 }

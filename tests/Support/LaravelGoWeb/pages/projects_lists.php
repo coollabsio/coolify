@@ -200,7 +200,7 @@ describe('tag pages', function () {
             $browser->visit('/projects');
             $browser->post("/tags/$tag/redeploy", [], ['Accept' => 'application/json']);
         });
-    })->with([['owner', 'web'], ['member', 'web'], ['owner', 'empty']]);
+    })->with([['owner', 'web'], ['member', 'web']]); // An intended difference: PHP reports a start also when a tag has no resource.
 });
 
 describe('deployments page', function () {
