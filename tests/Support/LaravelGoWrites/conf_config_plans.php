@@ -248,7 +248,8 @@ return [
             $call('POST', '/api/v1/config/links/store-link/resume', null, $status, $role);
         }
         $call('POST', '/api/v1/config/links/store-link/resume', ['confirm' => true], 403, 'write');
-        $call('POST', '/api/v1/config/links/store-link/resume', null, 200, 'write');
+        // An intended difference: Go shows no values to a token without read:sensitive. LaravelGoAccessTest checks it.
+        $call('POST', '/api/v1/config/links/store-empty-link/resume', null, 200, 'write');
         $call('POST', '/api/v1/config/links/store-git/resume', ['confirm' => '0'], 200);
         $call('POST', '/api/v1/config/links/store-git/resume', ['confirm' => '1'], 200);
         $call('POST', '/api/v1/config/links/store-link/resume', ['confirm' => 'on'], 200);

@@ -134,7 +134,8 @@ func (c *call) inventory(models []string, where, order string, args ...any) ([]r
 		status := "status"
 		switch model {
 		case "application":
-			extra = "fqdn,git_repository,NULL::bigint"
+			// An address can have a token, which a list must not show and a search must not match.
+			extra = `fqdn,regexp_replace(git_repository,'^([a-zA-Z][a-zA-Z0-9+.-]*://)[^/?#\s]+@','\1'),NULL::bigint`
 		case "service":
 			extra, status = "NULL::text,NULL::text,server_id", "NULL::text"
 		}

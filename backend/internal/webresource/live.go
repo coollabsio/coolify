@@ -233,6 +233,7 @@ var hiddenChanges = []string{
 	"install_command", "build_command", "start_command", "pre_deployment_command", "post_deployment_command", "health_check_command",
 	"health_check_response_text", "custom_docker_run_options", "custom_docker_build_options", "docker_compose_custom_start_command",
 	"docker_compose_custom_build_command", "custom_nginx_configuration", "docker_compose_raw", "dockerfile", "custom_labels",
+	"git_repository", // The address can have a token.
 }
 
 func (p *Page) checker(status string) (inertia.Props, error) {

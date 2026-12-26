@@ -147,7 +147,11 @@ var ResumeLink = links(func(r *linkRequest) (*apiwrite.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		return apiwrite.JSON(200, plan.View())
+		view := plan.View()
+		if !r.P.Sensitive {
+			view = projectconfig.WithoutValues(view)
+		}
+		return apiwrite.JSON(200, view)
 	}
 	body := apiwrite.M("link", nil)
 	if confirm {
