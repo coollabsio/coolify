@@ -533,6 +533,22 @@ it('verifies the address of an invited account with a password reset', function 
     'registered' => [['created_by_invitation' => false], null],
 ]);
 
+it('keeps the tags of the team from users and tokens with access to one project', function () {
+    $instance = goAccessTeams();
+    $user = $instance->fixtures->users['granted'];
+    // This token has no scopes, so it asks for more than the user has.
+    $plain = $user->createToken('plain', ['read', 'write', 'delete'], teamId: $instance->fixtures->sides['store']->team->id)->plainTextToken;
+    $tag = DB::table('tags')->where('team_id', $instance->fixtures->sides['store']->team->id)->value('uuid');
+    $mcp = fn (string $token): string => (string) $instance->api($token, 'POST', '/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => 'list_tags', 'arguments' => (object) []]], ['Accept' => 'application/json, text/event-stream'])->getBody();
+    foreach (['more access than you have' => $plain, 'Tool [list_tags] not found.' => $instance->fixtures->tokens['granted']] as $refusal => $token) {
+        foreach ([['GET', ''], ['POST', ''], ['PATCH', "/$tag"], ['PATCH', '/unknown'], ['DELETE', "/$tag"], ['DELETE', '/unknown']] as [$method, $path]) {
+            expect($instance->api($token, $method, "/api/v1/tags$path", ['name' => 'new-name'])->getStatusCode())->toBe(403, "$method $path");
+        }
+        expect($mcp($token))->toContain($refusal)->not->toContain($tag);
+    }
+    expect($mcp($instance->fixtures->tokens['read']))->toContain($tag);
+});
+
 it('shows no credentials of a repository address to a member', function () {
     $instance = goAccessTeams();
     $store = $instance->fixtures->sides['store'];
