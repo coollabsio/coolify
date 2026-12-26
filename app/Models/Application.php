@@ -32,6 +32,7 @@ use App\Traits\HasStars;
 use App\Traits\ReleasesManagedDnsRecords;
 use App\Traits\ScopedByAccessGrants;
 use Database\Factories\ApplicationFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -2016,13 +2017,57 @@ class Application extends BaseModel
 
     public function pendingDeploymentConfigurationDiff(): ConfigurationDiff
     {
-        $previousSnapshot = $this->get_last_successful_deployment()?->configuration_snapshot;
+        return $this->configurationDiffSince($this->get_last_successful_deployment());
+    }
+
+    private function configurationDiffSince(?ApplicationDeploymentQueue $deployment): ConfigurationDiff
+    {
+        $previousSnapshot = $deployment?->configuration_snapshot;
 
         if (! $previousSnapshot) {
             return ConfigurationDiff::legacy();
         }
 
         return app(ConfigurationDiffer::class)->diff(ApplicationConfigurationSnapshot::withoutPreviewVolumes($previousSnapshot, $this), $this->deploymentConfigurationSnapshot());
+    }
+
+    /**
+     * Whether the last successful deployment that used a build server had the build settings of now.
+     */
+    public function builtOnBuildServerWithCurrentSettings(): bool
+    {
+        $deployment = $this->deployment_queue()
+            ->where('status', ApplicationDeploymentStatus::FINISHED->value)
+            ->where('pull_request_id', 0)
+            ->whereNotNull('build_server_id')
+            ->where('rollback', false)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->first();
+
+        return $deployment !== null
+            && ! $this->configurationDiffSince($deployment)->reachesBuilder()
+            && ! $this->previewBuildVariablesChangedSince($deployment);
+    }
+
+    /**
+     * Compares by time, because the snapshot of a deployment does not have the preview variables. A push checks them too:
+     * its deployment would be the last one, and hide the change from the next preview.
+     */
+    private function previewBuildVariablesChangedSince(ApplicationDeploymentQueue $deployment): bool
+    {
+        $variables = $this->environment_variables_preview()->whereNotIn('key', EnvironmentVariable::DEPLOYMENT_VARIABLES)->get()
+            ->filter(fn (EnvironmentVariable $variable): bool => $variable->is_buildtime || str($variable->key)->startsWith(['NIXPACKS', 'RAILPACK']));
+        if ($variables->contains(fn (EnvironmentVariable $variable): bool => $variable->updated_at >= $deployment->created_at)) {
+            return true;
+        }
+
+        // A member with access to a project or an environment can change its shared variables.
+        return $variables->contains(fn (EnvironmentVariable $variable): bool => preg_match(SHARED_VARIABLE_REFERENCE_PATTERN, (string) $variable->value) === 1)
+            && SharedEnvironmentVariable::query()
+                ->where(fn (Builder $query) => $query->where('project_id', $this->environment->project_id)->orWhere('environment_id', $this->environment_id))
+                ->where('updated_at', '>=', $deployment->created_at)
+                ->exists();
     }
 
     /**
@@ -2061,7 +2106,11 @@ class Application extends BaseModel
         return ApplicationConfigurationSnapshot::hashSnapshot($this->deploymentConfigurationSnapshot());
     }
 
-    public function markDeploymentConfigurationApplied(?ApplicationDeploymentQueue $deployment = null): void
+    /**
+     * @param  array<string, mixed>|null  $snapshotAtStart  stored instead of the configuration of now when a user changed the
+     *                                                      build settings during the deployment
+     */
+    public function markDeploymentConfigurationApplied(?ApplicationDeploymentQueue $deployment = null, ?array $snapshotAtStart = null): void
     {
         $this->refresh();
 
@@ -2072,6 +2121,9 @@ class Application extends BaseModel
         }
 
         $snapshot = $this->deploymentConfigurationSnapshot();
+        if ($snapshotAtStart !== null && app(ConfigurationDiffer::class)->diff($snapshotAtStart, $snapshot)->reachesBuilder()) {
+            $snapshot = $snapshotAtStart;
+        }
         $hash = ApplicationConfigurationSnapshot::hashSnapshot($snapshot);
 
         $previousDeployment = ApplicationDeploymentQueue::query()

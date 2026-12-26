@@ -16,6 +16,8 @@ class BuildServerAccess
 {
     public const DEPLOY_MESSAGE = 'This application builds on a build server of the team. You need write access on the whole team to deploy it.';
 
+    public const UNAPPROVED_MESSAGE = 'This application builds on a build server of the team, and no deployment there has used its current build settings yet. A user with write access on the whole team must deploy it once.';
+
     /** The fields of an application that decide whether it uses a build server, together with the build server setting. */
     public const APPLICATION_FIELDS = ['build_pack', 'docker_registry_image_name', 'destination_id', 'destination_type'];
 
@@ -63,6 +65,17 @@ class BuildServerAccess
             && $application->buildServersFor($server, onlyUsable: false)->isNotEmpty() && ! self::usesBuildServer($application)) {
             Gate::authorize('useBuildServers', $application);
         }
+    }
+
+    /**
+     * Whether a webhook deployment must wait for a user with write access on the whole team. A webhook has no user, so a
+     * member with access to some projects could change the build settings and push a commit.
+     */
+    public static function needsApproval(Application $application, Server $server): bool
+    {
+        return $application->buildServerCandidates($server)->isNotEmpty()
+            && app(AccessResolver::class)->hasLimitedWriter($application)
+            && ! $application->builtOnBuildServerWithCurrentSettings();
     }
 
     private static function isLimited(Application $application): bool

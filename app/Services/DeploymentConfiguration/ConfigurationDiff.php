@@ -2,6 +2,8 @@
 
 namespace App\Services\DeploymentConfiguration;
 
+use App\Models\EnvironmentVariable;
+
 class ConfigurationDiff
 {
     /**
@@ -52,6 +54,17 @@ class ConfigurationDiff
     public function requiresBuild(): bool
     {
         return $this->legacyFallback || collect($this->changes)->contains(fn (array $change): bool => $change['impact'] === 'build');
+    }
+
+    /**
+     * Whether a change can have an effect on the server that builds. It covers more than requiresBuild(): Nixpacks and
+     * Railpack also read the start command, and their variables that are not build-time variables.
+     */
+    public function reachesBuilder(): bool
+    {
+        return $this->legacyFallback || collect($this->changes)->contains(fn (array $change): bool => ! in_array(str($change['key'])->after('environment.')->value(), EnvironmentVariable::DEPLOYMENT_VARIABLES, true)
+            && ($change['impact'] === 'build'
+                || preg_match('/^(runtime\.start_command|(environment\.|shared_variables\.shared:)(NIXPACKS|RAILPACK).+)$/', $change['key']) === 1));
     }
 
     /**

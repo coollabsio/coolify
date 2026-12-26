@@ -49,12 +49,13 @@ function queue_application_deployment(Application $application, string $deployme
         $destination_id = $destination->id;
     }
     BuildServerAccess::authorizeDeployment($application, $server);
+    $unapproved = $is_webhook && BuildServerAccess::needsApproval($application, $server ?? $application->destination->server);
 
     // MCP tools also call the REST API controllers through an internal request.
     $is_mcp = $is_mcp || request()->attributes->get('mcp_rest_bridge') === true;
     $is_api = $is_api && ! $is_mcp;
 
-    $admission = DB::transaction(function () use ($application, $application_id, $cancel_previous, $commit, $deployment_uuid, $deployment_url, $destination_id, $docker_registry_image_tag, $force_rebuild, $git_type, $is_api, $is_mcp, $is_webhook, $no_questions_asked, $only_this_server, $parent_deployment_uuid, $pull_request_id, $restart_only, $rollback, $scan_gate_bypassed_by, $scan_gate_pinned_image, $server_id, $server_name) {
+    $admission = DB::transaction(function () use ($application, $application_id, $cancel_previous, $commit, $deployment_uuid, $deployment_url, $destination_id, $docker_registry_image_tag, $force_rebuild, $git_type, $is_api, $is_mcp, $is_webhook, $no_questions_asked, $only_this_server, $parent_deployment_uuid, $pull_request_id, $restart_only, $rollback, $scan_gate_bypassed_by, $scan_gate_pinned_image, $server_id, $server_name, $unapproved) {
         // Lock stable rows because an empty deployment queue has no row to lock.
         Application::query()->whereKey($application_id)->lockForUpdate()->firstOrFail();
         $serverForQueueCheck = Server::query()->whereKey($server_id)->lockForUpdate()->firstOrFail();
@@ -109,7 +110,12 @@ function queue_application_deployment(Application $application, string $deployme
             'scan_gate_bypassed_by' => $scan_gate_bypassed_by,
             // "Deploy anyway" of a Docker image starts the blocked image by its digest.
             'scan_gate_result' => $scan_gate_pinned_image !== null ? ['repo_digest' => $scan_gate_pinned_image] : null,
+            ...($unapproved ? ['status' => ApplicationDeploymentStatus::IN_PROGRESS->value] : []),
         ]);
+
+        if ($unapproved) {
+            return ['deployment' => $deployment, 'started' => false, 'superseded' => []];
+        }
 
         $superseded = cancel_superseded_deployments($deployment, $application, $cancel_previous);
 
@@ -131,6 +137,13 @@ function queue_application_deployment(Application $application, string $deployme
     }
 
     $deployment = $admission['deployment'];
+
+    // The answer of a webhook reaches only the Git provider, so the deployment also keeps the reason.
+    if ($unapproved) {
+        fail_unattended_deployment($deployment, BuildServerAccess::UNAPPROVED_MESSAGE);
+
+        return ['status' => 'skipped', 'message' => BuildServerAccess::UNAPPROVED_MESSAGE, 'deployment_uuid' => $deployment_uuid];
+    }
 
     foreach ($admission['superseded'] as $kind => $cancelled) {
         foreach ($cancelled as $old) {

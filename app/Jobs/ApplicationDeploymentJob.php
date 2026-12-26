@@ -24,6 +24,8 @@ use App\Models\StandaloneDocker;
 use App\Models\SwarmDocker;
 use App\Notifications\Application\DeploymentFailed;
 use App\Notifications\Application\DeploymentSuccess;
+use App\Services\Access\AccessResolver;
+use App\Services\Access\BuildServerAccess;
 use App\Services\ComposeBuildPaths;
 use App\Services\ComposeIncludeFlattener;
 use App\Services\DeploymentConfiguration\ApplicationConfigurationSnapshot;
@@ -185,6 +187,9 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     private Server $build_server;
 
     private bool $use_build_server = false;
+
+    /** @var array<string, mixed>|null kept when a member without access to the whole team can change the build settings */
+    private ?array $configurationAtStart = null;
 
     private Server $mainServer;
 
@@ -648,6 +653,14 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             $this->application_deployment_queue->addLogEntry('No suitable build server found. Using the deployment server.');
 
             return;
+        }
+
+        if (app(AccessResolver::class)->hasLimitedWriter($this->application)) {
+            // The build settings can change while the deployment waits in the queue.
+            if ($this->application_deployment_queue->is_webhook && ! $this->application->builtOnBuildServerWithCurrentSettings()) {
+                throw new DeploymentException(BuildServerAccess::UNAPPROVED_MESSAGE);
+            }
+            $this->configurationAtStart = $this->application->deploymentConfigurationSnapshot();
         }
 
         // Admission reserved a build server with a free build slot. A forced start reserved none, and
@@ -7782,7 +7795,7 @@ COPY ./nginx.conf /etc/nginx/conf.d/default.conf
         }
 
         try {
-            $this->application->markDeploymentConfigurationApplied($this->application_deployment_queue);
+            $this->application->markDeploymentConfigurationApplied($this->application_deployment_queue, $this->configurationAtStart);
         } catch (Exception $e) {
             \Log::warning('Failed to mark configuration as applied for deployment '.$this->deployment_uuid.': '.$e->getMessage());
         }

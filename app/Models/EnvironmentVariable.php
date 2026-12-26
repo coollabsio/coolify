@@ -75,6 +75,11 @@ class EnvironmentVariable extends BaseModel
     ];
 
     /**
+     * Variables that a Nixpacks deployment of a PHP application adds itself. Only the start command of the image reads them.
+     */
+    public const DEPLOYMENT_VARIABLES = ['NIXPACKS_PHP_FALLBACK_PATH', 'NIXPACKS_PHP_ROOT_DIR'];
+
+    /**
      * Magic variable commands (SERVICE_<COMMAND>_<NAME>) whose value generateEnvValue() generates.
      */
     public const GENERATED_MAGIC_VARIABLE_COMMANDS = [
