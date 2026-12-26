@@ -10,6 +10,7 @@ use App\Models\Team;
 use App\Models\User;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Str;
 use Stripe\StripeClient;
@@ -58,7 +59,7 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                         send_internal_notification("Early fraud warning: subscriptions of the same email not canceled, their teams have other owners: {$keptSubscriptions->keys()->implode(', ')}. Email: {$email}, Charge: {$charge}, id: {$id}, pi: {$pi}");
                     }
                     $subscriptionIds = $openSubscriptions->keys()
-                        ->merge(Subscription::where('stripe_customer_id', $customerId)->whereNotNull('stripe_subscription_id')->pluck('stripe_subscription_id'))
+                        ->merge($this->subscriptionsOfCustomer($customerId)->whereNotNull('stripe_subscription_id')->pluck('stripe_subscription_id'))
                         ->unique();
                     if ($subscriptionIds->isNotEmpty()) {
                         $failedIds = $subscriptionIds->reject(fn (string $subscriptionId): bool => CancelSubscription::cancelById($subscriptionId));
@@ -150,7 +151,7 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                         // send_internal_notification('Subscription excluded.');
                         break;
                     }
-                    $subscription = Subscription::where('stripe_customer_id', $customerId)->first();
+                    $subscription = $this->subscriptionsOfCustomer($customerId)->first();
                     if (! $subscription) {
                         break;
                     }
@@ -209,7 +210,7 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                     $invoiceId = data_get($data, 'id');
                     $paymentIntentId = data_get($data, 'payment_intent');
 
-                    $subscription = Subscription::where('stripe_customer_id', $customerId)->first();
+                    $subscription = $this->subscriptionsOfCustomer($customerId)->first();
                     if (! $subscription) {
                         // send_internal_notification('invoice.payment_failed failed but no subscription found in Coolify for customer: '.$customerId);
                         break;
@@ -245,7 +246,7 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                     break;
                 case 'payment_intent.payment_failed':
                     $customerId = data_get($data, 'customer');
-                    $subscription = Subscription::where('stripe_customer_id', $customerId)->first();
+                    $subscription = $this->subscriptionsOfCustomer($customerId)->first();
                     if (! $subscription) {
                         // send_internal_notification('payment_intent.payment_failed, no subscription found in Coolify for customer: '.$customerId);
                         break;
@@ -263,7 +264,7 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                     $teamId = data_get($data, 'metadata.team_id');
                     $userId = data_get($data, 'metadata.user_id');
                     if (! $teamId || ! $userId) {
-                        $subscription = Subscription::where('stripe_customer_id', $customerId)->first();
+                        $subscription = $this->subscriptionsOfCustomer($customerId)->first();
                         if ($subscription) {
                             throw new \RuntimeException("Subscription already exists for customer: {$customerId}");
                         }
@@ -300,8 +301,8 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                         // send_internal_notification('Subscription excluded.');
                         break;
                     }
-                    $subscription = Subscription::where('stripe_customer_id', $customerId)->where('stripe_subscription_id', $subscriptionId)->first()
-                        ?? Subscription::where('stripe_customer_id', $customerId)->first();
+                    $subscription = $this->subscriptionsOfCustomer($customerId)->where('stripe_subscription_id', $subscriptionId)->first()
+                        ?? $this->subscriptionsOfCustomer($customerId)->first();
                     if (! $subscription) {
                         if ($status === 'incomplete_expired') {
                             throw new \RuntimeException('Subscription incomplete expired');
@@ -397,7 +398,7 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
                 case 'customer.subscription.deleted':
                     $customerId = data_get($data, 'customer');
                     $subscriptionId = data_get($data, 'id');
-                    $subscription = Subscription::where('stripe_customer_id', $customerId)->where('stripe_subscription_id', $subscriptionId)->first();
+                    $subscription = $this->subscriptionsOfCustomer($customerId)->where('stripe_subscription_id', $subscriptionId)->first();
                     if (! $subscription) {
                         $this->verifyUnlinkedPaidSubscription($customerId);
                         break;
@@ -417,6 +418,18 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
+     * An event can have no customer. It must not match the subscriptions that have no customer.
+     *
+     * @return Builder<Subscription>
+     */
+    private function subscriptionsOfCustomer(?string $customerId): Builder
+    {
+        return filled($customerId)
+            ? Subscription::query()->where('stripe_customer_id', $customerId)
+            : Subscription::query()->whereRaw('1 = 0');
+    }
+
+    /**
      * Whether the subscription is on another Stripe customer and belongs to a team that shares no owner
      * with the teams of the charged customer.
      */
@@ -432,7 +445,7 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
             return false;
         }
 
-        $chargedTeamIds = Subscription::where('stripe_customer_id', $customerId)->pluck('team_id');
+        $chargedTeamIds = $this->subscriptionsOfCustomer($customerId)->pluck('team_id');
         if ($chargedTeamIds->contains($team->id)) {
             return false;
         }
@@ -451,7 +464,7 @@ class StripeProcessJob implements ShouldBeEncrypted, ShouldQueue
             return;
         }
 
-        $subscription = Subscription::where('stripe_customer_id', $customerId)
+        $subscription = $this->subscriptionsOfCustomer($customerId)
             ->whereNull('stripe_subscription_id')
             ->where('stripe_invoice_paid', true)
             ->first();
