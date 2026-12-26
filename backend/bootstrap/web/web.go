@@ -1,4 +1,5 @@
-package bootstrap
+// Package web connects the parts of the web program and starts it.
+package web
 
 import (
 	"context"
@@ -18,14 +19,14 @@ import (
 	"app/internal/latetx"
 	"app/internal/webauth"
 	"app/internal/webshell"
-	"app/routes"
+	routes "app/routes/web"
 	"github.com/redis/go-redis/v9"
 )
 
 //go:embed generated.json
 var generated []byte
 
-func Web(ctx context.Context) error {
+func Run(ctx context.Context) error {
 	address := webauth.Setting("COOLIFY_GO_WEB_LISTEN", "")
 	if address == "" {
 		return errors.New("COOLIFY_GO_WEB_LISTEN is required, for example 127.0.0.1:8100")
@@ -67,13 +68,13 @@ func Web(ctx context.Context) error {
 	}
 	client := redis.NewClient(options)
 	defer client.Close()
-	handler, err := NewWeb(config, db, client, webshell.Files{
+	handler, err := New(config, db, client, webshell.Files{
 		Root: root, Storage: webauth.Setting("COOLIFY_STORAGE", filepath.Join(root, "storage")), Public: webauth.Setting("COOLIFY_PUBLIC", filepath.Join(root, "public")),
 	})
 	if err != nil {
 		return err
 	}
-	queue, err := enableWebWrites(handler, db, latetx.Open(transactions, db), client)
+	queue, err := enableWrites(handler, db, latetx.Open(transactions, db), client)
 	if err != nil {
 		return err
 	}
@@ -97,7 +98,7 @@ func openPool(dsn string, connections int) (*sql.DB, error) {
 	return db, nil
 }
 
-func NewWeb(config webauth.Config, db *sql.DB, client *redis.Client, dirs webshell.Files) (*webauth.App, error) {
+func New(config webauth.Config, db *sql.DB, client *redis.Client, dirs webshell.Files) (*webauth.App, error) {
 	table, err := webauth.ParseTable(generated)
 	if err != nil {
 		return nil, err
@@ -120,6 +121,6 @@ func NewWeb(config webauth.Config, db *sql.DB, client *redis.Client, dirs webshe
 	app.Root = document.Render
 	app.Shared = webshell.Shell{Files: dirs}.Props
 	webshell.Directories = dirs
-	routes.Web(app)
+	routes.Register(app)
 	return app, nil
 }

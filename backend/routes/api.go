@@ -1,4 +1,4 @@
-// Package routes lists the routes of the API, the webhooks, the MCP server and the web pages, with the handler of each.
+// Package routes lists the routes of the API, the webhooks and the MCP server, with the handler of each. routes/web has the web pages.
 package routes
 
 import (

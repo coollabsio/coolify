@@ -1,4 +1,6 @@
-package routes
+// Package web lists the routes of the web program. It is apart from the routes of the API, so that the API program does not
+// contain the pages.
+package web
 
 import (
 	apiapplications "app/handlers/api/applications"
@@ -53,8 +55,8 @@ import (
 	"app/internal/webauth"
 )
 
-// Web registers the handlers of the web pages by the route names of PHP. The checks of a route come from the route table.
-func Web(app *webauth.App) {
+// Register registers the handlers of the web pages by the route names of PHP. The checks of a route come from the route table.
+func Register(app *webauth.App) {
 	webAuthRoutes(app)
 	webShellRoutes(app)
 	webDashboardRoutes(app)

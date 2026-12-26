@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Route;
 
 /**
  * The part of the PHP application that the Go web server cannot derive: routes with their sorted middleware, and constants.
- * backend/bootstrap/generated.json must have the same content.
+ * backend/bootstrap/web/generated.json must have the same content.
  *
  * @return array<string, mixed>
  */

@@ -55,7 +55,7 @@ describe('generated files', function () {
         $browser = new LaravelGoWebBrowser($lab, 'php');
         $browser->login();
         $files = [
-            'bootstrap/generated.json' => laravelGoWebManifestJson(),
+            'bootstrap/web/generated.json' => laravelGoWebManifestJson(),
             'internal/webshell/root.html' => laravelGoWebRoot($browser->get('/projects?ui=svelte')->body),
             'internal/webshell/reicons.svg' => Reicons::sprite(),
         ];

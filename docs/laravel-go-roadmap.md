@@ -25,7 +25,7 @@ Go recognizes the work that only PHP can do before it changes something. Nginx t
 These tests count the routes and jobs, and fail when one loses its Go handler.
 
 ```bash
-(cd backend && go test -v -count=1 -run '^(TestRouteInventory|TestLiveJobCoverage|TestWebRouteInventory)$' ./bootstrap ./cmd/worker)
+(cd backend && go test -v -count=1 -run '^(TestRouteInventory|TestLiveJobCoverage|TestWebRouteInventory)$' ./bootstrap/... ./cmd/worker)
 ```
 
 A registered route only shows that Go can answer. The comparisons show that the answer is the same as in PHP. They run in the [Laravel Go workflow](../.github/workflows/laravel-go.yaml).

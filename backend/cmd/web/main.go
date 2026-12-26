@@ -9,14 +9,14 @@ import (
 	"os/signal"
 	"syscall"
 
-	"app/bootstrap"
+	"app/bootstrap/web"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := bootstrap.Web(ctx); err != nil {
+	if err := web.Run(ctx); err != nil {
 		log.Fatal(err)
 	}
 }

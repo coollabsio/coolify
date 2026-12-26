@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -63,6 +64,19 @@ func TestLayers(t *testing.T) {
 		}
 		if files == 0 {
 			t.Errorf("no files in %s", directory)
+		}
+	}
+}
+
+// TestAPIProgramHasNoPages checks that the API program does not contain the handlers of the web pages.
+func TestAPIProgramHasNoPages(t *testing.T) {
+	packages, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "app").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name := range strings.Lines(string(packages)) {
+		if strings.HasPrefix(name, "app/handlers/web/") {
+			t.Errorf("the API program contains %s", strings.TrimSpace(name))
 		}
 	}
 }

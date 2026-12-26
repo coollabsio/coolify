@@ -1,4 +1,4 @@
-package bootstrap
+package web
 
 import (
 	"os"
@@ -31,7 +31,7 @@ func testApp(t *testing.T) *webauth.App {
 	if err := os.WriteFile(filepath.Join(public, "build", "manifest.json"), []byte(manifest), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	app, err := NewWeb(config, nil, redis.NewClient(&redis.Options{}), webshell.Files{Public: public})
+	app, err := New(config, nil, redis.NewClient(&redis.Options{}), webshell.Files{Public: public})
 	if err != nil {
 		t.Fatal(err)
 	}
