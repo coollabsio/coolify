@@ -187,9 +187,11 @@ func importState(p *importPage) (*webauth.Response, error) {
 			first = &files[0]
 		}
 	}
-	saved, err := p.Unit.List("s3_storage", "name", "team_id=$1 AND is_usable", p.TeamID)
-	if err != nil {
-		return nil, err
+	var saved []*apiwrite.Record
+	if usesTeamCredentials(p.Page) {
+		if saved, err = p.Unit.List("s3_storage", "name", "team_id=$1 AND is_usable", p.TeamID); err != nil {
+			return nil, err
+		}
 	}
 	storages := []inertia.Props{}
 	for _, storage := range saved {

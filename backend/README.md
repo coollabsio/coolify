@@ -148,3 +148,4 @@ go run . --port 8081
 - The realtime server does not start in production when `PUSHER_APP_SECRET` is empty or `coolify`. The installer and the upgrade script set a random value.
 - Go answers `422` with the errors when a `coolify.json` link with an invalid stored file is resumed. PHP answers `500`.
 - The scan settings of a team and a server open only for a user with access to the whole team.
+- The import page of a database lists the S3 storages only for a user who can use the credentials of the team.

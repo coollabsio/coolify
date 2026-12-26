@@ -804,3 +804,13 @@ it('opens the scan settings of a team and a server only with access to the whole
     $reply = $instance->web('granted', 'GET', '/image-scan/settings/application?scope_uuid=store-application', headers: ['Accept' => 'application/json']);
     expect($reply->getStatusCode())->toBe(200, (string) $reply->getBody());
 })->with(['team', 'server']);
+
+it('lists the S3 storages for a database import only to a user of the team credentials', function () {
+    $instance = goAccessTeams();
+    DB::table('standalone_postgresqls')->where('uuid', 'store-database')->update(['status' => 'running:healthy']);
+    foreach (['owner' => true, 'writer' => true, 'granted' => false, 'member' => false] as $user => $listed) {
+        $reply = $instance->web($user, 'GET', '/resources/database-import/database/store-database', headers: ['Accept' => 'application/json']);
+        $form = json_decode((string) $reply->getBody(), true)['form'] ?? null;
+        expect($form)->toBeArray("$user: ".$reply->getBody())->and(array_column($form['storages'], 'name'))->toBe($listed ? ['sibling s3', 'store s3'] : [], $user);
+    }
+});
