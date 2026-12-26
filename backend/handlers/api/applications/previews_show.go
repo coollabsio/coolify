@@ -4,12 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"net/http"
 	"strconv"
 	"strings"
 
 	"app/handlers/api/deployments"
-	"app/internal/access"
+	"app/internal/api"
 	"app/internal/apipage"
 )
 
@@ -79,44 +78,67 @@ SELECT json_build_object(
     'updated_at',to_char(v.updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
 ), coalesce(v.docker_compose_domains::text,'') `
 
-func Previews(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
-	app, ok := deployments.FindApplication(w, r, db, p)
+// Previews lists the previews of an application.
+func Previews(c *api.Context) {
+	app, ok := deployments.FindApplication(c)
 	if !ok {
 		return
 	}
-	args := []any{p.TeamID, app.ID, app.Project, app.Environment}
-	query := previewFields + previewRows
-	pr := r.PathValue("pull_request_id")
-	var total *int64
-	if pr != "" {
-		id, err := strconv.ParseUint(pr, 10, 31)
-		if err != nil || id == 0 {
-			deployments.Reject(w, 422, "Invalid pull_request_id.")
-			return
-		}
-		query += " AND v.pull_request_id=$5 LIMIT 1"
-		args = append(args, int64(id))
-	} else {
-		limit, offset, invalid := apipage.Pagination(r.URL.RawQuery)
-		if invalid != nil {
-			deployments.Respond(w, 422, invalid)
-			return
-		}
-		query += " ORDER BY v.pull_request_id DESC,v.id DESC"
-		if limit != 0 {
-			total = new(int64)
-			if err := db.QueryRowContext(r.Context(), "SELECT count(*)"+previewRows, args...).Scan(total); err != nil {
-				deployments.Failed(w)
-				return
-			}
-			query += " LIMIT $5 OFFSET $6"
-			args = append(args, limit, offset)
-		}
-	}
-	rows, err := db.QueryContext(r.Context(), query, args...)
-	if err != nil {
-		deployments.Failed(w)
+	args := []any{c.P.TeamID, app.ID, app.Project, app.Environment}
+	limit, offset, invalid := apipage.Pagination(c.R.URL.RawQuery)
+	if invalid != nil {
+		deployments.Respond(c.W, 422, invalid)
 		return
+	}
+	query := previewFields + previewRows + " ORDER BY v.pull_request_id DESC,v.id DESC"
+	var total *int64
+	if limit != 0 {
+		total = new(int64)
+		if err := c.DB.QueryRowContext(c.R.Context(), "SELECT count(*)"+previewRows, args...).Scan(total); err != nil {
+			deployments.Failed(c.W)
+			return
+		}
+		query += " LIMIT $5 OFFSET $6"
+		args = append(args, limit, offset)
+	}
+	previews, ok := readPreviews(c, query, args...)
+	if !ok {
+		return
+	}
+	if total != nil {
+		c.W.Header().Set("X-Total-Count", strconv.FormatInt(*total, 10))
+	}
+	deployments.Respond(c.W, 200, previews)
+}
+
+// ShowPreview gives the preview of one pull request.
+func ShowPreview(c *api.Context) {
+	app, ok := deployments.FindApplication(c)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseUint(c.R.PathValue("pull_request_id"), 10, 31)
+	if err != nil || id == 0 {
+		deployments.Reject(c.W, 422, "Invalid pull_request_id.")
+		return
+	}
+	previews, ok := readPreviews(c, previewFields+previewRows+" AND v.pull_request_id=$5 LIMIT 1", c.P.TeamID, app.ID, app.Project, app.Environment, int64(id))
+	if !ok {
+		return
+	}
+	if len(previews) == 0 {
+		deployments.Reject(c.W, 404, "Preview not found.")
+		return
+	}
+	deployments.Respond(c.W, 200, previews[0])
+}
+
+// readPreviews answers the request itself when the query fails.
+func readPreviews(c *api.Context, query string, args ...any) ([]map[string]json.RawMessage, bool) {
+	rows, err := c.DB.QueryContext(c.R.Context(), query, args...)
+	if err != nil {
+		deployments.Failed(c.W)
+		return nil, false
 	}
 	defer rows.Close()
 	previews := []map[string]json.RawMessage{}
@@ -125,32 +147,21 @@ func Previews(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Princ
 		var raw string
 		var item map[string]json.RawMessage
 		if rows.Scan(&data, &raw) != nil || json.Unmarshal(data, &item) != nil {
-			deployments.Failed(w)
-			return
+			deployments.Failed(c.W)
+			return nil, false
 		}
 		item["docker_compose_domains"], err = json.Marshal(previewComposeDomains(raw))
 		if err != nil {
-			deployments.Failed(w)
-			return
+			deployments.Failed(c.W)
+			return nil, false
 		}
 		previews = append(previews, item)
 	}
 	if rows.Err() != nil {
-		deployments.Failed(w)
-		return
+		deployments.Failed(c.W)
+		return nil, false
 	}
-	if pr != "" {
-		if len(previews) == 0 {
-			deployments.Reject(w, 404, "Preview not found.")
-			return
-		}
-		deployments.Respond(w, 200, previews[0])
-		return
-	}
-	if total != nil {
-		w.Header().Set("X-Total-Count", strconv.FormatInt(*total, 10))
-	}
-	deployments.Respond(w, 200, previews)
+	return previews, true
 }
 
 // PreviewJSON is formatPreview() for a write route, which reads the row in its

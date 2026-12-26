@@ -10,6 +10,7 @@ import (
 	"app/handlers/api/tags"
 	"app/handlers/api/teams"
 	"app/internal/access"
+	"app/internal/api"
 	"app/internal/scopes"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -91,7 +92,7 @@ func TestResourceTagsRequireTypeOwnershipAndScope(t *testing.T) {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest("GET", "/api/v1/applications/app/tags", nil)
 		r.SetPathValue("uuid", "app")
-		tags.OfResource(w, r, db, actor)
+		tags.Application(&api.Context{App: &api.App{DB: db}, W: w, R: r, P: actor})
 		return w
 	}
 	var tags []struct{ UUID string }

@@ -14,6 +14,7 @@ import (
 	"app/handlers/api/services"
 	"app/handlers/api/variables"
 	"app/internal/access"
+	"app/internal/api"
 	"app/internal/apiwrite"
 	"app/internal/webauth"
 	"app/routes"
@@ -60,10 +61,10 @@ var canvasReads = map[string]func(*webauth.App, http.ResponseWriter, *http.Reque
 		credentials.Keys{DB: a.DB, Effects: a.Write.Effects}.Serve(w, r, p)
 	},
 	"GET canvas/api/applications/{uuid}": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
-		applications.Serve(w, r, a.DB, p, "detail")
+		applications.Show(&api.Context{App: &api.App{DB: a.DB}, W: w, R: r, P: p})
 	},
 	"GET canvas/api/deployments/{uuid}": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
-		deployments.Detail(w, r, a.DB, p)
+		deployments.Show(&api.Context{App: &api.App{DB: a.DB}, W: w, R: r, P: p})
 	},
 }
 

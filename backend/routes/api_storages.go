@@ -7,17 +7,14 @@ import (
 )
 
 func storageRoutes(r *api.Router) {
-	serve := func(c *api.Context) {
-		databases.ServeBackups(c.W, c.R, c.DB, c.Write, c.P)
-	}
-	r.Get("/databases/{uuid}/backups", serve)
-	r.Get("/databases/{uuid}/backups/{scheduled_backup_uuid}/executions", serve)
-	r.Get("/applications/{uuid}/storages/{storage_uuid}/backups", serve)
-	r.Get("/applications/{uuid}/storages/{storage_uuid}/backups/executions", serve)
-	r.Get("/databases/{uuid}/storages/{storage_uuid}/backups", serve)
-	r.Get("/databases/{uuid}/storages/{storage_uuid}/backups/executions", serve)
-	r.Get("/services/{uuid}/storages/{storage_uuid}/backups", serve)
-	r.Get("/services/{uuid}/storages/{storage_uuid}/backups/executions", serve)
+	r.Get("/databases/{uuid}/backups", databases.Backups)
+	r.Get("/databases/{uuid}/backups/{scheduled_backup_uuid}/executions", databases.BackupExecutions)
+	r.Get("/applications/{uuid}/storages/{storage_uuid}/backups", databases.ApplicationStorageBackup)
+	r.Get("/applications/{uuid}/storages/{storage_uuid}/backups/executions", databases.ApplicationStorageBackupExecutions)
+	r.Get("/databases/{uuid}/storages/{storage_uuid}/backups", databases.DatabaseStorageBackup)
+	r.Get("/databases/{uuid}/storages/{storage_uuid}/backups/executions", databases.DatabaseStorageBackupExecutions)
+	r.Get("/services/{uuid}/storages/{storage_uuid}/backups", databases.ServiceStorageBackup)
+	r.Get("/services/{uuid}/storages/{storage_uuid}/backups/executions", databases.ServiceStorageBackupExecutions)
 
 	for _, kind := range []string{"application", "database", "service"} {
 		storages := "/" + kind + "s/{uuid}/storages"

@@ -11,10 +11,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"app/internal/access"
+	"app/internal/api"
 	"app/internal/apipage"
 	"app/internal/apiview"
-	"app/internal/apiwrite"
 	"app/internal/redaction"
 )
 
@@ -59,15 +58,16 @@ func listFilters(r *http.Request) (apiview.DatabaseFilters, int64, int64, map[st
 	return f, size, offset, errs
 }
 
-func List(w http.ResponseWriter, r *http.Request, db *sql.DB, write *apiwrite.Service, p access.Principal) {
-	f, size, offset, errs := listFilters(r)
+// Index lists the standalone databases of the team.
+func Index(c *api.Context) {
+	f, size, offset, errs := listFilters(c.R)
 	if len(errs) > 0 {
-		reply(w, 422, map[string]any{"message": "Validation failed.", "errors": errs})
+		reply(c.W, 422, map[string]any{"message": "Validation failed.", "errors": errs})
 		return
 	}
-	records, err := apiview.QueryDatabases(r.Context(), db, p, f)
+	records, err := apiview.QueryDatabases(c.R.Context(), c.DB, c.P, f)
 	if err != nil {
-		result(w, nil, err)
+		result(c.W, nil, err)
 		return
 	}
 	// Apply pagination after checking each grant so inaccessible rows never
@@ -81,17 +81,17 @@ func List(w http.ResponseWriter, r *http.Request, db *sql.DB, write *apiwrite.Se
 	for i, rec := range records {
 		databases[i] = BackupDatabase{Model: rec.Morph(), ID: rec.ID, Sensitive: rec.Sensitive}
 	}
-	configs, err := LatestBackups(r.Context(), db, write, p, databases)
+	configs, err := LatestBackups(c.R.Context(), c.DB, c.Write, c.P, databases)
 	if err != nil {
-		result(w, nil, err)
+		result(c.W, nil, err)
 		return
 	}
 	servers := map[int64]map[string]any{}
 	items := make([]map[string]any, 0, len(records))
 	for _, rec := range records {
-		d, err := rec.Payload(r.Context(), db, p, false, servers)
+		d, err := rec.Payload(c.R.Context(), c.DB, c.P, false, servers)
 		if err != nil {
-			result(w, nil, err)
+			result(c.W, nil, err)
 			return
 		}
 		d["backup_configs"] = []any{}
@@ -101,57 +101,60 @@ func List(w http.ResponseWriter, r *http.Request, db *sql.DB, write *apiwrite.Se
 		items = append(items, d)
 	}
 	if size > 0 {
-		w.Header().Set("X-Total-Count", strconv.FormatInt(total, 10))
+		c.W.Header().Set("X-Total-Count", strconv.FormatInt(total, 10))
 	}
-	result(w, items, nil)
+	result(c.W, items, nil)
 }
 
-func lookup(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) (apiview.DatabaseRecord, bool) {
-	uuid := r.PathValue("uuid")
+func lookup(c *api.Context) (apiview.DatabaseRecord, bool) {
+	uuid := c.R.PathValue("uuid")
 	if uuid == "" || uuid == "0" {
-		reply(w, 404, map[string]string{"message": "UUID is required."})
+		reply(c.W, 404, map[string]string{"message": "UUID is required."})
 		return apiview.DatabaseRecord{}, false
 	}
-	records, err := apiview.QueryDatabases(r.Context(), db, p, apiview.DatabaseFilters{UUID: uuid})
+	records, err := apiview.QueryDatabases(c.R.Context(), c.DB, c.P, apiview.DatabaseFilters{UUID: uuid})
 	if err != nil {
-		result(w, nil, err)
+		result(c.W, nil, err)
 		return apiview.DatabaseRecord{}, false
 	}
 	if len(records) != 1 {
-		reply(w, 404, map[string]string{"message": "Database not found."})
+		reply(c.W, 404, map[string]string{"message": "Database not found."})
 		return apiview.DatabaseRecord{}, false
 	}
 	return records[0], true
 }
 
-func Show(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
-	rec, ok := lookup(w, r, db, p)
+// Show gives one database.
+func Show(c *api.Context) {
+	rec, ok := lookup(c)
 	if !ok {
 		return
 	}
-	d, err := rec.Payload(r.Context(), db, p, false, map[int64]map[string]any{})
-	result(w, d, err)
+	d, err := rec.Payload(c.R.Context(), c.DB, c.P, false, map[int64]map[string]any{})
+	result(c.W, d, err)
 }
 
-func Storages(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
-	rec, ok := lookup(w, r, db, p)
+// Storages lists the volumes and files of a database.
+func Storages(c *api.Context) {
+	rec, ok := lookup(c)
 	if !ok {
 		return
 	}
-	data, err := apiview.ApplicationStorages(r.Context(), db, rec.Morph(), rec.ID, rec.Sensitive)
-	result(w, data, err)
+	data, err := apiview.ApplicationStorages(c.R.Context(), c.DB, rec.Morph(), rec.ID, rec.Sensitive)
+	result(c.W, data, err)
 }
 
-func ImportStatus(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
-	rec, ok := lookup(w, r, db, p)
+// ImportStatus gives the state of an import into a database.
+func ImportStatus(c *api.Context) {
+	rec, ok := lookup(c)
 	if !ok {
 		return
 	}
-	id, err := strconv.ParseInt(r.PathValue("activity_id"), 10, 64)
+	id, err := strconv.ParseInt(c.R.PathValue("activity_id"), 10, 64)
 	var raw []byte
 	var log string
 	if err == nil && id > 0 {
-		err = db.QueryRowContext(r.Context(), `
+		err = c.DB.QueryRowContext(c.R.Context(), `
   SELECT row_to_json(import),log FROM (
    SELECT id,properties->'status' AS status,properties->'exitCode' AS exit_code,NULL::text AS output,
     to_char(created_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
@@ -160,23 +163,23 @@ func ImportStatus(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.P
       THEN to_char(updated_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END AS finished_at
    FROM activity_log WHERE id=$1 AND properties->>'team_id'=$2 AND properties->>'type_uuid'=$3
    AND properties->>'operation'='database_import'
-  ) import, LATERAL (SELECT COALESCE(description,'') AS log FROM activity_log WHERE id=import.id) entry`, id, strconv.FormatInt(p.TeamID, 10), rec.UUID).Scan(&raw, &log)
+  ) import, LATERAL (SELECT COALESCE(description,'') AS log FROM activity_log WHERE id=import.id) entry`, id, strconv.FormatInt(c.P.TeamID, 10), rec.UUID).Scan(&raw, &log)
 	} else {
 		err = sql.ErrNoRows
 	}
 	if errors.Is(err, sql.ErrNoRows) {
-		reply(w, 404, map[string]string{"message": "Database import not found."})
+		reply(c.W, 404, map[string]string{"message": "Database import not found."})
 		return
 	}
 	var data map[string]json.RawMessage
 	if err == nil {
 		err = json.Unmarshal(raw, &data)
 	}
-	if err == nil && rec.Sensitive && p.CanManageEnvironment(rec.Project, rec.Environment, rec.UUID) {
+	if err == nil && rec.Sensitive && c.P.CanManageEnvironment(rec.Project, rec.Environment, rec.UUID) {
 		var output string
 		if output, err = redaction.ActivityOutput(log); err == nil {
 			data["output"], err = json.Marshal(output)
 		}
 	}
-	result(w, data, err)
+	result(c.W, data, err)
 }

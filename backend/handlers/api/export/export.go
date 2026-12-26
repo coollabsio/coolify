@@ -2,41 +2,36 @@
 package export
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/http"
+	"os"
 
-	"app/internal/access"
+	"app/internal/api"
 	"app/internal/cryptreader"
 	"app/internal/export"
 )
 
-type Handler struct {
-	DB *sql.DB
-	// Root is the directory of the PHP application, which has the service templates.
-	Root string
-}
-
 // Environment exports every resource of an environment.
-func (h Handler) Environment(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	h.serve(w, r, p, "e.uuid=$2", "", "Environment not found.")
+func Environment(c *api.Context) {
+	serve(c, "e.uuid=$2", "", "Environment not found.")
 }
 
 // Application exports one application.
-func (h Handler) Application(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	h.serve(w, r, p, "e.id=(SELECT environment_id FROM applications WHERE uuid=$2 AND deleted_at IS NULL)", r.PathValue("uuid"), "Application not found.")
+func Application(c *api.Context) {
+	serve(c, "e.id=(SELECT environment_id FROM applications WHERE uuid=$2 AND deleted_at IS NULL)", c.R.PathValue("uuid"), "Application not found.")
 }
 
-func (h Handler) serve(w http.ResponseWriter, r *http.Request, p access.Principal, where, only, missing string) {
+func serve(c *api.Context, where, only, missing string) {
 	reply := func(status int, body any) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-cache, private")
-		w.WriteHeader(status)
-		json.NewEncoder(w).Encode(body)
+		c.W.Header().Set("Content-Type", "application/json")
+		c.W.Header().Set("Cache-Control", "no-cache, private")
+		c.W.WriteHeader(status)
+		json.NewEncoder(c.W).Encode(body)
 	}
 	message := func(status int, text string) { reply(status, map[string]string{"message": text}) }
-	tx, err := h.DB.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	tx, err := c.DB.BeginTx(c.R.Context(), &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
 		message(500, "Server Error")
 		return
@@ -44,9 +39,9 @@ func (h Handler) serve(w http.ResponseWriter, r *http.Request, p access.Principa
 	defer tx.Rollback()
 	// The link names the server that resources use when the file does not name one.
 	var s export.Scope
-	err = s.Load(r.Context(), tx, p.TeamID, where, r.PathValue("uuid"))
-	visible := err == nil && (only == "" && p.CanReadEnvironment(s.ProjectUUID, s.EnvironmentUUID) ||
-		only != "" && p.CanReadResource(s.ProjectUUID, s.EnvironmentUUID, only))
+	err = s.Load(c.R.Context(), tx, c.P.TeamID, where, c.R.PathValue("uuid"))
+	visible := err == nil && (only == "" && c.P.CanReadEnvironment(s.ProjectUUID, s.EnvironmentUUID) ||
+		only != "" && c.P.CanReadResource(s.ProjectUUID, s.EnvironmentUUID, only))
 	switch {
 	case err != nil && !errors.Is(err, sql.ErrNoRows):
 		message(500, "Server Error")
@@ -54,7 +49,7 @@ func (h Handler) serve(w http.ResponseWriter, r *http.Request, p access.Principa
 	case !visible:
 		message(404, missing)
 		return
-	case !p.Sensitive:
+	case !c.P.Sensitive:
 		message(403, "Exporting needs the read:sensitive ability.")
 		return
 	}
@@ -63,8 +58,10 @@ func (h Handler) serve(w http.ResponseWriter, r *http.Request, p access.Principa
 		message(500, "Server Error")
 		return
 	}
-	x := export.Exporter{Ctx: r.Context(), Tx: tx, Crypt: enc, Root: h.Root}
-	file, err := x.Export(s, p, only)
+	// The directory of the PHP application has the service templates.
+	root := cmp.Or(os.Getenv("COOLIFY_ROOT"), "..")
+	x := export.Exporter{Ctx: c.R.Context(), Tx: tx, Crypt: enc, Root: root}
+	file, err := x.Export(s, c.P, only)
 	if err != nil {
 		message(500, "Server Error")
 		return

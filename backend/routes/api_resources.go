@@ -6,13 +6,15 @@ import (
 )
 
 func resourceRoutes(r *api.Router) {
-	r.Get("/resources", func(c *api.Context) {
-		resources.Serve(c.W, c.R, c.DB, c.P)
-	})
+	r.Get("/resources", resources.Index)
 
-	for _, kind := range []string{"application", "database", "service"} {
-		r.Write("POST /"+kind+"s/{uuid}/move", resources.Move(kind))
-		r.Write("POST /"+kind+"s/{uuid}/clone", resources.Clone(kind))
-		r.Write("POST /"+kind+"s/{uuid}/migrate", resources.Migrate(kind))
-	}
+	r.Write("POST /applications/{uuid}/move", resources.Move("application"))
+	r.Write("POST /applications/{uuid}/clone", resources.Clone("application"))
+	r.Write("POST /applications/{uuid}/migrate", resources.Migrate("application"))
+	r.Write("POST /databases/{uuid}/move", resources.Move("database"))
+	r.Write("POST /databases/{uuid}/clone", resources.Clone("database"))
+	r.Write("POST /databases/{uuid}/migrate", resources.Migrate("database"))
+	r.Write("POST /services/{uuid}/move", resources.Move("service"))
+	r.Write("POST /services/{uuid}/clone", resources.Clone("service"))
+	r.Write("POST /services/{uuid}/migrate", resources.Migrate("service"))
 }

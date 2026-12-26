@@ -9,19 +9,21 @@ import (
 	"net/http"
 
 	"app/internal/access"
+	"app/internal/api"
 	"app/internal/apiview"
 )
 
-func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	data, err := resources(r.Context(), db, p)
+// Index lists the applications, services and databases of the team.
+func Index(c *api.Context) {
+	c.W.Header().Set("Content-Type", "application/json")
+	c.W.Header().Set("Cache-Control", "no-cache, private")
+	data, err := resources(c.R.Context(), c.DB, c.P)
 	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]string{"message": "Server Error"})
+		c.W.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(c.W).Encode(map[string]string{"message": "Server Error"})
 		return
 	}
-	json.NewEncoder(w).Encode(data)
+	json.NewEncoder(c.W).Encode(data)
 }
 
 func resources(ctx context.Context, db *sql.DB, p access.Principal) ([]map[string]any, error) {

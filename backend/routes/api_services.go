@@ -6,44 +6,36 @@ import (
 )
 
 func serviceRoutes(r *api.Router) {
-	handle := func(endpoint string) api.Handler {
-		return func(c *api.Context) {
-			services.Serve(c.W, c.R, c.DB, c.P, endpoint)
-		}
-	}
-	r.Get("/services", handle("list"))
-	r.Get("/services/{uuid}", handle("service"))
-	r.Get("/services/{uuid}/applications", handle("applications"))
-	r.Get("/services/{uuid}/applications/{app_uuid}", handle("applications"))
-	r.Get("/services/{uuid}/databases", handle("databases"))
-	r.Get("/services/{uuid}/databases/{database_uuid}", handle("databases"))
-	r.Get("/services/{uuid}/storages", handle("storages"))
-	r.Get("/services/{uuid}/activities/{activity_id}", handle("activity"))
-	r.Get("/services/{uuid}/databases/{database_uuid}/imports/{activity_id}", handle("import"))
+	r.Get("/services", services.Index)
+	r.Get("/services/{uuid}", services.Show)
+	r.Get("/services/{uuid}/applications", services.Applications)
+	r.Get("/services/{uuid}/applications/{app_uuid}", services.ShowApplication)
+	r.Get("/services/{uuid}/databases", services.Databases)
+	r.Get("/services/{uuid}/databases/{database_uuid}", services.ShowDatabase)
+	r.Get("/services/{uuid}/storages", services.Storages)
+	r.Get("/services/{uuid}/activities/{activity_id}", services.ShowActivity)
+	r.Get("/services/{uuid}/databases/{database_uuid}/imports/{activity_id}", services.ImportStatus)
 
-	const service = "/services/{uuid}"
 	r.Write("POST /services", services.Create)
-	r.Write("PATCH "+service, services.Update)
-	r.Write("DELETE "+service, services.Delete)
-	r.Write("POST "+service+"/start", services.Start)
-	r.Write("POST "+service+"/restart", services.Restart)
-	r.Write("POST "+service+"/stop", services.Stop)
-	r.Write("GET "+service+"/logs", services.Logs)
+	r.Write("PATCH /services/{uuid}", services.Update)
+	r.Write("DELETE /services/{uuid}", services.Delete)
+	r.Write("POST /services/{uuid}/start", services.Start)
+	r.Write("POST /services/{uuid}/restart", services.Restart)
+	r.Write("POST /services/{uuid}/stop", services.Stop)
+	r.Write("GET /services/{uuid}/logs", services.Logs)
 
-	const application = service + "/applications/{app_uuid}"
-	r.Write("PATCH "+application, services.UpdateApplication)
-	r.Write("GET "+application+"/logs", services.Application.Logs())
-	r.Write("POST "+application+"/logs", services.Application.Logs())
-	r.Write("POST "+application+"/start", services.Application.Start())
-	r.Write("POST "+application+"/restart", services.Application.Restart())
-	r.Write("POST "+application+"/stop", services.Application.Stop())
+	r.Write("PATCH /services/{uuid}/applications/{app_uuid}", services.UpdateApplication)
+	r.Write("GET /services/{uuid}/applications/{app_uuid}/logs", services.Application.Logs())
+	r.Write("POST /services/{uuid}/applications/{app_uuid}/logs", services.Application.Logs())
+	r.Write("POST /services/{uuid}/applications/{app_uuid}/start", services.Application.Start())
+	r.Write("POST /services/{uuid}/applications/{app_uuid}/restart", services.Application.Restart())
+	r.Write("POST /services/{uuid}/applications/{app_uuid}/stop", services.Application.Stop())
 
-	const database = service + "/databases/{database_uuid}"
-	r.Write("PATCH "+database, services.UpdateDatabase)
-	r.Write("GET "+database+"/logs", services.Database.Logs())
-	r.Write("POST "+database+"/start", services.Database.Start())
-	r.Write("POST "+database+"/restart", services.Database.Restart())
-	r.Write("POST "+database+"/stop", services.Database.Stop())
-	r.Write("POST "+database+"/imports", services.Import)
-	r.Write("POST "+database+"/imports/uploads", services.UploadImport)
+	r.Write("PATCH /services/{uuid}/databases/{database_uuid}", services.UpdateDatabase)
+	r.Write("GET /services/{uuid}/databases/{database_uuid}/logs", services.Database.Logs())
+	r.Write("POST /services/{uuid}/databases/{database_uuid}/start", services.Database.Start())
+	r.Write("POST /services/{uuid}/databases/{database_uuid}/restart", services.Database.Restart())
+	r.Write("POST /services/{uuid}/databases/{database_uuid}/stop", services.Database.Stop())
+	r.Write("POST /services/{uuid}/databases/{database_uuid}/imports", services.Import)
+	r.Write("POST /services/{uuid}/databases/{database_uuid}/imports/uploads", services.UploadImport)
 }

@@ -6,12 +6,8 @@ import (
 )
 
 func configRoutes(r *api.Router) {
-	r.Get("/config/links/{uuid}", func(c *api.Context) {
-		config.Serve(c.W, c.R, c.DB, c.P, false)
-	})
-	r.Get("/config/links/{uuid}/revisions", func(c *api.Context) {
-		config.Serve(c.W, c.R, c.DB, c.P, true)
-	})
+	r.Get("/config/links/{uuid}", config.ShowLink)
+	r.Get("/config/links/{uuid}/revisions", config.LinkRevisions)
 
 	r.Write("POST /config/links", config.CreateLink)
 	r.Write("PATCH /config/links/{uuid}", config.UpdateLink)

@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"app/internal/access"
+	"app/internal/api"
 	"app/internal/apipage"
 )
 
@@ -33,16 +34,16 @@ type application struct {
 	Project, Environment, uuid string
 }
 
-func FindApplication(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) (application, bool) {
+func FindApplication(c *api.Context) (application, bool) {
 	var app application
-	err := db.QueryRowContext(r.Context(), `SELECT a.id,p.uuid,e.uuid,a.uuid FROM applications a`+Ownership+
-		`WHERE p.team_id=$1 AND a.uuid=$2 AND a.deleted_at IS NULL`, p.TeamID, r.PathValue("uuid")).Scan(&app.ID, &app.Project, &app.Environment, &app.uuid)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && !p.CanReadResource(app.Project, app.Environment, app.uuid)) {
-		Reject(w, 404, "Application not found.")
+	err := c.DB.QueryRowContext(c.R.Context(), `SELECT a.id,p.uuid,e.uuid,a.uuid FROM applications a`+Ownership+
+		`WHERE p.team_id=$1 AND a.uuid=$2 AND a.deleted_at IS NULL`, c.P.TeamID, c.R.PathValue("uuid")).Scan(&app.ID, &app.Project, &app.Environment, &app.uuid)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !c.P.CanReadResource(app.Project, app.Environment, app.uuid)) {
+		Reject(c.W, 404, "Application not found.")
 		return application{}, false
 	}
 	if err != nil {
-		Failed(w)
+		Failed(c.W)
 		return application{}, false
 	}
 	return app, true
@@ -110,57 +111,60 @@ func deployments(ctx context.Context, db *sql.DB, p access.Principal, where stri
 	return items, rows.Err()
 }
 
-func Active(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
-	items, err := deployments(r.Context(), db, p, `AND d.status IN ('in_progress','queued') ORDER BY d.id`)
+// Index lists the queued and running deployments of the team.
+func Index(c *api.Context) {
+	items, err := deployments(c.R.Context(), c.DB, c.P, `AND d.status IN ('in_progress','queued') ORDER BY d.id`)
 	if err != nil {
-		Failed(w)
+		Failed(c.W)
 		return
 	}
-	Respond(w, 200, items)
+	Respond(c.W, 200, items)
 }
 
-func Detail(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
-	uuid := r.PathValue("uuid")
+// Show gives one deployment.
+func Show(c *api.Context) {
+	uuid := c.R.PathValue("uuid")
 	if uuid == "" || uuid == "0" {
-		Reject(w, 400, "UUID is required.")
+		Reject(c.W, 400, "UUID is required.")
 		return
 	}
-	items, err := deployments(r.Context(), db, p, `AND d.deployment_uuid=$3 AND a.deleted_at IS NULL`, uuid)
+	items, err := deployments(c.R.Context(), c.DB, c.P, `AND d.deployment_uuid=$3 AND a.deleted_at IS NULL`, uuid)
 	if err != nil {
-		Failed(w)
+		Failed(c.W)
 		return
 	}
 	if len(items) == 0 {
-		Reject(w, 404, "Deployment not found.")
+		Reject(c.W, 404, "Deployment not found.")
 		return
 	}
-	Respond(w, 200, items[0])
+	Respond(c.W, 200, items[0])
 }
 
-func History(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
-	limit, offset, invalid := apipage.DeploymentHistory(r.URL.RawQuery)
+// History lists the deployments of an application.
+func History(c *api.Context) {
+	limit, offset, invalid := apipage.DeploymentHistory(c.R.URL.RawQuery)
 	if invalid != nil {
-		Respond(w, 422, invalid)
+		Respond(c.W, 422, invalid)
 		return
 	}
-	app, ok := FindApplication(w, r, db, p)
+	app, ok := FindApplication(c)
 	if !ok {
 		return
 	}
 	var count int64
-	err := db.QueryRowContext(r.Context(), `SELECT count(*) FROM application_deployment_queues d
+	err := c.DB.QueryRowContext(c.R.Context(), `SELECT count(*) FROM application_deployment_queues d
         JOIN applications a ON a.id::text=d.application_id`+Ownership+`
         WHERE p.team_id=$1 AND a.id=$2 AND p.uuid=$3 AND e.uuid=$4 AND a.deleted_at IS NULL`,
-		p.TeamID, app.ID, app.Project, app.Environment).Scan(&count)
+		c.P.TeamID, app.ID, app.Project, app.Environment).Scan(&count)
 	if err != nil {
-		Failed(w)
+		Failed(c.W)
 		return
 	}
-	items, err := deployments(r.Context(), db, p, `AND a.id=$3 AND a.deleted_at IS NULL
+	items, err := deployments(c.R.Context(), c.DB, c.P, `AND a.id=$3 AND a.deleted_at IS NULL
         ORDER BY d.created_at DESC,d.id DESC LIMIT $4 OFFSET $5`, app.ID, limit, offset)
 	if err != nil {
-		Failed(w)
+		Failed(c.W)
 		return
 	}
-	Respond(w, 200, map[string]any{"count": count, "deployments": items})
+	Respond(c.W, 200, map[string]any{"count": count, "deployments": items})
 }

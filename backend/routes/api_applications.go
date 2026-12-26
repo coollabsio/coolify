@@ -6,23 +6,19 @@ import (
 )
 
 func applicationRoutes(r *api.Router) {
-	route := func(kind string) api.Handler {
-		return func(c *api.Context) {
-			applications.Serve(c.W, c.R, c.DB, c.P, kind)
-		}
-	}
-	r.Get("/applications", route("list"))
-	r.Get("/applications/{uuid}", route("detail"))
-	r.Get("/applications/{uuid}/storages", route("storages"))
-	r.Get("/applications/{uuid}/destinations", route("destinations"))
+	r.Get("/applications", applications.Index)
+	r.Get("/applications/{uuid}", applications.Show)
+	r.Get("/applications/{uuid}/storages", applications.Storages)
+	r.Get("/applications/{uuid}/destinations", applications.Destinations)
+	r.Get("/applications/{uuid}/previews", applications.Previews)
+	r.Get("/applications/{uuid}/previews/{pull_request_id}", applications.ShowPreview)
 
-	for path, kind := range map[string]applications.Kind{
-		"public": applications.Public, "private-deploy-key": applications.DeployKey,
-		"private-github-app": applications.GithubApp, "private-gitea-app": applications.GiteaApp,
-		"dockerfile": applications.Dockerfile, "dockerimage": applications.Image,
-	} {
-		r.Write("POST /applications/"+path, applications.Create(kind))
-	}
+	r.Write("POST /applications/public", applications.Create(applications.Public))
+	r.Write("POST /applications/private-deploy-key", applications.Create(applications.DeployKey))
+	r.Write("POST /applications/private-github-app", applications.Create(applications.GithubApp))
+	r.Write("POST /applications/private-gitea-app", applications.Create(applications.GiteaApp))
+	r.Write("POST /applications/dockerfile", applications.Create(applications.Dockerfile))
+	r.Write("POST /applications/dockerimage", applications.Create(applications.Image))
 	r.Write("POST /applications/archive", applications.CreateArchiveSite)
 	r.Write("POST /applications/archive/uploads", applications.UploadArchive)
 	r.Write("POST /applications/archive/uploads/s3", applications.PrepareArchiveUpload)
@@ -30,26 +26,19 @@ func applicationRoutes(r *api.Router) {
 	r.Write("PATCH /applications/{uuid}", applications.Update)
 	r.Write("DELETE /applications/{uuid}", applications.Delete)
 
-	const app = "/applications/{uuid}"
-	r.Write("POST "+app+"/start", applications.Start)
-	r.Write("POST "+app+"/restart", applications.Restart)
-	r.Write("POST "+app+"/stop", applications.Stop)
-	r.Write("POST "+app+"/rollback", applications.Rollback)
-	r.Write("GET "+app+"/rollback-images", applications.RollbackImages)
-	r.Write("POST "+app+"/destinations", applications.AddDestination)
-	r.Write("DELETE "+app+"/destinations/{destination_uuid}", applications.RemoveDestination)
-	r.Write("POST "+app+"/destinations/{destination_uuid}/deploy", applications.DeployDestination)
-	r.Write("POST "+app+"/previews", applications.CreatePreview)
-	r.Write("PATCH "+app+"/previews/{pull_request_id}", applications.UpdatePreview)
-	r.Write("DELETE "+app+"/previews/{pull_request_id}", applications.DeletePreview)
-	r.Write("POST "+app+"/previews/{pull_request_id}/approve", applications.ApprovePreview)
-	r.Write("GET "+app+"/logs", applications.Logs)
-	r.Write("GET "+app+"/previews/{pull_request_id}/logs", applications.PreviewLogs)
-	r.Terminal("POST "+app+"/exec", applications.Exec)
-
-	previews := func(c *api.Context) {
-		applications.Previews(c.W, c.R, c.DB, c.P)
-	}
-	r.Get("/applications/{uuid}/previews", previews)
-	r.Get("/applications/{uuid}/previews/{pull_request_id}", previews)
+	r.Write("POST /applications/{uuid}/start", applications.Start)
+	r.Write("POST /applications/{uuid}/restart", applications.Restart)
+	r.Write("POST /applications/{uuid}/stop", applications.Stop)
+	r.Write("POST /applications/{uuid}/rollback", applications.Rollback)
+	r.Write("GET /applications/{uuid}/rollback-images", applications.RollbackImages)
+	r.Write("POST /applications/{uuid}/destinations", applications.AddDestination)
+	r.Write("DELETE /applications/{uuid}/destinations/{destination_uuid}", applications.RemoveDestination)
+	r.Write("POST /applications/{uuid}/destinations/{destination_uuid}/deploy", applications.DeployDestination)
+	r.Write("POST /applications/{uuid}/previews", applications.CreatePreview)
+	r.Write("PATCH /applications/{uuid}/previews/{pull_request_id}", applications.UpdatePreview)
+	r.Write("DELETE /applications/{uuid}/previews/{pull_request_id}", applications.DeletePreview)
+	r.Write("POST /applications/{uuid}/previews/{pull_request_id}/approve", applications.ApprovePreview)
+	r.Write("GET /applications/{uuid}/logs", applications.Logs)
+	r.Write("GET /applications/{uuid}/previews/{pull_request_id}/logs", applications.PreviewLogs)
+	r.Terminal("POST /applications/{uuid}/exec", applications.Exec)
 }

@@ -10,21 +10,28 @@ import (
 	"net/http"
 
 	"app/internal/access"
+	"app/internal/api"
 )
 
-func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal, revisions bool) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	data, err := load(r.Context(), db, p, r.PathValue("uuid"), revisions)
+// ShowLink gives the coolify.json link of an environment.
+func ShowLink(c *api.Context) { show(c, false) }
+
+// LinkRevisions lists the last revisions of a link.
+func LinkRevisions(c *api.Context) { show(c, true) }
+
+func show(c *api.Context, revisions bool) {
+	c.W.Header().Set("Content-Type", "application/json")
+	c.W.Header().Set("Cache-Control", "no-cache, private")
+	data, err := load(c.R.Context(), c.DB, c.P, c.R.PathValue("uuid"), revisions)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		w.WriteHeader(http.StatusNotFound)
+		c.W.WriteHeader(http.StatusNotFound)
 		data = map[string]string{"message": "Link not found."}
 	case err != nil:
-		w.WriteHeader(http.StatusInternalServerError)
+		c.W.WriteHeader(http.StatusInternalServerError)
 		data = map[string]string{"message": "Server Error"}
 	}
-	json.NewEncoder(w).Encode(data)
+	json.NewEncoder(c.W).Encode(data)
 }
 
 // Never select the webhook secret, source credentials or file contents.

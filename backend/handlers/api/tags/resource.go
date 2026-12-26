@@ -3,10 +3,8 @@ package tags
 import (
 	"database/sql"
 	"encoding/json"
-	"net/http"
-	"strings"
 
-	"app/internal/access"
+	"app/internal/api"
 	"app/internal/apipage"
 )
 
@@ -24,24 +22,20 @@ const databaseTags = `
  UNION ALL SELECT 9,'StandaloneInfluxdb',id,uuid,environment_id FROM standalone_influxdbs WHERE deleted_at IS NULL
  UNION ALL SELECT 10,'StandaloneSqlite',id,uuid,environment_id FROM standalone_sqlites WHERE deleted_at IS NULL`
 
-func OfResource(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
-	section, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/v1/"), "/")
-	var source, missing string
-	switch section {
-	case "applications":
-		source = `SELECT 1 AS pos, 'Application' AS model, id, uuid, environment_id FROM applications WHERE deleted_at IS NULL`
-		missing = "Application not found."
-	case "services":
-		source = `SELECT 1 AS pos, 'Service' AS model, id, uuid, environment_id FROM services WHERE deleted_at IS NULL`
-		missing = "Service not found."
-	case "databases":
-		source = databaseTags
-		missing = "Database not found."
-	default:
-		http.NotFound(w, r)
-		return
-	}
+// Application lists the tags of an application.
+func Application(c *api.Context) {
+	ofResource(c, `SELECT 1 AS pos, 'Application' AS model, id, uuid, environment_id FROM applications WHERE deleted_at IS NULL`, "Application not found.")
+}
 
+// Database lists the tags of a standalone database.
+func Database(c *api.Context) { ofResource(c, databaseTags, "Database not found.") }
+
+// Service lists the tags of a service.
+func Service(c *api.Context) {
+	ofResource(c, `SELECT 1 AS pos, 'Service' AS model, id, uuid, environment_id FROM services WHERE deleted_at IS NULL`, "Service not found.")
+}
+
+func ofResource(c *api.Context, source, missing string) {
 	// Only the static SELECT above varies. Verify the owner of the resource
 	// and the tag independently, even if an old pivot links unrelated teams.
 	query := `
@@ -60,9 +54,9 @@ func OfResource(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Pri
  ORDER BY r.pos LIMIT 1`
 	var project, environment, uuid string
 	var tags json.RawMessage
-	err := db.QueryRowContext(r.Context(), query, p.TeamID, r.PathValue("uuid"), p.UserID).Scan(&project, &environment, &uuid, &tags)
-	if err == nil && !p.CanReadResource(project, environment, uuid) {
+	err := c.DB.QueryRowContext(c.R.Context(), query, c.P.TeamID, c.R.PathValue("uuid"), c.P.UserID).Scan(&project, &environment, &uuid, &tags)
+	if err == nil && !c.P.CanReadResource(project, environment, uuid) {
 		err = sql.ErrNoRows
 	}
-	apipage.Reply(w, tags, err, missing)
+	apipage.Reply(c.W, tags, err, missing)
 }

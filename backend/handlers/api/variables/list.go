@@ -7,9 +7,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/http"
 
 	"app/internal/access"
+	"app/internal/api"
 	"app/internal/cryptreader"
 	"go.laravel.com/crypt"
 )
@@ -41,32 +41,53 @@ func (q *reader) decrypt(value string, shared bool) (string, error) {
 	return cryptreader.SerializedString(q.crypt, value)
 }
 
+// Team lists the shared variables of a team.
+func Team(c *api.Context) { list(c, "team") }
+
+// Project lists the shared variables of a project.
+func Project(c *api.Context) { list(c, "project") }
+
+// Environment lists the shared variables of an environment.
+func Environment(c *api.Context) { list(c, "environment") }
+
+// Server lists the shared variables of a server.
+func Server(c *api.Context) { list(c, "server") }
+
+// Application lists the variables of an application.
+func Application(c *api.Context) { list(c, "application") }
+
+// Database lists the variables of a database.
+func Database(c *api.Context) { list(c, "database") }
+
+// Service lists the variables of a service.
+func Service(c *api.Context) { list(c, "service") }
+
 // Resolve the parent and read its variables from one snapshot. A concurrent
 // resource transfer must not let a second query cross the team boundary.
-func List(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal, kind string, effects *access.Effects, cloud bool) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
+func list(c *api.Context, kind string) {
+	c.W.Header().Set("Content-Type", "application/json")
+	c.W.Header().Set("Cache-Control", "no-cache, private")
 	var result []map[string]any
-	tx, err := db.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	tx, err := c.DB.BeginTx(c.R.Context(), &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err == nil {
-		q := reader{ctx: r.Context(), tx: tx, user: p}
+		q := reader{ctx: c.R.Context(), tx: tx, user: c.P}
 		switch kind {
 		case "team", "server", "project", "environment":
-			result, err = q.shared(kind, r.PathValue("uuid"), r.PathValue("environment_name_or_uuid"))
+			result, err = q.shared(kind, c.R.PathValue("uuid"), c.R.PathValue("environment_name_or_uuid"))
 		default:
-			result, err = q.resource(kind, r.PathValue("uuid"))
+			result, err = q.resource(kind, c.R.PathValue("uuid"))
 		}
 		tx.Rollback()
 	}
 	if err == nil {
-		json.NewEncoder(w).Encode(result)
+		json.NewEncoder(c.W).Encode(result)
 		return
 	}
 	status := 500
 	body := map[string]string{"message": "Server Error"}
 	switch {
 	case errors.Is(err, errDenied):
-		effects.AuditPolicyDenied(r, db, cloud, &p)
+		c.Effects.AuditPolicyDenied(c.R, c.DB, c.Cloud, &c.P)
 		status, body["message"], body["error"] = 403, err.Error(), "Unauthorized"
 	case errors.Is(err, errArchive):
 		status, body["message"] = 422, err.Error()
@@ -76,8 +97,8 @@ func List(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal
 		status = 404
 		body["message"] = map[string]string{"server": "Server", "environment": "Environment", "application": "Application", "service": "Service", "database": "Database"}[kind] + " not found."
 	}
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(body)
+	c.W.WriteHeader(status)
+	json.NewEncoder(c.W).Encode(body)
 }
 
 const timestamps = `to_char(created_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
