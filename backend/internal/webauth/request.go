@@ -108,7 +108,7 @@ func portOf(value string) string {
 // Host is the host of the browser URL, with the port when it is not the default port.
 func (c *Context) Host() string { return c.HostTemp }
 
-func (c *Context) root() string { return c.scheme + "://" + c.HostTemp }
+func (c *Context) Root() string { return c.scheme + "://" + c.HostTemp }
 
 // URL makes a path absolute as url() does.
 func (c *Context) URL(path string) string {
@@ -122,7 +122,7 @@ func (c *Context) URL(path string) string {
 	if found {
 		path += "?" + query
 	}
-	return c.root() + path
+	return c.Root() + path
 }
 
 // Path is route($name, $params, absolute: false).
@@ -137,7 +137,7 @@ func (c *Context) RouteURL(name string, params ...string) string {
 
 // FullURL is $request->fullUrl(): the query has sorted and normalized names.
 func (c *Context) FullURL() string {
-	out := c.root() + strings.TrimRight(c.R.URL.EscapedPath(), "/")
+	out := c.Root() + strings.TrimRight(c.R.URL.EscapedPath(), "/")
 	if query := c.QueryString(); query != "" {
 		// Laravel writes a slash between a host without a path and the query.
 		if strings.Trim(c.R.URL.EscapedPath(), "/") == "" {
@@ -236,7 +236,7 @@ func (c *Context) ClientIP() string {
 		if settings, err := c.Settings(); err == nil {
 			trusted = settings.TrustedProxies
 		} else {
-			logError("read trusted proxies", err)
+			LogError("read trusted proxies", err)
 		}
 		c.clientIP, c.clientKnown = access.ClientIP(c.R, trusted, c.Cloud()), true
 	}
@@ -276,13 +276,13 @@ type Response struct {
 	intact bool
 }
 
-func respond(status int, kind string, body []byte) *Response {
+func Respond(status int, kind string, body []byte) *Response {
 	return &Response{Status: status, Header: http.Header{"Content-Type": {kind}, "Cache-Control": {"no-cache, private"}}, Body: body}
 }
 
 // Unported tells the caller to send the request to PHP. Nothing was changed.
 func Unported(reason string) *Response {
-	r := respond(http.StatusNotImplemented, "text/plain; charset=utf-8", []byte("PHP serves this request.\n"))
+	r := Respond(http.StatusNotImplemented, "text/plain; charset=utf-8", []byte("PHP serves this request.\n"))
 	r.Header.Set("X-Coolify-Runtime", "unported")
 	r.Header.Set("X-Coolify-Reason", reason)
 	r.intact = true
@@ -295,17 +295,17 @@ func (c *Context) JSON(status int, body any) (*Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return respond(status, "application/json", raw), nil
+	return Respond(status, "application/json", raw), nil
 }
 
 // Text is a string that a PHP route returns.
 func (c *Context) Text(text string) *Response {
-	return respond(http.StatusOK, "text/html; charset=utf-8", []byte(text))
+	return Respond(http.StatusOK, "text/html; charset=utf-8", []byte(text))
 }
 
 // Empty is new JsonResponse(”, $status).
 func (c *Context) Empty(status int) *Response {
-	r := respond(status, "application/json", []byte(`""`))
+	r := Respond(status, "application/json", []byte(`""`))
 	if status == http.StatusNoContent {
 		r.Body = nil
 		r.Header.Del("Content-Type")
@@ -315,7 +315,7 @@ func (c *Context) Empty(status int) *Response {
 
 // Redirect is redirect($location). Pass only URLs of this instance. Use Intended or Back for stored URLs.
 func (c *Context) Redirect(location string) *Response {
-	r := respond(http.StatusFound, "text/html; charset=utf-8", []byte("Redirecting\n"))
+	r := Respond(http.StatusFound, "text/html; charset=utf-8", []byte("Redirecting\n"))
 	r.Header.Set("Location", c.URL(location))
 	return r
 }
@@ -349,7 +349,7 @@ func (c *Context) Intended() *Response {
 // RefererPath is the path of the page of this instance that sent the form, or "".
 func (c *Context) RefererPath() string {
 	sender, err := url.Parse(c.R.Header.Get("Referer"))
-	if err != nil || !strings.EqualFold(sender.Hostname(), hostname(c.HostTemp)) {
+	if err != nil || !strings.EqualFold(sender.Hostname(), Hostname(c.HostTemp)) {
 		return ""
 	}
 	if sender.Path == "" {
@@ -443,4 +443,4 @@ func stringsOf(value any) []string {
 	return list
 }
 
-func logError(what string, err error) { log.Printf("web: %s: %v", what, err) }
+func LogError(what string, err error) { log.Printf("web: %s: %v", what, err) }

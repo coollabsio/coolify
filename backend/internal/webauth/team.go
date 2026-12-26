@@ -8,18 +8,18 @@ import (
 	"strings"
 )
 
-// openTeam is refreshSession($team): the team of the session, the PHP caches and the stored choice of the user.
-func (c *Context) openTeam(team *Team) error {
+// OpenTeam is refreshSession($team): the team of the session, the PHP caches and the stored choice of the user.
+func (c *Context) OpenTeam(team *Team) error {
 	c.Session.SetTeamID(team.ID)
 	c.Team = team
 	user := strconv.FormatInt(c.User.ID, 10)
-	if err := c.App.forget(c, "team:"+user, "user:"+user+":team:"+strconv.FormatInt(team.ID, 10)); err != nil {
+	if err := c.App.Forget(c, "team:"+user, "user:"+user+":team:"+strconv.FormatInt(team.ID, 10)); err != nil {
 		return err
 	}
 	if c.Session.Get("impersonating").Truthy() || c.User.currentTeam != nil && *c.User.currentTeam == team.ID {
 		return nil
 	}
-	_, err := c.App.DB.ExecContext(c, `UPDATE users SET current_team_id=$2,updated_at=$3 WHERE id=$1`, c.User.ID, team.ID, c.App.timestamp())
+	_, err := c.App.DB.ExecContext(c, `UPDATE users SET current_team_id=$2,updated_at=$3 WHERE id=$1`, c.User.ID, team.ID, c.App.Timestamp())
 	c.User.currentTeam = &team.ID
 	return err
 }
@@ -88,11 +88,11 @@ func (c *Context) switchToResourceTeam() (*Response, error) {
 		if c.PreferredUI() != "svelte" {
 			query := c.R.URL.Query()
 			query.Set("ui", "svelte")
-			location = c.root() + strings.TrimRight(c.R.URL.EscapedPath(), "/") + "?" + normalizeQuery(query.Encode())
+			location = c.Root() + strings.TrimRight(c.R.URL.EscapedPath(), "/") + "?" + normalizeQuery(query.Encode())
 		}
 		return c.Location(location), nil
 	}
-	return nil, c.openTeam(team)
+	return nil, c.OpenTeam(team)
 }
 
 // decideWhatToDo sets c.Team, or sends the user to the team selection or the onboarding.
@@ -101,7 +101,7 @@ func (c *Context) decideWhatToDo() (*Response, error) {
 		return nil, nil
 	}
 	if len(c.User.TeamsTemp) == 0 {
-		if err := c.recreatePersonalTeam(c.User); err != nil {
+		if err := c.RecreatePersonalTeam(c.User); err != nil {
 			return nil, err
 		}
 	}
@@ -113,14 +113,14 @@ func (c *Context) decideWhatToDo() (*Response, error) {
 	}
 	switch {
 	case team != nil:
-		if err := c.openTeam(team); err != nil {
+		if err := c.OpenTeam(team); err != nil {
 			return nil, err
 		}
 		if c.Route.Name == "team.select" {
 			return c.Redirect(c.Path("dashboard")), nil
 		}
-	case c.User.resolveStoredTeam() != nil:
-		if err := c.openTeam(c.User.resolveStoredTeam()); err != nil {
+	case c.User.ResolveStoredTeam() != nil:
+		if err := c.OpenTeam(c.User.ResolveStoredTeam()); err != nil {
 			return nil, err
 		}
 	case c.Route.Name == "team.select" || c.Route.Name == "team.select.store":

@@ -1,12 +1,17 @@
 package webauth
 
 import (
+	"crypto/hmac"
+	"crypto/md5"
 	"crypto/rand"
+	"crypto/sha1"
+	"crypto/subtle"
 	"encoding/base32"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"app/internal/cryptreader"
@@ -14,46 +19,8 @@ import (
 	"app/internal/phpserialize"
 	"app/internal/qrcode"
 	"app/internal/websession"
+	"github.com/redis/go-redis/v9"
 )
-
-const twoFactorBag = "confirmTwoFactorAuthentication"
-
-func registerTwoFactor(a *App) {
-	a.Handle("two-factor.enable", func(c *Context) (*Response, error) {
-		if err := c.enableTwoFactor(c.Input.Bool("force")); err != nil {
-			return nil, err
-		}
-		if !c.User.TwoFactor {
-			c.Session.Forget("two_factor_confirming_at")
-		}
-		return Fortified(c, http.StatusOK, "two-factor-authentication-enabled"), nil
-	})
-	a.Handle("two-factor.confirm", ConfirmTwoFactor)
-	a.Handle("two-factor.disable", func(c *Context) (*Response, error) {
-		if err := c.disableTwoFactor(); err != nil {
-			return nil, err
-		}
-		return Fortified(c, http.StatusOK, "two-factor-authentication-disabled"), nil
-	})
-	a.Handle("two-factor.regenerate-recovery-codes", func(c *Context) (*Response, error) {
-		if err := c.newRecoveryCodes(); err != nil {
-			return nil, err
-		}
-		return Fortified(c, http.StatusOK, "recovery-codes-generated"), nil
-	})
-	a.Handle("two-factor.qr-code", QRCode)
-	a.Handle("two-factor.secret-key", SecretKey)
-	a.Handle("two-factor.recovery-codes", func(c *Context) (*Response, error) {
-		codes, err := c.RecoveryCodes()
-		if err != nil {
-			return nil, err
-		}
-		return c.JSON(http.StatusOK, codes)
-	})
-	a.Handle("two-factor.required", RequiredTwoFactor)
-	a.Handle("two-factor.required.switch-team", LeaveForTeam)
-	a.Handle("profile.two-factor", ChangeTwoFactor)
-}
 
 // sealed is encrypt($text), which PHP reads with decrypt().
 func (a *App) sealed(text string) string {
@@ -69,8 +36,8 @@ func (a *App) recoveryCodes() (string, error) {
 	return a.sealed(string(raw)), err
 }
 
-// enableTwoFactor makes a secret. The login asks for a code only after the user confirmed the secret with one.
-func (c *Context) enableTwoFactor(force bool) error {
+// EnableTwoFactor makes a secret. The login asks for a code only after the user confirmed the secret with one.
+func (c *Context) EnableTwoFactor(force bool) error {
 	if c.User.SecretTemp != "" && !force {
 		return nil
 	}
@@ -82,17 +49,17 @@ func (c *Context) enableTwoFactor(force bool) error {
 		return err
 	}
 	if _, err := c.App.DB.ExecContext(c, `UPDATE users SET two_factor_secret=$2,two_factor_recovery_codes=$3,updated_at=$4 WHERE id=$1`,
-		c.User.ID, secret, codes, c.App.timestamp()); err != nil {
+		c.User.ID, secret, codes, c.App.Timestamp()); err != nil {
 		return err
 	}
 	c.User.SecretTemp, c.User.recovery = secret, codes
-	c.auditLogin("auth.user.two_factor_enabled", "info", c.User)
+	c.AuditLogin("auth.user.two_factor_enabled", "info", c.User)
 	return nil
 }
 
-func (c *Context) disableTwoFactor() error {
+func (c *Context) DisableTwoFactor() error {
 	result, err := c.App.DB.ExecContext(c, `UPDATE users SET two_factor_secret=NULL,two_factor_recovery_codes=NULL,two_factor_confirmed_at=NULL,updated_at=$2 WHERE id=$1
- AND (two_factor_secret IS NOT NULL OR two_factor_recovery_codes IS NOT NULL OR two_factor_confirmed_at IS NOT NULL)`, c.User.ID, c.App.timestamp())
+ AND (two_factor_secret IS NOT NULL OR two_factor_recovery_codes IS NOT NULL OR two_factor_confirmed_at IS NOT NULL)`, c.User.ID, c.App.Timestamp())
 	if err != nil {
 		return err
 	}
@@ -100,40 +67,21 @@ func (c *Context) disableTwoFactor() error {
 	if changed, err := result.RowsAffected(); err != nil || changed == 0 {
 		return err
 	}
-	c.auditLogin("auth.user.two_factor_disabled", "info", c.User)
+	c.AuditLogin("auth.user.two_factor_disabled", "info", c.User)
 	return nil
 }
 
-func (c *Context) newRecoveryCodes() error {
+func (c *Context) NewRecoveryCodes() error {
 	codes, err := c.App.recoveryCodes()
 	if err != nil {
 		return err
 	}
-	if _, err := c.App.DB.ExecContext(c, `UPDATE users SET two_factor_recovery_codes=$2,updated_at=$3 WHERE id=$1`, c.User.ID, codes, c.App.timestamp()); err != nil {
+	if _, err := c.App.DB.ExecContext(c, `UPDATE users SET two_factor_recovery_codes=$2,updated_at=$3 WHERE id=$1`, c.User.ID, codes, c.App.Timestamp()); err != nil {
 		return err
 	}
 	c.User.recovery = codes
-	c.auditLogin("auth.user.recovery_codes_regenerated", "info", c.User)
+	c.AuditLogin("auth.user.recovery_codes_regenerated", "info", c.User)
 	return nil
-}
-
-func ConfirmTwoFactor(c *Context) (*Response, error) {
-	code, valid := c.Input.String("code"), false
-	if c.User.SecretTemp != "" && code != "" {
-		var err error
-		if valid, err = c.useCode(c.User, code); err != nil {
-			return nil, err
-		}
-	}
-	if !valid {
-		c.Input["_error_bag"] = twoFactorBag
-		return nil, Fail("code", codeRefused)
-	}
-	if _, err := c.App.DB.ExecContext(c, `UPDATE users SET two_factor_confirmed_at=$2,updated_at=$2 WHERE id=$1`, c.User.ID, c.App.timestamp()); err != nil {
-		return nil, err
-	}
-	c.auditLogin("auth.user.two_factor_confirmed", "info", c.User)
-	return Fortified(c, http.StatusOK, "two-factor-authentication-confirmed"), nil
 }
 
 // TwoFactorSetup is what an authenticator app needs: a QR code, the secret and its URL.
@@ -167,80 +115,6 @@ func (c *Context) RecoveryCodes() ([]string, error) {
 	return codes, json.Unmarshal([]byte(text), &codes)
 }
 
-func QRCode(c *Context) (*Response, error) {
-	setup, err := c.TwoFactorSetup()
-	if err != nil {
-		return nil, err
-	}
-	if setup == nil {
-		return c.JSON(http.StatusOK, []string{})
-	}
-	return c.JSON(http.StatusOK, inertia.P("svg", setup.SVG, "url", setup.URL))
-}
-
-func SecretKey(c *Context) (*Response, error) {
-	setup, err := c.TwoFactorSetup()
-	if err != nil {
-		return nil, err
-	}
-	if setup == nil {
-		return nil, &Abort{Status: http.StatusNotFound, Message: "Two factor authentication has not been enabled."}
-	}
-	return c.JSON(http.StatusOK, inertia.P("secretKey", setup.Secret))
-}
-
-// RequiredTwoFactor is for a member of a team that requires 2FA: set it up, or open a team that does not require it.
-func RequiredTwoFactor(c *Context) (*Response, error) {
-	status := c.Session.String("status")
-	if c.User.TwoFactor && status != "two-factor-authentication-confirmed" {
-		return c.Redirect(c.Path("dashboard")), nil
-	}
-	var codes, setup, codeError, team any
-	teams := []any{}
-	if c.User.TwoFactor {
-		list, err := c.RecoveryCodes()
-		if err != nil {
-			return nil, err
-		}
-		codes = list
-	} else {
-		parts, err := c.TwoFactorSetup()
-		if err != nil {
-			return nil, err
-		}
-		if parts != nil {
-			setup = inertia.P("qrCodeSvg", parts.SVG, "secret", parts.Secret, "url", parts.URL)
-		}
-		for _, team := range c.User.TeamsTemp {
-			if !team.TwoFactorRequired {
-				teams = append(teams, inertia.P("id", team.ID, "name", team.Name))
-			}
-		}
-	}
-	for _, e := range c.Session.Messages(twoFactorBag) {
-		if e.Field == "code" {
-			codeError = e.Message
-			break
-		}
-	}
-	if c.Team != nil {
-		team = c.Team.Name
-	}
-	return c.Render("Account/TwoFactorRequired", inertia.P("teamName", team, "recoveryCodes", codes, "setup", setup, "codeError", codeError, "teamsWithoutTwoFactor", teams,
-		"urls", inertia.P("dashboard", c.Path("dashboard"), "switchTeam", c.Path("two-factor.required.switch-team"))))
-}
-
-func LeaveForTeam(c *Context) (*Response, error) {
-	team := c.User.TeamByID(atoi(c.Input.String("team_id")))
-	if c.Input.String("team_id") == "" || team == nil || team.TwoFactorRequired {
-		return c.Redirect(c.Path("two-factor.required")), nil
-	}
-	if err := c.openTeam(team); err != nil {
-		return nil, err
-	}
-	return c.Redirect(c.Path("dashboard")), nil
-}
-
 // CheckPassword is checkCurrentUserPassword() with the message for a refused password: the seconds to wait after five
 // wrong ones, or else wrong.
 func (c *Context) CheckPassword(password any, wrong string) (message string, err error) {
@@ -249,7 +123,7 @@ func (c *Context) CheckPassword(password any, wrong string) (message string, err
 	if err := c.ConfirmPassword(text); !errors.As(err, &refused) {
 		return "", err
 	}
-	if message, err = c.currentPasswordWait(); err == nil && message == "" {
+	if message, err = c.CurrentPasswordWait(); err == nil && message == "" {
 		message = wrong
 	}
 	return message, err
@@ -279,41 +153,6 @@ func (c *Context) WrongPassword(message string) (*Response, error) {
 	return c.JSON(http.StatusUnprocessableEntity, inertia.P("errors", inertia.P("password", []string{message})))
 }
 
-// ChangeTwoFactor is the 2FA part of the profile page. It asks for the password, also when the instance turned off the
-// two-step confirmation.
-func ChangeTwoFactor(c *Context) (*Response, error) {
-	change, found := map[string]struct {
-		run    func() error
-		status string
-	}{
-		"enable":         {func() error { return c.enableTwoFactor(false) }, "two-factor-authentication-enabled"},
-		"disable":        {c.disableTwoFactor, "two-factor-authentication-disabled"},
-		"recovery-codes": {c.newRecoveryCodes, "recovery-codes-generated"},
-	}[c.Params["change"]]
-	if !found {
-		return nil, NotFound
-	}
-	message, checked, err := c.AskPassword(c.Input["password"], false)
-	if err != nil {
-		return nil, err
-	}
-	if message != "" {
-		return c.WrongPassword(message)
-	}
-	if checked {
-		c.Session.Put("auth.password_confirmed_at", c.App.Now().Unix())
-	}
-	if err := change.run(); err != nil {
-		return nil, err
-	}
-	c.Session.Flash("status", change.status)
-	page := c.Path("profile")
-	if sender, err := url.Parse(c.R.Header.Get("Referer")); err == nil && strings.EqualFold(sender.Hostname(), hostname(c.HostTemp)) && sender.RawQuery != "" {
-		page += "?" + sender.RawQuery
-	}
-	return c.JSON(http.StatusOK, inertia.P("redirect", page))
-}
-
 // ChangeOwnPassword is App\Actions\User\ChangeUserPassword of the profile page. The message is empty when the password
 // changed. Every session of the user is over then.
 func (c *Context) ChangeOwnPassword(current, password, confirmation any) (message string, err error) {
@@ -321,7 +160,7 @@ func (c *Context) ChangeOwnPassword(current, password, confirmation any) (messag
 	if text, ok := current.(string); current == nil || ok && websession.Trim(text) == "" {
 		invalid.Errors = append(invalid.Errors, websession.FieldError{Field: "current_password", Message: "The current password field is required."})
 	}
-	invalid.Errors = append(invalid.Errors, fieldMessages("new_password", c.NewPassword("new_password", password, confirmation)).Errors...)
+	invalid.Errors = append(invalid.Errors, FieldMessages("new_password", c.NewPassword("new_password", password, confirmation)).Errors...)
 	if len(invalid.Errors) > 0 {
 		return "", invalid
 	}
@@ -329,4 +168,82 @@ func (c *Context) ChangeOwnPassword(current, password, confirmation any) (messag
 		return message, err
 	}
 	return "", c.ChangePassword(password.(string), "")
+}
+
+// NeedsCode tells whether the login of the user needs a second factor.
+func (u *User) NeedsCode() bool { return u.SecretTemp != "" && u.TwoFactor }
+
+// Challenge keeps the user for the page that asks for the second factor. Nobody is signed in yet.
+func (c *Context) Challenge(user *User, remember bool) {
+	c.Session.Put("login.id", user.ID)
+	c.Session.Put("login.remember", remember)
+	c.Session.Put("login.password_hash", c.App.cookieHash(user.PasswordTemp))
+}
+
+// forgetStaleChallenge ends a pending 2FA challenge after a password change. The right old password must not be enough.
+func (c *Context) forgetStaleChallenge() error {
+	if !c.Session.Has("login.id") {
+		return nil
+	}
+	user, err := c.Challenged()
+	if err != nil {
+		return err
+	}
+	if user == nil || !Same(c.App.cookieHash(user.PasswordTemp), c.Session.String("login.password_hash")) {
+		c.Session.Forget("login")
+	}
+	return nil
+}
+
+func (c *Context) Challenged() (*User, error) {
+	id, ok := c.Session.Int("login.id")
+	if !ok {
+		return nil, nil
+	}
+	return LoadUser(c, c.App.DB, "id=$1", id)
+}
+
+// The key and its value are the ones of Fortify, so a code that one runtime accepted is refused by the other.
+// It stores the step that the code belongs to. Fortify stores the current step, so the code of the next step works twice there.
+var claimStep = redis.NewScript(`
+local used = tonumber(redis.call('GET', KEYS[1]) or -1)
+if used >= tonumber(ARGV[1]) then return 0 end
+redis.call('SET', KEYS[1], ARGV[1], 'EX', 120)
+return 1
+`)
+
+func (c *Context) UseCode(user *User, code string) (bool, error) {
+	secret, err := cryptreader.SerializedString(c.App.Crypt, user.SecretTemp)
+	if err != nil {
+		return false, err
+	}
+	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.TrimRight(strings.ToUpper(secret), "="))
+	if err != nil {
+		return false, errors.New("the two-factor secret is not valid")
+	}
+	step := matchStep(key, code, c.App.Now().Unix()/30)
+	if step < 0 {
+		return false, nil
+	}
+	name := fmt.Sprintf("%sfortify.2fa_codes.%x", c.App.CachePrefix, md5.Sum([]byte(code)))
+	return claimStep.Run(c, c.App.Redis, []string{name}, step).Bool()
+}
+
+// matchStep returns the time step of a code, one step before or after now, or -1. It compares all steps.
+func matchStep(key []byte, code string, now int64) int64 {
+	found := int64(-1)
+	for step := now + 1; step >= now-1; step-- {
+		if subtle.ConstantTimeCompare([]byte(totp(key, step)), []byte(code)) == 1 {
+			found = step
+		}
+	}
+	return found
+}
+
+func totp(key []byte, step int64) string {
+	mac := hmac.New(sha1.New, key)
+	_ = binary.Write(mac, binary.BigEndian, step)
+	sum := mac.Sum(nil)
+	offset := sum[len(sum)-1] & 15
+	return fmt.Sprintf("%06d", (binary.BigEndian.Uint32(sum[offset:])&0x7fffffff)%1_000_000)
 }

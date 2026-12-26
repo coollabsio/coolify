@@ -4,12 +4,15 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"app/internal/apiwrite"
 	"app/internal/outbound"
 	"app/internal/websession"
 )
@@ -73,7 +76,7 @@ func leaked(ctx context.Context, client *outbound.Client, password string) bool 
 	response, err := client.Do(ctx, outbound.Request{Method: http.MethodGet, URL: "https://api.pwnedpasswords.com/range/" + digest[:5],
 		Header: map[string]string{"Add-Padding": "1"}, Timeout: 30 * time.Second})
 	if err != nil {
-		logError("check a password for leaks", err)
+		LogError("check a password for leaks", err)
 		return false
 	}
 	if response.Status < 200 || response.Status >= 300 {
@@ -85,4 +88,50 @@ func leaked(ctx context.Context, client *outbound.Client, password string) bool 
 		}
 	}
 	return false
+}
+
+func FieldMessages(field string, messages []string) *Invalid {
+	out := &Invalid{}
+	for _, message := range messages {
+		out.Errors = append(out.Errors, websession.FieldError{Field: field, Message: message})
+	}
+	return out
+}
+
+// ChangePassword saves the new password of the signed-in user and ends all of the sessions, also this one. reason goes to
+// the audit log when it is not empty.
+func (c *Context) ChangePassword(password, reason string) error {
+	hashed, err := HashPasswordTemp(password)
+	if err != nil {
+		return err
+	}
+	if _, err := c.App.DB.ExecContext(c, `UPDATE users SET password=$2,force_password_reset=CASE WHEN $3 THEN false ELSE force_password_reset END,updated_at=$4 WHERE id=$1`,
+		c.User.ID, hashed, reason == "forced_reset", c.App.Timestamp()); err != nil {
+		return err
+	}
+	var team any
+	if c.Team != nil {
+		team = c.Team.ID
+	}
+	context := apiwrite.M("team_id", team, "resource", "user", "user_name", c.User.Name)
+	if reason != "" {
+		context.Set("reason", reason)
+	}
+	c.Audit("ui.user.password_changed", "info", context)
+	return c.SignOutEverywhere(c.User.ID)
+}
+
+// CurrentPasswordWait is currentUserPasswordThrottleMessage(): it does not count an attempt.
+func (c *Context) CurrentPasswordWait() (string, error) {
+	key := c.App.CachePrefix + "current-password:" + strconv.FormatInt(c.User.ID, 10)
+	values, err := c.App.Redis.MGet(c, key, key+":timer").Result()
+	if err != nil {
+		return "", err
+	}
+	count, _ := values[0].(string)
+	reset, _ := values[1].(string)
+	if reset == "" || Atoi(count) < 5 {
+		return "", nil
+	}
+	return fmt.Sprintf("Too many attempts. Try again in %d seconds.", max(0, Atoi(reset)-c.App.Now().Unix())), nil
 }

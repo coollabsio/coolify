@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"app/handlers/web/auth"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
@@ -17,7 +18,6 @@ import (
 	"app/internal/phpserialize"
 	"app/internal/phpvalue"
 	"app/internal/proxy"
-	"app/internal/webauth"
 )
 
 // functions has the migrations that need more than SQL, by the "-- go" line in their files.
@@ -307,7 +307,7 @@ func rekeyIdentities(r *run) error {
 	}
 	for _, setting := range settings {
 		provider := setting.text("provider")
-		issuer := webauth.IdentityIssuer(provider, setting["base_url"], setting["tenant"])
+		issuer := auth.IdentityIssuer(provider, setting["base_url"], setting["tenant"])
 		if issuer == "" || issuer == provider {
 			continue
 		}
@@ -724,6 +724,6 @@ func renamePersonalTeams(r *run) error {
 		if !old {
 			return nil
 		}
-		return changes{"name": webauth.PersonalTeamName(user), "updated_at": touch}
+		return changes{"name": auth.PersonalTeamName(user), "updated_at": touch}
 	})
 }

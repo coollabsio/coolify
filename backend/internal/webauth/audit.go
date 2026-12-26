@@ -1,6 +1,8 @@
 package webauth
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -11,11 +13,11 @@ import (
 // Audit writes auditLog($event, $context, $level). A failure must not stop the action, as in PHP.
 func (c *Context) Audit(event, level string, context *apiwrite.Map) {
 	if err := c.audit(event, level, context); err != nil {
-		logError("save audit event", err)
+		LogError("save audit event", err)
 	}
 }
 
-func (c *Context) auditLogin(event, level string, user *User) {
+func (c *Context) AuditLogin(event, level string, user *User) {
 	var team, id, name, email any
 	if user != nil {
 		if current, ok := c.Session.TeamID(); ok && user.Membership(current) != nil {
@@ -28,13 +30,13 @@ func (c *Context) auditLogin(event, level string, user *User) {
 
 var emailAddress = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+/=?^_{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 
-func (c *Context) auditFailedLogin(email string) {
+func (c *Context) AuditFailedLogin(email string) {
 	attempted := "[invalid]"
-	if validEmail(email) {
+	if ValidEmail(email) {
 		attempted = email
 	}
 	// One row for each address and email in a minute, shared with PHP.
-	if !c.firstFailure("audit-failure-dedup", []any{"auth.user.login_failed", c.ClientIP(), nil, nil, nil, nil, strings.ToLower(attempted), nil, nil, nil, nil}) {
+	if !c.FirstFailure("audit-failure-dedup", []any{"auth.user.login_failed", c.ClientIP(), nil, nil, nil, nil, strings.ToLower(attempted), nil, nil, nil, nil}) {
 		return
 	}
 	c.Audit("auth.user.login_failed", "warning", apiwrite.M("attempted_email", attempted, "guard", "web"))
@@ -97,9 +99,25 @@ func (c *Context) audit(event, level string, context *apiwrite.Map) error {
  resource_type,resource_uuid,resource_name,description,metadata,ip_address,user_agent,created_at)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::json,$15,left($16,200),$17::timestamp)`,
 		team, event, parts[0], action, level, actorType, actor["actor_id"], actor["actor_name"], actor["actor_email"],
-		resource, uuid, name, strings.TrimSpace(title+" "+apiwrite.Headline(action)), string(encoded), ip, agent, c.App.timestamp())
+		resource, uuid, name, strings.TrimSpace(title+" "+apiwrite.Headline(action)), string(encoded), ip, agent, c.App.Timestamp())
 	return err
 }
 
-// timestamp formats the time for a column without a time zone, as Eloquent does.
-func (a *App) timestamp() string { return a.Now().UTC().Format(time.DateTime) }
+// Timestamp formats the time for a column without a time zone, as Eloquent does.
+func (a *App) Timestamp() string { return a.Now().UTC().Format(time.DateTime) }
+
+// FirstFailure tells whether the same failure did not happen in the last minute, in both runtimes. Nothing limits the
+// callback requests of a client without a login.
+func (c *Context) FirstFailure(name string, fingerprint []any) bool {
+	raw, err := apiwrite.Encode(fingerprint)
+	if err != nil {
+		return true
+	}
+	fresh, err := c.App.Redis.SetNX(c, fmt.Sprintf("%s%s:%x", c.App.CachePrefix, name, sha256.Sum256(raw)), "b:1;", time.Minute).Result()
+	return err != nil || fresh
+}
+
+func ValidEmail(email string) bool {
+	local, _, _ := strings.Cut(email, "@")
+	return len(local) <= 64 && len(email) <= 254 && emailAddress.MatchString(email)
+}

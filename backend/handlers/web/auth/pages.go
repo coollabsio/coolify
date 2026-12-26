@@ -1,0 +1,242 @@
+package auth
+
+import (
+	"strings"
+
+	"app/internal/inertia"
+	"app/internal/phpserialize"
+	"app/internal/webauth"
+)
+
+// flashed is a text of the session for a prop, or null.
+func flashed(c *webauth.Context, key string) any {
+	if text, ok := c.Session.Get(key).Str(); ok {
+		return text
+	}
+	return nil
+}
+
+// render is FortifyServiceProvider::authView().
+func render(c *webauth.Context, component string, props inertia.Props) (*webauth.Response, error) {
+	messages := []string{}
+	for _, e := range c.Session.Messages("") {
+		messages = append(messages, e.Message)
+	}
+	return c.Render(component, append(inertia.P("title", "Coolify", "status", flashed(c, "status"), "errorMessages", messages), props...))
+}
+
+// firstErrors has the first message of each named field. PHP sends an empty list, not an object, without a message.
+func firstErrors(c *webauth.Context, fields ...string) any {
+	out := inertia.Props{}
+	messages := c.Session.Messages("")
+	for _, field := range fields {
+		for _, e := range messages {
+			if e.Field == field {
+				out = append(out, inertia.Prop{Name: field, Value: e.Message})
+				break
+			}
+		}
+	}
+	if len(out) == 0 {
+		return []string{}
+	}
+	return out
+}
+
+func passkeyRoutes(c *webauth.Context, action string) inertia.Props {
+	return inertia.P("options", c.RouteURL("passkey."+action+"-options"), "submit", c.RouteURL("passkey."+action))
+}
+
+type loginProvider struct {
+	name, label                  string
+	client, secret, tenant, base bool
+	registers, usable            bool
+}
+
+func loginProviders(c *webauth.Context) ([]loginProvider, error) {
+	rows, err := c.App.DB.QueryContext(c, `SELECT provider,COALESCE(custom_label,''),COALESCE(btrim(client_id),'')<>'',COALESCE(client_secret,'')<>'',COALESCE(btrim(tenant),'')<>'',
+ COALESCE(btrim(base_url),'')<>'',COALESCE(allow_registration,false) FROM oauth_settings WHERE enabled ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []loginProvider
+	for rows.Next() {
+		var p loginProvider
+		if err := rows.Scan(&p.name, &p.label, &p.client, &p.secret, &p.tenant, &p.base, &p.registers); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(p.label) == "" {
+			p.label = providerLabel(p.name)
+		}
+		p.usable = p.client && p.secret
+		switch p.name {
+		case "azure":
+			p.usable = p.usable && p.tenant
+		case "authentik", "clerk", "oidc":
+			p.usable = p.usable && p.base
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func providerLabel(provider string) string {
+	if label := webauth.Setting("OIDC_LOGIN_LABEL", ""); provider == "oidc" && strings.TrimSpace(label) != "" {
+		return label
+	}
+	name, found := map[string]string{"authentik": "Authentik", "azure": "Microsoft", "bitbucket": "Bitbucket", "clerk": "Clerk", "discord": "Discord", "github": "GitHub",
+		"gitlab": "Gitlab", "google": "Google", "oidc": "SSO", "infomaniak": "Infomaniak", "zitadel": "Zitadel"}[provider]
+	if !found {
+		return "auth.login." + provider
+	}
+	return "Login with " + name
+}
+
+func hasUsers(c *webauth.Context) (found bool, err error) {
+	err = c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM users)`).Scan(&found)
+	return found, err
+}
+
+func Login(c *webauth.Context) (*webauth.Response, error) {
+	settings, err := c.Settings()
+	if err != nil {
+		return nil, err
+	}
+	users, err := hasUsers(c)
+	if err != nil {
+		return nil, err
+	}
+	if !users && settings.PasswordRegistration {
+		return c.Redirect(c.Path("register")), nil
+	}
+	providers, err := loginProviders(c)
+	if err != nil {
+		return nil, err
+	}
+	party, err := c.RelyingParty()
+	if err != nil {
+		return nil, err
+	}
+	registers, buttons := false, []inertia.Props{}
+	for _, p := range providers {
+		registers = registers || p.usable && (settings.Registration || p.registers)
+		var icon any
+		if p.name != "oidc" {
+			icon = c.URL("svgs/" + p.name + ".svg")
+		}
+		buttons = append(buttons, inertia.P("redirectUrl", "/auth/"+p.name+"/redirect", "iconUrl", icon, "label", p.label))
+	}
+	var defaults any
+	if c.App.Env == "local" {
+		defaults = inertia.P("email", "test@example.com", "password", "password")
+	}
+	return render(c, "Auth/Login", inertia.P(
+		"isRegistrationEnabled", settings.PasswordRegistration,
+		"canRegisterWithOauth", registers,
+		"oauthProviders", buttons,
+		"passkeysAvailable", party != nil,
+		"passkeyRoutes", passkeyRoutes(c, "login"),
+		"transactionalEmails", settings.Mail,
+		"defaults", defaults,
+		"error", flashed(c, "error"),
+		"labels", inertia.P("email", "Email", "password", "Password", "forgotPassword", "Forgot password?",
+			"forgotPasswordDisabled", "Password reset is unavailable because transactional email (SMTP or Resend) is not configured on this instance.",
+			"login", "Login", "registerNow", "Register", "registerWithOauth", "Only OAuth registration is enabled.",
+			"registrationDisabled", "Registration is disabled. Please contact the administrator."),
+	))
+}
+
+// old is the value of a field in the last refused form.
+func old(c *webauth.Context, field string) any {
+	if value := c.Session.Get("_old_input." + field); value.Kind() != phpserialize.Null {
+		return value
+	}
+	return ""
+}
+
+func Register(c *webauth.Context) (*webauth.Response, error) {
+	settings, err := c.Settings()
+	if err != nil {
+		return nil, err
+	}
+	if !settings.PasswordRegistration {
+		return c.Redirect(c.Path("login")), nil
+	}
+	users, err := hasUsers(c)
+	if err != nil {
+		return nil, err
+	}
+	window := webauth.SetupWindow{Open: true}
+	if !users {
+		if window, err = c.SetupWindow(); err != nil {
+			return nil, err
+		}
+	}
+	name, email := old(c, "name"), old(c, "email")
+	if c.App.Env == "local" {
+		if name == "" {
+			name = "test3 normal user"
+		}
+		if email == "" {
+			email = "test3@example.com"
+		}
+	}
+	return render(c, "Auth/Register", inertia.P(
+		"isFirstUser", !users,
+		"isRootUserPredefined", window.Predefined,
+		"isRootSetupWindowPending", window.Pending,
+		"isRootSetupWindowClosed", !window.Open,
+		"rootSetupMinutes", 10,
+		"old", inertia.P("name", name, "email", email),
+		"loginUrl", c.RouteURL("login"),
+		"fieldErrors", firstErrors(c, "name", "email", "password", "password_confirmation"),
+		"labels", inertia.P("name", "Name", "email", "Email", "password", "Password", "passwordAgain", "Password again", "alreadyRegistered", "Already registered?"),
+	))
+}
+
+func ForgotPassword(c *webauth.Context) (*webauth.Response, error) {
+	settings, err := c.Settings()
+	if err != nil {
+		return nil, err
+	}
+	return render(c, "Auth/ForgotPassword", inertia.P("transactionalEmails", settings.Mail, "docsUrl", "https://coolify.io/docs",
+		"labels", inertia.P("email", "Email", "sendEmail", "Send password reset email")))
+}
+
+func ResetPassword(c *webauth.Context) (*webauth.Response, error) {
+	return render(c, "Auth/ResetPassword", inertia.P("token", c.Params["token"], "email", c.Input.String("email"),
+		"fieldErrors", firstErrors(c, "password", "password_confirmation"),
+		"labels", inertia.P("password", "Password", "passwordAgain", "Password again", "resetPassword", "Reset password")))
+}
+
+func ConfirmPassword(c *webauth.Context) (*webauth.Response, error) {
+	party, err := c.RelyingParty()
+	if err != nil {
+		return nil, err
+	}
+	usable := false
+	if party != nil {
+		if err := c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM passkeys WHERE user_id=$1)`, c.User.ID).Scan(&usable); err != nil {
+			return nil, err
+		}
+	}
+	return render(c, "Auth/ConfirmPassword", inertia.P("canConfirmWithPasskey", usable, "passkeyRoutes", passkeyRoutes(c, "confirm"),
+		"labels", inertia.P("password", "Password", "confirmPassword", "Confirm password")))
+}
+
+// TwoFactorChallenge sends a browser without a pending challenge back to the login.
+func TwoFactorChallenge(c *webauth.Context) (*webauth.Response, error) {
+	user, err := c.Challenged()
+	if err != nil {
+		return nil, err
+	}
+	if user == nil {
+		return c.Redirect(c.Path("login")), nil
+	}
+	return render(c, "Auth/TwoFactorChallenge", inertia.P("labels", inertia.P("recoveryCode", "Recovery code")))
+}
+
+func VerifyEmail(c *webauth.Context) (*webauth.Response, error) {
+	return c.Render("Auth/VerifyEmail", inertia.P("title", "Coolify"))
+}

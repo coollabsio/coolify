@@ -28,7 +28,7 @@ func (r *Response) allowTime(w http.ResponseWriter) {
 // copyTo closes the connection when the stream fails, so that the browser does not keep a part of a file as the whole.
 func (r *Response) copyTo(w http.ResponseWriter) {
 	if err := r.Stream(flushing{w, http.NewResponseController(w)}); err != nil {
-		logError("stream a download", err)
+		LogError("stream a download", err)
 		panic(http.ErrAbortHandler)
 	}
 }

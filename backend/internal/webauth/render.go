@@ -65,14 +65,14 @@ func (c *Context) render(component string, shared, props inertia.Props, inside b
 	if err != nil {
 		return nil, err
 	}
-	return respond(http.StatusOK, "text/html; charset=utf-8", html), nil
+	return Respond(http.StatusOK, "text/html; charset=utf-8", html), nil
 }
 
 // RenderAs makes the next Render answer a failed form with the page at path. The browser keeps the query of the page that
 // sent the form. PHP does this with Inertia::resolveUrlUsing().
 func (c *Context) RenderAs(path string) {
 	c.ShownAsTemp = path
-	if sender, err := url.Parse(c.R.Header.Get("Referer")); err == nil && strings.EqualFold(sender.Hostname(), hostname(c.HostTemp)) && sender.RawQuery != "" {
+	if sender, err := url.Parse(c.R.Header.Get("Referer")); err == nil && strings.EqualFold(sender.Hostname(), Hostname(c.HostTemp)) && sender.RawQuery != "" {
 		c.ShownAsTemp += "?" + sender.RawQuery
 	}
 }
@@ -81,7 +81,7 @@ func (c *Context) pageURL() string {
 	if c.ShownAsTemp != "" {
 		return c.ShownAsTemp
 	}
-	full := strings.TrimPrefix(c.FullURL(), c.root())
+	full := strings.TrimPrefix(c.FullURL(), c.Root())
 	if !strings.HasPrefix(full, "/") {
 		full = "/" + full
 	}
@@ -137,7 +137,7 @@ func (c *Context) Location(location string) *Response {
 	if !c.inertia() {
 		return c.Redirect(location)
 	}
-	r := respond(http.StatusConflict, "text/html; charset=utf-8", nil)
+	r := Respond(http.StatusConflict, "text/html; charset=utf-8", nil)
 	r.Header.Set("X-Inertia-Location", location)
 	return r
 }
@@ -173,7 +173,7 @@ func (c *Context) afterInertia(r *Response) *Response {
 		c.reflash()
 	}
 	if redirect && strings.Contains(location, "#") && !c.prefetch() {
-		r = respond(http.StatusConflict, "text/html; charset=utf-8", nil)
+		r = Respond(http.StatusConflict, "text/html; charset=utf-8", nil)
 		r.Header.Set("X-Inertia-Redirect", location)
 	}
 	if get && r.Status >= 200 && r.Status < 300 && r.Header.Get("X-Inertia") == "" && r.Header.Get("Content-Type") != "application/json" {

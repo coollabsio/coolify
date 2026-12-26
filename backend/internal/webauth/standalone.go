@@ -47,9 +47,9 @@ func (a *App) standalone(abort *Abort) *Response {
 		Status  int
 		Contact string
 	}{text, abort.Status, a.Table.ContactURL}); err != nil {
-		logError("render the error page", err)
+		LogError("render the error page", err)
 	}
-	response := respond(abort.Status, "text/html; charset=utf-8", page.Bytes())
+	response := Respond(abort.Status, "text/html; charset=utf-8", page.Bytes())
 	maps.Copy(response.Header, abort.Header)
 	return response
 }
@@ -57,7 +57,7 @@ func (a *App) standalone(abort *Abort) *Response {
 // broken answers an error of Go itself that comes before or after the page.
 func (c *Context) broken() *Response {
 	if c.ExpectsJSONTemp() {
-		return respond(http.StatusInternalServerError, "application/json", []byte(`{"message":"Server Error"}`))
+		return Respond(http.StatusInternalServerError, "application/json", []byte(`{"message":"Server Error"}`))
 	}
 	return c.App.standalone(&Abort{Status: http.StatusInternalServerError})
 }
@@ -88,7 +88,7 @@ func (c *Context) absent() *Response {
 	}
 	response, err := c.refused(&Abort{Status: http.StatusNotFound})
 	if err != nil {
-		logError("render error page", err)
+		LogError("render error page", err)
 		return c.App.standalone(&Abort{Status: http.StatusNotFound})
 	}
 	return response
@@ -113,7 +113,7 @@ func (c *Context) maintenance() *Response {
 	}
 	mode, err := downtime.Read(c, c.App.Redis, c.App.CachePrefix)
 	if err != nil {
-		logError("read maintenance mode", err)
+		LogError("read maintenance mode", err)
 		if !nophp.On() {
 			return Unported("maintenance mode")
 		}
@@ -135,7 +135,7 @@ func (c *Context) maintenance() *Response {
 	}
 	abort := &Abort{Status: mode.Status, Message: "Service Unavailable", Header: mode.Header()}
 	if mode.Template != "" {
-		response := respond(mode.Status, "text/html; charset=utf-8", []byte(mode.Template))
+		response := Respond(mode.Status, "text/html; charset=utf-8", []byte(mode.Template))
 		maps.Copy(response.Header, abort.Header)
 		return response
 	}
@@ -144,7 +144,7 @@ func (c *Context) maintenance() *Response {
 	}
 	response, err := c.refused(abort)
 	if err != nil {
-		logError("render error page", err)
+		LogError("render error page", err)
 		return c.App.standalone(abort)
 	}
 	if !c.inertia() && !c.ExpectsJSONTemp() {

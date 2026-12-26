@@ -11,7 +11,7 @@ func Background(what string, work func()) {
 	go func() {
 		defer func() {
 			if value := recover(); value != nil {
-				logError(what, fmt.Errorf("panic: %v\n%s", value, debug.Stack()))
+				LogError(what, fmt.Errorf("panic: %v\n%s", value, debug.Stack()))
 			}
 		}()
 		work()

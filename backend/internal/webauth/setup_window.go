@@ -2,6 +2,7 @@ package webauth
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,4 +27,21 @@ func predefinedRoot() bool {
 		return value != "" && value != "0" && !strings.EqualFold(value, "false")
 	}
 	return given("ROOT_USER_EMAIL") && given("ROOT_USER_PASSWORD")
+}
+
+// SetupWindow is App\Support\RootSetupWindow.
+type SetupWindow struct{ Predefined, Pending, Open bool }
+
+const setupWindowKey = "root-setup-window-closes-at"
+
+func (c *Context) SetupWindow() (SetupWindow, error) {
+	if predefinedRoot() {
+		return SetupWindow{Predefined: true}, nil
+	}
+	stored, err := c.App.Cached(c, setupWindowKey)
+	if err != nil {
+		return SetupWindow{}, err
+	}
+	closes, err := strconv.ParseInt(stored, 10, 64)
+	return SetupWindow{Pending: stored == "", Open: err == nil && c.App.Now().Unix() < closes}, nil
 }

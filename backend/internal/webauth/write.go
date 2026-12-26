@@ -90,22 +90,22 @@ func Errors(errs *apiwrite.Errors) *Invalid {
 // Form is the input for the Laravel validator of apiwrite. Its keys are sorted, because a Go map has no order: name the
 // fields in the order of PHP when you fill a model.
 func (c *Context) Form() apiwrite.Input {
-	fields, _ := toWrite(map[string]any(c.Input)).(*apiwrite.Map)
+	fields, _ := ToWrite(map[string]any(c.Input)).(*apiwrite.Map)
 	return apiwrite.Input{Map: fields}
 }
 
-func toWrite(value any) any {
+func ToWrite(value any) any {
 	switch v := value.(type) {
 	case map[string]any:
 		out := apiwrite.M()
 		for _, key := range sorted(v) {
-			out.Set(key, toWrite(v[key]))
+			out.Set(key, ToWrite(v[key]))
 		}
 		return out
 	case []any:
 		out := make([]any, len(v))
 		for i := range v {
-			out[i] = toWrite(v[i])
+			out[i] = ToWrite(v[i])
 		}
 		return out
 	case json.Number:

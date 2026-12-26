@@ -86,12 +86,12 @@ func (c *Context) ImageURL(image Image, route string, params ...string) (any, er
 
 func (t *Team) Admin() bool { return t.Role == "admin" || t.Role == "owner" }
 
-type queryer interface {
+type Queryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-func loadUser(ctx context.Context, db queryer, where string, arg any) (*User, error) {
+func LoadUser(ctx context.Context, db Queryer, where string, arg any) (*User, error) {
 	u := &User{}
 	var updated sql.NullTime
 	err := db.QueryRowContext(ctx, `SELECT id,name,email,COALESCE(avatar_path,''),COALESCE(avatar_storage_type,''),avatar_s3_storage_id,updated_at,COALESCE(force_password_reset,false),current_team_id,
@@ -155,7 +155,7 @@ func (u *User) InstanceAdmin() bool {
 	return root != nil && root.Admin()
 }
 
-func (u *User) resolveStoredTeam() *Team {
+func (u *User) ResolveStoredTeam() *Team {
 	if u.currentTeam != nil {
 		if t := u.Membership(*u.currentTeam); t != nil {
 			return t
@@ -167,8 +167,8 @@ func (u *User) resolveStoredTeam() *Team {
 	return nil
 }
 
-// check compares a password in constant time.
-func (u *User) check(password string) bool {
+// Check compares a password in constant time.
+func (u *User) Check(password string) bool {
 	return u.PasswordTemp != "" && hash.Check(password, u.PasswordTemp)
 }
 
@@ -179,13 +179,13 @@ func (a *App) cookieHash(password string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-func same(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
+func Same(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
 // authenticate finds the user of the session, or of the remember-me cookie.
 func (c *Context) authenticate() error {
 	if id, ok := c.Session.Int(loginKey); ok {
 		var err error
-		if c.User, err = loadUser(c, c.App.DB, "id=$1", id); err != nil || c.User != nil {
+		if c.User, err = LoadUser(c, c.App.DB, "id=$1", id); err != nil || c.User != nil {
 			return err
 		}
 	}
@@ -197,22 +197,22 @@ func (c *Context) authenticate() error {
 	if err != nil {
 		return nil
 	}
-	user, err := loadUser(c, c.App.DB, "id=$1", id)
-	if err != nil || user == nil || user.rememberToken == "" || !same(user.rememberToken, parts[1]) {
+	user, err := LoadUser(c, c.App.DB, "id=$1", id)
+	if err != nil || user == nil || user.rememberToken == "" || !Same(user.rememberToken, parts[1]) {
 		return err
 	}
-	if !same(c.App.cookieHash(user.PasswordTemp), parts[2]) && (user.PasswordTemp == "" || !same(user.PasswordTemp, parts[2])) {
+	if !Same(c.App.cookieHash(user.PasswordTemp), parts[2]) && (user.PasswordTemp == "" || !Same(user.PasswordTemp, parts[2])) {
 		return nil
 	}
 	c.Session.Put(loginKey, user.ID)
 	c.Session.Regenerate()
 	c.User = user
-	c.auditLogin("auth.user.login_succeeded", "info", user)
+	c.AuditLogin("auth.user.login_succeeded", "info", user)
 	return nil
 }
 
-// login signs a user in. It replaces the session id, so that an id from before the login gives no access.
-func (c *Context) login(user *User, remember bool) error {
+// Login signs a user in. It replaces the session id, so that an id from before the login gives no access.
+func (c *Context) Login(user *User, remember bool) error {
 	c.Session.Put(loginKey, user.ID)
 	c.Session.Regenerate()
 	if user.PasswordTemp != "" {
@@ -235,22 +235,22 @@ func (c *Context) login(user *User, remember bool) error {
 	if !c.left {
 		c.User = user
 	}
-	c.auditLogin("auth.user.login_succeeded", "info", user)
+	c.AuditLogin("auth.user.login_succeeded", "info", user)
 	c.User = user
 	return nil
 }
 
-// logout ends the session and every remember-me cookie of the user.
-func (c *Context) logout() error {
-	if err := c.leave(); err != nil {
+// Logout ends the session and every remember-me cookie of the user.
+func (c *Context) Logout() error {
+	if err := c.Leave(); err != nil {
 		return err
 	}
 	c.Session.Invalidate()
 	return nil
 }
 
-// leave is Auth::logout(). It keeps the other data of the session.
-func (c *Context) leave() error {
+// Leave is Auth::logout(). It keeps the other data of the session.
+func (c *Context) Leave() error {
 	user := c.User
 	if c.Cookies.Get(rememberKey) != "" {
 		c.Cookies.Forget(rememberKey)
@@ -260,7 +260,7 @@ func (c *Context) leave() error {
 			return err
 		}
 	}
-	c.auditLogin("auth.user.logged_out", "info", user)
+	c.AuditLogin("auth.user.logged_out", "info", user)
 	c.User, c.Team, c.left = nil, nil, true
 	c.Session.Forget(loginKey)
 	return nil

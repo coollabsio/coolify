@@ -58,8 +58,8 @@ func (s *Settings) TitlePrefix() string {
 	return "[" + s.InstanceName + "]"
 }
 
-// baseURL is base_url(): the domain of the instance, or its public address. notify.BaseURL is the same for a record.
-func (s *Settings) baseURL() string {
+// BaseURL is base_url(): the domain of the instance, or its public address. notify.BaseURL is the same for a record.
+func (s *Settings) BaseURL() string {
 	port := ":" + Setting("APP_PORT", "8000")
 	switch {
 	case s.FQDN != "" && s.FQDN != "0":

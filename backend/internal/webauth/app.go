@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/cryptreader"
 	"app/internal/inertia"
 	"app/internal/nophp"
 	"app/internal/websession"
@@ -152,25 +151,6 @@ type Mailer interface {
 // Handler serves one route. It returns an *Abort or a *Invalid as error to stop with a PHP-equal error response.
 type Handler func(*Context) (*Response, error)
 
-// New connects the parts. Register the routes before the server starts.
-func New(config Config, db *sql.DB, client *redis.Client, table *Table) (*App, error) {
-	e, err := cryptreader.New()
-	if err != nil {
-		return nil, err
-	}
-	a := &App{Config: config, DB: db, Redis: client, Crypt: e, Table: table, Now: time.Now, HandlersTemp: map[string]Handler{}}
-	a.Sessions = &websession.Store{DB: db, Crypt: e, Lifetime: config.Session.Lifetime, Now: func() time.Time { return a.Now() }}
-	go AbsentPassword()
-	registerSignIn(a)
-	registerGuestPages(a)
-	registerAccounts(a)
-	registerTwoFactor(a)
-	registerInvitations(a)
-	registerOAuth(a)
-	registerPasskeys(a)
-	return a, nil
-}
-
 // Handle registers the handler of a PHP route name. The method, the path and the middleware come from the PHP route
 // table. A route with a middleware that Go does not have cannot be registered. A route without a name is registered with
 // its method and path, for example "GET security".
@@ -208,7 +188,7 @@ func (a *App) Cached(ctx context.Context, key string) (string, error) {
 	return value, err
 }
 
-func (a *App) forget(ctx context.Context, keys ...string) error {
+func (a *App) Forget(ctx context.Context, keys ...string) error {
 	for i := range keys {
 		keys[i] = a.CachePrefix + keys[i]
 	}

@@ -26,8 +26,8 @@ func (c *Context) EnsurePasswordAlways(password string) error {
 	switch {
 	case err != nil:
 		return err
-	case allowed && c.User.check(password):
-		return c.App.forget(c, key, key+":timer")
+	case allowed && c.User.Check(password):
+		return c.App.Forget(c, key, key+":timer")
 	case left == 0:
 		return Fail("password", fmt.Sprintf("Too many attempts. Try again in %d seconds.", wait))
 	}

@@ -35,10 +35,10 @@ return {1, count, reset}
 
 // attempt counts one attempt of a limit for a minute. It returns the attempts left and the seconds to wait.
 func (c *Context) attempt(key string, limit int64) (allowed bool, left, wait int64, err error) {
-	return c.attemptIn(key, limit, 60)
+	return c.AttemptIn(key, limit, 60)
 }
 
-func (c *Context) attemptIn(key string, limit, seconds int64) (allowed bool, left, wait int64, err error) {
+func (c *Context) AttemptIn(key string, limit, seconds int64) (allowed bool, left, wait int64, err error) {
 	now := c.App.Now().Unix()
 	key = c.App.CachePrefix + key
 	result, err := hit.Run(c, c.App.Redis, []string{key, key + ":timer"}, limit, now, seconds).Int64Slice()
@@ -50,19 +50,19 @@ func (c *Context) attemptIn(key string, limit, seconds int64) (allowed bool, lef
 
 func limiterKey(name, by string) string { return fmt.Sprintf("%x", md5.Sum([]byte(name+by))) }
 
-type limit struct {
-	key          string
-	max, seconds int64
+type Limit struct {
+	Key          string
+	Max, Seconds int64
 }
 
 // limits are the named limiters of RouteServiceProvider.
-func (c *Context) limits(name string) []limit {
-	named := func(by string, max, seconds int64) limit { return limit{limiterKey(name, by), max, seconds} }
+func (c *Context) limits(name string) []Limit {
+	named := func(by string, max, seconds int64) Limit { return Limit{limiterKey(name, by), max, seconds} }
 	switch name {
 	case "login":
 		email := c.Input.String("email")
-		out := []limit{named(email+"|"+c.ClientIP(), 5, 60)}
-		if identity := emailIdentity(email); identity != "" {
+		out := []Limit{named(email+"|"+c.ClientIP(), 5, 60)}
+		if identity := EmailIdentity(email); identity != "" {
 			out = append(out, named(fmt.Sprintf("login:email-identity:%x", sha1.Sum([]byte(identity))), 5, 60))
 		}
 		return out
@@ -71,23 +71,23 @@ func (c *Context) limits(name string) []limit {
 		if id, ok := c.Session.Int("login.id"); ok {
 			by = strconv.FormatInt(id, 10)
 		}
-		return []limit{named(by, 5, 60)}
+		return []Limit{named(by, 5, 60)}
 	case "passkeys":
-		return []limit{named("passkeys:"+c.ClientIP(), 30, 60)}
+		return []Limit{named("passkeys:"+c.ClientIP(), 30, 60)}
 	case "forgot-password":
-		out := []limit{named(fmt.Sprintf("forgot-password:ip:%x", sha1.Sum([]byte(c.ClientIP()))), 3, 600)}
-		if identity := emailIdentity(c.Input.String("email")); identity != "" {
+		out := []Limit{named(fmt.Sprintf("forgot-password:ip:%x", sha1.Sum([]byte(c.ClientIP()))), 3, 600)}
+		if identity := EmailIdentity(c.Input.String("email")); identity != "" {
 			out = append(out, named(fmt.Sprintf("forgot-password:email-identity:%x", sha1.Sum([]byte(identity))), 3, 3600))
 		}
 		return out
 	case "magic-link":
-		return []limit{named(fmt.Sprintf("%x", sha256.Sum256([]byte(c.Input.String("token")+"|"+c.ClientIP()))), 5, 60)}
+		return []Limit{named(fmt.Sprintf("%x", sha256.Sum256([]byte(c.Input.String("token")+"|"+c.ClientIP()))), 5, 60)}
 	case "force-password-reset":
-		return []limit{named(strconv.FormatInt(c.User.ID, 10), 15, 60)}
+		return []Limit{named(strconv.FormatInt(c.User.ID, 10), 15, 60)}
 	case "10,1", "60,1":
 		// The routes with a number share the counter of the user.
 		most := map[string]int64{"10,1": 10, "60,1": 60}[name]
-		return []limit{{fmt.Sprintf("%x", sha1.Sum([]byte(strconv.FormatInt(c.User.ID, 10)))), most, 60}}
+		return []Limit{{fmt.Sprintf("%x", sha1.Sum([]byte(strconv.FormatInt(c.User.ID, 10)))), most, 60}}
 	}
 	panic("webauth: unknown limiter " + name)
 }
@@ -97,13 +97,13 @@ func (c *Context) throttle(name string) (*Response, http.Header, error) {
 	var headers http.Header
 	lowest := int64(math.MaxInt64)
 	for _, l := range c.limits(name) {
-		allowed, left, wait, err := c.attemptIn(l.key, l.max, l.seconds)
+		allowed, left, wait, err := c.AttemptIn(l.Key, l.Max, l.Seconds)
 		if err != nil {
 			return nil, nil, err
 		}
 		if !allowed {
 			header := http.Header{}
-			header.Set("X-RateLimit-Limit", strconv.FormatInt(l.max, 10))
+			header.Set("X-RateLimit-Limit", strconv.FormatInt(l.Max, 10))
 			header.Set("X-RateLimit-Remaining", "0")
 			header.Set("Retry-After", strconv.FormatInt(wait, 10))
 			header.Set("X-RateLimit-Reset", strconv.FormatInt(c.App.Now().Unix()+wait, 10))
@@ -112,14 +112,14 @@ func (c *Context) throttle(name string) (*Response, http.Header, error) {
 		}
 		if left < lowest {
 			lowest = left
-			headers = http.Header{"X-Ratelimit-Limit": {strconv.FormatInt(l.max, 10)}, "X-Ratelimit-Remaining": {strconv.FormatInt(left, 10)}}
+			headers = http.Header{"X-Ratelimit-Limit": {strconv.FormatInt(l.Max, 10)}, "X-Ratelimit-Remaining": {strconv.FormatInt(left, 10)}}
 		}
 	}
 	return nil, headers, nil
 }
 
-// emailIdentity is normalize_email_identity(): aliases of one Gmail account share a limit.
-func emailIdentity(email string) string {
+// EmailIdentity is normalize_email_identity(): aliases of one Gmail account share a limit.
+func EmailIdentity(email string) string {
 	local, domain, found := strings.Cut(strings.ToLower(strings.TrimSpace(email)), "@")
 	if !found {
 		return ""
@@ -137,7 +137,7 @@ func emailIdentity(email string) string {
 // LimitForm is App\Support\FormRateLimit: both interfaces count the submissions of a client address together. The
 // message is empty when the form can go on.
 func (c *Context) LimitForm(form string, limit, seconds int64) (message string, err error) {
-	allowed, _, wait, err := c.attemptIn("form:"+form+":"+c.ClientIP(), limit, seconds)
+	allowed, _, wait, err := c.AttemptIn("form:"+form+":"+c.ClientIP(), limit, seconds)
 	if err != nil || allowed {
 		return "", err
 	}
@@ -154,10 +154,10 @@ func (c *Context) ConfirmPassword(password string) error {
 	if !allowed {
 		return &Invalid{Errors: Fail("password", fmt.Sprintf("Too many attempts. Try again in %d seconds.", wait)).Errors, Status: http.StatusTooManyRequests}
 	}
-	if !c.User.check(password) {
+	if !c.User.Check(password) {
 		return Fail("password", "The provided password was incorrect.")
 	}
-	return c.App.forget(c, key, key+":timer")
+	return c.App.Forget(c, key, key+":timer")
 }
 
 // RecentlyConfirmed tells whether the password was confirmed within the timeout.

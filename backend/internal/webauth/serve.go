@@ -56,7 +56,7 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 	c := &Context{Context: r.Context(), App: a, R: r, writer: w}
 	var ok bool
 	if c.scheme, c.HostTemp, ok = origin(r); !ok {
-		return respond(http.StatusBadRequest, "text/plain; charset=utf-8", []byte("Bad Request\n")), nil
+		return Respond(http.StatusBadRequest, "text/plain; charset=utf-8", []byte("Bad Request\n")), nil
 	}
 	c.path = strings.Trim(r.URL.Path, "/")
 	c.Cookies = a.Session.Jar(r, c.scheme == "https", a.Crypt, a.Now())
@@ -67,7 +67,7 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 	defer websession.RemoveFiles(files)
 	switch {
 	case errors.Is(err, websession.ErrTooLarge):
-		return respond(http.StatusRequestEntityTooLarge, "text/plain; charset=utf-8", nil), nil
+		return Respond(http.StatusRequestEntityTooLarge, "text/plain; charset=utf-8", nil), nil
 	case err != nil && !nophp.On():
 		return Unported("the request body"), nil
 	case err != nil:
@@ -101,7 +101,7 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 		}
 		response, err := c.errorPage(&Abort{Status: http.StatusNotFound}, false)
 		if err != nil {
-			logError("render error page", err)
+			LogError("render error page", err)
 			response = a.standalone(&Abort{Status: http.StatusNotFound})
 		}
 		return response, nil
@@ -126,18 +126,18 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 		c.Session, err = a.Sessions.Load(c, "")
 	}
 	if err != nil {
-		logError("open session", err)
+		LogError("open session", err)
 		return c.noSession(), nil
 	}
 	if err := a.Sessions.Collect(c); err != nil {
-		logError("delete expired sessions", err)
+		LogError("delete expired sessions", err)
 	}
 	teamAtStart, hadTeam := c.Session.TeamID()
 
 	response, err := c.stateful(handler)
 	if err != nil {
 		if response, err = c.fail(err); err != nil {
-			logError("answer "+c.Route.URI, err)
+			LogError("answer "+c.Route.URI, err)
 			response = c.broken()
 		}
 	}
@@ -148,19 +148,19 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 		return response, c
 	}
 	if err := a.Sessions.KeepConcurrentTeam(c, c.Session, teamAtStart, hadTeam); err != nil {
-		logError("read team of the session", err)
+		LogError("read team of the session", err)
 		return c.noSession(), nil
 	}
 	if method == http.MethodGet && !c.ajax() && !c.prefetch() {
 		c.Session.Put("_previous.url", c.FullURL())
-		c.Session.Put("_previous.route", nullable(c.Route.Name))
+		c.Session.Put("_previous.route", Nullable(c.Route.Name))
 	}
 	visitor := websession.Visitor{IP: c.requestIP(), UserAgent: r.UserAgent()}
 	if c.User != nil {
 		visitor.User = &c.User.ID
 	}
 	if err := a.Sessions.Save(c, c.Session, visitor); err != nil {
-		logError("save session", err)
+		LogError("save session", err)
 		c.Session = nil
 		return c.broken(), nil
 	}
@@ -183,7 +183,7 @@ func (c *Context) unlisted() bool {
 // statusPageExpired is the status of Laravel for a wrong CSRF token.
 const statusPageExpired = 419
 
-func nullable(text string) any {
+func Nullable(text string) any {
 	if text == "" {
 		return nil
 	}
@@ -196,7 +196,7 @@ func (c *Context) stateful(handler Handler) (*Response, error) {
 		// Do not open a remember-me login for a request without a CSRF token.
 		if id, ok := c.Session.Int(loginKey); ok {
 			var err error
-			if c.User, err = loadUser(c, c.App.DB, "id=$1", id); err != nil {
+			if c.User, err = LoadUser(c, c.App.DB, "id=$1", id); err != nil {
 				return nil, err
 			}
 		}
@@ -255,7 +255,7 @@ func (c *Context) page(handler Handler) (*Response, error) {
 	}
 	if c.Route.Name == "passkey.destroy" {
 		// PHP loads the record of the address before the middleware of the route.
-		if _, _, err := c.passkeyOwner(); err != nil {
+		if _, _, err := c.PasskeyOwner(); err != nil {
 			return nil, err
 		}
 	}
@@ -301,7 +301,7 @@ func (c *Context) inner(handler Handler) (*Response, error) {
 		}
 	}
 	if strings.HasPrefix(c.Route.Name, "passkey.") {
-		if party, err := c.relyingParty(); err != nil || party == nil {
+		if party, err := c.RelyingParty(); err != nil || party == nil {
 			return nil, cmp.Or(err, error(NotFound))
 		}
 	}
@@ -354,7 +354,7 @@ func (c *Context) fail(err error) (*Response, error) {
 	if errors.As(err, &noKey) {
 		abort = &Abort{Status: http.StatusNotFound, Message: noKey.Error()}
 	} else if !errors.As(err, &abort) {
-		logError(c.R.Method+" "+c.Route.URI, err)
+		LogError(c.R.Method+" "+c.Route.URI, err)
 		abort = &Abort{Status: http.StatusInternalServerError, Message: "Server Error"}
 	}
 	var response *Response
@@ -439,7 +439,7 @@ func (c *Context) SvelteURIs() []string {
 // keepSvelte keeps ?ui=svelte on a redirect to a page of this instance with a Svelte version.
 func (c *Context) keepSvelte(location string) string {
 	target, err := url.Parse(location)
-	if err != nil || !strings.EqualFold(target.Hostname(), hostname(c.HostTemp)) || target.Query().Has("ui") || c.PreferredUI() == "svelte" {
+	if err != nil || !strings.EqualFold(target.Hostname(), Hostname(c.HostTemp)) || target.Query().Has("ui") || c.PreferredUI() == "svelte" {
 		return location
 	}
 	route, _, _ := c.App.Table.Find(http.MethodGet, target.Path)
@@ -458,7 +458,7 @@ func (c *Context) keepSvelte(location string) string {
 	return location
 }
 
-func hostname(host string) string {
+func Hostname(host string) string {
 	if at := strings.LastIndexByte(host, ':'); at >= 0 && !strings.HasSuffix(host, "]") {
 		return host[:at]
 	}

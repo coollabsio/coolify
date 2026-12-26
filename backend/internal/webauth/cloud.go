@@ -82,7 +82,7 @@ func (c *Context) RootUser() bool {
 
 // Impersonate is App\Actions\Admin\ImpersonateUser. The session keeps the root user, who can go back.
 func (c *Context) Impersonate(id int64) error {
-	user, err := loadUser(c, c.App.DB, "id=$1", id)
+	user, err := LoadUser(c, c.App.DB, "id=$1", id)
 	if err != nil {
 		return err
 	}
@@ -109,7 +109,7 @@ func (c *Context) StopImpersonation() (bool, error) {
 	if id, ok := c.Session.Int(impersonatorKey); !ok || id != 0 {
 		return false, nil
 	}
-	user, err := loadUser(c, c.App.DB, "id=$1", 0)
+	user, err := LoadUser(c, c.App.DB, "id=$1", 0)
 	if err != nil || user == nil {
 		return false, err
 	}
@@ -118,7 +118,7 @@ func (c *Context) StopImpersonation() (bool, error) {
 }
 
 func (u *User) firstTeam() *Team {
-	if team := u.resolveStoredTeam(); team != nil {
+	if team := u.ResolveStoredTeam(); team != nil {
 		return team
 	}
 	if len(u.TeamsTemp) > 0 {
@@ -129,7 +129,7 @@ func (u *User) firstTeam() *Team {
 
 // become signs the user in and opens the team. Without a team, the next request selects one.
 func (c *Context) become(user *User, team *Team) error {
-	if err := c.login(user, false); err != nil {
+	if err := c.Login(user, false); err != nil {
 		return err
 	}
 	if team == nil {
@@ -137,5 +137,5 @@ func (c *Context) become(user *User, team *Team) error {
 		c.Team = nil
 		return nil
 	}
-	return c.openTeam(team)
+	return c.OpenTeam(team)
 }

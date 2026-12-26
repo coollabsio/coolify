@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"app/handlers/web/auth"
 	"app/internal/apiwrite"
 	"app/internal/webauth"
 )
@@ -220,7 +221,7 @@ func rekeyOAuth(c *Console) error {
 			return value
 		}
 		stored := sql.NullString{String: value, Valid: true}
-		return webauth.IdentityIssuer(provider, stored, stored)
+		return auth.IdentityIssuer(provider, stored, stored)
 	}
 	from, to := key(c.Text("from")), key(c.Text("to"))
 	if strings.TrimSpace(c.Text("to")) == "" && provider != "oidc" {
@@ -230,7 +231,7 @@ func rekeyOAuth(c *Console) error {
 			return err
 		}
 		if err == nil {
-			to = webauth.IdentityIssuer(provider, base, tenant)
+			to = auth.IdentityIssuer(provider, base, tenant)
 		}
 	}
 	if from == "" || to == "" {

@@ -12,7 +12,7 @@ func (c *Context) SwitchTeam(id int64) (bool, error) {
 	if team == nil {
 		return false, nil
 	}
-	return true, c.openTeam(team)
+	return true, c.OpenTeam(team)
 }
 
 // RefreshTeam is refreshSession(): the session team has its current name. The list of teams keeps the names from the start
@@ -22,30 +22,30 @@ func (c *Context) RefreshTeam() error {
 	if err := c.App.DB.QueryRowContext(c, `SELECT name FROM teams WHERE id=$1`, c.Team.ID).Scan(&fresh.Name); err != nil {
 		return err
 	}
-	return c.openTeam(&fresh)
+	return c.OpenTeam(&fresh)
 }
 
 // LeaveDeletedTeam opens the next team after the session team, or the team of an open page, was deleted. Without a clear
 // choice the session has no team, and the user selects one.
 func (c *Context) LeaveDeletedTeam(id int64) error {
-	fresh, err := loadUser(c, c.App.DB, "id=$1", c.User.ID)
+	fresh, err := LoadUser(c, c.App.DB, "id=$1", c.User.ID)
 	if err != nil || fresh == nil {
 		return err
 	}
 	c.User.TeamsTemp, c.User.currentTeam = fresh.TeamsTemp, fresh.currentTeam
 	user := strconv.FormatInt(c.User.ID, 10)
-	if err := c.App.forget(c, "user:"+user+":team:"+strconv.FormatInt(id, 10)); err != nil {
+	if err := c.App.Forget(c, "user:"+user+":team:"+strconv.FormatInt(id, 10)); err != nil {
 		return err
 	}
-	next := c.User.resolveStoredTeam()
+	next := c.User.ResolveStoredTeam()
 	if next == nil && c.Team.ID != id {
 		next = c.User.Membership(c.Team.ID)
 	}
 	if next != nil {
-		return c.openTeam(next)
+		return c.OpenTeam(next)
 	}
 	c.Session.Forget("currentTeam")
-	return c.App.forget(c, "team:"+user)
+	return c.App.Forget(c, "team:"+user)
 }
 
 // Summary is the message of a ValidationException.
@@ -74,12 +74,12 @@ func (c *Context) CreateTeam() error {
 			return err
 		}
 		id = team.ID()
-		return join(u, c.User.ID, id, "owner", nil)
+		return Join(u, c.User.ID, id, "owner", nil)
 	})
 	if err != nil {
 		return err
 	}
-	fresh, err := loadUser(c, c.App.DB, "id=$1", c.User.ID)
+	fresh, err := LoadUser(c, c.App.DB, "id=$1", c.User.ID)
 	if err != nil {
 		return err
 	}

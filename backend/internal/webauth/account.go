@@ -2,19 +2,24 @@ package webauth
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
 
 	"app/internal/apiwrite"
+	"app/internal/handoff"
 	"app/internal/websession"
 
 	"go.laravel.com/hash"
+	"golang.org/x/crypto/bcrypt"
 )
 
 var invalidNameCharacters = regexp.MustCompile(`[^\p{L}\p{M}\p{N}\s\x{0b}\x{85}\x{a0}\p{Z}\-_.@/&()#,:+]`)
 
-// personalTeamName is Team::personalTeamName().
-func personalTeamName(user string) string {
+// PersonalTeamName is Team::personalTeamName().
+func PersonalTeamName(user string) string {
 	letters := []rune(invalidNameCharacters.ReplaceAllString(apiwrite.StripTags(user), ""))
 	name := strings.Trim(string(letters[:min(len(letters), 250)]), " \t\n\r\x00\x0b")
 	if name == "" {
@@ -30,27 +35,27 @@ func createPersonalTeam(u *apiwrite.Unit, user int64, name string) (int64, error
  INSERT INTO team_user(team_id,user_id,role) SELECT 0,0,'owner' WHERE NOT EXISTS(SELECT 1 FROM changed)`)
 		return 0, err
 	}
-	team, err := u.Create("team", apiwrite.M("name", personalTeamName(name), "personal_team", true, "show_boarding", true))
+	team, err := u.Create("team", apiwrite.M("name", PersonalTeamName(name), "personal_team", true, "show_boarding", true))
 	if err != nil {
 		return 0, err
 	}
-	return team.ID(), join(u, user, team.ID(), "owner", nil)
+	return team.ID(), Join(u, user, team.ID(), "owner", nil)
 }
 
-// join is $user->teams()->attach(). access is the JSON of the grants, or nil.
-func join(u *apiwrite.Unit, user, team int64, role string, access any) error {
+// Join is $user->teams()->attach(). access is the JSON of the grants, or nil.
+func Join(u *apiwrite.Unit, user, team int64, role string, access any) error {
 	_, err := u.Tx.ExecContext(u.Ctx, `INSERT INTO team_user(team_id,user_id,role,access) VALUES($1,$2,$3,$4)`, team, user, role, access)
 	return err
 }
 
-// createUser inserts a user with the events of User::boot(): the installed release is read, and the user gets a
+// CreateUser inserts a user with the events of User::boot(): the installed release is read, and the user gets a
 // personal team. The first user gets the id 0, the root team, and turns off the registration.
-func (c *Context) createUser(u *apiwrite.Unit, name, email, password string, first bool) (user, team int64, err error) {
+func (c *Context) CreateUser(u *apiwrite.Unit, name, email, password string, first bool) (user, team int64, err error) {
 	announcement := ""
 	if c.App.Table.Announcements[c.App.Version] != nil {
 		announcement = c.App.Version
 	}
-	return createUser(u, name, email, password, c.App.timestamp(), announcement, first)
+	return createUser(u, name, email, password, c.App.Timestamp(), announcement, first)
 }
 
 // CreateRoot creates the first user for RootUserSeeder. The root team must exist. The user never sees the popup of the
@@ -66,10 +71,10 @@ func createUser(u *apiwrite.Unit, name, email, password, now, announcement strin
 		return 0, 0, err
 	}
 	if first {
-		_, err = u.Tx.ExecContext(u.Ctx, `INSERT INTO users(id,name,email,password,created_at,updated_at) VALUES(0,$1,$2,$3,$4,$4)`, name, asciiLower(email), hashed, now)
+		_, err = u.Tx.ExecContext(u.Ctx, `INSERT INTO users(id,name,email,password,created_at,updated_at) VALUES(0,$1,$2,$3,$4,$4)`, name, AsciiLower(email), hashed, now)
 	} else {
 		err = u.Tx.QueryRowContext(u.Ctx, `INSERT INTO users(name,email,password,created_at,updated_at) VALUES($1,$2,$3,$4,$4) RETURNING id`,
-			name, asciiLower(email), hashed, now).Scan(&user)
+			name, AsciiLower(email), hashed, now).Scan(&user)
 	}
 	if err != nil {
 		return 0, 0, err
@@ -109,8 +114,8 @@ func createUser(u *apiwrite.Unit, name, email, password, now, announcement strin
 	return 0, 0, u.Save(settings)
 }
 
-// recreatePersonalTeam is User::recreate_personal_team(), for a user without a team.
-func (c *Context) recreatePersonalTeam(user *User) error {
+// RecreatePersonalTeam is User::recreate_personal_team(), for a user without a team.
+func (c *Context) RecreatePersonalTeam(user *User) error {
 	service := c.App.Write
 	if c.User != nil {
 		service = c.Acting()
@@ -129,7 +134,7 @@ func (c *Context) recreatePersonalTeam(user *User) error {
 	if err != nil {
 		return err
 	}
-	fresh, err := loadUser(c, c.App.DB, "id=$1", user.ID)
+	fresh, err := LoadUser(c, c.App.DB, "id=$1", user.ID)
 	if err == nil && (fresh == nil || len(fresh.TeamsTemp) == 0) {
 		err = errors.New("the user has no team")
 	}
@@ -147,5 +152,47 @@ func HashPasswordTemp(password string) (string, error) {
 // HashPassword does the same for a command.
 func HashPassword(password string) (string, error) { return HashPasswordTemp(password) }
 
-// unusablePassword is a password that nobody knows.
-func unusablePassword() string { return websession.Random(64) }
+// UnusablePassword is a password that nobody knows.
+func UnusablePassword() string { return websession.Random(64) }
+
+// AbsentPassword is a password hash for accounts that do not exist. Its check takes as long as a real one.
+var AbsentPassword = sync.OnceValue(func() string {
+	made, err := bcrypt.GenerateFromPassword([]byte(websession.Random(40)), bcryptRounds())
+	if err != nil {
+		panic(err)
+	}
+	return string(made)
+})
+
+func bcryptRounds() int {
+	if rounds, err := strconv.Atoi(Setting("BCRYPT_ROUNDS", "10")); err == nil && rounds >= bcrypt.MinCost && rounds <= bcrypt.MaxCost {
+		return rounds
+	}
+	return bcrypt.DefaultCost
+}
+
+// AsciiLower is strtolower() of PHP 8, which changes only ASCII letters.
+func AsciiLower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s)
+}
+
+// VerifyNewAccount is SendVerificationEmailJob::dispatchForNewAccount(). A new account does not prove its address, whatever the
+// way of the sign-up, and Coolify Cloud opens only for a user with a proved one. The root user (id 0) needs no link.
+func VerifyNewAccount(u *apiwrite.Unit, id int64) {
+	if u.Cloud && id != 0 {
+		u.Dispatch(handoff.Job{Class: `App\Jobs\SendVerificationEmailJob`, Args: handoff.Args{"user": handoff.Model("User", id)}})
+	}
+}
+
+func Atoi(text string) (n int64) {
+	_, _ = fmt.Sscan(text, &n)
+	return n
+}
+
+// NewRememberToken ends the remember-me cookies of a user.
+func NewRememberToken() string { return websession.Random(60) }

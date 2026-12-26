@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"app/handlers/web/sources"
 	"app/internal/apiwrite"
 	composephp "app/internal/compose/php"
 	"app/internal/composestore"
@@ -18,7 +19,6 @@ import (
 	"app/internal/notify"
 	"app/internal/phpserialize"
 	"app/internal/phpvalue"
-	"app/internal/webaccount"
 	"app/internal/webauth"
 	"app/internal/webcredentials"
 	"app/internal/webshell"
@@ -428,7 +428,7 @@ func searchForm(c *webauth.Context) (*webauth.Response, error) {
 	case "private-key":
 		form = inertia.P("create", webcredentials.KeyFormProps(c))
 	default:
-		form, err = webaccount.GithubForm(c)
+		form, err = sources.GithubForm(c)
 	}
 	if err != nil {
 		return nil, err
