@@ -9,6 +9,7 @@ use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\SslCertificate;
 use App\Models\StandaloneDocker;
 use App\Models\StandaloneMongodb;
 use App\Models\StandalonePostgresql;
@@ -147,4 +148,25 @@ it('renews due certificates after a certificate without subject alternative name
 
     expect($withoutNames->sslCertificates()->first()->valid_until->isAfter(now()->addDays(14)))->toBeTrue()
         ->and($other->sslCertificates()->first()->valid_until->isAfter(now()->addDays(14)))->toBeTrue();
+});
+
+it('renews only the certificates of localhost after its CA certificate changes', function () {
+    $localhost = Server::factory()->create(['id' => 0, 'team_id' => $this->team->id]);
+    $localhost->generateCaCertificate();
+    $certificate = fn (Server $server, string $name, int $databaseId) => SslHelper::generateSslCertificate(
+        commonName: $name,
+        resourceType: StandalonePostgresql::class,
+        resourceId: $databaseId,
+        serverId: $server->id,
+        caCert: $server->sslCertificates()->where('is_ca_certificate', true)->firstOrFail()->ssl_certificate,
+        caKey: $server->sslCertificates()->where('is_ca_certificate', true)->firstOrFail()->ssl_private_key,
+    );
+    $local = $certificate($localhost, 'local-database', 901);
+    $remote = $certificate($this->server, 'remote-database', 902);
+
+    (new RegenerateSslCertJob(server_id: 0, force_regeneration: true))->handle();
+
+    $current = fn (int $databaseId): string => SslCertificate::where('resource_id', $databaseId)->sole()->ssl_certificate;
+    expect($current(901))->not->toBe($local->ssl_certificate)
+        ->and($current(902))->toBe($remote->ssl_certificate);
 });
