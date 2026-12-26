@@ -297,13 +297,7 @@ func (c *Context) resource(d Desired, known *managed, p *Plan) ([]string, error)
 	if len(missing) > 0 {
 		p.missing.Set(d.Key, anyList(missing))
 	}
-	stored := apiwrite.M()
-	if found {
-		if stored, err = c.read(at); err != nil {
-			return nil, err
-		}
-	}
-	if err := c.sharedReferences(d, stored, p); err != nil {
+	if err := c.sharedReferences(d, current, p); err != nil {
 		return nil, err
 	}
 	if !found {

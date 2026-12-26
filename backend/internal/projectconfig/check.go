@@ -100,8 +100,9 @@ func (c *Context) rights(base string, d Desired, p *Plan) error {
 }
 
 // sharedReferences checks that the actor can read each shared variable that the file adds to a resource. The jobs that
-// apply the plan have no user to check.
-func (c *Context) sharedReferences(d Desired, stored *apiwrite.Map, p *Plan) error {
+// apply the plan have no user to check. The references in the saved values of the resource stay allowed. The export reads
+// a value that the file does not manage yet as "required", so the check needs the saved values.
+func (c *Context) sharedReferences(d Desired, current *export.Stored, p *Plan) error {
 	if !c.Actor {
 		return nil
 	}
@@ -119,20 +120,48 @@ func (c *Context) sharedReferences(d Desired, stored *apiwrite.Map, p *Plan) err
 		return nil
 	}
 	for _, e := range cast(d.Entry.Get("env")) {
-		before := get(stored, "env", e.key)
-		known := writtenValue(before) + " " + writtenValue(get(before, "preview"))
-		if err := add("env."+e.key, owner.AuthorizeReferences(known, writtenValue(e.value), "value", envvars.AllowWithoutUser)); err != nil {
+		production, preview, err := c.savedValues(current, e.key)
+		if err != nil {
 			return err
 		}
-		if err := add("env."+e.key+".preview", owner.AuthorizeReferences(known, writtenValue(get(e.value, "preview")), "value", envvars.AllowWithoutUser)); err != nil {
+		if err := add("env."+e.key, owner.AuthorizeReferences(production, writtenValue(e.value), "value", envvars.AllowWithoutUser)); err != nil {
+			return err
+		}
+		if err := add("env."+e.key+".preview", owner.AuthorizeReferences(preview, writtenValue(get(e.value, "preview")), "value", envvars.AllowWithoutUser)); err != nil {
 			return err
 		}
 	}
 	if source, ok := d.Entry.Get("compose").(string); ok {
-		before, _ := stored.Get("compose").(string)
+		before := ""
+		if current != nil && current.Type() == "service" {
+			before = current.Column("docker_compose_raw")
+		}
 		return add("compose", owner.AuthorizeComposeReferences(before, source, envvars.AllowWithoutUser))
 	}
 	return nil
+}
+
+// savedValues are the production and the preview value of a variable of the resource. Without a saved preview, the preview
+// follows production.
+func (c *Context) savedValues(current *export.Stored, key string) (production, preview string, err error) {
+	if current == nil {
+		return "", "", nil
+	}
+	rows, err := c.List("environment_variable", "is_preview", "resourceable_type=$1 AND resourceable_id=$2 AND key=$3", current.Class(), current.ID(), key)
+	if err != nil {
+		return "", "", err
+	}
+	for _, row := range rows {
+		value, err := envvars.Value(c.Unit, row)
+		if err != nil {
+			return "", "", err
+		}
+		preview = deref(value)
+		if !apiwrite.Bool(row.Raw("is_preview")) {
+			production = preview
+		}
+	}
+	return production, preview, nil
 }
 
 // writtenValue is the value that a variable of the file gets.

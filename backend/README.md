@@ -148,7 +148,7 @@ go run . --port 8081
 - A page that refuses a user with only a project grant does not list the storages, destinations or Git sources of the team.
 - A user without a verified email address can only accept an invitation with its link, which has a token. The dashboard does not list it.
 - A password reset through email verifies the address of an account that an invitation created, and writes the audit event of the verification.
-- A `coolify.json` can only use shared variables that the user who applies it can read.
+- A `coolify.json` can add only references to shared variables that the user who applies it can read. The references in the saved values of a resource stay allowed. Production and preview values are compared separately.
 - The MCP server shows the address of a Git repository without its credentials, and the configuration changes hide the address.
 - The checks of a Compose file read a value with a YAML tag, for example `!override`, like the value without the tag.
 - A preview that can come from a fork builds a Compose file only from paths inside the repository, also through symbolic links.

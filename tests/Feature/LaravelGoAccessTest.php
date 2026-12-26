@@ -594,6 +594,44 @@ it('applies a coolify.json only with shared variables that the user can read', f
     'a Compose file' => [['compose' => "services:\n  web:\n    image: nginx\n    environment:\n      - A={{team.STORE_TEAM}}\n"]],
 ]);
 
+it('keeps the references in the saved values of a resource that a coolify.json adopts', function () {
+    $instance = goAccessTeams();
+    $compose = "services:\n  web:\n    image: nginx\n    environment:\n      - A={{team.STORE_TEAM}}\n";
+    $service = $instance->fixtures->sides['store']->of['service'];
+    // A service from a template, whose Compose file is not a value of coolify.json.
+    DB::table('services')->where('id', $service->id)->update(['service_type' => 'uptime-kuma', 'docker_compose_raw' => $compose]);
+    foreach ([[false, 'prefix {{team.STORE_TEAM}}'], [true, 'prefix {{team.PREVIEW}}']] as [$isPreview, $value]) {
+        EnvironmentVariable::create(['key' => 'B', 'value' => $value, 'is_preview' => $isPreview, 'resourceable_type' => $service->getMorphClass(), 'resourceable_id' => $service->id]);
+    }
+    foreach ([[false, 'x {{'], [true, 'team.SPLIT}}']] as [$isPreview, $value]) {
+        EnvironmentVariable::create(['key' => 'D', 'value' => $value, 'is_preview' => $isPreview, 'resourceable_type' => $service->getMorphClass(), 'resourceable_id' => $service->id]);
+    }
+    // Without a saved preview, the preview follows production.
+    EnvironmentVariable::create(['key' => 'E', 'value' => 'saved-secret {{team.STORE_TEAM}}', 'is_preview' => false, 'resourceable_type' => $service->getMorphClass(), 'resourceable_id' => $service->id]);
+    $plan = function (array $changes) use ($instance): array {
+        $file = json_decode(goAccessConfigFile($changes), true);
+        $file['environments']['production']['import'] = [['uuid' => 'store-service', 'to' => 'new-service']];
+        $reply = $instance->api($instance->fixtures->tokens['writer'], 'POST', '/api/v1/environments/store-environment/config/plan', ['file' => json_encode($file)]);
+        expect($reply->getStatusCode())->toBe(200, $reply->getBody().$instance->errors());
+
+        expect((string) $reply->getBody())->not->toContain('saved-secret');
+
+        return array_column(json_decode((string) $reply->getBody(), true)['errors'], 'path');
+    };
+
+    expect($plan(['env' => ['B' => ['value' => 'prefix {{team.STORE_TEAM}}', 'preview' => ['value' => 'prefix {{team.PREVIEW}}']]]]))->toBe([])
+        ->and($plan(['compose' => $compose]))->toBe([])
+        ->and($plan(['env' => ['B' => ['value' => 'prefix {{team.STORE_TEAM}} {{team.OTHER}}']]]))->toBe(['resources.new-service.env.B'])
+        ->and($plan(['env' => ['B' => ['value' => 'x', 'preview' => ['value' => '{{team.OTHER}}']]]]))->toBe(['resources.new-service.env.B.preview'])
+        ->and($plan(['env' => ['C' => ['value' => 'prefix {{team.STORE_TEAM}}']]]))->toBe(['resources.new-service.env.C'])
+        // A reference of the preview value only is new for production, and the reverse.
+        ->and($plan(['env' => ['B' => ['value' => 'prefix {{team.PREVIEW}}']]]))->toBe(['resources.new-service.env.B'])
+        ->and($plan(['env' => ['B' => ['value' => 'x', 'preview' => ['value' => 'prefix {{team.STORE_TEAM}}']]]]))->toBe(['resources.new-service.env.B.preview'])
+        ->and($plan(['env' => ['E' => ['value' => 'x', 'preview' => ['value' => '{{team.STORE_TEAM}}']]]]))->toBe([])
+        ->and($plan(['env' => ['D' => ['value' => '{{team.SPLIT}}']]]))->toBe(['resources.new-service.env.D'])
+        ->and($plan(['compose' => str_replace('STORE_TEAM', 'OTHER', $compose)]))->toBe(['resources.new-service.compose']);
+});
+
 it('shows the values of a stored coolify.json only with read:sensitive', function () {
     $instance = goAccessTeams();
     $file = goAccessConfigFile([]);
@@ -736,10 +774,16 @@ it('sends the verification email after a sign-up through a provider on Coolify C
 
 it('answers with the errors of an invalid stored coolify.json before a link resumes', function () {
     $instance = goAccessTeams();
+    DB::table('environment_config_links')->where('uuid', 'store-config')->update(['suspended_at' => now()]);
+    $suspended = fn (): bool => DB::table('environment_config_links')->where('uuid', 'store-config')->value('suspended_at') !== null;
     DB::table('environment_config_revisions')->where('uuid', 'store-revision')->update(['file_contents' => encrypt('{', false)]);
     $reply = $instance->api($instance->fixtures->tokens['owner'], 'POST', '/api/v1/config/links/store-config/resume');
     $body = json_decode((string) $reply->getBody(), true);
-    expect($reply->getStatusCode())->toBe(422, (string) $reply->getBody())->and($body['message'])->toBe('The file is not valid.')->and($body['errors'])->toHaveCount(1);
+    expect($reply->getStatusCode())->toBe(422, (string) $reply->getBody())->and($body['message'])->toBe('The file is not valid.')->and($body['errors'])->toHaveCount(1)
+        ->and($suspended())->toBeTrue();
+    $reply = $instance->api($instance->fixtures->tokens['owner'], 'POST', '/api/v1/config/links/store-config/resume?confirm=1');
+    expect($reply->getStatusCode())->toBe(200, (string) $reply->getBody())->and(json_decode((string) $reply->getBody(), true)['revision']['status'])->toBe('failed')
+        ->and($suspended())->toBeFalse();
 });
 
 /** A second server of the team "store" for builds, or for deployments only. The project "store" has a database on the second kind. */
