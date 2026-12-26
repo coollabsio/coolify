@@ -88,17 +88,23 @@ func (d *deployment) selectBuildServer() {
 }
 
 // approveBuild checks the build settings again, because a member can change them while the deployment waits in the queue.
-// It keeps the settings of the start, so that a change during the build does not count as deployed.
+// It keeps the settings of the start, so that a change during the build does not count as deployed. The check uses the
+// same snapshot, because a second read in this transaction can already see a change.
 func (d *deployment) approveBuild() {
 	var refusal string
-	d.tx(func(u *apiwrite.Unit) (err error) {
-		if refusal, err = deployqueue.RefuseBuild(u, d.application, d.row, d.server.ID); err != nil || refusal != "" {
+	d.tx(func(u *apiwrite.Unit) error {
+		limited, err := deployqueue.HasLimitedWriter(u, d.application)
+		if err != nil || !limited && d.row.Raw("configuration_snapshot") == nil {
 			return err
 		}
-		if limited, err := deployqueue.HasLimitedWriter(u, d.application); err != nil || !limited {
+		current, err := application.Snapshot(u, d.application)
+		if err != nil {
 			return err
 		}
-		d.startedWith, err = application.Snapshot(u, d.application)
+		if limited {
+			d.startedWith = current
+		}
+		refusal, err = deployqueue.RefuseBuild(u, d.application, d.row, current, limited)
 		return err
 	})
 	if refusal != "" {

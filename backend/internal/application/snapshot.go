@@ -600,8 +600,8 @@ func PendingChange(u *apiwrite.Unit, app *apiwrite.Record) (Change, error) {
 var startVariables = []string{"NIXPACKS_PHP_FALLBACK_PATH", "NIXPACKS_PHP_ROOT_DIR"}
 
 // BuiltWithCurrentSettings tells whether the last successful deployment that used a build server had the build settings
-// that the application has now. It is false without such a deployment.
-func BuiltWithCurrentSettings(u *apiwrite.Unit, app *apiwrite.Record) (bool, error) {
+// of current, the Snapshot of the application. It is false without such a deployment.
+func BuiltWithCurrentSettings(u *apiwrite.Unit, app *apiwrite.Record, current *apiwrite.Map) (bool, error) {
 	last, err := lastFinished(u, app, 0, " AND build_server_id IS NOT NULL AND NOT rollback")
 	if err != nil || last == nil {
 		return false, err
@@ -610,21 +610,17 @@ func BuiltWithCurrentSettings(u *apiwrite.Unit, app *apiwrite.Record) (bool, err
 	if built == nil {
 		return false, nil
 	}
-	if same, err := HasBuildSettings(u, app, built); err != nil || !same {
+	if same, err := HasBuildSettings(app, current, built); err != nil || !same {
 		return false, err
 	}
 	changed, err := previewBuildChanged(u, app, last)
 	return !changed, err
 }
 
-// HasBuildSettings tells whether the application still has the build settings of a snapshot, for previews too: a
+// HasBuildSettings tells whether current still has the build settings of an earlier snapshot, for previews too: a
 // production deployment also approves the settings of the next preview. An older snapshot without the preview variables
 // proves nothing.
-func HasBuildSettings(u *apiwrite.Unit, app *apiwrite.Record, snapshot *apiwrite.Map) (bool, error) {
-	current, err := Snapshot(u, app)
-	if err != nil {
-		return false, err
-	}
+func HasBuildSettings(app *apiwrite.Record, current, snapshot *apiwrite.Map) (bool, error) {
 	change, err := compareSnapshots(snapshot, current, app.UUID())
 	return !change.reachesBuild() && snapshot.Get(previewBuildKey) == current.Get(previewBuildKey), err
 }

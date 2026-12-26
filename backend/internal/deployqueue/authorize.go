@@ -139,7 +139,11 @@ func UnapprovedBuild(u *apiwrite.Unit, app *apiwrite.Record, server int64) (bool
 	if limited, err := HasLimitedWriter(u, app); err != nil || !limited {
 		return false, err
 	}
-	built, err := application.BuiltWithCurrentSettings(u, app)
+	current, err := application.Snapshot(u, app)
+	if err != nil {
+		return false, err
+	}
+	built, err := application.BuiltWithCurrentSettings(u, app, current)
 	return !built, err
 }
 
@@ -156,22 +160,28 @@ func queuedConfiguration(u *apiwrite.Unit, app *apiwrite.Record, server int64) (
 	if limited, err := HasLimitedWriter(u, app); err != nil || !limited {
 		return nil, err
 	}
-	return application.Snapshot(u, app)
+	// The job compares with the stored application, so unsaved values of the caller must not count here.
+	stored, err := u.List("application", "id", "id=$1", app.ID())
+	if err != nil || len(stored) == 0 {
+		return nil, err
+	}
+	return application.Snapshot(u, stored[0])
 }
 
 // RefuseBuild gives the reason when a deployment must not start its build on a build server, or "". The deployment of a
-// user builds only with the build settings that the application had when the user queued it.
-func RefuseBuild(u *apiwrite.Unit, app, deployment *apiwrite.Record, server int64) (string, error) {
+// user builds only with the build settings that the application had when the user queued it. current is the Snapshot that
+// the caller keeps for the build, and limited is the result of HasLimitedWriter.
+func RefuseBuild(u *apiwrite.Unit, app, deployment *apiwrite.Record, current *apiwrite.Map, limited bool) (string, error) {
 	if queued := application.StoredSnapshot(u, deployment); queued != nil {
-		if same, err := application.HasBuildSettings(u, app, queued); err != nil || !same {
+		if same, err := application.HasBuildSettings(app, current, queued); err != nil || !same {
 			return ChangedBuildMessage, err
 		}
 		return "", nil
 	}
-	if !apiwrite.Bool(deployment.Raw("is_webhook")) {
+	if !limited || !apiwrite.Bool(deployment.Raw("is_webhook")) {
 		return "", nil
 	}
-	if unapproved, err := UnapprovedBuild(u, app, server); err != nil || unapproved {
+	if built, err := application.BuiltWithCurrentSettings(u, app, current); err != nil || !built {
 		return UnapprovedBuildMessage, err
 	}
 	return "", nil
