@@ -481,7 +481,7 @@ it('lets an invited user without a verified address join with the link of the fo
     foreach (['', '?token=', '?token=wrong-token', '?token[]=wrong-token'] as $query) {
         foreach (['GET', 'POST'] as $method) {
             $reply = $instance->web('stranger', $method, $invitation->path.$query);
-            expect($reply->getStatusCode())->toBe(400, "$method $query")->and((string) $reply->getBody())->toContain('Verify your email address, or open the invitation link that you received.');
+            expect($reply->getStatusCode())->toBe(400, "$method $query")->and((string) $reply->getBody())->toContain('Verify your email address, or open the invitation link that you received. If the link does not work, ask the team admin who invited you for a new link.');
         }
     }
     expect(DB::table('team_user')->where($member)->exists())->toBeFalse()->and((string) $instance->web('stranger', 'GET', '/')->getBody())->not->toContain($invitation->uuid);
@@ -516,7 +516,7 @@ it('refuses an invitation without a token in its link for an address that nobody
     expect($instance->web('stranger', 'POST', "/invitations/older-invitation$query")->getStatusCode())->toBe(400);
 })->with(['no token' => '', 'an empty token' => '?token=']);
 
-it('verifies the address of an invited account with a password reset', function (array $account, ?string $verified) {
+it('verifies the address of an invited account with a password reset', function (array $account, ?string $verified, int $audits) {
     $instance = goAccessTeams();
     DB::table('users')->where('name', 'stranger')->update($account + ['email_verified_at' => null]);
     DB::table('password_reset_tokens')->insert(['email' => 'stranger@example.com', 'token' => password_hash('known-token', PASSWORD_BCRYPT, ['cost' => 4]), 'created_at' => now()]);
@@ -527,10 +527,11 @@ it('verifies the address of an invited account with a password reset', function 
     });
     $user = DB::table('users')->where('name', 'stranger')->first();
     expect($user->created_by_invitation)->toBeFalse()
-        ->and($verified === 'now' ? $user->email_verified_at !== null : $user->email_verified_at === $verified)->toBeTrue("verified at: $user->email_verified_at");
+        ->and($verified === 'now' ? $user->email_verified_at !== null : $user->email_verified_at === $verified)->toBeTrue("verified at: $user->email_verified_at")
+        ->and(DB::table('audit_events')->where(['event' => 'auth.user.email_verified', 'level' => 'info', 'actor_id' => $user->id])->count())->toBe($audits);
 })->with([
-    'invited' => [['created_by_invitation' => true], 'now'], 'invited and verified' => [['created_by_invitation' => true, 'email_verified_at' => '2026-01-01 00:00:00'], '2026-01-01 00:00:00'],
-    'registered' => [['created_by_invitation' => false], null],
+    'invited' => [['created_by_invitation' => true], 'now', 1], 'invited and verified' => [['created_by_invitation' => true, 'email_verified_at' => '2026-01-01 00:00:00'], '2026-01-01 00:00:00', 0],
+    'registered' => [['created_by_invitation' => false], null, 0],
 ]);
 
 it('keeps the tags of the team from users and tokens with access to one project', function () {

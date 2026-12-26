@@ -131,7 +131,7 @@ func (c *Context) resetPassword() (*Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	used := false
+	used, verifies := false, false
 	var taken *handover
 	err = c.App.Write.InTx(c, func(u *apiwrite.Unit) error {
 		result, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM password_reset_tokens WHERE email=$1 AND token=$2`, user.Email, stored)
@@ -142,14 +142,15 @@ func (c *Context) resetPassword() (*Response, error) {
 			return err
 		}
 		used = true
-		var invited bool
-		if err := u.Tx.QueryRowContext(u.Ctx, `SELECT COALESCE(created_by_invitation,false) FROM users WHERE id=$1 FOR UPDATE`, user.ID).Scan(&invited); err != nil {
+		var invited, verified bool
+		if err := u.Tx.QueryRowContext(u.Ctx, `SELECT COALESCE(created_by_invitation,false),email_verified_at IS NOT NULL FROM users WHERE id=$1 FOR UPDATE`, user.ID).Scan(&invited, &verified); err != nil {
 			return err
 		}
+		verifies = invited && !verified
 		// The hand-over removes every other way into the account of an invitation, so only the owner of the address uses it now.
 		if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET password=$2,force_password_reset=false,created_by_invitation=false,remember_token=$3,updated_at=$4,
- email_verified_at=CASE WHEN $5 THEN COALESCE(email_verified_at,$4) ELSE email_verified_at END WHERE id=$1`,
-			user.ID, hashed, newRememberToken(), c.App.timestamp(), invited); err != nil {
+ email_verified_at=CASE WHEN $5 THEN $4 ELSE email_verified_at END WHERE id=$1`,
+			user.ID, hashed, newRememberToken(), c.App.timestamp(), verifies); err != nil {
 			return err
 		}
 		if invited {
@@ -162,6 +163,9 @@ func (c *Context) resetPassword() (*Response, error) {
 	}
 	if !used {
 		return c.refuseReset(started)
+	}
+	if verifies {
+		c.auditLogin("auth.user.email_verified", "info", user)
 	}
 	if err := c.finishHandover(taken); err != nil {
 		return nil, err

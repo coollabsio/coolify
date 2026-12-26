@@ -242,7 +242,7 @@ func (c *Context) ownInvitation() (*invitation, error) {
 		return refuse("Open the invitation link that you received, or reset your password through email.")
 	case needsLink && !hasLink:
 		// Anybody can register with the address of somebody else.
-		return refuse("Verify your email address, or open the invitation link that you received.")
+		return refuse("Verify your email address, or open the invitation link that you received. If the link does not work, ask the team admin who invited you for a new link.")
 	case c.App.expired(i):
 		if _, err := c.App.DB.ExecContext(c, `DELETE FROM team_invitations WHERE id=$1`, i.id); err != nil {
 			return nil, err
