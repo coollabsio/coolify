@@ -389,6 +389,8 @@ func (r *Resource) credentials() ([]string, error) {
 	return values, nil
 }
 
+func shellEscaped(value string) string { return strings.ReplaceAll(value, "'", `'\''`) }
+
 // logValues are the forms in which a value can appear in a log.
 func (r *Resource) logValues(v variable) ([]string, error) {
 	resolved, err := r.resolve(v.value, nil)
@@ -406,6 +408,12 @@ func (r *Resource) logValues(v variable) ([]string, error) {
 		values = append(values, value, "'"+quoted+"'", quoted, strings.NewReplacer("\r\n", `\n`, "\r", `\n`, "\n", `\n`).Replace(value))
 		if v.multiline {
 			values = append(values, strings.Split(strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(value), "\n")...)
+		}
+	}
+	// A command has the value in quotes, and the command in the helper container has these quotes in quotes.
+	for _, value := range []string{resolved, escaped} {
+		if once := shellEscaped(value); once != value {
+			values = append(values, once, shellEscaped(once))
 		}
 	}
 	unique := values[:0]

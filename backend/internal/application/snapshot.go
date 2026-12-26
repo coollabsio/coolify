@@ -76,10 +76,13 @@ func (i item) shown(text, diffMode string) item {
 	return i
 }
 
-// secret hides the value. PHP keeps the text that is already there for display.
+// secret hides the value. "-" stays, so a change shows whether a value was set.
 func (i item) secret() (item, error) {
 	hash, err := sensitiveHash(i.compare)
 	i.sensitive, i.compare, i.full = true, hash, nil
+	if i.display != "-" {
+		i.display = "Hidden"
+	}
 	return i, err
 }
 

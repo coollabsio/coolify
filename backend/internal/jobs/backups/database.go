@@ -152,7 +152,16 @@ func (r *databaseRun) skipped(reason string) {
 }
 
 func (r *databaseRun) hide(ctx context.Context, text string) string {
-	return r.redact(ctx, r.source, text, r.postgresPassword, r.mongo.password)
+	return r.redact(ctx, r.source, text, r.passwords()...)
+}
+
+// passwords are the ones that the commands of the dump can have.
+func (r *databaseRun) passwords() []string {
+	passwords := []string{r.postgresPassword, r.mongo.password}
+	if r.account != nil {
+		passwords = append(passwords, r.account.password)
+	}
+	return passwords
 }
 
 // databaseModels are the databases that Coolify can back up.
