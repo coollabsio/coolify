@@ -1,3 +1,4 @@
+// Package export answers the API requests for the coolify.json file of an environment or an application.
 package export
 
 import (

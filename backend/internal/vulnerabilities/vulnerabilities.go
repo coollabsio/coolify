@@ -4,21 +4,16 @@ package vulnerabilities
 import (
 	"cmp"
 	"database/sql"
-	"encoding/json"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"app/internal/access"
-	"app/internal/apipage"
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
 	"app/internal/phpvalue"
 )
-
-type Handler struct{ DB *sql.DB }
 
 var (
 	statusOrder   = []string{"update_now", "update_available", "no_fix", "check_needed", "ok", "not_checked"}
@@ -26,102 +21,48 @@ var (
 	severities    = []string{"critical", "high", "medium", "low", "unknown"}
 )
 
-const maxPerPage = 200
-
-func reply(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(body)
-}
-
-func serverError(w http.ResponseWriter) {
-	reply(w, 500, map[string]string{"message": "Server Error"})
-}
-
-func invalid(errs any) map[string]any {
-	return map[string]any{"message": "Validation failed.", "errors": errs}
-}
-
-func query(r *http.Request) (apiwrite.Input, error) {
-	return (&apiwrite.Call{R: &http.Request{URL: r.URL}}).All()
-}
-
-// listParameter reads a comma-separated filter. Its second result is the 422 body.
-func listParameter(in apiwrite.Input, name string, allowed []string) ([]string, any) {
-	failure := func(text string) any { return invalid(map[string][]string{name: {text}}) }
-	raw := in.Get(name)
-	if raw == nil {
-		return nil, nil
-	}
-	text, ok := raw.(string)
-	if !ok {
-		return nil, failure("The " + name + " must be a comma-separated string.")
-	}
-	var values []string
-	for value := range strings.SplitSeq(apiwrite.Lower(text), ",") {
-		if value = phpvalue.Trim(value); !apiwrite.Bool(value) {
-			continue
-		}
-		if !slices.Contains(allowed, value) {
-			return nil, failure("Allowed values: " + strings.Join(allowed, ", ") + ".")
-		}
-		values = append(values, value)
-	}
-	return values, nil
-}
-
 func matches(filter []string, value string) bool {
 	return len(filter) == 0 || slices.Contains(filter, value)
 }
 
+// Paginate gives the items of one page.
 func Paginate[T any](items []T, offset, limit int64) []T {
 	start := min(offset, int64(len(items)))
 	return items[start:min(start+limit, int64(len(items)))]
 }
 
-// List gives the security status of every resource of the team.
-func (h Handler) List(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	limit, offset, failure := apipage.Pagination(r.URL.RawQuery)
-	if failure != nil {
-		reply(w, 422, failure)
-		return
-	}
-	in, err := query(r)
+// List gives the security status of every resource of the team that the principal can read.
+func List(r *http.Request, db *sql.DB, p access.Principal, statuses []string) ([]map[string]any, error) {
+	l, err := begin(r, db, p.TeamID)
 	if err != nil {
-		serverError(w)
-		return
-	}
-	statuses, body := listParameter(in, "status", statusOrder)
-	if body != nil {
-		reply(w, 422, body)
-		return
-	}
-	l, err := h.begin(r, p)
-	if err != nil {
-		serverError(w)
-		return
+		return nil, err
 	}
 	defer l.tx.Rollback()
-	rows, err := l.list(p, statuses)
-	if err != nil {
-		serverError(w)
-		return
-	}
-	if limit > 0 {
-		w.Header().Set("X-Total-Count", strconv.Itoa(len(rows)))
-		rows = Paginate(rows, offset, limit)
-	}
-	reply(w, 200, rows)
+	return l.list(p, statuses)
 }
 
-func (h Handler) begin(r *http.Request, p access.Principal) (*loader, error) {
+// Show gives the scans and findings of a resource, and the number of findings before pagination.
+// The body is nil for a resource that does not exist or that the principal cannot read.
+func Show(r *http.Request, db *sql.DB, p access.Principal, kind, uuid string, filter Filters) (map[string]any, int, error) {
+	l, err := begin(r, db, p.TeamID)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer l.tx.Rollback()
+	found, err := l.resources(kind, uuid)
+	if err != nil || len(found) == 0 || !p.CanReadResource(found[0].project, found[0].environment, found[0].uuid) {
+		return nil, 0, err
+	}
+	return l.show(found[0], filter)
+}
+
+func begin(r *http.Request, db *sql.DB, team int64) (*loader, error) {
 	enc, err := cryptreader.New()
 	if err != nil {
 		return nil, err
 	}
-	tx, err := h.DB.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
-	return &loader{ctx: r.Context(), tx: tx, crypt: enc, team: p.TeamID, now: time.Now()}, err
+	tx, err := db.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	return &loader{ctx: r.Context(), tx: tx, crypt: enc, team: team, now: time.Now()}, err
 }
 
 func (l *loader) list(p access.Principal, statuses []string) ([]map[string]any, error) {
@@ -194,85 +135,11 @@ func (l *loader) stored(r *resource) (status security, updates, total int, err e
 	return
 }
 
-func (h Handler) Application(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	h.show(w, r, p, "application")
-}
-
-func (h Handler) Service(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	h.show(w, r, p, "service")
-}
-
-func (h Handler) Database(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	h.show(w, r, p, "database")
-}
-
+// Filters select the findings of Show.
 type Filters struct {
 	States, Severities []string
 	Image, Search      string
 	Offset, Limit      int64
-}
-
-func readFilters(in apiwrite.Input) (f Filters, failure any) {
-	errs := in.Validate(apiwrite.APIMessages(nil),
-		apiwrite.F("state", "nullable|string"),
-		apiwrite.F("severity", "nullable|string"),
-		apiwrite.F("image", "nullable|string|max:1000"),
-		apiwrite.F("search", "nullable|string|max:200"),
-		apiwrite.F("page", "nullable", "integer", "min:1", "max:"+strconv.Itoa(1<<63/maxPerPage+1)),
-		apiwrite.F("per_page", "nullable", "integer", "min:1", "max:"+strconv.Itoa(maxPerPage)),
-	)
-	if errs.Any() {
-		return f, invalid(errs)
-	}
-	if f.States, failure = listParameter(in, "state", FindingStates); failure != nil {
-		return f, failure
-	}
-	if f.Severities, failure = listParameter(in, "severity", severities); failure != nil {
-		return f, failure
-	}
-	f.Image, f.Search, f.Limit = phpvalue.Trim(in.Text("image")), strings.ToLower(phpvalue.Trim(in.Text("search"))), 50
-	if in.Get("per_page") != nil {
-		f.Limit = apiwrite.Int(in.Get("per_page"))
-	}
-	if in.Get("page") != nil {
-		f.Offset = (apiwrite.Int(in.Get("page")) - 1) * f.Limit
-	}
-	return f, nil
-}
-
-func (h Handler) show(w http.ResponseWriter, r *http.Request, p access.Principal, kind string) {
-	in, err := query(r)
-	if err != nil {
-		serverError(w)
-		return
-	}
-	filter, failure := readFilters(in)
-	if failure != nil {
-		reply(w, 422, failure)
-		return
-	}
-	l, err := h.begin(r, p)
-	if err != nil {
-		serverError(w)
-		return
-	}
-	defer l.tx.Rollback()
-	found, err := l.resources(kind, r.PathValue("uuid"))
-	if err != nil {
-		serverError(w)
-		return
-	}
-	if len(found) == 0 || !p.CanReadResource(found[0].project, found[0].environment, found[0].uuid) {
-		reply(w, 404, map[string]string{"message": strings.ToUpper(kind[:1]) + kind[1:] + " not found."})
-		return
-	}
-	body, count, err := l.show(found[0], filter)
-	if err != nil {
-		serverError(w)
-		return
-	}
-	w.Header().Set("X-Total-Count", strconv.Itoa(count))
-	reply(w, 200, body)
 }
 
 func (l *loader) show(r *resource, filter Filters) (map[string]any, int, error) {

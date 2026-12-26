@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/access"
 	"app/internal/phpvalue"
 )
 
@@ -23,7 +22,7 @@ var markerTexts = map[string]string{"update_now": "Update now", "no_fix": "No fi
 // Markers is VulnerabilityMarkers::for() by UUID. It covers the resources of the team, or those of one environment.
 // The caller hides the resources that the user cannot see.
 func Markers(r *http.Request, db *sql.DB, team int64, environment string) (map[string]Marker, error) {
-	l, err := Handler{DB: db}.begin(r, access.Principal{TeamID: team})
+	l, err := begin(r, db, team)
 	if err != nil {
 		return nil, err
 	}

@@ -1,7 +1,7 @@
 package main
 
 import (
-	"app/internal/vulnerabilities"
+	"app/handlers/api/vulnerabilities"
 	"go.laravel.com/routing"
 )
 

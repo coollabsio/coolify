@@ -3,13 +3,11 @@ package vulnerabilities
 import (
 	"database/sql"
 	"net/http"
-
-	"app/internal/access"
 )
 
 // StoredStatus is SecurityStatus::stored($resource)->status->value. kind is application, database or service.
 func StoredStatus(r *http.Request, db *sql.DB, team int64, kind, uuid string) (string, error) {
-	l, err := Handler{DB: db}.begin(r, access.Principal{TeamID: team})
+	l, err := begin(r, db, team)
 	if err != nil {
 		return "", err
 	}

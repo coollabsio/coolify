@@ -1,3 +1,4 @@
+// Package gitevents reads the events and the changed files of Git providers, and decides which of them deploy.
 package gitevents
 
 import (

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
 )
@@ -61,7 +60,7 @@ type FleetAction struct {
 
 // LoadFleet reads the resources of the team that visible allows. Close the result.
 func LoadFleet(r *http.Request, db *sql.DB, team int64, visible func(project, environment, uuid string) bool) (*Fleet, error) {
-	l, err := Handler{DB: db}.begin(r, access.Principal{TeamID: team})
+	l, err := begin(r, db, team)
 	if err != nil {
 		return nil, err
 	}
