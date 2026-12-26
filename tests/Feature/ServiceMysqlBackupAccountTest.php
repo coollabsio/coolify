@@ -113,3 +113,32 @@ it('uses the root password when the database accepts no account, so the dump sho
 
     expect($dump)->toContain("mysqldump -u root -p'rootpass' 'app' >");
 });
+
+it('hides the password of the service database in the message of a failed backup', function (string $image, string $env, string $login) {
+    $database = ServiceDatabase::create(['service_id' => $this->service->id, 'name' => 'db', 'image' => $image, 'status' => 'running:healthy']);
+    $backup = new ScheduledDatabaseBackup;
+    $backup->forceFill([
+        'enabled' => true, 'save_s3' => false, 'frequency' => 'daily', 'team_id' => $this->team->id,
+        'database_id' => $database->id, 'database_type' => $database->getMorphClass(),
+    ])->save();
+    Process::fake(function ($process) use ($env, $login) {
+        $script = str_replace("'\\''", "'", remoteProcessScript($process));
+
+        return match (true) {
+            str_contains($script, 'SELECT 1') => Process::result(output: str_contains($script, " {$login} -N -e") ? 'ok' : ''),
+            str_contains($script, 'dump ') => Process::result(errorOutput: "failed: dump {$login}", exitCode: 1),
+            str_contains($script, ' env') => Process::result(output: $env),
+            default => Process::result(),
+        };
+    });
+
+    try {
+        (new DatabaseBackupJob($backup->fresh()))->handle();
+    } catch (Throwable) {
+    }
+
+    expect($backup->executions()->sole()->message)->toContain('failed: dump')->not->toContain('s3rv1ce-pw');
+})->with([
+    'root account' => ['mariadb:11', "MARIADB_ROOT_PASSWORD=s3rv1ce-pw\nMARIADB_DATABASE=app", "mariadb -u root -p's3rv1ce-pw'"],
+    'application account' => ['mysql:8', "MYSQL_RANDOM_ROOT_PASSWORD=true\nMYSQL_DATABASE=app\nMYSQL_USER=app\nMYSQL_PASSWORD=s3rv1ce-pw", "mysql -u 'app' -p's3rv1ce-pw'"],
+]);

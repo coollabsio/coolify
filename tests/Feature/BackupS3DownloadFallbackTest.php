@@ -172,15 +172,15 @@ it('never uses an S3 storage of another team', function (string $type) {
     $this->get(route($route, $execution->id))->assertNotFound();
 })->with(['database', 'volume']);
 
-it('forbids members and other teams from getting a presigned URL', function (string $type, string $user) {
+it('forbids members and other teams from getting a presigned URL', function (string $type, string $user, int $status) {
     [$route, $execution] = downloadFallbackTarget($this, $type);
     $execution->s3Replicas()->create(['s3_storage_id' => $this->primaryS3->id, 's3_uploaded' => true]);
     $user === 'member'
         ? signInForDownloadFallbackTest($this, $this->team, 'member')
         : signInForDownloadFallbackTest($this, $this->otherTeam);
 
-    $this->get(route($route, $execution->id))->assertForbidden();
-})->with(['database', 'volume'])->with(['member', 'other team owner']);
+    $this->get(route($route, $execution->id))->assertStatus($status);
+})->with(['database', 'volume'])->with(['member' => ['member', 403], 'other team owner' => ['other team owner', 404]]);
 
 it('forbids an owner without 2FA whose session is on another team when the team of the backup requires 2FA', function (string $type) {
     [$route, $execution] = downloadFallbackTarget($this, $type);

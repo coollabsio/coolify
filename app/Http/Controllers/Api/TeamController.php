@@ -119,7 +119,7 @@ class TeamController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        if ((int) $request->id !== (int) $teamId) {
+        if ((int) $request->route('id') !== (int) $teamId) {
             return response()->json(['message' => 'Team not found.'], 404);
         }
         $team = auth()->user()->teams->where('id', $teamId)->first();
@@ -179,7 +179,7 @@ class TeamController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        if ((int) $request->id !== (int) $teamId) {
+        if ((int) $request->route('id') !== (int) $teamId) {
             return response()->json(['message' => 'Team not found.'], 404);
         }
         $team = auth()->user()->teams->where('id', $teamId)->first();

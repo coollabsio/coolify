@@ -208,3 +208,16 @@ test('git ls-remote over https sets no ssh command', function () {
 
     expect($commands)->not->toContain('GIT_SSH_COMMAND');
 });
+
+test('the clone over ssh without a deploy key uses the ssh config of the deployment', function (string $repository, bool $usesSsh) {
+    $this->application->update(['git_repository' => $repository]);
+
+    $checkout = serverGitCheckoutForNonRootUser($this->application->fresh(), $this->server);
+    $clone = substr($checkout, 0, strpos($checkout, ' clone '));
+
+    expect(str_contains($clone, 'GIT_SSH_COMMAND="ssh -F /root/.ssh/coolify_git_test-uuid.config'))->toBe($usesSsh);
+})->with([
+    'scp style' => ['git@git.example.com:org/repo.git', true],
+    'ssh url' => ['ssh://git@git.example.com:2222/org/repo.git', true],
+    'https' => ['https://git.example.com/org/repo.git', false],
+]);

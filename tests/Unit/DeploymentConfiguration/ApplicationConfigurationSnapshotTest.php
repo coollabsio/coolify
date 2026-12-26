@@ -548,3 +548,15 @@ it('does not report Docker Compose preview volumes as pending production changes
     LocalPersistentVolume::query()->where('name', $application->uuid.'_data-pr-42')->delete();
     expect($application->refresh()->pendingDeploymentConfigurationDiff()->isChanged())->toBeFalse();
 });
+
+it('does not store the HTTP basic auth password in the snapshot', function () {
+    $application = snapshotTestApplication([
+        'is_http_basic_auth_enabled' => true,
+        'http_basic_auth_username' => 'admin',
+        'http_basic_auth_password' => 'basic-auth-secret',
+    ]);
+    $deployment = markSnapshotTestApplicationDeployed($application);
+
+    expect(json_encode($deployment->configuration_snapshot))->toContain('http_basic_auth_password')
+        ->not->toContain('basic-auth-secret');
+});
