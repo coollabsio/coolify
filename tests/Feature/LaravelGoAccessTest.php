@@ -6,6 +6,7 @@
 use App\Jobs\CleanupInstanceStuffsJob;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
+use App\Models\EnvironmentVariable;
 use App\Models\InstanceSettings;
 use App\Models\Server;
 use App\Models\Team;
@@ -476,6 +477,8 @@ it('shows no credentials of a repository address to a member', function () {
     expect($mcp('tools/call', ['name' => 'list_applications', 'arguments' => (object) []]))->toContain('git.example.com')->not->toContain('hush-new')
         ->and($mcp('resources/read', ['uri' => 'coolify://application/store-application']))->toContain('git.example.com')->not->toContain('hush-new')
         ->and($search('git.example.com/a'))->toContain('store-application')
+        ->and($search('https://git.example.com/a/b.git'))->toContain('store-application')
+        ->and($search('https://git.example.com/other/b.git'))->not->toContain('store-application')
         ->and($search('hush-ne'))->not->toContain('store-application');
 });
 
@@ -670,6 +673,54 @@ function goAccessKeep(Instance $instance): void
     $instance->reset();
 }
 
+/** ApplicationConfigurationSnapshot::previewBuildHash() of PHP. Both runtimes read the hash from the same column. */
+function goAccessPreviewHash(Application $application): string
+{
+    $hash = fn (mixed $value): string => hash_hmac('sha256', json_encode($value, JSON_THROW_ON_ERROR), (string) config('app.key'));
+
+    return $hash($application->environment_variables_preview()->get()->filter(fn (EnvironmentVariable $variable): bool => $variable->is_buildtime || str_starts_with($variable->key, 'NIXPACKS'))->sortBy('key', SORT_STRING)
+        ->map(fn (EnvironmentVariable $variable): array => [$variable->key, $hash(['is_buildtime' => $variable->is_buildtime, 'is_literal' => $variable->is_literal, 'is_multiline' => $variable->is_multiline,
+            'is_runtime' => $variable->is_runtime, 'value_hash' => $hash($variable->value)]), $variable->getResolvedValueWithServer()])->values()->all());
+}
+
+it('stores the settings that a user deploys on a build server when a member can change only the application', function (bool $limited) {
+    $instance = goAccessTeams();
+    goAccessSecondServer($instance, 'build');
+    $application = $instance->fixtures->sides['store']->of['application']->refresh();
+    $application->forceFill(['git_repository' => 'https://github.com/store/shop', 'git_branch' => 'main', 'docker_registry_image_name' => 'registry.example.com/shop'])->save();
+    $application->settings->forceFill(['is_build_server_enabled' => true])->save();
+    foreach (['SHARED' => '{{project.STORE_PROJECT}}', 'A_QUOTE' => "it's \"é/\" \\", 'EMPTY' => null, 'b' => 'x', 'NIXPACKS_OTHER' => '22'] as $key => $value) {
+        $application->environment_variables()->create(['key' => $key, 'is_preview' => true, 'value' => $value, 'is_buildtime' => $key !== 'NIXPACKS_OTHER', 'is_literal' => $key === 'b']);
+    }
+    DB::table('application_deployment_queues')->where('application_id', $application->id)->delete();
+    $limited || DB::table('team_user')->where('user_id', $instance->fixtures->users['granted']->id)->update(['access' => null]);
+    goAccessKeep($instance);
+    $reply = $instance->api($instance->fixtures->tokens['writer'], 'POST', '/api/v1/applications/store-application/start');
+    expect($reply->getStatusCode())->toBe(200, $reply->getBody().$instance->errors());
+    $snapshot = ApplicationDeploymentQueue::where('application_id', $application->id)->sole()->configuration_snapshot;
+    expect($snapshot['preview_build_hash'] ?? null)->toBe($limited ? goAccessPreviewHash($application->fresh()) : null)
+        ->and($snapshot['sections']['build'] ?? null)->toEqual($limited ? $application->fresh()->deploymentConfigurationSnapshot()['sections']['build'] : null);
+})->with(['a member with access to one project' => [true], 'no such member' => [false]]);
+
+it('reports the applications that a redeploy of a tag refuses', function (array $levels, bool $tagged, ?string $type) {
+    $instance = goAccessTeams();
+    goAccessSecondServer($instance, 'build');
+    $store = $instance->fixtures->sides['store'];
+    $application = $store->of['application']->refresh();
+    $application->forceFill(['docker_registry_image_name' => 'registry.example.com/shop', 'name' => 'shop & co'])->saveQuietly();
+    $application->settings->forceFill(['is_build_server_enabled' => true])->saveQuietly();
+    DB::table('application_deployment_queues')->where('application_id', $application->id)->delete();
+    DB::table('team_user')->where('user_id', $instance->fixtures->users['writer']->id)->update(['access' => json_encode([['scope' => 'team', 'levels' => $levels]])]);
+    DB::table('taggables')->delete();
+    $tagged && $application->tags()->attach($store->of['tag']->id);
+    DB::table('snapshot.changes')->delete();
+    $reply = $instance->web('writer', 'POST', '/tags/'.$store->of['tag']->name.'/redeploy', [], ['Accept' => 'application/json']);
+    $toast = json_decode((string) $reply->getBody(), true)['toast'] ?? null;
+    expect($toast['type'] ?? null)->toBe($type, $reply->getStatusCode().' '.$reply->getBody().$instance->errors())
+        ->and($toast['description'] ?? '')->toBe($type === 'error' ? 'shop &amp; co: This application builds on a build server of the team. You need write access on the whole team to deploy it.' : '')
+        ->and(in_array('INSERT application_deployment_queues', $instance->effects(), true))->toBe($type === 'success');
+})->with(['a refused application' => [['read', 'deploy'], true, 'error'], 'a permitted application' => [['read', 'write', 'deploy'], true, 'success'], 'no resource' => [['read', 'write', 'deploy'], false, null]]);
+
 it('deploys a webhook on a build server only with settings that were built there', function (?Closure $change, bool $deploys, string $event = 'push') {
     $instance = goAccessTeams();
     goAccessSecondServer($instance, 'build');
@@ -685,6 +736,8 @@ it('deploys a webhook on a build server only with settings that were built there
         $deployment = ApplicationDeploymentQueue::forceCreate($values + ['application_id' => (string) $application->id, 'deployment_uuid' => 'built-'.ApplicationDeploymentQueue::count(), 'status' => 'finished', 'commit' => 'HEAD', 'pull_request_id' => 0,
             'server_id' => $application->destination->server_id, 'destination_id' => (string) $application->destination_id, 'build_server_id' => Server::where('uuid', 'store-build')->value('id'), 'created_at' => now()->subHour()->addMinutes(ApplicationDeploymentQueue::count())]);
         $application->refresh()->markDeploymentConfigurationApplied($deployment);
+        // An intended difference: Go also stores the preview variables that reach the build.
+        $deployment->update(['configuration_snapshot' => ['preview_build_hash' => goAccessPreviewHash($application)] + $deployment->configuration_snapshot]);
     };
     $deployed();
     $change && $change($application, $deployed);
@@ -707,6 +760,26 @@ it('deploys a webhook on a build server only with settings that were built there
     'no change' => [null, true],
     'another start of the container' => [fn (Application $application) => $application->update(['health_check_path' => '/up']), true],
     'another install command' => [fn (Application $application) => $application->update(['install_command' => 'npm ci']), false],
+    'another registry image name' => [fn (Application $application) => $application->update(['docker_registry_image_name' => 'registry.example.com/other']), false],
+    'another registry image tag' => [fn (Application $application) => $application->update(['docker_registry_image_tag' => 'stable']), false],
+    'a build-time variable that is now for the runtime only' => [function (Application $application, Closure $deployed) {
+        $variable = $application->environment_variables()->create(['key' => 'FLAGS', 'value' => 'x', 'is_buildtime' => true, 'is_preview' => false]);
+        $application->environment_variables_preview()->where('key', 'FLAGS')->delete();
+        $deployed();
+        $variable->update(['is_buildtime' => false]);
+    }, false],
+    'another value of a variable for the runtime only' => [function (Application $application, Closure $deployed) {
+        $variable = $application->environment_variables()->create(['key' => 'FLAGS', 'value' => 'x', 'is_buildtime' => false, 'is_preview' => false]);
+        $deployed();
+        $variable->update(['value' => 'y']);
+    }, true],
+    'a removed build-time variable of previews' => [fn (Application $application) => $application->environment_variables_preview()->where('key', 'SHARED')->sole()->delete(), false],
+    'a build-time variable of previews that is now for the runtime only' => [fn (Application $application) => $application->environment_variables_preview()->where('key', 'SHARED')->sole()->update(['is_buildtime' => false]), false],
+    'a removed shared variable of previews' => [fn () => DB::table('shared_environment_variables')->where('key', 'STORE_PROJECT')->delete(), false],
+    'a deployment that did not store the variables of previews' => [function () {
+        $deployment = ApplicationDeploymentQueue::where('deployment_uuid', 'like', 'built-%')->sole();
+        $deployment->update(['configuration_snapshot' => Arr::except($deployment->configuration_snapshot, 'preview_build_hash')]);
+    }, false],
     'another variable of Nixpacks' => [fn (Application $application) => $application->environment_variables()->create(['key' => 'NIXPACKS_INSTALL_CMD', 'value' => 'npm ci', 'is_buildtime' => false, 'is_preview' => false]), false],
     'another build-time variable of previews' => [fn (Application $application) => $application->environment_variables()->create(['key' => 'FLAGS', 'value' => 'x', 'is_buildtime' => true, 'is_preview' => true]), false],
     'another shared variable of previews' => [fn () => DB::table('shared_environment_variables')->where('key', 'STORE_PROJECT')->update(['updated_at' => now()]), false],
