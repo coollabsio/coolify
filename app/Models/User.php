@@ -265,6 +265,14 @@ class User extends Authenticatable implements PasskeyUser, SendsEmail
     }
 
     /**
+     * Whether the user accepts an invitation only with the token of its link, until the ownership of the email address is proven.
+     */
+    public function needsInvitationLink(): bool
+    {
+        return $this->created_by_invitation || ! $this->hasVerifiedEmail();
+    }
+
+    /**
      * Whether the user is a member of any team other than a personal team where they are the only member.
      */
     private function belongsToNonPersonalTeam(): bool
