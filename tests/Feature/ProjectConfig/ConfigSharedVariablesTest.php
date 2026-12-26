@@ -2,6 +2,9 @@
 
 use App\Jobs\ApplyEnvironmentConfigJob;
 use App\Models\EnvironmentConfigLink;
+use App\Models\EnvironmentVariable;
+use App\Models\Service;
+use App\Models\StandalonePostgresql;
 use App\Models\User;
 use App\Services\ProjectConfig\HeldDeployments;
 use Illuminate\Database\Eloquent\Model;
@@ -31,20 +34,21 @@ beforeEach(function () {
     $this->writerToken = $writer->createToken('writer', ['root'], teamId: $this->fx['team']->id)->plainTextToken;
 });
 
-function sharedVariablesFile(array $service): string
+function sharedVariablesFile(array $service, array $import = []): string
 {
     return json_encode([
         'version' => 1,
-        'environments' => ['production' => ['branch' => 'main']],
-        'resources' => ['web' => $service + ['type' => 'service', 'server' => 'prod-1', 'compose' => "services:\n  web:\n    image: nginx\n"]],
+        'environments' => ['production' => ['branch' => 'main'] + ($import === [] ? [] : ['import' => $import])],
+        // A null removes the default value.
+        'resources' => ['web' => array_filter($service + ['type' => 'service', 'server' => 'prod-1', 'compose' => "services:\n  web:\n    image: nginx\n"], fn (mixed $value) => $value !== null)],
     ]);
 }
 
-function sharedVariablesApi(string $token, string $path, array $service)
+function sharedVariablesApi(string $token, string $path, array $service, array $import = [])
 {
     app('auth')->forgetGuards();
 
-    return test()->withToken($token)->postJson("/api/v1{$path}", ['file' => sharedVariablesFile($service)]);
+    return test()->withToken($token)->postJson("/api/v1{$path}", ['file' => sharedVariablesFile($service, $import)]);
 }
 
 dataset('files with a new reference', [
@@ -86,6 +90,54 @@ it('keeps a reference that the resource already has', function () {
     sharedVariablesApi($this->writerToken, "/config/links/{$this->link->uuid}/apply", ['env' => [...$service['env'], 'B' => ['ref' => 'team.OTHER']]])
         ->assertUnprocessable();
 });
+
+it('keeps the references in the saved values of a resource that the file adopts', function () {
+    $compose = "services:\n  web:\n    image: nginx\n    environment:\n      - A={{team.SECRET}}\n";
+    $service = Service::factory()->create([
+        'environment_id' => $this->fx['environment']->id,
+        'server_id' => $this->fx['server']->id,
+        'destination_id' => $this->fx['destination']->id,
+        'destination_type' => $this->fx['destination']->getMorphClass(),
+        // A service from a template, whose Compose file is not a value of coolify.json.
+        'service_type' => 'uptime-kuma',
+        'docker_compose_raw' => $compose,
+    ]);
+    foreach ([[false, 'prefix {{team.SECRET}}'], [true, 'prefix {{team.PREVIEW}}']] as [$isPreview, $value]) {
+        EnvironmentVariable::create(['key' => 'B', 'value' => $value, 'is_preview' => $isPreview, 'resourceable_type' => $service->getMorphClass(), 'resourceable_id' => $service->id]);
+    }
+    $plan = fn (array $file) => sharedVariablesApi($this->writerToken, "/environments/{$this->fx['environment']->uuid}/config/plan", $file, [['uuid' => $service->uuid, 'to' => 'web']])->assertOk()->json('errors.*.path');
+
+    expect($plan(['env' => ['B' => ['value' => 'prefix {{team.SECRET}}', 'preview' => ['value' => 'prefix {{team.PREVIEW}}']]]]))->toBe([])
+        ->and($plan(['compose' => $compose]))->toBe([])
+        ->and($plan(['env' => ['B' => ['value' => 'prefix {{team.SECRET}} {{team.OTHER}}']]]))->toBe(['resources.web.env.B'])
+        ->and($plan(['env' => ['C' => ['value' => 'prefix {{team.SECRET}}']]]))->toBe(['resources.web.env.C'])
+        ->and($plan(['compose' => str_replace('SECRET', 'OTHER', $compose)]))->toBe(['resources.web.compose'])
+        // A reference of the preview value only is new for production.
+        ->and($plan(['env' => ['B' => ['value' => 'prefix {{team.PREVIEW}}']]]))->toBe(['resources.web.env.B']);
+});
+
+it('compares the production and the preview value of an adopted database with their own saved values', function (array $saved, array $entry, array $refused) {
+    $database = StandalonePostgresql::create([
+        'name' => 'db',
+        'postgres_password' => 'secret',
+        'environment_id' => $this->fx['environment']->id,
+        'destination_id' => $this->fx['destination']->id,
+        'destination_type' => $this->fx['destination']->getMorphClass(),
+    ]);
+    foreach ($saved as $isPreview => $value) {
+        EnvironmentVariable::create(['key' => 'B', 'value' => $value, 'is_literal' => true, 'is_preview' => (bool) $isPreview, 'resourceable_type' => $database->getMorphClass(), 'resourceable_id' => $database->id]);
+    }
+
+    $response = sharedVariablesApi($this->writerToken, "/environments/{$this->fx['environment']->uuid}/config/plan", ['type' => 'postgresql', 'compose' => null, 'env' => ['B' => $entry]], [['uuid' => $database->uuid, 'to' => 'web']])->assertOk();
+
+    expect($response->json('errors.*.path'))->toBe($refused)
+        ->and($response->getContent())->not->toContain('saved-secret');
+})->with([
+    'the saved reference' => [['saved-secret {{team.SECRET}}'], ['value' => 'x {{team.SECRET}}'], []],
+    'a preview that follows production' => [['saved-secret {{team.SECRET}}'], ['value' => 'x', 'preview' => ['value' => '{{team.SECRET}}']], []],
+    'another reference' => [['saved-secret {{team.SECRET}}'], ['value' => '{{team.OTHER}}'], ['resources.web.env.B']],
+    'a reference split over both saved values' => [['saved-secret {{', 'team.SECRET}}'], ['value' => '{{team.SECRET}}', 'preview' => ['value' => '{{team.SECRET}}']], ['resources.web.env.B', 'resources.web.env.B.preview']],
+]);
 
 it('lets the user reference the variables of an environment that they can read', function () {
     $service = ['env' => ['A' => ['ref' => 'environment.SHARED'], 'B' => ['ref' => 'project.SHARED']]];
