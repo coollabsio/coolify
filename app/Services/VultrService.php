@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Exceptions\CloudProviderApiException;
 use App\Exceptions\RateLimitException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
 
 class VultrService
@@ -18,7 +19,17 @@ class VultrService
             'Authorization' => 'Bearer '.$this->token,
         ])
             ->timeout(30)
-            ->retry(3, fn (int $attempt) => $attempt * 100, throw: false)
+            ->retry(3, fn (int $attempt) => $attempt * 100, function (\Exception $exception) use ($method) {
+                if ($exception instanceof RequestException && $exception->response->status() === 429) {
+                    return true;
+                }
+
+                // A POST that failed with a 5xx or a timeout can still have created the server, so only idempotent requests are sent again.
+                // Client errors such as 401, 403, or 422 do not change when the request is sent again.
+                $isServerError = ! $exception instanceof RequestException || $exception->response->status() >= 500;
+
+                return $isServerError && in_array(strtolower($method), ['get', 'delete'], true);
+            }, throw: false)
             ->{$method}($this->baseUrl.$endpoint, $data);
 
         if (! $response->successful()) {
