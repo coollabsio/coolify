@@ -3,15 +3,20 @@ package deploy
 import (
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/compose/php"
+	"app/internal/compose/yaml"
 	"app/internal/dockerconf"
+	"go.laravel.com/crypt"
 )
 
 // testdata/compose.json has what the PHP functions gave for each list of arguments.
@@ -113,6 +118,75 @@ func TestParentDirectory(t *testing.T) {
 	for path, want := range map[string]string{"/docker-compose.yaml": "", "/a//b/c.yaml": "/a//b", "/a/b/": "/a"} {
 		if got := parentDirectory(path); got != want {
 			t.Errorf("%s: %s", path, got)
+		}
+	}
+}
+
+func TestForkBuildFilesStayInTheCheckout(t *testing.T) {
+	root := t.TempDir()
+	checkout, base := root+"/checkout", root+"/checkout/base"
+	for _, dir := range []string{base + "/app", checkout + "/docker", root + "/outside"} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{"link": root + "/outside", "gone": root + "/missing", "inner": "../docker"} {
+		if err := os.Symlink(target, base+"/"+link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for source, want := range map[string]string{
+		"build: ./app": "inside", "build: .": "inside", "build: ./inner": "inside", "build: {context: ./app, dockerfile: ../../docker/x}": "inside",
+		"build: ./absent": "inside", "image: x": "", "build: https://example.com/a.git": "",
+		"build: ./link": "outside ./link", "build: {context: link/..}": "outside link/..", "build: {context: ./gone}": "outside ./gone",
+		"build: {context: ./app, additional_contexts: {shared: ./link, base: 'docker-image://alpine', other: 'service:web'}}": "outside ./link",
+		"build: {context: ./app, additional_contexts: ['shared=./link']}":                                                  "outside ./link",
+		"build: !override {context: !override ./link}":                                                                    "outside ./link",
+		"build: {context: ./app, dockerfile: ../link/Dockerfile}":                                                         "inside",
+	} {
+		parsed, err := yaml.ParseWith("services:\n  web:\n    "+source+"\nsecrets:\n  key: {file: ./app}\n", yaml.ParseOptions{Tags: true})
+		if err != nil {
+			t.Fatal(source, err)
+		}
+		got := ""
+		if paths := buildFiles(yaml.WithoutTags(parsed).(*php.Array)); len(paths) > 0 {
+			output, err := exec.Command("sh", "-c", outsideScript(checkout, base, paths)).Output()
+			if err != nil {
+				t.Fatal(source, err)
+			}
+			got = strings.TrimSpace(string(output))
+		}
+		if got != want {
+			t.Errorf("%s: got %q, want %q", source, got, want)
+		}
+	}
+	document := php.Map("services", php.Map("web", php.Map("build", ".")), "secrets", php.Map("key", php.Map("file", "./link")))
+	if got := buildFiles(document); !slices.Contains(got, "./link") {
+		t.Errorf("the file of a secret is not checked: %q", got)
+	}
+}
+
+func TestAForkCannotSupplyServiceFiles(t *testing.T) {
+	encrypter, err := crypt.New(crypt.GenerateKey(crypt.AES256CBC), crypt.AES256CBC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := &apiwrite.Unit{Service: &apiwrite.Service{Crypt: encrypter}}
+	for service, want := range map[string]bool{
+		"image: nginx": false, "extends: {file: x.yml, service: a}": true, "label_file: x": true,
+		"extends: !override {file: x.yml, service: a}": true, "label_file: !override x": true,
+	} {
+		d := &deployment{application: unit.New("application")}
+		if err := errors.Join(d.application.Set("docker_compose_raw", "services:\n  web:\n    "+service+"\n"), d.application.Set("git_branch", "main")); err != nil {
+			t.Fatal(err)
+		}
+		stopped := func() (stopped bool) {
+			defer func() { stopped = recover() != nil }()
+			d.ensureComposeReadsNoServiceFiles()
+			return false
+		}()
+		if stopped != want {
+			t.Errorf("%s: stopped is %t", service, stopped)
 		}
 	}
 }

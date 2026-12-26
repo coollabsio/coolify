@@ -7,6 +7,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
+	"app/internal/compose/yaml"
 	"app/internal/dockerconf"
 	"app/internal/remote"
 )
@@ -302,4 +303,92 @@ func (d *deployment) addComposeBuildSecrets(file *php.Array) {
 	}
 	file.Set("secrets", declared)
 	d.line("Added build secrets configuration to docker-compose file (using environment variables).")
+}
+
+// buildFiles are the paths of a Compose file that a build reads in the helper container: contexts, Dockerfiles and the
+// files of secrets. Remote and absolute paths are not in the list.
+func buildFiles(document *php.Array) []string {
+	var paths []string
+	add := func(value any) {
+		path, _ := value.(string)
+		if path != "" && !strings.HasPrefix(path, "/") && !remoteContext.Match(path) && !strings.HasPrefix(path, "service:") && !strings.HasPrefix(path, "target:") && !slices.Contains(paths, path) {
+			paths = append(paths, path)
+		}
+	}
+	services := composeServices(document)
+	for _, name := range services.Keys() {
+		service := services.Array(name)
+		if service == nil || service.Get("build") == nil {
+			continue
+		}
+		build := service.Get("build")
+		if context, ok := build.(string); ok {
+			add(context)
+		} else {
+			add(buildField(build, "context", "."))
+		}
+		if path, ok := composeDockerfile(build); ok {
+			add(path)
+		} else if file, _ := buildField(build, "dockerfile", nil).(string); strings.Contains(file, "$") {
+			add(file)
+		}
+		contexts, _ := buildField(build, "additional_contexts", nil).(*php.Array)
+		if contexts == nil {
+			continue
+		}
+		for _, key := range contexts.Keys() {
+			value, _ := contexts.Get(key).(string)
+			if contexts.IsList() {
+				_, value, _ = strings.Cut(value, "=")
+			}
+			add(value)
+		}
+	}
+	if secrets := document.Array("secrets"); secrets != nil && len(paths) > 0 {
+		for _, key := range secrets.Keys() {
+			if secret := secrets.Array(key); secret != nil {
+				add(secret.Get("file"))
+			}
+		}
+	}
+	return paths
+}
+
+// ensureForkBuildFilesInRepository stops the preview of a fork when a path of a build leaves the checkout through a
+// symbolic link. The Compose file comes from the base branch, but the fork decides what the paths are.
+func (d *deployment) ensureForkBuildFilesInRepository() {
+	if !d.previewMayComeFromFork() {
+		return
+	}
+	parsed, err := yaml.ParseWith(d.application.Text("docker_compose_raw"), yaml.ParseOptions{Tags: true})
+	document, _ := yaml.WithoutTags(parsed).(*php.Array)
+	if err != nil || document == nil {
+		return
+	}
+	paths := buildFiles(document)
+	if len(paths) == 0 {
+		return
+	}
+	stop := func(path string) {
+		message := "Deployment stopped: the build path " + path + " of the Docker Compose file is a symbolic link to a place outside of the repository, or it cannot be resolved. A pull request that can come from a fork builds only from paths inside the repository."
+		d.warn("%s", message)
+		throw(loggedFailure(message))
+	}
+	for _, path := range paths {
+		if strings.Contains(path, "$") {
+			stop(path)
+		}
+	}
+	d.run(command{text: d.inHelper(outsideScript(d.basedir, d.workdir, paths)), hidden: true, save: "build_files_location", ignoreErrors: true})
+	if found := d.savedText("build_files_location"); found != "inside" {
+		stop(strings.TrimPrefix(found, "outside "))
+	}
+}
+
+// outsideScript prints "inside", or "outside" with the first path that leaves the checkout. Paths that do not exist fail
+// in the build.
+func outsideScript(checkout, directory string, paths []string) string {
+	return "root=$(realpath " + checkout + ") && cd " + directory + " && found=inside && for path in " + quotedWords(paths) + "; do " +
+		`if [ -e "$path" ] || [ -L "$path" ]; then real=$(realpath "$path" 2>/dev/null); case "$real/" in "$root"/*) ;; *) found="outside $path"; break ;; esac; fi; ` +
+		`done && echo "$found"`
 }

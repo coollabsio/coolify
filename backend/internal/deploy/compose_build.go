@@ -84,6 +84,7 @@ func (d *deployment) canReuseComposeImages(file *php.Array) bool {
 // buildComposeImages is build_docker_compose_images(). file is nil for a raw Compose file.
 func (d *deployment) buildComposeImages(file, environment *php.Array) {
 	d.ensureBuildContextsInRepository(file)
+	d.ensureForkBuildFilesInRepository()
 	d.modifyComposeDockerfiles(file)
 	d.line("Pulling & building required images.")
 	if environment == nil {
