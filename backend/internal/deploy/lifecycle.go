@@ -372,7 +372,7 @@ func (d *deployment) succeeded() {
 			if err := u.Refresh(d.row); err != nil {
 				return err
 			}
-			return application.MarkDeploymentApplied(u, d.application, d.row)
+			return application.MarkDeploymentApplied(u, d.application, d.row, d.startedWith)
 		})
 	}); e != nil {
 		log.Printf("deploy: cannot store the configuration of deployment %d", d.id)

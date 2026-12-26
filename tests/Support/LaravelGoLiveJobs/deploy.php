@@ -14,6 +14,7 @@ use App\Models\Server;
 use App\Models\StandaloneDocker;
 use App\Models\SwarmDocker;
 use App\Models\Team;
+use App\Models\User;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Tests\Golden\Support\GoldenHarness;
@@ -155,6 +156,19 @@ return (function (): array {
         SecretManagerLink::forceCreate(['uuid' => 'livelink0000000000000001', 'name' => 'default', 'integration_token_id' => $token->id, 'resourceable_type' => Application::class, 'resourceable_id' => $application->id, 'settings' => []]);
     };
 
+    // A push deployment on a build server, in a team where a member can change only this project. The last deployment there had the same settings.
+    $onBuildServer = function (ApplicationDeploymentQueue $row, Application $application) use ($previous) {
+        $main = Server::firstOrFail();
+        $builder = (new Server)->forceFill(['uuid' => 'livebuilder0000000000001', 'name' => 'live-builder', 'ip' => '10.0.0.2', 'user' => 'root', 'port' => 22, 'team_id' => $main->team_id, 'private_key_id' => $main->private_key_id]);
+        $builder->save();
+        $builder->settings->forceFill(['is_reachable' => true, 'is_usable' => true, 'server_role' => 'build', 'ssh_host_key' => $main->settings->ssh_host_key])->saveQuietly();
+        $application->settings->forceFill(['is_build_server_enabled' => true])->save();
+        User::factory()->create()->teams()->attach($main->team_id, ['role' => 'member', 'access' => json_encode([['scope' => 'project', 'uuid' => 'liveproject0000000000001', 'levels' => ['write']]])]);
+        $previous()($row->forceFill(['is_webhook' => true, 'build_server_id' => $builder->id]), $application);
+        $row->forceFill(['restart_only' => false])->save();
+    };
+    $pushed = ['docker_registry_image_name' => 'registry.example.com/live/app'] + $node;
+
     return ['seed' => fn () => null, 'cases' => [
         // Ends.
         'does nothing for a cancelled deployment' => $case($nginx, seed: fn ($row) => $row->forceFill(['status' => 'cancelled-by-user'])->save()),
@@ -277,6 +291,20 @@ return (function (): array {
         'stops after the timeout of the server' => $case($node, [['match' => 'bash /artifacts/build.sh', 'delay_ms' => 6000]], fn () => Server::firstOrFail()->settings->forceFill(['dynamic_timeout' => 3])->saveQuietly(), ['runtimes' => ['go'], 'check' => function (array $result) use ($finished) {
             $finished('failed', 'Deployment failed: Timeout of 3 seconds exceeded.', 'TimeoutExceededException', 'CleanupHelperContainersJob')($result);
         }] + $failed),
+        // An intended difference: PHP builds with any settings. Go checks them again, because they can change while a deployment waits.
+        'refuses build settings that changed in the queue' => $case($pushed, [$registryLogin], $onBuildServer, ['runtimes' => ['go'], 'change' => fn () => Application::firstOrFail()->update(['custom_docker_build_options' => '--no-cache']), 'check' => function (array $result) use ($finished) {
+            $finished('failed', 'must deploy it once')($result);
+            expect(json_encode($result['outside'], JSON_UNESCAPED_SLASHES))->not->toContain('git clone');
+        }] + $failed),
+        'stores the build settings of the start when they change during the build' => $case($pushed, [$registryLogin], $onBuildServer, ['runtimes' => ['go'], 'change' => function () {
+            DB::unprepared("CREATE FUNCTION change_now() RETURNS trigger AS $$ BEGIN UPDATE applications SET custom_docker_build_options = '--no-cache'; RETURN NULL; END $$ LANGUAGE plpgsql;
+                CREATE TRIGGER change_now AFTER UPDATE ON application_deployment_queues FOR EACH ROW WHEN (NEW.logs LIKE '%Building docker image started%') EXECUTE FUNCTION change_now()");
+        }, 'check' => function (array $result) use ($finished) {
+            $finished('finished')($result);
+            $deployment = ApplicationDeploymentQueue::findOrFail(1);
+            expect(Application::firstOrFail()->custom_docker_build_options)->toBe('--no-cache')
+                ->and(collect($deployment->configuration_snapshot['sections']['build']['items'])->firstWhere('key', 'custom_docker_build_options')['compare_value'])->toBeNull();
+        }]),
         'deploys an image to a swarm' => $case($nginx, seed: $swarm(), more: ['check' => $finished('finished', 'docker stack deploy', 'node.role == worker')]),
         'deploys to a swarm with constraints and limits' => $case(['limits_memory' => '512m', 'limits_cpus' => '1.5', 'limits_cpuset' => '0,1', 'ports_mappings' => '8080:80'] + $nginx, seed: $swarm([
             'swarm_replicas' => 3, 'swarm_placement_constraints' => base64_encode("placement:\n  constraints:\n    - node.labels.zone == a\n  max_replicas_per_node: 2\nupdate_config:\n  parallelism: 2\nreplicas: 5\n"),

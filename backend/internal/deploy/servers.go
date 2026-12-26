@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/application"
 	"app/internal/compose/php"
 	"app/internal/connectioncheck"
 	"app/internal/deployqueue"
@@ -67,6 +68,7 @@ func (d *deployment) selectBuildServer() {
 		d.line("No suitable build server found. Using the deployment server.")
 		return
 	}
+	d.approveBuild()
 	// The start of the deployment reserved a build server with a free slot. A forced start reserved none, and the
 	// reserved server can become unusable before the job runs.
 	var chosen int64
@@ -83,6 +85,27 @@ func (d *deployment) selectBuildServer() {
 	d.updateRow("build_server_id", chosen)
 	d.line("%s", "Found a suitable build server ("+d.buildServer.Name+").")
 	d.useBuildServer = true
+}
+
+// approveBuild checks a webhook deployment again, because a member can change the build settings while it waits in the
+// queue. It keeps the settings of the start, so that a change during the build does not count as deployed.
+func (d *deployment) approveBuild() {
+	var refused bool
+	d.tx(func(u *apiwrite.Unit) (err error) {
+		if yes(d.row, "is_webhook") {
+			if refused, err = deployqueue.UnapprovedBuild(u, d.application, d.server.ID); err != nil || refused {
+				return err
+			}
+		}
+		if limited, err := deployqueue.HasLimitedWriter(u, d.application); err != nil || !limited {
+			return err
+		}
+		d.startedWith, err = application.Snapshot(u, d.application)
+		return err
+	})
+	if refused {
+		throw(failure("%s", deployqueue.UnapprovedBuildMessage))
+	}
 }
 
 func (d *deployment) buildServerID() (id *int64) {

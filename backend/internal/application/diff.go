@@ -2,6 +2,7 @@ package application
 
 import (
 	"bytes"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -20,6 +21,22 @@ func (c Change) Unknown() bool { return c.unknown }
 
 // RequiresBuild is requiresBuild().
 func (c Change) RequiresBuild() bool { return c.unknown || len(c.buildReasons()) > 0 }
+
+// buildInput matches the settings that go to the builder, although they need no build for PHP: Nixpacks and Railpack read
+// their variables also when these are not build-time variables.
+var buildInput = regexp.MustCompile(`^(runtime\.start_command|(environment\.|shared_variables\.shared:)(NIXPACKS|RAILPACK).+)$`)
+
+// reachesBuild tells whether a change can have an effect on the server that builds. It covers more than RequiresBuild.
+func (c Change) reachesBuild() bool {
+	return slices.ContainsFunc(c.changes, func(value any) bool {
+		change := value.(*apiwrite.Map)
+		key := apiwrite.String(change.Get("key"))
+		if slices.Contains(startVariables, strings.TrimPrefix(key, "environment.")) {
+			return false
+		}
+		return change.Get("impact") == forBuild || buildInput.MatchString(key)
+	})
+}
 
 func (c Change) buildReasons() []any {
 	if c.unknown {

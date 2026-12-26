@@ -110,8 +110,9 @@ type deployment struct {
 	dockerImage, dockerImageTag string
 	buildServer                 *host
 	useBuildServer              bool
-	currentContainer            string   // currently_running_container_name
-	containersBefore            []string // containerNamesBeforeRollingUpdate, nil when unknown
+	startedWith                 *apiwrite.Map // The configuration at the start of a build on a build server, see approveBuild().
+	currentContainer            string        // currently_running_container_name
+	containersBefore            []string      // containerNamesBeforeRollingUpdate, nil when unknown
 
 	buildImageName, productionImageName string
 

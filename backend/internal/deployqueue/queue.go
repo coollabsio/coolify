@@ -112,6 +112,12 @@ func Queue(u *apiwrite.Unit, r Request) (Result, error) {
 	if err := authorizeBuildServers(u, app, place.server); err != nil {
 		return Result{}, err
 	}
+	unapproved := false
+	if r.Webhook && u.Principal() == nil {
+		if unapproved, err = UnapprovedBuild(u, app, place.server); err != nil {
+			return Result{}, err
+		}
+	}
 	r.MCP = r.MCP || access.BridgeOf(u.Ctx) != nil
 	r.API = r.API && !r.MCP
 
@@ -141,6 +147,9 @@ func Queue(u *apiwrite.Unit, r Request) (Result, error) {
 	))
 	if err != nil {
 		return Result{}, err
+	}
+	if unapproved {
+		return refuseUnapproved(u, app, deployment)
 	}
 	old, err := cancelSuperseded(u, deployment, r.CancelPrevious)
 	if err != nil {

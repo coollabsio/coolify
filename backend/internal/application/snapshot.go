@@ -537,10 +537,18 @@ func lastFinished(u *apiwrite.Unit, app *apiwrite.Record, pullRequest int64, whe
 
 // PendingChange is pendingDeploymentConfigurationDiff().
 func PendingChange(u *apiwrite.Unit, app *apiwrite.Record) (Change, error) {
-	legacy := Change{unknown: true}
 	last, err := lastFinished(u, app, 0, "")
-	if err != nil || last == nil {
-		return legacy, err
+	if err != nil {
+		return Change{unknown: true}, err
+	}
+	return changeSince(u, app, last)
+}
+
+// changeSince compares the configuration with that of a deployment, which can be nil.
+func changeSince(u *apiwrite.Unit, app, last *apiwrite.Record) (Change, error) {
+	legacy := Change{unknown: true}
+	if last == nil {
+		return legacy, nil
 	}
 	previous := storedSnapshot(u, last)
 	if previous == nil {
@@ -557,8 +565,62 @@ func PendingChange(u *apiwrite.Unit, app *apiwrite.Record) (Change, error) {
 	return compareSnapshots(previous, current, app.UUID())
 }
 
-// MarkDeploymentApplied is markDeploymentConfigurationApplied($deployment). The caller refreshed both records.
-func MarkDeploymentApplied(u *apiwrite.Unit, app, deployment *apiwrite.Record) error {
+// startVariables are the variables that a deployment adds itself. Only the start command of the image reads them.
+var startVariables = []string{"NIXPACKS_PHP_FALLBACK_PATH", "NIXPACKS_PHP_ROOT_DIR"}
+
+// BuiltWithCurrentSettings tells whether the last successful deployment that used a build server had the build settings
+// that the application has now. It is false without such a deployment.
+func BuiltWithCurrentSettings(u *apiwrite.Unit, app *apiwrite.Record) (bool, error) {
+	last, err := lastFinished(u, app, 0, " AND build_server_id IS NOT NULL AND NOT rollback")
+	if err != nil || last == nil {
+		return false, err
+	}
+	if change, err := changeSince(u, app, last); err != nil || change.unknown || change.reachesBuild() {
+		return false, err
+	}
+	changed, err := previewBuildChanged(u, app, last)
+	return !changed, err
+}
+
+// previewBuildChanged compares by time, because a snapshot does not have the preview variables. A push checks them too:
+// its deployment would become the last one, and hide the change from the next preview.
+func previewBuildChanged(u *apiwrite.Unit, app, last *apiwrite.Record) (bool, error) {
+	since := last.Raw("created_at")
+	variables, err := u.List("environment_variable", "id", `resourceable_type=$1 AND resourceable_id=$2 AND is_preview AND key<>ALL($3)
+ AND (is_buildtime OR key LIKE 'NIXPACKS%' OR key LIKE 'RAILPACK%')`, app.Model.Class, app.ID(), startVariables)
+	if err != nil || len(variables) == 0 {
+		return false, err
+	}
+	shared := false
+	for _, variable := range variables {
+		if changed, err := u.Exists("environment_variables WHERE id=$1 AND updated_at>=$2", variable.ID(), since); err != nil || changed {
+			return changed, err
+		}
+		value, err := envvars.Value(u, variable)
+		if err != nil {
+			return false, err
+		}
+		shared = shared || value != nil && sharedReference.MatchString(*value)
+	}
+	if !shared {
+		return false, nil
+	}
+	// A member with access to a project or an environment can change its shared variables.
+	return u.Exists(`shared_environment_variables v JOIN environments e ON e.id=$1 WHERE (v.project_id=e.project_id OR v.environment_id=e.id) AND v.updated_at>=$2`, app.Raw("environment_id"), since)
+}
+
+// Snapshot is the configuration of an application at the start of its deployment, for MarkDeploymentApplied.
+func Snapshot(u *apiwrite.Unit, app *apiwrite.Record) (*apiwrite.Map, error) {
+	opened, err := Open(u, app)
+	if err != nil {
+		return nil, err
+	}
+	return opened.snapshot()
+}
+
+// MarkDeploymentApplied is markDeploymentConfigurationApplied($deployment). The caller refreshed both records. started is
+// nil, or the configuration at the start: it is stored when a user changed the build settings during the deployment.
+func MarkDeploymentApplied(u *apiwrite.Unit, app, deployment *apiwrite.Record, started *apiwrite.Map) error {
 	opened, err := Open(u, app)
 	if err != nil {
 		return err
@@ -566,6 +628,13 @@ func MarkDeploymentApplied(u *apiwrite.Unit, app, deployment *apiwrite.Record) e
 	snapshot, err := opened.snapshot()
 	if err != nil {
 		return err
+	}
+	if started != nil {
+		if change, err := compareSnapshots(started, snapshot, app.UUID()); err != nil {
+			return err
+		} else if change.reachesBuild() {
+			snapshot = started
+		}
 	}
 	hash, err := hashSnapshot(snapshot)
 	if err != nil {

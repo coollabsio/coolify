@@ -79,7 +79,16 @@ func leastBusy(u *apiwrite.Unit, servers []int64) (*int64, error) {
 // can build a deployment on server. It is empty when the deployment builds there,
 // or when server is an additional server that pulls the image.
 func BuildServers(u *apiwrite.Unit, app *apiwrite.Record, server int64) ([]int64, error) {
-	if slices.Contains([]string{"dockerimage", "dockercompose"}, app.Text("build_pack")) {
+	return buildServers(u, app, server, true)
+}
+
+func buildsOnServer(pack string) bool {
+	return !slices.Contains([]string{"dockerimage", "dockercompose"}, pack)
+}
+
+// buildServers also finds the servers that cannot build now when reachable is false.
+func buildServers(u *apiwrite.Unit, app *apiwrite.Record, server int64, reachable bool) ([]int64, error) {
+	if !buildsOnServer(app.Text("build_pack")) {
 		return nil, nil
 	}
 	if app.Text("docker_registry_image_name") != "" {
@@ -88,12 +97,24 @@ func BuildServers(u *apiwrite.Unit, app *apiwrite.Record, server int64) ([]int64
 			return nil, err
 		}
 	}
+	enabled, err := buildServerEnabled(u, app)
+	if err != nil {
+		return nil, err
+	}
+	return teamBuildServers(u, app.Raw("environment_id"), server, enabled, reachable)
+}
+
+func buildServerEnabled(u *apiwrite.Unit, app *apiwrite.Record) (bool, error) {
+	return u.Exists("application_settings WHERE application_id=$1 AND is_build_server_enabled", app.ID())
+}
+
+// teamBuildServers finds the build servers for a deployment on server that builds. enabled is the setting of the application.
+func teamBuildServers(u *apiwrite.Unit, environment any, server int64, enabled, reachable bool) ([]int64, error) {
 	rows, err := u.Tx.QueryContext(u.Ctx, `SELECT s.id FROM servers s JOIN server_settings t ON t.server_id=s.id
  WHERE s.deleted_at IS NULL AND s.id<>$2 AND s.team_id=(SELECT p.team_id FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1)
- AND t.is_reachable AND t.is_usable AND NOT t.is_swarm_worker AND NOT t.force_disabled AND (t.server_role='build' OR t.server_role IS NULL AND t.is_build_server)
+ AND (t.is_reachable AND t.is_usable OR NOT $4) AND NOT t.is_swarm_worker AND NOT t.force_disabled AND (t.server_role='build' OR t.server_role IS NULL AND t.is_build_server)
  AND NOT EXISTS(SELECT 1 FROM github_runner_configs c WHERE c.server_id=s.id AND c.is_enabled AND c.is_dedicated)
- AND (EXISTS(SELECT 1 FROM application_settings WHERE application_id=$3 AND is_build_server_enabled)
- OR EXISTS(SELECT 1 FROM server_settings WHERE server_id=$2 AND server_role='deployment')) ORDER BY s.id`, app.Raw("environment_id"), server, app.ID())
+ AND ($3 OR EXISTS(SELECT 1 FROM server_settings WHERE server_id=$2 AND server_role='deployment')) ORDER BY s.id`, environment, server, enabled, reachable)
 	if err != nil {
 		return nil, err
 	}
