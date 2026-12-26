@@ -60,6 +60,9 @@ func Persist(c *apiwrite.Call, at Place, attributes *apiwrite.Map, static any, r
 }
 
 func create(c *apiwrite.Call, at Place, attributes *apiwrite.Map) (*apiwrite.Record, error) {
+	if err := authorizeBuildPlan(c, at.Environment, apiwrite.String(attributes.Get("build_pack")), apiwrite.String(attributes.Get("docker_registry_image_name")), at.Server); err != nil {
+		return nil, err
+	}
 	place := at.attributes()
 	for _, name := range place.Keys() {
 		attributes.Set(name, place.Get(name))

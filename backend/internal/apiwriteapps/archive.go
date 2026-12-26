@@ -334,6 +334,9 @@ func (r *creation) createArchiveSite(domains any) (*apiwrite.Record, error) {
 		}
 		name = "static-site-" + id
 	}
+	if err := authorizeBuildPlan(c, r.environment.ID(), "static", "", r.server.ID); err != nil {
+		return nil, err
+	}
 	app, err := c.Create("application", apiwrite.M(
 		"name", name, "description", in.Get("description"), "fqdn", domains, "repository_project_id", 0, "git_repository", "coollabsio/coolify", "git_branch", "main",
 		"build_pack", "static", "static_image", "nginx:alpine", "ports_exposes", "80", "custom_nginx_configuration", application.NginxConfiguration(isSPA), "is_archive_source", true,

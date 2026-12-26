@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"app/internal/apiwrite"
@@ -451,6 +452,11 @@ func promoteServer(p *webresource.Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := authorizeServers(p, func(servers []int64) []int64 {
+		return append([]int64{server.ID()}, slices.DeleteFunc(servers, func(id int64) bool { return id == server.ID() })...)
+	}); err != nil {
+		return nil, err
+	}
 	if err := p.Record.Set("destination_id", network.ID()); err != nil {
 		return nil, err
 	}
@@ -471,6 +477,17 @@ func promoteServer(p *webresource.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	return answer(p.Context, nil)
+}
+
+// authorizeServers checks a change of the servers of the application, the main one first.
+func authorizeServers(p *webresource.Page, change func([]int64) []int64) error {
+	before, err := deployqueue.BuildPlanOf(p.Unit, p.Record)
+	if err != nil {
+		return err
+	}
+	after := before
+	after.Servers = change(slices.Clone(before.Servers))
+	return deployqueue.AuthorizeBuildPlan(p.Unit, p.Unit.Principal(), p.Record.Raw("environment_id"), before, after)
 }
 
 func attachNetwork(p *webresource.Page, network, server int64) error {
@@ -520,6 +537,9 @@ func addServer(p *webresource.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	if !found {
+		if err := authorizeServers(p, func(servers []int64) []int64 { return append(servers, server.ID()) }); err != nil {
+			return nil, err
+		}
 		if err := attachNetwork(p, network.ID(), server.ID()); err != nil {
 			return nil, err
 		}

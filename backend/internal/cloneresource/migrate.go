@@ -8,6 +8,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/application"
+	"app/internal/deployqueue"
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/stopping"
@@ -56,6 +57,17 @@ func Migrate(u *apiwrite.Unit, resource *apiwrite.Record, from, to *Destination,
 	}
 	if from.Server == nil || from.Server.ID() == to.Server.ID() {
 		return nil, refuse("Migration requires a different server. Choose another server destination.")
+	}
+	if resource.Model.Type == "application" {
+		before, err := deployqueue.BuildPlanOf(u, resource)
+		if err != nil {
+			return nil, err
+		}
+		after := before
+		after.Servers = []int64{to.Server.ID()} // The move removes the additional servers.
+		if err := deployqueue.AuthorizeBuildPlan(u, u.Principal(), resource.Raw("environment_id"), before, after); err != nil {
+			return nil, err
+		}
 	}
 	if copyData {
 		source, err := serverstate.Load(u.Ctx, u.Tx, from.Server.ID())

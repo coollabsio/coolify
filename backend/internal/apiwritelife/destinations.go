@@ -73,6 +73,15 @@ func AddDestination(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if reason != "" {
 		return nil, apiwrite.FailMessage(422, reason)
 	}
+	before, err := deployqueue.BuildPlanOf(c.Unit, app.Record)
+	if err != nil {
+		return nil, err
+	}
+	after := before
+	after.Servers = append(slices.Clone(before.Servers), id)
+	if err := deployqueue.AuthorizeBuildPlan(c.Unit, &c.P, app.Raw("environment_id"), before, after); err != nil {
+		return nil, err
+	}
 	if _, err := c.Tx.ExecContext(c.Ctx, "INSERT INTO additional_destinations (application_id,standalone_docker_id,server_id) VALUES ($1,$2,$3)", app.ID(), network.ID(), id); err != nil {
 		return nil, err
 	}

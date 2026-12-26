@@ -13,6 +13,7 @@ import (
 	"app/internal/application"
 	"app/internal/compose"
 	"app/internal/compose/php"
+	"app/internal/deployqueue"
 	"app/internal/dns"
 	"app/internal/domains"
 	"app/internal/inertia"
@@ -325,7 +326,18 @@ func (e *applicationEditor) fill() error {
 		return refusal("Argon2id needs a server that runs the Caddy proxy, version 2.11 or newer.")
 	}
 	if e.flag("isBuildServerEnabled") && !apiwrite.Bool(settings.Get("is_build_server_enabled")) && !e.Access.Allows("write", "", "", "") {
-		return refusal("You need write access on the whole team to build on the build servers of the team.")
+		return refusal(deployqueue.UseBuildServersMessage)
+	}
+	before, err := deployqueue.BuildPlanOf(e.Unit, e.Record)
+	if err != nil {
+		return err
+	}
+	after := before
+	after.Pack, after.Image, after.BuildServer = e.values.Text("buildPack"), e.values.Text("dockerRegistryImageName"), e.flag("isBuildServerEnabled")
+	if err := deployqueue.AuthorizeBuildPlan(e.Unit, e.Unit.Principal(), e.Record.Raw("environment_id"), before, after); apiwrite.IsDenied(err) {
+		return refusal(deployqueue.UseBuildServersMessage)
+	} else if err != nil {
+		return err
 	}
 	for _, field := range slices.Concat(formTexts, formNumbers) {
 		value := e.values.Get(field[0])

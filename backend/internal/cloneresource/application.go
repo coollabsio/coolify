@@ -6,6 +6,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/application"
+	"app/internal/deployqueue"
 )
 
 // Application is clone_application(). The previews stay with the source.
@@ -27,6 +28,13 @@ func Application(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 	}
 	settings, err := u.List("application_setting", "id", "application_id=$1", source.ID())
 	if err != nil {
+		return nil, err
+	}
+	plan := deployqueue.BuildPlan{
+		Pack: source.Text("build_pack"), Image: source.Text("docker_registry_image_name"), Servers: []int64{target.Server.ID()},
+		BuildServer: len(settings) > 0 && apiwrite.Bool(settings[0].Raw("is_build_server_enabled")),
+	}
+	if err := deployqueue.AuthorizeBuildPlan(u, u.Principal(), source.Raw("environment_id"), deployqueue.BuildPlan{}, plan); err != nil {
 		return nil, err
 	}
 	server, err := application.LoadServer(u, target.Server.ID())

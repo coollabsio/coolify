@@ -10,6 +10,7 @@ import (
 	"app/internal/application"
 	"app/internal/compose"
 	"app/internal/compose/php"
+	"app/internal/deployqueue"
 	"app/internal/gitsource"
 )
 
@@ -324,6 +325,16 @@ func (u *change) checkSettings() error {
 		if err := application.CheckImageName(c, requested); err != nil {
 			return err
 		}
+	}
+	before, err := deployqueue.BuildPlanOf(c.Unit, app.Record)
+	if err != nil {
+		return err
+	}
+	after := before
+	after.Pack, after.Image = requested.Text("build_pack"), requested.Text("docker_registry_image_name")
+	after.BuildServer = in.Boolean("use_build_server", before.BuildServer)
+	if err := deployqueue.AuthorizeBuildPlan(c.Unit, &c.P, app.Raw("environment_id"), before, after); err != nil {
+		return err
 	}
 	if err := checkInternalName(c, u.settings, app.Server.ID, app); err != nil {
 		return err

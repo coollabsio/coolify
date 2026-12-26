@@ -141,7 +141,9 @@ go run . --port 8081
 - An OAuth callback with an old state does not end the sign-in that started last.
 - The userinfo of an OIDC provider verifies an email address only for the same user and the same address.
 - Go hides the value of a variable in logs also in the forms that shell quotes give it.
-- A user without write access on the whole team cannot deploy, restart or roll back an application that builds on a build server of the team. A push webhook still deploys it.
+- A user without write access on the whole team cannot deploy, restart or roll back an application that builds on a build server of the team.
+- A user without write access on the whole team cannot make an application need a build server of the team, also when another setting causes it: the build pack, the image name, a second server, another main server, a new application or a copy.
+- When a member can change an application but has no write access on the whole team, a webhook deploys it on a build server only with build settings that a finished deployment used there before. Otherwise the deployment fails with the reason in its log, until a user with write access on the whole team deploys the application. Build settings include the variables that a build reads. Without an earlier deployment on a build server, the webhook deployment fails also.
 - An API token needs the `deploy` ability to create a `coolify.json` link with `auto_apply`, which is the default, or to turn `auto_apply` on.
 - The realtime server does not start in production when `PUSHER_APP_SECRET` is empty or `coolify`. The installer and the upgrade script set a random value.
 - Go answers `422` with the errors when a `coolify.json` link with an invalid stored file is resumed. PHP answers `500`.

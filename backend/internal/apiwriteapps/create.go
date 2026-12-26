@@ -202,6 +202,9 @@ func (r *creation) findPlace() error {
 			return err
 		}
 	}
+	if err := authorizeBuildPlan(c, r.environment.ID(), apiwrite.String(r.buildPack()), in.Text("docker_registry_image_name"), server.ID()); err != nil {
+		return err
+	}
 	destinations, err := r.findDestinations(server.ID())
 	switch {
 	case err != nil:
@@ -282,7 +285,12 @@ func (r *creation) pickDestination(destinations []*apiwrite.Record, message any)
 }
 
 func useBuildServers(c *apiwrite.Call) error {
-	return c.AuthorizeTeam("write", "You need write access on the whole team to build on the build servers of the team.")
+	return c.AuthorizeTeam("write", deployqueue.UseBuildServersMessage)
+}
+
+// authorizeBuildPlan checks a new application on a server that only deploys. useBuildServers checks its setting.
+func authorizeBuildPlan(c *apiwrite.Call, environment int64, pack, image string, server int64) error {
+	return deployqueue.AuthorizeBuildPlan(c.Unit, &c.P, environment, deployqueue.BuildPlan{}, deployqueue.BuildPlan{Pack: pack, Image: image, Servers: []int64{server}})
 }
 
 func useTeamCredentials(c *apiwrite.Call) error {

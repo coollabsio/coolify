@@ -12,6 +12,7 @@ import (
 	"app/internal/apiwriteapps"
 	"app/internal/application"
 	"app/internal/compose/php"
+	"app/internal/deployqueue"
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
@@ -350,7 +351,7 @@ func (p *Page) saveAdvancedValues(values *apiwrite.Map) error {
 		values.Set("isAutoCancelQueuedDeploymentsEnabled", true)
 	}
 	if values.Get("isBuildServerEnabled") == true && !apiwrite.Bool(settings.Raw("is_build_server_enabled")) && !p.Access.Allows("write", "", "", "") {
-		return webauth.Translated(apiwrite.Denied("You need write access on the whole team to build on the build servers of the team."))
+		return webauth.Translated(apiwrite.Denied(deployqueue.UseBuildServersMessage))
 	}
 	for _, field := range advancedColumns {
 		if err := settings.Set(field[1], values.Get(field[0])); err != nil {
