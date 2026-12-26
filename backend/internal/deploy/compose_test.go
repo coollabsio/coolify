@@ -140,9 +140,9 @@ func TestForkBuildFilesStayInTheCheckout(t *testing.T) {
 		"build: ./absent": "inside", "image: x": "", "build: https://example.com/a.git": "",
 		"build: ./link": "outside ./link", "build: {context: link/..}": "outside link/..", "build: {context: ./gone}": "outside ./gone",
 		"build: {context: ./app, additional_contexts: {shared: ./link, base: 'docker-image://alpine', other: 'service:web'}}": "outside ./link",
-		"build: {context: ./app, additional_contexts: ['shared=./link']}":                                                  "outside ./link",
-		"build: !override {context: !override ./link}":                                                                    "outside ./link",
-		"build: {context: ./app, dockerfile: ../link/Dockerfile}":                                                         "inside",
+		"build: {context: ./app, additional_contexts: ['shared=./link']}":                                                     "outside ./link",
+		"build: !override {context: !override ./link}":                                                                        "outside ./link",
+		"build: {context: ./app, dockerfile: ../link/Dockerfile}":                                                             "inside",
 	} {
 		parsed, err := yaml.ParseWith("services:\n  web:\n    "+source+"\nsecrets:\n  key: {file: ./app}\n", yaml.ParseOptions{Tags: true})
 		if err != nil {
