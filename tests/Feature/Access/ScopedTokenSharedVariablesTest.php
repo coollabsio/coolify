@@ -191,3 +191,23 @@ test('the reference check refuses a Compose file whose YAML aliases expand to to
 
     expect($service->fresh()->docker_compose_raw)->not->toContain('x-a6');
 });
+
+test('a clone of an application cannot take over references to shared variables that the token cannot read', function (string $reference, bool $isPreview) {
+    $this->application->environment_variables()->create(['key' => 'SHARED', 'value' => $reference, 'is_preview' => $isPreview]);
+    $clone = fn (?array $scopes) => scopedSharedVariablesApi(
+        scopedSharedVariablesToken($this->admin, $this->team, $scopes),
+        'POST',
+        "/api/v1/applications/{$this->application->uuid}/clone",
+        ['destination_uuid' => $this->application->destination->uuid],
+    );
+
+    $clone([['scope' => 'environment', 'uuid' => $this->staging->uuid]])->assertUnprocessable();
+    expect(Application::count())->toBe(1);
+
+    $uuid = $clone(null)->assertCreated()->json('uuid');
+    $variables = Application::where('uuid', $uuid)->sole()->{$isPreview ? 'environment_variables_preview' : 'environment_variables'}();
+    expect($variables->where('key', 'SHARED')->sole()->value)->toBe($reference);
+})->with([
+    'team' => ['{{team.TEAM_SECRET}}', false],
+    'server, preview variable' => ['{{server.SERVER_SECRET}}', true],
+]);

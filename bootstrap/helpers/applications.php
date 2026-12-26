@@ -607,6 +607,12 @@ function clone_application(Application $source, $destination, array $overrides =
     // replicate() copies the loaded relations of the source. The clone must check and resolve its shared variable
     // references in its own environment and on its own server.
     $newApplication->unsetRelation('environment')->unsetRelation('destination');
+    // The variables are copied without model events below, so check their references here, before anything is saved.
+    foreach ([$source->environment_variables(), $source->environment_variables_preview()] as $variables) {
+        foreach ($variables->get() as $variable) {
+            EnvironmentVariable::authorizeAddedSharedVariableReferencesIn($newApplication, null, $variable->value, 'value');
+        }
+    }
     $newApplication->save();
 
     // Update custom labels if needed
