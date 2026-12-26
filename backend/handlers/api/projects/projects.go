@@ -1,4 +1,4 @@
-// Package projects implements project and environment API routes.
+// Package projects serves the API routes of projects and environments.
 package projects
 
 import (

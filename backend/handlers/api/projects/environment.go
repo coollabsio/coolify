@@ -1,4 +1,3 @@
-// Package projects serves a single project environment and its resources.
 package projects
 
 import (

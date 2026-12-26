@@ -1,4 +1,3 @@
-// Package teams reads notification settings without contacting providers.
 package teams
 
 import (

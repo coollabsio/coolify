@@ -4,7 +4,7 @@
 
 | File | Content |
 | --- | --- |
-| `backend/internal/apiwritetags/tags.go` | The handlers |
+| `backend/handlers/api/tags/tags.go` | The handlers |
 | `backend/api_w_tags.go` | `registerWrites` with one `a.handleWrite` for each route |
 | `tests/Support/LaravelGoWrites/tags.php` | The requests that PHP and Go must answer in the same way |
 

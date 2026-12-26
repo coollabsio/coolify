@@ -1,3 +1,4 @@
+// Package workers has the actions for the failed jobs of the instance.
 package workers
 
 import (

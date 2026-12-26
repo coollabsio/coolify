@@ -1,5 +1,3 @@
-// Package variables writes the environment variables of applications, databases and services, and
-// the shared variables of teams, projects, environments and servers.
 package variables
 
 import (

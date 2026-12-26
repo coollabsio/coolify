@@ -1,3 +1,4 @@
+// Package tags attaches the tags of a team to its applications, databases and services.
 package tags
 
 import (

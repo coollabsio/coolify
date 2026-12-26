@@ -1,3 +1,4 @@
+// Package resourcestatus combines the statuses of containers and servers into the status of a resource.
 package resourcestatus
 
 import (

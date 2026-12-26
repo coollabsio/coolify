@@ -1,4 +1,5 @@
-// Package resources lists the resources visible to the token team.
+// Package resources lists the resources visible to the token team, and has the move, migrate and clone actions
+// of applications, databases and services.
 package resources
 
 import (

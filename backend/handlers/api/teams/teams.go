@@ -1,4 +1,5 @@
-// Package teams serves team-wide read routes after the API scope check.
+// Package teams serves the API routes of teams, their members and notification settings, and of the email
+// settings of the instance.
 package teams
 
 import (

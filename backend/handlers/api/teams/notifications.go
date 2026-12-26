@@ -1,6 +1,3 @@
-// Package teams ports the write actions of NotificationsController,
-// TeamController, InstanceEmailSettingsController and OtherController, and the
-// move, migrate and clone actions of applications, databases and services.
 package teams
 
 import (

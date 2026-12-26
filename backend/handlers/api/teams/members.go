@@ -1,4 +1,3 @@
-// Package teams serves team membership and resource tag reads.
 package teams
 
 import (

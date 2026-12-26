@@ -1,5 +1,5 @@
-// Package tags ports the write actions of TagsController and
-// HandlesTagsApi. It is the reference area for internal/apiwrite.
+// Package tags serves the tags of a team and of its applications, databases and services. It ports
+// TagsController and HandlesTagsApi, and is the reference area for internal/apiwrite.
 package tags
 
 import (

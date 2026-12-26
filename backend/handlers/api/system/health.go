@@ -1,3 +1,4 @@
+// Package system serves the health and version of the instance, its API and MCP switches, and the feedback route.
 package system
 
 import (

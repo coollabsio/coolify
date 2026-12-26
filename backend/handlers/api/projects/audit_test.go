@@ -12,7 +12,7 @@ import (
 // Exercise the actual Eloquent cast with a disposable key. The PHP feature
 // test checks the other direction by loading the rows written by PATCH.
 func TestReadPHPAuditChanges(t *testing.T) {
-	if _, err := os.Stat("../../../vendor/autoload.php"); os.IsNotExist(err) {
+	if _, err := os.Stat("../../../../vendor/autoload.php"); os.IsNotExist(err) {
 		t.Skip("requires Composer dependencies")
 	}
 	key := crypt.GenerateKey(crypt.AES256CBC)
@@ -24,7 +24,7 @@ $event = new App\Models\AuditEvent;
 $event->changes = ['description' => ['old' => null, 'new' => '界 / café']];
 echo $event->getAttributes()['changes'];
 `)
-	cmd.Dir = "../../.."
+	cmd.Dir = "../../../.."
 	cmd.Stdin = strings.NewReader(key)
 	payload, err := cmd.Output()
 	if err != nil {

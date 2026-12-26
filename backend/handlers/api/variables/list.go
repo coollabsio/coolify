@@ -1,4 +1,5 @@
-// Package variables serves environment-variable reads using the token team.
+// Package variables reads and writes the environment variables of applications, databases and services, and
+// writes the shared variables of teams, projects, environments and servers.
 package variables
 
 import (
