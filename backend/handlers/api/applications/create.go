@@ -363,7 +363,7 @@ func (r *creation) build() (*apiwrite.Record, error) {
 	attributes := apiwrite.M()
 	switch r.kind {
 	case GithubApp, GiteaApp:
-		if err := application.AuthorizeTeamCredentials(r.c); err != nil {
+		if err := application.UseTeamCredentials(r.c); err != nil {
 			return nil, err
 		}
 		source, err := r.source()
@@ -382,7 +382,7 @@ func (r *creation) build() (*apiwrite.Record, error) {
 		if err != nil {
 			return nil, err
 		}
-		attributes = apiwrite.M("ports_exposes", application.DockerfilePort(text), "build_pack", "dockerfile", "dockerfile", text)
+		attributes = apiwrite.M("ports_exposes", application.ExposedPort(text), "build_pack", "dockerfile", "dockerfile", text)
 		if in.Filled("ports_exposes") {
 			attributes.Set("ports_exposes", in.Get("ports_exposes"))
 		}
@@ -467,7 +467,7 @@ func (r *creation) deployKey() (int64, error) {
 	if key == nil {
 		return 0, apiwrite.NotFound("Private Key")
 	}
-	if err := application.AuthorizeTeamCredentials(r.c); err != nil {
+	if err := application.UseTeamCredentials(r.c); err != nil {
 		return 0, err
 	}
 	ofCoolify, err := r.c.Exists("servers WHERE private_key_id=$1 AND deleted_at IS NULL AND (id=0 OR ip='host.docker.internal')", key.ID())

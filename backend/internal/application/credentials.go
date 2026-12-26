@@ -2,12 +2,10 @@ package application
 
 import "app/internal/apiwrite"
 
-func AuthorizeTeamCredentials(c *apiwrite.Call) error {
+// UseTeamCredentials is Gate::authorize('useTeamCredentials').
+func UseTeamCredentials(c *apiwrite.Call) error {
 	return c.AuthorizeTeam("write", "You need write access on the whole team to use team credentials, such as private keys, git sources, and S3 storages.")
 }
-
-// UseTeamCredentials is Gate::authorize('useTeamCredentials').
-func UseTeamCredentials(c *apiwrite.Call) error { return AuthorizeTeamCredentials(c) }
 
 // UseDeployKey is PrivateKeyPolicy::useAsDeployKey() for a key of the current team.
 func UseDeployKey(c *apiwrite.Call, key int64) error {

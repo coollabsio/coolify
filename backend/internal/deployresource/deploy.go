@@ -1,3 +1,4 @@
+// Package deployresource deploys one application, or starts one service or database, for the pages and the API.
 package deployresource
 
 import (

@@ -1,4 +1,6 @@
-// Package applications handles opt-in application reads against Coolify's PostgreSQL schema.
+// Package applications serves the application routes of the API: it reads, creates, changes, deletes, starts and stops
+// applications, with their archives, previews, destinations, logs and commands. It ports ApplicationsController,
+// StaticSiteArchivesController and ApplicationPreviewsController.
 package applications
 
 import (

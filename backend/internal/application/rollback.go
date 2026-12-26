@@ -14,23 +14,23 @@ import (
 
 const registryDeploymentsLimit = 10
 
-// CheckRollback is allowsRollbackTo(). Any other commit, for example one of an
+// AllowsRollbackTo is allowsRollbackTo(). Any other commit, for example one of an
 // unmerged pull request, is refused, because a rollback builds a missing image
 // from source.
-func CheckRollback(u *apiwrite.Unit, app *apiwrite.Record, tag string) (bool, error) {
+func AllowsRollbackTo(u *apiwrite.Unit, app *apiwrite.Record, tag string) (bool, error) {
 	deployed, err := u.Exists("application_deployment_queues WHERE application_id=$1 AND status='finished' AND pull_request_id=0 AND NOT rollback AND commit=$2", strconv.FormatInt(app.ID(), 10), tag)
 	if err != nil || deployed {
 		return deployed, err
 	}
-	_, images, err := FindRollbackImages(u, app)
+	_, images, err := RollbackImages(u, app)
 	return slices.ContainsFunc(images, func(image any) bool { return image.(*apiwrite.Map).Get("tag") == tag }), err
 }
 
 var previewTag = regexp.MustCompile(`\Apr-[0-9]+(-|\z)`)
 
-// FindRollbackImages is GetRollbackImages: the images on the server, and those of
+// RollbackImages is GetRollbackImages: the images on the server, and those of
 // recent deployments in the registry. current is nil or the tag that runs.
-func FindRollbackImages(u *apiwrite.Unit, app *apiwrite.Record) (current any, images []any, err error) {
+func RollbackImages(u *apiwrite.Unit, app *apiwrite.Record) (current any, images []any, err error) {
 	images = []any{}
 	listed := map[string]bool{}
 	add := func(tag string, created any, source string) {
@@ -137,14 +137,4 @@ func imageTag(reference string) any {
 		return nil
 	}
 	return reference[colon+1:]
-}
-
-// RollbackImages is GetRollbackImages. current is nil or the tag that runs. Each image is a map with tag, created_at, is_current and source.
-func RollbackImages(u *apiwrite.Unit, app *apiwrite.Record) (current any, images []any, err error) {
-	return FindRollbackImages(u, app)
-}
-
-// AllowsRollbackTo is GetRollbackImages::allowsRollbackTo().
-func AllowsRollbackTo(u *apiwrite.Unit, app *apiwrite.Record, tag string) (bool, error) {
-	return CheckRollback(u, app, tag)
 }

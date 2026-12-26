@@ -1,5 +1,3 @@
-// Package applications ports the write actions of ApplicationsController and
-// StaticSiteArchivesController that create, change and delete applications.
 package applications
 
 import (

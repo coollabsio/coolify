@@ -1,4 +1,4 @@
-// Package tasks serves scheduled tasks and their execution history.
+// Package tasks serves scheduled tasks and their execution history through the API. It ports ScheduledTasksController.
 package tasks
 
 import (

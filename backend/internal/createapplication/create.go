@@ -1,3 +1,4 @@
+// Package createapplication creates applications for the pages and the API, and receives the archives of static sites.
 package createapplication
 
 import (

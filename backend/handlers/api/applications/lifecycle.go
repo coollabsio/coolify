@@ -1,6 +1,3 @@
-// Package applications ports the actions that start, stop, deploy and inspect
-// applications: parts of ApplicationsController, DeployController and
-// ApplicationPreviewsController.
 package applications
 
 import (

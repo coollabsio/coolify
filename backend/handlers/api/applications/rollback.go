@@ -12,7 +12,7 @@ func RollbackImages(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	current, images, err := application.FindRollbackImages(c.Unit, app.Record)
+	current, images, err := application.RollbackImages(c.Unit, app.Record)
 	if err != nil {
 		current, images = nil, []any{}
 	}
@@ -35,7 +35,7 @@ func Rollback(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, apiwrite.InvalidField("commit", err.Error())
 	}
-	if allowed, err := application.CheckRollback(c.Unit, app.Record, commit); err != nil {
+	if allowed, err := application.AllowsRollbackTo(c.Unit, app.Record, commit); err != nil {
 		return nil, err
 	} else if !allowed {
 		return nil, apiwrite.InvalidField("commit", "The commit is not a rollback image or a successful deployment of this application.")

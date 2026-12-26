@@ -1,4 +1,4 @@
-// Package deployments reads local deployment history and preview metadata.
+// Package deployments lists, starts and cancels deployments through the API. It ports DeployController.
 package deployments
 
 import (

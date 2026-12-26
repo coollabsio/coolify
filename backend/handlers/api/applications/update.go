@@ -232,7 +232,7 @@ func (u *change) checkSource() error {
 	if deployment == "source" && !u.changesSource() {
 		return nil
 	}
-	return application.AuthorizeTeamCredentials(u.c)
+	return application.UseTeamCredentials(u.c)
 }
 
 func (u *change) changesSource() bool {

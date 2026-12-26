@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/application"
 	"app/internal/databaseimport"
 	"app/internal/sitearchive"
 )
@@ -101,4 +102,45 @@ func Refused(err error) (message string, ok bool) {
 		return "", false
 	}
 	return reason.Message, true
+}
+
+// ArchiveSite is StaticSiteArchive::createApplication().
+func ArchiveSite(c *apiwrite.Call, in apiwrite.Input, environment *apiwrite.Resource, destination *apiwrite.Record, server *application.Server, domains any) (*apiwrite.Record, error) {
+	name, isSPA := in.Get("name"), in.Boolean("is_spa", false)
+	if apiwrite.Blank(name) {
+		id, err := apiwrite.NewPublicID()
+		if err != nil {
+			return nil, err
+		}
+		name = "static-site-" + id
+	}
+	if err := AuthorizeBuildPlan(c, environment.ID(), "static", "", server.ID); err != nil {
+		return nil, err
+	}
+	app, err := c.Create("application", apiwrite.M(
+		"name", name, "description", in.Get("description"), "fqdn", domains, "repository_project_id", 0, "git_repository", "coollabsio/coolify", "git_branch", "main",
+		"build_pack", "static", "static_image", "nginx:alpine", "ports_exposes", "80", "custom_nginx_configuration", application.NginxConfiguration(isSPA), "is_archive_source", true,
+		"environment_id", environment.ID(), "destination_id", destination.ID(), "destination_type", destination.Model.Class, "health_check_enabled", false,
+		"source_id", 0, "source_type", apiwrite.ModelOf("github_app").Class))
+	if err != nil {
+		return nil, err
+	}
+	if domains == nil && in.Boolean("autogenerate_domain", true) {
+		if err := app.Set("fqdn", server.GenerateURL(app.UUID())); err != nil {
+			return nil, err
+		}
+		if err := c.Save(app); err != nil {
+			return nil, err
+		}
+	}
+	if isSPA {
+		settings, err := c.Load("application_setting", "application_id=$1", app.ID())
+		if err != nil {
+			return nil, err
+		}
+		if err := SaveSetting(c, settings, "is_spa", true); err != nil {
+			return nil, err
+		}
+	}
+	return app, c.Refresh(app)
 }

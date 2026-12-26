@@ -1,4 +1,3 @@
-// Package tasks ports the write actions of ScheduledTasksController.
 package tasks
 
 import (

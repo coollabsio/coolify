@@ -8,17 +8,14 @@ import (
 	"app/internal/compose/php"
 )
 
-// ExposedPort is get_port_from_dockerfile(), or "80" for a Dockerfile without EXPOSE.
-func ExposedPort(dockerfile string) string { return DockerfilePort(dockerfile) }
-
 var digest = regexp.MustCompile(`(?i)^(.+)@sha256:([a-f0-9]{64})\n?$`)
 
 var sha256Hash = regexp.MustCompile(`(?i)^[a-f0-9]{64}\n?$`)
 
 var leadingInt = regexp.MustCompile(`^[ \t\n\r\v\f]*[+-]?[0-9]+`)
 
-// DockerfilePort is get_port_from_dockerfile(), or 80 without EXPOSE.
-func DockerfilePort(dockerfile string) string {
+// ExposedPort is get_port_from_dockerfile(), or "80" for a Dockerfile without EXPOSE.
+func ExposedPort(dockerfile string) string {
 	for line := range strings.SplitSeq(dockerfile, "\n") {
 		line = php.TrimSpace(line)
 		if !strings.HasPrefix(line, "EXPOSE") {

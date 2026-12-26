@@ -230,7 +230,7 @@ func (r *creation) archiveDomains() (any, error) {
 
 // saveArchiveSite is StaticSiteArchive::createApplication() with its DNS records.
 func (r *creation) saveArchiveSite(domains any) (*apiwrite.Record, error) {
-	app, err := r.createArchiveSite(domains)
+	app, err := createapplication.ArchiveSite(r.c, r.in, r.environment, r.destination, r.server, domains)
 	if err != nil {
 		return nil, err
 	}
@@ -238,48 +238,6 @@ func (r *creation) saveArchiveSite(domains any) (*apiwrite.Record, error) {
 		return nil, err
 	}
 	return app, application.MarkConfigurationApplied(r.c.Unit, app)
-}
-
-// createArchiveSite is StaticSiteArchive::createApplication().
-func (r *creation) createArchiveSite(domains any) (*apiwrite.Record, error) {
-	c, in := r.c, r.in
-	name, isSPA := in.Get("name"), in.Boolean("is_spa", false)
-	if apiwrite.Blank(name) {
-		id, err := apiwrite.NewPublicID()
-		if err != nil {
-			return nil, err
-		}
-		name = "static-site-" + id
-	}
-	if err := createapplication.AuthorizeBuildPlan(c, r.environment.ID(), "static", "", r.server.ID); err != nil {
-		return nil, err
-	}
-	app, err := c.Create("application", apiwrite.M(
-		"name", name, "description", in.Get("description"), "fqdn", domains, "repository_project_id", 0, "git_repository", "coollabsio/coolify", "git_branch", "main",
-		"build_pack", "static", "static_image", "nginx:alpine", "ports_exposes", "80", "custom_nginx_configuration", application.NginxConfiguration(isSPA), "is_archive_source", true,
-		"environment_id", r.environment.ID(), "destination_id", r.destination.ID(), "destination_type", r.destination.Model.Class, "health_check_enabled", false,
-		"source_id", 0, "source_type", apiwrite.ModelOf("github_app").Class))
-	if err != nil {
-		return nil, err
-	}
-	if domains == nil && in.Boolean("autogenerate_domain", true) {
-		if err := app.Set("fqdn", r.server.GenerateURL(app.UUID())); err != nil {
-			return nil, err
-		}
-		if err := c.Save(app); err != nil {
-			return nil, err
-		}
-	}
-	if isSPA {
-		settings, err := c.Load("application_setting", "application_id=$1", app.ID())
-		if err != nil {
-			return nil, err
-		}
-		if err := createapplication.SaveSetting(c, settings, "is_spa", true); err != nil {
-			return nil, err
-		}
-	}
-	return app, c.Refresh(app)
 }
 
 // DeployArchive is deploy().
@@ -337,6 +295,5 @@ func CreateArchive(c *apiwrite.Call, at createapplication.Place) (*apiwrite.Reco
 	if err != nil {
 		return nil, err
 	}
-	r := &creation{c: c, in: apiwrite.Input{Map: apiwrite.M()}, environment: &apiwrite.Resource{Record: environment}, destination: at.Destination, server: server}
-	return r.createArchiveSite(nil)
+	return createapplication.ArchiveSite(c, apiwrite.Input{Map: apiwrite.M()}, &apiwrite.Resource{Record: environment}, at.Destination, server, nil)
 }
