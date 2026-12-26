@@ -135,7 +135,12 @@ func (a *api) kernel(routes *routing.Router) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	kernel := &web.Kernel{Handler: handler}
+	// access.ClientIP decides which proxy may name the client. Without this, the kernel removes the forwarded headers first.
+	proxies, err := web.ParseProxies("*")
+	if err != nil {
+		return nil, err
+	}
+	kernel := &web.Kernel{Handler: handler, Proxies: proxies}
 	if a.mcp != nil {
 		a.mcp.API = kernel
 	}

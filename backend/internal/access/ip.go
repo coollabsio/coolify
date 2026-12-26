@@ -23,7 +23,7 @@ const cloudflare = "173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/2
 func ClientIP(r *http.Request, trustedProxies string, cloud bool) netip.Addr {
 	peer := parseIP(r.RemoteAddr)
 	hop := peer
-	if header := r.Header.Get("X-Forwarded-For"); header != "" && proxyHosts.trusted(r.Context(), peer.Unmap(), trustedProxies) {
+	if header := strings.Join(r.Header.Values("X-Forwarded-For"), ","); header != "" && proxyHosts.trusted(r.Context(), peer.Unmap(), trustedProxies) {
 		chain := strings.Split(header, ",")
 		for i := len(chain) - 1; i >= 0; i-- {
 			value := strings.TrimSpace(chain[i])
