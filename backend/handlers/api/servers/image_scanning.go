@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"app/internal/access"
-	"app/internal/apiview"
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/remote"
@@ -31,7 +30,7 @@ func cacheString(v any) any {
 	return body
 }
 
-func scannerState(ctx context.Context, effects *access.Effects, id int64, out apiview.ServerObject) error {
+func scannerState(ctx context.Context, effects *access.Effects, id int64, out object) error {
 	for _, key := range []string{"scanner_state", "scanner_built_at", "scanner_failed_step", "scanner_disk_used_bytes"} {
 		out[key] = nil
 	}

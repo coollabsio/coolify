@@ -5,14 +5,10 @@ import (
 	"slices"
 )
 
-// pointAlias is a time in milliseconds and a value.
-type pointAlias = Point
-
-// reduceAlias averages a long window for each minute and keeps at most 1000 points, as HasMetrics::mapRows() does.
-func reduceAlias(points []pointAlias, minutes int) []pointAlias { return Reduce(points, minutes) }
-
+// Point is a time in milliseconds and a value.
 type Point [2]float64
 
+// Reduce averages a long window for each minute and keeps at most 1000 points, as HasMetrics::mapRows() does.
 func Reduce(points []Point, minutes int) []Point {
 	if minutes > 1440 {
 		type bucket struct{ sum, count float64 }

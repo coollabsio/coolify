@@ -12,7 +12,7 @@ import (
 
 var ServerCronNames = map[string]string{"every_minute": "* * * * *", "hourly": "0 * * * *", "daily": "0 0 * * *", "weekly": "0 0 * * 0", "monthly": "0 0 1 * *", "yearly": "0 0 1 1 *"}
 
-func DecryptServerSettings(t ServerObject) error {
+func DecryptServerSettings(t serverObject) error {
 	for _, key := range []string{"sentinel_token", "geoip_maxmind_license_key", "logdrain_config"} {
 		raw, ok := t[key].(string)
 		if !ok {
@@ -52,7 +52,7 @@ func serverHostKeyFingerprints(v any) []string {
 	return result
 }
 
-func prepareServerSettings(t ServerObject, sensitive, nested bool) error {
+func prepareServerSettings(t serverObject, sensitive, nested bool) error {
 	if err := DecryptServerSettings(t); err != nil {
 		return err
 	}
@@ -88,9 +88,9 @@ func prepareServerSettings(t ServerObject, sensitive, nested bool) error {
 
 // Match LegacyLogDrainFields, including inactive configurations. Only copy
 // the public fields when the request lacks server-sensitive access.
-func ServerLogDrains(t ServerObject, sensitive bool) ServerObject {
-	config, _ := t["logdrain_config"].(ServerObject)
-	result := ServerObject{}
+func ServerLogDrains(t serverObject, sensitive bool) serverObject {
+	config, _ := t["logdrain_config"].(serverObject)
+	result := serverObject{}
 	for _, kind := range []string{"newrelic", "axiom", "custom", "cloudwatch"} {
 		result["is_logdrain_"+kind+"_enabled"] = t["logdrain_type"] == kind
 	}
@@ -103,7 +103,7 @@ func ServerLogDrains(t ServerObject, sensitive bool) ServerObject {
 		if field == "custom_config_parser" {
 			key = "parser_config"
 		}
-		settings, _ := config[kind].(ServerObject)
+		settings, _ := config[kind].(serverObject)
 		result["logdrain_"+field] = settings[key]
 	}
 	return result

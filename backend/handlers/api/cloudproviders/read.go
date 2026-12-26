@@ -1,4 +1,3 @@
-// Package cloudproviders reads local Git sources and cloud configuration.
 package cloudproviders
 
 import (

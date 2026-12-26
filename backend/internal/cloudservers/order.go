@@ -1,3 +1,4 @@
+// Package cloudservers orders servers from the cloud providers for the API and the "New server" page.
 package cloudservers
 
 import (

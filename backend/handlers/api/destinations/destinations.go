@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"app/handlers/api/servers"
 	"app/internal/apiwrite"
 	"app/internal/destinations"
 	"app/internal/remote"
@@ -135,7 +134,10 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := servers.Save(c, destination, apiwrite.M("name", in.Get("name"))); err != nil {
+	if err := destination.Fill(apiwrite.M("name", in.Get("name"))); err != nil {
+		return nil, err
+	}
+	if err := c.Save(destination); err != nil {
 		return nil, err
 	}
 	context := destinationContext(c, destination, server)

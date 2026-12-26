@@ -1,4 +1,4 @@
-// Package apiview reads team-owned servers from the shared PostgreSQL schema.
+// Package apiview has the JSON views of records that several API packages show.
 package apiview
 
 import (
@@ -53,7 +53,7 @@ const serverSettingColumns = `t.id,t.is_swarm_manager,t.is_jump_server,t.is_buil
  to_char(t.image_candidate_scans_date,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS image_candidate_scans_date,
  to_char(t.ssh_host_key_trusted_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS ssh_host_key_trusted_at`
 
-type ServerObject = map[string]any
+type serverObject = map[string]any
 
 func ServerProjection(p access.Principal, list, nested bool) string {
 	server, settings := serverDetail, serverSettingColumns
@@ -85,12 +85,12 @@ func serverQuery(server, settings string) string {
  WHERE s.team_id=$1 AND s.deleted_at IS NULL`
 }
 
-func ReadServer(row interface{ Scan(...any) error }, p access.Principal, list, nested bool) (ServerObject, error) {
+func ReadServer(row interface{ Scan(...any) error }, p access.Principal, list, nested bool) (serverObject, error) {
 	var rawServer, rawSettings []byte
 	if err := row.Scan(&rawServer, &rawSettings); err != nil {
 		return nil, err
 	}
-	var server, settings ServerObject
+	var server, settings serverObject
 	if err := json.Unmarshal(rawServer, &server); err != nil {
 		return nil, err
 	}
@@ -107,16 +107,16 @@ func ReadServer(row interface{ Scan(...any) error }, p access.Principal, list, n
 				server[field] = value
 			}
 		}
-		proxy, _ := server["proxy"].(ServerObject)
+		proxy, _ := server["proxy"].(serverObject)
 		if proxy == nil {
-			proxy = ServerObject{}
+			proxy = serverObject{}
 		}
 		if proxy["redirect_enabled"] == nil {
 			proxy["redirect_enabled"] = true
 		}
 		server["proxy"] = proxy
 	} else {
-		server["proxy"] = ServerObject{"redirect_enabled": true}
+		server["proxy"] = serverObject{"redirect_enabled": true}
 		server["is_reachable"] = settings["is_reachable"]
 		server["is_usable"] = settings["is_usable"]
 	}
@@ -158,16 +158,16 @@ func redactServer(value any) {
 		for _, item := range node {
 			redactServer(item)
 		}
-	case ServerObject:
-		if proxy, ok := node["proxy"].(ServerObject); ok {
+	case serverObject:
+		if proxy, ok := node["proxy"].(serverObject); ok {
 			delete(proxy, "last_saved_proxy_configuration")
 			delete(node, "validation_logs")
 			if len(proxy) == 0 {
 				node["proxy"] = []any{}
 			}
 		}
-		meta, _ := node["server_metadata"].(ServerObject)
-		if migration, ok := meta["migration"].(ServerObject); ok {
+		meta, _ := node["server_metadata"].(serverObject)
+		if migration, ok := meta["migration"].(serverObject); ok {
 			delete(migration, "log")
 			delete(migration, "error")
 			if len(migration) == 0 {

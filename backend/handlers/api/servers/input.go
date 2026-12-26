@@ -1,5 +1,3 @@
-// Package servers ports the write actions of ServersController and
-// DestinationsController.
 package servers
 
 import (
@@ -59,7 +57,7 @@ func hostKeyOf(in apiwrite.Input, errs *apiwrite.Errors) string {
 }
 
 func setHostKey(c *apiwrite.Call, settings *apiwrite.Record, key string) error {
-	return Save(c, settings, apiwrite.M("ssh_host_key", key, "ssh_host_key_source", "manual", "ssh_host_key_trusted_at", c.Now()))
+	return save(c, settings, apiwrite.M("ssh_host_key", key, "ssh_host_key_source", "manual", "ssh_host_key_trusted_at", c.Now()))
 }
 
 func privateKey(c *apiwrite.Call, uuid string) (*apiwrite.Record, error) {
@@ -95,7 +93,7 @@ func needsDeploy(c *apiwrite.Call, reason string) error {
 	return apiwrite.FailMessage(403, "Missing required permissions: deploy. "+reason)
 }
 
-func Save(c *apiwrite.Call, rec *apiwrite.Record, changes *apiwrite.Map) error {
+func save(c *apiwrite.Call, rec *apiwrite.Record, changes *apiwrite.Map) error {
 	if err := rec.Fill(changes); err != nil {
 		return err
 	}

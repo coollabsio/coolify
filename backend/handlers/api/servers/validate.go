@@ -81,7 +81,7 @@ func ResetHostKey(c *apiwrite.Call) (*apiwrite.Response, error) {
 		changes.Set("ssh_host_key_source", "manual")
 		changes.Set("ssh_host_key_trusted_at", c.Now())
 	}
-	if err := Save(c, settings, changes); err != nil {
+	if err := save(c, settings, changes); err != nil {
 		return nil, err
 	}
 	c.StopMaster(server.ID())

@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"app/internal/access"
-	"app/internal/apiview"
 )
 
 var errAppNotFound = errors.New("application not found")
@@ -91,7 +90,7 @@ func domains(r *http.Request, db *sql.DB, p access.Principal, uuid string) (any,
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	result := []apiview.ServerObject{}
+	result := []object{}
 	if !seen {
 		return result, nil
 	}
@@ -106,7 +105,7 @@ func domains(r *http.Request, db *sql.DB, p access.Principal, uuid string) (any,
 		}
 	}
 	for _, ip := range ips {
-		result = append(result, apiview.ServerObject{"ip": ip, "domains": hosts})
+		result = append(result, object{"ip": ip, "domains": hosts})
 	}
 	return result, nil
 }

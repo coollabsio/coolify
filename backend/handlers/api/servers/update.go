@@ -157,7 +157,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	if role != "" {
 		// Through the model: its events turn Sentinel off on a build server.
-		if err := Save(c, settings, apiwrite.M("server_role", role, "is_build_server", role == "build")); err != nil {
+		if err := save(c, settings, apiwrite.M("server_role", role, "is_build_server", role == "build")); err != nil {
 			return nil, err
 		}
 	}
@@ -183,7 +183,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		}
 	}
 	if addresses := in.Only("public_ipv4", "public_ipv6"); addresses.Len() > 0 && server.ID() != 0 && apiwrite.ServerIP(server) != "host.docker.internal" {
-		if err := Save(c, settings, addresses.Map); err != nil {
+		if err := save(c, settings, addresses.Map); err != nil {
 			return nil, err
 		}
 	}

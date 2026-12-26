@@ -1,5 +1,6 @@
 // Package cloudproviders ports the cloud provider controllers of the API: tokens,
-// cloud-init scripts, the lists of the providers and new servers.
+// cloud-init scripts, the lists of the providers and new servers. It also reads
+// the Git sources.
 package cloudproviders
 
 import (

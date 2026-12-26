@@ -1,5 +1,3 @@
-// Package servers ports the write routes that operate the services on a
-// server: the proxy, Sentinel, log drains, the tunnel, cleanup and registries.
 package servers
 
 import (
@@ -109,7 +107,7 @@ func Setting(ctx context.Context, tx *sql.Tx, p access.Principal, effects *acces
 }
 
 // Resolve the team and server before the per-operation policy check.
-func setting(ctx context.Context, db querier, p access.Principal, effects *access.Effects, uuid, action string) (apiview.ServerObject, error) {
+func setting(ctx context.Context, db querier, p access.Principal, effects *access.Effects, uuid, action string) (object, error) {
 	var fields string
 	switch action {
 	case "docker-cleanup":
@@ -146,7 +144,7 @@ func setting(ctx context.Context, db querier, p access.Principal, effects *acces
 	if err != nil {
 		return nil, err
 	}
-	var payload apiview.ServerObject
+	var payload object
 	if err = json.Unmarshal(raw, &payload); err != nil {
 		return nil, err
 	}

@@ -18,7 +18,7 @@ func TestTrafficCapture(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &capture); err != nil {
 		t.Fatal(err)
 	}
-	report := FormatTraffic("7d", false, []trafficCapture{capture})
+	report := formatTraffic("7d", false, []trafficCapture{capture})
 	body, err := json.Marshal(report)
 	if err != nil {
 		t.Fatal(err)
@@ -31,12 +31,12 @@ func TestTrafficCapture(t *testing.T) {
 	if report.Overview.ErrorRate != 7.5 || report.TopPaths[0].Requests != 15 || report.TopPaths[0].BytesOut != 75 || report.Series[0].Bucket != 1000 || report.Breakdowns["referer"][0].Requests != 7 {
 		t.Fatalf("unexpected report: %s", body)
 	}
-	report = FormatTraffic("24h", true, []trafficCapture{capture, capture})
+	report = formatTraffic("24h", true, []trafficCapture{capture, capture})
 	if report.Breakdowns["ip"][0].Requests != 120 || report.Breakdowns["useragent"][0].Requests != 110 || !*report.LatencyApproximate || !*report.UniquesApproximate || report.Series[0].Requests != 8 || report.Overview.Latency.P95 != 45.2 {
 		t.Fatal("wrong aggregation")
 	}
 	capture.IPMode = "off"
-	report = FormatTraffic("24h", true, []trafficCapture{capture})
+	report = formatTraffic("24h", true, []trafficCapture{capture})
 	if _, ok := report.Breakdowns["ip"]; ok {
 		t.Fatal("IP data included when off")
 	}

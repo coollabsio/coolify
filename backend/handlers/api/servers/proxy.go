@@ -234,7 +234,7 @@ func RestartProxy(c *apiwrite.Call) (*apiwrite.Response, error) {
 	return apiwrite.Message(200, "Proxy restart queued.")
 }
 
-func ReplyRead(w http.ResponseWriter, result any, err error, missing string) {
+func replyRead(w http.ResponseWriter, result any, err error, missing string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache, private")
 	switch {
@@ -250,7 +250,7 @@ func ReplyRead(w http.ResponseWriter, result any, err error, missing string) {
 
 func Proxy(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
 	result, err := ProxySettings(r.Context(), db, p, r.PathValue("uuid"))
-	ReplyRead(w, result, err, "Server not found.")
+	replyRead(w, result, err, "Server not found.")
 }
 
 // ProxySettings is the reply of the proxy routes of a server. db is a *sql.DB or a *sql.Tx.

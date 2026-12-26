@@ -110,7 +110,7 @@ func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principa
 			return
 		}
 		if !s.traffic {
-			respond(200, sentineltraffic.FormatTraffic(span, p.Sensitive, nil))
+			respond(200, sentineltraffic.Format(span, p.Sensitive, nil))
 			return
 		}
 	} else {

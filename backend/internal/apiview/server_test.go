@@ -16,12 +16,12 @@ func TestServerLogDrainFieldsRespectScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, err := c.Encrypt(ServerObject{"axiom": ServerObject{"dataset_name": "public", "api_key": "sensitive"}, "custom": ServerObject{"parser_config": "sensitive"}})
+	payload, err := c.Encrypt(serverObject{"axiom": serverObject{"dataset_name": "public", "api_key": "sensitive"}, "custom": serverObject{"parser_config": "sensitive"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, allowed := range []bool{false, true} {
-		settings := ServerObject{"logdrain_type": "axiom", "logdrain_config": payload}
+		settings := serverObject{"logdrain_type": "axiom", "logdrain_config": payload}
 		if err := prepareServerSettings(settings, allowed, false); err != nil {
 			t.Fatal(err)
 		}
@@ -36,12 +36,12 @@ func TestServerLogDrainFieldsRespectScope(t *testing.T) {
 }
 
 func TestRedactNestedServerMetadata(t *testing.T) {
-	item := ServerObject{
-		"proxy":           ServerObject{"type": "TRAEFIK", "last_saved_proxy_configuration": "sensitive"},
+	item := serverObject{
+		"proxy":           serverObject{"type": "TRAEFIK", "last_saved_proxy_configuration": "sensitive"},
 		"validation_logs": "sensitive",
-		"server_metadata": ServerObject{"migration": ServerObject{"log": "sensitive", "error": "sensitive", "state": "complete"}},
+		"server_metadata": serverObject{"migration": serverObject{"log": "sensitive", "error": "sensitive", "state": "complete"}},
 	}
-	root := ServerObject{"server_metadata": ServerObject{"servers": []any{item}}}
+	root := serverObject{"server_metadata": serverObject{"servers": []any{item}}}
 	redactServer(root)
 	result, _ := json.Marshal(root)
 	if string(result) != `{"server_metadata":{"servers":[{"proxy":{"type":"TRAEFIK"},"server_metadata":{"migration":{"state":"complete"}}}]}}` {

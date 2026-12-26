@@ -1,12 +1,13 @@
-// Package destinations handles Docker destination and saved proxy reads.
+// Package destinations has the Docker destination routes of the API.
 package destinations
 
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"net/http"
 
-	"app/handlers/api/servers"
 	"app/internal/access"
 )
 
@@ -20,6 +21,20 @@ type destination struct {
 	UpdatedAt  *string `json:"updated_at"`
 }
 
+func reply(w http.ResponseWriter, result any, err error, missing string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-cache, private")
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		w.WriteHeader(http.StatusNotFound)
+		result = map[string]string{"message": missing}
+	case err != nil:
+		w.WriteHeader(http.StatusInternalServerError)
+		result = map[string]string{"message": "Server Error"}
+	}
+	json.NewEncoder(w).Encode(result)
+}
+
 func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
 	uuid, server := r.PathValue("uuid"), r.PathValue("server_uuid")
 	items, err := list(r.Context(), db, p.TeamID, server, uuid)
@@ -29,13 +44,13 @@ func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principa
 			err = sql.ErrNoRows
 		}
 		if err != nil {
-			servers.ReplyRead(w, nil, err, `No query results for model [App\Models\SwarmDocker].`)
+			reply(w, nil, err, `No query results for model [App\Models\SwarmDocker].`)
 			return
 		}
-		servers.ReplyRead(w, items[0], nil, "")
+		reply(w, items[0], nil, "")
 		return
 	}
-	servers.ReplyRead(w, items, err, `No query results for model [App\Models\Server].`)
+	reply(w, items, err, `No query results for model [App\Models\Server].`)
 }
 
 func list(ctx context.Context, db *sql.DB, team int64, server, uuid string) ([]destination, error) {

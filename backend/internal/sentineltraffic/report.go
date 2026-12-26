@@ -101,7 +101,7 @@ type trafficReport struct {
 	Attribution        *string                `json:"attribution"`
 }
 
-func FormatTraffic(span string, sensitive bool, sources []trafficCapture) trafficReport {
+func formatTraffic(span string, sensitive bool, sources []trafficCapture) trafficReport {
 	report := trafficReport{Range: span}
 	if sources == nil {
 		return report
@@ -233,5 +233,5 @@ type Report = trafficReport
 
 // Format is ResourceTrafficReport::build() for answers that Sentinel gave already.
 func Format(span string, sensitive bool, captures []Capture) Report {
-	return FormatTraffic(span, sensitive, captures)
+	return formatTraffic(span, sensitive, captures)
 }

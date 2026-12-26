@@ -7,7 +7,6 @@ import (
 
 	"app/internal/access"
 	"app/internal/apipage"
-	"app/internal/apiview"
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/schedule"
@@ -32,13 +31,13 @@ func executions(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Pri
 		return nil, err
 	}
 	defer rows.Close()
-	items := []apiview.ServerObject{}
+	items := []object{}
 	for rows.Next() {
 		var uuid, status, message, finished, created, updated *string
 		if err := rows.Scan(&uuid, &status, &message, &finished, &created, &updated); err != nil {
 			return nil, err
 		}
-		items = append(items, apiview.ServerObject{"uuid": uuid, "status": status, "message": message, "finished_at": finished, "created_at": created, "updated_at": updated})
+		items = append(items, object{"uuid": uuid, "status": status, "message": message, "finished_at": finished, "created_at": created, "updated_at": updated})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
