@@ -167,7 +167,7 @@ func (c *Context) resetPassword() (*Response, error) {
 	if err := c.SignOutEverywhere(user.ID); err != nil {
 		return nil, err
 	}
-	c.auditLogin("auth.user.password_reset", user)
+	c.auditLogin("auth.user.password_reset", "info", user)
 	if c.wantsJSON() {
 		return c.JSON(http.StatusOK, map[string]string{"message": resetDone})
 	}
@@ -347,7 +347,7 @@ func (c *Context) verifyEmail() (*Response, error) {
 		return nil, err
 	}
 	if changed, err := result.RowsAffected(); err == nil && changed > 0 {
-		c.auditLogin("auth.user.email_verified", c.User)
+		c.auditLogin("auth.user.email_verified", "info", c.User)
 	}
 	return c.Redirect("/"), nil
 }

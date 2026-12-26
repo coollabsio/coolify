@@ -217,6 +217,7 @@ func (c *Context) storeTwoFactor() (*Response, error) {
 		return nil, err
 	}
 	if !valid {
+		c.auditLogin("auth.user.two_factor_failed", "warning", user)
 		return c.refuseTwoFactor()
 	}
 	remember := c.Session.Get("login.remember").Truthy()

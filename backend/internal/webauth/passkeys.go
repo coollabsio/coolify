@@ -330,7 +330,7 @@ func (c *Context) passkeyLogin() (*Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.auditLogin("auth.user.passkey_verified", user)
+	c.auditLogin("auth.user.passkey_verified", "info", user)
 	if err := c.login(user, c.Input.Bool("remember")); err != nil {
 		return nil, err
 	}
@@ -341,7 +341,7 @@ func (c *Context) passkeyConfirm() (*Response, error) {
 	if _, err := c.verifyPasskey(c.User); err != nil {
 		return nil, err
 	}
-	c.auditLogin("auth.user.passkey_verified", c.User)
+	c.auditLogin("auth.user.passkey_verified", "info", c.User)
 	c.Session.Put("auth.password_confirmed_at", c.App.Now().Unix())
 	return c.passkeyRedirect()
 }
@@ -396,7 +396,7 @@ func (c *Context) storePasskey() (*Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	c.auditLogin("auth.user.passkey_registered", c.User)
+	c.auditLogin("auth.user.passkey_registered", "info", c.User)
 	if c.wantsJSON() {
 		return c.JSON(http.StatusOK, inertia.P("status", "passkey-registered", "id", strconv.FormatInt(row, 10), "name", name))
 	}
@@ -449,7 +449,7 @@ func (c *Context) deletePasskey(id int64) error {
 	if _, err := c.App.DB.ExecContext(c, `DELETE FROM passkeys WHERE id=$1 AND user_id=$2`, id, c.User.ID); err != nil {
 		return err
 	}
-	c.auditLogin("auth.user.passkey_deleted", c.User)
+	c.auditLogin("auth.user.passkey_deleted", "info", c.User)
 	return nil
 }
 

@@ -86,7 +86,7 @@ func (c *Context) enableTwoFactor(force bool) error {
 		return err
 	}
 	c.User.secret, c.User.recovery = secret, codes
-	c.auditLogin("auth.user.two_factor_enabled", c.User)
+	c.auditLogin("auth.user.two_factor_enabled", "info", c.User)
 	return nil
 }
 
@@ -100,7 +100,7 @@ func (c *Context) disableTwoFactor() error {
 	if changed, err := result.RowsAffected(); err != nil || changed == 0 {
 		return err
 	}
-	c.auditLogin("auth.user.two_factor_disabled", c.User)
+	c.auditLogin("auth.user.two_factor_disabled", "info", c.User)
 	return nil
 }
 
@@ -113,7 +113,7 @@ func (c *Context) newRecoveryCodes() error {
 		return err
 	}
 	c.User.recovery = codes
-	c.auditLogin("auth.user.recovery_codes_regenerated", c.User)
+	c.auditLogin("auth.user.recovery_codes_regenerated", "info", c.User)
 	return nil
 }
 
@@ -132,7 +132,7 @@ func (c *Context) confirmTwoFactor() (*Response, error) {
 	if _, err := c.App.DB.ExecContext(c, `UPDATE users SET two_factor_confirmed_at=$2,updated_at=$2 WHERE id=$1`, c.User.ID, c.App.timestamp()); err != nil {
 		return nil, err
 	}
-	c.auditLogin("auth.user.two_factor_confirmed", c.User)
+	c.auditLogin("auth.user.two_factor_confirmed", "info", c.User)
 	return c.fortified(http.StatusOK, "two-factor-authentication-confirmed"), nil
 }
 

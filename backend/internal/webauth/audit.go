@@ -15,7 +15,7 @@ func (c *Context) Audit(event, level string, context *apiwrite.Map) {
 	}
 }
 
-func (c *Context) auditLogin(event string, user *User) {
+func (c *Context) auditLogin(event, level string, user *User) {
 	var team, id, name, email any
 	if user != nil {
 		if current, ok := c.Session.TeamID(); ok && user.Membership(current) != nil {
@@ -23,7 +23,7 @@ func (c *Context) auditLogin(event string, user *User) {
 		}
 		id, name, email = user.ID, user.Name, user.Email
 	}
-	c.Audit(event, "info", apiwrite.M("team_id", team, "resource", "user", "user_name", name, "actor_id", id, "actor_name", name, "actor_email", email))
+	c.Audit(event, level, apiwrite.M("team_id", team, "resource", "user", "user_name", name, "actor_id", id, "actor_name", name, "actor_email", email))
 }
 
 var emailAddress = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+/=?^_{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)

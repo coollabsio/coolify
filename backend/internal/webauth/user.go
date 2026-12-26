@@ -207,7 +207,7 @@ func (c *Context) authenticate() error {
 	c.Session.Put(loginKey, user.ID)
 	c.Session.Regenerate()
 	c.User = user
-	c.auditLogin("auth.user.login_succeeded", user)
+	c.auditLogin("auth.user.login_succeeded", "info", user)
 	return nil
 }
 
@@ -235,7 +235,7 @@ func (c *Context) login(user *User, remember bool) error {
 	if !c.left {
 		c.User = user
 	}
-	c.auditLogin("auth.user.login_succeeded", user)
+	c.auditLogin("auth.user.login_succeeded", "info", user)
 	c.User = user
 	return nil
 }
@@ -260,7 +260,7 @@ func (c *Context) leave() error {
 			return err
 		}
 	}
-	c.auditLogin("auth.user.logged_out", user)
+	c.auditLogin("auth.user.logged_out", "info", user)
 	c.User, c.Team, c.left = nil, nil, true
 	c.Session.Forget(loginKey)
 	return nil

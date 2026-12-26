@@ -759,6 +759,23 @@ function comparableWebRun(array $run, LaravelGoWebBrowser $browser): array
 }
 
 /**
+ * An intended difference: Go writes an audit event for a wrong two-factor code. LaravelGoAccessTest checks it.
+ *
+ * @param  array<string, array<mixed>>  $tables
+ * @return array<string, array<mixed>>
+ */
+function withoutWrongCodes(array $tables): array
+{
+    $events = array_filter($tables['audit_events'] ?? [], fn (array $row): bool => $row['event'] !== 'auth.user.two_factor_failed');
+    if (count($events) < count($tables['audit_events'] ?? [])) {
+        $ids = range(1, max(1, count($events)));
+        $tables['audit_events'] = $events === [] ? [] : array_combine($ids, array_map(fn (array $row, int $id): array => ['id' => $id] + $row, $events, $ids));
+    }
+
+    return $tables;
+}
+
+/**
  * Runs a scenario in PHP and in Go from the same rows and compares every response, the session, the rows of all tables, the
  * audit events, the queued jobs, the SSH commands and the HTTP requests. The scenario returns what the test wants to assert by
  * itself.
@@ -777,7 +794,7 @@ function inBothRuntimes(Closure $scenario): mixed
         config(['constants.coolify.self_hosted' => ! getenv('LARAVEL_GO_WEB_CLOUD')]);
         LaravelGoQueue::settle();
         $seen[$runtime] = comparableWebRun([
-            'log' => $browser->log, 'session' => $browser->session(), 'state' => $lab->state(), 'rows' => LaravelGoState::diff($before, $lab->rows()),
+            'log' => $browser->log, 'session' => $browser->session(), 'state' => $lab->state(), 'rows' => LaravelGoState::diff($before, withoutWrongCodes($lab->rows())),
             'jobs' => LaravelGoQueue::jobs(), 'outside' => $browser->transcripts(),
         ], $browser);
         if ($runtime === 'php') {

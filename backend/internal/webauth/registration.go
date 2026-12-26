@@ -116,7 +116,7 @@ func (c *Context) storeRegistration() (*Response, error) {
 		return nil, err
 	}
 	c.Session.SetTeamID(team)
-	c.auditLogin("auth.user.registered", user)
+	c.auditLogin("auth.user.registered", "info", user)
 	if err := c.login(user, c.Input.Bool("remember")); err != nil {
 		return nil, err
 	}
