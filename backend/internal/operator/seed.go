@@ -5,10 +5,10 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/identity"
+	"app/internal/instancesettings"
 	"app/internal/proxy"
 	"app/internal/serverstate"
 	"app/internal/webauth"
-	"app/internal/websettings"
 )
 
 func init() {
@@ -211,7 +211,7 @@ func (c *Console) savePublicAddresses() {
 	var missing bool
 	err := c.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM instance_settings WHERE id=0 AND (btrim(coalesce(public_ipv4,''))='' OR btrim(coalesce(public_ipv6,''))=''))`).Scan(&missing)
 	if err == nil && missing {
-		found := websettings.PublicAddresses(c)
+		found := instancesettings.PublicAddresses(c)
 		err = c.Write.InTx(c, func(u *apiwrite.Unit) error {
 			settings, err := u.Load("instance_settings", "id=0")
 			if err != nil || settings == nil {

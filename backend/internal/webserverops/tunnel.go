@@ -4,13 +4,14 @@ import (
 	"errors"
 	"slices"
 
+	"app/handlers/web/security"
 	"app/internal/activity"
 	"app/internal/apiwrite"
 	"app/internal/dns"
 	"app/internal/inertia"
+	"app/internal/integrationtokens"
 	"app/internal/phpserialize"
 	"app/internal/webauth"
-	"app/internal/websecurity"
 	"app/internal/webservers"
 )
 
@@ -76,7 +77,7 @@ func renderTunnel(c *webauth.Context, errs inertia.Props, keepConflict bool) (*w
 		"tunnel", inertia.P("enabled", s.Is("is_cloudflare_tunnel"), "managedTunnelName", managed, "hasPreviousIp", !apiwrite.Blank(s.Row.Get("ip_previous")), "port", s.Row.Get("port")),
 		"tunnelTokens", options, "hasCloudflareTokens", connected, "dnsConflict", shown,
 		"tokenCreate", inertia.P("url", path("tokens"), "teamId", c.Team.ID,
-			"cloudflareTemplateUrls", inertia.P("dns", websecurity.CloudflareTemplate(false), "tunnel", websecurity.CloudflareTemplate(true))),
+			"cloudflareTemplateUrls", inertia.P("dns", integrationtokens.CloudflareTemplate(false), "tunnel", integrationtokens.CloudflareTemplate(true))),
 		"urls", inertia.P("manual", path("manual"), "disable", path("disable"), "update", path("update"), "automated", path("automated"), "api", path("api"),
 			"replaceDns", path("replace-dns"), "integrationTokens", c.Path("security.integration-tokens")))
 	if len(errs) > 0 {
@@ -87,7 +88,7 @@ func renderTunnel(c *webauth.Context, errs inertia.Props, keepConflict bool) (*w
 
 // tunnelToken creates an integration token in the dialog of the page.
 func tunnelToken(c *webauth.Context) (*webauth.Response, error) {
-	return websecurity.StoreIntegration(c, func(errs inertia.Props) (*webauth.Response, error) {
+	return security.CreateIntegrationToken(c, func(errs inertia.Props) (*webauth.Response, error) {
 		c.RenderAs(c.Path("server.cloudflare-tunnel", "server_uuid", c.Params["server_uuid"]))
 		return renderTunnel(c, errs, true)
 	})

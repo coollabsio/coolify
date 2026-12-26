@@ -13,12 +13,12 @@ import (
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/privatekeys"
 	"app/internal/remote"
 	"app/internal/servers"
 	"app/internal/serversetup"
 	"app/internal/sshkeys"
 	"app/internal/webauth"
-	"app/internal/webcredentials"
 	"app/internal/webservers"
 )
 
@@ -152,7 +152,7 @@ func postQuantum(c *webauth.Context, s *webservers.Server) (inertia.Props, error
 			shown = append(algorithm(firstWord(public), "key"), inertia.P("label", key.Get("name"), "url", serverPath(c, s, "server.private-key"), "isPostQuantum", ready)...)
 			version := openSSH.FindStringSubmatch(apiwrite.String(software))
 			if !ready && version != nil && phpvalue.CompareVersions(version[1], "10.6") >= 0 && canChangeKey(c, key) {
-				rotation, err := webcredentials.Rotation(c, key)
+				rotation, err := privatekeys.Rotation(c, key)
 				if err != nil {
 					return nil, err
 				}

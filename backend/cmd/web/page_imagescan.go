@@ -1,8 +1,8 @@
 package main
 
 import (
-	"app/internal/webimagescan"
+	"app/handlers/web/imagescan"
 	"app/routes"
 )
 
-func init() { routes.Pages = append(routes.Pages, webimagescan.Register) }
+func init() { routes.Pages = append(routes.Pages, imagescan.Register) }

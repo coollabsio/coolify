@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"app/handlers/web/s3storages"
 	"app/handlers/web/sources"
 	"app/internal/apiwrite"
 	composephp "app/internal/compose/php"
@@ -19,10 +20,9 @@ import (
 	"app/internal/notify"
 	"app/internal/phpserialize"
 	"app/internal/phpvalue"
+	"app/internal/privatekeys"
 	"app/internal/webauth"
-	"app/internal/webcredentials"
 	"app/internal/webshell"
-	"app/internal/webstorage"
 	"app/routes"
 )
 
@@ -424,9 +424,9 @@ func searchForm(c *webauth.Context) (*webauth.Response, error) {
 	var err error
 	switch c.Params["type"] {
 	case "storage":
-		form, err = webstorage.CreateForm(c)
+		form, err = s3storages.CreateForm(c)
 	case "private-key":
-		form = inertia.P("create", webcredentials.KeyFormProps(c))
+		form = inertia.P("create", privatekeys.FormProps(c))
 	default:
 		form, err = sources.GithubForm(c)
 	}

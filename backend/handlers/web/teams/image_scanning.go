@@ -4,8 +4,8 @@ import (
 	"strconv"
 
 	"app/internal/inertia"
+	"app/internal/scansettings"
 	"app/internal/webauth"
-	"app/internal/webimagescan"
 )
 
 // InstanceImageScanning is the settings page of the scans of the whole instance.
@@ -13,7 +13,7 @@ func InstanceImageScanning(c *webauth.Context) (*webauth.Response, error) {
 	if !c.User.InstanceAdmin() {
 		return c.Redirect(c.Path("dashboard")), nil
 	}
-	settings, err := webimagescan.Props(c, "instance", nil, false)
+	settings, err := scansettings.Props(c, "instance", nil, false)
 	if err != nil {
 		return nil, err
 	}
@@ -25,7 +25,7 @@ func ImageScanning(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	settings, err := webimagescan.Props(c, "team", strconv.FormatInt(c.Team.ID, 10), false)
+	settings, err := scansettings.Props(c, "team", strconv.FormatInt(c.Team.ID, 10), false)
 	if err != nil {
 		return nil, err
 	}

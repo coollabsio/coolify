@@ -6,9 +6,9 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/downtime"
+	"app/internal/instancesettings"
 	"app/internal/live"
 	"app/internal/websession"
-	"app/internal/websettings"
 )
 
 func init() {
@@ -59,7 +59,7 @@ func updateChannel(c *Console) error {
 		if settings == nil {
 			return live.ErrMissingModel
 		}
-		if err := websettings.SwitchChannel(settings, channel); err != nil {
+		if err := instancesettings.SwitchChannel(settings, channel); err != nil {
 			return err
 		}
 		u.ForgetCache("coolify:versions")

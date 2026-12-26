@@ -1,8 +1,8 @@
 package main
 
 import (
-	"app/internal/websecurity"
+	"app/handlers/web/security"
 	"app/routes"
 )
 
-func init() { routes.Pages = append(routes.Pages, websecurity.Register) }
+func init() { routes.Pages = append(routes.Pages, security.Register) }

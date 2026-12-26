@@ -10,12 +10,12 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/privatekeys"
 	"app/internal/remote"
 	"app/internal/servers"
 	"app/internal/serversetup"
 	"app/internal/sshkeys"
 	"app/internal/webauth"
-	"app/internal/webcredentials"
 )
 
 var onboardingSteps = []string{"welcome", "explanation", "select-server-type", "private-key", "create-private-key", "create-server", "validate-server", "create-project", "create-resource"}
@@ -278,7 +278,7 @@ func (o *onboarding) serverProps(s *Server) (any, error) {
 	err := o.c.Write(func(u *apiwrite.Unit) error {
 		key, err := u.Load("private_key", "id=$1", s.Row.Get("private_key_id"))
 		if err == nil && key != nil {
-			public = webcredentials.PublicKey(key)
+			public = privatekeys.PublicKey(key)
 		}
 		return err
 	})
@@ -446,7 +446,7 @@ func (o *onboarding) saveKey(form apiwrite.Input) (*webauth.Response, error) {
 		apiwrite.F("privateKey", "required|string")); errs.Any() {
 		return o.failed("", invalidForm{errs}.first(), nil, true)
 	}
-	key, err := webcredentials.StoreKey(o.c, form.Get("privateKeyName"), form.Get("privateKeyDescription"), form.Get("privateKey"), o.c.Team.ID)
+	key, err := privatekeys.Store(o.c, form.Get("privateKeyName"), form.Get("privateKeyDescription"), form.Get("privateKey"), o.c.Team.ID)
 	if err != nil {
 		text, ok := Message(err)
 		if !ok {

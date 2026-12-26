@@ -14,9 +14,9 @@ import (
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/remote"
+	"app/internal/scansettings"
 	"app/internal/serverupdates"
 	"app/internal/webauth"
-	"app/internal/webimagescan"
 	"app/internal/webservers"
 )
 
@@ -201,7 +201,7 @@ func imageScanningPage(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	settings, err := webimagescan.Props(c, "server", s.UUID, true)
+	settings, err := scansettings.Props(c, "server", s.UUID, true)
 	if err != nil {
 		return nil, err
 	}

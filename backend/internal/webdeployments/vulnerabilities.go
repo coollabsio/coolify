@@ -10,8 +10,8 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/postquantum"
+	"app/internal/scansettings"
 	"app/internal/webauth"
-	"app/internal/webimagescan"
 	"app/internal/webresource"
 )
 
@@ -22,7 +22,7 @@ func init() {
 }
 
 func vulnerabilitiesProps(p *webresource.Page) (inertia.Props, error) {
-	settings, err := webimagescan.PropsIn(p.Context, p.Unit, p.Type, p.Record.UUID(), false)
+	settings, err := scansettings.PropsIn(p.Context, p.Unit, p.Type, p.Record.UUID(), false)
 	if err != nil {
 		return nil, err
 	}

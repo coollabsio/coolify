@@ -17,6 +17,7 @@ import (
 	jobs "app/internal/jobs/servers"
 	"app/internal/live"
 	"app/internal/outbound"
+	"app/internal/privatekeys"
 	"app/internal/proxy"
 	"app/internal/remote"
 	"app/internal/sentinelmetrics"
@@ -25,7 +26,6 @@ import (
 	"app/internal/serverstate"
 	"app/internal/servertransfer"
 	"app/internal/webauth"
-	"app/internal/webcredentials"
 )
 
 // Refusal is an exception of PHP code with a text for the user.
@@ -77,7 +77,7 @@ func Message(err error) (text string, ok bool) {
 		unsaved  *webauth.Invalid
 		runners  misc.RunnerProblem
 		sentinel sentinelmetrics.Refusal
-		created  webcredentials.Refusal
+		created  privatekeys.Refusal
 		install  serversetup.Refusal
 		transfer servertransfer.Problem
 		step     jobs.StepProblem

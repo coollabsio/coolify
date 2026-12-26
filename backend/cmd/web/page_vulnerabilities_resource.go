@@ -1,8 +1,8 @@
 package main
 
 import (
-	"app/internal/webvulnerabilities"
+	"app/handlers/web/vulnerabilities"
 	"app/routes"
 )
 
-func init() { routes.Pages = append(routes.Pages, webvulnerabilities.Register) }
+func init() { routes.Pages = append(routes.Pages, vulnerabilities.Register) }

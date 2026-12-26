@@ -8,14 +8,15 @@ import (
 	"strconv"
 
 	"app/internal/apiwrite"
+	"app/internal/cloudtokens"
 	"app/internal/inertia"
 	"app/internal/jobs/ops"
 	"app/internal/logdrain"
 	"app/internal/phpvalue"
+	"app/internal/privatekeys"
 	"app/internal/serversetup"
 	"app/internal/serverstate"
 	"app/internal/webauth"
-	"app/internal/webcredentials"
 )
 
 // pick takes the scalar values of the form fields in the order of PHP.
@@ -252,11 +253,11 @@ func KeyGenerate(c *webauth.Context) (*webauth.Response, error) {
 		return keyFailure(c, s, webauth.Forbidden)
 	}
 	kind, _ := c.Input["type"].(string)
-	key, err := webcredentials.GenerateKey(c, kind, s.TeamID)
+	key, err := privatekeys.Generate(c, kind, s.TeamID)
 	if err != nil {
 		return keyFailure(c, s, err)
 	}
-	c.Flash("copyPublicKey", webcredentials.PublicKey(key))
+	c.Flash("copyPublicKey", privatekeys.PublicKey(key))
 	return keyAnswer(c, s, "success", "Private key created successfully.")
 }
 
@@ -276,7 +277,7 @@ func KeyInspect(c *webauth.Context) (*webauth.Response, error) {
 	if err := canCreateKey(c); err != nil {
 		return nil, err
 	}
-	return c.JSON(http.StatusOK, webcredentials.InspectKey(c.Form().Get("value")))
+	return c.JSON(http.StatusOK, privatekeys.Inspect(c.Form().Get("value")))
 }
 
 const switchedTeam = Refusal("You switched to another team after this page was opened. Nothing was created. Reload the page and try again.")
@@ -298,8 +299,8 @@ func KeyStore(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	in := webcredentials.KeyInput(c)
-	if errs := webcredentials.CheckKey(in); errs.Any() {
+	in := privatekeys.Input(c)
+	if errs := privatekeys.Check(in); errs.Any() {
 		RenderAs(c, s, "server.private-key")
 		return privateKeyPage(c, invalidForm{errs}.first())
 	}
@@ -309,7 +310,7 @@ func KeyStore(c *webauth.Context) (*webauth.Response, error) {
 	if err := openedForTeam(c); err != nil {
 		return keyFailure(c, s, err)
 	}
-	if _, err := webcredentials.CreateKey(c, in, c.Team.ID); err != nil {
+	if _, err := privatekeys.Create(c, in, c.Team.ID); err != nil {
 		return keyFailure(c, s, err)
 	}
 	return c.Redirect(c.Path("security.private-key.index")), nil
@@ -361,7 +362,7 @@ func TokenValidate(c *webauth.Context) (*webauth.Response, error) {
 		Toast(c, "error", "No "+name+" token is associated with this server.")
 		return tokenAnswer(c, s, nil)
 	}
-	response, err := c.App.Write.HTTP.Do(c, webcredentials.TokenRequest(token.Text("provider"), token.Text("token")))
+	response, err := c.App.Write.HTTP.Do(c, cloudtokens.Request(token.Text("provider"), token.Text("token")))
 	if err != nil {
 		Toast(c, "error", serversetup.EscapeHTML(err.Error()))
 		return tokenAnswer(c, s, nil)
@@ -387,7 +388,7 @@ var machineChecks = []struct{ column, url, problem string }{
 
 // refusesToken is AssignServerCloudProviderToken::validateTokenForServer(). It gives the reason, or "".
 func (s *Server) refusesToken(c *webauth.Context, token *apiwrite.Record) (string, error) {
-	request := webcredentials.TokenRequest(token.Text("provider"), token.Text("token"))
+	request := cloudtokens.Request(token.Text("provider"), token.Text("token"))
 	response, err := c.App.Write.HTTP.Do(c, request)
 	if err != nil {
 		return "Failed to validate token: " + err.Error(), c.Err()
@@ -470,12 +471,12 @@ func TokenStore(c *webauth.Context) (*webauth.Response, error) {
 	provider, _, _ := s.provider()
 	form := c.Form()
 	in := apiwrite.Input{Map: apiwrite.M("provider", provider, "token", form.Get("token"), "name", form.Get("name"), "description", form.Get("description"))}
-	if errs := webcredentials.CheckCloudToken(in); errs.Any() {
+	if errs := cloudtokens.Check(in); errs.Any() {
 		return tokenAnswer(c, s, invalidForm{errs}.first())
 	}
 	var token *apiwrite.Record
 	if err = openedForTeam(c); err == nil {
-		token, err = webcredentials.CreateCloudToken(c, in, c.Team.ID)
+		token, err = cloudtokens.Create(c, in, c.Team.ID)
 	}
 	switch {
 	case err != nil:

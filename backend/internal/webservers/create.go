@@ -8,11 +8,12 @@ import (
 	"sync"
 
 	"app/internal/apiwrite"
+	"app/internal/cloudtokens"
 	"app/internal/inertia"
+	"app/internal/privatekeys"
 	"app/internal/remote"
 	"app/internal/servers"
 	"app/internal/webauth"
-	"app/internal/webcredentials"
 )
 
 type newServerKind struct{ route, provider, label string }
@@ -172,25 +173,25 @@ func cloudForm(c *webauth.Context, kind newServerKind, token, scanImages string)
 // CreateKeyGenerate is ServerCreateController::generatePrivateKey().
 func CreateKeyGenerate(c *webauth.Context) (*webauth.Response, error) {
 	kind, _ := c.Input["type"].(string)
-	key, err := webcredentials.GenerateKey(c, kind, c.Team.ID)
+	key, err := privatekeys.Generate(c, kind, c.Team.ID)
 	return newKeyAnswer(c, key, err)
 }
 
 // CreateKeyInspect is ServerCreateController::inspectPrivateKey().
 func CreateKeyInspect(c *webauth.Context) (*webauth.Response, error) {
-	return c.JSON(http.StatusOK, webcredentials.InspectKey(c.Form().Get("value")))
+	return c.JSON(http.StatusOK, privatekeys.Inspect(c.Form().Get("value")))
 }
 
 // CreateKeyStore is ServerCreateController::storePrivateKey().
 func CreateKeyStore(c *webauth.Context) (*webauth.Response, error) {
-	in := webcredentials.KeyInput(c)
-	if errs := webcredentials.CheckKey(in); errs.Any() {
+	in := privatekeys.Input(c)
+	if errs := privatekeys.Check(in); errs.Any() {
 		return fieldErrors(c, errs)
 	}
 	if err := openedForTeam(c); err != nil {
 		return newKeyAnswer(c, nil, err)
 	}
-	key, err := webcredentials.CreateKey(c, in, c.Team.ID)
+	key, err := privatekeys.Create(c, in, c.Team.ID)
 	return newKeyAnswer(c, key, err)
 }
 
@@ -313,13 +314,13 @@ func CreateTokenStore(c *webauth.Context) (*webauth.Response, error) {
 	}
 	form := c.Form()
 	in := apiwrite.Input{Map: apiwrite.M("provider", kind.provider, "token", form.Get("token"), "name", form.Get("name"), "description", form.Get("description"))}
-	if errs := webcredentials.CheckCloudToken(in); errs.Any() {
+	if errs := cloudtokens.Check(in); errs.Any() {
 		return again(invalidForm{errs}.first())
 	}
 	var token *apiwrite.Record
 	err := openedForTeam(c)
 	if err == nil {
-		token, err = webcredentials.CreateCloudToken(c, in, c.Team.ID)
+		token, err = cloudtokens.Create(c, in, c.Team.ID)
 	}
 	if err != nil {
 		if !flashFailure(c, err) {
