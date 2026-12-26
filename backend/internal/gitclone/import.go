@@ -68,7 +68,7 @@ func (i Import) Plan() Plan {
 		}
 	}
 	plan := Plan{Branch: app.Text("git_branch"), Repository: a.Repository}
-	origin, options, key := a.Repository, "", ""
+	origin, options, key, ssh := a.Repository, "", "", ""
 	public := false // Submodules with an SSH address change to HTTPS.
 	merge := false  // The provider names a pull request merge-requests/N.
 	fromSource := a.Source != nil && !a.DeployKey
@@ -92,6 +92,7 @@ func (i Import) Plan() Plan {
 		}
 	case a.Key != nil:
 		key = SSHWithKey(i.ID, a.KeyPort)
+		ssh = key
 	case fromSource:
 		public = true
 	default:
@@ -99,8 +100,12 @@ func (i Import) Plan() Plan {
 		if i.Untrusted && webAddress.MatchString(origin) {
 			origin, options = i.withoutUser(origin)
 		}
+		// The clone checks the host key like the ls-remote before it.
+		if a.UsesSSH() {
+			ssh = SSH(i.ID, a.Port, OwnKey)
+		}
 	}
-	clone := i.clone(key, gitWith(options), origin, commit, public)
+	clone := i.clone(key, ssh, gitWith(options), origin, commit, public)
 	if i.PullRequest != 0 {
 		clone = i.pullRequest(&plan, clone, commit, key, options, merge, fromSource)
 	}
@@ -186,8 +191,8 @@ func (i Import) skipLFS() string {
 	return "export GIT_LFS_SKIP_SMUDGE=1 && "
 }
 
-// clone is the clone with setGitImportSettings().
-func (i Import) clone(key, git, origin, commit string, public bool) string {
+// clone is the clone with setGitImportSettings(). cloneSSH is the SSH command of the clone itself.
+func (i Import) clone(key, cloneSSH, git, origin, commit string, public bool) string {
 	directory := remote.Quote(i.Directory())
 	depth, flags := "", ""
 	if i.Shallow {
@@ -203,8 +208,10 @@ func (i Import) clone(key, git, origin, commit string, public bool) string {
 	command := i.skipLFS()
 	ssh := SSH(i.ID, "", "")
 	if key != "" {
-		command += key + " "
 		ssh = key
+	}
+	if cloneSSH != "" {
+		command += cloneSSH + " "
 	}
 	content := ssh
 	if i.Untrusted {
