@@ -14,8 +14,6 @@ import (
 	"app/internal/webform"
 )
 
-type email struct{ Shell }
-
 // emailColumns are the text fields of the form with their columns.
 var emailColumns = [][2]string{
 	{"smtpServerName", "smtp_server_name"}, {"smtpFromAddress", "smtp_from_address"}, {"smtpFromName", "smtp_from_name"}, {"smtpHost", "smtp_host"},
@@ -31,15 +29,16 @@ func provider(settings *apiwrite.Record) string {
 	return "none"
 }
 
-func (e email) page(c *webauth.Context) (*webauth.Response, error) {
+// Email shows the email settings.
+func Email(c *webauth.Context) (*webauth.Response, error) {
 	if !c.User.InstanceAdmin() {
 		return dashboard(c)
 	}
-	return e.show(c, false)
+	return showEmail(c, false)
 }
 
-// show renders the page. After a failed action the form keeps the values of the user.
-func (e email) show(c *webauth.Context, failed bool) (*webauth.Response, error) {
+// showEmail renders the page. After a failed action the form keeps the values of the user.
+func showEmail(c *webauth.Context, failed bool) (*webauth.Response, error) {
 	var props inertia.Props
 	err := read(c, func(_ *apiwrite.Unit, settings *apiwrite.Record) error {
 		active := provider(settings)
@@ -74,8 +73,8 @@ func (e email) show(c *webauth.Context, failed bool) (*webauth.Response, error) 
 	return c.Render("Settings/Email", props)
 }
 
-// action answers a form of the page. fn returns the message of the success toast, or none.
-func (e email) action(fn func(c *webauth.Context) (string, error)) webauth.Handler {
+// EmailAction answers a form of the page. fn returns the message of the success toast, or none.
+func EmailAction(fn func(c *webauth.Context) (string, error)) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
 		if !c.User.InstanceAdmin() {
 			return nil, &webauth.Abort{Status: http.StatusForbidden}
@@ -83,23 +82,23 @@ func (e email) action(fn func(c *webauth.Context) (string, error)) webauth.Handl
 		c.RenderAs(c.Path("settings.email"))
 		message, err := fn(c)
 		if err == errNothing {
-			return e.show(c, true)
+			return showEmail(c, true)
 		}
 		if err != nil {
-			return e.failed(c, err)
+			return emailFailed(c, err)
 		}
 		if err := answer(c, nil, message); err != nil {
 			return nil, err
 		}
-		return e.show(c, false)
+		return showEmail(c, false)
 	}
 }
 
-func (e email) failed(c *webauth.Context, err error) (*webauth.Response, error) {
+func emailFailed(c *webauth.Context, err error) (*webauth.Response, error) {
 	if err := answer(c, err, ""); err != nil {
 		return nil, err
 	}
-	return e.show(c, true)
+	return showEmail(c, true)
 }
 
 // storeEmail is SaveInstanceEmailSettings::handle().
@@ -157,7 +156,8 @@ func refused(errs *apiwrite.Errors) error {
 	return nil
 }
 
-func (e email) save(c *webauth.Context) (string, error) {
+// SaveEmail saves the form of the email settings.
+func SaveEmail(c *webauth.Context) (string, error) {
 	err := read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 		data := emailInput(c, settings)
 		var errs *apiwrite.Errors
@@ -220,8 +220,8 @@ func scalar(value any) bool {
 	return true
 }
 
-// test saves the sender on the page and sends an email with it, at most once in 10 seconds for the team.
-func (e email) test(c *webauth.Context) (string, error) {
+// SendTestEmail saves the sender on the page and sends an email with it, at most once in 10 seconds for the team.
+func SendTestEmail(c *webauth.Context) (string, error) {
 	asNotification, to := c.Form().Boolean("testUsesNotificationSender", false), ""
 	err := read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 		data := emailInput(c, settings)
@@ -260,7 +260,7 @@ func (e email) test(c *webauth.Context) (string, error) {
 		return "", err
 	}
 	allowed, err := c.Attempt("test-email:"+strconv.FormatInt(c.Team.ID, 10), 0, 10, func() error {
-		if err := notify.InstanceTestEmail(c, e.deps(c), c.Team.ID, to, asNotification); err != nil {
+		if err := notify.InstanceTestEmail(c, deps(c), c.Team.ID, to, asNotification); err != nil {
 			return webform.Refusal(err.Error())
 		}
 		return nil
@@ -271,7 +271,8 @@ func (e email) test(c *webauth.Context) (string, error) {
 	return "Test Email sent.", err
 }
 
-func (e email) switchServer(c *webauth.Context) (message string, err error) {
+// SwitchSMTPServer uses another saved SMTP server.
+func SwitchSMTPServer(c *webauth.Context) (message string, err error) {
 	id, isText := c.Form().Get("id").(string)
 	if !isText || id == "active" {
 		return "", errNothing
@@ -290,12 +291,13 @@ func (e email) switchServer(c *webauth.Context) (message string, err error) {
 	return message, err
 }
 
-// addServer checks the name and the template of a new server. The next save adds it.
-func (e email) addServer(c *webauth.Context) (string, error) {
+// AddSMTPServer checks the name and the template of a new server. The next save adds it.
+func AddSMTPServer(c *webauth.Context) (string, error) {
 	return "", refused(smtpservers.InvalidNew(c.Form().Get("name"), c.Form().Get("template")))
 }
 
-func (e email) renameServer(c *webauth.Context) (string, error) {
+// RenameSMTPServer renames the active SMTP server.
+func RenameSMTPServer(c *webauth.Context) (string, error) {
 	name := c.Form().Get("name")
 	if err := refused(smtpservers.InvalidName(name)); err != nil {
 		return "", err
@@ -308,7 +310,8 @@ func (e email) renameServer(c *webauth.Context) (string, error) {
 	})
 }
 
-func (e email) deleteServer(c *webauth.Context) (message string, err error) {
+// DeleteSMTPServer deletes the active SMTP server.
+func DeleteSMTPServer(c *webauth.Context) (message string, err error) {
 	err = read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 		name := smtpservers.Name(settings)
 		deleted, err := smtpservers.DeleteActive(settings)

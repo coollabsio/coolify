@@ -84,7 +84,7 @@ func GeneratePrivateKey(c *webauth.Context) (*webauth.Response, error) {
 	return keyList(c, nil)
 }
 
-// keyMessage is message() with the refusals of webcredentials.
+// keyMessage is message() with the refusals of privatekeys.
 func keyMessage(err error) (string, bool) {
 	var refused privatekeys.Refusal
 	if errors.As(err, &refused) {
@@ -451,4 +451,9 @@ func RotatePrivateKey(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	return c.JSON(200, inertia.P("toast", webform.ToastJSON("success", "Key rotation started.")))
+}
+
+// ShowPrivateKey is the address of a key from before the keys had one page.
+func ShowPrivateKey(c *webauth.Context) (*webauth.Response, error) {
+	return c.Redirect(c.RouteURL("security.private-key.index")), nil
 }

@@ -8,34 +8,13 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
-	"app/internal/live"
 	"app/internal/phpvalue"
 	"app/internal/sshkeys"
 	"app/internal/storageprobe"
 	"app/internal/webauth"
 	"app/internal/webform"
+	"app/internal/webshell"
 )
-
-// pages are what the handlers need from the process.
-type pages struct {
-	jobs func(*webauth.Context) *live.Deps
-}
-
-// Register adds the routes to the app. jobs gives the dependencies for the email of a failed connection test.
-func Register(app *webauth.App, jobs func(*webauth.Context) *live.Deps) {
-	p := pages{jobs}
-	app.Handle("storage.index", func(c *webauth.Context) (*webauth.Response, error) { return list(c, false) })
-	app.Handle("storage.store", p.store)
-	for _, section := range sections {
-		app.Handle(section.route, func(c *webauth.Context) (*webauth.Response, error) { return section.show(c) })
-	}
-	app.Handle("storage.update", p.update)
-	app.Handle("storage.destroy", Delete)
-	app.Handle("storage.test-connection", p.testConnection)
-	app.Handle("storage.reset-host-key", ResetHostKey)
-	app.Handle("storage.backups.move", MoveBackup)
-	app.Handle("storage.backups.remove", RemoveBackup)
-}
 
 // virtualHosted is S3Storage::VIRTUAL_HOSTED_STYLE_HOST_SUFFIXES.
 var virtualHosted = []string{"aliyuncs.com", "myqcloud.com", "volces.com", "bytepluses.com"}
@@ -53,6 +32,9 @@ func defaultPort(kind string) any {
 }
 
 func isServer(kind string) bool { return defaultPort(kind) != nil }
+
+// Index lists the storages of the team.
+func Index(c *webauth.Context) (*webauth.Response, error) { return list(c, false) }
 
 func list(c *webauth.Context, withKeys bool) (*webauth.Response, error) {
 	storages := []inertia.Props{}
@@ -110,8 +92,8 @@ func privateKeys(c *webauth.Context) ([]inertia.Props, error) {
 	return options, err
 }
 
-// store is CreateS3Storage. PHP answers a failed form with the page itself, because a redirect can lose the toast.
-func (p pages) store(c *webauth.Context) (*webauth.Response, error) {
+// Store is CreateS3Storage. PHP answers a failed form with the page itself, because a redirect can lose the toast.
+func Store(c *webauth.Context) (*webauth.Response, error) {
 	if !c.Team.Admin() {
 		return nil, webauth.Forbidden
 	}
@@ -134,7 +116,7 @@ func (p pages) store(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		if failure, err = storageprobe.Check(u, p.jobs(c), c.RouteURL("settings.advanced"), storage); err != nil || failure != "" {
+		if failure, err = storageprobe.Check(u, webshell.Jobs(c), c.RouteURL("settings.advanced"), storage); err != nil || failure != "" {
 			tested = true
 			return err
 		}

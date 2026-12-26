@@ -1,3 +1,4 @@
+// Package imagescan serves the scan settings of each level.
 package imagescan
 
 import (
@@ -9,13 +10,6 @@ import (
 	"app/internal/scansettings"
 	"app/internal/webauth"
 )
-
-// Register adds the routes of the scan settings.
-func Register(app *webauth.App) {
-	app.Handle("image-scan.settings.show", ShowSettings)
-	app.Handle("image-scan.settings.update", UpdateSettings)
-	app.Handle("image-scan.settings.remove-ignore", RemoveIgnore)
-}
 
 // requested is the scope of the request. The type comes from the route.
 func requested(c *webauth.Context) (kind string, uuid any, err error) {

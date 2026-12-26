@@ -1,3 +1,5 @@
+// Package cloudtokens checks and creates cloud provider tokens for the pages. It ports App\Actions\CloudProviderToken. The
+// caller checks the create policy.
 package cloudtokens
 
 import (

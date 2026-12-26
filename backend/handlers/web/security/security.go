@@ -16,32 +16,6 @@ import (
 	"app/internal/webform"
 )
 
-type handler = webauth.Handler
-
-// Register adds the routes to the app.
-func Register(app *webauth.App) {
-	for name, handle := range map[string]handler{
-		"security.cloud-init-scripts": CloudInitScripts, "security.cloud-init-scripts.show": CloudInitScript, "security.cloud-init-scripts.store": StoreCloudInitScript,
-		"security.cloud-init-scripts.update": UpdateCloudInitScript, "security.cloud-init-scripts.destroy": DeleteCloudInitScript,
-		"security.cloud-tokens": CloudTokens, "security.cloud-tokens.show": CloudToken, "security.cloud-tokens.store": StoreCloudToken,
-		"security.cloud-tokens.update": UpdateCloudToken, "security.cloud-tokens.validate": ValidateCloudToken, "security.cloud-tokens.destroy": DeleteCloudToken,
-		"security.integration-tokens": IntegrationTokens, "security.integration-tokens.store": StoreIntegrationToken, "security.integration-tokens.update": UpdateIntegrationToken,
-		"security.integration-tokens.zones": RefreshZones, "security.integration-tokens.destroy": DeleteIntegrationToken,
-		"security.api-tokens": APITokens, "security.api-tokens.store": StoreAPIToken, "security.api-tokens.update": UpdateAPIToken,
-		"security.api-tokens.pause": PauseAPIToken, "security.api-tokens.roll": RollAPIToken, "security.api-tokens.revoke": RevokeAPIToken,
-		"security.api-tokens.publishers.store": StorePublisher, "security.api-tokens.publishers.destroy": DeletePublisher,
-		"security.private-key.index": PrivateKeys, "security.private-key.store": StorePrivateKey, "security.private-key.generate": GeneratePrivateKey,
-		"security.private-key.cleanup": CleanupPrivateKeys, "security.private-key.inspect": InspectPrivateKey, "security.private-key.editor": EditPrivateKey,
-		"security.private-key.update": UpdatePrivateKey, "security.private-key.destroy": DeletePrivateKey, "security.private-key.reveal": RevealPrivateKey,
-		"security.private-key.rotate": RotatePrivateKey,
-		"security.private-key.show": func(c *webauth.Context) (*webauth.Response, error) {
-			return c.Redirect(c.RouteURL("security.private-key.index")), nil
-		},
-	} {
-		app.Handle(name, handle)
-	}
-}
-
 // layout is SecurityLayout::props().
 func layout(c *webauth.Context) (inertia.Props, error) {
 	links := []webform.Link{{Label: "Private Keys", Route: "security.private-key.index"}, {Label: "API Tokens", Route: "security.api-tokens"}}

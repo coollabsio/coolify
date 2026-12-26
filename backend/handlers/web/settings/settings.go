@@ -6,49 +6,8 @@ import (
 	"app/internal/inertia"
 	"app/internal/webauth"
 	"app/internal/webform"
+	"app/internal/webshell"
 )
-
-// Shell are the parts of the page frame that the settings pages also need.
-type Shell struct {
-	// Root is the directory of the PHP application.
-	Root string
-	// LatestVersion is get_latest_version_of_coolify().
-	LatestVersion func(*webauth.Context) (string, error)
-}
-
-// Register adds the routes to the app.
-func Register(app *webauth.App, shell Shell) {
-	general := general{shell}
-	app.Handle("settings.index", general.page)
-	app.Handle("settings.index.save", general.save)
-	app.Handle("settings.index.detect-public-ips", general.detectPublicIPs)
-	app.Handle("settings.advanced", Advanced)
-	app.Handle("settings.advanced.submit", SaveAdvanced)
-	app.Handle("settings.advanced.instant-save", InstantSaveAdvanced)
-	app.Handle("settings.advanced.domain-connect-key.clear", ClearDomainConnectKey)
-	app.Handle("settings.advanced.custom-theme", SaveCustomTheme)
-	updates := updates{shell}
-	app.Handle("settings.updates", updates.page)
-	app.Handle("settings.updates.save", updates.save)
-	app.Handle("settings.updates.instant-save", updates.instantSave)
-	app.Handle("settings.updates.check", updates.check)
-	app.Handle("settings.workers", Workers)
-	app.Handle("settings.workers.failed-jobs.retry", RetryFailedJob)
-	app.Handle("settings.workers.failed-jobs.delete", DeleteFailedJob)
-	email := email{shell}
-	app.Handle("settings.email", email.page)
-	app.Handle("settings.email.save", email.action(email.save))
-	app.Handle("settings.email.test", email.action(email.test))
-	app.Handle("settings.email.smtp-server.switch", email.action(email.switchServer))
-	app.Handle("settings.email.smtp-server.add", email.action(email.addServer))
-	app.Handle("settings.email.smtp-server.rename", email.action(email.renameServer))
-	app.Handle("settings.email.smtp-server.delete", email.action(email.deleteServer))
-	app.Handle("settings.oauth", OAuth)
-	app.Handle("settings.oauth.provider", OAuth)
-	app.Handle("settings.oauth.save", SaveOAuth)
-	app.Handle("settings.oauth.registration", SaveRegistrationPolicy)
-	app.Handle("settings.oauth.toggle", ToggleOAuth)
-}
 
 // dashboard is the answer for a user who is not an instance admin.
 func dashboard(c *webauth.Context) (*webauth.Response, error) {
@@ -122,4 +81,13 @@ func fields(settings *apiwrite.Record, names ...string) inertia.Props {
 		out = out.With(name, settings.Get(name))
 	}
 	return out
+}
+
+// latestVersion is get_latest_version_of_coolify().
+func latestVersion(c *webauth.Context) (string, error) {
+	settings, err := c.Settings()
+	if err != nil {
+		return "", err
+	}
+	return webshell.Shell{Files: webshell.Directories}.LatestVersion(c, settings)
 }

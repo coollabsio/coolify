@@ -1,5 +1,5 @@
-// Package privatekeys creates private keys and cloud provider tokens for the pages of the Svelte interface. It ports
-// App\Actions\PrivateKey and App\Actions\CloudProviderToken. The caller checks the create policy.
+// Package privatekeys creates, checks and rotates private keys for the pages. It ports App\Actions\PrivateKey. The caller checks
+// the create policy.
 package privatekeys
 
 import (

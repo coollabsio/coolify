@@ -12,6 +12,7 @@ import (
 	"app/internal/outbound"
 	"app/internal/webauth"
 	"app/internal/webform"
+	"app/internal/webshell"
 )
 
 // field is a field of a channel besides the switch and the events. A field without required is optional.
@@ -85,6 +86,12 @@ var channels = []channel{
 
 func channelOf(key string) channel {
 	return channels[slices.IndexFunc(channels, func(ch channel) bool { return ch.key == key })]
+}
+
+// Channel is the handler of the page of a channel.
+func Channel(key string) webauth.Handler {
+	channel := channelOf(key)
+	return func(c *webauth.Context) (*webauth.Response, error) { return channel.show(c, nil) }
 }
 
 func (ch channel) enabled() string { return ch.key + "Enabled" }
@@ -274,14 +281,14 @@ func (ch channel) store(c *webauth.Context, u *apiwrite.Unit, settings *apiwrite
 	return save(c, u, settings, ch.key)
 }
 
-func (p pages) saveChannel(c *webauth.Context) (*webauth.Response, error) {
+func SaveChannel(c *webauth.Context) (*webauth.Response, error) {
 	ch := channelOf(c.Params["channel"])
 	form := ch.submitted(c)
 	return ch.action(c, form, func(u *apiwrite.Unit, settings *apiwrite.Record) error { return ch.store(c, u, settings, form) }, nil)
 }
 
-// toggleChannel is the button that turns the channel on or off. Its fields are required in both directions.
-func (p pages) toggleChannel(c *webauth.Context) (*webauth.Response, error) {
+// ToggleChannel is the button that turns the channel on or off. Its fields are required in both directions.
+func ToggleChannel(c *webauth.Context) (*webauth.Response, error) {
 	ch := channelOf(c.Params["channel"])
 	form := ch.submitted(c)
 	return ch.action(c, form, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
@@ -308,7 +315,7 @@ func (p pages) toggleChannel(c *webauth.Context) (*webauth.Response, error) {
 	}, func(saved *apiwrite.Record) { form.Set(ch.enabled(), apiwrite.Bool(saved.Get(ch.key+"_enabled"))) })
 }
 
-func (p pages) togglePing(c *webauth.Context) (*webauth.Response, error) {
+func TogglePing(c *webauth.Context) (*webauth.Response, error) {
 	const property = "discordPingEnabled"
 	ch := channelOf("discord")
 	form := ch.submitted(c)
@@ -320,7 +327,7 @@ func (p pages) togglePing(c *webauth.Context) (*webauth.Response, error) {
 	}, func(saved *apiwrite.Record) { form.Set(property, apiwrite.Bool(saved.Get(column(property)))) })
 }
 
-func (p pages) toggleChannelEvent(c *webauth.Context) (*webauth.Response, error) {
+func ToggleChannelEvent(c *webauth.Context) (*webauth.Response, error) {
 	ch := channelOf(c.Params["channel"])
 	property, err := toggledEvent(c, ch.key)
 	if err != nil {
@@ -342,8 +349,8 @@ func toggledEvent(c *webauth.Context, channel string) (string, error) {
 	})
 }
 
-// testChannel is SendTestNotification: one test in 10 seconds for each team and channel, with the saved settings.
-func (p pages) testChannel(c *webauth.Context) (*webauth.Response, error) {
+// TestChannel is SendTestNotification: one test in 10 seconds for each team and channel, with the saved settings.
+func TestChannel(c *webauth.Context) (*webauth.Response, error) {
 	ch := channelOf(c.Params["channel"])
 	var token, chat string
 	err := change(c, ch.key, func(_ *apiwrite.Unit, settings *apiwrite.Record) error {
@@ -366,7 +373,7 @@ func (p pages) testChannel(c *webauth.Context) (*webauth.Response, error) {
 				return nil
 			})
 		}
-		response, err := messages.TestTelegram(c, p.jobs(c), c.Team.ID, token, chat)
+		response, err := messages.TestTelegram(c, webshell.Jobs(c), c.Team.ID, token, chat)
 		if err != nil {
 			return webform.Refusal(err.Error())
 		}

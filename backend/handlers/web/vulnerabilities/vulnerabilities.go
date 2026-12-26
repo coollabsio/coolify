@@ -16,19 +16,6 @@ import (
 	"app/internal/webplace"
 )
 
-// Register adds the routes.
-func Register(app *webauth.App) {
-	app.Handle("image-scan.vulnerabilities.show", View(Show))
-	app.Handle("image-scan.vulnerabilities.export", View(Export))
-	app.Handle("image-scan.vulnerabilities.packages", View(Packages))
-	app.Handle("image-scan.vulnerabilities.scan", Action(Scan))
-	app.Handle("image-scan.vulnerabilities.ignore", Action(Ignore))
-	app.Handle("image-scan.vulnerabilities.updateImage", Action(UpdateImage))
-	app.Handle("image-scan.vulnerabilities.updateImages", Action(UpdateImages))
-	app.Handle("image-scan.vulnerabilities.rebuild", Action(Rebuild))
-	app.Handle("image-scan.vulnerabilities.removeOverride", Action(RemoveOverride))
-}
-
 // page is ResourceFindings of a resource that the user can view.
 type page struct {
 	*vulnerabilities.ResourcePage

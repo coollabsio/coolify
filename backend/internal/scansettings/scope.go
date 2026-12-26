@@ -1,4 +1,4 @@
-// Package scansettings serves the scan settings of each level and the vulnerabilities page of a server.
+// Package scansettings has the scan rules of each level: the instance, a team, a server, an application, a database or a service.
 package scansettings
 
 import (

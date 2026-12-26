@@ -11,6 +11,7 @@ import (
 	"app/internal/storageprobe"
 	"app/internal/webauth"
 	"app/internal/webform"
+	"app/internal/webshell"
 )
 
 type section struct{ name, label, route, icon string }
@@ -18,6 +19,15 @@ type section struct{ name, label, route, icon string }
 var sections = []section{
 	{"general", "General", "storage.show", "settings"}, {"resources", "Resources", "storage.resources", "grid"}, {"danger", "Danger Zone", "storage.danger", "danger"},
 }
+
+// Show is the page of a storage with its form.
+func Show(c *webauth.Context) (*webauth.Response, error) { return sections[0].show(c) }
+
+// Resources lists the backup schedules that use a storage.
+func Resources(c *webauth.Context) (*webauth.Response, error) { return sections[1].show(c) }
+
+// Danger is the page to delete a storage.
+func Danger(c *webauth.Context) (*webauth.Response, error) { return sections[2].show(c) }
 
 // open runs fn with a storage of the session team. Its members can see the storage, and its admins can change it.
 func open(c *webauth.Context, fn func(u *apiwrite.Unit, storage *apiwrite.Record) error) error {
@@ -151,9 +161,9 @@ func toasts(kind string, title any, html string) [][]any { return [][]any{{kind,
 
 const unauthorized = "This action is unauthorized."
 
-// update is UpdateS3Storage: it saves the values only when the connection works. Every failure is a toast, and the form
+// Update is UpdateS3Storage: it saves the values only when the connection works. Every failure is a toast, and the form
 // goes back to the saved values.
-func (p pages) update(c *webauth.Context) (*webauth.Response, error) {
+func Update(c *webauth.Context) (*webauth.Response, error) {
 	in := readSent(c)
 	var storage *apiwrite.Record
 	failure := ""
@@ -175,7 +185,7 @@ func (p pages) update(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		if failure, err = storageprobe.Check(u, p.jobs(c), c.RouteURL("settings.advanced"), tested); err != nil || failure != "" {
+		if failure, err = storageprobe.Check(u, webshell.Jobs(c), c.RouteURL("settings.advanced"), tested); err != nil || failure != "" {
 			return err
 		}
 		if err := u.Refresh(storage); err != nil {
@@ -207,8 +217,8 @@ func (p pages) update(c *webauth.Context) (*webauth.Response, error) {
 		"hostKey", hostKey(storage), "toasts", toasts("success", nil, "Storage settings updated and connection verified.")))
 }
 
-// testConnection is TestS3StorageConnection: it tests the values of the form, and saves only the result.
-func (p pages) testConnection(c *webauth.Context) (*webauth.Response, error) {
+// TestConnection is TestS3StorageConnection: it tests the values of the form, and saves only the result.
+func TestConnection(c *webauth.Context) (*webauth.Response, error) {
 	const failed = "Failed to test connection."
 	in := readSent(c)
 	var storage, tested *apiwrite.Record
@@ -224,7 +234,7 @@ func (p pages) testConnection(c *webauth.Context) (*webauth.Response, error) {
 		if tested, err = draft(u, storage, values); err != nil {
 			return err
 		}
-		if failure, err = storageprobe.Check(u, p.jobs(c), c.RouteURL("settings.advanced"), tested); err != nil {
+		if failure, err = storageprobe.Check(u, webshell.Jobs(c), c.RouteURL("settings.advanced"), tested); err != nil {
 			return err
 		}
 		if err := u.Refresh(storage); err != nil {

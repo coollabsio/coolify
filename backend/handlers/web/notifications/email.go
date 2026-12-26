@@ -10,6 +10,7 @@ import (
 	"app/internal/smtpservers"
 	"app/internal/webauth"
 	"app/internal/webform"
+	"app/internal/webshell"
 )
 
 const commitDetails = "deploymentCommitDetailsEmailNotifications"
@@ -78,6 +79,9 @@ func savedEmailForm(c *webauth.Context, settings *apiwrite.Record) *apiwrite.Map
 	}
 	return form
 }
+
+// Email shows the email settings of the team.
+func Email(c *webauth.Context) (*webauth.Response, error) { return showEmail(c, nil, false, false) }
 
 // answerEmail renders the page for a form. The browser keeps the URL of the page.
 func answerEmail(c *webauth.Context, form *apiwrite.Map, isNew, failed bool) (*webauth.Response, error) {
@@ -178,7 +182,7 @@ func comparable(value any) bool {
 	return true
 }
 
-func (p pages) saveEmail(c *webauth.Context) (*webauth.Response, error) {
+func SaveEmail(c *webauth.Context) (*webauth.Response, error) {
 	form := emailForm(c)
 	return emailAction(c, form, func(u *apiwrite.Unit, settings *apiwrite.Record) (string, error) {
 		smtp, resend := settings.Get("smtp_enabled"), settings.Get("resend_enabled")
@@ -205,8 +209,8 @@ func (p pages) saveEmail(c *webauth.Context) (*webauth.Response, error) {
 	})
 }
 
-// instantSaveEmail turns both providers off and saves the form.
-func (p pages) instantSaveEmail(c *webauth.Context) (*webauth.Response, error) {
+// InstantSaveEmail turns both providers off and saves the form.
+func InstantSaveEmail(c *webauth.Context) (*webauth.Response, error) {
 	form := emailForm(c)
 	return emailAction(c, form, func(u *apiwrite.Unit, settings *apiwrite.Record) (string, error) {
 		return emailSaved, storeEmail(c, u, settings, form, false, false)
@@ -225,12 +229,12 @@ func saveKept(c *webauth.Context, form *apiwrite.Map, undo func(saved bool), pro
 	})
 }
 
-func (p pages) saveCommitDetails(c *webauth.Context) (*webauth.Response, error) {
+func SaveCommitDetails(c *webauth.Context) (*webauth.Response, error) {
 	form := emailForm(c)
 	return saveKept(c, form, func(saved bool) { form.Set(commitDetails, saved) }, commitDetails)
 }
 
-func (p pages) toggleEmailEvent(c *webauth.Context) (*webauth.Response, error) {
+func ToggleEmailEvent(c *webauth.Context) (*webauth.Response, error) {
 	property, err := toggledEvent(c, "email")
 	if err != nil {
 		return nil, err
@@ -286,8 +290,8 @@ func saveEmailSettings(c *webauth.Context, u *apiwrite.Unit, settings *apiwrite.
 	return save(c, u, settings, "email", "smtp_password", "resend_api_key")
 }
 
-// testEmail sends a test email with the saved settings, at most once in 10 seconds for the team.
-func (p pages) testEmail(c *webauth.Context) (*webauth.Response, error) {
+// SendTestEmail sends a test email with the saved settings, at most once in 10 seconds for the team.
+func SendTestEmail(c *webauth.Context) (*webauth.Response, error) {
 	form := emailForm(c)
 	if err := change(c, "email", func(*apiwrite.Unit, *apiwrite.Record) error { return nil }); err != nil {
 		return nil, err
@@ -298,7 +302,7 @@ func (p pages) testEmail(c *webauth.Context) (*webauth.Response, error) {
 	if err == nil {
 		var allowed bool
 		allowed, err = c.Attempt("test-email:"+strconv.FormatInt(c.Team.ID, 10), 0, 10, func() error {
-			if err := notify.TeamTestEmail(c, p.jobs(c), c.Team.ID, apiwrite.String(form.Get("testEmailAddress"))); err != nil {
+			if err := notify.TeamTestEmail(c, webshell.Jobs(c), c.Team.ID, apiwrite.String(form.Get("testEmailAddress"))); err != nil {
 				return webform.Refusal(err.Error())
 			}
 			return nil
@@ -314,7 +318,7 @@ func (p pages) testEmail(c *webauth.Context) (*webauth.Response, error) {
 	return answerEmail(c, form, isNewServer(c), false)
 }
 
-func (p pages) switchServer(c *webauth.Context) (*webauth.Response, error) {
+func SwitchSMTPServer(c *webauth.Context) (*webauth.Response, error) {
 	id, isText := c.Form().Get("id").(string)
 	return emailAction(c, emailForm(c), func(u *apiwrite.Unit, settings *apiwrite.Record) (string, error) {
 		if !isText || id == "active" {
@@ -331,8 +335,8 @@ func (p pages) switchServer(c *webauth.Context) (*webauth.Response, error) {
 	})
 }
 
-// addServer fills the form with the template of a new server. The next save adds it.
-func (p pages) addServer(c *webauth.Context) (*webauth.Response, error) {
+// AddSMTPServer fills the form with the template of a new server. The next save adds it.
+func AddSMTPServer(c *webauth.Context) (*webauth.Response, error) {
 	form := emailForm(c)
 	if err := change(c, "email", func(*apiwrite.Unit, *apiwrite.Record) error { return nil }); err != nil {
 		return nil, err
@@ -357,7 +361,7 @@ func (p pages) addServer(c *webauth.Context) (*webauth.Response, error) {
 	return answerEmail(c, form, true, false)
 }
 
-func (p pages) renameServer(c *webauth.Context) (*webauth.Response, error) {
+func RenameSMTPServer(c *webauth.Context) (*webauth.Response, error) {
 	form, name := emailForm(c), c.Form().Get("name")
 	err := change(c, "email", func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 		if err := refused(smtpservers.InvalidName(name)); err != nil {
@@ -376,7 +380,7 @@ func (p pages) renameServer(c *webauth.Context) (*webauth.Response, error) {
 	return answerEmail(c, form, false, false)
 }
 
-func (p pages) deleteServer(c *webauth.Context) (*webauth.Response, error) {
+func DeleteSMTPServer(c *webauth.Context) (*webauth.Response, error) {
 	return emailAction(c, emailForm(c), func(u *apiwrite.Unit, settings *apiwrite.Record) (string, error) {
 		name := smtpservers.Name(settings)
 		deleted, err := smtpservers.DeleteActive(settings)

@@ -14,26 +14,26 @@ import (
 	"app/internal/remote"
 	"app/internal/webauth"
 	"app/internal/webform"
+	"app/internal/webshell"
 )
 
-type updates struct{ Shell }
-
 // deps are the parts that code of background jobs needs.
-func (s Shell) deps(c *webauth.Context) *live.Deps {
+func deps(c *webauth.Context) *live.Deps {
 	service := c.Acting()
 	queue, _ := service.Queue.(*handoff.Queue)
 	return &live.Deps{DB: c.App.DB, Redis: c.App.Redis, CachePrefix: c.App.CachePrefix, Queue: queue, Remote: service.Remote, HTTP: service.HTTP,
-		Write: service, Key: c.App.Crypt, Now: c.App.Now, Instance: live.Instance{Version: c.App.Version, Root: s.Root}}
+		Write: service, Key: c.App.Crypt, Now: c.App.Now, Instance: live.Instance{Version: c.App.Version, Root: webshell.Directories.Root}}
 }
 
-func (s updates) page(c *webauth.Context) (*webauth.Response, error) {
+// Updates shows the update settings.
+func Updates(c *webauth.Context) (*webauth.Response, error) {
 	if !c.User.InstanceAdmin() {
 		return dashboard(c)
 	}
-	return s.show(c, nil, nil)
+	return showUpdates(c, nil, nil)
 }
 
-func (s updates) show(c *webauth.Context, errs, values inertia.Props) (*webauth.Response, error) {
+func showUpdates(c *webauth.Context, errs, values inertia.Props) (*webauth.Response, error) {
 	var form inertia.Props
 	err := read(c, func(_ *apiwrite.Unit, settings *apiwrite.Record) error {
 		registry := settings.Text("docker_registry_url")
@@ -56,7 +56,7 @@ func (s updates) show(c *webauth.Context, errs, values inertia.Props) (*webauth.
 	}
 	props := inertia.P(
 		"title", "Update Settings | Coolify", "settings", form, "autoUpdateLocked", webauth.Setting("AUTOUPDATE", "null") != "null",
-		"fullUpgrade", inertia.Lazy(func() (any, error) { return s.fullUpgrade(c) }),
+		"fullUpgrade", inertia.Lazy(func() (any, error) { return fullUpgrade(c) }),
 		"urls", inertia.P("save", c.Path("settings.updates.save"), "instantSave", c.Path("settings.updates.instant-save"), "check", c.Path("settings.updates.check")),
 		"fieldValues", values,
 	)
@@ -67,8 +67,8 @@ func (s updates) show(c *webauth.Context, errs, values inertia.Props) (*webauth.
 }
 
 // fullUpgrade is CheckCoolifyUpgrade::run(true). It takes back the flag of a version that is not newer.
-func (s updates) fullUpgrade(c *webauth.Context) (any, error) {
-	latest, err := s.LatestVersion(c)
+func fullUpgrade(c *webauth.Context) (any, error) {
+	latest, err := latestVersion(c)
 	if err != nil {
 		return nil, err
 	}
@@ -103,8 +103,8 @@ var updateRules = []apiwrite.FieldRules{
 	apiwrite.F("update_custom_tag", "nullable", "required_if:update_channel,custom", "string", "max:128", `regex:/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/`),
 }
 
-// input are the submitted fields with their types. A missing or wrong field is empty, so it fails the validation.
-func (updates) input(c *webauth.Context) apiwrite.Input {
+// updatesInput are the submitted fields with their types. A missing or wrong field is empty, so it fails the validation.
+func updatesInput(c *webauth.Context) apiwrite.Input {
 	in, out := c.Form(), apiwrite.M()
 	for _, field := range []string{"auto_update_frequency", "update_check_frequency", "docker_registry_url", "update_channel"} {
 		text, _ := in.Get(field).(string)
@@ -127,14 +127,16 @@ func firstMessages(errs *apiwrite.Errors) inertia.Props {
 	return out
 }
 
-func (s updates) save(c *webauth.Context) (*webauth.Response, error) { return s.change(c, true) }
+// SaveUpdates is the Save button of the update settings.
+func SaveUpdates(c *webauth.Context) (*webauth.Response, error) { return changeUpdates(c, true) }
 
-func (s updates) instantSave(c *webauth.Context) (*webauth.Response, error) {
-	return s.change(c, false)
+// InstantSaveUpdates saves the update settings after a change of one field.
+func InstantSaveUpdates(c *webauth.Context) (*webauth.Response, error) {
+	return changeUpdates(c, false)
 }
 
-// change saves the form. The Save button also checks the schedules and writes the proxy routes of the dashboard.
-func (s updates) change(c *webauth.Context, submit bool) (*webauth.Response, error) {
+// changeUpdates saves the form. The Save button also checks the schedules and writes the proxy routes of the dashboard.
+func changeUpdates(c *webauth.Context, submit bool) (*webauth.Response, error) {
 	if !c.User.InstanceAdmin() {
 		return nil, &webauth.Abort{Status: http.StatusForbidden}
 	}
@@ -142,11 +144,11 @@ func (s updates) change(c *webauth.Context, submit bool) (*webauth.Response, err
 		return nil, err
 	}
 	c.RenderAs(c.Path("settings.updates"))
-	in := s.input(c)
+	in := updatesInput(c)
 	if submit {
 		rules := append([]apiwrite.FieldRules{apiwrite.F("auto_update_frequency", "string"), apiwrite.F("update_check_frequency", "string|required"), apiwrite.F("is_auto_update_enabled", "boolean")}, updateRules...)
 		if errs := in.Validate(nil, rules...); errs.Any() {
-			return s.show(c, firstMessages(errs), nil)
+			return showUpdates(c, firstMessages(errs), nil)
 		}
 		if text := in.Text("auto_update_frequency"); in.Get("is_auto_update_enabled") == true && !apiwrite.ValidateCron(text) {
 			webform.Toast(c, "error", "Invalid Cron / Human expression for Auto Update Frequency.")
@@ -154,7 +156,7 @@ func (s updates) change(c *webauth.Context, submit bool) (*webauth.Response, err
 			if !filled(text) {
 				values = inertia.P("auto_update_frequency", apiwrite.RandomAutoUpdateFrequency())
 			}
-			return s.show(c, nil, values)
+			return showUpdates(c, nil, values)
 		}
 		if text := in.Text("update_check_frequency"); !apiwrite.ValidateCron(text) {
 			webform.Toast(c, "error", "Invalid Cron / Human expression for Update Check Frequency.")
@@ -162,7 +164,7 @@ func (s updates) change(c *webauth.Context, submit bool) (*webauth.Response, err
 			if !filled(text) {
 				values = inertia.P("update_check_frequency", "0 * * * *")
 			}
-			return s.show(c, nil, values)
+			return showUpdates(c, nil, values)
 		}
 	}
 	var invalid *apiwrite.Errors
@@ -174,22 +176,22 @@ func (s updates) change(c *webauth.Context, submit bool) (*webauth.Response, err
 		if invalid = in.Validate(nil, append(rules, updateRules...)...); invalid.Any() {
 			return errNothing
 		}
-		if err := s.store(c, u, settings, in); err != nil || !submit {
+		if err := storeUpdates(c, u, settings, in); err != nil || !submit {
 			return err
 		}
 		return applyDashboardAddress(u)
 	})
 	if invalid != nil && invalid.Any() {
-		return s.show(c, firstMessages(invalid), nil)
+		return showUpdates(c, firstMessages(invalid), nil)
 	}
 	if err := answer(c, err, "Settings updated!"); err != nil {
 		return nil, err
 	}
-	return s.show(c, nil, nil)
+	return showUpdates(c, nil, nil)
 }
 
-// store is SaveUpdateSettings::handle().
-func (s updates) store(c *webauth.Context, u *apiwrite.Unit, settings *apiwrite.Record, in apiwrite.Input) error {
+// storeUpdates is SaveUpdateSettings::handle().
+func storeUpdates(c *webauth.Context, u *apiwrite.Unit, settings *apiwrite.Record, in apiwrite.Input) error {
 	for _, field := range []string{"auto_update_frequency", "update_check_frequency", "is_auto_update_enabled", "docker_registry_url"} {
 		if err := settings.Set(field, in.Get(field)); err != nil {
 			return err
@@ -224,7 +226,7 @@ func (s updates) store(c *webauth.Context, u *apiwrite.Unit, settings *apiwrite.
 		if err := u.Commit(); err != nil {
 			return err
 		}
-		d := s.deps(c)
+		d := deps(c)
 		if err := d.Redis.Del(u.Ctx, d.CachePrefix+"coolify:versions").Err(); err != nil {
 			return err
 		}
@@ -251,7 +253,8 @@ func registryCommands(registry string) []string {
 	}
 }
 
-func (s updates) check(c *webauth.Context) (*webauth.Response, error) {
+// CheckForUpdates looks for a new version now.
+func CheckForUpdates(c *webauth.Context) (*webauth.Response, error) {
 	if !c.User.InstanceAdmin() {
 		return nil, &webauth.Abort{Status: http.StatusForbidden}
 	}
@@ -259,7 +262,7 @@ func (s updates) check(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	c.RenderAs(c.Path("settings.updates"))
-	done, err := instanceupdate.CheckNow(c, s.deps(c), 1)
+	done, err := instanceupdate.CheckNow(c, deps(c), 1)
 	if err != nil {
 		return nil, err
 	}
@@ -276,5 +279,5 @@ func (s updates) check(c *webauth.Context) (*webauth.Response, error) {
 	default:
 		webform.Toast(c, "success", "No new version available.")
 	}
-	return s.show(c, nil, nil)
+	return showUpdates(c, nil, nil)
 }

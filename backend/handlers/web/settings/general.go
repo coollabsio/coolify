@@ -16,6 +16,7 @@ import (
 	"app/internal/serverstate"
 	"app/internal/webauth"
 	"app/internal/webform"
+	"app/internal/webshell"
 )
 
 // generalFields are the fields of the form in the order of SaveInstanceSettings::RULES. The port range is not in the form.
@@ -41,16 +42,15 @@ var generalMessages = apiwrite.Messages{
 
 const dnsHelp = "<br><br>Check this <a target='_blank' class='underline dark:text-white' href='https://coolify.io/docs/knowledge-base/dns-configuration'>documentation</a> for further help."
 
-type general struct{ Shell }
-
-func (g general) page(c *webauth.Context) (*webauth.Response, error) {
+// General shows the general settings.
+func General(c *webauth.Context) (*webauth.Response, error) {
 	if !c.User.InstanceAdmin() {
 		return dashboard(c)
 	}
-	return g.show(c, []any{})
+	return showGeneral(c, []any{})
 }
 
-func (g general) show(c *webauth.Context, conflicts []any) (*webauth.Response, error) {
+func showGeneral(c *webauth.Context, conflicts []any) (*webauth.Response, error) {
 	var form inertia.Props
 	err := read(c, func(u *apiwrite.Unit, settings *apiwrite.Record) error {
 		form = fields(settings, "fqdn").With("is_dashboard_force_https_enabled", apiwrite.Bool(settings.Get("is_dashboard_force_https_enabled")))
@@ -63,7 +63,7 @@ func (g general) show(c *webauth.Context, conflicts []any) (*webauth.Response, e
 	}
 	var helper any
 	if c.App.Env == "local" {
-		version, err := g.pinnedHelper()
+		version, err := pinnedHelper()
 		if err != nil {
 			return nil, err
 		}
@@ -75,7 +75,8 @@ func (g general) show(c *webauth.Context, conflicts []any) (*webauth.Response, e
 	))
 }
 
-func (g general) save(c *webauth.Context) (*webauth.Response, error) {
+// SaveGeneral saves the form of the general settings.
+func SaveGeneral(c *webauth.Context) (*webauth.Response, error) {
 	if !c.User.InstanceAdmin() {
 		return dashboard(c)
 	}
@@ -147,7 +148,7 @@ func (g general) save(c *webauth.Context) (*webauth.Response, error) {
 	if err := answer(c, err, success); err != nil {
 		return nil, err
 	}
-	return g.show(c, conflicts)
+	return showGeneral(c, conflicts)
 }
 
 // errNothing rolls back without a message.
@@ -185,12 +186,13 @@ func applyDashboardAddress(u *apiwrite.Unit) error {
 	return nil
 }
 
-func (g general) detectPublicIPs(c *webauth.Context) (*webauth.Response, error) {
+// DetectPublicIPs saves the public addresses of this host.
+func DetectPublicIPs(c *webauth.Context) (*webauth.Response, error) {
 	if !c.User.InstanceAdmin() {
 		return dashboard(c)
 	}
 	c.RenderAs(c.Path("settings.index"))
-	found := instancesettings.DetectPublicAddresses(c)
+	found := instancesettings.PublicAddresses(c)
 	var list []string
 	for _, address := range found {
 		if address != "" {
@@ -214,12 +216,12 @@ func (g general) detectPublicIPs(c *webauth.Context) (*webauth.Response, error) 
 	if err := answer(c, err, "Detected "+strings.Join(list, " and ")+"."); err != nil {
 		return nil, err
 	}
-	return g.show(c, []any{})
+	return showGeneral(c, []any{})
 }
 
 // pinnedHelper is config('constants.coolify.helper_version').
-func (g general) pinnedHelper() (string, error) {
-	raw, err := os.ReadFile(filepath.Join(g.Root, "upstream.json"))
+func pinnedHelper() (string, error) {
+	raw, err := os.ReadFile(filepath.Join(webshell.Directories.Root, "upstream.json"))
 	if err != nil {
 		return "", err
 	}

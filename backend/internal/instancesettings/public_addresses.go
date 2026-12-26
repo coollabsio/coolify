@@ -1,3 +1,4 @@
+// Package instancesettings has parts of the instance settings that the settings page and the start of the instance share.
 package instancesettings
 
 import (
@@ -9,11 +10,8 @@ import (
 	"time"
 )
 
-// PublicAddresses gives the public addresses of this host to the commands that run at the start.
-func PublicAddresses(ctx context.Context) [2]string { return DetectPublicAddresses(ctx) }
-
-// DetectPublicAddresses is detect_public_ips(): the IPv4 and the IPv6 address of this host, or "".
-func DetectPublicAddresses(ctx context.Context) (found [2]string) {
+// PublicAddresses is detect_public_ips(): the IPv4 and the IPv6 address of this host, or "".
+func PublicAddresses(ctx context.Context) (found [2]string) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	var group sync.WaitGroup
