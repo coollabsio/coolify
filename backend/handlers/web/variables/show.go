@@ -1,21 +1,19 @@
-// Package webdata has the pages and form actions for the data of a resource: environment variables, storages, backups,
+// Package variables has the pages and form actions for the data of a resource: environment variables, storages, backups,
 // imports and the file browser.
-package webdata
+package variables
 
 import (
 	_ "embed"
 	"encoding/json"
-	"errors"
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 
+	"app/handlers/web/resourcepage"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/envvars"
 	"app/internal/inertia"
-	"app/internal/webauth"
 	"app/internal/webresource"
 )
 
@@ -29,19 +27,6 @@ var EnvironmentVariables = webresource.Section{
 	Routes:    []string{"project.application.environment-variables", "project.database.environment-variables", "project.service.environment-variables"},
 	Component: "EnvironmentVariables",
 	Props:     envProps,
-}
-
-// links are the paths of actions of a resource, for the prop "urls".
-func links(p *webresource.Page, prefix string, names map[string]string, order ...string) inertia.Props {
-	var props inertia.Props
-	for _, name := range order {
-		route := name
-		if names[name] != "" {
-			route = names[name]
-		}
-		props = append(props, inertia.Prop{Name: name, Value: p.Link(prefix + route)})
-	}
-	return props
 }
 
 func envProps(p *webresource.Page) (inertia.Props, error) {
@@ -123,7 +108,7 @@ func envProps(p *webresource.Page) (inertia.Props, error) {
 		"autocomplete", autocomplete,
 		"problematicVariables", problematicVariables,
 		"secretManager", secretManager,
-		"urls", links(p, "environment-variables.", nil, "settings", "add", "bulk", "availability"),
+		"urls", resourcepage.Links(p, "environment-variables.", nil, "settings", "add", "bulk", "availability"),
 	), nil
 }
 
@@ -174,13 +159,6 @@ func names(value any) []string {
 	return out
 }
 
-func orDefault(value any, fallback bool) bool {
-	if value == nil {
-		return fallback
-	}
-	return apiwrite.Bool(value)
-}
-
 func (t *envTable) managedProps(variable *apiwrite.Record, containers []string, manage, managed bool) (inertia.Props, error) {
 	key := variable.Text("key")
 	form := configForm(variable)
@@ -220,7 +198,7 @@ func (t *envTable) managedProps(variable *apiwrite.Record, containers []string, 
 	return inertia.P(
 		"id", variable.ID(), "key", key, "comment", variable.Get("comment"),
 		"isPreview", flag("is_preview"), "isMultiline", flag("is_multiline"), "isLiteral", flag("is_literal"),
-		"isRuntime", orDefault(variable.Raw("is_runtime"), true), "isBuildtime", orDefault(variable.Raw("is_buildtime"), true),
+		"isRuntime", resourcepage.OrDefault(variable.Raw("is_runtime"), true), "isBuildtime", resourcepage.OrDefault(variable.Raw("is_buildtime"), true),
 		"isRequired", flag("is_required"), "isReallyRequired", required, "isLocked", flag("is_shown_once"), "isMagic", magic,
 		"isRedisCredential", isRedisCredential(t.Record, key), "isValueHidden", !t.canView,
 		"canUpdate", manage && (!managed || form == "required"), "canDelete", manage && !managed, "canManageEnvironment", manage,
@@ -303,7 +281,7 @@ func envAutocomplete(p *webresource.Page) (inertia.Props, error) {
 	// $resource->destination->server, also for a service.
 	var destination *int64
 	server, serverURL := []string{}, p.Path("shared-variables.server.index")
-	if destination, err = destinationServer(p); err != nil {
+	if destination, err = resourcepage.DestinationServer(p); err != nil {
 		return nil, err
 	}
 	if destination != nil {
@@ -333,65 +311,4 @@ func envAutocomplete(p *webresource.Page) (inertia.Props, error) {
 			"server", serverURL, "default", p.Path("shared-variables.index"),
 		),
 	), nil
-}
-
-// destinationServer is $resource->destination->server.
-func destinationServer(p *webresource.Page) (*int64, error) {
-	table := map[string]string{`App\Models\StandaloneDocker`: "standalone_dockers", `App\Models\SwarmDocker`: "swarm_dockers"}[p.Record.Text("destination_type")]
-	if table == "" {
-		return nil, nil
-	}
-	var ids []int64
-	rows, err := p.Unit.Tx.QueryContext(p.Unit.Ctx, "SELECT s.id FROM "+table+" d JOIN servers s ON s.id=d.server_id AND s.deleted_at IS NULL WHERE d.id=$1", p.Record.Raw("destination_id"))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil || len(ids) == 0 {
-		return nil, err
-	}
-	return &ids[0], nil
-}
-
-// reason is the message of an exception that PHP shows to the user. It is false for a failure of Coolify itself.
-func reason(err error) (string, bool) {
-	var invalid *apiwrite.ValidationError
-	var text envvars.InvalidText
-	var abort *webauth.Abort
-	switch {
-	case errors.As(err, &invalid):
-		return invalid.Message, true
-	case errors.As(err, &text):
-		return string(text), true
-	case errors.As(err, &abort):
-		return abort.Message, true
-	}
-	if reply, ok := apiwrite.Failure(err); ok {
-		if body, ok := reply.Body.(*apiwrite.Map); ok {
-			message, isText := body.Get("message").(string)
-			return message, isText
-		}
-	}
-	return "", false
-}
-
-// caught is catch (\Throwable $e) { return SectionResponse::error(e($e->getMessage())); }
-func caught(p *webresource.Page, err error, data ...any) (*webauth.Response, error) {
-	message, ok := reason(err)
-	if !ok {
-		return nil, err
-	}
-	return webresource.Toasts(p.Context, inertia.P(data...), webresource.Toast{Type: "error", Title: "Error", Text: webresource.E(message)})
-}
-
-// toast is a toast with the title Success or Error.
-func toast(kind, text string) webresource.Toast {
-	return webresource.Toast{Type: kind, Title: strings.ToUpper(kind[:1]) + kind[1:], Text: text}
 }

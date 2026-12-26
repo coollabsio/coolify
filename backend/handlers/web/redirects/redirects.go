@@ -1,18 +1,19 @@
-package webdata
+package redirects
 
 import (
 	"net/http"
 
+	"app/handlers/web/backups"
 	"app/internal/webauth"
 )
 
 const applicationPath, servicePath = "GET project/{project_uuid}/environment/{environment_uuid}/application/{application_uuid}", "GET project/{project_uuid}/environment/{environment_uuid}/service/{service_uuid}"
 
-// registerRedirects keeps old links working: the import opens on the page with the backups, and the settings of a backup are
+// RegisterRedirects keeps old links working: the import opens on the page with the backups, and the settings of a backup are
 // part of its page.
-func registerRedirects(app *webauth.App) {
+func RegisterRedirects(app *webauth.App) {
 	for from, to := range map[string]string{
-		"project.database.import-backup":         databaseBackupsPage,
+		"project.database.import-backup":         backups.DatabaseBackupsPage,
 		"project.service.import-backup":          "project.service.volume-backups.index",
 		"project.service.import-backup.database": "project.service.database.backups",
 		"project.service.database.import":        "project.service.database.backups",
@@ -33,7 +34,7 @@ func registerRedirects(app *webauth.App) {
 		})
 	}
 	app.Handle("GET project/{project_uuid}/environment/{environment_uuid}/database/{database_uuid}/backups/{backup_uuid}/{section?}", func(c *webauth.Context) (*webauth.Response, error) {
-		return c.Redirect(c.Path(databaseBackupsPage, routeParameters(c)...) + "?schedule=" + webauth.RawEncode(c.Params["backup_uuid"])), nil
+		return c.Redirect(c.Path(backups.DatabaseBackupsPage, routeParameters(c)...) + "?schedule=" + webauth.RawEncode(c.Params["backup_uuid"])), nil
 	})
 	// The tabs of the dashboard were pages before. Their query string holds the filters.
 	for _, tab := range []string{"security", "vulnerabilities", "backups"} {

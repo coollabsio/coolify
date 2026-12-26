@@ -1,4 +1,4 @@
-package webdata
+package backups
 
 import (
 	"cmp"
@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"app/handlers/web/resourcepage"
 	"app/internal/access"
 	"app/internal/activity"
 	"app/internal/apiwrite"
@@ -22,28 +23,28 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// registerDatabaseImport adds the backup import of the Svelte pages.
-func registerDatabaseImport(app *webauth.App) {
-	app.Handle("database.import.state", onImport("view", importState))
-	app.Handle("database.import.command", onImport("view", importCommand))
-	app.Handle("database.import.activity", onImport("view", importActivity))
-	app.HandleSlow("database.import.check-file", onImport("update", checkServerFile))
-	app.HandleSlow("database.import.check-s3", onImport("update", checkStorageFile))
-	app.Handle("database.import.select-upload", onImport("update", selectUpload))
-	app.HandleSlow("database.import.s3-upload.start", onImport("update", mayUpload(startStorageUpload)))
-	app.HandleSlow("database.import.s3-upload.complete", onImport("update", mayUpload(completeStorageUpload)))
-	app.HandleSlow("database.import.s3-upload.abort", onImport("update", mayUpload(abortStorageUpload)))
-	app.HandleSlow("database.import.run", onImport("update", runImport))
-	app.HandleUpload("upload.backup", webauth.MaxUpload, uploadBackup)
+// RegisterDatabaseImport adds the backup import of the Svelte pages.
+func RegisterDatabaseImport(app *webauth.App) {
+	app.Handle("database.import.state", OnImport("view", ImportState))
+	app.Handle("database.import.command", OnImport("view", ImportCommand))
+	app.Handle("database.import.activity", OnImport("view", ImportActivity))
+	app.HandleSlow("database.import.check-file", OnImport("update", CheckServerFile))
+	app.HandleSlow("database.import.check-s3", OnImport("update", CheckStorageFile))
+	app.Handle("database.import.select-upload", OnImport("update", SelectUpload))
+	app.HandleSlow("database.import.s3-upload.start", OnImport("update", MayUpload(StartStorageUpload)))
+	app.HandleSlow("database.import.s3-upload.complete", OnImport("update", MayUpload(CompleteStorageUpload)))
+	app.HandleSlow("database.import.s3-upload.abort", OnImport("update", MayUpload(AbortStorageUpload)))
+	app.HandleSlow("database.import.run", OnImport("update", RunImport))
+	app.HandleUpload("upload.backup", webauth.MaxUpload, UploadBackup)
 }
 
 // importPage is a standalone database or a database of a service, in any team of the user.
 type importPage struct {
-	*databasePage
+	*DatabasePage
 	kind string
 }
 
-func onImport(ability string, fn func(*importPage) (*webauth.Response, error)) webauth.Handler {
+func OnImport(ability string, fn func(*importPage) (*webauth.Response, error)) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
 		return inTransaction(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
 			p, err := openImport(c, u, c.Params["kind"], c.Params["uuid"], ability)
@@ -64,7 +65,7 @@ func openImport(c *webauth.Context, u *apiwrite.Unit, kind, uuid, ability string
 		if err != nil {
 			return nil, err
 		}
-		return &importPage{&databasePage{p, p.Record}, kind}, p.Authorize(ability)
+		return &importPage{&DatabasePage{p, p.Record}, kind}, p.Authorize(ability)
 	}
 	part, err := webplace.First(u, "service_database", "id", "uuid=$1 AND service_id IS NOT NULL AND deleted_at IS NULL", uuid)
 	if err != nil {
@@ -79,9 +80,9 @@ func openImport(c *webauth.Context, u *apiwrite.Unit, kind, uuid, ability string
 
 // unsupported is ResolveDatabaseImportTarget::unsupported().
 func (p *importPage) unsupported() bool {
-	name := p.database.Model.Type
-	if ofService(p.database) {
-		name = partType(p.database)
+	name := p.Database.Model.Type
+	if ofService(p.Database) {
+		name = partType(p.Database)
 	}
 	return slices.ContainsFunc([]string{"redis", "keydb", "dragonfly", "clickhouse"}, func(engine string) bool { return strings.Contains(name, engine) })
 }
@@ -89,13 +90,13 @@ func (p *importPage) unsupported() bool {
 // target is ResolveDatabaseImportTarget.
 func (p *importPage) target() (target databaseimport.Target, err error) {
 	message := "Server not found for this database."
-	if ofService(p.database) {
+	if ofService(p.Database) {
 		message = "Server not found for this service database."
-		target, err = databaseimport.OfService(p.Unit, p.database, p.Record)
+		target, err = databaseimport.OfService(p.Unit, p.Database, p.Record)
 	} else {
-		target, err = databaseimport.Standalone(p.Unit, p.database)
+		target, err = databaseimport.Standalone(p.Unit, p.Database)
 	}
-	if errors.Is(err, remote.ErrServerNotFound) || noRows(err) {
+	if errors.Is(err, remote.ErrServerNotFound) || resourcepage.NoRows(err) {
 		err = &webauth.Abort{Status: http.StatusNotFound, Message: message}
 	}
 	return target, err
@@ -103,13 +104,13 @@ func (p *importPage) target() (target databaseimport.Target, err error) {
 
 // typeName is the type of the database for the form.
 func (p *importPage) typeName() string {
-	if !ofService(p.database) {
-		return strings.ReplaceAll(p.database.Model.Type, "_", "-")
+	if !ofService(p.Database) {
+		return strings.ReplaceAll(p.Database.Model.Type, "_", "-")
 	}
-	if engine := partEngine(p.database); engine != "" {
+	if engine := partEngine(p.Database); engine != "" {
 		return "standalone-" + cmp.Or(map[string]string{"postgres": "postgresql", "mongo": "mongodb"}[engine], engine)
 	}
-	return partType(p.database)
+	return partType(p.Database)
 }
 
 // call lets a shared action work for the user in the team of the database.
@@ -117,7 +118,7 @@ func (p *importPage) call() *apiwrite.Call {
 	return &apiwrite.Call{Unit: p.Unit, R: p.R, P: access.Principal{UserID: p.User.ID, TeamID: p.TeamID}}
 }
 
-func (p *importPage) isSQLite() bool { return p.database.Model.Type == "standalone_sqlite" }
+func (p *importPage) isSQLite() bool { return p.Database.Model.Type == "standalone_sqlite" }
 
 // fileOf is the SQLite file in the name of a backup, else the first one. It is nil for another database.
 func (p *importPage) fileOf(target databaseimport.Target, backup string) any {
@@ -163,7 +164,7 @@ func (p *importPage) message(err error) (string, error) {
 	return err.Error(), nil
 }
 
-func importState(p *importPage) (*webauth.Response, error) {
+func ImportState(p *importPage) (*webauth.Response, error) {
 	status, err := p.state()
 	if err != nil {
 		return nil, err
@@ -183,12 +184,12 @@ func importState(p *importPage) (*webauth.Response, error) {
 	var first *string
 	files := []string{}
 	if p.isSQLite() {
-		if files = databaseimport.SQLiteFiles(p.database); len(files) > 0 {
+		if files = databaseimport.SQLiteFiles(p.Database); len(files) > 0 {
 			first = &files[0]
 		}
 	}
 	var saved []*apiwrite.Record
-	if usesTeamCredentials(p.Page) {
+	if resourcepage.UsesTeamCredentials(p.Page) {
 		if saved, err = p.Unit.List("s3_storage", "name", "team_id=$1 AND is_usable", p.TeamID); err != nil {
 			return nil, err
 		}
@@ -202,12 +203,12 @@ func importState(p *importPage) (*webauth.Response, error) {
 		return nil, err
 	}
 	link := func(name string, more ...string) string {
-		return p.Path("database.import."+name, append([]string{"kind", p.kind, "uuid", p.database.UUID()}, more...)...)
+		return p.Path("database.import."+name, append([]string{"kind", p.kind, "uuid", p.Database.UUID()}, more...)...)
 	}
 	return p.JSON(http.StatusOK, inertia.P("unsupported", false, "running", true, "form", inertia.P(
 		"dbType", p.typeName(), "canUpdate", update, "sqliteFiles", files, "sqliteDatabase", first, "storages", storages, "uploadsToS3", external != 0,
 		"command", databaseimport.Preview(target, databaseimport.Options{SQLiteFile: first}),
-		"urls", inertia.P("upload", p.Path("upload.backup", "databaseUuid", p.database.UUID()), "command", link("command"), "checkFile", link("check-file"),
+		"urls", inertia.P("upload", p.Path("upload.backup", "databaseUuid", p.Database.UUID()), "command", link("command"), "checkFile", link("check-file"),
 			"selectUpload", link("select-upload"), "checkS3", link("check-s3"), "s3UploadStart", link("s3-upload.start"), "s3UploadComplete", link("s3-upload.complete"),
 			"s3UploadAbort", link("s3-upload.abort"), "run", link("run"), "activity", link("activity", "activity", "0")))))
 }
@@ -225,10 +226,10 @@ func (p *importPage) options() (databaseimport.Options, error) {
 	if errs := form.Validate(nil, importOptions...); errs.Any() {
 		return databaseimport.Options{}, webauth.Errors(errs)
 	}
-	options := databaseimport.Options{Kind: "upload", AnyFile: usesTeamCredentials(p.Page), DumpAll: form.Boolean("dumpAll", false), ReplaceExisting: form.Boolean("replaceExisting", false),
+	options := databaseimport.Options{Kind: "upload", AnyFile: resourcepage.UsesTeamCredentials(p.Page), DumpAll: form.Boolean("dumpAll", false), ReplaceExisting: form.Boolean("replaceExisting", false),
 		KeepOwners: form.Boolean("keepOwners", false), RestoreMySQLUsers: form.Boolean("restoreMysqlUsers", false)}
 	if p.isSQLite() {
-		files, file := databaseimport.SQLiteFiles(p.database), form.Text("sqliteDatabase")
+		files, file := databaseimport.SQLiteFiles(p.Database), form.Text("sqliteDatabase")
 		if !slices.Contains(files, file) && len(files) > 0 {
 			file = files[0]
 		}
@@ -239,21 +240,21 @@ func (p *importPage) options() (databaseimport.Options, error) {
 	return options, nil
 }
 
-func importCommand(p *importPage) (*webauth.Response, error) {
+func ImportCommand(p *importPage) (*webauth.Response, error) {
 	options, err := p.options()
 	if err != nil {
 		return nil, err
 	}
-	target := databaseimport.Target{Type: p.database.Model.Type, Image: p.database.Text("image")}
-	if ofService(p.database) {
-		target.Type = partType(p.database)
+	target := databaseimport.Target{Type: p.Database.Model.Type, Image: p.Database.Text("image")}
+	if ofService(p.Database) {
+		target.Type = partType(p.Database)
 	}
 	return p.JSON(http.StatusOK, inertia.P("command", databaseimport.Preview(target, options), "sqliteDatabase", options.SQLiteFile))
 }
 
-// importActivity reads the output of an import. Only a user who can change the database reads it.
-func importActivity(p *importPage) (*webauth.Response, error) {
-	output, exit, err := activity.OutputOf(p.Unit, p.Params["activity"], p.database)
+// ImportActivity reads the output of an import. Only a user who can change the database reads it.
+func ImportActivity(p *importPage) (*webauth.Response, error) {
+	output, exit, err := activity.OutputOf(p.Unit, p.Params["activity"], p.Database)
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +281,7 @@ var (
 	importStorage = apiwrite.F("storageId", "nullable|integer")
 )
 
-func checkServerFile(p *importPage) (*webauth.Response, error) {
+func CheckServerFile(p *importPage) (*webauth.Response, error) {
 	form, err := p.valid(importPath)
 	if err != nil {
 		return nil, err
@@ -293,21 +294,21 @@ func checkServerFile(p *importPage) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := databaseimport.CheckServerFile(p.call(), target, path, usesTeamCredentials(p.Page)); err != nil {
+	if err := databaseimport.CheckServerFile(p.call(), target, path, resourcepage.UsesTeamCredentials(p.Page)); err != nil {
 		return p.failed(err)
 	}
-	return webresource.Toasts(p.Context, inertia.P("ok", true, "sqliteDatabase", p.fileOf(target, path)), toast("success", "The file exists."))
+	return webresource.Toasts(p.Context, inertia.P("ok", true, "sqliteDatabase", p.fileOf(target, path)), resourcepage.Toast("success", "The file exists."))
 }
 
-func selectUpload(p *importPage) (*webauth.Response, error) {
+func SelectUpload(p *importPage) (*webauth.Response, error) {
 	form, err := p.valid(apiwrite.F("name", "nullable|string|max:1024"))
 	if err != nil {
 		return nil, err
 	}
-	if !databaseimport.HasUpload(p.call(), p.database) {
+	if !databaseimport.HasUpload(p.call(), p.Database) {
 		return p.refuse("The uploaded file was not found. Please upload it again.")
 	}
-	target := databaseimport.Target{SQLiteFiles: databaseimport.SQLiteFiles(p.database)}
+	target := databaseimport.Target{SQLiteFiles: databaseimport.SQLiteFiles(p.Database)}
 	return p.JSON(http.StatusOK, inertia.P("ok", true, "toasts", []any{}, "sqliteDatabase", p.fileOf(target, form.Text("name"))))
 }
 
@@ -319,7 +320,7 @@ func storagePath(path string) string {
 	return "/" + strings.TrimLeft(phpvalue.Trim(path), "/")
 }
 
-func checkStorageFile(p *importPage) (*webauth.Response, error) {
+func CheckStorageFile(p *importPage) (*webauth.Response, error) {
 	form, err := p.valid(importStorage, importPath)
 	if err != nil {
 		return nil, err
@@ -329,16 +330,16 @@ func checkStorageFile(p *importPage) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	size, err := databaseimport.CheckStorageFile(p.call(), target, id, path, usesTeamCredentials(p.Page))
+	size, err := databaseimport.CheckStorageFile(p.call(), target, id, path, resourcepage.UsesTeamCredentials(p.Page))
 	if err != nil {
 		return p.failed(err)
 	}
-	return webresource.Toasts(p.Context, inertia.P("ok", true, "path", path, "size", size, "sizeText", formatBytes(size), "sqliteDatabase", p.fileOf(target, strings.TrimLeft(path, "/"))),
-		toast("success", webresource.E("File found in the storage. Size: "+formatBytes(size))))
+	return webresource.Toasts(p.Context, inertia.P("ok", true, "path", path, "size", size, "sizeText", resourcepage.FormatBytes(size), "sqliteDatabase", p.fileOf(target, strings.TrimLeft(path, "/"))),
+		resourcepage.Toast("success", webresource.E("File found in the storage. Size: "+resourcepage.FormatBytes(size))))
 }
 
-// runImport is DatabaseImportController::run(): it starts the import after the password confirmation.
-func runImport(p *importPage) (*webauth.Response, error) {
+// RunImport is DatabaseImportController::run(): it starts the import after the password confirmation.
+func RunImport(p *importPage) (*webauth.Response, error) {
 	form, err := p.valid(apiwrite.F("source", "required|string|in:upload,s3-upload,server,s3"), importPath, importStorage, apiwrite.F("uploadId", "nullable|string"))
 	if err != nil {
 		return nil, err
@@ -364,7 +365,7 @@ func runImport(p *importPage) (*webauth.Response, error) {
 	}
 	if problem != "" {
 		// The selected file stays.
-		return webresource.Toasts(p.Context, inertia.P("keepFile", true), toast("error", webresource.E(problem)))
+		return webresource.Toasts(p.Context, inertia.P("keepFile", true), resourcepage.Toast("error", webresource.E(problem)))
 	}
 	options, err := p.options()
 	if invalid, ok := errors.AsType[*webauth.Invalid](err); ok {
@@ -388,15 +389,15 @@ func runImport(p *importPage) (*webauth.Response, error) {
 	}
 	toasts := []webresource.Toast{}
 	if kind == "s3" {
-		toasts = append(toasts, toast("info", "Restoring database from the storage. Progress will be shown in the activity monitor..."))
+		toasts = append(toasts, resourcepage.Toast("info", "Restoring database from the storage. Progress will be shown in the activity monitor..."))
 	}
 	return webresource.Toasts(p.Context, inertia.P("ok", true, "activityId", id), toasts...)
 }
 
-// mayUpload is the second check of s3UploadDatabase().
-func mayUpload(fn func(*importPage) (*webauth.Response, error)) func(*importPage) (*webauth.Response, error) {
+// MayUpload is the second check of s3UploadDatabase().
+func MayUpload(fn func(*importPage) (*webauth.Response, error)) func(*importPage) (*webauth.Response, error) {
 	return func(p *importPage) (*webauth.Response, error) {
-		if !ofService(p.database) {
+		if !ofService(p.Database) {
 			if err := p.Authorize("uploadBackup"); err != nil {
 				return nil, err
 			}
@@ -407,26 +408,26 @@ func mayUpload(fn func(*importPage) (*webauth.Response, error)) func(*importPage
 	}
 }
 
-func startStorageUpload(p *importPage) (*webauth.Response, error) {
+func StartStorageUpload(p *importPage) (*webauth.Response, error) {
 	form, err := p.valid(apiwrite.F("filename", "required|string|max:1024"), apiwrite.F("size", "required|integer|min:0"), apiwrite.F("previousUploadId", "nullable|string"))
 	if err != nil {
 		return nil, err
 	}
-	previous, err := databaseimport.FindS3Upload(p.call(), p.database, form.Text("previousUploadId"))
+	previous, err := databaseimport.FindS3Upload(p.call(), p.Database, form.Text("previousUploadId"))
 	if err == nil && previous != nil {
 		err = previous.DiscardForm(p.call())
 	}
 	if err != nil {
 		return nil, err
 	}
-	upload, parts, err := databaseimport.StartS3Upload(p.call(), p.database, form.Text("filename"), apiwrite.Int(form.Get("size")))
+	upload, parts, err := databaseimport.StartS3Upload(p.call(), p.Database, form.Text("filename"), apiwrite.Int(form.Get("size")))
 	if err != nil {
 		return p.failed(err)
 	}
 	return p.JSON(http.StatusOK, inertia.P("ok", true, "uploadId", upload.ID, "partSize", databaseimport.S3PartSize, "parts", parts))
 }
 
-func completeStorageUpload(p *importPage) (*webauth.Response, error) {
+func CompleteStorageUpload(p *importPage) (*webauth.Response, error) {
 	upload, err := p.storageUpload()
 	if err != nil {
 		return nil, err
@@ -437,14 +438,14 @@ func completeStorageUpload(p *importPage) (*webauth.Response, error) {
 	if err := upload.Complete(p.call()); err != nil {
 		return p.failed(errors.Join(err, upload.DiscardForm(p.call())))
 	}
-	if err := databaseimport.DiscardUpload(p.call(), p.database); err != nil {
+	if err := databaseimport.DiscardUpload(p.call(), p.Database); err != nil {
 		return nil, err
 	}
-	target := databaseimport.Target{SQLiteFiles: databaseimport.SQLiteFiles(p.database)}
-	return p.JSON(http.StatusOK, inertia.P("ok", true, "toasts", []any{}, "name", upload.Name, "sizeText", formatBytes(upload.Size), "sqliteDatabase", p.fileOf(target, upload.Name)))
+	target := databaseimport.Target{SQLiteFiles: databaseimport.SQLiteFiles(p.Database)}
+	return p.JSON(http.StatusOK, inertia.P("ok", true, "toasts", []any{}, "name", upload.Name, "sizeText", resourcepage.FormatBytes(upload.Size), "sqliteDatabase", p.fileOf(target, upload.Name)))
 }
 
-func abortStorageUpload(p *importPage) (*webauth.Response, error) {
+func AbortStorageUpload(p *importPage) (*webauth.Response, error) {
 	upload, err := p.storageUpload()
 	if err == nil && upload != nil {
 		err = upload.DiscardForm(p.call())
@@ -461,11 +462,11 @@ func (p *importPage) storageUpload() (*databaseimport.S3Upload, error) {
 	if err != nil {
 		return nil, err
 	}
-	return databaseimport.FindS3Upload(p.call(), p.database, form.Text("uploadId"))
+	return databaseimport.FindS3Upload(p.call(), p.Database, form.Text("uploadId"))
 }
 
-// uploadBackup is UploadController::upload(). It finds only databases of the team of the session.
-func uploadBackup(c *webauth.Context) (*webauth.Response, error) {
+// UploadBackup is UploadController::upload(). It finds only databases of the team of the session.
+func UploadBackup(c *webauth.Context) (*webauth.Response, error) {
 	return inTransaction(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
 		refuse := func(status int, message string) (*webauth.Response, error) {
 			return c.JSON(status, inertia.P("error", message))
@@ -479,7 +480,7 @@ func uploadBackup(c *webauth.Context) (*webauth.Response, error) {
 			kind = "service-database"
 		}
 		p, err := openImport(c, u, kind, uuid, "uploadBackup")
-		if missing, ok := errors.AsType[*webauth.Abort](err); ok && missing.Status == http.StatusNotFound || p != nil && p.databasePage != nil && p.TeamID != c.Team.ID {
+		if missing, ok := errors.AsType[*webauth.Abort](err); ok && missing.Status == http.StatusNotFound || p != nil && p.DatabasePage != nil && p.TeamID != c.Team.ID {
 			return refuse(http.StatusNotFound, "Database not found.")
 		}
 		if err != nil {
@@ -493,7 +494,7 @@ func uploadBackup(c *webauth.Context) (*webauth.Response, error) {
 			return refuse(http.StatusConflict, "Uploads go to an S3 storage on this instance. Reload the page.")
 		}
 		file := c.Files["file"]
-		answer, err := databaseimport.ReceiveForm(p.call(), p.database, databaseimport.FormUpload{Path: file.Path, Name: file.Name, Size: file.Size, Session: c.Session.ID(), Input: c.Form()})
+		answer, err := databaseimport.ReceiveForm(p.call(), p.Database, databaseimport.FormUpload{Path: file.Path, Name: file.Name, Size: file.Size, Session: c.Session.ID(), Input: c.Form()})
 		if refused, ok := errors.AsType[*webauth.Abort](webauth.Translated(err)); err != nil && ok {
 			return refuse(refused.Status, refused.Message)
 		}

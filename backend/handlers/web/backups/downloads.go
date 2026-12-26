@@ -1,4 +1,4 @@
-package webdata
+package backups
 
 import (
 	"cmp"
@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"app/handlers/web/resourcepage"
 	"app/internal/apiwrite"
 	"app/internal/backupstorage"
 	"app/internal/inertia"
@@ -24,6 +25,7 @@ import (
 	"app/internal/outbound"
 	"app/internal/remote"
 	"app/internal/webauth"
+	"app/internal/webdownload"
 	"app/internal/webresource"
 )
 
@@ -77,43 +79,6 @@ func ownerOf(u *apiwrite.Unit, class string, id any) (ownerClass string, ownerID
 	return `App\Models\Service`, service.Int64, err
 }
 
-// tableOf is the table of an application, service or standalone database, or "".
-func tableOf(class string) string {
-	for _, kind := range slices.Concat([]string{"application", "service"}, apiwrite.Databases) {
-		if model := apiwrite.ModelOf(kind); model.Class == class {
-			return model.Table
-		}
-	}
-	return ""
-}
-
-// teamOf is $resource->team()->id. It is false for a resource outside an environment.
-func teamOf(u *apiwrite.Unit, class string, id int64) (team int64, found bool, err error) {
-	if class == `App\Models\StandalonePostgresql` && id == 0 {
-		return 0, true, nil
-	}
-	table := tableOf(class)
-	if table == "" {
-		return 0, false, errors.New("no resource " + class)
-	}
-	err = u.Tx.QueryRowContext(u.Ctx, "SELECT p.team_id FROM "+table+" r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id WHERE r.id=$1 AND r.deleted_at IS NULL", id).Scan(&team)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, false, nil
-	}
-	return team, err == nil, err
-}
-
-// serverOf is the server of an application, service or standalone database, or 0.
-func serverOf(u *apiwrite.Unit, class string, id int64) (server int64, err error) {
-	column := "d.server_id"
-	if class == `App\Models\Service` {
-		column = "coalesce(d.server_id,r.server_id)"
-	}
-	err = u.Tx.QueryRowContext(u.Ctx, "SELECT coalesce((SELECT s.id FROM "+tableOf(class)+` r LEFT JOIN (SELECT 'App\Models\StandaloneDocker' kind,id,server_id FROM standalone_dockers
- UNION ALL SELECT 'App\Models\SwarmDocker',id,server_id FROM swarm_dockers) d ON d.kind=r.destination_type AND d.id=r.destination_id JOIN servers s ON s.id=`+column+` AND s.deleted_at IS NULL WHERE r.id=$1),-1)`, id).Scan(&server)
-	return server, err
-}
-
 // blocked is RequireTeamTwoFactor::blocks().
 func blocked(c *webauth.Context, team int64) error {
 	if member := c.User.Membership(team); member != nil && member.TwoFactorRequired && !c.User.TwoFactor && !c.User.ForcePasswordReset {
@@ -149,7 +114,7 @@ func can(c *webauth.Context, u *apiwrite.Unit, class string, id int64, ability s
 	return p.Can(ability)
 }
 
-func databaseBackup(c *webauth.Context, u *apiwrite.Unit, id int64) (*backupFile, error) {
+func DatabaseBackup(c *webauth.Context, u *apiwrite.Unit, id int64) (*backupFile, error) {
 	var file sql.NullString
 	var class, database string
 	var gone, noLocal, toS3 sql.NullBool
@@ -170,7 +135,7 @@ func databaseBackup(c *webauth.Context, u *apiwrite.Unit, id int64) (*backupFile
 	if err != nil {
 		return nil, err
 	}
-	team, found, err := teamOf(u, owner, ownerID)
+	team, found, err := resourcepage.TeamOf(u, owner, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -196,11 +161,11 @@ func databaseBackup(c *webauth.Context, u *apiwrite.Unit, id int64) (*backupFile
 		// PHP reads the server of the service, which this database does not have.
 		return nil, errors.New("PHP cannot download a local backup of a Compose application")
 	}
-	b.server, err = serverOf(u, owner, ownerID)
+	b.server, err = resourcepage.ServerOf(u, owner, ownerID)
 	return b, err
 }
 
-func volumeBackup(c *webauth.Context, u *apiwrite.Unit, id int64) (*backupFile, error) {
+func VolumeBackup(c *webauth.Context, u *apiwrite.Unit, id int64) (*backupFile, error) {
 	var file, kind sql.NullString
 	var gone sql.NullBool
 	var team, target, primary sql.NullInt64
@@ -251,15 +216,15 @@ func volumeBackup(c *webauth.Context, u *apiwrite.Unit, id int64) (*backupFile, 
 	if gone.Bool {
 		return b, nil
 	}
-	b.server, err = serverOf(u, owner, ownerID)
+	b.server, err = resourcepage.ServerOf(u, owner, ownerID)
 	if b.onServer = b.server >= 0; !b.onServer {
 		b.missing = "Server not found."
 	}
 	return b, err
 }
 
-// downloadBackup serves a backup file from the server, or from the first storage that still has a copy.
-func downloadBackup(open func(*webauth.Context, *apiwrite.Unit, int64) (*backupFile, error)) webauth.Handler {
+// DownloadBackup serves a backup file from the server, or from the first storage that still has a copy.
+func DownloadBackup(open func(*webauth.Context, *apiwrite.Unit, int64) (*backupFile, error)) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
 		response, err := func() (*webauth.Response, error) {
 			id, err := strconv.ParseInt(c.Params["executionId"], 10, 64)
@@ -401,7 +366,7 @@ func throughCoolify(c *webauth.Context, d *live.Deps, storage *backupstorage.Sto
 	if c.R.Method == http.MethodHead {
 		files.Close()
 	}
-	return webauth.Download("application/octet-stream", attachment(path.Base(name)), size, func(w io.Writer) error {
+	return webauth.Download("application/octet-stream", webdownload.Attachment(path.Base(name)), size, func(w io.Writer) error {
 		defer files.Close()
 		return files.Download(name, w, size)
 	}), nil
@@ -416,7 +381,7 @@ func storedDisposition(name string) string {
 	return `attachment; filename="` + cmp.Or(fallback, "download") + `"; filename*=UTF-8''` + strings.ReplaceAll(url.QueryEscape(name), "+", "%20")
 }
 
-func registerDownloads(app *webauth.App) {
-	app.Handle("download.backup", downloadBackup(databaseBackup))
-	app.Handle("download.volume-backup", downloadBackup(volumeBackup))
+func RegisterDownloads(app *webauth.App) {
+	app.Handle("download.backup", DownloadBackup(DatabaseBackup))
+	app.Handle("download.volume-backup", DownloadBackup(VolumeBackup))
 }

@@ -1,4 +1,4 @@
-package webdata
+package volumes
 
 import (
 	"errors"
@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"app/handlers/web/resourcepage"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/dockerconf"
@@ -24,31 +25,31 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// registerPersistentStorage adds the actions of PersistentStorageSection.
-func registerPersistentStorage() {
+// RegisterPersistentStorage adds the actions of PersistentStorageSection.
+func RegisterPersistentStorage() {
 	for name, handler := range map[string]webauth.Handler{
-		"add-volume":            onMounts("update", addVolume),
-		"add-file":              onMounts("update", addFileMount),
-		"add-host-file":         onMounts("update", addHostFileMount),
-		"add-directory":         onMounts("update", addDirectoryMount),
-		"volume-update":         onMounts("update", updateVolumes),
-		"volume-preview-suffix": onMounts("update", savePreviewSuffix),
-		"volume-delete":         onMounts("delete", deleteVolumeMount),
-		"existing-volumes":      onMounts("update", listServerVolumes),
-		"file-save":             onFile("update", saveFileMount),
-		"file-settings":         onFile("update", saveFileSettings),
-		"file-convert":          onFile("update", convertFileMount),
-		"file-load":             onFile("update", loadFileMount),
-		"file-delete":           onFile("delete", deleteFileMount),
-		"file-variable-path":    onFile("update", useVariablePath),
+		"add-volume":            OnMounts("update", AddVolume),
+		"add-file":              OnMounts("update", AddFile),
+		"add-host-file":         OnMounts("update", AddHostFile),
+		"add-directory":         OnMounts("update", AddDirectory),
+		"volume-update":         OnMounts("update", UpdateVolumes),
+		"volume-preview-suffix": OnMounts("update", SavePreviewSuffix),
+		"volume-delete":         OnMounts("delete", DeleteVolume),
+		"existing-volumes":      OnMounts("update", ListServerVolumes),
+		"file-save":             OnFile("update", SaveFile),
+		"file-settings":         OnFile("update", SaveFileSettings),
+		"file-convert":          OnFile("update", ConvertFile),
+		"file-load":             OnFile("update", LoadFile),
+		"file-delete":           OnFile("delete", DeleteFile),
+		"file-variable-path":    OnFile("update", UseVariablePath),
 	} {
 		webresource.AddAction(webresource.Every, "persistent-storage."+name, handler)
 	}
-	webresource.AddAction([]string{"application", "service"}, "persistent-storage.volume-usage", onMounts("update", showVolumeUsage))
+	webresource.AddAction([]string{"application", "service"}, "persistent-storage.volume-usage", OnMounts("update", ShowVolumeUsage))
 }
 
-// onMounts finds the storage block of the field "target" in the resource of the route and checks an ability on it.
-func onMounts(ability string, fn func(*mounts) (*webauth.Response, error)) webauth.Handler {
+// OnMounts finds the storage block of the field "target" in the resource of the route and checks an ability on it.
+func OnMounts(ability string, fn func(*mounts) (*webauth.Response, error)) webauth.Handler {
 	return webresource.Action("", func(p *webresource.Page) (*webauth.Response, error) {
 		target := "self"
 		if value, sent := p.Input["target"]; sent {
@@ -92,8 +93,8 @@ type fileCall struct {
 	*storages.File
 }
 
-func onFile(ability string, fn func(*fileCall) (*webauth.Response, error)) webauth.Handler {
-	return onMounts(ability, func(m *mounts) (*webauth.Response, error) {
+func OnFile(ability string, fn func(*fileCall) (*webauth.Response, error)) webauth.Handler {
+	return OnMounts(ability, func(m *mounts) (*webauth.Response, error) {
 		if errs := m.Form().Validate(nil, apiwrite.F("id", "required|integer")); errs.Any() {
 			return nil, webauth.Errors(errs)
 		}
@@ -139,7 +140,7 @@ func (m *mounts) empty() (*webauth.Response, error) { return m.JSON(http.StatusO
 
 // added is the answer of an add form. tab is the tab with the new storage.
 func (m *mounts) added(message, tab string) (*webauth.Response, error) {
-	return webresource.Toasts(m.Context, inertia.P("tab", tab), toast("success", message))
+	return webresource.Toasts(m.Context, inertia.P("tab", tab), resourcepage.Toast("success", message))
 }
 
 // refused shows the first message of a form as a toast, or gives nil.
@@ -192,18 +193,18 @@ func (m *mounts) serverVolumes() (names []string, message string, err error) {
 	return names, "", nil
 }
 
-func listServerVolumes(m *mounts) (*webauth.Response, error) {
+func ListServerVolumes(m *mounts) (*webauth.Response, error) {
 	names, message, err := m.serverVolumes()
 	if err != nil {
 		return nil, err
 	}
 	if message != "" {
-		return webresource.Toasts(m.Context, inertia.P("volumes", []string{}), toast("error", webresource.E(message)))
+		return webresource.Toasts(m.Context, inertia.P("volumes", []string{}), resourcepage.Toast("error", webresource.E(message)))
 	}
 	return m.JSON(http.StatusOK, inertia.P("volumes", names))
 }
 
-func addVolume(m *mounts) (*webauth.Response, error) {
+func AddVolume(m *mounts) (*webauth.Response, error) {
 	form := m.Form()
 	field, existing, names := "name", form.Filled("existing_volume"), []string(nil)
 	nameRules, existingRules := apiwrite.RulesOf("volumeNameRules()"), apiwrite.RulesOf("volumeNameRules(required: false)")
@@ -254,7 +255,7 @@ func addVolume(m *mounts) (*webauth.Response, error) {
 		return nil, err
 	}
 	if taken {
-		return fieldError(m.Context, field, "The name is in use by another volume of this resource.")
+		return resourcepage.FieldError(m.Context, field, "The name is in use by another volume of this resource.")
 	}
 	if err := m.Unit.Save(volume); err != nil {
 		return nil, err
@@ -309,7 +310,7 @@ func (m *mounts) checkHostPath(host string, isDirectory bool) error {
 	return file.On(server).AssertNoSymlink(m, host)
 }
 
-func addFileMount(m *mounts) (*webauth.Response, error) {
+func AddFile(m *mounts) (*webauth.Response, error) {
 	if refused, err := m.refused(nil, apiwrite.F("file_storage_path", "required|string"), apiwrite.F("file_storage_source", "nullable|string"), apiwrite.F("file_storage_content", "nullable|string")); refused != nil || err != nil {
 		return refused, err
 	}
@@ -331,7 +332,7 @@ func addFileMount(m *mounts) (*webauth.Response, error) {
 	return m.addMount("File mount added successfully", "files", host, mount, "content", form.Get("file_storage_content"), "is_directory", false)
 }
 
-func addHostFileMount(m *mounts) (*webauth.Response, error) {
+func AddHostFile(m *mounts) (*webauth.Response, error) {
 	if refused, err := m.refused(nil, apiwrite.F("host_file_storage_source", "required|string"), apiwrite.F("host_file_storage_destination", "required|string")); refused != nil || err != nil {
 		return refused, err
 	}
@@ -346,7 +347,7 @@ func addHostFileMount(m *mounts) (*webauth.Response, error) {
 	return m.addMount("Host file mount added successfully", "files", host, mount, "content", nil, "is_directory", false, "is_host_file", true)
 }
 
-func addDirectoryMount(m *mounts) (*webauth.Response, error) {
+func AddDirectory(m *mounts) (*webauth.Response, error) {
 	if refused, err := m.refused(nil, apiwrite.F("file_storage_directory_source", "required|string"), apiwrite.F("file_storage_directory_destination", "required|string")); refused != nil || err != nil {
 		return refused, err
 	}
@@ -379,7 +380,7 @@ func (m *mounts) saveVolume(volume *apiwrite.Record, pairs ...any) error {
 	return m.audit("updated", volume, "changed_fields", changed)
 }
 
-func updateVolumes(m *mounts) (*webauth.Response, error) {
+func UpdateVolumes(m *mounts) (*webauth.Response, error) {
 	form, messages := m.Form(), apiwrite.Messages{}
 	for key, text := range apiwrite.MessagesOf("volumeMountPathMessages()") {
 		messages["forms.*.mountPath."+strings.TrimPrefix(key, "mount_path.")] = text
@@ -390,7 +391,7 @@ func updateVolumes(m *mounts) (*webauth.Response, error) {
 		return nil, webauth.Errors(errs)
 	}
 	confirmed, _ := form.Get("confirmedRename").(*apiwrite.Map)
-	for _, item := range items(form.Get("forms")) {
+	for _, item := range resourcepage.Items(form.Get("forms")) {
 		fields := item.(*apiwrite.Map)
 		volume, err := m.find(volumeModel, fields.Get("id"))
 		if err != nil {
@@ -418,7 +419,7 @@ func updateVolumes(m *mounts) (*webauth.Response, error) {
 	return webresource.Success(m.Context, "Storage updated successfully")
 }
 
-func savePreviewSuffix(m *mounts) (*webauth.Response, error) {
+func SavePreviewSuffix(m *mounts) (*webauth.Response, error) {
 	form := m.Form()
 	if errs := form.Validate(nil, apiwrite.F("id", "required|integer"), apiwrite.F("isPreviewSuffixEnabled", "required|boolean")); errs.Any() {
 		return nil, webauth.Errors(errs)
@@ -442,10 +443,10 @@ func (m *mounts) confirmed(fields ...apiwrite.FieldRules) error {
 }
 
 func (m *mounts) chose(action string) bool {
-	return slices.Contains(items(m.Form().Get("selectedActions")), any(action))
+	return slices.Contains(resourcepage.Items(m.Form().Get("selectedActions")), any(action))
 }
 
-func deleteVolumeMount(m *mounts) (*webauth.Response, error) {
+func DeleteVolume(m *mounts) (*webauth.Response, error) {
 	if err := m.confirmed(apiwrite.F("id", "required|integer")); err != nil {
 		return nil, err
 	}
@@ -504,8 +505,8 @@ func deleteVolumeMount(m *mounts) (*webauth.Response, error) {
 	return m.empty()
 }
 
-// showVolumeUsage gives the containers that still mount a volume that the Compose file does not have.
-func showVolumeUsage(m *mounts) (*webauth.Response, error) {
+// ShowVolumeUsage gives the containers that still mount a volume that the Compose file does not have.
+func ShowVolumeUsage(m *mounts) (*webauth.Response, error) {
 	volumes, err := m.list(volumeModel)
 	if err != nil {
 		return nil, err
@@ -598,7 +599,7 @@ func (f *fileCall) fields(content any) []any {
 	return []any{"content", content, "is_based_on_git", form.Boolean("isBasedOnGit", false), "is_preview_suffix_enabled", form.Boolean("isPreviewSuffixEnabled", false)}
 }
 
-func saveFileMount(f *fileCall) (*webauth.Response, error) {
+func SaveFile(f *fileCall) (*webauth.Response, error) {
 	isOld, err := f.checkForm()
 	if err != nil {
 		return nil, err
@@ -641,7 +642,7 @@ func saveFileMount(f *fileCall) (*webauth.Response, error) {
 	return webresource.Success(f.Context, "File updated.")
 }
 
-func saveFileSettings(f *fileCall) (*webauth.Response, error) {
+func SaveFileSettings(f *fileCall) (*webauth.Response, error) {
 	isOld, err := f.checkForm()
 	if err != nil {
 		return nil, err
@@ -660,7 +661,7 @@ func saveFileSettings(f *fileCall) (*webauth.Response, error) {
 	return webresource.Success(f.Context, "File updated.")
 }
 
-func convertFileMount(f *fileCall) (*webauth.Response, error) {
+func ConvertFile(f *fileCall) (*webauth.Response, error) {
 	if errs := f.Form().Validate(nil, apiwrite.F("toDirectory", "required|boolean")); errs.Any() {
 		return nil, webauth.Errors(errs)
 	}
@@ -716,7 +717,7 @@ func convertFileMount(f *fileCall) (*webauth.Response, error) {
 	return f.empty()
 }
 
-func loadFileMount(f *fileCall) (*webauth.Response, error) {
+func LoadFile(f *fileCall) (*webauth.Response, error) {
 	if f.isHostFile() {
 		return f.error("Host file mounts are bind-only and cannot be loaded from the server.")
 	}
@@ -742,7 +743,7 @@ func loadFileMount(f *fileCall) (*webauth.Response, error) {
 	return webresource.Success(f.Context, "File storage loaded from server.")
 }
 
-func deleteFileMount(f *fileCall) (*webauth.Response, error) {
+func DeleteFile(f *fileCall) (*webauth.Response, error) {
 	if err := f.confirmed(); err != nil {
 		return nil, err
 	}
@@ -779,7 +780,7 @@ func deleteFileMount(f *fileCall) (*webauth.Response, error) {
 	return f.dialog("Success", message)
 }
 
-func useVariablePath(f *fileCall) (*webauth.Response, error) {
+func UseVariablePath(f *fileCall) (*webauth.Response, error) {
 	if isDetached(f.File.Record) {
 		return f.dialogError(detachedChange)
 	}

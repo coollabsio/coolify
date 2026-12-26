@@ -1,4 +1,4 @@
-package webdata
+package backups
 
 import (
 	"database/sql"
@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"app/handlers/web/resourcepage"
 	"app/internal/apiwrite"
 	"app/internal/backupschedules"
 	"app/internal/backupstorage"
@@ -26,16 +27,17 @@ import (
 	"app/internal/redaction"
 	"app/internal/remote"
 	"app/internal/webauth"
+	"app/internal/webdownload"
 	"app/internal/webplace"
 	"app/internal/webresource"
 )
 
-const databaseBackupsPage = "project.database.backup.index"
+const DatabaseBackupsPage = "project.database.backup.index"
 
-func registerDatabaseBackups(app *webauth.App, jobs func(*webauth.Context) *live.Deps) {
-	app.Handle(databaseBackupsPage, showDatabaseBackups)
+func RegisterDatabaseBackups(app *webauth.App, jobs func(*webauth.Context) *live.Deps) {
+	app.Handle(DatabaseBackupsPage, ShowDatabaseBackups)
 	schedule := func(ability string, fn func(*scheduleCall) (*webauth.Response, error)) webauth.Handler {
-		return onDatabase(ability, func(p *databasePage) (*webauth.Response, error) {
+		return OnDatabase(ability, func(p *DatabasePage) (*webauth.Response, error) {
 			s, err := findSchedule(p, p.Context.Params["backup_uuid"])
 			if err != nil {
 				return nil, err
@@ -47,35 +49,35 @@ func registerDatabaseBackups(app *webauth.App, jobs func(*webauth.Context) *live
 		})
 	}
 	for name, handler := range map[string]webauth.Handler{
-		"executions":                 onDatabase("view", listExecutions),
-		"executions.download-status": onDatabase("manageBackups", func(p *databasePage) (*webauth.Response, error) { return preparedDownload(p.Context) }),
-		"executions.download":        downloadExecution,
-		"executions.delete":          deleteExecution(jobs),
-		"executions.cleanup-failed":  onDatabase("delete", cleanFailed),
-		"executions.cleanup-deleted": onDatabase("delete", cleanDeleted),
-		"schedules.create":           onDatabase("manageBackups", createSchedule),
-		"custom-type":                onDatabase("update", saveCustomType),
-		"schedules.save":             schedule("manageBackups", saveSchedule),
-		"schedules.toggle":           schedule("manageBackups", toggleSchedule),
-		"schedules.toggle-s3":        schedule("manageBackups", toggleStorage),
-		"schedules.now":              schedule("manageBackups", backupNow),
-		"schedules.delete":           deleteSchedule(jobs),
+		"executions":                 OnDatabase("view", ListExecutions),
+		"executions.download-status": OnDatabase("manageBackups", func(p *DatabasePage) (*webauth.Response, error) { return preparedDownload(p.Context) }),
+		"executions.download":        DownloadExecution,
+		"executions.delete":          DeleteExecution(jobs),
+		"executions.cleanup-failed":  OnDatabase("delete", CleanFailed),
+		"executions.cleanup-deleted": OnDatabase("delete", CleanDeleted),
+		"schedules.create":           OnDatabase("manageBackups", CreateSchedule),
+		"custom-type":                OnDatabase("update", SaveCustomType),
+		"schedules.save":             schedule("manageBackups", SaveSchedule),
+		"schedules.toggle":           schedule("manageBackups", ToggleSchedule),
+		"schedules.toggle-s3":        schedule("manageBackups", ToggleStorage),
+		"schedules.now":              schedule("manageBackups", BackupNow),
+		"schedules.delete":           DeleteSchedule(jobs),
 	} {
 		app.Handle("database.backups."+name, handler)
 	}
 }
 
-// databasePage is a database with backups on its page. The page of a database of a service or of a Compose application is that
+// DatabasePage is a database with backups on its page. The page of a database of a service or of a Compose application is that
 // of the service or application, and its policy decides.
-type databasePage struct {
+type DatabasePage struct {
 	*webresource.Page
-	database *apiwrite.Record
+	Database *apiwrite.Record
 }
 
 func ofService(database *apiwrite.Record) bool { return database.Model.Type == "service_database" }
 
 // openDatabase finds a database in a team of the user, so that the page works after the user changed the team in another tab.
-func openDatabase(c *webauth.Context, u *apiwrite.Unit, ability string) (*databasePage, error) {
+func openDatabase(c *webauth.Context, u *apiwrite.Unit, ability string) (*DatabasePage, error) {
 	uuid := c.Params["uuid"]
 	p, err := webresource.OpenUUID(c, u, "database", uuid)
 	if missing, ok := errors.AsType[*webauth.Abort](err); ok && missing.Status == http.StatusNotFound {
@@ -91,10 +93,10 @@ func openDatabase(c *webauth.Context, u *apiwrite.Unit, ability string) (*databa
 	if err != nil {
 		return nil, err
 	}
-	return &databasePage{p, p.Record}, p.Authorize(ability)
+	return &DatabasePage{p, p.Record}, p.Authorize(ability)
 }
 
-func openPart(c *webauth.Context, u *apiwrite.Unit, part *apiwrite.Record, ability string) (*databasePage, error) {
+func openPart(c *webauth.Context, u *apiwrite.Unit, part *apiwrite.Record, ability string) (*DatabasePage, error) {
 	kind, id := "service", part.Raw("service_id")
 	if part.Raw("application_id") != nil {
 		kind, id = "application", part.Raw("application_id")
@@ -118,25 +120,25 @@ func openPart(c *webauth.Context, u *apiwrite.Unit, part *apiwrite.Record, abili
 	if err == nil && !allowed {
 		err = webauth.Forbidden
 	}
-	return &databasePage{p, part}, err
+	return &DatabasePage{p, part}, err
 }
 
 // state is $database->status.
-func (p *databasePage) state() (string, error) {
-	if ofService(p.database) {
-		return p.database.Text("status"), nil
+func (p *DatabasePage) state() (string, error) {
+	if ofService(p.Database) {
+		return p.Database.Text("status"), nil
 	}
 	return p.Status()
 }
 
-// supported is $database->isBackupSolutionAvailable().
-func (p *databasePage) supported() bool {
-	if !ofService(p.database) {
-		supported, _ := databases.BackupColumn(p.database)
+// Supported is $database->isBackupSolutionAvailable().
+func (p *DatabasePage) Supported() bool {
+	if !ofService(p.Database) {
+		supported, _ := databases.BackupColumn(p.Database)
 		return supported
 	}
-	kind := partType(p.database)
-	return !apiwrite.Blank(p.database.Raw("custom_type")) ||
+	kind := partType(p.Database)
+	return !apiwrite.Blank(p.Database.Raw("custom_type")) ||
 		slices.ContainsFunc([]string{"mysql", "postgres", "postgis", "mariadb", "mongo", "cassandra"}, func(name string) bool { return strings.Contains(kind, name) })
 }
 
@@ -168,14 +170,14 @@ func partName(part *apiwrite.Record) string {
 }
 
 // backupsRoute is the page with the schedules of the database.
-func (p *databasePage) backupsRoute() string {
+func (p *DatabasePage) backupsRoute() string {
 	switch p.Type {
 	case "service":
 		return serviceBackupsPage
 	case "application":
 		return applicationBackupsPage
 	}
-	return databaseBackupsPage
+	return DatabaseBackupsPage
 }
 
 func inTransaction(c *webauth.Context, fn func(*apiwrite.Unit) (*webauth.Response, error)) (response *webauth.Response, err error) {
@@ -186,7 +188,7 @@ func inTransaction(c *webauth.Context, fn func(*apiwrite.Unit) (*webauth.Respons
 	return response, err
 }
 
-func onDatabase(ability string, fn func(*databasePage) (*webauth.Response, error)) webauth.Handler {
+func OnDatabase(ability string, fn func(*DatabasePage) (*webauth.Response, error)) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
 		return inTransaction(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
 			p, err := openDatabase(c, u, ability)
@@ -199,21 +201,21 @@ func onDatabase(ability string, fn func(*databasePage) (*webauth.Response, error
 }
 
 type scheduleCall struct {
-	*databasePage
+	*DatabasePage
 	schedule *backupschedules.Schedule
 }
 
-func findSchedule(p *databasePage, uuid string) (*backupschedules.Schedule, error) {
-	list, err := p.Unit.List("scheduled_database_backup", "id", "uuid=$1 AND database_type=$2 AND database_id=$3", uuid, p.database.Model.Class, p.database.ID())
+func findSchedule(p *DatabasePage, uuid string) (*backupschedules.Schedule, error) {
+	list, err := p.Unit.List("scheduled_database_backup", "id", "uuid=$1 AND database_type=$2 AND database_id=$3", uuid, p.Database.Model.Class, p.Database.ID())
 	if err != nil || len(list) == 0 {
 		return nil, err
 	}
-	return &backupschedules.Schedule{Record: list[0], Database: p.database, Team: p.TeamID, HasTeam: true}, nil
+	return &backupschedules.Schedule{Record: list[0], Database: p.Database, Team: p.TeamID, HasTeam: true}, nil
 }
 
-// showDatabaseBackups sends the user to the dashboard for a missing project or database, and to the configuration page for a
+// ShowDatabaseBackups sends the user to the dashboard for a missing project or database, and to the configuration page for a
 // database without backups.
-func showDatabaseBackups(c *webauth.Context) (*webauth.Response, error) {
+func ShowDatabaseBackups(c *webauth.Context) (*webauth.Response, error) {
 	return inTransaction(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
 		p, err := webresource.Open(c, u)
 		if missing, ok := errors.AsType[*webauth.Abort](err); ok && missing.Status == http.StatusNotFound {
@@ -231,29 +233,29 @@ func showDatabaseBackups(c *webauth.Context) (*webauth.Response, error) {
 		if err := p.Authorize("view"); err != nil {
 			return nil, err
 		}
-		return renderBackups(&databasePage{p, p.Record}, c.Query("schedule"), nil)
+		return renderBackups(&DatabasePage{p, p.Record}, c.Query("schedule"), nil)
 	})
 }
 
-func renderBackups(p *databasePage, selected string, problems inertia.Props) (*webauth.Response, error) {
+func renderBackups(p *DatabasePage, selected string, problems inertia.Props) (*webauth.Response, error) {
 	link := func(name string, more ...string) string {
-		return p.Path("database.backups."+name, append([]string{"uuid", p.database.UUID()}, more...)...)
+		return p.Path("database.backups."+name, append([]string{"uuid", p.Database.UUID()}, more...)...)
 	}
 	return p.Render("Resource/DatabaseBackups", inertia.P(
-		"title", shortened(p.database.Text("name"))+" > Backups | Coolify",
-		"layout", inertia.Lazy(func() (any, error) { return webresource.Layout(p.Page, databaseBackupsPage) }),
+		"title", resourcepage.Shortened(p.Database.Text("name"))+" > Backups | Coolify",
+		"layout", inertia.Lazy(func() (any, error) { return webresource.Layout(p.Page, DatabaseBackupsPage) }),
 		"navContext", webresource.NavContext(p.Page),
 		"breadcrumbs", inertia.Lazy(func() (any, error) { return webresource.Breadcrumbs(p.Page) }),
 		"database", inertia.Lazy(func() (any, error) {
 			status, err := p.state()
-			return inertia.P("name", p.database.Text("name"), "uuid", p.database.UUID(), "isRunning", strings.HasPrefix(status, "running"),
-				"needsCustomType", apiwrite.Bool(p.database.Raw("is_migrated")) && strings.TrimSpace(p.database.Text("custom_type")) == ""), err
+			return inertia.P("name", p.Database.Text("name"), "uuid", p.Database.UUID(), "isRunning", strings.HasPrefix(status, "running"),
+				"needsCustomType", apiwrite.Bool(p.Database.Raw("is_migrated")) && strings.TrimSpace(p.Database.Text("custom_type")) == ""), err
 		}),
 		"can", inertia.Lazy(func() (any, error) { return abilities(p.Page, "update", "manageBackups", "delete") }),
 		"schedules", inertia.Lazy(func() (any, error) { return scheduleRows(p) }),
 		"executions", inertia.Lazy(func() (any, error) { return executionPage(p, false) }),
 		"import", inertia.Lazy(func() (any, error) {
-			return inertia.P("url", p.Path("database.import.state", "kind", "database", "uuid", p.database.UUID())), nil
+			return inertia.P("url", p.Path("database.import.state", "kind", "database", "uuid", p.Database.UUID())), nil
 		}),
 		"backup", inertia.Lazy(func() (any, error) { return scheduleDialog(p, selected) }),
 		"urls", inertia.Lazy(func() (any, error) {
@@ -287,9 +289,9 @@ func storageLabel(name, kind, bucket string) string {
 	return name + " (" + storageTypes[kind] + ")"
 }
 
-func scheduleRows(p *databasePage) ([]inertia.Props, error) {
+func scheduleRows(p *DatabasePage) ([]inertia.Props, error) {
 	// PHP asks for no order. This one keeps the place of a schedule after an update.
-	schedules, err := p.Unit.List("scheduled_database_backup", "id", "database_type=$1 AND database_id=$2", p.database.Model.Class, p.database.ID())
+	schedules, err := p.Unit.List("scheduled_database_backup", "id", "database_type=$1 AND database_id=$2", p.Database.Model.Class, p.Database.ID())
 	if err != nil {
 		return nil, err
 	}
@@ -353,13 +355,13 @@ func serverTimezone(p *webresource.Page) (zone string, found bool, err error) {
 	}
 	var stored sql.NullString
 	err = p.Unit.Tx.QueryRowContext(p, "SELECT server_timezone FROM server_settings WHERE server_id=$1", host.ID).Scan(&stored)
-	if noRows(err) {
+	if resourcepage.NoRows(err) {
 		return "", false, nil
 	}
 	return stored.String, stored.Valid, err
 }
 
-func scheduleDialog(p *databasePage, uuid string) (any, error) {
+func scheduleDialog(p *DatabasePage, uuid string) (any, error) {
 	if uuid == "" {
 		return nil, nil
 	}
@@ -386,7 +388,7 @@ func scheduleDialog(p *databasePage, uuid string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	storage, err := downloadStorage(p.Context)
+	storage, err := webdownload.Storage(p.Context)
 	if err != nil {
 		return nil, err
 	}
@@ -395,9 +397,9 @@ func scheduleDialog(p *databasePage, uuid string) (any, error) {
 		return nil, err
 	}
 	link := func(name string) string {
-		return p.Path("database.backups.schedules."+name, "uuid", p.database.UUID(), "backup_uuid", s.UUID())
+		return p.Path("database.backups.schedules."+name, "uuid", p.Database.UUID(), "backup_uuid", s.UUID())
 	}
-	return append(props, inertia.P("selection", selection(p.database), "deleteCheckboxes", []inertia.Props{
+	return append(props, inertia.P("selection", selection(p.Database), "deleteCheckboxes", []inertia.Props{
 		inertia.P("id", "delete_associated_backups_locally", "label", "All backups will be permanently deleted from local storage."),
 		inertia.P("id", "delete_associated_backups_s3", "label", "All backups will be permanently deleted (associated with this backup job) from every S3 storage of this schedule."),
 	}, "urls", inertia.P("schedule", link("save"), "toggle", link("toggle"), "toggleS3", link("toggle-s3"), "backupNow", link("now"), "delete", link("delete"),
@@ -452,7 +454,7 @@ type execution struct {
 	copies                  bool
 }
 
-func listExecutions(p *databasePage) (*webauth.Response, error) {
+func ListExecutions(p *DatabasePage) (*webauth.Response, error) {
 	page, err := executionPage(p, true)
 	if err != nil {
 		return nil, err
@@ -461,7 +463,7 @@ func listExecutions(p *databasePage) (*webauth.Response, error) {
 }
 
 // executionPage is one page of the executions of every schedule. asked reads the page, its size and its order from the query.
-func executionPage(p *databasePage, asked bool) (inertia.Props, error) {
+func executionPage(p *DatabasePage, asked bool) (inertia.Props, error) {
 	size, number, sort := int64(10), int64(1), "started_desc"
 	if asked {
 		if value := apiwrite.Int(p.Query("perPage")); value != 0 {
@@ -473,7 +475,7 @@ func executionPage(p *databasePage, asked bool) (inertia.Props, error) {
 			sort = p.Query("sort")
 		}
 	}
-	class, id := p.database.Model.Class, p.database.ID()
+	class, id := p.Database.Model.Class, p.Database.ID()
 	var total int64
 	if err := p.Unit.Tx.QueryRowContext(p, "SELECT count(*) FROM scheduled_database_backup_executions WHERE "+backupschedules.Executions, class, id).Scan(&total); err != nil {
 		return nil, err
@@ -491,7 +493,7 @@ func executionPage(p *databasePage, asked bool) (inertia.Props, error) {
 	}
 	readable := false
 	// The policy of a service database has no viewSensitive, so PHP hides its output from everyone.
-	if !ofService(p.database) {
+	if !ofService(p.Database) {
 		if readable, err = p.Can("viewSensitive"); err != nil {
 			return nil, err
 		}
@@ -515,12 +517,12 @@ func executionPage(p *databasePage, asked bool) (inertia.Props, error) {
 		from = (number-1)*size + 1
 		to = from + int64(len(rows)) - 1
 	}
-	storage, err := downloadStorage(p.Context)
+	storage, err := webdownload.Storage(p.Context)
 	return inertia.P("rows", rows, "total", total, "from", from, "to", to, "currentPage", number, "lastPage", last, "perPage", size, "sort", sort, "s3Downloads", storage != 0), err
 }
 
-func executions(p *databasePage, order string, limit, offset int64) (list []*execution, err error) {
-	class, id := p.database.Model.Class, p.database.ID()
+func executions(p *DatabasePage, order string, limit, offset int64) (list []*execution, err error) {
+	class, id := p.Database.Model.Class, p.Database.ID()
 	rows, err := p.Unit.Tx.QueryContext(p, `SELECT e.id,e.uuid,coalesce(b.frequency,''),coalesce(e.status,''),e.created_at,e.updated_at,e.finished_at,e.size,e.message,e.filename,e.local_storage_deleted
  FROM scheduled_database_backup_executions e JOIN scheduled_database_backups b ON b.id=e.scheduled_database_backup_id WHERE b.database_type=$1 AND b.database_id=$2 ORDER BY `+order+`,e.id DESC LIMIT $3 OFFSET $4`, class, id, limit, offset)
 	if err != nil {
@@ -565,7 +567,7 @@ func executions(p *databasePage, order string, limit, offset int64) (list []*exe
 
 var executionKinds = map[string]string{"success": "success", "failed": "error", "running": "warning"}
 
-func (e *execution) props(p *databasePage, zone string, readable bool, secrets redaction.Secrets) inertia.Props {
+func (e *execution) props(p *DatabasePage, zone string, readable bool, secrets redaction.Secrets) inertia.Props {
 	now, finished := p.App.Now(), e.updated
 	if e.finished.Valid {
 		finished = e.finished.Time
@@ -592,7 +594,7 @@ func (e *execution) props(p *databasePage, zone string, readable bool, secrets r
 	}
 	size := "-"
 	if apiwrite.Bool(e.size.String) {
-		size = formatBytes(apiwrite.Int(e.size.String))
+		size = resourcepage.FormatBytes(apiwrite.Int(e.size.String))
 	}
 	return inertia.P("id", e.id, "uuid", e.uuid, "schedule", e.frequency, "s3Names", e.names, "s3Tooltip", tooltip, "status", e.status, "statusLabel", apiwrite.Headline(e.status),
 		"statusType", kind, "startedAt", phptime.InServerZone(e.created, zone), "startedAgo", phptime.Ago(e.created, now), "finishedAt", phptime.InServerZone(finished, zone),
@@ -619,7 +621,7 @@ func (s *scheduleCall) answerSchedule(kind, text string, problems inertia.Props)
 	case "application":
 		return renderApplicationBackups(s.Page, s.schedule.UUID(), problems)
 	}
-	return renderBackups(s.databasePage, s.schedule.UUID(), problems)
+	return renderBackups(s.DatabasePage, s.schedule.UUID(), problems)
 }
 
 // scheduleReason is the message of an exception of the actions of a schedule.
@@ -645,7 +647,7 @@ func (s *scheduleCall) answerError(err error) (*webauth.Response, error) {
 	return s.answerSchedule("error", text, problems)
 }
 
-func saveSchedule(s *scheduleCall) (*webauth.Response, error) {
+func SaveSchedule(s *scheduleCall) (*webauth.Response, error) {
 	return s.save(backupschedules.Input(s.Form()))
 }
 
@@ -665,7 +667,7 @@ func (s *scheduleCall) save(input *apiwrite.Map) (*webauth.Response, error) {
 	return s.answerSchedule("success", "Backup updated successfully.", nil)
 }
 
-func toggleSchedule(s *scheduleCall) (*webauth.Response, error) {
+func ToggleSchedule(s *scheduleCall) (*webauth.Response, error) {
 	enabled, err := s.schedule.Toggle(s.Unit)
 	if err != nil {
 		return nil, err
@@ -676,7 +678,7 @@ func toggleSchedule(s *scheduleCall) (*webauth.Response, error) {
 	return s.answerSchedule("success", "Backup disabled.", nil)
 }
 
-func toggleStorage(s *scheduleCall) (*webauth.Response, error) {
+func ToggleStorage(s *scheduleCall) (*webauth.Response, error) {
 	input := backupschedules.Input(s.Form())
 	if err := s.schedule.SwitchStorage(s.Unit, input); err != nil {
 		return s.answerError(err)
@@ -684,7 +686,7 @@ func toggleStorage(s *scheduleCall) (*webauth.Response, error) {
 	return s.save(input)
 }
 
-func backupNow(s *scheduleCall) (*webauth.Response, error) {
+func BackupNow(s *scheduleCall) (*webauth.Response, error) {
 	status, err := s.state()
 	if err != nil {
 		return nil, err
@@ -698,7 +700,7 @@ func backupNow(s *scheduleCall) (*webauth.Response, error) {
 		kind, text = "error", refused
 	}
 	if s.R.Header.Get("X-Inertia") == "" {
-		return webresource.Toasts(s.Context, nil, toast(kind, webresource.E(text)))
+		return webresource.Toasts(s.Context, nil, resourcepage.Toast(kind, webresource.E(text)))
 	}
 	if kind == "success" && s.Type != "database" {
 		s.flash(kind, text)
@@ -707,11 +709,11 @@ func backupNow(s *scheduleCall) (*webauth.Response, error) {
 	return s.answerSchedule(kind, text, nil)
 }
 
-func createSchedule(p *databasePage) (*webauth.Response, error) {
-	if ofService(p.database) && (!p.supported() || apiwrite.Bool(p.database.Raw("is_removed_from_compose"))) {
-		return fieldError(p.Context, "selectedDatabaseUuid", "Select a database of this resource that supports scheduled backups.")
+func CreateSchedule(p *DatabasePage) (*webauth.Response, error) {
+	if ofService(p.Database) && (!p.Supported() || apiwrite.Bool(p.Database.Raw("is_removed_from_compose"))) {
+		return resourcepage.FieldError(p.Context, "selectedDatabaseUuid", "Select a database of this resource that supports scheduled backups.")
 	}
-	if !p.supported() {
+	if !p.Supported() {
 		return webresource.Error(p.Context, "Scheduled backups are not supported for this database type.")
 	}
 	frequency, ok := p.Form().Get("frequency").(string)
@@ -721,7 +723,7 @@ func createSchedule(p *databasePage) (*webauth.Response, error) {
 	if !apiwrite.ValidateCron(frequency) {
 		return webresource.Error(p.Context, "Invalid Cron / Human expression.")
 	}
-	s, err := backupschedules.Create(p.Unit, p.database, p.TeamID, frequency, p.Type == "service" && p.Record.Text("service_type") == "odoo")
+	s, err := backupschedules.Create(p.Unit, p.Database, p.TeamID, frequency, p.Type == "service" && p.Record.Text("service_type") == "odoo")
 	if err != nil {
 		return nil, err
 	}
@@ -732,25 +734,25 @@ func createSchedule(p *databasePage) (*webauth.Response, error) {
 	return p.JSON(http.StatusOK, inertia.P("redirect", p.Path(p.backupsRoute(), p.Place.Parameters()...)+query+s.UUID()))
 }
 
-func saveCustomType(p *databasePage) (*webauth.Response, error) {
+func SaveCustomType(p *DatabasePage) (*webauth.Response, error) {
 	if errs := p.Form().Validate(nil, apiwrite.F("custom_type", "required|string|in:mysql,mariadb,postgresql,mongodb")); errs.Any() {
 		return nil, webauth.Errors(errs)
 	}
-	if !ofService(p.database) {
+	if !ofService(p.Database) {
 		// Only the databases of services have the column. PHP shows the SQL error.
 		return webresource.Error(p.Context, "Only a database of a service can have a custom type.")
 	}
-	if err := p.database.Set("custom_type", p.Form().Get("custom_type")); err != nil {
+	if err := p.Database.Set("custom_type", p.Form().Get("custom_type")); err != nil {
 		return nil, err
 	}
-	if err := p.Unit.Save(p.database); err != nil {
+	if err := p.Unit.Save(p.Database); err != nil {
 		return nil, err
 	}
 	return webresource.Success(p.Context, "Database type set.")
 }
 
-func cleanFailed(p *databasePage) (*webauth.Response, error) {
-	if err := backupschedules.Clean(p.Unit, p.database); err != nil {
+func CleanFailed(p *DatabasePage) (*webauth.Response, error) {
+	if err := backupschedules.Clean(p.Unit, p.Database); err != nil {
 		return nil, err
 	}
 	return webresource.Success(p.Context, "Failed backups cleaned up.")
@@ -760,8 +762,8 @@ func plainToast(c *webauth.Context, kind, title, text string) (*webauth.Response
 	return c.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", kind, "title", title, "description", text)))
 }
 
-func cleanDeleted(p *databasePage) (*webauth.Response, error) {
-	count, err := backupschedules.CleanDeleted(p.Unit, p.database)
+func CleanDeleted(p *DatabasePage) (*webauth.Response, error) {
+	count, err := backupschedules.CleanDeleted(p.Unit, p.Database)
 	if err != nil {
 		return nil, err
 	}
@@ -772,12 +774,12 @@ func cleanDeleted(p *databasePage) (*webauth.Response, error) {
 }
 
 // findExecution finds an execution of the database.
-func findExecution(p *databasePage, uuid any) (*apiwrite.Record, error) {
+func findExecution(p *DatabasePage, uuid any) (*apiwrite.Record, error) {
 	text, ok := uuid.(string)
 	if !ok {
 		return nil, webauth.NotFound
 	}
-	list, err := p.Unit.List("scheduled_database_backup_execution", "id", backupschedules.Executions+" AND uuid=$3", p.database.Model.Class, p.database.ID(), text)
+	list, err := p.Unit.List("scheduled_database_backup_execution", "id", backupschedules.Executions+" AND uuid=$3", p.Database.Model.Class, p.Database.ID(), text)
 	if err != nil {
 		return nil, err
 	}
@@ -787,25 +789,12 @@ func findExecution(p *databasePage, uuid any) (*apiwrite.Record, error) {
 	return list[0], nil
 }
 
-// serverOfPage loads the server for commands, or nil when it is gone.
-func serverOfPage(p *webresource.Page) (*remote.Server, error) {
-	host, err := p.Host()
-	if err != nil || host == nil {
-		return nil, err
-	}
-	server, err := remote.LoadServer(p, p.App.DB, host.ID)
-	if errors.Is(err, remote.ErrServerNotFound) {
-		return nil, nil
-	}
-	return server, err
-}
-
 func notDeleted(c *webauth.Context, err error) (*webauth.Response, error) {
 	return c.JSON(http.StatusInternalServerError, inertia.P("message", "Failed to delete backup: "+err.Error()))
 }
 
-// deleteExecution asks for the password, then deletes the files outside the transaction.
-func deleteExecution(jobs func(*webauth.Context) *live.Deps) webauth.Handler {
+// DeleteExecution asks for the password, then deletes the files outside the transaction.
+func DeleteExecution(jobs func(*webauth.Context) *live.Deps) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
 		var id int64
 		var server *remote.Server
@@ -826,7 +815,7 @@ func deleteExecution(jobs func(*webauth.Context) *live.Deps) webauth.Handler {
 				return nil, err
 			}
 			id = execution.ID()
-			server, err = serverOfPage(p.Page)
+			server, err = resourcepage.ServerOfPage(p.Page)
 			return nil, err
 		})
 		if response != nil || err != nil {
@@ -853,7 +842,7 @@ func chosen(c *webauth.Context, name string) bool {
 	return false
 }
 
-func deleteSchedule(jobs func(*webauth.Context) *live.Deps) webauth.Handler {
+func DeleteSchedule(jobs func(*webauth.Context) *live.Deps) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
 		var s *backupschedules.Schedule
 		var server *remote.Server
@@ -876,7 +865,7 @@ func deleteSchedule(jobs func(*webauth.Context) *live.Deps) webauth.Handler {
 				return nil, err
 			}
 			page = p.Path(p.backupsRoute(), p.Place.Parameters()...)
-			server, err = serverOfPage(p.Page)
+			server, err = resourcepage.ServerOfPage(p.Page)
 			return nil, err
 		})
 		if response != nil || err != nil {
@@ -893,9 +882,9 @@ func deleteSchedule(jobs func(*webauth.Context) *live.Deps) webauth.Handler {
 	}
 }
 
-// downloadExecution gives the link of a backup, or prepares a copy of a large file in the storage for downloads. It looks at
+// DownloadExecution gives the link of a backup, or prepares a copy of a large file in the storage for downloads. It looks at
 // the file of the server outside the transaction.
-func downloadExecution(c *webauth.Context) (*webauth.Response, error) {
+func DownloadExecution(c *webauth.Context) (*webauth.Response, error) {
 	var execution *apiwrite.Record
 	var server *remote.Server
 	response, err := inTransaction(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
@@ -907,7 +896,7 @@ func downloadExecution(c *webauth.Context) (*webauth.Response, error) {
 			return nil, err
 		}
 		if !apiwrite.Bool(execution.Raw("local_storage_deleted")) {
-			server, err = serverOfPage(p.Page)
+			server, err = resourcepage.ServerOfPage(p.Page)
 		}
 		return nil, err
 	})
@@ -936,7 +925,7 @@ func prepareDownload(c *webauth.Context, server *remote.Server, file, link strin
 
 // startDownload is prepareDownload without the answer for a started copy: id is empty when it did not start one.
 func startDownload(c *webauth.Context, server *remote.Server, file, link string) (id, name string, response *webauth.Response, err error) {
-	storage, err := downloadStorage(c)
+	storage, err := webdownload.Storage(c)
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -946,16 +935,16 @@ func startDownload(c *webauth.Context, server *remote.Server, file, link string)
 			return "", "", nil, err
 		}
 	}
-	if size < 0 || size > maxS3Download {
+	if size < 0 || size > webdownload.MaxCopy {
 		response, err = c.JSON(http.StatusOK, inertia.P("url", link))
 		return "", "", response, err
 	}
-	cache, err := cacheOf(c)
+	cache, err := webdownload.Cache(c)
 	if err != nil {
 		return "", "", nil, err
 	}
 	id = databaseops.UUID()
-	if ok, err := reserve(c, cache, id); err != nil || !ok {
+	if ok, err := webdownload.Reserve(c, cache, id); err != nil || !ok {
 		return "", "", nil, err
 	}
 	name = file[strings.LastIndex(strings.TrimRight(file, "/"), "/")+1:]
@@ -990,7 +979,7 @@ func preparedDownload(c *webauth.Context) (*webauth.Response, error) {
 	if !uuidText.MatchString(id) {
 		return c.JSON(http.StatusOK, inertia.P("status", "pending"))
 	}
-	cache, err := cacheOf(c)
+	cache, err := webdownload.Cache(c)
 	if err != nil {
 		return nil, err
 	}
@@ -1006,7 +995,7 @@ func preparedDownload(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	if status, _ := result.Get("status").Str(); status == "ready" {
-		return c.JSON(http.StatusOK, inertia.P("status", "ready", "url", textOrNil(result, "url")))
+		return c.JSON(http.StatusOK, inertia.P("status", "ready", "url", webdownload.TextOrNil(result, "url")))
 	}
-	return c.JSON(http.StatusOK, inertia.P("status", "failed", "message", textOrNil(result, "message")))
+	return c.JSON(http.StatusOK, inertia.P("status", "failed", "message", webdownload.TextOrNil(result, "message")))
 }

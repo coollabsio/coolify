@@ -1,4 +1,4 @@
-package webdata
+package backups
 
 import (
 	"database/sql"
@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"app/handlers/web/resourcepage"
 	"app/internal/apiwrite"
 	"app/internal/backupschedules"
 	"app/internal/backupstorage"
@@ -14,6 +15,7 @@ import (
 	"app/internal/live"
 	"app/internal/phptime"
 	"app/internal/webauth"
+	"app/internal/webdownload"
 	"app/internal/webplace"
 	"app/internal/webresource"
 )
@@ -24,46 +26,46 @@ const (
 	volumePrefixes         = "project.application.backup. project.service.volume-backups."
 )
 
-func registerVolumeBackups(app *webauth.App, jobs func(*webauth.Context) *live.Deps) {
-	app.Handle(applicationBackupsPage, webresource.Action("view", showApplicationBackups))
+func RegisterVolumeBackups(app *webauth.App, jobs func(*webauth.Context) *live.Deps) {
+	app.Handle(applicationBackupsPage, webresource.Action("view", ShowApplicationBackups))
 	app.Handle(serviceBackupsPage, webresource.Action("view", func(p *webresource.Page) (*webauth.Response, error) {
 		return renderServiceBackups(p, p.Query("backup_uuid"), nil)
 	}))
 	for _, section := range []string{"show", "executions", "danger"} {
-		app.Handle("project.application.backup."+section, onVolume("view", showApplicationBackup))
-		app.Handle("project.service.volume-backups."+section, onVolume("view", func(v *volumeCall) (*webauth.Response, error) {
+		app.Handle("project.application.backup."+section, OnVolume("view", ShowApplicationBackup))
+		app.Handle("project.service.volume-backups."+section, OnVolume("view", func(v *volumeCall) (*webauth.Response, error) {
 			return v.redirectService(serviceBackupsPage, v.Place.Parameters()...), nil
 		}))
 	}
 	for _, name := range []string{"backups", "backup.show", "backup.executions", "backup.danger"} {
-		app.Handle("project.service.database."+name, webresource.Action("view", showServiceDatabase))
+		app.Handle("project.service.database."+name, webresource.Action("view", ShowServiceDatabase))
 	}
 	for name, handler := range map[string]webauth.Handler{
-		"create":           webresource.Action("manageBackups", createVolumeSchedule),
-		"settings":         onVolume("manageBackups", saveVolumeSchedule),
-		"toggle":           onVolume("manageBackups", toggleVolumeSchedule),
-		"toggle-s3":        onVolume("manageBackups", toggleVolumeStorage),
-		"run":              onVolume("manageBackups", runVolumeBackup),
-		"destroy":          deleteVolumeSchedule(jobs),
-		"cleanup-failed":   onVolume("delete", cleanVolumeFailed),
-		"cleanup-deleted":  onVolume("delete", cleanVolumeDeleted),
-		"retry":            onVolume("manageBackups", retryVolumeRecovery),
-		"delete-execution": deleteVolumeExecution(jobs),
-		"download":         downloadVolumeExecution,
+		"create":           webresource.Action("manageBackups", CreateVolumeSchedule),
+		"settings":         OnVolume("manageBackups", SaveVolumeSchedule),
+		"toggle":           OnVolume("manageBackups", ToggleVolumeSchedule),
+		"toggle-s3":        OnVolume("manageBackups", ToggleVolumeStorage),
+		"run":              OnVolume("manageBackups", RunVolumeBackup),
+		"destroy":          DeleteVolumeSchedule(jobs),
+		"cleanup-failed":   OnVolume("delete", CleanVolumeFailed),
+		"cleanup-deleted":  OnVolume("delete", CleanVolumeDeleted),
+		"retry":            OnVolume("manageBackups", RetryVolumeRecovery),
+		"delete-execution": DeleteVolumeExecution(jobs),
+		"download":         DownloadVolumeExecution,
 	} {
 		for _, prefix := range strings.Fields(volumePrefixes) {
 			app.Handle(prefix+name, handler)
 		}
 	}
-	app.Handle("project.service.volume-backups.run-schedule", webresource.Action("view", runServiceSchedule))
-	app.Handle("resource.volume-backups.executions", onResource("view", listVolumeExecutions))
-	app.Handle("resource.volume-backups.download-status", onResource("manageBackups", func(p *webresource.Page) (*webauth.Response, error) { return preparedDownload(p.Context) }))
-	app.Handle("resource.volume-backups.service-executions", onResource("view", listResourceExecutions))
-	app.Handle("resource.volume-backups.service-executions.download", downloadResourceExecution)
+	app.Handle("project.service.volume-backups.run-schedule", webresource.Action("view", RunServiceSchedule))
+	app.Handle("resource.volume-backups.executions", OnResource("view", ListVolumeExecutions))
+	app.Handle("resource.volume-backups.download-status", OnResource("manageBackups", func(p *webresource.Page) (*webauth.Response, error) { return preparedDownload(p.Context) }))
+	app.Handle("resource.volume-backups.service-executions", OnResource("view", ListResourceExecutions))
+	app.Handle("resource.volume-backups.service-executions.download", DownloadResourceExecution)
 }
 
-// onResource opens the application or service of a polled route in any team of the user.
-func onResource(ability string, fn func(*webresource.Page) (*webauth.Response, error)) webauth.Handler {
+// OnResource opens the application or service of a polled route in any team of the user.
+func OnResource(ability string, fn func(*webresource.Page) (*webauth.Response, error)) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
 		return inTransaction(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
 			p, err := webresource.OpenUUID(c, u, c.Params["type"], c.Params["uuid"])
@@ -107,7 +109,7 @@ func openVolume(c *webauth.Context, u *apiwrite.Unit, ability string) (*volumeCa
 	return v, p.Authorize(ability)
 }
 
-func onVolume(ability string, fn func(*volumeCall) (*webauth.Response, error)) webauth.Handler {
+func OnVolume(ability string, fn func(*volumeCall) (*webauth.Response, error)) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
 		return inTransaction(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
 			v, err := openVolume(c, u, ability)
@@ -132,8 +134,8 @@ func (v *volumeCall) redirectService(route string, parameters ...string) *webaut
 	return redirectService(v.Page, route, parameters...)
 }
 
-// showServiceDatabase sends the old pages of a service database to the backups of the service.
-func showServiceDatabase(p *webresource.Page) (*webauth.Response, error) {
+// ShowServiceDatabase sends the old pages of a service database to the backups of the service.
+func ShowServiceDatabase(p *webresource.Page) (*webauth.Response, error) {
 	part, err := webplace.First(p.Unit, "service_database", "id", "service_id=$1 AND uuid=$2 AND deleted_at IS NULL", p.Record.ID(), p.Params["stack_service_uuid"])
 	if err != nil {
 		return nil, err
@@ -141,8 +143,8 @@ func showServiceDatabase(p *webresource.Page) (*webauth.Response, error) {
 	if part == nil {
 		return redirectService(p, "project.service.configuration", p.Place.Parameters()...), nil
 	}
-	d := &databasePage{p, part}
-	if !d.supported() && !apiwrite.Bool(part.Raw("is_migrated")) {
+	d := &DatabasePage{p, part}
+	if !d.Supported() && !apiwrite.Bool(part.Raw("is_migrated")) {
 		return redirectService(p, "project.service.index", p.Place.Parameters("stack_service_uuid", part.UUID())...), nil
 	}
 	if uuid := p.Params["backup_uuid"]; uuid != "" {
@@ -163,7 +165,7 @@ func missing(err error) error {
 // backupsFrame are the props of the frame on each backups page.
 func backupsFrame(p *webresource.Page, route string) (inertia.Props, error) {
 	resource, err := p.ResourceProp()
-	return inertia.P("title", shortened(p.Record.Text("name"))+" > Backups | Coolify", "resource", resource,
+	return inertia.P("title", resourcepage.Shortened(p.Record.Text("name"))+" > Backups | Coolify", "resource", resource,
 		"layout", inertia.Lazy(func() (any, error) { return webresource.Layout(p, route) }), "navContext", webresource.NavContext(p),
 		"breadcrumbs", inertia.Lazy(func() (any, error) { return webresource.Breadcrumbs(p) })), err
 }
@@ -175,7 +177,7 @@ func searchText(p *webresource.Page) string {
 	return p.Form().Text("search")
 }
 
-func showApplicationBackups(p *webresource.Page) (*webauth.Response, error) {
+func ShowApplicationBackups(p *webresource.Page) (*webauth.Response, error) {
 	// An archive site has no backups page.
 	if apiwrite.Bool(p.Record.Raw("is_archive_source")) {
 		return p.Redirect(p.RouteURL("project.application.configuration", p.Place.Parameters()...)), nil
@@ -188,10 +190,10 @@ func parts(p *webresource.Page) ([]*apiwrite.Record, error) {
 	return p.Unit.List("service_database", "id", p.Type+"_id=$1 AND deleted_at IS NULL", p.Record.ID())
 }
 
-func partOptions(databases []*apiwrite.Record, keep func(*databasePage) bool, p *webresource.Page) []inertia.Props {
+func partOptions(databases []*apiwrite.Record, keep func(*DatabasePage) bool, p *webresource.Page) []inertia.Props {
 	options := []inertia.Props{}
 	for _, database := range databases {
-		if keep(&databasePage{p, database}) {
+		if keep(&DatabasePage{p, database}) {
 			options = append(options, inertia.P("value", database.UUID(), "label", partName(database)))
 		}
 	}
@@ -203,13 +205,13 @@ func createForms(p *webresource.Page, databases []*apiwrite.Record, manage bool)
 	if !manage {
 		return nil, nil, nil
 	}
-	options := partOptions(databases, func(d *databasePage) bool {
-		return d.supported() && !apiwrite.Bool(d.database.Raw("is_removed_from_compose"))
+	options := partOptions(databases, func(d *DatabasePage) bool {
+		return d.Supported() && !apiwrite.Bool(d.Database.Raw("is_removed_from_compose"))
 	}, p)
 	if len(options) > 0 {
 		database = inertia.P("options", options, "url", p.Path("database.backups.schedules.create", "uuid", "__database__"))
 	}
-	volume, err = volumeForm(p)
+	volume, err = VolumeForm(p)
 	return volume, database, err
 }
 
@@ -223,7 +225,7 @@ func executionLinks(p *webresource.Page) inertia.Props {
 // partSchedule is the dialog of a schedule of a database of the resource. found is false without such a schedule.
 func partSchedule(p *webresource.Page, databases []*apiwrite.Record, uuid string) (props any, found bool, err error) {
 	for _, database := range databases {
-		d := &databasePage{p, database}
+		d := &DatabasePage{p, database}
 		if s, err := findSchedule(d, uuid); err != nil {
 			return nil, false, err
 		} else if s == nil {
@@ -298,7 +300,7 @@ func renderServiceBackups(p *webresource.Page, selected string, problems inertia
 	}
 	var restore any
 	if can.Get("update") == true {
-		restore = inertia.P("options", partOptions(databases, func(d *databasePage) bool { return partEngine(d.database) != "" }, p),
+		restore = inertia.P("options", partOptions(databases, func(d *DatabasePage) bool { return partEngine(d.Database) != "" }, p),
 			"url", p.Path("database.import.state", "kind", "service-database", "uuid", "__database__"))
 	}
 	// dialog is the open schedule of a database (part) or of a volume.
@@ -335,7 +337,7 @@ func renderServiceBackups(p *webresource.Page, selected string, problems inertia
 	)...))
 }
 
-func showApplicationBackup(v *volumeCall) (*webauth.Response, error) {
+func ShowApplicationBackup(v *volumeCall) (*webauth.Response, error) {
 	p := v.Page
 	frame, err := backupsFrame(p, p.Route.Name)
 	if err != nil {
@@ -390,7 +392,7 @@ func (v *volumeCall) props(section string) (inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	storage, err := downloadStorage(v.Context)
+	storage, err := webdownload.Storage(v.Context)
 	if err != nil {
 		return nil, err
 	}
@@ -408,8 +410,8 @@ func (v *volumeCall) props(section string) (inertia.Props, error) {
 		"downloadStatus", v.Path("resource.volume-backups.download-status", read...), "storages", v.Path("storage.index")))...), nil
 }
 
-// volumeForm is createProps(): the volumes and directories, and the schedules that some of them have.
-func volumeForm(p *webresource.Page) (inertia.Props, error) {
+// VolumeForm is createProps(): the volumes and directories, and the schedules that some of them have.
+func VolumeForm(p *webresource.Page) (inertia.Props, error) {
 	targets, err := backupschedules.Targets(p.Unit, p.Record)
 	if err != nil {
 		return nil, err

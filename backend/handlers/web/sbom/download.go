@@ -1,4 +1,4 @@
-package webdata
+package sbom
 
 import (
 	"bytes"
@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"app/handlers/web/resourcepage"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/databaseops"
@@ -43,7 +44,7 @@ func viewed(c *webauth.Context, u *apiwrite.Unit, kind string) (*webresource.Pag
 		if record == nil {
 			continue
 		}
-		team, found, err := teamOf(u, record.Model.Class, record.ID())
+		team, found, err := resourcepage.TeamOf(u, record.Model.Class, record.ID())
 		if err != nil {
 			return nil, err
 		}
@@ -74,7 +75,7 @@ func currentSBOM(p *webresource.Page, uuid string) (image string, packages []sof
  s.deployment_queue_id DESC,s.scanned_at DESC,s.id DESC LIMIT 1)
  SELECT s.id`+currentScan+` AND (s.id=(SELECT id FROM latest) OR s.deployment_queue_id=(SELECT deployment_queue_id FROM latest))`)+`) current)`,
 		p.Record.Model.Class, p.Record.ID(), uuid).Scan(&image, &raw)
-	if noRows(err) {
+	if resourcepage.NoRows(err) {
 		return "", nil, false, nil
 	}
 	if err != nil {
@@ -204,8 +205,8 @@ func prettyJSON(value any) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// downloadSBOM is ImageScanSbomController.
-func downloadSBOM(kind string) webauth.Handler {
+// Download is ImageScanSbomController.
+func Download(kind string) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
 		format := map[string]func(string, []softwarePackage, time.Time) inertia.Props{"cyclonedx": cycloneDX, "spdx": spdx}[c.Params["format"]]
 		if format == nil {
@@ -243,8 +244,8 @@ func downloadSBOM(kind string) webauth.Handler {
 	}
 }
 
-func registerSBOM(app *webauth.App) {
+func RegisterSBOM(app *webauth.App) {
 	for _, kind := range webresource.Every {
-		app.Handle("project."+kind+".vulnerabilities.sbom", downloadSBOM(kind))
+		app.Handle("project."+kind+".vulnerabilities.sbom", Download(kind))
 	}
 }

@@ -1,4 +1,4 @@
-package webdata
+package variables
 
 import (
 	"fmt"

@@ -1,10 +1,12 @@
-package webdata
+package volumes
 
 import (
 	"net/url"
 	"slices"
 	"strings"
 
+	"app/handlers/web/backups"
+	"app/handlers/web/resourcepage"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
@@ -62,7 +64,7 @@ func (m *mounts) file(volume *apiwrite.Record) *storages.File {
 }
 
 // server is ResourceStorageMounts::server().
-func (m *mounts) server() (*remote.Server, error) { return serverOfPage(m.Page) }
+func (m *mounts) server() (*remote.Server, error) { return resourcepage.ServerOfPage(m.Page) }
 
 // composeState is the Compose file of the page with its storages. Both are nil for a resource without one.
 type composeState struct {
@@ -139,7 +141,7 @@ func storageProps(p *webresource.Page) (inertia.Props, error) {
 	}
 	var create any
 	if canUpdate && p.Type != "database" {
-		if create, err = volumeForm(p); err != nil {
+		if create, err = backups.VolumeForm(p); err != nil {
 			return nil, err
 		}
 	}
@@ -160,7 +162,7 @@ func storageProps(p *webresource.Page) (inertia.Props, error) {
 		order = append(order, "volumeUsage")
 	}
 	order = append(order, "saveFile", "fileSettings", "convertFile", "loadFile", "deleteFile", "useVariablePath")
-	return inertia.P("isService", p.Type == "service", "blocks", props, "urls", links(p, "persistent-storage.", map[string]string{
+	return inertia.P("isService", p.Type == "service", "blocks", props, "urls", resourcepage.Links(p, "persistent-storage.", map[string]string{
 		"addVolume": "add-volume", "addFile": "add-file", "addHostFile": "add-host-file", "addDirectory": "add-directory",
 		"updateVolume": "volume-update", "previewSuffix": "volume-preview-suffix", "deleteVolume": "volume-delete",
 		"existingVolumes": "existing-volumes", "volumeUsage": "volume-usage",
@@ -227,7 +229,7 @@ func (m *mounts) block(state *composeState, canUpdate bool, create any) (inertia
 		source = configuration + "databases/" + uuid
 	}
 	backupURL := any(nil)
-	backups := !isApplication && m.owner.Model.Type != "service_application" && (&databasePage{m.Page, m.owner}).supported()
+	backups := !isApplication && m.owner.Model.Type != "service_application" && (&backups.DatabasePage{m.Page, m.owner}).Supported()
 	if backups && canUpdate {
 		backupURL = m.Path("database.backups.schedules.create", "uuid", uuid)
 	}
@@ -299,7 +301,7 @@ func (m *mounts) volumeRows(state *composeState, volumes []*apiwrite.Record, can
 		}
 		rows = append(rows, inertia.P("id", volume.ID(), "name", volume.Get("name"), "mountPath", volume.Get("mount_path"),
 			"savedName", volume.Get("name"), "savedMountPath", volume.Get("mount_path"),
-			"isPreviewSuffixEnabled", orDefault(volume.Get("is_preview_suffix_enabled"), true), "isReadOnly", m.isManaged() || !canUpdate,
+			"isPreviewSuffixEnabled", resourcepage.OrDefault(volume.Get("is_preview_suffix_enabled"), true), "isReadOnly", m.isManaged() || !canUpdate,
 			"isShared", shared, "isExternal", apiwrite.Bool(volume.Raw("is_external")),
 			"canDeleteStale", canUpdate && m.isStale(entry), "canDeleteToApplyDriverOptions", canUpdate && entry.IgnoresDriverOptions,
 			"replacedExternalVolume", entry.ReplacedExternal, "replacedHostPath", entry.ReplacedHostPath,
@@ -359,7 +361,7 @@ func (m *mounts) sqlite(volume *apiwrite.Record) (any, error) {
 	}
 	var project, environment string
 	err = m.Unit.Tx.QueryRowContext(m, "SELECT p.uuid,e.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", database.Raw("environment_id")).Scan(&project, &environment)
-	if noRows(err) {
+	if resourcepage.NoRows(err) {
 		return inertia.P("name", database.Get("name"), "href", nil), nil
 	}
 	if err != nil {
@@ -442,7 +444,7 @@ func (m *mounts) fileProps(state *composeState, volume *apiwrite.Record, canUpda
 	lower := strings.ToLower(path)
 	return inertia.P("id", volume.ID(), "fsPath", volume.Get("fs_path"), "confirmationPath", strings.TrimPrefix(path, "."), "mountPath", volume.Get("mount_path"),
 		"isDirectory", isDirectory, "isHostFile", apiwrite.Bool(volume.Raw("is_host_file")), "isTooLarge", content == any(tooLarge), "isBinary", content == any("[binary file]"),
-		"isBasedOnGit", apiwrite.Bool(volume.Raw("is_based_on_git")), "isPreviewSuffixEnabled", orDefault(volume.Get("is_preview_suffix_enabled"), true),
+		"isBasedOnGit", apiwrite.Bool(volume.Raw("is_based_on_git")), "isPreviewSuffixEnabled", resourcepage.OrDefault(volume.Get("is_preview_suffix_enabled"), true),
 		"isReadOnly", readOnly || content == any(tooLarge) || detached, "isDetachedFromCompose", detached, "isPreserveRepository", preserves,
 		"content", visible, "variableFsPath", volume.Get("variable_fs_path"), "displaySourcePath", shown, "keepsHostPath", keepsPath, "newHostPath", newPath,
 		"loadedVersion", savedVersion(volume), "hasEnabledBackup", backup, "backupUrl", url, "deletionActions", actions, "deletionCheckboxes", boxes,

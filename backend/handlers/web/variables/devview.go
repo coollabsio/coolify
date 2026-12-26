@@ -1,9 +1,10 @@
-package webdata
+package variables
 
 import (
 	"slices"
 	"strings"
 
+	"app/handlers/web/resourcepage"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/envvars"
@@ -12,8 +13,8 @@ import (
 	"app/internal/webresource"
 )
 
-// saveDevView is SyncDevViewEnvironmentVariables. An invalid line changes nothing.
-func saveDevView(p *webresource.Page) (*webauth.Response, error) {
+// SaveDevView is SyncDevViewEnvironmentVariables. An invalid line changes nothing.
+func SaveDevView(p *webresource.Page) (*webauth.Response, error) {
 	in := p.Form()
 	if errs := in.Validate(nil, apiwrite.F("variables", "nullable|string"), apiwrite.F("variablesPreview", "nullable|string")); errs.Any() {
 		return nil, webauth.Errors(errs)
@@ -24,7 +25,7 @@ func saveDevView(p *webresource.Page) (*webauth.Response, error) {
 	}
 	lines, err := t.parse(in.Text("variables"), false)
 	if err != nil {
-		return caught(p, err, "saved", false)
+		return resourcepage.Caught(p, err, "saved", false)
 	}
 	var preview []envvars.Line
 	if t.showPreview() {
@@ -32,7 +33,7 @@ func saveDevView(p *webresource.Page) (*webauth.Response, error) {
 			if text, ok := err.(envvars.InvalidText); ok {
 				err = "Preview deployments: " + text
 			}
-			return caught(p, err, "saved", false)
+			return resourcepage.Caught(p, err, "saved", false)
 		}
 	}
 	toasts, changed, failed := []webresource.Toast{}, false, false
@@ -45,19 +46,19 @@ func saveDevView(p *webresource.Page) (*webauth.Response, error) {
 		}
 		used, deleted, err := t.deleteRemoved(scope.lines, scope.preview)
 		if err != nil {
-			return caught(p, err, "saved", false)
+			return resourcepage.Caught(p, err, "saved", false)
 		}
 		if used != "" {
 			toasts, failed = append(toasts, inUse(used)), true
 		}
 		saved, err := t.saveLines(scope.lines, scope.preview)
 		if err != nil {
-			return caught(p, err, "saved", false)
+			return resourcepage.Caught(p, err, "saved", false)
 		}
 		changed = changed || deleted > 0 || saved > 0
 	}
 	if changed && !failed {
-		toasts = append(toasts, toast("success", "Environment variables updated."))
+		toasts = append(toasts, resourcepage.Toast("success", "Environment variables updated."))
 	}
 	for _, scope := range []bool{false, true} {
 		if scope && !t.showPreview() {
@@ -68,7 +69,7 @@ func saveDevView(p *webresource.Page) (*webauth.Response, error) {
 			text = in.Text("variablesPreview")
 		}
 		if err := t.saveOrder(envvars.ParseLines(text), scope); err != nil {
-			return caught(p, err, "saved", false)
+			return resourcepage.Caught(p, err, "saved", false)
 		}
 	}
 	return webresource.Toasts(p.Context, inertia.P("saved", true), toasts...)

@@ -1,4 +1,4 @@
-package webdata
+package backups
 
 import (
 	"database/sql"
@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"app/handlers/web/resourcepage"
 	"app/internal/apiwrite"
 	"app/internal/backupschedules"
 	"app/internal/backupstorage"
@@ -16,10 +17,11 @@ import (
 	"app/internal/redaction"
 	"app/internal/remote"
 	"app/internal/webauth"
+	"app/internal/webdownload"
 	"app/internal/webresource"
 )
 
-func listVolumeExecutions(p *webresource.Page) (*webauth.Response, error) {
+func ListVolumeExecutions(p *webresource.Page) (*webauth.Response, error) {
 	v, err := findVolume(p, p.Params["backup_uuid"])
 	if err != nil {
 		return nil, err
@@ -207,7 +209,7 @@ func (r *volumeRun) props(now time.Time, zone string, readable bool) inertia.Pro
 	}
 	size := "-"
 	if r.size.Int64 > 0 {
-		size = formatBytes(r.size.Int64)
+		size = resourcepage.FormatBytes(r.size.Int64)
 	}
 	recovery := recoveryErrors[r.recovery]
 	if recovery == "" {
@@ -272,7 +274,7 @@ func findRuns(p *webresource.Page, uuid, order string, limit, offset int64) (lis
 	return list, rows.Err()
 }
 
-func listResourceExecutions(p *webresource.Page) (*webauth.Response, error) {
+func ListResourceExecutions(p *webresource.Page) (*webauth.Response, error) {
 	sort := "started_desc"
 	if p.R.URL.Query().Has("sort") {
 		sort = p.Query("sort")
@@ -327,7 +329,7 @@ func resourceExecutions(p *webresource.Page, page, size int64, sort string) (ine
 	for _, run := range runs {
 		rows = append(rows, run.props(p, zone, readable, secrets))
 	}
-	storage, err := downloadStorage(p.Context)
+	storage, err := webdownload.Storage(p.Context)
 	return append(paged(total, page, size, int64(len(rows))), inertia.P("sort", sort, "s3Downloads", storage != 0, "executions", rows)...), err
 }
 
@@ -408,18 +410,18 @@ func (r *resourceRun) props(p *webresource.Page, zone string, readable bool, sec
 	}
 	size := "-"
 	if r.size.Int64 != 0 {
-		size = formatBytes(r.size.Int64)
+		size = resourcepage.FormatBytes(r.size.Int64)
 	}
 	return inertia.P("id", r.kind+":"+strconv.FormatInt(r.id, 10), "uuid", r.uuid, "target", r.target, "type", r.label, "schedule", r.frequency, "s3Tooltip", tooltip, "status", r.status,
 		"statusLabel", apiwrite.Headline(r.status), "statusType", kind, "title", title, "started", started, "startedAgo", phptime.Ago(r.created, now), "runningFor", runningFor, "finishedAt", ended,
 		"finishedAgo", phptime.Ago(finished, now), "duration", phptime.Duration(r.created, finished), "size", size, "filename", file, "message", message, "downloadUrl", link)
 }
 
-func downloadResourceExecution(c *webauth.Context) (*webauth.Response, error) {
+func DownloadResourceExecution(c *webauth.Context) (*webauth.Response, error) {
 	var run *resourceRun
 	var server *remote.Server
 	var link string
-	response, err := onResource("manageBackups", func(p *webresource.Page) (*webauth.Response, error) {
+	response, err := OnResource("manageBackups", func(p *webresource.Page) (*webauth.Response, error) {
 		if errs := p.Form().Validate(nil, apiwrite.F("uuid", "required|string")); errs.Any() {
 			return nil, webauth.Errors(errs)
 		}
@@ -432,7 +434,7 @@ func downloadResourceExecution(c *webauth.Context) (*webauth.Response, error) {
 		}
 		run, link = runs[0], runs[0].download(p)
 		if !run.gone.Bool {
-			server, err = serverOfPage(p)
+			server, err = resourcepage.ServerOfPage(p)
 		}
 		return nil, err
 	})(c)

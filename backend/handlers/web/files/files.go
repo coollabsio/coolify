@@ -1,38 +1,35 @@
-package webdata
+package files
 
 import (
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"app/handlers/web/resourcepage"
 	"app/internal/apiwrite"
-	"app/internal/compose/php"
 	"app/internal/containerfiles"
 	"app/internal/databaseops"
 	"app/internal/dockerconf"
 	"app/internal/handoff"
 	"app/internal/inertia"
-	"app/internal/phpserialize"
-	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/stopping"
 	"app/internal/webauth"
+	"app/internal/webdownload"
 	"app/internal/webresource"
 	"app/internal/websession"
 )
 
-// maxUpload is ResourceFileBrowser::MAX_UPLOAD_KILOBYTES.
-const maxUpload = 256000
+// MaxUpload is ResourceFileBrowser::MAX_UPLOAD_KILOBYTES.
+const MaxUpload = 256000
 
 var fileActions = []string{"load", "list", "create", "chmod", "rename", "delete", "read", "write", "upload", "download", "downloads"}
 
@@ -67,20 +64,12 @@ func openFiles(p *webresource.Page) (*files, error) {
 	return f, err
 }
 
-// shortened is Str::limit($name, 10).
-func shortened(name string) string {
-	if short := phpvalue.Limit(name, 10); short != name {
-		return short + "..."
-	}
-	return name
-}
-
 // load reads what a command on the server needs.
 func (f *files) load() error {
 	p := f.page
 	id := p.Record.Raw("server_id")
 	if p.Type != "service" {
-		found, err := destinationServer(p)
+		found, err := resourcepage.DestinationServer(p)
 		if err != nil {
 			return err
 		}
@@ -148,8 +137,8 @@ func (f *files) filesystem(container string, helper bool) *containerfiles.Filesy
 	return &containerfiles.Filesystem{Remote: f.App.Write.Remote, Server: f.server.Server.Server, Container: container, Helper: helper, Image: f.image}
 }
 
-// filesPage is FileBrowserController::show().
-func filesPage(p *webresource.Page) (*webauth.Response, error) {
+// Show is FileBrowserController::show().
+func Show(p *webresource.Page) (*webauth.Response, error) {
 	f, err := openFiles(p)
 	if err != nil {
 		return nil, err
@@ -160,11 +149,11 @@ func filesPage(p *webresource.Page) (*webauth.Response, error) {
 	}
 	route := p.Context.Route.Name
 	return p.Render("Resource/Files", inertia.P(
-		"title", shortened(p.Record.Text("name"))+" > Files | Coolify",
+		"title", resourcepage.Shortened(p.Record.Text("name"))+" > Files | Coolify",
 		"layout", inertia.Lazy(func() (any, error) { return webresource.Layout(p, route) }),
 		"navContext", webresource.NavContext(p),
 		"breadcrumbs", inertia.Lazy(func() (any, error) { return webresource.Breadcrumbs(p) }),
-		"files", inertia.P("containerRunning", f.isRunning, "maxUploadKilobytes", maxUpload, "urls", urls),
+		"files", inertia.P("containerRunning", f.isRunning, "maxUploadKilobytes", MaxUpload, "urls", urls),
 	))
 }
 
@@ -176,7 +165,7 @@ func stopped() inertia.Props {
 
 // fileReason is the message of an exception of the file browser.
 func fileReason(err error) (string, bool) {
-	if message, ok := reason(err); ok {
+	if message, ok := resourcepage.Reason(err); ok {
 		return message, true
 	}
 	if failed, ok := errors.AsType[*remote.Error](err); ok {
@@ -199,7 +188,7 @@ func (f *files) failed(err error, data ...any) (*webauth.Response, error) {
 	if !ok {
 		return nil, err
 	}
-	return webresource.Toasts(f.Context, inertia.P(data...), toast("error", webresource.E(message)))
+	return webresource.Toasts(f.Context, inertia.P(data...), resourcepage.Toast("error", webresource.E(message)))
 }
 
 // place is the folder that the client has open.
@@ -224,7 +213,7 @@ func (p *place) state() (inertia.Props, error) {
 	for _, e := range listing.Entries {
 		size, modified := "-", "-"
 		if e.Type != "dir" {
-			size = formatBytes(e.Size)
+			size = resourcepage.FormatBytes(e.Size)
 		}
 		if e.Modified != 0 {
 			modified = time.Unix(e.Modified, 0).UTC().Format(time.DateTime)
@@ -241,25 +230,13 @@ func (p *place) state() (inertia.Props, error) {
 		"helperError", hint, "entries", entries), nil
 }
 
-// formatBytes is formatBytes().
-func formatBytes(bytes int64) string {
-	if bytes <= 0 {
-		return "0 B"
-	}
-	units, value, unit := []string{"B", "KB", "MB", "GB", "TB", "PB"}, float64(bytes), 0
-	for value >= 1024 && unit < len(units)-1 {
-		value, unit = value/1024, unit+1
-	}
-	return strconv.FormatFloat(phpvalue.Round(value, 2), 'f', -1, 64) + " " + units[unit]
-}
-
 // child is the entry that a field of the request names.
 func (p *place) child(field string) (string, error) {
 	return containerfiles.ChildPath(p.path, p.Input.String(field))
 }
 
-// loadFiles is FileBrowserController::load().
-func loadFiles(c *webauth.Context) (*webauth.Response, error) {
+// Load is FileBrowserController::load().
+func Load(c *webauth.Context) (*webauth.Response, error) {
 	f, err := prepare(c, nil, (*files).load)
 	if err != nil {
 		return nil, err
@@ -329,7 +306,7 @@ func fileAction(own []apiwrite.FieldRules, fn func(p *place) (answer *webauth.Re
 			return f.failed(err)
 		}
 		if !slices.Contains(p.containers, p.container) {
-			response, err := webresource.Toasts(c, inertia.P("state", stopped()), toast("error", "Container is not running."))
+			response, err := webresource.Toasts(c, inertia.P("state", stopped()), resourcepage.Toast("error", "Container is not running."))
 			if err == nil {
 				response.Status = http.StatusConflict
 			}
@@ -349,7 +326,7 @@ func fileAction(own []apiwrite.FieldRules, fn func(p *place) (answer *webauth.Re
 		if message == "" {
 			return c.JSON(http.StatusOK, inertia.P("state", state))
 		}
-		return webresource.Toasts(c, inertia.P("state", state), toast("success", message))
+		return webresource.Toasts(c, inertia.P("state", state), resourcepage.Toast("success", message))
 	}
 }
 
@@ -485,59 +462,14 @@ func checkedUpload(next webauth.Handler) webauth.Handler {
 			return nil, webauth.Fail("upload", "The upload field must be a file.")
 		case !found:
 			return nil, webauth.Fail("upload", "The upload field is required.")
-		case upload.Size > maxUpload*1024:
-			return nil, webauth.Fail("upload", fmt.Sprintf("The upload field must not be greater than %d kilobytes.", maxUpload))
+		case upload.Size > MaxUpload*1024:
+			return nil, webauth.Fail("upload", fmt.Sprintf("The upload field must not be greater than %d kilobytes.", MaxUpload))
 		}
 		return next(c)
 	}
 }
 
-const (
-	downloadTime  = 60 * time.Second // FileBrowserDownloadController::TOKEN_TTL_SECONDS
-	downloadSlots = 3                // FileDownloadStorageService::MAX_PENDING_PER_USER
-	slotTime      = 7400 * time.Second
-	maxS3Download = 5 * 1024 * 1024 * 1024
-)
-
-func (f *files) cache() (remote.RedisCache, error) { return cacheOf(f.Context) }
-
-func cacheOf(c *webauth.Context) (remote.RedisCache, error) {
-	cache, err := c.App.Write.Cache()
-	if err != nil {
-		return remote.RedisCache{}, err
-	}
-	redis, ok := cache.(remote.RedisCache)
-	if !ok {
-		return redis, errors.New("the cache is not Redis")
-	}
-	return redis, nil
-}
-
-// downloadStorage is FileDownloadStorageService::configuredStorage(), or 0.
-func downloadStorage(c *webauth.Context) (id int64, err error) {
-	err = c.App.DB.QueryRowContext(c, `SELECT coalesce((SELECT s.id FROM s3_storages s JOIN instance_settings i ON i.file_download_s3_storage_id=s.id
- WHERE i.id=0 AND s.team_id=0 AND s.is_usable AND s.type='s3'),0)`).Scan(&id)
-	return id, err
-}
-
-// reserve is FileDownloadStorageService::reserveDownload(). The job frees the slot.
-func reserve(c *webauth.Context, cache remote.RedisCache, download string) (bool, error) {
-	for slot := 1; slot <= downloadSlots; slot++ {
-		release, ok, err := cache.LockAs(c, fmt.Sprintf("file-download-pending:%d:%d", c.User.ID, slot), download, slotTime)
-		if err != nil {
-			return false, err
-		}
-		if !ok {
-			continue
-		}
-		allowed, _, err := c.Limit(fmt.Sprintf("file-browser-s3-download:%d", c.User.ID), 10, 3600)
-		if err != nil || !allowed {
-			return false, errors.Join(err, release())
-		}
-		return true, nil
-	}
-	return false, nil
-}
+func (f *files) cache() (remote.RedisCache, error) { return webdownload.Cache(f.Context) }
 
 func downloadFile(p *place) (*webauth.Response, string, error) {
 	if response, err := p.linkThroughHelper(); response != nil || err != nil {
@@ -561,16 +493,16 @@ func (p *place) download(target, name string) (*webauth.Response, error) {
 	if directory {
 		what, name = "This folder", name+".tar.gz"
 	}
-	storage, err := downloadStorage(p.Context)
+	storage, err := webdownload.Storage(p.Context)
 	if err != nil {
 		return nil, err
 	}
 	limit := int64(containerfiles.MaxDownload)
 	if storage != 0 {
-		limit = maxS3Download
+		limit = webdownload.MaxCopy
 	}
 	if size > limit {
-		return webresource.Error(p.Context, what+" is larger than "+formatBytes(limit)+" and cannot be downloaded here. Use the terminal or a volume backup instead.")
+		return webresource.Error(p.Context, what+" is larger than "+resourcepage.FormatBytes(limit)+" and cannot be downloaded here. Use the terminal or a volume backup instead.")
 	}
 	cache, err := p.cache()
 	if err != nil {
@@ -578,7 +510,7 @@ func (p *place) download(target, name string) (*webauth.Response, error) {
 	}
 	if storage != 0 {
 		id := databaseops.UUID()
-		if ok, err := reserve(p.Context, cache, id); err != nil {
+		if ok, err := webdownload.Reserve(p.Context, cache, id); err != nil {
 			return nil, err
 		} else if !ok {
 			return webresource.Error(p.Context, "Too many downloads are in progress. Wait for them to finish, then try again.")
@@ -593,20 +525,20 @@ func (p *place) download(target, name string) (*webauth.Response, error) {
 	}
 	token := websession.Random(64)
 	err = cache.PutValue(p, "file-browser-download:"+token, map[string]any{"user_id": p.User.ID, "resource_type": p.class, "resource_id": p.id,
-		"server_id": p.server.ID, "container": p.container, "path": target, "name": name, "is_dir": directory, "use_helper": p.helper}, downloadTime)
+		"server_id": p.server.ID, "container": p.container, "path": target, "name": name, "is_dir": directory, "use_helper": p.helper}, webdownload.LinkTime)
 	if err != nil {
 		return nil, err
 	}
 	return p.JSON(http.StatusOK, inertia.P("redirect", p.RouteURL("project.files.download", "token", token)))
 }
 
-// finishedDownloads is FileBrowserController::downloads().
-func finishedDownloads(c *webauth.Context) (*webauth.Response, error) {
+// Downloads is FileBrowserController::downloads().
+func Downloads(c *webauth.Context) (*webauth.Response, error) {
 	_, err := prepare(c, []apiwrite.FieldRules{apiwrite.F("ids", "required|array|max:20"), apiwrite.F("ids.*", "required|string|uuid")}, func(*files) error { return nil })
 	if err != nil {
 		return nil, err
 	}
-	cache, err := cacheOf(c)
+	cache, err := webdownload.Cache(c)
 	if err != nil {
 		return nil, err
 	}
@@ -630,18 +562,18 @@ func finishedDownloads(c *webauth.Context) (*webauth.Response, error) {
 		}
 		var url, message any
 		if status, _ := result.Get("status").Str(); status == "ready" {
-			url = textOrNil(result, "url")
+			url = webdownload.TextOrNil(result, "url")
 		} else {
-			message = textOrNil(result, "message")
+			message = webdownload.TextOrNil(result, "message")
 		}
 		finished = append(finished, inertia.P("id", id, "url", url, "message", message))
 	}
 	return c.JSON(http.StatusOK, inertia.P("finished", finished))
 }
 
-// streamFile is FileBrowserDownloadController: a link that works once, for the user who made it.
-func streamFile(c *webauth.Context) (*webauth.Response, error) {
-	cache, err := cacheOf(c)
+// Stream is FileBrowserDownloadController: a link that works once, for the user who made it.
+func Stream(c *webauth.Context) (*webauth.Response, error) {
+	cache, err := webdownload.Cache(c)
 	if err != nil {
 		return nil, err
 	}
@@ -689,37 +621,12 @@ func streamFile(c *webauth.Context) (*webauth.Response, error) {
 	path, _ := d.Get("path").Str()
 	name, _ := d.Get("name").Str()
 	directory := d.Get("is_dir").Truthy()
-	response := webauth.Download("application/octet-stream", attachment(name), -1, func(w io.Writer) error {
+	response := webauth.Download("application/octet-stream", webdownload.Attachment(name), -1, func(w io.Writer) error {
 		return system.Stream(c, path, directory, w)
 	})
 	response.Header.Set("X-Accel-Buffering", "no")
 	return response, nil
 }
-
-func textOrNil(result *phpserialize.Value, key string) any {
-	if text, ok := result.Get(key).Str(); ok {
-		return text
-	}
-	return nil
-}
-
-// attachment is the header of streamDownload().
-func attachment(name string) string {
-	fallback := strings.ReplaceAll(php.ASCII(name), "%", "")
-	if fallback == "" {
-		fallback = name
-	}
-	header := "attachment; filename=" + fallback
-	if !plainName.MatchString(fallback) {
-		header = `attachment; filename="` + strings.NewReplacer(`"`, `\"`, `\`, `\\`).Replace(fallback) + `"`
-	}
-	if fallback != name {
-		header += "; filename*=utf-8''" + strings.ReplaceAll(url.QueryEscape(name), "+", "%20")
-	}
-	return header
-}
-
-var plainName = regexp.MustCompile("^(?i)[a-z0-9!#$%&'*.^_`|~-]+$")
 
 var fileName = []apiwrite.FieldRules{apiwrite.F("name", "required|string|max:255")}
 
@@ -728,7 +635,7 @@ func init() {
 		return append(slices.Clone(fileName), more...)
 	}
 	fileHandlers = map[string]webauth.Handler{
-		"load":      loadFiles,
+		"load":      Load,
 		"list":      fileAction([]apiwrite.FieldRules{apiwrite.F("name", "nullable|string|max:255")}, listFiles),
 		"create":    fileAction(named(apiwrite.F("kind", "required|string|in:file,directory")), createFile),
 		"chmod":     fileAction(named(apiwrite.F("mode", "required|string|max:8")), chmodFile),
@@ -738,23 +645,23 @@ func init() {
 		"write":     fileAction(named(apiwrite.F("content", "present|nullable|string")), writeFile),
 		"upload":    checkedUpload(fileAction(nil, uploadFile)),
 		"download":  fileAction(fileName, downloadFile),
-		"downloads": finishedDownloads,
+		"downloads": Downloads,
 	}
 }
 
 var fileHandlers map[string]webauth.Handler
 
-func registerFiles(app *webauth.App) {
+func RegisterFiles(app *webauth.App) {
 	for _, kind := range webresource.Every {
-		app.Handle("project."+kind+".files", webresource.Action("", filesPage))
+		app.Handle("project."+kind+".files", webresource.Action("", Show))
 		for name, handler := range fileHandlers {
 			if name == "upload" {
 				// The file and the other fields of the form.
-				app.HandleUpload("project."+kind+".files.upload", maxUpload*1024+1<<20, handler)
+				app.HandleUpload("project."+kind+".files.upload", MaxUpload*1024+1<<20, handler)
 				continue
 			}
 			app.Handle("project."+kind+".files."+name, handler)
 		}
 	}
-	app.Handle("project.files.download", streamFile)
+	app.Handle("project.files.download", Stream)
 }

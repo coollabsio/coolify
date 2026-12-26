@@ -1,4 +1,4 @@
-package webdata
+package backups
 
 import (
 	"database/sql"
@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"app/handlers/web/resourcepage"
 	"app/internal/apiwrite"
 	"app/internal/backupschedules"
 	"app/internal/backupstorage"
@@ -17,6 +18,7 @@ import (
 	"app/internal/redaction"
 	"app/internal/remote"
 	"app/internal/webauth"
+	"app/internal/webdownload"
 	"app/internal/webform"
 )
 
@@ -114,7 +116,7 @@ func serverState(c *webauth.Context, u *apiwrite.Unit) (uuid, zone string, funct
 	var stored sql.NullString
 	err = u.Tx.QueryRowContext(c, `SELECT s.uuid,t.server_timezone,coalesce(t.is_reachable AND t.is_usable AND NOT t.force_disabled AND s.ip<>'1.2.3.4',false)
  FROM servers s LEFT JOIN server_settings t ON t.server_id=s.id WHERE s.id=0 AND s.deleted_at IS NULL`).Scan(&uuid, &stored, &functional)
-	if noRows(err) {
+	if resourcepage.NoRows(err) {
 		return "", "", false, webauth.Missing("Server")
 	}
 	return uuid, stored.String, functional, err
@@ -153,7 +155,7 @@ func (b instanceBackup) show(c *webauth.Context, problems inertia.Props) (*webau
 		if !functional || s == nil {
 			return nil
 		}
-		storage, err := downloadStorage(c)
+		storage, err := webdownload.Storage(c)
 		if err != nil {
 			return err
 		}
@@ -422,12 +424,12 @@ func instanceRuns(c *webauth.Context, u *apiwrite.Unit, s *backupschedules.Sched
 		return nil, err
 	}
 	zone := ""
-	server, err := serverOf(u, postgresClass, 0)
+	server, err := resourcepage.ServerOf(u, postgresClass, 0)
 	if err != nil {
 		return nil, err
 	}
 	var stored sql.NullString
-	if err := u.Tx.QueryRowContext(c, "SELECT server_timezone FROM server_settings WHERE server_id=$1", server).Scan(&stored); err != nil && !noRows(err) {
+	if err := u.Tx.QueryRowContext(c, "SELECT server_timezone FROM server_settings WHERE server_id=$1", server).Scan(&stored); err != nil && !resourcepage.NoRows(err) {
 		return nil, err
 	}
 	zone = stored.String
@@ -552,7 +554,7 @@ func (r *run) props(now time.Time, zone string, dumpAll bool, secrets redaction.
 	}
 	size := "-"
 	if apiwrite.Bool(r.size.String) {
-		size = formatBytes(apiwrite.Int(r.size.String))
+		size = resourcepage.FormatBytes(apiwrite.Int(r.size.String))
 	}
 	live := r.hasLiveCopy
 	if len(r.copies) == 0 {
@@ -615,7 +617,7 @@ func findRun(c *webauth.Context, u *apiwrite.Unit, s *backupschedules.Schedule) 
 	if err != nil || len(list) == 0 {
 		return nil, nil, err
 	}
-	id, err := serverOf(u, postgresClass, 0)
+	id, err := resourcepage.ServerOf(u, postgresClass, 0)
 	if err != nil {
 		return nil, nil, err
 	}
