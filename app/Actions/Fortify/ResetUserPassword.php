@@ -29,6 +29,10 @@ class ResetUserPassword implements ResetsUserPasswords
             'force_password_reset' => false,
         ])->forceFill(['created_by_invitation' => false])->save();
         if ($takesOverInvitationAccount) {
+            // The hand-over removes every other way in, so only the owner of the address uses the account now.
+            if (! $user->hasVerifiedEmail()) {
+                $user->markEmailAsVerified();
+            }
             HandOverAccountToEmailOwner::run($user, 'invitation_account_password_reset');
         } else {
             $user->deleteAllSessions();
