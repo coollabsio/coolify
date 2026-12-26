@@ -5,7 +5,7 @@
 | File | Content |
 | --- | --- |
 | `backend/handlers/api/tags/tags.go` | The handlers |
-| `backend/api_w_tags.go` | `registerWrites` with one `a.handleWrite` for each route |
+| `backend/routes/api.go` | `r.Write("POST /tags", tags.Create)` for each route, in the function of the resource |
 | `tests/Support/LaravelGoWrites/tags.php` | The requests that PHP and Go must answer in the same way |
 
 Register a route only when its case passes. `TestRouteInventory` then counts it.

@@ -7,13 +7,16 @@
 | `internal/websession` | Session rows and payloads, cookies, CSRF token, form input |
 | `internal/webauth` | Middleware in the order of `app/Http/Kernel.php`, login, 2FA, password confirmation, access, redirects, errors |
 | `internal/inertia` | Page object, partial reloads, asset version |
-| `cmd/web` | Shared props (`shell.go`, `nav.go`), HTML document (`root.go`), one `page_<area>.go` for each area |
+| `internal/webshell` | Shared props (`shell.go`, `nav.go`), HTML document (`document.go`), toasts |
+| `routes/web.go` | The handler of each route name |
+| `handlers/web/<resource>` | The pages and form actions |
+| `bootstrap/web.go` | Connects the parts and starts the server |
 
 Go answers `501` with `X-Coolify-Runtime: unported` and changes nothing when PHP must serve the request: a route without a handler, the classic interface, maintenance mode, a file upload to a route without `HandleUpload`, a user without a team, or a session with a value that Go cannot keep.
 
 ## Port a page
 
-1. Create `cmd/web/page_<area>.go`. In `init()`, append a function to `pages` that calls `app.Handle("<route name>", handler)`. Start from `page_projects.go`. A form with files needs `app.HandleUpload("<route name>", limit, handler)`. Read them from `c.Files["name"]`.
+1. Add an exported handler to `handlers/web/<resource>`, and `app.Handle("<route name>", <resource>.<Handler>)` to `routes/web.go`. Start from `handlers/web/projects`. A form with files needs `app.HandleUpload("<route name>", limit, handler)`. Read them from `c.Files["name"]`.
    A route without a name is registered with its method and path, for example `"GET security"`.
    `TestWebRouteInventory` counts the routes that only PHP serves: lower `missingWebRoutes` when you register one.
    `Handle` panics when the route has middleware that Go does not have. Port the middleware in `webauth/serve.go` first.
@@ -25,7 +28,7 @@ Go answers `501` with `X-Coolify-Runtime: unported` and changes nothing when PHP
 
 ## Port a form action
 
-1. Register the route name of the action in the same file. The CSRF check, the login and the team checks run before the handler.
+1. Register the route name of the action in `routes/web.go`. The CSRF check, the login and the team checks run before the handler.
 2. Read values with `c.Input.String("name")`. Never put `c.Input` into a query or a log.
 3. Look the record up in the teams of the user, not in the session team, when the PHP action does so: the user can switch teams in another tab.
 4. Return `webauth.Fail("field", "message")` for a validation error. It goes back to the form with the errors and the old input, or answers `422` to JSON.
@@ -41,7 +44,7 @@ Add `tests/Support/LaravelGoWeb/pages/<area>.php`. `inBothRuntimes()` runs a sce
 
 ```bash
 scripts/test-laravel-go-web --filter='project pages'
-LARAVEL_GO_WEB_FILES="backend/cmd/web/page_x.go backend/internal/webx" scripts/test-laravel-go-web --filter='x pages'   # HEAD with only these uncommitted paths
+LARAVEL_GO_WEB_FILES="backend/routes/web.go backend/handlers/web/x" scripts/test-laravel-go-web --filter='x pages'   # HEAD with only these uncommitted paths
 UPDATE_LARAVEL_GO_WEB=1 scripts/test-laravel-go-web --filter='generated files'   # after a change of routes/web.php or layouts/base.blade.php
 ```
 

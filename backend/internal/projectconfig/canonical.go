@@ -12,7 +12,7 @@ import (
 	"app/internal/secretmanager"
 )
 
-// canonical is the canonical() of the adapter: a resource of the file in the form that apiexport reads from the
+// canonical is the canonical() of the adapter: a resource of the file in the form that export reads from the
 // database. current is the stored resource, or nil.
 func canonical(d Desired, current *export.Stored) *apiwrite.Map {
 	kind := d.kind()

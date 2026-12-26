@@ -55,16 +55,16 @@ describe('generated files', function () {
         $browser = new LaravelGoWebBrowser($lab, 'php');
         $browser->login();
         $files = [
-            'generated.json' => laravelGoWebManifestJson(),
-            'root.html' => laravelGoWebRoot($browser->get('/projects?ui=svelte')->body),
-            'reicons.svg' => Reicons::sprite(),
+            'bootstrap/generated.json' => laravelGoWebManifestJson(),
+            'internal/webshell/root.html' => laravelGoWebRoot($browser->get('/projects?ui=svelte')->body),
+            'internal/webshell/reicons.svg' => Reicons::sprite(),
         ];
         foreach ($files as $name => $content) {
             if (getenv('UPDATE_LARAVEL_GO_WEB')) {
-                file_put_contents(base_path("backend/cmd/web/$name"), $content);
+                file_put_contents(base_path("backend/$name"), $content);
             }
-            expect(file_get_contents(base_path("backend/cmd/web/$name")) === $content)
-                ->toBeTrue("Run UPDATE_LARAVEL_GO_WEB=1 scripts/test-laravel-go-web --filter='generated files' and commit backend/cmd/web/$name.");
+            expect(file_get_contents(base_path("backend/$name")) === $content)
+                ->toBeTrue("Run UPDATE_LARAVEL_GO_WEB=1 scripts/test-laravel-go-web --filter='generated files' and commit backend/$name.");
         }
     });
 });

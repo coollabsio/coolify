@@ -37,8 +37,9 @@ if [[ -n "${LARAVEL_GO_WEB_FILES:-}" ]]; then
 else
     cd backend
     if [[ -z "${LARAVEL_GO_SHARD:-}" ]]; then
-        go vet ./internal/websession ./internal/webauth ./internal/inertia ./cmd/web
-        go test -p 2 -race -count=1 ./internal/websession ./internal/webauth ./internal/inertia ./cmd/web
+        go vet ./internal/websession ./internal/webauth ./internal/webshell ./internal/inertia ./routes ./handlers/web/... ./bootstrap ./cmd/web
+        go test -p 2 -race -count=1 -run '^(TestParallelWebRequestsReuseTheirConnections|TestWebRouteInventory|TestRoutesOfOtherClientsBelongToPHP)$' ./bootstrap
+        go test -p 2 -race -count=1 ./internal/websession ./internal/webauth ./internal/webshell ./internal/inertia ./routes ./handlers/web/... ./cmd/web
     fi
     go build -o "$LARAVEL_GO_WEB_BINARY" ./cmd/web
     cd ..

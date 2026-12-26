@@ -59,7 +59,7 @@ return static function (object $f, Closure $get): void {
     }
     // One line for each field keeps a change readable.
     $json = preg_replace('/\{"(cast|table)":("[^"]*"),"(?!model)/', "\n$0", json_encode($fields, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES))."\n";
-    $path = base_path('backend/internal/apiexport/fields.json');
+    $path = base_path('backend/internal/export/fields.json');
     if (getenv('UPDATE_EXPORT_FIELDS')) {
         file_put_contents($path, $json);
     }

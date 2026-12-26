@@ -138,7 +138,7 @@ function goAccessTeams(array $settings = []): Instance
 function goAccessRoutes(): array
 {
     $routes = [];
-    foreach (json_decode(file_get_contents(base_path('backend/cmd/web/generated.json')), true)['routes'] as $route) {
+    foreach (json_decode(file_get_contents(base_path('backend/bootstrap/generated.json')), true)['routes'] as $route) {
         $routes[] = [explode('|', $route['methods'])[0], $route['uri'], false];
     }
     foreach (array_slice(file(base_path('docs/laravel-go-api.csv')), 1) as $line) {

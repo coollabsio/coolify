@@ -13,6 +13,20 @@ PHP serves all traffic in the published image. Go runs in two other targets of t
 | `cmd/web-projects` | Reads the Svelte project list for PHP (`COOLIFY_GO_WEB_PROJECTS`) | |
 | `cmd/maintenance`, `cmd/jobs` | Synthetic checks that never run on an installation | [jobs](cmd/jobs/README.md) |
 
+## Find the code
+
+The layout follows [Laravel for Go](https://laravel.com/go/docs/structure.md).
+
+| Directory | Contents |
+| --- | --- |
+| `routes/` | `api.go`, `web.go`, `webhooks.go` and `mcp.go` list each route with its handler. The method of the API router tells which checks and which setting a route has. The checks of a web route come from `bootstrap/generated.json`. |
+| `handlers/api/<resource>/`, `handlers/web/<resource>/`, `handlers/webhooks/` | The answer to a request |
+| `bootstrap/` | Reads the settings, connects the parts and starts the API and web programs |
+| `internal/` | Domain code and infrastructure |
+| `cmd/`, `main.go` | The programs, with their flags |
+
+`internal/` does not import `handlers/`, `routes/` or `bootstrap/`, and `handlers/` does not import `routes/` or `bootstrap/`. `TestLayers` checks this. A handler package has no `init()`.
+
 ## Turn Go on in the mixed image
 
 The `mixed` target of `docker/production/Dockerfile` has PHP and all Go programs. It starts Go only with these settings. Restart the container after a change.

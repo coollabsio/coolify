@@ -22,7 +22,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-//go:embed web.json
+//go:embed generated.json
 var generated []byte
 
 func Web(ctx context.Context) error {

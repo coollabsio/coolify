@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Route;
 
 /**
  * The part of the PHP application that the Go web server cannot derive: routes with their sorted middleware, and constants.
- * backend/cmd/web/generated.json must have the same content.
+ * backend/bootstrap/generated.json must have the same content.
  *
  * @return array<string, mixed>
  */
@@ -79,7 +79,7 @@ function laravelGoWebManifestJson(): string
     return rtrim(json_encode($manifest, $flags), '}').",\"routes\":[\n".implode(",\n", $routes)."\n]}\n";
 }
 
-/** backend/cmd/web/root.html: the document of a Svelte page with markers for what changes with the request. */
+/** backend/internal/webshell/root.html: the document of a Svelte page with markers for what changes with the request. */
 function laravelGoWebRoot(string $html): string
 {
     $markers = [
