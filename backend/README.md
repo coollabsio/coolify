@@ -133,6 +133,7 @@ go run . --port 8081
 - An application can only be removed from a server that it uses.
 - A page that refuses a user with only a project grant does not list the storages, destinations or Git sources of the team.
 - A user without a verified email address can only accept an invitation with its link, which has a token. The dashboard does not list it.
+- A password reset through email verifies the address of an account that an invitation created.
 - A `coolify.json` can only use shared variables that the user who applies it can read.
 - The MCP server shows the address of a Git repository without its credentials, and the configuration changes hide the address.
 - The checks of a Compose file read a value with a YAML tag, for example `!override`, like the value without the tag.

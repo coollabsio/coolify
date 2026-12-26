@@ -146,8 +146,10 @@ func (c *Context) resetPassword() (*Response, error) {
 		if err := u.Tx.QueryRowContext(u.Ctx, `SELECT COALESCE(created_by_invitation,false) FROM users WHERE id=$1 FOR UPDATE`, user.ID).Scan(&invited); err != nil {
 			return err
 		}
-		if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET password=$2,force_password_reset=false,created_by_invitation=false,remember_token=$3,updated_at=$4 WHERE id=$1`,
-			user.ID, hashed, newRememberToken(), c.App.timestamp()); err != nil {
+		// The hand-over removes every other way into the account of an invitation, so only the owner of the address uses it now.
+		if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET password=$2,force_password_reset=false,created_by_invitation=false,remember_token=$3,updated_at=$4,
+ email_verified_at=CASE WHEN $5 THEN COALESCE(email_verified_at,$4) ELSE email_verified_at END WHERE id=$1`,
+			user.ID, hashed, newRememberToken(), c.App.timestamp(), invited); err != nil {
 			return err
 		}
 		if invited {

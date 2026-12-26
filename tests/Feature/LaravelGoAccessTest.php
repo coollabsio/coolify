@@ -516,6 +516,23 @@ it('refuses an invitation without a token in its link for an address that nobody
     expect($instance->web('stranger', 'POST', "/invitations/older-invitation$query")->getStatusCode())->toBe(400);
 })->with(['no token' => '', 'an empty token' => '?token=']);
 
+it('verifies the address of an invited account with a password reset', function (array $account, ?string $verified) {
+    $instance = goAccessTeams();
+    DB::table('users')->where('name', 'stranger')->update($account + ['email_verified_at' => null]);
+    DB::table('password_reset_tokens')->insert(['email' => 'stranger@example.com', 'token' => password_hash('known-token', PASSWORD_BCRYPT, ['cost' => 4]), 'created_at' => now()]);
+    $instance->world->rules([], [['match' => 'api.pwnedpasswords.com', 'body' => "0018A45C4D1DEF81644B54AB7F969B88D65:3\r\n"]]);
+    $instance->browse(function (Closure $send) use ($instance): void {
+        $reply = $send('POST', '/reset-password', ['token' => 'known-token', 'email' => 'stranger@example.com', 'password' => 'N3w! password', 'password_confirmation' => 'N3w! password']);
+        expect(password_verify('N3w! password', DB::table('users')->where('name', 'stranger')->value('password')))->toBeTrue($reply->getStatusCode().' '.$reply->getBody().$instance->errors());
+    });
+    $user = DB::table('users')->where('name', 'stranger')->first();
+    expect($user->created_by_invitation)->toBeFalse()
+        ->and($verified === 'now' ? $user->email_verified_at !== null : $user->email_verified_at === $verified)->toBeTrue("verified at: $user->email_verified_at");
+})->with([
+    'invited' => [['created_by_invitation' => true], 'now'], 'invited and verified' => [['created_by_invitation' => true, 'email_verified_at' => '2026-01-01 00:00:00'], '2026-01-01 00:00:00'],
+    'registered' => [['created_by_invitation' => false], null],
+]);
+
 it('shows no credentials of a repository address to a member', function () {
     $instance = goAccessTeams();
     $store = $instance->fixtures->sides['store'];
