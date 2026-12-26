@@ -32,11 +32,14 @@ it('returns no entries when the file has no include section', function () {
     expect(ComposeIncludeFlattener::includeEntries(['services' => ['web' => ['image' => 'nginx']]], ''))->toBe([]);
 });
 
-it('finds the include section when the file uses Compose merge tags', function () {
-    $compose = "include:\n  - shared/compose.yml\nservices:\n  web:\n    image: nginx\n    ports: !reset []\n";
-
+it('finds the include section in each form that Docker Compose accepts', function (string $compose) {
     expect(ComposeIncludeFlattener::hasIncludes($compose))->toBeTrue();
-});
+})->with([
+    'merge tag' => ["include:\n  - shared/compose.yml\nservices:\n  web:\n    image: nginx\n    ports: !reset []\n"],
+    'anchor on its own line' => ["include:\n  - shared/compose.yml\nx-web:\n  &web\n  image: nginx\nservices:\n  web:\n    <<: *web\n"],
+    'anchor on its own line and merge tag' => ["include:\n  - shared/compose.yml\nx-web:\n  &web\n  image: nginx\nservices:\n  web:\n    <<: *web\n    ports: !override ['80:80']\n"],
+    'byte order mark' => ["\u{FEFF}include:\n  - shared/compose.yml\nservices:\n  web:\n    image: nginx\n"],
+]);
 
 it('rejects include paths that Coolify cannot read safely', function (mixed $include, string $message) {
     expect(fn () => ComposeIncludeFlattener::includeEntries(['include' => $include], 'app'))

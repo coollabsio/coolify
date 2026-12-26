@@ -71,6 +71,31 @@ variants:
       - { match: 'echo $HOME', stdout: /root }
       - { match: 'git ls-remote', stdout: "89abcdef0123456789abcdef0123456789abcdef\trefs/pull/7/head" }
       - { match: 'git cat-file blob', stdout: "services:\n  web:\n    build: ${WEB_DIR}\n" }
+  # Coolify accepts an anchor on its own line, so the checks must read such a file as well.
+  build-outside-repository-own-line-anchor:
+    server_replies:
+      - { match: 'docker version --format', stdout: 27.0.1 }
+      - { match: 'docker buildx version', stdout: available }
+      - { match: 'echo $HOME', stdout: /root }
+      - { match: 'git ls-remote', stdout: "89abcdef0123456789abcdef0123456789abcdef\trefs/pull/7/head" }
+      - { match: 'found=inside', stdout: 'outside ./web' }
+      - { match: 'git cat-file blob', stdout: "x-web:\n  &web\n  build: ./web\nservices:\n  web:\n    <<: *web\n" }
+  extends-file-own-line-anchor:
+    server_replies:
+      - { match: 'docker version --format', stdout: 27.0.1 }
+      - { match: 'docker buildx version', stdout: available }
+      - { match: 'echo $HOME', stdout: /root }
+      - { match: 'git ls-remote', stdout: "89abcdef0123456789abcdef0123456789abcdef\trefs/pull/7/head" }
+      - { match: 'git cat-file blob', stdout: "x-web:\n  &web\n  extends:\n    file: common.yml\n    service: base\nservices:\n  web:\n    <<: *web\n" }
+  # Coolify does not load a main Compose file with a merge tag, so the deployment stops before the build.
+  build-path-with-merge-tag:
+    server_replies:
+      - { match: 'docker version --format', stdout: 27.0.1 }
+      - { match: 'docker buildx version', stdout: available }
+      - { match: 'echo $HOME', stdout: /root }
+      - { match: 'git ls-remote', stdout: "89abcdef0123456789abcdef0123456789abcdef\trefs/pull/7/head" }
+      - { match: 'found=inside', stdout: 'outside ./web' }
+      - { match: 'git cat-file blob', stdout: "services:\n  web:\n    build: !override ./web\n" }
   # A second Compose file of the custom command would come from the pull request.
   custom-start-command-with-file:
     application: { docker_compose_custom_start_command: 'docker compose -f docker-compose.yaml -f docker-compose.prod.yml up -d' }

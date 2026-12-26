@@ -23,22 +23,24 @@ use Symfony\Component\Yaml\Yaml;
  * Parses Docker Compose YAML with a higher collection alias limit than the Symfony default (128),
  * because large Compose files (for example Sentry self-hosted) reuse YAML anchors many times.
  *
+ * @param  int  $flags  Yaml::PARSE_* flags. Tags such as `!override` are an error without Yaml::PARSE_CUSTOM_TAGS.
+ *
  * @throws ParseException If the YAML is invalid or exceeds the alias limit
  */
-function parseDockerComposeYaml(string $compose): mixed
+function parseDockerComposeYaml(string $compose, int $flags = 0): mixed
 {
     // Editors on Windows can save files with a UTF-8 BOM, which Symfony YAML keeps in the first key.
     $compose = preg_replace('/^\xEF\xBB\xBF/', '', $compose);
 
     try {
-        return Yaml::parse($compose, maxAliasesForCollections: Application::MAX_DOCKER_COMPOSE_COLLECTION_ALIASES);
+        return Yaml::parse($compose, $flags, maxAliasesForCollections: Application::MAX_DOCKER_COMPOSE_COLLECTION_ALIASES);
     } catch (ParseException $e) {
         $joined = joinComposeAnchorsToTheirKeys($compose);
         if ($joined === $compose) {
             throw $e;
         }
         try {
-            return Yaml::parse($joined, maxAliasesForCollections: Application::MAX_DOCKER_COMPOSE_COLLECTION_ALIASES);
+            return Yaml::parse($joined, $flags, maxAliasesForCollections: Application::MAX_DOCKER_COMPOSE_COLLECTION_ALIASES);
         } catch (ParseException) {
             throw $e;
         }

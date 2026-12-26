@@ -55,6 +55,7 @@ use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use JsonException;
 use Spatie\Url\Url;
+use Symfony\Component\Yaml\Exception\ParseException;
 use Symfony\Component\Yaml\Yaml;
 use Throwable;
 
@@ -2222,19 +2223,25 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * The Compose file that this deployment loaded, as Docker Compose reads it.
+     * The Compose file that this deployment loaded, as Docker Compose reads it. The fork checks read it, so a file
+     * that Coolify cannot read stops the deployment instead of passing the checks as an empty file.
      *
      * @return array<mixed>
+     *
+     * @throws DeploymentException
      */
     private function loadedComposeFile(): array
     {
         try {
-            $compose = withoutComposeTags(Yaml::parse((string) $this->application->docker_compose_raw, Yaml::PARSE_CUSTOM_TAGS, Application::MAX_DOCKER_COMPOSE_COLLECTION_ALIASES));
-        } catch (Throwable) {
-            return [];
+            $compose = withoutComposeTags(parseDockerComposeYaml((string) $this->application->docker_compose_raw, Yaml::PARSE_CUSTOM_TAGS));
+        } catch (ParseException $e) {
+            $this->stopComposeDeployment("Coolify cannot read the Docker Compose file, so it cannot check the files that a pull request from a fork supplies. {$e->getMessage()}", $e);
+        }
+        if (! is_array($compose)) {
+            $this->stopComposeDeployment('the Docker Compose file has no content that Coolify can check. A pull request that can come from a fork needs this check.');
         }
 
-        return is_array($compose) ? $compose : [];
+        return $compose;
     }
 
     /**
