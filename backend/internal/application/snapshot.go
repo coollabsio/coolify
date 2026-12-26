@@ -144,7 +144,46 @@ func (a *Application) snapshot() (*apiwrite.Map, error) {
 	if err := add("storage", "Storage", storage, err); err != nil {
 		return nil, err
 	}
-	return apiwrite.M("schema_version", 1, "resource_type", a.Model.Class, "resource_id", a.ID(), "sections", sections), nil
+	preview, err := a.previewBuildHash()
+	return apiwrite.M("schema_version", 1, "resource_type", a.Model.Class, "resource_id", a.ID(), previewBuildKey, preview, "sections", sections), err
+}
+
+// previewBuildKey is not in a section, because a change of the preview variables is no pending change of the application.
+const previewBuildKey = "preview_build_hash"
+
+// previewBuildVariables are the preview variables that can have an effect on the server that builds.
+func previewBuildVariables(u *apiwrite.Unit, app *apiwrite.Record) ([]*apiwrite.Record, error) {
+	return u.List("environment_variable", `key COLLATE "C",id`, `resourceable_type=$1 AND resourceable_id=$2 AND is_preview AND key<>ALL($3)
+ AND (is_buildtime OR key LIKE 'NIXPACKS%' OR key LIKE 'RAILPACK%')`, app.Model.Class, app.ID(), startVariables)
+}
+
+// previewBuildHash covers these variables with the resolved values of shared variables. PHP makes the same hash.
+func (a *Application) previewBuildHash() (string, error) {
+	owner, err := envvars.OwnerOf(a.unit, a.Record)
+	if err != nil {
+		return "", err
+	}
+	variables, err := previewBuildVariables(a.unit, a.Record)
+	if err != nil {
+		return "", err
+	}
+	entries := []any{}
+	for _, variable := range variables {
+		value, err := envvars.Value(a.unit, variable)
+		if err != nil {
+			return "", err
+		}
+		one, err := variableItem(variable, value)
+		if err != nil {
+			return "", err
+		}
+		resolved, err := owner.ResolvedWithServer(variable, nil)
+		if err != nil {
+			return "", err
+		}
+		entries = append(entries, []any{one.key, one.compare, resolved})
+	}
+	return sensitiveHash(entries)
 }
 
 func (a *Application) settingItems(fields []field, impact string) ([]any, error) {
@@ -510,8 +549,8 @@ func BuildItems(u *apiwrite.Unit, app *apiwrite.Record) (*php.Array, error) {
 	return out, err
 }
 
-// storedSnapshot is configuration_snapshot of a deployment, nil without one. An older one is not encrypted.
-func storedSnapshot(u *apiwrite.Unit, deployment *apiwrite.Record) *apiwrite.Map {
+// StoredSnapshot is configuration_snapshot of a deployment, nil without one. An older one is not encrypted.
+func StoredSnapshot(u *apiwrite.Unit, deployment *apiwrite.Record) *apiwrite.Map {
 	raw := apiwrite.String(deployment.Raw("configuration_snapshot"))
 	if raw == "" {
 		return nil
@@ -537,20 +576,12 @@ func lastFinished(u *apiwrite.Unit, app *apiwrite.Record, pullRequest int64, whe
 
 // PendingChange is pendingDeploymentConfigurationDiff().
 func PendingChange(u *apiwrite.Unit, app *apiwrite.Record) (Change, error) {
-	last, err := lastFinished(u, app, 0, "")
-	if err != nil {
-		return Change{unknown: true}, err
-	}
-	return changeSince(u, app, last)
-}
-
-// changeSince compares the configuration with that of a deployment, which can be nil.
-func changeSince(u *apiwrite.Unit, app, last *apiwrite.Record) (Change, error) {
 	legacy := Change{unknown: true}
-	if last == nil {
-		return legacy, nil
+	last, err := lastFinished(u, app, 0, "")
+	if err != nil || last == nil {
+		return legacy, err
 	}
-	previous := storedSnapshot(u, last)
+	previous := StoredSnapshot(u, last)
 	if previous == nil {
 		return legacy, nil
 	}
@@ -575,19 +606,34 @@ func BuiltWithCurrentSettings(u *apiwrite.Unit, app *apiwrite.Record) (bool, err
 	if err != nil || last == nil {
 		return false, err
 	}
-	if change, err := changeSince(u, app, last); err != nil || change.unknown || change.reachesBuild() {
+	built := StoredSnapshot(u, last)
+	if built == nil {
+		return false, nil
+	}
+	if same, err := HasBuildSettings(u, app, built); err != nil || !same {
 		return false, err
 	}
 	changed, err := previewBuildChanged(u, app, last)
 	return !changed, err
 }
 
-// previewBuildChanged compares by time, because a snapshot does not have the preview variables. A push checks them too:
-// its deployment would become the last one, and hide the change from the next preview.
+// HasBuildSettings tells whether the application still has the build settings of a snapshot, for previews too: a
+// production deployment also approves the settings of the next preview. An older snapshot without the preview variables
+// proves nothing.
+func HasBuildSettings(u *apiwrite.Unit, app *apiwrite.Record, snapshot *apiwrite.Map) (bool, error) {
+	current, err := Snapshot(u, app)
+	if err != nil {
+		return false, err
+	}
+	change, err := compareSnapshots(snapshot, current, app.UUID())
+	return !change.reachesBuild() && snapshot.Get(previewBuildKey) == current.Get(previewBuildKey), err
+}
+
+// previewBuildChanged compares by time. It finds a change while an earlier deployment waited in the queue. A push checks
+// the preview variables too: its deployment would become the last one, and hide the change from the next preview.
 func previewBuildChanged(u *apiwrite.Unit, app, last *apiwrite.Record) (bool, error) {
 	since := last.Raw("created_at")
-	variables, err := u.List("environment_variable", "id", `resourceable_type=$1 AND resourceable_id=$2 AND is_preview AND key<>ALL($3)
- AND (is_buildtime OR key LIKE 'NIXPACKS%' OR key LIKE 'RAILPACK%')`, app.Model.Class, app.ID(), startVariables)
+	variables, err := previewBuildVariables(u, app)
 	if err != nil || len(variables) == 0 {
 		return false, err
 	}
@@ -635,6 +681,7 @@ func MarkDeploymentApplied(u *apiwrite.Unit, app, deployment *apiwrite.Record, s
 		} else if change.reachesBuild() {
 			snapshot = started
 		}
+		snapshot.Set(previewBuildKey, started.Get(previewBuildKey))
 	}
 	hash, err := hashSnapshot(snapshot)
 	if err != nil {
@@ -646,7 +693,7 @@ func MarkDeploymentApplied(u *apiwrite.Unit, app, deployment *apiwrite.Record, s
 	}
 	var diff any
 	if last != nil {
-		if previous := storedSnapshot(u, last); previous != nil {
+		if previous := StoredSnapshot(u, last); previous != nil {
 			change, err := compareSnapshots(previous, snapshot, app.UUID())
 			if err != nil {
 				return err

@@ -166,6 +166,16 @@ return (function (): array {
         User::factory()->create()->teams()->attach($main->team_id, ['role' => 'member', 'access' => json_encode([['scope' => 'project', 'uuid' => 'liveproject0000000000001', 'levels' => ['write']]])]);
         $previous()($row->forceFill(['is_webhook' => true, 'build_server_id' => $builder->id]), $application);
         $row->forceFill(['restart_only' => false])->save();
+        // An intended difference: Go also stores a hash of the preview variables that reach the build. There are none.
+        $old = ApplicationDeploymentQueue::where('status', 'finished')->sole();
+        $old->update(['configuration_snapshot' => ['preview_build_hash' => hash_hmac('sha256', '[]', config('app.key'))] + $old->configuration_snapshot]);
+    };
+    // The deployment of a user stores the settings that the application had then. The last deployment had other ones.
+    $queuedByUser = function (ApplicationDeploymentQueue $row, Application $application) use ($onBuildServer) {
+        $onBuildServer($row, $application);
+        $application->forceFill(['install_command' => 'npm ci'])->save();
+        $row->forceFill(['is_webhook' => false])->save();
+        $row->update(['configuration_snapshot' => ['preview_build_hash' => hash_hmac('sha256', '[]', config('app.key'))] + $application->refresh()->deploymentConfigurationSnapshot()]);
     };
     $pushed = ['docker_registry_image_name' => 'registry.example.com/live/app'] + $node;
 
@@ -296,6 +306,15 @@ return (function (): array {
             $finished('failed', 'must deploy it once')($result);
             expect(json_encode($result['outside'], JSON_UNESCAPED_SLASHES))->not->toContain('git clone');
         }] + $failed),
+        'refuses build settings that changed after a user queued the deployment' => $case($pushed, [$registryLogin], $queuedByUser, ['runtimes' => ['go'], 'change' => fn () => Application::firstOrFail()->update(['custom_docker_build_options' => '--no-cache']), 'check' => function (array $result) use ($finished) {
+            $finished('failed', 'must deploy it again')($result);
+            expect(json_encode($result['outside'], JSON_UNESCAPED_SLASHES))->not->toContain('git clone');
+        }] + $failed),
+        'builds the settings that a user queued' => $case($pushed, [$registryLogin], $queuedByUser, ['runtimes' => ['go'], 'change' => fn () => Application::firstOrFail()->update(['health_check_path' => '/up']), 'check' => $finished('finished')]),
+        'releases the build server when the deployment server builds' => $case($pushed, [$registryLogin], $onBuildServer, ['runtimes' => ['go'], 'change' => fn () => Server::where('uuid', 'livebuilder0000000000001')->sole()->settings->forceFill(['is_usable' => false])->saveQuietly(), 'check' => function (array $result) use ($finished) {
+            $finished('finished', 'Using the deployment server.')($result);
+            expect(ApplicationDeploymentQueue::findOrFail(1)->build_server_id)->toBeNull();
+        }]),
         'stores the build settings of the start when they change during the build' => $case($pushed, [$registryLogin], $onBuildServer, ['runtimes' => ['go'], 'change' => function () {
             DB::unprepared("CREATE FUNCTION change_now() RETURNS trigger AS $$ BEGIN UPDATE applications SET custom_docker_build_options = '--no-cache'; RETURN NULL; END $$ LANGUAGE plpgsql;
                 CREATE TRIGGER change_now AFTER UPDATE ON application_deployment_queues FOR EACH ROW WHEN (NEW.logs LIKE '%Building docker image started%') EXECUTE FUNCTION change_now()");

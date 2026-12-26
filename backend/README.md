@@ -143,7 +143,13 @@ go run . --port 8081
 - Go hides the value of a variable in logs also in the forms that shell quotes give it.
 - A user without write access on the whole team cannot deploy, restart or roll back an application that builds on a build server of the team.
 - A user without write access on the whole team cannot make an application need a build server of the team, also when another setting causes it: the build pack, the image name, a second server, another main server, a new application or a copy.
-- When a member can change an application but has no write access on the whole team, a webhook deploys it on a build server only with build settings that a finished deployment used there before. Otherwise the deployment fails with the reason in its log, until a user with write access on the whole team deploys the application. Build settings include the variables that a build reads. Without an earlier deployment on a build server, the webhook deployment fails also.
+- When a member can change an application but has no write access on the whole team, a webhook deploys it on a build server only with build settings that a finished deployment used there before. Otherwise the deployment fails with the reason in its log, until a user with write access on the whole team deploys the application. Build settings include the image name and tag, and the variables that a build reads, also those of previews. Without an earlier deployment on a build server that stored them, the webhook deployment fails also.
+- For the same applications, the deployment of a user stores the configuration in `configuration_snapshot` when it is queued. When the build settings differ at the start of the build on a build server, the deployment fails, and a user with write access on the whole team must deploy again.
+- `configuration_snapshot` has `preview_build_hash`, a hash of the preview variables that a build reads. A snapshot without it approves nothing.
+- A build-time variable that becomes a runtime variable needs a new build.
+- A deployment that falls back to the deployment server clears its reserved `build_server_id`.
+- The preview of a fork stops when Coolify cannot read the Compose file for its checks.
+- `Redeploy all` of a tag shows the applications that were not deployed.
 - An API token needs the `deploy` ability to create a `coolify.json` link with `auto_apply`, which is the default, or to turn `auto_apply` on.
 - The realtime server does not start in production when `PUSHER_APP_SECRET` is empty or `coolify`. The installer and the upgrade script set a random value.
 - Go answers `422` with the errors when a `coolify.json` link with an invalid stored file is resumed. PHP answers `500`.

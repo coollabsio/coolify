@@ -19,6 +19,11 @@ final class LaravelGoDeployments
         foreach (['added', 'changed'] as $change) {
             foreach ($result['rows']['application_deployment_queues'][$change] ?? [] as $id => $row) {
                 $current = &$result['rows']['application_deployment_queues'][$change][$id];
+                // An intended difference: Go stores a hash of the preview variables that reach the build.
+                if (isset($row['configuration_snapshot'])) {
+                    $change === 'added' ? $stored = &$current['configuration_snapshot'] : $stored = &$current['configuration_snapshot'][1];
+                    unset($stored['encrypted']['preview_build_hash'], $stored);
+                }
                 if (isset($row['current_process_id'])) {
                     $current['current_process_id'] = '<process>';
                 }

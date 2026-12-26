@@ -132,6 +132,10 @@ func (d *deployment) handle(fresh core) {
 		}
 		d.customRepository, d.customPort = d.gitURL()
 		d.selectBuildServer()
+		if !d.useBuildServer && d.buildServerID() != nil {
+			// The reserved build server builds nothing, so this deployment must not use its build slot or approve build settings.
+			d.updateRow("build_server_id", nil)
+		}
 		d.addHosts = d.networkHostFlags()
 		d.detectBuildKit()
 		d.decide()

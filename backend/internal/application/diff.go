@@ -23,8 +23,8 @@ func (c Change) Unknown() bool { return c.unknown }
 func (c Change) RequiresBuild() bool { return c.unknown || len(c.buildReasons()) > 0 }
 
 // buildInput matches the settings that go to the builder, although they need no build for PHP: Nixpacks and Railpack read
-// their variables also when these are not build-time variables.
-var buildInput = regexp.MustCompile(`^(runtime\.start_command|(environment\.|shared_variables\.shared:)(NIXPACKS|RAILPACK).+)$`)
+// their variables also when these are not build-time variables. The server that builds also tags the image and pushes it.
+var buildInput = regexp.MustCompile(`^(runtime\.(start_command|docker_registry_image_(name|tag))|(environment\.|shared_variables\.shared:)(NIXPACKS|RAILPACK).+)$`)
 
 // reachesBuild tells whether a change can have an effect on the server that builds. It covers more than RequiresBuild.
 func (c Change) reachesBuild() bool {
@@ -151,6 +151,11 @@ func entryChange(key string, previous, current *snapshotEntry, known bool) (*api
 		before := previous.get("variable_uuid", nil)
 		hidden = kind == "removed" || kind == "changed" && (before == nil || before != current.get("variable_uuid", nil))
 	}
+	impact := one.get("impact", forRedeploy)
+	if previous != nil && (previous.section == "environment" || previous.section == "shared_variables") && previous.Get("impact") == forBuild {
+		// The deployed image was built with this variable, also when it is for the runtime only now.
+		impact = forBuild
+	}
 	var summary, oldFull, newFull any
 	oldDisplay, newDisplay := previous.get("display_value", "-"), current.get("display_value", "-")
 	switch {
@@ -174,7 +179,7 @@ func entryChange(key string, previous, current *snapshotEntry, known bool) (*api
 	default:
 		oldFull, newFull = previous.get("display_full", nil), current.get("display_full", nil)
 	}
-	return apiwrite.M("key", key, "section", one.section, "section_label", one.label, "label", one.Get("label"), "type", kind, "impact", one.get("impact", forRedeploy),
+	return apiwrite.M("key", key, "section", one.section, "section_label", one.label, "label", one.Get("label"), "type", kind, "impact", impact,
 		"sensitive", hidden, "display_summary", summary, "old_display_value", oldDisplay, "new_display_value", newDisplay, "old_full_value", oldFull, "new_full_value", newFull,
 		"expandable", !hidden && (!apiwrite.Blank(oldFull) || !apiwrite.Blank(newFull))), nil
 }

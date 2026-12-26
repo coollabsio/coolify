@@ -87,15 +87,13 @@ func (d *deployment) selectBuildServer() {
 	d.useBuildServer = true
 }
 
-// approveBuild checks a webhook deployment again, because a member can change the build settings while it waits in the
-// queue. It keeps the settings of the start, so that a change during the build does not count as deployed.
+// approveBuild checks the build settings again, because a member can change them while the deployment waits in the queue.
+// It keeps the settings of the start, so that a change during the build does not count as deployed.
 func (d *deployment) approveBuild() {
-	var refused bool
+	var refusal string
 	d.tx(func(u *apiwrite.Unit) (err error) {
-		if yes(d.row, "is_webhook") {
-			if refused, err = deployqueue.UnapprovedBuild(u, d.application, d.server.ID); err != nil || refused {
-				return err
-			}
+		if refusal, err = deployqueue.RefuseBuild(u, d.application, d.row, d.server.ID); err != nil || refusal != "" {
+			return err
 		}
 		if limited, err := deployqueue.HasLimitedWriter(u, d.application); err != nil || !limited {
 			return err
@@ -103,8 +101,8 @@ func (d *deployment) approveBuild() {
 		d.startedWith, err = application.Snapshot(u, d.application)
 		return err
 	})
-	if refused {
-		throw(failure("%s", deployqueue.UnapprovedBuildMessage))
+	if refusal != "" {
+		throw(failure("%s", refusal))
 	}
 }
 

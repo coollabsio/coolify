@@ -17,6 +17,8 @@ const (
 	UseBuildServersMessage = "You need write access on the whole team to build on the build servers of the team."
 	// UnapprovedBuildMessage is the reason when UnapprovedBuild stops a webhook deployment.
 	UnapprovedBuildMessage = "This application builds on a build server of the team, and no deployment there has used its current build settings yet. A user with write access on the whole team must deploy it once."
+	// ChangedBuildMessage is the reason when RefuseBuild stops the deployment of a user.
+	ChangedBuildMessage = "This application builds on a build server of the team, and its build settings changed while the deployment waited in the queue. A user with write access on the whole team must deploy it again."
 )
 
 // authorizeBuildServers refuses a user without write access on the whole team when the deployment uses a build server. A
@@ -139,6 +141,40 @@ func UnapprovedBuild(u *apiwrite.Unit, app *apiwrite.Record, server int64) (bool
 	}
 	built, err := application.BuiltWithCurrentSettings(u, app)
 	return !built, err
+}
+
+// queuedConfiguration is the configuration that a user with write access on the whole team deploys on a build server. The
+// deployment stores it for RefuseBuild. It is nil when no member can change the application but not the whole team, or
+// when the deployment uses no build server. authorizeBuildServers already refused other users.
+func queuedConfiguration(u *apiwrite.Unit, app *apiwrite.Record, server int64) (*apiwrite.Map, error) {
+	if u.Principal() == nil {
+		return nil, nil
+	}
+	if builders, err := buildServers(u, app, server, false); err != nil || len(builders) == 0 {
+		return nil, err
+	}
+	if limited, err := HasLimitedWriter(u, app); err != nil || !limited {
+		return nil, err
+	}
+	return application.Snapshot(u, app)
+}
+
+// RefuseBuild gives the reason when a deployment must not start its build on a build server, or "". The deployment of a
+// user builds only with the build settings that the application had when the user queued it.
+func RefuseBuild(u *apiwrite.Unit, app, deployment *apiwrite.Record, server int64) (string, error) {
+	if queued := application.StoredSnapshot(u, deployment); queued != nil {
+		if same, err := application.HasBuildSettings(u, app, queued); err != nil || !same {
+			return ChangedBuildMessage, err
+		}
+		return "", nil
+	}
+	if !apiwrite.Bool(deployment.Raw("is_webhook")) {
+		return "", nil
+	}
+	if unapproved, err := UnapprovedBuild(u, app, server); err != nil || unapproved {
+		return UnapprovedBuildMessage, err
+	}
+	return "", nil
 }
 
 // HasLimitedWriter tells whether a member of the team can change the application but not the whole team.

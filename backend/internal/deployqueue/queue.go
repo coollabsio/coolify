@@ -118,6 +118,10 @@ func Queue(u *apiwrite.Unit, r Request) (Result, error) {
 			return Result{}, err
 		}
 	}
+	configuration, err := queuedConfiguration(u, app, place.server)
+	if err != nil {
+		return Result{}, err
+	}
 	r.MCP = r.MCP || access.BridgeOf(u.Ctx) != nil
 	r.API = r.API && !r.MCP
 
@@ -138,13 +142,17 @@ func Queue(u *apiwrite.Unit, r Request) (Result, error) {
 	if r.PinnedImage != "" {
 		pinned = apiwrite.M("repo_digest", r.PinnedImage)
 	}
-	deployment, err := u.Create(kind, apiwrite.M(
+	attributes := apiwrite.M(
 		"application_id", app.ID(), "application_name", app.Get("name"), "server_id", place.server, "server_name", place.serverName,
 		"destination_id", place.destination, "deployment_uuid", r.UUID, "deployment_url", place.url, "pull_request_id", r.PullRequest,
 		"docker_registry_image_tag", r.ImageTag, "force_rebuild", r.Force, "is_webhook", r.Webhook, "is_api", r.API, "is_mcp", r.MCP,
 		"restart_only", r.RestartOnly, "commit", commit, "rollback", r.Rollback, "git_type", r.GitType, "only_this_server", r.OnlyThisServer,
 		"parent_deployment_uuid", r.ParentUUID, "scan_gate_bypassed_by", r.BypassedBy, "scan_gate_result", pinned,
-	))
+	)
+	if configuration != nil {
+		attributes.Set("configuration_snapshot", configuration)
+	}
+	deployment, err := u.Create(kind, attributes)
 	if err != nil {
 		return Result{}, err
 	}
