@@ -4,10 +4,13 @@
  * Checks the access rules of the Go API and the Go web server, without PHP. Run it with scripts/test-laravel-go-access.
  */
 use App\Jobs\CleanupInstanceStuffsJob;
+use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\InstanceSettings;
+use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -643,4 +646,150 @@ it('answers with the errors of an invalid stored coolify.json before a link resu
     $reply = $instance->api($instance->fixtures->tokens['owner'], 'POST', '/api/v1/config/links/store-config/resume');
     $body = json_decode((string) $reply->getBody(), true);
     expect($reply->getStatusCode())->toBe(422, (string) $reply->getBody())->and($body['message'])->toBe('The file is not valid.')->and($body['errors'])->toHaveCount(1);
+});
+
+/** A second server of the team "store" for builds, or for deployments only. The project "store" has a database on the second kind. */
+function goAccessSecondServer(Instance $instance, string $role): void
+{
+    $server = $instance->fixtures->sides['store']->of['server']->replicate(['proxy'])->setRelations([])->forceFill(['uuid' => "store-$role", 'name' => "store $role", 'ip' => '10.9.9.9']);
+    $server->save();
+    $server->settings->forceFill(['is_reachable' => true, 'is_usable' => true, 'server_role' => $role])->saveQuietly();
+    if ($role === 'deployment') {
+        $server->standaloneDockers()->sole()->forceFill(['uuid' => 'store-deployment-network'])->saveQuietly();
+        $database = $instance->fixtures->sides['store']->of['database']->replicate()->forceFill(['uuid' => 'store-deployment-database', 'destination_id' => $server->standaloneDockers()->sole()->id]);
+        $database->saveQuietly();
+    }
+}
+
+/** Keeps the rows that the test changed for reset(). */
+function goAccessKeep(Instance $instance): void
+{
+    foreach (['servers', 'server_settings', 'standalone_dockers', 'standalone_postgresqls', 'applications', 'application_settings', 'additional_destinations', 'local_persistent_volumes', 'team_user', 'environment_variables', 'shared_environment_variables', 'application_deployment_queues'] as $table) {
+        DB::unprepared("TRUNCATE snapshot.\"$table\"; INSERT INTO snapshot.\"$table\" SELECT * FROM public.\"$table\"");
+    }
+    $instance->reset();
+}
+
+it('deploys a webhook on a build server only with settings that were built there', function (?Closure $change, bool $deploys, string $event = 'push') {
+    $instance = goAccessTeams();
+    goAccessSecondServer($instance, 'build');
+    $application = $instance->fixtures->sides['store']->of['application']->refresh();
+    $application->forceFill(['git_repository' => 'https://github.com/store/shop', 'git_branch' => 'main', 'docker_registry_image_name' => 'registry.example.com/shop', 'manual_webhook_secret_gitea' => 'hush-store-manual'])->save();
+    $application->settings->forceFill(['is_build_server_enabled' => true, 'is_auto_deploy_enabled' => true, 'is_preview_deployments_enabled' => true])->save();
+    DB::table('application_deployment_queues')->where('application_id', $application->id)->delete();
+    DB::table('environment_variables')->update(['updated_at' => now()->subDay()]);
+    DB::table('shared_environment_variables')->update(['updated_at' => now()->subDay()]);
+    $variable = $application->environment_variables()->create(['key' => 'SHARED', 'value' => '{{project.STORE_PROJECT}}', 'is_preview' => true, 'is_buildtime' => true]);
+    $variable->forceFill(['updated_at' => now()->subDay()])->saveQuietly();
+    $deployed = function (array $values = []) use ($application): void {
+        $deployment = ApplicationDeploymentQueue::forceCreate($values + ['application_id' => (string) $application->id, 'deployment_uuid' => 'built-'.ApplicationDeploymentQueue::count(), 'status' => 'finished', 'commit' => 'HEAD', 'pull_request_id' => 0,
+            'server_id' => $application->destination->server_id, 'destination_id' => (string) $application->destination_id, 'build_server_id' => Server::where('uuid', 'store-build')->value('id'), 'created_at' => now()->subHour()->addMinutes(ApplicationDeploymentQueue::count())]);
+        $application->refresh()->markDeploymentConfigurationApplied($deployment);
+    };
+    $deployed();
+    $change && $change($application, $deployed);
+    goAccessKeep($instance);
+
+    $commit = str_repeat('c', 40);
+    [$provider, $payload] = $event === 'push' ? ['github', ['ref' => 'refs/heads/main', 'after' => $commit, 'repository' => ['full_name' => 'store/shop'], 'commits' => [['id' => $commit, 'message' => 'Change']]]]
+        : ['gitea', ['action' => 'opened', 'number' => 7, 'repository' => ['id' => 5, 'full_name' => 'store/shop'], 'pull_request' => ['html_url' => 'https://github.com/store/shop/pulls/7', 'title' => 'Change', 'author_association' => 'OWNER',
+            'head' => ['ref' => 'change', 'sha' => $commit, 'repo' => ['id' => 5, 'full_name' => 'store/shop']], 'base' => ['ref' => 'main', 'repo' => ['id' => 5, 'full_name' => 'store/shop']]]]];
+    $signature = hash_hmac('sha256', json_encode($payload), 'hush-store-manual');
+    $reply = $instance->api(null, 'POST', "/webhooks/source/$provider/events/manual", $payload, ['X-GitHub-Event' => $event, 'X-Gitea-Event' => $event, 'X-Hub-Signature-256' => "sha256=$signature", 'X-Gitea-Signature' => $signature]);
+    $row = DB::table('application_deployment_queues')->where('commit', $commit)->first();
+    $reason = 'A user with write access on the whole team must deploy it once.';
+    expect($row)->not->toBeNull($reply->getBody().$instance->errors())
+        ->and($row->status)->toBe($deploys ? 'in_progress' : 'failed')
+        ->and(str_contains((string) $row->logs, $reason))->toBe(! $deploys)
+        ->and(str_contains((string) $reply->getBody(), $reason))->toBe(! $deploys)
+        ->and(in_array('job App\Notifications\Application\DeploymentFailed', $instance->effects(), true))->toBe(! $deploys);
+})->with([
+    'no change' => [null, true],
+    'another start of the container' => [fn (Application $application) => $application->update(['health_check_path' => '/up']), true],
+    'another install command' => [fn (Application $application) => $application->update(['install_command' => 'npm ci']), false],
+    'another variable of Nixpacks' => [fn (Application $application) => $application->environment_variables()->create(['key' => 'NIXPACKS_INSTALL_CMD', 'value' => 'npm ci', 'is_buildtime' => false, 'is_preview' => false]), false],
+    'another build-time variable of previews' => [fn (Application $application) => $application->environment_variables()->create(['key' => 'FLAGS', 'value' => 'x', 'is_buildtime' => true, 'is_preview' => true]), false],
+    'another shared variable of previews' => [fn () => DB::table('shared_environment_variables')->where('key', 'STORE_PROJECT')->update(['updated_at' => now()]), false],
+    'a deployment with the change on its own server' => [function (Application $application, Closure $deployed) {
+        $application->update(['install_command' => 'npm ci']);
+        $deployed(['build_server_id' => null]);
+    }, false],
+    'a rollback after the change' => [function (Application $application, Closure $deployed) {
+        $application->update(['install_command' => 'npm ci']);
+        $deployed(['rollback' => true]);
+    }, false],
+    'a deployment with the change on the build server' => [function (Application $application, Closure $deployed) {
+        $application->update(['install_command' => 'npm ci']);
+        $deployed();
+    }, true],
+    'no deployment on a build server' => [fn () => DB::table('application_deployment_queues')->update(['build_server_id' => null]), false],
+    'a change in a team where members have no limited access' => [function (Application $application) {
+        $application->update(['install_command' => 'npm ci']);
+        DB::table('team_user')->where('user_id', DB::table('users')->where('name', 'granted')->value('id'))->update(['access' => null]);
+    }, true],
+    'a change of an application that builds on its own server' => [function (Application $application) {
+        $application->update(['install_command' => 'npm ci']);
+        $application->settings->update(['is_build_server_enabled' => false]);
+    }, true],
+    'a pull request without a change' => [null, true, 'pull_request'],
+    'a pull request after a change' => [fn (Application $application) => $application->update(['build_command' => 'npm run build']), false, 'pull_request'],
+]);
+
+it('lets only a user with access to the whole team make an application use a build server', function (array $application, Closure $send, bool $allowed = false) {
+    $instance = goAccessTeams();
+    goAccessSecondServer($instance, 'build');
+    goAccessSecondServer($instance, 'deployment');
+    $record = $instance->fixtures->sides['store']->of['application']->refresh();
+    $record->persistentStorages()->delete();
+    $record->settings->forceFill($application['settings'] ?? [])->saveQuietly();
+    $record->forceFill(Arr::except($application, ['settings', 'servers']))->saveQuietly();
+    foreach ($application['servers'] ?? [] as $server) {
+        $record->additional_networks()->attach(Server::where('uuid', $server)->sole()->standaloneDockers()->sole()->id, ['server_id' => Server::where('uuid', $server)->value('id')]);
+    }
+    goAccessKeep($instance);
+    $reason = 'You need write access on the whole team to build on the build servers of the team.';
+    $tables = ['applications', 'application_settings', 'additional_destinations'];
+    $rows = fn (string $schema): array => array_map(fn (string $table): array => DB::table("$schema.$table")->orderBy('id')->get()->map(fn (object $row): array => Arr::except((array) $row, ['updated_at', 'custom_labels']))->all(), $tables); // Coolify writes the labels when a page opens.
+    foreach (['granted' => $allowed, 'writer' => true] as $user => $works) {
+        $reply = $send($instance, $user);
+        $body = $reply->getStatusCode().' '.$reply->getBody().$instance->errors();
+        expect(str_contains((string) $reply->getBody(), $reason))->toBe(! $works, "$user: $body")
+            ->and($rows('public') === $rows('snapshot'))->toBe(! $works, "$user: $body");
+        $instance->reset();
+    }
+})->with(function () {
+    $page = '/project/store-project/environment/store-environment/application/store-application';
+    $api = fn (string $method, string $path, array $body): Closure => fn (Instance $instance, string $user) => $instance->api($instance->fixtures->tokens[$user], $method, "/api/v1$path", $body);
+    $form = fn (string $action, array $change): Closure => function (Instance $instance, string $user) use ($page, $action, $change) {
+        preg_match('~<script data-page="app" type="application/json">(.*?)</script>~s', (string) $instance->web($user, 'GET', "$page?ui=svelte")->getBody(), $props);
+        $form = null;
+        $find = function (array $values) use (&$find, &$form): void {
+            foreach ($values as $key => $value) {
+                $key === 'form' && isset($value['buildPack']) ? $form = $value : (is_array($value) && $find($value));
+            }
+        };
+        $find(json_decode($props[1], true));
+
+        return $instance->web($user, 'POST', "$page/general$action", ['form' => $change + $form], ['Accept' => 'application/json']);
+    };
+    $on = fn (string $server): array => ['networkId' => Server::where('uuid', $server)->sole()->standaloneDockers()->sole()->id, 'serverId' => Server::where('uuid', $server)->value('id')];
+    $scale = fn (string $action): Closure => fn (Instance $instance, string $user) => $instance->web($user, 'POST', "$page/scaling/$action", $on('store-deployment'), ['Accept' => 'application/json']);
+    $image = ['build_pack' => 'dockerimage', 'docker_registry_image_name' => 'registry.example.com/shop', 'docker_registry_image_tag' => 'alpine', 'settings' => ['is_build_server_enabled' => true]];
+    $built = ['build_pack' => 'nixpacks', 'docker_registry_image_name' => 'registry.example.com/shop'];
+    $new = ['project_uuid' => 'store-project', 'environment_name' => 'production', 'server_uuid' => 'store-deployment', 'git_repository' => 'https://github.com/store/shop', 'git_branch' => 'main', 'ports_exposes' => '3000', 'build_pack' => 'nixpacks'];
+
+    return [
+        'the build pack through the API' => [$image, $api('PATCH', '/applications/store-application', ['build_pack' => 'nixpacks'])],
+        'the build pack of an application that builds there already' => [['settings' => ['is_build_server_enabled' => true]] + $built, $api('PATCH', '/applications/store-application', ['build_pack' => 'railpack']), true],
+        'the build pack without the setting' => [['settings' => []] + $image, $api('PATCH', '/applications/store-application', ['build_pack' => 'nixpacks']), true],
+        'the build pack on the page' => [$image, $form('/build-pack', ['buildPack' => 'nixpacks'])],
+        'the image of an application with a second server' => [$built + ['servers' => ['store-deployment']], $form('', ['dockerRegistryImageName' => ''])],
+        'a second server through the API' => [['docker_registry_image_name' => null] + $built, $api('POST', '/applications/store-application/destinations', ['destination_uuid' => 'store-deployment-network'])],
+        'a second server that pulls the image' => [$built, $api('POST', '/applications/store-application/destinations', ['destination_uuid' => 'store-deployment-network']), true],
+        'a second server on the page' => [['docker_registry_image_name' => null] + $built, $scale('add')],
+        'another main server' => [$built + ['servers' => ['store-deployment']], $scale('promote')],
+        'a new application' => [$built, $api('POST', '/applications/public', $new)],
+        'a copy' => [$built, $api('POST', '/applications/store-application/clone', ['destination_uuid' => 'store-deployment-network'])],
+        'a copy on the page' => [$built, fn (Instance $instance, string $user) => $instance->web($user, 'POST', "$page/resource-operations/clone", ['destinationUuid' => 'store-deployment-network'], ['Accept' => 'application/json'])],
+    ];
 });
