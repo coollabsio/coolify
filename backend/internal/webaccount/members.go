@@ -448,8 +448,8 @@ func createInvitation(c *webauth.Context, team *webauth.Team, email, role string
 				return err
 			}
 			link = base + c.Path("auth.link") + "?token=" + url.QueryEscape(c.App.Crypt.EncryptString(email+"@@@"+uuid+"@@@"+password))
-		case apiwrite.Bool(user.Get("created_by_invitation")):
-			// Another inviter can hold the password of this account, so it accepts only with the token of this link.
+		case apiwrite.Bool(user.Get("created_by_invitation")) || user.Raw("email_verified_at") == nil:
+			// The login does not prove who uses this account, so it accepts only with the token of this link.
 			link += "?token=" + websession.Random(64)
 		}
 		via := "link"

@@ -13,6 +13,7 @@ use App\Models\Team;
 use App\Models\User;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Tests\Support\LaravelGoAccess\Instance;
@@ -458,6 +459,62 @@ it('accepts an invitation for an address that nobody verified only with its link
     expect($instance->web('stranger', 'POST', "/invitations/new-invitation$query")->getStatusCode())->toBe($status)
         ->and(DB::table('team_user')->where(['team_id' => $store->id, 'user_id' => $instance->fixtures->users['stranger']->id, 'role' => 'admin'])->exists())->toBe($joins);
 })->with(['verified' => [true, '', 302, true], 'not verified' => [false, '', 400, false], 'a wrong link' => [false, '?token=wrong-token', 400, false], 'the link' => [false, '?token=right-token', 302, true]]);
+
+/** The link of the invitation that the owner of the store makes for the address with the form. */
+function goAccessInvite(Instance $instance, string $email): object
+{
+    $reply = $instance->web('owner', 'POST', '/team/members/invitations', ['teamId' => $instance->fixtures->sides['store']->team->id, 'email' => $email, 'role' => 'admin', 'via' => 'link'], ['Accept' => 'application/json']);
+    $invitation = DB::table('team_invitations')->where('email', $email)->where('uuid', 'not like', 'store-%')->first();
+    expect($invitation)->not->toBeNull($reply->getStatusCode().' '.$reply->getBody().$instance->errors());
+    $link = Crypt::decryptString($invitation->link);
+    parse_str((string) parse_url($link, PHP_URL_QUERY), $query);
+
+    return (object) ['id' => $invitation->id, 'uuid' => $invitation->uuid, 'path' => parse_url($link, PHP_URL_PATH), 'token' => $query['token'] ?? null];
+}
+
+it('lets an invited user without a verified address join with the link of the form', function () {
+    $instance = goAccessTeams();
+    $stranger = $instance->fixtures->users['stranger']->id;
+    $member = ['team_id' => $instance->fixtures->sides['store']->team->id, 'user_id' => $stranger];
+    DB::table('users')->where('id', $stranger)->update(['email_verified_at' => null]);
+    $invitation = goAccessInvite($instance, 'stranger@example.com');
+    foreach (['', '?token=', '?token=wrong-token', '?token[]=wrong-token'] as $query) {
+        foreach (['GET', 'POST'] as $method) {
+            $reply = $instance->web('stranger', $method, $invitation->path.$query);
+            expect($reply->getStatusCode())->toBe(400, "$method $query")->and((string) $reply->getBody())->toContain('Verify your email address, or open the invitation link that you received.');
+        }
+    }
+    expect(DB::table('team_user')->where($member)->exists())->toBeFalse()->and((string) $instance->web('stranger', 'GET', '/')->getBody())->not->toContain($invitation->uuid);
+    // Another user cannot use the link.
+    foreach ([now(), null] as $verified) {
+        DB::table('users')->where('name', 'admin')->update(['email_verified_at' => $verified]);
+        expect($instance->web('admin', 'POST', "$invitation->path?token=$invitation->token")->getStatusCode())->toBe(400);
+    }
+
+    expect($invitation->token)->toBeString()->and(strlen($invitation->token))->toBe(64)
+        ->and($instance->web('stranger', 'GET', "$invitation->path?token=$invitation->token")->getStatusCode())->toBe(200)
+        ->and($instance->web('stranger', 'POST', "$invitation->path?token=$invitation->token")->getStatusCode())->toBe(302)
+        ->and(DB::table('team_user')->where($member)->value('role'))->toBe('admin')
+        ->and(DB::table('users')->where('id', $stranger)->value('email_verified_at'))->toBeNull()
+        ->and(DB::table('team_invitations')->where('id', $invitation->id)->exists())->toBeFalse();
+});
+
+it('lists and accepts an invitation without its link after the verification of the address', function () {
+    $instance = goAccessTeams();
+    DB::table('users')->where('name', 'stranger')->update(['email_verified_at' => null]);
+    $invitation = goAccessInvite($instance, 'stranger@example.com');
+    DB::table('users')->where('name', 'stranger')->update(['email_verified_at' => now()]);
+    expect((string) $instance->web('stranger', 'GET', '/')->getBody())->toContain($invitation->uuid)
+        ->and($instance->web('stranger', 'POST', $invitation->path)->getStatusCode())->toBe(302);
+});
+
+it('refuses an invitation without a token in its link for an address that nobody verified', function (string $query) {
+    $instance = goAccessTeams();
+    DB::table('users')->where('name', 'stranger')->update(['email_verified_at' => null]);
+    DB::table('team_invitations')->insert(['uuid' => 'older-invitation', 'team_id' => $instance->fixtures->sides['store']->team->id, 'email' => 'stranger@example.com', 'role' => 'admin', 'via' => 'link',
+        'link' => encrypt('https://coolify.test/invitations/older-invitation', false), 'created_at' => now(), 'updated_at' => now()]);
+    expect($instance->web('stranger', 'POST', "/invitations/older-invitation$query")->getStatusCode())->toBe(400);
+})->with(['no token' => '', 'an empty token' => '?token=']);
 
 it('shows no credentials of a repository address to a member', function () {
     $instance = goAccessTeams();
