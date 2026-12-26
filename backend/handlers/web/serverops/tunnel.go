@@ -6,7 +6,6 @@ import (
 
 	"app/handlers/web/security"
 	"app/handlers/web/servers"
-	"app/internal/activity"
 	"app/internal/apiwrite"
 	"app/internal/dns"
 	"app/internal/inertia"
@@ -126,12 +125,12 @@ func TunnelDisable(c *webauth.Context, s *servers.Server) (*webauth.Response, er
 			for _, warning := range warnings {
 				list = append(list, toast{"warning", warning})
 			}
-			// The SSH session can save the host key of the server, which the change below forgets.
-			if settings, err = u.Load("server_setting", "server_id=$1", s.ID); err != nil {
-				return err
-			}
-		} else if _, err := activity.Start(u, s.Server.Server, []string{"docker rm -f coolify-cloudflared"}, activity.Options{Untyped: true, TypeUUID: "10"}); err != nil {
-			// PHP passes the arguments of another function here, so its job refuses the activity.
+		} else if err := removeConnector(u, s.Server.Server); err != nil {
+			return err
+		}
+		// The SSH session can save the host key of the server, which the change below forgets.
+		settings, err := u.Load("server_setting", "server_id=$1", s.ID)
+		if err != nil {
 			return err
 		}
 		settings.Set("is_cloudflare_tunnel", false)

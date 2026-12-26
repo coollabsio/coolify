@@ -217,14 +217,20 @@ func (t tunnels) findOrCreate(account, name string) (id, secret string, created 
 	return id, secret, created, nil
 }
 
+// removeConnector removes the cloudflared container. Coolify usually reaches the server through this tunnel, so the
+// removal runs after the SSH session. It commits the changes of u.
+func removeConnector(u *apiwrite.Unit, server *remote.Server) error {
+	if err := u.Detach(); err != nil {
+		return err
+	}
+	_, err := u.Remote.Run(u.Ctx, server, []string{"nohup setsid sh -c 'sleep 2; docker rm -f coolify-cloudflared' > /dev/null 2>&1 < /dev/null &"},
+		remote.Opts{IgnoreErrors: true})
+	return err
+}
+
 // tearDown stops cloudflared and deletes the tunnel and its DNS record. It returns warnings and always forgets the tunnel.
 func tearDown(u *apiwrite.Unit, s *servers.Server, server, settings *apiwrite.Record) ([]string, error) {
-	if err := u.Detach(); err != nil {
-		return nil, err
-	}
-	// Coolify usually reaches the server through this tunnel, so the stop runs after the SSH session.
-	if _, err := u.Remote.Run(u.Ctx, s.Server.Server, []string{"nohup setsid sh -c 'sleep 2; docker rm -f coolify-cloudflared' > /dev/null 2>&1 < /dev/null &"},
-		remote.Opts{IgnoreErrors: true}); err != nil {
+	if err := removeConnector(u, s.Server.Server); err != nil {
 		return nil, err
 	}
 	released, err := dns.New(u).ReleaseOf(server, s.TeamID, "")
