@@ -10,14 +10,14 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwritedatabases"
-	"app/internal/apiwriteservices"
 	"app/internal/cloneresource"
 	composephp "app/internal/compose/php"
 	"app/internal/composestore"
+	"app/internal/databases"
 	"app/internal/dns"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/services"
 	"app/internal/webauth"
 	"app/internal/webresource"
 )
@@ -66,7 +66,7 @@ type pending struct {
 
 // pendingOf is CreatePendingResource::pendingType(). needsImage tells that the user has to select an image first.
 func pendingOf(u *apiwrite.Unit, kind, image string) (p *pending, needsImage bool, err error) {
-	if apiwritedatabases.IsEngine(kind) {
+	if databases.IsEngine(kind) {
 		if imageSteps[kind] != "" && !apiwrite.Bool(image) {
 			return nil, true, nil
 		}
@@ -89,19 +89,19 @@ func (n *pending) create(c *webauth.Context, u *apiwrite.Unit, p *place, at *clo
 		if imageSteps[n.kind] == "" {
 			image = ""
 		}
-		database, err := apiwritedatabases.CreateWithImage(u, n.kind, p.environment.id, at.Record, image)
+		database, err := databases.CreateWithImage(u, n.kind, p.environment.id, at.Record, image)
 		if err != nil {
 			return "", err
 		}
 		return c.RouteURL("project.database.configuration", append(p.params(), "database_uuid", database.UUID())...), nil
 	}
-	return createService(c, u, p, apiwriteservices.NewService{Environment: p.environment.id, Server: at.Server.ID(), Destination: at.Record, Compose: n.template.Compose, Template: n.template})
+	return createService(c, u, p, services.NewService{Environment: p.environment.id, Server: at.Server.ID(), Destination: at.Record, Compose: n.template.Compose, Template: n.template})
 }
 
-func createService(c *webauth.Context, u *apiwrite.Unit, p *place, service apiwriteservices.NewService) (string, error) {
-	create := apiwriteservices.CreateFromCompose
+func createService(c *webauth.Context, u *apiwrite.Unit, p *place, service services.NewService) (string, error) {
+	create := services.CreateFromCompose
 	if service.Template == nil {
-		create = apiwriteservices.CreateFromForm
+		create = services.CreateFromForm
 	}
 	record, err := create(u, service)
 	if err != nil {
@@ -111,7 +111,7 @@ func createService(c *webauth.Context, u *apiwrite.Unit, p *place, service apiwr
 		return "", err
 	}
 	if service.Template == nil {
-		if err := apiwriteservices.ApplyPrerequisites(u, record); err != nil {
+		if err := services.ApplyPrerequisites(u, record); err != nil {
 			return "", err
 		}
 	}
@@ -417,7 +417,7 @@ func chooseResource(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		standaloneOnly := apiwritedatabases.IsEngine(kind) || strings.HasPrefix(kind, "one-click-service") || strings.HasPrefix(kind, "docker-compose-empty")
+		standaloneOnly := databases.IsEngine(kind) || strings.HasPrefix(kind, "one-click-service") || strings.HasPrefix(kind, "docker-compose-empty")
 		selected := slices.IndexFunc(servers, func(s usableServer) bool {
 			return s.record.ID() == apiwrite.Int(in.Get("server_id")) && (!standaloneOnly || !s.swarm())
 		})

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwritestorages"
 	"app/internal/compose/php"
 	"app/internal/dockerconf"
 	"app/internal/inertia"
@@ -315,14 +314,14 @@ func addFileMount(m *mounts) (*webauth.Response, error) {
 		return refused, err
 	}
 	form, directory := m.Form(), storages.Workdir(m.Record)
-	mount, err := apiwritestorages.MountPath(form.Text("file_storage_path"), "file storage path")
+	mount, err := storages.MountPath(form.Text("file_storage_path"), "file storage path")
 	if err != nil {
 		return m.error(err.Error())
 	}
 	// The mount path has no ".." here, so it stays inside the directory.
 	host := strings.TrimSuffix(directory+mount, "/")
 	if form.Filled("file_storage_source") {
-		if host, err = apiwritestorages.HostPath(directory, form.Text("file_storage_source"), "file storage source path"); err == nil {
+		if host, err = storages.HostPath(directory, form.Text("file_storage_source"), "file storage source path"); err == nil {
 			err = m.checkHostPath(host, false)
 		}
 		if err != nil {
@@ -339,7 +338,7 @@ func addHostFileMount(m *mounts) (*webauth.Response, error) {
 	host, err := dockerconf.HostFilePath(m.Form().Text("host_file_storage_source"), "host file source path")
 	var mount string
 	if err == nil {
-		mount, err = apiwritestorages.MountPath(m.Form().Text("host_file_storage_destination"), "host file destination path")
+		mount, err = storages.MountPath(m.Form().Text("host_file_storage_destination"), "host file destination path")
 	}
 	if err != nil {
 		return m.error(err.Error())
@@ -351,10 +350,10 @@ func addDirectoryMount(m *mounts) (*webauth.Response, error) {
 	if refused, err := m.refused(nil, apiwrite.F("file_storage_directory_source", "required|string"), apiwrite.F("file_storage_directory_destination", "required|string")); refused != nil || err != nil {
 		return refused, err
 	}
-	host, err := apiwritestorages.HostPath(storages.Workdir(m.Record), m.Form().Text("file_storage_directory_source"), "storage source path")
+	host, err := storages.HostPath(storages.Workdir(m.Record), m.Form().Text("file_storage_directory_source"), "storage source path")
 	var mount string
 	if err == nil {
-		mount, err = apiwritestorages.MountPath(m.Form().Text("file_storage_directory_destination"), "storage destination path")
+		mount, err = storages.MountPath(m.Form().Text("file_storage_directory_destination"), "storage destination path")
 	}
 	if err == nil {
 		err = m.checkHostPath(host, true)
@@ -400,7 +399,7 @@ func updateVolumes(m *mounts) (*webauth.Response, error) {
 		if m.isManaged() {
 			return webresource.Error(m.Context, "This volume is read-only.")
 		}
-		shared, err := apiwritestorages.IsShared(m.Unit, m.owner, volume, m.TeamID)
+		shared, err := storages.IsShared(m.Unit, m.owner, volume, m.TeamID)
 		if err != nil {
 			return nil, err
 		}
@@ -454,7 +453,7 @@ func deleteVolumeMount(m *mounts) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	shared, err := apiwritestorages.IsShared(m.Unit, m.owner, volume, m.TeamID)
+	shared, err := storages.IsShared(m.Unit, m.owner, volume, m.TeamID)
 	if err != nil {
 		return nil, err
 	}

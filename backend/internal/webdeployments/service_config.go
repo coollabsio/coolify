@@ -7,7 +7,6 @@ import (
 
 	"app/internal/access"
 	"app/internal/apiwrite"
-	"app/internal/apiwriteservices"
 	"app/internal/compose"
 	"app/internal/composestore"
 	"app/internal/dockerconf"
@@ -15,6 +14,7 @@ import (
 	"app/internal/redaction"
 	"app/internal/remote"
 	"app/internal/servicefiles"
+	"app/internal/services"
 	"app/internal/webauth"
 	"app/internal/webresource"
 )
@@ -220,7 +220,7 @@ func refusal(err error) (string, bool) {
 	if refused, ok := errors.AsType[*compose.Error](err); ok {
 		return refused.Message, true
 	}
-	if message, ok := apiwriteservices.Rejected(err); ok {
+	if message, ok := services.Rejected(err); ok {
 		return message, true
 	}
 	// The queue refuses a preview that does not exist.
@@ -335,7 +335,7 @@ func submitService(p *webresource.Page, fields []serviceField, environment bool)
 		if _, err := composestore.ParseService(p.Unit, p.Record); err != nil || !changed {
 			return err
 		}
-		return apiwriteservices.EnsureAccepted(callOf(p), p.Record)
+		return services.EnsureAccepted(callOf(p), p.Record)
 	})
 	if err != nil {
 		return err

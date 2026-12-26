@@ -6,14 +6,14 @@ import (
 	"app/handlers/api/applications"
 	"app/handlers/api/cloudproviders"
 	"app/handlers/api/credentials"
+	"app/handlers/api/databases"
 	"app/handlers/api/deployments"
 	"app/handlers/api/destinations"
 	"app/handlers/api/servers"
+	"app/handlers/api/services"
 	"app/internal/access"
 	"app/internal/apiwrite"
-	"app/internal/apiwritedatabases"
 	"app/internal/apiwriteenvs"
-	"app/internal/apiwriteservices"
 	"app/internal/projects"
 	"app/internal/webauth"
 )
@@ -80,16 +80,16 @@ var canvasWrites = map[string]apiwrite.Handler{
 	"POST canvas/api/applications/dockerimage":                                        applications.Create(applications.Image),
 	"PATCH canvas/api/applications/{uuid}":                                            applications.Update,
 	"PATCH canvas/api/applications/{uuid}/envs/bulk":                                  apiwriteenvs.Bulk("application"),
-	"POST canvas/api/services":                                                        apiwriteservices.Create,
+	"POST canvas/api/services":                                                        services.Create,
 	"PATCH canvas/api/services/{uuid}/envs/bulk":                                      apiwriteenvs.Bulk("service"),
-	"POST canvas/api/databases/postgresql":                                            apiwritedatabases.Create("postgresql"),
-	"POST canvas/api/databases/mysql":                                                 apiwritedatabases.Create("mysql"),
-	"POST canvas/api/databases/mariadb":                                               apiwritedatabases.Create("mariadb"),
-	"POST canvas/api/databases/mongodb":                                               apiwritedatabases.Create("mongodb"),
-	"POST canvas/api/databases/redis":                                                 apiwritedatabases.Create("redis"),
-	"POST canvas/api/databases/clickhouse":                                            apiwritedatabases.Create("clickhouse"),
-	"POST canvas/api/databases/influxdb":                                              apiwritedatabases.Create("influxdb"),
-	"POST canvas/api/databases/dragonfly":                                             apiwritedatabases.Create("dragonfly"),
-	"POST canvas/api/databases/keydb":                                                 apiwritedatabases.Create("keydb"),
+	"POST canvas/api/databases/postgresql":                                            databases.Create("postgresql"),
+	"POST canvas/api/databases/mysql":                                                 databases.Create("mysql"),
+	"POST canvas/api/databases/mariadb":                                               databases.Create("mariadb"),
+	"POST canvas/api/databases/mongodb":                                               databases.Create("mongodb"),
+	"POST canvas/api/databases/redis":                                                 databases.Create("redis"),
+	"POST canvas/api/databases/clickhouse":                                            databases.Create("clickhouse"),
+	"POST canvas/api/databases/influxdb":                                              databases.Create("influxdb"),
+	"POST canvas/api/databases/dragonfly":                                             databases.Create("dragonfly"),
+	"POST canvas/api/databases/keydb":                                                 databases.Create("keydb"),
 	"POST canvas/api/deploy":                                                          deployments.Deploy,
 }

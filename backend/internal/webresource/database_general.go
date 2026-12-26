@@ -8,10 +8,10 @@ import (
 	"time"
 
 	"app/internal/access"
-	"app/internal/apidatabases"
+	"app/internal/apiview"
 	"app/internal/apiwrite"
-	"app/internal/apiwritedatabases"
 	"app/internal/databaseops"
+	"app/internal/databases"
 	"app/internal/envvars"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
@@ -60,7 +60,7 @@ const runOptions, dockerOptions = "Custom Docker Run Options", "Custom Docker Op
 
 // The fields have the order of the rules, which decides the first message.
 var databaseForms = map[string]databaseForm{
-	"postgresql": {label: "Postgres", ssl: true, options: runOptions, modes: apiwritedatabases.SSLModes["postgresql"], helper: "Choose the SSL verification mode for PostgreSQL connections", fields: []formField{
+	"postgresql": {label: "Postgres", ssl: true, options: runOptions, modes: databases.SSLModes["postgresql"], helper: "Choose the SSL verification mode for PostgreSQL connections", fields: []formField{
 		{"postgresUser", "postgres_user", identifier, "Postgres User", "Postgres User"},
 		{"postgresPassword", "postgres_password", password, "Postgres Password", "Postgres Password"},
 		{"postgresDb", "postgres_db", identifier, "Postgres Database", "Postgres DB"},
@@ -68,7 +68,7 @@ var databaseForms = map[string]databaseForm{
 		{"postgresHostAuthMethod", "postgres_host_auth_method", anything, "", "Postgres Host Auth Method"},
 		{"postgresConf", "postgres_conf", anything, "", "Postgres Configuration"}}},
 	"mysql": {label: "MySQL", ssl: true, options: runOptions, helper: "Choose the SSL verification mode for MySQL connections",
-		modes: apiwritedatabases.SSLModes["mysql"],
+		modes: databases.SSLModes["mysql"],
 		fields: []formField{
 			{"mysqlRootPassword", "mysql_root_password", password, "Root Password", "Root Password"},
 			{"mysqlUser", "mysql_user", identifier, "MySQL User", "User"},
@@ -82,7 +82,7 @@ var databaseForms = map[string]databaseForm{
 		{"mariadbDatabase", "mariadb_database", identifier, "MariaDB Database", "Database"},
 		{"mariadbConf", "mariadb_conf", anything, "", "MariaDB Configuration"}}},
 	"mongodb": {label: "Mongo", ssl: true, options: runOptions, helper: "Choose the SSL verification mode for MongoDB connections",
-		modes: apiwritedatabases.SSLModes["mongodb"], fields: []formField{
+		modes: databases.SSLModes["mongodb"], fields: []formField{
 			{"mongoConf", "mongo_conf", anything, "", "Mongo Configuration"},
 			{"mongoInitdbRootUsername", "mongo_initdb_root_username", identifier, "Root Username", "Root Username"},
 			{"mongoInitdbRootPassword", "mongo_initdb_root_password", password, "Root Password", "Root Password"},
@@ -338,7 +338,7 @@ func (p *Page) connection(kind string, form databaseForm, host *Host, reveal boo
 		}
 		// The user can change this database. The shared variables in its password need the rights of the user.
 		principal.Sensitive = true
-		urls, err := apidatabases.ConnectionURLs(p, p.Unit.DB, principal, p.Record.UUID())
+		urls, err := apiview.DatabaseConnectionURLs(p, p.Unit.DB, principal, p.Record.UUID())
 		if err != nil {
 			return nil, err
 		}

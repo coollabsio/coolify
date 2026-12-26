@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwritedatabases"
+	"app/internal/databases"
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/remote"
@@ -74,7 +74,7 @@ func deleteResource(p *Page) (*webauth.Response, error) {
 	if err := p.EnsurePassword(p.Input.String("password")); err != nil {
 		return nil, err
 	}
-	blocker, err := apiwritedatabases.DeleteBlocker(p.Unit, p.Record, p.TeamID)
+	blocker, err := databases.DeleteBlocker(p.Unit, p.Record, p.TeamID)
 	if err != nil {
 		return nil, err
 	}

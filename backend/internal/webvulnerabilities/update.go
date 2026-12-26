@@ -7,12 +7,12 @@ import (
 
 	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
-	"app/internal/apiwriteservices"
 	"app/internal/databaseops"
 	"app/internal/dbstart"
 	"app/internal/deployqueue"
 	"app/internal/dockerconf"
 	"app/internal/envvars"
+	"app/internal/services"
 	"app/internal/webauth"
 	"app/internal/webplace"
 	"app/internal/webservers"
@@ -336,7 +336,7 @@ func (p *page) updateService(changes []*apivulnerabilities.ImageChange) ([]strin
 	if err != nil {
 		return nil, err
 	}
-	if _, err := apiwriteservices.Run(&apiwrite.Call{Unit: p.u, R: p.c.R}, p.Resource, true, true); err != nil {
+	if _, err := services.Run(&apiwrite.Call{Unit: p.u, R: p.c.R}, p.Resource, true, true); err != nil {
 		return nil, p.undone("The restart failed. Coolify kept the old image.", err, func(p *page) error {
 			if plan.Source != "" {
 				if err := p.set(p.Resource, "docker_compose_raw", source); err != nil {

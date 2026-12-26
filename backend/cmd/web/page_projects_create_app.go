@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwriteservices"
 	"app/internal/application"
 	"app/internal/compose"
 	composephp "app/internal/compose/php"
@@ -16,6 +15,7 @@ import (
 	"app/internal/gitsource"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/services"
 	"app/internal/sitearchive"
 	"app/internal/webauth"
 )
@@ -176,7 +176,7 @@ func (f *applicationForm) compose() error {
 			return plainText("Destination not found.")
 		}
 		return u.InTransaction(func() (err error) {
-			f.location, err = createService(f.c, u, p, apiwriteservices.NewService{Environment: p.environment.id, Server: at.Server.ID(), Destination: at.Record, Compose: source})
+			f.location, err = createService(f.c, u, p, services.NewService{Environment: p.environment.id, Server: at.Server.ID(), Destination: at.Record, Compose: source})
 			return err
 		})
 	})

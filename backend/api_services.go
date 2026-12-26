@@ -3,15 +3,15 @@ package main
 import (
 	"net/http"
 
+	"app/handlers/api/services"
 	"app/internal/access"
-	"app/internal/apiservices"
 	"go.laravel.com/routing"
 )
 
 func (a *api) registerServices(routes *routing.Router) {
 	handle := func(endpoint string) http.HandlerFunc {
 		return a.protected(func(w http.ResponseWriter, r *http.Request, p access.Principal) {
-			apiservices.Serve(w, r, a.db, p, endpoint)
+			services.Serve(w, r, a.db, p, endpoint)
 		})
 	}
 	routes.Handle("GET /api/v1/services", handle("list"))

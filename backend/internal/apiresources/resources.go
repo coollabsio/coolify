@@ -8,8 +8,6 @@ import (
 	"net/http"
 
 	"app/internal/access"
-	"app/internal/apidatabases"
-	"app/internal/apiservices"
 	"app/internal/apiview"
 )
 
@@ -30,11 +28,11 @@ func resources(ctx context.Context, db *sql.DB, p access.Principal) ([]map[strin
 	if err != nil {
 		return nil, err
 	}
-	services, err := apiservices.Resources(ctx, db, p)
+	services, err := apiview.ServiceResources(ctx, db, p)
 	if err != nil {
 		return nil, err
 	}
-	databases, err := apidatabases.Resources(ctx, db, p)
+	databases, err := apiview.DatabaseResources(ctx, db, p)
 	if err != nil {
 		return nil, err
 	}

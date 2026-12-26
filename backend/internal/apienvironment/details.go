@@ -9,8 +9,6 @@ import (
 	"net/http"
 
 	"app/internal/access"
-	"app/internal/apidatabases"
-	"app/internal/apiservices"
 	"app/internal/apiview"
 	"app/internal/projects"
 )
@@ -85,11 +83,11 @@ func load(ctx context.Context, db *sql.DB, p access.Principal, env projects.Envi
 	if err != nil {
 		return nil, err
 	}
-	services, err := apiservices.Environment(ctx, db, p, env.UUID)
+	services, err := apiview.EnvironmentServices(ctx, db, p, env.UUID)
 	if err != nil {
 		return nil, err
 	}
-	databases, err := apidatabases.Environment(ctx, db, p, env.ID)
+	databases, err := apiview.EnvironmentDatabases(ctx, db, p, env.ID)
 	if err != nil {
 		return nil, err
 	}

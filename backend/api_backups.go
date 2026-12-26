@@ -3,14 +3,14 @@ package main
 import (
 	"net/http"
 
+	"app/handlers/api/databases"
 	"app/internal/access"
-	"app/internal/apibackups"
 	"go.laravel.com/routing"
 )
 
 func (a *api) registerBackups(routes *routing.Router) {
 	serve := func(w http.ResponseWriter, r *http.Request, p access.Principal) {
-		apibackups.Serve(w, r, a.db, a.write, p)
+		databases.ServeBackups(w, r, a.db, a.write, p)
 	}
 	routes.Handle("GET /api/v1/databases/{uuid}/backups", a.protected(serve))
 	routes.Handle("GET /api/v1/databases/{uuid}/backups/{scheduled_backup_uuid}/executions", a.protected(serve))

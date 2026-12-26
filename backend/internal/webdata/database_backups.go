@@ -13,11 +13,11 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwritedatabases"
 	"app/internal/backupschedules"
 	"app/internal/backupstorage"
 	"app/internal/compose"
 	"app/internal/databaseops"
+	"app/internal/databases"
 	"app/internal/dockerconf"
 	"app/internal/handoff"
 	"app/internal/inertia"
@@ -132,7 +132,7 @@ func (p *databasePage) state() (string, error) {
 // supported is $database->isBackupSolutionAvailable().
 func (p *databasePage) supported() bool {
 	if !ofService(p.database) {
-		supported, _ := apiwritedatabases.BackupColumn(p.database)
+		supported, _ := databases.BackupColumn(p.database)
 		return supported
 	}
 	kind := partType(p.database)
@@ -225,7 +225,7 @@ func showDatabaseBackups(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		if supported, _ := apiwritedatabases.BackupColumn(p.Record); !supported {
+		if supported, _ := databases.BackupColumn(p.Record); !supported {
 			return c.Redirect(c.RouteURL("project.database.configuration", p.Place.Parameters()...)), nil
 		}
 		if err := p.Authorize("view"); err != nil {

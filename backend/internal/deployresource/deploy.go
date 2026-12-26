@@ -8,11 +8,11 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwriteservices"
 	"app/internal/compose"
 	"app/internal/databaseops"
 	"app/internal/deployqueue"
 	"app/internal/previews"
+	"app/internal/services"
 )
 
 // Queue admits a deployment through the API with a new UUID.
@@ -172,7 +172,7 @@ func startService(c *apiwrite.Call, service *apiwrite.Resource) (outcome, error)
 	if err := c.Detach(); err != nil {
 		return outcome{}, err
 	}
-	activity, err := apiwriteservices.StartNow(c, service.Record)
+	activity, err := services.StartNow(c, service.Record)
 	if err != nil {
 		return outcome{}, err
 	}

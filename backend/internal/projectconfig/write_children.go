@@ -10,12 +10,11 @@ import (
 
 	"app/internal/apiexport"
 	"app/internal/apiwrite"
-	"app/internal/apiwritedatabases"
-	"app/internal/apiwritestorages"
 	"app/internal/databaseops"
+	"app/internal/databases"
 	"app/internal/handoff"
 	"app/internal/remote"
-	"app/internal/storages"
+	storagespkg "app/internal/storages"
 )
 
 // writer writes the resources of a file. refs are the values of the resource.<key>.<property> references.
@@ -145,7 +144,7 @@ func (w *writer) files(owner *apiwrite.Record, desired any) error {
 	}
 	existing := byName(rows, func(row *apiwrite.Record) string { return row.Text("mount_path") })
 	for _, e := range entries(desired) {
-		mount, err := apiwritestorages.MountPath(e.key, "file mount path")
+		mount, err := storagespkg.MountPath(e.key, "file mount path")
 		if err != nil {
 			return err
 		}
@@ -154,7 +153,7 @@ func (w *writer) files(owner *apiwrite.Record, desired any) error {
 			if file, err = w.newOwned("local_file_volume", "resource", owner); err != nil {
 				return err
 			}
-			if err := file.Fill(apiwrite.M("mount_path", mount, "fs_path", storages.Workdir(owner)+strings.TrimRight(mount, "/"))); err != nil {
+			if err := file.Fill(apiwrite.M("mount_path", mount, "fs_path", storagespkg.Workdir(owner)+strings.TrimRight(mount, "/"))); err != nil {
 				return err
 			}
 		}
@@ -174,7 +173,7 @@ func (w *writer) files(owner *apiwrite.Record, desired any) error {
 			return err
 		}
 		if changed && !onHost {
-			storages.Write(w.Unit, file)
+			storagespkg.Write(w.Unit, file)
 		}
 	}
 	return w.deleteAll(existing.rest())
@@ -478,7 +477,7 @@ func (w *writer) deleteSchedules(volumes []*apiwrite.Record) error {
 			return err
 		}
 		for _, backup := range backups {
-			if err := apiwritestorages.DeleteSchedule(w.Unit, backup); err != nil {
+			if err := storagespkg.DeleteSchedule(w.Unit, backup); err != nil {
 				return err
 			}
 		}
@@ -538,7 +537,7 @@ func (w *writer) storageBackups(owner *apiwrite.Record, desired any) error {
 		if err := w.store(backups[0], attributes); err != nil {
 			return err
 		}
-		if err := apiwritestorages.SyncS3(w.Unit, backups[0], storages); err != nil {
+		if err := storagespkg.SyncS3(w.Unit, backups[0], storages); err != nil {
 			return err
 		}
 		if err := w.deleteSchedules(rows[1:]); err != nil {
@@ -559,5 +558,5 @@ func generate(kind string, length any) string {
 		rand.Read(random)
 		return base64.StdEncoding.EncodeToString(random)[:size]
 	}
-	return apiwritedatabases.NewPassword(int(apiwrite.Int(or(length, int64(64)))))
+	return databases.NewPassword(int(apiwrite.Int(or(length, int64(64)))))
 }

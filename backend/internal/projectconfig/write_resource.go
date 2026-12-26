@@ -6,15 +6,15 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/apidatabases"
 	"app/internal/apiexport"
+	"app/internal/apiview"
 	"app/internal/apiwrite"
-	"app/internal/apiwritedatabases"
-	"app/internal/apiwriteservices"
 	"app/internal/application"
 	"app/internal/composestore"
+	"app/internal/databases"
 	"app/internal/gitsource"
 	"app/internal/outbound"
+	"app/internal/services"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -77,7 +77,7 @@ func (w *writer) create(d Desired) (*apiwrite.Record, error) {
 	case "service":
 		return w.newService(d, server, destination)
 	}
-	database, err := apiwritedatabases.CreateWithDefaults(w.Unit, d.kind(), w.Link.Environment.ID(), destination)
+	database, err := databases.CreateWithDefaults(w.Unit, d.kind(), w.Link.Environment.ID(), destination)
 	if err != nil {
 		return nil, err
 	}
@@ -297,7 +297,7 @@ func (w *writer) labels(app, settings, destination *apiwrite.Record, d Desired) 
 }
 
 func (w *writer) newService(d Desired, server, destination *apiwrite.Record) (*apiwrite.Record, error) {
-	source := apiwriteservices.NewService{
+	source := services.NewService{
 		Environment: w.Link.Environment.ID(), Server: server.ID(), Destination: destination, Compose: text(d.Entry.Get("compose")),
 		Connect: truthy(d.Entry.Get("connect_to_docker_network")), Name: d.name(), Attributes: columns(d, "services", apiexport.Fields("service")),
 	}
@@ -312,7 +312,7 @@ func (w *writer) newService(d Desired, server, destination *apiwrite.Record) (*a
 		}
 		source.Compose = source.Template.Compose
 	}
-	service, err := apiwriteservices.CreateFromCompose(w.Unit, source)
+	service, err := services.CreateFromCompose(w.Unit, source)
 	if err != nil {
 		return nil, err
 	}
@@ -459,7 +459,7 @@ func (w *writer) collect(rec *apiwrite.Record, key string) error {
 		return nil
 	}
 	kind := strings.TrimPrefix(rec.Model.Type, "standalone_")
-	url, err := apidatabases.InternalURL(w.Ctx, w.Tx, kind, rec.ID())
+	url, err := apiview.DatabaseInternalURL(w.Ctx, w.Tx, kind, rec.ID())
 	if err != nil {
 		return err
 	}

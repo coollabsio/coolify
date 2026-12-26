@@ -9,9 +9,9 @@ import (
 	"sync"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwritedatabases"
 	"app/internal/application"
 	"app/internal/compose"
+	"app/internal/databases"
 	"app/internal/dbstart/certs"
 	"app/internal/dockerconf"
 	"app/internal/logdrain"
@@ -428,7 +428,7 @@ func (v *validator) environment(where string, environment item) {
 		attributes := asMap(database.Get("attributes"))
 		v.ports(at1, attributes)
 		if kind := databaseKind(database.Map); kind != "" {
-			v.stored(at1+".attributes", attributes, apiwritedatabases.StoredRules(kind)...)
+			v.stored(at1+".attributes", attributes, databases.StoredRules(kind)...)
 		}
 		for _, script := range items(attributes.Get("init_scripts")) {
 			where := at1 + ".attributes.init_scripts." + script.key + ".filename"

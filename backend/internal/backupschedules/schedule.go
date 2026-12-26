@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwritedatabases"
 	"app/internal/backupstorage"
+	"app/internal/databases"
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/live"
@@ -253,7 +253,7 @@ func (s *Schedule) Save(u *apiwrite.Unit, input *apiwrite.Map, teamWide func() (
 
 func (s *Schedule) save(u *apiwrite.Unit, input *apiwrite.Map, teamWide func() (bool, error)) ([]string, error) {
 	if names, ok := input.Get("databases_to_backup").(string); ok && strings.TrimSpace(names) != "" {
-		if err := apiwritedatabases.CheckDatabaseNames(names); err != nil {
+		if err := databases.CheckDatabaseNames(names); err != nil {
 			return nil, Refusal(err.Error())
 		}
 	}
@@ -416,7 +416,7 @@ func (s *Schedule) Queue(u *apiwrite.Unit, status string) error {
 func Create(u *apiwrite.Unit, database *apiwrite.Record, team int64, frequency string, odoo bool) (*Schedule, error) {
 	values := apiwrite.M("enabled", true, "frequency", frequency, "save_s3", false, "s3_storage_id", nil, "database_id", database.ID(), "database_type", database.Model.Class, "team_id", team)
 	if database.Model.Type != "service_database" {
-		if _, column := apiwritedatabases.BackupColumn(database); column != "" {
+		if _, column := databases.BackupColumn(database); column != "" {
 			values.Set("databases_to_backup", database.Get(column))
 		}
 	} else if odoo {

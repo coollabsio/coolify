@@ -8,7 +8,6 @@ import (
 
 	"app/internal/apiexport"
 	"app/internal/apiwrite"
-	"app/internal/apiwritestorages"
 	"app/internal/application"
 	"app/internal/compose"
 	"app/internal/compose/php"
@@ -17,6 +16,7 @@ import (
 	"app/internal/domains"
 	"app/internal/envvars"
 	"app/internal/secretmanager"
+	"app/internal/storages"
 )
 
 // check adds the problems of one resource: its server, the rights of the actor, and the rules of its type.
@@ -314,7 +314,7 @@ func (v *checker) application() error {
 		}
 	}
 	for _, e := range cast(v.Entry.Get("files")) {
-		if _, err := apiwritestorages.MountPath(e.key, "file mount path"); err != nil {
+		if _, err := storages.MountPath(e.key, "file mount path"); err != nil {
 			v.errs.add(v.base+".files."+e.key, "%s", err.Error())
 		}
 	}

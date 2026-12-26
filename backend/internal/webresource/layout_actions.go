@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwriteservices"
 	"app/internal/application"
 	"app/internal/cloneresource"
 	"app/internal/compose"
@@ -20,6 +19,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/remote"
 	"app/internal/secretmanager"
+	"app/internal/services"
 	"app/internal/stopping"
 	"app/internal/webauth"
 	"app/internal/webservers"
@@ -498,7 +498,7 @@ func serviceChecked(p *Page) (outcome, error) {
 
 // runService is StartService::run().
 func (p *Page) runService(pull, stopFirst bool) (int64, error) {
-	return apiwriteservices.Run(&apiwrite.Call{Unit: p.Unit, R: p.R}, p.Record, pull, stopFirst)
+	return services.Run(&apiwrite.Call{Unit: p.Unit, R: p.R}, p.Record, pull, stopFirst)
 }
 
 func startService(p *Page) (outcome, error) {

@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwritestorages"
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/composestore"
@@ -283,7 +282,7 @@ func (m *mounts) volumeRows(state *composeState, volumes []*apiwrite.Record, can
 		if m.isManaged() {
 			entry = state.entry(m, volume)
 		}
-		shared, err := apiwritestorages.IsShared(m.Unit, m.owner, volume, m.TeamID)
+		shared, err := storages.IsShared(m.Unit, m.owner, volume, m.TeamID)
 		if err != nil {
 			return nil, false, err
 		}
