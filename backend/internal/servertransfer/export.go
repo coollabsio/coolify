@@ -345,7 +345,7 @@ func (e *exporter) volumeSchedules(volume *apiwrite.Record) []*apiwrite.Record {
 func (e *exporter) volumes() []*apiwrite.Record {
 	owners := []*apiwrite.Record{}
 	for _, application := range e.applications {
-		owners = append(append(owners, application), e.previews(application)...)
+		owners = append(append(append(owners, application), e.parts("service_database", application)...), e.previews(application)...)
 	}
 	owners = append(owners, e.databases...)
 	for _, service := range e.services {
