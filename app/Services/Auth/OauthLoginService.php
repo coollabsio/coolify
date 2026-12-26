@@ -230,8 +230,7 @@ class OauthLoginService
     private function resolveOidcUser(object $oauthUser, OauthSetting $oauthSetting, string $email): User
     {
         [$issuer, $subject] = $this->oidcIssuerAndSubject($oauthUser);
-        $emailVerified = ($oauthUser instanceof OidcUser && $oauthUser->emailVerified)
-            || OidcUser::claimsVerifyEmail(is_array($oauthUser->user ?? null) ? $oauthUser->user : []);
+        $emailVerified = $oauthUser instanceof OidcUser && $oauthUser->emailVerified;
 
         if (! is_string($issuer) || $issuer === '' || ! is_string($subject) || $subject === '') {
             throw new HttpException(403, 'OIDC provider did not return issuer and subject claims');
