@@ -154,6 +154,23 @@ final class Instance
         ]);
     }
 
+    /** Lets a new guest send requests that keep their cookies. @param Closure(Closure): mixed $visit gets a function with the parameters of web() after $user */
+    public function browse(Closure $visit): void
+    {
+        $jar = new CookieJar;
+        $send = function (string $method, string $path, ?array $body = null) use ($jar): ResponseInterface {
+            $csrf = null;
+            foreach ($jar as $cookie) {
+                $csrf = str_starts_with($cookie->getName(), 'XSRF-TOKEN') ? rawurldecode($cookie->getValue()) : $csrf;
+            }
+
+            return (new Client)->request($method, $this->origins['web'].$path, ['http_errors' => false, 'allow_redirects' => false, 'timeout' => 60, 'cookies' => $jar,
+                'headers' => array_filter(['Accept' => 'text/html', 'X-XSRF-TOKEN' => $csrf]), ...$method === 'GET' ? [] : ['json' => (object) $body]]);
+        };
+        $send('GET', '/login');
+        $visit($send);
+    }
+
     /** The end of the logs of both servers. */
     public function errors(): string
     {

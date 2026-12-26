@@ -132,3 +132,12 @@ go run . --port 8081
 - A team that requires two-factor authentication is closed for a user without it, also while the session of the user has another team open. PHP checks only the team of the session.
 - An application can only be removed from a server that it uses.
 - A page that refuses a user with only a project grant does not list the storages, destinations or Git sources of the team.
+- A user without a verified email address can only accept an invitation with its link. The dashboard does not list it.
+- A `coolify.json` can only use shared variables that the user who applies it can read.
+- The MCP server shows the address of a Git repository without its credentials, and the configuration changes hide the address.
+- The checks of a Compose file read a value with a YAML tag, for example `!override`, like the value without the tag.
+- A preview that can come from a fork builds a Compose file only from paths inside the repository, also through symbolic links.
+- Go writes an audit event for a wrong two-factor code.
+- An OAuth callback with an old state does not end the sign-in that started last.
+- The userinfo of an OIDC provider verifies an email address only for the same user and the same address.
+- Go hides the value of a variable in logs also in the forms that shell quotes give it.

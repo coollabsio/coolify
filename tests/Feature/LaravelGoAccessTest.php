@@ -4,6 +4,7 @@
  * Checks the access rules of the Go API and the Go web server, without PHP. Run it with scripts/test-laravel-go-access.
  */
 use App\Jobs\CleanupInstanceStuffsJob;
+use App\Models\ApplicationDeploymentQueue;
 use App\Models\InstanceSettings;
 use App\Models\Team;
 use App\Models\User;
@@ -107,6 +108,7 @@ function goAccessTeams(): Instance
         }
         $grant = [['scope' => 'project', 'uuid' => 'store-project', 'levels' => ['read', 'write', 'deploy', 'delete']]];
         $users['granted'] = $user('granted', $store, 'member', $grant);
+        $users['writer'] = $user('writer', $store, 'member', [['scope' => 'team', 'levels' => ['read', 'write', 'deploy', 'delete']]]);
         $all = ['read', 'write', 'deploy', 'delete'];
         $tokens = [
             'guest' => null,
@@ -114,6 +116,8 @@ function goAccessTeams(): Instance
             'member' => $users['member']->createToken('member', $all, teamId: $store->id)->plainTextToken,
             'granted' => $users['granted']->createToken('granted', $all, teamId: $store->id)->plainTextToken,
             'read' => $users['owner']->createToken('read', ['read'], teamId: $store->id)->plainTextToken,
+            'change' => $users['owner']->createToken('change', ['read', 'write'], teamId: $store->id)->plainTextToken,
+            'writer' => $users['writer']->createToken('writer', $all, teamId: $store->id)->plainTextToken,
         ];
         $users['granted']->tokens()->where('name', 'granted')->firstOrFail()->update(['scopes' => [['scope' => 'project', 'uuid' => 'store-project']]]);
         Queue::swap($queue);
@@ -437,3 +441,115 @@ it('refuses a record that the user cannot see in the body of a request', functio
     goAccessNote("bodies-$actor-failures.txt", $failures);
     expect($failures)->toBe([], implode("\n", $failures).$instance->errors());
 })->with(['another team' => ['owner', 'other', '70'], 'a project without a grant' => ['granted', 'sibling', '80']]);
+
+it('accepts an invitation for an address that nobody verified only with its link', function (bool $verified, string $query, int $status, bool $joins) {
+    $instance = goAccessTeams();
+    $store = $instance->fixtures->sides['store']->team;
+    foreach (['public', 'snapshot'] as $schema) {
+        DB::table("$schema.users")->where('name', 'stranger')->update(['email_verified_at' => $verified ? now() : null]);
+        DB::table("$schema.team_invitations")->insert(['id' => 900_000, 'uuid' => 'new-invitation', 'team_id' => $store->id, 'email' => 'stranger@example.com', 'role' => 'admin', 'via' => 'link',
+            'link' => encrypt('https://coolify.test/invitations/new-invitation?token=right-token', false), 'created_at' => now(), 'updated_at' => now()]);
+    }
+    expect(str_contains((string) $instance->web('stranger', 'GET', '/')->getBody(), 'new-invitation'))->toBe($verified);
+    expect($instance->web('stranger', 'POST', "/invitations/new-invitation$query")->getStatusCode())->toBe($status)
+        ->and(DB::table('team_user')->where(['team_id' => $store->id, 'user_id' => $instance->fixtures->users['stranger']->id, 'role' => 'admin'])->exists())->toBe($joins);
+})->with(['verified' => [true, '', 302, true], 'not verified' => [false, '', 400, false], 'a wrong link' => [false, '?token=wrong-token', 400, false], 'the link' => [false, '?token=right-token', 302, true]]);
+
+it('shows no credentials of a repository address to a member', function () {
+    $instance = goAccessTeams();
+    $store = $instance->fixtures->sides['store'];
+    $app = $store->of['application'];
+    $app->forceFill(['git_repository' => 'https://user:hush-old@git.example.com/a/b.git'])->saveQuietly();
+    DB::table('application_deployment_queues')->where('application_id', $app->id)->where('status', '!=', 'finished')->delete();
+    ApplicationDeploymentQueue::forceCreate(['application_id' => $app->id, 'deployment_uuid' => 'store-finished', 'status' => 'finished', 'pull_request_id' => 0, 'server_id' => $app->destination->server_id,
+        'commit' => 'HEAD', 'finished_at' => now(), 'configuration_snapshot' => $app->refresh()->deploymentConfigurationSnapshot()]);
+    $app->forceFill(['config_hash' => 'x', 'status' => 'running:healthy', 'git_repository' => 'https://user:hush-new@git.example.com/a/b.git'])->saveQuietly();
+
+    $page = html_entity_decode((string) $instance->web('member', 'GET', '/project/store-project/environment/'.$app->environment->uuid.'/application/store-application')->getBody());
+    expect($page)->toContain('git_repository')->not->toContain('hush-old')->not->toContain('hush-new');
+
+    $mcp = fn (string $method, array $parameters): string => (string) $instance->api($instance->fixtures->tokens['read'], 'POST', '/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $parameters], ['Accept' => 'application/json, text/event-stream'])->getBody();
+    $search = fn (string $text): string => $mcp('tools/call', ['name' => 'search_resources', 'arguments' => ['query' => $text]]);
+    expect($mcp('tools/call', ['name' => 'list_applications', 'arguments' => (object) []]))->toContain('git.example.com')->not->toContain('hush-new')
+        ->and($mcp('resources/read', ['uri' => 'coolify://application/store-application']))->toContain('git.example.com')->not->toContain('hush-new')
+        ->and($search('git.example.com/a'))->toContain('store-application')
+        ->and($search('hush-ne'))->not->toContain('store-application');
+});
+
+/** A coolify.json with one new service. */
+function goAccessConfigFile(array $service): string
+{
+    return json_encode(['version' => 1, 'environments' => ['production' => ['branch' => 'main']], 'resources' => ['new-service' => $service + [
+        'type' => 'service', 'name' => 'new service', 'server' => 'store server', 'compose' => "services:\n  web:\n    image: nginx\n"]]], JSON_UNESCAPED_SLASHES);
+}
+
+it('applies a coolify.json only with shared variables that the user can read', function (array $service) {
+    $instance = goAccessTeams();
+    foreach (['writer' => 422, 'owner' => 202] as $actor => $status) {
+        $reply = $instance->api($instance->fixtures->tokens[$actor], 'POST', '/api/v1/config/links/store-config/apply', ['file' => goAccessConfigFile($service)]);
+        expect($reply->getStatusCode())->toBe($status, "$actor: ".$reply->getBody())
+            ->and(DB::table('environment_config_revisions')->whereNotIn('uuid', DB::table('snapshot.environment_config_revisions')->select('uuid'))->pluck('status')->all())->toBe([$status === 422 ? 'failed' : 'planned']);
+        $status === 422 && expect((string) $reply->getBody())->toContain('You cannot reference the shared variable');
+        $instance->reset();
+    }
+})->with([
+    'a reference' => [['env' => ['A' => ['ref' => 'team.STORE_TEAM']]]], 'a value' => [['env' => ['A' => ['value' => 'x {{ server.STORE_SERVER }}']]]],
+    'a Compose file' => [['compose' => "services:\n  web:\n    image: nginx\n    environment:\n      - A={{team.STORE_TEAM}}\n"]],
+]);
+
+it('shows the values of a stored coolify.json only with read:sensitive', function () {
+    $instance = goAccessTeams();
+    $file = goAccessConfigFile([]);
+    $changed = str_replace('new service', 'marker-name', $file);
+    foreach (['public', 'snapshot'] as $schema) {
+        DB::table("$schema.services")->where('uuid', 'store-service')->update(['config_key' => 'new-service']);
+        DB::table("$schema.environment_config_revisions")->where('uuid', 'store-revision')->update(['file_contents' => encrypt($changed, false)]);
+    }
+    foreach (['change' => false, 'owner' => true] as $actor => $shows) {
+        $reply = $instance->api($instance->fixtures->tokens[$actor], 'POST', '/api/v1/config/links/store-config/resume');
+        expect($reply->getStatusCode())->toBe(200, (string) $reply->getBody())->and(str_contains((string) $reply->getBody(), 'marker-name'))->toBe($shows, "$actor: ".$reply->getBody());
+    }
+});
+
+it('uses the address of the client that the proxy names for the allowed IPs of the API', function () {
+    $instance = goAccessTeams();
+    DB::table('instance_settings')->where('id', 0)->update(['allowed_ips' => '198.51.100.7']);
+    Cache::flush();
+    foreach (['198.51.100.7' => 200, '203.0.113.9' => 403, '198.51.100.7, 203.0.113.9' => 403] as $chain => $status) {
+        expect($instance->api($instance->fixtures->tokens['owner'], 'GET', '/api/v1/teams', headers: ['X-Forwarded-For' => $chain])->getStatusCode())->toBe($status, $chain);
+    }
+    // Some proxies add a line of their own.
+    expect($instance->api($instance->fixtures->tokens['owner'], 'GET', '/api/v1/teams', headers: ['X-Forwarded-For' => ['198.51.100.7', '203.0.113.9']])->getStatusCode())->toBe(403);
+    DB::table('instance_settings')->where('id', 0)->update(['allowed_ips' => '127.0.0.1']);
+    Cache::flush();
+    expect($instance->api($instance->fixtures->tokens['owner'], 'GET', '/api/v1/teams', headers: ['X-Forwarded-For' => '203.0.113.9'])->getStatusCode())->toBe(403);
+});
+
+it('logs a wrong two-factor code', function () {
+    $instance = goAccessTeams();
+    $user = $instance->fixtures->users['stranger'];
+    $user->forceFill(['two_factor_secret' => encrypt('JBSWY3DPEHPK3PXP'), 'two_factor_recovery_codes' => encrypt('[]'), 'two_factor_confirmed_at' => now()])->saveQuietly();
+    // The session of the guest keeps the login that waits for its code.
+    $instance->browse(function (Closure $send): void {
+        $send('POST', '/login', ['email' => 'stranger@example.com', 'password' => 'password']);
+        $send('POST', '/two-factor-challenge', ['code' => 'no-code']);
+    });
+    expect(DB::table('audit_events')->where('event', 'auth.user.two_factor_failed')->where('level', 'warning')->count())->toBe(1);
+});
+
+it('keeps the newest OAuth sign-in valid when an older tab returns first', function () {
+    $instance = goAccessTeams();
+    DB::table('oauth_settings')->updateOrInsert(['provider' => 'github'], ['enabled' => true, 'client_id' => 'id', 'client_secret' => encrypt('secret', false), 'created_at' => now(), 'updated_at' => now()]);
+    $classes = fn (): array => DB::table('audit_events')->where('event', 'auth.oauth.callback_failed')->orderBy('id')->pluck('metadata')->map(fn (string $data): string => class_basename(json_decode($data, true)['exception_class']))->all();
+    $instance->browse(function (Closure $send) use ($classes): void {
+        parse_str(parse_url($send('GET', '/auth/github/redirect')->getHeaderLine('Location'), PHP_URL_QUERY), $newest);
+        $send('GET', '/auth/github/callback?code=x&state=older');
+        Cache::flush();
+        // GitHub does not answer in this test, so a valid state fails later.
+        $send('GET', '/auth/github/callback?code=x&state='.$newest['state']);
+        expect($classes())->toHaveCount(2)->sequence(fn ($class) => $class->toBe('InvalidStateException'), fn ($class) => $class->not->toBe('InvalidStateException'));
+        Cache::flush();
+        $send('GET', '/auth/github/callback?code=x&state='.$newest['state']);
+        expect($classes()[2])->toBe('InvalidStateException');
+    });
+});
