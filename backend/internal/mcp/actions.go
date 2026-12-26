@@ -115,6 +115,9 @@ func controlApplication(u *apiwrite.Unit, app *apiwrite.Record, action string) (
 		return nil, err
 	}
 	result, err := deployqueue.Queue(u, deployqueue.Request{Application: app, UUID: uuid, RestartOnly: action == "restart", MCP: true})
+	if apiwrite.IsDenied(err) {
+		return nil, refusal(deployqueue.BuildServerMessage)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +271,9 @@ func deployTool(c *call) (*response, error) {
 			return nil
 		}
 		return u.Audit("mcp.deploy", m("team_id", c.p.TeamID, "application_uuid", name, "deployment_uuid", deployment, "force_rebuild", force, "pull_request_id", pullRequest))
-	}); err != nil {
+	}); apiwrite.IsDenied(err) {
+		return c.fail(deployqueue.BuildServerMessage, "resource_uuid", name)
+	} else if err != nil {
 		return nil, err
 	}
 	if !queued {

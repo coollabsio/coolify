@@ -287,6 +287,9 @@ func (p *Page) queueDeployment(r deployqueue.Request, skipped string) (outcome, 
 	}
 	r.Application, r.UUID = p.Record, uuid
 	result, err := deployqueue.Queue(p.Unit, r)
+	if apiwrite.IsDenied(err) {
+		return say("error", "Failed to deploy.", deployqueue.BuildServerMessage)
+	}
 	if err != nil {
 		return outcome{}, err
 	}

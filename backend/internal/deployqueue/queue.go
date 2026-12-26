@@ -109,6 +109,9 @@ func Queue(u *apiwrite.Unit, r Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	if err := authorizeBuildServers(u, app, place.server); err != nil {
+		return Result{}, err
+	}
 	r.MCP = r.MCP || access.BridgeOf(u.Ctx) != nil
 	r.API = r.API && !r.MCP
 

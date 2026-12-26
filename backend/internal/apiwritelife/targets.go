@@ -316,6 +316,10 @@ func deployApplication(c *apiwrite.Call, app *apiwrite.Resource, o options) (out
 	result, uuid, err := queue(c, deployqueue.Request{
 		Application: app.Record, PullRequest: o.pullRequest, Force: o.force, GitType: o.gitType, ImageTag: o.tag, CancelPrevious: o.cancel,
 	})
+	if apiwrite.IsDenied(err) {
+		// The other resources of the request can still start.
+		return outcome{message: deployqueue.BuildServerMessage}, nil
+	}
 	if err != nil {
 		return outcome{}, err
 	}
