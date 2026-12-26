@@ -8,6 +8,7 @@ use App\Events\ApplicationStatusChanged;
 use App\Models\Application;
 use App\Models\Server;
 use App\Models\StandaloneDocker;
+use App\Services\Access\BuildServerAccess;
 use App\Traits\ListensToTeamChannel;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
@@ -263,6 +264,7 @@ class Destination extends Component
 
                 return;
             }
+            BuildServerAccess::authorizeAdditionalServer($this->resource, $server);
 
             $this->resource->additional_networks()->syncWithoutDetaching([
                 $network->id => ['server_id' => $server->id],

@@ -1,9 +1,13 @@
 <?php
 
 use App\Livewire\Project\Application\Advanced;
+use App\Livewire\Project\Application\General;
 use App\Livewire\Project\Application\Heading;
 use App\Livewire\Project\Application\Previews;
 use App\Livewire\Project\Application\Rollback;
+use App\Livewire\Project\New\SimpleDockerfile;
+use App\Livewire\Project\Shared\Destination;
+use App\Livewire\Project\Shared\ResourceOperations;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
@@ -20,7 +24,9 @@ use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Once;
 use Livewire\Livewire;
@@ -339,3 +345,76 @@ test('a member with access to one project cannot copy the volumes of an applicat
         ->assertForbidden()->assertJsonPath('message', BUILD_SERVER_TEST_REFUSAL);
     expect(Application::where('name', 'like', 'clone-of-%')->exists())->toBeFalse();
 });
+
+const BUILD_SERVER_TEST_CHANGE_REFUSAL = 'You need write access on the whole team to build on the build servers of the team.';
+
+test('only a user with access to the whole team can make an application use a build server', function (array $application, Closure $change, bool $allowed, string $user) {
+    fakeRemoteProcesses([]);
+    Http::fake();
+    buildServerTestBuilder($this->team, reachable: false);
+    // A server for deployments only, that runs a database of the shop, so the grant covers it.
+    $this->runner = Server::factory()->create(['team_id' => $this->team->id]);
+    $this->runner->settings()->update(['is_reachable' => true, 'is_usable' => true, 'server_role' => 'deployment']);
+    $this->runnerNetwork = StandaloneDocker::where('server_id', $this->runner->id)->sole();
+    StandalonePostgresql::create(['name' => 'shop-db', 'postgres_password' => 'secret', 'environment_id' => $this->shopApp->environment_id, 'destination_id' => $this->runnerNetwork->id, 'destination_type' => $this->runnerNetwork->getMorphClass()]);
+    $this->destination->server->settings()->update(['is_reachable' => true, 'is_usable' => true]);
+    $this->shopApp->settings->update(['is_build_server_enabled' => $application['build_server'] ?? false]);
+    $this->shopApp->update(['ports_exposes' => '3000', 'redirect' => 'both', ...array_diff_key($application, ['build_server' => 1, 'second_server' => 1])]);
+    if ($application['second_server'] ?? false) {
+        $this->shopApp->additional_networks()->attach($this->runnerNetwork->id, ['server_id' => $this->runner->id]);
+    }
+    $state = fn (): array => [
+        DB::table('applications')->orderBy('id')->get(['uuid', 'build_pack', 'docker_registry_image_name', 'destination_id'])->all(),
+        DB::table('application_settings')->orderBy('id')->get(['application_id', 'is_build_server_enabled'])->all(),
+        DB::table('additional_destinations')->orderBy('id')->get(['application_id', 'server_id'])->all(),
+    ];
+    $before = $state();
+
+    $works = $allowed || $user === 'admin';
+    $answer = $change($this, $user);
+    expect(str_contains($answer, BUILD_SERVER_TEST_CHANGE_REFUSAL))->toBe(! $works, substr($answer, 0, 500))
+        ->and($state() == $before)->toBe(! $works, substr($answer, 0, 500));
+})->with(function () {
+    $api = fn (string $method, string $path, Closure|array $data): Closure => fn ($test, string $user): string => $test->withToken($test->{"{$user}Token"})
+        ->json($method, '/api/v1'.str_replace('{uuid}', $test->shopApp->uuid, $path), is_array($data) ? $data : $data($test))->content();
+    $page = fn (Closure $open, array $values, string $action = '', ?Closure $parameters = null): Closure => function ($test, string $user) use ($open, $values, $action, $parameters): string {
+        $test->actingAs($test->{$user}->fresh());
+        session(['currentTeam' => $test->team]);
+        $page = $open($test);
+        foreach ($values as $name => $value) {
+            $page->set($name, $value);
+        }
+        $action !== '' && $page->call($action, ...($parameters ? $parameters($test) : []));
+
+        return json_encode($page->effects['dispatches'] ?? [], JSON_UNESCAPED_SLASHES);
+    };
+    $general = fn ($test) => Livewire::test(General::class, ['application' => $test->shopApp->fresh()]);
+    $servers = fn ($test) => Livewire::test(Destination::class, ['resource' => $test->shopApp->fresh()]);
+    $runner = fn ($test): array => [$test->runnerNetwork->id, $test->runner->id];
+    $onRunner = fn ($test): array => ['destination_uuid' => $test->runnerNetwork->uuid];
+    $image = ['build_pack' => 'dockerimage', 'docker_registry_image_name' => 'nginx', 'build_server' => true];
+    $built = ['build_pack' => 'nixpacks', 'docker_registry_image_name' => 'acme/shop'];
+    $noImage = ['build_pack' => 'nixpacks', 'docker_registry_image_name' => null];
+    $new = fn ($test): array => [
+        'project_uuid' => $test->shop->uuid, 'environment_name' => $test->shopApp->environment->name, 'server_uuid' => $test->runner->uuid,
+        'git_repository' => 'https://git.example.com/acme/shop', 'git_branch' => 'main', 'ports_exposes' => '3000', 'build_pack' => 'nixpacks',
+    ];
+
+    return [
+        'the build pack through the API' => [$image, $api('PATCH', '/applications/{uuid}', ['build_pack' => 'nixpacks']), false],
+        'the build pack of an application that uses one already' => [['build_server' => true] + $built, $api('PATCH', '/applications/{uuid}', ['build_pack' => 'railpack']), true],
+        'the build pack without the setting' => [['build_server' => false] + $image, $api('PATCH', '/applications/{uuid}', ['build_pack' => 'nixpacks']), true],
+        'the build pack on the page' => [$image, $page($general, ['buildPack' => 'nixpacks']), false],
+        'the image of an application with a second server on the page' => [['second_server' => true] + $built, $page($general, ['dockerRegistryImageName' => ''], 'submit'), false],
+        'a second server that builds through the API' => [$noImage, $api('POST', '/applications/{uuid}/destinations', $onRunner), false],
+        'a second server that pulls the image' => [$built, $api('POST', '/applications/{uuid}/destinations', $onRunner), true],
+        'a second server that builds on the page' => [$noImage, $page($servers, [], 'addServer', $runner), false],
+        'another main server on the page' => [['second_server' => true] + $built, $page($servers, [], 'promote', $runner), false],
+        'a new application through the API' => [$built, $api('POST', '/applications/public', $new), false],
+        'a new Dockerfile application on the page' => [$built, $page(fn ($test) => Livewire::withQueryParams(['destination' => $test->runnerNetwork->uuid])
+            ->test(SimpleDockerfile::class, ['type' => 'dockerfile'])
+            ->set('parameters', ['project_uuid' => $test->shop->uuid, 'environment_uuid' => $test->shopApp->environment->uuid]), ['dockerfile' => "FROM nginx\n"], 'submit'), false],
+        'a copy through the API' => [$built, $api('POST', '/applications/{uuid}/clone', $onRunner), false],
+        'a copy on the page' => [$built, $page(fn ($test) => Livewire::test(ResourceOperations::class, ['resource' => $test->shopApp->fresh()]), [], 'cloneTo', fn ($test) => [$test->runnerNetwork->uuid]), false],
+    ];
+})->with(['developer', 'admin']);

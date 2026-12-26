@@ -8,6 +8,7 @@ use App\Enums\HttpBasicAuthHashAlgorithm;
 use App\Enums\ProxyTypes;
 use App\Exceptions\DeploymentException;
 use App\Services\Access\AccessResolver;
+use App\Services\Access\BuildServerAccess;
 use App\Services\ComposeIncludeFlattener;
 use App\Services\ConfigurationGenerator;
 use App\Services\DeploymentConfiguration\ApplicationConfigurationSnapshot;
@@ -383,6 +384,9 @@ class Application extends BaseModel
             ]);
         });
         static::saving(function ($application) {
+            if (! $application->exists || $application->isDirty(BuildServerAccess::APPLICATION_FIELDS)) {
+                BuildServerAccess::authorizeChange($application);
+            }
             if ($application->isDirty('docker_compose_raw')) {
                 EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($application, $application->getOriginal('docker_compose_raw'), $application->docker_compose_raw);
             }
@@ -1369,9 +1373,17 @@ class Application extends BaseModel
     {
         $pullsImage = str($this->docker_registry_image_name)->isNotEmpty()
             && $this->additional_servers()->wherePivot('server_id', $server->id)->exists();
-        if ($pullsImage) {
-            return collect();
-        }
+
+        return $pullsImage ? collect() : $this->buildServersFor($server, $onlyUsable);
+    }
+
+    /**
+     * The build servers that can build this application when $server builds nothing itself, see buildServerCandidates().
+     *
+     * @return Collection<int, Server>
+     */
+    public function buildServersFor(Server $server, bool $onlyUsable = true): Collection
+    {
         if (! $this->mustBuildOnBuildServer($server) && ! $this->isBuildServerEnabled()) {
             return collect();
         }
