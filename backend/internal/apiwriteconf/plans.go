@@ -141,7 +141,7 @@ var ResumeLink = links(func(r *linkRequest) (*apiwrite.Response, error) {
 	if !confirm && found {
 		desired, err := r.link.Resolve(r.Unit, raw)
 		if err != nil {
-			return nil, err
+			return nil, invalidFile(err)
 		}
 		plan, err := projectconfig.ForActor(r.Call, r.link).Plan(desired)
 		if err != nil {

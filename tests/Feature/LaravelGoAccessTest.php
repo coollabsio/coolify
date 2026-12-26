@@ -636,3 +636,11 @@ it('sends the verification email after a sign-up through a provider on Coolify C
             ->and(in_array('job App\Jobs\SendVerificationEmailJob', $instance->effects(), true))->toBe($sent);
     });
 })->with(['a new team' => ['true', false, true], 'the root team' => ['true', true, true], 'self-hosted' => ['false', false, false]]);
+
+it('answers with the errors of an invalid stored coolify.json before a link resumes', function () {
+    $instance = goAccessTeams();
+    DB::table('environment_config_revisions')->where('uuid', 'store-revision')->update(['file_contents' => encrypt('{', false)]);
+    $reply = $instance->api($instance->fixtures->tokens['owner'], 'POST', '/api/v1/config/links/store-config/resume');
+    $body = json_decode((string) $reply->getBody(), true);
+    expect($reply->getStatusCode())->toBe(422, (string) $reply->getBody())->and($body['message'])->toBe('The file is not valid.')->and($body['errors'])->toHaveCount(1);
+});
