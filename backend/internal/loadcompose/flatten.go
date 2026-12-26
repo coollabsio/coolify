@@ -37,7 +37,7 @@ func refuse(format string, args ...any) error { return &Refused{fmt.Sprintf(form
 // HasIncludes tells if a Compose file has an include section.
 func HasIncludes(source string) bool {
 	document, err := yaml.ParseWith(source, yaml.ParseOptions{Tags: true})
-	file, _ := document.(*php.Array)
+	file, _ := yaml.WithoutTags(document).(*php.Array)
 	return err == nil && file != nil && file.Has("include")
 }
 
@@ -83,7 +83,7 @@ func (f flattener) flatten(ctx context.Context, file, directory string) (string,
 			}
 		}
 		parsed, _ := yaml.ParseWith(contents[current.file], yaml.ParseOptions{Tags: true})
-		document, _ := parsed.(*php.Array)
+		document, _ := yaml.WithoutTags(parsed).(*php.Array)
 		if document == nil {
 			return "", refuse("%s is not a Docker Compose file.", current.file)
 		}

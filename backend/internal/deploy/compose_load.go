@@ -61,7 +61,7 @@ func (d *deployment) loadComposeFile() {
 // extends.file and the label_file of a service from the checkout, so a fork could set the privileges, mounts or labels.
 func (d *deployment) ensureComposeReadsNoServiceFiles() {
 	parsed, err := yaml.ParseWith(d.application.Text("docker_compose_raw"), yaml.ParseOptions{Tags: true})
-	document, _ := parsed.(*php.Array)
+	document, _ := yaml.WithoutTags(parsed).(*php.Array)
 	if err != nil || document == nil {
 		return
 	}

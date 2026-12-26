@@ -55,7 +55,7 @@ func (p *Proxy) removeDashboardLabels() (bool, error) {
 func withoutDashboardLabels(configuration string) string {
 	parse := func(text string) (any, error) {
 		document, err := yaml.ParseWith(text, yaml.ParseOptions{Tags: true})
-		return withoutTags(document), err
+		return yaml.WithoutTags(document), err
 	}
 	expected, err := parse(configuration)
 	if err != nil {

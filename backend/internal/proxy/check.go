@@ -133,7 +133,7 @@ func (p *Proxy) conflicts(ports []hostPort) ([]bool, error) {
 // ports, ranges, and ports that depend on a variable. configured tells whether the proxy has any port.
 func hostPorts(configuration string) (ports []hostPort, configured bool) {
 	parsed, _ := yaml.ParseWith(configuration, yaml.ParseOptions{Tags: true})
-	parsed = withoutTags(parsed)
+	parsed = yaml.WithoutTags(parsed)
 	for _, service := range []string{"traefik", "caddy"} {
 		list, _ := get(parsed, "services", service, "ports").(*php.Array)
 		if list == nil {

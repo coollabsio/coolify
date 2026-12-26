@@ -32,6 +32,21 @@ type Tagged struct {
 	Value any
 }
 
+// WithoutTags gives each tagged value without its tag. Docker Compose reads "!override x" as x.
+func WithoutTags(value any) any {
+	switch v := value.(type) {
+	case Tagged:
+		return WithoutTags(v.Value)
+	case *php.Array:
+		out := php.NewArray()
+		for _, key := range v.Keys() {
+			out.Set(key, WithoutTags(v.Get(key)))
+		}
+		return out
+	}
+	return value
+}
+
 var (
 	leadingLines        = regexp.MustCompile(`^(?:[ \t]*(?:#[^\n]*)?\n)*(?:%YAML[: ][\d.]+[^\n]*\n(?:[ \t]*(?:#[^\n]*)?\n)*)?`)
 	leadingEmptyLines   = regexp.MustCompile(`^(?:[ \t]*(?:#[^\n]*)?\n)+`)

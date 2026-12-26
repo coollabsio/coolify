@@ -36,7 +36,7 @@ func CheckPorts(configuration string) error {
 	if err != nil {
 		return &ConfigurationError{"The proxy configuration must contain valid YAML."}
 	}
-	parsed = withoutTags(parsed)
+	parsed = yaml.WithoutTags(parsed)
 	var ports []any
 	for _, service := range []string{"traefik", "caddy"} {
 		configured := get(parsed, "services", service, "ports")
@@ -65,20 +65,6 @@ func get(value any, path ...string) any {
 			return nil
 		}
 		value = array.Get(key)
-	}
-	return value
-}
-
-func withoutTags(value any) any {
-	switch v := value.(type) {
-	case yaml.Tagged:
-		return withoutTags(v.Value)
-	case *php.Array:
-		out := php.NewArray()
-		for _, key := range v.Keys() {
-			out.Set(key, withoutTags(v.Get(key)))
-		}
-		return out
 	}
 	return value
 }
