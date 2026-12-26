@@ -17,6 +17,9 @@ func (d Deps) Preview(ctx context.Context, id int64, o PreviewOptions) (found bo
 	if found, err = d.preview(ctx, id, &application, &pullRequest); err != nil || !found {
 		return found, err
 	}
+	if pullRequest < 1 {
+		return true, nil // Number 0 selects the production containers.
+	}
 	app, err := LoadApplication(ctx, d, application)
 	if err != nil {
 		return true, err

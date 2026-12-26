@@ -40,7 +40,8 @@ func deletePreview(ctx context.Context, d *live.Deps, id int64) error {
 	if err != nil && !errors.Is(err, live.ErrMissingModel) {
 		return err
 	}
-	if t == nil || t.trashed || t.Server == nil {
+	// A preview without a pull request has no Docker resources: number 0 selects those of production.
+	if t == nil || t.trashed || t.Server == nil || pullRequest < 1 {
 		return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 			e := &eraser{Unit: u}
 			e.morphed("local_persistent_volumes", "resource", previewClass, id)
@@ -68,10 +69,8 @@ func deletePreview(ctx context.Context, d *live.Deps, id int64) error {
 		}
 		warn("cannot stop the preview containers of application %d", t.ID)
 	}
-	if pullRequest != 0 {
-		if err := removePreviewFiles(ctx, d, t, pullRequest); err != nil {
-			return err
-		}
+	if err := removePreviewFiles(ctx, d, t, pullRequest); err != nil {
+		return err
 	}
 	if err := removePreviewVolumes(ctx, d, t, pullRequest); err != nil {
 		return err

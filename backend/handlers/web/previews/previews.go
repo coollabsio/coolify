@@ -421,8 +421,19 @@ type previewInput struct {
 	url, tag any
 }
 
-// check is AddApplicationPreview::validateInput().
+// checkNumber refuses number 0, which stands for the production deployment.
+func checkNumber(number int64) error {
+	if number < 1 {
+		return &gitsource.Error{Message: "The pull request number must be at least 1."}
+	}
+	return nil
+}
+
+// check is AddApplicationPreview::validateInput(), with the number.
 func (in previewInput) check() error {
+	if err := checkNumber(in.number); err != nil {
+		return err
+	}
 	form := apiwrite.Input{Map: apiwrite.M("pull_request_html_url", in.url, "docker_registry_image_tag", in.tag)}
 	errs := form.Validate(nil, apiwrite.F("pull_request_html_url", "nullable", "url:http,https", "max:2048"),
 		apiwrite.F("docker_registry_image_tag", apiwrite.RulesOf("dockerImageTagRules()")...))
@@ -628,6 +639,9 @@ func Stop(p *resources.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	number := apiwrite.Int(in.Get("pullRequestId"))
+	if err := checkNumber(number); err != nil {
+		return confirmation(p, "error", "Error", err.Error())
+	}
 	if err := stopPullRequest(p, number); err != nil {
 		text, ok := resourcepage.Shown(err)
 		if !ok {
