@@ -83,6 +83,3 @@ func githubPath(path string) string {
 	segments := append(strings.Split(strings.Trim(path, "/"), "/"), "")
 	return php.StrTrim(segments[0] + "/" + segments[1])
 }
-
-// GithubPath is the owner and the name of the repository in the path of a GitHub address.
-func GithubPath(path string) string { return githubPath(path) }

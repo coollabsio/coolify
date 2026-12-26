@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
-	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -14,13 +13,10 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/webauth"
-	"app/internal/websession"
 
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/protocol/webauthncose"
@@ -391,6 +387,8 @@ func StorePasskey(c *webauth.Context) (*webauth.Response, error) {
 	return c.Back(), nil
 }
 
+const unknownAuthenticator = "00000000-0000-0000-0000-000000000000"
+
 func formatAAGUID(raw []byte) string {
 	if len(raw) != 16 {
 		return unknownAuthenticator
@@ -472,66 +470,4 @@ func RemovePasskey(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	return c.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", "success", "title", "Success", "description", "Passkey deleted.")))
-}
-
-// RenamePasskey changes the name of a passkey of the user. A wrong name gives an *Invalid with the field "name".
-func RenamePasskey(c *webauth.Context, passkey string, name any) error {
-	id, err := ownPasskey(c, passkey)
-	if err != nil {
-		return err
-	}
-	if text, ok := name.(string); ok {
-		name = websession.Trim(text)
-	}
-	if errs := (apiwrite.Input{Map: apiwrite.M("name", webauth.ToWrite(name))}).Validate(nil, apiwrite.F("name", "required|string|max:255")); errs.Any() {
-		return webauth.Errors(errs)
-	}
-	_, err = c.App.DB.ExecContext(c, `UPDATE passkeys SET name=$2,updated_at=$3 WHERE id=$1 AND name<>$2`, id, name, c.App.Timestamp())
-	return err
-}
-
-// Passkey is a passkey in the list of the profile page.
-type Passkey struct {
-	ID int64
-	// Authenticator is the product that has the key, or "Passkey".
-	Name, Authenticator string
-	Added               time.Time
-	LastUsed            *time.Time
-}
-
-const unknownAuthenticator = "00000000-0000-0000-0000-000000000000"
-
-//go:embed data/authenticators.json
-var authenticators []byte
-
-// authenticatorNames is the list of laravel/passkeys, from github.com/passkeydeveloper/passkey-authenticator-aaguids.
-var authenticatorNames = sync.OnceValue(func() (names map[string]string) {
-	if err := json.Unmarshal(authenticators, &names); err != nil {
-		panic(err)
-	}
-	return names
-})
-
-// Passkeys lists the passkeys of the user, the newest first.
-func Passkeys(c *webauth.Context) ([]Passkey, error) {
-	rows, err := c.App.DB.QueryContext(c, `SELECT id,name,COALESCE(credential->>'aaguid',''),created_at,last_used_at FROM passkeys WHERE user_id=$1 ORDER BY created_at DESC`, c.User.ID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Passkey
-	for rows.Next() {
-		var p Passkey
-		var product string
-		var added sql.NullTime
-		if err := rows.Scan(&p.ID, &p.Name, &product, &added, &p.LastUsed); err != nil {
-			return nil, err
-		}
-		p.Added, p.Authenticator = added.Time, "Passkey"
-		if name := authenticatorNames()[product]; name != "" && product != unknownAuthenticator {
-			p.Authenticator = name
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
 }
