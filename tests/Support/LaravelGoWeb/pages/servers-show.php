@@ -209,6 +209,10 @@ describe('server transfer', function () {
                         // Otherwise a second check in the same second changes nothing and has no audit entry.
                         DB::update("UPDATE servers SET server_metadata=jsonb_set(server_metadata::jsonb,'{transfer,finish,last_checked_at}','\"2026-01-01T09:30:00+00:00\"')::json WHERE uuid=?", [$uuid]);
                     }
+                    if ($action === 'finish') {
+                        // The same holds for a second finish in the same second as the first.
+                        DB::update("UPDATE servers SET server_metadata=jsonb_set(server_metadata::jsonb,'{transfer,finish,finished_at}','\"2026-01-01T09:30:00+00:00\"')::json WHERE uuid=? AND server_metadata::jsonb #>> '{transfer,finish,finished_at}' IS NOT NULL", [$uuid]);
+                    }
                     serverJson($browser, "/server/$uuid/transfer-finish/$action", $form);
                 }
             }
