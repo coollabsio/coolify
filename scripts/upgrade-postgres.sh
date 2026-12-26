@@ -220,6 +220,7 @@ validate_common_requirements() {
     [ -f "$ENV_FILE" ] || fail "Missing ${ENV_FILE}. Run this on a self-hosted Coolify server."
     command -v docker >/dev/null 2>&1 || fail "Docker is required."
     docker info >/dev/null 2>&1 || fail "Docker daemon is not reachable."
+    docker compose version >/dev/null 2>&1 || fail "The Docker Compose plugin is required."
 }
 
 rollback_postgres() {

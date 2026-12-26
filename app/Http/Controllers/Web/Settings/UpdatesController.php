@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\CheckForUpdatesJob;
 use App\Models\InstanceSettings;
 use App\Models\Server;
+use App\Support\InstancePostgres;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -52,6 +53,7 @@ class UpdatesController extends Controller
                 'startUrl' => route('shell.upgrade.start', absolute: false),
                 'settingsUrl' => route('settings.updates', absolute: false),
             ],
+            'postgres' => fn (): ?array => InstancePostgres::current()?->toArray(),
             'urls' => [
                 'save' => route('settings.updates.save', absolute: false),
                 'instantSave' => route('settings.updates.instant-save', absolute: false),
