@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"regexp"
 	"strings"
 
@@ -18,7 +19,7 @@ import (
 //go:embed root.html
 var rootHTML string
 
-type document struct{ css, app string }
+type document struct{ css, app, hot string }
 
 type chunk struct {
 	File, Src string
@@ -26,8 +27,28 @@ type chunk struct {
 	Imports   []string
 }
 
-// NewDocument makes the tags of the two @vite calls. {{root}} stands for the URL of the instance.
-func NewDocument(manifest []byte) (*document, error) {
+// tags returns the tags of the two @vite calls.
+func (d *document) tags() (css, app string, err error) {
+	if d.hot != "" {
+		if server, err := os.ReadFile(d.hot); err == nil {
+			url := Escape(strings.TrimRight(string(server), " \t\r\n"))
+			client := `<script type="module" src="` + url + `/@vite/client"></script>`
+			return client + `<link rel="stylesheet" href="` + url + `/resources/css/app.css" />`,
+				client + `<script type="module" src="` + url + `/resources/js/inertia/app.ts"></script>`, nil
+		}
+	}
+	if d.app == "" {
+		return "", "", errors.New("the Vite dev server does not run, and public/build/manifest.json is missing")
+	}
+	return d.css, d.app, nil
+}
+
+// NewDocument makes the tags of the two @vite calls. {{root}} stands for the URL of the instance. A development instance also
+// gives the path of public/hot. While Vite runs, this file has the URL of its dev server, and no build is necessary.
+func NewDocument(manifest []byte, hot string) (*document, error) {
+	if hot != "" && manifest == nil {
+		return &document{hot: hot}, nil
+	}
 	var chunks map[string]chunk
 	if err := json.Unmarshal(manifest, &chunks); err != nil {
 		return nil, errors.New("public/build/manifest.json is not valid")
@@ -37,7 +58,7 @@ func NewDocument(manifest []byte) (*document, error) {
 		return nil, err
 	}
 	app, err := viteTags(chunks, "resources/js/inertia/app.ts")
-	return &document{css, app}, err
+	return &document{css, app, hot}, err
 }
 
 func viteTags(chunks map[string]chunk, entry string) (string, error) {
@@ -139,6 +160,10 @@ func (d *document) Render(c *webauth.Context, page inertia.Props) ([]byte, error
 	if err != nil {
 		return nil, err
 	}
+	css, app, err := d.tags()
+	if err != nil {
+		return nil, err
+	}
 	props, _ := page.Get("props").(inertia.Props)
 	title := "Coolify"
 	if text, ok := props.Get("title").(string); ok {
@@ -169,7 +194,7 @@ func (d *document) Render(c *webauth.Context, page inertia.Props) ([]byte, error
 	if c.Session != nil {
 		csrf = c.Session.Token()
 	}
-	replace := []string{"{{root}}", c.URL("/"), "{{css}}", strings.ReplaceAll(d.css, "{{root}}", c.URL("/")), "{{app}}", strings.ReplaceAll(d.app, "{{root}}", c.URL("/")),
+	replace := []string{"{{root}}", c.URL("/"), "{{css}}", strings.ReplaceAll(css, "{{root}}", c.URL("/")), "{{app}}", strings.ReplaceAll(app, "{{root}}", c.URL("/")),
 		"{{title}}", Escape(title), "{{csrf}}", Escape(csrf), "{{theme}}", jsText(theme(settings.CustomTheme)), "{{preferred}}", strings.ReplaceAll(jsText(c.PreferredUI()), "'", `"`), "{{auth}}", analytics + signedIn}
 	for name, value := range markers {
 		text, err := script(value)

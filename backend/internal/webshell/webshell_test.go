@@ -2,7 +2,9 @@ package webshell
 
 import (
 	"math/rand/v2"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -95,5 +97,35 @@ func TestLayoutMarkersInPropsStayText(t *testing.T) {
 	}
 	if theme("#fff,red;}</script>,000,111") != "" || theme("#FFF 000000,abc123, 111") != "#ffffff,#000000,#abc123,#111111" {
 		t.Error("the theme accepts more than colors")
+	}
+}
+
+func TestDevelopmentAssetsComeFromVite(t *testing.T) {
+	hot := filepath.Join(t.TempDir(), "hot")
+	manifest := []byte(`{"resources/css/app.css":{"file":"app.css"},"resources/js/inertia/app.ts":{"file":"app.js"}}`)
+	for _, test := range []struct {
+		name, server, path string
+		manifest           []byte
+		app                string
+	}{
+		{"Vite runs", "https://vite.test:5173\n", hot, nil, `src="https://vite.test:5173/resources/js/inertia/app.ts"`},
+		{"Vite runs next to a build", "https://vite.test:5173", hot, manifest, `src="https://vite.test:5173/resources/js/inertia/app.ts"`},
+		{"Vite stopped", "", hot, manifest, `src="{{root}}/build/app.js"`},
+		{"Vite stopped without a build", "", hot, nil, ""},
+		{"an installation ignores the file", "https://vite.test:5173", "", manifest, `src="{{root}}/build/app.js"`},
+	} {
+		os.Remove(hot)
+		if test.server != "" {
+			if err := os.WriteFile(hot, []byte(test.server), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		d, err := NewDocument(test.manifest, test.path)
+		if err != nil {
+			t.Fatal(test.name, err)
+		}
+		if _, app, err := d.tags(); !strings.Contains(app, test.app) || (err != nil) != (test.app == "") {
+			t.Errorf("%s: got %q, %v", test.name, app, err)
+		}
 	}
 }

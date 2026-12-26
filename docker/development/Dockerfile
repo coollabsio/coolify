@@ -38,9 +38,9 @@ FROM ghcr.io/coollabsio/mx:0.2.1 AS minio-client
 FROM ${CLOUDFLARED_IMAGE} AS cloudflared
 
 # =================================================================
-# Final Stage: Production image
+# Development image, for both runtimes
 # =================================================================
-FROM ${BASE_IMAGE}
+FROM ${BASE_IMAGE} AS development
 
 ARG USER_ID
 ARG GROUP_ID
@@ -172,3 +172,11 @@ LABEL org.opencontainers.image.title="Coolify Development" \
 # www-data via their service configs. Do NOT set USER www-data here — that
 # makes init-setup (composer install) fail with "vendor could not be created".
 USER root
+
+# The Go toolchain for docker/development/go/start.sh. BuildKit skips this stage without --target go.
+FROM development AS go
+COPY --from=docker.io/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa /usr/local/go /usr/local/go
+ENV PATH="/usr/local/go/bin:${PATH}"
+
+# Keep the PHP image as the default.
+FROM development

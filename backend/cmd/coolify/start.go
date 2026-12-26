@@ -68,7 +68,10 @@ func worker() (service, bool) {
 	return s, jobs || schedule
 }
 
-func start(ctx context.Context, _ []string) error {
+// start prepares the installation and runs all services. "--services" only runs them, for a development instance, which has
+// its own seeders.
+func start(ctx context.Context, args []string) error {
+	prepare := !slices.Contains(args, "--services")
 	// Each start of a service reads .env again.
 	container := os.Environ()
 	if err := config.Load(); err != nil {
@@ -93,6 +96,9 @@ func start(ctx context.Context, _ []string) error {
 	}
 	// A failed step does not stop the start, so that people can sign in and find the reason.
 	step := func(name string) {
+		if !prepare {
+			return
+		}
 		if err := (service{argv: []string{binaries + "coolify", name}}).run(ctx, container); err != nil && ctx.Err() == nil {
 			fmt.Printf("   ERROR  coolify %s: %v\n", name, err)
 		}

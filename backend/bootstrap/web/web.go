@@ -107,14 +107,20 @@ func New(config webauth.Config, db *sql.DB, client *redis.Client, dirs webshell.
 	if err != nil {
 		return nil, err
 	}
+	hot := ""
+	if app.Env == "local" {
+		hot = filepath.Join(dirs.Public, "hot")
+	}
 	manifest, err := os.ReadFile(filepath.Join(dirs.Public, "build", "manifest.json"))
-	if err != nil {
+	if err != nil && hot == "" {
 		return nil, errors.New("the frontend is not built: public/build/manifest.json is missing")
 	}
-	if app.AssetVersion, err = inertia.Version(manifest); err != nil {
-		return nil, err
+	if err == nil {
+		if app.AssetVersion, err = inertia.Version(manifest); err != nil {
+			return nil, err
+		}
 	}
-	document, err := webshell.NewDocument(manifest)
+	document, err := webshell.NewDocument(manifest, hot)
 	if err != nil {
 		return nil, err
 	}

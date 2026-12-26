@@ -23,6 +23,7 @@
 # redis +4, vite +5, mailpit +6/+7, minio +8/+9.
 #
 # Env: COOLIFY_DEV_SERVER_BACKEND=auto|lima|testing-host, COOLIFY_DEV_KVM_PROFILE=<profile>
+#      COOLIFY_DEV_RUNTIME=go|php selects what serves the instance (default go, built from backend/ on each change)
 #      COOLIFY_DEV_GPU=1 passes the host NVIDIA GPU through to the KVM VM (ubuntu-root only)
 #
 # Side by side: COOLIFY_DEV_INSTANCE=<name> COOLIFY_DEV_SIDE_BY_SIDE=1 starts a second instance of
@@ -36,6 +37,12 @@ ROOT="$(pwd -P)"
 
 COMPOSE_FILE="docker-compose.dev-multi.yml"
 SIDE_BY_SIDE_COMPOSE_FILE="docker-compose.dev-side-by-side.yml"
+GO_COMPOSE_FILE="docker-compose.dev-go.yml"
+RUNTIME="${COOLIFY_DEV_RUNTIME:-go}"
+if [[ "$RUNTIME" != go && "$RUNTIME" != php ]]; then
+  echo 'COOLIFY_DEV_RUNTIME must be go or php.' >&2
+  exit 2
+fi
 GIT_COMMON_DIR="$(git rev-parse --path-format=absolute --git-common-dir)"
 # Shared by all worktrees, so slots, APP_KEYs, and data survive worktree removal.
 ENV_DIR="$(dirname "$GIT_COMMON_DIR")/.dev-instances"
@@ -44,7 +51,7 @@ QEMU_STORAGE="${DEVELOPMENT_QEMU_STORAGE_PATH:-/var/lib/libvirt/images/coolify-d
 LEGACY_CONTAINERS=(coolify coolify-db coolify-redis coolify-vite coolify-mail coolify-minio coolify-minio-init coolify-testing-host)
 
 usage() {
-  sed -n '2,30p' "$0" | sed 's/^# \?//'
+  sed -n '2,31p' "$0" | sed 's/^# \?//'
 }
 
 normalize_name() {
@@ -186,6 +193,9 @@ compose() {
   fi
   env_files+=(--env-file "$(env_file "$name")")
   local -a compose_files=(-f "$COMPOSE_FILE")
+  if [[ "$RUNTIME" == go ]]; then
+    compose_files+=(-f "$GO_COMPOSE_FILE")
+  fi
   if is_side_by_side "$name"; then
     compose_files+=(-f "$SIDE_BY_SIDE_COMPOSE_FILE")
   fi
@@ -397,7 +407,7 @@ start_lima_vm() {
 
 start_backend() {
   stop_other_checkout_instances
-  echo "==> Instance ${instance} → $(env_value "$instance" APP_URL) (backend: ${backend})"
+  echo "==> Instance ${instance} → $(env_value "$instance" APP_URL) (${RUNTIME}, backend: ${backend})"
   compose "$instance" up -d --build
   wait_for_coolify
   tailscale_serve on
