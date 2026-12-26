@@ -395,8 +395,7 @@ func stopDatabase(p *Page) (outcome, error) {
 	if err := p.Authorize("deploy"); err != nil {
 		return outcome{}, err
 	}
-	// PHP passes the arguments of an older signature, so the choice for the cleanup reaches the restart count.
-	if err := p.stop(`Database\StopDatabase`, 30, handoff.Args{"dockerCleanup": false, "resetRestartCount": p.cleanup()}); err != nil {
+	if err := p.stop(`Database\StopDatabase`, 30, handoff.Args{"dockerCleanup": p.cleanup()}); err != nil {
 		return outcome{}, err
 	}
 	return say("info", "Info", "Gracefully stopping database.")
