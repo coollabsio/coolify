@@ -1,10 +1,11 @@
-package support
+package resourcepage
 
 import (
 	"regexp"
 	"slices"
 	"strings"
 
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
@@ -49,14 +50,14 @@ func ShownHost(url string) string {
 }
 
 // CheckedToast tells the result of a DNS check. The host is HTML.
-func CheckedToast(status, host string) Toast {
+func CheckedToast(status, host string) resources.Toast {
 	switch status {
 	case "ok":
 		return Success("DNS is configured correctly for " + host + ".")
 	case "failed":
 		return Failure("DNS is not configured for " + host + ". Review the required DNS record. If you changed it recently, DNS propagation can take some time, so please try again later.")
 	}
-	return Toast{Type: "info", Title: "Info", Text: "DNS check skipped for " + host + "."}
+	return resources.Toast{Type: "info", Title: "Info", Text: "DNS check skipped for " + host + "."}
 }
 
 func SameService(a, b *string) bool { return a == b || a != nil && b != nil && *a == *b }

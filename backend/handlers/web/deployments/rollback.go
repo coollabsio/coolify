@@ -5,8 +5,8 @@ import (
 	"regexp"
 	"time"
 
+	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
-	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/deployqueue"
@@ -20,7 +20,7 @@ import (
 var Rollback = resources.Section{Component: "Rollback", Props: rollbackProps}
 
 func rollbackProps(p *resources.Page) (inertia.Props, error) {
-	app := support.Of(p)
+	app := resourcepage.Of(p)
 	update, err := app.Can("update")
 	if err != nil {
 		return nil, err
@@ -53,15 +53,15 @@ var rollbackTag = regexp.MustCompile(`(?i)^[0-9a-f]{7,128}\n?$`)
 var pullRequestTag = regexp.MustCompile(`^pr-[0-9]+\n?$`)
 
 func RollbackImages(p *resources.Page) (*webauth.Response, error) {
-	in, err := support.Validate(p.Context, apiwrite.F("showToast", "boolean"))
+	in, err := resourcepage.Validate(p.Context, apiwrite.F("showToast", "boolean"))
 	if err != nil {
 		return nil, err
 	}
 	rows := []inertia.Props{}
 	_, images, err := application.RollbackImages(p.Unit, p.Record)
 	if err != nil {
-		if text, ok := support.Shown(err); ok {
-			return support.Answer(p.Context, inertia.P("images", rows), support.Failure(support.E(text)))
+		if text, ok := resourcepage.Shown(err); ok {
+			return resourcepage.Answer(p.Context, inertia.P("images", rows), resourcepage.Failure(resources.E(text)))
 		}
 		return nil, err
 	}
@@ -79,11 +79,11 @@ func RollbackImages(p *resources.Page) (*webauth.Response, error) {
 		rows = append(rows, inertia.P("tag", tag, "date", date, "ago", phptime.Ago(created, now), "isCurrent", image.Get("is_current"),
 			"isRollbackable", rollbackTag.MatchString(tag) || pullRequestTag.MatchString(tag), "isRegistry", image.Get("source") == "registry"))
 	}
-	var toasts []support.Toast
+	var toasts []resources.Toast
 	if in.Boolean("showToast", false) {
-		toasts = append(toasts, support.Success("Images loaded."))
+		toasts = append(toasts, resourcepage.Success("Images loaded."))
 	}
-	return support.Answer(p.Context, inertia.P("images", rows), toasts...)
+	return resourcepage.Answer(p.Context, inertia.P("images", rows), toasts...)
 }
 
 // dockerTime reads CreatedAt of docker images, for example "2026-05-01 10:00:00 +0200 CEST", or a time of the database.
@@ -100,11 +100,11 @@ func dockerTime(text string) (time.Time, bool) {
 }
 
 func SaveRetention(p *resources.Page) (*webauth.Response, error) {
-	in, err := support.Validate(p.Context, apiwrite.F("dockerImagesToKeep", "required|integer|min:0|max:100"))
+	in, err := resourcepage.Validate(p.Context, apiwrite.F("dockerImagesToKeep", "required|integer|min:0|max:100"))
 	if err != nil {
 		return nil, err
 	}
-	app := support.Of(p)
+	app := resourcepage.Of(p)
 	settings, err := app.Settings(p.Unit)
 	if err != nil {
 		return nil, err
@@ -112,27 +112,27 @@ func SaveRetention(p *resources.Page) (*webauth.Response, error) {
 	if err := settings.Set("docker_images_to_keep", apiwrite.Int(in.Get("dockerImagesToKeep"))); err != nil {
 		return nil, err
 	}
-	if err := support.SaveSettings(p.Unit, app, settings); err != nil {
+	if err := resourcepage.SaveSettings(p.Unit, app, settings); err != nil {
 		return nil, err
 	}
-	return support.Answer(p.Context, inertia.P("saved", true), support.Success("Settings saved."))
+	return resourcepage.Answer(p.Context, inertia.P("saved", true), resourcepage.Success("Settings saved."))
 }
 
 func DeployRollback(p *resources.Page) (*webauth.Response, error) {
-	in, err := support.Validate(p.Context, apiwrite.F("commit", "required|string"))
+	in, err := resourcepage.Validate(p.Context, apiwrite.F("commit", "required|string"))
 	if err != nil {
 		return nil, err
 	}
 	commit, err := deployqueue.GitRef(in.Text("commit"), "rollback commit")
 	if err != nil {
-		return support.Answer(p.Context, nil, support.Failure(support.E(err.Error())))
+		return resourcepage.Answer(p.Context, nil, resourcepage.Failure(resources.E(err.Error())))
 	}
 	allowed, err := application.AllowsRollbackTo(p.Unit, p.Record, commit)
 	if err != nil {
 		return toastOf(p.Context, err)
 	}
 	if !allowed {
-		return support.Answer(p.Context, nil, support.Toast{Type: "error", Title: "Rollback did not start.", Text: "The commit is not a rollback image or a successful deployment of this application."})
+		return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "error", Title: "Rollback did not start.", Text: "The commit is not a rollback image or a successful deployment of this application."})
 	}
 	uuid, err := apiwrite.NewPublicID()
 	if err != nil {
@@ -143,7 +143,7 @@ func DeployRollback(p *resources.Page) (*webauth.Response, error) {
 		return toastOf(p.Context, err)
 	}
 	if result.Status == deployqueue.StatusFull {
-		return support.Answer(p.Context, nil, support.Toast{Type: "error", Title: "Deployment queue full", Text: support.E(result.Message)})
+		return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "error", Title: "Deployment queue full", Text: resources.E(result.Message)})
 	}
-	return p.JSON(200, inertia.P("redirect", support.DeploymentURL(p.Context, support.Of(p), uuid)))
+	return p.JSON(200, inertia.P("redirect", resourcepage.DeploymentURL(p.Context, resourcepage.Of(p), uuid)))
 }

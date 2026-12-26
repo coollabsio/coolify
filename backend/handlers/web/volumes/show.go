@@ -16,6 +16,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/remote"
 	"app/internal/storages"
+	"app/internal/webaction"
 	"app/internal/webplace"
 )
 
@@ -361,7 +362,7 @@ func (m *mounts) sqlite(volume *apiwrite.Record) (any, error) {
 	}
 	var project, environment string
 	err = m.Unit.Tx.QueryRowContext(m, "SELECT p.uuid,e.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.id=$1", database.Raw("environment_id")).Scan(&project, &environment)
-	if resourcepage.NoRows(err) {
+	if webaction.IsMissing(err) {
 		return inertia.P("name", database.Get("name"), "href", nil), nil
 	}
 	if err != nil {

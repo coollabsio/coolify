@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"app/handlers/web/support"
+	"app/handlers/web/resourcepage"
 	"app/internal/apiwrite"
 	"app/internal/createapplication"
 	"app/internal/databaseimport"
@@ -17,7 +17,7 @@ import (
 
 // UploadArchive is UploadController::uploadStaticArchive(): a file for an archive site, or for a new application of the
 // current team.
-var UploadArchive = support.InUnit(uploadArchive)
+var UploadArchive = resourcepage.InUnit(uploadArchive)
 
 func uploadArchive(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
 	in := c.Form()

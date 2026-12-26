@@ -1,4 +1,5 @@
-// Package resourcepage has the helpers that the pages for the data of a resource share: variables, volumes, files, backups and SBOM.
+// Package resourcepage has what the pages below an application, a service or a database share: the resource of a request, the
+// answers with toasts, the domains, the parts of a service, and its server.
 package resourcepage
 
 import (
@@ -60,5 +61,5 @@ func DestinationServer(p *resources.Page) (*int64, error) {
 	return &ids[0], nil
 }
 
-// UsesTeamCredentials is the policy useTeamCredentials: write access on the whole team of the resource.
+// UsesTeamCredentials is the policy and the gate useTeamCredentials: write access on the whole team of the resource.
 func UsesTeamCredentials(p *resources.Page) bool { return p.Access.Allows("write", "", "", "") }

@@ -17,8 +17,8 @@ import (
 	"app/internal/notify"
 	"app/internal/phpvalue"
 	"app/internal/stripe"
+	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webreply"
 )
 
 func auditPlan(c *webauth.Context, action string, more ...any) {
@@ -318,14 +318,14 @@ func setQuantity(c *webauth.Context, quantity int64) error {
 		return err
 	}
 	if subscription == nil {
-		return webreply.Refusal("No active subscription found.")
+		return webaction.Refusal("No active subscription found.")
 	}
 	if !paid(subscription) {
-		return webreply.Refusal("Subscription is not active.")
+		return webaction.Refusal("Subscription is not active.")
 	}
 	refusedByStripe := func(err error) error {
 		if stripe.Invalid(err) {
-			return webreply.Refusal("Stripe error: " + err.Error())
+			return webaction.Refusal("Stripe error: " + err.Error())
 		}
 		return err
 	}
@@ -336,7 +336,7 @@ func setQuantity(c *webauth.Context, quantity int64) error {
 	}
 	item := apiwrite.String(stripe.Field(remote, "items.data.0.id"))
 	if item == "" {
-		return webreply.Refusal("Could not find subscription item.")
+		return webaction.Refusal("Could not find subscription item.")
 	}
 	previous := stripe.Field(remote, "items.data.0.quantity")
 	if previous == nil {
@@ -358,7 +358,7 @@ func setQuantity(c *webauth.Context, quantity int64) error {
 				return refusedByStripe(err)
 			}
 		}
-		return webreply.Refusal("Payment failed. Your server limit was not changed. Please check your payment method and try again.")
+		return webaction.Refusal("Payment failed. Your server limit was not changed. Please check your payment method and try again.")
 	}
 	return billing.LimitServers(c, c.Team.ID, quantity)
 }

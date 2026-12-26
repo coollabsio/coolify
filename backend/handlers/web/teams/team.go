@@ -8,8 +8,8 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/pictures"
+	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webreply"
 )
 
 func navigates(c *webauth.Context) (on bool, err error) {
@@ -40,7 +40,7 @@ func teamLayout(c *webauth.Context, team *webauth.Team) (inertia.Props, error) {
 
 // formTeam is the team that the page showed when the user sent the form: a team of the user, else 404.
 func formTeam(c *webauth.Context) (*webauth.Team, error) {
-	id, ok := webreply.Numeric(c.Form().Get("teamId"))
+	id, ok := webaction.Numeric(c.Form().Get("teamId"))
 	if !ok {
 		return nil, webauth.Fail("teamId", "The team is missing.")
 	}
@@ -79,7 +79,7 @@ func teamPage(c *webauth.Context, team *webauth.Team, failed, values inertia.Pro
 	if len(values) > 0 {
 		kept = values
 	}
-	props := inertia.P("title", "Teams | Coolify", "team", inertia.P("id", team.ID, "name", name, "description", description, "avatarUrl", avatar, "initial", webreply.Initial(name, ""),
+	props := inertia.P("title", "Teams | Coolify", "team", inertia.P("id", team.ID, "name", name, "description", description, "avatarUrl", avatar, "initial", webaction.Initial(name, ""),
 		"is_mcp_server_enabled", mcp, "is_build_server_fallback_enabled", fallback, "is_two_factor_required", twoFactor, "is_terminal_api_enabled", terminal),
 		"values", kept, "canUpdate", team.Admin(), "teamLayout", layout)
 	if len(failed) > 0 {
@@ -91,21 +91,21 @@ func teamPage(c *webauth.Context, team *webauth.Team, failed, values inertia.Pro
 // answerTeam is the page again, at the URL of the page that sent the form, with a toast.
 func answerTeam(c *webauth.Context, team *webauth.Team, kind, text string, failed, values inertia.Props) (*webauth.Response, error) {
 	if kind != "" {
-		webreply.Flash(c, webreply.Toast(kind, text))
+		webaction.Flash(c, webaction.Toast(kind, text))
 	}
 	c.RenderAs(c.Path("team.index"))
 	return teamPage(c, team, failed, values)
 }
 
 func answerTeamError(c *webauth.Context, team *webauth.Team, err error, values inertia.Props) (*webauth.Response, error) {
-	text, ok := webreply.ErrorText(c, err)
+	text, ok := webaction.ErrorText(c, err)
 	if !ok {
 		return nil, err
 	}
 	return answerTeam(c, team, "error", text, nil, values)
 }
 
-const twoFactorFirst = webreply.Refusal("Enable two-factor authentication on your profile before you require it for the team.")
+const twoFactorFirst = webaction.Refusal("Enable two-factor authentication on your profile before you require it for the team.")
 
 func Update(c *webauth.Context) (*webauth.Response, error) {
 	team, err := formTeam(c)
@@ -125,7 +125,7 @@ func Update(c *webauth.Context) (*webauth.Response, error) {
 		rules = append(rules, apiwrite.F(field, "boolean"))
 	}
 	if errs := form.Validate(messages, rules...); errs.Any() {
-		return answerTeam(c, team, "", "", webreply.FirstMessages(errs), values)
+		return answerTeam(c, team, "", "", webaction.FirstMessages(errs), values)
 	}
 	if !team.Admin() {
 		return answerTeamError(c, team, webauth.Forbidden, values)
@@ -139,14 +139,14 @@ func Update(c *webauth.Context) (*webauth.Response, error) {
 		if record == nil {
 			return webauth.Missing("Team")
 		}
-		requires := loaded != nil && loaded.Has("is_two_factor_required") && webreply.Truthy(loaded.Get("is_two_factor_required"))
+		requires := loaded != nil && loaded.Has("is_two_factor_required") && webaction.Truthy(loaded.Get("is_two_factor_required"))
 		if apiwrite.Bool(form.Get("is_two_factor_required")) && !requires && !apiwrite.Bool(record.Get("is_two_factor_required")) && !c.User.TwoFactor {
 			return twoFactorFirst
 		}
 		changes := apiwrite.M("name", form.Text("name"), "description", form.Get("description"))
 		for _, field := range teamToggles {
 			on := apiwrite.Bool(form.Get(field))
-			if loaded == nil || !loaded.Has(field) || webreply.Truthy(loaded.Get(field)) != on {
+			if loaded == nil || !loaded.Has(field) || webaction.Truthy(loaded.Get(field)) != on {
 				changes.Set(field, on)
 			}
 		}
@@ -182,7 +182,7 @@ func StoreAvatar(c *webauth.Context) (*webauth.Response, error) {
 	if !team.Admin() {
 		return answerTeamError(c, team, webauth.Forbidden, nil)
 	}
-	contents, errs, err := pictures.Check("avatar", webreply.Upload(c, "avatar"))
+	contents, errs, err := pictures.Check("avatar", webaction.Upload(c, "avatar"))
 	if err == nil && errs.Any() {
 		err = webauth.Errors(errs)
 	}
@@ -233,7 +233,7 @@ func Avatar(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil || c.User.Membership(id) == nil {
 		return nil, webauth.Missing("Team")
 	}
-	return webreply.Picture(c, "team", "avatar", id)
+	return webaction.Picture(c, "team", "avatar", id)
 }
 
 // MemberAvatar is the avatar of a user in one of the teams of the user.
@@ -252,5 +252,5 @@ func MemberAvatar(c *webauth.Context) (*webauth.Response, error) {
 	if !shared {
 		return nil, webauth.Missing("User")
 	}
-	return webreply.Picture(c, "user", "avatar", id)
+	return webaction.Picture(c, "user", "avatar", id)
 }

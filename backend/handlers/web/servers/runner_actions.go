@@ -68,7 +68,7 @@ var RunnersSave = ownRunners(func(c *webauth.Context, s *Server) (*webauth.Respo
 	case errors.Is(err, webauth.Forbidden):
 		return nil, err
 	case errors.As(err, &invalid):
-		return again(props(in), invalid.First())
+		return again(props(in), webaction.FirstMessages(invalid.Errors))
 	case !flashFailure(c, err):
 		return nil, err
 	}

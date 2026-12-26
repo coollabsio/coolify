@@ -23,8 +23,8 @@ import (
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/pictures"
+	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webreply"
 	"app/internal/webshell"
 )
 
@@ -107,7 +107,7 @@ func (p pendingEmail) open(now time.Time) bool {
 func Profile(c *webauth.Context) (*webauth.Response, error) { return profilePage(c, nil, "") }
 
 func Avatar(c *webauth.Context) (*webauth.Response, error) {
-	return webreply.Picture(c, "user", "avatar", c.User.ID)
+	return webaction.Picture(c, "user", "avatar", c.User.ID)
 }
 
 // profilePage shows the email dialog that an email step leaves open: "verification", "closed", or "" for the usual one.
@@ -182,18 +182,18 @@ func asciiInitial(name, instead string) string {
 // answerProfile is the page again, at the URL of the page that sent the form, with toasts.
 func answerProfile(c *webauth.Context, toasts []inertia.Props, failed inertia.Props, dialog string) (*webauth.Response, error) {
 	if len(toasts) > 0 {
-		webreply.Flash(c, toasts[0])
+		webaction.Flash(c, toasts[0])
 	}
 	c.RenderAs(c.Path("profile"))
 	return profilePage(c, failed, dialog)
 }
 
 func profileToast(c *webauth.Context, kind, text string) (*webauth.Response, error) {
-	return answerProfile(c, []inertia.Props{webreply.Toast(kind, text)}, nil, "")
+	return answerProfile(c, []inertia.Props{webaction.Toast(kind, text)}, nil, "")
 }
 
 func profileError(c *webauth.Context, err error) (*webauth.Response, error) {
-	text, ok := webreply.ErrorText(c, err)
+	text, ok := webaction.ErrorText(c, err)
 	if !ok {
 		return nil, err
 	}
@@ -247,7 +247,7 @@ func UpdateProfile(c *webauth.Context) (*webauth.Response, error) {
 }
 
 func StoreAvatar(c *webauth.Context) (*webauth.Response, error) {
-	contents, errs, err := pictures.Check("avatar", webreply.Upload(c, "avatar"))
+	contents, errs, err := pictures.Check("avatar", webaction.Upload(c, "avatar"))
 	if err == nil && errs.Any() {
 		err = webauth.Errors(errs)
 	}
@@ -301,7 +301,7 @@ func EmailChange(run func(*webauth.Context) (step, error)) webauth.Handler {
 		if outcome.changed {
 			c.Flash("closeEmailDialog", true)
 		}
-		return answerProfile(c, []inertia.Props{webreply.Toast(outcome.kind, outcome.text)}, nil, outcome.dialog)
+		return answerProfile(c, []inertia.Props{webaction.Toast(outcome.kind, outcome.text)}, nil, outcome.dialog)
 	}
 }
 
@@ -409,7 +409,7 @@ func VerifyEmail(c *webauth.Context) (step, error) {
 			return step{kind: "error", text: fmt.Sprintf("Too many verification attempts. Please wait %d minutes before trying again.", (wait+59)/60)}, nil
 		}
 	}
-	const wrong = webreply.Refusal("Invalid or expired verification code.")
+	const wrong = webaction.Refusal("Invalid or expired verification code.")
 	plan, err := c.Plan()
 	if err != nil {
 		return step{}, err

@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
-	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/handoff"
@@ -36,7 +36,7 @@ func ServerAction(ability string, run func(p *resources.Page) (*webauth.Response
 		if reply, ok := apiwrite.Failure(err); ok && (reply.Status == http.StatusForbidden || reply.Status == http.StatusNotFound) {
 			return nil, err
 		}
-		if text, ok := support.Shown(err); ok {
+		if text, ok := resourcepage.Shown(err); ok {
 			return resources.Error(p.Context, text)
 		}
 		return nil, err
@@ -82,7 +82,7 @@ func serverProps(p *resources.Page, server *apiwrite.Record) inertia.Props {
 }
 
 func serversProps(p *resources.Page) (inertia.Props, error) {
-	network, server, err := support.PrimaryNetwork(p)
+	network, server, err := resourcepage.PrimaryNetwork(p)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +120,7 @@ func serversProps(p *resources.Page) (inertia.Props, error) {
 			return nil, err
 		}
 		if on == nil {
-			return nil, support.ErrServerGone
+			return nil, resourcepage.ErrServerGone
 		}
 		more = append(more, append(append(inertia.P("id", a.network, "serverId", on.ID()), serverProps(p, on)...), inertia.P("network", network.Text("network"), "status", a.status)...))
 	}
@@ -224,13 +224,13 @@ func proxyMismatch(primary, other *apiwrite.Record) string {
 func teamServer(p *resources.Page, id int64) (*apiwrite.Record, error) {
 	server, err := webplace.First(p.Unit, "server", "id", "id=$1 AND team_id=$2", id, p.TeamID)
 	if err == nil && server == nil {
-		return nil, support.MissingID("Server", id)
+		return nil, resourcepage.MissingID("Server", id)
 	}
 	return server, err
 }
 
 // usableServer is findUsableServer(): the server, or the error toast when it cannot take a deployment now.
-func usableServer(p *resources.Page, id int64, title string) (*apiwrite.Record, *support.Toast, error) {
+func usableServer(p *resources.Page, id int64, title string) (*apiwrite.Record, *resources.Toast, error) {
 	server, err := teamServer(p, id)
 	if err != nil {
 		return nil, nil, err
@@ -244,17 +244,17 @@ func usableServer(p *resources.Page, id int64, title string) (*apiwrite.Record, 
 	}
 	on := func(field string) bool { return apiwrite.Bool(settings.Raw(field)) }
 	if !on("is_reachable") || !on("is_usable") {
-		return nil, &support.Toast{Type: "error", Title: title, Text: "The server " + server.Text("name") + " is not reachable. Check the connection on the server page and try again."}, nil
+		return nil, &resources.Toast{Type: "error", Title: title, Text: "The server " + server.Text("name") + " is not reachable. Check the connection on the server page and try again."}, nil
 	}
 	if on("force_disabled") || on("is_swarm_worker") || apiwrite.ServerRole(settings) == "build" {
-		return nil, &support.Toast{Type: "error", Title: title, Text: "The server " + server.Text("name") + " cannot host resources."}, nil
+		return nil, &resources.Toast{Type: "error", Title: title, Text: "The server " + server.Text("name") + " cannot host resources."}, nil
 	}
 	return server, nil, nil
 }
 
 // networkAndServer are the validated networkId and serverId.
 func networkAndServer(p *resources.Page) (network, server int64, err error) {
-	in, err := support.Validate(p.Context, apiwrite.F("networkId", "required|integer"), apiwrite.F("serverId", "required|integer"))
+	in, err := resourcepage.Validate(p.Context, apiwrite.F("networkId", "required|integer"), apiwrite.F("serverId", "required|integer"))
 	return apiwrite.Int(in.Get("networkId")), apiwrite.Int(in.Get("serverId")), err
 }
 
@@ -276,7 +276,7 @@ func functional(p *resources.Page, env *serverstate.Env, server *apiwrite.Record
 }
 
 func StopOnServer(p *resources.Page) (*webauth.Response, error) {
-	in, err := support.Validate(p.Context, apiwrite.F("serverId", "required|integer"))
+	in, err := resourcepage.Validate(p.Context, apiwrite.F("serverId", "required|integer"))
 	if err != nil {
 		return nil, err
 	}
@@ -284,7 +284,7 @@ func StopOnServer(p *resources.Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	network, primary, err := support.PrimaryNetwork(p)
+	network, primary, err := resourcepage.PrimaryNetwork(p)
 	if err != nil {
 		return nil, err
 	}
@@ -295,7 +295,7 @@ func StopOnServer(p *resources.Page) (*webauth.Response, error) {
 			return nil, &webauth.Abort{Status: http.StatusNotFound}
 		}
 	}
-	env, err := support.Environment(p.Context)
+	env, err := resourcepage.Environment(p.Context)
 	if err != nil {
 		return nil, err
 	}
@@ -316,10 +316,10 @@ func StopOnServer(p *resources.Page) (*webauth.Response, error) {
 		"server_uuid", server.UUID(), "server_name", server.Get("name"))); err != nil {
 		return nil, err
 	}
-	if err := support.RefreshPrimary(p, env); err != nil {
+	if err := resourcepage.RefreshPrimary(p, env); err != nil {
 		return nil, err
 	}
-	return support.Answer(p.Context, nil)
+	return resourcepage.Answer(p.Context, nil)
 }
 
 func RedeployOnServer(p *resources.Page) (*webauth.Response, error) {
@@ -333,14 +333,14 @@ func RedeployOnServer(p *resources.Page) (*webauth.Response, error) {
 	}
 	const title = "Failed to deploy."
 	if several && p.Record.Text("docker_registry_image_name") == "" {
-		return support.Answer(p.Context, nil, support.Toast{Type: "error", Title: title, Text: `Before deploying to multiple servers, you must first set a Docker image in the General tab.<br>More information here: <a target="_blank" class="underline" href="https://coolify.io/docs/knowledge-base/server/multiple-servers">documentation</a>`})
+		return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "error", Title: title, Text: `Before deploying to multiple servers, you must first set a Docker image in the General tab.<br>More information here: <a target="_blank" class="underline" href="https://coolify.io/docs/knowledge-base/server/multiple-servers">documentation</a>`})
 	}
 	server, refused, err := usableServer(p, serverID, title)
 	if err != nil {
 		return nil, err
 	}
 	if refused != nil {
-		return support.Answer(p.Context, nil, *refused)
+		return resourcepage.Answer(p.Context, nil, *refused)
 	}
 	network, err := webplace.First(p.Unit, "standalone_docker", "id", "id=$1 AND server_id=$2", networkID, server.ID())
 	if err != nil {
@@ -366,11 +366,11 @@ func RedeployOnServer(p *resources.Page) (*webauth.Response, error) {
 	}
 	switch result.Status {
 	case deployqueue.StatusFull:
-		return support.Answer(p.Context, nil, support.Toast{Type: "error", Title: "Deployment queue full", Text: result.Message})
+		return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "error", Title: "Deployment queue full", Text: result.Message})
 	case deployqueue.StatusSkipped:
-		return support.Answer(p.Context, nil, support.Toast{Type: "success", Title: "Deployment skipped", Text: result.Message})
+		return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "success", Title: "Deployment skipped", Text: result.Message})
 	}
-	return support.Answer(p.Context, inertia.P("redirect", support.DeploymentURL(p.Context, support.Of(p), uuid)))
+	return resourcepage.Answer(p.Context, inertia.P("redirect", resourcepage.DeploymentURL(p.Context, resourcepage.Of(p), uuid)))
 }
 
 func PromoteServer(p *resources.Page) (*webauth.Response, error) {
@@ -383,25 +383,25 @@ func PromoteServer(p *resources.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	if refused != nil {
-		return support.Answer(p.Context, nil, *refused)
+		return resourcepage.Answer(p.Context, nil, *refused)
 	}
 	class := apiwrite.ModelOf("standalone_docker").Class
 	if p.Record.Text("destination_type") != class {
-		return support.Answer(p.Context, nil, support.Toast{Type: "error", Title: "Failed to promote.", Text: "The primary server uses Docker Swarm, so it cannot become an additional server."})
+		return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "error", Title: "Failed to promote.", Text: "The primary server uses Docker Swarm, so it cannot become an additional server."})
 	}
 	network, err := webplace.First(p.Unit, "standalone_docker", "id", "id=$1 AND server_id=$2", networkID, server.ID())
 	if err != nil {
 		return nil, err
 	}
 	if network == nil {
-		return nil, support.MissingID("StandaloneDocker", networkID)
+		return nil, resourcepage.MissingID("StandaloneDocker", networkID)
 	}
 	if found, err := attachedNetwork(p, network.ID(), server.ID()); err != nil {
 		return nil, err
 	} else if !found {
 		return nil, &webauth.Abort{Status: http.StatusNotFound}
 	}
-	main, mainServer, err := support.PrimaryNetwork(p)
+	main, mainServer, err := resourcepage.PrimaryNetwork(p)
 	if err != nil {
 		return nil, err
 	}
@@ -422,14 +422,14 @@ func PromoteServer(p *resources.Page) (*webauth.Response, error) {
 	if err := attachNetwork(p, main.ID(), mainServer.ID()); err != nil {
 		return nil, err
 	}
-	env, err := support.Environment(p.Context)
+	env, err := resourcepage.Environment(p.Context)
 	if err != nil {
 		return nil, err
 	}
-	if err := support.RefreshPrimary(p, env); err != nil {
+	if err := resourcepage.RefreshPrimary(p, env); err != nil {
 		return nil, err
 	}
-	return support.Answer(p.Context, nil)
+	return resourcepage.Answer(p.Context, nil)
 }
 
 // authorizeServers checks a change of the servers of the application, the main one first.
@@ -459,7 +459,7 @@ func AddServer(p *resources.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	if refused != nil {
-		return support.Answer(p.Context, nil, *refused)
+		return resourcepage.Answer(p.Context, nil, *refused)
 	}
 	if err := placeOn(p, server); err != nil {
 		return nil, err
@@ -469,21 +469,21 @@ func AddServer(p *resources.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	if network == nil {
-		return nil, support.MissingID("StandaloneDocker", networkID)
+		return nil, resourcepage.MissingID("StandaloneDocker", networkID)
 	}
 	reason, err := additionalUnavailable(p)
 	if err != nil {
 		return nil, err
 	}
 	if reason == "" {
-		_, primary, err := support.PrimaryNetwork(p)
+		_, primary, err := resourcepage.PrimaryNetwork(p)
 		if err != nil {
 			return nil, err
 		}
 		reason = proxyMismatch(primary, server)
 	}
 	if reason != "" {
-		return support.Answer(p.Context, nil, support.Toast{Type: "error", Title: title, Text: reason})
+		return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "error", Title: title, Text: reason})
 	}
 	found, err := p.Unit.Exists("additional_destinations WHERE application_id=$1 AND standalone_docker_id=$2", p.Record.ID(), network.ID())
 	if err != nil {
@@ -497,7 +497,7 @@ func AddServer(p *resources.Page) (*webauth.Response, error) {
 			return nil, err
 		}
 	}
-	return support.Answer(p.Context, nil)
+	return resourcepage.Answer(p.Context, nil)
 }
 
 // RemoveServer stops the application on an additional server and removes the server. A server that does not respond is
@@ -513,7 +513,7 @@ func RemoveServer(p *resources.Page) (*webauth.Response, error) {
 	one := func(kind, title, text string) (*webauth.Response, error) {
 		return p.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", kind, "title", title, "description", text)))
 	}
-	main, mainServer, err := support.PrimaryNetwork(p)
+	main, mainServer, err := resourcepage.PrimaryNetwork(p)
 	if err != nil {
 		return nil, err
 	}
@@ -529,7 +529,7 @@ func RemoveServer(p *resources.Page) (*webauth.Response, error) {
 	} else if !found {
 		return nil, &webauth.Abort{Status: http.StatusNotFound}
 	}
-	env, err := support.Environment(p.Context)
+	env, err := resourcepage.Environment(p.Context)
 	if err != nil {
 		return nil, err
 	}
@@ -539,11 +539,11 @@ func RemoveServer(p *resources.Page) (*webauth.Response, error) {
 	}
 	if ready {
 		if err := stopContainers(p, env, server); err != nil {
-			text, ok := support.Shown(err)
+			text, ok := resourcepage.Shown(err)
 			if !ok {
 				return nil, err
 			}
-			return one("error", "Error", support.E(text))
+			return one("error", "Error", resources.E(text))
 		}
 	}
 	if _, err := p.Unit.Tx.ExecContext(p.Unit.Ctx, "DELETE FROM additional_destinations WHERE application_id=$1 AND server_id=$2 AND standalone_docker_id=$3", p.Record.ID(), serverID, networkID); err != nil {

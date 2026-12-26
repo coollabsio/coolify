@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
+	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
-	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/cryptreader"
@@ -41,7 +41,7 @@ func (s *domainSet) hostnames(all bool, more ...string) []string {
 		}
 	}
 	for _, r := range s.rows {
-		host := php.Lower(support.HostOf(r.url))
+		host := php.Lower(resourcepage.HostOf(r.url))
 		working[host] = working[host] || r.status == "ok"
 		add(host)
 	}
@@ -93,7 +93,7 @@ func (s *domainSet) dnsProps() (inertia.Props, error) {
 }
 
 func (s *domainSet) records() *dns.Resource {
-	return dns.New(s.Unit).Resource(s.Record, s.TeamID, support.TeamWide(s.Page))
+	return dns.New(s.Unit).Resource(s.Record, s.TeamID, resourcepage.UsesTeamCredentials(s.Page))
 }
 
 // findProposals is LoadDnsProviderProposals.
@@ -112,7 +112,7 @@ func (s *domainSet) findProposals(hostnames []string) ([]proposal, error) {
 			return nil, err
 		}
 		for _, zone := range zones {
-			list = append(list, proposal{hostname, zone, support.OrNil(s.addresses.First()), managed})
+			list = append(list, proposal{hostname, zone, resourcepage.OrNil(s.addresses.First()), managed})
 		}
 	}
 	return list, nil
@@ -144,7 +144,7 @@ func (s *domainSet) users(hostname string) []*apiwrite.Record {
 	}
 	var list []*apiwrite.Record
 	for _, r := range s.rows {
-		if php.Lower(support.HostOf(r.url)) == hostname && !slices.Contains(list, r.part.Record) {
+		if php.Lower(resourcepage.HostOf(r.url)) == hostname && !slices.Contains(list, r.part.Record) {
 			list = append(list, r.part.Record)
 		}
 	}
@@ -153,7 +153,7 @@ func (s *domainSet) users(hostname string) []*apiwrite.Record {
 
 func (s *domainSet) uses(hostname string) bool {
 	return slices.ContainsFunc(s.rows, func(r siteRow) bool {
-		return support.HostOf(r.url) != "" && php.Lower(support.HostOf(r.url)) == hostname
+		return resourcepage.HostOf(r.url) != "" && php.Lower(resourcepage.HostOf(r.url)) == hostname
 	})
 }
 
@@ -170,7 +170,7 @@ func (s *domainSet) zone(records *dns.Resource, hostname string, id int64) (*dns
 // markDNS is markDnsStatus().
 func (s *domainSet) markDNS(hostnames []string, status, message string) error {
 	for i := range s.rows {
-		if r := &s.rows[i]; slices.Contains(hostnames, php.Lower(support.HostOf(r.url))) {
+		if r := &s.rows[i]; slices.Contains(hostnames, php.Lower(resourcepage.HostOf(r.url))) {
 			r.status, r.message, r.checkedAt = status, message, s.now()
 		}
 	}
@@ -183,7 +183,7 @@ func busy(hostname string) string {
 
 // change makes the DNS change for one hostname. missing is the toast when no zone or address fits.
 func (s *domainSet) change(r *domainResult, hostname string, zoneID int64, requested any, missing string) (*dns.Resource, dns.Change, error) {
-	change := dns.Change{Hostname: hostname, OnlyUnused: !support.TeamWide(s.Page)}
+	change := dns.Change{Hostname: hostname, OnlyUnused: !resourcepage.UsesTeamCredentials(s.Page)}
 	if len(s.addresses.Public()) == 0 {
 		r.toast("error", dns.NoPublicAddressMessage)
 		return nil, change, nil
@@ -211,7 +211,7 @@ func (s *domainSet) change(r *domainResult, hostname string, zoneID int64, reque
 }
 
 func CreateRecord(p *resources.Page) (*webauth.Response, error) {
-	in, err := support.Validate(p.Context, apiwrite.F("hostname", "required|string|max:253"), apiwrite.F("zoneId", "required|integer"), apiwrite.F("content", "nullable|string|max:64"))
+	in, err := resourcepage.Validate(p.Context, apiwrite.F("hostname", "required|string|max:253"), apiwrite.F("zoneId", "required|integer"), apiwrite.F("content", "nullable|string|max:64"))
 	if err != nil {
 		return nil, err
 	}
@@ -258,7 +258,7 @@ func (r *domainResult) providerError(err error) error {
 }
 
 func ReplaceRecord(p *resources.Page) (*webauth.Response, error) {
-	in, err := support.Validate(p.Context, apiwrite.F("hostname", "required|string|max:253"), apiwrite.F("zoneId", "required|integer"))
+	in, err := resourcepage.Validate(p.Context, apiwrite.F("hostname", "required|string|max:253"), apiwrite.F("zoneId", "required|integer"))
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +311,7 @@ func ReplaceRecord(p *resources.Page) (*webauth.Response, error) {
 
 // RecordFinished is ApplyDnsRecordConfigurationFinished: the browser passes on the event of the job.
 func RecordFinished(p *resources.Page) (*webauth.Response, error) {
-	in, err := support.Validate(p.Context, apiwrite.F("event", "required|array"))
+	in, err := resourcepage.Validate(p.Context, apiwrite.F("event", "required|array"))
 	if err != nil {
 		return nil, err
 	}
@@ -401,7 +401,7 @@ func finishedEvent(p *resources.Page, input any) (*phpserialize.Value, error) {
 }
 
 func candidates(p *resources.Page) ([]string, error) {
-	in, err := support.Validate(p.Context, apiwrite.F("candidates", "nullable|array|max:2"), apiwrite.F("candidates.*", "nullable|string|max:2048"))
+	in, err := resourcepage.Validate(p.Context, apiwrite.F("candidates", "nullable|array|max:2"), apiwrite.F("candidates.*", "nullable|string|max:2048"))
 	if err != nil {
 		return nil, err
 	}
@@ -463,7 +463,7 @@ func (s *domainSet) configure(r *domainResult, urls []string) (bool, error) {
 		}
 	}
 	for _, one := range list {
-		args := handoff.Args{"teamId": s.TeamID, "zoneId": one.zone.ID, "resourceType": nil, "resourceId": nil, "hostname": one.hostname, "content": content, "onlyUnusedHostname": !support.TeamWide(s.Page)}
+		args := handoff.Args{"teamId": s.TeamID, "zoneId": one.zone.ID, "resourceType": nil, "resourceId": nil, "hostname": one.hostname, "content": content, "onlyUnusedHostname": !resourcepage.UsesTeamCredentials(s.Page)}
 		if users := s.users(one.hostname); len(users) > 0 {
 			args["resourceType"], args["resourceId"] = users[0].Model.Class, users[0].ID()
 		}
@@ -476,7 +476,7 @@ func (s *domainSet) configure(r *domainResult, urls []string) (bool, error) {
 // configureEdited is ConfigureDnsForNewDomains::afterEdit(). It returns the domains that still need a check.
 func (s *domainSet) configureEdited(r *domainResult, urls, previous []string) ([]string, error) {
 	added := slices.DeleteFunc(slices.Clone(urls), func(url string) bool {
-		host := php.Lower(support.HostOf(url))
+		host := php.Lower(resourcepage.HostOf(url))
 		return host == "" || slices.Contains(previous, host)
 	})
 	if len(added) == 0 {
@@ -501,7 +501,7 @@ func (r *domainResult) released(result dns.Result, change string) {
 
 // release is ReleaseManagedDns for a removed domain.
 func (s *domainSet) release(r *domainResult, rec *apiwrite.Record, url string, remove bool) error {
-	host := support.HostOf(url)
+	host := resourcepage.HostOf(url)
 	if host == "" {
 		return nil
 	}

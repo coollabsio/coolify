@@ -14,8 +14,8 @@ import (
 	"app/internal/notify"
 	"app/internal/outbound"
 	"app/internal/serversetup"
+	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webreply"
 	"app/internal/webshell"
 )
 
@@ -31,7 +31,7 @@ func askedTeam(c *webauth.Context) (bool, error) {
 func SwitchTeam(c *webauth.Context) (*webauth.Response, error) {
 	switched, err := askedTeam(c)
 	if err == nil && !switched {
-		err = webreply.Refused
+		err = webaction.Refused
 	}
 	if err != nil {
 		return nil, err

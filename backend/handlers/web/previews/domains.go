@@ -6,8 +6,8 @@ import (
 	"regexp"
 	"strconv"
 
+	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
-	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
@@ -34,7 +34,7 @@ func invalidField(field, message string) error {
 }
 
 func ChangeDomains(p *resources.Page) (*webauth.Response, error) {
-	in, err := support.Validate(p.Context, append([]apiwrite.FieldRules{apiwrite.F("previewId", "required|integer"),
+	in, err := resourcepage.Validate(p.Context, append([]apiwrite.FieldRules{apiwrite.F("previewId", "required|integer"),
 		apiwrite.F("action", "required|string|in:add,generate,update,regenerate,remove,check,poll"), apiwrite.F("key", "nullable|string|size:64"),
 		apiwrite.F("service", "nullable|string"), apiwrite.F("force", "boolean"), apiwrite.F("checking", "nullable|array"), apiwrite.F("checking.*", "string|size:64"),
 	}, domainPartRules...)...)
@@ -53,7 +53,7 @@ func ChangeDomains(p *resources.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	if preview == nil {
-		return nil, support.MissingID("ApplicationPreview", apiwrite.Int(in.Get("previewId")))
+		return nil, resourcepage.MissingID("ApplicationPreview", apiwrite.Int(in.Get("previewId")))
 	}
 	editor, err := newPreviewEditor(p, preview)
 	if err != nil {
@@ -81,7 +81,7 @@ func addPreviewDomain(p *resources.Page, editor *previewEditor, in apiwrite.Inpu
 			return nil, invalidField("service", "Select a valid Compose service.")
 		}
 	}
-	parts := support.DomainParts(in)
+	parts := resourcepage.DomainParts(in)
 	domain, refused := validDomain(parts)
 	if refused != "" {
 		return nil, invalidField("host", refused)
@@ -91,11 +91,11 @@ func addPreviewDomain(p *resources.Page, editor *previewEditor, in apiwrite.Inpu
 		return nil, err
 	}
 	for _, row := range rows {
-		if compose.DomainWithoutPort(row.url) == compose.DomainWithoutPort(domain) && support.SameService(row.service, service) {
+		if compose.DomainWithoutPort(row.url) == compose.DomainWithoutPort(domain) && resourcepage.SameService(row.service, service) {
 			return nil, invalidField("host", "This domain is already configured.")
 		}
 	}
-	if port := support.PositivePort(parts.Port); !in.Boolean("force", false) && editor.needsConfirmation(port, nil, service) {
+	if port := resourcepage.PositivePort(parts.Port); !in.Boolean("force", false) && editor.needsConfirmation(port, nil, service) {
 		return p.JSON(http.StatusOK, inertia.P("portWarning", port))
 	}
 	row := editor.row(domain, service, nil)
@@ -112,12 +112,12 @@ func addPreviewDomain(p *resources.Page, editor *previewEditor, in apiwrite.Inpu
 	if err := editor.queueCheck(p, saved[len(saved)-1]); err != nil {
 		return nil, err
 	}
-	return support.Answer(p.Context, inertia.P("saved", true), support.Success("Domain added. DNS check started."))
+	return resourcepage.Answer(p.Context, inertia.P("saved", true), resourcepage.Success("Domain added. DNS check started."))
 }
 
 func generatePreviewDomain(p *resources.Page, editor *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
 	done := func() (*webauth.Response, error) {
-		return support.Answer(p.Context, inertia.P("saved", true), support.Success("Domain generated."))
+		return resourcepage.Answer(p.Context, inertia.P("saved", true), resourcepage.Success("Domain generated."))
 	}
 	service := in.Get("service")
 	var rows []domainRow
@@ -177,14 +177,14 @@ func updatePreviewDomain(p *resources.Page, editor *previewEditor, in apiwrite.I
 	}
 	index := find(rows, in.Text("key"))
 	if index < 0 {
-		return support.Answer(p.Context, nil)
+		return resourcepage.Answer(p.Context, nil)
 	}
-	row, parts := &rows[index], support.DomainParts(in)
+	row, parts := &rows[index], resourcepage.DomainParts(in)
 	domain, refused := validDomain(parts)
 	if refused != "" {
 		return nil, invalidField("host", refused)
 	}
-	port := support.PositivePort(parts.Port)
+	port := resourcepage.PositivePort(parts.Port)
 	if !in.Boolean("force", false) && editor.needsConfirmation(port, editor.currentPort(row.url), row.service) {
 		return p.JSON(http.StatusOK, inertia.P("portWarning", port))
 	}
@@ -213,27 +213,27 @@ func updatePreviewDomain(p *resources.Page, editor *previewEditor, in apiwrite.I
 		return resources.Error(p.Context, unreadableCompose)
 	}
 	if !moved {
-		return support.Answer(p.Context, inertia.P("saved", true), support.Success("Domain updated."))
+		return resourcepage.Answer(p.Context, inertia.P("saved", true), resourcepage.Success("Domain updated."))
 	}
 	if err := editor.queueCheck(p, saved[index]); err != nil {
 		return nil, err
 	}
-	return support.Answer(p.Context, inertia.P("saved", true), support.Success("Domain updated. DNS check started."))
+	return resourcepage.Answer(p.Context, inertia.P("saved", true), resourcepage.Success("Domain updated. DNS check started."))
 }
 
 func regeneratePreviewHost(p *resources.Page, _ *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
-	server, err := support.Of(p).Server(p.Unit)
+	server, err := resourcepage.Of(p).Server(p.Unit)
 	if err != nil {
 		return nil, err
 	}
 	if server == nil {
 		return resources.Error(p.Context, "No server found for this preview.")
 	}
-	host, err := randomHost(p, support.DomainParts(in).Host)
+	host, err := randomHost(p, resourcepage.DomainParts(in).Host)
 	if err != nil {
 		return nil, err
 	}
-	return p.JSON(http.StatusOK, inertia.P("host", support.OrNil(host)))
+	return p.JSON(http.StatusOK, inertia.P("host", resourcepage.OrNil(host)))
 }
 
 // randomHost is a new host on the wildcard domain of the server. It keeps a leading "www.".
@@ -246,8 +246,8 @@ func randomHost(p *resources.Page, current string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	host := support.HostOf(text)
-	if host != "" && support.LeadingWWW.MatchString(current) {
+	host := resourcepage.HostOf(text)
+	if host != "" && resourcepage.LeadingWWW.MatchString(current) {
 		return "www." + host, nil
 	}
 	return host, nil
@@ -291,7 +291,7 @@ func checkPreviewDomains(p *resources.Page, editor *previewEditor, in apiwrite.I
 			return nil, err
 		}
 	}
-	return support.Answer(p.Context, nil)
+	return resourcepage.Answer(p.Context, nil)
 }
 
 func pollPreviewDomains(p *resources.Page, editor *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
@@ -310,15 +310,15 @@ func pollPreviewDomains(p *resources.Page, editor *previewEditor, in apiwrite.In
 	if err != nil {
 		return nil, err
 	}
-	shownRows, toasts := []inertia.Props{}, []support.Toast{}
+	shownRows, toasts := []inertia.Props{}, []resources.Toast{}
 	for _, row := range rows {
 		shownRows = append(shownRows, row.props())
 		if !checking[row.key()] || row.status == "checking" {
 			continue
 		}
-		toasts = append(toasts, support.CheckedToast(row.status, support.E(support.ShownHost(row.url))))
+		toasts = append(toasts, resourcepage.CheckedToast(row.status, resources.E(resourcepage.ShownHost(row.url))))
 	}
-	return support.Answer(p.Context, inertia.P("rows", shownRows), toasts...)
+	return resourcepage.Answer(p.Context, inertia.P("rows", shownRows), toasts...)
 }
 
 var containerName = regexp.MustCompile(`\A[a-zA-Z0-9_.-]+\z`)

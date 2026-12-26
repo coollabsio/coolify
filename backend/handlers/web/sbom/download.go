@@ -21,6 +21,7 @@ import (
 	"app/internal/compose/php"
 	"app/internal/databaseops"
 	"app/internal/inertia"
+	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webplace"
 )
@@ -76,7 +77,7 @@ func currentSBOM(p *resources.Page, uuid string) (image string, packages []softw
  s.deployment_queue_id DESC,s.scanned_at DESC,s.id DESC LIMIT 1)
  SELECT s.id`+currentScan+` AND (s.id=(SELECT id FROM latest) OR s.deployment_queue_id=(SELECT deployment_queue_id FROM latest))`)+`) current)`,
 		p.Record.Model.Class, p.Record.ID(), uuid).Scan(&image, &raw)
-	if resourcepage.NoRows(err) {
+	if webaction.IsMissing(err) {
 		return "", nil, false, nil
 	}
 	if err != nil {

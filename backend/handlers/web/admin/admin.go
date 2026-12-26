@@ -7,8 +7,8 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webreply"
 	"app/internal/webshell"
 )
 
@@ -17,7 +17,7 @@ import (
 func RootOnly(handler webauth.Handler) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
 		if !c.Cloud() && c.App.Env != "local" || !c.RootUser() {
-			return nil, webreply.Refused
+			return nil, webaction.Refused
 		}
 		return handler(c)
 	}
@@ -57,7 +57,7 @@ func Search(c *webauth.Context) (*webauth.Response, error) {
 
 func SwitchUser(c *webauth.Context) (*webauth.Response, error) {
 	if c.User.ID != 0 {
-		return nil, webreply.Refused
+		return nil, webaction.Refused
 	}
 	form := c.Form()
 	if errs := form.Validate(nil, apiwrite.F("userId", "required|integer")); errs.Any() {

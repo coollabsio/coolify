@@ -11,8 +11,8 @@ import (
 	"app/internal/cryptreader"
 	"app/internal/inertia"
 	"app/internal/phptime"
+	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webreply"
 	"app/internal/webshell"
 )
 
@@ -58,7 +58,7 @@ var auditSorts = map[string]string{"time": "created_at", "actor": "actor_name", 
 func AuditLog(c *webauth.Context) (*webauth.Response, error) {
 	team := c.Team
 	if !team.Admin() {
-		return nil, webreply.Refused
+		return nil, webaction.Refused
 	}
 	search, action, source := text(c, "search", ""), text(c, "action", "all"), text(c, "source", "all")
 	list, sort, order := newPages(c, 10, 25), "time-desc", "created_at DESC,id DESC"

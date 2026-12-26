@@ -3,8 +3,8 @@ package deployments
 import (
 	"crypto/rand"
 
+	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
-	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/gitsource"
@@ -118,7 +118,7 @@ func SaveWebhooks(p *resources.Page) (*webauth.Response, error) {
 }
 
 func GenerateWebhook(p *resources.Page) (*webauth.Response, error) {
-	in, err := support.Validate(p.Context, apiwrite.F("provider", "required|string|in:github,gitlab,bitbucket,gitea"))
+	in, err := resourcepage.Validate(p.Context, apiwrite.F("provider", "required|string|in:github,gitlab,bitbucket,gitea"))
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +133,7 @@ func GenerateWebhook(p *resources.Page) (*webauth.Response, error) {
 		if err := p.Unit.Save(p.Record); err != nil {
 			return nil, err
 		}
-		return support.Answer(p.Context, inertia.P("property", provider.property, "secret", secret), support.Success("New "+provider.label+" generated and saved."))
+		return resourcepage.Answer(p.Context, inertia.P("property", provider.property, "secret", secret), resourcepage.Success("New "+provider.label+" generated and saved."))
 	}
 	return nil, webauth.Missing("Application")
 }

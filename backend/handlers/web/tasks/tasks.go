@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
-	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
@@ -128,11 +128,11 @@ func tasksProps(p *resources.Page) (inertia.Props, error) {
 
 // serverZone is getServerTimezone() of the server of the resource.
 func serverZone(p *resources.Page) (string, error) {
-	server, err := support.Of(p).Server(p.Unit)
+	server, err := resourcepage.Of(p).Server(p.Unit)
 	if err != nil {
 		return "", err
 	}
-	zone, err := support.Timezone(p.Unit, server)
+	zone, err := resourcepage.Timezone(p.Unit, server)
 	if zone == "" {
 		zone = "UTC"
 	}
@@ -196,7 +196,7 @@ func Store(p *resources.Page) (*webauth.Response, error) {
 	if err := auditTask(p, "created", task); err != nil {
 		return nil, err
 	}
-	return support.Answer(p.Context, inertia.P("saved", true), support.Success("Scheduled task added."))
+	return resourcepage.Answer(p.Context, inertia.P("saved", true), resourcepage.Success("Scheduled task added."))
 }
 
 // saveTask is UpdateScheduledTask.
@@ -214,7 +214,7 @@ func saveTask(p *resources.Page, task *apiwrite.Record, values *apiwrite.Map) er
 }
 
 func Update(p *resources.Page, task *apiwrite.Record) (*webauth.Response, error) {
-	in, err := support.Validate(p.Context, apiwrite.F("isEnabled", "boolean"), apiwrite.F("name", "string|required"), apiwrite.F("command", "string|required"), apiwrite.F("frequency", "string|required"),
+	in, err := resourcepage.Validate(p.Context, apiwrite.F("isEnabled", "boolean"), apiwrite.F("name", "string|required"), apiwrite.F("command", "string|required"), apiwrite.F("frequency", "string|required"),
 		apiwrite.F("container", "string|nullable"), apiwrite.F("timeout", "integer|required|min:60|max:36000"), apiwrite.F("useShell", "boolean"))
 	if err != nil {
 		return nil, err
@@ -228,7 +228,7 @@ func Update(p *resources.Page, task *apiwrite.Record) (*webauth.Response, error)
 	if err != nil {
 		return nil, err
 	}
-	return support.Answer(p.Context, inertia.P("saved", true), support.Success("Scheduled task updated."))
+	return resourcepage.Answer(p.Context, inertia.P("saved", true), resourcepage.Success("Scheduled task updated."))
 }
 
 func Toggle(p *resources.Page, task *apiwrite.Record) (*webauth.Response, error) {
@@ -267,7 +267,7 @@ func lastExecutions(p *resources.Page, task *apiwrite.Record) ([]*apiwrite.Recor
 }
 
 func Executions(p *resources.Page, task *apiwrite.Record) (*webauth.Response, error) {
-	in, err := support.Validate(p.Context, apiwrite.F("selected", "nullable|integer"))
+	in, err := resourcepage.Validate(p.Context, apiwrite.F("selected", "nullable|integer"))
 	if err != nil {
 		return nil, err
 	}
@@ -285,10 +285,10 @@ func Executions(p *resources.Page, task *apiwrite.Record) (*webauth.Response, er
 	}
 	now, executions := p.App.Now(), []inertia.Props{}
 	for _, execution := range list {
-		created, _ := support.TimeOf(execution, "created_at")
+		created, _ := resourcepage.TimeOf(execution, "created_at")
 		// PHP reads a missing end as now.
 		var duration any
-		finished, ended := support.TimeOf(execution, "finished_at")
+		finished, ended := resourcepage.TimeOf(execution, "finished_at")
 		if ended {
 			duration = phptime.Duration(created, finished)
 		} else {

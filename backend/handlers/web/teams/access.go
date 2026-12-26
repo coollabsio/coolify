@@ -10,8 +10,8 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/inertia"
+	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webreply"
 	"app/internal/webshell"
 )
 
@@ -52,7 +52,7 @@ var defaultGrants = []grant{{scope: "team", levels: []string{"read"}}}
 // grantsFrom is Grant::listFrom(). It leaves out what is not a grant.
 func grantsFrom(stored any) []grant {
 	out := []grant{}
-	for _, item := range webreply.Elements(stored) {
+	for _, item := range webaction.Elements(stored) {
 		fields, ok := item.(*apiwrite.Map)
 		if !ok {
 			continue
@@ -66,7 +66,7 @@ func grantsFrom(stored any) []grant {
 				continue
 			}
 		}
-		for _, value := range webreply.Elements(fields.Get("levels")) {
+		for _, value := range webaction.Elements(fields.Get("levels")) {
 			text := apiwrite.String(value)
 			if slices.ContainsFunc(levels, func(l level) bool { return l.value == text }) && !slices.Contains(g.levels, text) {
 				g.levels = append(g.levels, text)
@@ -247,7 +247,7 @@ func validGrants(c *webauth.Context, team int64, rows any) ([]grant, error) {
 	if err != nil {
 		return nil, err
 	}
-	keys, values := []string{}, webreply.Elements(rows)
+	keys, values := []string{}, webaction.Elements(rows)
 	if fields, ok := rows.(*apiwrite.Map); ok {
 		keys = fields.Keys()
 	}
@@ -259,7 +259,7 @@ func validGrants(c *webauth.Context, team int64, rows any) ([]grant, error) {
 		row, _ := value.(*apiwrite.Map)
 		chosen, checked, wrong := []string{}, []string{}, false
 		if row != nil {
-			list := webreply.Elements(row.Get("targets"))
+			list := webaction.Elements(row.Get("targets"))
 			if text, ok := row.Get("targets").(string); ok {
 				list = []any{text}
 			}

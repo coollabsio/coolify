@@ -7,8 +7,8 @@ import (
 	"errors"
 	"strings"
 
+	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
-	"app/handlers/web/support"
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/compose"
@@ -111,7 +111,7 @@ func serviceParts(p *resources.Page) (applications, databases []*apiwrite.Record
 }
 
 func serviceDetails(p *resources.Page) (inertia.Props, error) {
-	server, err := support.Of(p).Server(p.Unit)
+	server, err := resourcepage.Of(p).Server(p.Unit)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +160,7 @@ func documentationURL(p *resources.Page) (any, error) {
 
 func Switch(field, column, message string) func(*resources.Page) (*webauth.Response, error) {
 	return func(p *resources.Page) (*webauth.Response, error) {
-		in, err := support.Validate(p.Context, apiwrite.F(field, "required|boolean"))
+		in, err := resourcepage.Validate(p.Context, apiwrite.F(field, "required|boolean"))
 		if err != nil {
 			return nil, err
 		}
@@ -180,7 +180,7 @@ func serviceServer(p *resources.Page) (*remote.Server, error) {
 }
 
 func ValidateCompose(p *resources.Page) (*webauth.Response, error) {
-	in, err := support.Validate(p.Context, apiwrite.F("dockerComposeRaw", "nullable|string"))
+	in, err := resourcepage.Validate(p.Context, apiwrite.F("dockerComposeRaw", "nullable|string"))
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ func ValidateCompose(p *resources.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	refused := func(message string) (*webauth.Response, error) {
-		return resources.Error(p.Context, "Invalid docker-compose file.\n"+support.E(message))
+		return resources.Error(p.Context, "Invalid docker-compose file.\n"+resources.E(message))
 	}
 	// PHP answers the TypeError of a missing file, with the path of its source file.
 	if apiwrite.Blank(in.Get("dockerComposeRaw")) {
@@ -234,7 +234,7 @@ func Save(p *resources.Page) (*webauth.Response, error) {
 	err = submitService(p, fields, environment)
 	message, known := "", true
 	if err != nil {
-		if message, known = support.Refusal(err); !known {
+		if message, known = resourcepage.Refusal(err); !known {
 			return nil, err
 		}
 		// The hash below saves the record, and must not save the refused form with it.
@@ -248,7 +248,7 @@ func Save(p *resources.Page) (*webauth.Response, error) {
 		}
 	}
 	if err != nil {
-		return resources.Error(p.Context, support.E(message))
+		return resources.Error(p.Context, resources.E(message))
 	}
 	return resources.Success(p.Context, "Service saved.")
 }
@@ -306,7 +306,7 @@ func submitService(p *resources.Page, fields []serviceField, environment bool) e
 			editable = append(editable, field)
 		}
 	}
-	err := support.InTransaction(p, func() error {
+	err := resourcepage.InTransaction(p, func() error {
 		if err := p.Unit.Save(p.Record); err != nil {
 			return err
 		}
@@ -318,7 +318,7 @@ func submitService(p *resources.Page, fields []serviceField, environment bool) e
 		if _, err := composestore.ParseService(p.Unit, p.Record); err != nil || !changed {
 			return err
 		}
-		return services.EnsureAccepted(support.CallOf(p), p.Record)
+		return services.EnsureAccepted(resourcepage.CallOf(p), p.Record)
 	})
 	if err != nil {
 		return err

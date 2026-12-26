@@ -16,6 +16,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/redaction"
 	"app/internal/remote"
+	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webdownload"
 	"app/internal/webform"
@@ -106,7 +107,7 @@ func serverState(c *webauth.Context, u *apiwrite.Unit) (uuid, zone string, funct
 	var stored sql.NullString
 	err = u.Tx.QueryRowContext(c, `SELECT s.uuid,t.server_timezone,coalesce(t.is_reachable AND t.is_usable AND NOT t.force_disabled AND s.ip<>'1.2.3.4',false)
  FROM servers s LEFT JOIN server_settings t ON t.server_id=s.id WHERE s.id=0 AND s.deleted_at IS NULL`).Scan(&uuid, &stored, &functional)
-	if resourcepage.NoRows(err) {
+	if webaction.IsMissing(err) {
 		return "", "", false, webauth.Missing("Server")
 	}
 	return uuid, stored.String, functional, err
@@ -419,7 +420,7 @@ func instanceRuns(c *webauth.Context, u *apiwrite.Unit, s *backupschedules.Sched
 		return nil, err
 	}
 	var stored sql.NullString
-	if err := u.Tx.QueryRowContext(c, "SELECT server_timezone FROM server_settings WHERE server_id=$1", server).Scan(&stored); err != nil && !resourcepage.NoRows(err) {
+	if err := u.Tx.QueryRowContext(c, "SELECT server_timezone FROM server_settings WHERE server_id=$1", server).Scan(&stored); err != nil && !webaction.IsMissing(err) {
 		return nil, err
 	}
 	zone = stored.String

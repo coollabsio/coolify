@@ -6,8 +6,8 @@ import (
 	"errors"
 	"slices"
 
+	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
-	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/compose"
@@ -25,8 +25,8 @@ var ApplicationDomains = resources.Section{Component: "Domains", Props: domainsP
 var ServiceDomains = resources.Section{Component: "ServiceDomains", Props: domainsProps}
 
 // Poll is DomainsSection::poll(): the rows while a DNS check runs. It does not switch the team of the session.
-var Poll = support.InUnit(func(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
-	in, err := support.Validate(c, apiwrite.F("checking", "nullable|array|max:500"), apiwrite.F("checking.*", "string|max:64"))
+var Poll = resourcepage.InUnit(func(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
+	in, err := resourcepage.Validate(c, apiwrite.F("checking", "nullable|array|max:500"), apiwrite.F("checking.*", "string|max:64"))
 	if err != nil {
 		return nil, err
 	}
@@ -34,7 +34,7 @@ var Poll = support.InUnit(func(c *webauth.Context, u *apiwrite.Unit) (*webauth.R
 	if !slices.Contains(domainTypes, kind) {
 		return nil, webauth.NotFound
 	}
-	resource, err := support.ByUUID(c, u, kind, c.Params["uuid"])
+	resource, err := resourcepage.ByUUID(c, u, kind, c.Params["uuid"])
 	if err != nil {
 		return nil, err
 	}
@@ -45,13 +45,13 @@ var Poll = support.InUnit(func(c *webauth.Context, u *apiwrite.Unit) (*webauth.R
 	if err != nil {
 		return nil, err
 	}
-	checking, toasts := items(in.Get("checking")), []support.Toast{}
+	checking, toasts := items(in.Get("checking")), []resources.Toast{}
 	for _, r := range s.rows {
 		if slices.Contains(checking, any(r.key())) && r.status != "checking" {
-			toasts = append(toasts, support.CheckedToast(r.status, support.ShownHost(r.url)))
+			toasts = append(toasts, resourcepage.CheckedToast(r.status, resourcepage.ShownHost(r.url)))
 		}
 	}
-	return support.Answer(c, inertia.P("rows", s.rowProps()), toasts...)
+	return resourcepage.Answer(c, inertia.P("rows", s.rowProps()), toasts...)
 })
 
 func domainsProps(p *resources.Page) (inertia.Props, error) {
@@ -109,7 +109,7 @@ var typedDomain = []apiwrite.FieldRules{
 
 // openForm validates the form, then opens the domains.
 func openForm(p *resources.Page, rules ...apiwrite.FieldRules) (*domainSet, apiwrite.Input, error) {
-	in, err := support.Validate(p.Context, rules...)
+	in, err := resourcepage.Validate(p.Context, rules...)
 	if err != nil {
 		return nil, in, err
 	}
@@ -161,7 +161,7 @@ func (s *domainSet) confirmed(r *domainResult, port, current *int, service *stri
 	if service != nil {
 		name = *service
 	}
-	if slices.Contains(support.InternalPorts(s.Record, s.settings, name), *port) {
+	if slices.Contains(resourcepage.InternalPorts(s.Record, s.settings, name), *port) {
 		return true
 	}
 	r.port = port
@@ -203,7 +203,7 @@ func (s *domainSet) add(r *domainResult, in apiwrite.Input) error {
 		r.toast("error", writableLabels+" Set domains in the Labels section on General.")
 		return nil
 	}
-	parts, typed := support.DomainParts(in), ""
+	parts, typed := resourcepage.DomainParts(in), ""
 	if in.Boolean("partsChanged", false) || !s.isService() && !apiwrite.Blank(parts.Host) {
 		typed = parts.String()
 	}
@@ -218,7 +218,7 @@ func (s *domainSet) add(r *domainResult, in apiwrite.Input) error {
 		}
 		owner = part.Record
 	}
-	urls := support.SplitDomains(compose.NormalizeDomains(typed))
+	urls := resourcepage.SplitDomains(compose.NormalizeDomains(typed))
 	if len(urls) == 0 {
 		r.refuse("newDomain", "Please enter a valid domain URL.")
 		return nil
@@ -251,7 +251,7 @@ func (s *domainSet) add(r *domainResult, in apiwrite.Input) error {
 			return nil
 		}
 	}
-	if part == nil && !s.confirmed(r, support.PositivePort(parts.Port), nil, service) {
+	if part == nil && !s.confirmed(r, resourcepage.PositivePort(parts.Port), nil, service) {
 		return nil
 	}
 	saved, err := s.save(r, domainChange{part: part, service: service, urls: merged(current, added...)})
@@ -315,7 +315,7 @@ func (s *domainSet) save(r *domainResult, change domainChange) (bool, error) {
 		if err := s.setComposeDomains(*change.service, text); err != nil {
 			return false, err
 		}
-	} else if err := app.Set("fqdn", support.Pointed(text)); err != nil {
+	} else if err := app.Set("fqdn", resourcepage.Pointed(text)); err != nil {
 		return false, err
 	}
 	if err := setNoindex(app, change.noindex); err != nil {
@@ -324,8 +324,8 @@ func (s *domainSet) save(r *domainResult, change domainChange) (bool, error) {
 	if stopped, err := s.conflicting(r, change, app); err != nil || stopped {
 		return false, err
 	}
-	if text != nil && support.SslipWarned(*text) {
-		r.toast("warning", support.SslipWarning)
+	if text != nil && resourcepage.SslipWarned(*text) {
+		r.toast("warning", resourcepage.SslipWarning)
 	}
 	if err := s.Unit.Save(app); err != nil {
 		return false, err
@@ -371,7 +371,7 @@ func (s *domainSet) setComposeDomains(service string, text *string) error {
 		ports = php.NewArray()
 	}
 	kept := map[string]bool{}
-	for _, url := range support.SplitDomains(fqdn) {
+	for _, url := range resourcepage.SplitDomains(fqdn) {
 		kept[compose.DomainWithoutPort(url)] = true
 	}
 	for _, url := range previous {
@@ -384,8 +384,8 @@ func (s *domainSet) setComposeDomains(service string, text *string) error {
 			ports.Set(url, php.Int(own.Get(url)))
 		}
 	}
-	all, entry := support.DecodedDomains(app), entryOf(app, service)
-	entry.Set("domain", support.Pointed(fqdn))
+	all, entry := resourcepage.DecodedDomains(app), entryOf(app, service)
+	entry.Set("domain", resourcepage.Pointed(fqdn))
 	all.Set(service, entry)
 	if err := app.Set("docker_compose_domains", php.EncodeJSON(all)); err != nil {
 		return err
@@ -419,7 +419,7 @@ func (s *domainSet) writeLabels(r *domainResult) error {
 // savePart is saveDomainListForApp().
 func (s *domainSet) savePart(r *domainResult, change domainChange, text *string) (bool, error) {
 	part := change.part
-	if err := part.Set("fqdn", support.Pointed(text)); err != nil {
+	if err := part.Set("fqdn", resourcepage.Pointed(text)); err != nil {
 		return false, err
 	}
 	if err := setNoindex(part.Record, change.noindex); err != nil {
@@ -435,7 +435,7 @@ func (s *domainSet) savePart(r *domainResult, change domainChange, text *string)
 	}
 	if !change.trusted && !s.forcePort && len(part.endpoints) == 0 && part.port != nil {
 		overrides := composestore.PortOverrides(part.Record)
-		for _, url := range support.SplitDomains(text) {
+		for _, url := range resourcepage.SplitDomains(text) {
 			port := php.Int(compose.SplitDomain(url).Port)
 			if port == 0 || port == *part.port || overrides != nil && php.Int(overrides.Get(compose.DomainWithoutPort(url))) == port {
 				continue
@@ -444,15 +444,15 @@ func (s *domainSet) savePart(r *domainResult, change domainChange, text *string)
 			return false, s.Unit.Refresh(part.Record)
 		}
 	}
-	if text != nil && support.SslipWarned(*text) {
-		r.toast("warning", support.SslipWarning)
+	if text != nil && resourcepage.SslipWarned(*text) {
+		r.toast("warning", resourcepage.SslipWarning)
 	}
 	changed := part.ChangedFields()
-	err := support.InTransaction(s.Page, func() error {
+	err := resourcepage.InTransaction(s.Page, func() error {
 		if err := s.Unit.Save(part.Record); err != nil {
 			return err
 		}
-		if err := support.UpdatePartCompose(s.Page, part.Record); err != nil {
+		if err := resourcepage.UpdatePartCompose(s.Page, part.Record); err != nil {
 			return err
 		}
 		if err := s.Unit.Refresh(s.Record); err != nil {
@@ -465,12 +465,12 @@ func (s *domainSet) savePart(r *domainResult, change domainChange, text *string)
 		return false, err
 	}
 	if len(changed) > 0 {
-		if err := support.AuditPart(s.Page, "updated", part.Record, "changed_fields", changed); err != nil {
+		if err := resourcepage.AuditPart(s.Page, "updated", part.Record, "changed_fields", changed); err != nil {
 			return false, err
 		}
 	}
-	if len(support.SplitDomains(text)) > 1 {
-		r.toast("warning", support.ManyDomains)
+	if len(resourcepage.SplitDomains(text)) > 1 {
+		r.toast("warning", resourcepage.ManyDomains)
 	}
 	r.event("configurationChanged")
 	return true, s.Unit.Refresh(part.Record)
@@ -521,7 +521,7 @@ func Generate(p *resources.Page) (*webauth.Response, error) {
 	if part.port != nil && parts.Port == "" {
 		parts.Port = php.String(*part.port)
 	}
-	return domainAnswer(p, r, "domainParts", support.PartsProp(parts))
+	return domainAnswer(p, r, "domainParts", resourcepage.PartsProp(parts))
 }
 
 func (s *domainSet) generate(r *domainResult, in apiwrite.Input) error {
@@ -574,10 +574,10 @@ func (s *domainSet) pair(r *domainResult, service *string) ([]string, error) {
 	known, added := hosts(current), []string{}
 	for _, url := range current {
 		other := counterpart(url, true)
-		if other == "" || slices.Contains(known, php.Lower(support.HostOf(other))) {
+		if other == "" || slices.Contains(known, php.Lower(resourcepage.HostOf(other))) {
 			continue
 		}
-		known, added = append(known, php.Lower(support.HostOf(other))), append(added, other)
+		known, added = append(known, php.Lower(resourcepage.HostOf(other))), append(added, other)
 	}
 	if len(added) == 0 {
 		return nil, nil
@@ -613,7 +613,7 @@ func (s *domainSet) update(r *domainResult, row *siteRow, in apiwrite.Input) err
 	if row == nil {
 		return nil
 	}
-	parts, owner, already := support.DomainParts(in), s.Record, ""
+	parts, owner, already := resourcepage.DomainParts(in), s.Record, ""
 	if row.part != nil {
 		owner, already = row.part.Record, " for this service"
 		if shown := ""; !row.overridden {
@@ -637,7 +637,7 @@ func (s *domainSet) update(r *domainResult, row *siteRow, in apiwrite.Input) err
 		!r.valid("editingRedirect", redirect, "string|required|in:both,www,non-www") {
 		return nil
 	}
-	urls := support.SplitDomains(compose.NormalizeDomains(typed))
+	urls := resourcepage.SplitDomains(compose.NormalizeDomains(typed))
 	if len(urls) != 1 {
 		r.refuse("editingDomain", "Please enter a single valid domain URL.")
 		return nil
@@ -658,13 +658,13 @@ func (s *domainSet) update(r *domainResult, row *siteRow, in apiwrite.Input) err
 		r.refuse("editingDomain", "Domain "+url+" is already configured"+already+".")
 		return s.Unit.Refresh(owner)
 	}
-	if row.part == nil && !s.confirmed(r, support.PositivePort(parts.Port), currentPort, row.service) {
+	if row.part == nil && !s.confirmed(r, resourcepage.PositivePort(parts.Port), currentPort, row.service) {
 		return s.Unit.Refresh(owner)
 	}
 	replaced := [][2]string{{row.url, url}}
 	if generated := in.Text("generatedHost"); in.Boolean("wasRegenerated", false) && !apiwrite.Blank(generated) && redirect != "both" {
-		other := support.HostOf(counterpart(row.url, true))
-		if i := slices.IndexFunc(before, func(one string) bool { return other != "" && support.HostOf(one) == other }); i >= 0 {
+		other := resourcepage.HostOf(counterpart(row.url, true))
+		if i := slices.IndexFunc(before, func(one string) bool { return other != "" && resourcepage.HostOf(one) == other }); i >= 0 {
 			own := compose.SplitDomain(before[i])
 			if port := portOf(owner, before[i]); port != nil {
 				own.Port = php.String(*port)
@@ -687,7 +687,7 @@ func (s *domainSet) update(r *domainResult, row *siteRow, in apiwrite.Input) err
 	if redirect != in.Text("originalRedirect") && redirect != "both" {
 		for _, one := range slices.Clone(after) {
 			other := counterpart(one, true)
-			if other != "" && !slices.ContainsFunc(after, func(known string) bool { return support.HostOf(known) == support.HostOf(other) }) {
+			if other != "" && !slices.ContainsFunc(after, func(known string) bool { return resourcepage.HostOf(known) == resourcepage.HostOf(other) }) {
 				after = append(after, other)
 			}
 		}
@@ -714,7 +714,7 @@ func (s *domainSet) update(r *domainResult, row *siteRow, in apiwrite.Input) err
 	case row.part != nil:
 		change.redirect = redirect
 	case row.service != nil:
-		all, entry := support.DecodedDomains(owner), entryOf(owner, *row.service)
+		all, entry := resourcepage.DecodedDomains(owner), entryOf(owner, *row.service)
 		entry.Set("redirect", redirect)
 		all.Set(*row.service, entry)
 		if err := owner.Set("docker_compose_domains", php.EncodeJSON(all)); err != nil {
@@ -771,11 +771,11 @@ func portOf(rec *apiwrite.Record, url string) *int {
 			return &port
 		}
 	}
-	return support.PositivePort(compose.SplitDomain(url).Port)
+	return resourcepage.PositivePort(compose.SplitDomain(url).Port)
 }
 
 func regeneratedHost(current, generated string) string {
-	if support.LeadingWWW.MatchString(current) {
+	if resourcepage.LeadingWWW.MatchString(current) {
 		return "www." + generated
 	}
 	return generated
@@ -798,7 +798,7 @@ func RegenerateHost(p *resources.Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	host := support.HostOf(url)
+	host := resourcepage.HostOf(url)
 	if host == "" {
 		if !s.isService() {
 			r.toast("error", "Could not generate a domain.")
@@ -878,7 +878,7 @@ func SaveSetting(p *resources.Page) (*webauth.Response, error) {
 		if err := part.Set(column, enabled); err != nil {
 			return nil, err
 		}
-		if err := support.StorePart(p, part.Record); err != nil {
+		if err := resourcepage.StorePart(p, part.Record); err != nil {
 			return nil, err
 		}
 		if _, err := composestore.ParseService(p.Unit, p.Record); err != nil {
@@ -891,7 +891,7 @@ func SaveSetting(p *resources.Page) (*webauth.Response, error) {
 		if err := s.settings.Set(column, enabled); err != nil {
 			return nil, err
 		}
-		if err := support.SaveSettings(p.Unit, support.Of(p), s.settings); err != nil {
+		if err := resourcepage.SaveSettings(p.Unit, resourcepage.Of(p), s.settings); err != nil {
 			return nil, err
 		}
 		if err := s.writeLabels(r); err != nil {

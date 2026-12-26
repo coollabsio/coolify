@@ -1,4 +1,4 @@
-package support
+package resourcepage
 
 import (
 	"cmp"
@@ -8,26 +8,20 @@ import (
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/containerstatus"
-	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webplace"
 )
 
-// Environment gives the shared server code the connections of the request. That code opens its own transactions, so commit
-// first.
+// Environment is webaction.Environment with the time zone of the application. The shared code opens its own transactions, so
+// commit first.
 func Environment(c *webauth.Context) (*serverstate.Env, error) {
-	service := c.Acting()
-	cache, err := service.Cache()
-	if err != nil {
-		return nil, err
+	env, err := webaction.Environment(c)
+	if err == nil {
+		env.Now = c.App.Now
 	}
-	redis, ok := cache.(remote.RedisCache)
-	if !ok {
-		return nil, errors.New("webdeployments: no Redis cache")
-	}
-	return &serverstate.Env{DB: c.App.DB, Cache: redis, Remote: service.Remote, Queue: service.Queue, Write: service, Now: c.App.Now, Cloud: service.Cloud,
-		Version: c.App.Version, Root: RootDirectory(), Storage: remote.ConfigFromEnv().StorageDir}, nil
+	return env, err
 }
 
 // RootDirectory is the directory of the PHP application.

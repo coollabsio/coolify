@@ -1,4 +1,4 @@
-package webreply
+package webaction
 
 import (
 	"net/http"

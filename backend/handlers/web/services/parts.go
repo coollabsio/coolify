@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
-	"app/handlers/web/support"
 	"app/internal/activity"
 	"app/internal/apiwrite"
 	"app/internal/compose"
@@ -145,7 +145,7 @@ func partsProps(p *resources.Page) ([]inertia.Props, error) {
 	if err != nil {
 		return nil, err
 	}
-	server, err := support.Of(p).Server(p.Unit)
+	server, err := resourcepage.Of(p).Server(p.Unit)
 	if err != nil {
 		return nil, err
 	}
@@ -278,8 +278,8 @@ func RestartPart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, e
 		return resources.Success(p.Context, "Service database restarted successfully.")
 	}
 	if _, err := p.Unit.Remote.Run(p.Unit.Ctx, server, commands, remote.Opts{}); err != nil {
-		if message, ok := support.Shown(err); ok {
-			return resources.Error(p.Context, support.E(message))
+		if message, ok := resourcepage.Shown(err); ok {
+			return resources.Error(p.Context, resources.E(message))
 		}
 		return nil, err
 	}
@@ -327,7 +327,7 @@ func SavePart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, erro
 }
 
 // parsePart is generateDockerCompose(): the parse after a save. Its error is one more toast.
-func parsePart(p *resources.Page) ([]support.Toast, error) {
+func parsePart(p *resources.Page) ([]resources.Toast, error) {
 	if err := p.Authorize("update"); err != nil {
 		return refused(err)
 	}
@@ -344,31 +344,31 @@ func parsePart(p *resources.Page) ([]support.Toast, error) {
 	return refused(err)
 }
 
-func refused(err error) ([]support.Toast, error) {
+func refused(err error) ([]resources.Toast, error) {
 	if err == nil {
 		return nil, nil
 	}
-	if message, ok := support.Refusal(err); ok {
-		return []support.Toast{support.Failure(support.E(message))}, nil
+	if message, ok := resourcepage.Refusal(err); ok {
+		return []resources.Toast{resourcepage.Failure(resources.E(message))}, nil
 	}
 	return nil, err
 }
 
 func saveApplicationPart(p *resources.Page, part *apiwrite.Record, data, in apiwrite.Input) (*webauth.Response, error) {
 	imageRequired := !apiwrite.Blank(part.Get("image"))
-	records := dns.New(p.Unit).Resource(p.Record, p.TeamID, support.TeamWide(p))
+	records := dns.New(p.Unit).Resource(p.Record, p.TeamID, resourcepage.UsesTeamCredentials(p))
 	own := dns.HostnamesOf(part)
 	hostnames, err := records.Hostnames()
 	if err != nil {
 		return nil, err
 	}
-	toasts := []support.Toast{}
+	toasts := []resources.Toast{}
 	fail := func(err error) (*webauth.Response, error) {
 		more, err := refused(err)
 		if err != nil {
 			return nil, err
 		}
-		return support.Answer(p.Context, nil, append(toasts, more...)...)
+		return resourcepage.Answer(p.Context, nil, append(toasts, more...)...)
 	}
 	if err := authorizePart(p, "update"); err != nil {
 		return fail(err)
@@ -380,9 +380,9 @@ func saveApplicationPart(p *resources.Page, part *apiwrite.Record, data, in apiw
 		return fail(err)
 	}
 	fqdn := compose.NormalizeDomains(data.Text("fqdn"))
-	warned := fqdn != nil && support.SslipWarned(*fqdn)
+	warned := fqdn != nil && resourcepage.SslipWarned(*fqdn)
 	if warned {
-		toasts = append(toasts, support.Toast{Type: "warning", Title: "Warning", Text: support.SslipWarning})
+		toasts = append(toasts, resources.Toast{Type: "warning", Title: "Warning", Text: resourcepage.SslipWarning})
 	}
 	composestore.SetEditableURLs(part, fqdn)
 	var resolver any
@@ -402,12 +402,12 @@ func saveApplicationPart(p *resources.Page, part *apiwrite.Record, data, in apiw
 		if text := part.Text("fqdn"); !apiwrite.Blank(text) {
 			wanted = strings.Split(text, ",")
 		}
-		conflicts, err := domains.ResourceConflicts(p.Unit, wanted, part, p.TeamID, support.ConflictViewer{Context: p.Context})
+		conflicts, err := domains.ResourceConflicts(p.Unit, wanted, part, p.TeamID, resourcepage.ConflictViewer{Context: p.Context})
 		if err != nil {
 			return nil, err
 		}
 		if len(conflicts) > 0 {
-			return support.Answer(p.Context, inertia.P("domainConflicts", conflicts), toasts...)
+			return resourcepage.Answer(p.Context, inertia.P("domainConflicts", conflicts), toasts...)
 		}
 	}
 	// The dialog cannot change the domains, so no port of them needs a confirmation (portRequiresConfirmation()).
@@ -421,7 +421,7 @@ func saveApplicationPart(p *resources.Page, part *apiwrite.Record, data, in apiw
 			return nil, err
 		}
 	}
-	if err := support.StorePart(p, part); err != nil {
+	if err := resourcepage.StorePart(p, part); err != nil {
 		return nil, err
 	}
 	if err := records.QueueReleaseOfRemoved(part, own, p.TeamID); err != nil {
@@ -430,19 +430,19 @@ func saveApplicationPart(p *resources.Page, part *apiwrite.Record, data, in apiw
 	if _, err := records.QueueAutomatic(hostnames); err != nil {
 		return nil, err
 	}
-	if err := support.UpdatePartCompose(p, part); err != nil {
+	if err := resourcepage.UpdatePartCompose(p, part); err != nil {
 		return fail(err)
 	}
 	if strings.Contains(part.Text("fqdn"), ",") {
-		toasts = append(toasts, support.Toast{Type: "warning", Title: "Warning", Text: support.ManyDomains})
+		toasts = append(toasts, resources.Toast{Type: "warning", Title: "Warning", Text: resourcepage.ManyDomains})
 	} else if !warned {
-		toasts = append(toasts, support.Success("Service saved."))
+		toasts = append(toasts, resourcepage.Success("Service saved."))
 	}
 	more, err := parsePart(p)
 	if err != nil {
 		return nil, err
 	}
-	return support.Answer(p.Context, inertia.P("saved", true), append(toasts, more...)...)
+	return resourcepage.Answer(p.Context, inertia.P("saved", true), append(toasts, more...)...)
 }
 
 func orNothing(value any) any {
@@ -465,23 +465,23 @@ func saveDatabasePart(p *resources.Page, part *apiwrite.Record, data apiwrite.In
 				return nil, err
 			}
 		}
-		if err := support.StorePart(p, part); err != nil {
+		if err := resourcepage.StorePart(p, part); err != nil {
 			return nil, err
 		}
-		err = support.UpdatePartCompose(p, part)
+		err = resourcepage.UpdatePartCompose(p, part)
 	}
 	toasts, err := refused(err)
 	if err != nil {
 		return nil, err
 	}
 	if len(toasts) == 0 {
-		toasts = append(toasts, support.Success("Database saved."))
+		toasts = append(toasts, resourcepage.Success("Database saved."))
 	}
 	more, err := parsePart(p)
 	if err != nil {
 		return nil, err
 	}
-	return support.Answer(p.Context, inertia.P("saved", true), append(toasts, more...)...)
+	return resourcepage.Answer(p.Context, inertia.P("saved", true), append(toasts, more...)...)
 }
 
 // setPublic is UpdateServiceDatabasePublicAccess.
@@ -489,7 +489,7 @@ func setPublic(p *resources.Page, part *apiwrite.Record, public bool, port, time
 	if err := part.Fill(apiwrite.M("is_public", public, "public_port", orNothing(port), "public_port_timeout", orNothing(timeout))); err != nil {
 		return err
 	}
-	if err := support.StorePart(p, part, "is_public", public, "public_port", part.Get("public_port")); err != nil {
+	if err := resourcepage.StorePart(p, part, "is_public", public, "public_port", part.Get("public_port")); err != nil {
 		return err
 	}
 	return p.Unit.Commit()
@@ -502,7 +502,7 @@ func PublishPart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, e
 	if err := authorizePart(p, "update"); err != nil {
 		return nil, err
 	}
-	in, err := support.Validate(p.Context, apiwrite.F("isPublic", "required|boolean"), apiwrite.F("publicPort", "nullable"), apiwrite.F("publicPortTimeout", "nullable"))
+	in, err := resourcepage.Validate(p.Context, apiwrite.F("isPublic", "required|boolean"), apiwrite.F("publicPort", "nullable"), apiwrite.F("publicPortTimeout", "nullable"))
 	if err != nil {
 		return nil, err
 	}
@@ -515,7 +515,7 @@ func PublishPart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, e
 			return resources.Error(p.Context, "Database must be started to be publicly accessible.")
 		}
 	}
-	env, err := support.Environment(p.Context)
+	env, err := resourcepage.Environment(p.Context)
 	if err != nil {
 		return nil, err
 	}
@@ -530,20 +530,20 @@ func PublishPart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, e
 			return nil, loadErr
 		}
 		if err = (dbstart.Deps{Env: env}).StartProxy(p, proxy); err == nil && !apiwrite.Bool(proxy.Get("is_public")) {
-			return resources.Error(p.Context, support.E("Public port "+apiwrite.String(port)+" is already in use on the server."))
+			return resources.Error(p.Context, resources.E("Public port "+apiwrite.String(port)+" is already in use on the server."))
 		}
 	} else {
 		err = stopPartProxy(p, env, part)
 	}
 	if err != nil {
-		text, ok := support.Shown(err)
+		text, ok := resourcepage.Shown(err)
 		if !ok {
 			text = err.Error()
 		}
 		if err := setPublic(p, part, !public, port, timeout); err != nil {
 			return nil, err
 		}
-		return resources.Error(p.Context, support.E(text))
+		return resources.Error(p.Context, resources.E(text))
 	}
 	return resources.Success(p.Context, message)
 }
@@ -561,7 +561,7 @@ func servicePage(p *resources.Page) string { return p.Link("configuration") }
 
 // removePartContainer is DeleteService::removeSubresourceContainer(). It tells whether the container is gone.
 func removePartContainer(p *resources.Page, part *apiwrite.Record) (bool, error) {
-	env, err := support.Environment(p.Context)
+	env, err := resourcepage.Environment(p.Context)
 	if err != nil {
 		return false, err
 	}
@@ -601,7 +601,7 @@ func DeletePart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, er
 	if err := p.Unit.Delete(part); err != nil {
 		return nil, err
 	}
-	if err := support.AuditPart(p, "deleted", part, "container_removed", removed); err != nil {
+	if err := resourcepage.AuditPart(p, "deleted", part, "container_removed", removed); err != nil {
 		return nil, err
 	}
 	label := "Application"
@@ -631,12 +631,12 @@ func ConvertPart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, e
 		return p.JSON(http.StatusUnprocessableEntity, inertia.P("message", message))
 	}
 	if isDatabase(part) && apiwrite.Bool(part.Get("is_public")) {
-		env, err := support.Environment(p.Context)
+		env, err := resourcepage.Environment(p.Context)
 		if err != nil {
 			return nil, err
 		}
 		if err := stopPartProxy(p, env, part); err != nil {
-			if text, ok := support.Shown(err); ok {
+			if text, ok := resourcepage.Shown(err); ok {
 				return p.JSON(http.StatusUnprocessableEntity, inertia.P("message", text))
 			}
 			return nil, err
@@ -651,7 +651,7 @@ func ConvertPart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, e
 	if err := p.Unit.Delete(part); err != nil {
 		return nil, err
 	}
-	if err := support.AuditPart(p, "converted_to_"+strings.TrimPrefix(target, "service_"), part, target+"_uuid", converted.UUID()); err != nil {
+	if err := resourcepage.AuditPart(p, "converted_to_"+strings.TrimPrefix(target, "service_"), part, target+"_uuid", converted.UUID()); err != nil {
 		return nil, err
 	}
 	return p.JSON(http.StatusOK, inertia.P("redirect", servicePage(p)))
@@ -672,7 +672,7 @@ func logServer(p *resources.Page, part *apiwrite.Record) (*serverstate.Server, e
 	if server == nil || server.TeamID != p.TeamID {
 		return nil, webauth.NotFound
 	}
-	env, err := support.Environment(p.Context)
+	env, err := resourcepage.Environment(p.Context)
 	if err != nil || !env.Functional(server) {
 		return nil, err
 	}
@@ -715,7 +715,7 @@ func PartLogs(p *resources.Page, part *apiwrite.Record) (*webauth.Response, erro
 // PartLogsExport gives the text to copy or to download. Only a team admin can get it with the secrets of the service.
 func PartLogsExport(download bool) func(*resources.Page, *apiwrite.Record) (*webauth.Response, error) {
 	return func(p *resources.Page, part *apiwrite.Record) (*webauth.Response, error) {
-		in, err := support.Validate(p.Context, apiwrite.F("hide_secrets", "nullable|boolean"))
+		in, err := resourcepage.Validate(p.Context, apiwrite.F("hide_secrets", "nullable|boolean"))
 		if err != nil {
 			return nil, err
 		}

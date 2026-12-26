@@ -17,6 +17,7 @@ import (
 	"app/internal/outbound"
 	"app/internal/phpvalue"
 	"app/internal/remote"
+	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webplace"
 
@@ -81,7 +82,7 @@ func (p *importPage) target() (target databaseimport.Target, err error) {
 	} else {
 		target, err = databaseimport.Standalone(p.Unit, p.Database)
 	}
-	if errors.Is(err, remote.ErrServerNotFound) || resourcepage.NoRows(err) {
+	if errors.Is(err, remote.ErrServerNotFound) || webaction.IsMissing(err) {
 		err = &webauth.Abort{Status: http.StatusNotFound, Message: message}
 	}
 	return target, err

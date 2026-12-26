@@ -125,7 +125,7 @@ func AdvancedUpdate(c *webauth.Context) (*webauth.Response, error) {
 		}
 		var invalid webaction.InvalidForm
 		if errors.As(err, &invalid) {
-			messages = invalid.First()
+			messages = webaction.FirstMessages(invalid.Errors)
 		}
 		if invalidCron {
 			form = form.With(advancedFields[0].name, s.Settings.Get(advancedFields[0].column))
@@ -303,7 +303,7 @@ func KeyStore(c *webauth.Context) (*webauth.Response, error) {
 	in := privatekeys.Input(c)
 	if errs := privatekeys.Check(in); errs.Any() {
 		RenderAs(c, s, "server.private-key")
-		return privateKeyPage(c, webaction.InvalidForm{Errors: errs}.First())
+		return privateKeyPage(c, webaction.FirstMessages(errs))
 	}
 	if !c.Team.Admin() {
 		return keyFailure(c, s, webauth.Forbidden)
@@ -473,7 +473,7 @@ func TokenStore(c *webauth.Context) (*webauth.Response, error) {
 	form := c.Form()
 	in := apiwrite.Input{Map: apiwrite.M("provider", provider, "token", form.Get("token"), "name", form.Get("name"), "description", form.Get("description"))}
 	if errs := cloudtokens.Check(in); errs.Any() {
-		return tokenAnswer(c, s, webaction.InvalidForm{Errors: errs}.First())
+		return tokenAnswer(c, s, webaction.FirstMessages(errs))
 	}
 	var token *apiwrite.Record
 	if err = openedForTeam(c); err == nil {
@@ -572,7 +572,7 @@ func logDrainAnswer(c *webauth.Context, s *Server, form inertia.Props, err error
 		}
 		var invalid webaction.InvalidForm
 		if errors.As(err, &invalid) {
-			messages = invalid.First()
+			messages = webaction.FirstMessages(invalid.Errors)
 		}
 	}
 	RenderAs(c, s, "server.log-drains")

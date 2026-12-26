@@ -15,9 +15,9 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/gitsource"
 	"app/internal/phpserialize"
+	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webform"
-	"app/internal/webreply"
 )
 
 // pullState takes the entry of setupState out of the cache, so that a state works once.
@@ -53,12 +53,12 @@ func githubSetup(c *webauth.Context, action string) (*apiwrite.Record, *webauth.
 	}
 	// The state belongs to the user who started the setup. Another user could else finish it with own permissions.
 	if user, ok := entry.Get("user_id").Integer(); !ok || user != c.User.ID {
-		return nil, nil, webreply.Refused
+		return nil, nil, webaction.Refused
 	}
 	// The user may have opened another team while on GitHub, so the team of the state counts.
 	team, _ := entry.Get("team_id").Integer()
 	if c.User.TeamByID(team) == nil {
-		return nil, nil, webreply.Refused
+		return nil, nil, webaction.Refused
 	}
 	id, _ := entry.Get("github_app_id").Integer()
 	var app *apiwrite.Record
@@ -72,7 +72,7 @@ func githubSetup(c *webauth.Context, action string) (*apiwrite.Record, *webauth.
 	case app == nil:
 		return nil, nil, webauth.Missing("GithubApp")
 	case !managesSource(c, app):
-		return nil, nil, webreply.Refused
+		return nil, nil, webaction.Refused
 	}
 	if c.Team.ID != team {
 		if _, err := c.SwitchTeam(team); err != nil {

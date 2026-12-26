@@ -3,8 +3,8 @@ package deployments
 import (
 	"encoding/base64"
 
+	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
-	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/inertia"
@@ -73,7 +73,7 @@ func scalingProps(p *resources.Page) (inertia.Props, error) {
 }
 
 func SaveScaling(p *resources.Page) (*webauth.Response, error) {
-	in, err := support.Validate(p.Context, apiwrite.F("loadBalancerStrategy", "required|in:round_robin,least_connections,least_time,client_ip"),
+	in, err := resourcepage.Validate(p.Context, apiwrite.F("loadBalancerStrategy", "required|in:round_robin,least_connections,least_time,client_ip"),
 		apiwrite.F("isStickySessionEnabled", "required|boolean"), apiwrite.F("stickySessionCookieName", "nullable|string"))
 	if err != nil {
 		return nil, err
@@ -99,12 +99,12 @@ func SaveScaling(p *resources.Page) (*webauth.Response, error) {
 		if reason, err := app.ReplicasUnavailable(); err != nil {
 			return nil, err
 		} else if reason != "" {
-			return support.Answer(p.Context, nil, support.Toast{Type: "error", Title: "Failed to save replicas.", Text: support.E(reason)})
+			return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "error", Title: "Failed to save replicas.", Text: resources.E(reason)})
 		}
 	}
 	if strategy != app.Text("load_balancer_strategy") {
 		if reason := app.StrategyUnavailable(strategy); reason != "" {
-			return support.Answer(p.Context, nil, support.Toast{Type: "error", Title: "Failed to save the load balancer.", Text: support.E(reason)})
+			return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "error", Title: "Failed to save the load balancer.", Text: resources.E(reason)})
 		}
 	}
 	var maxAge any
@@ -134,5 +134,5 @@ func SaveScaling(p *resources.Page) (*webauth.Response, error) {
 			return nil, err
 		}
 	}
-	return support.Answer(p.Context, nil, support.Toast{Type: "success", Title: "Scaling updated.", Text: "Redeploy to apply the change."})
+	return resourcepage.Answer(p.Context, nil, resources.Toast{Type: "success", Title: "Scaling updated.", Text: "Redeploy to apply the change."})
 }

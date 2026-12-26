@@ -11,9 +11,9 @@ import (
 	"app/handlers/web/account"
 	"app/internal/apiwrite"
 	"app/internal/jobs/hooks"
+	"app/internal/serversetup"
 	"app/internal/stripe"
 	"app/internal/webauth"
-	"app/internal/webreply"
 )
 
 // form is the body of a Stripe request.
@@ -172,7 +172,7 @@ func (c checkout) refuseSecond(customer string) error {
 			}
 			if state != "active" && state != "trialing" {
 				if portal, err := portalURL(c.Context, c.client, customer); err == nil && portal != "" {
-					text += ` <a href="` + webreply.Escaped(portal) + `" target="_blank" rel="noopener noreferrer" class="underline">Open billing portal</a>`
+					text += ` <a href="` + serversetup.EscapeHTML(portal) + `" target="_blank" rel="noopener noreferrer" class="underline">Open billing portal</a>`
 				}
 			}
 			return refusedCheckout(text)

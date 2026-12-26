@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
-	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
@@ -51,7 +51,7 @@ type previewEditor struct {
 }
 
 func newPreviewEditor(p *resources.Page, preview *apiwrite.Record) (*previewEditor, error) {
-	settings, err := support.Of(p).Settings(p.Unit)
+	settings, err := resourcepage.Of(p).Settings(p.Unit)
 	if err != nil {
 		return nil, err
 	}
@@ -68,14 +68,14 @@ func (e *previewEditor) rows() ([]domainRow, error) {
 	statuses, _ := e.preview.Get("domain_dns_statuses").(*apiwrite.Map)
 	rows := []domainRow{}
 	if !e.isCompose() {
-		for _, url := range support.SplitDomains(support.TextPointer(e.preview, "fqdn")) {
+		for _, url := range resourcepage.SplitDomains(resourcepage.TextPointer(e.preview, "fqdn")) {
 			rows = append(rows, e.row(url, nil, statuses))
 		}
 		return rows, nil
 	}
-	domains := support.DecodedDomains(e.preview)
+	domains := resourcepage.DecodedDomains(e.preview)
 	for _, service := range domains.StringKeys() {
-		for _, url := range support.SplitDomains(compose.DomainText(domains.Get(service))) {
+		for _, url := range resourcepage.SplitDomains(compose.DomainText(domains.Get(service))) {
 			rows = append(rows, e.row(url, &service, statuses))
 		}
 	}
@@ -101,7 +101,7 @@ func (e *previewEditor) row(url string, service *string, statuses *apiwrite.Map)
 		if apiwrite.Int(e.app.Raw("compose_parsing_version")) < 3 {
 			from = e.app
 		}
-		if entry := support.DecodedDomains(from).Array(*service); entry != nil {
+		if entry := resourcepage.DecodedDomains(from).Array(*service); entry != nil {
 			if redirect, ok := entry.Get("redirect").(string); ok && slices.Contains([]string{"www", "non-www"}, redirect) {
 				r.redirect = redirect
 			}
@@ -172,7 +172,7 @@ func (e *previewEditor) persist(rows []domainRow) (saved []domainRow, err error)
 		if err != nil {
 			return nil, err
 		}
-		existing := support.DecodedDomains(e.preview)
+		existing := resourcepage.DecodedDomains(e.preview)
 		domains = php.NewArray()
 		for _, service := range services {
 			entry := existing.Array(service)
@@ -198,7 +198,7 @@ func (e *previewEditor) persist(rows []domainRow) (saved []domainRow, err error)
 		}
 	}
 	fqdn, ports := compose.NormalizeDomainPorts(new(strings.Join(urls, ",")), composestore.PortOverrides(e.preview))
-	if err := e.set("fqdn", support.Pointed(fqdn)); err != nil {
+	if err := e.set("fqdn", resourcepage.Pointed(fqdn)); err != nil {
 		return nil, err
 	}
 	if err := e.setPorts(ports); err != nil {
@@ -258,7 +258,7 @@ func (e *previewEditor) persistStatuses(rows []domainRow, starting ...string) er
 	stored, _ := current.Get("domain_dns_statuses").(*apiwrite.Map)
 	statuses := apiwrite.M()
 	for _, r := range rows {
-		statuses.Set(r.key(), apiwrite.M("status", r.status, "message", r.message, "check_id", support.Pointed(r.checkID)))
+		statuses.Set(r.key(), apiwrite.M("status", r.status, "message", r.message, "check_id", resourcepage.Pointed(r.checkID)))
 	}
 	for _, key := range statuses.Keys() {
 		saved, ok := stored.Get(key).(*apiwrite.Map)
@@ -285,7 +285,7 @@ func (e *previewEditor) persistStatuses(rows []domainRow, starting ...string) er
 
 // queueCheck starts CheckDomainDnsJob for a domain.
 func (e *previewEditor) queueCheck(p *resources.Page, r domainRow) error {
-	server, err := support.Of(p).Server(p.Unit)
+	server, err := resourcepage.Of(p).Server(p.Unit)
 	if err != nil {
 		return err
 	}
@@ -301,7 +301,7 @@ func (e *previewEditor) queueCheck(p *resources.Page, r domainRow) error {
 	}
 	p.Unit.Dispatch(handoff.Job{Class: `App\Jobs\CheckDomainDnsJob`, Args: handoff.Args{
 		"resource": handoff.Model("ApplicationPreview", e.preview.ID()), "statusKey": r.key(), "url": r.url, "server": on, "expectedIp": address,
-		"checkId": support.Pointed(r.checkID), "skipForMultipleServers": e.manyServers}})
+		"checkId": resourcepage.Pointed(r.checkID), "skipForMultipleServers": e.manyServers}})
 	return nil
 }
 
@@ -331,7 +331,7 @@ func (e *previewEditor) currentPort(url string) *int {
 			return new(php.Int(port))
 		}
 	}
-	return support.PositivePort(compose.SplitDomain(url).Port)
+	return resourcepage.PositivePort(compose.SplitDomain(url).Port)
 }
 
 // needsConfirmation tells whether the application does not expose the port and the domain does not use it yet.
@@ -343,12 +343,12 @@ func (e *previewEditor) needsConfirmation(port, current *int, service *string) b
 	if service != nil {
 		name = *service
 	}
-	return !slices.Contains(support.InternalPorts(e.app, e.settings, name), *port)
+	return !slices.Contains(resourcepage.InternalPorts(e.app, e.settings, name), *port)
 }
 
 // generatedDomains is generateComposeDomains(): it also records the port of each new domain.
 func (e *previewEditor) generatedDomains(service string) (list []string, err error) {
-	source := compose.ServiceDomainText(support.TextPointer(e.app, "docker_compose_domains"), service)
+	source := compose.ServiceDomainText(resourcepage.TextPointer(e.app, "docker_compose_domains"), service)
 	if source == nil || !apiwrite.Bool(*source) {
 		url, err := previews.GenerateURL(e.u, e.app, php.Slug(service)+"-"+e.app.UUID())
 		if err != nil {
@@ -360,7 +360,7 @@ func (e *previewEditor) generatedDomains(service string) (list []string, err err
 	if overrides == nil {
 		overrides = php.NewArray()
 	}
-	for _, domain := range support.SplitDomains(source) {
+	for _, domain := range resourcepage.SplitDomains(source) {
 		url, port, err := previews.DomainOf(e.app, e.preview, domain)
 		if err != nil {
 			return nil, err
@@ -382,5 +382,5 @@ func (r domainRow) props() inertia.Props {
 		parts.Port = strconv.Itoa(*r.port)
 	}
 	return inertia.P("key", r.key(), "url", r.url, "display", compose.PublicDomain(r.url), "service", r.service, "redirect", r.redirect, "internalPort", r.port,
-		"hasPortOverride", r.overridden, "dnsStatus", r.status, "dnsMessage", r.message, "editParts", support.PartsProp(parts))
+		"hasPortOverride", r.overridden, "dnsStatus", r.status, "dnsMessage", r.message, "editParts", resourcepage.PartsProp(parts))
 }

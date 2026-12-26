@@ -8,8 +8,8 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/gitsource"
 	"app/internal/inertia"
+	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webreply"
 )
 
 func (p provider) callback() string { return "/webhooks/source/" + p.kind + "/redirect" }
@@ -20,7 +20,7 @@ func (p provider) redirectURI(form apiwrite.Input) string {
 	if base == "" {
 		base = webauth.Setting("APP_URL", "http://localhost")
 	}
-	if custom, _ := form.Get("custom_webhook_endpoint").(string); filled(custom) && webreply.Truthy(form.Get("use_custom_webhook_endpoint")) {
+	if custom, _ := form.Get("custom_webhook_endpoint").(string); filled(custom) && webaction.Truthy(form.Get("use_custom_webhook_endpoint")) {
 		base = custom
 	}
 	if base = strings.TrimRight(base, "/"); base == "" {
@@ -155,7 +155,7 @@ func (p provider) Update(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return answerSource(c, err)
 	}
-	return webreply.AnswerToast(c, "success", p.label+" updated.")
+	return webaction.AnswerToast(c, "success", p.label+" updated.")
 }
 
 // UpdateSystemWide saves only the checkbox for GitLab and the whole form for Gitea.
@@ -177,7 +177,7 @@ func (p provider) UpdateSystemWide(c *webauth.Context) (*webauth.Response, error
 	if err != nil {
 		return answerSource(c, err)
 	}
-	return webreply.AnswerToast(c, "success", p.label+" updated.")
+	return webaction.AnswerToast(c, "success", p.label+" updated.")
 }
 
 // UpdateRedirectURI answers the callback URL of the endpoint and saves it for a user who can update the source.
@@ -223,14 +223,14 @@ func (p provider) TestConnection(c *webauth.Context) (*webauth.Response, error) 
 		return answerProvider(c, err)
 	}
 	if !source.Connected() {
-		return webreply.AnswerToast(c, "error", p.label+" is not connected. Please complete the OAuth flow first.")
+		return webaction.AnswerToast(c, "error", p.label+" is not connected. Please complete the OAuth flow first.")
 	}
 	name, refused, err := git.Username(c, source)
 	switch {
 	case err != nil:
 		return answerProvider(c, err)
 	case refused != "":
-		return webreply.AnswerToast(c, "error", "Connection failed: "+refused)
+		return webaction.AnswerToast(c, "error", "Connection failed: "+refused)
 	}
-	return webreply.AnswerToast(c, "success", "Connection successful! Authenticated as: "+name)
+	return webaction.AnswerToast(c, "success", "Connection successful! Authenticated as: "+name)
 }

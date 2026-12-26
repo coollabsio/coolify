@@ -15,6 +15,7 @@ import (
 	"app/internal/envvars"
 	"app/internal/handoff"
 	"app/internal/inertia"
+	"app/internal/webaction"
 	"app/internal/webauth"
 )
 
@@ -170,7 +171,7 @@ func SaveAvailability(p *resources.Page) (*webauth.Response, error) {
 	}
 	field, value := in.Text("field"), apiwrite.Bool(in.Get("value"))
 	var ids []int64
-	for _, id := range resourcepage.Items(in.Get("ids")) {
+	for _, id := range webaction.Elements(in.Get("ids")) {
 		switch id := id.(type) {
 		case string:
 			if id != "" && strings.Trim(id, "0123456789") == "" {
@@ -308,7 +309,7 @@ func Update(e *envCall) (*webauth.Response, error) {
 	in := form.Only("key", "value", "comment", "newLockedValue", "is_multiline", "is_literal", "is_runtime", "is_buildtime", "allContainers", "compose_services")
 	if in.Has("allContainers") {
 		in.Set("allContainers", in.Boolean("allContainers", false))
-		services := resourcepage.Items(in.Get("compose_services"))
+		services := webaction.Elements(in.Get("compose_services"))
 		if services == nil {
 			services = []any{}
 		}

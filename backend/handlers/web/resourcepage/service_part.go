@@ -1,4 +1,4 @@
-package support
+package resourcepage
 
 import (
 	"slices"

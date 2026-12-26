@@ -8,8 +8,8 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webreply"
 	"app/internal/webshell"
 )
 
@@ -34,7 +34,7 @@ func AdminView(c *webauth.Context) (*webauth.Response, error) {
 		var id int64
 		var name, email string
 		err := rows.Scan(&id, &name, &email)
-		users = append(users, inertia.P("id", id, "name", name, "email", email, "initial", webreply.Initial(name, email)))
+		users = append(users, inertia.P("id", id, "name", name, "email", email, "initial", webaction.Initial(name, email)))
 		return err
 	}, append(args, list.size, (list.current-1)*list.size)...)
 	if err != nil {
@@ -60,7 +60,7 @@ func rootRank(u *apiwrite.Unit, user int64) (int, error) {
 
 func DeleteInstanceUser(c *webauth.Context) (*webauth.Response, error) {
 	if !c.User.InstanceAdmin() {
-		return nil, webreply.Refused
+		return nil, webaction.Refused
 	}
 	form := c.Form()
 	if errs := form.Validate(nil, apiwrite.F("id", "required|integer")); errs.Any() {
@@ -76,11 +76,11 @@ func DeleteInstanceUser(c *webauth.Context) (*webauth.Response, error) {
 		}
 		switch {
 		case user == nil:
-			return webreply.Refusal("User not found")
+			return webaction.Refusal("User not found")
 		case user.ID() == 0:
-			return webreply.Refusal("The root user cannot be deleted.")
+			return webaction.Refusal("The root user cannot be deleted.")
 		case user.ID() == c.User.ID:
-			return webreply.Refusal("Delete your own account from your profile.")
+			return webaction.Refusal("Delete your own account from your profile.")
 		}
 		own, err := rootRank(u, c.User.ID)
 		if err != nil {
@@ -91,7 +91,7 @@ func DeleteInstanceUser(c *webauth.Context) (*webauth.Response, error) {
 			return err
 		}
 		if own == 0 || other > own {
-			return webreply.Refusal("You cannot delete a user with a higher role in the root team.")
+			return webaction.Refusal("You cannot delete a user with a higher role in the root team.")
 		}
 		if err := u.Delete(user); err != nil {
 			return err
@@ -99,7 +99,7 @@ func DeleteInstanceUser(c *webauth.Context) (*webauth.Response, error) {
 		return u.Audit("ui.user.deleted", apiwrite.M("team_id", c.Team.ID, "resource", "user", "deleted_user_id", user.ID()))
 	})
 	if err != nil {
-		return webreply.AnswerError(c, err)
+		return webaction.AnswerError(c, err)
 	}
 	return c.JSON(http.StatusOK, []any{})
 }

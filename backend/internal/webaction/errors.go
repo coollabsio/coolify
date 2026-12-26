@@ -1,5 +1,6 @@
-// Package webaction has what the actions of several web pages share: the errors that the user sees, the environment of the
-// server code, and the output of a remote command.
+// Package webaction has what the actions of several web pages share: the errors that the user sees, the toasts, the form
+// values, the pictures, the environment of the server code, and the output of a remote command. Pages of one application,
+// service or database share more in handlers/web/resourcepage.
 package webaction
 
 import (
@@ -10,7 +11,6 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/cloudprovider"
 	"app/internal/compose/yaml"
-	"app/internal/inertia"
 	"app/internal/jobs/misc"
 	jobs "app/internal/jobs/servers"
 	"app/internal/outbound"
@@ -37,15 +37,6 @@ func (r RefusedHTML) Error() string { return string(r) }
 type InvalidForm struct{ *apiwrite.Errors }
 
 func (e InvalidForm) Error() string { return e.Summary() }
-
-// First maps each field to its first message.
-func (e InvalidForm) First() inertia.Props {
-	out := inertia.Props{}
-	for _, field := range e.Fields() {
-		out = append(out, inertia.Prop{Name: field, Value: e.FirstOf(field)})
-	}
-	return out
-}
 
 // Validate checks in and gives an invalidForm.
 func Validate(in apiwrite.Input, messages apiwrite.Messages, rules ...apiwrite.FieldRules) error {

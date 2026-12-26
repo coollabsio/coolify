@@ -1,20 +1,11 @@
-// Package support has what the pages of a deployment, a domain, a preview, a service and a scheduled task share: the
-// resource of a request, the answers with toasts, and the fields of domains.
-package support
+package resourcepage
 
 import (
 	"errors"
-	"slices"
-	"strconv"
 	"strings"
 
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
-	"app/internal/compose"
-	"app/internal/inertia"
-	"app/internal/remote"
-	"app/internal/services"
-	"app/internal/sitearchive"
 	"app/internal/webauth"
 	"app/internal/webplace"
 )
@@ -77,59 +68,6 @@ func Timezone(u *apiwrite.Unit, server *apiwrite.Record) (string, error) {
 	return settings.Text("server_timezone"), nil
 }
 
-type Toast = resources.Toast
-
-func Success(description string) Toast {
-	return Toast{Type: "success", Title: "Success", Text: description}
-}
-
-func Failure(description string) Toast {
-	return Toast{Type: "error", Title: "Error", Text: description}
-}
-
-// Answer is SectionResponse::toasts($toasts, $data).
-func Answer(c *webauth.Context, data inertia.Props, toasts ...Toast) (*webauth.Response, error) {
-	return resources.Toasts(c, slices.Clone(data), toasts...)
-}
-
-// E is e() of Laravel.
-func E(text string) string { return resources.E(text) }
-
-// Shown is the text of an exception that PHP shows to the user. Other errors are internal and give a 500.
-func Shown(err error) (string, bool) {
-	if abort, ok := errors.AsType[*webauth.Abort](err); ok {
-		return abort.Message, true
-	}
-	if invalid, ok := errors.AsType[*webauth.Invalid](err); ok {
-		message := invalid.Errors[0].Message
-		if more := len(invalid.Errors) - 1; more == 1 {
-			message += " (and 1 more error)"
-		} else if more > 1 {
-			message += " (and " + strconv.Itoa(more) + " more errors)"
-		}
-		return message, true
-	}
-	if failed, ok := errors.AsType[*remote.Error](err); ok {
-		return failed.Message, true
-	}
-	if refused, ok := errors.AsType[*sitearchive.Refused](err); ok {
-		return refused.Message, true
-	}
-	if reply, ok := apiwrite.Failure(err); ok {
-		if body, ok := reply.Body.(*apiwrite.Map); ok {
-			if errs, ok := body.Get("errors").(*apiwrite.Errors); ok {
-				return errs.First(), true
-			}
-			return apiwrite.String(body.Get("message")), true
-		}
-	}
-	var invalid *apiwrite.ValidationError
-	if errors.As(err, &invalid) {
-		return invalid.Message, true
-	}
-	return "", false
-}
-
 // Validate is $request->validate() with the default messages.
 func Validate(c *webauth.Context, fields ...apiwrite.FieldRules) (apiwrite.Input, error) {
 	in := c.Form()
@@ -158,9 +96,6 @@ func InTransaction(p *resources.Page, fn func() error) error {
 	return p.Unit.Savepoint(func() error { return p.Unit.InTransaction(fn) })
 }
 
-// TeamWide is the gate useTeamCredentials: the user has write access on the whole team of the resource.
-func TeamWide(p *resources.Page) bool { return p.Access.Allows("write", "", "", "") }
-
 // SaveSettings is saveApplicationSettingsWithAudit().
 func SaveSettings(u *apiwrite.Unit, app *Resource, settings *apiwrite.Record) error {
 	changed := []any{}
@@ -177,19 +112,4 @@ func SaveSettings(u *apiwrite.Unit, app *Resource, settings *apiwrite.Record) er
 
 func DeploymentURL(c *webauth.Context, app *Resource, uuid string) string {
 	return c.Path("project.application.deployment.show", app.Parameters("deployment_uuid", uuid)...)
-}
-
-// Refusal is the text of an exception that a page of a service shows in a toast. Other errors are internal.
-func Refusal(err error) (string, bool) {
-	if refused, ok := errors.AsType[*compose.Error](err); ok {
-		return refused.Message, true
-	}
-	if message, ok := services.Rejected(err); ok {
-		return message, true
-	}
-	// The queue refuses a preview that does not exist.
-	if message := `No query results for model [App\Models\ApplicationPreview].`; err.Error() == message {
-		return message, true
-	}
-	return Shown(err)
 }

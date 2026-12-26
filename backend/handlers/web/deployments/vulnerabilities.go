@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
-	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/inertia"
@@ -34,7 +34,7 @@ func vulnerabilitiesProps(p *resources.Page) (inertia.Props, error) {
 }
 
 func postQuantumProps(p *resources.Page) (inertia.Props, error) {
-	server, err := support.Of(p).Server(p.Unit)
+	server, err := resourcepage.Of(p).Server(p.Unit)
 	if err != nil {
 		return nil, err
 	}
@@ -57,12 +57,12 @@ func postQuantumProps(p *resources.Page) (inertia.Props, error) {
 // publicURLs are the URLs of Application::maintenanceDomains().
 func publicURLs(app *apiwrite.Record) []string {
 	if app.Text("build_pack") != "dockercompose" {
-		return support.SplitDomains(support.TextPointer(app, "fqdn"))
+		return resourcepage.SplitDomains(resourcepage.TextPointer(app, "fqdn"))
 	}
 	var urls []string
-	for _, entry := range support.DecodedDomains(app).Values() {
+	for _, entry := range resourcepage.DecodedDomains(app).Values() {
 		if service, ok := entry.(*php.Array); ok {
-			urls = append(urls, support.SplitDomains(new(php.String(service.Get("domain"))))...)
+			urls = append(urls, resourcepage.SplitDomains(new(php.String(service.Get("domain"))))...)
 		}
 	}
 	return urls
@@ -70,7 +70,7 @@ func publicURLs(app *apiwrite.Record) []string {
 
 // CheckPostQuantum checks the TLS connections of the first 10 domains.
 func CheckPostQuantum(p *resources.Page) (*webauth.Response, error) {
-	server, err := support.Of(p).Server(p.Unit)
+	server, err := resourcepage.Of(p).Server(p.Unit)
 	if err != nil {
 		return nil, err
 	}

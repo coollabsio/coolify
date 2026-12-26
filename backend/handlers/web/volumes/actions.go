@@ -19,6 +19,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/storages"
+	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webplace"
 
@@ -368,7 +369,7 @@ func UpdateVolumes(m *mounts) (*webauth.Response, error) {
 		return nil, webauth.Errors(errs)
 	}
 	confirmed, _ := form.Get("confirmedRename").(*apiwrite.Map)
-	for _, item := range resourcepage.Items(form.Get("forms")) {
+	for _, item := range webaction.Elements(form.Get("forms")) {
 		fields := item.(*apiwrite.Map)
 		volume, err := m.find(volumeModel, fields.Get("id"))
 		if err != nil {
@@ -420,7 +421,7 @@ func (m *mounts) confirmed(fields ...apiwrite.FieldRules) error {
 }
 
 func (m *mounts) chose(action string) bool {
-	return slices.Contains(resourcepage.Items(m.Form().Get("selectedActions")), any(action))
+	return slices.Contains(webaction.Elements(m.Form().Get("selectedActions")), any(action))
 }
 
 func DeleteVolume(m *mounts) (*webauth.Response, error) {

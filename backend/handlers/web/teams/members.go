@@ -17,8 +17,8 @@ import (
 	"app/internal/cryptreader"
 	"app/internal/inertia"
 	"app/internal/notify"
+	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webreply"
 	"app/internal/websession"
 	"app/internal/webshell"
 )
@@ -76,7 +76,7 @@ func Members(c *webauth.Context) (*webauth.Response, error) {
 			open++
 		}
 		rows = append(rows, inertia.P("id", m.id, "name", m.name, "email", m.email, "role", m.role, "roleRank", ranks[m.role], "avatarUrl", avatar,
-			"initial", webreply.Initial(m.name, m.email), "twoFactor", twoFactor, "accessSummary", summary, "accessRows", editor))
+			"initial", webaction.Initial(m.name, m.email), "twoFactor", twoFactor, "accessSummary", summary, "accessRows", editor))
 	}
 	var count, editor, form, pending any
 	if admin {
@@ -177,7 +177,7 @@ func memberForm(c *webauth.Context, rules ...apiwrite.FieldRules) (*webauth.Team
 	return team, form, nil
 }
 
-const refusedRole = webreply.Refusal("You are not authorized to perform this action.")
+const refusedRole = webaction.Refusal("You are not authorized to perform this action.")
 
 func UpdateRole(c *webauth.Context) (*webauth.Response, error) {
 	team, form, err := memberForm(c, apiwrite.F("role", "required|in:"+roles))
@@ -194,7 +194,7 @@ func UpdateRole(c *webauth.Context) (*webauth.Response, error) {
 			return refusedRole
 		}
 		if role != "owner" && m.id == 0 && team.ID == 0 {
-			return webreply.Refusal("The root user must stay an owner of the root team.")
+			return webaction.Refusal("The root user must stay an owner of the root team.")
 		}
 		// A member gets the default team-wide access again.
 		if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE team_user SET role=$3::varchar,access=CASE WHEN $3::varchar='member' THEN NULL ELSE access END WHERE team_id=$1 AND user_id=$2`, team.ID, m.id, role); err != nil {
@@ -219,7 +219,7 @@ func RemoveMember(c *webauth.Context) (*webauth.Response, error) {
 			return refusedRole
 		}
 		if m.id == 0 && team.ID == 0 {
-			return webreply.Refusal("The root user cannot be removed from the root team.")
+			return webaction.Refusal("The root user cannot be removed from the root team.")
 		}
 		if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM team_user WHERE team_id=$1 AND user_id=$2`, team.ID, m.id); err != nil {
 			return err
@@ -254,7 +254,7 @@ func changeMember(c *webauth.Context, team *webauth.Team, form apiwrite.Input, c
 		return nil, err
 	}
 	if err != nil {
-		return webreply.AnswerError(c, err)
+		return webaction.AnswerError(c, err)
 	}
 	return c.JSON(http.StatusOK, []any{})
 }
@@ -291,7 +291,7 @@ func UpdateAccess(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return webreply.AnswerToast(c, "success", "Access saved.")
+	return webaction.AnswerToast(c, "success", "Access saved.")
 }
 
 // CheckInvitationAccess answers the grants of the invite form. It stores nothing.
@@ -361,29 +361,29 @@ func Invite(c *webauth.Context) (*webauth.Response, error) {
 		err = mailInvitation(c, team, email, link)
 	}
 	if err != nil {
-		text, ok := webreply.ErrorText(c, err)
+		text, ok := webaction.ErrorText(c, err)
 		if apiwrite.IsUniqueViolation(err) {
-			return webreply.AnswerToast(c, "error", "Duplicate entry found. Please use a different name.")
+			return webaction.AnswerToast(c, "error", "Duplicate entry found. Please use a different name.")
 		}
 		if !ok {
 			return nil, err
 		}
 		// PHP adds the message to itself.
-		return webreply.AnswerToast(c, "error", text+" "+text)
+		return webaction.AnswerToast(c, "error", text+" "+text)
 	}
 	if message != "" {
-		return webreply.AnswerToast(c, "error", message)
+		return webaction.AnswerToast(c, "error", message)
 	}
 	if mailed {
-		return webreply.AnswerToast(c, "success", "Invitation sent via email.")
+		return webaction.AnswerToast(c, "success", "Invitation sent via email.")
 	}
-	return webreply.AnswerToast(c, "success", "Invitation link generated.")
+	return webaction.AnswerToast(c, "success", "Invitation link generated.")
 }
 
 // createInvitation is App\Actions\Team\CreateTeamInvitation. message is an error for the toast.
 func createInvitation(c *webauth.Context, team *webauth.Team, email, role string, asked any, mailed bool) (link, message string, err error) {
 	if team.Role == "admin" && role == "owner" {
-		return "", "", webreply.Refusal("Admins cannot invite owners.")
+		return "", "", webaction.Refusal("Admins cannot invite owners.")
 	}
 	var access any
 	if role == "member" {
@@ -393,7 +393,7 @@ func createInvitation(c *webauth.Context, team *webauth.Team, email, role string
 			return "", "", err
 		}
 		if slices.ContainsFunc(grants, func(g grant) bool { return len(g.levels) == 0 || !slices.Contains(valid, g.target()) }) {
-			return "", "", webreply.Refusal("Choose valid member access.")
+			return "", "", webaction.Refusal("Choose valid member access.")
 		}
 		access = grantsJSON(grants)
 	}
@@ -473,10 +473,10 @@ func mailInvitation(c *webauth.Context, team *webauth.Team, email, link string) 
 		return err
 	}
 	if notify.Provider(settings) == "" {
-		return webreply.Refusal("No email settings found.")
+		return webaction.Refusal("No email settings found.")
 	}
 	if err := notify.SendInstance(c, d, settings, notify.TeamInvitation(team.Name, link), false, email, ""); err != nil {
-		return webreply.Refusal(err.Error())
+		return webaction.Refusal(err.Error())
 	}
 	return nil
 }
@@ -505,9 +505,9 @@ func RevokeInvitation(c *webauth.Context) (*webauth.Response, error) {
 	})
 	switch {
 	case errors.Is(err, missing):
-		return webreply.AnswerToast(c, "error", "Invitation not found.")
+		return webaction.AnswerToast(c, "error", "Invitation not found.")
 	case err != nil:
 		return nil, err
 	}
-	return webreply.AnswerToast(c, "success", "Invitation revoked.")
+	return webaction.AnswerToast(c, "success", "Invitation revoked.")
 }

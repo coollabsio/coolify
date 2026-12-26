@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
-	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/deployqueue"
@@ -95,9 +95,9 @@ func sourceProps(p *resources.Page) (inertia.Props, error) {
 	return inertia.P("canUpdate", update,
 		"form", inertia.P("gitRepository", repository, "gitBranch", app.Text("git_branch"), "gitCommitSha", app.Get("git_commit_sha"),
 			"gitSshKnownHosts", app.Get("git_ssh_known_hosts"), "gitHttpsUsername", app.Get("git_https_username"), "gitHttpsPassword", nil),
-		"hasGitHttpsPassword", support.Filled(app, "git_https_password"),
-		"links", inertia.P("repository", support.OrNil(gitsource.BranchURL(app, source)), "gitApp", install, "commits", support.OrNil(gitsource.CommitsURL(app, source))),
-		"showHostKeys", host != nil || support.Filled(app, "git_ssh_known_hosts"),
+		"hasGitHttpsPassword", resourcepage.Filled(app, "git_https_password"),
+		"links", inertia.P("repository", resourcepage.OrNil(gitsource.BranchURL(app, source)), "gitApp", install, "commits", resourcepage.OrNil(gitsource.CommitsURL(app, source))),
+		"showHostKeys", host != nil || resourcepage.Filled(app, "git_ssh_known_hosts"),
 		"fingerprints", fingerprints,
 		"showHttpsCredentials", !access.DeployKey && access.Source == nil,
 		"privateKey", key, "privateKeys", keys, "currentSource", current, "sources", sources,
@@ -106,7 +106,7 @@ func sourceProps(p *resources.Page) (inertia.Props, error) {
 
 // installURL also saves the one-time state of the link, which the PHP webhook of the installation reads.
 func installURL(p *resources.Page, source *apiwrite.Record) (string, error) {
-	env, err := support.Environment(p.Context)
+	env, err := resourcepage.Environment(p.Context)
 	if err != nil {
 		return "", err
 	}
@@ -128,7 +128,7 @@ func lineID(line string) string {
 func hostKeyFingerprints(p *resources.Page, host *gitclone.SSHHost) ([]inertia.Props, error) {
 	out := []inertia.Props{}
 	if host != nil && slices.Contains(gitclone.PinnedHosts(), strings.ToLower(host.Host)) {
-		env, err := support.Environment(p.Context)
+		env, err := resourcepage.Environment(p.Context)
 		if err != nil {
 			return nil, err
 		}
@@ -161,7 +161,7 @@ func mayDeployWith(p *resources.Page, key *apiwrite.Record) error {
 	if err != nil || !ofHost && key.ID() != 0 {
 		return err
 	}
-	return support.CallOf(p).AuthorizeAdmin("Only an admin can use the private key of the server that runs Coolify as a deploy key.")
+	return resourcepage.CallOf(p).AuthorizeAdmin("Only an admin can use the private key of the server that runs Coolify as a deploy key.")
 }
 
 func deployKeys(p *resources.Page) ([]inertia.Props, error) {
@@ -250,7 +250,7 @@ func SaveSource(p *resources.Page) (*webauth.Response, error) {
 	if !gitsource.GitBased(p.Record) {
 		return nil, &webauth.Abort{Status: http.StatusNotFound}
 	}
-	in, err := support.Validate(p.Context, apiwrite.F("action", "required|string|in:submit,setPrivateKey,removeHostKey,fetchHostKeys,acceptFetchedHostKeys,removeGitHttpsCredential,changeSource"))
+	in, err := resourcepage.Validate(p.Context, apiwrite.F("action", "required|string|in:submit,setPrivateKey,removeHostKey,fetchHostKeys,acceptFetchedHostKeys,removeGitHttpsCredential,changeSource"))
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +275,7 @@ func SaveSource(p *resources.Page) (*webauth.Response, error) {
 	if reply, ok := apiwrite.Failure(err); ok && (reply.Status == http.StatusForbidden || reply.Status == http.StatusNotFound) {
 		return nil, err
 	}
-	return resources.Error(p.Context, support.E(err.Error()))
+	return resources.Error(p.Context, resources.E(err.Error()))
 }
 
 var sourceFields = []string{"gitRepository", "gitBranch", "gitCommitSha", "gitSshKnownHosts", "gitHttpsUsername", "gitHttpsPassword"}
@@ -315,7 +315,7 @@ func submitSource(p *resources.Page, in apiwrite.Input) (*webauth.Response, erro
 	if slices.ContainsFunc(lines, func(line string) bool { return !gitclone.ValidHostKey(line) }) {
 		return nil, known(`Each line must be "host key-type key" (for example "[git.example.com]:2222 ssh-ed25519 AAAA..."). Hashed hosts and comments are not supported.`)
 	}
-	if !apiwrite.Blank(values.Get("gitHttpsUsername")) && apiwrite.Blank(values.Get("gitHttpsPassword")) && !support.Filled(p.Record, "git_https_password") {
+	if !apiwrite.Blank(values.Get("gitHttpsUsername")) && apiwrite.Blank(values.Get("gitHttpsPassword")) && !resourcepage.Filled(p.Record, "git_https_password") {
 		return nil, errors.New("Enter the password or token for this username.")
 	}
 	before := gitclone.HostKeyLines(loaded)
@@ -330,7 +330,7 @@ func submitSource(p *resources.Page, in apiwrite.Input) (*webauth.Response, erro
 
 // persistSource is SaveApplicationSource with its validation.
 func persistSource(p *resources.Page, values apiwrite.Input, loaded string) error {
-	app, hadPassword := p.Record, support.Filled(p.Record, "git_https_password")
+	app, hadPassword := p.Record, resourcepage.Filled(p.Record, "git_https_password")
 	if errs := values.Validate(nil, apiwrite.F("gitRepository", "required|string"), apiwrite.F("gitBranch", "required|string", apiwrite.GitBranch),
 		apiwrite.F("gitCommitSha", "nullable|string", `regex:/^[a-zA-Z0-9][a-zA-Z0-9._\-\/]*$/`), apiwrite.F("gitSshKnownHosts", "nullable|string|max:65535"),
 		apiwrite.F("gitHttpsUsername", "nullable|string|max:255", `regex:/^[^:\r\n]*$/`), apiwrite.F("gitHttpsPassword", "nullable|string|max:2048", `regex:/^[^\r\n]*$/`)); errs.Any() {
@@ -351,7 +351,7 @@ func persistSource(p *resources.Page, values apiwrite.Input, loaded string) erro
 		}
 	}
 	if keys := gitclone.SavedHostKeys(values.Text("gitSshKnownHosts")); !slices.Equal(keys, gitclone.SavedHostKeys(loaded)) {
-		attributes.Set("git_ssh_known_hosts", support.OrNil(strings.Join(keys, "\n")))
+		attributes.Set("git_ssh_known_hosts", resourcepage.OrNil(strings.Join(keys, "\n")))
 	}
 	if !apiwrite.Blank(values.Get("gitHttpsPassword")) {
 		attributes.Set("git_https_username", values.Get("gitHttpsUsername"))
@@ -376,7 +376,7 @@ func resolveRepository(p *resources.Page, repository string) (*gitsource.Resolve
 }
 
 func resolveAt(p *resources.Page, source *apiwrite.Record, repository string) (*gitsource.Resolved, error) {
-	client, err := gitsource.ForCall(support.CallOf(p))
+	client, err := gitsource.ForCall(resourcepage.CallOf(p))
 	if err != nil {
 		return nil, err
 	}
@@ -402,7 +402,7 @@ func resolveAt(p *resources.Page, source *apiwrite.Record, repository string) (*
 }
 
 func setPrivateKey(p *resources.Page, in apiwrite.Input) (*webauth.Response, error) {
-	if err := support.CallOf(p).AuthorizeTeam("write", teamCredentials); err != nil {
+	if err := resourcepage.CallOf(p).AuthorizeTeam("write", teamCredentials); err != nil {
 		return nil, err
 	}
 	if errs := in.Validate(nil, apiwrite.F("privateKeyId", "required|integer")); errs.Any() {
@@ -414,7 +414,7 @@ func setPrivateKey(p *resources.Page, in apiwrite.Input) (*webauth.Response, err
 		return nil, err
 	}
 	if key == nil {
-		return nil, support.MissingID("PrivateKey", id)
+		return nil, resourcepage.MissingID("PrivateKey", id)
 	}
 	if err := mayDeployWith(p, key); err != nil {
 		return nil, err
@@ -433,7 +433,7 @@ func setPrivateKey(p *resources.Page, in apiwrite.Input) (*webauth.Response, err
 }
 
 func saveHostKeys(p *resources.Page, lines []string) error {
-	if err := p.Record.Set("git_ssh_known_hosts", support.OrNil(strings.Join(lines, "\n"))); err != nil {
+	if err := p.Record.Set("git_ssh_known_hosts", resourcepage.OrNil(strings.Join(lines, "\n"))); err != nil {
 		return err
 	}
 	return p.Unit.Save(p.Record)
@@ -490,7 +490,7 @@ func removeHTTPSCredential(p *resources.Page, _ apiwrite.Input) (*webauth.Respon
 }
 
 func changeSource(p *resources.Page, in apiwrite.Input) (*webauth.Response, error) {
-	if err := support.CallOf(p).AuthorizeTeam("write", teamCredentials); err != nil {
+	if err := resourcepage.CallOf(p).AuthorizeTeam("write", teamCredentials); err != nil {
 		return nil, err
 	}
 	if errs := in.Validate(nil, apiwrite.F("sourceId", "required|integer"), apiwrite.F("sourceType", "required|string")); errs.Any() {
@@ -510,7 +510,7 @@ func changeSource(p *resources.Page, in apiwrite.Input) (*webauth.Response, erro
 		return nil, err
 	}
 	if source == nil {
-		return nil, support.MissingID(strings.TrimPrefix(in.Text("sourceType"), `App\Models\`), id)
+		return nil, resourcepage.MissingID(strings.TrimPrefix(in.Text("sourceType"), `App\Models\`), id)
 	}
 	if err := p.Record.Fill(apiwrite.M("source_id", source.ID(), "source_type", source.Model.Class, "repository_project_id", nil)); err != nil {
 		return nil, err
@@ -536,7 +536,7 @@ func fetchHostKeys(p *resources.Page, _ apiwrite.Input) (*webauth.Response, erro
 	if err != nil {
 		return nil, err
 	}
-	var toasts []support.Toast
+	var toasts []resources.Toast
 	reply := func(fetched []string) (*webauth.Response, error) {
 		fingerprints := []inertia.Props{}
 		for _, line := range fetched {
@@ -545,15 +545,15 @@ func fetchHostKeys(p *resources.Page, _ apiwrite.Input) (*webauth.Response, erro
 		if fetched == nil {
 			fetched = []string{}
 		}
-		return support.Answer(p.Context, inertia.P("fetched", fetched, "fingerprints", fingerprints), toasts...)
+		return resourcepage.Answer(p.Context, inertia.P("fetched", fetched, "fingerprints", fingerprints), toasts...)
 	}
 	host := access.SSHHost()
 	hosts := gitclone.HostsToScan(host, p.Record.Text("git_ssh_known_hosts"))
 	if host == nil && len(hosts) == 0 {
-		toasts = append(toasts, support.Failure("The repository does not use SSH."))
+		toasts = append(toasts, resourcepage.Failure("The repository does not use SSH."))
 		return reply(nil)
 	}
-	env, err := support.Environment(p.Context)
+	env, err := resourcepage.Environment(p.Context)
 	if err != nil {
 		return nil, err
 	}
@@ -567,7 +567,7 @@ func fetchHostKeys(p *resources.Page, _ apiwrite.Input) (*webauth.Response, erro
 			if err != nil {
 				return nil, err
 			}
-			toasts = append(toasts, support.Success(support.E(fmt.Sprintf("Deployments now use the %d host keys that %s publishes.", count, host.Host))))
+			toasts = append(toasts, resourcepage.Success(resources.E(fmt.Sprintf("Deployments now use the %d host keys that %s publishes.", count, host.Host))))
 		}
 	}
 	if len(hosts) == 0 {
@@ -589,20 +589,20 @@ func fetchHostKeys(p *resources.Page, _ apiwrite.Input) (*webauth.Response, erro
 		for i, host := range hosts {
 			names[i] = fmt.Sprintf("%s (port %d)", host.Host, host.Port)
 		}
-		toasts = append(toasts, support.Failure(support.E("Could not read the host keys of "+strings.Join(names, ", ")+". To add a key, click Edit manually and paste it.")))
+		toasts = append(toasts, resourcepage.Failure(resources.E("Could not read the host keys of "+strings.Join(names, ", ")+". To add a key, click Edit manually and paste it.")))
 	case len(fetched) == 0:
-		toasts = append(toasts, support.Success("The host sends the built-in published keys. Nothing to accept."))
+		toasts = append(toasts, resourcepage.Success("The host sends the built-in published keys. Nothing to accept."))
 	}
 	return reply(fetched)
 }
 
 // scanHostKeys is Application::fetchGitSshHostKeys(). The first server that reads keys is used.
 func scanHostKeys(p *resources.Page, hosts []gitclone.SSHHost) ([]string, error) {
-	image, err := dockerconf.HelperImage(p, p.Unit.Tx, support.RootDirectory())
+	image, err := dockerconf.HelperImage(p, p.Unit.Tx, resourcepage.RootDirectory())
 	if err != nil {
 		return nil, err
 	}
-	network, server, err := support.PrimaryNetwork(p)
+	network, server, err := resourcepage.PrimaryNetwork(p)
 	if err != nil {
 		return nil, err
 	}

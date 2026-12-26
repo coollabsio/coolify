@@ -27,6 +27,7 @@ import (
 	"app/handlers/web/projects"
 	"app/handlers/web/realtime"
 	"app/handlers/web/redirects"
+	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
 	"app/handlers/web/s3storages"
 	"app/handlers/web/sbom"
@@ -40,7 +41,6 @@ import (
 	"app/handlers/web/sharedvariables"
 	"app/handlers/web/sources"
 	"app/handlers/web/subscription"
-	"app/handlers/web/support"
 	"app/handlers/web/tags"
 	"app/handlers/web/tasks"
 	"app/handlers/web/teams"
@@ -49,8 +49,8 @@ import (
 	"app/handlers/web/variables"
 	"app/handlers/web/volumes"
 	"app/handlers/web/vulnerabilities"
+	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webreply"
 )
 
 // Web registers the handlers of the web pages by the route names of PHP. The checks of a route come from the route table.
@@ -151,7 +151,7 @@ func webAuthRoutes(app *webauth.App) {
 
 	app.Handle("profile", account.Profile)
 	app.Handle("profile.update", account.UpdateProfile)
-	app.HandleUpload("profile.avatar.store", webreply.PictureLimit, account.StoreAvatar)
+	app.HandleUpload("profile.avatar.store", webaction.PictureLimit, account.StoreAvatar)
 	app.Handle("profile.avatar.destroy", account.DestroyAvatar)
 	app.Handle("profile.avatar", account.Avatar)
 	app.Handle("profile.email.request", account.EmailChange(account.RequestEmail))
@@ -168,7 +168,7 @@ func webAuthRoutes(app *webauth.App) {
 
 	app.Handle("team.index", teams.Index)
 	app.Handle("team.update", teams.Update)
-	app.HandleUpload("team.avatar.store", webreply.PictureLimit, teams.StoreAvatar)
+	app.HandleUpload("team.avatar.store", webaction.PictureLimit, teams.StoreAvatar)
 	app.Handle("team.avatar.destroy", teams.DestroyAvatar)
 	app.Handle("team.avatar", teams.Avatar)
 	app.Handle("team.member.avatar", teams.MemberAvatar)
@@ -569,7 +569,7 @@ func webDeploymentRoutes(app *webauth.App) {
 	// Deployments
 	app.Handle("project.application.deployment.index", deployments.ApplicationPage(deployments.Index))
 	app.Handle("project.application.deployment.show", deployments.ApplicationPage(deployments.Show))
-	app.Handle("resource.deployments.history", support.InUnit(deployments.History))
+	app.Handle("resource.deployments.history", resourcepage.InUnit(deployments.History))
 	app.Handle("resource.deployments.state", deployments.OfDeployment(deployments.ShowState))
 	app.Handle("resource.deployments.debug", deployments.OfDeployment(deployments.ToggleDebug))
 	app.Handle("resource.deployments.cancel", deployments.OfDeployment(deployments.Cancel))
@@ -669,8 +669,8 @@ func webDeploymentRoutes(app *webauth.App) {
 	app.Handle("project.service.template.replace-all", resources.Action("update", services.ReplaceTemplate))
 	app.Handle("project.service.template.apply-editor", resources.Action("update", services.ApplyTemplateEditor))
 	app.Handle("project.service.template.restore", resources.Action("update", services.RestoreRevision))
-	app.Handle("project.service.index", support.InUnit(services.OpenPart))
-	app.Handle("project.service.index.advanced", support.InUnit(services.OpenPart))
+	app.Handle("project.service.index", resourcepage.InUnit(services.OpenPart))
+	app.Handle("project.service.index.advanced", resourcepage.InUnit(services.OpenPart))
 	app.Handle("project.service.stack.save", services.PartAction(services.SavePart))
 	app.Handle("project.service.stack.restart", services.PartAction(services.RestartPart))
 	app.Handle("project.service.stack.public-access", services.PartAction(services.PublishPart))

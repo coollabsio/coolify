@@ -14,8 +14,8 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/jobs/hooks"
+	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webreply"
 )
 
 func adminOfTeam(c *webauth.Context) bool {
@@ -29,9 +29,9 @@ func adminOfTeam(c *webauth.Context) bool {
 // OnOpenTeam refuses the form of a page whose team is no longer the session team, for example after a switch in another tab.
 func OnOpenTeam(handler webauth.Handler) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
-		id, ok := webreply.Numeric(c.Form().Get("teamId"))
+		id, ok := webaction.Numeric(c.Form().Get("teamId"))
 		if !ok || !adminOfTeam(c) || c.Team.ID != id {
-			return nil, webreply.Refused
+			return nil, webaction.Refused
 		}
 		return handler(c)
 	}
@@ -100,7 +100,7 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 		return c.Redirect(c.Path("subscription.index")), nil
 	}
 	if !adminOfTeam(c) {
-		return nil, webreply.Refused
+		return nil, webaction.Refused
 	}
 	tabs, err := subscriptionTabs(c)
 	if err != nil {
@@ -164,7 +164,7 @@ func serverLimit(c *webauth.Context) (int64, error) {
 
 func Status(c *webauth.Context) (*webauth.Response, error) {
 	if !adminOfTeam(c) {
-		return nil, webreply.Refused
+		return nil, webaction.Refused
 	}
 	status := syncStatus(c)
 	if status.active {
@@ -180,13 +180,13 @@ func Status(c *webauth.Context) (*webauth.Response, error) {
 
 func Checkout(c *webauth.Context) (*webauth.Response, error) {
 	if !adminOfTeam(c) {
-		return nil, webreply.Refused
+		return nil, webaction.Refused
 	}
 	kind, _ := c.Form().Get("type").(string)
 	address, err := checkoutURL(c, kind)
 	var text refusedCheckout
 	if errors.As(err, &text) {
-		return c.JSON(http.StatusOK, inertia.P("toast", webreply.HTMLToast("error", string(text))))
+		return c.JSON(http.StatusOK, inertia.P("toast", webaction.HTMLToast("error", string(text))))
 	}
 	if err != nil {
 		return nil, err
@@ -196,11 +196,11 @@ func Checkout(c *webauth.Context) (*webauth.Response, error) {
 
 func Portal(c *webauth.Context) (*webauth.Response, error) {
 	if !adminOfTeam(c) {
-		return nil, webreply.Refused
+		return nil, webaction.Refused
 	}
 	if given := c.Form().Get("teamId"); given != nil && given != "" {
-		if id, ok := webreply.Numeric(given); !ok || id != c.Team.ID {
-			return nil, webreply.Refused
+		if id, ok := webaction.Numeric(given); !ok || id != c.Team.ID {
+			return nil, webaction.Refused
 		}
 	}
 	billing := account.BillingOf(c)
@@ -225,9 +225,9 @@ func contactText(c *webauth.Context, text string) string {
 // answerPlan shows the end of an action. Only a success opens the next page.
 func answerPlan(c *webauth.Context, done bool, success, failure, next string) (*webauth.Response, error) {
 	if !done {
-		return c.JSON(http.StatusOK, inertia.P("toast", webreply.HTMLToast("error", contactText(c, failure))))
+		return c.JSON(http.StatusOK, inertia.P("toast", webaction.HTMLToast("error", contactText(c, failure))))
 	}
-	out := inertia.P("toast", webreply.HTMLToast("success", success))
+	out := inertia.P("toast", webaction.HTMLToast("success", success))
 	if next != "" {
 		out = out.With("redirect", c.Path(next))
 	}
@@ -298,7 +298,7 @@ func CancelNow(c *webauth.Context) (*webauth.Response, error) {
 		if reasons := accounts.Refusal(""); !errors.As(err, &reasons) {
 			log.Printf("web: delete the account after the cancellation: %v", err)
 		}
-		return c.JSON(http.StatusOK, inertia.P("toast", webreply.HTMLToast("error", `Your subscription was cancelled, but your account could not be deleted. Delete it from your profile page or <a href="`+
+		return c.JSON(http.StatusOK, inertia.P("toast", webaction.HTMLToast("error", `Your subscription was cancelled, but your account could not be deleted. Delete it from your profile page or <a href="`+
 			c.App.Table.ContactURL+`" target="_blank" class="underline">contact us</a>.`), "redirect", c.Path("subscription.index")))
 	}
 	return c.JSON(http.StatusOK, inertia.P("redirect", c.Path("login")))
@@ -347,7 +347,7 @@ func UpdateQuantity(c *webauth.Context) (*webauth.Response, error) {
 	answer := func(limit, quantity int64, kind, text string) (*webauth.Response, error) {
 		out := inertia.P("serverLimit", limit, "quantity", quantity)
 		if text != "" {
-			out = out.With("toast", webreply.HTMLToast(kind, text))
+			out = out.With("toast", webaction.HTMLToast(kind, text))
 		}
 		return c.JSON(http.StatusOK, out)
 	}
@@ -358,7 +358,7 @@ func UpdateQuantity(c *webauth.Context) (*webauth.Response, error) {
 		return answer(limit, quantity, "", "")
 	}
 	if err := setQuantity(c, quantity); err != nil {
-		var text webreply.Refusal
+		var text webaction.Refusal
 		if !errors.As(err, &text) {
 			log.Printf("web: change the server limit: %v", err)
 			text = "An unexpected error occurred. Please contact support."
@@ -381,7 +381,7 @@ func DestroyTeam(c *webauth.Context) (*webauth.Response, error) {
 		err = c.Write(func(u *apiwrite.Unit) error { return teams.DeleteEmptyTeam(u, team, c.User.ID) })
 	}
 	if err != nil {
-		return webreply.AnswerError(c, err)
+		return webaction.AnswerError(c, err)
 	}
 	if err := c.LeaveDeletedTeam(team); err != nil {
 		return nil, err

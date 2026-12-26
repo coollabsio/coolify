@@ -28,6 +28,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/redaction"
 	"app/internal/remote"
+	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webdownload"
 	"app/internal/webplace"
@@ -338,7 +339,7 @@ func serverTimezone(p *resources.Page) (zone string, found bool, err error) {
 	}
 	var stored sql.NullString
 	err = p.Unit.Tx.QueryRowContext(p, "SELECT server_timezone FROM server_settings WHERE server_id=$1", host.ID).Scan(&stored)
-	if resourcepage.NoRows(err) {
+	if webaction.IsMissing(err) {
 		return "", false, nil
 	}
 	return stored.String, stored.Valid, err

@@ -9,8 +9,8 @@ import (
 	"app/internal/accounts"
 	"app/internal/apiwrite"
 	"app/internal/inertia"
+	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webreply"
 	"app/internal/webshell"
 )
 
@@ -109,7 +109,7 @@ func Destroy(c *webauth.Context) (*webauth.Response, error) {
 		err = c.Write(func(u *apiwrite.Unit) error { return DeleteEmptyTeam(u, team.ID, c.User.ID) })
 	}
 	if err != nil {
-		return webreply.AnswerError(c, err)
+		return webaction.AnswerError(c, err)
 	}
 	if err := c.LeaveDeletedTeam(team.ID); err != nil {
 		return nil, err
@@ -129,7 +129,7 @@ func DeleteEmptyTeam(u *apiwrite.Unit, id, user int64) error {
 	if owner, err := u.Exists(`team_user WHERE team_id=$1 AND user_id=$2 AND role='owner'`, id, user); err != nil {
 		return err
 	} else if !owner {
-		return webreply.Refusal("Only team owners can delete a team.")
+		return webaction.Refusal("Only team owners can delete a team.")
 	}
 	applications, err := u.List("application", "id", `environment_id IN (SELECT e.id FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1) AND deleted_at IS NULL`, id)
 	if err != nil {
@@ -141,13 +141,13 @@ func DeleteEmptyTeam(u *apiwrite.Unit, id, user int64) error {
 			return err
 		}
 		if strings.HasPrefix(apiwrite.String(status), "running") {
-			return webreply.Refusal("Stop all running applications before deleting this team.")
+			return webaction.Refusal("Stop all running applications before deleting this team.")
 		}
 	}
 	if servers, err := u.Exists(`servers WHERE team_id=$1 AND deleted_at IS NULL`, id); err != nil {
 		return err
 	} else if servers {
-		return webreply.Refusal("Delete all team servers before deleting this team.")
+		return webaction.Refusal("Delete all team servers before deleting this team.")
 	}
 	for _, blocker := range blockers {
 		var count int
@@ -155,7 +155,7 @@ func DeleteEmptyTeam(u *apiwrite.Unit, id, user int64) error {
 			return err
 		}
 		if count > 0 {
-			return webreply.Refusal("Delete all team resources before deleting this team.")
+			return webaction.Refusal("Delete all team resources before deleting this team.")
 		}
 	}
 	if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM sessions WHERE user_id IN (SELECT user_id FROM team_user WHERE team_id=$1 AND user_id<>$2)`, id, user); err != nil {

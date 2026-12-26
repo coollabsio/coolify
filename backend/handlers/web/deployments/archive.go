@@ -3,8 +3,8 @@ package deployments
 import (
 	"net/http"
 
+	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
-	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/sitearchive"
@@ -32,7 +32,7 @@ const notAnArchiveSite = "This application is not deployed from an uploaded arch
 
 func PrepareArchive(p *resources.Page) (*webauth.Response, error) {
 	if !apiwrite.Bool(p.Record.Get("is_archive_source")) {
-		return support.Answer(p.Context, nil, support.Failure(notAnArchiveSite))
+		return resourcepage.Answer(p.Context, nil, resourcepage.Failure(notAnArchiveSite))
 	}
 	upload, err := sitearchive.New(p.Unit).PrepareS3(p.TeamID)
 	if err != nil {
@@ -42,12 +42,12 @@ func PrepareArchive(p *resources.Page) (*webauth.Response, error) {
 }
 
 func DeployArchive(p *resources.Page) (*webauth.Response, error) {
-	in, err := support.Validate(p.Context, apiwrite.F("uploadId", "required|string|max:255"))
+	in, err := resourcepage.Validate(p.Context, apiwrite.F("uploadId", "required|string|max:255"))
 	if err != nil {
 		return nil, err
 	}
 	if !apiwrite.Bool(p.Record.Get("is_archive_source")) {
-		return support.Answer(p.Context, nil, support.Failure(notAnArchiveSite))
+		return resourcepage.Answer(p.Context, nil, resourcepage.Failure(notAnArchiveSite))
 	}
 	store := sitearchive.New(p.Unit)
 	store.Page = true
@@ -56,7 +56,7 @@ func DeployArchive(p *resources.Page) (*webauth.Response, error) {
 		return toastOf(p.Context, err)
 	}
 	if result.UUID == "" {
-		return support.Answer(p.Context, nil, support.Failure(support.E(result.Message)))
+		return resourcepage.Answer(p.Context, nil, resourcepage.Failure(resources.E(result.Message)))
 	}
-	return p.JSON(http.StatusOK, inertia.P("redirect", p.URL(support.DeploymentURL(p.Context, support.Of(p), result.UUID))))
+	return p.JSON(http.StatusOK, inertia.P("redirect", p.URL(resourcepage.DeploymentURL(p.Context, resourcepage.Of(p), result.UUID))))
 }

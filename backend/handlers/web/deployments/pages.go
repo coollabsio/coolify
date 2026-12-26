@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
-	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/inertia"
@@ -21,7 +21,7 @@ import (
 // ApplicationPage opens the application of the route. A project outside the current team or a missing application goes to the
 // dashboard.
 func ApplicationPage(h func(p *resources.Page) (*webauth.Response, error)) webauth.Handler {
-	return support.InUnit(func(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
+	return resourcepage.InUnit(func(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
 		p, err := resources.Open(c, u)
 		if missing, ok := errors.AsType[*webauth.Abort](err); ok && missing.Status == http.StatusNotFound {
 			if strings.Contains(missing.Message, `[App\Models\Environment]`) {
@@ -50,7 +50,7 @@ func Index(p *resources.Page) (*webauth.Response, error) {
 	if !valid {
 		p.Flash("toast", map[string]any{"type": "error", "title": "Error", "description": "Invalid Pull Request ID in URL. Filter cleared."})
 	}
-	props, err := frame(p, "Deployments", "history", inertia.Lazy(func() (any, error) { return historyProps(p.Context, p.Unit, support.Of(p), pullRequest, 10) }))
+	props, err := frame(p, "Deployments", "history", inertia.Lazy(func() (any, error) { return historyProps(p.Context, p.Unit, resourcepage.Of(p), pullRequest, 10) }))
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +70,7 @@ func pullRequestOf(text string) (id string, valid bool) {
 }
 
 func Show(p *resources.Page) (*webauth.Response, error) {
-	app := support.Of(p)
+	app := resourcepage.Of(p)
 	deployment, err := webplace.First(p.Unit, deploymentKind, "id", "deployment_uuid=$1 AND application_id=$2", p.Params["deployment_uuid"], apiwrite.String(app.ID()))
 	if err != nil {
 		return nil, err

@@ -21,9 +21,9 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpserialize"
 	"app/internal/phpvalue"
+	"app/internal/webaction"
 	"app/internal/webauth"
 	"app/internal/webform"
-	"app/internal/webreply"
 	"app/internal/webshell"
 )
 
@@ -266,7 +266,7 @@ func Store(c *webauth.Context) (*webauth.Response, error) {
 	}
 	p, form := providers[at], c.Form()
 	refuse := func(status int, text string) (*webauth.Response, error) {
-		return c.JSON(status, inertia.P("toast", webreply.Toast("error", text)))
+		return c.JSON(status, inertia.P("toast", webaction.Toast("error", text)))
 	}
 	if !c.Team.Admin() {
 		return refuse(http.StatusForbidden, "This action is unauthorized.")
@@ -293,7 +293,7 @@ func Store(c *webauth.Context) (*webauth.Response, error) {
 				changed = append(changed, inertia.Prop{Name: field, Value: values.Get(field)})
 			}
 		}
-		return c.JSON(http.StatusUnprocessableEntity, inertia.P("errors", webreply.FirstMessages(errs), "values", changed))
+		return c.JSON(http.StatusUnprocessableEntity, inertia.P("errors", webaction.FirstMessages(errs), "values", changed))
 	}
 	shared := apiwrite.Bool(values.Get("is_system_wide"))
 	if shared && !c.User.InstanceAdmin() {
@@ -469,14 +469,14 @@ func (p provider) Destroy(c *webauth.Context) (*webauth.Response, error) {
 		if count, err := u.SourceApplications(source); err != nil {
 			return err
 		} else if count > 0 {
-			return webreply.Refusal("This source is being used by an application. Please delete all applications first.")
+			return webaction.Refusal("This source is being used by an application. Please delete all applications first.")
 		}
 		if p.kind == "github" {
 			if runners, err := u.Exists(`github_runner_configs WHERE github_app_id=$1 AND is_enabled UNION ALL
  SELECT 1 FROM github_runner_executions WHERE github_app_id=$1 AND status IN ('provisioning','idle','running')`, source.ID()); err != nil {
 				return err
 			} else if runners {
-				return webreply.Refusal("You cannot delete this GitHub App because servers use it for GitHub Actions runners. Disable the runners on these servers and wait for running jobs to finish first.")
+				return webaction.Refusal("You cannot delete this GitHub App because servers use it for GitHub Actions runners. Disable the runners on these servers and wait for running jobs to finish first.")
 			}
 		}
 		return u.Delete(source)
@@ -506,7 +506,7 @@ func answerSource(c *webauth.Context, err error) (*webauth.Response, error) {
 	if gone := (*webauth.Abort)(nil); errors.As(err, &gone) && gone.Status == http.StatusNotFound {
 		return nil, err
 	}
-	return webreply.AnswerError(c, err)
+	return webaction.AnswerError(c, err)
 }
 
 // answerProvider is answerSource for an action that asks the provider: PHP shows the text of each failure.
@@ -518,7 +518,7 @@ func answerProvider(c *webauth.Context, err error) (*webauth.Response, error) {
 	if errors.As(err, &database) || errors.As(err, &abort) {
 		return answerSource(c, err)
 	}
-	return webreply.AnswerToast(c, "error", err.Error())
+	return webaction.AnswerToast(c, "error", err.Error())
 }
 
 func client(c *webauth.Context) *gitsource.Client {
@@ -540,7 +540,7 @@ func textValue(form apiwrite.Input, field string) any {
 }
 
 func intValue(form apiwrite.Input, field string) any {
-	if n, ok := webreply.Numeric(form.Get(field)); ok {
+	if n, ok := webaction.Numeric(form.Get(field)); ok {
 		return n
 	}
 	return textValue(form, field)
