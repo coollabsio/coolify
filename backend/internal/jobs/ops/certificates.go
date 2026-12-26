@@ -18,8 +18,8 @@ func init() {
 func renewDatabaseCertificates(ctx context.Context, d *live.Deps, raw json.RawMessage) error {
 	var args struct {
 		Team              *handoff.ModelRef
-		ServerID          int64 `json:"server_id"`
-		ForceRegeneration bool  `json:"force_regeneration"`
+		ServerID          *int64 `json:"server_id"`
+		ForceRegeneration bool   `json:"force_regeneration"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return err

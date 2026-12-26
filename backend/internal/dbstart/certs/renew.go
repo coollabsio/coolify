@@ -20,13 +20,12 @@ const models = `App\Models\`
 var databases = []string{"StandalonePostgresql", "StandaloneMysql", "StandaloneMariadb", "StandaloneMongodb", "StandaloneRedis",
 	"StandaloneKeydb", "StandaloneDragonfly", "StandaloneClickhouse", "StandaloneInfluxdb", "StandaloneSqlite"}
 
-// Renew makes new certificates for the databases of one server, or of each server for server 0, which is the reading of
-// the PHP job. Without force it takes only the certificates that end in 14 days. It gives the databases with a new
+// Renew makes new certificates for the databases of one server, or of each server for nil. Without force it takes only the certificates that end in 14 days. It gives the databases with a new
 // certificate. One failure does not stop the other certificates.
-func Renew(ctx context.Context, env *serverstate.Env, server int64, force bool) ([]handoff.ModelRef, error) {
+func Renew(ctx context.Context, env *serverstate.Env, server *int64, force bool) ([]handoff.ModelRef, error) {
 	var stored []*apiwrite.Record
 	err := env.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		stored, err = u.List("ssl_certificate", "id", "($1=0 OR server_id=$1) AND ($2 OR valid_until<=$3) AND NOT is_ca_certificate",
+		stored, err = u.List("ssl_certificate", "id", "($1::bigint IS NULL OR server_id=$1) AND ($2 OR valid_until<=$3) AND NOT is_ca_certificate",
 			server, force, u.Now().AddDate(0, 0, 14).Format("2006-01-02 15:04:05"))
 		return err
 	})
