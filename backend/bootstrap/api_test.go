@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"app/internal/api"
+
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
