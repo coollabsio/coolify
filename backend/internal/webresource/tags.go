@@ -43,6 +43,20 @@ func (p *Page) tags() ([]*apiwrite.Record, error) {
 	return tags, err
 }
 
+// teamTags lists the tags of the team that match where, which can use parameters from $6. A user whose access is limited by
+// grants gets only the tags of the resources that the grants cover.
+func (p *Page) teamTags(where string, args ...any) ([]*apiwrite.Record, error) {
+	var tagged []string
+	for _, kind := range append([]string{"application", "service"}, apiwrite.Databases...) {
+		model := apiwrite.ModelOf(kind)
+		tagged = append(tagged, fmt.Sprintf(`SELECT t.tag_id FROM taggables t JOIN %s r ON r.id=t.taggable_id JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
+ WHERE t.taggable_type='%s' AND p.team_id=$1 AND r.deleted_at IS NULL AND (p.uuid=ANY($3) OR e.uuid=ANY($4) OR r.uuid=ANY($5))`, model.Table, model.Class))
+	}
+	projects, environments, resources := p.Access.Scope()
+	return p.Unit.List("tag", "name", "team_id=$1 AND ("+where+") AND ($2 OR id IN ("+strings.Join(tagged, " UNION ALL ")+"))",
+		append([]any{p.TeamID, p.Access.WholeTeam(), projects, environments, resources}, args...)...)
+}
+
 func tagsProps(p *Page) (inertia.Props, error) {
 	update, err := p.Can("update")
 	if err != nil {
@@ -58,7 +72,7 @@ func tagsProps(p *Page) (inertia.Props, error) {
 		shown = append(shown, row(tag))
 	}
 	if update {
-		all, err := p.Unit.List("tag", "name", "team_id=$1", p.TeamID)
+		all, err := p.teamTags("TRUE")
 		if err != nil {
 			return nil, err
 		}
@@ -156,17 +170,17 @@ func attachTag(p *Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	tag, err := webplace.First(p.Unit, "tag", "id", "team_id=$1 AND id=$2", p.TeamID, id)
+	tags, err := p.teamTags("id=$6", id)
 	if err != nil {
 		return nil, err
 	}
-	if tag == nil {
+	if len(tags) == 0 {
 		return nil, &webauth.Abort{Status: http.StatusNotFound, Message: fmt.Sprintf(`No query results for model [App\Models\Tag] %d`, id)}
 	}
 	if attached, err := p.hasTag(id); err != nil {
 		return nil, err
 	} else if attached {
-		return Toasts(p.Context, nil, Toast{"error", "Duplicate tags.", "Tag <span class='dark:text-warning'>" + E(tag.Text("name")) + "</span> already added."})
+		return Toasts(p.Context, nil, Toast{"error", "Duplicate tags.", "Tag <span class='dark:text-warning'>" + E(tags[0].Text("name")) + "</span> already added."})
 	}
 	if err := p.attach(id); err != nil {
 		return nil, err

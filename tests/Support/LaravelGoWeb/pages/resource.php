@@ -31,7 +31,8 @@ function resourcePost(LaravelGoWebBrowser $browser, string $path, array $body = 
     return (object) ['status' => $reply->status, 'body' => json_decode($reply->body)];
 }
 
-function resourceTags(): void
+/** An intended difference: PHP also lists the tags of resources that the user cannot see. $visible gives each tag to an application that a user with grants sees. The access test checks the other tags. */
+function resourceTags(bool $visible = false): void
 {
     $team = DB::table('projects')->where('uuid', 'project-shop')->value('team_id');
     foreach (['shop', 'blue', 'a <b>'] as $name) {
@@ -40,12 +41,15 @@ function resourceTags(): void
     foreach ([Application::firstWhere('uuid', 'app-shop'), Service::firstWhere('uuid', 'service-shop'), StandalonePostgresql::firstWhere('uuid', 'postgres-shop')] as $resource) {
         $resource->tags()->attach(Tag::firstWhere('name', 'shop'));
     }
+    if ($visible) {
+        Application::firstWhere('uuid', 'app-shop')->tags()->attach(Tag::where('name', '!=', 'shop')->pluck('id'));
+    }
 }
 
 describe('resource page frame', function () {
     it('has the same props for each access', function (string $user, string $path) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $path) {
-            resourceTags();
+            resourceTags($user === 'granted');
             $browser->login($user);
             $browser->get("$path?ui=svelte");
             $browser->visit($path);
@@ -205,7 +209,7 @@ describe('resource heading', function () {
 describe('resource sections', function () {
     it('changes the tags', function (string $user, string $page) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $page) {
-            resourceTags();
+            resourceTags($user === 'granted');
             $browser->login($user);
             $browser->visit("$page/tags");
             [$shop, $blue] = [Tag::firstWhere('name', 'shop')->id, Tag::firstWhere('name', 'blue')->id];

@@ -8,12 +8,14 @@ use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Promise\Utils;
 use Illuminate\Support\Facades\DB;
 
-/** Go refuses more than PHP on purpose: the status in PHP, then in Go. Neither changes a row. */
+/** Go refuses more than PHP on purpose: the status in PHP, then in Go, and the tables that PHP changes. Go changes no row. */
 const SECURITY_STRICTER_IN_GO = [
     // Go does not tell whether a backup exists that the user cannot download.
     'GET /download/backup/1' => [403, 404], 'GET /download/volume-backup/1' => [403, 404],
     // The template shows the Compose file and needs the access to change it.
     'POST /project/project-shop/environment/env-production/service/service-shop/template/seed' => [200, 403],
+    // Go does not attach a tag that only resources without access have.
+    'POST /project/project-shop/environment/env-staging/database/postgres-shop/tags/attach' => [200, 404, ['taggables']],
 ];
 
 /**
@@ -168,8 +170,9 @@ describe('the access to records', function () {
         if ($file = getenv('LARAVEL_GO_WEB_ACCESS')) {
             file_put_contents("$file/$user.json", json_encode(['go' => $go, 'php' => $php], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
         }
-        foreach (SECURITY_STRICTER_IN_GO as $name => [$inPHP, $inGo]) {
-            if (($php[$name] ?? null) === [$inPHP, []] && $ported[$name] === [$inGo, []]) {
+        foreach (SECURITY_STRICTER_IN_GO as $name => $difference) {
+            [$inPHP, $inGo, $changed] = $difference + [2 => []];
+            if (($php[$name] ?? null) === [$inPHP, $changed] && $ported[$name] === [$inGo, []]) {
                 $php[$name] = $ported[$name];
             }
         }

@@ -814,3 +814,23 @@ it('lists the S3 storages for a database import only to a user of the team crede
         expect($form)->toBeArray("$user: ".$reply->getBody())->and(array_column($form['storages'], 'name'))->toBe($listed ? ['sibling s3', 'store s3'] : [], $user);
     }
 });
+
+it('shows a user with access to one project only the tags of its resources', function () {
+    $instance = goAccessTeams();
+    [$store, $sibling] = [$instance->fixtures->sides['store'], $instance->fixtures->sides['sibling']];
+    foreach (['public', 'snapshot'] as $schema) {
+        DB::table("$schema.tags")->insert(['id' => 1, 'uuid' => 'unused-tag', 'name' => 'unused-tag', 'team_id' => $store->team->id]);
+        DB::table("$schema.taggables")->where('taggable_type', $store->of['service']->getMorphClass())->where('taggable_id', $store->of['service']->id)->delete();
+    }
+    $page = '/project/store-project/environment/store-environment/service/store-service/tags';
+    foreach (['owner' => ['sibling-tag', 'store-tag', 'unused-tag'], 'writer' => ['sibling-tag', 'store-tag', 'unused-tag'], 'granted' => ['store-tag']] as $user => $names) {
+        $reply = $instance->web($user, 'GET', "$page?ui=svelte");
+        $section = html_entity_decode((string) $reply->getBody());
+        expect(array_values(array_filter(['sibling-tag', 'store-tag', 'unused-tag'], fn (string $name): bool => str_contains($section, "\"name\":\"$name\""))))->toBe($names, "$user: {$reply->getStatusCode()} ".$reply->getBody());
+    }
+    $attach = fn (int $id): int => $instance->web('granted', 'POST', "$page/attach", ['id' => $id])->getStatusCode();
+    $names = fn (): array => DB::table('taggables')->join('tags', 'tags.id', 'taggables.tag_id')->where('taggable_type', $store->of['service']->getMorphClass())->where('taggable_id', $store->of['service']->id)->pluck('name')->all();
+    expect([$attach($sibling->of['tag']->id), $attach(1), $names()])->toBe([404, 404, []]);
+    $attach($store->of['tag']->id);
+    expect($names())->toBe(['store-tag']);
+});

@@ -149,3 +149,4 @@ go run . --port 8081
 - Go answers `422` with the errors when a `coolify.json` link with an invalid stored file is resumed. PHP answers `500`.
 - The scan settings of a team and a server open only for a user with access to the whole team.
 - The import page of a database lists the S3 storages only for a user who can use the credentials of the team.
+- The tags page of a resource offers a user without access to the whole team only the tags of resources that the user can see.
