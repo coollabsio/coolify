@@ -7,9 +7,9 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwritecreds"
 	"app/internal/dns"
 	"app/internal/inertia"
+	"app/internal/integrationtokens"
 	"app/internal/phptime"
 	"app/internal/webauth"
 	"app/internal/webform"
@@ -65,8 +65,8 @@ func integrationProps(c *webauth.Context, u *apiwrite.Unit, token *apiwrite.Reco
 	if capabilities == nil {
 		capabilities = []any{}
 	}
-	name, forDNS := apiwritecreds.IntegrationProvider(token.Text("provider"))
-	automatic, proxied := apiwritecreds.IntegrationFlags(token)
+	name, forDNS := integrationtokens.Provider(token.Text("provider"))
+	automatic, proxied := integrationtokens.Flags(token)
 	link := func(action string) string {
 		return c.Path("security.integration-tokens."+action, "token_uuid", token.UUID())
 	}
@@ -123,7 +123,7 @@ func integrationInput(c *webauth.Context, secret string) apiwrite.Input {
 		"metadata", metadata, "automaticDns", in.Boolean("automaticDns", false), "proxiedDns", in.Boolean("proxiedDns", false))}
 }
 
-func integrationOf(in apiwrite.Input, provider string) apiwritecreds.Integration {
+func integrationOf(in apiwrite.Input, provider string) integrationtokens.Token {
 	capabilities := []string{}
 	if list, ok := in.Get("capabilities").([]any); ok {
 		for _, capability := range list {
@@ -131,10 +131,10 @@ func integrationOf(in apiwrite.Input, provider string) apiwritecreds.Integration
 		}
 	}
 	metadata := apiwrite.M()
-	if _, forDNS := apiwritecreds.IntegrationProvider(provider); !forDNS && provider != "doppler" {
-		metadata = apiwritecreds.IntegrationSettings(provider, in.Get("metadata").(*apiwrite.Map))
+	if _, forDNS := integrationtokens.Provider(provider); !forDNS && provider != "doppler" {
+		metadata = integrationtokens.Settings(provider, in.Get("metadata").(*apiwrite.Map))
 	}
-	return apiwritecreds.Integration{Provider: provider, Name: in.Text("name"), Secret: in.Text("token"), Capabilities: capabilities, Metadata: metadata,
+	return integrationtokens.Token{Provider: provider, Name: in.Text("name"), Secret: in.Text("token"), Capabilities: capabilities, Metadata: metadata,
 		Automatic: in.Get("automaticDns") == true, Proxied: in.Get("proxiedDns") == true}
 }
 
@@ -158,13 +158,13 @@ func StoreIntegration(c *webauth.Context, show func(errs inertia.Props) (*webaut
 	for key, text := range integrationMessages {
 		messages[key] = text
 	}
-	if errs := in.Validate(messages, apiwritecreds.IntegrationRules(provider, false)...); errs.Any() {
+	if errs := in.Validate(messages, integrationtokens.Rules(provider, false)...); errs.Any() {
 		return show(webform.Errors(errs))
 	}
 	err := sameTeam(c)
 	if err == nil {
 		err = c.Write(func(u *apiwrite.Unit) error {
-			token, err := apiwritecreds.StoreIntegration(&apiwrite.Call{Unit: u, R: c.R}, c.Team.ID, integrationOf(in, provider))
+			token, err := integrationtokens.Store(&apiwrite.Call{Unit: u, R: c.R}, c.Team.ID, integrationOf(in, provider))
 			if err != nil {
 				return err
 			}
@@ -205,10 +205,10 @@ func updateIntegration(c *webauth.Context) (*webauth.Response, error) {
 		for key, text := range integrationMessages {
 			messages[key] = text
 		}
-		if errs = in.Validate(messages, apiwritecreds.IntegrationRules(provider, true)...); errs.Any() {
+		if errs = in.Validate(messages, integrationtokens.Rules(provider, true)...); errs.Any() {
 			return nil
 		}
-		return apiwritecreds.ChangeIntegration(call, token, integrationOf(in, provider), "ui")
+		return integrationtokens.Change(call, token, integrationOf(in, provider), "ui")
 	})
 	if err != nil && !opened {
 		return nil, err
@@ -251,7 +251,7 @@ func refreshZones(c *webauth.Context) (*webauth.Response, error) {
 	opened := false
 	err := withIntegration(c, func(call *apiwrite.Call, token *apiwrite.Record) error {
 		opened = true
-		name, _ = apiwritecreds.IntegrationProvider(token.Text("provider"))
+		name, _ = integrationtokens.Provider(token.Text("provider"))
 		if _, err := dns.New(call.Unit).SyncZones(token); err != nil {
 			return err
 		}
@@ -272,7 +272,7 @@ func refreshZones(c *webauth.Context) (*webauth.Response, error) {
 func destroyIntegration(c *webauth.Context) (*webauth.Response, error) {
 	blocker := ""
 	err := withIntegration(c, func(call *apiwrite.Call, token *apiwrite.Record) (err error) {
-		blocker, err = apiwritecreds.RemoveIntegration(call, token, "ui")
+		blocker, err = integrationtokens.Remove(call, token, "ui")
 		return err
 	})
 	if err != nil {

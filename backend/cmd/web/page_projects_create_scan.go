@@ -9,7 +9,7 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/apiwriteapps"
-	"app/internal/apiwriteconf"
+	"app/internal/configlinks"
 	"app/internal/inertia"
 	"app/internal/loadcompose"
 	"app/internal/projectconfig"
@@ -412,7 +412,7 @@ func (t *scanTarget) link(u *apiwrite.Unit, data apiwrite.Input) error {
 	data.Set("project", t.project.name)
 	data.Set("environment", t.environment.name)
 	data.Set("mode", "git")
-	record, err := apiwriteconf.Link(callIn(t.c, u), data)
+	record, err := configlinks.Create(callIn(t.c, u), data)
 	if err != nil {
 		return err
 	}

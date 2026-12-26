@@ -4,13 +4,13 @@ import (
 	"database/sql"
 	"errors"
 
-	"app/internal/apikeys"
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
 	"app/internal/inertia"
 	"app/internal/logdrain"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
+	"app/internal/sshkeys"
 	"app/internal/webauth"
 )
 
@@ -105,7 +105,7 @@ func privateKeyPage(c *webauth.Context, errors inertia.Props) (*webauth.Response
 		}
 		public := "Error loading private key"
 		if private, err := cryptreader.String(c.App.Crypt, sealed); err == nil {
-			public = apikeys.PublicKey(private)
+			public = sshkeys.PublicKey(private)
 		}
 		keys = append(keys, inertia.P("id", id, "name", name, "description", description, "publicKey", public, "isActive", s.PrivateKeyID.Valid && s.PrivateKeyID.Int64 == id))
 		return nil

@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"slices"
 
-	"app/internal/apikeys"
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/sshkeys"
 	"app/internal/webauth"
 )
 
@@ -23,7 +23,7 @@ const generateLimit = 10
 
 // GenerateKey is PrivateKey::generateNewKeyPair() and createAndStore(). Its record is the new key.
 func GenerateKey(c *webauth.Context, kind string, team int64) (key *apiwrite.Record, err error) {
-	if !slices.Contains(apikeys.GeneratedTypes, kind) {
+	if !slices.Contains(sshkeys.GeneratedTypes, kind) {
 		return nil, Refusal("Invalid private key type.")
 	}
 	name, private, err := newPair(c, kind)
@@ -49,7 +49,7 @@ func newPair(c *webauth.Context, kind string) (name, private string, err error) 
 	if err != nil {
 		return "", "", err
 	}
-	private, err = apikeys.Generate(c, kind)
+	private, err = sshkeys.Generate(c, kind)
 	if err != nil {
 		return "", "", refused(err.Error())
 	}
@@ -87,11 +87,11 @@ func CreateKey(c *webauth.Context, in apiwrite.Input, team int64) (*apiwrite.Rec
 // InspectKey is CreatePrivateKey::inspect().
 func InspectKey(value any) inertia.Props {
 	private, _ := value.(string)
-	if problem := apikeys.ValidationError(private); problem != "" {
+	if problem := sshkeys.ValidationError(private); problem != "" {
 		return inertia.P("publicKey", "", "error", problem)
 	}
-	return inertia.P("publicKey", apikeys.PublicKey(private), "error", nil)
+	return inertia.P("publicKey", sshkeys.PublicKey(private), "error", nil)
 }
 
 // PublicKey is $privateKey->public_key.
-func PublicKey(key *apiwrite.Record) string { return apikeys.PublicKey(key.Text("private_key")) }
+func PublicKey(key *apiwrite.Record) string { return sshkeys.PublicKey(key.Text("private_key")) }

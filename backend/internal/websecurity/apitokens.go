@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"app/internal/access"
+	"app/internal/apitokens"
 	"app/internal/apiwrite"
-	"app/internal/apiwritecreds"
 	"app/internal/inertia"
 	"app/internal/notify"
 	"app/internal/outbound"
@@ -356,7 +356,7 @@ func storeAPIToken(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return refuse(c, err)
 	}
-	secret, plain := apiwritecreds.NewTokenSecret(), ""
+	secret, plain := apitokens.NewSecret(), ""
 	err = c.Write(func(u *apiwrite.Unit) error {
 		token, err := u.Create("personal_access_token", apiwrite.M("tokenable_type", userClass, "tokenable_id", c.User.ID, "name", access.description,
 			"token", hashed(secret), "abilities", access.abilities(), "expires_at", expiresAt(u.Now(), access, nil), "team_id", strconv.FormatInt(c.Team.ID, 10), "scopes", access.scopes))
@@ -457,7 +457,7 @@ func pauseAPIToken(c *webauth.Context) (*webauth.Response, error) {
 }
 
 func rollAPIToken(c *webauth.Context) (*webauth.Response, error) {
-	secret, plain := apiwritecreds.NewTokenSecret(), ""
+	secret, plain := apitokens.NewSecret(), ""
 	err := withToken(c, func(u *apiwrite.Unit, token *apiwrite.Record) error {
 		if err := token.Fill(apiwrite.M("token", hashed(secret), "last_used_at", nil)); err != nil {
 			return err

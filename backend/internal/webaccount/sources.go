@@ -13,8 +13,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"app/internal/apitokens"
 	"app/internal/apiwrite"
-	"app/internal/apiwritecreds"
 	"app/internal/application"
 	"app/internal/gitsource"
 	"app/internal/inertia"
@@ -56,7 +56,7 @@ func (p provider) apiURL(html string) string {
 	if p.api != "" {
 		return strings.TrimRight(html, "/") + p.api
 	}
-	api, _ := apiwritecreds.GithubAPIURL(html)
+	api, _ := gitsource.GithubAPIURL(html)
 	return api
 }
 
@@ -133,7 +133,7 @@ func sourcesPage(c *webauth.Context) (*webauth.Response, error) {
 					connected = githubConnected(source)
 					if account := source.Get("installation_account"); notEmpty(account) {
 						owner = account
-					} else if owner, err = apiwritecreds.NormalizeOrganization(owner); err != nil {
+					} else if owner, err = gitsource.NormalizeOrganization(owner); err != nil {
 						return err
 					}
 				} else {
@@ -215,7 +215,7 @@ func (p provider) normalize(values apiwrite.Input) error {
 	if p.kind == "github" {
 		organization := values.Get("organization")
 		if _, ok := organization.(string); ok || organization == nil {
-			organization, err := apiwritecreds.NormalizeOrganization(organization)
+			organization, err := gitsource.NormalizeOrganization(organization)
 			if err != nil {
 				return err
 			}
@@ -309,9 +309,9 @@ func createSource(c *webauth.Context) (*webauth.Response, error) {
 		"custom_port", apiwrite.Int(values.Get("custom_port")), "is_system_wide", shared, p.owner, values.Get(p.owner), "team_id", c.Team.ID)
 	switch p.kind {
 	case "gitlab":
-		fields.Set("webhook_token", apiwritecreds.RandomToken(32))
+		fields.Set("webhook_token", apitokens.RandomToken(32))
 	case "gitea":
-		fields.Set("webhook_secret", apiwritecreds.RandomToken(32))
+		fields.Set("webhook_secret", apitokens.RandomToken(32))
 	}
 	var source *apiwrite.Record
 	err := c.Write(func(u *apiwrite.Unit) (err error) {
@@ -338,7 +338,7 @@ func createSource(c *webauth.Context) (*webauth.Response, error) {
 
 // setupState is App\Support\GitSourceSetupState: the provider sends the random text back, and its callback reads the entry once.
 func setupState(c *webauth.Context, prefix string, fields ...any) (string, error) {
-	state, entry := apiwritecreds.RandomToken(64), phpserialize.List()
+	state, entry := apitokens.RandomToken(64), phpserialize.List()
 	for i := 0; i < len(fields); i += 2 {
 		entry.Set(fields[i].(string), phpserialize.From(fields[i+1]))
 	}

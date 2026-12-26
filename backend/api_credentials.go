@@ -1,12 +1,12 @@
 package main
 
 import (
-	"app/internal/apicredentials"
+	"app/handlers/api/credentials"
 	"go.laravel.com/routing"
 )
 
 func (a *api) registerCredentials(routes *routing.Router) {
-	h := apicredentials.Handler{DB: a.db, Effects: a.effects, Cloud: a.cloud}
+	h := credentials.Handler{DB: a.db, Effects: a.effects, Cloud: a.cloud}
 	routes.Handle("GET /api/v1/security/integration-tokens", a.protected(h.Tokens))
 	routes.Handle("GET /api/v1/security/integration-tokens/{uuid}", a.protected(h.Tokens))
 	routes.Handle("GET /api/v1/s3-storages", a.protected(h.Storages))

@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/apikeys"
+	"app/internal/sshkeys"
 )
 
 // AllowLegacyKey in Extra is PrivateKey::$allowLegacyKey: the record accepts any key that can be loaded.
@@ -54,22 +54,22 @@ func (u *Unit) forgetWeakKeys(rec *Record) {
 }
 
 func savingPrivateKey(u *Unit, rec *Record) error {
-	private := apikeys.Format(rec.Text("private_key"))
+	private := sshkeys.Format(rec.Text("private_key"))
 	stored, _ := rec.Original("private_key").(string)
 	if err := rec.Set("private_key", private); err != nil {
 		return err
 	}
 	// Only a new or changed key is checked, so an older key can still be renamed.
-	if !rec.Exists || unixLines(private) != unixLines(apikeys.Format(stored)) {
-		check := apikeys.ValidationError
+	if !rec.Exists || unixLines(private) != unixLines(sshkeys.Format(stored)) {
+		check := sshkeys.ValidationError
 		if rec.Extra[AllowLegacyKey] == true {
-			check = apikeys.LoadError
+			check = sshkeys.LoadError
 		}
 		if message := check(private); message != "" {
 			return &ValidationError{"private_key", message}
 		}
 	}
-	fingerprint := apikeys.Fingerprint(private)
+	fingerprint := sshkeys.Fingerprint(private)
 	if fingerprint == "" {
 		return rec.Set("fingerprint", nil)
 	}

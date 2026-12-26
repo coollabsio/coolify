@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apikeys"
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
 	"app/internal/serverstate"
+	"app/internal/sshkeys"
 	"app/internal/webauth"
 )
 
@@ -220,5 +220,5 @@ func (s *Server) weakKey(c *webauth.Context) (bool, error) {
 		return false, err
 	}
 	private, err := cryptreader.String(c.App.Crypt, sealed)
-	return err == nil && apikeys.Weak(private), nil
+	return err == nil && sshkeys.Weak(private), nil
 }

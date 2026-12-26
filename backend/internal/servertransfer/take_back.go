@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/apitokens"
 	"app/internal/apiwrite"
-	"app/internal/apiwritecreds"
 	"app/internal/dns"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
@@ -37,7 +37,7 @@ func RequestBack(c *apiwrite.Call, server *apiwrite.Record, user int64, managerU
 	if !apiwrite.IsURL(address) {
 		return Problem("Enter the URL at which the other instance reaches this instance.")
 	}
-	secret := apiwritecreds.NewTokenSecret()
+	secret := apitokens.NewSecret()
 	issued, err := u.Create("personal_access_token", apiwrite.M("tokenable_type", `App\Models\User`, "tokenable_id", user, "name", "transfer back "+server.UUID(),
 		"token", fmt.Sprintf("%x", sha256.Sum256([]byte(secret))), "abilities", []any{"write", "deploy"}, "expires_at", u.Now().Add(time.Hour), "team_id", server.Raw("team_id")))
 	if err != nil {

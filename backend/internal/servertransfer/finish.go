@@ -4,10 +4,10 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/apikeys"
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
+	"app/internal/sshkeys"
 )
 
 // StartChecklist is TransferFinishChecklist::start(): the steps that finish a transfer on the instance that manages the
@@ -98,7 +98,7 @@ func (c *checklist) build() []any {
 func (c *checklist) previousKey() {
 	hint := "The previous instance keeps a copy of the SSH key. Open the SSH key of this server in Security > Private Keys and use Rotate key. It moves the server to a new key and removes the old public key from ~/.ssh/authorized_keys on the server."
 	if key := c.find("private_key", c.server.Raw("private_key_id")); key != nil {
-		if weak := apikeys.ValidationError(key.Text("private_key")); weak != "" {
+		if weak := sshkeys.ValidationError(key.Text("private_key")); weak != "" {
 			hint += " The key is also weak: " + weak + " Rotate key replaces it with an Ed25519 key."
 		}
 	}

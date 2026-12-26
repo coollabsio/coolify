@@ -7,10 +7,10 @@ import (
 	"strconv"
 	"strings"
 
-	"app/internal/apikeys"
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/sshkeys"
 	"app/internal/webauth"
 	"app/internal/webcredentials"
 	"app/internal/webform"
@@ -49,7 +49,7 @@ func keyList(c *webauth.Context, errs *apiwrite.Errors) (*webauth.Response, erro
 			if err != nil {
 				return err
 			}
-			weak := apikeys.StrengthOf(key.Text("private_key")).Weak
+			weak := sshkeys.StrengthOf(key.Text("private_key")).Weak
 			list = append(list, inertia.P("uuid", key.UUID(), "name", key.Get("name"), "description", key.Get("description"), "canView", canViewKeys(c),
 				"isWeak", weak, "isOnlyGithubAppKey", weak && uses.onlyGithub(), "isInUse", uses.any(), "editorUrl", c.Path("security.private-key.editor", "key_uuid", key.UUID())))
 		}
@@ -214,10 +214,10 @@ func editKey(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		strength := apikeys.StrengthOf(key.Text("private_key"))
+		strength := sshkeys.StrengthOf(key.Text("private_key"))
 		var weak any
 		if strength.Weak {
-			weak = inertia.P("type", strings.ToUpper(strength.Kind), "bits", strength.Bits, "minStrongRsaBits", apikeys.MinStrongBits, "isOnlyGithubAppKey", uses.onlyGithub())
+			weak = inertia.P("type", strings.ToUpper(strength.Kind), "bits", strength.Bits, "minStrongRsaBits", sshkeys.MinStrongBits, "isOnlyGithubAppKey", uses.onlyGithub())
 		}
 		props = inertia.P("uuid", key.UUID(), "name", key.Get("name"), "description", key.Get("description"), "publicKey", webcredentials.PublicKey(key),
 			"fingerprint", key.Get("fingerprint"), "isGitRelated", apiwrite.Bool(key.Get("is_git_related")), "isInUse", uses.any(), "weak", weak, "usages", usages)
@@ -431,7 +431,7 @@ func rotateKey(c *webauth.Context) (*webauth.Response, error) {
 		if kind != nil {
 			in.Set("keyType", kind)
 		}
-		if errs := in.Validate(nil, apiwrite.F("keyType", "required|in:"+strings.Join(slices.Clone(apikeys.GeneratedTypes), ","))); errs.Any() {
+		if errs := in.Validate(nil, apiwrite.F("keyType", "required|in:"+strings.Join(slices.Clone(sshkeys.GeneratedTypes), ","))); errs.Any() {
 			return webauth.Errors(errs)
 		}
 		if !c.Team.Admin() {

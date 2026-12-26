@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apikeys"
 	"app/internal/apiwrite"
 	"app/internal/cloudprovider"
 	"app/internal/handoff"
+	"app/internal/sshkeys"
 )
 
 const (
@@ -240,7 +240,7 @@ func (o *order) apiToken() (string, error) {
 	return secret, nil
 }
 
-func (o *order) publicKey() string { return apikeys.PublicKey(o.key.Text("private_key")) }
+func (o *order) publicKey() string { return sshkeys.PublicKey(o.key.Text("private_key")) }
 
 // attributes are the columns of the new server.
 func (o *order) attributes(ip string, more ...any) *apiwrite.Map {
@@ -383,7 +383,7 @@ func createHetzner(o *order) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	keyID := keyWithFingerprint(keys, apikeys.MD5Fingerprint(o.key.Text("private_key")))
+	keyID := keyWithFingerprint(keys, sshkeys.MD5Fingerprint(o.key.Text("private_key")))
 	if keyID == nil {
 		uploaded, err := service.UploadSSHKey(o.Ctx, o.key.Text("name"), o.publicKey())
 		if err != nil {
@@ -459,7 +459,7 @@ func createDroplet(o *order) (*apiwrite.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	keyID := keyWithFingerprint(keys, apikeys.MD5Fingerprint(o.key.Text("private_key")))
+	keyID := keyWithFingerprint(keys, sshkeys.MD5Fingerprint(o.key.Text("private_key")))
 	if keyID == nil {
 		uploaded, err := service.UploadSSHKey(o.Ctx, o.key.Text("name"), o.publicKey())
 		if err != nil {

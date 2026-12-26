@@ -8,12 +8,12 @@ import (
 	"strconv"
 	"strings"
 
-	"app/internal/apikeys"
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/remote"
 	"app/internal/servers"
 	"app/internal/serversetup"
+	"app/internal/sshkeys"
 	"app/internal/webauth"
 	"app/internal/webcredentials"
 )
@@ -263,11 +263,11 @@ func (o *onboarding) newKey() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	private, err := apikeys.Generate(o.c, "ed25519")
+	private, err := sshkeys.Generate(o.c, "ed25519")
 	if err != nil {
 		return nil, err
 	}
-	return inertia.P("name", name, "description", "Created by Coolify", "private", private, "public", apikeys.PublicKey(private)), nil
+	return inertia.P("name", name, "description", "Created by Coolify", "private", private, "public", sshkeys.PublicKey(private)), nil
 }
 
 func (o *onboarding) serverProps(s *Server) (any, error) {

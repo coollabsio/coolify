@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/apikeys"
 	"app/internal/apiwrite"
 	"app/internal/notify"
+	"app/internal/sshkeys"
 )
 
 // deployment is what a server moves with it: the resources, and the records that they need.
@@ -377,7 +377,7 @@ func (e *exporter) selectedIDs(kind string, schedule *apiwrite.Record) []int64 {
 func (e *exporter) resourceWarnings() []any {
 	warnings := []any{}
 	for _, key := range e.keys {
-		if message := apikeys.ValidationError(key.Text("private_key")); message != "" {
+		if message := sshkeys.ValidationError(key.Text("private_key")); message != "" {
 			warnings = append(warnings, "SSH key "+key.Text("name")+": "+message+" The key moves unchanged. Rotate it to an Ed25519 key after the transfer.")
 		}
 	}

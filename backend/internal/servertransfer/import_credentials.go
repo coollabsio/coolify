@@ -3,8 +3,8 @@ package servertransfer
 import (
 	"slices"
 
-	"app/internal/apikeys"
 	"app/internal/apiwrite"
+	"app/internal/sshkeys"
 )
 
 // get is data_get() with a default, which only counts for a missing key.
@@ -123,7 +123,7 @@ func (i *importer) privateKey(payload *apiwrite.Map) *apiwrite.Record {
 	if material == "" {
 		panic(stop{Problem("Private key material is required.")})
 	}
-	fingerprint := apikeys.Fingerprint(material)
+	fingerprint := sshkeys.Fingerprint(material)
 	if fingerprint == "" {
 		fingerprint = text1(payload.Get("fingerprint"))
 	}

@@ -6,11 +6,11 @@ import (
 	"strconv"
 	"strings"
 
-	"app/internal/apikeys"
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/live"
 	"app/internal/phpvalue"
+	"app/internal/sshkeys"
 	"app/internal/storageprobe"
 	"app/internal/webauth"
 	"app/internal/webform"
@@ -103,7 +103,7 @@ func privateKeys(c *webauth.Context) ([]inertia.Props, error) {
 	err := c.Write(func(u *apiwrite.Unit) error {
 		keys, err := u.List("private_key", "name", "team_id=$1 AND NOT is_git_related", c.Team.ID)
 		for _, key := range keys {
-			options = append(options, inertia.P("value", key.ID(), "label", key.Get("name"), "publicKey", apikeys.PublicKey(key.Text("private_key"))))
+			options = append(options, inertia.P("value", key.ID(), "label", key.Get("name"), "publicKey", sshkeys.PublicKey(key.Text("private_key"))))
 		}
 		return err
 	})

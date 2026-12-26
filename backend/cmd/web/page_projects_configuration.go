@@ -15,7 +15,7 @@ import (
 	"app/internal/access"
 	"app/internal/apiexport"
 	"app/internal/apiwrite"
-	"app/internal/apiwriteconf"
+	"app/internal/configlinks"
 	"app/internal/inertia"
 	"app/internal/notify"
 	"app/internal/phptime"
@@ -38,10 +38,10 @@ func init() {
 			return e.call.Save(e.link.Record)
 		}))
 		app.Handle(configRoute+"suspend", withLink("Link suspended. Settings can be edited in Coolify again.", func(e *configLink) error {
-			return apiwriteconf.Suspend(e.call, e.link)
+			return configlinks.Suspend(e.call, e.link)
 		}))
 		app.Handle(configRoute+"resume", withLink("Link resumed. coolify.json manages this environment again.", func(e *configLink) error {
-			_, err := apiwriteconf.Resume(e.call, e.link)
+			_, err := configlinks.Resume(e.call, e.link)
 			return err
 		}))
 		app.Handle(configRoute+"disconnect", withLink("Disconnected. The resources stay and can be edited in Coolify.", func(e *configLink) error {
@@ -54,7 +54,7 @@ func init() {
 			if err != nil {
 				return err
 			}
-			return apiwriteconf.Release(e.call, e.link, revision)
+			return configlinks.Release(e.call, e.link, revision)
 		}))
 		app.Handle(configRoute+"retry", retryRevision)
 	})
@@ -180,7 +180,7 @@ func retryRevision(c *webauth.Context) (*webauth.Response, error) {
 		}
 		revision, err := e.revision()
 		if err == nil {
-			_, err = apiwriteconf.Retry(e.call, e.link, revision)
+			_, err = configlinks.Retry(e.call, e.link, revision)
 		}
 		return err
 	})
@@ -213,13 +213,13 @@ func approveRevision(c *webauth.Context) (*webauth.Response, error) {
 		if revision.Raw("status") != projectconfig.WaitingApproval {
 			return plainText("This plan does not wait for approval.")
 		}
-		removed, keys := apiwriteconf.Removed(revision), []any{}
+		removed, keys := configlinks.Removed(revision), []any{}
 		for _, value := range listOf(in.Get("delete_data")) {
 			if key, ok := value.(string); ok && slices.Contains(removed, key) {
 				keys = append(keys, key)
 			}
 		}
-		return apiwriteconf.Approve(e.call, revision, keys)
+		return configlinks.Approve(e.call, revision, keys)
 	})
 	return answerToast(c, err, "Plan approved. Coolify applies it now.")
 }
@@ -403,7 +403,7 @@ func connectRepository(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		record, err := apiwriteconf.Link(call, data)
+		record, err := configlinks.Create(call, data)
 		if err != nil {
 			return err
 		}
@@ -480,7 +480,7 @@ func previewConfigServer(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return nil, "", err
 		}
-		if err := apiwriteconf.PlaceOn(e.call, e.link, data); err != nil {
+		if err := configlinks.PlaceOn(e.call, e.link, data); err != nil {
 			return nil, "", err
 		}
 		if e.link.IsGit() {
@@ -529,7 +529,7 @@ func changeConfigServer(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		return apiwriteconf.ChangeServer(e.call, e.link, data)
+		return configlinks.ChangeServer(e.call, e.link, data)
 	})
 	body, err := configToast(c, err, "Server changed. Coolify plans the file again. Resources that move wait for approval.")
 	if err != nil {

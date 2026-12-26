@@ -3,16 +3,15 @@ package main
 import (
 	"net/http"
 
+	"app/handlers/api/credentials"
 	"app/internal/access"
 	"app/internal/apiapps"
 	"app/internal/apideploys"
 	"app/internal/apidestinations"
-	"app/internal/apikeys"
 	"app/internal/apiproviders"
 	"app/internal/apiservers"
 	"app/internal/apiwrite"
 	"app/internal/apiwriteapps"
-	"app/internal/apiwritecreds"
 	"app/internal/apiwritedatabases"
 	"app/internal/apiwriteenvs"
 	"app/internal/apiwritelife"
@@ -59,7 +58,7 @@ var canvasReads = map[string]func(*webauth.App, http.ResponseWriter, *http.Reque
 		apiproviders.Serve(w, r, a.DB, p, a.Write.Effects, false)
 	},
 	"GET canvas/api/security/keys": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
-		apikeys.Handler{DB: a.DB, Effects: a.Write.Effects}.Serve(w, r, p)
+		credentials.Keys{DB: a.DB, Effects: a.Write.Effects}.Serve(w, r, p)
 	},
 	"GET canvas/api/applications/{uuid}": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
 		apiapps.Serve(w, r, a.DB, p, "detail")
@@ -74,8 +73,8 @@ func projectWriter(a *webauth.App) projects.Writer {
 }
 
 var canvasWrites = map[string]apiwrite.Handler{
-	"GET canvas/api/github-apps/{github_app_id}/repositories":                         apiwritecreds.Repositories,
-	"GET canvas/api/github-apps/{github_app_id}/repositories/{owner}/{repo}/branches": apiwritecreds.Branches,
+	"GET canvas/api/github-apps/{github_app_id}/repositories":                         credentials.Repositories,
+	"GET canvas/api/github-apps/{github_app_id}/repositories/{owner}/{repo}/branches": credentials.Branches,
 	"POST canvas/api/applications/public":                                             apiwriteapps.Create(apiwriteapps.Public),
 	"POST canvas/api/applications/private-github-app":                                 apiwriteapps.Create(apiwriteapps.GithubApp),
 	"POST canvas/api/applications/private-deploy-key":                                 apiwriteapps.Create(apiwriteapps.DeployKey),

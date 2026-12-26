@@ -13,7 +13,6 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwritecreds"
 	"app/internal/gitsource"
 	"app/internal/phpserialize"
 	"app/internal/webauth"
@@ -152,7 +151,7 @@ func githubOwner(wanted, owner any) (organization any, warning string, err error
 	if !filled(login) {
 		return wanted, "", nil
 	}
-	requested, err := apiwritecreds.NormalizeOrganization(wanted)
+	requested, err := gitsource.NormalizeOrganization(wanted)
 	if err != nil {
 		return nil, "", err
 	}

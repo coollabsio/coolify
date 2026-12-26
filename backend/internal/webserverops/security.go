@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apikeys"
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/inertia"
@@ -17,6 +16,7 @@ import (
 	"app/internal/remote"
 	"app/internal/servers"
 	"app/internal/serversetup"
+	"app/internal/sshkeys"
 	"app/internal/webauth"
 	"app/internal/webcredentials"
 	"app/internal/webservers"
@@ -147,7 +147,7 @@ func postQuantum(c *webauth.Context, s *webservers.Server) (inertia.Props, error
 			return nil, err
 		}
 		if key != nil {
-			public := apikeys.PublicKey(key.Text("private_key"))
+			public := sshkeys.PublicKey(key.Text("private_key"))
 			ready := strings.HasPrefix(public, "ssh-mldsa44-ed25519 ")
 			shown = append(algorithm(firstWord(public), "key"), inertia.P("label", key.Get("name"), "url", serverPath(c, s, "server.private-key"), "isPostQuantum", ready)...)
 			version := openSSH.FindStringSubmatch(apiwrite.String(software))

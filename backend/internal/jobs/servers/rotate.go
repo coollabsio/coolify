@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apikeys"
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/live"
@@ -19,6 +18,7 @@ import (
 	"app/internal/remote"
 	hosts "app/internal/servers"
 	"app/internal/serverstate"
+	"app/internal/sshkeys"
 )
 
 const (
@@ -142,8 +142,8 @@ func rotatePrivateKey(ctx context.Context, d *live.Deps, raw json.RawMessage) er
 }
 
 func (r *rotator) readKeys() {
-	oldBody, oldOK := apikeys.Body(r.old.Text("private_key"))
-	newBody, newOK := apikeys.Body(r.new.Text("private_key"))
+	oldBody, oldOK := sshkeys.Body(r.old.Text("private_key"))
+	newBody, newOK := sshkeys.Body(r.new.Text("private_key"))
 	if !oldOK || !newOK {
 		r.keyError = errors.New("The private key is invalid.")
 	}
@@ -238,7 +238,7 @@ func (r *rotator) move(ctx context.Context, record *apiwrite.Record) (status, me
 }
 
 func (r *rotator) undo(ctx context.Context, server *serverstate.Server) error {
-	body, _ := apikeys.Body(r.new.Text("private_key"))
+	body, _ := sshkeys.Body(r.new.Text("private_key"))
 	used, err := usedOnSameHost(ctx, r.Deps, server.ID, r.new.ID(), body)
 	if err != nil || used {
 		return err
@@ -361,7 +361,7 @@ func (a removal) stillUsed(ctx context.Context, d *live.Deps, server *serverstat
 	if server.PrivateKeyID.Int64 == a.KeyID {
 		return true, nil
 	}
-	fingerprint := apikeys.BodyFingerprint(a.Body)
+	fingerprint := sshkeys.BodyFingerprint(a.Body)
 	if fingerprint == "" {
 		return false, nil
 	}
@@ -372,7 +372,7 @@ func (a removal) stillUsed(ctx context.Context, d *live.Deps, server *serverstat
 		}
 		current := key.Text("fingerprint")
 		if current == "" {
-			current = apikeys.Fingerprint(key.Text("private_key"))
+			current = sshkeys.Fingerprint(key.Text("private_key"))
 		}
 		same = current == fingerprint
 		return nil

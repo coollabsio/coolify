@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apikeys"
 	"app/internal/cryptreader"
 	"app/internal/inertia"
 	"app/internal/nophp"
 	"app/internal/phpserialize"
+	"app/internal/sshkeys"
 	"app/internal/webauth"
 )
 
@@ -211,7 +211,7 @@ func weakKeys(c *webauth.Context) (bool, error) {
 		if err != nil {
 			continue
 		}
-		weak = apikeys.StrengthOf(text).Weak
+		weak = sshkeys.StrengthOf(text).Weak
 	}
 	return weak, rows.Err()
 }

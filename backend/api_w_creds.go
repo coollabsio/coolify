@@ -10,35 +10,35 @@ import (
 	"strings"
 	"time"
 
+	"app/handlers/api/credentials"
 	"app/internal/access"
-	"app/internal/apiwritecreds"
 	"go.laravel.com/routing"
 )
 
 func init() {
 	registerWrites(func(a *api, routes *routing.Router) {
 		const github, gitlab, keys = "/api/v1/github-apps", "/api/v1/gitlab-apps", "/api/v1/security/keys"
-		a.handleWrite(routes, "POST "+github, apiwritecreds.CreateGithub)
-		a.handleWrite(routes, "PATCH "+github+"/{github_app_id}", apiwritecreds.UpdateGithub)
-		a.handleWrite(routes, "DELETE "+github+"/{github_app_id}", apiwritecreds.DeleteGithub)
-		a.handleWrite(routes, "GET "+github+"/{github_app_id}/repositories", apiwritecreds.Repositories)
-		a.handleWrite(routes, "GET "+github+"/{github_app_id}/repositories/{owner}/{repo}/branches", apiwritecreds.Branches)
-		a.handleWrite(routes, "POST "+gitlab, apiwritecreds.CreateGitlab)
-		a.handleWrite(routes, "PATCH "+gitlab+"/{gitlab_app_id}", apiwritecreds.UpdateGitlab)
-		a.handleWrite(routes, "DELETE "+gitlab+"/{gitlab_app_id}", apiwritecreds.DeleteGitlab)
-		a.handleWrite(routes, "POST "+keys, apiwritecreds.CreateKey)
-		a.handleWrite(routes, "PATCH "+keys+"/{uuid}", apiwritecreds.UpdateKey)
-		a.handleWrite(routes, "DELETE "+keys+"/{uuid}", apiwritecreds.DeleteKey)
+		a.handleWrite(routes, "POST "+github, credentials.CreateGithub)
+		a.handleWrite(routes, "PATCH "+github+"/{github_app_id}", credentials.UpdateGithub)
+		a.handleWrite(routes, "DELETE "+github+"/{github_app_id}", credentials.DeleteGithub)
+		a.handleWrite(routes, "GET "+github+"/{github_app_id}/repositories", credentials.Repositories)
+		a.handleWrite(routes, "GET "+github+"/{github_app_id}/repositories/{owner}/{repo}/branches", credentials.Branches)
+		a.handleWrite(routes, "POST "+gitlab, credentials.CreateGitlab)
+		a.handleWrite(routes, "PATCH "+gitlab+"/{gitlab_app_id}", credentials.UpdateGitlab)
+		a.handleWrite(routes, "DELETE "+gitlab+"/{gitlab_app_id}", credentials.DeleteGitlab)
+		a.handleWrite(routes, "POST "+keys, credentials.CreateKey)
+		a.handleWrite(routes, "PATCH "+keys+"/{uuid}", credentials.UpdateKey)
+		a.handleWrite(routes, "DELETE "+keys+"/{uuid}", credentials.DeleteKey)
 		const integrations = "/api/v1/security/integration-tokens"
-		a.handleWrite(routes, "POST "+integrations, apiwritecreds.CreateIntegration)
-		a.handleWrite(routes, "PATCH "+integrations+"/{uuid}", apiwritecreds.UpdateIntegration)
-		a.handleWrite(routes, "DELETE "+integrations+"/{uuid}", apiwritecreds.DeleteIntegration)
-		a.handleWrite(routes, "POST "+integrations+"/{uuid}/sync-zones", apiwritecreds.SyncZones)
+		a.handleWrite(routes, "POST "+integrations, credentials.CreateIntegration)
+		a.handleWrite(routes, "PATCH "+integrations+"/{uuid}", credentials.UpdateIntegration)
+		a.handleWrite(routes, "DELETE "+integrations+"/{uuid}", credentials.DeleteIntegration)
+		a.handleWrite(routes, "POST "+integrations+"/{uuid}/sync-zones", credentials.SyncZones)
 		const storages = "/api/v1/s3-storages"
-		a.handleWrite(routes, "POST "+storages, apiwritecreds.CreateStorage)
-		a.handleWrite(routes, "PATCH "+storages+"/{uuid}", apiwritecreds.UpdateStorage)
-		a.handleWrite(routes, "DELETE "+storages+"/{uuid}", apiwritecreds.DeleteStorage)
-		a.handleWrite(routes, "POST "+storages+"/{uuid}/validate", apiwritecreds.ValidateStorage)
+		a.handleWrite(routes, "POST "+storages, credentials.CreateStorage)
+		a.handleWrite(routes, "PATCH "+storages+"/{uuid}", credentials.UpdateStorage)
+		a.handleWrite(routes, "DELETE "+storages+"/{uuid}", credentials.DeleteStorage)
+		a.handleWrite(routes, "POST "+storages+"/{uuid}/validate", credentials.ValidateStorage)
 		routes.Handle("POST /api/v1/auth/oidc/token", a.exchangeToken())
 	})
 }
@@ -47,7 +47,7 @@ func init() {
 // A refusal counts as a failed request of the client, and at most 30 requests of
 // one address can reach the exchange each minute.
 func (a *api) exchangeToken() http.HandlerFunc {
-	handle := a.write.HandleGuest(apiwritecreds.ExchangeOIDCToken)
+	handle := a.write.HandleGuest(credentials.ExchangeOIDCToken)
 	return func(w http.ResponseWriter, r *http.Request) {
 		client, now := a.client(r), time.Now().Unix()
 		key := client

@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apikeys"
 	"app/internal/apiwrite"
 	"app/internal/dns"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/internal/sshkeys"
 )
 
 // lockedEdit takes the lock that all edits of authorized_keys share, as in
@@ -66,7 +66,7 @@ func RemoveAuthorizedKey(u *apiwrite.Unit, server, settings, key *apiwrite.Recor
 	if key == nil {
 		return false, errors.New("The server has no SSH key.")
 	}
-	body, _ := apikeys.Body(key.Text("private_key"))
+	body, _ := sshkeys.Body(key.Text("private_key"))
 	used, err := UsedOnSameHost(u, server, settings, key.ID(), body)
 	if err != nil || used {
 		return false, err
@@ -175,7 +175,7 @@ func (key Replacement) lines(output, notFound string) []string {
 // UsedOnSameHost is AuthorizedKeys::isUsedOnSameHost(). It checks the servers of
 // all teams, because removing the key would lock them out.
 func UsedOnSameHost(u *apiwrite.Unit, server, settings *apiwrite.Record, key int64, body string) (bool, error) {
-	fingerprint := apikeys.BodyFingerprint(body)
+	fingerprint := sshkeys.BodyFingerprint(body)
 	others, err := u.List("server", "id", `"user"=$1 AND id<>$2 AND (private_key_id=$3 OR private_key_id IN (SELECT id FROM private_keys WHERE fingerprint=$4 OR fingerprint IS NULL))`,
 		server.Raw("user"), server.ID(), key, fingerprint)
 	if err != nil {
@@ -225,7 +225,7 @@ func sameKey(u *apiwrite.Unit, other *apiwrite.Record, fingerprint string) (bool
 	}
 	stored := key.Text("fingerprint")
 	if stored == "" {
-		stored = apikeys.Fingerprint(key.Text("private_key"))
+		stored = sshkeys.Fingerprint(key.Text("private_key"))
 	}
 	return stored == fingerprint, nil
 }

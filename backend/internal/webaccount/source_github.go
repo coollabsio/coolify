@@ -9,7 +9,6 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/apiwriteapps"
-	"app/internal/apiwritecreds"
 	"app/internal/cryptreader"
 	"app/internal/gitsource"
 	"app/internal/inertia"
@@ -90,7 +89,7 @@ func githubPage(c *webauth.Context, tab string) (*webauth.Response, error) {
 		}
 		installation, rename = gitsource.InstallURL(app, shown, state), gitsource.SettingsURL(page, app.Text("organization"), name)
 	}
-	if api, err := apiwritecreds.GithubAPIURL(page); err == nil {
+	if api, err := gitsource.GithubAPIURL(page); err == nil {
 		derived = api
 	}
 	title := name
@@ -210,7 +209,7 @@ func saveGithub(c *webauth.Context) (*webauth.Response, error) {
 		values.Set(field, intValue(form, field))
 	}
 	values.Set("isSystemWide", boolValue(form, "isSystemWide"))
-	organization, err := apiwritecreds.NormalizeOrganization(values.Get("organization"))
+	organization, err := gitsource.NormalizeOrganization(values.Get("organization"))
 	if err != nil {
 		return nil, err
 	}
