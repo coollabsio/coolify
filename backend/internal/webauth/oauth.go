@@ -217,16 +217,17 @@ func (c *Context) oauthLogin(name string) (*User, error) {
 		return nil, err
 	}
 	// The state is used once. It proves that this browser started the sign-in.
-	state := c.Session.Pull("state")
-	stored, _ := state.Str()
+	stored := c.Session.String("state")
 	switch c.Input["state"].(type) {
 	case nil, string:
 	default:
 		return nil, brokenOAuth("ErrorException", "the state is not a text")
 	}
 	if stored == "" || stored == "0" || !same(stored, c.Input.String("state")) {
+		// The state of the newest attempt stays valid when an older tab returns first.
 		return nil, brokenOAuth(`Laravel\Socialite\Two\InvalidStateException`, "the state does not belong to this session")
 	}
+	c.Session.Forget("state")
 	var profile *oauthProfile
 	if p.name == "oidc" {
 		profile, err = c.oidcProfile(p, stored)

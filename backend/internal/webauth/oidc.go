@@ -210,20 +210,21 @@ func (c *Context) oidcProfile(p *oauthProvider, state string) (*oauthProfile, er
 	if err != nil {
 		return nil, err
 	}
-	merged, err := c.ask(outbound.Request{Method: "GET", URL: d.Userinfo, Token: access, Header: map[string]string{"Accept": "application/json"},
+	info, err := c.ask(outbound.Request{Method: "GET", URL: d.Userinfo, Token: access, Header: map[string]string{"Accept": "application/json"},
 		ConnectTimeout: 5 * time.Second, Timeout: 10 * time.Second})
 	if err != nil {
 		return nil, err
 	}
 	// Another subject means that the userinfo is about another user.
-	if subject, _ := merged.Get("sub").(string); subject != "" && subject != claims.Get("sub") {
+	if subject, _ := info.Get("sub").(string); subject != "" && subject != claims.Get("sub") {
 		return nil, brokenOAuth(oidcException, "OIDC userinfo subject does not match the id_token subject.")
 	}
+	verified := verifiesEmail(claims, info)
+	merged := info
 	for _, name := range claims.Keys() {
 		merged.Set(name, claims.Get(name))
 	}
-	profile := &oauthProfile{id: merged.Get("sub"), name: fullName(merged), email: merged.Get("email"), raw: merged,
-		verified: emailVerified(claims) || emailVerified(merged)}
+	profile := &oauthProfile{id: merged.Get("sub"), name: fullName(merged), email: merged.Get("email"), raw: merged, verified: verified}
 	profile.issuer, _ = claims.Get("iss").(string)
 	profile.subject, _ = claims.Get("sub").(string)
 	return profile, nil
@@ -249,6 +250,18 @@ func (c *Context) verifyIDToken(p *oauthProvider, d *discovery, token, nonce str
 		}
 	}
 	return nil, brokenOAuth(`App\Auth\Oidc\Exceptions\OidcSigningKeyNotFoundException`, err.Error())
+}
+
+// verifiesEmail tells whether the source of the address also verified it. The ID token has priority over the userinfo. Its
+// address can be verified by the userinfo of the same user, when that has the same address.
+func verifiesEmail(claims, info *apiwrite.Map) bool {
+	address, _ := claims.Get("email").(string)
+	other, _ := info.Get("email").(string)
+	known := info.Get("sub") != nil && info.Get("sub") == claims.Get("sub")
+	if claims.Get("email") == nil {
+		return known && emailVerified(info)
+	}
+	return emailVerified(claims) || known && address != "" && strings.EqualFold(address, other) && emailVerified(info)
 }
 
 func emailVerified(claims *apiwrite.Map) bool {
