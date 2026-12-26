@@ -7,8 +7,9 @@ import (
 	"os"
 	"testing"
 
-	apisecrets "app/handlers/api/secrets"
+	"app/handlers/api/secrets"
 	"app/internal/access"
+	"app/internal/api"
 	"app/internal/scopes"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -40,12 +41,11 @@ func TestManagerSkipsLinksOutsideTheResourceTeam(t *testing.T) {
     `); err != nil {
 		t.Fatal(err)
 	}
-	h := apisecrets.Handler{DB: db}
 	p := access.Principal{TeamID: 0, Layers: [][]scopes.Location{{{Project: "p", Environment: "env", Resource: "app"}}}}
 	r := httptest.NewRequest("GET", "/api/v1/applications/app/secret-manager", nil)
 	r.SetPathValue("uuid", "app")
 	w := httptest.NewRecorder()
-	h.Manager(w, r, p)
+	secrets.Application(&api.Context{App: &api.App{DB: db}, W: w, R: r, P: p})
 	var data struct {
 		Linked    bool
 		Settings  any
@@ -57,7 +57,7 @@ func TestManagerSkipsLinksOutsideTheResourceTeam(t *testing.T) {
 	}
 	p.Layers[0][0].Resource = "another"
 	w = httptest.NewRecorder()
-	h.Manager(w, r, p)
+	secrets.Application(&api.Context{App: &api.App{DB: db}, W: w, R: r, P: p})
 	if w.Code != 404 {
 		t.Fatal("ungranted application was visible")
 	}

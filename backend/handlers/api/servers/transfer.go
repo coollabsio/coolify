@@ -4,9 +4,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/http"
 
-	"app/internal/access"
+	"app/internal/api"
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
 	"app/internal/servertransfer"
@@ -104,7 +103,8 @@ func Migrate(c *apiwrite.Call) (*apiwrite.Response, error) {
 
 // Transfer returns the saved state of a server transfer. The log and the error
 // can name hosts and credential problems, so members see only the state.
-func Transfer(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
+func Transfer(c *api.Context) {
+	w := c.W
 	reply := func(status int, body any) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-cache, private")
@@ -113,8 +113,8 @@ func Transfer(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Princ
 	}
 	var uuid string
 	var raw []byte
-	err := db.QueryRowContext(r.Context(), `SELECT uuid,server_metadata FROM servers
-        WHERE team_id=$1 AND uuid=$2 AND deleted_at IS NULL`, p.TeamID, r.PathValue("uuid")).Scan(&uuid, &raw)
+	err := c.DB.QueryRowContext(c.R.Context(), `SELECT uuid,server_metadata FROM servers
+        WHERE team_id=$1 AND uuid=$2 AND deleted_at IS NULL`, c.P.TeamID, c.R.PathValue("uuid")).Scan(&uuid, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		reply(404, map[string]string{"message": "Server not found."})
 		return
@@ -135,7 +135,7 @@ func Transfer(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Princ
 			transfer.Set(key, saved.Get(key))
 		}
 	}
-	if migration := metadata.Child("migration"); migration != nil && !p.Admin {
+	if migration := metadata.Child("migration"); migration != nil && !c.P.Admin {
 		migration.Delete("log", "error")
 	}
 	reply(200, map[string]any{"server_uuid": uuid, "transfer": transfer, "migration": metadata.Get("migration")})

@@ -2,12 +2,11 @@ package credentials
 
 import (
 	"encoding/json"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
 
-	"app/internal/access"
+	"app/internal/api"
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
 	"app/internal/handoff"
@@ -272,11 +271,29 @@ func ValidateStorage(c *apiwrite.Call) (*apiwrite.Response, error) {
 	return apiwrite.JSON(200, apiwrite.M("valid", failure == "", "message", message))
 }
 
-func (h Handler) Storages(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	uuid := r.PathValue("uuid")
+func ListStorages(c *api.Context) {
+	items, err := storages(c, "")
+	if err != nil {
+		failure(c.W)
+		return
+	}
+	respond(c.W, 200, items)
+}
+
+func ShowStorage(c *api.Context) {
+	items, err := storages(c, c.R.PathValue("uuid"))
+	if err != nil {
+		failure(c.W)
+		return
+	}
+	replyFirst(c.W, "S3 storage", items)
+}
+
+// storages reads the S3 storages of the team, or the one with the uuid.
+func storages(c *api.Context, uuid string) ([]json.RawMessage, error) {
 	// Only the unscoped admin read:sensitive path loads encrypted credentials.
-	include := p.ServerSensitive
-	rows, err := h.DB.QueryContext(r.Context(), `
+	include := c.P.ServerSensitive
+	rows, err := c.DB.QueryContext(c.R.Context(), `
         SELECT jsonb_build_object(
             'uuid',s.uuid,'name',s.name,'description',s.description,'region',s.region,
             'bucket',s.bucket,'endpoint',s.endpoint,'team_id',s.team_id,
@@ -288,10 +305,9 @@ func (h Handler) Storages(w http.ResponseWriter, r *http.Request, p access.Princ
         ) || CASE WHEN s.type='sftp' THEN jsonb_build_object('private_key_uuid',k.uuid) ELSE '{}'::jsonb END,
         CASE WHEN $3 THEN s.key END, CASE WHEN $3 THEN s.secret END
         FROM s3_storages s LEFT JOIN private_keys k ON s.private_key_id=k.id AND s.team_id=k.team_id
-        WHERE s.team_id=$1 AND ($2='' OR s.uuid=$2) ORDER BY s.name,s.id`, p.TeamID, uuid, include)
+        WHERE s.team_id=$1 AND ($2='' OR s.uuid=$2) ORDER BY s.name,s.id`, c.P.TeamID, uuid, include)
 	if err != nil {
-		failure(w)
-		return
+		return nil, err
 	}
 	defer rows.Close()
 	items := []json.RawMessage{}
@@ -300,30 +316,23 @@ func (h Handler) Storages(w http.ResponseWriter, r *http.Request, p access.Princ
 		var item []byte
 		var key, secret *string
 		if err := rows.Scan(&item, &key, &secret); err != nil {
-			failure(w)
-			return
+			return nil, err
 		}
 		if include {
 			if reader == nil {
 				reader, err = cryptreader.New()
 				if err != nil {
-					failure(w)
-					return
+					return nil, err
 				}
 			}
 			item, err = withStorageCredentials(reader, item, key, secret)
 			if err != nil {
-				failure(w)
-				return
+				return nil, err
 			}
 		}
 		items = append(items, item)
 	}
-	if rows.Err() != nil {
-		failure(w)
-		return
-	}
-	result(w, uuid, "S3 storage", items)
+	return items, rows.Err()
 }
 
 func withStorageCredentials(reader *crypt.Encrypter, item []byte, key, secret *string) ([]byte, error) {

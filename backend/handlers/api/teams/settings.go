@@ -5,20 +5,19 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"strconv"
 	"strings"
 
 	"app/internal/access"
+	"app/internal/api"
 	"app/internal/cryptreader"
 )
 
 // SQL identifiers come only from the fixed lists below. In particular, a
 // newly added credential cannot be selected by an ordinary read token.
 const (
-	mailPublic    = "smtp_enabled smtp_port smtp_encryption smtp_timeout smtp_ehlo_domain resend_enabled"
-	mailPrivate   = "smtp_from_address smtp_from_name smtp_host smtp_username smtp_password resend_api_key resend_from_address resend_from_name"
-	instanceEmail = "/api/v1/settings/email"
+	mailPublic  = "smtp_enabled smtp_port smtp_encryption smtp_timeout smtp_ehlo_domain resend_enabled"
+	mailPrivate = "smtp_from_address smtp_from_name smtp_host smtp_username smtp_password resend_api_key resend_from_address resend_from_name"
 )
 
 var eventColumns = strings.Fields(`
@@ -51,49 +50,58 @@ func channel(name, public, encrypted string) settings {
 }
 
 var channels = map[string]settings{
-	"/api/v1/notifications/email":    channel("email", mailPublic+" smtp_server_name use_instance_email_settings deployment_commit_details_email_notifications", mailPrivate+" smtp_recipients smtp_servers"),
-	"/api/v1/notifications/discord":  channel("discord", "discord_ping_enabled discord_ping_text", "discord_webhook_url"),
-	"/api/v1/notifications/slack":    channel("slack", "", "slack_webhook_url"),
-	"/api/v1/notifications/telegram": channel("telegram", "", "telegram_token telegram_chat_id"),
-	"/api/v1/notifications/pushover": channel("pushover", "", "pushover_user_key pushover_api_token"),
-	"/api/v1/notifications/ntfy":     channel("ntfy", "ntfy_auth_method ntfy_priority_success_events ntfy_priority_info_events ntfy_priority_warning_events ntfy_priority_error_events", "ntfy_url ntfy_topic ntfy_token ntfy_username ntfy_password"),
-	"/api/v1/notifications/gotify":   channel("gotify", "", "gotify_url gotify_token"),
-	"/api/v1/notifications/webhook":  channel("webhook", "", "webhook_url webhook_authorization_header"),
-	instanceEmail:                    {table: "instance_settings", public: strings.Fields(mailPublic), encrypted: strings.Fields(mailPrivate + " notification_from_address notification_from_name")},
+	"email":    channel("email", mailPublic+" smtp_server_name use_instance_email_settings deployment_commit_details_email_notifications", mailPrivate+" smtp_recipients smtp_servers"),
+	"discord":  channel("discord", "discord_ping_enabled discord_ping_text", "discord_webhook_url"),
+	"slack":    channel("slack", "", "slack_webhook_url"),
+	"telegram": channel("telegram", "", "telegram_token telegram_chat_id"),
+	"pushover": channel("pushover", "", "pushover_user_key pushover_api_token"),
+	"ntfy":     channel("ntfy", "ntfy_auth_method ntfy_priority_success_events ntfy_priority_info_events ntfy_priority_warning_events ntfy_priority_error_events", "ntfy_url ntfy_topic ntfy_token ntfy_username ntfy_password"),
+	"gotify":   channel("gotify", "", "gotify_url gotify_token"),
+	"webhook":  channel("webhook", "", "webhook_url webhook_authorization_header"),
 }
 
-func Notifications(w http.ResponseWriter, r *http.Request, db *sql.DB, effects *access.Effects, cloud bool, p access.Principal) {
-	s, ok := channels[r.URL.Path]
-	if !ok {
-		http.NotFound(w, r)
+var instanceEmail = settings{table: "instance_settings", public: strings.Fields(mailPublic), encrypted: strings.Fields(mailPrivate + " notification_from_address notification_from_name")}
+
+// ShowChannel is GET /api/v1/notifications/<channel>.
+func ShowChannel(channel string) api.Handler {
+	s := channels[channel]
+	return func(c *api.Context) {
+		data, err := s.read(c.R.Context(), c.DB, c.P.TeamID, c.P.Admin && c.P.Sensitive)
+		if errors.Is(err, sql.ErrNoRows) && c.Effects != nil && c.Effects.Writer != nil {
+			data, err = s.create(c.R.Context(), c.Effects.Writer, c.P)
+		}
+		replySettings(c, data, err)
+	}
+}
+
+// ShowInstanceEmail is GET /api/v1/settings/email.
+func ShowInstanceEmail(c *api.Context) {
+	if c.P.TeamID != 0 {
+		respond(c, 403, map[string]string{"message": "Instance email settings require a root-team API token."})
 		return
 	}
-	reply := func(code int, data any) {
-		w.WriteHeader(code)
-		json.NewEncoder(w).Encode(data)
+	if !c.P.Admin {
+		c.Effects.AuditPolicyDenied(c.R, c.DB, c.Cloud, &c.P)
+		respond(c, 403, map[string]string{"message": "You are not authorized to perform this action.", "error": "Unauthorized"})
+		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	if r.URL.Path == instanceEmail {
-		if p.TeamID != 0 {
-			reply(403, map[string]string{"message": "Instance email settings require a root-team API token."})
-			return
-		}
-		if !p.Admin {
-			effects.AuditPolicyDenied(r, db, cloud, &p)
-			reply(403, map[string]string{"message": "You are not authorized to perform this action.", "error": "Unauthorized"})
-			return
-		}
-	}
-	data, err := s.read(r.Context(), db, p.TeamID, p.Admin && p.Sensitive)
-	if errors.Is(err, sql.ErrNoRows) && r.URL.Path != instanceEmail && effects != nil && effects.Writer != nil {
-		data, err = s.create(r.Context(), effects.Writer, p)
-	}
+	data, err := instanceEmail.read(c.R.Context(), c.DB, c.P.TeamID, c.P.Admin && c.P.Sensitive)
+	replySettings(c, data, err)
+}
+
+func replySettings(c *api.Context, data map[string]json.RawMessage, err error) {
 	if err != nil {
-		reply(503, map[string]string{"message": "Service unavailable."})
+		respond(c, 503, map[string]string{"message": "Service unavailable."})
 		return
 	}
-	reply(200, data)
+	respond(c, 200, data)
+}
+
+func respond(c *api.Context, code int, data any) {
+	c.W.Header().Set("Content-Type", "application/json")
+	c.W.Header().Set("Cache-Control", "no-cache, private")
+	c.W.WriteHeader(code)
+	json.NewEncoder(c.W).Encode(data)
 }
 
 // create stores the defaults of a team without a settings row. Like PHP, the first response then holds
@@ -116,16 +124,7 @@ type querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// readSettings gives the settings as the GET route of the path does, for example
-// "/api/v1/notifications/email". The caller checks the access.
-func readSettings(ctx context.Context, db querier, path string, team int64, sensitive bool) (map[string]json.RawMessage, error) {
-	s, ok := channels[path]
-	if !ok {
-		return nil, errors.New("unknown notification settings")
-	}
-	return s.read(ctx, db, team, sensitive)
-}
-
+// read gives the settings as the GET route does. The caller checks the access.
 func (s settings) read(ctx context.Context, db querier, team int64, sensitive bool) (map[string]json.RawMessage, error) {
 	fields := strings.Join(s.public, ",")
 	if sensitive {

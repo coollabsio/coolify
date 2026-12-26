@@ -7,11 +7,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"strings"
 	"time"
 
 	"app/internal/access"
+	"app/internal/api"
 	"app/internal/sentineltraffic"
 )
 
@@ -83,53 +83,79 @@ func lookup(ctx context.Context, db *sql.DB, p access.Principal, kind, uuid stri
 	return s, err
 }
 
-func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal, kind string, traffic bool) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	respond := func(code int, body any) {
-		w.WriteHeader(code)
-		json.NewEncoder(w).Encode(body)
-	}
-	s, err := lookup(r.Context(), db, p, kind, r.PathValue("uuid"))
+func Server(c *api.Context)      { showMetrics(c, "Server") }
+func Application(c *api.Context) { showMetrics(c, "Application") }
+func Database(c *api.Context)    { showMetrics(c, "Database") }
+
+func ApplicationTraffic(c *api.Context) { showTraffic(c, "Application") }
+func ServiceTraffic(c *api.Context)     { showTraffic(c, "Service") }
+
+func respond(c *api.Context, code int, body any) {
+	c.W.WriteHeader(code)
+	json.NewEncoder(c.W).Encode(body)
+}
+
+func invalid(c *api.Context, fields map[string][]string) {
+	respond(c, 422, map[string]any{"message": "Validation failed.", "errors": fields})
+}
+
+// load sets the headers and reads the settings. When it returns false, it has answered the request.
+func load(c *api.Context, kind string) (settings, bool) {
+	c.W.Header().Set("Content-Type", "application/json")
+	c.W.Header().Set("Cache-Control", "no-cache, private")
+	s, err := lookup(c.R.Context(), c.DB, c.P, kind, c.R.PathValue("uuid"))
 	if errors.Is(err, sql.ErrNoRows) {
-		respond(404, map[string]string{"message": kind + " not found."})
-		return
+		respond(c, 404, map[string]string{"message": kind + " not found."})
+		return s, false
 	}
 	if err != nil {
-		respond(503, map[string]string{"message": "Service unavailable."})
+		respond(c, 503, map[string]string{"message": "Service unavailable."})
+		return s, false
+	}
+	return s, true
+}
+
+func showTraffic(c *api.Context, kind string) {
+	s, ok := load(c, kind)
+	if !ok {
 		return
 	}
+	span, _ := query(c.R.URL.Query(), "range", "24h")
+	if span != "24h" && span != "7d" && span != "30d" {
+		invalid(c, map[string][]string{"range": {"The selected range is invalid."}})
+		return
+	}
+	if !s.traffic {
+		respond(c, 200, sentineltraffic.Format(span, c.P.Sensitive, nil))
+		return
+	}
+	needsPHP(c)
+}
 
-	invalid := func(fields map[string][]string) {
-		respond(422, map[string]any{"message": "Validation failed.", "errors": fields})
+func showMetrics(c *api.Context, kind string) {
+	s, ok := load(c, kind)
+	if !ok {
+		return
 	}
-	if traffic {
-		span, _ := query(r.URL.Query(), "range", "24h")
-		if span != "24h" && span != "7d" && span != "30d" {
-			invalid(map[string][]string{"range": {"The selected range is invalid."}})
-			return
-		}
-		if !s.traffic {
-			respond(200, sentineltraffic.Format(span, p.Sensitive, nil))
-			return
-		}
-	} else {
-		window, failures := parseWindow(r.URL.Query(), s.days, kind == "Server", time.Now().UTC())
-		if len(failures) > 0 {
-			invalid(failures)
-			return
-		}
-		if !s.metrics {
-			result, err := formatMetrics(window, kind == "Server", nil)
-			if err != nil {
-				respond(502, map[string]string{"message": "Failed to fetch metrics from Sentinel."})
-				return
-			}
-			respond(200, result)
-			return
-		}
+	window, failures := parseWindow(c.R.URL.Query(), s.days, kind == "Server", time.Now().UTC())
+	if len(failures) > 0 {
+		invalid(c, failures)
+		return
 	}
-	// No remote calls in this read-only pilot. Do not present missing telemetry
-	// as a disabled server or as a successful response with no samples.
-	respond(503, map[string]string{"message": "Live Sentinel data requires the PHP backend."})
+	if !s.metrics {
+		result, err := formatMetrics(window, kind == "Server", nil)
+		if err != nil {
+			respond(c, 502, map[string]string{"message": "Failed to fetch metrics from Sentinel."})
+			return
+		}
+		respond(c, 200, result)
+		return
+	}
+	needsPHP(c)
+}
+
+// No remote calls in this read-only pilot. Do not present missing telemetry
+// as a disabled server or as a successful response with no samples.
+func needsPHP(c *api.Context) {
+	respond(c, 503, map[string]string{"message": "Live Sentinel data requires the PHP backend."})
 }

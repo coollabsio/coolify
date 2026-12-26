@@ -10,13 +10,10 @@ import (
 	"strings"
 
 	"app/internal/access"
+	"app/internal/api"
 )
 
 var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
-
-type Handler struct {
-	DB *sql.DB
-}
 
 func respond(w http.ResponseWriter, status int, result any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -127,13 +124,17 @@ func (item resource) available(ctx context.Context, db *sql.DB, p access.Princip
 	return tokens, rows.Err()
 }
 
-// Manager returns source coordinates only. No secret values are fetched.
-func (h Handler) Manager(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	kind, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/v1/"), "/")
+func Application(c *api.Context) { show(c, "applications", "Application") }
+func Service(c *api.Context)     { show(c, "services", "Service") }
+func Database(c *api.Context)    { show(c, "databases", "Database") }
+
+// show returns source coordinates only. No secret values are fetched.
+func show(c *api.Context, kind, label string) {
+	w, r, p := c.W, c.R, c.P
 	uuid := r.PathValue("uuid")
-	item, err := lookup(r.Context(), h.DB, kind, uuid, p.TeamID)
+	item, err := lookup(r.Context(), c.DB, kind, uuid, p.TeamID)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && !p.CanReadResource(item.project, item.environment, uuid)) {
-		missing(w, map[string]string{"applications": "Application", "databases": "Database", "services": "Service"}[kind])
+		missing(w, label)
 		return
 	}
 	if err != nil {
@@ -154,12 +155,12 @@ func (h Handler) Manager(w http.ResponseWriter, r *http.Request, p access.Princi
 		respond(w, 422, map[string]any{"message": "Validation failed.", "errors": map[string][]string{"name": {"Use a source name of lowercase letters, digits, - and _ (up to 63 characters), starting with a letter or digit."}}})
 		return
 	}
-	sources, err := item.sources(r.Context(), h.DB, p.TeamID)
+	sources, err := item.sources(r.Context(), c.DB, p.TeamID)
 	if err != nil {
 		failure(w)
 		return
 	}
-	choices, err := item.available(r.Context(), h.DB, p)
+	choices, err := item.available(r.Context(), c.DB, p)
 	if err != nil {
 		failure(w)
 		return

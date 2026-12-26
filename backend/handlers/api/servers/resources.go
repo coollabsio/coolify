@@ -6,12 +6,13 @@ import (
 	"errors"
 	"net/http"
 
-	"app/internal/access"
+	"app/internal/api"
 	"app/internal/apiview"
 )
 
-func Resources(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal, uuid string) {
-	items, err := apiview.ServerResources(r.Context(), db, p, uuid)
+func Resources(c *api.Context) {
+	w := c.W
+	items, err := apiview.ServerResources(c.R.Context(), c.DB, c.P, c.R.PathValue("uuid"))
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache, private")
 	switch {

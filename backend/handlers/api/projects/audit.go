@@ -5,14 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"app/internal/access"
+	"app/internal/api"
 	"app/internal/apiwrite"
-	"go.laravel.com/crypt"
 )
 
 func auditValue(text *string) *string {
@@ -23,7 +22,7 @@ func auditValue(text *string) *string {
 	return &value
 }
 
-func projectEffects(ctx context.Context, tx *sql.Tx, p access.Principal, before, after summary, r *http.Request, effects *access.Effects, cloud bool, audit *crypt.Encrypter) error {
+func projectEffects(ctx context.Context, c *api.Context, tx *sql.Tx, before, after summary) error {
 	fields := []string{}
 	changes := make(map[string]any)
 	if before.Name != after.Name {
@@ -38,14 +37,15 @@ func projectEffects(ctx context.Context, tx *sql.Tx, p access.Principal, before,
 	if len(fields) == 0 {
 		return nil
 	}
-	return writeAudit(ctx, tx, p, r, effects, cloud, audit, p.ModelSource()+".project.updated", "project", "updated", after, map[string]any{"changed_fields": fields}, changes)
+	return writeAudit(ctx, c, tx, c.P.ModelSource()+".project.updated", "project", "updated", after, map[string]any{"changed_fields": fields}, changes)
 }
 
-func writeAudit(ctx context.Context, tx *sql.Tx, p access.Principal, r *http.Request, effects *access.Effects, cloud bool, audit *crypt.Encrypter, event, resource, action string, item summary, meta, changes map[string]any) error {
+func writeAudit(ctx context.Context, c *api.Context, tx *sql.Tx, event, resource, action string, item summary, meta, changes map[string]any) error {
+	r, p := c.R, c.P
 	// Eloquent's encrypted:array cast encrypts JSON without PHP serialization.
 	var encrypted *string
 	if len(changes) > 0 {
-		payload, err := audit.Encrypt(changes)
+		payload, err := c.Audit.Encrypt(changes)
 		if err != nil {
 			return err
 		}
@@ -76,7 +76,7 @@ func writeAudit(ctx context.Context, tx *sql.Tx, p access.Principal, r *http.Req
 		actor = "mcp"
 	}
 	var ip any
-	if addr := access.ClientIP(r, trusted, cloud); addr.IsValid() {
+	if addr := access.ClientIP(r, trusted, c.Cloud); addr.IsValid() {
 		ip = addr.String()
 	}
 	result, err := tx.ExecContext(ctx, `
@@ -86,7 +86,7 @@ func writeAudit(ctx context.Context, tx *sql.Tx, p access.Principal, r *http.Req
  t.id,COALESCE(NULLIF($17,''),t.name),$13,$4,$5,$6,$7,$8,$9,NULLIF(left($10,200),''),$16
  FROM users u LEFT JOIN personal_access_tokens t ON t.id=$2 AND t.tokenable_id=u.id AND t.team_id=$1::bigint::text
  WHERE u.id=$3 AND (t.id IS NOT NULL OR $17<>'')`,
-		p.TeamID, p.TokenID, p.UserID, item.UUID, name, strings.TrimSpace(name+" "+strings.Join(title, " ")), metadata, encrypted, ip, strings.ToValidUTF8(r.UserAgent(), "�"), event, action, resource, source, actor, stamp(effects), p.TokenName)
+		p.TeamID, p.TokenID, p.UserID, item.UUID, name, strings.TrimSpace(name+" "+strings.Join(title, " ")), metadata, encrypted, ip, strings.ToValidUTF8(r.UserAgent(), "�"), event, action, resource, source, actor, stamp(c.Effects), p.TokenName)
 	if err != nil {
 		return err
 	}

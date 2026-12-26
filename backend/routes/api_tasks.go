@@ -1,27 +1,22 @@
 package routes
 
 import (
-	apitasks "app/handlers/api/tasks"
+	"app/handlers/api/tasks"
 	"app/internal/api"
 )
 
 func taskRoutes(r *api.Router) {
-	application := func(c *api.Context) {
-		apitasks.Application.Serve(c.W, c.R, c.DB, c.P)
-	}
-	service := func(c *api.Context) {
-		apitasks.Service.Serve(c.W, c.R, c.DB, c.P)
-	}
-	r.Get("/applications/{uuid}/scheduled-tasks", application)
-	r.Get("/applications/{uuid}/scheduled-tasks/{task_uuid}/executions", application)
-	r.Get("/services/{uuid}/scheduled-tasks", service)
-	r.Get("/services/{uuid}/scheduled-tasks/{task_uuid}/executions", service)
+	r.Get("/applications/{uuid}/scheduled-tasks", tasks.ApplicationTasks)
+	r.Get("/applications/{uuid}/scheduled-tasks/{task_uuid}/executions", tasks.ApplicationExecutions)
+	r.Write("POST /applications/{uuid}/scheduled-tasks", tasks.Create("application"))
+	r.Write("PATCH /applications/{uuid}/scheduled-tasks/{task_uuid}", tasks.Update("application"))
+	r.Write("DELETE /applications/{uuid}/scheduled-tasks/{task_uuid}", tasks.Delete("application"))
+	r.Write("POST /applications/{uuid}/scheduled-tasks/{task_uuid}/execute", tasks.Execute("application"))
 
-	for _, kind := range []string{"application", "service"} {
-		tasks := "/" + kind + "s/{uuid}/scheduled-tasks"
-		r.Write("POST "+tasks, apitasks.Create(kind))
-		r.Write("PATCH "+tasks+"/{task_uuid}", apitasks.Update(kind))
-		r.Write("DELETE "+tasks+"/{task_uuid}", apitasks.Delete(kind))
-		r.Write("POST "+tasks+"/{task_uuid}/execute", apitasks.Execute(kind))
-	}
+	r.Get("/services/{uuid}/scheduled-tasks", tasks.ServiceTasks)
+	r.Get("/services/{uuid}/scheduled-tasks/{task_uuid}/executions", tasks.ServiceExecutions)
+	r.Write("POST /services/{uuid}/scheduled-tasks", tasks.Create("service"))
+	r.Write("PATCH /services/{uuid}/scheduled-tasks/{task_uuid}", tasks.Update("service"))
+	r.Write("DELETE /services/{uuid}/scheduled-tasks/{task_uuid}", tasks.Delete("service"))
+	r.Write("POST /services/{uuid}/scheduled-tasks/{task_uuid}/execute", tasks.Execute("service"))
 }

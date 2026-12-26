@@ -11,6 +11,7 @@ import (
 
 	"app/handlers/api/tags"
 	"app/internal/access"
+	"app/internal/api"
 )
 
 type team struct {
@@ -31,27 +32,29 @@ type team struct {
 	UpdatedAt           *string `json:"updated_at"`
 }
 
-func Show(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
-	var result any
-	var err error
-	switch r.URL.Path {
-	case "/api/v1/tags":
-		result, err = tags.List(r.Context(), db, p.TeamID)
-	case "/api/v1/teams", "/api/v1/team", "/api/v1/teams/current":
-		var current team
-		current, err = TokenTeam(r.Context(), db, p)
-		result = current
-		if r.URL.Path == "/api/v1/teams" {
-			// PHP limits even the list endpoint to the team of the token.
-			result = []team{current}
-			if errors.Is(err, sql.ErrNoRows) {
-				result, err = []team{}, nil
-			}
-		}
-	default:
-		http.NotFound(w, r)
-		return
+// Tags lists the tags of the team of the token.
+func Tags(c *api.Context) {
+	result, err := tags.List(c.R.Context(), c.DB, c.P.TeamID)
+	reply(c, result, err)
+}
+
+func Index(c *api.Context) {
+	current, err := TokenTeam(c.R.Context(), c.DB, c.P)
+	// PHP limits even the list endpoint to the team of the token.
+	result := []team{current}
+	if errors.Is(err, sql.ErrNoRows) {
+		result, err = []team{}, nil
 	}
+	reply(c, result, err)
+}
+
+func Current(c *api.Context) {
+	current, err := TokenTeam(c.R.Context(), c.DB, c.P)
+	reply(c, current, err)
+}
+
+func reply(c *api.Context, result any, err error) {
+	w := c.W
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache, private")
 	switch {

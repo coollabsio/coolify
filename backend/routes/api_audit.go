@@ -6,7 +6,5 @@ import (
 )
 
 func auditRoutes(r *api.Router) {
-	r.Get("/audit-events", func(c *api.Context) {
-		audit.List(c.W, c.R, c.DB, c.P)
-	})
+	r.Get("/audit-events", audit.Index)
 }

@@ -2,9 +2,8 @@ package credentials
 
 import (
 	"encoding/json"
-	"net/http"
 
-	"app/internal/access"
+	"app/internal/api"
 	"app/internal/apiwrite"
 	"app/internal/dns"
 	"app/internal/idtoken"
@@ -163,25 +162,46 @@ func SyncZones(c *apiwrite.Call) (*apiwrite.Response, error) {
 	return apiwrite.JSON(200, apiwrite.M("zones_count", count))
 }
 
-// Neither the integration token nor arbitrary provider metadata may appear in responses.
-func (h Handler) Tokens(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	uuid := r.PathValue("uuid")
-	if !p.Admin {
-		if uuid != "" {
-			var found bool
-			if err := h.DB.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM integration_tokens WHERE team_id=$1 AND uuid=$2)`, p.TeamID, uuid).Scan(&found); err != nil {
-				failure(w)
-				return
-			}
-			if !found {
-				missing(w, "Integration token")
-				return
-			}
-		}
-		h.deny(w, r, p)
+func ListIntegrations(c *api.Context) {
+	if !c.P.Admin {
+		deny(c)
 		return
 	}
-	rows, err := h.DB.QueryContext(r.Context(), `
+	items, err := integrations(c, "")
+	if err != nil {
+		failure(c.W)
+		return
+	}
+	respond(c.W, 200, items)
+}
+
+func ShowIntegration(c *api.Context) {
+	uuid := c.R.PathValue("uuid")
+	if !c.P.Admin {
+		var found bool
+		if err := c.DB.QueryRowContext(c.R.Context(), `SELECT EXISTS(SELECT 1 FROM integration_tokens WHERE team_id=$1 AND uuid=$2)`, c.P.TeamID, uuid).Scan(&found); err != nil {
+			failure(c.W)
+			return
+		}
+		if !found {
+			missing(c.W, "Integration token")
+			return
+		}
+		deny(c)
+		return
+	}
+	items, err := integrations(c, uuid)
+	if err != nil {
+		failure(c.W)
+		return
+	}
+	replyFirst(c.W, "Integration token", items)
+}
+
+// integrations reads the integration tokens of the team, or the one with the uuid.
+// Neither the integration token nor arbitrary provider metadata may appear in responses.
+func integrations(c *api.Context, uuid string) ([]json.RawMessage, error) {
+	rows, err := c.DB.QueryContext(c.R.Context(), `
         SELECT jsonb_build_object(
             'uuid', t.uuid, 'name', t.name, 'provider', t.provider, 'capabilities', coalesce(t.capabilities::jsonb,'[]'),
             'created_at', to_char(t.created_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
@@ -195,24 +215,18 @@ func (h Handler) Tokens(w http.ResponseWriter, r *http.Request, p access.Princip
             'proxied_dns',(t.metadata::jsonb->'proxied_dns') IS NOT DISTINCT FROM 'true'::jsonb
         ) ELSE '{}'::jsonb END
         FROM integration_tokens t WHERE t.team_id=$1 AND ($2='' OR t.uuid=$2)
-        ORDER BY t.created_at DESC,t.id`, p.TeamID, uuid)
+        ORDER BY t.created_at DESC,t.id`, c.P.TeamID, uuid)
 	if err != nil {
-		failure(w)
-		return
+		return nil, err
 	}
 	defer rows.Close()
 	items := []json.RawMessage{}
 	for rows.Next() {
 		var item []byte
 		if err := rows.Scan(&item); err != nil {
-			failure(w)
-			return
+			return nil, err
 		}
 		items = append(items, item)
 	}
-	if rows.Err() != nil {
-		failure(w)
-		return
-	}
-	result(w, uuid, "Integration token", items)
+	return items, rows.Err()
 }

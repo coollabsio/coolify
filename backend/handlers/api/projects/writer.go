@@ -6,30 +6,22 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"net/http"
 	"strings"
 	"time"
 
 	"app/internal/access"
+	"app/internal/api"
 	"app/internal/apiwrite"
 	"github.com/jackc/pgx/v5/pgconn"
-	"go.laravel.com/crypt"
 )
 
-// Writer is enabled only on the opt-in development routes.
-type Writer struct {
-	DB      *sql.DB
-	Effects *access.Effects
-	Cloud   bool
-	Audit   *crypt.Encrypter
-}
-
+// mutation is one change of a project or environment. The routes are enabled only on the opt-in development API.
 type mutation struct {
-	Writer
-	r       *http.Request
-	p       access.Principal
+	*api.Context
 	tx      *sql.Tx
 	project summary
+	icon    *string
+	storage *string
 	fields  map[string]*string
 	changed bool
 }
@@ -46,135 +38,165 @@ func message(status int, text string) outcome {
 var forbidden = outcome{403, map[string]string{"message": "You are not authorized to perform this action.", "error": "Unauthorized"}}
 var duplicateEnvironment = message(409, "Environment with this name already exists.")
 
-func (wr Writer) Project(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	wr.mutate(w, r, p, false)
-}
-
-func (wr Writer) Environment(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	wr.mutate(w, r, p, true)
-}
-
-func (wr Writer) mutate(w http.ResponseWriter, r *http.Request, p access.Principal, environment bool) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-cache, private")
-	respond := func(result outcome) {
-		if result.status == 403 {
-			wr.Effects.AuditPolicyDenied(r, wr.DB, wr.Cloud, &p)
-		}
-		w.WriteHeader(result.status)
-		json.NewEncoder(w).Encode(result.body)
-	}
-	create := r.Method == http.MethodPost
-	if create && !environment && !p.CanWriteTeam() {
-		respond(forbidden)
+func Create(c *api.Context) {
+	if !c.P.CanWriteTeam() {
+		respond(c, forbidden)
 		return
 	}
-	m := mutation{Writer: wr, r: r, p: p}
-	if r.Method != http.MethodDelete {
-		var ok bool
-		m.fields, ok = validateFields(w, r, create, !create || !environment)
-		if !ok {
-			return
-		}
+	if fields, ok := validateFields(c.W, c.R, true, true); ok {
+		mutate(c, fields, false, (*mutation).createProject)
 	}
-	ctx := r.Context()
-	tx, err := wr.Effects.Writer.BeginTx(ctx, nil)
+}
+
+func Delete(c *api.Context) {
+	mutate(c, nil, false, func(m *mutation, ctx context.Context) (outcome, error) {
+		uuid := c.R.PathValue("uuid")
+		if uuid == "" || uuid == "0" {
+			return message(422, "UUID is required."), nil
+		}
+		if refused, err := m.lockProject(ctx, uuid); err != nil || refused.status != 0 {
+			return refused, err
+		}
+		if !m.P.CanDeleteProject(uuid) {
+			return forbidden, nil
+		}
+		return m.deleteProject(ctx)
+	})
+}
+
+func CreateEnvironment(c *api.Context) {
+	fields, ok := validateFields(c.W, c.R, true, false)
+	if !ok {
+		return
+	}
+	mutate(c, fields, true, func(m *mutation, ctx context.Context) (outcome, error) {
+		uuid := c.R.PathValue("uuid")
+		if uuid == "" || uuid == "0" {
+			return message(422, "Project UUID is required."), nil
+		}
+		if refused, err := m.lockProject(ctx, uuid); err != nil || refused.status != 0 {
+			return refused, err
+		}
+		if !m.P.CanWriteProject(uuid) {
+			return forbidden, nil
+		}
+		return m.createEnvironment(ctx)
+	})
+}
+
+func UpdateEnvironment(c *api.Context) {
+	fields, ok := validateFields(c.W, c.R, false, true)
+	if !ok {
+		return
+	}
+	mutate(c, fields, true, func(m *mutation, ctx context.Context) (outcome, error) {
+		env, refused, err := m.lockEnvironment(ctx)
+		if err != nil || refused.status != 0 {
+			return refused, err
+		}
+		if !m.P.CanWriteEnvironment(m.project.UUID, env.UUID) {
+			return forbidden, nil
+		}
+		return m.updateEnvironment(ctx, env)
+	})
+}
+
+func DeleteEnvironment(c *api.Context) {
+	mutate(c, nil, true, func(m *mutation, ctx context.Context) (outcome, error) {
+		env, refused, err := m.lockEnvironment(ctx)
+		if err != nil || refused.status != 0 {
+			return refused, err
+		}
+		if !m.P.CanDeleteEnvironment(m.project.UUID, env.UUID) {
+			return forbidden, nil
+		}
+		return m.deleteEnvironment(ctx, env)
+	})
+}
+
+func respond(c *api.Context, result outcome) {
+	c.W.Header().Set("Content-Type", "application/json")
+	c.W.Header().Set("Cache-Control", "no-cache, private")
+	if result.status == 403 {
+		c.Effects.AuditPolicyDenied(c.R, c.DB, c.Cloud, &c.P)
+	}
+	c.W.WriteHeader(result.status)
+	json.NewEncoder(c.W).Encode(result.body)
+}
+
+// mutate runs a change in a transaction and answers the request.
+func mutate(c *api.Context, fields map[string]*string, environment bool, run func(*mutation, context.Context) (outcome, error)) {
+	ctx := c.R.Context()
+	tx, err := c.Effects.Writer.BeginTx(ctx, nil)
 	if err != nil {
-		writeResponse(w, nil, err)
+		writeResponse(c.W, nil, err)
 		return
 	}
 	defer tx.Rollback()
-	m.tx = tx
-	result, err := m.run(ctx, environment)
+	m := &mutation{Context: c, tx: tx, fields: fields}
+	result, err := run(m, ctx)
 	if err != nil {
 		var pg *pgconn.PgError
 		if environment && errors.As(err, &pg) && pg.Code == "23505" && strings.Contains(pg.ConstraintName, "name_project_id") {
-			respond(duplicateEnvironment)
+			respond(c, duplicateEnvironment)
 		} else {
-			writeResponse(w, nil, errors.New("project operation failed"))
+			writeResponse(c.W, nil, errors.New("project operation failed"))
 		}
 		return
 	}
 	if result.status >= 400 {
 		tx.Rollback()
-		respond(result)
+		respond(c, result)
 		return
 	}
 	err = tx.Commit()
 	if m.changed {
 		cacheCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer cancel()
-		if clearProjectCache(cacheCtx, wr.Effects, p) != nil {
+		if clearProjectCache(cacheCtx, c.Effects, c.P) != nil {
 			log.Print("cannot clear project search cache")
 		}
 	}
 	if err != nil {
-		respond(message(503, "Project update outcome unknown. Read the project before retrying."))
+		respond(c, message(503, "Project update outcome unknown. Read the project before retrying."))
 		return
 	}
-	respond(result)
+	respond(c, result)
 }
 
-func (m *mutation) run(ctx context.Context, environment bool) (outcome, error) {
-	if !environment && m.r.Method == http.MethodPost {
-		return m.createProject(ctx)
-	}
-	uuid := m.r.PathValue("uuid")
-	if uuid == "" || uuid == "0" {
-		if environment {
-			return message(422, "Project UUID is required."), nil
-		}
-		return message(422, "UUID is required."), nil
-	}
-	id := m.r.PathValue("environment_name_or_uuid")
-	if environment && m.r.Method != http.MethodPost && (id == "" || id == "0") {
-		return message(422, "Environment name or UUID is required."), nil
-	}
-	if !visible(m.p, uuid, "") {
+// lockProject loads the project of the route. The outcome has a status when the caller cannot see it.
+func (m *mutation) lockProject(ctx context.Context, uuid string) (refused outcome, err error) {
+	if !visible(m.P, uuid, "") {
 		return message(404, "Project not found."), nil
 	}
 	// Serialize environment changes and empty-project checks in the same order.
-	var icon, storage *string
-	err := m.tx.QueryRowContext(ctx, `SELECT id,uuid,name,description,icon_path,icon_storage_type FROM projects
-        WHERE uuid=$1 AND team_id=$2 FOR UPDATE`, uuid, m.p.TeamID).Scan(&m.project.ID, &m.project.UUID, &m.project.Name, &m.project.Description, &icon, &storage)
+	err = m.tx.QueryRowContext(ctx, `SELECT id,uuid,name,description,icon_path,icon_storage_type FROM projects
+        WHERE uuid=$1 AND team_id=$2 FOR UPDATE`, uuid, m.P.TeamID).Scan(&m.project.ID, &m.project.UUID, &m.project.Name, &m.project.Description, &m.icon, &m.storage)
 	if errors.Is(err, sql.ErrNoRows) {
 		return message(404, "Project not found."), nil
 	}
-	if err != nil {
-		return outcome{}, err
+	return outcome{}, err
+}
+
+// lockEnvironment loads the project and the environment of the route. The outcome has a status when the caller cannot see them.
+func (m *mutation) lockEnvironment(ctx context.Context) (env summary, refused outcome, err error) {
+	uuid, id := m.R.PathValue("uuid"), m.R.PathValue("environment_name_or_uuid")
+	if uuid == "" || uuid == "0" {
+		return env, message(422, "Project UUID is required."), nil
 	}
-	if !environment {
-		if !m.p.CanDeleteProject(uuid) {
-			return forbidden, nil
-		}
-		return m.deleteProject(ctx, icon, storage)
+	if id == "" || id == "0" {
+		return env, message(422, "Environment name or UUID is required."), nil
 	}
-	if m.r.Method == http.MethodPost {
-		if !m.p.CanWriteProject(uuid) {
-			return forbidden, nil
-		}
-		return m.createEnvironment(ctx)
+	if refused, err = m.lockProject(ctx, uuid); err != nil || refused.status != 0 {
+		return env, refused, err
 	}
 	// UUID has precedence, even if a different environment has that name.
-	var env summary
 	err = m.tx.QueryRowContext(ctx, `SELECT id,uuid,name,description FROM environments
         WHERE project_id=$1 AND (uuid=$2 OR name=$2) ORDER BY (uuid=$2) DESC NULLS LAST,id LIMIT 1 FOR UPDATE`, m.project.ID, id).Scan(&env.ID, &env.UUID, &env.Name, &env.Description)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && !visible(m.p, uuid, env.UUID)) {
-		return message(404, "Environment not found."), nil
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !visible(m.P, uuid, env.UUID)) {
+		return env, message(404, "Environment not found."), nil
 	}
-	if err != nil {
-		return outcome{}, err
-	}
-	if m.r.Method == http.MethodDelete {
-		if !m.p.CanDeleteEnvironment(uuid, env.UUID) {
-			return forbidden, nil
-		}
-		return m.deleteEnvironment(ctx, env)
-	}
-	if !m.p.CanWriteEnvironment(uuid, env.UUID) {
-		return forbidden, nil
-	}
-	return m.updateEnvironment(ctx, env)
+	return env, outcome{}, err
 }
 
 func (m *mutation) createProject(ctx context.Context) (outcome, error) {
@@ -184,7 +206,7 @@ func (m *mutation) createProject(ctx context.Context) (outcome, error) {
 	}
 	p := summary{UUID: id, Name: *m.fields["name"], Description: m.fields["description"]}
 	err = m.tx.QueryRowContext(ctx, `INSERT INTO projects(uuid,team_id,name,description,created_at,updated_at)
-        VALUES($1,$2,$3,$4,$5,$5) RETURNING id`, id, m.p.TeamID, p.Name, p.Description, stamp(m.Effects)).Scan(&p.ID)
+        VALUES($1,$2,$3,$4,$5,$5) RETURNING id`, id, m.P.TeamID, p.Name, p.Description, stamp(m.Effects)).Scan(&p.ID)
 	if err != nil {
 		return outcome{}, err
 	}
@@ -302,7 +324,7 @@ func (m *mutation) deleteEnvironment(ctx context.Context, env summary) (outcome,
 	return message(200, "Environment deleted."), m.environmentAudit(ctx, "deleted", env, nil)
 }
 
-func (m *mutation) deleteProject(ctx context.Context, icon, storage *string) (outcome, error) {
+func (m *mutation) deleteProject(ctx context.Context) (outcome, error) {
 	rows, err := m.tx.QueryContext(ctx, "SELECT id,uuid,name,description FROM environments WHERE project_id=$1 ORDER BY id FOR UPDATE", m.project.ID)
 	if err != nil {
 		return outcome{}, err
@@ -331,14 +353,14 @@ func (m *mutation) deleteProject(ctx context.Context, icon, storage *string) (ou
 	if _, err = m.tx.ExecContext(ctx, "DELETE FROM project_settings WHERE project_id=$1", m.project.ID); err != nil {
 		return outcome{}, err
 	}
-	if _, err = m.tx.ExecContext(ctx, "DELETE FROM projects WHERE id=$1 AND team_id=$2", m.project.ID, m.p.TeamID); err != nil {
+	if _, err = m.tx.ExecContext(ctx, "DELETE FROM projects WHERE id=$1 AND team_id=$2", m.project.ID, m.P.TeamID); err != nil {
 		return outcome{}, err
 	}
 	changes := map[string]any{
 		"name":              change(&m.project.Name, nil),
 		"description":       change(m.project.Description, nil),
-		"icon_path":         change(icon, nil),
-		"icon_storage_type": change(storage, nil),
+		"icon_path":         change(m.icon, nil),
+		"icon_storage_type": change(m.storage, nil),
 	}
 	return message(200, "Project deleted."), m.modelAudit(ctx, "project", "deleted", m.project, []string{}, changes)
 }
@@ -349,7 +371,7 @@ func change(old, next *string) map[string]*string {
 
 func (m *mutation) modelAudit(ctx context.Context, resource, action string, item summary, fields []string, changes map[string]any) error {
 	m.changed = true
-	return writeAudit(ctx, m.tx, m.p, m.r, m.Effects, m.Cloud, m.Audit, m.p.ModelSource()+"."+resource+"."+action, resource, action, item, map[string]any{"changed_fields": fields}, changes)
+	return writeAudit(ctx, m.Context, m.tx, m.P.ModelSource()+"."+resource+"."+action, resource, action, item, map[string]any{"changed_fields": fields}, changes)
 }
 
 // The API records a second event for explicit environment requests. MCP renames
@@ -360,5 +382,5 @@ func (m *mutation) environmentAudit(ctx context.Context, action string, env summ
 	if fields != nil {
 		meta["changed_fields"] = fields
 	}
-	return writeAudit(ctx, m.tx, m.p, m.r, m.Effects, m.Cloud, m.Audit, access.AuditEvent(ctx, "api.project.environment_"+action), "project", "environment_"+action, summary{UUID: m.project.UUID, Name: env.Name}, meta, nil)
+	return writeAudit(ctx, m.Context, m.tx, access.AuditEvent(ctx, "api.project.environment_"+action), "project", "environment_"+action, summary{UUID: m.project.UUID, Name: env.Name}, meta, nil)
 }

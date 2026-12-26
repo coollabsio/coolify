@@ -6,12 +6,9 @@ import (
 )
 
 func destinationRoutes(r *api.Router) {
-	read := func(c *api.Context) {
-		destinations.Serve(c.W, c.R, c.DB, c.P)
-	}
-	r.Get("/destinations", read)
-	r.Get("/destinations/{uuid}", read)
-	r.Get("/servers/{server_uuid}/destinations", read)
+	r.Get("/destinations", destinations.Index)
+	r.Get("/destinations/{uuid}", destinations.Show)
+	r.Get("/servers/{server_uuid}/destinations", destinations.OfServer)
 	r.Write("POST /servers/{server_uuid}/destinations", destinations.Create)
 	r.Write("PATCH /destinations/{uuid}", destinations.Update)
 	r.Write("DELETE /destinations/{uuid}", destinations.Delete)

@@ -6,14 +6,15 @@ import (
 )
 
 func dnsRoutes(r *api.Router) {
-	h := dns.Handler{DB: r.DB, Effects: r.Effects, Cloud: r.Cloud}
-	r.Get("/dns/zones", adapt(h.Zones))
-	r.Get("/applications/{uuid}/dns", adapt(h.Application))
-	r.Get("/services/{uuid}/dns", adapt(h.Service))
+	r.Get("/dns/zones", dns.Zones)
+	r.Get("/applications/{uuid}/dns", dns.Application)
+	r.Get("/services/{uuid}/dns", dns.Service)
 
-	for _, kind := range []string{"application", "service"} {
-		r.Write("POST /"+kind+"s/{uuid}/dns", dns.CreateDNS(kind))
-		r.Write("POST /"+kind+"s/{uuid}/dns/replace", dns.ReplaceDNS(kind))
-		r.Write("DELETE /"+kind+"s/{uuid}/dns/{hostname}", dns.ReleaseDNS(kind))
-	}
+	r.Write("POST /applications/{uuid}/dns", dns.CreateDNS("application"))
+	r.Write("POST /applications/{uuid}/dns/replace", dns.ReplaceDNS("application"))
+	r.Write("DELETE /applications/{uuid}/dns/{hostname}", dns.ReleaseDNS("application"))
+
+	r.Write("POST /services/{uuid}/dns", dns.CreateDNS("service"))
+	r.Write("POST /services/{uuid}/dns/replace", dns.ReplaceDNS("service"))
+	r.Write("DELETE /services/{uuid}/dns/{hostname}", dns.ReleaseDNS("service"))
 }

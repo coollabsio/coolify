@@ -9,6 +9,7 @@ import (
 
 	"app/handlers/api/teams"
 	"app/internal/access"
+	"app/internal/api"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -32,13 +33,13 @@ func TestMembershipRemovedAfterAuthentication(t *testing.T) {
        INSERT INTO team_user VALUES (1,0),(2,0),(1,8);`); err != nil {
 		t.Fatal(err)
 	}
-	request := func(path string) *httptest.ResponseRecorder {
+	request := func(path string, handler api.Handler) *httptest.ResponseRecorder {
 		t.Helper()
 		w := httptest.NewRecorder()
-		teams.Show(w, httptest.NewRequest("GET", path, nil), db, access.Principal{TeamID: 0, UserID: 1})
+		handler(&api.Context{App: &api.App{DB: db}, W: w, R: httptest.NewRequest("GET", path, nil), P: access.Principal{TeamID: 0, UserID: 1}})
 		return w
 	}
-	w := request("/api/v1/team")
+	w := request("/api/v1/team", teams.Current)
 	var current map[string]any
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &current) != nil || current["name"] != "Root" {
 		t.Fatalf("unexpected root team: %d %s", w.Code, w.Body)
@@ -50,12 +51,12 @@ func TestMembershipRemovedAfterAuthentication(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"/api/v1/team", "/api/v1/teams/current"} {
-		w = request(path)
+		w = request(path, teams.Current)
 		if w.Code != 404 || w.Body.String() != "{\"message\":\"Team not found.\"}\n" {
 			t.Fatalf("removed member: %d %s", w.Code, w.Body)
 		}
 	}
-	w = request("/api/v1/teams")
+	w = request("/api/v1/teams", teams.Index)
 	if w.Code != 200 || w.Body.String() != "[]\n" {
 		t.Fatalf("removed member list: %d %s", w.Code, w.Body)
 	}

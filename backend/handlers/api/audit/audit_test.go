@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"app/internal/access"
+	"app/internal/api"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"go.laravel.com/crypt"
 )
@@ -41,7 +42,7 @@ func TestInvalidFilters(t *testing.T) {
 		{"action=" + strings.Repeat("界", 256), "action", "The action field must not be greater than 255 characters."},
 	} {
 		w := httptest.NewRecorder()
-		List(w, httptest.NewRequest("GET", "/api/v1/audit-events?"+tc.raw, nil), nil, access.Principal{Admin: true})
+		Index(&api.Context{App: &api.App{}, W: w, R: httptest.NewRequest("GET", "/api/v1/audit-events?"+tc.raw, nil), P: access.Principal{Admin: true}})
 		var body struct{ Errors map[string][]string }
 		if w.Code != 422 || json.Unmarshal(w.Body.Bytes(), &body) != nil || len(body.Errors[tc.key]) != 1 || body.Errors[tc.key][0] != tc.msg {
 			t.Errorf("query %s produced %v", tc.raw, w.Body)
@@ -76,7 +77,7 @@ func TestUnreadableAuditDetailsFailClosed(t *testing.T) {
 	}
 	get := func(sensitive bool, query string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		List(w, httptest.NewRequest("GET", "/api/v1/audit-events"+query, nil), db, access.Principal{Admin: true, TeamID: 0, Sensitive: sensitive})
+		Index(&api.Context{App: &api.App{DB: db}, W: w, R: httptest.NewRequest("GET", "/api/v1/audit-events"+query, nil), P: access.Principal{Admin: true, TeamID: 0, Sensitive: sensitive}})
 		return w
 	}
 	w := get(false, "")

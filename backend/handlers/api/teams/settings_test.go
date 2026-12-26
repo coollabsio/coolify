@@ -10,6 +10,7 @@ import (
 
 	"app/handlers/api/teams"
 	"app/internal/access"
+	"app/internal/api"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"go.laravel.com/crypt"
 )
@@ -17,7 +18,7 @@ import (
 func TestInstanceMailRequiresRootTeamAdmin(t *testing.T) {
 	for _, p := range []access.Principal{{TeamID: 9, Admin: true, Sensitive: true}, {TeamID: 0}} {
 		w := httptest.NewRecorder()
-		teams.Notifications(w, httptest.NewRequest("GET", "/api/v1/settings/email", nil), nil, nil, false, p)
+		teams.ShowInstanceEmail(&api.Context{App: &api.App{}, W: w, R: httptest.NewRequest("GET", "/api/v1/settings/email", nil), P: p})
 		if w.Code != 403 || strings.Contains(w.Body.String(), "smtp") {
 			t.Fatal("unexpected access to instance settings")
 		}
@@ -58,7 +59,7 @@ func TestUnreadableCredentialDoesNotExposePartialSettings(t *testing.T) {
 	read := func(sensitive bool) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		p := access.Principal{TeamID: 0, Admin: true, Sensitive: sensitive}
-		teams.Notifications(w, httptest.NewRequest("GET", "/api/v1/settings/email", nil), db, nil, false, p)
+		teams.ShowInstanceEmail(&api.Context{App: &api.App{DB: db}, W: w, R: httptest.NewRequest("GET", "/api/v1/settings/email", nil), P: p})
 		return w
 	}
 	var fields map[string]any

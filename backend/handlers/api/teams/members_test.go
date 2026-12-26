@@ -46,7 +46,7 @@ func TestMemberReadRechecksTeamRole(t *testing.T) {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest("GET", "/api/v1/teams/0/members", nil)
 		r.SetPathValue("id", "0")
-		teams.Members(w, r, db, actor)
+		teams.Members(&api.Context{App: &api.App{DB: db}, W: w, R: r, P: actor})
 		if w.Code != code {
 			t.Fatalf("members response %d, want %d", w.Code, code)
 		}

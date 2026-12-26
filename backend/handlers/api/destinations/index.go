@@ -8,7 +8,7 @@ import (
 	"errors"
 	"net/http"
 
-	"app/internal/access"
+	"app/internal/api"
 )
 
 type destination struct {
@@ -35,22 +35,27 @@ func reply(w http.ResponseWriter, result any, err error, missing string) {
 	json.NewEncoder(w).Encode(result)
 }
 
-func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
-	uuid, server := r.PathValue("uuid"), r.PathValue("server_uuid")
-	items, err := list(r.Context(), db, p.TeamID, server, uuid)
-	if uuid != "" {
-		// PHP tries a standalone destination before a swarm destination.
-		if len(items) == 0 && err == nil {
-			err = sql.ErrNoRows
-		}
-		if err != nil {
-			reply(w, nil, err, `No query results for model [App\Models\SwarmDocker].`)
-			return
-		}
-		reply(w, items[0], nil, "")
+func Index(c *api.Context) { index(c, "") }
+
+// OfServer lists the destinations of one server.
+func OfServer(c *api.Context) { index(c, c.R.PathValue("server_uuid")) }
+
+func index(c *api.Context, server string) {
+	items, err := list(c.R.Context(), c.DB, c.P.TeamID, server, "")
+	reply(c.W, items, err, `No query results for model [App\Models\Server].`)
+}
+
+func Show(c *api.Context) {
+	items, err := list(c.R.Context(), c.DB, c.P.TeamID, "", c.R.PathValue("uuid"))
+	// PHP tries a standalone destination before a swarm destination.
+	if len(items) == 0 && err == nil {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
+		reply(c.W, nil, err, `No query results for model [App\Models\SwarmDocker].`)
 		return
 	}
-	reply(w, items, err, `No query results for model [App\Models\Server].`)
+	reply(c.W, items[0], nil, "")
 }
 
 func list(ctx context.Context, db *sql.DB, team int64, server, uuid string) ([]destination, error) {

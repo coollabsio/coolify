@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"app/internal/access"
+	"app/internal/api"
 	"app/internal/cryptreader"
 	"go.laravel.com/crypt"
 )
@@ -43,24 +43,26 @@ type details struct {
 	UserAgent      *string         `json:"user_agent"`
 }
 
-func List(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
+// Index lists the events that match the filters of the request.
+func Index(c *api.Context) {
+	w := c.W
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache, private")
 	out := json.NewEncoder(w)
 	// The API middleware already rejects limited token scopes. Team members
 	// with read access to every project still cannot view audit events.
-	if !p.Admin {
+	if !c.P.Admin {
 		w.WriteHeader(http.StatusForbidden)
 		out.Encode(map[string]string{"message": "Only team admins and owners can view audit logs."})
 		return
 	}
-	query, errs := parseQuery(r.URL.RawQuery)
+	query, errs := parseQuery(c.R.URL.RawQuery)
 	if len(errs) != 0 {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		out.Encode(map[string]any{"message": "Validation failed.", "errors": errs})
 		return
 	}
-	rows, total, err := query.list(r.Context(), db, p.TeamID, p.Sensitive)
+	rows, total, err := query.list(c.R.Context(), c.DB, c.P.TeamID, c.P.Sensitive)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		out.Encode(map[string]string{"message": "Server Error"})

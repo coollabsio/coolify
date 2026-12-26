@@ -2,21 +2,18 @@
 package vulnerabilities
 
 import (
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 
-	"app/internal/access"
+	"app/internal/api"
 	"app/internal/apipage"
 	"app/internal/apiwrite"
 	"app/internal/phpvalue"
 	"app/internal/vulnerabilities"
 )
-
-type Handler struct{ DB *sql.DB }
 
 const maxPerPage = 200
 
@@ -63,8 +60,9 @@ func listParameter(in apiwrite.Input, name string, allowed []string) ([]string, 
 	return values, nil
 }
 
-// List gives the security status of every resource of the team.
-func (h Handler) List(w http.ResponseWriter, r *http.Request, p access.Principal) {
+// Index gives the security status of every resource of the team.
+func Index(c *api.Context) {
+	w, r := c.W, c.R
 	limit, offset, failure := apipage.Pagination(r.URL.RawQuery)
 	if failure != nil {
 		reply(w, 422, failure)
@@ -80,7 +78,7 @@ func (h Handler) List(w http.ResponseWriter, r *http.Request, p access.Principal
 		reply(w, 422, body)
 		return
 	}
-	rows, err := vulnerabilities.List(r, h.DB, p, statuses)
+	rows, err := vulnerabilities.List(r, c.DB, c.P, statuses)
 	if err != nil {
 		serverError(w)
 		return
@@ -92,16 +90,16 @@ func (h Handler) List(w http.ResponseWriter, r *http.Request, p access.Principal
 	reply(w, 200, rows)
 }
 
-func (h Handler) Application(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	h.show(w, r, p, "application")
+func Application(c *api.Context) {
+	show(c, "application")
 }
 
-func (h Handler) Service(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	h.show(w, r, p, "service")
+func Service(c *api.Context) {
+	show(c, "service")
 }
 
-func (h Handler) Database(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	h.show(w, r, p, "database")
+func Database(c *api.Context) {
+	show(c, "database")
 }
 
 func readFilters(in apiwrite.Input) (f vulnerabilities.Filters, failure any) {
@@ -132,7 +130,8 @@ func readFilters(in apiwrite.Input) (f vulnerabilities.Filters, failure any) {
 	return f, nil
 }
 
-func (h Handler) show(w http.ResponseWriter, r *http.Request, p access.Principal, kind string) {
+func show(c *api.Context, kind string) {
+	w, r := c.W, c.R
 	in, err := query(r)
 	if err != nil {
 		serverError(w)
@@ -143,7 +142,7 @@ func (h Handler) show(w http.ResponseWriter, r *http.Request, p access.Principal
 		reply(w, 422, failure)
 		return
 	}
-	body, count, err := vulnerabilities.Show(r, h.DB, p, kind, r.PathValue("uuid"), filter)
+	body, count, err := vulnerabilities.Show(r, c.DB, c.P, kind, r.PathValue("uuid"), filter)
 	if err != nil {
 		serverError(w)
 		return

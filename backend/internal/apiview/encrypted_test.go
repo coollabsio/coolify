@@ -1,4 +1,4 @@
-package cloudproviders
+package apiview
 
 import (
 	"encoding/json"

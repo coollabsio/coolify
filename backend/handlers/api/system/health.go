@@ -2,35 +2,48 @@
 package system
 
 import (
-	"database/sql"
 	"errors"
 	"io"
 	"net/http"
 
+	"app/internal/api"
+
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-func Health(w http.ResponseWriter, r *http.Request, db *sql.DB, enabled bool, migrations []string) {
-	if enabled {
+func Health(c *api.Context) {
+	if c.Enabled {
 		var pending bool
-		err := db.QueryRowContext(r.Context(), `
+		err := c.DB.QueryRowContext(c.R.Context(), `
             SELECT EXISTS (
                 SELECT unnest($1::text[])
                 EXCEPT SELECT migration FROM migrations
-            )`, migrations).Scan(&pending)
+            )`, c.Migrations).Scan(&pending)
 		// PHP reports a missing repository as pending, but ignores all other
 		// database errors. This endpoint checks upgrade progress, not DB liveness.
 		pgErr, _ := errors.AsType[*pgconn.PgError](err)
 		if pending || (pgErr != nil && pgErr.Code == "42P01") {
-			respond(w, http.StatusServiceUnavailable, "Database migrations are running.")
+			respond(c.W, http.StatusServiceUnavailable, "Database migrations are running.")
 			return
 		}
 	}
-	respond(w, http.StatusOK, "OK")
+	respond(c.W, http.StatusOK, "OK")
 }
 
-func Version(w http.ResponseWriter, version string) {
-	respond(w, http.StatusOK, version)
+func Version(c *api.Context) {
+	respond(c.W, http.StatusOK, c.Version)
+}
+
+// PostRequired answers the former control URLs, which remain readable solely
+// to direct callers to POST. Like PHP, the ability check of the operation runs
+// before this 405.
+func PostRequired(c *api.Context) {
+	w := c.W
+	w.Header().Set("Allow", "POST")
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-cache, private")
+	w.WriteHeader(http.StatusMethodNotAllowed)
+	w.Write([]byte(`{"message":"This endpoint has changed to a POST request."}`))
 }
 
 func respond(w http.ResponseWriter, status int, body string) {

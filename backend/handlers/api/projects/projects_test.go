@@ -11,6 +11,7 @@ import (
 
 	"app/handlers/api/projects"
 	"app/internal/access"
+	"app/internal/api"
 	"app/internal/scopes"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -94,7 +95,13 @@ func TestProjectReads(t *testing.T) {
 			}
 			r := httptest.NewRequest("GET", path, nil)
 			w := httptest.NewRecorder()
-			projects.Serve(w, r, db, access.Principal{TeamID: 0, Layers: tc.layers}, tc.uuid)
+			c := &api.Context{App: &api.App{DB: db}, W: w, R: r, P: access.Principal{TeamID: 0, Layers: tc.layers}}
+			if tc.uuid == "" {
+				projects.Index(c)
+			} else {
+				r.SetPathValue("uuid", tc.uuid)
+				projects.Show(c)
+			}
 			var got, want any
 			if err := json.Unmarshal([]byte(tc.want), &want); err != nil {
 				t.Fatal(err)

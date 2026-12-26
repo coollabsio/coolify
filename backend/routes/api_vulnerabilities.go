@@ -6,9 +6,8 @@ import (
 )
 
 func vulnerabilityRoutes(r *api.Router) {
-	h := vulnerabilities.Handler{DB: r.DB}
-	r.Get("/vulnerabilities", adapt(h.List))
-	r.Get("/applications/{uuid}/vulnerabilities", adapt(h.Application))
-	r.Get("/databases/{uuid}/vulnerabilities", adapt(h.Database))
-	r.Get("/services/{uuid}/vulnerabilities", adapt(h.Service))
+	r.Get("/vulnerabilities", vulnerabilities.Index)
+	r.Get("/applications/{uuid}/vulnerabilities", vulnerabilities.Application)
+	r.Get("/databases/{uuid}/vulnerabilities", vulnerabilities.Database)
+	r.Get("/services/{uuid}/vulnerabilities", vulnerabilities.Service)
 }

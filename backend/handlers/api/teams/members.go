@@ -3,10 +3,10 @@ package teams
 import (
 	"database/sql"
 	"encoding/json"
-	"net/http"
 	"strconv"
 
 	"app/internal/access"
+	"app/internal/api"
 	"app/internal/apipage"
 )
 
@@ -15,24 +15,30 @@ func teamIDMatches(id string, p access.Principal) bool {
 	return err == nil && team == p.TeamID
 }
 
-func Team(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
-	if !teamIDMatches(r.PathValue("id"), p) {
-		apipage.Reply(w, nil, sql.ErrNoRows, "Team not found.")
+// Show returns the team of the token. The id of another team is unknown.
+func Show(c *api.Context) {
+	if !teamIDMatches(c.R.PathValue("id"), c.P) {
+		apipage.Reply(c.W, nil, sql.ErrNoRows, "Team not found.")
 		return
 	}
-	team, err := TokenTeam(r.Context(), db, p)
-	apipage.Reply(w, team, err, "Team not found.")
+	team, err := TokenTeam(c.R.Context(), c.DB, c.P)
+	apipage.Reply(c.W, team, err, "Team not found.")
 }
 
-func Members(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
-	if id := r.PathValue("id"); id != "" && !teamIDMatches(id, p) {
-		apipage.Reply(w, nil, sql.ErrNoRows, "Team not found.")
+func Members(c *api.Context) {
+	if !teamIDMatches(c.R.PathValue("id"), c.P) {
+		apipage.Reply(c.W, nil, sql.ErrNoRows, "Team not found.")
 		return
 	}
+	CurrentMembers(c)
+}
+
+// CurrentMembers lists the members of the team of the token.
+func CurrentMembers(c *api.Context) {
 	// Recheck the caller's role and membership in the same statement as the
 	// list. A role on a different team cannot grant access to security fields.
 	var members json.RawMessage
-	err := db.QueryRowContext(r.Context(), `
+	err := c.DB.QueryRowContext(c.R.Context(), `
  SELECT jsonb_agg(jsonb_build_object(
    'id',u.id,'name',u.name,'email',u.email,'marketing_emails',u.marketing_emails,
    'email_verified_at',to_char(u.email_verified_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
@@ -44,6 +50,6 @@ func Members(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Princi
  FROM team_user actor JOIN team_user m ON m.team_id=actor.team_id
  JOIN users u ON u.id=m.user_id
  WHERE actor.team_id=$1 AND actor.user_id=$2
- GROUP BY actor.team_id`, p.TeamID, p.UserID).Scan(&members)
-	apipage.Reply(w, members, err, "Team not found.")
+ GROUP BY actor.team_id`, c.P.TeamID, c.P.UserID).Scan(&members)
+	apipage.Reply(c.W, members, err, "Team not found.")
 }

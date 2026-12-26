@@ -6,36 +6,32 @@ import (
 )
 
 func teamRoutes(r *api.Router) {
-	team := func(c *api.Context) { teams.Show(c.W, c.R, c.DB, c.P) }
-	for _, path := range []string{"tags", "teams", "teams/current", "team"} {
-		r.Core("/"+path, team)
-	}
-	r.Get("/teams/{id}", func(c *api.Context) {
-		teams.Team(c.W, c.R, c.DB, c.P)
-	})
-	members := func(c *api.Context) {
-		teams.Members(c.W, c.R, c.DB, c.P)
-	}
-	r.Get("/team/members", members)
-	r.Get("/teams/current/members", members)
-	r.Get("/teams/{id}/members", members)
-
-	show := func(c *api.Context) {
-		teams.Notifications(c.W, c.R, c.DB, c.Effects, c.Cloud, c.P)
-	}
-	r.Get("/notifications/email", show)
-	r.Get("/notifications/discord", show)
-	r.Get("/notifications/slack", show)
-	r.Get("/notifications/telegram", show)
-	r.Get("/notifications/pushover", show)
-	r.Get("/notifications/ntfy", show)
-	r.Get("/notifications/gotify", show)
-	r.Get("/notifications/webhook", show)
-	r.Get("/settings/email", show)
-
-	for _, channel := range []string{"discord", "email", "gotify", "ntfy", "pushover", "slack", "telegram", "webhook"} {
-		r.Write("PATCH /notifications/"+channel, teams.UpdateChannel(channel))
-	}
+	r.Core("/tags", teams.Tags)
+	r.Core("/teams", teams.Index)
+	r.Core("/teams/current", teams.Current)
+	r.Core("/team", teams.Current)
+	r.Get("/teams/{id}", teams.Show)
+	r.Get("/team/members", teams.CurrentMembers)
+	r.Get("/teams/current/members", teams.CurrentMembers)
+	r.Get("/teams/{id}/members", teams.Members)
 	r.Write("PATCH /team", teams.UpdateTeam)
+
+	r.Get("/notifications/discord", teams.ShowChannel("discord"))
+	r.Get("/notifications/email", teams.ShowChannel("email"))
+	r.Get("/notifications/gotify", teams.ShowChannel("gotify"))
+	r.Get("/notifications/ntfy", teams.ShowChannel("ntfy"))
+	r.Get("/notifications/pushover", teams.ShowChannel("pushover"))
+	r.Get("/notifications/slack", teams.ShowChannel("slack"))
+	r.Get("/notifications/telegram", teams.ShowChannel("telegram"))
+	r.Get("/notifications/webhook", teams.ShowChannel("webhook"))
+	r.Write("PATCH /notifications/discord", teams.UpdateChannel("discord"))
+	r.Write("PATCH /notifications/email", teams.UpdateChannel("email"))
+	r.Write("PATCH /notifications/gotify", teams.UpdateChannel("gotify"))
+	r.Write("PATCH /notifications/ntfy", teams.UpdateChannel("ntfy"))
+	r.Write("PATCH /notifications/pushover", teams.UpdateChannel("pushover"))
+	r.Write("PATCH /notifications/slack", teams.UpdateChannel("slack"))
+	r.Write("PATCH /notifications/telegram", teams.UpdateChannel("telegram"))
+	r.Write("PATCH /notifications/webhook", teams.UpdateChannel("webhook"))
+	r.Get("/settings/email", teams.ShowInstanceEmail)
 	r.Write("PATCH /settings/email", teams.UpdateInstanceEmail)
 }

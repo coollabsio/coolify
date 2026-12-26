@@ -7,12 +7,13 @@ import (
 	"testing"
 
 	"app/handlers/api/system"
+	"app/internal/api"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 func TestVersion(t *testing.T) {
 	w := httptest.NewRecorder()
-	system.Version(w, "4.8.0-rc.2")
+	system.Version(&api.Context{App: &api.App{Version: "4.8.0-rc.2"}, W: w})
 	if w.Code != 200 || w.Body.String() != "4.8.0-rc.2" || w.Header().Get("Content-Type") != "text/html; charset=utf-8" {
 		t.Errorf("wrong version response: %d %q %v", w.Code, w.Body.String(), w.Header())
 	}
@@ -43,7 +44,7 @@ func TestMigrationReadiness(t *testing.T) {
 		for _, path := range []string{"/api/health", "/api/v1/health"} {
 			w := httptest.NewRecorder()
 			req := httptest.NewRequest("GET", path, nil)
-			system.Health(w, req, db, enabled, []string{"01_first", "02_second"})
+			system.Health(&api.Context{App: &api.App{DB: db, Enabled: enabled, Migrations: []string{"01_first", "02_second"}}, W: w, R: req})
 			if w.Code != status || w.Body.String() != body || w.Header().Get("X-Coolify-Version") != "" {
 				t.Errorf("%s returned %d %q %v", path, w.Code, w.Body.String(), w.Header())
 			}

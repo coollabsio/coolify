@@ -4,7 +4,6 @@ import (
 	"net/http"
 
 	"app/handlers/api/applications"
-	"app/handlers/api/cloudproviders"
 	"app/handlers/api/credentials"
 	"app/handlers/api/databases"
 	"app/handlers/api/deployments"
@@ -37,28 +36,28 @@ func init() {
 // canvasReads are the routes whose API handler does not use apiwrite.Handler.
 var canvasReads = map[string]func(*webauth.App, http.ResponseWriter, *http.Request, access.Principal){
 	"GET canvas/api/projects": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
-		projects.Serve(w, r, a.DB, p, "")
+		projects.Index(apiContext(a, w, r, p))
 	},
 	"POST canvas/api/projects": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
-		projectWriter(a).Project(w, r, p)
+		projects.Create(apiContext(a, w, r, p))
 	},
 	"GET canvas/api/projects/{uuid}/environments": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
-		projects.Environments(w, r, a.DB, p, r.PathValue("uuid"))
+		projects.Environments(apiContext(a, w, r, p))
 	},
 	"POST canvas/api/projects/{uuid}/environments": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
-		projectWriter(a).Environment(w, r, p)
+		projects.CreateEnvironment(apiContext(a, w, r, p))
 	},
 	"GET canvas/api/servers": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
-		servers.Serve(w, r, a.DB, p, a.Write.Effects, false)
+		servers.Index(apiContext(a, w, r, p))
 	},
 	"GET canvas/api/servers/{server_uuid}/destinations": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
-		destinations.Serve(w, r, a.DB, p)
+		destinations.OfServer(apiContext(a, w, r, p))
 	},
 	"GET canvas/api/github-apps": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
-		cloudproviders.Serve(w, r, a.DB, p, a.Write.Effects, false)
+		credentials.ListGithub(apiContext(a, w, r, p))
 	},
 	"GET canvas/api/security/keys": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
-		credentials.Keys{DB: a.DB, Effects: a.Write.Effects}.Serve(w, r, p)
+		credentials.ListKeys(apiContext(a, w, r, p))
 	},
 	"GET canvas/api/applications/{uuid}": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
 		applications.Show(&api.Context{App: &api.App{DB: a.DB}, W: w, R: r, P: p})
@@ -68,8 +67,9 @@ var canvasReads = map[string]func(*webauth.App, http.ResponseWriter, *http.Reque
 	},
 }
 
-func projectWriter(a *webauth.App) projects.Writer {
-	return projects.Writer{DB: a.DB, Effects: a.Write.Effects, Audit: a.Crypt}
+// apiContext is the context of an API handler for a request with the browser session.
+func apiContext(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) *api.Context {
+	return &api.Context{App: &api.App{DB: a.DB, Write: a.Write, Effects: a.Write.Effects, Audit: a.Crypt}, W: w, R: r, P: p}
 }
 
 var canvasWrites = map[string]apiwrite.Handler{

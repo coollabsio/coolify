@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"app/internal/access"
+	"app/internal/api"
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/outbound"
@@ -248,9 +249,9 @@ func replyRead(w http.ResponseWriter, result any, err error, missing string) {
 	json.NewEncoder(w).Encode(result)
 }
 
-func Proxy(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
-	result, err := ProxySettings(r.Context(), db, p, r.PathValue("uuid"))
-	replyRead(w, result, err, "Server not found.")
+func Proxy(c *api.Context) {
+	result, err := ProxySettings(c.R.Context(), c.DB, c.P, c.R.PathValue("uuid"))
+	replyRead(c.W, result, err, "Server not found.")
 }
 
 // ProxySettings is the reply of the proxy routes of a server. db is a *sql.DB or a *sql.Tx.

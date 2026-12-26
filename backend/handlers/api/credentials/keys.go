@@ -1,14 +1,12 @@
 package credentials
 
 import (
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"strings"
 
-	"app/internal/access"
+	"app/internal/api"
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
 	"app/internal/sshkeys"
@@ -161,70 +159,72 @@ func DeleteKey(c *apiwrite.Call) (*apiwrite.Response, error) {
 	return apiwrite.Message(200, "Private Key deleted.")
 }
 
-type Keys struct {
-	DB      *sql.DB
-	Effects *access.Effects
-	Cloud   bool
+func ListKeys(c *api.Context) {
+	items, err := keys(c, "")
+	if err != nil {
+		failure(c.W)
+		return
+	}
+	respond(c.W, 200, items)
 }
 
-// Serve decrypts each key to derive its public part. Only a token of an admin
+func ShowKey(c *api.Context) {
+	items, err := keys(c, c.R.PathValue("uuid"))
+	if err != nil {
+		failure(c.W)
+		return
+	}
+	if len(items) == 0 {
+		missing(c.W, "Private Key")
+		return
+	}
+	// A key of the root team can open the Coolify host.
+	if c.P.TeamID == 0 && !c.P.Admin {
+		deny(c)
+		return
+	}
+	respond(c.W, 200, items[0])
+}
+
+// keys reads the private keys of the team, or the one with the uuid. It
+// decrypts each key to derive its public part. Only a token of an admin
 // with read:sensitive receives the private key itself.
-func (h Keys) Serve(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	uuid := r.PathValue("uuid")
-	rows, err := h.DB.QueryContext(r.Context(), `
+func keys(c *api.Context, uuid string) ([]map[string]any, error) {
+	rows, err := c.DB.QueryContext(c.R.Context(), `
         SELECT k.private_key,jsonb_build_object('id',k.id,'uuid',k.uuid,'name',k.name,'description',k.description,
             'is_git_related',k.is_git_related,'team_id',k.team_id,'fingerprint',k.fingerprint,
             'created_at',to_char(k.created_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
             'updated_at',to_char(k.updated_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
-        FROM private_keys k WHERE k.team_id=$1 AND ($2='' OR k.uuid=$2) ORDER BY k.id`, p.TeamID, uuid)
+        FROM private_keys k WHERE k.team_id=$1 AND ($2='' OR k.uuid=$2) ORDER BY k.id`, c.P.TeamID, uuid)
 	if err != nil {
-		failure(w)
-		return
+		return nil, err
 	}
 	defer rows.Close()
 	reader, err := cryptreader.New()
 	if err != nil {
-		failure(w)
-		return
+		return nil, err
 	}
 	items := []map[string]any{}
 	for rows.Next() {
 		var encrypted string
 		var raw []byte
 		var item map[string]any
-		if rows.Scan(&encrypted, &raw) != nil || json.Unmarshal(raw, &item) != nil {
-			failure(w)
-			return
+		if err := rows.Scan(&encrypted, &raw); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(raw, &item); err != nil {
+			return nil, err
 		}
 		private, err := cryptreader.String(reader, encrypted)
 		if err != nil {
-			failure(w)
-			return
+			return nil, err
 		}
 		key := sshkeys.Inspect(private)
 		item["public_key"], item["key_type"], item["key_bits"], item["is_weak"] = key.Public, key.Kind, key.Bits, key.Weak
-		if p.Sensitive {
+		if c.P.Sensitive {
 			item["private_key"] = private
 		}
 		items = append(items, item)
 	}
-	if rows.Err() != nil {
-		failure(w)
-		return
-	}
-	if uuid == "" {
-		respond(w, 200, items)
-		return
-	}
-	if len(items) == 0 {
-		respond(w, 404, map[string]string{"message": "Private Key not found."})
-		return
-	}
-	// A key of the root team can open the Coolify host.
-	if p.TeamID == 0 && !p.Admin {
-		h.Effects.AuditPolicyDenied(r, h.DB, h.Cloud, &p)
-		respond(w, 403, map[string]string{"message": "You are not authorized to perform this action.", "error": "Unauthorized"})
-		return
-	}
-	respond(w, 200, items[0])
+	return items, rows.Err()
 }

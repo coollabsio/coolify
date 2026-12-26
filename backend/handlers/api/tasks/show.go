@@ -5,21 +5,41 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"strconv"
 
-	"app/internal/access"
+	"app/internal/api"
 	"app/internal/apipage"
 )
 
-type resource int
+func ApplicationTasks(c *api.Context)      { show(c, application, taskRows) }
+func ApplicationExecutions(c *api.Context) { show(c, application, executionRows) }
+func ServiceTasks(c *api.Context)          { show(c, service, taskRows) }
+func ServiceExecutions(c *api.Context)     { show(c, service, executionRows) }
 
-const (
-	Application resource = iota
-	Service
+// parent is a kind of resource that has tasks.
+type parent struct{ table, condition, missing string }
+
+var (
+	application = parent{"applications", "application_id=$2 AND service_id IS NULL", "Application not found."}
+	service     = parent{"services", "service_id=$2 AND application_id IS NULL", "Service not found."}
 )
 
-func (kind resource) Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
+// request is a request for the tasks of a resource that the caller can read.
+type request struct {
+	*api.Context
+	tx        *sql.Tx
+	id        int64  // The id of the resource.
+	filter    string // The tasks of the resource, with the team as $1 and the id as $2.
+	sensitive bool
+}
+
+type refusal struct {
+	code int
+	body any
+}
+
+func show(c *api.Context, kind parent, query func(*request) (*sql.Rows, *refusal, error)) {
+	w, r, p := c.W, c.R, c.P
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache, private")
 	reply := func(code int, body any) {
@@ -27,13 +47,9 @@ func (kind resource) Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p
 		json.NewEncoder(w).Encode(body)
 	}
 	failed := func() { reply(500, map[string]string{"message": "Server Error"}) }
-	table, condition, missing := "applications", "application_id=$2 AND service_id IS NULL", "Application not found."
-	if kind == Service {
-		table, condition, missing = "services", "service_id=$2 AND application_id IS NULL", "Service not found."
-	}
 	// Keep the permission check, task ownership, total and page in one snapshot.
 	ctx := r.Context()
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	tx, err := c.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
 		failed()
 		return
@@ -44,12 +60,12 @@ func (kind resource) Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p
 	var project, environment string
 	uuid := r.PathValue("uuid")
 	err = tx.QueryRowContext(ctx, `
- SELECT r.id, p.uuid, e.uuid FROM `+table+` r
+ SELECT r.id, p.uuid, e.uuid FROM `+kind.table+` r
  JOIN environments e ON e.id=r.environment_id
  JOIN projects p ON p.id=e.project_id
  WHERE p.team_id=$1 AND r.uuid=$2 AND r.deleted_at IS NULL`, p.TeamID, uuid).Scan(&id, &project, &environment)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && !p.CanReadResource(project, environment, uuid)) {
-		reply(404, map[string]string{"message": missing})
+		reply(404, map[string]string{"message": kind.missing})
 		return
 	}
 	if err != nil {
@@ -59,49 +75,10 @@ func (kind resource) Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p
 
 	// The API hides IDs, worker host and parent relations. Never select
 	// commands or output when the resource's sensitive grant is missing.
-	sensitive := p.CanReadResourceSecrets(project, environment, uuid)
-	filter := " FROM scheduled_tasks WHERE team_id=$1 AND " + condition
-	task := r.PathValue("task_uuid")
-	var rows *sql.Rows
-	if task == "" {
-		fields := taskFields
-		if sensitive {
-			fields += ", command"
-		}
-		rows, err = tx.QueryContext(ctx, "SELECT row_to_json(t) FROM (SELECT "+fields+filter+" ORDER BY name,id) t", p.TeamID, id)
-	} else {
-		var taskID int64
-		err = tx.QueryRowContext(ctx, "SELECT id"+filter+" AND uuid=$3", p.TeamID, id, task).Scan(&taskID)
-		if errors.Is(err, sql.ErrNoRows) {
-			reply(404, map[string]string{"message": "Scheduled task not found."})
-			return
-		}
-		if err != nil {
-			failed()
-			return
-		}
-		limit, offset, invalid := apipage.Pagination(r.URL.RawQuery)
-		if invalid != nil {
-			reply(422, invalid)
-			return
-		}
-		fields := executionFields
-		if sensitive {
-			fields += ", message"
-		}
-		query := "SELECT " + fields + " FROM scheduled_task_executions WHERE scheduled_task_id=$1 ORDER BY created_at DESC,id DESC"
-		args := []any{taskID}
-		if limit > 0 {
-			var total int64
-			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM scheduled_task_executions WHERE scheduled_task_id=$1", taskID).Scan(&total); err != nil {
-				failed()
-				return
-			}
-			w.Header().Set("X-Total-Count", strconv.FormatInt(total, 10))
-			query += " LIMIT $2 OFFSET $3"
-			args = append(args, limit, offset)
-		}
-		rows, err = tx.QueryContext(ctx, "SELECT row_to_json(t) FROM ("+query+") t", args...)
+	rows, refused, err := query(&request{c, tx, id, " FROM scheduled_tasks WHERE team_id=$1 AND " + kind.condition, p.CanReadResourceSecrets(project, environment, uuid)})
+	if refused != nil {
+		reply(refused.code, refused.body)
+		return
 	}
 	if err != nil {
 		failed()
@@ -122,6 +99,48 @@ func (kind resource) Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p
 		return
 	}
 	reply(200, result)
+}
+
+func taskRows(r *request) (*sql.Rows, *refusal, error) {
+	fields := taskFields
+	if r.sensitive {
+		fields += ", command"
+	}
+	rows, err := r.tx.QueryContext(r.R.Context(), "SELECT row_to_json(t) FROM (SELECT "+fields+r.filter+" ORDER BY name,id) t", r.P.TeamID, r.id)
+	return rows, nil, err
+}
+
+func executionRows(r *request) (*sql.Rows, *refusal, error) {
+	ctx := r.R.Context()
+	var taskID int64
+	err := r.tx.QueryRowContext(ctx, "SELECT id"+r.filter+" AND uuid=$3", r.P.TeamID, r.id, r.R.PathValue("task_uuid")).Scan(&taskID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, &refusal{404, map[string]string{"message": "Scheduled task not found."}}, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	limit, offset, invalid := apipage.Pagination(r.R.URL.RawQuery)
+	if invalid != nil {
+		return nil, &refusal{422, invalid}, nil
+	}
+	fields := executionFields
+	if r.sensitive {
+		fields += ", message"
+	}
+	query := "SELECT " + fields + " FROM scheduled_task_executions WHERE scheduled_task_id=$1 ORDER BY created_at DESC,id DESC"
+	args := []any{taskID}
+	if limit > 0 {
+		var total int64
+		if err := r.tx.QueryRowContext(ctx, "SELECT count(*) FROM scheduled_task_executions WHERE scheduled_task_id=$1", taskID).Scan(&total); err != nil {
+			return nil, nil, err
+		}
+		r.W.Header().Set("X-Total-Count", strconv.FormatInt(total, 10))
+		query += " LIMIT $2 OFFSET $3"
+		args = append(args, limit, offset)
+	}
+	rows, err := r.tx.QueryContext(ctx, "SELECT row_to_json(t) FROM ("+query+") t", args...)
+	return rows, nil, err
 }
 
 const timestamps = `to_char(created_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,

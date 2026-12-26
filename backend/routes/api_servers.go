@@ -6,23 +6,18 @@ import (
 )
 
 func serverRoutes(r *api.Router) {
-	r.Core("/servers/{uuid}/resources", func(c *api.Context) { servers.Resources(c.W, c.R, c.DB, c.P, c.R.PathValue("uuid")) })
-	read := func(c *api.Context) {
-		servers.Serve(c.W, c.R, c.DB, c.P, c.Effects, c.Cloud)
-	}
-	r.Get("/servers", read)
-	r.Get("/servers/{uuid}", read)
-	r.Get("/servers/{uuid}/domains", read)
-	r.Get("/servers/{uuid}/docker-cleanup", read)
-	r.Get("/servers/{uuid}/docker-cleanup/executions", read)
-	r.Get("/servers/{uuid}/cloudflare-tunnel", read)
-	r.Get("/servers/{uuid}/sentinel", read)
-	r.Get("/servers/{uuid}/log-drains", read)
-	r.Get("/servers/{uuid}/image-scanning", read)
-
-	r.Get("/servers/{uuid}/transfer", func(c *api.Context) {
-		servers.Transfer(c.W, c.R, c.DB, c.P)
-	})
+	r.Core("/servers/{uuid}/resources", servers.Resources)
+	r.Get("/servers", servers.Index)
+	r.Get("/servers/{uuid}", servers.Show)
+	r.Get("/servers/{uuid}/domains", servers.Domains)
+	r.Get("/servers/{uuid}/docker-cleanup", servers.DockerCleanup)
+	r.Get("/servers/{uuid}/docker-cleanup/executions", servers.DockerCleanupExecutions)
+	r.Get("/servers/{uuid}/cloudflare-tunnel", servers.CloudflareTunnel)
+	r.Get("/servers/{uuid}/sentinel", servers.Sentinel)
+	r.Get("/servers/{uuid}/log-drains", servers.LogDrains)
+	r.Get("/servers/{uuid}/image-scanning", servers.ImageScanning)
+	r.Get("/servers/{uuid}/transfer", servers.Transfer)
+	r.Get("/servers/{uuid}/proxy", servers.Proxy)
 
 	r.Write("POST /servers", servers.Create)
 	r.Write("PATCH /servers/{uuid}", servers.Update)
@@ -37,24 +32,19 @@ func serverRoutes(r *api.Router) {
 	// Sentinel signs in with its own token, so only the limit of the api group applies.
 	r.Limited("POST /sentinel/push", servers.PushSentinel)
 
-	const server = " /servers/{uuid}/"
-	r.Write("PATCH"+server+"docker-cleanup", servers.UpdateDockerCleanup)
-	r.Write("POST"+server+"docker-cleanup/run", servers.RunDockerCleanup)
-	r.Write("PATCH"+server+"image-scanning", servers.UpdateImageScanning)
-	r.Write("PATCH"+server+"log-drains", servers.UpdateLogDrains)
-	r.Write("PATCH"+server+"sentinel", servers.UpdateSentinel)
-	r.Write("PATCH"+server+"cloudflare-tunnel", servers.UpdateTunnel)
-	r.Write("POST"+server+"cloudflare-tunnel/enable", servers.SwitchTunnel(true))
-	r.Write("POST"+server+"cloudflare-tunnel/disable", servers.SwitchTunnel(false))
-	r.Write("GET"+server+"registries", servers.ListRegistries)
-	r.Write("POST"+server+"registries", servers.LoginRegistry)
-	r.Write("DELETE"+server+"registries/{registry}", servers.LogoutRegistry)
-	r.Write("POST"+server+"registries/{registry}/check", servers.CheckRegistry)
-	r.Write("PATCH"+server+"proxy", servers.UpdateProxy)
-	r.Write("PUT"+server+"proxy/configuration", servers.SaveProxyConfiguration)
-	r.Write("POST"+server+"proxy/restart", servers.RestartProxy)
-
-	r.Get("/servers/{uuid}/proxy", func(c *api.Context) {
-		servers.Proxy(c.W, c.R, c.DB, c.P)
-	})
+	r.Write("PATCH /servers/{uuid}/docker-cleanup", servers.UpdateDockerCleanup)
+	r.Write("POST /servers/{uuid}/docker-cleanup/run", servers.RunDockerCleanup)
+	r.Write("PATCH /servers/{uuid}/image-scanning", servers.UpdateImageScanning)
+	r.Write("PATCH /servers/{uuid}/log-drains", servers.UpdateLogDrains)
+	r.Write("PATCH /servers/{uuid}/sentinel", servers.UpdateSentinel)
+	r.Write("PATCH /servers/{uuid}/cloudflare-tunnel", servers.UpdateTunnel)
+	r.Write("POST /servers/{uuid}/cloudflare-tunnel/enable", servers.SwitchTunnel(true))
+	r.Write("POST /servers/{uuid}/cloudflare-tunnel/disable", servers.SwitchTunnel(false))
+	r.Write("GET /servers/{uuid}/registries", servers.ListRegistries)
+	r.Write("POST /servers/{uuid}/registries", servers.LoginRegistry)
+	r.Write("DELETE /servers/{uuid}/registries/{registry}", servers.LogoutRegistry)
+	r.Write("POST /servers/{uuid}/registries/{registry}/check", servers.CheckRegistry)
+	r.Write("PATCH /servers/{uuid}/proxy", servers.UpdateProxy)
+	r.Write("PUT /servers/{uuid}/proxy/configuration", servers.SaveProxyConfiguration)
+	r.Write("POST /servers/{uuid}/proxy/restart", servers.RestartProxy)
 }

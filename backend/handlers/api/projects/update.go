@@ -6,15 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"net/http"
 	"time"
 
-	"app/internal/access"
-	"go.laravel.com/crypt"
+	"app/internal/api"
 )
 
-// Patch changes local project metadata only. Never replay a failed commit.
-func Patch(w http.ResponseWriter, r *http.Request, db *sql.DB, effects *access.Effects, p access.Principal, uuid string, cloud bool, audit *crypt.Encrypter) {
+// Update changes local project metadata only. Never replay a failed commit.
+func Update(c *api.Context) {
+	w, r, effects, p, uuid := c.W, c.R, c.Effects, c.P, c.R.PathValue("uuid")
 	fields, ok := validatePatch(w, r)
 	if !ok {
 		return
@@ -50,7 +49,7 @@ func Patch(w http.ResponseWriter, r *http.Request, db *sql.DB, effects *access.E
 	}
 	if !p.CanWriteProject(uuid) {
 		tx.Rollback()
-		effects.AuditPolicyDenied(r, db, cloud, &p)
+		effects.AuditPolicyDenied(r, c.DB, c.Cloud, &p)
 		respond(403, map[string]string{"message": "You are not authorized to perform this action.", "error": "Unauthorized"})
 		return
 	}
@@ -68,7 +67,7 @@ func Patch(w http.ResponseWriter, r *http.Request, db *sql.DB, effects *access.E
  updated_at=$6
  WHERE id=$3 AND team_id=$4 AND uuid=$5 RETURNING name,description`, after.Name, after.Description, before.ID, p.TeamID, uuid, stamp(effects)).Scan(&after.Name, &after.Description)
 		if err == nil {
-			err = projectEffects(ctx, tx, p, before, after, r, effects, cloud, audit)
+			err = projectEffects(ctx, c, tx, before, after)
 		}
 		if err != nil {
 			writeResponse(w, nil, errors.New("project update failed"))

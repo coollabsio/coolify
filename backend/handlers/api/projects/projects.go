@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"app/internal/access"
+	"app/internal/api"
 	"app/internal/scopes"
 )
 
@@ -53,15 +54,14 @@ func visible(p access.Principal, projectUUID, environmentUUID string) bool {
 	return true
 }
 
-func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal, uuid string) {
-	var result any
-	var err error
-	if uuid == "" {
-		result, err = list(r.Context(), db, p)
-	} else {
-		result, err = Detail(r.Context(), db, p, uuid)
-	}
-	writeResponse(w, result, err)
+func Index(c *api.Context) {
+	result, err := list(c.R.Context(), c.DB, c.P)
+	writeResponse(c.W, result, err)
+}
+
+func Show(c *api.Context) {
+	result, err := Detail(c.R.Context(), c.DB, c.P, c.R.PathValue("uuid"))
+	writeResponse(c.W, result, err)
 }
 
 func writeResponse(w http.ResponseWriter, result any, err error) {

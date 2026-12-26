@@ -10,6 +10,7 @@ import (
 
 	"app/handlers/api/servers"
 	"app/internal/access"
+	"app/internal/api"
 	"app/internal/scopes"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -80,7 +81,9 @@ func TestServerResources(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			servers.Resources(w, httptest.NewRequest("GET", "/api/v1/servers/local/resources", nil), db, access.Principal{TeamID: 0, Layers: tc.layers}, "local")
+			r := httptest.NewRequest("GET", "/api/v1/servers/local/resources", nil)
+			r.SetPathValue("uuid", "local")
+			servers.Resources(&api.Context{App: &api.App{DB: db}, W: w, R: r, P: access.Principal{TeamID: 0, Layers: tc.layers}})
 			var rows []struct{ UUID, Status string }
 			if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &rows) != nil || rows == nil {
 				t.Fatalf("unexpected response %d %s", w.Code, w.Body)

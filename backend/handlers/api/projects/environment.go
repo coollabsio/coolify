@@ -5,9 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/http"
 
 	"app/internal/access"
+	"app/internal/api"
 	"app/internal/apiview"
 )
 
@@ -38,7 +38,8 @@ func findEnvironment(environments []Environment, key string) *Environment {
 	return byName
 }
 
-func ShowEnvironment(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
+func ShowEnvironment(c *api.Context) {
+	w, r, db, p := c.W, c.R, c.DB, c.P
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-cache, private")
 	fail := func(code int, msg string) {

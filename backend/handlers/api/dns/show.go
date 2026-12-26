@@ -11,16 +11,10 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/access"
+	"app/internal/api"
 	"app/internal/dns"
 	"app/internal/phpvalue"
 )
-
-type Handler struct {
-	DB      *sql.DB
-	Effects *access.Effects
-	Cloud   bool
-}
 
 func respond(w http.ResponseWriter, status int, result any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -41,8 +35,8 @@ type zone struct {
 	auto, proxying bool
 }
 
-func (h Handler) zones(ctx context.Context, team int64, order string) ([]zone, error) {
-	rows, err := h.DB.QueryContext(ctx, `
+func zones(ctx context.Context, db *sql.DB, team int64, order string) ([]zone, error) {
+	rows, err := db.QueryContext(ctx, `
         SELECT z.name,z.account_name,t.uuid,t.name,
             (SELECT count(*) FROM managed_dns_records r WHERE r.dns_provider_zone_id=z.id),
             (t.metadata::jsonb->'automatic_dns') IS DISTINCT FROM 'false'::jsonb,
@@ -65,13 +59,14 @@ func (h Handler) zones(ctx context.Context, team int64, order string) ([]zone, e
 }
 
 // Zones needs a team admin, because it names the credentials of the team.
-func (h Handler) Zones(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	if !p.Admin {
-		h.Effects.AuditPolicyDenied(r, h.DB, h.Cloud, &p)
+func Zones(c *api.Context) {
+	w := c.W
+	if !c.P.Admin {
+		c.Effects.AuditPolicyDenied(c.R, c.DB, c.Cloud, &c.P)
 		respond(w, 403, map[string]string{"message": "You are not authorized to perform this action.", "error": "Unauthorized"})
 		return
 	}
-	list, err := h.zones(r.Context(), p.TeamID, "z.name,z.id")
+	list, err := zones(c.R.Context(), c.DB, c.P.TeamID, "z.name,z.id")
 	if err != nil {
 		failure(w)
 		return
@@ -98,21 +93,22 @@ const serviceTarget = `
     LEFT JOIN servers s ON s.id=r.server_id AND s.team_id=p.team_id AND s.deleted_at IS NULL
     WHERE r.uuid=$1 AND p.team_id=$2 AND r.deleted_at IS NULL`
 
-func (h Handler) Application(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	h.status(w, r, p, applicationTarget, "Application")
+func Application(c *api.Context) {
+	status(c, applicationTarget, "Application")
 }
 
-func (h Handler) Service(w http.ResponseWriter, r *http.Request, p access.Principal) {
-	h.status(w, r, p, serviceTarget, "Service")
+func Service(c *api.Context) {
+	status(c, serviceTarget, "Service")
 }
 
-func (h Handler) status(w http.ResponseWriter, r *http.Request, p access.Principal, query, kind string) {
-	ctx, uuid := r.Context(), r.PathValue("uuid")
+func status(c *api.Context, query, kind string) {
+	w, p := c.W, c.P
+	ctx, uuid := c.R.Context(), c.R.PathValue("uuid")
 	var id int64
 	var server sql.NullInt64
 	var project, environment string
 	var fqdn, compose sql.NullString
-	err := h.DB.QueryRowContext(ctx, query, uuid, p.TeamID).Scan(&id, &project, &environment, &server, &fqdn, &compose)
+	err := c.DB.QueryRowContext(ctx, query, uuid, p.TeamID).Scan(&id, &project, &environment, &server, &fqdn, &compose)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && !p.CanReadResource(project, environment, uuid)) {
 		respond(w, 404, map[string]string{"message": kind + " not found."})
 		return
@@ -123,7 +119,7 @@ func (h Handler) status(w http.ResponseWriter, r *http.Request, p access.Princip
 	}
 	names := dns.Hostnames(fqdn.String, compose.String)
 	if kind == "Service" {
-		if names, err = h.serviceHostnames(ctx, id); err != nil {
+		if names, err = serviceHostnames(ctx, c.DB, id); err != nil {
 			failure(w)
 			return
 		}
@@ -131,12 +127,12 @@ func (h Handler) status(w http.ResponseWriter, r *http.Request, p access.Princip
 	slices.SortFunc(names, phpvalue.Compare)
 	names = slices.Compact(names)
 
-	records, err := h.records(ctx, p.TeamID, names)
+	records, err := records(ctx, c.DB, p.TeamID, names)
 	if err != nil {
 		failure(w)
 		return
 	}
-	zones, err := h.zones(ctx, p.TeamID, "z.id")
+	zones, err := zones(ctx, c.DB, p.TeamID, "z.id")
 	if err != nil {
 		failure(w)
 		return
@@ -151,7 +147,7 @@ func (h Handler) status(w http.ResponseWriter, r *http.Request, p access.Princip
 	}
 	var known dns.Addresses
 	if server.Valid {
-		if known, err = dns.ServerAddresses(ctx, h.DB, server.Int64); err != nil {
+		if known, err = dns.ServerAddresses(ctx, c.DB, server.Int64); err != nil {
 			failure(w)
 			return
 		}
@@ -164,8 +160,8 @@ func (h Handler) status(w http.ResponseWriter, r *http.Request, p access.Princip
 	respond(w, 200, map[string]any{"default_address": first, "public_addresses": public, "hostnames": hosts})
 }
 
-func (h Handler) serviceHostnames(ctx context.Context, id int64) ([]string, error) {
-	rows, err := h.DB.QueryContext(ctx, `SELECT coalesce(fqdn,'') FROM service_applications WHERE service_id=$1 AND deleted_at IS NULL ORDER BY id`, id)
+func serviceHostnames(ctx context.Context, db *sql.DB, id int64) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT coalesce(fqdn,'') FROM service_applications WHERE service_id=$1 AND deleted_at IS NULL ORDER BY id`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -200,8 +196,8 @@ func providers(zones []zone, hostname string) []map[string]any {
 	return items
 }
 
-func (h Handler) records(ctx context.Context, team int64, names []string) (map[string][]json.RawMessage, error) {
-	rows, err := h.DB.QueryContext(ctx, `
+func records(ctx context.Context, db *sql.DB, team int64, names []string) (map[string][]json.RawMessage, error) {
+	rows, err := db.QueryContext(ctx, `
         SELECT r.name,jsonb_build_object('uuid',r.uuid,'hostname',r.name,'type',r.type,'address',r.content,
             'owned',r.owned,'integration_token_uuid',t.uuid)
         FROM managed_dns_records r LEFT JOIN integration_tokens t ON t.id=r.integration_token_id AND t.team_id=r.team_id

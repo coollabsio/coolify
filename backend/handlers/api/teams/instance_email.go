@@ -54,7 +54,7 @@ func UpdateInstanceEmail(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if err := c.Audit("api.settings.email.updated", apiwrite.M("changed_fields", changed)); err != nil {
 		return nil, err
 	}
-	body, err := readSettings(c.Ctx, c.Tx, "/api/v1/settings/email", 0, c.P.Sensitive)
+	body, err := instanceEmail.read(c.Ctx, c.Tx, 0, c.P.Sensitive)
 	if err != nil {
 		return nil, err
 	}

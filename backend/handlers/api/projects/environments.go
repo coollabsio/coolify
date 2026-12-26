@@ -4,9 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"net/http"
 
 	"app/internal/access"
+	"app/internal/api"
 )
 
 var errMissingUUID = errors.New("missing project UUID")
@@ -17,9 +17,10 @@ type environmentSummary struct {
 	Name string `json:"name"`
 }
 
-func Environments(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal, uuid string) {
-	result, err := environments(r.Context(), db, p, uuid)
-	writeResponse(w, result, err)
+// Environments lists the environments of a project.
+func Environments(c *api.Context) {
+	result, err := environments(c.R.Context(), c.DB, c.P, c.R.PathValue("uuid"))
+	writeResponse(c.W, result, err)
 }
 
 func environments(ctx context.Context, db *sql.DB, p access.Principal, uuid string) ([]environmentSummary, error) {

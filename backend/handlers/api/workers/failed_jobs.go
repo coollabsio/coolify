@@ -1,13 +1,29 @@
-// Package workers has the actions for the failed jobs of the instance.
+// Package workers has the state of the queue workers and the actions for the failed jobs of the instance.
 package workers
 
 import (
 	"context"
 	"errors"
 
+	"app/internal/api"
 	"app/internal/apiwrite"
 	"app/internal/horizon"
+	"app/internal/live"
 )
+
+// Status returns the state of the workers. Only the effects need the queue, so a server that only reads has none.
+func Status(ctx context.Context, a *api.App) (any, error) {
+	if a.Queue == nil {
+		return nil, errors.New("no queue")
+	}
+	return live.Status(ctx, a.Queue)
+}
+
+// FailedJobs lists the latest failed jobs.
+func FailedJobs(ctx context.Context, a *api.App) (any, error) {
+	jobs, err := horizon.FailedJobs(ctx, a.DB, horizon.FailedLimit)
+	return map[string]any{"failed_jobs": jobs}, err
+}
 
 // RetryFailedJob is WorkersController::retryFailedJob().
 func RetryFailedJob(c *apiwrite.Call) (*apiwrite.Response, error) {

@@ -6,14 +6,9 @@ import (
 )
 
 func metricRoutes(r *api.Router) {
-	read := func(kind string, traffic bool) api.Handler {
-		return func(c *api.Context) {
-			metrics.Serve(c.W, c.R, c.DB, c.P, kind, traffic)
-		}
-	}
-	r.Get("/servers/{uuid}/metrics", read("Server", false))
-	r.Get("/applications/{uuid}/metrics", read("Application", false))
-	r.Get("/databases/{uuid}/metrics", read("Database", false))
-	r.Get("/applications/{uuid}/traffic", read("Application", true))
-	r.Get("/services/{uuid}/traffic", read("Service", true))
+	r.Get("/servers/{uuid}/metrics", metrics.Server)
+	r.Get("/applications/{uuid}/metrics", metrics.Application)
+	r.Get("/databases/{uuid}/metrics", metrics.Database)
+	r.Get("/applications/{uuid}/traffic", metrics.ApplicationTraffic)
+	r.Get("/services/{uuid}/traffic", metrics.ServiceTraffic)
 }

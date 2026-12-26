@@ -152,7 +152,7 @@ func UpdateChannel(channel string) apiwrite.Handler {
 		if err := c.Audit("api.notifications."+channel+".updated", apiwrite.M("team_id", c.P.TeamID, "changed_fields", changed)); err != nil {
 			return nil, err
 		}
-		body, err := readSettings(c.Ctx, c.Tx, "/api/v1/notifications/"+channel, c.P.TeamID, c.P.Sensitive)
+		body, err := channels[channel].read(c.Ctx, c.Tx, c.P.TeamID, c.P.Sensitive)
 		if err != nil {
 			return nil, err
 		}
