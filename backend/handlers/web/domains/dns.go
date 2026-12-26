@@ -25,15 +25,6 @@ import (
 
 var domainTypes = []string{"application", "service"}
 
-func init() {
-	for name, action := range map[string]func(*webresource.Page) (*webauth.Response, error){
-		"domains.dns.proposals": ShowProposals, "domains.dns.create": CreateRecord, "domains.dns.replace": ReplaceRecord, "domains.dns.finished": RecordFinished,
-		"domains.cloudflare.open": OpenCloudflare, "domains.cloudflare.apply": ApplyCloudflare,
-	} {
-		webresource.AddAction(domainTypes, name, webresource.Action("", action))
-	}
-}
-
 // changeable opens the domains for an action of a user who can update the resource.
 func changeable(p *webresource.Page) (*domainSet, error) {
 	if err := p.Authorize("update"); err != nil {

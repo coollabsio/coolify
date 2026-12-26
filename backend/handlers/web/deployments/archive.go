@@ -11,11 +11,6 @@ import (
 	"app/internal/webresource"
 )
 
-func init() {
-	webresource.AddAction(support.OnlyApplication, "general.archive.prepare-s3", ArchiveAction(PrepareArchive))
-	webresource.AddAction(support.OnlyApplication, "general.archive.deploy", ArchiveAction(DeployArchive))
-}
-
 // ArchiveAction opens the application for a user who can change and deploy it.
 func ArchiveAction(run func(p *webresource.Page) (*webauth.Response, error)) webauth.Handler {
 	handler := webresource.Action("update", func(p *webresource.Page) (*webauth.Response, error) {

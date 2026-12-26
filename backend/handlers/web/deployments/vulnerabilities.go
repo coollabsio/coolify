@@ -16,11 +16,8 @@ import (
 	"app/internal/webresource"
 )
 
-func init() {
-	webresource.AddSection(webresource.Section{Routes: []string{"project.application.vulnerabilities", "project.database.vulnerabilities", "project.service.vulnerabilities"},
-		Component: "Vulnerabilities", Props: vulnerabilitiesProps})
-	webresource.AddAction(support.OnlyApplication, "vulnerabilities.post-quantum", webresource.Action("view", CheckPostQuantum))
-}
+// Vulnerabilities is the section with the image scans of a resource.
+var Vulnerabilities = webresource.Section{Component: "Vulnerabilities", Props: vulnerabilitiesProps}
 
 func vulnerabilitiesProps(p *webresource.Page) (inertia.Props, error) {
 	settings, err := scansettings.PropsIn(p.Context, p.Unit, p.Type, p.Record.UUID(), false)

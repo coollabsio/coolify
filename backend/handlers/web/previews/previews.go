@@ -1,3 +1,4 @@
+// Package previews serves the preview deployments of an application and their domains.
 package previews
 
 import (
@@ -24,20 +25,8 @@ import (
 	"app/internal/webresource"
 )
 
-func init() {
-	webresource.AddSection(webresource.Section{Routes: []string{"project.application.preview-deployments"}, Component: "PreviewDeployments", Props: previewsProps})
-	for name, action := range map[string]struct {
-		ability string
-		run     func(*webresource.Page) (*webauth.Response, error)
-	}{
-		"settings": {"update", SaveSettings}, "fork-approval": {"update", SaveForkApproval}, "approve": {"", ApproveCommit},
-		"template": {"update", SaveTemplate}, "pull-requests": {"update", LoadPullRequests}, "add": {"", Add},
-		"deploy": {"deploy", Deploy}, "manual": {"deploy", DeployManually}, "stop": {"deploy", Stop}, "delete": {"delete", Delete},
-		"docker-tag": {"update", SaveTag}, "domains": {"", ChangeDomains},
-	} {
-		webresource.AddAction(support.OnlyApplication, "preview-deployments."+name, webresource.Action(action.ability, action.run))
-	}
-}
+// PreviewDeployments is the section with the previews of an application.
+var PreviewDeployments = webresource.Section{Component: "PreviewDeployments", Props: previewsProps}
 
 func auditPreview(u *apiwrite.Unit, app *apiwrite.Record, team int64, event string, pullRequest any, more ...any) error {
 	return u.Audit(event, apiwrite.M(append([]any{"team_id", team, "application_uuid", app.UUID(), "application_name", app.Get("name"), "pull_request_id", pullRequest}, more...)...))

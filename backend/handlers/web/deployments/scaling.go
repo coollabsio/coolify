@@ -11,10 +11,8 @@ import (
 	"app/internal/webresource"
 )
 
-func init() {
-	webresource.AddSection(webresource.Section{Routes: []string{"project.application.scaling"}, Component: "Scaling", Props: scalingProps})
-	webresource.AddAction(support.OnlyApplication, "scaling.save", webresource.Action("update", SaveScaling))
-}
+// Scaling is the section with the servers, the replicas and the load balancer of an application.
+var Scaling = webresource.Section{Component: "Scaling", Props: scalingProps}
 
 func orNull(text string) any {
 	if text == "" {

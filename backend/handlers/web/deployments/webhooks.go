@@ -14,11 +14,8 @@ import (
 	"app/internal/webresource"
 )
 
-func init() {
-	webresource.AddSection(webresource.Section{Routes: []string{"project.application.webhooks", "project.database.webhooks", "project.service.webhooks"}, Component: "Webhooks", Props: webhooksProps})
-	webresource.AddAction(support.OnlyApplication, "webhooks.save", webresource.Action("update", SaveWebhooks))
-	webresource.AddAction(support.OnlyApplication, "webhooks.generate", webresource.Action("update", GenerateWebhook))
-}
+// Webhooks is the section with the deploy webhooks of a resource.
+var Webhooks = webresource.Section{Component: "Webhooks", Props: webhooksProps}
 
 // webhookProvider is one row of SaveManualWebhookSecrets::SECRET_FIELDS with the texts of the page.
 type webhookProvider struct{ key, name, description, property, attribute, label string }

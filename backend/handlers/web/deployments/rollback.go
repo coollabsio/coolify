@@ -16,12 +16,8 @@ import (
 	"app/internal/webresource"
 )
 
-func init() {
-	webresource.AddSection(webresource.Section{Routes: []string{"project.application.rollback"}, Component: "Rollback", Props: rollbackProps})
-	webresource.AddAction(support.OnlyApplication, "rollback.images", webresource.Action("view", RollbackImages))
-	webresource.AddAction(support.OnlyApplication, "rollback.settings", webresource.Action("update", SaveRetention))
-	webresource.AddAction(support.OnlyApplication, "rollback.deploy", webresource.Action("deploy", DeployRollback))
-}
+// Rollback is the section with the images that an application can go back to.
+var Rollback = webresource.Section{Component: "Rollback", Props: rollbackProps}
 
 func rollbackProps(p *webresource.Page) (inertia.Props, error) {
 	app := support.Of(p)

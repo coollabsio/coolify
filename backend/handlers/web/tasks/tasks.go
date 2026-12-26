@@ -1,3 +1,4 @@
+// Package tasks serves the scheduled tasks of an application or a service.
 package tasks
 
 import (
@@ -18,17 +19,8 @@ import (
 	"app/internal/webresource"
 )
 
-func init() {
-	webresource.AddSection(webresource.Section{Routes: []string{"project.application.scheduled-tasks.show", "project.service.scheduled-tasks.show"}, Component: "ScheduledTasks", Props: tasksProps})
-	types := []string{"application", "service"}
-	webresource.AddAction(types, "scheduled-tasks.add", webresource.Action("update", Store))
-	webresource.AddAction(types, "scheduled-tasks.update", TaskAction("update", Update))
-	webresource.AddAction(types, "scheduled-tasks.toggle", TaskAction("update", Toggle))
-	webresource.AddAction(types, "scheduled-tasks.execute", TaskAction("update", Execute))
-	webresource.AddAction(types, "scheduled-tasks.delete", TaskAction("delete", Delete))
-	webresource.AddAction(types, "scheduled-tasks.executions", TaskAction("view", Executions))
-	webresource.AddAction(types, "scheduled-tasks.download", TaskAction("update", DownloadLog))
-}
+// ScheduledTasks is the section with the scheduled tasks of an application or a service.
+var ScheduledTasks = webresource.Section{Component: "ScheduledTasks", Props: tasksProps}
 
 // Open keeps the links to a task working, for example those in mails. The page checks the access.
 func Open(kind string) webauth.Handler {

@@ -28,19 +28,15 @@ import (
 	"app/internal/webresource"
 )
 
-func init() {
-	for name, run := range map[string]func(*webresource.Page, *apiwrite.Record) (*webauth.Response, error){
-		"save": SavePart, "restart": RestartPart, "public-access": PublishPart, "delete": DeletePart, "convert": ConvertPart,
-		"proxy-logs": PartLogs, "proxy-logs.copy": PartLogsExport(false), "proxy-logs.download": PartLogsExport(true),
-	} {
-		webresource.AddAction(onlyService, "stack."+name, webresource.Action("", func(p *webresource.Page) (*webauth.Response, error) {
-			part, err := partOf(p)
-			if err != nil {
-				return nil, err
-			}
-			return run(p, part)
-		}))
-	}
+// PartAction is the handler of an action on the part of the service in the route.
+func PartAction(run func(*webresource.Page, *apiwrite.Record) (*webauth.Response, error)) webauth.Handler {
+	return webresource.Action("", func(p *webresource.Page) (*webauth.Response, error) {
+		part, err := partOf(p)
+		if err != nil {
+			return nil, err
+		}
+		return run(p, part)
+	})
 }
 
 // partOf finds the application or the database of the service in the route.
@@ -406,7 +402,7 @@ func saveApplicationPart(p *webresource.Page, part *apiwrite.Record, data, in ap
 		if text := part.Text("fqdn"); !apiwrite.Blank(text) {
 			wanted = strings.Split(text, ",")
 		}
-		conflicts, err := domains.ResourceConflicts(p.Unit, wanted, part, p.TeamID, support.ConflictViewer{p.Context})
+		conflicts, err := domains.ResourceConflicts(p.Unit, wanted, part, p.TeamID, support.ConflictViewer{Context: p.Context})
 		if err != nil {
 			return nil, err
 		}

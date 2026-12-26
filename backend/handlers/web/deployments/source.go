@@ -27,10 +27,8 @@ import (
 	"app/internal/webresource"
 )
 
-func init() {
-	webresource.AddSection(webresource.Section{Routes: []string{"project.application.source"}, Component: "Source", Props: sourceProps})
-	webresource.AddAction(support.OnlyApplication, "source.save", webresource.Action("", SaveSource))
-}
+// Source is the section with the Git repository of an application.
+var Source = webresource.Section{Component: "Source", Props: sourceProps}
 
 const teamCredentials = "You need write access on the whole team to use team credentials, such as private keys, git sources, and S3 storages."
 

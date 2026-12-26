@@ -1,6 +1,5 @@
-// Package support serves the deployment pages of an application, the parts of a service, and the sections that
-// deploy, route and schedule a resource. It ports DeploymentController, ServiceStackResourceController,
-// StaticArchiveVersionController and their sections.
+// Package support has what the pages of a deployment, a domain, a preview, a service and a scheduled task share: the
+// resource of a request, the answers with toasts, and the fields of domains.
 package support
 
 import (
@@ -179,8 +178,6 @@ func SaveSettings(u *apiwrite.Unit, app *Resource, settings *apiwrite.Record) er
 func DeploymentURL(c *webauth.Context, app *Resource, uuid string) string {
 	return c.Path("project.application.deployment.show", app.Parameters("deployment_uuid", uuid)...)
 }
-
-var OnlyApplication = []string{"application"}
 
 // Refusal is the text of an exception that a page of a service shows in a toast. Other errors are internal.
 func Refusal(err error) (string, bool) {

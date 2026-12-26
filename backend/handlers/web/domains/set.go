@@ -542,7 +542,7 @@ func (s *domainSet) conflicts(rec *apiwrite.Record) ([]any, error) {
 	} else {
 		wanted = support.SplitDomains(support.TextPointer(rec, "fqdn"))
 	}
-	return domains.ResourceConflicts(s.Unit, wanted, rec, s.TeamID, support.ConflictViewer{s.Context})
+	return domains.ResourceConflicts(s.Unit, wanted, rec, s.TeamID, support.ConflictViewer{Context: s.Context})
 }
 
 // validList gives the normalized text of the domains, or the message of the first rule that refuses them.

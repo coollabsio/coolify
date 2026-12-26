@@ -18,14 +18,8 @@ import (
 	"app/internal/webresource"
 )
 
-func init() {
-	webresource.AddSection(webresource.Section{Routes: []string{"project.database.servers"}, Component: "Servers", Props: serversProps})
-	webresource.AddAction(support.OnlyApplication, "scaling.stop", ServerAction("deploy", StopOnServer))
-	webresource.AddAction(support.OnlyApplication, "scaling.redeploy", ServerAction("deploy", RedeployOnServer))
-	webresource.AddAction(support.OnlyApplication, "scaling.promote", ServerAction("update", PromoteServer))
-	webresource.AddAction(support.OnlyApplication, "scaling.add", ServerAction("update", AddServer))
-	webresource.AddAction(support.OnlyApplication, "scaling.remove", webresource.Action("update", RemoveServer))
-}
+// Servers is the section with the server of a database.
+var Servers = webresource.Section{Component: "Servers", Props: serversProps}
 
 // ServerAction answers a failed operation with an error toast, whose text PHP does not escape. A missing record and a
 // denied policy keep their status.

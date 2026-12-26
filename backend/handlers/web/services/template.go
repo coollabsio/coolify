@@ -16,8 +16,6 @@ import (
 	"app/internal/webresource"
 )
 
-var onlyService = []string{"service"}
-
 const (
 	keptRevisions   = 5
 	templateChanged = "The template changed while you were reviewing it. Review the latest changes and try again."
@@ -25,15 +23,8 @@ const (
 	revisionKind    = "service_template_revision"
 )
 
-func init() {
-	webresource.AddSection(webresource.Section{Routes: []string{"project.service.template"}, Component: "ServiceTemplate", Props: templateProps})
-	webresource.AddAction(onlyService, "template.dismiss", webresource.Action("update", DismissTemplate))
-	webresource.AddAction(onlyService, "template.seed", webresource.Action("view", SeedTemplate))
-	webresource.AddAction(onlyService, "template.apply", webresource.Action("update", ApplyTemplate))
-	webresource.AddAction(onlyService, "template.replace-all", webresource.Action("update", ReplaceTemplate))
-	webresource.AddAction(onlyService, "template.apply-editor", webresource.Action("update", ApplyTemplateEditor))
-	webresource.AddAction(onlyService, "template.restore", webresource.Action("update", RestoreRevision))
-}
+// Template is the section that compares a service with its template.
+var Template = webresource.Section{Component: "ServiceTemplate", Props: templateProps}
 
 // serviceTemplate is the entry of a service in the template catalog.
 type serviceTemplate struct {

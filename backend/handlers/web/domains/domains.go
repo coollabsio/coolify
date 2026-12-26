@@ -1,3 +1,4 @@
+// Package domains serves the domains of an application or a service, and their records at a DNS provider.
 package domains
 
 import (
@@ -17,16 +18,11 @@ import (
 	"app/internal/webresource"
 )
 
-func init() {
-	webresource.AddSection(webresource.Section{Routes: []string{"project.application.domains"}, Component: "Domains", Props: domainsProps})
-	webresource.AddSection(webresource.Section{Routes: []string{"project.service.domains"}, Component: "ServiceDomains", Props: domainsProps})
-	for name, action := range map[string]func(*webresource.Page) (*webauth.Response, error){
-		"domains.add": Add, "domains.generate": Generate, "domains.update": Update, "domains.regenerate": RegenerateHost,
-		"domains.remove": Remove, "domains.check-dns": CheckDNS, "domains.setting": SaveSetting,
-	} {
-		webresource.AddAction(domainTypes, name, webresource.Action("", action))
-	}
-}
+// ApplicationDomains is the section with the domains of an application.
+var ApplicationDomains = webresource.Section{Component: "Domains", Props: domainsProps}
+
+// ServiceDomains is the section with the domains of a service.
+var ServiceDomains = webresource.Section{Component: "ServiceDomains", Props: domainsProps}
 
 // Poll is DomainsSection::poll(): the rows while a DNS check runs. It does not switch the team of the session.
 var Poll = support.InUnit(func(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {

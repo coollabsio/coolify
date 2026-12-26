@@ -1,3 +1,5 @@
+// Package services serves the configuration, the parts and the template of a service. It ports
+// ServiceStackResourceController and its sections.
 package services
 
 import (
@@ -20,13 +22,8 @@ import (
 	"app/internal/webresource"
 )
 
-func init() {
-	webresource.AddSection(webresource.Section{Routes: []string{"project.service.configuration"}, Component: "ServiceConfiguration", Props: serviceConfigurationProps})
-	webresource.AddAction(onlyService, "configuration.save", webresource.Action("update", Save))
-	webresource.AddAction(onlyService, "configuration.network", webresource.Action("update", Switch("connectToDockerNetwork", "connect_to_docker_network", "Service settings saved.")))
-	webresource.AddAction(onlyService, "configuration.label-escape", webresource.Action("update", Switch("isContainerLabelEscapeEnabled", "is_container_label_escape_enabled", "Service updated successfully")))
-	webresource.AddAction(onlyService, "configuration.compose.validate", webresource.Action("update", ValidateCompose))
-}
+// Configuration is the General section of a service.
+var Configuration = webresource.Section{Component: "ServiceConfiguration", Props: serviceConfigurationProps}
 
 func serviceConfigurationProps(p *webresource.Page) (inertia.Props, error) {
 	update, err := p.Can("update")

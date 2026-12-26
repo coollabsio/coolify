@@ -1,3 +1,5 @@
+// Package deployments serves the deployment pages of an application, and the sections that build, deploy and scale a
+// resource. It ports DeploymentController, StaticArchiveVersionController and their sections.
 package deployments
 
 import (
@@ -7,9 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"app/handlers/web/services"
 	"app/handlers/web/support"
-	"app/handlers/web/tasks"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/inertia"
@@ -17,18 +17,6 @@ import (
 	"app/internal/webplace"
 	"app/internal/webresource"
 )
-
-// Pages are the pages of the deployments of an application, by route name.
-func Pages() map[string]webauth.Handler {
-	return map[string]webauth.Handler{
-		"project.application.deployment.index": ApplicationPage(Index),
-		"project.application.deployment.show":  ApplicationPage(Show),
-		"project.application.scheduled-tasks":  tasks.Open("application"),
-		"project.service.scheduled-tasks":      tasks.Open("service"),
-		"project.service.index":                support.InUnit(services.OpenPart),
-		"project.service.index.advanced":       support.InUnit(services.OpenPart),
-	}
-}
 
 // ApplicationPage opens the application of the route. A project outside the current team or a missing application goes to the
 // dashboard.

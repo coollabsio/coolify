@@ -281,20 +281,6 @@ func DownloadAll(c *webauth.Context, u *apiwrite.Unit, app *support.Resource, d 
 	return c.JSON(200, inertia.P("logs", text))
 }
 
-// Actions are the endpoints of the deployment pages, by route name.
-func Actions() map[string]webauth.Handler {
-	return map[string]webauth.Handler{
-		"resource.deployments.history":       support.InUnit(History),
-		"resource.deployments.state":         OfDeployment(ShowState),
-		"resource.deployments.debug":         OfDeployment(ToggleDebug),
-		"resource.deployments.cancel":        OfDeployment(Cancel),
-		"resource.deployments.force-start":   OfDeployment(ForceStart),
-		"resource.deployments.deploy-anyway": OfDeployment(DeployAnyway),
-		"resource.deployments.export":        OfDeployment(Export),
-		"resource.deployments.download-all":  OfDeployment(DownloadAll),
-	}
-}
-
 // deploymentServer is Application::deploymentServer(): the server of the deployment, or nil when the application does not run on it anymore.
 func deploymentServer(u *apiwrite.Unit, app *support.Resource, d *apiwrite.Record) (*apiwrite.Record, error) {
 	own, err := app.Server(u)
