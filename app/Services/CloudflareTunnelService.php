@@ -122,11 +122,7 @@ class CloudflareTunnelService
             ->whereKey($settings->cloudflare_tunnel_integration_token_id)
             ->first();
 
-        // Coolify usually reaches the server through this tunnel. Stopping cloudflared in the SSH session would cut
-        // that session and make SSH retry, so the stop runs detached and the session ends first.
-        instant_remote_process([
-            "nohup setsid sh -c 'sleep 2; docker rm -f coolify-cloudflared' > /dev/null 2>&1 < /dev/null &",
-        ], $server, false);
+        $this->removeConnector($server);
 
         // The DNS record does not depend on the connector, so it goes first while cloudflared stops.
         array_push($warnings, ...$this->releaseDnsRecords($server));
@@ -144,6 +140,17 @@ class CloudflareTunnelService
         ]);
 
         return $warnings;
+    }
+
+    /**
+     * Removes the cloudflared container. Coolify usually reaches the server through this tunnel. Stopping cloudflared in
+     * the SSH session would cut that session and make SSH retry, so the stop runs detached and the session ends first.
+     */
+    public function removeConnector(Server $server): void
+    {
+        instant_remote_process([
+            "nohup setsid sh -c 'sleep 2; docker rm -f coolify-cloudflared' > /dev/null 2>&1 < /dev/null &",
+        ], $server, false);
     }
 
     /**

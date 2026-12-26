@@ -39,6 +39,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Once;
 use Livewire\Livewire;
@@ -398,4 +399,15 @@ test('saving a cloud-init script from the server wizard records an event without
     expect($rows)->toHaveCount(1)
         ->and($rows->first()->metadata['cloud_init_script_id'])->toBe($savedScript->id)
         ->and(AuditEvent::query()->where('metadata', 'like', '%audit-secret-package%')->exists())->toBeFalse();
+});
+
+test('disabling a manual cloudflare tunnel removes its container after the SSH session ends', function () {
+    fakeRemoteProcesses([]);
+    $this->server->update(['private_key_id' => PrivateKey::factory()->create(['team_id' => $this->team->id])->id]);
+    $this->server->settings->update(['is_cloudflare_tunnel' => true, 'is_reachable' => true, 'is_usable' => true]);
+
+    Livewire::test(CloudflareTunnel::class, ['server_uuid' => $this->server->uuid])->call('toggleCloudflareTunnels');
+
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "nohup setsid sh -c 'sleep 2; docker rm -f coolify-cloudflared' > /dev/null 2>&1 < /dev/null &"));
+    expect($this->server->settings->fresh()->is_cloudflare_tunnel)->toBeFalsy();
 });
