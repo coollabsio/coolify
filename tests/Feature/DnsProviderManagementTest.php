@@ -802,7 +802,10 @@ test('a database error while a dns record is created or replaced shows no query'
     if ($method === 'replaceManagedDnsRecord') {
         $page->call('createManagedDnsRecord', 'app.example.com', $zone->id);
     }
-    ManagedDnsRecord::saving(fn () => ManagedDnsRecord::query()->from('missing_table')->where('name', 'private-value')->get());
+    // The savepoint keeps the transaction of the test usable on Postgres after the failed query.
+    ManagedDnsRecord::saving(fn () => DB::transaction(
+        fn () => ManagedDnsRecord::query()->from('missing_table')->where('name', 'private-value')->get()
+    ));
 
     $page->call($method, 'app.example.com', $zone->id)
         ->assertDispatched('error', 'A database error occurred. The Coolify log has the details.');
