@@ -179,7 +179,7 @@ type Request struct {
 	Name        string // Empty means a name after the source.
 	CopyData    bool
 	Destination *Destination
-	Unmanaged   bool // The clone of a database gets no config_key, and it keeps the links to secrets. The API does not do that.
+	Unmanaged   bool // The clone of a database keeps the links to secrets. The API does not do that.
 
 	Environment    int64 // The environment of the clone. 0 means the one of the source.
 	VolumesChecked bool  // EnsureVolumes accepted the volumes of an application.

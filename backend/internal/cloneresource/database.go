@@ -21,11 +21,8 @@ func Database(u *apiwrite.Unit, r Request) (*apiwrite.Record, error) {
 	if r.Name == "" {
 		r.Name = CloneName(source.Text("name"), uuid)
 	}
-	var except []string
-	if r.Unmanaged {
-		except = []string{"config_key"}
-	}
-	c := &copier{Unit: u, Request: r, clone: u.Replicate(source, except...)}
+	// A clone is not managed by coolify.json: config_key is unique per environment.
+	c := &copier{Unit: u, Request: r, clone: u.Replicate(source, "config_key")}
 	if err := c.save(c.clone, c.place(apiwrite.M("uuid", uuid, "name", r.Name, "status", "exited", "started_at", nil,
 		"destination_id", r.Destination.ID(), "destination_type", r.Destination.Model.Class))); err != nil {
 		return nil, err
