@@ -11216,7 +11216,9 @@ paths:
                   type: string
                   enum: [api, git]
                 auto_apply:
+                  description: 'Apply safe changes automatically. Needs the deploy ability.'
                   type: boolean
+                  default: true
                 server_uuid:
                   description: 'Required for git. Reads the file, and resources that name no server go to it.'
                   type: string
@@ -11295,6 +11297,7 @@ paths:
             schema:
               properties:
                 auto_apply:
+                  description: 'Apply safe changes automatically. To turn it on, the token needs the deploy ability.'
                   type: boolean
                 server_uuid:
                   description: 'Another server for the link. Plans the file again; resources that move wait for approval. Needs the deploy ability.'
@@ -11307,7 +11310,7 @@ paths:
         '200':
           description: 'The link.'
         '403':
-          description: 'Team admins only, and the deploy ability for a server change.'
+          description: 'Team admins only, and the deploy ability for a server change or to turn on auto_apply.'
         '422':
           description: 'Validation failed.'
       security:
@@ -11445,6 +11448,8 @@ paths:
           description: 'The plan, or the link and its new revision.'
         '403':
           description: 'Team admins only.'
+        '422':
+          description: 'The stored file is not valid.'
       security:
         -
           bearerAuth: []

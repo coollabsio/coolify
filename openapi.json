@@ -17456,7 +17456,9 @@
                                         ]
                                     },
                                     "auto_apply": {
-                                        "type": "boolean"
+                                        "description": "Apply safe changes automatically. Needs the deploy ability.",
+                                        "type": "boolean",
+                                        "default": true
                                     },
                                     "server_uuid": {
                                         "description": "Required for git. Reads the file, and resources that name no server go to it.",
@@ -17575,6 +17577,7 @@
                             "schema": {
                                 "properties": {
                                     "auto_apply": {
+                                        "description": "Apply safe changes automatically. To turn it on, the token needs the deploy ability.",
                                         "type": "boolean"
                                     },
                                     "server_uuid": {
@@ -17596,7 +17599,7 @@
                         "description": "The link."
                     },
                     "403": {
-                        "description": "Team admins only, and the deploy ability for a server change."
+                        "description": "Team admins only, and the deploy ability for a server change or to turn on auto_apply."
                     },
                     "422": {
                         "description": "Validation failed."
@@ -17809,6 +17812,9 @@
                     },
                     "403": {
                         "description": "Team admins only."
+                    },
+                    "422": {
+                        "description": "The stored file is not valid."
                     }
                 },
                 "security": [
