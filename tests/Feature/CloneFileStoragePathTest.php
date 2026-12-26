@@ -133,3 +133,18 @@ it('gives the file mount of a database its own file when the database is cloned 
 
     expect($clone->fileStorages()->sole()->fs_path)->toBe($clone->workdir().'/conf/site.conf');
 });
+
+it('clones a database of a coolify.json through the API as a database that the file does not manage', function () {
+    InstanceSettings::unguarded(fn () => InstanceSettings::firstOrCreate(['id' => 0], ['is_api_enabled' => true]));
+    $token = $this->user->createToken('clone-test', ['*'], null, $this->team->id)->plainTextToken;
+    $source = cloneFileStorageSource('database', $this->environment, $this->destination);
+    $source->forceFill(['config_key' => 'main-db'])->save();
+    $this->app['auth']->forgetGuards();
+
+    $this->withToken($token)
+        ->postJson("/api/v1/databases/{$source->uuid}/clone", ['destination_uuid' => $this->destination->uuid])
+        ->assertCreated();
+
+    expect(StandalonePostgresql::query()->whereKeyNot($source->id)->sole()->config_key)->toBeNull()
+        ->and($source->fresh()->config_key)->toBe('main-db');
+});
