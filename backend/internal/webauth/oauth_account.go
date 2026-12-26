@@ -306,10 +306,13 @@ func (c *Context) provision(u *apiwrite.Unit, p *oauthProvider, profile *oauthPr
 			return err
 		}
 		out.auditTeam = int64(0)
+		verifyNewAccount(u, out.user)
 		return join(u, out.user, 0, "member", nil)
 	}
 	var team int64
-	out.user, team, err = c.createUser(u, name, email, unusablePassword(), !users)
+	if out.user, team, err = c.createUser(u, name, email, unusablePassword(), !users); err == nil {
+		verifyNewAccount(u, out.user)
+	}
 	out.auditTeam = team
 	return err
 }

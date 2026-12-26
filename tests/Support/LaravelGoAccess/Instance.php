@@ -6,11 +6,11 @@ use Closure;
 use GuzzleHttp\Client;
 use GuzzleHttp\Cookie\CookieJar;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
 use Psr\Http\Message\ResponseInterface;
 use RuntimeException;
 use Symfony\Component\Process\Process;
 use Tests\Support\LaravelGoDatabases;
-use Tests\Support\LaravelGoQueue;
 use Tests\Support\LaravelGoStubs\OutsideWorld;
 use Tests\Support\LaravelGoWorker;
 
@@ -32,9 +32,13 @@ final class Instance
 
     private string $directory;
 
-    /** @param Closure(): mixed $seed */
-    public function __construct(Closure $seed, public mixed $fixtures = null)
+    private static ?self $last = null;
+
+    /** @param Closure(): mixed $seed @param array<string, string> $settings environment variables of both servers */
+    public function __construct(Closure $seed, public mixed $fixtures = null, private array $settings = [])
     {
+        // Each test has one instance, and PostgreSQL has a limited number of connections.
+        self::$last?->stop();
         $database = LaravelGoDatabases::clone(LaravelGoDatabases::template());
         LaravelGoDatabases::use($database);
         LaravelGoWorker::connect();
@@ -43,6 +47,7 @@ final class Instance
         $this->directory = sys_get_temp_dir().'/coolify-access-'.bin2hex(random_bytes(6));
         mkdir("$this->directory/public/build", 0700, true);
         file_put_contents("$this->directory/public/build/manifest.json", '{"resources/css/app.css":{"file":"assets/app.css"},"resources/js/inertia/app.ts":{"file":"assets/app.js"}}'.str_repeat(' ', 240));
+        self::$last = $this;
         $this->start($database);
         register_shutdown_function($this->stop(...));
     }
@@ -91,7 +96,7 @@ final class Instance
 
         return [
             ...DB::table('snapshot.changes')->distinct()->orderBy('name')->pluck('name')->all(),
-            ...array_map(fn (array $payload): string => 'job '.(json_decode($payload[1], true)['displayName'] ?? '?'), LaravelGoQueue::payloads()),
+            ...array_map(fn (string $payload): string => 'job '.json_decode($payload, true)['class'], $this->jobs()),
             ...array_map(fn (array $call): string => 'ssh', $calls['ssh']),
             ...array_map(fn (array $call): string => 'http', $calls['http']),
         ];
@@ -104,7 +109,7 @@ final class Instance
      */
     public function written(): array
     {
-        $written = ['jobs' => json_encode(array_column(LaravelGoQueue::payloads(), 1)), 'calls' => json_encode($this->world->transcript())];
+        $written = ['jobs' => json_encode($this->jobs()), 'calls' => json_encode($this->world->transcript())];
         foreach (DB::table('snapshot.changes')->distinct()->pluck('name') as $change) {
             [, $table] = explode(' ', $change);
             foreach (DB::select("(SELECT t::text AS row FROM public.\"$table\" t EXCEPT SELECT t::text FROM snapshot.\"$table\" t) UNION ALL (SELECT 'was: ' || t::text FROM snapshot.\"$table\" t EXCEPT SELECT 'was: ' || t::text FROM public.\"$table\" t)") as $row) {
@@ -123,8 +128,16 @@ final class Instance
         }
         DB::unprepared("BEGIN; SET session_replication_role = replica;\n$sql SET session_replication_role = DEFAULT; COMMIT;");
         LaravelGoWorker::connect();
-        LaravelGoQueue::clear();
+        foreach (Redis::connection()->command('rawCommand', ['KEYS', 'queues:{go-queues:*']) as $key) {
+            Redis::connection()->command('rawCommand', ['DEL', $key]);
+        }
         $this->world->rules([], []);
+    }
+
+    /** Without PHP, all jobs go to the worker of Go. @return list<string> */
+    private function jobs(): array
+    {
+        return array_values(Redis::connection()->command('rawCommand', ['HVALS', 'queues:{go-queues:pilot_database_inbox}:payloads']) ?: []);
     }
 
     /** @param array<string, mixed>|null $body */
@@ -194,6 +207,7 @@ final class Instance
             'COOLIFY_PROJECT_WRITES' => 'true', 'COOLIFY_GO_WEBHOOKS' => 'true', 'COOLIFY_GO_MCP' => 'true', 'COOLIFY_CACHE_URL' => "$redis/1", 'COOLIFY_QUEUE_URL' => "$redis/0",
             'REDIS_PREFIX' => 'pilot_database_', 'CACHE_PREFIX' => 'pilot_cache_', 'HORIZON_PREFIX' => 'pilot_horizon:', 'API_RATE_LIMIT' => '1000000', 'API_FAILED_REQUEST_RATE_LIMIT' => '0',
             'COOLIFY_STORAGE' => "{$this->world->directory}/storage", 'COOLIFY_PUBLIC' => "$this->directory/public", 'UI_STACK' => 'svelte',
+            ...$this->settings,
         ];
         foreach (['api', 'web'] as $name) {
             $socket = stream_socket_server('tcp://127.0.0.1:0');

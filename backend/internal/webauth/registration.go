@@ -99,9 +99,8 @@ func (c *Context) storeRegistration() (*Response, error) {
 	var id, team int64
 	err = c.App.Write.InTx(c, func(u *apiwrite.Unit) (err error) {
 		id, team, err = c.createUser(u, c.Input.String("name"), c.Input.String("email"), c.Input.String("password"), !users)
-		if err == nil && users && u.Cloud {
-			// A registration does not prove the address, and Coolify Cloud opens only for a user with a proved one.
-			u.Dispatch(handoff.Job{Class: `App\Jobs\SendVerificationEmailJob`, Args: handoff.Args{"user": handoff.Model("User", id)}})
+		if err == nil {
+			verifyNewAccount(u, id)
 		}
 		return err
 	})
@@ -124,6 +123,14 @@ func (c *Context) storeRegistration() (*Response, error) {
 		return c.Redirect(c.Path("settings.index")), nil
 	}
 	return c.Redirect("/"), nil
+}
+
+// verifyNewAccount is SendVerificationEmailJob::dispatchForNewAccount(). A new account does not prove its address, whatever the
+// way of the sign-up, and Coolify Cloud opens only for a user with a proved one. The root user (id 0) needs no link.
+func verifyNewAccount(u *apiwrite.Unit, id int64) {
+	if u.Cloud && id != 0 {
+		u.Dispatch(handoff.Job{Class: `App\Jobs\SendVerificationEmailJob`, Args: handoff.Args{"user": handoff.Model("User", id)}})
+	}
 }
 
 func atoi(text string) (n int64) {

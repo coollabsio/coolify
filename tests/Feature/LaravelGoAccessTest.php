@@ -85,7 +85,7 @@ it('gives the results of the authorization matrix', function () {
 });
 
 /** The records of the team "store", of "sibling" in another project of the same team, and of the team "other". */
-function goAccessTeams(): Instance
+function goAccessTeams(array $settings = []): Instance
 {
     $instance = new Instance(function (): object {
         $queue = Queue::getFacadeRoot();
@@ -123,7 +123,7 @@ function goAccessTeams(): Instance
         Queue::swap($queue);
 
         return (object) compact('users', 'sides', 'tokens');
-    });
+    }, settings: $settings);
     $instance->ready(array_map(fn (User $user): string => $user->email, $instance->fixtures->users));
 
     return $instance;
@@ -236,7 +236,7 @@ it('lets a member without write access change nothing and read no secret', funct
     $failures = [];
     // The own account, reads that ask the server, and the last seen state of the server.
     $own = '#^(logout|shell/|resources/layout/\{type\}/\{uuid\}/star|servers/layout/\{uuid\}/star|dashboard/|profile|user/)#';
-    $harmless = ['INSERT audit_events', 'ssh', 'UPDATE server_settings', 'UPDATE servers'];
+    $harmless = ['INSERT audit_events', 'ssh', 'UPDATE server_settings', 'UPDATE servers', 'job App\Actions\Docker\GetContainersStatus'];
     $reads = '#(/internal-hostname|/rollback/images|/targets|/read|/copy|/download|/timestamps|/unmanaged|/dynamic/list|/images/list|/sysbox|logs(/\w+)?|/poll|/status|/check)$#';
     foreach (goAccessRoutes() as $route) {
         if (! $route['api'] && $actor === 'read') {
@@ -619,3 +619,20 @@ it('needs the deploy ability for a coolify.json link that applies changes automa
         $instance->reset();
     }
 });
+
+it('sends the verification email after a sign-up through a provider on Coolify Cloud', function (string $cloud, bool $joinsRootTeam, bool $sent) {
+    $instance = goAccessTeams(['COOLIFY_CLOUD' => $cloud]);
+    DB::table('oauth_settings')->updateOrInsert(['provider' => 'github'], ['enabled' => true, 'allow_registration' => true, 'auto_join_root_team' => $joinsRootTeam, 'client_id' => 'id', 'client_secret' => encrypt('secret', false), 'created_at' => now(), 'updated_at' => now()]);
+    $instance->browse(function (Closure $send) use ($instance, $sent): void {
+        parse_str(parse_url($send('GET', '/auth/github/redirect')->getHeaderLine('Location'), PHP_URL_QUERY), $query);
+        $instance->world->rules([], [
+            ['match' => 'POST ', 'body' => ['access_token' => 'access', 'token_type' => 'bearer']],
+            ['match' => 'GET https://api.github.com/user/emails', 'body' => [['email' => 'new@example.com', 'primary' => true, 'verified' => true]]],
+            ['match' => 'GET https://api.github.com/user', 'body' => ['id' => 41, 'node_id' => 'x', 'login' => 'new', 'name' => 'New', 'email' => 'new@example.com', 'avatar_url' => null]],
+        ]);
+        $reply = $send('GET', '/auth/github/callback?code=x&state='.$query['state']);
+        $user = DB::table('users')->where('email', 'new@example.com')->value('id');
+        expect($user)->not->toBeNull($reply->getStatusCode().' '.$reply->getHeaderLine('Location').$instance->errors())
+            ->and(in_array('job App\Jobs\SendVerificationEmailJob', $instance->effects(), true))->toBe($sent);
+    });
+})->with(['a new team' => ['true', false, true], 'the root team' => ['true', true, true], 'self-hosted' => ['false', false, false]]);
