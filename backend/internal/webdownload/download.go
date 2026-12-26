@@ -1,3 +1,5 @@
+// Package webdownload has the parts of a download that the file browser and the backups share: the storage for downloads,
+// the limit for each user and the headers.
 package webdownload
 
 import (

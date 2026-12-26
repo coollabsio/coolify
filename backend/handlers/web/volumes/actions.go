@@ -25,29 +25,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// RegisterPersistentStorage adds the actions of PersistentStorageSection.
-func RegisterPersistentStorage() {
-	for name, handler := range map[string]webauth.Handler{
-		"add-volume":            OnMounts("update", AddVolume),
-		"add-file":              OnMounts("update", AddFile),
-		"add-host-file":         OnMounts("update", AddHostFile),
-		"add-directory":         OnMounts("update", AddDirectory),
-		"volume-update":         OnMounts("update", UpdateVolumes),
-		"volume-preview-suffix": OnMounts("update", SavePreviewSuffix),
-		"volume-delete":         OnMounts("delete", DeleteVolume),
-		"existing-volumes":      OnMounts("update", ListServerVolumes),
-		"file-save":             OnFile("update", SaveFile),
-		"file-settings":         OnFile("update", SaveFileSettings),
-		"file-convert":          OnFile("update", ConvertFile),
-		"file-load":             OnFile("update", LoadFile),
-		"file-delete":           OnFile("delete", DeleteFile),
-		"file-variable-path":    OnFile("update", UseVariablePath),
-	} {
-		webresource.AddAction(webresource.Every, "persistent-storage."+name, handler)
-	}
-	webresource.AddAction([]string{"application", "service"}, "persistent-storage.volume-usage", OnMounts("update", ShowVolumeUsage))
-}
-
 // OnMounts finds the storage block of the field "target" in the resource of the route and checks an ability on it.
 func OnMounts(ability string, fn func(*mounts) (*webauth.Response, error)) webauth.Handler {
 	return webresource.Action("", func(p *webresource.Page) (*webauth.Response, error) {

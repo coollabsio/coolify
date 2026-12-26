@@ -12,7 +12,6 @@ import (
 	"app/internal/backupschedules"
 	"app/internal/backupstorage"
 	"app/internal/inertia"
-	"app/internal/live"
 	"app/internal/phptime"
 	"app/internal/webauth"
 	"app/internal/webdownload"
@@ -23,45 +22,21 @@ import (
 const (
 	applicationBackupsPage = "project.application.backup.index"
 	serviceBackupsPage     = "project.service.volume-backups.index"
-	volumePrefixes         = "project.application.backup. project.service.volume-backups."
 )
 
-func RegisterVolumeBackups(app *webauth.App, jobs func(*webauth.Context) *live.Deps) {
-	app.Handle(applicationBackupsPage, webresource.Action("view", ShowApplicationBackups))
-	app.Handle(serviceBackupsPage, webresource.Action("view", func(p *webresource.Page) (*webauth.Response, error) {
-		return renderServiceBackups(p, p.Query("backup_uuid"), nil)
-	}))
-	for _, section := range []string{"show", "executions", "danger"} {
-		app.Handle("project.application.backup."+section, OnVolume("view", ShowApplicationBackup))
-		app.Handle("project.service.volume-backups."+section, OnVolume("view", func(v *volumeCall) (*webauth.Response, error) {
-			return v.redirectService(serviceBackupsPage, v.Place.Parameters()...), nil
-		}))
-	}
-	for _, name := range []string{"backups", "backup.show", "backup.executions", "backup.danger"} {
-		app.Handle("project.service.database."+name, webresource.Action("view", ShowServiceDatabase))
-	}
-	for name, handler := range map[string]webauth.Handler{
-		"create":           webresource.Action("manageBackups", CreateVolumeSchedule),
-		"settings":         OnVolume("manageBackups", SaveVolumeSchedule),
-		"toggle":           OnVolume("manageBackups", ToggleVolumeSchedule),
-		"toggle-s3":        OnVolume("manageBackups", ToggleVolumeStorage),
-		"run":              OnVolume("manageBackups", RunVolumeBackup),
-		"destroy":          DeleteVolumeSchedule(jobs),
-		"cleanup-failed":   OnVolume("delete", CleanVolumeFailed),
-		"cleanup-deleted":  OnVolume("delete", CleanVolumeDeleted),
-		"retry":            OnVolume("manageBackups", RetryVolumeRecovery),
-		"delete-execution": DeleteVolumeExecution(jobs),
-		"download":         DownloadVolumeExecution,
-	} {
-		for _, prefix := range strings.Fields(volumePrefixes) {
-			app.Handle(prefix+name, handler)
-		}
-	}
-	app.Handle("project.service.volume-backups.run-schedule", webresource.Action("view", RunServiceSchedule))
-	app.Handle("resource.volume-backups.executions", OnResource("view", ListVolumeExecutions))
-	app.Handle("resource.volume-backups.download-status", OnResource("manageBackups", func(p *webresource.Page) (*webauth.Response, error) { return preparedDownload(p.Context) }))
-	app.Handle("resource.volume-backups.service-executions", OnResource("view", ListResourceExecutions))
-	app.Handle("resource.volume-backups.service-executions.download", DownloadResourceExecution)
+// ShowServiceBackups is the page with the backups of a service.
+func ShowServiceBackups(p *webresource.Page) (*webauth.Response, error) {
+	return renderServiceBackups(p, p.Query("backup_uuid"), nil)
+}
+
+// RedirectToServiceBackups sends the old pages of a schedule to the backups of the service.
+func RedirectToServiceBackups(v *volumeCall) (*webauth.Response, error) {
+	return v.redirectService(serviceBackupsPage, v.Place.Parameters()...), nil
+}
+
+// VolumeDownloadStatus answers the poll for a prepared download of a backup of an application or service.
+func VolumeDownloadStatus(p *webresource.Page) (*webauth.Response, error) {
+	return preparedDownload(p.Context)
 }
 
 // OnResource opens the application or service of a polled route in any team of the user.

@@ -1,3 +1,4 @@
+// Package sbom has the download of the software list of an image scan.
 package sbom
 
 import (
@@ -241,11 +242,5 @@ func Download(kind string) webauth.Handler {
 		response.Body = body
 		response.Header.Set("Content-Disposition", `attachment; filename="`+name+"-sbom."+extension+`"`)
 		return response, nil
-	}
-}
-
-func RegisterSBOM(app *webauth.App) {
-	for _, kind := range webresource.Every {
-		app.Handle("project."+kind+".vulnerabilities.sbom", Download(kind))
 	}
 }

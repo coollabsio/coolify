@@ -24,15 +24,6 @@ import (
 	"app/internal/webresource"
 )
 
-// RegisterSecretManager adds the routes of SecretManagerController.
-func RegisterSecretManager() {
-	for name, handler := range map[string]func(*webresource.Page) (*webauth.Response, error){
-		"token": LinkToken, "settings": SaveSecretSettings, "remove": RemoveSource, "keys": BrowseKeys, "reference": AddReference, "import": ImportKeys,
-	} {
-		webresource.AddAction(webresource.Every, "secret-manager."+name, webresource.Action("update", handler))
-	}
-}
-
 const secretProviders = "provider IN ('doppler','infisical','vault')"
 
 func providerName(token *apiwrite.Record) string {

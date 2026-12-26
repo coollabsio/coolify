@@ -13,64 +13,54 @@ import (
 	"app/internal/backupschedules"
 	"app/internal/backupstorage"
 	"app/internal/inertia"
-	"app/internal/live"
 	"app/internal/phptime"
 	"app/internal/redaction"
 	"app/internal/remote"
 	"app/internal/webauth"
 	"app/internal/webdownload"
 	"app/internal/webform"
+	"app/internal/webshell"
 )
-
-// instanceBackup is BackupController of the settings: the backups of coolify-db. Its page shows other fields of a run than
-// the page of a database.
-type instanceBackup struct {
-	jobs func(*webauth.Context) *live.Deps
-}
 
 const (
 	postgresClass     = `App\Models\StandalonePostgresql`
 	instanceRunsShown = 10
 )
 
-// RegisterInstanceBackup adds the routes of Settings > Backup.
-func RegisterInstanceBackup(app *webauth.App, jobs func(*webauth.Context) *live.Deps) {
-	b := instanceBackup{jobs}
-	app.Handle("settings.backup", func(c *webauth.Context) (*webauth.Response, error) { return b.show(c, nil) })
-	app.Handle("settings.backup.configure", b.configure)
-	app.Handle("settings.backup.description", b.description)
-	app.Handle("settings.backup.before-update", b.beforeUpdate)
-	app.Handle("settings.backup.schedule", b.onSchedule(func(c *webauth.Context, u *apiwrite.Unit, s *backupschedules.Schedule) (string, error) {
-		return b.save(c, u, s, backupschedules.Input(c.Form()))
-	}))
-	app.Handle("settings.backup.toggle", b.onSchedule(func(_ *webauth.Context, u *apiwrite.Unit, s *backupschedules.Schedule) (string, error) {
+// ShowInstance is BackupController of the settings: the backups of coolify-db. Its page shows other fields of a run than
+// the page of a database.
+func ShowInstance(c *webauth.Context) (*webauth.Response, error) { return renderInstance(c, nil) }
+
+// The actions of the schedule of the instance.
+var (
+	SaveInstanceSchedule = onInstanceSchedule(func(c *webauth.Context, u *apiwrite.Unit, s *backupschedules.Schedule) (string, error) {
+		return saveInstance(c, u, s, backupschedules.Input(c.Form()))
+	})
+	ToggleInstanceSchedule = onInstanceSchedule(func(_ *webauth.Context, u *apiwrite.Unit, s *backupschedules.Schedule) (string, error) {
 		enabled, err := s.Toggle(u)
 		if enabled {
 			return "Backup enabled.", err
 		}
 		return "Backup disabled.", err
-	}))
-	app.Handle("settings.backup.toggle-s3", b.onSchedule(func(c *webauth.Context, u *apiwrite.Unit, s *backupschedules.Schedule) (string, error) {
+	})
+	ToggleInstanceStorage = onInstanceSchedule(func(c *webauth.Context, u *apiwrite.Unit, s *backupschedules.Schedule) (string, error) {
 		input := backupschedules.Input(c.Form())
 		if err := s.SwitchStorage(u, input); err != nil {
 			return "", err
 		}
-		return b.save(c, u, s, input)
-	}))
-	app.Handle("settings.backup.now", b.onSchedule(func(_ *webauth.Context, u *apiwrite.Unit, s *backupschedules.Schedule) (string, error) {
-		return "Backup queued. It will be available in a few minutes.", s.Queue(u, "running")
-	}))
-	app.Handle("settings.backup.executions", b.executions)
-	app.Handle("settings.backup.executions.cleanup-failed", b.cleanFailed)
-	app.Handle("settings.backup.executions.cleanup-deleted", b.cleanDeleted)
-	app.Handle("settings.backup.executions.delete", b.delete)
-	app.Handle("settings.backup.executions.download", b.download)
-	app.Handle("settings.backup.executions.download-status", func(c *webauth.Context) (*webauth.Response, error) {
-		if err := b.open(c, func(*apiwrite.Unit, *backupschedules.Schedule) error { return nil }); err != nil {
-			return nil, err
-		}
-		return preparedDownload(c)
+		return saveInstance(c, u, s, input)
 	})
+	BackupInstanceNow = onInstanceSchedule(func(_ *webauth.Context, u *apiwrite.Unit, s *backupschedules.Schedule) (string, error) {
+		return "Backup queued. It will be available in a few minutes.", s.Queue(u, "running")
+	})
+)
+
+// InstanceDownloadStatus answers the poll for a prepared download of a backup of the instance.
+func InstanceDownloadStatus(c *webauth.Context) (*webauth.Response, error) {
+	if err := openInstance(c, func(*apiwrite.Unit, *backupschedules.Schedule) error { return nil }); err != nil {
+		return nil, err
+	}
+	return preparedDownload(c)
 }
 
 // instanceDatabase is StandalonePostgresql::find(0), or nil.
@@ -90,8 +80,8 @@ func firstSchedule(u *apiwrite.Unit, database *apiwrite.Record) (*backupschedule
 	return &backupschedules.Schedule{Record: list[0], Database: database, HasTeam: true}, nil
 }
 
-// open runs fn with the schedule for an instance admin. DatabasePolicy allows an instance admin everything on coolify-db.
-func (b instanceBackup) open(c *webauth.Context, fn func(u *apiwrite.Unit, s *backupschedules.Schedule) error) error {
+// openInstance runs fn with the schedule for an instance admin. DatabasePolicy allows an instance admin everything on coolify-db.
+func openInstance(c *webauth.Context, fn func(u *apiwrite.Unit, s *backupschedules.Schedule) error) error {
 	if !c.User.InstanceAdmin() {
 		return &webauth.Abort{Status: http.StatusForbidden}
 	}
@@ -122,7 +112,7 @@ func serverState(c *webauth.Context, u *apiwrite.Unit) (uuid, zone string, funct
 	return uuid, stored.String, functional, err
 }
 
-func (b instanceBackup) show(c *webauth.Context, problems inertia.Props) (*webauth.Response, error) {
+func renderInstance(c *webauth.Context, problems inertia.Props) (*webauth.Response, error) {
 	if !c.User.InstanceAdmin() {
 		return c.Redirect(c.RouteURL("dashboard")), nil
 	}
@@ -201,23 +191,23 @@ func syncInstance(u *apiwrite.Unit, database *apiwrite.Record, functional bool) 
 	return s, u.Save(s.Record)
 }
 
-// answer shows the page again with a toast.
-func (b instanceBackup) answer(c *webauth.Context, kind, text string, problems inertia.Props) (*webauth.Response, error) {
+// answerInstance shows the page again with a toast.
+func answerInstance(c *webauth.Context, kind, text string, problems inertia.Props) (*webauth.Response, error) {
 	webform.Toast(c, kind, text)
 	c.RenderAs(c.Path("settings.backup"))
-	return b.show(c, problems)
+	return renderInstance(c, problems)
 }
 
-// onSchedule is a form of the schedule. fn returns the text of the toast.
-func (b instanceBackup) onSchedule(fn func(*webauth.Context, *apiwrite.Unit, *backupschedules.Schedule) (string, error)) webauth.Handler {
+// onInstanceSchedule is a form of the schedule. fn returns the text of the toast.
+func onInstanceSchedule(fn func(*webauth.Context, *apiwrite.Unit, *backupschedules.Schedule) (string, error)) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
 		var text string
-		err := b.open(c, func(u *apiwrite.Unit, s *backupschedules.Schedule) (err error) {
+		err := openInstance(c, func(u *apiwrite.Unit, s *backupschedules.Schedule) (err error) {
 			text, err = fn(c, u, s)
 			return err
 		})
 		if err == nil {
-			return b.answer(c, "success", text, nil)
+			return answerInstance(c, "success", text, nil)
 		}
 		text, ok := scheduleReason(err)
 		if !ok {
@@ -232,11 +222,11 @@ func (b instanceBackup) onSchedule(fn func(*webauth.Context, *apiwrite.Unit, *ba
 				problems = problems.With(field, invalid.Errors.FirstOf(field))
 			}
 		}
-		return b.answer(c, "error", text, problems)
+		return answerInstance(c, "error", text, problems)
 	}
 }
 
-func (b instanceBackup) save(c *webauth.Context, u *apiwrite.Unit, s *backupschedules.Schedule, input *apiwrite.Map) (string, error) {
+func saveInstance(c *webauth.Context, u *apiwrite.Unit, s *backupschedules.Schedule, input *apiwrite.Map) (string, error) {
 	changed, err := s.Save(u, input, func() (bool, error) {
 		access, err := c.AccessTo(apiwrite.Int(s.Raw("team_id")))
 		return err == nil && access.Allows("write", "", "", ""), err
@@ -247,8 +237,8 @@ func (b instanceBackup) save(c *webauth.Context, u *apiwrite.Unit, s *backupsche
 	return "Backup updated successfully.", err
 }
 
-// configure is ConfigureInstanceBackup: it reads the login of the database container and adds the database and its schedule.
-func (b instanceBackup) configure(c *webauth.Context) (*webauth.Response, error) {
+// ConfigureInstance is ConfigureInstanceBackup: it reads the login of the database container and adds the database and its schedule.
+func ConfigureInstance(c *webauth.Context) (*webauth.Response, error) {
 	if !c.User.InstanceAdmin() {
 		return nil, &webauth.Abort{Status: http.StatusForbidden}
 	}
@@ -260,14 +250,14 @@ func (b instanceBackup) configure(c *webauth.Context) (*webauth.Response, error)
 	if missing {
 		server, err := remote.LoadServer(c, c.App.DB, 0)
 		if errors.Is(err, remote.ErrServerNotFound) {
-			return b.answer(c, "error", `No query results for model [App\Models\Server] 0`, nil)
+			return answerInstance(c, "error", `No query results for model [App\Models\Server] 0`, nil)
 		}
 		if err != nil {
 			return nil, err
 		}
 		out, err := c.App.Write.Remote.Run(c, server, []string{"docker inspect coolify-db"}, remote.Opts{})
 		if text, ok := webform.Message(err); ok {
-			return b.answer(c, "error", text, nil)
+			return answerInstance(c, "error", text, nil)
 		}
 		if err != nil {
 			return nil, err
@@ -275,7 +265,7 @@ func (b instanceBackup) configure(c *webauth.Context) (*webauth.Response, error)
 		login = containerLogin(out.Text)
 		for _, name := range []string{"POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"} {
 			if _, ok := login[name]; !ok {
-				return b.answer(c, "error", `Undefined array key "`+name+`"`, nil)
+				return answerInstance(c, "error", `Undefined array key "`+name+`"`, nil)
 			}
 		}
 	}
@@ -310,7 +300,7 @@ func (b instanceBackup) configure(c *webauth.Context) (*webauth.Response, error)
 		return nil, err
 	}
 	c.RenderAs(c.Path("settings.backup"))
-	return b.show(c, nil)
+	return renderInstance(c, nil)
 }
 
 // containerLogin is format_docker_envs_to_json(): the environment of the first container in the output of docker inspect.
@@ -337,7 +327,7 @@ func containerLogin(output string) map[string]string {
 	return login
 }
 
-func (b instanceBackup) description(c *webauth.Context) (*webauth.Response, error) {
+func DescribeInstance(c *webauth.Context) (*webauth.Response, error) {
 	if !c.User.InstanceAdmin() {
 		return nil, &webauth.Abort{Status: http.StatusForbidden}
 	}
@@ -360,12 +350,12 @@ func (b instanceBackup) description(c *webauth.Context) (*webauth.Response, erro
 		return nil, err
 	}
 	if missing {
-		return b.answer(c, "error", `No query results for model [App\Models\StandalonePostgresql] 0`, nil)
+		return answerInstance(c, "error", `No query results for model [App\Models\StandalonePostgresql] 0`, nil)
 	}
-	return b.answer(c, "success", "Backup updated.", nil)
+	return answerInstance(c, "success", "Backup updated.", nil)
 }
 
-func (b instanceBackup) beforeUpdate(c *webauth.Context) (*webauth.Response, error) {
+func SaveInstanceBeforeUpdate(c *webauth.Context) (*webauth.Response, error) {
 	if !c.User.InstanceAdmin() {
 		return nil, &webauth.Abort{Status: http.StatusForbidden}
 	}
@@ -391,12 +381,12 @@ func (b instanceBackup) beforeUpdate(c *webauth.Context) (*webauth.Response, err
 		return nil, err
 	}
 	c.ForgetSettings()
-	return b.answer(c, "success", "Backup updated.", nil)
+	return answerInstance(c, "success", "Backup updated.", nil)
 }
 
-func (b instanceBackup) executions(c *webauth.Context) (*webauth.Response, error) {
+func ListInstanceExecutions(c *webauth.Context) (*webauth.Response, error) {
 	var page inertia.Props
-	err := b.open(c, func(u *apiwrite.Unit, s *backupschedules.Schedule) (err error) {
+	err := openInstance(c, func(u *apiwrite.Unit, s *backupschedules.Schedule) (err error) {
 		page, err = instanceRuns(c, u, s, max(0, apiwrite.Int(c.Query("skip"))))
 		return err
 	})
@@ -589,16 +579,16 @@ func baseName(file string) string {
 	return file[strings.LastIndex(file, "/")+1:]
 }
 
-func (b instanceBackup) cleanFailed(c *webauth.Context) (*webauth.Response, error) {
-	if err := b.open(c, func(u *apiwrite.Unit, s *backupschedules.Schedule) error { return backupschedules.Clean(u, s.Database) }); err != nil {
+func CleanInstanceFailed(c *webauth.Context) (*webauth.Response, error) {
+	if err := openInstance(c, func(u *apiwrite.Unit, s *backupschedules.Schedule) error { return backupschedules.Clean(u, s.Database) }); err != nil {
 		return nil, err
 	}
 	return plainToast(c, "success", "Success", "Failed backups cleaned up.")
 }
 
-func (b instanceBackup) cleanDeleted(c *webauth.Context) (*webauth.Response, error) {
+func CleanInstanceDeleted(c *webauth.Context) (*webauth.Response, error) {
 	var count int64
-	err := b.open(c, func(u *apiwrite.Unit, s *backupschedules.Schedule) (err error) {
+	err := openInstance(c, func(u *apiwrite.Unit, s *backupschedules.Schedule) (err error) {
 		count, err = backupschedules.CleanDeleted(u, s.Database)
 		return err
 	})
@@ -632,10 +622,10 @@ func noRun(c *webauth.Context) (*webauth.Response, error) {
 	return c.JSON(http.StatusNotFound, inertia.P("message", "Backup execution not found."))
 }
 
-func (b instanceBackup) delete(c *webauth.Context) (*webauth.Response, error) {
+func DeleteInstanceExecution(c *webauth.Context) (*webauth.Response, error) {
 	var execution *apiwrite.Record
 	var server *remote.Server
-	err := b.open(c, func(u *apiwrite.Unit, s *backupschedules.Schedule) (err error) {
+	err := openInstance(c, func(u *apiwrite.Unit, s *backupschedules.Schedule) (err error) {
 		if errs := c.Form().Validate(nil, apiwrite.F("executionId", "required", "integer"), apiwrite.F("selectedActions", "array")); errs.Any() {
 			return webauth.Errors(errs)
 		}
@@ -651,17 +641,17 @@ func (b instanceBackup) delete(c *webauth.Context) (*webauth.Response, error) {
 	if execution == nil {
 		return noRun(c)
 	}
-	files := &backupschedules.Files{Deps: b.jobs(c), Server: server}
+	files := &backupschedules.Files{Deps: webshell.Jobs(c), Server: server}
 	if err := files.DeleteExecution(c, execution.ID(), chosen(c, "delete_backup_s3")); err != nil {
 		return notDeleted(c, err)
 	}
 	return plainToast(c, "success", "Success", "Backup deleted.")
 }
 
-func (b instanceBackup) download(c *webauth.Context) (*webauth.Response, error) {
+func DownloadInstanceExecution(c *webauth.Context) (*webauth.Response, error) {
 	var execution *apiwrite.Record
 	var server *remote.Server
-	err := b.open(c, func(u *apiwrite.Unit, s *backupschedules.Schedule) (err error) {
+	err := openInstance(c, func(u *apiwrite.Unit, s *backupschedules.Schedule) (err error) {
 		execution, server, err = findRun(c, u, s)
 		return err
 	})

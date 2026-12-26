@@ -380,8 +380,3 @@ func storedDisposition(name string) string {
 	fallback := unsafeInHeader.ReplaceAllStringFunc(name, func(found string) string { return strings.Repeat("_", len(found)) })
 	return `attachment; filename="` + cmp.Or(fallback, "download") + `"; filename*=UTF-8''` + strings.ReplaceAll(url.QueryEscape(name), "+", "%20")
 }
-
-func RegisterDownloads(app *webauth.App) {
-	app.Handle("download.backup", DownloadBackup(DatabaseBackup))
-	app.Handle("download.volume-backup", DownloadBackup(VolumeBackup))
-}

@@ -10,11 +10,11 @@ import (
 	"app/internal/backupschedules"
 	"app/internal/handoff"
 	"app/internal/inertia"
-	"app/internal/live"
 	"app/internal/remote"
 	"app/internal/webauth"
 	"app/internal/webdownload"
 	"app/internal/webresource"
+	"app/internal/webshell"
 )
 
 func CreateVolumeSchedule(p *webresource.Page) (*webauth.Response, error) {
@@ -210,93 +210,89 @@ func RetryVolumeRecovery(v *volumeCall) (*webauth.Response, error) {
 	return webresource.Success(v.Context, "Backup recovery queued.")
 }
 
-func volumeFiles(c *webauth.Context, jobs func(*webauth.Context) *live.Deps, server *remote.Server) (*backupschedules.Files, error) {
+func volumeFiles(c *webauth.Context, server *remote.Server) (*backupschedules.Files, error) {
 	cache, err := webdownload.Cache(c)
-	return &backupschedules.Files{Deps: jobs(c), Server: server, Cache: cache}, err
+	return &backupschedules.Files{Deps: webshell.Jobs(c), Server: server, Cache: cache}, err
 }
 
 // DeleteVolumeSchedule asks for the password, then deletes the archives outside the transaction.
-func DeleteVolumeSchedule(jobs func(*webauth.Context) *live.Deps) webauth.Handler {
-	return func(c *webauth.Context) (*webauth.Response, error) {
-		var v *volumeCall
-		var server *remote.Server
-		response, err := inTransaction(c, func(u *apiwrite.Unit) (_ *webauth.Response, err error) {
-			if v, err = openVolume(c, u, "delete"); err != nil {
-				return nil, err
-			}
-			if err := c.EnsurePassword(c.Form().Text("password")); err != nil {
-				return nil, err
-			}
-			server, err = resourcepage.ServerOfPage(v.Page)
-			return nil, err
-		})
-		if response != nil || err != nil {
-			return response, err
-		}
-		files, err := volumeFiles(c, jobs, server)
-		if err != nil {
+func DeleteVolumeSchedule(c *webauth.Context) (*webauth.Response, error) {
+	var v *volumeCall
+	var server *remote.Server
+	response, err := inTransaction(c, func(u *apiwrite.Unit) (_ *webauth.Response, err error) {
+		if v, err = openVolume(c, u, "delete"); err != nil {
 			return nil, err
 		}
-		local, copies := chosen(c, "delete_associated_backups_locally"), chosen(c, "delete_associated_backups_s3")
-		if err := files.DeleteVolumeSchedule(c, v.Volume, local, copies); err != nil {
-			return c.JSON(http.StatusInternalServerError, inertia.P("message", "Could not delete the backup schedule: "+err.Error()))
-		}
-		if err := c.Write(func(u *apiwrite.Unit) error {
-			return u.Audit("ui.volume_backup.schedule_deleted", v.AuditContext("delete_local_archives", local, "delete_s3_archives", copies))
-		}); err != nil {
+		if err := c.EnsurePassword(c.Form().Text("password")); err != nil {
 			return nil, err
 		}
-		page := applicationBackupsPage
-		if v.Type == "service" {
-			page = serviceBackupsPage
-		}
-		return c.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", "success", "title", "Success", "description", "Storage backup schedule deleted."), "redirect", c.Path(page, v.Place.Parameters()...)))
+		server, err = resourcepage.ServerOfPage(v.Page)
+		return nil, err
+	})
+	if response != nil || err != nil {
+		return response, err
 	}
+	files, err := volumeFiles(c, server)
+	if err != nil {
+		return nil, err
+	}
+	local, copies := chosen(c, "delete_associated_backups_locally"), chosen(c, "delete_associated_backups_s3")
+	if err := files.DeleteVolumeSchedule(c, v.Volume, local, copies); err != nil {
+		return c.JSON(http.StatusInternalServerError, inertia.P("message", "Could not delete the backup schedule: "+err.Error()))
+	}
+	if err := c.Write(func(u *apiwrite.Unit) error {
+		return u.Audit("ui.volume_backup.schedule_deleted", v.AuditContext("delete_local_archives", local, "delete_s3_archives", copies))
+	}); err != nil {
+		return nil, err
+	}
+	page := applicationBackupsPage
+	if v.Type == "service" {
+		page = serviceBackupsPage
+	}
+	return c.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", "success", "title", "Success", "description", "Storage backup schedule deleted."), "redirect", c.Path(page, v.Place.Parameters()...)))
 }
 
 const noExecution = "Backup execution not found."
 
-func DeleteVolumeExecution(jobs func(*webauth.Context) *live.Deps) webauth.Handler {
-	return func(c *webauth.Context) (*webauth.Response, error) {
-		var execution *apiwrite.Record
-		var server *remote.Server
-		response, err := inTransaction(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
-			v, err := openVolume(c, u, "delete")
-			if err != nil {
-				return nil, err
-			}
-			form := c.Form()
-			if errs := form.Validate(nil, apiwrite.F("executionId", "required|integer"), apiwrite.F("selectedActions", "array")); errs.Any() {
-				return nil, webauth.Errors(errs)
-			}
-			if err := c.EnsurePassword(form.Text("password")); err != nil {
-				return nil, err
-			}
-			if execution, err = v.Execution(u, apiwrite.Int(form.Get("executionId"))); err != nil {
-				return nil, err
-			}
-			if execution == nil {
-				return c.JSON(http.StatusNotFound, inertia.P("message", noExecution))
-			}
-			server, err = resourcepage.ServerOfPage(v.Page)
-			return nil, err
-		})
-		if response != nil || err != nil {
-			return response, err
-		}
-		files, err := volumeFiles(c, jobs, server)
+func DeleteVolumeExecution(c *webauth.Context) (*webauth.Response, error) {
+	var execution *apiwrite.Record
+	var server *remote.Server
+	response, err := inTransaction(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
+		v, err := openVolume(c, u, "delete")
 		if err != nil {
 			return nil, err
 		}
-		err = files.DeleteVolumeExecution(c, execution, chosen(c, "delete_backup_s3"))
-		if errors.Is(err, backupschedules.ErrBusy) {
-			return c.JSON(http.StatusConflict, inertia.P("message", err.Error()))
+		form := c.Form()
+		if errs := form.Validate(nil, apiwrite.F("executionId", "required|integer"), apiwrite.F("selectedActions", "array")); errs.Any() {
+			return nil, webauth.Errors(errs)
 		}
-		if err != nil {
-			return notDeleted(c, err)
+		if err := c.EnsurePassword(form.Text("password")); err != nil {
+			return nil, err
 		}
-		return plainToast(c, "success", "Success", "Backup deleted.")
+		if execution, err = v.Execution(u, apiwrite.Int(form.Get("executionId"))); err != nil {
+			return nil, err
+		}
+		if execution == nil {
+			return c.JSON(http.StatusNotFound, inertia.P("message", noExecution))
+		}
+		server, err = resourcepage.ServerOfPage(v.Page)
+		return nil, err
+	})
+	if response != nil || err != nil {
+		return response, err
 	}
+	files, err := volumeFiles(c, server)
+	if err != nil {
+		return nil, err
+	}
+	err = files.DeleteVolumeExecution(c, execution, chosen(c, "delete_backup_s3"))
+	if errors.Is(err, backupschedules.ErrBusy) {
+		return c.JSON(http.StatusConflict, inertia.P("message", err.Error()))
+	}
+	if err != nil {
+		return notDeleted(c, err)
+	}
+	return plainToast(c, "success", "Success", "Backup deleted.")
 }
 
 // answerDownload gives the link or the ID of a copy. It looks at the file on the server, so call it outside the transaction.

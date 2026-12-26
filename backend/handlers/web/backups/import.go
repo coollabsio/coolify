@@ -23,21 +23,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// RegisterDatabaseImport adds the backup import of the Svelte pages.
-func RegisterDatabaseImport(app *webauth.App) {
-	app.Handle("database.import.state", OnImport("view", ImportState))
-	app.Handle("database.import.command", OnImport("view", ImportCommand))
-	app.Handle("database.import.activity", OnImport("view", ImportActivity))
-	app.HandleSlow("database.import.check-file", OnImport("update", CheckServerFile))
-	app.HandleSlow("database.import.check-s3", OnImport("update", CheckStorageFile))
-	app.Handle("database.import.select-upload", OnImport("update", SelectUpload))
-	app.HandleSlow("database.import.s3-upload.start", OnImport("update", MayUpload(StartStorageUpload)))
-	app.HandleSlow("database.import.s3-upload.complete", OnImport("update", MayUpload(CompleteStorageUpload)))
-	app.HandleSlow("database.import.s3-upload.abort", OnImport("update", MayUpload(AbortStorageUpload)))
-	app.HandleSlow("database.import.run", OnImport("update", RunImport))
-	app.HandleUpload("upload.backup", webauth.MaxUpload, UploadBackup)
-}
-
 // importPage is a standalone database or a database of a service, in any team of the user.
 type importPage struct {
 	*DatabasePage

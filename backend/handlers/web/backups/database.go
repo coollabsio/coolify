@@ -1,3 +1,5 @@
+// Package backups has the pages and form actions for the backups of databases and volumes, the import of a database, the
+// downloads of backups, and the backup of the instance.
 package backups
 
 import (
@@ -22,7 +24,6 @@ import (
 	"app/internal/dockerconf"
 	"app/internal/handoff"
 	"app/internal/inertia"
-	"app/internal/live"
 	"app/internal/phptime"
 	"app/internal/redaction"
 	"app/internal/remote"
@@ -30,42 +31,10 @@ import (
 	"app/internal/webdownload"
 	"app/internal/webplace"
 	"app/internal/webresource"
+	"app/internal/webshell"
 )
 
-const DatabaseBackupsPage = "project.database.backup.index"
-
-func RegisterDatabaseBackups(app *webauth.App, jobs func(*webauth.Context) *live.Deps) {
-	app.Handle(DatabaseBackupsPage, ShowDatabaseBackups)
-	schedule := func(ability string, fn func(*scheduleCall) (*webauth.Response, error)) webauth.Handler {
-		return OnDatabase(ability, func(p *DatabasePage) (*webauth.Response, error) {
-			s, err := findSchedule(p, p.Context.Params["backup_uuid"])
-			if err != nil {
-				return nil, err
-			}
-			if s == nil {
-				return nil, webauth.NotFound
-			}
-			return fn(&scheduleCall{p, s})
-		})
-	}
-	for name, handler := range map[string]webauth.Handler{
-		"executions":                 OnDatabase("view", ListExecutions),
-		"executions.download-status": OnDatabase("manageBackups", func(p *DatabasePage) (*webauth.Response, error) { return preparedDownload(p.Context) }),
-		"executions.download":        DownloadExecution,
-		"executions.delete":          DeleteExecution(jobs),
-		"executions.cleanup-failed":  OnDatabase("delete", CleanFailed),
-		"executions.cleanup-deleted": OnDatabase("delete", CleanDeleted),
-		"schedules.create":           OnDatabase("manageBackups", CreateSchedule),
-		"custom-type":                OnDatabase("update", SaveCustomType),
-		"schedules.save":             schedule("manageBackups", SaveSchedule),
-		"schedules.toggle":           schedule("manageBackups", ToggleSchedule),
-		"schedules.toggle-s3":        schedule("manageBackups", ToggleStorage),
-		"schedules.now":              schedule("manageBackups", BackupNow),
-		"schedules.delete":           DeleteSchedule(jobs),
-	} {
-		app.Handle("database.backups."+name, handler)
-	}
-}
+const databaseBackupsPage = "project.database.backup.index"
 
 // DatabasePage is a database with backups on its page. The page of a database of a service or of a Compose application is that
 // of the service or application, and its policy decides.
@@ -177,7 +146,7 @@ func (p *DatabasePage) backupsRoute() string {
 	case "application":
 		return applicationBackupsPage
 	}
-	return DatabaseBackupsPage
+	return databaseBackupsPage
 }
 
 func inTransaction(c *webauth.Context, fn func(*apiwrite.Unit) (*webauth.Response, error)) (response *webauth.Response, err error) {
@@ -203,6 +172,20 @@ func OnDatabase(ability string, fn func(*DatabasePage) (*webauth.Response, error
 type scheduleCall struct {
 	*DatabasePage
 	schedule *backupschedules.Schedule
+}
+
+// OnSchedule is OnDatabase for a schedule of the database.
+func OnSchedule(ability string, fn func(*scheduleCall) (*webauth.Response, error)) webauth.Handler {
+	return OnDatabase(ability, func(p *DatabasePage) (*webauth.Response, error) {
+		s, err := findSchedule(p, p.Context.Params["backup_uuid"])
+		if err != nil {
+			return nil, err
+		}
+		if s == nil {
+			return nil, webauth.NotFound
+		}
+		return fn(&scheduleCall{p, s})
+	})
 }
 
 func findSchedule(p *DatabasePage, uuid string) (*backupschedules.Schedule, error) {
@@ -243,7 +226,7 @@ func renderBackups(p *DatabasePage, selected string, problems inertia.Props) (*w
 	}
 	return p.Render("Resource/DatabaseBackups", inertia.P(
 		"title", resourcepage.Shortened(p.Database.Text("name"))+" > Backups | Coolify",
-		"layout", inertia.Lazy(func() (any, error) { return webresource.Layout(p.Page, DatabaseBackupsPage) }),
+		"layout", inertia.Lazy(func() (any, error) { return webresource.Layout(p.Page, databaseBackupsPage) }),
 		"navContext", webresource.NavContext(p.Page),
 		"breadcrumbs", inertia.Lazy(func() (any, error) { return webresource.Breadcrumbs(p.Page) }),
 		"database", inertia.Lazy(func() (any, error) {
@@ -794,39 +777,37 @@ func notDeleted(c *webauth.Context, err error) (*webauth.Response, error) {
 }
 
 // DeleteExecution asks for the password, then deletes the files outside the transaction.
-func DeleteExecution(jobs func(*webauth.Context) *live.Deps) webauth.Handler {
-	return func(c *webauth.Context) (*webauth.Response, error) {
-		var id int64
-		var server *remote.Server
-		response, err := inTransaction(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
-			p, err := openDatabase(c, u, "delete")
-			if err != nil {
-				return nil, err
-			}
-			form := c.Form()
-			if errs := form.Validate(nil, apiwrite.F("executionUuid", "required|string"), apiwrite.F("selectedActions", "array")); errs.Any() {
-				return nil, webauth.Errors(errs)
-			}
-			if err := c.EnsurePassword(form.Text("password")); err != nil {
-				return nil, err
-			}
-			execution, err := findExecution(p, form.Get("executionUuid"))
-			if err != nil {
-				return nil, err
-			}
-			id = execution.ID()
-			server, err = resourcepage.ServerOfPage(p.Page)
+func DeleteExecution(c *webauth.Context) (*webauth.Response, error) {
+	var id int64
+	var server *remote.Server
+	response, err := inTransaction(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
+		p, err := openDatabase(c, u, "delete")
+		if err != nil {
 			return nil, err
-		})
-		if response != nil || err != nil {
-			return response, err
 		}
-		files := &backupschedules.Files{Deps: jobs(c), Server: server}
-		if err := files.DeleteExecution(c, id, chosen(c, "delete_backup_s3")); err != nil {
-			return notDeleted(c, err)
+		form := c.Form()
+		if errs := form.Validate(nil, apiwrite.F("executionUuid", "required|string"), apiwrite.F("selectedActions", "array")); errs.Any() {
+			return nil, webauth.Errors(errs)
 		}
-		return plainToast(c, "success", "Success", "Backup deleted.")
+		if err := c.EnsurePassword(form.Text("password")); err != nil {
+			return nil, err
+		}
+		execution, err := findExecution(p, form.Get("executionUuid"))
+		if err != nil {
+			return nil, err
+		}
+		id = execution.ID()
+		server, err = resourcepage.ServerOfPage(p.Page)
+		return nil, err
+	})
+	if response != nil || err != nil {
+		return response, err
 	}
+	files := &backupschedules.Files{Deps: webshell.Jobs(c), Server: server}
+	if err := files.DeleteExecution(c, id, chosen(c, "delete_backup_s3")); err != nil {
+		return notDeleted(c, err)
+	}
+	return plainToast(c, "success", "Success", "Backup deleted.")
 }
 
 // chosen tells whether the user selected a checkbox of the confirmation dialog.
@@ -842,44 +823,42 @@ func chosen(c *webauth.Context, name string) bool {
 	return false
 }
 
-func DeleteSchedule(jobs func(*webauth.Context) *live.Deps) webauth.Handler {
-	return func(c *webauth.Context) (*webauth.Response, error) {
-		var s *backupschedules.Schedule
-		var server *remote.Server
-		var page string
-		response, err := inTransaction(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
-			p, err := openDatabase(c, u, "delete")
-			if err != nil {
-				return nil, err
-			}
-			if s, err = findSchedule(p, c.Params["backup_uuid"]); err != nil {
-				return nil, err
-			}
-			if s == nil {
-				return nil, webauth.NotFound
-			}
-			if errs := c.Form().Validate(nil, apiwrite.F("selectedActions", "array")); errs.Any() {
-				return nil, webauth.Errors(errs)
-			}
-			if err := c.EnsurePassword(c.Form().Text("password")); err != nil {
-				return nil, err
-			}
-			page = p.Path(p.backupsRoute(), p.Place.Parameters()...)
-			server, err = resourcepage.ServerOfPage(p.Page)
-			return nil, err
-		})
-		if response != nil || err != nil {
-			return response, err
-		}
-		files := &backupschedules.Files{Deps: jobs(c), Server: server}
-		if err := files.DeleteSchedule(c, s.ID(), chosen(c, "delete_associated_backups_locally"), chosen(c, "delete_associated_backups_s3")); err != nil {
-			return notDeleted(c, err)
-		}
-		if err := c.Write(func(u *apiwrite.Unit) error { return u.Audit("ui.database.backup_schedule_deleted", s.AuditContext()) }); err != nil {
+func DeleteSchedule(c *webauth.Context) (*webauth.Response, error) {
+	var s *backupschedules.Schedule
+	var server *remote.Server
+	var page string
+	response, err := inTransaction(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
+		p, err := openDatabase(c, u, "delete")
+		if err != nil {
 			return nil, err
 		}
-		return c.JSON(http.StatusOK, inertia.P("redirect", page))
+		if s, err = findSchedule(p, c.Params["backup_uuid"]); err != nil {
+			return nil, err
+		}
+		if s == nil {
+			return nil, webauth.NotFound
+		}
+		if errs := c.Form().Validate(nil, apiwrite.F("selectedActions", "array")); errs.Any() {
+			return nil, webauth.Errors(errs)
+		}
+		if err := c.EnsurePassword(c.Form().Text("password")); err != nil {
+			return nil, err
+		}
+		page = p.Path(p.backupsRoute(), p.Place.Parameters()...)
+		server, err = resourcepage.ServerOfPage(p.Page)
+		return nil, err
+	})
+	if response != nil || err != nil {
+		return response, err
 	}
+	files := &backupschedules.Files{Deps: webshell.Jobs(c), Server: server}
+	if err := files.DeleteSchedule(c, s.ID(), chosen(c, "delete_associated_backups_locally"), chosen(c, "delete_associated_backups_s3")); err != nil {
+		return notDeleted(c, err)
+	}
+	if err := c.Write(func(u *apiwrite.Unit) error { return u.Audit("ui.database.backup_schedule_deleted", s.AuditContext()) }); err != nil {
+		return nil, err
+	}
+	return c.JSON(http.StatusOK, inertia.P("redirect", page))
 }
 
 // DownloadExecution gives the link of a backup, or prepares a copy of a large file in the storage for downloads. It looks at
@@ -972,6 +951,9 @@ func hostFileSize(c *webauth.Context, server *remote.Server, file string) (int64
 }
 
 var uuidText = regexp.MustCompile(`\A[\da-fA-F]{8}-[\da-fA-F]{4}-[\da-fA-F]{4}-[\da-fA-F]{4}-[\da-fA-F]{12}\z`)
+
+// DownloadStatus answers the poll for a prepared download of a backup of a database.
+func DownloadStatus(p *DatabasePage) (*webauth.Response, error) { return preparedDownload(p.Context) }
 
 // preparedDownload gives the result of a prepared download once, to the user who asked for it.
 func preparedDownload(c *webauth.Context) (*webauth.Response, error) {

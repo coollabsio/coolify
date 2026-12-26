@@ -1,3 +1,4 @@
+// Package volumes has the page and the form actions for the persistent storage of a resource: volumes, files and directories.
 package volumes
 
 import (
@@ -32,7 +33,6 @@ const (
 
 // PersistentStorage is PersistentStorageSection.
 var PersistentStorage = webresource.Section{
-	Routes:    []string{"project.application.persistent-storage", "project.database.persistent-storage", "project.service.storages"},
 	Component: "PersistentStorage",
 	Props:     storageProps,
 }
@@ -229,7 +229,7 @@ func (m *mounts) block(state *composeState, canUpdate bool, create any) (inertia
 		source = configuration + "databases/" + uuid
 	}
 	backupURL := any(nil)
-	backups := !isApplication && m.owner.Model.Type != "service_application" && (&backups.DatabasePage{m.Page, m.owner}).Supported()
+	backups := !isApplication && m.owner.Model.Type != "service_application" && (&backups.DatabasePage{Page: m.Page, Database: m.owner}).Supported()
 	if backups && canUpdate {
 		backupURL = m.Path("database.backups.schedules.create", "uuid", uuid)
 	}

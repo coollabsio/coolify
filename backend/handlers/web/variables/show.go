@@ -24,7 +24,6 @@ var problematicVariables json.RawMessage
 
 // EnvironmentVariables is EnvironmentVariablesSection.
 var EnvironmentVariables = webresource.Section{
-	Routes:    []string{"project.application.environment-variables", "project.database.environment-variables", "project.service.environment-variables"},
 	Component: "EnvironmentVariables",
 	Props:     envProps,
 }

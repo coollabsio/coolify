@@ -1,3 +1,4 @@
+// Package files has the file browser of a resource, which works in its running containers.
 package files
 
 import (
@@ -630,38 +631,19 @@ func Stream(c *webauth.Context) (*webauth.Response, error) {
 
 var fileName = []apiwrite.FieldRules{apiwrite.F("name", "required|string|max:255")}
 
-func init() {
-	named := func(more ...apiwrite.FieldRules) []apiwrite.FieldRules {
-		return append(slices.Clone(fileName), more...)
-	}
-	fileHandlers = map[string]webauth.Handler{
-		"load":      Load,
-		"list":      fileAction([]apiwrite.FieldRules{apiwrite.F("name", "nullable|string|max:255")}, listFiles),
-		"create":    fileAction(named(apiwrite.F("kind", "required|string|in:file,directory")), createFile),
-		"chmod":     fileAction(named(apiwrite.F("mode", "required|string|max:8")), chmodFile),
-		"rename":    fileAction(named(apiwrite.F("newName", "required|string|max:255")), renameFile),
-		"delete":    fileAction(fileName, deleteFile),
-		"read":      fileAction(fileName, readFile),
-		"write":     fileAction(named(apiwrite.F("content", "present|nullable|string")), writeFile),
-		"upload":    checkedUpload(fileAction(nil, uploadFile)),
-		"download":  fileAction(fileName, downloadFile),
-		"downloads": Downloads,
-	}
+func named(more ...apiwrite.FieldRules) []apiwrite.FieldRules {
+	return append(slices.Clone(fileName), more...)
 }
 
-var fileHandlers map[string]webauth.Handler
-
-func RegisterFiles(app *webauth.App) {
-	for _, kind := range webresource.Every {
-		app.Handle("project."+kind+".files", webresource.Action("", Show))
-		for name, handler := range fileHandlers {
-			if name == "upload" {
-				// The file and the other fields of the form.
-				app.HandleUpload("project."+kind+".files.upload", MaxUpload*1024+1<<20, handler)
-				continue
-			}
-			app.Handle("project."+kind+".files."+name, handler)
-		}
-	}
-	app.Handle("project.files.download", Stream)
-}
+// The actions of a folder with the rules for their own fields.
+var (
+	List     = fileAction([]apiwrite.FieldRules{apiwrite.F("name", "nullable|string|max:255")}, listFiles)
+	Create   = fileAction(named(apiwrite.F("kind", "required|string|in:file,directory")), createFile)
+	Chmod    = fileAction(named(apiwrite.F("mode", "required|string|max:8")), chmodFile)
+	Rename   = fileAction(named(apiwrite.F("newName", "required|string|max:255")), renameFile)
+	Delete   = fileAction(fileName, deleteFile)
+	Read     = fileAction(fileName, readFile)
+	Write    = fileAction(named(apiwrite.F("content", "present|nullable|string")), writeFile)
+	Upload   = checkedUpload(fileAction(nil, uploadFile))
+	Download = fileAction(fileName, downloadFile)
+)

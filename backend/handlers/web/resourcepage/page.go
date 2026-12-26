@@ -1,3 +1,4 @@
+// Package resourcepage has the helpers that the pages for the data of a resource share: variables, volumes, files, backups and SBOM.
 package resourcepage
 
 import (

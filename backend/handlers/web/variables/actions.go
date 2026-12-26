@@ -18,26 +18,6 @@ import (
 	"app/internal/webresource"
 )
 
-// RegisterEnvironmentVariables adds the routes of EnvironmentVariableController.
-func RegisterEnvironmentVariables() {
-	for name, handler := range map[string]webauth.Handler{
-		"settings":        webresource.Action("manageEnvironment", SaveSettings),
-		"add":             webresource.Action("manageEnvironment", Add),
-		"bulk":            webresource.Action("manageEnvironment", SaveDevView),
-		"availability":    webresource.Action("manageEnvironment", SaveAvailability),
-		"hardcoded-copy":  webresource.Action("", CopyHardcoded),
-		"vault-keys":      webresource.Action("", VaultKeys),
-		"values":          OnVariable("view", ShowValues),
-		"copy":            OnVariable("view", CopyValue),
-		"update":          OnVariable("update", Update),
-		"lock":            OnVariable("update", Lock),
-		"delete":          OnVariable("delete", Delete),
-		"compose-default": OnVariable("update", UseComposeDefault),
-	} {
-		webresource.AddAction(webresource.Every, "environment-variables."+name, handler)
-	}
-}
-
 // envCall is a request for one variable of the resource, a production or a preview one.
 type envCall struct {
 	*webresource.Page
