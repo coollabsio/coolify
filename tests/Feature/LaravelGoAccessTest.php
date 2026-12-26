@@ -553,3 +553,69 @@ it('keeps the newest OAuth sign-in valid when an older tab returns first', funct
         expect($classes()[2])->toBe('InvalidStateException');
     });
 });
+
+it('refuses a deployment on a build server of the team to a user with access to one project', function (Closure $prepare, bool $needsBuildServer) {
+    $instance = goAccessTeams();
+    foreach (['public', 'snapshot'] as $schema) {
+        $builder = (array) DB::table("$schema.servers")->where('uuid', 'store-server')->first();
+        DB::table("$schema.servers")->insert(['id' => 990_000, 'uuid' => 'store-builder', 'name' => 'store builder', 'ip' => '10.9.9.9'] + $builder);
+        $settings = (array) DB::table("$schema.server_settings")->where('server_id', $builder['id'])->first();
+        DB::table("$schema.server_settings")->insert(['id' => 990_000, 'server_id' => 990_000, 'server_role' => 'build'] + $settings);
+        // The user is an owner of the team that the browser has open.
+        DB::table("$schema.team_user")->insert(['id' => 990_000, 'team_id' => $instance->fixtures->sides['other']->team->id, 'user_id' => $instance->fixtures->users['granted']->id, 'role' => 'owner']);
+        DB::table("$schema.applications")->where('uuid', 'store-application')->update(['build_pack' => 'nixpacks', 'docker_registry_image_name' => 'registry.example.com/shop']);
+        DB::table("$schema.application_deployment_queues")->whereIn('status', ['queued', 'in_progress'])->delete();
+        $prepare($schema, $builder['id'], DB::table("$schema.applications")->where('uuid', 'store-application')->value('id'));
+    }
+    $reason = 'You need write access on the whole team to deploy it.';
+    $queued = fn (): bool => in_array('INSERT application_deployment_queues', $instance->effects(), true);
+    foreach (['granted' => ! $needsBuildServer, 'writer' => true, 'owner' => true] as $actor => $allowed) {
+        foreach (['start', 'restart', 'deploy'] as $action) {
+            $reply = $action === 'deploy'
+                ? $instance->api($instance->fixtures->tokens[$actor], 'POST', '/api/v1/deploy', ['uuid' => 'store-application'])
+                : $instance->api($instance->fixtures->tokens[$actor], 'POST', "/api/v1/applications/store-application/$action");
+            expect($reply->getStatusCode())->toBe($allowed || $action === 'deploy' ? 200 : 403, "$actor $action: ".$reply->getBody())
+                ->and($queued())->toBe($allowed, "$actor $action: ".$reply->getBody())
+                ->and(str_contains((string) $reply->getBody(), $reason))->toBe(! $allowed);
+            $instance->reset();
+        }
+        $reply = $instance->api($instance->fixtures->tokens[$actor], 'POST', '/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => 'deploy', 'arguments' => ['uuid' => 'store-application']]], ['Accept' => 'application/json, text/event-stream']);
+        expect($queued())->toBe($allowed, "$actor MCP: ".$reply->getBody())->and(str_contains((string) $reply->getBody(), $reason))->toBe(! $allowed);
+        $instance->reset();
+    }
+    // The role in the team that the browser has open does not count.
+    DB::table('users')->where('name', 'granted')->update(['current_team_id' => $instance->fixtures->sides['other']->team->id]);
+    DB::table('snapshot.changes')->delete();
+    $instance->browse(function (Closure $send) use ($needsBuildServer, $queued, $reason): void {
+        $send('POST', '/login', ['email' => 'granted@example.com', 'password' => 'password']);
+        foreach (['deploy', 'restart'] as $action) {
+            $reply = $send('POST', "/resources/layout/application/store-application/actions/$action");
+            expect($queued())->toBe(! $needsBuildServer, "page $action: {$reply->getStatusCode()} ".$reply->getBody())->and(str_contains((string) $reply->getBody(), $reason))->toBe($needsBuildServer);
+            DB::table('application_deployment_queues')->whereIn('status', ['queued', 'in_progress'])->delete();
+            DB::table('snapshot.changes')->delete();
+        }
+    });
+})->with([
+    'the setting of the application' => [fn (string $schema, int $server, int $application) => DB::table("$schema.application_settings")->where('application_id', $application)->update(['is_build_server_enabled' => true]), true],
+    'a server for deployments only' => [fn (string $schema, int $server) => DB::table("$schema.server_settings")->where('server_id', $server)->update(['server_role' => 'deployment']), true],
+    'no build server' => [fn () => null, false],
+]);
+
+it('needs the deploy ability for a coolify.json link that applies changes automatically', function () {
+    $instance = goAccessTeams();
+    $link = ['project' => 'store project', 'environment' => 'new', 'mode' => 'api'];
+    foreach ([['change', [], 403], ['change', ['auto_apply' => true], 403], ['change', ['auto_apply' => false], 201], ['owner', [], 201]] as [$actor, $body, $status]) {
+        $reply = $instance->api($instance->fixtures->tokens[$actor], 'POST', '/api/v1/config/links', $link + $body);
+        expect($reply->getStatusCode())->toBe($status, "$actor: ".$reply->getBody())->and($instance->effects() === [])->toBe($status === 403);
+        $instance->reset();
+    }
+    foreach (['public', 'snapshot'] as $schema) {
+        DB::table("$schema.environment_config_links")->where('uuid', 'store-config')->update(['auto_apply' => false]);
+    }
+    foreach ([['change', true, 403], ['change', false, 200], ['owner', true, 200]] as [$actor, $value, $status]) {
+        $reply = $instance->api($instance->fixtures->tokens[$actor], 'PATCH', '/api/v1/config/links/store-config', ['auto_apply' => $value]);
+        expect($reply->getStatusCode())->toBe($status, "$actor: ".$reply->getBody())
+            ->and(DB::table('environment_config_links')->where('uuid', 'store-config')->value('auto_apply'))->toBe($status === 200 && $value);
+        $instance->reset();
+    }
+});
