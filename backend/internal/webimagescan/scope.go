@@ -90,6 +90,9 @@ func load(c *webauth.Context, u *apiwrite.Unit, kind string, uuid any) (*scope, 
 	if s.access, err = c.AccessTo(team); err != nil {
 		return nil, err
 	}
+	if !s.isResource() && !s.access.WholeTeam() {
+		return nil, webauth.NotFound
+	}
 	if s.isResource() {
 		// The place is missing when the grants of the user do not cover the resource. VisibleThroughAccessGrants hides it.
 		if s.place, err = webplace.Of(c, u, kind, s.record); err != nil {

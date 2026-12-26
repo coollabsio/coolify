@@ -147,3 +147,4 @@ go run . --port 8081
 - An API token needs the `deploy` ability to create a `coolify.json` link with `auto_apply`, which is the default, or to turn `auto_apply` on.
 - The realtime server does not start in production when `PUSHER_APP_SECRET` is empty or `coolify`. The installer and the upgrade script set a random value.
 - Go answers `422` with the errors when a `coolify.json` link with an invalid stored file is resumed. PHP answers `500`.
+- The scan settings of a team and a server open only for a user with access to the whole team.

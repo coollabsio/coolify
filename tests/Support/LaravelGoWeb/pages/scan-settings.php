@@ -41,7 +41,9 @@ function scanScope(string $scope): array
 
 describe('scan settings', function () {
     it('are the same for each access', function (string $user, string $scope) {
-        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $scope) {
+        // An intended difference: Go opens the settings of a team and a server only with access to the whole team, see the access test.
+        $runtimes = $user === 'granted' && in_array($scope, ['team:team', 'server:server-ten'], true) ? inGo(...) : inBothRuntimes(...);
+        $runtimes(function (LaravelGoWebBrowser $browser) use ($user, $scope) {
             scanSettings();
             [$type, $uuid] = scanScope($scope);
             $browser->login($user);

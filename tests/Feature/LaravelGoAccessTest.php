@@ -793,3 +793,14 @@ it('lets only a user with access to the whole team make an application use a bui
         'a copy on the page' => [$built, fn (Instance $instance, string $user) => $instance->web($user, 'POST', "$page/resource-operations/clone", ['destinationUuid' => 'store-deployment-network'], ['Accept' => 'application/json'])],
     ];
 });
+
+it('opens the scan settings of a team and a server only with access to the whole team', function (string $scope) {
+    $instance = goAccessTeams();
+    $id = ['team' => $instance->fixtures->sides['store']->team->id, 'server' => 'store-server'][$scope];
+    foreach (['owner' => 200, 'member' => 200, 'writer' => 200, 'granted' => 404] as $user => $status) {
+        $reply = $instance->web($user, 'GET', "/image-scan/settings/$scope?scope_uuid=$id", headers: ['Accept' => 'application/json']);
+        expect($reply->getStatusCode())->toBe($status, "$user: ".$reply->getBody());
+    }
+    $reply = $instance->web('granted', 'GET', '/image-scan/settings/application?scope_uuid=store-application', headers: ['Accept' => 'application/json']);
+    expect($reply->getStatusCode())->toBe(200, (string) $reply->getBody());
+})->with(['team', 'server']);
