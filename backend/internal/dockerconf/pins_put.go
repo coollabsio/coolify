@@ -3,10 +3,10 @@ package dockerconf
 import (
 	"context"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/phpserialize"
 	"app/internal/remote"
+	"app/internal/vulnerabilities"
 )
 
 // PutPin is ImageStartPin::put(): the next start pulls the scanned build for the image.
@@ -18,7 +18,7 @@ func PutPin(ctx context.Context, cache remote.RedisCache, class string, id int64
 	if pins == nil || pins.Kind() != phpserialize.Array {
 		pins = phpserialize.List()
 	}
-	pins.Set(apivulnerabilities.NormalizeImage(ref), phpserialize.From(apiwrite.M("ref", ref, "pull", pull)))
+	pins.Set(vulnerabilities.NormalizeImage(ref), phpserialize.From(apiwrite.M("ref", ref, "pull", pull)))
 	return cache.PutValue(ctx, pinKey(class, id), pins, pinTime)
 }
 

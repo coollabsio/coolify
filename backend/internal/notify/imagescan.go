@@ -9,10 +9,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/live"
+	"app/internal/vulnerabilities"
 )
 
 const openSecurity = "Open security status"
@@ -232,7 +232,7 @@ func (b *builder) exploitedProblems() (p exploitedProblems) {
 	}
 	var ref handoff.ModelRef
 	b.read("owner", &ref)
-	owner, err := apivulnerabilities.LoadOwner(b.Unit, ref.Model, ref.ID)
+	owner, err := vulnerabilities.LoadOwner(b.Unit, ref.Model, ref.ID)
 	check(err)
 	if owner == nil {
 		check(live.ErrMissingModel)
@@ -248,7 +248,7 @@ func (b *builder) exploitedProblems() (p exploitedProblems) {
 		findings[i] = problem.Get("finding")
 		p.Incomplete = p.Incomplete || apiwrite.Bool(problem.Get("incomplete"))
 	}
-	p.why, p.Exploited = apivulnerabilities.AlertReasons(findings, 10)
+	p.why, p.Exploited = vulnerabilities.AlertReasons(findings, 10)
 	p.Name, p.UUID, p.URL = owner.Page.Name, owner.Page.UUID, strings.TrimRight(b.base, "/")+owner.Page.Path()
 	p.Count, p.Action = len(problems), exploitedAction(problems)
 	return p

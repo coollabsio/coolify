@@ -6,12 +6,12 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/apiexport"
 	"app/internal/apiview"
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/composestore"
 	"app/internal/databases"
+	"app/internal/export"
 	"app/internal/gitsource"
 	"app/internal/outbound"
 	"app/internal/services"
@@ -44,7 +44,7 @@ func (w *writer) at(d Desired) (server, destination *apiwrite.Record, err error)
 }
 
 // columns are the stored values of all fields of a table: the value of the file, or the default.
-func columns(d Desired, table string, fields []apiexport.Field) *apiwrite.Map {
+func columns(d Desired, table string, fields []export.Field) *apiwrite.Map {
 	values := apiwrite.M()
 	for _, f := range fields {
 		if f.Table != table {
@@ -107,7 +107,7 @@ func (w *writer) update(rec *apiwrite.Record, d Desired, old *apiwrite.Record) e
 	}
 	if d.Entry.Get("image") == nil {
 		// A new default image must not change the major version of existing data.
-		if i := slices.IndexFunc(w.stored, func(s apiexport.Stored) bool { return s.Class() == rec.Model.Class && s.ID() == rec.ID() }); i >= 0 {
+		if i := slices.IndexFunc(w.stored, func(s export.Stored) bool { return s.Class() == rec.Model.Class && s.ID() == rec.ID() }); i >= 0 {
 			d.Entry = asMap(d.Entry)
 			d.Entry.Set("image", w.stored[i].Image())
 		}
@@ -116,7 +116,7 @@ func (w *writer) update(rec *apiwrite.Record, d Desired, old *apiwrite.Record) e
 }
 
 func (w *writer) database(rec *apiwrite.Record, d Desired) error {
-	values := columns(d, rec.Model.Table, apiexport.Fields(d.kind()))
+	values := columns(d, rec.Model.Table, export.Fields(d.kind()))
 	values.Set("name", d.name())
 	if err := w.store(rec, values); err != nil {
 		return err
@@ -159,7 +159,7 @@ var dockerfileHealthCheck = []string{"health_check_interval", "health_check_time
 // application writes the columns, settings, records and labels. PHP keeps the destination that the application had before the
 // change in the loaded model, so the labels and the additional servers use old.
 func (w *writer) application(app *apiwrite.Record, d Desired, destination, old *apiwrite.Record) error {
-	fields := apiexport.Fields("application")
+	fields := export.Fields("application")
 	values := columns(d, "applications", fields)
 	if apiwrite.Bool(app.Raw("custom_healthcheck_found")) && !truthy(get(d.Entry, "health_check", "enabled")) {
 		for _, column := range dockerfileHealthCheck {
@@ -299,7 +299,7 @@ func (w *writer) labels(app, settings, destination *apiwrite.Record, d Desired) 
 func (w *writer) newService(d Desired, server, destination *apiwrite.Record) (*apiwrite.Record, error) {
 	source := services.NewService{
 		Environment: w.Link.Environment.ID(), Server: server.ID(), Destination: destination, Compose: text(d.Entry.Get("compose")),
-		Connect: truthy(d.Entry.Get("connect_to_docker_network")), Name: d.name(), Attributes: columns(d, "services", apiexport.Fields("service")),
+		Connect: truthy(d.Entry.Get("connect_to_docker_network")), Name: d.name(), Attributes: columns(d, "services", export.Fields("service")),
 	}
 	source.Attributes.Set("config_key", d.Key)
 	if name := d.Entry.Get("template"); name != nil {
@@ -320,7 +320,7 @@ func (w *writer) newService(d Desired, server, destination *apiwrite.Record) (*a
 }
 
 func (w *writer) service(service *apiwrite.Record, d Desired, server, destination *apiwrite.Record) error {
-	values := columns(d, "services", apiexport.Fields("service"))
+	values := columns(d, "services", export.Fields("service"))
 	for _, one := range []struct {
 		column string
 		value  any
@@ -339,7 +339,7 @@ func (w *writer) service(service *apiwrite.Record, d Desired, server, destinatio
 		values.Set("service_type", template)
 		values.Set("docker_compose_raw", source)
 	}
-	if template != nil && apiexport.PredefinedNetwork(text(template)) && d.Entry.Get("connect_to_docker_network") == nil {
+	if template != nil && export.PredefinedNetwork(text(template)) && d.Entry.Get("connect_to_docker_network") == nil {
 		values.Set("connect_to_docker_network", true)
 	}
 	if err := w.store(service, values); err != nil {
@@ -379,8 +379,8 @@ func (w *writer) serviceRecords(service *apiwrite.Record, d Desired) error {
 
 // parts writes the settings of the Compose services.
 func (w *writer) parts(service *apiwrite.Record, desired any) error {
-	applications, databases := apiexport.ServiceFields()
-	values := func(entry any, fields []apiexport.Field) *apiwrite.Map {
+	applications, databases := export.ServiceFields()
+	values := func(entry any, fields []export.Field) *apiwrite.Map {
 		out := apiwrite.M()
 		for _, f := range fields {
 			out.Set(f.Column, castTo(f.Type, or(get(entry, f.Path), f.Default)))

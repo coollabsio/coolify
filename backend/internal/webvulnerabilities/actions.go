@@ -6,12 +6,12 @@ import (
 	"time"
 	"unicode"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/handoff"
 	"app/internal/imagescan"
 	"app/internal/phpvalue"
+	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 	"app/internal/webplace"
 )
@@ -121,7 +121,7 @@ func ignore(p *page) (toast, error) {
 		apiwrite.F("expires", "required", "in:30,90,never")); errs.Any() {
 		return toast{}, &invalidIgnore{errs}
 	}
-	var owner *apivulnerabilities.Owner
+	var owner *vulnerabilities.Owner
 	for _, o := range p.Owners {
 		if owner == nil && (p.Type != "service" || o.UUID == in.Text("owner")) {
 			owner = o
@@ -157,7 +157,7 @@ func ignore(p *page) (toast, error) {
 	if err := p.u.Save(record); err != nil {
 		return toast{}, err
 	}
-	if err := apivulnerabilities.RefreshResource(p.u, p.Team, p.Type, p.Resource.UUID()); err != nil {
+	if err := vulnerabilities.RefreshResource(p.u, p.Team, p.Type, p.Resource.UUID()); err != nil {
 		return toast{}, err
 	}
 	if scope == "team" {

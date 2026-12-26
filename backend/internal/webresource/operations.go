@@ -6,11 +6,11 @@ import (
 	"net/http"
 	"os"
 
-	"app/internal/apiexport"
 	"app/internal/apiwrite"
 	"app/internal/cloneresource"
 	"app/internal/dockerconf"
 	"app/internal/envvars"
+	"app/internal/export"
 	"app/internal/inertia"
 	"app/internal/webauth"
 	"app/internal/webplace"
@@ -335,11 +335,11 @@ func exportResource(p *Page) (*webauth.Response, error) {
 	if member := p.User.TeamByID(p.TeamID); member == nil || !member.Admin() {
 		return nil, &webauth.Abort{Status: http.StatusForbidden, Message: "Only a team admin can do this."}
 	}
-	file, err := apiexport.NewReader(p.Unit.Ctx, p.Unit.Tx, p.Unit.Crypt, cmp.Or(os.Getenv("COOLIFY_ROOT"), "..")).Resource(p.Environment.ID, p.Record.UUID(), p.call().P)
+	file, err := export.NewReader(p.Unit.Ctx, p.Unit.Tx, p.Unit.Crypt, cmp.Or(os.Getenv("COOLIFY_ROOT"), "..")).Resource(p.Environment.ID, p.Record.UUID(), p.call().P)
 	if err != nil {
 		return nil, err
 	}
-	text, err := apiexport.Text(file)
+	text, err := export.Text(file)
 	if err != nil {
 		return nil, err
 	}

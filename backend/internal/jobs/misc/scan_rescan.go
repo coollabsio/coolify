@@ -8,7 +8,6 @@ import (
 	"slices"
 	"time"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/containerstatus"
 	"app/internal/handoff"
@@ -16,6 +15,7 @@ import (
 	"app/internal/live"
 	"app/internal/phpserialize"
 	"app/internal/stopping"
+	"app/internal/vulnerabilities"
 )
 
 const (
@@ -193,7 +193,7 @@ func (r *rescan) running(ctx context.Context, containers []imagescan.Container) 
 			if found == nil {
 				continue
 			}
-			owner, err := apivulnerabilities.LoadOwner(u, found.Model, found.ID)
+			owner, err := vulnerabilities.LoadOwner(u, found.Model, found.ID)
 			if err != nil {
 				return err
 			}
@@ -270,7 +270,7 @@ func (r *rescan) countEndedIgnores(ctx context.Context) error {
 	var found bool
 	var refresh func(*apiwrite.Unit) error
 	err := r.d.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		found, refresh, err = apivulnerabilities.EndedIgnores(u, r.server.TeamID)
+		found, refresh, err = vulnerabilities.EndedIgnores(u, r.server.TeamID)
 		return err
 	})
 	if err != nil || !found {

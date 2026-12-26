@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/remote"
+	"app/internal/vulnerabilities"
 )
 
 const (
@@ -50,7 +50,7 @@ type storedScan struct {
 }
 
 func (i *Images) deleteOldScans(ctx context.Context, running []Running) error {
-	owners, err := collect(ctx, i.DB, func(rows *sql.Rows) (o apivulnerabilities.Owner, err error) {
+	owners, err := collect(ctx, i.DB, func(rows *sql.Rows) (o vulnerabilities.Owner, err error) {
 		err = rows.Scan(&o.Model, &o.ID)
 		o.Model = strings.TrimPrefix(o.Model, `App\Models\`)
 		return o, err

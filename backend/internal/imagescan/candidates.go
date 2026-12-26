@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/remote"
+	"app/internal/vulnerabilities"
 )
 
 const (
@@ -32,7 +32,7 @@ var candidatePlatform = regexp.MustCompile(`^[a-z0-9]+/[a-z0-9_]+(/[a-z0-9]+)?$`
 // scan becomes the status of the check. PHP names it RefreshCandidates.
 type versionCheck struct {
 	*Images
-	scan    *apivulnerabilities.VersionScan
+	scan    *vulnerabilities.VersionScan
 	wait    time.Duration
 	retries bool
 
@@ -40,7 +40,7 @@ type versionCheck struct {
 }
 
 type registryState struct {
-	image            apivulnerabilities.ImageRef
+	image            vulnerabilities.ImageRef
 	login            *Login
 	loginRead        bool
 	needsLogin       bool
@@ -55,7 +55,7 @@ type checked struct {
 	status, problem string
 	tagsCut         bool
 	entries         []any
-	origin          *apivulnerabilities.Origin // Only of a base image, as digest.
+	origin          *vulnerabilities.Origin // Only of a base image, as digest.
 	digest          string
 }
 
@@ -89,7 +89,7 @@ func ForgetCheck(ctx context.Context, values remote.RedisCache, scan int64) erro
 // GiveUpCheck sends an alert that waits for a check that does not come.
 func GiveUpCheck(ctx context.Context, write *apiwrite.Service, scan int64) error {
 	return write.InTx(ctx, func(u *apiwrite.Unit) error {
-		return apivulnerabilities.AfterScan(u, scan, apivulnerabilities.ScanEvent{CandidateCheck: true, GaveUp: true})
+		return vulnerabilities.AfterScan(u, scan, vulnerabilities.ScanEvent{CandidateCheck: true, GaveUp: true})
 	})
 }
 
@@ -102,7 +102,7 @@ func (i *Images) Check(ctx context.Context, scan int64, wait time.Duration, retr
 	}
 	if !v.Needed() {
 		return i.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-			return apivulnerabilities.AfterScan(u, scan, apivulnerabilities.ScanEvent{CandidateCheck: true})
+			return vulnerabilities.AfterScan(u, scan, vulnerabilities.ScanEvent{CandidateCheck: true})
 		})
 	}
 	enabled, err := Enabled(ctx, i.DB, i.Server.ID)
@@ -158,13 +158,13 @@ func (c *versionCheck) store(ctx context.Context, image checked, base *checked) 
 		if err := rec.Set("candidates", fields); err != nil {
 			return err
 		}
-		return cmp.Or(u.Save(rec), apivulnerabilities.StoreStatus(u, c.scan.ID, true))
+		return cmp.Or(u.Save(rec), vulnerabilities.StoreStatus(u, c.scan.ID, true))
 	})
 	if gone || err != nil {
 		return err
 	}
 	if err := c.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		return apivulnerabilities.AfterScan(u, c.scan.ID, apivulnerabilities.ScanEvent{CandidateCheck: true})
+		return vulnerabilities.AfterScan(u, c.scan.ID, vulnerabilities.ScanEvent{CandidateCheck: true})
 	}); err != nil {
 		c.Report(err)
 	}
@@ -186,7 +186,7 @@ func isBetter(entry any) bool {
 // checkImage tries the smallest change first: a newer build of the same tag, the newest patch, then the newest tag of the major version.
 func (c *versionCheck) checkImage(ctx context.Context) (checked, error) {
 	var err error
-	c.image, err = apivulnerabilities.ParseImage(c.scan.Ref)
+	c.image, err = vulnerabilities.ParseImage(c.scan.Ref)
 	if err != nil || c.image.Digest != "" {
 		return checked{status: "cannot_compare"}, nil
 	}
@@ -308,7 +308,7 @@ func (c *versionCheck) majorEntry(ctx context.Context, tag string, withScan bool
 // checkBase also scans the current base image when no newer one can be chosen, so that the actions know which findings come from it.
 func (c *versionCheck) checkBase(ctx context.Context) (checked, error) {
 	var err error
-	if c.image, err = apivulnerabilities.ParseImage(c.scan.BaseRef); err != nil {
+	if c.image, err = vulnerabilities.ParseImage(c.scan.BaseRef); err != nil {
 		return checked{status: "cannot_compare"}, nil
 	}
 	if c.scan.Platform == "" {
@@ -338,7 +338,7 @@ func (c *versionCheck) checkBase(ctx context.Context) (checked, error) {
 			return checked{}, err
 		}
 	}
-	failed := func(origin *apivulnerabilities.Origin) checked {
+	failed := func(origin *vulnerabilities.Origin) checked {
 		result := c.failed()
 		result.origin, result.digest = origin, digest
 		return result
@@ -390,7 +390,7 @@ func (c *versionCheck) try(ctx context.Context, commands []string, name string, 
 	return r, err == nil && r.codes.Has(name), err
 }
 
-func (c *versionCheck) tryGrype(ctx context.Context, name string) (*apivulnerabilities.Candidate, int64, error) {
+func (c *versionCheck) tryGrype(ctx context.Context, name string) (*vulnerabilities.Candidate, int64, error) {
 	commands, err := c.grypeSBOM(name)
 	if err != nil {
 		return nil, 0, err
@@ -405,12 +405,12 @@ func (c *versionCheck) tryGrype(ctx context.Context, name string) (*apivulnerabi
 	for n, f := range report.Findings {
 		stored[n] = f.stored()
 	}
-	return apivulnerabilities.NewCandidate(stored, report.EOL, report.Truncated || cut), 0, nil
+	return vulnerabilities.NewCandidate(stored, report.EOL, report.Truncated || cut), 0, nil
 }
 
 // scanDigest matches an image of the registry against the database. The package list of a digest stays on the server for
 // the next check. It is nil after a problem.
-func (c *versionCheck) scanDigest(ctx context.Context, digest string) (*apivulnerabilities.Candidate, error) {
+func (c *versionCheck) scanDigest(ctx context.Context, digest string) (*vulnerabilities.Candidate, error) {
 	release, ok, err := c.Acquire(ctx, c.wait)
 	if err != nil {
 		return nil, err
@@ -477,7 +477,7 @@ func (c *versionCheck) scanDigest(ctx context.Context, digest string) (*apivulne
 }
 
 func (c *versionCheck) sbomFromRegistry(ref, name string) []string {
-	image, _ := apivulnerabilities.ParseImage(ref)
+	image, _ := vulnerabilities.ParseImage(ref)
 	tmp := c.partialSBOM(name)
 	return slices.Concat(
 		[]string{c.removeContainer(), c.removeWork()}, sbomDirectory(),
@@ -492,7 +492,7 @@ func (c *versionCheck) hasDiskSpace(ctx context.Context) (bool, error) {
 	if c.currentImageSize == nil {
 		c.currentImageSize = new(int64)
 		if validImageID.MatchString(c.scan.ImageID) {
-			image, err := apivulnerabilities.ParseImage(c.scan.ImageID)
+			image, err := vulnerabilities.ParseImage(c.scan.ImageID)
 			if err != nil {
 				return false, err
 			}
@@ -567,7 +567,7 @@ func (c *versionCheck) tags(ctx context.Context) (tags []string, ok bool, err er
 func (c *versionCheck) digest(ctx context.Context, tag string) (string, error) {
 	text, ok, err := c.registry(ctx, "digest", "image", "digest", c.image.WithTag(tag).String())
 	digest := strings.Trim(text, " \t\n\r\x00\v")
-	if err != nil || !ok || !apivulnerabilities.ValidDigest(digest) {
+	if err != nil || !ok || !vulnerabilities.ValidDigest(digest) {
 		return "", err
 	}
 	return digest, nil

@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/apiexport"
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/compose"
@@ -15,12 +14,13 @@ import (
 	"app/internal/composestore"
 	"app/internal/domains"
 	"app/internal/envvars"
+	"app/internal/export"
 	"app/internal/secretmanager"
 	"app/internal/storages"
 )
 
 // check adds the problems of one resource: its server, the rights of the actor, and the rules of its type.
-func (c *Context) check(d Desired, current *apiexport.Stored, p *Plan) error {
+func (c *Context) check(d Desired, current *export.Stored, p *Plan) error {
 	servers, err := c.serversNamed(d.Entry.Get("server"))
 	if err != nil {
 		return err
@@ -182,7 +182,7 @@ type checker struct {
 	*Context
 	Desired
 	base    string
-	current *apiexport.Stored
+	current *export.Stored
 	server  *apiwrite.Record // nil without exactly one server of the name.
 	errs    *Problems
 }
@@ -325,7 +325,7 @@ var secretRules = []string{"manual_webhook_secret_github", "manual_webhook_secre
 
 // columns applies the rules of the API to the columns that the file gives.
 func (v *checker) columns(destination *apiwrite.Record) error {
-	fields := apiexport.Fields("application")
+	fields := export.Fields("application")
 	values, settings, app := apiwrite.M(), v.New("application_setting"), v.New("application")
 	paths := map[string]string{"domains": "domains"}
 	for _, f := range fields {
@@ -390,7 +390,7 @@ func (v *checker) columns(destination *apiwrite.Record) error {
 
 func (v *checker) conflicts(path string, wanted []string, except string) error {
 	for i := range wanted {
-		wanted[i] = apiexport.NormalizeDomain(wanted[i])
+		wanted[i] = export.NormalizeDomain(wanted[i])
 	}
 	conflicts, err := domains.Conflicts(v.Call, wanted, except)
 	for _, conflict := range conflicts {
@@ -400,7 +400,7 @@ func (v *checker) conflicts(path string, wanted []string, except string) error {
 }
 
 // toStored is FieldValues::toStored().
-func toStored(f apiexport.Field, value any) any {
+func toStored(f export.Field, value any) any {
 	if value == nil {
 		return nil
 	}
@@ -804,7 +804,7 @@ func (v *checker) volumeKeys(raw string) ([]string, error) {
 }
 
 // storedVolumes are the keys of the volumes of a resource, for a service those of its parts.
-func (c *Context) storedVolumes(s *apiexport.Stored) ([]string, error) {
+func (c *Context) storedVolumes(s *export.Stored) ([]string, error) {
 	where, args := "resource_type=$1 AND resource_id=$2", []any{s.Class(), s.ID()}
 	if s.Type() == "service" {
 		where = `resource_type='App\Models\ServiceApplication' AND resource_id IN (SELECT id FROM service_applications WHERE service_id=$1 AND deleted_at IS NULL)
@@ -817,13 +817,13 @@ func (c *Context) storedVolumes(s *apiexport.Stored) ([]string, error) {
 	}
 	keys := []string{}
 	for _, row := range rows {
-		keys = append(keys, apiexport.VolumeKey(s.UUID(), row.Text("name")))
+		keys = append(keys, export.VolumeKey(s.UUID(), row.Text("name")))
 	}
 	return keys, nil
 }
 
 // pending are the warnings of a Compose application whose volumes and services only a deployment knows.
-func (c *Context) pending(d Desired, current *apiexport.Stored) ([]string, error) {
+func (c *Context) pending(d Desired, current *export.Stored) ([]string, error) {
 	if d.kind() != "application" || get(d.Entry, "build", "pack") != "dockercompose" {
 		return nil, nil
 	}
@@ -877,7 +877,7 @@ func (v *checker) database() error {
 	for _, field := range errs.Fields() {
 		v.add(field, "%s", errs.FirstOf(field))
 	}
-	volumes := slices.Clone(apiexport.Volumes(v.kind()))
+	volumes := slices.Clone(export.Volumes(v.kind()))
 	for _, e := range cast(v.Entry.Get("storages")) {
 		volumes = append(volumes, e.key)
 	}
@@ -940,7 +940,7 @@ func (c *Context) losesData(kind string, d difference) (bool, error) {
 }
 
 func defaultImage(kind string) any {
-	for _, f := range apiexport.Fields(kind) {
+	for _, f := range export.Fields(kind) {
 		if f.Column == "image" {
 			return f.Default
 		}

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"app/internal/apivulnerabilities"
+	"app/internal/vulnerabilities"
 )
 
 const maxTags = 10000
@@ -26,7 +26,7 @@ type version struct {
 }
 
 func parseVersion(tag string) *version {
-	if !apivulnerabilities.ValidTag(tag) || strings.HasPrefix(tag, "sha256-") || signature.MatchString(tag) || preRelease.MatchString(tag) {
+	if !vulnerabilities.ValidTag(tag) || strings.HasPrefix(tag, "sha256-") || signature.MatchString(tag) || preRelease.MatchString(tag) {
 		return nil
 	}
 	m := versionedTag.FindStringSubmatch(tag)

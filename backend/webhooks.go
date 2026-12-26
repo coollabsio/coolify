@@ -1,7 +1,7 @@
 package main
 
 import (
-	"app/internal/webhooks"
+	"app/handlers/webhooks"
 	"go.laravel.com/routing"
 )
 

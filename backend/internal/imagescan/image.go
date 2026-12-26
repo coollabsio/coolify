@@ -11,12 +11,12 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/dockerconf"
 	"app/internal/handoff"
 	"app/internal/phpserialize"
 	"app/internal/remote"
+	"app/internal/vulnerabilities"
 )
 
 const (
@@ -40,7 +40,7 @@ type Images struct {
 
 // Target is a scan owner with the image reference that it runs.
 type Target struct {
-	Owner *apivulnerabilities.Owner
+	Owner *vulnerabilities.Owner
 	Ref   string
 }
 
@@ -70,17 +70,17 @@ type localImage struct {
 
 func (i localImage) hex() string { return strings.TrimPrefix(i.id, "sha256:") }
 
-func progressKey(o *apivulnerabilities.Owner) string { return "image-scan:progress:" + o.Key() }
+func progressKey(o *vulnerabilities.Owner) string { return "image-scan:progress:" + o.Key() }
 
 // ErrorKey is the cache key of the last error of an owner.
-func ErrorKey(o *apivulnerabilities.Owner) string { return "image-scan:last-error:" + o.Key() }
+func ErrorKey(o *vulnerabilities.Owner) string { return "image-scan:last-error:" + o.Key() }
 
-func (i *Images) push(ctx context.Context, o *apivulnerabilities.Owner, scan string, final bool) error {
+func (i *Images) push(ctx context.Context, o *vulnerabilities.Owner, scan string, final bool) error {
 	return i.Queue.Push(ctx, handoff.Job{Class: `App\Events\ImageScanUpdated`, Args: handoff.Args{"teamId": o.Team, "resourceUuid": o.UUID, "scanUuid": scan, "final": final}})
 }
 
 // PutProgress stores the state that the pages show.
-func PutProgress(ctx context.Context, values remote.RedisCache, o *apivulnerabilities.Owner, run, stage string, started time.Time, ttl time.Duration) error {
+func PutProgress(ctx context.Context, values remote.RedisCache, o *vulnerabilities.Owner, run, stage string, started time.Time, ttl time.Duration) error {
 	state := phpserialize.List()
 	state.Set("run_id", phpserialize.Text(run))
 	state.Set("stage", phpserialize.Text(stage))
@@ -101,7 +101,7 @@ func (i *Images) progress(ctx context.Context, targets []Target, stage string) e
 }
 
 // Progress reads a field of the progress of an owner.
-func Progress(ctx context.Context, values remote.RedisCache, o *apivulnerabilities.Owner, field string) (string, error) {
+func Progress(ctx context.Context, values remote.RedisCache, o *vulnerabilities.Owner, field string) (string, error) {
 	state, err := values.GetValue(ctx, progressKey(o))
 	if state == nil || err != nil {
 		return "", err
@@ -110,12 +110,12 @@ func Progress(ctx context.Context, values remote.RedisCache, o *apivulnerabiliti
 	return text, nil
 }
 
-func ForgetProgress(ctx context.Context, values remote.RedisCache, o *apivulnerabilities.Owner) error {
+func ForgetProgress(ctx context.Context, values remote.RedisCache, o *vulnerabilities.Owner) error {
 	return values.Forget(ctx, progressKey(o))
 }
 
 // forgetProgress keeps the progress of another run.
-func (i *Images) forgetProgress(ctx context.Context, o *apivulnerabilities.Owner) error {
+func (i *Images) forgetProgress(ctx context.Context, o *vulnerabilities.Owner) error {
 	run, err := Progress(ctx, i.Values, o, "run_id")
 	if err != nil || run != i.id {
 		return err
@@ -123,7 +123,7 @@ func (i *Images) forgetProgress(ctx context.Context, o *apivulnerabilities.Owner
 	return ForgetProgress(ctx, i.Values, o)
 }
 
-func (i *Images) rememberError(ctx context.Context, o *apivulnerabilities.Owner, code string, details *apiwrite.Map) error {
+func (i *Images) rememberError(ctx context.Context, o *vulnerabilities.Owner, code string, details *apiwrite.Map) error {
 	stored := phpserialize.List()
 	for _, key := range details.Keys() {
 		stored.Set(key, phpserialize.From(details.Get(key)))
@@ -148,13 +148,13 @@ func (i *Images) Scan(ctx context.Context, r Request) (Result, error) {
 	if !enabled {
 		return i.unsaved("scanning_off", nil), nil
 	}
-	if _, err := apivulnerabilities.ParseImage(r.Ref); err != nil {
+	if _, err := vulnerabilities.ParseImage(r.Ref); err != nil {
 		return i.failBeforeRow(ctx, r.Owner, &failure{code: "unknown", detail: "invalid image reference '" + r.Ref + "' of " + r.Owner.Name + ": " + err.Error()})
 	}
 	if r.ImageID != "" && !validImageID.MatchString(r.ImageID) {
 		return i.failBeforeRow(ctx, r.Owner, &failure{code: "unknown", detail: "invalid image ID"})
 	}
-	if _, err := apivulnerabilities.ParseImage(r.BaseImage); err != nil || len([]rune(r.BaseImage)) > 512 {
+	if _, err := vulnerabilities.ParseImage(r.BaseImage); err != nil || len([]rune(r.BaseImage)) > 512 {
 		r.BaseImage = ""
 	}
 	results, err := i.locked(ctx, []Target{r.Target}, r)
@@ -207,7 +207,7 @@ func (i *Images) locked(ctx context.Context, targets []Target, r Request) ([]Res
 			continue
 		}
 		if err := i.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-			return apivulnerabilities.AfterScan(u, result.Scan, apivulnerabilities.ScanEvent{Deployment: r.Deployment})
+			return vulnerabilities.AfterScan(u, result.Scan, vulnerabilities.ScanEvent{Deployment: r.Deployment})
 		}); err != nil {
 			i.Report(err)
 		}
@@ -300,7 +300,7 @@ var (
 	localImageSize = regexp.MustCompile(`^[0-9]{1,18}$`)
 )
 
-func (s *Scanner) inspectImage(image apivulnerabilities.ImageRef) []string {
+func (s *Scanner) inspectImage(image vulnerabilities.ImageRef) []string {
 	ref := remote.Quote(image.String())
 	return []string{
 		s.removeContainer(), step("inspect", "docker image inspect --format '{{.Id}}' "+ref+" >/dev/null 2>&1"), "echo " + payloadStart,
@@ -308,12 +308,12 @@ func (s *Scanner) inspectImage(image apivulnerabilities.ImageRef) []string {
 	}
 }
 
-func (s *Scanner) pull(image apivulnerabilities.ImageRef) []string {
+func (s *Scanner) pull(image vulnerabilities.ImageRef) []string {
 	return []string{s.removeContainer(), step("pull", dockerconf.DockerConfigPrefix(s.Server.Server)+"timeout -k 10 600 docker pull "+remote.Quote(image.String())+" >/dev/null 2>&1")}
 }
 
 func (s *Scanner) inspect(ctx context.Context, ref string) (*localImage, error) {
-	image, err := apivulnerabilities.ParseImage(ref)
+	image, err := vulnerabilities.ParseImage(ref)
 	if err != nil {
 		return nil, err
 	}
@@ -330,7 +330,7 @@ func (s *Scanner) inspect(ctx context.Context, ref string) (*localImage, error) 
 	}
 	found := &localImage{id: parts[0], platform: parts[2]}
 	found.size, _ = strconv.ParseInt(parts[3], 10, 64)
-	if at := strings.LastIndexByte(parts[1], '@'); at >= 0 && apivulnerabilities.ValidDigest(parts[1][at+1:]) {
+	if at := strings.LastIndexByte(parts[1], '@'); at >= 0 && vulnerabilities.ValidDigest(parts[1][at+1:]) {
 		found.digest = parts[1][at+1:]
 	}
 	return found, nil
@@ -343,7 +343,7 @@ func (i *Images) pullMissing(ctx context.Context, t Target, found *localImage, e
 	}
 	var builds bool
 	if err := i.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		builds, err = apivulnerabilities.BuildsImage(u, t.Owner, t.Ref)
+		builds, err = vulnerabilities.BuildsImage(u, t.Owner, t.Ref)
 		return err
 	}); err != nil {
 		return nil, err
@@ -354,7 +354,7 @@ func (i *Images) pullMissing(ctx context.Context, t Target, found *localImage, e
 	if err := i.progress(ctx, []Target{t}, "pull"); err != nil {
 		return nil, err
 	}
-	image, err := apivulnerabilities.ParseImage(t.Ref)
+	image, err := vulnerabilities.ParseImage(t.Ref)
 	if err != nil {
 		return nil, err
 	}
@@ -548,7 +548,7 @@ func (i *Images) complete(ctx context.Context, t Target, r Request, image localI
 	}
 	var uuid string
 	err = i.inTxTwice(ctx, func(u *apiwrite.Unit) error {
-		builds, err := apivulnerabilities.BuildsImage(u, t.Owner, t.Ref)
+		builds, err := vulnerabilities.BuildsImage(u, t.Owner, t.Ref)
 		if err != nil {
 			return err
 		}
@@ -586,7 +586,7 @@ func (i *Images) complete(ctx context.Context, t Target, r Request, image localI
 			return err
 		}
 		id, uuid = rec.ID(), rec.UUID()
-		return apivulnerabilities.StoreStatus(u, id, true)
+		return vulnerabilities.StoreStatus(u, id, true)
 	})
 	if err != nil {
 		return 0, err
@@ -594,13 +594,13 @@ func (i *Images) complete(ctx context.Context, t Target, r Request, image localI
 	return id, i.finished(ctx, t.Owner, uuid)
 }
 
-func (i *Images) finished(ctx context.Context, o *apivulnerabilities.Owner, scan string) error {
+func (i *Images) finished(ctx context.Context, o *vulnerabilities.Owner, scan string) error {
 	return cmp.Or(i.Values.Forget(ctx, ErrorKey(o)), i.forgetProgress(ctx, o), i.push(ctx, o, scan, true))
 }
 
 // deploymentLink is the deployment that a scan row joins, which decides the current scans of an application. A scan without
 // a deployment joins the latest finished one. A preview never takes over the row of the application.
-func deploymentLink(u *apiwrite.Unit, o *apivulnerabilities.Owner, rec *apiwrite.Record, deployment *int64) (*int64, error) {
+func deploymentLink(u *apiwrite.Unit, o *vulnerabilities.Owner, rec *apiwrite.Record, deployment *int64) (*int64, error) {
 	var linked sql.NullInt64
 	isPreview := func(id int64) (preview bool, err error) {
 		err = u.Tx.QueryRowContext(u.Ctx, "SELECT COALESCE(bool_or(pull_request_id<>0),false) FROM application_deployment_queues WHERE id=$1", id).Scan(&preview)
@@ -675,7 +675,7 @@ func (i *Images) unchanged(ctx context.Context, targets []Target, image string, 
 			if err := u.Save(rec); err != nil {
 				return err
 			}
-			if err := apivulnerabilities.StoreStatus(u, rec.ID(), false); err != nil {
+			if err := vulnerabilities.StoreStatus(u, rec.ID(), false); err != nil {
 				return err
 			}
 			results, uuids[n] = append(results, Result{Scan: rec.ID()}), rec.UUID()
@@ -720,7 +720,7 @@ func (i *Images) failOne(ctx context.Context, t Target, image *localImage, deplo
 		if err != nil || rec != nil {
 			return err
 		}
-		builds, err := apivulnerabilities.BuildsImage(u, t.Owner, t.Ref)
+		builds, err := vulnerabilities.BuildsImage(u, t.Owner, t.Ref)
 		if err != nil {
 			return err
 		}
@@ -745,7 +745,7 @@ func (i *Images) failOne(ctx context.Context, t Target, image *localImage, deplo
 	return result, cmp.Or(i.rememberError(ctx, t.Owner, f.code, details), i.forgetProgress(ctx, t.Owner), i.push(ctx, t.Owner, uuid, true))
 }
 
-func (i *Images) failBeforeRow(ctx context.Context, o *apivulnerabilities.Owner, f *failure) (Result, error) {
+func (i *Images) failBeforeRow(ctx context.Context, o *vulnerabilities.Owner, f *failure) (Result, error) {
 	result := i.unsaved("", f)
 	other, err := Progress(ctx, i.Values, o, "run_id")
 	if err != nil {
@@ -772,9 +772,9 @@ func (i *Images) CheckVersions(ctx context.Context, scan int64) error {
 	return i.QueueCheck(ctx, scan)
 }
 
-func (i *Images) versions(ctx context.Context, scan int64) (v *apivulnerabilities.VersionScan, err error) {
+func (i *Images) versions(ctx context.Context, scan int64) (v *vulnerabilities.VersionScan, err error) {
 	err = i.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		v, err = apivulnerabilities.LoadVersionScan(u, scan)
+		v, err = vulnerabilities.LoadVersionScan(u, scan)
 		return err
 	})
 	return v, err

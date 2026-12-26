@@ -11,13 +11,13 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/serverstate"
+	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 )
 
@@ -108,7 +108,7 @@ func (d *dashboardChecks) updateNow() ([]*teamResource, error) {
  AND i.status='completed')`, d.c.Team.ID).Scan(&scanned); err != nil || !scanned {
 		return nil, err
 	}
-	markers, err := apivulnerabilities.Markers(d.c.R, d.c.App.DB, d.c.Team.ID, "")
+	markers, err := vulnerabilities.Markers(d.c.R, d.c.App.DB, d.c.Team.ID, "")
 	if err != nil {
 		return nil, err
 	}

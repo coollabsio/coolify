@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"time"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/phpserialize"
 	"app/internal/remote"
+	"app/internal/vulnerabilities"
 )
 
 // Pin is a scanned build of an image that waits for the next start of a resource. See App\Services\ImageScan\ImageStartPin.
@@ -60,7 +60,7 @@ func readPins(stored *phpserialize.Value) (pins []Pin) {
 func PullCommands(pins []Pin, prefix string, images ...string) []string {
 	names := map[string]bool{}
 	for _, image := range images {
-		names[apivulnerabilities.NormalizeImage(image)] = true
+		names[vulnerabilities.NormalizeImage(image)] = true
 	}
 	return PullAllCommands(slices.DeleteFunc(slices.Clone(pins), func(pin Pin) bool { return !names[pin.image] }), prefix)
 }

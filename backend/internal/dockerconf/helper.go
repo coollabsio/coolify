@@ -14,7 +14,7 @@ import (
 	"regexp"
 	"strings"
 
-	"app/internal/apivulnerabilities"
+	"app/internal/vulnerabilities"
 )
 
 // Querier is a database or a transaction.
@@ -59,7 +59,7 @@ func HelperImage(ctx context.Context, db Querier, root string) (string, error) {
 	}
 	if Dev() && filled(dev.String) {
 		version = dev.String
-	} else if filled(fetched.String) && apivulnerabilities.CompareVersions(fetched.String, version) > 0 {
+	} else if filled(fetched.String) && vulnerabilities.CompareVersions(fetched.String, version) > 0 {
 		version = fetched.String
 	}
 	usual := cmp.Or(os.Getenv("REGISTRY_URL"), "docker.io") + "/coollabsio/coolify-helper"

@@ -5,12 +5,12 @@ import (
 	"strconv"
 	"strings"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/composestore"
 	"app/internal/inertia"
+	"app/internal/vulnerabilities"
 	"app/internal/webplace"
 )
 
@@ -135,7 +135,7 @@ type menuGroup struct {
 }
 
 func (p *Page) menu(route string) ([]inertia.Props, error) {
-	security, err := apivulnerabilities.StoredStatus(p.R, p.App.DB, p.TeamID, p.Type, p.Record.UUID())
+	security, err := vulnerabilities.StoredStatus(p.R, p.App.DB, p.TeamID, p.Type, p.Record.UUID())
 	if err != nil {
 		return nil, err
 	}

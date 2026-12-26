@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"app/internal/access"
-	"app/internal/apiexport"
 	"app/internal/apiwrite"
 	"app/internal/configlinks"
+	"app/internal/export"
 	"app/internal/inertia"
 	"app/internal/notify"
 	"app/internal/phptime"
@@ -252,11 +252,11 @@ func exportConfiguration(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		file, err := apiexport.NewReader(u.Ctx, u.Tx, u.Crypt, cmp.Or(os.Getenv("COOLIFY_ROOT"), "..")).File(p.environment.id, call.P)
+		file, err := export.NewReader(u.Ctx, u.Tx, u.Crypt, cmp.Or(os.Getenv("COOLIFY_ROOT"), "..")).File(p.environment.id, call.P)
 		if err != nil {
 			return err
 		}
-		out, err = apiexport.Text(file)
+		out, err = export.Text(file)
 		return err
 	})
 	if err != nil {

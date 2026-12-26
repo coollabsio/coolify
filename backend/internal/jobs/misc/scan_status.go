@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/live"
+	"app/internal/vulnerabilities"
 )
 
 func init() {
@@ -21,5 +21,5 @@ func refreshImageScanSummariesJob(ctx context.Context, d *live.Deps, raw json.Ra
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return err
 	}
-	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error { return apivulnerabilities.RefreshTeam(u, args.TeamID, args.ServerID) })
+	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error { return vulnerabilities.RefreshTeam(u, args.TeamID, args.ServerID) })
 }

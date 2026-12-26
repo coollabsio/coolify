@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
+	"app/internal/vulnerabilities"
 )
 
 // Finding is one known vulnerability of a package.
@@ -177,7 +177,7 @@ func readFinding(row *apiwrite.Map) (Finding, bool) {
 	relatedDescription, _ := row.Get("rdesc").(string)
 	f.CVSS = score(row.Get("cvss"), row.Get("rcvss"), f.Namespace)
 	f.Title = title(description, relatedDescription, f.Package, f.Version, f.Severity)
-	f.Signal, f.Relevant = apivulnerabilities.Judge(f.KEV, f.EPSS, f.CVSS, f.Severity, f.Namespace, f.Type)
+	f.Signal, f.Relevant = vulnerabilities.Judge(f.KEV, f.EPSS, f.CVSS, f.Severity, f.Namespace, f.Type)
 	return f, true
 }
 

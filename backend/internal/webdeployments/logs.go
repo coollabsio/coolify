@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/inertia"
@@ -14,6 +13,7 @@ import (
 	"app/internal/redaction"
 	"app/internal/remote"
 	"app/internal/secretmanager"
+	"app/internal/vulnerabilities"
 )
 
 // logReader is ReadDeploymentLogs with decode_remote_command_output(). It never gives a line before the secrets are
@@ -252,7 +252,7 @@ func scanGate(u *apiwrite.Unit, app *resource, deployment *apiwrite.Record) (gat
 		stored, _ := result.Get("action").(*apiwrite.Map)
 		if stored != nil && !apiwrite.Blank(stored.Get("sentence")) {
 			action = apiwrite.String(stored.Get("sentence"))
-		} else if sentence, err := apivulnerabilities.GateAction(u, app.ID(), deployment.ID()); err != nil {
+		} else if sentence, err := vulnerabilities.GateAction(u, app.ID(), deployment.ID()); err != nil {
 			return nil, true, err
 		} else if sentence != "" {
 			action = sentence

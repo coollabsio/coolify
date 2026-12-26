@@ -4,10 +4,10 @@ import (
 	"errors"
 	"net/http"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/inertia"
+	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 )
 
@@ -196,7 +196,7 @@ func (s *scope) save(f field, text string) error {
 }
 
 func (s *scope) refresh() error {
-	return apivulnerabilities.RefreshResource(s.u, *s.team, s.kind, s.record.UUID())
+	return vulnerabilities.RefreshResource(s.u, *s.team, s.kind, s.record.UUID())
 }
 
 func refreshTeam(u *apiwrite.Unit, team int64) {

@@ -1,12 +1,12 @@
 package main
 
 import (
-	"app/internal/apivulnerabilities"
+	"app/internal/vulnerabilities"
 	"go.laravel.com/routing"
 )
 
 func (a *api) registerVulnerabilities(routes *routing.Router) {
-	h := apivulnerabilities.Handler{DB: a.db}
+	h := vulnerabilities.Handler{DB: a.db}
 	routes.Handle("GET /api/v1/vulnerabilities", a.protected(h.List))
 	routes.Handle("GET /api/v1/applications/{uuid}/vulnerabilities", a.protected(h.Application))
 	routes.Handle("GET /api/v1/databases/{uuid}/vulnerabilities", a.protected(h.Database))

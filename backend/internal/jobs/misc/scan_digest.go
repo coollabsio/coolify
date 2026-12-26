@@ -8,12 +8,12 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/imagescan"
 	"app/internal/live"
 	"app/internal/notify"
+	"app/internal/vulnerabilities"
 )
 
 const (
@@ -53,7 +53,7 @@ func imageScanAlertCheckJob(ctx context.Context, d *live.Deps, raw json.RawMessa
 		return err
 	}
 	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-		return apivulnerabilities.AfterScan(u, args.Scan, apivulnerabilities.ScanEvent{CandidateCheck: true})
+		return vulnerabilities.AfterScan(u, args.Scan, vulnerabilities.ScanEvent{CandidateCheck: true})
 	})
 }
 
@@ -71,7 +71,7 @@ func imageScanDigestJob(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 		return err
 	}
 	var base string
-	var found []apivulnerabilities.DigestResource
+	var found []vulnerabilities.DigestResource
 	if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
 		known, err := u.Load("team", "id=$1", team)
 		if err != nil {
@@ -85,13 +85,13 @@ func imageScanDigestJob(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 			return live.ErrMissingModel
 		}
 		base = notify.BaseURL(settings)
-		found, err = apivulnerabilities.DigestResources(u, team)
+		found, err = vulnerabilities.DigestResources(u, team)
 		return err
 	}); err != nil {
 		return err
 	}
-	var entries []*apivulnerabilities.DigestEntry
-	var marks []apivulnerabilities.DigestMark
+	var entries []*vulnerabilities.DigestEntry
+	var marks []vulnerabilities.DigestMark
 	for _, r := range found {
 		// One resource with a problem does not stop the digest.
 		if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
@@ -127,7 +127,7 @@ func imageScanDigestJob(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 			serverRows = append(serverRows, apiwrite.M("name", s.name, "url", strings.TrimRight(base, "/")+"/server/"+s.uuid))
 		}
 		if err := d.Queue.Push(ctx, handoff.Job{Class: `App\Notifications\ImageScan\VulnerabilityDigest`, Args: handoff.Args{"notifiable": handoff.Model("Team", team),
-			"digest": apiwrite.M("resources", apivulnerabilities.SortDigest(entries), "ignores", ignoreRows, "servers", serverRows)}}); err != nil {
+			"digest": apiwrite.M("resources", vulnerabilities.SortDigest(entries), "ignores", ignoreRows, "servers", serverRows)}}); err != nil {
 			return err
 		}
 		cache := environment(d).Cache
@@ -193,7 +193,7 @@ func endingIgnores(ctx context.Context, d *live.Deps, team int64) (list []ending
 			if !o.id.Valid {
 				continue
 			}
-			name, err := apivulnerabilities.PageName(u, o.model.String, o.id.Int64)
+			name, err := vulnerabilities.PageName(u, o.model.String, o.id.Int64)
 			if err != nil {
 				return err
 			}

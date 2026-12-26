@@ -11,9 +11,9 @@ import (
 	"sync"
 
 	"app/internal/access"
-	"app/internal/apiexport"
 	"app/internal/apiwrite"
 	"app/internal/envvars"
+	"app/internal/export"
 )
 
 // Context is an ApplyContext. Call is the request of the actor, or a call without a request in a job.
@@ -25,8 +25,8 @@ type Context struct {
 	Template bool
 
 	values map[int]*apiwrite.Map
-	stored []apiexport.Stored
-	reader apiexport.Reader
+	stored []export.Stored
+	reader export.Reader
 }
 
 // ForActor plans with the rights of the caller.
@@ -40,7 +40,7 @@ func WithoutActor(u *apiwrite.Unit, link *Link) *Context {
 }
 
 func newContext(c *Context) *Context {
-	c.reader = apiexport.NewReader(c.Ctx, c.Tx, c.Crypt, root())
+	c.reader = export.NewReader(c.Ctx, c.Tx, c.Crypt, root())
 	c.values = map[int]*apiwrite.Map{}
 	return c
 }
@@ -245,10 +245,10 @@ func (c *Context) imports(e *Environment, known *managed, p *Plan) map[int]bool 
 		to, uuid := text(get(one.value, "to")), text(get(one.value, "uuid"))
 		path := "environments." + e.Name + ".import." + one.key
 		desired := e.resource(to)
-		if desired == nil || !apiexport.Known(desired.kind()) {
+		if desired == nil || !export.Known(desired.kind()) {
 			continue
 		}
-		at := slices.IndexFunc(c.stored, func(s apiexport.Stored) bool { return s.Type() == desired.kind() && s.UUID() == uuid })
+		at := slices.IndexFunc(c.stored, func(s export.Stored) bool { return s.Type() == desired.kind() && s.UUID() == uuid })
 		switch {
 		case at < 0:
 			p.Errors.add(path+".uuid", "No %s with this UUID is in this environment.", desired.kind())
@@ -269,11 +269,11 @@ func (c *Context) imports(e *Environment, known *managed, p *Plan) map[int]bool 
 // resource plans one resource of the file. It gives the warnings that come last in the plan.
 func (c *Context) resource(d Desired, known *managed, p *Plan) ([]string, error) {
 	kind := d.kind()
-	if !apiexport.Known(kind) {
+	if !export.Known(kind) {
 		p.Errors.add("resources."+d.Key+".type", `Coolify cannot manage "%s" resources from coolify.json yet.`, kind)
 		return nil, nil
 	}
-	var current *apiexport.Stored
+	var current *export.Stored
 	at, found := known.at[d.Key]
 	if found {
 		current = &c.stored[at]
@@ -378,7 +378,7 @@ func hasNoValue(target *Desired, property string) bool {
 	return target.kind() == "sqlite"
 }
 
-func (c *Context) missingRequired(d Desired, current *apiexport.Stored) ([]string, error) {
+func (c *Context) missingRequired(d Desired, current *export.Stored) ([]string, error) {
 	var missing []string
 	for _, one := range entries(d.Entry.Get("env")) {
 		if get(one.value, "required") != true {

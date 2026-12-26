@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/imagescan"
 	"app/internal/live"
 	"app/internal/stopping"
+	"app/internal/vulnerabilities"
 )
 
 func init() {
@@ -34,9 +34,9 @@ func checkedScan(raw json.RawMessage) int64 {
 	return args.Scan.ID
 }
 
-func loadVersionScan(ctx context.Context, d *live.Deps, id int64) (scan *apivulnerabilities.VersionScan, err error) {
+func loadVersionScan(ctx context.Context, d *live.Deps, id int64) (scan *vulnerabilities.VersionScan, err error) {
 	err = d.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		scan, err = apivulnerabilities.LoadVersionScan(u, id)
+		scan, err = vulnerabilities.LoadVersionScan(u, id)
 		return err
 	})
 	return scan, err

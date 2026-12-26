@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/compose"
@@ -20,6 +19,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/remote"
 	"app/internal/serverstate"
+	"app/internal/vulnerabilities"
 )
 
 const (
@@ -83,15 +83,15 @@ func (d *deployment) runHidden(texts []string) {
 
 // gateRules are the rules of the application, nil when no rule can stop the deployment. A server without scans still has
 // them: the scan cannot run there, and the rule for that decides.
-func (d *deployment) gateRules() *apivulnerabilities.GateRules {
+func (d *deployment) gateRules() *vulnerabilities.GateRules {
 	if !yes(d.setting, "is_image_scan_enabled") {
 		return nil
 	}
-	var rules apivulnerabilities.GateRules
+	var rules vulnerabilities.GateRules
 	d.tx(func(u *apiwrite.Unit) error {
 		server, err := d.destinationServer(u)
 		if err == nil {
-			rules, err = apivulnerabilities.LoadGateRules(u, d.application.ID(), d.team, server)
+			rules, err = vulnerabilities.LoadGateRules(u, d.application.ID(), d.team, server)
 		}
 		return err
 	})
@@ -133,7 +133,7 @@ func (d *deployment) checkGate(ref string) {
 	if found && d.rollback {
 		var ran bool
 		d.tx(func(u *apiwrite.Unit) (err error) {
-			ran, err = apivulnerabilities.RanBefore(u, id, image.id)
+			ran, err = vulnerabilities.RanBefore(u, id, image.id)
 			return err
 		})
 		if ran {
@@ -148,7 +148,7 @@ func (d *deployment) checkGate(ref string) {
 		d.checkedImages[ref] = true
 		d.pinScannedImage(image.digest)
 	}
-	check := apivulnerabilities.GateCheck{Application: id, Rules: *rules}
+	check := vulnerabilities.GateCheck{Application: id, Rules: *rules}
 	if check.Error, check.Context = d.errorBeforeScan(); check.Error != "" {
 		d.gateSettled = true
 		d.applyGate(check, "", inspectedImage{})
@@ -156,8 +156,8 @@ func (d *deployment) checkGate(ref string) {
 	}
 	var reused int64
 	d.tx(func(u *apiwrite.Unit) (err error) {
-		if check.Baseline, err = apivulnerabilities.LoadBaseline(u, id, d.id, ref, image.id, d.buildPack == "dockercompose"); err == nil && found {
-			reused, err = apivulnerabilities.CompletedScan(u, id, image.id)
+		if check.Baseline, err = vulnerabilities.LoadBaseline(u, id, d.id, ref, image.id, d.buildPack == "dockercompose"); err == nil && found {
+			reused, err = vulnerabilities.CompletedScan(u, id, image.id)
 		}
 		return err
 	})
@@ -211,9 +211,9 @@ func (d *deployment) scanForGate(ref string) (imagescan.Result, error) {
 	if err != nil {
 		return imagescan.Result{}, err
 	}
-	var owner *apivulnerabilities.Owner
+	var owner *vulnerabilities.Owner
 	if err := d.Write.InTx(d.ctx, func(u *apiwrite.Unit) (err error) {
-		owner, err = apivulnerabilities.LoadOwner(u, "Application", d.application.ID())
+		owner, err = vulnerabilities.LoadOwner(u, "Application", d.application.ID())
 		return err
 	}); err != nil {
 		return imagescan.Result{}, err
@@ -247,7 +247,7 @@ func (d *deployment) checkComposeGate() {
 	if rules == nil {
 		return
 	}
-	check := apivulnerabilities.GateCheck{Application: d.application.ID(), Rules: *rules}
+	check := vulnerabilities.GateCheck{Application: d.application.ID(), Rules: *rules}
 	if d.usesCustomComposeCommand() {
 		// The command can use other images than the ones in the Compose file.
 		if !d.gateSettled && !d.settleGate() {
@@ -404,8 +404,8 @@ func (d *deployment) pinBypassedImage() {
 	if blocked == nil {
 		return
 	}
-	pinned, err := apivulnerabilities.ParseImage(*blocked)
-	configured, err2 := apivulnerabilities.ParseImage(d.productionImageName)
+	pinned, err := vulnerabilities.ParseImage(*blocked)
+	configured, err2 := vulnerabilities.ParseImage(d.productionImageName)
 	if err != nil || err2 != nil || pinned.Digest == "" || pinned.Name != configured.Name || !d.pinImage(pinned.String()) {
 		return
 	}
@@ -438,18 +438,18 @@ func (d *deployment) pinImage(image string) bool {
 // inspectForScan gives the ID and the registry digest of an image on the server. An image that was built there has no
 // digest.
 func (d *deployment) inspectForScan(ref string) (image inspectedImage, found bool) {
-	wanted, err := apivulnerabilities.ParseImage(ref)
+	wanted, err := vulnerabilities.ParseImage(ref)
 	if err != nil {
 		return image, false
 	}
 	d.run(command{text: "docker image inspect --format " + remote.Quote("{{.Id}} {{range .RepoDigests}}{{.}} {{end}}") + " " + remote.Quote(ref) + " 2>/dev/null", hidden: true, ignoreErrors: true, save: "image_scan_inspect", replace: true})
 	parts := strings.Fields(d.saved["image_scan_inspect"])
-	if len(parts) == 0 || !apivulnerabilities.ValidDigest(parts[0]) {
+	if len(parts) == 0 || !vulnerabilities.ValidDigest(parts[0]) {
 		return image, false
 	}
 	image.id = parts[0]
 	for _, part := range parts[1:] {
-		if digest, err := apivulnerabilities.ParseImage(part); err == nil && digest.Digest != "" && digest.Name == wanted.Name {
+		if digest, err := vulnerabilities.ParseImage(part); err == nil && digest.Digest != "" && digest.Name == wanted.Name {
 			image.digest = digest.String()
 			break
 		}
@@ -459,10 +459,10 @@ func (d *deployment) inspectForScan(ref string) (image inspectedImage, found boo
 
 // applyGate is applyGate(): it stores and logs the result of an image, and stops the deployment when the gate blocks it.
 // ref is empty when no image was checked.
-func (d *deployment) applyGate(check apivulnerabilities.GateCheck, ref string, image inspectedImage) {
-	var result apivulnerabilities.GateResult
+func (d *deployment) applyGate(check vulnerabilities.GateCheck, ref string, image inspectedImage) {
+	var result vulnerabilities.GateResult
 	d.tx(func(u *apiwrite.Unit) (err error) {
-		result, err = apivulnerabilities.CheckGate(u, check)
+		result, err = vulnerabilities.CheckGate(u, check)
 		return err
 	})
 	if rank := result.Rank() + 1; rank >= d.gateRank {

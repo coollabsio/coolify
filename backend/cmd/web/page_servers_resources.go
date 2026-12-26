@@ -5,10 +5,10 @@ import (
 	"errors"
 	"strings"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/composestore"
 	"app/internal/inertia"
+	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 	"app/internal/webservers"
 )
@@ -83,7 +83,7 @@ func orEmpty(text *string) string {
 }
 
 func serverResourceRows(c *webauth.Context, s *webservers.Server) ([]inertia.Props, error) {
-	markers, err := apivulnerabilities.Markers(c.R, c.App.DB, s.TeamID, "")
+	markers, err := vulnerabilities.Markers(c.R, c.App.DB, s.TeamID, "")
 	if err != nil {
 		return nil, err
 	}

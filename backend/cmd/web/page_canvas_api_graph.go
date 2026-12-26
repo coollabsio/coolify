@@ -7,11 +7,11 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	composephp "app/internal/compose/php"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
+	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 )
 
@@ -80,7 +80,7 @@ func (c *canvasAPI) resources(environments []int64) ([]*teamResource, error) {
 // graph is EnvironmentCanvas::graph() with the links of the environments of the resources.
 func (c *canvasAPI) graph(resources []*teamResource) (*graph, error) {
 	out := &graph{cards: []*card{}, zones: []inertia.Props{}, links: []inertia.Props{}}
-	markers, err := apivulnerabilities.Markers(c.R, c.App.DB, c.Team.ID, "")
+	markers, err := vulnerabilities.Markers(c.R, c.App.DB, c.Team.ID, "")
 	if err != nil {
 		return nil, err
 	}

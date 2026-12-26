@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/compose/php"
@@ -15,6 +14,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
+	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 	"app/internal/webplace"
 )
@@ -23,7 +23,7 @@ import (
 type listState struct {
 	fixState, view string
 	ignored        bool
-	filter         apivulnerabilities.RowFilter
+	filter         vulnerabilities.RowFilter
 	perPage, page  int64
 }
 
@@ -71,7 +71,7 @@ func (p *page) listState() (s listState, err error) {
 		return s, err
 	}
 	return listState{fixState: either(in.Get("fixState"), "fixed", "no_fix"), view: either(in.Get("view"), "package", "cve"), ignored: apiwrite.Bool(in.Get("showIgnored")),
-		filter:  apivulnerabilities.RowFilter{Severities: texts(in.Get("severities"), apivulnerabilities.Severities), Images: texts(in.Get("images"), nil), Search: in.Text("search")},
+		filter:  vulnerabilities.RowFilter{Severities: texts(in.Get("severities"), vulnerabilities.Severities), Images: texts(in.Get("images"), nil), Search: in.Text("search")},
 		perPage: max(1, min(100, number(in.Get("perPage"), 10))), page: max(1, number(in.Get("page"), 1))}, nil
 }
 
@@ -148,10 +148,10 @@ func (p *page) errorMessages(withDetail bool) ([]inertia.Props, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !apivulnerabilities.KnownError(code) {
+		if !vulnerabilities.KnownError(code) {
 			continue
 		}
-		message, detail := apivulnerabilities.ErrorMessage(code, context), any(nil)
+		message, detail := vulnerabilities.ErrorMessage(code, context), any(nil)
 		if text, isText := context.Get("detail").(string); isText && withDetail {
 			detail = text
 		}
@@ -179,9 +179,9 @@ func (p *page) running() (deployment *apiwrite.Record, commit string, known bool
 	return deployment, string(short[:min(7, len(short))]), known, nil
 }
 
-func (p *page) viewer(canUpdate bool) (apivulnerabilities.Viewer, error) {
-	v := apivulnerabilities.Viewer{CanUpdate: canUpdate, CheckQueued: func(scan int64) (bool, error) { return imagescan.CheckQueued(p.c, p.cache(), scan) },
-		Registries: func(s *apivulnerabilities.PageServer) any {
+func (p *page) viewer(canUpdate bool) (vulnerabilities.Viewer, error) {
+	v := vulnerabilities.Viewer{CanUpdate: canUpdate, CheckQueued: func(scan int64) (bool, error) { return imagescan.CheckQueued(p.c, p.cache(), scan) },
+		Registries: func(s *vulnerabilities.PageServer) any {
 			if !p.updates(s) {
 				return nil
 			}
@@ -201,11 +201,11 @@ func (p *page) viewer(canUpdate bool) (apivulnerabilities.Viewer, error) {
 	return v, err
 }
 
-func finding(row *apivulnerabilities.FindingRow) inertia.Props {
+func finding(row *vulnerabilities.FindingRow) inertia.Props {
 	aliases := []inertia.Props{}
 	for _, alias := range row.Aliases {
-		if alias != row.ID && apivulnerabilities.IsAdvisoryID(alias) {
-			aliases = append(aliases, inertia.P("id", alias, "url", apivulnerabilities.AdvisoryURL(alias)))
+		if alias != row.ID && vulnerabilities.IsAdvisoryID(alias) {
+			aliases = append(aliases, inertia.P("id", alias, "url", vulnerabilities.AdvisoryURL(alias)))
 		}
 	}
 	var ignore any
@@ -216,12 +216,12 @@ func finding(row *apivulnerabilities.FindingRow) inertia.Props {
 		}
 		ignore = inertia.P("reason", i.Reason, "expires", expires)
 	}
-	return inertia.P("key", row.Key, "id", row.ID, "url", apivulnerabilities.AdvisoryURL(row.ID), "aliases", aliases, "likelihood", orNil(row.Likelihood()),
+	return inertia.P("key", row.Key, "id", row.ID, "url", vulnerabilities.AdvisoryURL(row.ID), "aliases", aliases, "likelihood", orNil(row.Likelihood()),
 		"summary", row.Summary, "package", row.Package, "version", row.Version, "fixedIn", row.FixedIn, "severity", apiwrite.Lower(row.Severity), "kev", row.KEV,
 		"image", row.Image, "owner", row.Owner, "base", row.Base, "neverAllowed", row.NeverAllowed, "ignore", ignore)
 }
 
-func rows(list []*apivulnerabilities.FindingRow) []inertia.Props {
+func rows(list []*vulnerabilities.FindingRow) []inertia.Props {
 	props := []inertia.Props{}
 	for _, row := range list {
 		props = append(props, finding(row))
@@ -285,15 +285,15 @@ func show(p *page) (*webauth.Response, error) {
 	var pagination inertia.Props
 	if grouped {
 		groupedCount = len(shown)
-		var groups []*apivulnerabilities.PackageGroup
-		groups, state.page, pagination = paged(apivulnerabilities.GroupByPackage(shown, application.CompareNatural), state.page, state.perPage)
+		var groups []*vulnerabilities.PackageGroup
+		groups, state.page, pagination = paged(vulnerabilities.GroupByPackage(shown, application.CompareNatural), state.page, state.perPage)
 		items = []inertia.Props{}
 		for _, g := range groups {
 			items = append(items, inertia.P("key", g.Key, "package", g.Package, "version", g.Version, "fixed", g.Fixed, "image", g.Image, "owner", g.Owner, "severity", g.Severity,
 				"kev", g.KEV, "neverAllowed", g.NeverAllowed, "count", len(g.Rows), "rows", rows(g.Rows)))
 		}
 	} else {
-		var list []*apivulnerabilities.FindingRow
+		var list []*vulnerabilities.FindingRow
 		list, state.page, pagination = paged(shown, state.page, state.perPage)
 		items = rows(list)
 	}
@@ -306,14 +306,14 @@ func show(p *page) (*webauth.Response, error) {
 	for _, name := range []string{"show", "export", "scan", "ignore", "updateImage", "updateImages", "rebuild", "removeOverride"} {
 		urls = urls.With(name, p.c.Path("image-scan.vulnerabilities."+name, "resource_type", p.c.Params["resource_type"], "resource_uuid", p.c.Params["resource_uuid"]))
 	}
-	labels := apivulnerabilities.FixStates
+	labels := vulnerabilities.FixStates
 	return p.c.JSON(http.StatusOK, slices.Concat(props.With("state", state.props()), inertia.P(
 		"hasScans", p.HasScans(), "progress", running, "checkpoints", checkpoints, "errorMessages", messages, "card", cardProps,
 		"isApplication", p.Type == "application", "checkedAt", checkedAt, "truncated", p.Truncated(), "findingCount", active,
 		"stateCounts", inertia.P("fixed", byState["fixed"], "no_fix", byState["no_fix"]), "fixStates", inertia.P("fixed", labels["fixed"], "no_fix", labels["no_fix"]),
 		"ignoredCount", ignored, "shownCount", len(shown), "grouped", grouped, "items", items, "pagination", pagination, "groupedFindingCount", groupedCount,
 		"imageOptions", images, "showsImage", showsImage, "isService", p.Type == "service", "canIgnoreForTeam", canUpdate && p.teamWide(),
-		"hasFilters", state.filter.Any(), "severityOptions", apivulnerabilities.Severities, "urls", urls)))
+		"hasFilters", state.filter.Any(), "severityOptions", vulnerabilities.Severities, "urls", urls)))
 }
 
 // teamWide tells whether the user can write in the whole team of the resource.
@@ -333,22 +333,22 @@ func export(p *page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	list, name, now := apivulnerabilities.Exported(shown), p.Resource.Text("name"), p.c.App.Now().UTC()
+	list, name, now := vulnerabilities.Exported(shown), p.Resource.Text("name"), p.c.App.Now().UTC()
 	kind, content := "text/csv; charset=UTF-8", ""
 	switch format {
 	case "ids":
-		return p.c.JSON(http.StatusOK, inertia.P("text", apivulnerabilities.ExportIDs(list)))
+		return p.c.JSON(http.StatusOK, inertia.P("text", vulnerabilities.ExportIDs(list)))
 	case "markdown":
-		scope := apivulnerabilities.FixStates[state.fixState]
+		scope := vulnerabilities.FixStates[state.fixState]
 		if state.ignored {
 			scope = "ignored"
 		}
-		return p.c.JSON(http.StatusOK, inertia.P("text", apivulnerabilities.ExportMarkdown("Vulnerabilities of "+name, ", "+scope, list, len(p.Images()) > 1, state.ignored)))
+		return p.c.JSON(http.StatusOK, inertia.P("text", vulnerabilities.ExportMarkdown("Vulnerabilities of "+name, ", "+scope, list, len(p.Images()) > 1, state.ignored)))
 	case "csv":
-		content = apivulnerabilities.ExportCSV(list)
+		content = vulnerabilities.ExportCSV(list)
 	default:
 		kind = "application/json"
-		if content, err = apivulnerabilities.ExportJSON(p.c.Params["resource_type"], name, p.Resource.UUID(), now, list); err != nil {
+		if content, err = vulnerabilities.ExportJSON(p.c.Params["resource_type"], name, p.Resource.UUID(), now, list); err != nil {
 			return nil, err
 		}
 	}

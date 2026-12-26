@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strings"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/databaseops"
 	"app/internal/dbstart"
@@ -13,6 +12,7 @@ import (
 	"app/internal/dockerconf"
 	"app/internal/envvars"
 	"app/internal/services"
+	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 	"app/internal/webplace"
 	"app/internal/webservers"
@@ -40,7 +40,7 @@ func updateImage(p *page) (toast, error) {
 		}
 	}
 	change, err := p.Change(owner, in.Text("candidateRef"))
-	return p.update([]*apivulnerabilities.ImageChange{change}, err)
+	return p.update([]*vulnerabilities.ImageChange{change}, err)
 }
 
 // updateImages is UpdateImageFromSecurityCard::handleMerged().
@@ -59,7 +59,7 @@ func updateImages(p *page) (toast, error) {
 }
 
 // update is UpdateResourceImage.
-func (p *page) update(changes []*apivulnerabilities.ImageChange, err error) (toast, error) {
+func (p *page) update(changes []*vulnerabilities.ImageChange, err error) (toast, error) {
 	var updated []string
 	if err == nil {
 		switch {
@@ -73,7 +73,7 @@ func (p *page) update(changes []*apivulnerabilities.ImageChange, err error) (toa
 			updated, err = []string{p.Resource.UUID()}, p.updateApplication(changes[0])
 		}
 	}
-	var refusal apivulnerabilities.RefusedUpdate
+	var refusal vulnerabilities.RefusedUpdate
 	if errors.As(err, &refusal) {
 		return failure(string(refusal)), nil // PHP keeps what it saved before the refusal.
 	}
@@ -97,7 +97,7 @@ func (p *page) update(changes []*apivulnerabilities.ImageChange, err error) (toa
 	return success("Update started."), p.u.Audit("ui.image_scan.image_updated", event)
 }
 
-func (p *page) pin(c *apivulnerabilities.ImageChange) error {
+func (p *page) pin(c *vulnerabilities.ImageChange) error {
 	pull, err := c.Pin()
 	if err != nil {
 		return err
@@ -131,7 +131,7 @@ func (p *page) set(record *apiwrite.Record, field string, value any) error {
 	return p.u.Save(record)
 }
 
-func (p *page) updateApplication(change *apivulnerabilities.ImageChange) error {
+func (p *page) updateApplication(change *vulnerabilities.ImageChange) error {
 	const field = "docker_registry_image_tag"
 	old := p.Resource.Get(field)
 	if change.SameTag() {
@@ -146,7 +146,7 @@ func (p *page) updateApplication(change *apivulnerabilities.ImageChange) error {
 	return p.deploy(func(p *page) error { return p.set(p.Resource, field, old) })
 }
 
-func (p *page) updateDatabase(change *apivulnerabilities.ImageChange) error {
+func (p *page) updateDatabase(change *vulnerabilities.ImageChange) error {
 	old := p.Resource.Get("image")
 	if change.SameTag() {
 		if err := p.pin(change); err != nil {
@@ -188,7 +188,7 @@ func (p *page) restartDatabase() (reason string, err error) {
 	return reason, err
 }
 
-func (p *page) updateCompose(changes []*apivulnerabilities.ImageChange) error {
+func (p *page) updateCompose(changes []*vulnerabilities.ImageChange) error {
 	const field = "docker_compose_image_overrides"
 	if changes[0].SameTag() {
 		if err := p.pin(changes[0]); err != nil {
@@ -242,7 +242,7 @@ type oldVariable struct {
 
 func (p *page) variables() (*envvars.Owner, error) { return envvars.OwnerOf(p.u, p.Resource) }
 
-func (p *page) setVariables(values []apivulnerabilities.VariableValue) (old []oldVariable, err error) {
+func (p *page) setVariables(values []vulnerabilities.VariableValue) (old []oldVariable, err error) {
 	owner, err := p.variables()
 	if err != nil || len(values) == 0 {
 		return nil, err
@@ -256,13 +256,13 @@ func (p *page) setVariables(values []apivulnerabilities.VariableValue) (old []ol
 		if records[i] != nil {
 			before.created = false
 			if apiwrite.Bool(records[i].Get("is_shown_once")) {
-				return nil, apivulnerabilities.RefusedUpdate("The variable " + v.Key + " is locked, so Coolify does not change it.")
+				return nil, vulnerabilities.RefusedUpdate("The variable " + v.Key + " is locked, so Coolify does not change it.")
 			}
 			if before.value, err = envvars.Value(p.u, records[i]); err != nil {
 				return nil, err
 			}
 			if before.value != nil && strings.Contains(*before.value, "{{") {
-				return nil, apivulnerabilities.RefusedUpdate("The variable " + v.Key + " refers to another variable. Change the version there.")
+				return nil, vulnerabilities.RefusedUpdate("The variable " + v.Key + " refers to another variable. Change the version there.")
 			}
 		}
 		old = append(old, before)
@@ -306,11 +306,11 @@ func (p *page) resetVariables(old []oldVariable) error {
 	return nil
 }
 
-func (p *page) updateService(changes []*apivulnerabilities.ImageChange) ([]string, error) {
+func (p *page) updateService(changes []*vulnerabilities.ImageChange) ([]string, error) {
 	if _, running, err := databaseops.RunningActivity(p.u, p.Resource.UUID()); err != nil {
 		return nil, err
 	} else if running {
-		return nil, apivulnerabilities.RefusedUpdate("A start of this service is running. Try again when it is done.")
+		return nil, vulnerabilities.RefusedUpdate("A start of this service is running. Try again when it is done.")
 	}
 	if changes[0].SameTag() {
 		if err := p.pin(changes[0]); err != nil {
@@ -321,7 +321,7 @@ func (p *page) updateService(changes []*apivulnerabilities.ImageChange) ([]strin
 	if err != nil {
 		return nil, err
 	}
-	source, images := p.Resource.Get("docker_compose_raw"), map[apivulnerabilities.PartImage]any{}
+	source, images := p.Resource.Get("docker_compose_raw"), map[vulnerabilities.PartImage]any{}
 	if plan.Source != "" {
 		if err := p.set(p.Resource, "docker_compose_raw", plan.Source); err != nil {
 			return nil, err
@@ -355,7 +355,7 @@ func (p *page) updateService(changes []*apivulnerabilities.ImageChange) ([]strin
 }
 
 // setImage gives the old image of a part of a service.
-func (p *page) setImage(part apivulnerabilities.PartImage, image any) (old any, err error) {
+func (p *page) setImage(part vulnerabilities.PartImage, image any) (old any, err error) {
 	kind := map[string]string{"ServiceApplication": "service_application", "ServiceDatabase": "service_database"}[part.Model]
 	record, err := webplace.First(p.u, kind, "id", "id=$1", part.ID)
 	if err != nil || record == nil {

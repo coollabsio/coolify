@@ -5,13 +5,13 @@ import (
 	"log"
 	"slices"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
 	"app/internal/proxy"
+	"app/internal/vulnerabilities"
 )
 
 // destinationServer is the main server of the application, nil without one. The deployment can run on another server.
@@ -87,7 +87,7 @@ func (d *deployment) rememberDockerfileBaseImage() {
 	if php.Blank(dockerfile) {
 		dockerfile = d.saved["dockerfile_from_repo"]
 	}
-	d.baseImage = apivulnerabilities.BaseImage(dockerfile, d.application.Text("dockerfile_target_build"))
+	d.baseImage = vulnerabilities.BaseImage(dockerfile, d.application.Text("dockerfile_target_build"))
 }
 
 // scansOn is ImageScanPolicyResolver::offState() === null.
@@ -133,7 +133,7 @@ func (d *deployment) refreshSecurity() {
 	}
 	d.quietly("the security summary", func() {
 		d.tx(func(u *apiwrite.Unit) error {
-			return apivulnerabilities.RefreshApplication(u, d.team, d.application.UUID())
+			return vulnerabilities.RefreshApplication(u, d.team, d.application.UUID())
 		})
 	})
 }

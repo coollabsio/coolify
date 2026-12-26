@@ -11,11 +11,11 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
+	"app/internal/gitevents"
 	"app/internal/gitsource"
 	"app/internal/live"
 	"app/internal/phpvalue"
 	"app/internal/previews"
-	"app/internal/webhooks"
 )
 
 func init() {
@@ -122,9 +122,9 @@ func (pr pullRequest) open(ctx context.Context, d *live.Deps) error {
 		title = *pr.Title
 	}
 	if source != nil && !apiwrite.Blank(owner) && !apiwrite.Blank(repo) {
-		message = webhooks.CommitMessage(ctx, client, source, name, pr.Commit)
+		message = gitevents.CommitMessage(ctx, client, source, name, pr.Commit)
 	}
-	if webhooks.SkipsDeployAny(title, message) {
+	if gitevents.SkipsDeployAny(title, message) {
 		return pr.skip(ctx, d, reasonMarker)
 	}
 	// Fork PRs carry untrusted code, so they deploy only when public previews are on.
@@ -137,9 +137,9 @@ func (pr pullRequest) open(ctx context.Context, d *live.Deps) error {
 	if source != nil {
 		switch {
 		case pr.Action != "synchronize":
-			files, known = webhooks.PullRequestFiles(ctx, client, source, name, pr.ID)
+			files, known = gitevents.PullRequestFiles(ctx, client, source, name, pr.ID)
 		case truthy(pr.Before) && truthy(pr.After):
-			files, known = webhooks.CommitRangeFiles(ctx, client, source, name, *pr.Before, *pr.After)
+			files, known = gitevents.CommitRangeFiles(ctx, client, source, name, *pr.Before, *pr.After)
 		}
 	}
 
@@ -151,7 +151,7 @@ func (pr pullRequest) open(ctx context.Context, d *live.Deps) error {
 		if !apiwrite.Blank(app.Raw("watch_paths")) {
 			if !known {
 				log.Printf("pull request %d: GitHub gave no full list of changed files, so the watch paths are not checked", pr.ID)
-			} else if matches, err := webhooks.WatchPaths(u, app, files); err != nil {
+			} else if matches, err := gitevents.WatchPaths(u, app, files); err != nil {
 				return err
 			} else if !matches {
 				return pr.record(u, app, reasonPaths, watchedPaths(app.Text("watch_paths")), changedFiles(files))

@@ -14,13 +14,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/application"
 	composephp "app/internal/compose/php"
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
+	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 )
 
@@ -35,7 +35,7 @@ func init() {
 // fleetListing is FleetListing: the vulnerabilities tab for one search and one set of filters.
 type fleetListing struct {
 	c                            *webauth.Context
-	fleet                        *apivulnerabilities.Fleet
+	fleet                        *vulnerabilities.Fleet
 	places                       map[string]*teamResource
 	servers                      map[string]string // name by UUID
 	notScanning                  int
@@ -44,10 +44,10 @@ type fleetListing struct {
 	inServers, inProjects        []string
 	statuses                     []string
 	showNotChecked, searching    bool
-	inScope, rows                []*apivulnerabilities.FleetItem
+	inScope, rows                []*vulnerabilities.FleetItem
 }
 
-func (l *fleetListing) place(i *apivulnerabilities.FleetItem) *teamResource {
+func (l *fleetListing) place(i *vulnerabilities.FleetItem) *teamResource {
 	return l.places[i.Model+"#"+i.UUID]
 }
 
@@ -80,13 +80,13 @@ func newFleetListing(c *webauth.Context) (*fleetListing, error) {
 		return nil, err
 	}
 	// The fleet keeps its transaction while single queries run.
-	if l.fleet, err = apivulnerabilities.LoadFleet(c.R, c.App.Write.Effects.Writer, c.Team.ID, func(project, environment, uuid string) bool {
+	if l.fleet, err = vulnerabilities.LoadFleet(c.R, c.App.Write.Effects.Writer, c.Team.ID, func(project, environment, uuid string) bool {
 		return access.Allows("read", project, environment, uuid)
 	}); err != nil {
 		return nil, err
 	}
 	defer l.fleet.Close()
-	l.fleet.Items = slices.DeleteFunc(l.fleet.Items, func(i *apivulnerabilities.FleetItem) bool { return l.place(i) == nil })
+	l.fleet.Items = slices.DeleteFunc(l.fleet.Items, func(i *vulnerabilities.FleetItem) bool { return l.place(i) == nil })
 	var others []string
 	for _, i := range l.fleet.Items {
 		if _, known := l.servers[i.Server]; !known && i.Server != "" {
@@ -121,7 +121,7 @@ func (l *fleetListing) build() error {
 	l.serverOptions, l.projectOption = namedOptions(servers, serverOrder), namedOptions(projects, projectOrder)
 	l.inServers = keep(queryList(l.c, "servers"), func(uuid string) bool { return slices.Contains(serverOrder, uuid) })
 	l.inProjects = keep(queryList(l.c, "projects"), func(uuid string) bool { return slices.Contains(projectOrder, uuid) })
-	l.statuses = keep(queryList(l.c, "statuses"), func(status string) bool { return slices.Contains(apivulnerabilities.StatusOrder, status) })
+	l.statuses = keep(queryList(l.c, "statuses"), func(status string) bool { return slices.Contains(vulnerabilities.StatusOrder, status) })
 	l.searching = phpvalue.Trim(l.search) != ""
 	for _, i := range l.fleet.Items {
 		if len(l.inServers) > 0 && !slices.Contains(l.inServers, i.Server) || len(l.inProjects) > 0 && !slices.Contains(l.inProjects, l.place(i).project) {
@@ -136,17 +136,17 @@ func (l *fleetListing) build() error {
 			l.rows = append(l.rows, i)
 		}
 	}
-	rank := func(a, b *apivulnerabilities.FleetItem) int {
-		return slices.Index(apivulnerabilities.StatusOrder, a.Status) - slices.Index(apivulnerabilities.StatusOrder, b.Status)
+	rank := func(a, b *vulnerabilities.FleetItem) int {
+		return slices.Index(vulnerabilities.StatusOrder, a.Status) - slices.Index(vulnerabilities.StatusOrder, b.Status)
 	}
 	if l.searching {
 		found, err := l.fleet.Search(l.rows, l.search)
 		if err != nil {
 			return err
 		}
-		l.rows, rank = found, func(a, b *apivulnerabilities.FleetItem) int { return a.Match.Rank(b.Match) }
+		l.rows, rank = found, func(a, b *vulnerabilities.FleetItem) int { return a.Match.Rank(b.Match) }
 	}
-	slices.SortStableFunc(l.rows, func(a, b *apivulnerabilities.FleetItem) int {
+	slices.SortStableFunc(l.rows, func(a, b *vulnerabilities.FleetItem) int {
 		return cmp.Or(rank(a, b), application.CompareNatural(a.Name, b.Name))
 	})
 	return nil
@@ -181,8 +181,8 @@ func (l *fleetListing) state() (inertia.Props, error) {
 		}
 	}
 	options := []inertia.Props{}
-	for _, status := range apivulnerabilities.StatusOrder {
-		options = append(options, option(status, apivulnerabilities.StatusLabel(status)).With("count", counts[status]))
+	for _, status := range vulnerabilities.StatusOrder {
+		options = append(options, option(status, vulnerabilities.StatusLabel(status)).With("count", counts[status]))
 	}
 	notScanning := 0
 	if l.c.Team.Admin() {
@@ -197,14 +197,14 @@ func (l *fleetListing) state() (inertia.Props, error) {
 		"state", inertia.P("search", l.search, "servers", l.inServers, "projects", l.inProjects, "statuses", l.statuses, "showNotChecked", l.showNotChecked, "page", page.page, "perPage", page.perPage),
 		"shownCount", len(l.rows), "searching", l.searching, "notScannedLine", line, "notCheckedToggle", toggle,
 		"hidesNotChecked", len(l.statuses) == 0 && !l.showNotChecked && notScanned > 0, "searchCapped", l.searching && l.fleet.Capped,
-		"maxDecodedScans", apivulnerabilities.MaxDecodedScans, "serversNotScanning", notScanning, "serverOptions", l.serverOptions, "projectOptions", l.projectOption,
+		"maxDecodedScans", vulnerabilities.MaxDecodedScans, "serversNotScanning", notScanning, "serverOptions", l.serverOptions, "projectOptions", l.projectOption,
 		"statusOptions", options, "hasFilters", len(l.inServers)+len(l.inProjects)+len(l.statuses) > 0, "hasResources", len(l.fleet.Items) > 0,
 		"pagination", page.props(), "rows", rows), nil
 }
 
 var securityBadges = map[string]string{"update_now": "error", "update_available": "warning", "no_fix": "neutral", "check_needed": "neutral"}
 
-func (l *fleetListing) tableRows(items []*apivulnerabilities.FleetItem) ([]inertia.Props, error) {
+func (l *fleetListing) tableRows(items []*vulnerabilities.FleetItem) ([]inertia.Props, error) {
 	resources := make([]*teamResource, len(items))
 	for i, item := range items {
 		resources[i] = l.place(item)
@@ -224,7 +224,7 @@ func (l *fleetListing) tableRows(items []*apivulnerabilities.FleetItem) ([]inert
 				fixed = *m.FixedIn
 			}
 			match = inertia.P("severity", m.Severity, "id", m.ID, "package", m.Package, "version", m.Version, "more", m.More,
-				"stateLabel", apivulnerabilities.FixStateLabels[m.State], "fixedIn", fixed)
+				"stateLabel", vulnerabilities.FixStateLabels[m.State], "fixedIn", fixed)
 		} else {
 			line = orNil(item.ImagesLine())
 			if a := item.Action(); a != nil {
@@ -235,13 +235,13 @@ func (l *fleetListing) tableRows(items []*apivulnerabilities.FleetItem) ([]inert
 			checked = inertia.P("human", phptime.Ago(*at, l.c.App.Now()), "title", dayDateTime(sql.NullTime{Time: *at, Valid: true}))
 		}
 		rows = append(rows, inertia.P("key", `App\Models\`+item.Model+":"+strconv.FormatInt(r.id, 10), "name", r.name, "logo", images[r.key()], "icon", r.icon(),
-			"link", l.c.Path(r.page("vulnerabilities"), r.params()...), "place", r.context(), "statusLabel", apivulnerabilities.StatusLabel(item.Status),
+			"link", l.c.Path(r.page("vulnerabilities"), r.params()...), "place", r.context(), "statusLabel", vulnerabilities.StatusLabel(item.Status),
 			"badgeType", orNil(securityBadges[item.Status]), "imagesLine", line, "action", action, "match", match, "server", l.server(item), "checkedAt", checked))
 	}
 	return rows, nil
 }
 
-func (l *fleetListing) server(i *apivulnerabilities.FleetItem) any {
+func (l *fleetListing) server(i *vulnerabilities.FleetItem) any {
 	if name, known := l.servers[i.Server]; known {
 		return name
 	}
@@ -309,10 +309,10 @@ func vulnerabilitiesExport(c *webauth.Context) (*webauth.Response, error) {
 }
 
 // entry has the fields of a row in an export.
-func (l *fleetListing) entry(i *apivulnerabilities.FleetItem) *apiwrite.Map {
+func (l *fleetListing) entry(i *vulnerabilities.FleetItem) *apiwrite.Map {
 	r := l.place(i)
 	entry := apiwrite.M("resource", r.name, "type", r.kind(), "project", r.projectName, "environment", r.environmentName, "server", l.server(i),
-		"status", apivulnerabilities.StatusLabel(i.Status))
+		"status", vulnerabilities.StatusLabel(i.Status))
 	if l.searching {
 		m := i.Match
 		var fixed any
@@ -323,7 +323,7 @@ func (l *fleetListing) entry(i *apivulnerabilities.FleetItem) *apiwrite.Map {
 		entry.Set("severity", strings.ToUpper(m.Severity[:1])+m.Severity[1:])
 		entry.Set("package", m.Package)
 		entry.Set("version", m.Version)
-		entry.Set("state", apivulnerabilities.FixStateLabels[m.State])
+		entry.Set("state", vulnerabilities.FixStateLabels[m.State])
 		entry.Set("fixed_in", fixed)
 		entry.Set("other_matches", int64(m.More))
 	} else {

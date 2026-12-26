@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/databaseops"
@@ -13,6 +12,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpserialize"
 	"app/internal/phpvalue"
+	"app/internal/vulnerabilities"
 	"app/internal/webplace"
 )
 
@@ -140,7 +140,7 @@ func (p *Page) imageScanGate() (any, error) {
 		stored, _ := result.Get("action").(*apiwrite.Map)
 		sentence := apiwrite.String(stored.Get("sentence"))
 		if !phpvalue.Filled(sentence) {
-			if sentence, err = apivulnerabilities.GateAction(p.Unit, p.Record.ID(), deployment.ID()); err != nil {
+			if sentence, err = vulnerabilities.GateAction(p.Unit, p.Record.ID(), deployment.ID()); err != nil {
 				return nil, err
 			}
 		}

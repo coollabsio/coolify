@@ -6,15 +6,15 @@ import (
 	"strconv"
 	"strings"
 
-	"app/internal/apiexport"
 	"app/internal/apiwrite"
 	"app/internal/compose"
+	"app/internal/export"
 	"app/internal/secretmanager"
 )
 
 // canonical is the canonical() of the adapter: a resource of the file in the form that apiexport reads from the
 // database. current is the stored resource, or nil.
-func canonical(d Desired, current *apiexport.Stored) *apiwrite.Map {
+func canonical(d Desired, current *export.Stored) *apiwrite.Map {
 	kind := d.kind()
 	out := clone(d.Entry)
 	if out.Get("name") == nil {
@@ -29,14 +29,14 @@ func canonical(d Desired, current *apiexport.Stored) *apiwrite.Map {
 			out.Set("ip_allowlist", emptyToNil(strings.Join(compose.AllowlistEntries(text(list)), ",")))
 		}
 	case "service":
-		if template := out.Get("template"); template != nil && apiexport.PredefinedNetwork(text(template)) &&
+		if template := out.Get("template"); template != nil && export.PredefinedNetwork(text(template)) &&
 			(out.Get("connect_to_docker_network") == nil || out.Get("connect_to_docker_network") == true) {
 			out.Delete("connect_to_docker_network")
 		}
 	default:
 		withStoredImage(out, current)
 	}
-	for _, f := range apiexport.Fields(kind) {
+	for _, f := range export.Fields(kind) {
 		value, found := find(out, f.Path)
 		if !found {
 			continue
@@ -61,7 +61,7 @@ func canonical(d Desired, current *apiexport.Stored) *apiwrite.Map {
 	return out
 }
 
-func withStoredImage(entry *apiwrite.Map, current *apiexport.Stored) {
+func withStoredImage(entry *apiwrite.Map, current *export.Stored) {
 	if current != nil && entry.Get("image") == nil {
 		entry.Set("image", current.Image())
 	}
@@ -79,7 +79,7 @@ func setDomains(entry *apiwrite.Map) {
 func domainsOf(value any) []string {
 	domains := texts(cast(value))
 	for i := range domains {
-		domains[i] = apiexport.NormalizeDomain(domains[i])
+		domains[i] = export.NormalizeDomain(domains[i])
 	}
 	return domains
 }
@@ -157,7 +157,7 @@ func toFloat(value any) float64 {
 
 func isNothing(value any) bool { return value == nil || value == "" || isEmpty(value) }
 
-func isDefault(f apiexport.Field, value any) bool {
+func isDefault(f export.Field, value any) bool {
 	if isNothing(value) {
 		return isNothing(f.Default)
 	}
@@ -190,10 +190,10 @@ func canonicalServices(out *apiwrite.Map) {
 	}
 }
 
-func partFields() []apiexport.Field {
-	applications, databases := apiexport.ServiceFields()
+func partFields() []export.Field {
+	applications, databases := export.ServiceFields()
 	for _, f := range databases {
-		if !slices.ContainsFunc(applications, func(known apiexport.Field) bool { return known.Path == f.Path }) {
+		if !slices.ContainsFunc(applications, func(known export.Field) bool { return known.Path == f.Path }) {
 			applications = append(applications, f)
 		}
 	}

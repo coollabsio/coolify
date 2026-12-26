@@ -4,11 +4,11 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/envvars"
+	"app/internal/vulnerabilities"
 )
 
 // NameInUse is ApplicationSetting::isContainerNamePrefixInUse(). It also counts
@@ -151,14 +151,14 @@ func partImage(u *apiwrite.Unit, part, service *apiwrite.Record) (string, error)
 	if err != nil {
 		return "", err
 	}
-	if resolved, ok := apivulnerabilities.InterpolateImage(image, values); ok {
+	if resolved, ok := vulnerabilities.InterpolateImage(image, values); ok {
 		return resolved, nil
 	}
 	return image, nil
 }
 
 func imageValues(u *apiwrite.Unit, owner *apiwrite.Record, preview bool, images ...string) (map[string]string, error) {
-	keys := apivulnerabilities.ImageVariableKeys(images...)
+	keys := vulnerabilities.ImageVariableKeys(images...)
 	if len(keys) == 0 {
 		return nil, nil
 	}
@@ -221,8 +221,8 @@ func composeImages(u *apiwrite.Unit, app *apiwrite.Record) ([]string, error) {
 			return nil, err
 		}
 		for _, image := range images {
-			ref, ok := apivulnerabilities.InterpolateImage(image, values)
-			if ref = php.StrTrim(ref); ok && ref != "" && len(apivulnerabilities.ImageVariableKeys(ref)) == 0 {
+			ref, ok := vulnerabilities.InterpolateImage(image, values)
+			if ref = php.StrTrim(ref); ok && ref != "" && len(vulnerabilities.ImageVariableKeys(ref)) == 0 {
 				out = append(out, ref)
 			}
 		}
@@ -265,7 +265,7 @@ func ResolveComposeImages(u *apiwrite.Unit, app *apiwrite.Record, preview bool, 
 	resolved := make([]string, len(images))
 	for i, image := range images {
 		resolved[i] = image
-		ref, ok := apivulnerabilities.InterpolateImage(image, values)
+		ref, ok := vulnerabilities.InterpolateImage(image, values)
 		if ref = php.TrimSpace(ref); ok && ref != "" && !strings.Contains(ref, "$") {
 			resolved[i] = ref
 		}

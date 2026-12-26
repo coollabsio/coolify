@@ -6,8 +6,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/phpvalue"
+	"app/internal/vulnerabilities"
 )
 
 // With the u flag, \s of PCRE also matches the Unicode spaces.
@@ -46,7 +46,7 @@ func title(own, related, pkg, version, severity string) string {
 		}
 	}
 	if len(strings.Fields(text)) < 4 {
-		return apivulnerabilities.FallbackTitle(pkg, version, severity)
+		return vulnerabilities.FallbackTitle(pkg, version, severity)
 	}
 	return text
 }
@@ -144,7 +144,7 @@ func sentence(text string) string {
 	text = unwrap(text, []string{"**", "~~"}, func(string) bool { return true })
 	text = unwrap(text, []string{"__"}, func(inner string) bool { return !strings.Contains(inner, "_") && strings.Contains(inner, " ") })
 	text = heading.ReplaceAllString(code.ReplaceAllString(text, "$1"), "")
-	text = firstSentence(apivulnerabilities.TidyTitle(phpvalue.Trim(spaces.ReplaceAllString(text, " "))))
+	text = firstSentence(vulnerabilities.TidyTitle(phpvalue.Trim(spaces.ReplaceAllString(text, " "))))
 	runes := []rune(text)
 	if len(runes) <= 120 {
 		return text

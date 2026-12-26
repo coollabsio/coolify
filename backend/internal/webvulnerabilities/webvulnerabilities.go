@@ -8,10 +8,10 @@ import (
 	"net/http"
 	"strings"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/remote"
+	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 	"app/internal/webplace"
 )
@@ -31,7 +31,7 @@ func Register(app *webauth.App) {
 
 // page is ResourceFindings of a resource that the user can view.
 type page struct {
-	*apivulnerabilities.ResourcePage
+	*vulnerabilities.ResourcePage
 	*webplace.Place
 	c *webauth.Context
 	u *apiwrite.Unit
@@ -47,7 +47,7 @@ func open(c *webauth.Context, u *apiwrite.Unit) (*page, error) {
 	if err != nil {
 		return nil, err
 	}
-	findings, err := apivulnerabilities.LoadResourcePage(u, place.Team, place.Type, place.Resource.UUID())
+	findings, err := vulnerabilities.LoadResourcePage(u, place.Team, place.Type, place.Resource.UUID())
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +141,7 @@ func validated(in apiwrite.Input, fields ...apiwrite.FieldRules) error {
 }
 
 // updates tells whether the user can update a server.
-func (p *page) updates(s *apivulnerabilities.PageServer) bool {
+func (p *page) updates(s *vulnerabilities.PageServer) bool {
 	team := p.c.User.TeamByID(s.Team)
 	return team != nil && team.Admin()
 }

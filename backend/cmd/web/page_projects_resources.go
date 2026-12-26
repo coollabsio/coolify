@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	composephp "app/internal/compose/php"
@@ -18,6 +17,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/resourcestatus"
+	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 )
 
@@ -385,7 +385,7 @@ func resourceRows(c *webauth.Context, p *place, config any) ([]inertia.Props, er
 	if status, ok := config.(inertia.Props); ok {
 		linked = status.Get("state") != "paused"
 	}
-	markers, err := apivulnerabilities.Markers(c.R, c.App.DB, p.team, p.environment.uuid)
+	markers, err := vulnerabilities.Markers(c.R, c.App.DB, p.team, p.environment.uuid)
 	if err != nil {
 		return nil, err
 	}

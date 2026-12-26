@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/handoff"
 	"app/internal/imagescan"
@@ -18,6 +17,7 @@ import (
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/stopping"
+	"app/internal/vulnerabilities"
 )
 
 const (
@@ -56,7 +56,7 @@ type resourceScan struct {
 
 	d           *live.Deps
 	env         *serverstate.Env
-	owners      []*apivulnerabilities.Owner // The parts of a service, else the resource itself.
+	owners      []*vulnerabilities.Owner // The parts of a service, else the resource itself.
 	server      *stopping.Server
 	pullRequest int64
 }
@@ -68,10 +68,10 @@ func loadResourceScan(ctx context.Context, d *live.Deps, raw json.RawMessage) (*
 	}
 	err := d.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
 		if r.Resource.Model == "Service" {
-			r.owners, err = apivulnerabilities.LoadOwners(u, "Service", r.Resource.ID)
+			r.owners, err = vulnerabilities.LoadOwners(u, "Service", r.Resource.ID)
 			return err
 		}
-		owner, err := apivulnerabilities.LoadOwner(u, r.Resource.Model, r.Resource.ID)
+		owner, err := vulnerabilities.LoadOwner(u, r.Resource.Model, r.Resource.ID)
 		if owner != nil {
 			r.owners = append(r.owners, owner)
 		}
@@ -122,7 +122,7 @@ func scanResourceLimits(ctx context.Context, d *live.Deps, raw json.RawMessage) 
 	}
 	if r.isApplication() && r.Deployment == nil {
 		if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
-			count, err := apivulnerabilities.ComposeImageCount(u, r.Resource.ID)
+			count, err := vulnerabilities.ComposeImageCount(u, r.Resource.ID)
 			images = max(images, count)
 			return err
 		}); err != nil {
@@ -151,14 +151,14 @@ func scanImages(ctx context.Context, d *live.Deps, server *serverstate.Server) (
 }
 
 // markedOwners have a mark that shows a scan as queued.
-func (r *resourceScan) markedOwners() []*apivulnerabilities.Owner {
+func (r *resourceScan) markedOwners() []*vulnerabilities.Owner {
 	if r.isApplication() {
 		if len(r.Images) == 0 {
 			return nil
 		}
 		return r.owners
 	}
-	return slices.DeleteFunc(slices.Clone(r.owners), func(o *apivulnerabilities.Owner) bool { return !o.Target })
+	return slices.DeleteFunc(slices.Clone(r.owners), func(o *vulnerabilities.Owner) bool { return !o.Target })
 }
 
 // clearMarks removes the marks that no scan replaced, for example of a scan that could not start.
@@ -195,7 +195,7 @@ func (t imageTarget) key() string {
 
 func (r *resourceScan) targets(ctx context.Context) ([]imageTarget, error) {
 	var targets []imageTarget
-	add := func(o *apivulnerabilities.Owner, ref, id string) {
+	add := func(o *vulnerabilities.Owner, ref, id string) {
 		t := imageTarget{imagescan.Target{Owner: o, Ref: ref}, id}
 		if !slices.ContainsFunc(targets, func(known imageTarget) bool { return known.key() == t.key() }) {
 			targets = append(targets, t)

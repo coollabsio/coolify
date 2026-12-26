@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/serverupdates"
+	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 )
 
@@ -153,7 +153,7 @@ func serverFindings(c *webauth.Context, s *fleetServer, now time.Time) (out []fi
 		add("server-auto-updates-", severityLow, "Automatic security updates are off", "", "Turn on", page("server.security.patches"))
 	}
 	if s.hostScanned.Valid {
-		found, err := apivulnerabilities.HostFindings(s.hostFindings)
+		found, err := vulnerabilities.HostFindings(s.hostFindings)
 		if err != nil {
 			return nil, err
 		}

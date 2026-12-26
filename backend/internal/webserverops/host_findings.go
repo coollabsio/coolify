@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"app/internal/apivulnerabilities"
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/compose/php"
@@ -19,11 +18,12 @@ import (
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/serverupdates"
+	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 	"app/internal/webservers"
 )
 
-type finding = apivulnerabilities.HostFinding
+type finding = vulnerabilities.HostFinding
 
 // hostScan is the last scan of the packages of a server. found is false for a server without a scan.
 type hostScan struct {
@@ -56,7 +56,7 @@ func loadHostScan(c *webauth.Context, s *webservers.Server) (*hostScan, error) {
 			return nil, err
 		}
 	}
-	h.findings, err = apivulnerabilities.HostFindings(findings)
+	h.findings, err = vulnerabilities.HostFindings(findings)
 	return &h, err
 }
 
@@ -75,7 +75,7 @@ func (h *hostScan) message(server string) any {
 		context.Set("n", stored.Get("n"))
 		context.Set("step", stored.Get("step"))
 	}
-	return apivulnerabilities.ErrorMessage(h.code.String, context)
+	return vulnerabilities.ErrorMessage(h.code.String, context)
 }
 
 // hostList is HostFindings: the findings of a server with the search, the sorting and the kernels of the list.
@@ -278,7 +278,7 @@ func (l *hostList) row(f finding) inertia.Props {
 	return inertia.P("key", f.ID+"-"+f.Package+"-"+f.ArtifactID, "displayId", f.DisplayID, "signal", orNil(f.Signal), "title", f.Title, "summary", summary,
 		"package", f.Package, "version", f.Version, "fixedIn", f.FixedIn, "kernelStatus", orNil(status), "isOtherKernel", other,
 		"isOldKernel", other && status != "runs_after_reboot", "fixingUpdates", fixing, "isOwnUpdate", own, "updateRiskLabels", labels, "severity", f.Severity,
-		"cvssScore", score, "kev", f.KEV, "likelihood", orNil(f.Likelihood()), "aliases", aliases, "advisoryUrl", apivulnerabilities.AdvisoryURL(f.DisplayID))
+		"cvssScore", score, "kev", f.KEV, "likelihood", orNil(f.Likelihood()), "aliases", aliases, "advisoryUrl", vulnerabilities.AdvisoryURL(f.DisplayID))
 }
 
 func imageScanningHost(c *webauth.Context) (*webauth.Response, error) {
@@ -311,14 +311,14 @@ func imageScanningHostExport(c *webauth.Context) (*webauth.Response, error) {
 	kind, content := "text/csv; charset=UTF-8", ""
 	switch format {
 	case "ids":
-		return c.JSON(http.StatusOK, inertia.P("text", apivulnerabilities.ExportIDs(rows)))
+		return c.JSON(http.StatusOK, inertia.P("text", vulnerabilities.ExportIDs(rows)))
 	case "markdown":
-		return c.JSON(http.StatusOK, inertia.P("text", apivulnerabilities.ExportMarkdown("Vulnerabilities of the server "+s.Name, "", rows, false, false)))
+		return c.JSON(http.StatusOK, inertia.P("text", vulnerabilities.ExportMarkdown("Vulnerabilities of the server "+s.Name, "", rows, false, false)))
 	case "csv":
-		content = apivulnerabilities.ExportCSV(rows)
+		content = vulnerabilities.ExportCSV(rows)
 	default:
 		kind = "application/json"
-		if content, err = apivulnerabilities.ExportJSON("server", s.Name, s.UUID, c.App.Now(), rows); err != nil {
+		if content, err = vulnerabilities.ExportJSON("server", s.Name, s.UUID, c.App.Now(), rows); err != nil {
 			return nil, err
 		}
 	}
@@ -333,9 +333,9 @@ func imageScanningHostExport(c *webauth.Context) (*webauth.Response, error) {
 	}), nil
 }
 
-func exported(list []finding) (rows []apivulnerabilities.ExportRow) {
+func exported(list []finding) (rows []vulnerabilities.ExportRow) {
 	for _, f := range list {
-		row := apivulnerabilities.ExportRow{HostFinding: f, ShownID: f.DisplayID, State: "no_fix"}
+		row := vulnerabilities.ExportRow{HostFinding: f, ShownID: f.DisplayID, State: "no_fix"}
 		if row.ShownID == "" {
 			row.ShownID = f.ID
 		}
