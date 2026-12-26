@@ -307,18 +307,24 @@ describe('sign-in OAuth', function () use ($providers) {
 
                 return;
             }
-            if ($case === 'other browser') {
-                $browser->forgetSession();
-            }
-            $browser->get('/auth/github/callback?code=1'.match ($case) {
-                'wrong' => '&state='.str_repeat('a', 40), 'missing' => '', 'list' => '&state[]='.$state, default => "&state=$state"
-            });
-            expect(signedInUser($browser))->toBeNull();
-            // The refused try used the state.
+            $browser->forgetSession();
             $browser->get("/auth/github/callback?code=1&state=$state");
             expect(signedInUser($browser))->toBeNull();
         });
-    })->with(['replay', 'wrong', 'missing', 'list', 'other browser']);
+    })->with(['replay', 'other browser']);
+
+    // PHP has this rule after the next merge of main. Then this can use inBothRuntimes().
+    it('refuses another state and keeps the newest one', function (string $query) {
+        inGo(function (LaravelGoWebBrowser $browser) use ($query) {
+            providerSetting('github');
+            $state = openProvider($browser, 'github')['state'];
+            $browser->outside(http: providerReplies('github', 'owner@coolify.test'));
+            $browser->get('/auth/github/callback?code=1'.str_replace('STATE', $state, $query));
+            expect(signedInUser($browser))->toBeNull();
+            $browser->get("/auth/github/callback?code=1&state=$state");
+            expect(signedInUser($browser))->not->toBeNull();
+        });
+    })->with(['wrong' => '&state='.str_repeat('a', 40), 'missing' => '', 'list' => '&state[]=STATE']);
 
     it('continues on the other runtime', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) {
