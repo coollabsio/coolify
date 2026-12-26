@@ -1,0 +1,296 @@
+package projects
+
+import (
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+
+	"app/internal/canvasview"
+	"app/internal/compose"
+	composephp "app/internal/compose/php"
+	"app/internal/composestore"
+	"app/internal/inertia"
+	"app/internal/logos"
+	"app/internal/phpvalue"
+	"app/internal/places"
+	"app/internal/teamresources"
+	"app/internal/vulnerabilities"
+	"app/internal/webauth"
+	"app/internal/webshell"
+)
+
+// configStatus is ConfigSyncStatus::forEnvironment(), or nil without a link.
+func configStatus(c *webauth.Context, environment int64) (any, error) {
+	var suspended, git bool
+	var kind, uuid, commit, failure *string
+	var plan []byte
+	err := c.App.DB.QueryRowContext(c, `SELECT l.suspended_at IS NOT NULL,l.mode='git',r.status,r.uuid,r.commit_sha,r.error,r.plan
+ FROM environment_config_links l LEFT JOIN LATERAL (SELECT status,uuid,commit_sha,error,plan FROM environment_config_revisions
+ WHERE link_id=l.id AND status NOT IN ('skipped','superseded') ORDER BY id DESC LIMIT 1) r ON TRUE WHERE l.environment_id=$1 LIMIT 1`, environment).
+		Scan(&suspended, &git, &kind, &uuid, &commit, &failure, &plan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	status := func(state, tone, label string, message any) inertia.Props {
+		return inertia.P("state", state, "tone", tone, "label", label, "needs_attention", state == "waiting" || state == "failed", "message", message)
+	}
+	none := func(p inertia.Props) (any, error) { return p.With("commit", nil).With("revision_uuid", nil), nil }
+	switch {
+	case suspended:
+		return none(status("paused", "neutral", "Sync paused", nil))
+	case kind == nil && git:
+		return none(status("waiting_first", "neutral", "Waiting for the first push", nil))
+	case kind == nil:
+		return none(status("waiting_first", "neutral", "Waiting for the first file", nil))
+	}
+	var short any
+	text := ""
+	if commit != nil && *commit != "" && *commit != "0" {
+		text = (*commit)[:min(7, len(*commit))]
+		short = text
+	}
+	suffix := func(separator string) string {
+		if text == "" {
+			return ""
+		}
+		return separator + text
+	}
+	var out inertia.Props
+	switch *kind {
+	case "applied":
+		out = status("synced", "success", "Synced"+suffix(" · "), nil)
+	case "applying", "planned":
+		out = status("applying", "progress", "Applying"+suffix(" "), nil)
+	case "waiting_approval":
+		var stored struct{ Changes []struct{ Kind, Key string } }
+		_ = json.Unmarshal(plan, &stored)
+		label := composephp.String(len(stored.Changes)) + " changes need approval"
+		if len(stored.Changes) == 1 {
+			label = "1 change needs approval"
+		}
+		var removed, parts []string
+		others := 0
+		for _, change := range stored.Changes {
+			if change.Kind != "remove" {
+				others++
+			} else if !slices.Contains(removed, change.Key) {
+				removed = append(removed, change.Key)
+			}
+		}
+		if len(removed) > 0 {
+			parts = append(parts, "removes "+strings.Join(removed, ", "))
+		}
+		if others == 1 {
+			parts = append(parts, "changes 1 setting")
+		} else if others > 0 {
+			parts = append(parts, "changes "+composephp.String(others)+" settings")
+		}
+		if parts == nil {
+			parts = []string{"has changes"}
+		}
+		who := "This file"
+		if text != "" {
+			who = "Commit " + text
+		}
+		out = status("waiting", "warning", label, who+" "+strings.Join(parts, " and ")+". Deploys from this push wait.")
+	default:
+		reason := "unknown error."
+		if failure != nil && *failure != "" && *failure != "0" {
+			reason = *failure
+		}
+		out = status("failed", "error", "Sync failed", "The last sync failed: "+reason)
+	}
+	return out.With("commit", short).With("revision_uuid", uuid), nil
+}
+
+func Resources(c *webauth.Context) (*webauth.Response, error) {
+	p, err := places.Find(c, false)
+	if err != nil {
+		return nil, err
+	}
+	if canvasview.Opens(c, "environment") {
+		return c.Redirect(c.Path("project.environment.canvas", p.Params()...)), nil
+	}
+	status, err := configStatus(c, p.Environment.ID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := resourceRows(c, p, status)
+	if err != nil {
+		return nil, err
+	}
+	breadcrumbs, err := places.Breadcrumbs(c, p)
+	if err != nil {
+		return nil, err
+	}
+	link := func(allowed bool, name string) any {
+		if !allowed {
+			return nil
+		}
+		return c.Path(name, p.Params()...)
+	}
+	e := p.Environment
+	return c.Render("Project/Resources", inertia.P(
+		"title", webshell.Limit(e.Name, 10)+" > Resources | Coolify",
+		"project", inertia.P("uuid", p.Project.UUID, "name", p.Project.Name, "url", c.Path("project.show", "project_uuid", p.Project.UUID)),
+		"environment", inertia.P("uuid", e.UUID, "name", e.Name,
+			"editUrl", link(p.Access.Allows("write", p.Project.UUID, "", ""), "project.environment.edit"),
+			"sharedVariablesUrl", link(true, "shared-variables.environment.show"),
+			"createResourceUrl", link(p.Allows("write"), "project.resource.create"),
+			"listUrl", link(true, "project.resource.index"), "canvasUrl", link(true, "project.environment.canvas"),
+			"configStatus", status, "configUrl", link(true, "project.environment.configuration")),
+		"resources", rows, "viewMode", canvasview.ShownView(c, "environment", "table"), "listViewUrl", c.Path("shell.list-view", "page", "environment"),
+		"resourcesUrl", c.Path("project.resource.index.rows", "environment_uuid", e.UUID), "breadcrumbs", breadcrumbs))
+}
+
+// RefreshResources sends the rows again after a status change. The route has no project, so it uses only the current team.
+func RefreshResources(c *webauth.Context) (*webauth.Response, error) {
+	var project string
+	err := c.App.DB.QueryRowContext(c, `SELECT p.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.uuid=$1 AND p.team_id=$2`,
+		c.Params["environment_uuid"], c.Team.ID).Scan(&project)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, webauth.Missing("Environment")
+	}
+	if err != nil {
+		return nil, err
+	}
+	c.Params["project_uuid"] = project
+	p, err := places.Find(c, false)
+	if err != nil {
+		var missing *webauth.Abort
+		if errors.As(err, &missing) {
+			return nil, webauth.Missing("Environment")
+		}
+		return nil, err
+	}
+	status, err := configStatus(c, p.Environment.ID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := resourceRows(c, p, status)
+	if err != nil {
+		return nil, err
+	}
+	return c.JSON(http.StatusOK, inertia.P("resources", rows))
+}
+
+func listResources(c *webauth.Context, table string, p *places.Place) ([]*teamresources.Row, error) {
+	granted, inEnvironments, resources := p.Access.Scope()
+	out, err := teamresources.Rows(c, table, `r.environment_id=$1 AND ($2 OR $3::text=ANY($4) OR $5::text=ANY($6) OR r.uuid=ANY($7))`,
+		p.Environment.ID, p.Access.WholeTeam(), p.Project.UUID, granted, p.Environment.UUID, inEnvironments, resources)
+	slices.SortStableFunc(out, func(a, b *teamresources.Row) int { return phpvalue.Compare(a.Name, b.Name) })
+	return out, err
+}
+
+// listOrder is ListEnvironmentResources::handle().
+var listOrder = []string{"applications", "standalone_postgresqls", "standalone_redis", "standalone_mongodbs", "standalone_mysqls", "standalone_mariadbs",
+	"standalone_keydbs", "standalone_dragonflies", "standalone_clickhouses", "standalone_influxdbs", "standalone_sqlites", "services"}
+
+func resourceRows(c *webauth.Context, p *places.Place, config any) ([]inertia.Props, error) {
+	linked := false
+	if status, ok := config.(inertia.Props); ok {
+		linked = status.Get("state") != "paused"
+	}
+	markers, err := vulnerabilities.Markers(c.R, c.App.DB, p.Team, p.Environment.UUID)
+	if err != nil {
+		return nil, err
+	}
+	out := []inertia.Props{}
+	for _, table := range listOrder {
+		items, err := listResources(c, table, p)
+		if err != nil {
+			return nil, err
+		}
+		if len(items) == 0 {
+			continue
+		}
+		tags, err := teamresources.Tags(c, `App\Models\`+teamresources.Models[table], teamresources.IDs(items))
+		if err != nil {
+			return nil, err
+		}
+		var catalog []composestore.Entry
+		var others map[int64][]string
+		var services map[int64]string
+		kind, label, route, icon := "database", "Database", "project.database.configuration", "database"
+		switch table {
+		case "applications":
+			kind, label, route, icon = "application", "Application", "project.application.configuration", "browser-code"
+			others, err = teamresources.ApplicationStatuses(c, teamresources.IDs(items))
+		case "services":
+			kind, label, route, icon = "service", "Service", "project.service.configuration", "layers"
+			if services, err = teamresources.ServiceStatuses(c, teamresources.IDs(items)); err == nil {
+				catalog, err = logos.Templates(c)
+			}
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range items {
+			update := false
+			var domains, logo any
+			switch table {
+			case "applications":
+				if len(others[r.ID]) > 0 {
+					r.Status = teamresources.CombinedStatus(r.Status, others[r.ID])
+				} else {
+					r.Status = teamresources.ReadableStatus(r.Status)
+				}
+				if r.Domains != nil {
+					r.Logo.Domains = *r.Domains
+				}
+				domains, logo = r.PublicDomains(), logos.Application(c, r.Logo)
+			case "services":
+				r.Status, update = services[r.ID], outdatedTemplate(catalog, r)
+				logo = logos.Service(c, catalog, r.ServiceType, r.Name)
+			default:
+				r.Status = teamresources.ReadableStatus(r.Status)
+				logo = logos.File(c, logos.Databases[table].Name, logos.Databases[table].Dark, nil)
+			}
+			stopped := strings.HasPrefix(r.Status, "exited") && r.LimitReached
+			restarts := r.Restarts
+			if stopped {
+				restarts = max(restarts, r.Maximum)
+			}
+			server := "Unknown"
+			if r.Server != nil {
+				server = *r.Server
+			}
+			var security any
+			if marker, ok := markers[r.UUID]; ok {
+				security = marker
+			}
+			own := tags[r.ID]
+			if own == nil {
+				own = []inertia.Props{}
+			}
+			out = append(out, inertia.P("uuid", r.UUID, "name", r.Name, "type", kind, "typeLabel", label, "updateAvailable", update, "fqdn", domains,
+				"description", r.Description, "status", r.Status, "restartLimitReached", stopped, "restartCount", restarts, "maxRestartCount", r.Maximum,
+				"server_status", r.Functional, "hrefLink", c.Path(route, append(p.Params(), kind+"_uuid", r.UUID)...),
+				"destination", inertia.P("server", inertia.P("name", server)), "tags", own, "security", security,
+				"managed", linked && r.Key != nil && phpvalue.Filled(*r.Key), "logo", logo, "icon", icon))
+		}
+	}
+	return out, nil
+}
+
+// outdatedTemplate is TemplateUpdateChecker::showBadge().
+func outdatedTemplate(catalog []composestore.Entry, r *teamresources.Row) bool {
+	at := slices.IndexFunc(catalog, func(e composestore.Entry) bool { return r.ServiceType != "" && e.Key == r.ServiceType })
+	if at < 0 {
+		return false
+	}
+	text, _ := catalog[at].Data.Get("compose").(string)
+	decoded, err := base64.StdEncoding.DecodeString(text)
+	if text == "" || err != nil {
+		return false
+	}
+	current := compose.Fingerprint(string(decoded))
+	return (r.Hash == nil || *r.Hash != current) && (r.Dismissed == nil || *r.Dismissed != current)
+}
