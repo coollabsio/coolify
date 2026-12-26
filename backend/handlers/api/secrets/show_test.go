@@ -7,7 +7,7 @@ import (
 	"os"
 	"testing"
 
-	"app/handlers/api/secrets"
+	apisecrets "app/handlers/api/secrets"
 	"app/internal/access"
 	"app/internal/api"
 	"app/internal/scopes"
@@ -45,7 +45,7 @@ func TestManagerSkipsLinksOutsideTheResourceTeam(t *testing.T) {
 	r := httptest.NewRequest("GET", "/api/v1/applications/app/secret-manager", nil)
 	r.SetPathValue("uuid", "app")
 	w := httptest.NewRecorder()
-	secrets.Application(&api.Context{App: &api.App{DB: db}, W: w, R: r, P: p})
+	apisecrets.Application(&api.Context{App: &api.App{DB: db}, W: w, R: r, P: p})
 	var data struct {
 		Linked    bool
 		Settings  any
@@ -57,7 +57,7 @@ func TestManagerSkipsLinksOutsideTheResourceTeam(t *testing.T) {
 	}
 	p.Layers[0][0].Resource = "another"
 	w = httptest.NewRecorder()
-	secrets.Application(&api.Context{App: &api.App{DB: db}, W: w, R: r, P: p})
+	apisecrets.Application(&api.Context{App: &api.App{DB: db}, W: w, R: r, P: p})
 	if w.Code != 404 {
 		t.Fatal("ungranted application was visible")
 	}

@@ -30,7 +30,7 @@ func (c *Context) RefreshUser() error {
 	if err != nil || fresh == nil {
 		return err
 	}
-	fresh.teams = c.User.teams
+	fresh.TeamsTemp = c.User.TeamsTemp
 	c.User = fresh
 	return nil
 }

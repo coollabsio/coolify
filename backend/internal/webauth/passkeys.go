@@ -45,14 +45,14 @@ var passkeyAlgorithms = []protocol.CredentialParameter{
 
 var base64URL = base64.RawURLEncoding
 
-func (a *App) registerPasskeys() {
-	a.Handle("passkey.login-options", func(c *Context) (*Response, error) { return c.askForPasskey(nil) })
-	a.Handle("passkey.login", (*Context).passkeyLogin)
-	a.Handle("passkey.confirm-options", func(c *Context) (*Response, error) { return c.askForPasskey(c.User) })
-	a.Handle("passkey.confirm", (*Context).passkeyConfirm)
-	a.Handle("passkey.registration-options", (*Context).askForNewPasskey)
-	a.Handle("passkey.store", (*Context).storePasskey)
-	a.Handle("passkey.destroy", (*Context).destroyPasskey)
+func registerPasskeys(a *App) {
+	a.Handle("passkey.login-options", func(c *Context) (*Response, error) { return AskForPasskey(c, nil) })
+	a.Handle("passkey.login", PasskeyLogin)
+	a.Handle("passkey.confirm-options", func(c *Context) (*Response, error) { return AskForPasskey(c, c.User) })
+	a.Handle("passkey.confirm", PasskeyConfirm)
+	a.Handle("passkey.registration-options", AskForNewPasskey)
+	a.Handle("passkey.store", StorePasskey)
+	a.Handle("passkey.destroy", DestroyPasskey)
 	a.Handle("profile.passkeys.confirm", func(c *Context) (*Response, error) {
 		// RequirePassword ran before this handler.
 		c.Session.Flash("status", "passkey-add")
@@ -62,7 +62,7 @@ func (a *App) registerPasskeys() {
 		}
 		return c.Redirect(page), nil
 	})
-	a.Handle("profile.passkeys.destroy", (*Context).removePasskey)
+	a.Handle("profile.passkeys.destroy", RemovePasskey)
 }
 
 // passkeyOptions are the parts of the stored options that a check needs. PHP and Go write the same JSON.
@@ -87,14 +87,14 @@ func newChallenge() string {
 }
 
 // userHandle is User::getPasskeyUserHandle(). It does not tell the user id to the authenticator.
-func (a *App) userHandle(user int64) string {
+func userHandle(a *App, user int64) string {
 	mac := hmac.New(sha256.New, []byte(Setting("PASSKEYS_USER_HANDLE_SECRET", a.Key)))
 	mac.Write([]byte("users|" + strconv.FormatInt(user, 10)))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // descriptors lists the passkeys of a user for the browser.
-func (c *Context) descriptors(user int64) ([]any, error) {
+func descriptors(c *Context, user int64) ([]any, error) {
 	rows, err := c.App.DB.QueryContext(c, `SELECT credential_id FROM passkeys WHERE user_id=$1 ORDER BY id`, user)
 	if err != nil {
 		return nil, err
@@ -111,7 +111,7 @@ func (c *Context) descriptors(user int64) ([]any, error) {
 	return list, rows.Err()
 }
 
-func (c *Context) sendOptions(key string, options *apiwrite.Map) (*Response, error) {
+func sendOptions(c *Context, key string, options *apiwrite.Map) (*Response, error) {
 	raw, err := apiwrite.Encode(options)
 	if err != nil {
 		return nil, err
@@ -124,8 +124,8 @@ func (c *Context) sendOptions(key string, options *apiwrite.Map) (*Response, err
 	return c.JSON(http.StatusOK, inertia.P("options", options))
 }
 
-// askForPasskey starts a login, or the confirmation of the signed-in user.
-func (c *Context) askForPasskey(user *User) (*Response, error) {
+// AskForPasskey starts a login, or the confirmation of the signed-in user.
+func AskForPasskey(c *Context, user *User) (*Response, error) {
 	party, err := c.relyingParty()
 	if err != nil {
 		return nil, err
@@ -133,21 +133,21 @@ func (c *Context) askForPasskey(user *User) (*Response, error) {
 	options := apiwrite.M("challenge", newChallenge(), "timeout", passkeyTimeout, "rpId", party.id)
 	list := []any{}
 	if user != nil {
-		if list, err = c.descriptors(user.ID); err != nil {
+		if list, err = descriptors(c, user.ID); err != nil {
 			return nil, err
 		}
 	}
 	options.Set("allowCredentials", list)
 	options.Set("userVerification", "required")
-	return c.sendOptions(verificationOptions, options)
+	return sendOptions(c, verificationOptions, options)
 }
 
-func (c *Context) askForNewPasskey() (*Response, error) {
+func AskForNewPasskey(c *Context) (*Response, error) {
 	party, err := c.relyingParty()
 	if err != nil {
 		return nil, err
 	}
-	known, err := c.descriptors(c.User.ID)
+	known, err := descriptors(c, c.User.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -155,10 +155,10 @@ func (c *Context) askForNewPasskey() (*Response, error) {
 	for _, p := range passkeyAlgorithms {
 		algorithms = append(algorithms, apiwrite.M("type", string(p.Type), "alg", int64(p.Algorithm)))
 	}
-	return c.sendOptions(registrationOptions, apiwrite.M(
+	return sendOptions(c, registrationOptions, apiwrite.M(
 		"challenge", newChallenge(), "timeout", passkeyTimeout,
 		"rp", apiwrite.M("id", party.id, "name", party.id),
-		"user", apiwrite.M("id", base64URL.EncodeToString([]byte(c.App.userHandle(c.User.ID))), "name", c.User.Email, "displayName", c.User.Name),
+		"user", apiwrite.M("id", base64URL.EncodeToString([]byte(userHandle(c.App, c.User.ID))), "name", c.User.Email, "displayName", c.User.Name),
 		"pubKeyCredParams", algorithms,
 		"authenticatorSelection", apiwrite.M("requireResidentKey", true, "authenticatorAttachment", nil, "userVerification", "required", "residentKey", "required"),
 		"attestation", "none", "excludeCredentials", known,
@@ -166,7 +166,7 @@ func (c *Context) askForNewPasskey() (*Response, error) {
 }
 
 // credential validates the credential of the form and returns it as JSON, with only the known fields.
-func (c *Context) credential(rules ...apiwrite.FieldRules) ([]byte, error) {
+func credential(c *Context, rules ...apiwrite.FieldRules) ([]byte, error) {
 	rules = append(rules, apiwrite.F("credential", "required|array"), apiwrite.F("credential.id", "required|string"), apiwrite.F("credential.rawId", "required|string"),
 		apiwrite.F("credential.type", "required|string|in:public-key"), apiwrite.F("credential.response", "required|array"))
 	if errs := c.Form().Validate(nil, rules...); errs.Any() {
@@ -193,7 +193,7 @@ func (c *Context) credential(rules ...apiwrite.FieldRules) ([]byte, error) {
 }
 
 // pullOptions takes the options out of the session, so that nobody can send an answer of an authenticator again.
-func (c *Context) pullOptions(key, expired string) (*passkeyOptions, *relyingParty, error) {
+func pullOptions(c *Context, key, expired string) (*passkeyOptions, *relyingParty, error) {
 	raw, _ := c.Session.Pull(key).Str()
 	options := &passkeyOptions{}
 	if raw == "" || json.Unmarshal([]byte(raw), options) != nil || options.Challenge == "" {
@@ -215,8 +215,8 @@ func text(m *apiwrite.Map, name string) string {
 }
 
 // verifyPasskey checks the answer of an authenticator. user is nil for a login.
-func (c *Context) verifyPasskey(user *User) (int64, error) {
-	raw, err := c.credential(apiwrite.F("remember", "boolean"))
+func verifyPasskey(c *Context, user *User) (int64, error) {
+	raw, err := credential(c, apiwrite.F("remember", "boolean"))
 	if err != nil {
 		return 0, err
 	}
@@ -227,7 +227,7 @@ func (c *Context) verifyPasskey(user *User) (int64, error) {
 			return 0, Fail("credential", "Invalid credential format.")
 		}
 	}
-	options, party, err := c.pullOptions(verificationOptions, "Passkey verification session expired. Please try again.")
+	options, party, err := pullOptions(c, verificationOptions, "Passkey verification session expired. Please try again.")
 	if err != nil {
 		return 0, err
 	}
@@ -312,17 +312,17 @@ func (k *passkey) check(answer *protocol.ParsedCredentialAssertionData, options 
 	return nil
 }
 
-func (c *Context) passkeyRedirect() (*Response, error) {
+func passkeyRedirect(c *Context) (*Response, error) {
 	response := c.Intended()
-	if !c.wantsJSON() {
+	if !c.WantsJSONTemp() {
 		return response, nil
 	}
 	return c.JSON(http.StatusOK, map[string]string{"redirect": response.Header.Get("Location")})
 }
 
-// passkeyLogin needs no second factor: a passkey is something that the user has, and its use needs a PIN or a fingerprint.
-func (c *Context) passkeyLogin() (*Response, error) {
-	id, err := c.verifyPasskey(nil)
+// PasskeyLogin needs no second factor: a passkey is something that the user has, and its use needs a PIN or a fingerprint.
+func PasskeyLogin(c *Context) (*Response, error) {
+	id, err := verifyPasskey(c, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -334,20 +334,20 @@ func (c *Context) passkeyLogin() (*Response, error) {
 	if err := c.login(user, c.Input.Bool("remember")); err != nil {
 		return nil, err
 	}
-	return c.passkeyRedirect()
+	return passkeyRedirect(c)
 }
 
-func (c *Context) passkeyConfirm() (*Response, error) {
-	if _, err := c.verifyPasskey(c.User); err != nil {
+func PasskeyConfirm(c *Context) (*Response, error) {
+	if _, err := verifyPasskey(c, c.User); err != nil {
 		return nil, err
 	}
 	c.auditLogin("auth.user.passkey_verified", "info", c.User)
 	c.Session.Put("auth.password_confirmed_at", c.App.Now().Unix())
-	return c.passkeyRedirect()
+	return passkeyRedirect(c)
 }
 
-func (c *Context) storePasskey() (*Response, error) {
-	raw, err := c.credential(apiwrite.F("name", "required|string|max:255"))
+func StorePasskey(c *Context) (*Response, error) {
+	raw, err := credential(c, apiwrite.F("name", "required|string|max:255"))
 	if err != nil {
 		return nil, err
 	}
@@ -357,11 +357,11 @@ func (c *Context) storePasskey() (*Response, error) {
 		return nil, Fail("credential", "Invalid credential format.")
 	}
 	expired := "Passkey registration session expired. Please try again."
-	options, party, err := c.pullOptions(registrationOptions, expired)
+	options, party, err := pullOptions(c, registrationOptions, expired)
 	if err != nil {
 		return nil, err
 	}
-	handle := base64URL.EncodeToString([]byte(c.App.userHandle(c.User.ID)))
+	handle := base64URL.EncodeToString([]byte(userHandle(c.App, c.User.ID)))
 	if options.User.ID != handle || options.RP.ID != party.id {
 		return nil, Fail("credential", expired)
 	}
@@ -397,7 +397,7 @@ func (c *Context) storePasskey() (*Response, error) {
 		return nil, err
 	}
 	c.auditLogin("auth.user.passkey_registered", "info", c.User)
-	if c.wantsJSON() {
+	if c.WantsJSONTemp() {
 		return c.JSON(http.StatusOK, inertia.P("status", "passkey-registered", "id", strconv.FormatInt(row, 10), "name", name))
 	}
 	c.Session.Flash("status", "passkey-registered")
@@ -427,7 +427,7 @@ func (c *Context) passkeyOwner() (id, owner int64, err error) {
 	return id, owner, err
 }
 
-func (c *Context) destroyPasskey() (*Response, error) {
+func DestroyPasskey(c *Context) (*Response, error) {
 	id, owner, err := c.passkeyOwner()
 	if err != nil {
 		return nil, err
@@ -435,17 +435,17 @@ func (c *Context) destroyPasskey() (*Response, error) {
 	if owner != c.User.ID {
 		return nil, &Abort{Status: http.StatusForbidden}
 	}
-	if err := c.deletePasskey(id); err != nil {
+	if err := deletePasskey(c, id); err != nil {
 		return nil, err
 	}
-	if c.wantsJSON() {
+	if c.WantsJSONTemp() {
 		return c.JSON(http.StatusOK, map[string]string{"status": "passkey-deleted"})
 	}
 	c.Session.Flash("status", "passkey-deleted")
 	return c.Back(), nil
 }
 
-func (c *Context) deletePasskey(id int64) error {
+func deletePasskey(c *Context, id int64) error {
 	if _, err := c.App.DB.ExecContext(c, `DELETE FROM passkeys WHERE id=$1 AND user_id=$2`, id, c.User.ID); err != nil {
 		return err
 	}
@@ -454,7 +454,7 @@ func (c *Context) deletePasskey(id int64) error {
 }
 
 // ownPasskey is ManageUserPasskey: 404 while passkeys are off, and for a passkey of another user.
-func (c *Context) ownPasskey(given string) (int64, error) {
+func ownPasskey(c *Context, given string) (int64, error) {
 	settings, err := c.Settings()
 	if err != nil {
 		return 0, err
@@ -473,9 +473,9 @@ func (c *Context) ownPasskey(given string) (int64, error) {
 	return id, nil
 }
 
-// removePasskey is the delete dialog of the profile page.
-func (c *Context) removePasskey() (*Response, error) {
-	id, err := c.ownPasskey(c.Params["passkeyId"])
+// RemovePasskey is the delete dialog of the profile page.
+func RemovePasskey(c *Context) (*Response, error) {
+	id, err := ownPasskey(c, c.Params["passkeyId"])
 	if err != nil {
 		return nil, err
 	}
@@ -486,15 +486,15 @@ func (c *Context) removePasskey() (*Response, error) {
 	if message != "" {
 		return c.WrongPassword(message)
 	}
-	if err := c.deletePasskey(id); err != nil {
+	if err := deletePasskey(c, id); err != nil {
 		return nil, err
 	}
 	return c.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", "success", "title", "Success", "description", "Passkey deleted.")))
 }
 
 // RenamePasskey changes the name of a passkey of the user. A wrong name gives an *Invalid with the field "name".
-func (c *Context) RenamePasskey(passkey string, name any) error {
-	id, err := c.ownPasskey(passkey)
+func RenamePasskey(c *Context, passkey string, name any) error {
+	id, err := ownPasskey(c, passkey)
 	if err != nil {
 		return err
 	}
@@ -531,7 +531,7 @@ var authenticatorNames = sync.OnceValue(func() (names map[string]string) {
 })
 
 // Passkeys lists the passkeys of the user, the newest first.
-func (c *Context) Passkeys() ([]Passkey, error) {
+func Passkeys(c *Context) ([]Passkey, error) {
 	rows, err := c.App.DB.QueryContext(c, `SELECT id,name,COALESCE(credential->>'aaguid',''),created_at,last_used_at FROM passkeys WHERE user_id=$1 ORDER BY created_at DESC`, c.User.ID)
 	if err != nil {
 		return nil, err

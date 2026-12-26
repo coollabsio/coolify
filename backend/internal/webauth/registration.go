@@ -10,19 +10,19 @@ import (
 	"app/internal/websession"
 )
 
-func (a *App) registerAccounts() {
-	a.Handle("register.store", (*Context).storeRegistration)
-	a.Handle("password.forgot", (*Context).forgotPassword)
-	a.Handle("password.update", (*Context).resetPassword)
-	a.Handle("user-password.update", (*Context).updatePassword)
-	a.Handle("auth.force-password-reset", (*Context).forcedResetPage)
-	a.Handle("auth.force-password-reset.store", (*Context).storeForcedReset)
-	a.Handle("verify.resend", (*Context).resendVerification)
-	a.Handle("verify.verify", (*Context).verifyEmail)
+func registerAccounts(a *App) {
+	a.Handle("register.store", StoreRegistration)
+	a.Handle("password.forgot", SendResetLink)
+	a.Handle("password.update", StoreReset)
+	a.Handle("user-password.update", UpdatePassword)
+	a.Handle("auth.force-password-reset", ForcedReset)
+	a.Handle("auth.force-password-reset.store", StoreForcedReset)
+	a.Handle("verify.resend", ResendVerification)
+	a.Handle("verify.verify", ConfirmEmail)
 }
 
 // limitRegistration checks both limits before it counts, so that a refused address does not use up the limit of a client.
-func (c *Context) limitRegistration() error {
+func limitRegistration(c *Context) error {
 	refused := &Abort{Status: http.StatusTooManyRequests, Message: "Too many registration attempts. Please try again later."}
 	limits := []limit{{fmt.Sprintf("registration:ip:%x", sha1.Sum([]byte(c.ClientIP()))), 3, 600}}
 	if identity := emailIdentity(c.Input.String("email")); identity != "" {
@@ -50,7 +50,7 @@ func (c *Context) limitRegistration() error {
 	return nil
 }
 
-func (c *Context) storeRegistration() (*Response, error) {
+func StoreRegistration(c *Context) (*Response, error) {
 	settings, err := c.Settings()
 	if err != nil {
 		return nil, err
@@ -58,7 +58,7 @@ func (c *Context) storeRegistration() (*Response, error) {
 	if !settings.PasswordRegistration {
 		return nil, &Abort{Status: http.StatusForbidden}
 	}
-	users, err := c.hasUsers()
+	users, err := hasUsers(c)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func (c *Context) storeRegistration() (*Response, error) {
 			return nil, Fail("email", "The setup window for the root account is closed. Restart Coolify on the server (docker restart coolify) to open it again.")
 		}
 	}
-	if err := c.limitRegistration(); err != nil {
+	if err := limitRegistration(c); err != nil {
 		return nil, err
 	}
 	var failed error

@@ -18,9 +18,9 @@ import (
 	"app/internal/websession"
 )
 
-func (a *App) registerOAuth() {
-	a.Handle("auth.redirect", (*Context).startOAuth)
-	a.Handle("auth.callback", (*Context).finishOAuth)
+func registerOAuth(a *App) {
+	a.Handle("auth.redirect", StartOAuth)
+	a.Handle("auth.callback", FinishOAuth)
 }
 
 // Messages of a refused sign-in. Every other reason gives callbackFailed.
@@ -69,7 +69,7 @@ type oauthProfile struct {
 	verified        bool
 }
 
-func (c *Context) enabledProvider(name string) (*oauthProvider, error) {
+func enabledProvider(c *Context, name string) (*oauthProvider, error) {
 	disabled := denyOAuth("OAuth provider is not enabled")
 	p := &oauthProvider{name: name}
 	var sealed string
@@ -158,8 +158,8 @@ func (p *oauthProvider) authorization(scope, state string) fields {
 	return fields{{"client_id", p.client}, {"redirect_uri", p.redirect}, {"scope", scope}, {"response_type", "code"}, {"state", state}}
 }
 
-func (c *Context) startOAuth() (*Response, error) {
-	p, err := c.enabledProvider(c.Params["provider"])
+func StartOAuth(c *Context) (*Response, error) {
+	p, err := enabledProvider(c, c.Params["provider"])
 	if e, ok := errors.AsType[*oauthError](err); ok && e.denied() {
 		return nil, &Abort{Status: http.StatusForbidden, Message: e.reason}
 	}
@@ -170,11 +170,11 @@ func (c *Context) startOAuth() (*Response, error) {
 	c.Session.Put("state", state)
 	var target string
 	if p.name == "oidc" {
-		target, err = c.startOIDC(p, state)
+		target, err = startOIDC(c, p, state)
 	} else {
 		target, err = p.authorizeURL(state)
 	}
-	if e, ok := errors.AsType[*oauthError](err); ok && !c.expectsJSON() {
+	if e, ok := errors.AsType[*oauthError](err); ok && !c.ExpectsJSONTemp() {
 		// The error page names what is wrong with the settings of the provider.
 		logError("start OAuth sign-in", err)
 		return nil, &Abort{Status: http.StatusInternalServerError, Message: e.reason}
@@ -199,20 +199,20 @@ func (p *oauthProvider) authorizeURL(state string) (string, error) {
 	return e.authorize + "?" + query.encode(), err
 }
 
-func (c *Context) finishOAuth() (*Response, error) {
+func FinishOAuth(c *Context) (*Response, error) {
 	name := c.Params["provider"]
-	user, err := c.oauthLogin(name)
+	user, err := oauthLogin(c, name)
 	if err != nil {
-		return c.refuseOAuthLogin(name, err), nil
+		return refuseOAuthLogin(c, name, err), nil
 	}
-	if user.challenges() {
+	if user.NeedsCode() {
 		return c.Redirect(c.Path("two-factor.login")), nil
 	}
 	return c.Redirect("/"), nil
 }
 
-func (c *Context) oauthLogin(name string) (*User, error) {
-	p, err := c.enabledProvider(name)
+func oauthLogin(c *Context, name string) (*User, error) {
+	p, err := enabledProvider(c, name)
 	if err != nil {
 		return nil, err
 	}
@@ -230,17 +230,17 @@ func (c *Context) oauthLogin(name string) (*User, error) {
 	c.Session.Forget("state")
 	var profile *oauthProfile
 	if p.name == "oidc" {
-		profile, err = c.oidcProfile(p, stored)
+		profile, err = oidcProfile(c, p, stored)
 	} else {
-		profile, err = c.oauthProfile(p)
+		profile, err = profileOf(c, p)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return c.signInWith(p, profile)
+	return signInWith(c, p, profile)
 }
 
-func (c *Context) refuseOAuthLogin(name string, err error) *Response {
+func refuseOAuthLogin(c *Context, name string, err error) *Response {
 	e, ok := errors.AsType[*oauthError](err)
 	if !ok {
 		e = &oauthError{"Exception", err.Error(), callbackFailed}
@@ -270,8 +270,8 @@ func (c *Context) firstFailure(name string, fingerprint []any) bool {
 	return err != nil || fresh
 }
 
-// request writes the host as PSR-7 does. An admin can store "HTTPS://Git.Example.com:443".
-func (c *Context) request(req outbound.Request) (*outbound.Response, error) {
+// send writes the host as PSR-7 does. An admin can store "HTTPS://Git.Example.com:443".
+func send(c *Context, req outbound.Request) (*outbound.Response, error) {
 	if u, err := url.Parse(req.URL); err == nil {
 		u.Host = strings.ToLower(u.Host)
 		switch u.Scheme {
@@ -286,8 +286,8 @@ func (c *Context) request(req outbound.Request) (*outbound.Response, error) {
 }
 
 // ask sends a request to a provider and returns the JSON object of the answer. It is empty for other JSON.
-func (c *Context) ask(req outbound.Request) (*apiwrite.Map, error) {
-	response, err := c.request(req)
+func ask(c *Context, req outbound.Request) (*apiwrite.Map, error) {
+	response, err := send(c, req)
 	if err != nil {
 		return nil, brokenOAuth(`GuzzleHttp\Exception\ConnectException`, err.Error())
 	}
@@ -307,7 +307,7 @@ func (c *Context) ask(req outbound.Request) (*apiwrite.Map, error) {
 }
 
 // exchange sends the code of the callback to the token endpoint.
-func (c *Context) exchange(p *oauthProvider, endpoint string, extra ...[2]string) (*apiwrite.Map, error) {
+func exchange(c *Context, p *oauthProvider, endpoint string, extra ...[2]string) (*apiwrite.Map, error) {
 	form := fields{{"grant_type", "authorization_code"}, {"client_id", p.client}, {"client_secret", p.secret}}
 	if code := c.Input["code"]; code != nil {
 		form = append(form, [2]string{"code", c.Input.String("code")})
@@ -318,7 +318,7 @@ func (c *Context) exchange(p *oauthProvider, endpoint string, extra ...[2]string
 	if p.name == "oidc" {
 		req.ConnectTimeout, req.Timeout = 5*time.Second, 10*time.Second
 	}
-	return c.ask(req)
+	return ask(c, req)
 }
 
 // profileFields are the fields of the user object of each provider. A missing required field is an error.
@@ -338,7 +338,7 @@ var profileFields = map[string]struct {
 	"zitadel":    {"sub", "name", "email", nil},
 }
 
-func (c *Context) oauthProfile(p *oauthProvider) (*oauthProfile, error) {
+func profileOf(c *Context, p *oauthProvider) (*oauthProfile, error) {
 	e, err := p.endpoints()
 	if err != nil {
 		return nil, err
@@ -347,7 +347,7 @@ func (c *Context) oauthProfile(p *oauthProvider) (*oauthProfile, error) {
 	if p.name == "google" && p.tenant.Valid {
 		extra = append(extra, [2]string{"hd", p.tenant.String})
 	}
-	tokens, err := c.exchange(p, e.token, extra...)
+	tokens, err := exchange(c, p, e.token, extra...)
 	if err != nil {
 		return nil, err
 	}
@@ -360,12 +360,12 @@ func (c *Context) oauthProfile(p *oauthProvider) (*oauthProfile, error) {
 	case "azure":
 		header["Accept"] = "application/json"
 	}
-	raw, err := c.ask(req)
+	raw, err := ask(c, req)
 	if err != nil {
 		return nil, err
 	}
 	if p.name == "github" || p.name == "bitbucket" {
-		email, err := c.mainEmail(p.name, req)
+		email, err := mainEmail(c, p.name, req)
 		if err != nil {
 			return nil, err
 		}
@@ -381,9 +381,9 @@ func (c *Context) oauthProfile(p *oauthProvider) (*oauthProfile, error) {
 }
 
 // mainEmail reads the verified main address, or nil. A provider that refuses the list gives no address.
-func (c *Context) mainEmail(provider string, req outbound.Request) (any, error) {
+func mainEmail(c *Context, provider string, req outbound.Request) (any, error) {
 	req.URL += "/emails"
-	response, err := c.request(req)
+	response, err := send(c, req)
 	if err != nil || response.Status >= 400 {
 		return nil, nil
 	}

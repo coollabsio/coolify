@@ -18,7 +18,7 @@ import (
 
 const twoFactorBag = "confirmTwoFactorAuthentication"
 
-func (a *App) registerTwoFactor() {
+func registerTwoFactor(a *App) {
 	a.Handle("two-factor.enable", func(c *Context) (*Response, error) {
 		if err := c.enableTwoFactor(c.Input.Bool("force")); err != nil {
 			return nil, err
@@ -26,23 +26,23 @@ func (a *App) registerTwoFactor() {
 		if !c.User.TwoFactor {
 			c.Session.Forget("two_factor_confirming_at")
 		}
-		return c.fortified(http.StatusOK, "two-factor-authentication-enabled"), nil
+		return Fortified(c, http.StatusOK, "two-factor-authentication-enabled"), nil
 	})
-	a.Handle("two-factor.confirm", (*Context).confirmTwoFactor)
+	a.Handle("two-factor.confirm", ConfirmTwoFactor)
 	a.Handle("two-factor.disable", func(c *Context) (*Response, error) {
 		if err := c.disableTwoFactor(); err != nil {
 			return nil, err
 		}
-		return c.fortified(http.StatusOK, "two-factor-authentication-disabled"), nil
+		return Fortified(c, http.StatusOK, "two-factor-authentication-disabled"), nil
 	})
 	a.Handle("two-factor.regenerate-recovery-codes", func(c *Context) (*Response, error) {
 		if err := c.newRecoveryCodes(); err != nil {
 			return nil, err
 		}
-		return c.fortified(http.StatusOK, "recovery-codes-generated"), nil
+		return Fortified(c, http.StatusOK, "recovery-codes-generated"), nil
 	})
-	a.Handle("two-factor.qr-code", (*Context).qrCode)
-	a.Handle("two-factor.secret-key", (*Context).secretKey)
+	a.Handle("two-factor.qr-code", QRCode)
+	a.Handle("two-factor.secret-key", SecretKey)
 	a.Handle("two-factor.recovery-codes", func(c *Context) (*Response, error) {
 		codes, err := c.RecoveryCodes()
 		if err != nil {
@@ -50,9 +50,9 @@ func (a *App) registerTwoFactor() {
 		}
 		return c.JSON(http.StatusOK, codes)
 	})
-	a.Handle("two-factor.required", (*Context).requiredPage)
-	a.Handle("two-factor.required.switch-team", (*Context).leaveForTeam)
-	a.Handle("profile.two-factor", (*Context).changeTwoFactor)
+	a.Handle("two-factor.required", RequiredTwoFactor)
+	a.Handle("two-factor.required.switch-team", LeaveForTeam)
+	a.Handle("profile.two-factor", ChangeTwoFactor)
 }
 
 // sealed is encrypt($text), which PHP reads with decrypt().
@@ -71,7 +71,7 @@ func (a *App) recoveryCodes() (string, error) {
 
 // enableTwoFactor makes a secret. The login asks for a code only after the user confirmed the secret with one.
 func (c *Context) enableTwoFactor(force bool) error {
-	if c.User.secret != "" && !force {
+	if c.User.SecretTemp != "" && !force {
 		return nil
 	}
 	random := make([]byte, 10)
@@ -85,7 +85,7 @@ func (c *Context) enableTwoFactor(force bool) error {
 		c.User.ID, secret, codes, c.App.timestamp()); err != nil {
 		return err
 	}
-	c.User.secret, c.User.recovery = secret, codes
+	c.User.SecretTemp, c.User.recovery = secret, codes
 	c.auditLogin("auth.user.two_factor_enabled", "info", c.User)
 	return nil
 }
@@ -96,7 +96,7 @@ func (c *Context) disableTwoFactor() error {
 	if err != nil {
 		return err
 	}
-	c.User.secret, c.User.recovery, c.User.TwoFactor = "", "", false
+	c.User.SecretTemp, c.User.recovery, c.User.TwoFactor = "", "", false
 	if changed, err := result.RowsAffected(); err != nil || changed == 0 {
 		return err
 	}
@@ -117,9 +117,9 @@ func (c *Context) newRecoveryCodes() error {
 	return nil
 }
 
-func (c *Context) confirmTwoFactor() (*Response, error) {
+func ConfirmTwoFactor(c *Context) (*Response, error) {
 	code, valid := c.Input.String("code"), false
-	if c.User.secret != "" && code != "" {
+	if c.User.SecretTemp != "" && code != "" {
 		var err error
 		if valid, err = c.useCode(c.User, code); err != nil {
 			return nil, err
@@ -133,7 +133,7 @@ func (c *Context) confirmTwoFactor() (*Response, error) {
 		return nil, err
 	}
 	c.auditLogin("auth.user.two_factor_confirmed", "info", c.User)
-	return c.fortified(http.StatusOK, "two-factor-authentication-confirmed"), nil
+	return Fortified(c, http.StatusOK, "two-factor-authentication-confirmed"), nil
 }
 
 // TwoFactorSetup is what an authenticator app needs: a QR code, the secret and its URL.
@@ -141,10 +141,10 @@ type TwoFactorSetup struct{ SVG, Secret, URL string }
 
 // TwoFactorSetup returns nil for a user without a secret.
 func (c *Context) TwoFactorSetup() (*TwoFactorSetup, error) {
-	if c.User.secret == "" {
+	if c.User.SecretTemp == "" {
 		return nil, nil
 	}
-	secret, err := cryptreader.SerializedString(c.App.Crypt, c.User.secret)
+	secret, err := cryptreader.SerializedString(c.App.Crypt, c.User.SecretTemp)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +157,7 @@ func (c *Context) TwoFactorSetup() (*TwoFactorSetup, error) {
 // RecoveryCodes returns an empty list for a user without 2FA.
 func (c *Context) RecoveryCodes() ([]string, error) {
 	codes := []string{}
-	if c.User.secret == "" || c.User.recovery == "" {
+	if c.User.SecretTemp == "" || c.User.recovery == "" {
 		return codes, nil
 	}
 	text, err := cryptreader.SerializedString(c.App.Crypt, c.User.recovery)
@@ -167,7 +167,7 @@ func (c *Context) RecoveryCodes() ([]string, error) {
 	return codes, json.Unmarshal([]byte(text), &codes)
 }
 
-func (c *Context) qrCode() (*Response, error) {
+func QRCode(c *Context) (*Response, error) {
 	setup, err := c.TwoFactorSetup()
 	if err != nil {
 		return nil, err
@@ -178,7 +178,7 @@ func (c *Context) qrCode() (*Response, error) {
 	return c.JSON(http.StatusOK, inertia.P("svg", setup.SVG, "url", setup.URL))
 }
 
-func (c *Context) secretKey() (*Response, error) {
+func SecretKey(c *Context) (*Response, error) {
 	setup, err := c.TwoFactorSetup()
 	if err != nil {
 		return nil, err
@@ -189,8 +189,8 @@ func (c *Context) secretKey() (*Response, error) {
 	return c.JSON(http.StatusOK, inertia.P("secretKey", setup.Secret))
 }
 
-// requiredPage is for a member of a team that requires 2FA: set it up, or open a team that does not require it.
-func (c *Context) requiredPage() (*Response, error) {
+// RequiredTwoFactor is for a member of a team that requires 2FA: set it up, or open a team that does not require it.
+func RequiredTwoFactor(c *Context) (*Response, error) {
 	status := c.Session.String("status")
 	if c.User.TwoFactor && status != "two-factor-authentication-confirmed" {
 		return c.Redirect(c.Path("dashboard")), nil
@@ -211,7 +211,7 @@ func (c *Context) requiredPage() (*Response, error) {
 		if parts != nil {
 			setup = inertia.P("qrCodeSvg", parts.SVG, "secret", parts.Secret, "url", parts.URL)
 		}
-		for _, team := range c.User.teams {
+		for _, team := range c.User.TeamsTemp {
 			if !team.TwoFactorRequired {
 				teams = append(teams, inertia.P("id", team.ID, "name", team.Name))
 			}
@@ -230,7 +230,7 @@ func (c *Context) requiredPage() (*Response, error) {
 		"urls", inertia.P("dashboard", c.Path("dashboard"), "switchTeam", c.Path("two-factor.required.switch-team"))))
 }
 
-func (c *Context) leaveForTeam() (*Response, error) {
+func LeaveForTeam(c *Context) (*Response, error) {
 	team := c.User.TeamByID(atoi(c.Input.String("team_id")))
 	if c.Input.String("team_id") == "" || team == nil || team.TwoFactorRequired {
 		return c.Redirect(c.Path("two-factor.required")), nil
@@ -279,9 +279,9 @@ func (c *Context) WrongPassword(message string) (*Response, error) {
 	return c.JSON(http.StatusUnprocessableEntity, inertia.P("errors", inertia.P("password", []string{message})))
 }
 
-// changeTwoFactor is the 2FA part of the profile page. It asks for the password, also when the instance turned off the
+// ChangeTwoFactor is the 2FA part of the profile page. It asks for the password, also when the instance turned off the
 // two-step confirmation.
-func (c *Context) changeTwoFactor() (*Response, error) {
+func ChangeTwoFactor(c *Context) (*Response, error) {
 	change, found := map[string]struct {
 		run    func() error
 		status string
@@ -308,7 +308,7 @@ func (c *Context) changeTwoFactor() (*Response, error) {
 	}
 	c.Session.Flash("status", change.status)
 	page := c.Path("profile")
-	if sender, err := url.Parse(c.R.Header.Get("Referer")); err == nil && strings.EqualFold(sender.Hostname(), hostname(c.host)) && sender.RawQuery != "" {
+	if sender, err := url.Parse(c.R.Header.Get("Referer")); err == nil && strings.EqualFold(sender.Hostname(), hostname(c.HostTemp)) && sender.RawQuery != "" {
 		page += "?" + sender.RawQuery
 	}
 	return c.JSON(http.StatusOK, inertia.P("redirect", page))

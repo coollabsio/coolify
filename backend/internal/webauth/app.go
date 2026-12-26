@@ -137,8 +137,8 @@ type App struct {
 	// Mail sends the emails of the sign-in pages.
 	Mail Mailer
 
-	handlers map[string]Handler
-	uploads  map[string]int64 // The size limit of each route of HandleUpload.
+	HandlersTemp map[string]Handler
+	uploads      map[string]int64 // The size limit of each route of HandleUpload.
 }
 
 // Mailer sends emails through the settings of the instance.
@@ -158,16 +158,16 @@ func New(config Config, db *sql.DB, client *redis.Client, table *Table) (*App, e
 	if err != nil {
 		return nil, err
 	}
-	a := &App{Config: config, DB: db, Redis: client, Crypt: e, Table: table, Now: time.Now, handlers: map[string]Handler{}}
+	a := &App{Config: config, DB: db, Redis: client, Crypt: e, Table: table, Now: time.Now, HandlersTemp: map[string]Handler{}}
 	a.Sessions = &websession.Store{DB: db, Crypt: e, Lifetime: config.Session.Lifetime, Now: func() time.Time { return a.Now() }}
-	go absent()
-	a.registerAuth()
-	a.registerGuestPages()
-	a.registerAccounts()
-	a.registerTwoFactor()
-	a.registerInvitations()
-	a.registerOAuth()
-	a.registerPasskeys()
+	go AbsentPassword()
+	registerSignIn(a)
+	registerGuestPages(a)
+	registerAccounts(a)
+	registerTwoFactor(a)
+	registerInvitations(a)
+	registerOAuth(a)
+	registerPasskeys(a)
 	return a, nil
 }
 
@@ -182,17 +182,17 @@ func (a *App) Handle(name string, h Handler) {
 	if missing := route.unsupported(); missing != "" {
 		panic("webauth: " + name + " needs the middleware " + missing)
 	}
-	if a.handlers[name] != nil {
+	if a.HandlersTemp[name] != nil {
 		panic("webauth: " + name + " is registered twice")
 	}
-	a.handlers[name] = h
+	a.HandlersTemp[name] = h
 }
 
 // Missing lists the routes of the pages that only PHP serves.
 func (a *App) Missing() []string {
 	var missing []string
 	for _, route := range a.Table.Routes {
-		if !route.PHP && a.handlers[route.key()] == nil {
+		if !route.PHP && a.HandlersTemp[route.key()] == nil {
 			missing = append(missing, route.key())
 		}
 	}

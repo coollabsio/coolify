@@ -18,7 +18,7 @@ func (c *Context) relyingParty() (*relyingParty, error) {
 	if err != nil || !settings.Passkeys {
 		return nil, err
 	}
-	host := hostname(c.host)
+	host := hostname(c.HostTemp)
 	for _, address := range []string{settings.FQDN, Setting("APP_URL", "http://localhost")} {
 		u, err := url.Parse(address)
 		if err != nil || !strings.EqualFold(u.Scheme, "https") || strings.ToLower(u.Hostname()) != host {
@@ -30,7 +30,7 @@ func (c *Context) relyingParty() (*relyingParty, error) {
 		party := &relyingParty{host, []string{"https://" + host}}
 		if u.Port() != "" {
 			party.origins[0] += ":" + u.Port()
-		} else if port := strings.TrimPrefix(c.host, host); port != "" && port != ":80" && port != ":443" {
+		} else if port := strings.TrimPrefix(c.HostTemp, host); port != "" && port != ":80" && port != ":443" {
 			// The stored domain has no port.
 			party.origins = append(party.origins, "https://"+host+port)
 		}

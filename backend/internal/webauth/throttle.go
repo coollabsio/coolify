@@ -168,7 +168,7 @@ func (c *Context) RecentlyConfirmed() bool {
 
 // RequiresPassword is requiresPasswordConfirmation(): SSO users and users without a password have none to confirm.
 func (c *Context) RequiresPassword() (bool, error) {
-	if c.User.password == "" {
+	if c.User.PasswordTemp == "" {
 		return false, nil
 	}
 	var sso bool

@@ -35,16 +35,16 @@ const (
 // A refused login takes at least this time. The duration then does not tell whether the account exists.
 const loginTime = 200 * time.Millisecond
 
-func (a *App) registerAuth() {
-	a.Handle("login.store", (*Context).storeLogin)
-	a.Handle("logout", (*Context).destroyLogin)
-	a.Handle("two-factor.login.store", (*Context).storeTwoFactor)
-	a.Handle("password.confirm.store", (*Context).storeConfirmation)
-	a.Handle("password.confirmation", (*Context).confirmationStatus)
+func registerSignIn(a *App) {
+	a.Handle("login.store", StoreLogin)
+	a.Handle("logout", DestroyLogin)
+	a.Handle("two-factor.login.store", StoreTwoFactor)
+	a.Handle("password.confirm.store", StoreConfirmation)
+	a.Handle("password.confirmation", ConfirmationStatus)
 }
 
 // texts validates string inputs. nullable accepts a missing value.
-func (c *Context) texts(nullable bool, names ...string) error {
+func texts(c *Context, nullable bool, names ...string) error {
 	invalid := &Invalid{}
 	for _, name := range names {
 		value := c.Input[name]
@@ -61,8 +61,8 @@ func (c *Context) texts(nullable bool, names ...string) error {
 	return nil
 }
 
-// absent is a password hash for accounts that do not exist. Its check takes as long as a real one.
-var absent = sync.OnceValue(func() string {
+// AbsentPassword is a password hash for accounts that do not exist. Its check takes as long as a real one.
+var AbsentPassword = sync.OnceValue(func() string {
 	made, err := bcrypt.GenerateFromPassword([]byte(websession.Random(40)), bcryptRounds())
 	if err != nil {
 		panic(err)
@@ -77,8 +77,8 @@ func bcryptRounds() int {
 	return bcrypt.DefaultCost
 }
 
-func (c *Context) storeLogin() (*Response, error) {
-	if err := c.texts(false, "email", "password"); err != nil {
+func StoreLogin(c *Context) (*Response, error) {
+	if err := texts(c, false, "email", "password"); err != nil {
 		return nil, err
 	}
 	started := time.Now()
@@ -89,10 +89,10 @@ func (c *Context) storeLogin() (*Response, error) {
 	}
 	password := c.Input.String("password")
 	valid := false
-	if user != nil && user.password != "" {
+	if user != nil && user.PasswordTemp != "" {
 		valid = user.check(password)
 	} else {
-		hash.Check(password, absent())
+		hash.Check(password, AbsentPassword())
 	}
 	if !valid {
 		c.auditFailedLogin(c.Input.String("email"))
@@ -105,7 +105,7 @@ func (c *Context) storeLogin() (*Response, error) {
 	if _, err := c.App.DB.ExecContext(c, `UPDATE users SET updated_at=$2 WHERE id=$1`, user.ID, c.App.timestamp()); err != nil {
 		return nil, err
 	}
-	if len(user.teams) == 0 {
+	if len(user.TeamsTemp) == 0 {
 		if err := c.recreatePersonalTeam(user); err != nil {
 			return nil, err
 		}
@@ -114,9 +114,9 @@ func (c *Context) storeLogin() (*Response, error) {
 		c.Session.SetTeamID(team.ID)
 	}
 	remember := c.Input.Bool("remember")
-	if user.challenges() {
+	if user.NeedsCode() {
 		c.challenge(user, remember)
-		if c.wantsJSON() {
+		if c.WantsJSONTemp() {
 			return c.JSON(http.StatusOK, map[string]bool{"two_factor": true})
 		}
 		return c.Redirect(c.Path("two-factor.login")), nil
@@ -124,20 +124,20 @@ func (c *Context) storeLogin() (*Response, error) {
 	if err := c.login(user, remember); err != nil {
 		return nil, err
 	}
-	if c.wantsJSON() {
+	if c.WantsJSONTemp() {
 		return c.JSON(http.StatusOK, map[string]bool{"two_factor": false})
 	}
 	return c.Intended(), nil
 }
 
-// challenges tells whether the login of the user needs a second factor.
-func (u *User) challenges() bool { return u.secret != "" && u.TwoFactor }
+// NeedsCode tells whether the login of the user needs a second factor.
+func (u *User) NeedsCode() bool { return u.SecretTemp != "" && u.TwoFactor }
 
 // challenge keeps the user for the page that asks for the second factor. Nobody is signed in yet.
 func (c *Context) challenge(user *User, remember bool) {
 	c.Session.Put("login.id", user.ID)
 	c.Session.Put("login.remember", remember)
-	c.Session.Put("login.password_hash", c.App.cookieHash(user.password))
+	c.Session.Put("login.password_hash", c.App.cookieHash(user.PasswordTemp))
 }
 
 // asciiLower is strtolower() of PHP 8, which changes only ASCII letters.
@@ -150,11 +150,11 @@ func asciiLower(s string) string {
 	}, s)
 }
 
-func (c *Context) destroyLogin() (*Response, error) {
+func DestroyLogin(c *Context) (*Response, error) {
 	if err := c.logout(); err != nil {
 		return nil, err
 	}
-	if c.wantsJSON() {
+	if c.WantsJSONTemp() {
 		return c.Empty(http.StatusNoContent), nil
 	}
 	return c.Redirect("/"), nil
@@ -169,7 +169,7 @@ func (c *Context) forgetStaleChallenge() error {
 	if err != nil {
 		return err
 	}
-	if user == nil || !same(c.App.cookieHash(user.password), c.Session.String("login.password_hash")) {
+	if user == nil || !same(c.App.cookieHash(user.PasswordTemp), c.Session.String("login.password_hash")) {
 		c.Session.Forget("login")
 	}
 	return nil
@@ -183,20 +183,20 @@ func (c *Context) challenged() (*User, error) {
 	return loadUser(c, c.App.DB, "id=$1", id)
 }
 
-func (c *Context) refuseTwoFactor() (*Response, error) {
+func refuseTwoFactor(c *Context) (*Response, error) {
 	field, message := "code", codeRefused
 	if value := c.Input["recovery_code"]; value != nil {
 		field, message = "recovery_code", recoveryCodeRefused
 	}
-	if c.wantsJSON() {
+	if c.WantsJSONTemp() {
 		return nil, Fail(field, message)
 	}
 	c.Session.FlashErrors("", websession.FieldError{Field: field, Message: message})
 	return c.Redirect(c.Path("two-factor.login")), nil
 }
 
-func (c *Context) storeTwoFactor() (*Response, error) {
-	if err := c.texts(true, "code", "recovery_code"); err != nil {
+func StoreTwoFactor(c *Context) (*Response, error) {
+	if err := texts(c, true, "code", "recovery_code"); err != nil {
 		return nil, err
 	}
 	user, err := c.challenged()
@@ -204,11 +204,11 @@ func (c *Context) storeTwoFactor() (*Response, error) {
 		return nil, err
 	}
 	if user == nil {
-		return c.refuseTwoFactor()
+		return refuseTwoFactor(c)
 	}
 	valid := false
 	if code := c.Input.String("recovery_code"); code != "" {
-		valid, err = c.useRecoveryCode(user, code)
+		valid, err = useRecoveryCode(c, user, code)
 	}
 	if code := c.Input.String("code"); err == nil && !valid && code != "" {
 		valid, err = c.useCode(user, code)
@@ -218,14 +218,14 @@ func (c *Context) storeTwoFactor() (*Response, error) {
 	}
 	if !valid {
 		c.auditLogin("auth.user.two_factor_failed", "warning", user)
-		return c.refuseTwoFactor()
+		return refuseTwoFactor(c)
 	}
 	remember := c.Session.Get("login.remember").Truthy()
 	c.Session.Forget("login.id", "login.remember")
 	if err := c.login(user, remember); err != nil {
 		return nil, err
 	}
-	if c.wantsJSON() {
+	if c.WantsJSONTemp() {
 		return c.Empty(http.StatusNoContent), nil
 	}
 	return c.Intended(), nil
@@ -241,7 +241,7 @@ return 1
 `)
 
 func (c *Context) useCode(user *User, code string) (bool, error) {
-	secret, err := cryptreader.SerializedString(c.App.Crypt, user.secret)
+	secret, err := cryptreader.SerializedString(c.App.Crypt, user.SecretTemp)
 	if err != nil {
 		return false, err
 	}
@@ -277,7 +277,7 @@ func totp(key []byte, step int64) string {
 }
 
 // useRecoveryCode replaces the code in the same transaction that reads it, so that two requests cannot use it.
-func (c *Context) useRecoveryCode(user *User, given string) (bool, error) {
+func useRecoveryCode(c *Context, user *User, given string) (bool, error) {
 	tx, err := c.App.DB.BeginTx(c, nil)
 	if err != nil {
 		return false, err
@@ -319,13 +319,13 @@ func (c *Context) useRecoveryCode(user *User, given string) (bool, error) {
 	return true, tx.Commit()
 }
 
-func (c *Context) storeConfirmation() (*Response, error) {
-	if err := c.texts(true, "password"); err != nil {
+func StoreConfirmation(c *Context) (*Response, error) {
+	if err := texts(c, true, "password"); err != nil {
 		return nil, err
 	}
 	err := c.ConfirmPassword(c.Input.String("password"))
 	var invalid *Invalid
-	if errors.As(err, &invalid) && invalid.Status == 0 && !c.wantsJSON() {
+	if errors.As(err, &invalid) && invalid.Status == 0 && !c.WantsJSONTemp() {
 		c.Session.FlashErrors("", invalid.Errors...)
 		return c.Back(), nil
 	}
@@ -333,13 +333,13 @@ func (c *Context) storeConfirmation() (*Response, error) {
 		return nil, err
 	}
 	c.Session.Put("auth.password_confirmed_at", c.App.Now().Unix())
-	if c.wantsJSON() {
+	if c.WantsJSONTemp() {
 		return c.Empty(http.StatusCreated), nil
 	}
 	return c.Intended(), nil
 }
 
-func (c *Context) confirmationStatus() (*Response, error) {
+func ConfirmationStatus(c *Context) (*Response, error) {
 	at, _ := c.Session.Int("auth.password_confirmed_at")
 	seconds := int64(c.App.PasswordTimeout / time.Second)
 	switch value := c.Input["seconds"].(type) {

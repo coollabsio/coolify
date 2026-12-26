@@ -32,7 +32,7 @@ func (c *Context) LeaveDeletedTeam(id int64) error {
 	if err != nil || fresh == nil {
 		return err
 	}
-	c.User.teams, c.User.currentTeam = fresh.teams, fresh.currentTeam
+	c.User.TeamsTemp, c.User.currentTeam = fresh.TeamsTemp, fresh.currentTeam
 	user := strconv.FormatInt(c.User.ID, 10)
 	if err := c.App.forget(c, "user:"+user+":team:"+strconv.FormatInt(id, 10)); err != nil {
 		return err
@@ -83,10 +83,10 @@ func (c *Context) CreateTeam() error {
 	if err != nil {
 		return err
 	}
-	c.User.teams = fresh.teams
+	c.User.TeamsTemp = fresh.TeamsTemp
 	_, err = c.SwitchTeam(id)
 	return err
 }
 
 // RenderAt sets the address of the page that a form action shows. It ignores the query of the page before.
-func (c *Context) RenderAt(address string) { c.shownAs = address }
+func (c *Context) RenderAt(address string) { c.ShownAsTemp = address }

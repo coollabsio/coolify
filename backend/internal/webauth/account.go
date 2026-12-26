@@ -61,7 +61,7 @@ func CreateRoot(u *apiwrite.Unit, name, email, password, version string) error {
 }
 
 func createUser(u *apiwrite.Unit, name, email, password, now, announcement string, first bool) (user, team int64, err error) {
-	hashed, err := hashPassword(password)
+	hashed, err := HashPasswordTemp(password)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -130,22 +130,22 @@ func (c *Context) recreatePersonalTeam(user *User) error {
 		return err
 	}
 	fresh, err := loadUser(c, c.App.DB, "id=$1", user.ID)
-	if err == nil && (fresh == nil || len(fresh.teams) == 0) {
+	if err == nil && (fresh == nil || len(fresh.TeamsTemp) == 0) {
 		err = errors.New("the user has no team")
 	}
 	if err == nil {
-		user.teams = fresh.teams
+		user.TeamsTemp = fresh.TeamsTemp
 	}
 	return err
 }
 
-// hashPassword is Hash::make(). bcrypt reads only 72 bytes, and PHP drops the rest.
-func hashPassword(password string) (string, error) {
+// HashPasswordTemp is Hash::make(). bcrypt reads only 72 bytes, and PHP drops the rest.
+func HashPasswordTemp(password string) (string, error) {
 	return hash.Hasher{Rounds: bcryptRounds()}.Make(password[:min(len(password), 72)])
 }
 
 // HashPassword does the same for a command.
-func HashPassword(password string) (string, error) { return hashPassword(password) }
+func HashPassword(password string) (string, error) { return HashPasswordTemp(password) }
 
 // unusablePassword is a password that nobody knows.
 func unusablePassword() string { return websession.Random(64) }

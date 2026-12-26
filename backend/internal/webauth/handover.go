@@ -7,21 +7,21 @@ import (
 	"app/internal/apiwrite"
 )
 
-// handover is what HandOverAccountToEmailOwner does after its transaction.
-type handover struct {
+// RemovedAccess is what HandOverAccountToEmailOwner does after its transaction.
+type RemovedAccess struct {
 	audits []*apiwrite.Map
 	forget []string
 }
 
 // handOver removes every way into an account that an earlier holder could have set up: passkeys, two-factor
 // authentication, remember-me cookies, API tokens, and the invitations and other members of the personal team.
-func (c *Context) handOver(u *apiwrite.Unit, user int64, reason string) (*handover, error) {
-	return handOver(u, user, reason, c.App.timestamp())
+func handOver(c *Context, u *apiwrite.Unit, user int64, reason string) (*RemovedAccess, error) {
+	return RemoveAccess(u, user, reason, c.App.timestamp())
 }
 
 // HandOver does the same outside a request, and ends the sessions of the user.
 func HandOver(u *apiwrite.Unit, user int64, reason string) error {
-	out, err := handOver(u, user, reason, u.Now().UTC().Format(time.DateTime))
+	out, err := RemoveAccess(u, user, reason, u.Now().UTC().Format(time.DateTime))
 	if err != nil {
 		return err
 	}
@@ -37,8 +37,8 @@ func HandOver(u *apiwrite.Unit, user int64, reason string) error {
 	return err
 }
 
-func handOver(u *apiwrite.Unit, user int64, reason, now string) (*handover, error) {
-	out := &handover{}
+func RemoveAccess(u *apiwrite.Unit, user int64, reason, now string) (*RemovedAccess, error) {
+	out := &RemovedAccess{}
 	if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM passkeys WHERE user_id=$1`, user); err != nil {
 		return nil, err
 	}
@@ -98,7 +98,7 @@ func ids(u *apiwrite.Unit, query string, args ...any) ([]int64, error) {
 }
 
 // revoke is RevokeUserTeamTokens.
-func (h *handover) revoke(u *apiwrite.Unit, reason, where string, args ...any) error {
+func (h *RemovedAccess) revoke(u *apiwrite.Unit, reason, where string, args ...any) error {
 	rows, err := u.Tx.QueryContext(u.Ctx, `DELETE FROM personal_access_tokens WHERE tokenable_type='App\Models\User' AND `+where+` RETURNING name,team_id,tokenable_id`, args...)
 	if err != nil {
 		return err
@@ -120,7 +120,7 @@ func (h *handover) revoke(u *apiwrite.Unit, reason, where string, args ...any) e
 	return rows.Err()
 }
 
-func (c *Context) finishHandover(h *handover) error {
+func finishHandover(c *Context, h *RemovedAccess) error {
 	if h == nil {
 		return nil
 	}

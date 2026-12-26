@@ -8,35 +8,35 @@ import (
 	"app/internal/phpserialize"
 )
 
-func (a *App) registerGuestPages() {
-	a.Handle("login", (*Context).loginPage)
-	a.Handle("register", (*Context).registerPage)
-	a.Handle("password.request", (*Context).forgotPage)
-	a.Handle("password.reset", (*Context).resetPage)
-	a.Handle("password.confirm", (*Context).confirmPage)
-	a.Handle("two-factor.login", (*Context).challengePage)
-	a.Handle("verify.email", (*Context).verifyPage)
+func registerGuestPages(a *App) {
+	a.Handle("login", Login)
+	a.Handle("register", Register)
+	a.Handle("password.request", ForgotPassword)
+	a.Handle("password.reset", ResetPassword)
+	a.Handle("password.confirm", ConfirmPassword)
+	a.Handle("two-factor.login", TwoFactorChallenge)
+	a.Handle("verify.email", VerifyEmail)
 }
 
 // flashed is a text of the session for a prop, or null.
-func (c *Context) flashed(key string) any {
+func flashed(c *Context, key string) any {
 	if text, ok := c.Session.Get(key).Str(); ok {
 		return text
 	}
 	return nil
 }
 
-// authPage is FortifyServiceProvider::authView().
-func (c *Context) authPage(component string, props inertia.Props) (*Response, error) {
+// render is FortifyServiceProvider::authView().
+func render(c *Context, component string, props inertia.Props) (*Response, error) {
 	messages := []string{}
 	for _, e := range c.Session.Messages("") {
 		messages = append(messages, e.Message)
 	}
-	return c.Render(component, append(inertia.P("title", "Coolify", "status", c.flashed("status"), "errorMessages", messages), props...))
+	return c.Render(component, append(inertia.P("title", "Coolify", "status", flashed(c, "status"), "errorMessages", messages), props...))
 }
 
 // firstErrors has the first message of each named field. PHP sends an empty list, not an object, without a message.
-func (c *Context) firstErrors(fields ...string) any {
+func firstErrors(c *Context, fields ...string) any {
 	out := inertia.Props{}
 	messages := c.Session.Messages("")
 	for _, field := range fields {
@@ -53,7 +53,7 @@ func (c *Context) firstErrors(fields ...string) any {
 	return out
 }
 
-func (c *Context) passkeyRoutes(action string) inertia.Props {
+func passkeyRoutes(c *Context, action string) inertia.Props {
 	return inertia.P("options", c.RouteURL("passkey."+action+"-options"), "submit", c.RouteURL("passkey."+action))
 }
 
@@ -63,7 +63,7 @@ type loginProvider struct {
 	registers, usable            bool
 }
 
-func (c *Context) loginProviders() ([]loginProvider, error) {
+func loginProviders(c *Context) ([]loginProvider, error) {
 	rows, err := c.App.DB.QueryContext(c, `SELECT provider,COALESCE(custom_label,''),COALESCE(btrim(client_id),'')<>'',COALESCE(client_secret,'')<>'',COALESCE(btrim(tenant),'')<>'',
  COALESCE(btrim(base_url),'')<>'',COALESCE(allow_registration,false) FROM oauth_settings WHERE enabled ORDER BY id`)
 	if err != nil {
@@ -103,24 +103,24 @@ func providerLabel(provider string) string {
 	return "Login with " + name
 }
 
-func (c *Context) hasUsers() (found bool, err error) {
+func hasUsers(c *Context) (found bool, err error) {
 	err = c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM users)`).Scan(&found)
 	return found, err
 }
 
-func (c *Context) loginPage() (*Response, error) {
+func Login(c *Context) (*Response, error) {
 	settings, err := c.Settings()
 	if err != nil {
 		return nil, err
 	}
-	users, err := c.hasUsers()
+	users, err := hasUsers(c)
 	if err != nil {
 		return nil, err
 	}
 	if !users && settings.PasswordRegistration {
 		return c.Redirect(c.Path("register")), nil
 	}
-	providers, err := c.loginProviders()
+	providers, err := loginProviders(c)
 	if err != nil {
 		return nil, err
 	}
@@ -141,15 +141,15 @@ func (c *Context) loginPage() (*Response, error) {
 	if c.App.Env == "local" {
 		defaults = inertia.P("email", "test@example.com", "password", "password")
 	}
-	return c.authPage("Auth/Login", inertia.P(
+	return render(c, "Auth/Login", inertia.P(
 		"isRegistrationEnabled", settings.PasswordRegistration,
 		"canRegisterWithOauth", registers,
 		"oauthProviders", buttons,
 		"passkeysAvailable", party != nil,
-		"passkeyRoutes", c.passkeyRoutes("login"),
+		"passkeyRoutes", passkeyRoutes(c, "login"),
 		"transactionalEmails", settings.Mail,
 		"defaults", defaults,
-		"error", c.flashed("error"),
+		"error", flashed(c, "error"),
 		"labels", inertia.P("email", "Email", "password", "Password", "forgotPassword", "Forgot password?",
 			"forgotPasswordDisabled", "Password reset is unavailable because transactional email (SMTP or Resend) is not configured on this instance.",
 			"login", "Login", "registerNow", "Register", "registerWithOauth", "Only OAuth registration is enabled.",
@@ -175,14 +175,14 @@ func (c *Context) setupWindow() (setupWindow, error) {
 }
 
 // old is the value of a field in the last refused form.
-func (c *Context) old(field string) any {
+func old(c *Context, field string) any {
 	if value := c.Session.Get("_old_input." + field); value.Kind() != phpserialize.Null {
 		return value
 	}
 	return ""
 }
 
-func (c *Context) registerPage() (*Response, error) {
+func Register(c *Context) (*Response, error) {
 	settings, err := c.Settings()
 	if err != nil {
 		return nil, err
@@ -190,7 +190,7 @@ func (c *Context) registerPage() (*Response, error) {
 	if !settings.PasswordRegistration {
 		return c.Redirect(c.Path("login")), nil
 	}
-	users, err := c.hasUsers()
+	users, err := hasUsers(c)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +200,7 @@ func (c *Context) registerPage() (*Response, error) {
 			return nil, err
 		}
 	}
-	name, email := c.old("name"), c.old("email")
+	name, email := old(c, "name"), old(c, "email")
 	if c.App.Env == "local" {
 		if name == "" {
 			name = "test3 normal user"
@@ -209,7 +209,7 @@ func (c *Context) registerPage() (*Response, error) {
 			email = "test3@example.com"
 		}
 	}
-	return c.authPage("Auth/Register", inertia.P(
+	return render(c, "Auth/Register", inertia.P(
 		"isFirstUser", !users,
 		"isRootUserPredefined", window.predefined,
 		"isRootSetupWindowPending", window.pending,
@@ -217,27 +217,27 @@ func (c *Context) registerPage() (*Response, error) {
 		"rootSetupMinutes", 10,
 		"old", inertia.P("name", name, "email", email),
 		"loginUrl", c.RouteURL("login"),
-		"fieldErrors", c.firstErrors("name", "email", "password", "password_confirmation"),
+		"fieldErrors", firstErrors(c, "name", "email", "password", "password_confirmation"),
 		"labels", inertia.P("name", "Name", "email", "Email", "password", "Password", "passwordAgain", "Password again", "alreadyRegistered", "Already registered?"),
 	))
 }
 
-func (c *Context) forgotPage() (*Response, error) {
+func ForgotPassword(c *Context) (*Response, error) {
 	settings, err := c.Settings()
 	if err != nil {
 		return nil, err
 	}
-	return c.authPage("Auth/ForgotPassword", inertia.P("transactionalEmails", settings.Mail, "docsUrl", "https://coolify.io/docs",
+	return render(c, "Auth/ForgotPassword", inertia.P("transactionalEmails", settings.Mail, "docsUrl", "https://coolify.io/docs",
 		"labels", inertia.P("email", "Email", "sendEmail", "Send password reset email")))
 }
 
-func (c *Context) resetPage() (*Response, error) {
-	return c.authPage("Auth/ResetPassword", inertia.P("token", c.Params["token"], "email", c.Input.String("email"),
-		"fieldErrors", c.firstErrors("password", "password_confirmation"),
+func ResetPassword(c *Context) (*Response, error) {
+	return render(c, "Auth/ResetPassword", inertia.P("token", c.Params["token"], "email", c.Input.String("email"),
+		"fieldErrors", firstErrors(c, "password", "password_confirmation"),
 		"labels", inertia.P("password", "Password", "passwordAgain", "Password again", "resetPassword", "Reset password")))
 }
 
-func (c *Context) confirmPage() (*Response, error) {
+func ConfirmPassword(c *Context) (*Response, error) {
 	party, err := c.relyingParty()
 	if err != nil {
 		return nil, err
@@ -248,12 +248,12 @@ func (c *Context) confirmPage() (*Response, error) {
 			return nil, err
 		}
 	}
-	return c.authPage("Auth/ConfirmPassword", inertia.P("canConfirmWithPasskey", usable, "passkeyRoutes", c.passkeyRoutes("confirm"),
+	return render(c, "Auth/ConfirmPassword", inertia.P("canConfirmWithPasskey", usable, "passkeyRoutes", passkeyRoutes(c, "confirm"),
 		"labels", inertia.P("password", "Password", "confirmPassword", "Confirm password")))
 }
 
-// challengePage sends a browser without a pending challenge back to the login.
-func (c *Context) challengePage() (*Response, error) {
+// TwoFactorChallenge sends a browser without a pending challenge back to the login.
+func TwoFactorChallenge(c *Context) (*Response, error) {
 	user, err := c.challenged()
 	if err != nil {
 		return nil, err
@@ -261,9 +261,9 @@ func (c *Context) challengePage() (*Response, error) {
 	if user == nil {
 		return c.Redirect(c.Path("login")), nil
 	}
-	return c.authPage("Auth/TwoFactorChallenge", inertia.P("labels", inertia.P("recoveryCode", "Recovery code")))
+	return render(c, "Auth/TwoFactorChallenge", inertia.P("labels", inertia.P("recoveryCode", "Recovery code")))
 }
 
-func (c *Context) verifyPage() (*Response, error) {
+func VerifyEmail(c *Context) (*Response, error) {
 	return c.Render("Auth/VerifyEmail", inertia.P("title", "Coolify"))
 }

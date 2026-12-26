@@ -23,11 +23,11 @@ const (
 	invitationExpires = 3 * 24 * time.Hour
 )
 
-func (a *App) registerInvitations() {
-	a.Handle("auth.link", (*Context).magicLinkPage)
-	a.Handle("auth.link.accept", (*Context).acceptMagicLink)
-	a.Handle("team.invitation.show", (*Context).invitationPage)
-	a.Handle("team.invitation.accept", (*Context).acceptInvitation)
+func registerInvitations(a *App) {
+	a.Handle("auth.link", MagicLink)
+	a.Handle("auth.link.accept", AcceptMagicLink)
+	a.Handle("team.invitation.show", Invitation)
+	a.Handle("team.invitation.accept", AcceptInvitation)
 }
 
 type invitation struct {
@@ -39,7 +39,7 @@ type invitation struct {
 	alreadyMember, withToken     bool
 }
 
-func (a *App) loadInvitations(ctx context.Context, db queryer, where string, args ...any) ([]*invitation, error) {
+func loadInvitations(a *App, ctx context.Context, db queryer, where string, args ...any) ([]*invitation, error) {
 	rows, err := db.QueryContext(ctx, `SELECT i.id,i.team_id,i.uuid,i.email,i.role,i.link,i.via,i.access,i.created_at,t.name FROM team_invitations i JOIN teams t ON t.id=i.team_id WHERE `+where, args...)
 	if err != nil {
 		return nil, err
@@ -58,10 +58,10 @@ func (a *App) loadInvitations(ctx context.Context, db queryer, where string, arg
 	return out, rows.Err()
 }
 
-func (a *App) expired(i *invitation) bool { return a.Now().Sub(i.created) > invitationExpires }
+func expired(a *App, i *invitation) bool { return a.Now().Sub(i.created) > invitationExpires }
 
 // matches tells whether the invitation sent a link with this token.
-func (a *App) matches(i *invitation, token string) bool {
+func matches(a *App, i *invitation, token string) bool {
 	link, err := cryptreader.String(a.Crypt, i.link)
 	if err != nil {
 		return false
@@ -90,7 +90,7 @@ func (i *invitation) auditAccepted(c *Context, user *User) {
 
 // magicLink finds the account and the invitation of the token in an emailed link. It returns nil for a token that is
 // not valid anymore.
-func (c *Context) magicLink(db queryer, token, lock string) (*User, *invitation, error) {
+func magicLink(c *Context, db queryer, token, lock string) (*User, *invitation, error) {
 	if token == "" {
 		return nil, nil, nil
 	}
@@ -111,15 +111,15 @@ func (c *Context) magicLink(db queryer, token, lock string) (*User, *invitation,
 	if len(parts) == 3 && parts[1] != "" {
 		where, args = where+" AND i.uuid=$2", append(args, parts[1])
 	}
-	found, err := c.App.loadInvitations(c, db, where+" ORDER BY i.id"+lock, args...)
+	found, err := loadInvitations(c.App, c, db, where+" ORDER BY i.id"+lock, args...)
 	if err != nil {
 		return nil, nil, err
 	}
 	for _, i := range found {
-		if !c.App.matches(i, token) {
+		if !matches(c.App, i, token) {
 			continue
 		}
-		if c.App.expired(i) || user.password == "" || !hash.Check(password, user.password) {
+		if expired(c.App, i) || user.PasswordTemp == "" || !hash.Check(password, user.PasswordTemp) {
 			return nil, nil, nil
 		}
 		i.alreadyMember = user.Membership(i.team) != nil
@@ -128,12 +128,12 @@ func (c *Context) magicLink(db queryer, token, lock string) (*User, *invitation,
 	return nil, nil, nil
 }
 
-func (c *Context) refuseLink() *Response {
+func refuseLink(c *Context) *Response {
 	c.Session.Flash("error", invitationRevoked)
 	return c.Redirect(c.Path("login"))
 }
 
-func (c *Context) renderInvitation(i *invitation, action, token string) (*Response, error) {
+func renderInvitation(c *Context, i *invitation, action, token string) (*Response, error) {
 	role := i.role
 	if role != "" {
 		role = strings.ToUpper(role[:1]) + role[1:]
@@ -141,29 +141,29 @@ func (c *Context) renderInvitation(i *invitation, action, token string) (*Respon
 	return c.Render("Invitation/Accept", inertia.P("title", "Coolify", "teamName", i.teamName, "role", role, "alreadyMember", i.alreadyMember, "formAction", action, "token", nullable(token)))
 }
 
-// magicLinkPage only shows the invitation, so that a mail scanner that opens the link does not use it.
-func (c *Context) magicLinkPage() (*Response, error) {
+// MagicLink only shows the invitation, so that a mail scanner that opens the link does not use it.
+func MagicLink(c *Context) (*Response, error) {
 	token := c.Input.String("token")
-	user, i, err := c.magicLink(c.App.DB, token, "")
+	user, i, err := magicLink(c, c.App.DB, token, "")
 	if err != nil {
 		return nil, err
 	}
 	if user == nil {
-		return c.refuseLink(), nil
+		return refuseLink(c), nil
 	}
-	return c.renderInvitation(i, c.RouteURL("auth.link.accept"), token)
+	return renderInvitation(c, i, c.RouteURL("auth.link.accept"), token)
 }
 
-func (c *Context) acceptMagicLink() (*Response, error) {
+func AcceptMagicLink(c *Context) (*Response, error) {
 	token := c.Input.String("token")
 	var user *User
 	var i *invitation
-	hashed, err := hashPassword(unusablePassword())
+	hashed, err := HashPasswordTemp(unusablePassword())
 	if err != nil {
 		return nil, err
 	}
 	err = c.App.Write.InTx(c, func(u *apiwrite.Unit) (err error) {
-		if user, i, err = c.magicLink(u.Tx, token, " FOR UPDATE OF i"); err != nil || user == nil {
+		if user, i, err = magicLink(c, u.Tx, token, " FOR UPDATE OF i"); err != nil || user == nil {
 			return err
 		}
 		if !i.alreadyMember {
@@ -183,7 +183,7 @@ func (c *Context) acceptMagicLink() (*Response, error) {
 		return nil, err
 	}
 	if user == nil {
-		return c.refuseLink(), nil
+		return refuseLink(c), nil
 	}
 	// The browser can hold the session of another user.
 	if c.User != nil {
@@ -208,8 +208,8 @@ func (c *Context) acceptMagicLink() (*Response, error) {
 }
 
 // ownInvitation finds an invitation for the signed-in user.
-func (c *Context) ownInvitation() (*invitation, error) {
-	found, err := c.App.loadInvitations(c, c.App.DB, "i.uuid=$1", c.Params["uuid"])
+func ownInvitation(c *Context) (*invitation, error) {
+	found, err := loadInvitations(c.App, c, c.App.DB, "i.uuid=$1", c.Params["uuid"])
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +230,7 @@ func (c *Context) ownInvitation() (*invitation, error) {
 		return nil, &Abort{Status: http.StatusBadRequest, Message: message}
 	}
 	needsLink := created || !verified
-	hasLink := needsLink && c.App.matches(i, c.Input.String("token"))
+	hasLink := needsLink && matches(c.App, i, c.Input.String("token"))
 	switch {
 	case user != c.User.ID:
 		return refuse("You are not allowed to accept this invitation.")
@@ -243,7 +243,7 @@ func (c *Context) ownInvitation() (*invitation, error) {
 	case needsLink && !hasLink:
 		// Anybody can register with the address of somebody else.
 		return refuse("Verify your email address, or open the invitation link that you received. If the link does not work, ask the team admin who invited you for a new link.")
-	case c.App.expired(i):
+	case expired(c.App, i):
 		if _, err := c.App.DB.ExecContext(c, `DELETE FROM team_invitations WHERE id=$1`, i.id); err != nil {
 			return nil, err
 		}
@@ -253,8 +253,8 @@ func (c *Context) ownInvitation() (*invitation, error) {
 	return i, nil
 }
 
-func (c *Context) invitationPage() (*Response, error) {
-	i, err := c.ownInvitation()
+func Invitation(c *Context) (*Response, error) {
+	i, err := ownInvitation(c)
 	if err != nil {
 		return nil, err
 	}
@@ -262,11 +262,11 @@ func (c *Context) invitationPage() (*Response, error) {
 	if i.withToken {
 		token = c.Query("token")
 	}
-	return c.renderInvitation(i, c.RouteURL("team.invitation.accept", "uuid", i.uuid), token)
+	return renderInvitation(c, i, c.RouteURL("team.invitation.accept", "uuid", i.uuid), token)
 }
 
-func (c *Context) acceptInvitation() (*Response, error) {
-	i, err := c.ownInvitation()
+func AcceptInvitation(c *Context) (*Response, error) {
+	i, err := ownInvitation(c)
 	if err != nil {
 		return nil, err
 	}

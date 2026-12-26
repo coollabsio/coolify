@@ -17,12 +17,12 @@ type oauthIdentity struct{ provider, issuer, subject string }
 type oauthResult struct {
 	user            int64
 	created, linked bool
-	handover        *handover
+	handover        *RemovedAccess
 	auditTeam       any
 }
 
 // signInWith is OauthLoginService::login().
-func (c *Context) signInWith(p *oauthProvider, profile *oauthProfile) (*User, error) {
+func signInWith(c *Context, p *oauthProvider, profile *oauthProfile) (*User, error) {
 	email := asciiLower(strings.Trim(apiwrite.String(profile.email), " \t\n\r\x00\x0b"))
 	if !validEmail(email) {
 		return nil, denyOAuth("OAuth provider did not return a valid email address")
@@ -34,7 +34,7 @@ func (c *Context) signInWith(p *oauthProvider, profile *oauthProfile) (*User, er
 	var done *oauthResult
 	for range 2 {
 		err = c.App.Write.InTx(c, func(u *apiwrite.Unit) (err error) {
-			done, err = c.resolveIdentity(u, p, profile, identity, email)
+			done, err = resolveIdentity(c, u, p, profile, identity, email)
 			return err
 		})
 		// Another request created the same identity. The second try finds it.
@@ -53,7 +53,7 @@ func (c *Context) signInWith(p *oauthProvider, profile *oauthProfile) (*User, er
 		return apiwrite.M(append([]any{"team_id", done.auditTeam, "resource", "user", "user_name", user.Name, "actor_id", user.ID, "actor_name", user.Name, "actor_email", user.Email}, more...)...)
 	}
 	if done.handover != nil {
-		if err := c.finishHandover(done.handover); err != nil {
+		if err := finishHandover(c, done.handover); err != nil {
 			return nil, err
 		}
 		if err := c.App.Sessions.DestroyUser(c, user.ID); err != nil {
@@ -66,7 +66,7 @@ func (c *Context) signInWith(p *oauthProvider, profile *oauthProfile) (*User, er
 	if done.linked {
 		c.Audit("auth.user.oauth_identity_linked", "info", about("provider", p.name, "issuer", identity.issuer))
 	}
-	if len(user.teams) == 0 {
+	if len(user.TeamsTemp) == 0 {
 		if err := c.recreatePersonalTeam(user); err != nil {
 			return nil, err
 		}
@@ -78,7 +78,7 @@ func (c *Context) signInWith(p *oauthProvider, profile *oauthProfile) (*User, er
 	} else {
 		c.Session.Forget("currentTeam")
 	}
-	if user.challenges() {
+	if user.NeedsCode() {
 		if err := c.leave(); err != nil {
 			return nil, err
 		}
@@ -196,7 +196,7 @@ func (p *oauthProvider) provesEmail(profile *oauthProfile, email string) bool {
 }
 
 // resolveIdentity finds the user of an identity, links the identity to the user with the same address, or creates a user.
-func (c *Context) resolveIdentity(u *apiwrite.Unit, p *oauthProvider, profile *oauthProfile, identity oauthIdentity, email string) (*oauthResult, error) {
+func resolveIdentity(c *Context, u *apiwrite.Unit, p *oauthProvider, profile *oauthProfile, identity oauthIdentity, email string) (*oauthResult, error) {
 	out := &oauthResult{}
 	claims, err := apiwrite.Encode(profile.raw)
 	if err != nil {
@@ -229,7 +229,7 @@ func (c *Context) resolveIdentity(u *apiwrite.Unit, p *oauthProvider, profile *o
 	needsProof := !p.verified.Valid || p.verified.Bool
 	if user != nil {
 		// Only the owner of the address may take over an account. A user from before the identities has no other way in.
-		needsProof = p.name == "oidc" || !before || user.password != ""
+		needsProof = p.name == "oidc" || !before || user.PasswordTemp != ""
 	}
 	switch {
 	case needsProof && !proven && (p.name != "oidc" || user != nil):
@@ -242,22 +242,22 @@ func (c *Context) resolveIdentity(u *apiwrite.Unit, p *oauthProvider, profile *o
 		if invited && !neverUsed {
 			return nil, refuseOAuth("OAuth identity cannot be linked to a used invitation account", oauthUsedInvitation)
 		}
-		if invited || user.ID != 0 && user.password != "" && !verified {
+		if invited || user.ID != 0 && user.PasswordTemp != "" && !verified {
 			// Somebody else can have made this account with the address of the user.
 			if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET password=NULL,force_password_reset=false,email_verified_at=$2,created_by_invitation=false,updated_at=$2 WHERE id=$1`, user.ID, now); err != nil {
 				return nil, err
 			}
-			if out.handover, err = c.handOver(u, user.ID, "sso_identity_linked"); err != nil {
+			if out.handover, err = handOver(c, u, user.ID, "sso_identity_linked"); err != nil {
 				return nil, err
 			}
 		}
 		if team := user.resolveStoredTeam(); team != nil {
 			out.auditTeam = team.ID
-		} else if len(user.teams) > 0 {
-			out.auditTeam = user.teams[0].ID
+		} else if len(user.TeamsTemp) > 0 {
+			out.auditTeam = user.TeamsTemp[0].ID
 		}
 	} else {
-		if err := c.provision(u, p, profile, email, out); err != nil {
+		if err := provision(c, u, p, profile, email, out); err != nil {
 			return nil, err
 		}
 	}
@@ -272,7 +272,7 @@ func (c *Context) resolveIdentity(u *apiwrite.Unit, p *oauthProvider, profile *o
 }
 
 // provision creates the account of a new user, when the instance or the provider allows it.
-func (c *Context) provision(u *apiwrite.Unit, p *oauthProvider, profile *oauthProfile, email string, out *oauthResult) error {
+func provision(c *Context, u *apiwrite.Unit, p *oauthProvider, profile *oauthProfile, email string, out *oauthResult) error {
 	settings, err := c.Settings()
 	if err != nil {
 		return err
@@ -297,7 +297,7 @@ func (c *Context) provision(u *apiwrite.Unit, p *oauthProvider, profile *oauthPr
 		if !root {
 			return denyOAuth("Root team is not available for OAuth user provisioning")
 		}
-		hashed, err := hashPassword(unusablePassword())
+		hashed, err := HashPasswordTemp(unusablePassword())
 		if err != nil {
 			return err
 		}

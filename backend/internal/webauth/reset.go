@@ -31,7 +31,7 @@ const (
 	resetPause   = 60 * time.Second
 )
 
-func (c *Context) forgotPassword() (*Response, error) {
+func SendResetLink(c *Context) (*Response, error) {
 	settings, err := c.Settings()
 	if err != nil {
 		return nil, err
@@ -47,11 +47,11 @@ func (c *Context) forgotPassword() (*Response, error) {
 	Background("send a password reset link", func() {
 		ctx, cancel := context.WithTimeout(background, 2*time.Minute)
 		defer cancel()
-		if err := c.App.sendResetLink(ctx, email); err != nil {
+		if err := sendResetLink(c.App, ctx, email); err != nil {
 			logError("send a password reset link", err)
 		}
 	})
-	if c.wantsJSON() {
+	if c.WantsJSONTemp() {
 		return c.JSON(http.StatusOK, map[string]string{"message": resetSent})
 	}
 	c.Session.Flash("status", resetSent)
@@ -59,7 +59,7 @@ func (c *Context) forgotPassword() (*Response, error) {
 }
 
 // sendResetLink is PasswordBroker::sendResetLink(): one link in a minute. PHP and Go accept the links of each other.
-func (a *App) sendResetLink(ctx context.Context, email string) error {
+func sendResetLink(a *App, ctx context.Context, email string) error {
 	var known bool
 	if err := a.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE email=$1)`, email).Scan(&known); err != nil || !known {
 		return err
@@ -67,7 +67,7 @@ func (a *App) sendResetLink(ctx context.Context, email string) error {
 	secret := make([]byte, 32)
 	_, _ = rand.Read(secret)
 	token := hex.EncodeToString(secret)
-	hashed, err := hashPassword(token)
+	hashed, err := HashPasswordTemp(token)
 	if err != nil {
 		return err
 	}
@@ -85,12 +85,12 @@ func (a *App) sendResetLink(ctx context.Context, email string) error {
 }
 
 // refuseReset is one answer for an unknown address, a wrong token and an expired token. It takes the same time for all.
-func (c *Context) refuseReset(started time.Time) (*Response, error) {
+func refuseReset(c *Context, started time.Time) (*Response, error) {
 	select {
 	case <-time.After(loginTime - time.Since(started)):
 	case <-c.Done():
 	}
-	if c.wantsJSON() {
+	if c.WantsJSONTemp() {
 		return nil, Fail("email", resetRefused)
 	}
 	c.Session.FlashInput(map[string]any{"email": c.Input["email"]})
@@ -98,7 +98,7 @@ func (c *Context) refuseReset(started time.Time) (*Response, error) {
 	return c.Back(), nil
 }
 
-func (c *Context) resetPassword() (*Response, error) {
+func StoreReset(c *Context) (*Response, error) {
 	started := time.Now()
 	if invalid := c.Form().Validate(nil, apiwrite.F("token", "required"), apiwrite.F("email", "required|email"), apiwrite.F("password", "required")); invalid.Any() {
 		return nil, Errors(invalid)
@@ -117,22 +117,22 @@ func (c *Context) resetPassword() (*Response, error) {
 		}
 	}
 	if stored == "" {
-		hash.Check(token, absent())
-		return c.refuseReset(started)
+		hash.Check(token, AbsentPassword())
+		return refuseReset(c, started)
 	}
 	if !hash.Check(token, stored) {
-		return c.refuseReset(started)
+		return refuseReset(c, started)
 	}
 	// A weak password does not use up the link.
 	if messages := c.NewPassword("password", c.Input["password"], c.Input["password_confirmation"]); len(messages) > 0 {
 		return nil, fieldMessages("password", messages)
 	}
-	hashed, err := hashPassword(c.Input.String("password"))
+	hashed, err := HashPasswordTemp(c.Input.String("password"))
 	if err != nil {
 		return nil, err
 	}
 	used, verifies := false, false
-	var taken *handover
+	var taken *RemovedAccess
 	err = c.App.Write.InTx(c, func(u *apiwrite.Unit) error {
 		result, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM password_reset_tokens WHERE email=$1 AND token=$2`, user.Email, stored)
 		if err != nil {
@@ -154,7 +154,7 @@ func (c *Context) resetPassword() (*Response, error) {
 			return err
 		}
 		if invited {
-			taken, err = c.handOver(u, user.ID, "invitation_account_password_reset")
+			taken, err = handOver(c, u, user.ID, "invitation_account_password_reset")
 		}
 		return err
 	})
@@ -162,19 +162,19 @@ func (c *Context) resetPassword() (*Response, error) {
 		return nil, err
 	}
 	if !used {
-		return c.refuseReset(started)
+		return refuseReset(c, started)
 	}
 	if verifies {
 		c.auditLogin("auth.user.email_verified", "info", user)
 	}
-	if err := c.finishHandover(taken); err != nil {
+	if err := finishHandover(c, taken); err != nil {
 		return nil, err
 	}
 	if err := c.SignOutEverywhere(user.ID); err != nil {
 		return nil, err
 	}
 	c.auditLogin("auth.user.password_reset", "info", user)
-	if c.wantsJSON() {
+	if c.WantsJSONTemp() {
 		return c.JSON(http.StatusOK, map[string]string{"message": resetDone})
 	}
 	c.Session.Flash("status", resetDone)
@@ -192,7 +192,7 @@ func fieldMessages(field string, messages []string) *Invalid {
 // ChangePassword saves the new password of the signed-in user and ends all of the sessions, also this one. reason goes to
 // the audit log when it is not empty.
 func (c *Context) ChangePassword(password, reason string) error {
-	hashed, err := hashPassword(password)
+	hashed, err := HashPasswordTemp(password)
 	if err != nil {
 		return err
 	}
@@ -227,7 +227,7 @@ func (c *Context) currentPasswordWait() (string, error) {
 	return fmt.Sprintf("Too many attempts. Try again in %d seconds.", max(0, atoi(reset)-c.App.Now().Unix())), nil
 }
 
-func (c *Context) updatePassword() (*Response, error) {
+func UpdatePassword(c *Context) (*Response, error) {
 	c.Input["_error_bag"] = "updatePassword"
 	wait, err := c.currentPasswordWait()
 	if err != nil {
@@ -260,26 +260,26 @@ func (c *Context) updatePassword() (*Response, error) {
 	if _, err := c.App.DB.ExecContext(c, `DELETE FROM password_reset_tokens WHERE email=$1`, email); err != nil {
 		return nil, err
 	}
-	return c.fortified(http.StatusOK, "password-updated"), nil
+	return Fortified(c, http.StatusOK, "password-updated"), nil
 }
 
-// fortified is the answer of the Fortify actions: an empty JSON body, or the page of the form with a status.
-func (c *Context) fortified(status int, flash string) *Response {
-	if c.wantsJSON() {
+// Fortified is the answer of the Fortify actions: an empty JSON body, or the page of the form with a status.
+func Fortified(c *Context, status int, flash string) *Response {
+	if c.WantsJSONTemp() {
 		return c.Empty(status)
 	}
 	c.Session.Flash("status", flash)
 	return c.Back()
 }
 
-func (c *Context) forcedResetPage() (*Response, error) {
+func ForcedReset(c *Context) (*Response, error) {
 	if !c.User.ForcePasswordReset {
 		return c.Redirect(c.Path("dashboard")), nil
 	}
 	return c.Render("Account/ForcePasswordReset", inertia.P("email", c.User.Email, "url", c.Path("auth.force-password-reset.store")))
 }
 
-func (c *Context) storeForcedReset() (*Response, error) {
+func StoreForcedReset(c *Context) (*Response, error) {
 	if !c.User.ForcePasswordReset {
 		return c.Redirect(c.Path("dashboard")), nil
 	}
@@ -303,14 +303,14 @@ func (c *Context) storeForcedReset() (*Response, error) {
 		}
 	}
 	c.Flash("toast", map[string]any{"type": "error", "title": "Error", "description": strings.ReplaceAll(html.EscapeString(message), "&#34;", "&quot;")})
-	c.shownAs = c.Path("auth.force-password-reset")
+	c.ShownAsTemp = c.Path("auth.force-password-reset")
 	if ui := c.Query("ui"); ui != "" && ui != "0" {
-		c.shownAs += "?ui=" + ui
+		c.ShownAsTemp += "?ui=" + ui
 	}
-	return c.forcedResetPage()
+	return ForcedReset(c)
 }
 
-func (c *Context) resendVerification() (*Response, error) {
+func ResendVerification(c *Context) (*Response, error) {
 	toast := func(status int, kind, title string) (*Response, error) {
 		return c.JSON(status, inertia.P("toast", inertia.P("type", kind, "title", title)))
 	}
@@ -342,9 +342,9 @@ func (c *Context) resendVerification() (*Response, error) {
 	return toast(http.StatusOK, "success", "Email verification link sent!")
 }
 
-func (c *Context) verifyEmail() (*Response, error) {
+func ConfirmEmail(c *Context) (*Response, error) {
 	digest := sha256.Sum256([]byte(c.User.Email))
-	if !c.validSignature() || !same(c.Params["id"], strconv.FormatInt(c.User.ID, 10)) || !same(c.Params["hash"], hex.EncodeToString(digest[:])) {
+	if !validSignature(c) || !same(c.Params["id"], strconv.FormatInt(c.User.ID, 10)) || !same(c.Params["hash"], hex.EncodeToString(digest[:])) {
 		return nil, &Abort{Status: http.StatusForbidden}
 	}
 	result, err := c.App.DB.ExecContext(c, `UPDATE users SET email_verified_at=$2,updated_at=$2 WHERE id=$1 AND email=$3 AND email_verified_at IS NULL`,
@@ -359,7 +359,7 @@ func (c *Context) verifyEmail() (*Response, error) {
 }
 
 // validSignature is $request->hasValidSignature(). The query stays as the browser sent it.
-func (c *Context) validSignature() bool {
+func validSignature(c *Context) bool {
 	var kept []string
 	for _, part := range strings.Split(c.R.URL.RawQuery, "&") {
 		if part != "" && !strings.HasPrefix(part, "signature=") {

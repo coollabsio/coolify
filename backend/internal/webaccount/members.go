@@ -444,7 +444,7 @@ func createInvitation(c *webauth.Context, team *webauth.Team, email, role string
 			if err != nil {
 				return err
 			}
-			if err := c.InviteAccount(u, email, password); err != nil {
+			if err := webauth.InviteAccount(c, u, email, password); err != nil {
 				return err
 			}
 			link = base + c.Path("auth.link") + "?token=" + url.QueryEscape(c.App.Crypt.EncryptString(email+"@@@"+uuid+"@@@"+password))

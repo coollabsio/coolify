@@ -40,7 +40,7 @@ func TestOriginComesFromTheProxyHeaders(t *testing.T) {
 }
 
 func TestStoredRedirectsStayOnTheInstance(t *testing.T) {
-	c := &Context{scheme: "https", host: "coolify.test"}
+	c := &Context{scheme: "https", HostTemp: "coolify.test"}
 	for location, want := range map[string]bool{
 		"https://coolify.test/projects": true, "http://COOLIFY.test?x=1": true,
 		"": false, "/projects": false, "//evil.test/": false, "https://evil.test/": false, "https://coolify.test.evil.test/": false,
@@ -119,7 +119,7 @@ func TestPagesWithUnknownMiddlewareCannotStart(t *testing.T) {
 					t.Errorf("route %s started", name)
 				}
 			}()
-			(&App{Table: table, handlers: map[string]Handler{}}).Handle(name, nil)
+			(&App{Table: table, HandlersTemp: map[string]Handler{}}).Handle(name, nil)
 		}()
 	}
 }
@@ -156,7 +156,7 @@ func TestAFailedFormKeepsTheURLOfItsPage(t *testing.T) {
 		"http://evil.test/projects?ui=svelte": "/projects", "": "/projects"} {
 		r := httptest.NewRequest("POST", "/projects", nil)
 		r.Header.Set("Referer", referer)
-		c := &Context{R: r, scheme: "http", host: "coolify.test"}
+		c := &Context{R: r, scheme: "http", HostTemp: "coolify.test"}
 		c.RenderAs("/projects")
 		if got := c.pageURL(); got != want {
 			t.Errorf("%q: got %q", referer, got)

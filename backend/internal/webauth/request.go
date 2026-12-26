@@ -40,17 +40,17 @@ type Context struct {
 	tokenTeam *Team
 	writer    http.ResponseWriter
 
-	scheme, host string // host has the port when it is not the default port
-	path         string // decoded, without slashes at both ends
-	clientIP     netip.Addr
-	clientKnown  bool
-	pulledFlash  *websession.Value
-	settings     *Settings
-	plan         *Plan // of the team planOf
-	planOf       int64
-	shownAs      string
-	left         bool // the request signed a user out, so an audit event has no user until the next login ends
-	inside       bool // HandleInertiaRequests runs, so an error page has the shared props
+	scheme, HostTemp string // host has the port when it is not the default port
+	path             string // decoded, without slashes at both ends
+	clientIP         netip.Addr
+	clientKnown      bool
+	pulledFlash      *websession.Value
+	settings         *Settings
+	plan             *Plan // of the team planOf
+	planOf           int64
+	ShownAsTemp      string
+	left             bool // the request signed a user out, so an audit event has no user until the next login ends
+	inside           bool // HandleInertiaRequests runs, so an error page has the shared props
 }
 
 var validHost = regexp.MustCompile(`^(?:\[[a-zA-Z0-9:_\]-]+\]|(?:[a-zA-Z0-9_-]+\.?)+)$`)
@@ -106,9 +106,9 @@ func portOf(value string) string {
 }
 
 // Host is the host of the browser URL, with the port when it is not the default port.
-func (c *Context) Host() string { return c.host }
+func (c *Context) Host() string { return c.HostTemp }
 
-func (c *Context) root() string { return c.scheme + "://" + c.host }
+func (c *Context) root() string { return c.scheme + "://" + c.HostTemp }
 
 // URL makes a path absolute as url() does.
 func (c *Context) URL(path string) string {
@@ -197,7 +197,7 @@ func (c *Context) Query(name string) string {
 	return text
 }
 
-func (c *Context) wantsJSON() bool {
+func (c *Context) WantsJSONTemp() bool {
 	kind, _, _ := strings.Cut(c.R.Header.Get("Accept"), ",")
 	return strings.Contains(kind, "/json") || strings.Contains(kind, "+json")
 }
@@ -209,10 +209,10 @@ func (c *Context) prefetch() bool {
 		strings.EqualFold(c.R.Header.Get("Sec-Purpose"), "prefetch")
 }
 
-func (c *Context) expectsJSON() bool {
+func (c *Context) ExpectsJSONTemp() bool {
 	accept, _, _ := strings.Cut(c.R.Header.Get("Accept"), ",")
 	accept, _, _ = strings.Cut(strings.TrimSpace(accept), ";")
-	return c.wantsJSON() || c.ajax() && c.R.Header.Get("X-PJAX") == "" && (accept == "" || accept == "*/*" || accept == "*")
+	return c.WantsJSONTemp() || c.ajax() && c.R.Header.Get("X-PJAX") == "" && (accept == "" || accept == "*/*" || accept == "*")
 }
 
 // PathIs is $request->is() with * as wildcard.
@@ -323,14 +323,14 @@ func (c *Context) Redirect(location string) *Response {
 // sameHost accepts a stored URL only when it points to this instance. PHP does not check this.
 func (c *Context) sameHost(location string) bool {
 	u, err := url.Parse(location)
-	return err == nil && u.User == nil && (u.Scheme == "http" || u.Scheme == "https") && strings.EqualFold(u.Host, c.host) &&
+	return err == nil && u.User == nil && (u.Scheme == "http" || u.Scheme == "https") && strings.EqualFold(u.Host, c.HostTemp) &&
 		!strings.ContainsAny(location, "\\\r\n\t")
 }
 
 // Guest is redirect()->guest(): it keeps the URL for Intended.
 func (c *Context) Guest(location string) *Response {
 	intended := c.previous()
-	if c.R.Method == http.MethodGet && !c.expectsJSON() {
+	if c.R.Method == http.MethodGet && !c.ExpectsJSONTemp() {
 		intended = c.FullURL()
 	}
 	c.Session.Put("url.intended", intended)
@@ -349,7 +349,7 @@ func (c *Context) Intended() *Response {
 // RefererPath is the path of the page of this instance that sent the form, or "".
 func (c *Context) RefererPath() string {
 	sender, err := url.Parse(c.R.Header.Get("Referer"))
-	if err != nil || !strings.EqualFold(sender.Hostname(), hostname(c.host)) {
+	if err != nil || !strings.EqualFold(sender.Hostname(), hostname(c.HostTemp)) {
 		return ""
 	}
 	if sender.Path == "" {
@@ -415,7 +415,7 @@ func Fail(field, message string) *Invalid {
 }
 
 func (c *Context) invalid(e *Invalid) *Response {
-	if c.expectsJSON() {
+	if c.ExpectsJSONTemp() {
 		messages := inertia.Props{}
 		for _, item := range e.Errors {
 			messages = messages.With(item.Field, append(stringsOf(messages.Get(item.Field)), item.Message))

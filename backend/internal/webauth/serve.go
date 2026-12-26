@@ -55,7 +55,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context) {
 	c := &Context{Context: r.Context(), App: a, R: r, writer: w}
 	var ok bool
-	if c.scheme, c.host, ok = origin(r); !ok {
+	if c.scheme, c.HostTemp, ok = origin(r); !ok {
 		return respond(http.StatusBadRequest, "text/plain; charset=utf-8", []byte("Bad Request\n")), nil
 	}
 	c.path = strings.Trim(r.URL.Path, "/")
@@ -109,7 +109,7 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request) (*Response, *Context
 	if c.Route.URI == "{any}" && c.unlisted() {
 		return c.absent(), nil
 	}
-	handler := a.handlers[c.Route.key()]
+	handler := a.HandlersTemp[c.Route.key()]
 	if handler == nil {
 		if c.Route.PHP || c.Route.ofPackage() {
 			return c.absent(), nil
@@ -209,7 +209,7 @@ func (c *Context) stateful(handler Handler) (*Response, error) {
 		return nil, err
 	}
 	if c.User == nil && (c.Route.has("Authenticate") || c.Route.has("Authenticate:web")) {
-		if c.expectsJSON() {
+		if c.ExpectsJSONTemp() {
 			return c.JSON(http.StatusUnauthorized, map[string]string{"message": "Unauthenticated."})
 		}
 		return c.Guest(c.Path("login")), nil
@@ -319,7 +319,7 @@ func (c *Context) inner(handler Handler) (*Response, error) {
 			return nil, err
 		}
 		if required && !c.RecentlyConfirmed() {
-			if c.expectsJSON() {
+			if c.ExpectsJSONTemp() {
 				return c.JSON(http.StatusLocked, map[string]string{"message": "Password confirmation required."})
 			}
 			return c.Guest(c.Path("password.confirm")), nil
@@ -359,13 +359,13 @@ func (c *Context) fail(err error) (*Response, error) {
 	}
 	var response *Response
 	switch {
-	case c.expectsJSON() && abort.forbidden:
+	case c.ExpectsJSONTemp() && abort.forbidden:
 		message := abort.Message
 		if message == "" || message == Forbidden.Message {
 			message = "You are not authorized to perform this action."
 		}
 		response, err = c.JSON(abort.Status, inertia.P("message", message, "error", "Unauthorized"))
-	case c.expectsJSON():
+	case c.ExpectsJSONTemp():
 		if response, err = c.JSON(abort.Status, map[string]string{"message": abort.Message}); err == nil {
 			maps.Copy(response.Header, abort.Header)
 		}
@@ -439,7 +439,7 @@ func (c *Context) SvelteURIs() []string {
 // keepSvelte keeps ?ui=svelte on a redirect to a page of this instance with a Svelte version.
 func (c *Context) keepSvelte(location string) string {
 	target, err := url.Parse(location)
-	if err != nil || !strings.EqualFold(target.Hostname(), hostname(c.host)) || target.Query().Has("ui") || c.PreferredUI() == "svelte" {
+	if err != nil || !strings.EqualFold(target.Hostname(), hostname(c.HostTemp)) || target.Query().Has("ui") || c.PreferredUI() == "svelte" {
 		return location
 	}
 	route, _, _ := c.App.Table.Find(http.MethodGet, target.Path)
