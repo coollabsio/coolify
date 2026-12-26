@@ -237,7 +237,7 @@ class Controller extends BaseController
 
         abort(400, $user->created_by_invitation
             ? 'Open the invitation link that you received, or reset your password through email.'
-            : 'Verify your email address, or open the invitation link that you received.');
+            : 'Verify your email address, or open the invitation link that you received. If the link does not work, ask the team admin who invited you for a new link.');
     }
 
     public function showInvitation()

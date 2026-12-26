@@ -2,12 +2,14 @@
 
 use App\Livewire\Dashboard;
 use App\Livewire\Team\InviteLink;
+use App\Models\AuditEvent;
 use App\Models\InstanceSettings;
 use App\Models\Team;
 use App\Models\TeamInvitation;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Once;
 use Livewire\Livewire;
 
@@ -150,3 +152,24 @@ test('dashboard lists the invitations of an address only after its verification'
         ->assertSee('Acme Platform')
         ->assertSee($invitation->uuid);
 });
+
+test('password reset records the email verification of an invitation account once', function (bool $verified, int $auditRows) {
+    $user = User::factory()->create([
+        'email' => 'invitee@example.com',
+        'email_verified_at' => $verified ? now() : null,
+        'created_by_invitation' => true,
+    ]);
+
+    $this->post('/reset-password', [
+        'token' => Password::broker(config('fortify.passwords'))->createToken($user),
+        'email' => $user->email,
+        'password' => 'Owner-Password-123!',
+        'password_confirmation' => 'Owner-Password-123!',
+    ])->assertSessionHasNoErrors()->assertRedirect(route('login'));
+
+    expect($user->refresh()->hasVerifiedEmail())->toBeTrue()
+        ->and(AuditEvent::query()->where('event', 'auth.user.email_verified')->where('actor_id', $user->id)->count())->toBe($auditRows);
+})->with([
+    'unverified address' => [false, 1],
+    'verified address' => [true, 0],
+]);
