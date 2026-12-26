@@ -1,3 +1,4 @@
+// Package upgrade has the status and the start of the upgrade of Coolify in the shell.
 package upgrade
 
 import (

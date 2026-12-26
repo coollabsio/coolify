@@ -1,3 +1,4 @@
+// Package realtime signs the subscriptions of the pages to private channels.
 package realtime
 
 import (

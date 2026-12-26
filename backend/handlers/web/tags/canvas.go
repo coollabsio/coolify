@@ -7,7 +7,9 @@ import (
 	"app/internal/webauth"
 )
 
-func RenderCanvas(c *webauth.Context, errors inertia.Props) (*webauth.Response, error) {
+func Canvas(c *webauth.Context) (*webauth.Response, error) { return renderCanvas(c, nil) }
+
+func renderCanvas(c *webauth.Context, errors inertia.Props) (*webauth.Response, error) {
 	canvasview.Remember(c, "tags")
 	writes, err := places.WritesTeam(c)
 	if err != nil {
@@ -22,5 +24,5 @@ func StoreFromCanvas(c *webauth.Context) (*webauth.Response, error) {
 	if err == nil {
 		return c.Redirect(c.Path("tags.show", "tagName", name)), nil
 	}
-	return canvasview.Failed(c, err, true, c.Path("tags.canvas"), func(errors inertia.Props) (*webauth.Response, error) { return RenderCanvas(c, errors) })
+	return canvasview.Failed(c, err, true, c.Path("tags.canvas"), func(errors inertia.Props) (*webauth.Response, error) { return renderCanvas(c, errors) })
 }

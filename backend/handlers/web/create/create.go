@@ -1,3 +1,4 @@
+// Package create has the page that creates a resource in an environment.
 package create
 
 import (

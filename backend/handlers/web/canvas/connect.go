@@ -17,9 +17,9 @@ import (
 	"app/internal/webshell"
 )
 
-// CanvasWrite registers a change of canvas/api that also needs the data of a canvas.
-func CanvasWrite(app *webauth.App, route string, change func(*canvasAPI, *apiwrite.Call) (*apiwrite.Response, error)) {
-	app.Handle(route, func(c *webauth.Context) (*webauth.Response, error) {
+// Write is a change of canvas/api that also needs the data of a canvas.
+func Write(change func(*canvasAPI, *apiwrite.Call) (*apiwrite.Response, error)) webauth.Handler {
+	return func(c *webauth.Context) (*webauth.Response, error) {
 		c.Team = c.TokenTeam()
 		access, err := c.AccessTo(c.Team.ID)
 		if err != nil {
@@ -27,7 +27,7 @@ func CanvasWrite(app *webauth.App, route string, change func(*canvasAPI, *apiwri
 		}
 		page := &canvasAPI{c, access, false}
 		return c.API(c.App.Write.Handle(func(call *apiwrite.Call) (*apiwrite.Response, error) { return change(page, call) })), nil
-	})
+	}
 }
 
 // connectPayload is a canvas with the sources at the left and the resources that can use them at the right.

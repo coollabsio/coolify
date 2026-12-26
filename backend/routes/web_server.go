@@ -2,12 +2,15 @@ package routes
 
 import (
 	"app/handlers/web/serverops"
+	"app/handlers/web/serverresources"
 	"app/handlers/web/servers"
 	"app/handlers/web/terminal"
 	"app/internal/webauth"
 )
 
 func webServerRoutes(app *webauth.App) {
+	app.Handle("server.index", servers.Index)
+	app.Handle("server.resources", serverresources.Index)
 	app.Handle("server.address", servers.Address)
 	app.Handle("server.dashboard-metrics", servers.DashboardMetrics)
 	app.Handle("server.metrics.data", servers.MetricsData)

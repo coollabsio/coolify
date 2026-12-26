@@ -1,3 +1,4 @@
+// Package serverresources has the page with the resources of a server.
 package serverresources
 
 import (

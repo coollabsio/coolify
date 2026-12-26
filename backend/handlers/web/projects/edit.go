@@ -55,7 +55,15 @@ func fields(c *webauth.Context) inertia.Props {
 	return inertia.P("name", c.Input["name"], "description", c.Input["description"])
 }
 
-func EditPage(c *webauth.Context, p *places.Place, values inertia.Props) (*webauth.Response, error) {
+func Edit(c *webauth.Context) (*webauth.Response, error) {
+	p, err := places.Find(c, false)
+	if err != nil {
+		return nil, err
+	}
+	return editPage(c, p, nil)
+}
+
+func editPage(c *webauth.Context, p *places.Place, values inertia.Props) (*webauth.Response, error) {
 	icon, err := c.ImageURL(p.Project.Icon, "project.icon", "project_uuid", p.Project.UUID)
 	if err != nil {
 		return nil, err
@@ -155,13 +163,13 @@ func changeProjectIcon(c *webauth.Context, done string, prepare func(*places.Pla
 			return nil, err
 		}
 		webshell.FlashToast(c, webshell.Toast("error", text))
-		return EditPage(c, p, nil)
+		return editPage(c, p, nil)
 	}
 	if p, err = places.Find(c, true); err != nil {
 		return nil, err
 	}
 	webshell.FlashToast(c, webshell.Toast("success", done))
-	return EditPage(c, p, nil)
+	return editPage(c, p, nil)
 }
 
 func orNull(props inertia.Props) any {
@@ -196,13 +204,13 @@ func Update(c *webauth.Context) (*webauth.Response, error) {
 			return nil, err
 		}
 		webshell.FlashToast(c, webshell.Toast("error", text))
-		return EditPage(c, p, fields(c))
+		return editPage(c, p, fields(c))
 	}
 	if p, err = places.Find(c, true); err != nil {
 		return nil, err
 	}
 	webshell.FlashToast(c, webshell.Toast("success", "Project updated."))
-	return EditPage(c, p, nil)
+	return editPage(c, p, nil)
 }
 
 // saveFields returns the filled record, also when the database refuses it.
@@ -264,7 +272,15 @@ func Destroy(c *webauth.Context) (*webauth.Response, error) {
 	return c.JSON(http.StatusOK, inertia.P("redirect", redirect))
 }
 
-func EnvironmentEditPage(c *webauth.Context, p *places.Place, values inertia.Props) (*webauth.Response, error) {
+func EditEnvironment(c *webauth.Context) (*webauth.Response, error) {
+	p, err := places.Find(c, false)
+	if err != nil {
+		return nil, err
+	}
+	return environmentEditPage(c, p, nil)
+}
+
+func environmentEditPage(c *webauth.Context, p *places.Place, values inertia.Props) (*webauth.Response, error) {
 	breadcrumbs, err := places.Breadcrumbs(c, p)
 	if err != nil {
 		return nil, err
@@ -326,10 +342,10 @@ func UpdateEnvironment(c *webauth.Context) (*webauth.Response, error) {
 			return nil, err
 		}
 		webshell.FlashToast(c, webshell.Toast("error", text))
-		return EnvironmentEditPage(c, p, fields(c))
+		return environmentEditPage(c, p, fields(c))
 	}
 	if p, err = places.Find(c, true); err != nil {
 		return nil, err
 	}
-	return EnvironmentEditPage(c, p, nil)
+	return environmentEditPage(c, p, nil)
 }

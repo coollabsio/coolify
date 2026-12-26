@@ -1,3 +1,4 @@
+// Package sharedvariables has the owners of shared variables and the references to them.
 package sharedvariables
 
 import (

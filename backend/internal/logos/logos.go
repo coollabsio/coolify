@@ -1,3 +1,4 @@
+// Package logos finds the logos of resources and templates.
 package logos
 
 import (

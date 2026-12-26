@@ -26,7 +26,7 @@ import (
 	"app/internal/webshell"
 )
 
-const ConfigRoute = "project.environment.configuration."
+const configRoute = "project.environment.configuration."
 
 // callFor is a call with the rights of the user in the team, which can be another one than the current team.
 func callFor(c *webauth.Context, u *apiwrite.Unit, team int64) (*apiwrite.Call, error) {
@@ -51,15 +51,15 @@ func administered(c *webauth.Context) (*places.Place, error) {
 	return p, err
 }
 
-// ConfigLink is a request of a team admin for the link of an environment.
-type ConfigLink struct {
-	C    *webauth.Context
+// configLink is a request of a team admin for the link of an environment.
+type configLink struct {
+	c    *webauth.Context
 	at   *places.Place
-	Call *apiwrite.Call
-	Link *projectconfig.Link
+	call *apiwrite.Call
+	link *projectconfig.Link
 }
 
-func openLink(c *webauth.Context, u *apiwrite.Unit, p *places.Place) (*ConfigLink, error) {
+func openLink(c *webauth.Context, u *apiwrite.Unit, p *places.Place) (*configLink, error) {
 	record, err := u.Load("environment_config_link", "environment_id=$1", p.Environment.ID)
 	if err != nil {
 		return nil, err
@@ -67,16 +67,16 @@ func openLink(c *webauth.Context, u *apiwrite.Unit, p *places.Place) (*ConfigLin
 	if record == nil {
 		return nil, webauth.NotFound
 	}
-	e := &ConfigLink{C: c, at: p}
-	if e.Call, err = callFor(c, u, p.Team); err != nil {
+	e := &configLink{c: c, at: p}
+	if e.call, err = callFor(c, u, p.Team); err != nil {
 		return nil, err
 	}
-	e.Link, err = projectconfig.LinkOf(u, record)
+	e.link, err = projectconfig.LinkOf(u, record)
 	return e, err
 }
 
-func (e *ConfigLink) Revision() (*apiwrite.Record, error) {
-	revision, err := e.Call.Load("environment_config_revision", "link_id=$1 AND uuid=$2", e.Link.ID(), e.C.Params["revision_uuid"])
+func (e *configLink) revision() (*apiwrite.Record, error) {
+	revision, err := e.call.Load("environment_config_revision", "link_id=$1 AND uuid=$2", e.link.ID(), e.c.Params["revision_uuid"])
 	if err == nil && revision == nil {
 		err = webauth.Missing("EnvironmentConfigRevision")
 	}
@@ -109,7 +109,7 @@ func answerToast(c *webauth.Context, err error, success string) (*webauth.Respon
 	return c.JSON(http.StatusOK, body)
 }
 
-func WithLink(success string, change func(*ConfigLink) error) webauth.Handler {
+func WithLink(success string, change func(*configLink) error) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
 		p, err := administered(c)
 		if err != nil {
@@ -126,6 +126,34 @@ func WithLink(success string, change func(*ConfigLink) error) webauth.Handler {
 	}
 }
 
+func SetAutoApply(e *configLink) error {
+	if err := e.link.Set("auto_apply", e.c.Form().Boolean("auto_apply", false)); err != nil {
+		return err
+	}
+	return e.call.Save(e.link.Record)
+}
+
+func Suspend(e *configLink) error {
+	return configlinks.Suspend(e.call, e.link)
+}
+
+func Resume(e *configLink) error {
+	_, err := configlinks.Resume(e.call, e.link)
+	return err
+}
+
+func Disconnect(e *configLink) error {
+	return e.link.Disconnect(e.call.Unit, e.call.P.UserID)
+}
+
+func Release(e *configLink) error {
+	revision, err := e.revision()
+	if err != nil {
+		return err
+	}
+	return configlinks.Release(e.call, e.link, revision)
+}
+
 func RetryRevision(c *webauth.Context) (*webauth.Response, error) {
 	p, err := places.Find(c, true)
 	if err != nil {
@@ -139,9 +167,9 @@ func RetryRevision(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		revision, err := e.Revision()
+		revision, err := e.revision()
 		if err == nil {
-			_, err = configlinks.Retry(e.Call, e.Link, revision)
+			_, err = configlinks.Retry(e.call, e.link, revision)
 		}
 		return err
 	})
@@ -167,7 +195,7 @@ func ApproveRevision(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		revision, err := e.Revision()
+		revision, err := e.revision()
 		if err != nil {
 			return err
 		}
@@ -180,7 +208,7 @@ func ApproveRevision(c *webauth.Context) (*webauth.Response, error) {
 				keys = append(keys, key)
 			}
 		}
-		return configlinks.Approve(e.Call, revision, keys)
+		return configlinks.Approve(e.call, revision, keys)
 	})
 	return answerToast(c, err, "Plan approved. Coolify applies it now.")
 }
@@ -422,8 +450,8 @@ func configDestination(call *apiwrite.Call, uuid, refusal string) (configServer,
 	return servers[at], nil
 }
 
-func (e *ConfigLink) serverData() (apiwrite.Input, error) {
-	at, err := configDestination(e.Call, e.C.Input.String("destination_uuid"), "Choose a server.")
+func (e *configLink) serverData() (apiwrite.Input, error) {
+	at, err := configDestination(e.call, e.c.Input.String("destination_uuid"), "Choose a server.")
 	return apiwrite.Input{Map: apiwrite.M("server_uuid", at.server, "destination_uuid", at.uuid)}, err
 }
 
@@ -441,11 +469,11 @@ func PreviewConfigServer(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return nil, "", err
 		}
-		if err := configlinks.PlaceOn(e.Call, e.Link, data); err != nil {
+		if err := configlinks.PlaceOn(e.call, e.link, data); err != nil {
 			return nil, "", err
 		}
-		if e.Link.IsGit() {
-			return planOf(e.Call, e.Link)
+		if e.link.IsGit() {
+			return planOf(e.call, e.link)
 		}
 		plan, err := e.latestPlan()
 		if err == nil && plan == nil {
@@ -456,16 +484,16 @@ func PreviewConfigServer(c *webauth.Context) (*webauth.Response, error) {
 }
 
 // latestPlan plans the newest file again, without a new revision. It is nil without a file.
-func (e *ConfigLink) latestPlan() (*projectconfig.Plan, error) {
-	raw, found, err := e.Link.LatestFile(e.Call.Unit)
+func (e *configLink) latestPlan() (*projectconfig.Plan, error) {
+	raw, found, err := e.link.LatestFile(e.call.Unit)
 	if err != nil || !found {
 		return nil, err
 	}
-	environment, err := e.Link.Resolve(e.Call.Unit, raw)
+	environment, err := e.link.Resolve(e.call.Unit, raw)
 	if err != nil {
 		return nil, err
 	}
-	return projectconfig.ForActor(e.Call, e.Link).Plan(environment)
+	return projectconfig.ForActor(e.call, e.link).Plan(environment)
 }
 
 func ChangeConfigServer(c *webauth.Context) (*webauth.Response, error) {
@@ -479,7 +507,7 @@ func ChangeConfigServer(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		newest, err := u.List("environment_config_revision", "id DESC", "link_id=$1", e.Link.ID())
+		newest, err := u.List("environment_config_revision", "id DESC", "link_id=$1", e.link.ID())
 		if err != nil {
 			return err
 		}
@@ -490,7 +518,7 @@ func ChangeConfigServer(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return err
 		}
-		return configlinks.ChangeServer(e.Call, e.Link, data)
+		return configlinks.ChangeServer(e.call, e.link, data)
 	})
 	body, err := configToast(c, err, "Server changed. Coolify plans the file again. Resources that move wait for approval.")
 	if err != nil {
@@ -691,10 +719,10 @@ func Configuration(c *webauth.Context) (*webauth.Response, error) {
 	urls := inertia.Props{}
 	for _, link := range [][2]string{{"export", "export"}, {"previewConnect", "connect.preview"}, {"connect", "connect"}, {"previewServer", "server.preview"}, {"changeServer", "server"},
 		{"autoApply", "auto-apply"}, {"disconnect", "disconnect"}, {"suspend", "suspend"}, {"previewResume", "resume.preview"}, {"resume", "resume"}} {
-		urls = append(urls, inertia.Prop{Name: link[0], Value: c.Path(ConfigRoute+link[1], p.Params()...)})
+		urls = append(urls, inertia.Prop{Name: link[0], Value: c.Path(configRoute+link[1], p.Params()...)})
 	}
 	for _, name := range []string{"approve", "release", "retry"} {
-		urls = append(urls, inertia.Prop{Name: name, Value: c.Path(ConfigRoute+name, append(p.Params(), "revision_uuid", "__revision__")...)})
+		urls = append(urls, inertia.Prop{Name: name, Value: c.Path(configRoute+name, append(p.Params(), "revision_uuid", "__revision__")...)})
 	}
 	return c.Render("Project/EnvironmentConfiguration", inertia.P("title", webshell.Limit(p.Environment.Name, 10)+" > Config as code | Coolify",
 		"environment", inertia.P("uuid", p.Environment.UUID, "name", p.Environment.Name), "link", shown, "status", status, "polls", polls, "latest", latest, "waiting", waiting,

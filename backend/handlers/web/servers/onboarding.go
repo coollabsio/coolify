@@ -736,3 +736,9 @@ func (o *onboarding) finish(location string) (*webauth.Response, error) {
 	}
 	return o.c.Redirect(location), o.c.RefreshTeam()
 }
+
+// OnboardingValidationStep is ShowValidationStep for the route of the first setup, which has the server in another parameter.
+func OnboardingValidationStep(c *webauth.Context) (*webauth.Response, error) {
+	c.Params["server_uuid"] = c.Params["uuid"]
+	return ShowValidationStep(c)
+}

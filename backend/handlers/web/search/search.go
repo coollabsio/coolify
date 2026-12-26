@@ -1,3 +1,4 @@
+// Package search has the global search of the shell and the dialogs that it opens.
 package search
 
 import (
@@ -419,8 +420,17 @@ func CreateForm(c *webauth.Context) (*webauth.Response, error) {
 	return c.JSON(http.StatusOK, form)
 }
 
-// SearchCreated answers the small forms of the search. They show the message of a refused value.
-func SearchCreated(c *webauth.Context, location string, err error) (*webauth.Response, error) {
+func StoreProject(c *webauth.Context) (*webauth.Response, error) {
+	path, err := places.CreateProject(c)
+	return searchCreated(c, c.URL(path), err)
+}
+
+func StoreTeam(c *webauth.Context) (*webauth.Response, error) {
+	return searchCreated(c, c.Path("team.index"), c.CreateTeam())
+}
+
+// searchCreated answers the small forms of the search. They show the message of a refused value.
+func searchCreated(c *webauth.Context, location string, err error) (*webauth.Response, error) {
 	var invalid *webauth.Invalid
 	if errors.As(err, &invalid) {
 		return c.JSON(http.StatusUnprocessableEntity, inertia.P("message", webshell.Summary(invalid.Errors)))

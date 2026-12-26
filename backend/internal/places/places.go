@@ -1,3 +1,4 @@
+// Package places has the projects and environments that a user can open, with the access of the user.
 package places
 
 import (

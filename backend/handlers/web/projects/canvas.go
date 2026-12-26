@@ -30,7 +30,16 @@ func StoreFromCanvas(c *webauth.Context) (*webauth.Response, error) {
 	return canvasview.Failed(c, err, false, c.Path("project.canvas.index"), func(inertia.Props) (*webauth.Response, error) { return IndexCanvas(c) })
 }
 
-func ProjectCanvas(c *webauth.Context, p *places.Place) (*webauth.Response, error) {
+func Canvas(c *webauth.Context) (*webauth.Response, error) {
+	p, err := places.Find(c, false)
+	if err != nil {
+		return nil, err
+	}
+	canvasview.Remember(c, "project")
+	return projectCanvas(c, p)
+}
+
+func projectCanvas(c *webauth.Context, p *places.Place) (*webauth.Response, error) {
 	breadcrumbs, err := places.Breadcrumbs(c, p)
 	if err != nil {
 		return nil, err
@@ -53,7 +62,7 @@ func StoreEnvironmentFromCanvas(c *webauth.Context) (*webauth.Response, error) {
 	if err == nil {
 		return c.Redirect(c.Path("project.resource.index", "project_uuid", p.Project.UUID, "environment_uuid", uuid)), nil
 	}
-	return canvasview.Failed(c, err, false, c.Path("project.canvas", p.Params()...), func(inertia.Props) (*webauth.Response, error) { return ProjectCanvas(c, p) })
+	return canvasview.Failed(c, err, false, c.Path("project.canvas", p.Params()...), func(inertia.Props) (*webauth.Response, error) { return projectCanvas(c, p) })
 }
 
 func EnvironmentCanvas(c *webauth.Context) (*webauth.Response, error) {

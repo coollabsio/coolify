@@ -1,3 +1,4 @@
+// Package teamresources lists the applications, services and databases of a team, with their status and their logos.
 package teamresources
 
 import (

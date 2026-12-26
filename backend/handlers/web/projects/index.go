@@ -1,3 +1,4 @@
+// Package projects has the pages of projects and environments, with their lists, canvases, clone page and coolify.json link.
 package projects
 
 import (

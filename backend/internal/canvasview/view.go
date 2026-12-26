@@ -1,3 +1,4 @@
+// Package canvasview remembers the view on which the user left a list, and has the shared props of the canvas pages.
 package canvasview
 
 import (

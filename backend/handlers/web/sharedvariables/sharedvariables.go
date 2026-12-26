@@ -1,3 +1,4 @@
+// Package sharedvariables has the pages of the shared variables of a team, project, environment or server.
 package sharedvariables
 
 import (
@@ -422,23 +423,23 @@ func syncVariables(u *apiwrite.Unit, c *webauth.Context, o *sharedvariables.Owne
 	return changed, nil
 }
 
-// VariablePage is a request for one shared variable of the current team.
-type VariablePage struct {
-	C      *webauth.Context
+// variablePage is a request for one shared variable of the current team.
+type variablePage struct {
+	c      *webauth.Context
 	u      *apiwrite.Unit
 	record *apiwrite.Record
 	owner  *sharedvariables.Owner
 }
 
-// Shown is the value for the browser, or nil when it is locked or hidden.
-func (v *VariablePage) Shown() any {
+// shown is the value for the browser, or nil when it is locked or hidden.
+func (v *variablePage) shown() any {
 	if !v.owner.Allows("read:sensitive") || v.record.Get("is_shown_once") == true {
 		return nil
 	}
 	return v.record.Get("value")
 }
 
-func WithVariable(level string, handler func(*VariablePage) (*webauth.Response, error)) webauth.Handler {
+func WithVariable(level string, handler func(*variablePage) (*webauth.Response, error)) webauth.Handler {
 	return func(c *webauth.Context) (response *webauth.Response, err error) {
 		err = c.Write(func(u *apiwrite.Unit) error {
 			record, err := u.Load("shared_environment_variable", "team_id=$1 AND id=$2", c.Team.ID, c.Params["variable_id"])
@@ -448,7 +449,7 @@ func WithVariable(level string, handler func(*VariablePage) (*webauth.Response, 
 			if record == nil {
 				return &webauth.Abort{Status: http.StatusNotFound, Message: `No query results for model [App\Models\SharedEnvironmentVariable] ` + c.Params["variable_id"]}
 			}
-			v := &VariablePage{C: c, u: u, record: record, owner: &sharedvariables.Owner{Scope: record.Text("type"), Admin: c.Team.Admin()}}
+			v := &variablePage{c: c, u: u, record: record, owner: &sharedvariables.Owner{Scope: record.Text("type"), Admin: c.Team.Admin()}}
 			if v.owner.Access, err = c.AccessTo(c.Team.ID); err != nil {
 				return err
 			}
@@ -499,12 +500,20 @@ type variableReply struct {
 
 func (r *variableReply) Error() string { return r.err.Error() }
 
-func Update(v *VariablePage) (*webauth.Response, error) {
-	if err := textFields(v.C.Input); err != nil {
+func Values(v *variablePage) (*webauth.Response, error) {
+	return v.c.JSON(http.StatusOK, inertia.P("value", v.shown(), "realValue", nil, "isShared", false, "legacyEscapingChangesValue", false))
+}
+
+func Copy(v *variablePage) (*webauth.Response, error) {
+	return v.c.JSON(http.StatusOK, inertia.P("value", v.shown()))
+}
+
+func Update(v *variablePage) (*webauth.Response, error) {
+	if err := textFields(v.c.Input); err != nil {
 		return nil, err
 	}
 	locked := v.record.Get("is_shown_once") == true
-	in := variableInput(v.C.Form())
+	in := variableInput(v.c.Form())
 	in.Set("is_shown_once", in.Boolean("is_shown_once", locked))
 	if errs := in.Validate(apiwrite.MessagesOf("environmentVariableKeyMessages()"), variableRules[0], variableRules[1], variableRules[4], variableRules[2], variableRules[3],
 		apiwrite.F("is_shown_once", "required", "boolean"), apiwrite.F("newLockedValue", "nullable", "string")); errs.Any() {
@@ -527,24 +536,24 @@ func Update(v *VariablePage) (*webauth.Response, error) {
 	if err != nil {
 		return nil, &variableReply{"saved", webauth.Translated(err)}
 	}
-	return webresource.Toasts(v.C, inertia.P("saved", true), webresource.Toast{Type: "success", Title: "Success", Text: "Environment variable updated."})
+	return webresource.Toasts(v.c, inertia.P("saved", true), webresource.Toast{Type: "success", Title: "Success", Text: "Environment variable updated."})
 }
 
-func Lock(v *VariablePage) (*webauth.Response, error) {
+func Lock(v *variablePage) (*webauth.Response, error) {
 	if err := v.record.Set("is_shown_once", true); err != nil {
 		return nil, err
 	}
 	if err := v.u.Save(v.record); err != nil {
 		return nil, err
 	}
-	return webresource.Toasts(v.C, nil)
+	return webresource.Toasts(v.c, nil)
 }
 
-func Delete(v *VariablePage) (*webauth.Response, error) {
+func Delete(v *variablePage) (*webauth.Response, error) {
 	if err := v.u.Delete(v.record); err != nil {
 		return nil, &variableReply{"deleted", webauth.Translated(err)}
 	}
-	return webresource.Toasts(v.C, inertia.P("deleted", true), webresource.Toast{Type: "success", Title: "Success", Text: "Environment variable deleted successfully."})
+	return webresource.Toasts(v.c, inertia.P("deleted", true), webresource.Toast{Type: "success", Title: "Success", Text: "Environment variable deleted successfully."})
 }
 
 // overviewRow is a shared variable in the overview.

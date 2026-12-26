@@ -11,7 +11,13 @@ func Web(app *webauth.App) {
 		register(app)
 	}
 	webAuthRoutes(app)
+	webShellRoutes(app)
+	webDashboardRoutes(app)
 	webProjectRoutes(app)
+	webSharedVariableRoutes(app)
+	webTagRoutes(app)
+	webCanvasRoutes(app)
+	webCanvasAPIRoutes(app)
 	webResourceRoutes(app)
 	webDeploymentRoutes(app)
 	webDataRoutes(app)

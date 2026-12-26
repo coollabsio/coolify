@@ -1,3 +1,4 @@
+// Package newresource finds the servers and networks for a new resource, and creates databases and services from templates.
 package newresource
 
 import (

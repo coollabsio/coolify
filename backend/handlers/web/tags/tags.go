@@ -1,3 +1,4 @@
+// Package tags has the pages of the tags.
 package tags
 
 import (
@@ -25,7 +26,7 @@ import (
 	"app/internal/webshell"
 )
 
-type Tag struct {
+type tag struct {
 	id                     int64
 	uuid, name             string
 	applications, services int64
@@ -33,13 +34,13 @@ type Tag struct {
 }
 
 // teamTags is ListTags. Two names that PHP finds equal, for example 1 and 01, are one row.
-func teamTags(c *webauth.Context) ([]*Tag, error) {
+func teamTags(c *webauth.Context) ([]*tag, error) {
 	count := func(table, class string) string {
 		return `(SELECT count(*) FROM ` + table + ` r JOIN taggables x ON x.taggable_id=r.id WHERE x.tag_id=t.id AND x.taggable_type='App\Models\` + class + `' AND r.deleted_at IS NULL)`
 	}
-	var out []*Tag
+	var out []*tag
 	err := webshell.Rows(c, `SELECT t.id,t.uuid,t.name,`+count("applications", "Application")+`,`+count("services", "Service")+` FROM tags t WHERE t.team_id=$1 ORDER BY t.name`, func(rows *sql.Rows) error {
-		t := &Tag{}
+		t := &tag{}
 		if err := rows.Scan(&t.id, &t.uuid, &t.name, &t.applications, &t.services); err != nil {
 			return err
 		}
@@ -49,18 +50,18 @@ func teamTags(c *webauth.Context) ([]*Tag, error) {
 		}
 		return nil
 	}, c.Team.ID)
-	slices.SortStableFunc(out, func(a, b *Tag) int { return phpvalue.Compare(a.name, b.name) })
+	slices.SortStableFunc(out, func(a, b *tag) int { return phpvalue.Compare(a.name, b.name) })
 	return out, err
 }
 
-func findTag(tags []*Tag, name string) *Tag {
-	if i := slices.IndexFunc(tags, func(t *Tag) bool { return phpvalue.Compare(t.name, name) == 0 }); i >= 0 {
+func findTag(tags []*tag, name string) *tag {
+	if i := slices.IndexFunc(tags, func(t *tag) bool { return phpvalue.Compare(t.name, name) == 0 }); i >= 0 {
 		return tags[i]
 	}
 	return nil
 }
 
-func tagRows(c *webauth.Context, tags []*Tag) []inertia.Props {
+func tagRows(c *webauth.Context, tags []*tag) []inertia.Props {
 	out := []inertia.Props{}
 	for _, t := range tags {
 		out = append(out, inertia.P("id", t.id, "name", t.name, "href", c.Path("tags.show", "tagName", t.name),
@@ -75,7 +76,7 @@ func writesTags(c *webauth.Context) (bool, error) {
 	return err == nil && access.Allows("write", "", "", ""), err
 }
 
-func WithTag(handler func(*webauth.Context, *Tag) (*webauth.Response, error)) webauth.Handler {
+func WithTag(handler func(*webauth.Context, *tag) (*webauth.Response, error)) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
 		tags, err := teamTags(c)
 		if err != nil {
@@ -107,7 +108,7 @@ func Show(c *webauth.Context) (*webauth.Response, error) {
 	return tagPage(c, t, tags)
 }
 
-func tagList(c *webauth.Context, tags []*Tag, errors inertia.Props) (*webauth.Response, error) {
+func tagList(c *webauth.Context, tags []*tag, errors inertia.Props) (*webauth.Response, error) {
 	writes, err := writesTags(c)
 	if err != nil {
 		return nil, err
@@ -133,7 +134,7 @@ type tagged struct {
 	serviceType                                    string
 }
 
-func taggedResources(c *webauth.Context, t *Tag, table string) ([]*tagged, error) {
+func taggedResources(c *webauth.Context, t *tag, table string) ([]*tagged, error) {
 	columns, class := `COALESCE(r.fqdn,''),COALESCE(r.is_archive_source,false),COALESCE(r.is_http_basic_auth_enabled,false),COALESCE(r.build_pack,''),COALESCE(r.source_type,''),''`, "Application"
 	if table == "services" {
 		columns, class = `'',false,false,'','',COALESCE(r.service_type,'')`, "Service"
@@ -150,7 +151,7 @@ func taggedResources(c *webauth.Context, t *Tag, table string) ([]*tagged, error
 	return out, err
 }
 
-func tagPage(c *webauth.Context, t *Tag, tags []*Tag) (*webauth.Response, error) {
+func tagPage(c *webauth.Context, t *tag, tags []*tag) (*webauth.Response, error) {
 	applications, err := taggedResources(c, t, "applications")
 	if err != nil {
 		return nil, err
@@ -179,7 +180,7 @@ func tagPage(c *webauth.Context, t *Tag, tags []*Tag) (*webauth.Response, error)
 	for _, r := range services {
 		add(r, "service", "layers", logos.Service(c, catalog, r.serviceType, r.name))
 	}
-	deployments, err := TagDeployments(c, t)
+	deployments, err := tagDeployments(c, t)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +193,7 @@ func tagPage(c *webauth.Context, t *Tag, tags []*Tag) (*webauth.Response, error)
 		return nil, err
 	}
 	items := []inertia.Props{inertia.P("label", "All tags", "uuid", nil, "href", c.Path("tags.show"), "active", false)}
-	for _, other := range slices.SortedFunc(slices.Values(tags), func(a, b *Tag) int { return cmp.Compare(a.position, b.position) }) {
+	for _, other := range slices.SortedFunc(slices.Values(tags), func(a, b *tag) int { return cmp.Compare(a.position, b.position) }) {
 		items = append(items, inertia.P("label", other.name, "uuid", nil, "href", c.Path("tags.show", "tagName", other.name), "active", other.name == t.name))
 	}
 	link := func(name string) string { return c.Path(name, "tagName", t.name) }
@@ -219,8 +220,16 @@ func tagWebhook(c *webauth.Context, name string) (webhook string, err error) {
 	return webhook, err
 }
 
-// TagDeployments lists the queued and running deployments. They are grouped by server, in the order of the oldest one.
-func TagDeployments(c *webauth.Context, t *Tag) ([]inertia.Props, error) {
+func Deployments(c *webauth.Context, t *tag) (*webauth.Response, error) {
+	rows, err := tagDeployments(c, t)
+	if err != nil {
+		return nil, err
+	}
+	return c.JSON(http.StatusOK, inertia.P("deployments", rows))
+}
+
+// tagDeployments lists the queued and running deployments. They are grouped by server, in the order of the oldest one.
+func tagDeployments(c *webauth.Context, t *tag) ([]inertia.Props, error) {
 	var servers []string
 	groups := map[string][]inertia.Props{}
 	err := webshell.Rows(c, `SELECT q.id,q.application_name,q.server_name,q.status,q.deployment_url FROM application_deployment_queues q
@@ -298,7 +307,7 @@ func Store(c *webauth.Context) (*webauth.Response, error) {
 	return tagList(c, tags, messages)
 }
 
-func TagResources(c *webauth.Context, t *Tag) (*webauth.Response, error) {
+func Resources(c *webauth.Context, t *tag) (*webauth.Response, error) {
 	access, err := c.AccessTo(c.Team.ID)
 	if err != nil {
 		return nil, err
@@ -337,7 +346,7 @@ func errorReply(c *webauth.Context, status int, text string) (*webauth.Response,
 	return c.JSON(status, inertia.P("toast", inertia.P("type", "error", "title", "Error", "description", serversetup.EscapeHTML(text))))
 }
 
-func ToggleResource(c *webauth.Context, t *Tag) (*webauth.Response, error) {
+func ToggleResource(c *webauth.Context, t *tag) (*webauth.Response, error) {
 	uuid, _ := c.Input["uuid"].(string)
 	found := false
 	err := c.Write(func(u *apiwrite.Unit) error {
@@ -375,10 +384,10 @@ func ToggleResource(c *webauth.Context, t *Tag) (*webauth.Response, error) {
 	if !found {
 		return errorReply(c, http.StatusUnprocessableEntity, "Resource not found.")
 	}
-	return TagResources(c, t)
+	return Resources(c, t)
 }
 
-func Destroy(c *webauth.Context, t *Tag) (*webauth.Response, error) {
+func Destroy(c *webauth.Context, t *tag) (*webauth.Response, error) {
 	writes, err := writesTags(c)
 	if err != nil {
 		return nil, err
@@ -406,7 +415,7 @@ func Destroy(c *webauth.Context, t *Tag) (*webauth.Response, error) {
 	return c.JSON(http.StatusOK, inertia.P("redirect", c.Path("tags.show")))
 }
 
-func Redeploy(c *webauth.Context, t *Tag) (*webauth.Response, error) {
+func Redeploy(c *webauth.Context, t *tag) (*webauth.Response, error) {
 	started := false
 	var refused []string
 	err := c.Write(func(u *apiwrite.Unit) error {

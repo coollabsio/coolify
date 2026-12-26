@@ -52,16 +52,16 @@ var cardEngines = map[string][2]string{
 var buildPacks = map[string]string{"nixpacks": "Nixpacks", "railpack": "Railpack", "static": "Static", "dockerfile": "Dockerfile",
 	"dockercompose": "Docker Compose", "dockerimage": "Docker Image"}
 
-// CanvasRead registers a GET route of canvas/api whose data only the canvas uses.
-func CanvasRead(app *webauth.App, route string, page func(*canvasAPI) (*webauth.Response, error)) {
-	app.Handle("GET canvas/api/"+route, func(c *webauth.Context) (*webauth.Response, error) {
+// Read is a GET route of canvas/api whose data only the canvas uses.
+func Read(page func(*canvasAPI) (*webauth.Response, error)) webauth.Handler {
+	return func(c *webauth.Context) (*webauth.Response, error) {
 		c.Team = c.TokenTeam()
 		access, err := c.AccessTo(c.Team.ID)
 		if err != nil {
 			return nil, err
 		}
 		return page(&canvasAPI{c, access, c.Token.Sensitive})
-	})
+	}
 }
 
 func canvasMissing(c *webauth.Context, label string) (*webauth.Response, error) {

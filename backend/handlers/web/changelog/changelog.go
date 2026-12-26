@@ -1,3 +1,4 @@
+// Package changelog has the "What's new" dialog and the announcement of the shell.
 package changelog
 
 import (
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/markdown"
 	"app/internal/phpserialize"
@@ -217,4 +219,14 @@ func DismissAnnouncement(c *webauth.Context) (*webauth.Response, error) {
 		}
 	}
 	return c.Empty(http.StatusNoContent), nil
+}
+
+func Fetch(c *webauth.Context) (*webauth.Response, error) {
+	if c.App.Env != "local" {
+		return c.Empty(http.StatusNoContent), nil
+	}
+	if err := webshell.Jobs(c).Queue.Push(c, handoff.Job{Class: `App\Jobs\PullChangelog`}); err != nil {
+		return nil, err
+	}
+	return c.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", "success", "title", "Success", "description", "Changelog fetch initiated! Check back in a few moments.")))
 }

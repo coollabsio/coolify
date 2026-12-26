@@ -5,13 +5,14 @@ import (
 	"fmt"
 
 	"app/internal/apiwrite"
+	"app/internal/canvasview"
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/webauth"
 )
 
-// Index is ServerController::index(). view is the remembered view of the list.
-func Index(c *webauth.Context, view string) (*webauth.Response, error) {
+// renderIndex is ServerController::index(). view is the remembered view of the list.
+func renderIndex(c *webauth.Context, view string) (*webauth.Response, error) {
 	servers, err := teamServers(c)
 	if err != nil {
 		return nil, err
@@ -174,4 +175,13 @@ func Address(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	return c.JSON(200, inertia.P("address", s.IP))
+}
+
+// Index is the list of the servers, or their canvas when the user looked at that last.
+func Index(c *webauth.Context) (*webauth.Response, error) {
+	view, canvas := canvasview.ListView(c, "servers", "table")
+	if canvas {
+		return c.Redirect(c.Path("server.canvas.index")), nil
+	}
+	return renderIndex(c, view)
 }

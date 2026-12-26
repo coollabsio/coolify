@@ -1,3 +1,5 @@
+// Package dashboard has the dashboard and the pages about all resources of the team: backups, deployments, metrics, security,
+// traffic, usage and vulnerabilities.
 package dashboard
 
 import (
