@@ -5,6 +5,7 @@ namespace App\Services\ProjectConfig;
 use App\Enums\AccessLevel;
 use App\Models\EnvironmentVariable;
 use App\Models\Server;
+use App\Models\Service;
 use App\Services\Access\AccessResolver;
 use App\Services\ProjectConfig\Adapters\ResourceAdapter;
 use App\Services\ProjectConfig\Children\EnvironmentVariables;
@@ -13,6 +14,7 @@ use App\Services\ProjectConfig\Children\StorageBackups;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Compares the desired state of one environment with what Coolify stores. Writes nothing.
@@ -100,6 +102,7 @@ class ConfigPlanner
                 ...$this->checkServer($key, $desired, $ctx),
                 ...$this->checkActor($key, $desired, $ctx),
                 ...$adapter->validate($key, $desired, $ctx, $current[1] ?? null),
+                ...$this->checkSharedVariables($key, $desired, $current === null ? [] : $current[0]->read($current[1], $ctx), $ctx),
             ];
 
             $pendingWarnings = [
@@ -348,6 +351,45 @@ class ConfigPlanner
             foreach ($credentials as $path) {
                 $errors[] = new ConfigError("resources.{$key}.{$path}", 'Using team credentials needs write access to the whole team.');
             }
+        }
+
+        return $errors;
+    }
+
+    /**
+     * A user can only add references to shared variables that they can read, like in the GUI. The model checks this
+     * when it is saved, but the job that applies the plan has no user.
+     *
+     * @param  array<string, mixed>  $stored  The current values of the resource, whose references stay allowed.
+     * @return list<ConfigError>
+     */
+    private function checkSharedVariables(string $key, array $desired, array $stored, ApplyContext $ctx): array
+    {
+        if ($ctx->actor === null) {
+            return [];
+        }
+        $errors = [];
+        $check = function (string $path, callable $authorize) use (&$errors, $key): void {
+            try {
+                $authorize();
+            } catch (ValidationException $e) {
+                $errors[] = new ConfigError("resources.{$key}.{$path}", $e->getMessage());
+            }
+        };
+        // The scope of the references is the environment, also for a resource that does not exist yet.
+        $owner = (new Service)->setRelation('environment', $ctx->environment);
+        $written = fn (mixed $entry): string => isset($entry['ref']) ? '{{'.$entry['ref'].'}}' : (string) ($entry['value'] ?? '');
+
+        foreach ((array) ($desired['env'] ?? []) as $name => $entry) {
+            $before = $stored['env'][$name] ?? [];
+            $known = $written($before).' '.$written($before['preview'] ?? []);
+            foreach (["env.{$name}" => $entry, "env.{$name}.preview" => $entry['preview'] ?? []] as $path => $value) {
+                $check($path, fn () => EnvironmentVariable::authorizeAddedSharedVariableReferencesIn($owner, $known, $written($value), 'value', actor: $ctx->actor));
+            }
+        }
+        if (is_string($desired['compose'] ?? null)) {
+            $before = is_string($stored['compose'] ?? null) ? $stored['compose'] : null;
+            $check('compose', fn () => EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($owner, $before, $desired['compose'], actor: $ctx->actor));
         }
 
         return $errors;
