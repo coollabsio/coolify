@@ -144,3 +144,16 @@ func ArchiveSite(c *apiwrite.Call, in apiwrite.Input, environment *apiwrite.Reso
 	}
 	return app, c.Refresh(app)
 }
+
+// CreateArchive is CreateStaticArchiveApplication for an upload that the caller verified. It does not deploy.
+func CreateArchive(c *apiwrite.Call, at Place) (*apiwrite.Record, error) {
+	server, err := application.LoadServer(c.Unit, at.Server)
+	if err != nil {
+		return nil, err
+	}
+	environment, err := c.Load("environment", "id=$1", at.Environment)
+	if err != nil {
+		return nil, err
+	}
+	return ArchiveSite(c, apiwrite.Input{Map: apiwrite.M()}, &apiwrite.Resource{Record: environment}, at.Destination, server, nil)
+}

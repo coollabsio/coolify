@@ -284,16 +284,3 @@ func DeployArchive(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	return apiwrite.JSON(http.StatusCreated, apiwrite.M("deployment_uuid", result.UUID, "sha", sha, "domains", app.Get("fqdn"), "link", linkOf(c, app.Project, app.Environment, app.UUID())))
 }
-
-// CreateArchive is CreateStaticArchiveApplication for an upload that the caller verified. It does not deploy.
-func CreateArchive(c *apiwrite.Call, at createapplication.Place) (*apiwrite.Record, error) {
-	server, err := application.LoadServer(c.Unit, at.Server)
-	if err != nil {
-		return nil, err
-	}
-	environment, err := c.Load("environment", "id=$1", at.Environment)
-	if err != nil {
-		return nil, err
-	}
-	return createapplication.ArchiveSite(c, apiwrite.Input{Map: apiwrite.M()}, &apiwrite.Resource{Record: environment}, at.Destination, server, nil)
-}

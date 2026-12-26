@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"app/handlers/api/applications"
 	"app/internal/apiwrite"
 	"app/internal/apiwriteservices"
 	"app/internal/application"
@@ -230,7 +229,7 @@ func (f *applicationForm) publish() error {
 		if err := sitearchive.New(u).Verify(c.Team.ID, id); err != nil {
 			return err
 		}
-		app, err = applications.CreateArchive(call, createapplication.Place{Environment: f.place.environment.id, Server: at.Server.ID(), Destination: at.Record})
+		app, err = createapplication.CreateArchive(call, createapplication.Place{Environment: f.place.environment.id, Server: at.Server.ID(), Destination: at.Record})
 		return err
 	})
 	if err != nil {
