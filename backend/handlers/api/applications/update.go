@@ -1,10 +1,10 @@
 package applications
 
 import (
-	"errors"
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/application"
@@ -60,10 +60,23 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 	return u.save()
 }
 
-// checkArchiveFields is archiveSiteFieldsResponse(), which fails for every field, because the controller does not import Str.
+var archiveUnused = []string{"build_pack", "install_command", "build_command", "start_command", "base_directory", "publish_directory",
+	"pre_deployment_command", "pre_deployment_command_container", "post_deployment_command", "post_deployment_command_container",
+	"custom_docker_run_options", "custom_docker_build_options", "static_image"}
+
+// checkArchiveFields is archiveSiteFieldsResponse(): it refuses the fields that an archive site does not use.
 func checkArchiveFields(app *apiwrite.Record, in apiwrite.Input) error {
-	if apiwrite.Bool(app.Get("is_archive_source")) && len(in.Keys()) > 0 {
-		return errors.New(`class "App\Http\Controllers\Api\Str" not found`)
+	if !apiwrite.Bool(app.Get("is_archive_source")) {
+		return nil
+	}
+	errs := apiwrite.NewErrors()
+	for _, field := range in.Keys() {
+		if strings.HasPrefix(field, "git_") || strings.HasPrefix(field, "dockerfile") || slices.Contains(archiveUnused, field) {
+			errs.Add(field, "Archive sites do not use this field.")
+		}
+	}
+	if errs.Any() {
+		return apiwrite.Invalid(errs)
 	}
 	return nil
 }
