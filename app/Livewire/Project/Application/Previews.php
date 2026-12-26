@@ -168,6 +168,7 @@ class Previews extends Component
     {
         try {
             $this->authorize('update', $this->application);
+            $this->ensurePullRequestId($pull_request_id);
             $this->validatePreviewInput($pull_request_html_url, $docker_registry_image_tag);
             if ($this->application->build_pack === 'dockercompose') {
                 $this->setDeploymentUuid();
@@ -245,6 +246,7 @@ class Previews extends Component
     {
         try {
             $this->authorize('deploy', $this->application);
+            $this->ensurePullRequestId($pull_request_id);
             $this->validatePreviewInput($pull_request_html_url, $docker_registry_image_tag);
             $this->setDeploymentUuid();
             $found = ApplicationPreview::where('application_id', $this->application->id)->where('pull_request_id', $pull_request_id)->first();
@@ -289,6 +291,14 @@ class Previews extends Component
             ]);
         } catch (\Throwable $e) {
             return handleError($e, $this);
+        }
+    }
+
+    /** Number 0 stands for the production deployment, so a preview action must not use it. */
+    private function ensurePullRequestId(int $pullRequestId): void
+    {
+        if ($pullRequestId < 1) {
+            throw new \InvalidArgumentException('The pull request number must be at least 1.');
         }
     }
 
@@ -374,6 +384,7 @@ class Previews extends Component
     {
         try {
             $this->authorize('deploy', $this->application);
+            $this->ensurePullRequestId($pull_request_id);
             $server = $this->application->destination->server;
 
             if ($this->application->destination->server->isSwarm()) {
