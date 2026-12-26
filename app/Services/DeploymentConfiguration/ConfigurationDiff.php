@@ -58,13 +58,14 @@ class ConfigurationDiff
 
     /**
      * Whether a change can have an effect on the server that builds. It covers more than requiresBuild(): Nixpacks and
-     * Railpack also read the start command, and their variables that are not build-time variables.
+     * Railpack also read the start command, and their variables that are not build-time variables. The server that builds
+     * also tags the image and pushes it to the registry.
      */
     public function reachesBuilder(): bool
     {
         return $this->legacyFallback || collect($this->changes)->contains(fn (array $change): bool => ! in_array(str($change['key'])->after('environment.')->value(), EnvironmentVariable::DEPLOYMENT_VARIABLES, true)
             && ($change['impact'] === 'build'
-                || preg_match('/^(runtime\.start_command|(environment\.|shared_variables\.shared:)(NIXPACKS|RAILPACK).+)$/', $change['key']) === 1));
+                || preg_match('/^(runtime\.(start_command|docker_registry_image_(name|tag))|(environment\.|shared_variables\.shared:)(NIXPACKS|RAILPACK).+)$/', $change['key']) === 1));
     }
 
     /**

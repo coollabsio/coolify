@@ -12,6 +12,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Notifications\Application\DeploymentFailed;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 
@@ -108,10 +109,44 @@ test('a webhook deploys on a build server only with build settings that were dep
     'another start of the container' => [fn (Application $application) => $application->update(['health_check_path' => '/up']), true],
     'another install command' => [fn (Application $application) => $application->update(['install_command' => 'npm ci']), false],
     'another start command' => [fn (Application $application) => $application->update(['start_command' => 'npm start']), false],
+    'another registry image name' => [fn (Application $application) => $application->update(['docker_registry_image_name' => 'registry.example.com/other/shop']), false],
+    'another registry image tag' => [fn (Application $application) => $application->update(['docker_registry_image_tag' => 'stable']), false],
+    'a pull request after another registry image name' => [fn (Application $application) => $application->update(['docker_registry_image_name' => 'registry.example.com/other/shop']), false, 'pull_request'],
     'another variable of Nixpacks' => [fn (Application $application) => $application->environment_variables()->create(['key' => 'NIXPACKS_INSTALL_CMD', 'value' => 'npm ci', 'is_buildtime' => false, 'is_preview' => false]), false],
     'a variable that a deployment adds' => [fn (Application $application) => $application->environment_variables()->create(['key' => 'NIXPACKS_PHP_ROOT_DIR', 'value' => '/app/public', 'is_preview' => false]), true],
     'another build-time variable of previews' => [fn (Application $application) => $application->environment_variables()->create(['key' => 'OTHER', 'value' => 'x', 'is_buildtime' => true, 'is_preview' => true]), false],
+    'a build-time variable that is now for the runtime only' => [function (Application $application) {
+        $variable = $application->environment_variables()->create(['key' => 'FLAGS', 'value' => 'x', 'is_buildtime' => true, 'is_preview' => false]);
+        buildServerWebhookDeployed($application, $this->builder->id);
+        $variable->update(['is_buildtime' => false]);
+    }, false],
+    'another value of a variable for the runtime only' => [function (Application $application) {
+        $variable = $application->environment_variables()->create(['key' => 'FLAGS', 'value' => 'x', 'is_buildtime' => false, 'is_preview' => false]);
+        buildServerWebhookDeployed($application, $this->builder->id);
+        $variable->update(['value' => 'y']);
+    }, true],
     'another shared variable of previews' => [fn () => $this->shared->update(['value' => 'b']), false],
+    'a removed build-time variable of previews' => [fn (Application $application) => $application->environment_variables_preview()->where('key', 'FLAGS')->sole()->delete(), false],
+    'a pull request after a removed build-time variable of previews' => [fn (Application $application) => $application->environment_variables_preview()->where('key', 'FLAGS')->sole()->delete(), false, 'pull_request'],
+    'a build-time variable of previews that is now for the runtime only' => [fn (Application $application) => $application->environment_variables_preview()->where('key', 'FLAGS')->sole()->update(['is_buildtime' => false]), false],
+    'a removed shared variable of previews' => [fn () => $this->shared->delete(), false],
+    'a removed variable of previews for the runtime only' => [function (Application $application) {
+        $variable = $application->environment_variables()->create(['key' => 'OTHER', 'value' => 'x', 'is_buildtime' => false, 'is_preview' => true]);
+        buildServerWebhookDeployed($application, $this->builder->id);
+        $variable->delete();
+    }, true],
+    'a removed build-time variable of previews before a deployment on its own server' => [function (Application $application) {
+        $application->environment_variables_preview()->where('key', 'FLAGS')->sole()->delete();
+        buildServerWebhookDeployed($application, null);
+    }, false],
+    'a removed build-time variable of previews before a deployment on the build server' => [function (Application $application) {
+        $application->environment_variables_preview()->where('key', 'FLAGS')->sole()->delete();
+        buildServerWebhookDeployed($application, $this->builder->id);
+    }, true],
+    'a deployment that did not record the variables of previews' => [function () {
+        $deployment = ApplicationDeploymentQueue::sole();
+        $deployment->update(['configuration_snapshot' => Arr::except($deployment->configuration_snapshot, 'preview_build_hash')]);
+    }, false],
     'a deployment with the change on its own server' => [function (Application $application) {
         $application->update(['install_command' => 'npm ci']);
         buildServerWebhookDeployed($application, null);
@@ -141,13 +176,16 @@ test('a webhook deploys on a build server only with build settings that were dep
     'a pull request after a change' => [fn (Application $application) => $application->update(['build_command' => 'npm run build']), false, 'pull_request'],
 ]);
 
-test('build settings that change during a deployment do not count as deployed', function () {
+test('build settings that change during a deployment do not count as deployed', function (Closure $change) {
     $atStart = $this->application->fresh()->deploymentConfigurationSnapshot();
-    $this->application->update(['install_command' => 'npm ci']);
+    $change->call($this, $this->application);
     $deployment = ApplicationDeploymentQueue::create(['application_id' => $this->application->id, 'deployment_uuid' => 'running', 'status' => 'finished', 'commit' => 'HEAD', 'pull_request_id' => 0,
         'server_id' => $this->server->id, 'destination_id' => $this->application->destination_id, 'build_server_id' => $this->builder->id]);
     $this->application->fresh()->markDeploymentConfigurationApplied($deployment, $atStart);
     $this->travel(1)->minutes();
 
     expect(buildServerWebhookSend($this->application, 'push'))->toContain(BUILD_SERVER_WEBHOOK_REFUSAL);
-});
+})->with([
+    'another install command' => [fn (Application $application) => $application->update(['install_command' => 'npm ci'])],
+    'a removed build-time variable of previews' => [fn (Application $application) => $application->environment_variables_preview()->where('key', 'FLAGS')->sole()->delete()],
+]);

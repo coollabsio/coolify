@@ -561,6 +561,10 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             ['repository' => $this->customRepository, 'port' => $this->customPort] = $this->application->customRepository();
 
             $this->selectBuildServer();
+            if (! $this->use_build_server && $this->application_deployment_queue->build_server_id !== null) {
+                // The reserved build server builds nothing, so this deployment must not use its build slot or approve build settings for it.
+                $this->application_deployment_queue->update(['build_server_id' => null]);
+            }
             $this->addHosts = $this->networkHostFlags();
             $this->detectBuildKitCapabilities();
             $this->decide_what_to_do();

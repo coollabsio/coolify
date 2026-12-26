@@ -2051,13 +2051,28 @@ class Application extends BaseModel
     }
 
     /**
-     * Compares by time, because the snapshot of a deployment does not have the preview variables. A push checks them too:
-     * its deployment would be the last one, and hide the change from the next preview.
+     * The preview variables that can have an effect on the server that builds.
+     *
+     * @return Collection<int, EnvironmentVariable>
+     */
+    public function previewBuildVariables(): Collection
+    {
+        return $this->environment_variables_preview()->whereNotIn('key', EnvironmentVariable::DEPLOYMENT_VARIABLES)->get()
+            ->filter(fn (EnvironmentVariable $variable): bool => $variable->is_buildtime || str($variable->key)->startsWith(['NIXPACKS', 'RAILPACK']));
+    }
+
+    /**
+     * A push checks the preview variables too: its deployment would be the last one, and hide the change from the next
+     * preview. The hash also finds removed variables. The times find a change while the deployment waited in the queue.
+     * A deployment without a hash did not record its preview variables, so it approves nothing.
      */
     private function previewBuildVariablesChangedSince(ApplicationDeploymentQueue $deployment): bool
     {
-        $variables = $this->environment_variables_preview()->whereNotIn('key', EnvironmentVariable::DEPLOYMENT_VARIABLES)->get()
-            ->filter(fn (EnvironmentVariable $variable): bool => $variable->is_buildtime || str($variable->key)->startsWith(['NIXPACKS', 'RAILPACK']));
+        if (data_get($deployment->configuration_snapshot, 'preview_build_hash') !== (new ApplicationConfigurationSnapshot($this))->previewBuildHash()) {
+            return true;
+        }
+
+        $variables = $this->previewBuildVariables();
         if ($variables->contains(fn (EnvironmentVariable $variable): bool => $variable->updated_at >= $deployment->created_at)) {
             return true;
         }
@@ -2121,8 +2136,11 @@ class Application extends BaseModel
         }
 
         $snapshot = $this->deploymentConfigurationSnapshot();
-        if ($snapshotAtStart !== null && app(ConfigurationDiffer::class)->diff($snapshotAtStart, $snapshot)->reachesBuilder()) {
-            $snapshot = $snapshotAtStart;
+        if ($snapshotAtStart !== null) {
+            if (app(ConfigurationDiffer::class)->diff($snapshotAtStart, $snapshot)->reachesBuilder()) {
+                $snapshot = $snapshotAtStart;
+            }
+            $snapshot['preview_build_hash'] = data_get($snapshotAtStart, 'preview_build_hash');
         }
         $hash = ApplicationConfigurationSnapshot::hashSnapshot($snapshot);
 
