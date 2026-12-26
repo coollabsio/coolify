@@ -140,7 +140,7 @@ class Heading extends Component
             $this->authorize('deploy', $this->database);
 
             $this->dispatch('info', 'Gracefully stopping database.');
-            StopDatabase::dispatch($this->database, false, $this->docker_cleanup);
+            StopDatabase::dispatch($this->database, (bool) $this->docker_cleanup);
             $this->auditDatabaseAction('ui.database.stopped');
         } catch (\Exception $e) {
             $this->dispatch('error', $e->getMessage());
