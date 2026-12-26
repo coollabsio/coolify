@@ -62,7 +62,7 @@ The `go` target of `docker/production/Dockerfile` replaces the production image:
 
 ## Compare Go with PHP
 
-You need Go 1.27.3 with a C compiler, PHP with the PostgreSQL and Redis extensions, the Composer packages and Docker. Each script starts its own PostgreSQL 15 and Redis 7, uses only synthetic data, and removes both at the end.
+You need Go 1.27.5 with a C compiler, PHP with the PostgreSQL and Redis extensions, the Composer packages and Docker. Each script starts its own PostgreSQL 15 and Redis 7, uses only synthetic data, and removes both at the end.
 
 | Script | Compares |
 | --- | --- |

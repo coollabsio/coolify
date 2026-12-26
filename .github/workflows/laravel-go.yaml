@@ -51,7 +51,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7.1.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.5'
           cache-dependency-path: backend/go.sum
       - name: Verify the module and cross-compile for Linux ARM64
         working-directory: backend
@@ -123,7 +123,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@v7.1.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.5'
           cache-dependency-path: backend/go.sum
       - uses: shivammathur/setup-php@2.40.0
         with:

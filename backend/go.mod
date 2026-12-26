@@ -2,6 +2,8 @@ module app
 
 go 1.27
 
+toolchain go1.27.5
+
 require (
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/gorilla/websocket v1.5.3
@@ -9,8 +11,8 @@ require (
 	github.com/redis/go-redis/v9 v9.23.0
 	go.laravel.com v0.5.0
 	go.yaml.in/yaml/v3 v3.0.5
-	golang.org/x/crypto v0.59.0
-	golang.org/x/net v0.62.0
+	golang.org/x/crypto v0.60.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/text v0.44.0
 )

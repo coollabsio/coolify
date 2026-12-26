@@ -4,7 +4,7 @@ Use [scripts/benchmark-laravel-go](../scripts/benchmark-laravel-go) to compare t
 
 ## Run
 
-Use a local Linux Docker daemon with cgroup v2, Python 3, Git, tar, Go 1.27.3 and Composer with PHP compatible with composer.lock. The first run downloads images and dependencies. Docker Desktop and remote daemons do not expose the required local container counters. The test can saturate the host. Use an idle machine for comparisons.
+Use a local Linux Docker daemon with cgroup v2, Python 3, Git, tar, Go 1.27.5 and Composer with PHP compatible with composer.lock. The first run downloads images and dependencies. Docker Desktop and remote daemons do not expose the required local container counters. The test can saturate the host. Use an idle machine for comparisons.
 
 From the repository root, run the default matrix and save stdout.
 

@@ -1,6 +1,6 @@
 # Check Go reads against PHP development data
 
-Start the branch development environment in Jean and wait for the usual PHP seeders to finish. Run this from the checkout on the Docker host with Go 1.27.3 installed.
+Start the branch development environment in Jean and wait for the usual PHP seeders to finish. Run this from the checkout on the Docker host with Go 1.27.5 installed.
 
 ```bash
 scripts/seed-laravel-go-dev
