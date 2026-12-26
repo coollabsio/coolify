@@ -11,10 +11,12 @@ import (
 	"app/internal/envvars"
 	"app/internal/inertia"
 	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		canvasRead(app, "tags/canvas", tagsGraph)
 		canvasWrite(app, "POST canvas/api/tags/canvas/links", addTag)
 		canvasWrite(app, "DELETE canvas/api/tags/canvas/links/{link_id}", removeTag)
@@ -98,7 +100,7 @@ type canvasTag struct {
 
 func (c *canvasAPI) tags() ([]canvasTag, error) {
 	out := []canvasTag{}
-	return out, scan(c.Context, `SELECT id,uuid,name FROM tags WHERE team_id=$1 ORDER BY name`, func(rows *sql.Rows) error {
+	return out, webshell.Rows(c.Context, `SELECT id,uuid,name FROM tags WHERE team_id=$1 ORDER BY name`, func(rows *sql.Rows) error {
 		var t canvasTag
 		err := rows.Scan(&t.id, &t.uuid, &t.name)
 		out = append(out, t)
@@ -266,7 +268,7 @@ func (c *canvasAPI) connector() (*connector, error) {
 	switch scope {
 	case "environment":
 		var project string
-		if err := scan(c.Context, `SELECT p.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.uuid=$1 AND p.team_id=$2`, func(rows *sql.Rows) error { return rows.Scan(&project) }, uuid, c.Team.ID); err != nil {
+		if err := webshell.Rows(c.Context, `SELECT p.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE e.uuid=$1 AND p.team_id=$2`, func(rows *sql.Rows) error { return rows.Scan(&project) }, uuid, c.Team.ID); err != nil {
 			return nil, err
 		}
 		if project == "" {

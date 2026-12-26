@@ -11,6 +11,7 @@ import (
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
 	"app/internal/webservers"
+	"app/internal/webshell"
 )
 
 // serverResources is ServerResourcesController::show().
@@ -30,7 +31,7 @@ func serverResources(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return webservers.Render(c, s, "server.resources", "Server/Resources", inertia.P("title", limit(s.Name, 10)+" > Server Resources | Coolify",
+	return webservers.Render(c, s, "server.resources", "Server/Resources", inertia.P("title", webshell.Limit(s.Name, 10)+" > Server Resources | Coolify",
 		"resources", rows, "canUpdate", s.Admin(c),
 		"urls", inertia.P("list", link("server.resources"), "canvas", link("server.canvas"), "unmanaged", link("server.resources.unmanaged"),
 			"containerAction", link("server.resources.unmanaged.action"))))
@@ -65,7 +66,7 @@ type resourcePlace struct{ project, projectName, environment, environmentName *s
 
 func placesOf(c *webauth.Context, table string, ids []int64) (map[int64]resourcePlace, error) {
 	out := map[int64]resourcePlace{}
-	return out, scan(c, `SELECT r.id,p.uuid,p.name,e.uuid,e.name FROM `+table+` r LEFT JOIN environments e ON e.id=r.environment_id
+	return out, webshell.Rows(c, `SELECT r.id,p.uuid,p.name,e.uuid,e.name FROM `+table+` r LEFT JOIN environments e ON e.id=r.environment_id
  LEFT JOIN projects p ON p.id=e.project_id WHERE r.id=ANY($1)`, func(rows *sql.Rows) error {
 		var id int64
 		var p resourcePlace

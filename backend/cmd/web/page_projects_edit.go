@@ -9,10 +9,12 @@ import (
 	"app/internal/pictures"
 	"app/internal/serversetup"
 	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("project.index.store", storeProject)
 		app.Handle("project.environment.store", storeEnvironment)
 		app.Handle("project.edit", func(c *webauth.Context) (*webauth.Response, error) {
@@ -76,11 +78,11 @@ func storeProject(c *webauth.Context) (*webauth.Response, error) {
 	if err == nil {
 		return c.Redirect(path), nil
 	}
-	text, err := errorText(c, err)
+	text, err := webshell.ErrorText(c, err)
 	if err != nil {
 		return nil, err
 	}
-	flashToast(c, toast("error", text))
+	webshell.FlashToast(c, webshell.Toast("error", text))
 	if c.RefererPath() == c.Path("dashboard") {
 		c.RenderAs(c.Path("dashboard"))
 		return dashboardPage(c)
@@ -136,11 +138,11 @@ func storeEnvironment(c *webauth.Context) (*webauth.Response, error) {
 	if err == nil {
 		return c.Redirect(c.Path("project.resource.index", "project_uuid", p.project.uuid, "environment_uuid", uuid)), nil
 	}
-	text, err := errorText(c, err)
+	text, err := webshell.ErrorText(c, err)
 	if err != nil {
 		return nil, err
 	}
-	flashToast(c, toast("error", text))
+	webshell.FlashToast(c, webshell.Toast("error", text))
 	c.RenderAs(c.Path("project.show", "project_uuid", p.project.uuid))
 	return environmentsPage(c, p)
 }
@@ -160,7 +162,7 @@ func editPage(c *webauth.Context, p *place, values inertia.Props) (*webauth.Resp
 		return nil, err
 	}
 	return c.Render("Project/Edit", inertia.P(
-		"title", limit(p.project.name, 10)+" > Edit | Coolify",
+		"title", webshell.Limit(p.project.name, 10)+" > Edit | Coolify",
 		"project", inertia.P("uuid", p.project.uuid, "name", p.project.name, "description", p.project.description, "iconUrl", icon),
 		"values", orNull(values),
 		"urls", inertia.P("update", c.Path("project.edit.update", p.params()...), "icon", c.Path("project.icon.store", p.params()...),
@@ -242,20 +244,20 @@ func changeProjectIcon(c *webauth.Context, done string, prepare func(*place) (fu
 	}
 	var refused pictures.Text
 	if errors.As(err, &refused) {
-		err = plainText(refused)
+		err = webshell.PlainText(refused)
 	}
 	if err != nil {
-		text, err := errorText(c, err)
+		text, err := webshell.ErrorText(c, err)
 		if err != nil {
 			return nil, err
 		}
-		flashToast(c, toast("error", text))
+		webshell.FlashToast(c, webshell.Toast("error", text))
 		return editPage(c, p, nil)
 	}
 	if p, err = findPlace(c, true); err != nil {
 		return nil, err
 	}
-	flashToast(c, toast("success", done))
+	webshell.FlashToast(c, webshell.Toast("success", done))
 	return editPage(c, p, nil)
 }
 
@@ -286,17 +288,17 @@ func updateProject(c *webauth.Context) (*webauth.Response, error) {
 		})
 	}
 	if err != nil {
-		text, err := errorText(c, err)
+		text, err := webshell.ErrorText(c, err)
 		if err != nil {
 			return nil, err
 		}
-		flashToast(c, toast("error", text))
+		webshell.FlashToast(c, webshell.Toast("error", text))
 		return editPage(c, p, fields(c))
 	}
 	if p, err = findPlace(c, true); err != nil {
 		return nil, err
 	}
-	flashToast(c, toast("success", "Project updated."))
+	webshell.FlashToast(c, webshell.Toast("success", "Project updated."))
 	return editPage(c, p, nil)
 }
 
@@ -347,14 +349,14 @@ func destroyPlace(c *webauth.Context) (*webauth.Response, error) {
 		})
 	}
 	if err != nil {
-		text, err := errorText(c, err)
+		text, err := webshell.ErrorText(c, err)
 		if err != nil {
 			return nil, err
 		}
 		used = serversetup.EscapeHTML(text)
 	}
 	if used != "" {
-		return c.JSON(http.StatusOK, inertia.P("toast", htmlToast("error", used)))
+		return c.JSON(http.StatusOK, inertia.P("toast", webshell.HtmlToast("error", used)))
 	}
 	return c.JSON(http.StatusOK, inertia.P("redirect", redirect))
 }
@@ -379,7 +381,7 @@ func environmentEditPage(c *webauth.Context, p *place, values inertia.Props) (*w
 	}
 	e := p.environment
 	return c.Render("Project/EnvironmentEdit", inertia.P(
-		"title", limit(e.name, 10)+" > Edit | Coolify",
+		"title", webshell.Limit(e.name, 10)+" > Edit | Coolify",
 		"project", inertia.P("uuid", p.project.uuid, "name", p.project.name),
 		"environment", inertia.P("uuid", e.uuid, "name", e.name, "description", e.description),
 		"values", orNull(values), "canUpdate", p.allows("write"), "canDelete", p.allows("delete"), "cloneUrl", clone,
@@ -416,11 +418,11 @@ func updateEnvironment(c *webauth.Context) (*webauth.Response, error) {
 		})
 	}
 	if err != nil {
-		text, err := errorText(c, err)
+		text, err := webshell.ErrorText(c, err)
 		if err != nil {
 			return nil, err
 		}
-		flashToast(c, toast("error", text))
+		webshell.FlashToast(c, webshell.Toast("error", text))
 		return environmentEditPage(c, p, fields(c))
 	}
 	if p, err = findPlace(c, true); err != nil {

@@ -8,10 +8,11 @@ import (
 	"app/internal/sentineltraffic"
 	"app/internal/webauth"
 	"app/internal/webtraffic"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("analytics", analyticsPage)
 		app.Handle("analytics.data", analyticsData)
 		app.Handle("dashboard.traffic", dashboardTraffic)

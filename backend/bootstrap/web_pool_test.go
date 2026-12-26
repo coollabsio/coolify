@@ -1,4 +1,4 @@
-package main
+package bootstrap
 
 import (
 	"os"
@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestParallelRequestsReuseTheirConnections(t *testing.T) {
+func TestParallelWebRequestsReuseTheirConnections(t *testing.T) {
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
 		t.Skip("requires disposable PostgreSQL")

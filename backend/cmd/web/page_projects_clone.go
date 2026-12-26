@@ -11,10 +11,12 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("project.clone-me", clonePage)
 		app.Handle("project.clone-me.store", cloneEnvironment)
 	})
@@ -129,7 +131,7 @@ func clonePage(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.Render("Project/Clone", inertia.P("title", limit(p.project.name, 10)+" > Clone | Coolify", "project", inertia.P("name", p.project.name),
+	return c.Render("Project/Clone", inertia.P("title", webshell.Limit(p.project.name, 10)+" > Clone | Coolify", "project", inertia.P("name", p.project.name),
 		"environment", inertia.P("name", p.environment.name), "newName", composephp.Slug(cloneresource.CloneName(p.project.name, uuid)), "destinations", destinations,
 		"resources", resources, "cloneUrl", c.Path("project.clone-me.store", p.params()...), "breadcrumbs", breadcrumbs))
 }
@@ -158,9 +160,9 @@ func cloneEnvironment(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		var volume *cloneresource.VolumeError
 		if errors.As(err, &volume) {
-			err = plainText(volume.Message)
+			err = webshell.PlainText(volume.Message)
 		}
-		text, err := errorText(c, err)
+		text, err := webshell.ErrorText(c, err)
 		if err != nil {
 			return nil, err
 		}
@@ -194,13 +196,13 @@ func (e *environmentClone) check() error {
 	e.destination, isText = e.in.Get("selectedDestination").(string)
 	e.kind, _ = e.in.Get("type").(string)
 	if e.kind != "environment" && e.kind != "project" || !isText {
-		return plainText("Invalid clone request.")
+		return webshell.PlainText("Invalid clone request.")
 	}
 	if e.kind == "project" && !e.access.Allows("write", "", "", "") {
 		return &webauth.Abort{Status: http.StatusForbidden, Message: "You are not allowed to create projects in this team."}
 	}
 	if e.environment == nil {
-		return plainText("Environment not found.")
+		return webshell.PlainText("Environment not found.")
 	}
 	e.name, e.volumes = e.in.Text("newName"), e.in.Boolean("cloneVolumeData", false)
 	return e.c.Write(func(u *apiwrite.Unit) error {
@@ -221,7 +223,7 @@ func (e *environmentClone) check() error {
 			return err
 		}
 		if destination == nil {
-			return plainText("Destination not found.")
+			return webshell.PlainText("Destination not found.")
 		}
 		if err := call.Authorize("placeResource", &apiwrite.Resource{Record: destination.Server}); err != nil {
 			return err
@@ -241,7 +243,7 @@ func (e *environmentClone) target(u *apiwrite.Unit) (environment *apiwrite.Recor
 			return nil, err
 		}
 		if taken {
-			return nil, plainText("Project with the same name already exists.")
+			return nil, webshell.PlainText("Project with the same name already exists.")
 		}
 		project, err := u.Create("project", apiwrite.M("name", e.name, "team_id", e.team, "description", deref(e.place.project.description)+" (clone)"))
 		if err != nil {
@@ -261,7 +263,7 @@ func (e *environmentClone) target(u *apiwrite.Unit) (environment *apiwrite.Recor
 		}
 		return u.Create("environment", apiwrite.M("name", name, "uuid", uuid, "project_id", owner))
 	case e.kind == "environment":
-		return nil, plainText("Environment with the same name already exists.")
+		return nil, webshell.PlainText("Environment with the same name already exists.")
 	}
 	return found[0], nil
 }
@@ -280,7 +282,7 @@ func (e *environmentClone) run(u *apiwrite.Unit) error {
 		return err
 	}
 	if destination == nil {
-		return plainText("Destination not found.")
+		return webshell.PlainText("Destination not found.")
 	}
 	var sources []source
 	wide := e.access.Allows("write", "", "", "")

@@ -15,7 +15,7 @@ import (
 // Registration does not imply behavior parity. The PHP comparisons exercise
 // the registered handlers. This guard tracks missing and unexpected routes.
 func TestRouteInventory(t *testing.T) {
-	f, err := os.Open("../docs/laravel-go-api.csv")
+	f, err := os.Open("../../docs/laravel-go-api.csv")
 	if err != nil {
 		t.Fatal(err)
 	}

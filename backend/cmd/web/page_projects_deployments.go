@@ -13,10 +13,12 @@ import (
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) { app.Handle("deployments.index", deploymentsPage) })
+	routes.Pages = append(routes.Pages, func(app *webauth.App) { app.Handle("deployments.index", deploymentsPage) })
 }
 
 // teamDeployments selects the deployments of the applications of team $1, also of deleted ones. A server that moved to
@@ -81,7 +83,7 @@ func deploymentsPage(c *webauth.Context) (*webauth.Response, error) {
 
 	choices := func(all, query string) (any, error) {
 		var options []inertia.Props
-		err := scan(c, query, func(rows *sql.Rows) error {
+		err := webshell.Rows(c, query, func(rows *sql.Rows) error {
 			var value, label string
 			err := rows.Scan(&value, &label)
 			options = append(options, option(value, label))
@@ -149,7 +151,7 @@ func deploymentsPage(c *webauth.Context) (*webauth.Response, error) {
 		page = 1
 	}
 	now, data := c.App.Now(), []inertia.Props{}
-	err = scan(c, `SELECT q.deployment_uuid,q.deployment_url,q.application_name,q.pull_request_id,q.server_name,q.status,q.scan_gate_result,q.created_at,
+	err = webshell.Rows(c, `SELECT q.deployment_uuid,q.deployment_url,q.application_name,q.pull_request_id,q.server_name,q.status,q.scan_gate_result,q.created_at,
  COALESCE(p.name,''),COALESCE(e.name,'') FROM application_deployment_queues q
  LEFT JOIN applications a ON a.id::text=q.application_id AND a.deleted_at IS NULL LEFT JOIN environments e ON e.id=a.environment_id LEFT JOIN projects p ON p.id=e.project_id
  WHERE `+where+` ORDER BY q.id DESC LIMIT `+strconv.FormatInt(perPage, 10)+` OFFSET `+strconv.FormatInt((page-1)*perPage, 10), func(rows *sql.Rows) error {

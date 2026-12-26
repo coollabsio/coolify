@@ -1,4 +1,4 @@
-package main
+package webshell
 
 import (
 	"encoding/json"
@@ -18,10 +18,10 @@ import (
 	"app/internal/webauth"
 )
 
-// shell makes the shared props of HandleInertiaRequests::share() .
-type shell struct{ files }
+// Shell makes the shared props of HandleInertiaRequests::share() .
+type Shell struct{ Files }
 
-func (s shell) props(c *webauth.Context) inertia.Props {
+func (s Shell) Props(c *webauth.Context) inertia.Props {
 	return inertia.P(
 		"auth", inertia.Lazy(func() (any, error) { return authProps(c) }),
 		"nav", inertia.Lazy(func() (any, error) { return navigation(c) }),
@@ -32,7 +32,7 @@ func (s shell) props(c *webauth.Context) inertia.Props {
 		"upgrade", inertia.Lazy(func() (any, error) { return s.upgrade(c) }),
 		"popups", inertia.Lazy(func() (any, error) { return popups(c) }),
 		"uiAlphaBadge", c.App.Env != "local" && !nophp.On(),
-		"changelogUnreadCount", inertia.Lazy(func() (any, error) { return s.unreadChanges(c) }),
+		"changelogUnreadCount", inertia.Lazy(func() (any, error) { return s.UnreadChanges(c) }),
 		"confirmation", inertia.Lazy(func() (any, error) { return confirmation(c) }),
 	)
 }
@@ -216,15 +216,15 @@ func weakKeys(c *webauth.Context) (bool, error) {
 	return weak, rows.Err()
 }
 
-type entry struct {
+type Entry struct {
 	Tag       string `json:"tag_name"`
 	Title     string `json:"title"`
 	Content   string `json:"content"`
 	Published string `json:"published_at"`
 }
 
-// unreadChanges is getUnreadChangelogCount(). It reads the PHP cache and does not fill it.
-func (s shell) unreadChanges(c *webauth.Context) (any, error) {
+// UnreadChanges is getUnreadChangelogCount(). It reads the PHP cache and does not fill it.
+func (s Shell) UnreadChanges(c *webauth.Context) (any, error) {
 	if c.User == nil {
 		return 0, nil
 	}
@@ -234,7 +234,7 @@ func (s shell) unreadChanges(c *webauth.Context) (any, error) {
 		return n, nil
 	}
 	tags := []string{}
-	for _, item := range s.entries(c.App.Now()) {
+	for _, item := range s.Entries(c.App.Now()) {
 		tags = append(tags, item.Tag)
 	}
 	if len(tags) == 0 {
@@ -246,17 +246,17 @@ func (s shell) unreadChanges(c *webauth.Context) (any, error) {
 	return unread, err
 }
 
-func (s shell) entries(now time.Time) []entry {
-	names := []string{filepath.Join(s.root, "changelog.json")}
+func (s Shell) Entries(now time.Time) []Entry {
+	names := []string{filepath.Join(s.Root, "changelog.json")}
 	if _, err := os.Stat(names[0]); err != nil {
-		names, _ = filepath.Glob(filepath.Join(s.root, "changelogs", "[0-9][0-9][0-9][0-9]-[0-9][0-9].json"))
+		names, _ = filepath.Glob(filepath.Join(s.Root, "changelogs", "[0-9][0-9][0-9][0-9]-[0-9][0-9].json"))
 		slices.Sort(names)
 		names = names[max(0, len(names)-3):]
 	}
-	var out []entry
+	var out []Entry
 	for _, name := range names {
 		raw, err := os.ReadFile(name)
-		var data struct{ Entries []entry }
+		var data struct{ Entries []Entry }
 		if err != nil || json.Unmarshal(raw, &data) != nil {
 			continue
 		}
@@ -270,7 +270,7 @@ func (s shell) entries(now time.Time) []entry {
 	return out
 }
 
-func (s shell) upgrade(c *webauth.Context) (any, error) {
+func (s Shell) upgrade(c *webauth.Context) (any, error) {
 	if c.User == nil || !c.User.InstanceAdmin() || c.Cloud() {
 		return nil, nil
 	}
@@ -278,7 +278,7 @@ func (s shell) upgrade(c *webauth.Context) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	latest, err := upgradeTarget(c)
+	latest, err := UpgradeTarget(c)
 	if err != nil {
 		return nil, err
 	}
@@ -289,8 +289,8 @@ func (s shell) upgrade(c *webauth.Context) (any, error) {
 		"settingsUrl", c.Path("settings.updates")), nil
 }
 
-// latestVersion is get_latest_version_of_coolify(). It reads the PHP cache and does not fill it.
-func (s shell) latestVersion(c *webauth.Context, settings *webauth.Settings) (string, error) {
+// LatestVersion is get_latest_version_of_coolify(). It reads the PHP cache and does not fill it.
+func (s Shell) LatestVersion(c *webauth.Context, settings *webauth.Settings) (string, error) {
 	app := c.App
 	cached, err := app.Cached(c, "coolify:versions")
 	if err != nil {
@@ -301,7 +301,7 @@ func (s shell) latestVersion(c *webauth.Context, settings *webauth.Settings) (st
 			return text, nil
 		}
 	}
-	raw, err := os.ReadFile(filepath.Join(s.storage, "app", "versions.json"))
+	raw, err := os.ReadFile(filepath.Join(s.Storage, "app", "versions.json"))
 	if err != nil {
 		return app.Version, nil
 	}

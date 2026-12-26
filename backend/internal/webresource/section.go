@@ -55,9 +55,12 @@ func AddSlowAction(types []string, name string, handler webauth.Handler) {
 
 var pages = map[string]webauth.Handler{}
 
-// AddPage registers a page with the frame of a resource outside the sections. It opens the resource in one transaction.
-func AddPage(route string, fn func(*Page) (*webauth.Response, error)) {
-	pages[route] = func(c *webauth.Context) (*webauth.Response, error) {
+// AddPage registers a page with the frame of a resource outside the sections.
+func AddPage(route string, fn func(*Page) (*webauth.Response, error)) { pages[route] = Framed(fn) }
+
+// Framed is the handler of a page with the frame of a resource outside the sections. It opens the resource in one transaction.
+func Framed(fn func(*Page) (*webauth.Response, error)) webauth.Handler {
+	return func(c *webauth.Context) (*webauth.Response, error) {
 		return write(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
 			p, err := Open(c, u)
 			if err != nil {
@@ -70,8 +73,8 @@ func AddPage(route string, fn func(*Page) (*webauth.Response, error)) {
 
 // Register adds the pages of all sections, their actions and the endpoints of the frame.
 func Register(app *webauth.App) {
-	for route := range sections {
-		app.Handle(route, show)
+	for route, section := range sections {
+		app.Handle(route, section.Show)
 	}
 	for route, handler := range actions {
 		if slowActions[route] {
@@ -92,8 +95,8 @@ func Register(app *webauth.App) {
 	}
 }
 
-// show is ResourceConfigurationController::show().
-func show(c *webauth.Context) (*webauth.Response, error) {
+// Show is ResourceConfigurationController::show().
+func (s Section) Show(c *webauth.Context) (*webauth.Response, error) {
 	return write(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
 		route := c.Route.Name
 		p, err := Open(c, u)
@@ -113,9 +116,9 @@ func show(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		section, component := sections[route], any(nil)
+		component := any(nil)
 		if available {
-			component = section.Component
+			component = s.Component
 		}
 		resource, err := p.resourceProp()
 		if err != nil {
@@ -133,7 +136,7 @@ func show(c *webauth.Context) (*webauth.Response, error) {
 				if !available {
 					return []any{}, nil
 				}
-				return section.Props(p)
+				return s.Props(p)
 			})))
 	})
 }

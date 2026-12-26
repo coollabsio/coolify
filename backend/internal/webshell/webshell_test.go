@@ -1,4 +1,4 @@
-package main
+package webshell
 
 import (
 	"math/rand/v2"
@@ -55,7 +55,7 @@ func TestNaturalOrderEqualsPHP(t *testing.T) {
 	list := pairs([]string{"0", "0", "1", "2", "10", "a", "A", "b", " ", ".", "-", "é", "_"}, 20000)
 	for i, want := range php(t, `strnatcasecmp($a, $b) <=> 0`, list) {
 		a, b, _ := strings.Cut(list[i], "\x02")
-		if got := sign(compareNatural(a, b)); got != want {
+		if got := sign(CompareNatural(a, b)); got != want {
 			t.Fatalf("%q and %q: got %s, want %s", a, b, got, want)
 		}
 	}
@@ -90,7 +90,7 @@ func TestPagePropsCannotLeaveTheScript(t *testing.T) {
 }
 
 func TestLayoutMarkersInPropsStayText(t *testing.T) {
-	if escape(`"><script>'&`) != "&quot;&gt;&lt;script&gt;&#039;&amp;" {
+	if Escape(`"><script>'&`) != "&quot;&gt;&lt;script&gt;&#039;&amp;" {
 		t.Error("the title is not escaped")
 	}
 	if theme("#fff,red;}</script>,000,111") != "" || theme("#FFF 000000,abc123, 111") != "#ffffff,#000000,#abc123,#111111" {

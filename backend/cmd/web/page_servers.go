@@ -3,10 +3,11 @@ package main
 import (
 	"app/internal/webauth"
 	"app/internal/webservers"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("server.index", func(c *webauth.Context) (*webauth.Response, error) {
 			view, canvas := listView(c, "servers", "table")
 			if canvas {

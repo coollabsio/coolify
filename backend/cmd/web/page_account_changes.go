@@ -16,6 +16,7 @@ import (
 	"app/internal/markdown"
 	"app/internal/phpserialize"
 	"app/internal/webauth"
+	"app/internal/webshell"
 )
 
 // The options of config/markdown.php, which are a part of the cache key.
@@ -103,7 +104,7 @@ func linked(html string) string {
 
 func readTags(c *webauth.Context) (map[string]bool, error) {
 	tags := map[string]bool{}
-	return tags, scan(c, `SELECT release_tag FROM user_changelog_reads WHERE user_id=$1`, func(row *sql.Rows) error {
+	return tags, webshell.Rows(c, `SELECT release_tag FROM user_changelog_reads WHERE user_id=$1`, func(row *sql.Rows) error {
 		var tag string
 		err := row.Scan(&tag)
 		tags[tag] = true
@@ -111,15 +112,15 @@ func readTags(c *webauth.Context) (map[string]bool, error) {
 	}, c.User.ID)
 }
 
-func publishedAt(item entry) time.Time {
+func publishedAt(item webshell.Entry) time.Time {
 	at, _ := time.Parse(time.RFC3339, item.Published)
 	return at
 }
 
 // newest is ChangelogService::getEntries().
-func newest(c *webauth.Context) []entry {
-	list := (shell{directories}).entries(c.App.Now())
-	slices.SortStableFunc(list, func(a, b entry) int { return publishedAt(b).Compare(publishedAt(a)) })
+func newest(c *webauth.Context) []webshell.Entry {
+	list := (webshell.Shell{Files: webshell.Directories}).Entries(c.App.Now())
+	slices.SortStableFunc(list, func(a, b webshell.Entry) int { return publishedAt(b).Compare(publishedAt(a)) })
 	return list
 }
 
@@ -130,7 +131,7 @@ func whatsNew(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	type shown struct {
-		entry
+		webshell.Entry
 		html string
 	}
 	list := []shown{}
@@ -153,9 +154,9 @@ func whatsNew(c *webauth.Context) (*webauth.Response, error) {
 	entries := []inertia.Props{}
 	for _, item := range list {
 		entries = append(entries, inertia.P("tag_name", item.Tag, "title", item.Title, "content", item.Content,
-			"published_at", publishedAt(item.entry).UTC().Format("2006-01-02T15:04:05.000000Z"), "content_html", item.html, "is_read", read[item.Tag]))
+			"published_at", publishedAt(item.Entry).UTC().Format("2006-01-02T15:04:05.000000Z"), "content_html", item.html, "is_read", read[item.Tag]))
 	}
-	unread, err := (shell{directories}).unreadChanges(c)
+	unread, err := (webshell.Shell{Files: webshell.Directories}).UnreadChanges(c)
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +187,7 @@ func unreadAfter(c *webauth.Context, tags ...string) (*webauth.Response, error) 
 	if err := c.App.Redis.Del(c, key).Err(); err != nil {
 		return nil, err
 	}
-	unread, err := (shell{directories}).unreadChanges(c)
+	unread, err := (webshell.Shell{Files: webshell.Directories}).UnreadChanges(c)
 	if err != nil {
 		return nil, err
 	}

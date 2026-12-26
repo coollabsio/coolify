@@ -14,6 +14,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/internal/webshell"
 )
 
 // canvasTables are the tables in the order of ServerCanvas::loadResources().
@@ -75,7 +76,7 @@ func teamResources(c *webauth.Context, team int64, access *webauth.Access) ([]*t
  FROM ` + table + ` r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1 AND r.deleted_at IS NULL`
 	}
 	var out []*teamResource
-	err := scan(c, strings.Join(selects, " UNION ALL "), func(rows *sql.Rows) error {
+	err := webshell.Rows(c, strings.Join(selects, " UNION ALL "), func(rows *sql.Rows) error {
 		r := &teamResource{}
 		if err := rows.Scan(&r.table, &r.id, &r.uuid, &r.name, &r.projectID, &r.project, &r.projectName, &r.environmentID, &r.environment, &r.environmentName, &r.managed, &r.server, &r.host); err != nil {
 			return err

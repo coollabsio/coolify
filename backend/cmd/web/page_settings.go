@@ -3,16 +3,18 @@ package main
 import (
 	"app/internal/webauth"
 	"app/internal/websettings"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
-		websettings.Register(app, websettings.Shell{Root: directories.root, LatestVersion: func(c *webauth.Context) (string, error) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
+		websettings.Register(app, websettings.Shell{Root: webshell.Directories.Root, LatestVersion: func(c *webauth.Context) (string, error) {
 			settings, err := c.Settings()
 			if err != nil {
 				return "", err
 			}
-			return shell{directories}.latestVersion(c, settings)
+			return webshell.Shell{Files: webshell.Directories}.LatestVersion(c, settings)
 		}})
 	})
 }

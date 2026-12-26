@@ -2,9 +2,11 @@ package main
 
 import (
 	"app/internal/webauth"
+	"app/internal/webshell"
 	"app/internal/webstorage"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) { webstorage.Register(app, jobs) })
+	routes.Pages = append(routes.Pages, func(app *webauth.App) { webstorage.Register(app, webshell.Jobs) })
 }

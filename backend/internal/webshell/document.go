@@ -1,4 +1,4 @@
-package main
+package webshell
 
 import (
 	_ "embed"
@@ -26,8 +26,8 @@ type chunk struct {
 	Imports   []string
 }
 
-// newDocument makes the tags of the two @vite calls. {{root}} stands for the URL of the instance.
-func newDocument(manifest []byte) (*document, error) {
+// NewDocument makes the tags of the two @vite calls. {{root}} stands for the URL of the instance.
+func NewDocument(manifest []byte) (*document, error) {
 	var chunks map[string]chunk
 	if err := json.Unmarshal(manifest, &chunks); err != nil {
 		return nil, errors.New("public/build/manifest.json is not valid")
@@ -52,7 +52,7 @@ func viteTags(chunks map[string]chunk, entry string) (string, error) {
 			return
 		}
 		seen[file] = true
-		url := "{{root}}/build/" + escape(file)
+		url := "{{root}}/build/" + Escape(file)
 		if strings.HasSuffix(file, ".css") {
 			styles = append(styles, `<link rel="preload" as="style" href="`+url+`" />`)
 			sheets = append(sheets, `<link rel="stylesheet" href="`+url+`" data-navigate-track="reload" />`)
@@ -87,8 +87,8 @@ func viteTags(chunks map[string]chunk, entry string) (string, error) {
 	return strings.Join(append(append(append(styles, scripts...), sheets...), tags...), ""), nil
 }
 
-// escape is e().
-func escape(s string) string {
+// Escape is e().
+func Escape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&#039;").Replace(s)
 }
 
@@ -134,7 +134,7 @@ func jsText(value string) string {
 	return "'" + value + "'"
 }
 
-func (d *document) render(c *webauth.Context, page inertia.Props) ([]byte, error) {
+func (d *document) Render(c *webauth.Context, page inertia.Props) ([]byte, error) {
 	settings, err := c.Settings()
 	if err != nil {
 		return nil, err
@@ -158,7 +158,7 @@ func (d *document) render(c *webauth.Context, page inertia.Props) ([]byte, error
 			port = "6001"
 		}
 		signedIn = fmt.Sprintf("        \n        <meta name=\"coolify-realtime\" data-key=\"%s\" data-host=\"%s\" data-port=\"%s\">\n        ",
-			escape(webauth.Setting("PUSHER_APP_KEY", "")), escape(webauth.Setting("PUSHER_HOST", "")), escape(port))
+			Escape(webauth.Setting("PUSHER_APP_KEY", "")), Escape(webauth.Setting("PUSHER_HOST", "")), Escape(port))
 		stars, err := starredItems(c)
 		if err != nil {
 			return nil, err
@@ -170,7 +170,7 @@ func (d *document) render(c *webauth.Context, page inertia.Props) ([]byte, error
 		csrf = c.Session.Token()
 	}
 	replace := []string{"{{root}}", c.URL("/"), "{{css}}", strings.ReplaceAll(d.css, "{{root}}", c.URL("/")), "{{app}}", strings.ReplaceAll(d.app, "{{root}}", c.URL("/")),
-		"{{title}}", escape(title), "{{csrf}}", escape(csrf), "{{theme}}", jsText(theme(settings.CustomTheme)), "{{preferred}}", strings.ReplaceAll(jsText(c.PreferredUI()), "'", `"`), "{{auth}}", analytics + signedIn}
+		"{{title}}", Escape(title), "{{csrf}}", Escape(csrf), "{{theme}}", jsText(theme(settings.CustomTheme)), "{{preferred}}", strings.ReplaceAll(jsText(c.PreferredUI()), "'", `"`), "{{auth}}", analytics + signedIn}
 	for name, value := range markers {
 		text, err := script(value)
 		if err != nil {

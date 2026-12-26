@@ -1,4 +1,4 @@
-package main
+package webshell
 
 import (
 	"strings"
@@ -6,8 +6,8 @@ import (
 	"golang.org/x/text/width"
 )
 
-// limit is Str::limit(). A wide character counts for two.
-func limit(text string, columns int) string {
+// Limit is Str::limit(). A wide character counts for two.
+func Limit(text string, columns int) string {
 	used, end := 0, -1
 	for at, r := range text {
 		size := 1
@@ -27,8 +27,8 @@ func limit(text string, columns int) string {
 
 func digit(s string, at int) bool { return at < len(s) && s[at] >= '0' && s[at] <= '9' }
 
-// compareNatural is strnatcasecmp().
-func compareNatural(a, b string) int {
+// CompareNatural is strnatcasecmp().
+func CompareNatural(a, b string) int {
 	if a == "" || b == "" {
 		return len(a) - len(b)
 	}

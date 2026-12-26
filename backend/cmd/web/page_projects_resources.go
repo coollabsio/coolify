@@ -19,10 +19,12 @@ import (
 	"app/internal/resourcestatus"
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("project.resource.index", resourcesPage)
 		app.Handle("project.resource.index.rows", resourcesRows)
 	})
@@ -143,7 +145,7 @@ func resourcesPage(c *webauth.Context) (*webauth.Response, error) {
 	}
 	e := p.environment
 	return c.Render("Project/Resources", inertia.P(
-		"title", limit(e.name, 10)+" > Resources | Coolify",
+		"title", webshell.Limit(e.name, 10)+" > Resources | Coolify",
 		"project", inertia.P("uuid", p.project.uuid, "name", p.project.name, "url", c.Path("project.show", "project_uuid", p.project.uuid)),
 		"environment", inertia.P("uuid", e.uuid, "name", e.name,
 			"editUrl", link(p.access.Allows("write", p.project.uuid, "", ""), "project.environment.edit"),
@@ -236,7 +238,7 @@ func listWhere(c *webauth.Context, table, where string, args ...any) ([]*listed,
 		columns += working + `,COALESCE(r.status,''),COALESCE(r.restart_count,0),0,false`
 	}
 	out := []*listed{}
-	err := scan(c, `SELECT `+columns+` FROM `+table+` r`+destinationServer+joined+` WHERE r.deleted_at IS NULL AND `+where+` ORDER BY r.id`, func(rows *sql.Rows) error {
+	err := webshell.Rows(c, `SELECT `+columns+` FROM `+table+` r`+destinationServer+joined+` WHERE r.deleted_at IS NULL AND `+where+` ORDER BY r.id`, func(rows *sql.Rows) error {
 		r := &listed{table: table}
 		into := []any{&r.id, &r.uuid, &r.name, &r.description, &r.key, &r.server, &r.functional, &r.status, &r.restarts, &r.maximum, &r.limitReached}
 		switch table {
@@ -292,7 +294,7 @@ func combinedStatus(main string, others []string) string {
 // applicationStatuses gives the statuses on the additional servers by application.
 func applicationStatuses(c *webauth.Context, ids []int64) (map[int64][]string, error) {
 	out := map[int64][]string{}
-	return out, scan(c, `SELECT a.application_id,COALESCE(a.status,'') FROM additional_destinations a JOIN servers s ON s.id=a.server_id AND s.deleted_at IS NULL
+	return out, webshell.Rows(c, `SELECT a.application_id,COALESCE(a.status,'') FROM additional_destinations a JOIN servers s ON s.id=a.server_id AND s.deleted_at IS NULL
  WHERE a.application_id=ANY($1) ORDER BY a.id`, func(rows *sql.Rows) error {
 		var id int64
 		var status string
@@ -305,7 +307,7 @@ func applicationStatuses(c *webauth.Context, ids []int64) (map[int64][]string, e
 // serviceStatuses is the status of each service from its containers.
 func serviceStatuses(c *webauth.Context, ids []int64) (map[int64]string, error) {
 	out, parts := map[int64]string{}, map[int64][]string{}
-	err := scan(c, `SELECT service_id,COALESCE(status,'')||CASE WHEN exclude_from_status THEN ':excluded' ELSE '' END FROM (
+	err := webshell.Rows(c, `SELECT service_id,COALESCE(status,'')||CASE WHEN exclude_from_status THEN ':excluded' ELSE '' END FROM (
  SELECT service_id,status,exclude_from_status,is_removed_from_compose,0 AS o,id FROM service_applications WHERE service_id=ANY($1) AND deleted_at IS NULL
  UNION ALL SELECT service_id,status,exclude_from_status,is_removed_from_compose,1,id FROM service_databases WHERE service_id=ANY($1) AND deleted_at IS NULL) p
  WHERE is_removed_from_compose IS NOT TRUE ORDER BY o,id`, func(rows *sql.Rows) error {
@@ -321,7 +323,7 @@ func serviceStatuses(c *webauth.Context, ids []int64) (map[int64]string, error) 
 	for _, id := range ids {
 		out[id] = resourcestatus.ServiceStatus(parts[id])
 	}
-	return out, scan(c, `SELECT id FROM services r WHERE id=ANY($1) AND (SELECT properties->>'status' IN ('queued','in_progress') AND COALESCE(updated_at,created_at) >
+	return out, webshell.Rows(c, `SELECT id FROM services r WHERE id=ANY($1) AND (SELECT properties->>'status' IN ('queued','in_progress') AND COALESCE(updated_at,created_at) >
  $2::timestamp - CASE WHEN properties->>'status'='queued' THEN interval '600 seconds' ELSE interval '900 seconds' END
  FROM activity_log WHERE properties->>'type_uuid'=r.uuid ORDER BY created_at DESC LIMIT 1)`, func(rows *sql.Rows) error {
 		var id int64
@@ -334,7 +336,7 @@ func serviceStatuses(c *webauth.Context, ids []int64) (map[int64]string, error) 
 // taggables gives the tags of records of one model by record.
 func taggables(c *webauth.Context, model string, ids []int64) (map[int64][]inertia.Props, error) {
 	out := map[int64][]inertia.Props{}
-	return out, scan(c, `SELECT g.taggable_id,t.id,t.name FROM tags t INNER JOIN taggables g ON t.id=g.tag_id WHERE g.taggable_type=$1 AND g.taggable_id=ANY($2)`, func(rows *sql.Rows) error {
+	return out, webshell.Rows(c, `SELECT g.taggable_id,t.id,t.name FROM tags t INNER JOIN taggables g ON t.id=g.tag_id WHERE g.taggable_type=$1 AND g.taggable_id=ANY($2)`, func(rows *sql.Rows) error {
 		var record, id int64
 		var name string
 		err := rows.Scan(&record, &id, &name)

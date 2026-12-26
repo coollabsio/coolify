@@ -20,10 +20,12 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/webresource"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("shared-variables.index", variablesOverview)
 		app.Handle("shared-variables.project.index", variableProjects)
 		app.Handle("shared-variables.environment.index", variableEnvironments)
@@ -178,7 +180,7 @@ func variableProjects(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	counts := map[int64]int64{}
-	if err := scan(c, `SELECT project_id,count(*) FROM shared_environment_variables WHERE type='project' AND team_id=$1 AND project_id IS NOT NULL GROUP BY project_id`, func(rows *sql.Rows) error {
+	if err := webshell.Rows(c, `SELECT project_id,count(*) FROM shared_environment_variables WHERE type='project' AND team_id=$1 AND project_id IS NOT NULL GROUP BY project_id`, func(rows *sql.Rows) error {
 		var id, count int64
 		err := rows.Scan(&id, &count)
 		counts[id] = count
@@ -231,7 +233,7 @@ func variableEnvironments(c *webauth.Context) (*webauth.Response, error) {
 
 func variableServers(c *webauth.Context) (*webauth.Response, error) {
 	servers := []inertia.Props{}
-	err := scan(c, `SELECT s.uuid,s.name,s.description,s.ip,`+working+` FROM servers s LEFT JOIN server_settings t ON t.server_id=s.id
+	err := webshell.Rows(c, `SELECT s.uuid,s.name,s.description,s.ip,`+working+` FROM servers s LEFT JOIN server_settings t ON t.server_id=s.id
  WHERE s.team_id=$1 AND s.deleted_at IS NULL ORDER BY s.name`, func(rows *sql.Rows) error {
 		var uuid, name string
 		var description, ip *string
@@ -381,29 +383,24 @@ func variableInput(in apiwrite.Input) apiwrite.Input {
 	return in
 }
 
-// plainText is an exception with a text for the user.
-type plainText string
-
-func (t plainText) Error() string { return string(t) }
-
 // createVariable is CreateSharedVariable with the policy `update` on the owner.
 func createVariable(u *apiwrite.Unit, c *webauth.Context, o *variableOwner, in apiwrite.Input) error {
 	if !o.updates() {
 		return webauth.Forbidden
 	}
 	if o.scope == "server" && slices.Contains(builtIn, in.Text("key")) {
-		return plainText("Cannot create predefined variable.")
+		return webshell.PlainText("Cannot create predefined variable.")
 	}
 	taken, err := u.Exists("shared_environment_variables WHERE type=$1 AND "+o.scope+"_id=$2 AND key=$3", o.scope, o.id, in.Text("key"))
 	if err != nil {
 		return err
 	}
 	if taken {
-		return plainText("Variable already exists.")
+		return webshell.PlainText("Variable already exists.")
 	}
 	switch in.Get("value").(type) {
 	case []any, map[string]any:
-		return plainText("openssl_encrypt(): Argument #1 ($data) must be of type string, array given")
+		return webshell.PlainText("openssl_encrypt(): Argument #1 ($data) must be of type string, array given")
 	}
 	attributes := apiwrite.M("key", in.Get("key"), "value", in.Get("value"), "is_multiline", in.Get("is_multiline"), "is_literal", in.Get("is_literal"),
 		"comment", in.Get("comment"), "type", o.scope, "team_id", c.Team.ID)
@@ -428,7 +425,7 @@ func storeVariable(c *webauth.Context) (*webauth.Response, error) {
 		return nil, webauth.Errors(errs)
 	}
 	if err := c.Write(func(u *apiwrite.Unit) error { return createVariable(u, c, o, in) }); err != nil {
-		text, err := errorText(c, err)
+		text, err := webshell.ErrorText(c, err)
 		if err != nil {
 			return nil, err
 		}
@@ -461,9 +458,9 @@ func saveVariableLines(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		var invalid envvars.InvalidText
 		if errors.As(err, &invalid) {
-			err = plainText(invalid)
+			err = webshell.PlainText(invalid)
 		}
-		text, err := errorText(c, err)
+		text, err := webshell.ErrorText(c, err)
 		if err != nil {
 			return nil, err
 		}
@@ -607,7 +604,7 @@ func withVariable(level string, handler func(*variablePage) (*webauth.Response, 
 		})
 		var reply *variableReply
 		if errors.As(err, &reply) {
-			text, err := errorText(c, reply.err)
+			text, err := webshell.ErrorText(c, reply.err)
 			if err != nil {
 				return nil, err
 			}

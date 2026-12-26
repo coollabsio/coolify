@@ -16,10 +16,12 @@ import (
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("project.resource.create.scan", scanRepository)
 		app.Handle("project.resource.create.config-plan", planConfigFile)
 		app.Handle("project.resource.create.config-create", createFromConfigFile)
@@ -169,7 +171,7 @@ func (t *scanTarget) detect() (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return skipped("toast", toast("error", text)), nil
+		return skipped("toast", webshell.Toast("error", text)), nil
 	}
 	checked := apiwrite.Input{Map: apiwrite.M("branch", app.Raw("git_branch"), "base_directory", t.base())}
 	if errs := checked.Validate(nil, apiwrite.F("branch", "required", apiwrite.RuleFunc(apiwrite.GitBranch)), baseDirectoryRules); errs.Any() {
@@ -187,10 +189,10 @@ func (t *scanTarget) detect() (any, error) {
 		return nil, err
 	}
 	if server == nil {
-		return skipped("toast", toast("error", "Destination not found.")), nil
+		return skipped("toast", webshell.Toast("error", "Destination not found.")), nil
 	}
 	if !server.Functional() {
-		return skipped("toast", toast("error", "The server is not validated or not reachable. Validate it first.")), nil
+		return skipped("toast", webshell.Toast("error", "The server is not validated or not reachable. Validate it first.")), nil
 	}
 	service := c.Acting()
 	cache, err := service.Cache()
@@ -203,7 +205,7 @@ func (t *scanTarget) detect() (any, error) {
 		// The error can have the command with a Git token.
 		log.Print("web: the scan of a repository failed")
 		return detectionProps(loadcompose.Detection{}).With("failed", true).
-			With("toast", toast("error", "Smart Scan could not read the repository. Check the repository access and the branch.")), nil
+			With("toast", webshell.Toast("error", "Smart Scan could not read the repository. Check the repository access and the branch.")), nil
 	}
 	return detectionProps(result), nil
 }
@@ -250,7 +252,7 @@ func messageOf(c *webauth.Context, err error) (string, error) {
 	if text, ok := projectconfig.Reason(err); ok {
 		return text, nil
 	}
-	return errorText(c, err)
+	return webshell.ErrorText(c, err)
 }
 
 var configFileRules = []apiwrite.FieldRules{apiwrite.F("config_file", "required|string|max:2048"), apiwrite.F("config_source", "required|string|in:template,file")}
@@ -283,7 +285,7 @@ func (t *scanTarget) placed(u *apiwrite.Unit, data apiwrite.Input) error {
 		return err
 	}
 	if at == nil {
-		return plainText("Destination not found.")
+		return webshell.PlainText("Destination not found.")
 	}
 	data.Set("server_uuid", at.Server.UUID())
 	data.Set("destination_uuid", at.UUID())
@@ -349,7 +351,7 @@ func planConfigFile(c *webauth.Context) (*webauth.Response, error) {
 func planError(c *webauth.Context, err error) (string, error) {
 	var invalid *webauth.Invalid
 	var abort *webauth.Abort
-	var plain plainText
+	var plain webshell.PlainText
 	if _, ok := projectconfig.Reason(err); ok || errors.As(err, &invalid) || errors.As(err, &abort) || errors.As(err, &plain) {
 		return messageOf(c, err)
 	}
@@ -380,7 +382,7 @@ func createFromConfigFile(c *webauth.Context) (*webauth.Response, error) {
 			return err
 		}
 		if len(planned.Plan.Errors) > 0 {
-			return plainText("The file has errors. Scan again to see them.")
+			return webshell.PlainText("The file has errors. Scan again to see them.")
 		}
 		created, err := planned.Create()
 		if err != nil {
@@ -394,7 +396,7 @@ func createFromConfigFile(c *webauth.Context) (*webauth.Response, error) {
 	})
 	if err != nil {
 		if text, ok := projectconfig.Reason(err); ok {
-			err = plainText(text)
+			err = webshell.PlainText(text)
 		}
 		return failedToast(c, err, nil)
 	}

@@ -1,5 +1,8 @@
 package main
 
-import "app/internal/webresource"
+import (
+	"app/internal/webresource"
+	"app/routes"
+)
 
-func init() { pages = append(pages, webresource.Register) }
+func init() { routes.Pages = append(routes.Pages, webresource.Register) }

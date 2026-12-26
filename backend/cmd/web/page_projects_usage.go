@@ -15,10 +15,12 @@ import (
 	"app/internal/sentinelmetrics"
 	"app/internal/serverstate"
 	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("usage", usagePage)
 		app.Handle("usage.live", usageLive)
 	})
@@ -36,7 +38,7 @@ func environmentOf(c *webauth.Context) (*serverstate.Env, error) {
 		return nil, errors.New("the dashboard needs the Redis cache")
 	}
 	return &serverstate.Env{DB: c.App.DB, Cache: redis, Remote: service.Remote, Queue: service.Queue, Write: service, Now: c.App.Now, Cloud: service.Cloud,
-		Version: c.App.Version, Root: cmp.Or(directories.root, ".."), Storage: remote.ConfigFromEnv().StorageDir}, nil
+		Version: c.App.Version, Root: cmp.Or(webshell.Directories.Root, ".."), Storage: remote.ConfigFromEnv().StorageDir}, nil
 }
 
 var usageStatuses = [][2]string{{"needs_attention", "Needs attention"}, {"unreachable", "Unreachable"}, {"healthy", "Healthy"}}

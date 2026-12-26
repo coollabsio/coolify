@@ -18,10 +18,12 @@ import (
 	"app/internal/services"
 	"app/internal/sitearchive"
 	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("project.resource.create.application", createApplication)
 		app.Handle("project.resource.create.static-archive.prepare-s3", prepareArchive)
 	})
@@ -84,7 +86,7 @@ func (f *applicationForm) target(u *apiwrite.Unit) (createapplication.Place, err
 		return createapplication.Place{}, err
 	}
 	if at == nil {
-		return createapplication.Place{}, plainText("Destination not found.")
+		return createapplication.Place{}, webshell.PlainText("Destination not found.")
 	}
 	if f.place, err = creating(f.c); err != nil {
 		return createapplication.Place{}, err
@@ -100,7 +102,7 @@ func (f *applicationForm) created(app *apiwrite.Record) {
 
 // needsDestination makes the 500 of the forms that throw without a destination.
 func needsDestination(err error) error {
-	if err == plainText("Destination not found.") {
+	if err == webshell.PlainText("Destination not found.") {
 		return &webauth.Abort{Status: http.StatusInternalServerError, Message: "Destination not found."}
 	}
 	return err
@@ -173,7 +175,7 @@ func (f *applicationForm) compose() error {
 			return err
 		}
 		if at == nil {
-			return plainText("Destination not found.")
+			return webshell.PlainText("Destination not found.")
 		}
 		return u.InTransaction(func() (err error) {
 			f.location, err = createService(f.c, u, p, services.NewService{Environment: p.environment.id, Server: at.Server.ID(), Destination: at.Record, Compose: source})
@@ -186,17 +188,17 @@ func (f *applicationForm) compose() error {
 func checkCompose(source string) error {
 	document, err := compose.ParseDocument(source)
 	if err != nil {
-		return plainText(err.Error())
+		return webshell.PlainText(err.Error())
 	}
 	services := (*composephp.Array)(nil)
 	if root, ok := document.(*composephp.Array); ok {
 		services, _ = root.Get("services").(*composephp.Array)
 	}
 	if services == nil || services.Len() == 0 || services.IsList() {
-		return plainText(`The Docker Compose file must define at least one service under "services".`)
+		return webshell.PlainText(`The Docker Compose file must define at least one service under "services".`)
 	}
 	if err := compose.Validate(source); err != nil {
-		return plainText(err.Error())
+		return webshell.PlainText(err.Error())
 	}
 	return nil
 }
@@ -224,7 +226,7 @@ func (f *applicationForm) publish() error {
 			return err
 		}
 		if at == nil {
-			return plainText("Destination not found.")
+			return webshell.PlainText("Destination not found.")
 		}
 		if err := sitearchive.New(u).Verify(c.Team.ID, id); err != nil {
 			return err
@@ -257,7 +259,7 @@ func (f *applicationForm) publish() error {
 
 func archiveError(err error) error {
 	if text, ok := createapplication.Refused(err); ok {
-		return plainText(text)
+		return webshell.PlainText(text)
 	}
 	return err
 }
@@ -452,7 +454,7 @@ func (f *applicationForm) github() error {
 		apiwrite.F("selected_repository_repo", "required", "string", `regex:/^[a-zA-Z0-9\-_\.]+$/`),
 		apiwrite.F("selected_branch_name", "required", "string", apiwrite.RuleFunc(apiwrite.GitBranch))}, directoryRules()...)...)
 	if errs.Any() {
-		return plainText("Invalid repository data: " + errs.First())
+		return webshell.PlainText("Invalid repository data: " + errs.First())
 	}
 	owner, repository, branch := g.Text("owner"), g.Text("repository"), g.Text("git_branch")
 	return f.persist("is_static", func(u *apiwrite.Unit, _ createapplication.Place) (*apiwrite.Map, func(string) (string, error), error) {
@@ -496,7 +498,7 @@ func (f *applicationForm) provider(provider string) error {
 	errs := checked.Validate(nil, append([]apiwrite.FieldRules{apiwrite.F("selected_repository_path", "required|string"),
 		apiwrite.F("selected_branch_name", "required", "string", apiwrite.RuleFunc(apiwrite.GitBranch))}, directoryRules()...)...)
 	if errs.Any() {
-		return plainText("Invalid repository data: " + errs.First())
+		return webshell.PlainText("Invalid repository data: " + errs.First())
 	}
 	path, branch := g.Text("path"), g.Text("git_branch")
 	return f.persist("is_static", func(u *apiwrite.Unit, _ createapplication.Place) (*apiwrite.Map, func(string) (string, error), error) {

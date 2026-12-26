@@ -14,10 +14,11 @@ import (
 	"app/internal/webauth"
 	"app/internal/webplace"
 	"app/internal/webresource"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("GET broadcasting/auth", authorizeChannel)
 	})
 }

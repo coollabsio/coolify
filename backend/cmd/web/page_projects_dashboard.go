@@ -13,10 +13,12 @@ import (
 	"app/internal/inertia"
 	"app/internal/serverstate"
 	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("dashboard", dashboardPage)
 		app.Handle("dashboard.stars.destroy", destroyStar)
 		app.Handle("dashboard.stars.reorder", reorderStars)
@@ -100,7 +102,7 @@ func starredCards(c *webauth.Context, checks *dashboardChecks, servers []*fleetS
 		model  string
 	}
 	var stars []star
-	if err := scan(c, `SELECT id,starrable_type,starrable_id FROM stars WHERE user_id=$1 ORDER BY position,id`, func(rows *sql.Rows) error {
+	if err := webshell.Rows(c, `SELECT id,starrable_type,starrable_id FROM stars WHERE user_id=$1 ORDER BY position,id`, func(rows *sql.Rows) error {
 		var s star
 		err := rows.Scan(&s.id, &s.model, &s.of)
 		stars = append(stars, s)
@@ -139,7 +141,7 @@ func starredCards(c *webauth.Context, checks *dashboardChecks, servers []*fleetS
 // pendingInvitations is LoadDashboard::pendingInvitations().
 func pendingInvitations(c *webauth.Context) ([]inertia.Props, error) {
 	out := []inertia.Props{}
-	return out, scan(c, `SELECT i.uuid,t.name,i.role,i.created_at FROM team_invitations i JOIN teams t ON t.id=i.team_id JOIN users u ON u.id=$1
+	return out, webshell.Rows(c, `SELECT i.uuid,t.name,i.role,i.created_at FROM team_invitations i JOIN teams t ON t.id=i.team_id JOIN users u ON u.id=$1
  WHERE i.email=lower(u.email) AND NOT COALESCE(u.created_by_invitation,false) AND u.email_verified_at IS NOT NULL AND NOT EXISTS(SELECT 1 FROM team_user m WHERE m.team_id=i.team_id AND m.user_id=u.id)
  ORDER BY i.created_at,i.id`, func(rows *sql.Rows) error {
 		var uuid, team, role string
@@ -160,7 +162,7 @@ func latestDeployments(c *webauth.Context, access *webauth.Access) (any, error) 
 	projects, environments, resources := access.Scope()
 	list := func(condition, order string) ([]inertia.Props, error) {
 		now, out := c.App.Now(), []inertia.Props{}
-		return out, scan(c, `SELECT q.deployment_uuid,q.deployment_url,q.application_name,q.pull_request_id,q.server_name,q.status,q.scan_gate_result,q.created_at,q.finished_at,
+		return out, webshell.Rows(c, `SELECT q.deployment_uuid,q.deployment_url,q.application_name,q.pull_request_id,q.server_name,q.status,q.scan_gate_result,q.created_at,q.finished_at,
  CASE WHEN a.deleted_at IS NULL THEN p.name ELSE '' END,CASE WHEN a.deleted_at IS NULL THEN e.name ELSE '' END
  FROM applications a JOIN environments e ON e.id=a.environment_id JOIN projects p ON p.id=e.project_id
  JOIN LATERAL (SELECT * FROM application_deployment_queues d WHERE d.application_id=a.id::text AND `+condition+` ORDER BY d.id DESC LIMIT 5) q ON true
@@ -207,7 +209,7 @@ func dashboardPage(c *webauth.Context) (*webauth.Response, error) {
 		return c.Redirect(c.Path("dashboard.canvas")), nil
 	}
 	if failure := c.Session.String("error"); apiwrite.Bool(failure) {
-		flashToast(c, toast("error", failure))
+		webshell.FlashToast(c, webshell.Toast("error", failure))
 	}
 	var servers []*fleetServer
 	hasKeys := false

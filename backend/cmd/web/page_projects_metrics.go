@@ -19,10 +19,12 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/sentinelmetrics"
 	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("metrics", metricsPage)
 		app.Handle("metrics.data", metricsData)
 		app.Handle("metrics.enable", enableMetrics)
@@ -126,7 +128,7 @@ func enableMetrics(c *webauth.Context) (*webauth.Response, error) {
 		enabled++
 	}
 	toast := func(kind, title, text string) {
-		toasts = append(toasts, inertia.P("type", kind, "title", title, "description", escape(text)))
+		toasts = append(toasts, inertia.P("type", kind, "title", title, "description", webshell.Escape(text)))
 	}
 	if enabled > 0 {
 		noun := "servers"
@@ -473,7 +475,7 @@ func containersOf(c *webauth.Context, ids []string) (map[string]containerMeta, e
 		if from == "" {
 			from = " JOIN environments e ON e.id=r.environment_id"
 		}
-		err := scan(c, "SELECT r.uuid,r.name,COALESCE("+image+",''),p.uuid,e.uuid FROM "+table+" r"+from+
+		err := webshell.Rows(c, "SELECT r.uuid,r.name,COALESCE("+image+",''),p.uuid,e.uuid FROM "+table+" r"+from+
 			" JOIN projects p ON p.id=e.project_id WHERE p.team_id=$1 AND r.deleted_at IS NULL AND r.uuid=ANY($2) ORDER BY r.id", func(rows *sql.Rows) error {
 			var uuid, name, image, project, environment string
 			if err := rows.Scan(&uuid, &name, &image, &project, &environment); err != nil {

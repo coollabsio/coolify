@@ -22,10 +22,12 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("vulnerabilities", vulnerabilitiesPage)
 		app.Handle("vulnerabilities.data", vulnerabilitiesData)
 		app.Handle("vulnerabilities.export", vulnerabilitiesExport)
@@ -64,7 +66,7 @@ func newFleetListing(c *webauth.Context) (*fleetListing, error) {
 	for _, r := range resources {
 		l.places[resourceModels[r.table]+"#"+r.uuid] = r
 	}
-	if err := scan(c, `SELECT s.uuid,s.name,COALESCE(t.is_image_scan_enabled,false) OR COALESCE((s.server_metadata::jsonb)->'transfer'->>'status','')='transferred'
+	if err := webshell.Rows(c, `SELECT s.uuid,s.name,COALESCE(t.is_image_scan_enabled,false) OR COALESCE((s.server_metadata::jsonb)->'transfer'->>'status','')='transferred'
  FROM servers s LEFT JOIN server_settings t ON t.server_id=s.id WHERE s.team_id=$1 AND s.deleted_at IS NULL`, func(rows *sql.Rows) error {
 		var uuid, name string
 		var scans bool
@@ -95,7 +97,7 @@ func newFleetListing(c *webauth.Context) (*fleetListing, error) {
 	}
 	if len(others) > 0 {
 		// A resource of the team can be on a server of another team.
-		if err := scan(c, `SELECT uuid,name FROM servers WHERE uuid=ANY($1) AND deleted_at IS NULL`, func(rows *sql.Rows) error {
+		if err := webshell.Rows(c, `SELECT uuid,name FROM servers WHERE uuid=ANY($1) AND deleted_at IS NULL`, func(rows *sql.Rows) error {
 			var uuid, name string
 			err := rows.Scan(&uuid, &name)
 			l.servers[uuid] = name

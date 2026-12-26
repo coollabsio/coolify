@@ -66,7 +66,7 @@ func serve(port int, handler http.Handler) error {
 	}, ingress.StopTime)
 }
 
-func Run(port int) error {
+func API(port int) error {
 	db, err := openDB(os.Getenv("DATABASE_URL"), true)
 	if err != nil {
 		return err

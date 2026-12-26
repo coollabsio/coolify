@@ -10,10 +10,12 @@ import (
 
 	"app/internal/inertia"
 	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("project.index", projectList)
 		app.Handle("project.show", projectPage)
 	})
@@ -119,7 +121,7 @@ func projectEnvironments(c *webauth.Context, access *webauth.Access, projects []
 	}
 	granted, inEnvironments, resources := access.Scope()
 	environments = []int64{}
-	err = scan(c, `SELECT id,project_id,uuid,name,description FROM environments WHERE project_id=ANY($1) `+order, func(rows *sql.Rows) error {
+	err = webshell.Rows(c, `SELECT id,project_id,uuid,name,description FROM environments WHERE project_id=ANY($1) `+order, func(rows *sql.Rows) error {
 		var e environment
 		if err := rows.Scan(&e.id, &e.projectID, &e.uuid, &e.name, &e.description); err != nil {
 			return err
@@ -132,7 +134,7 @@ func projectEnvironments(c *webauth.Context, access *webauth.Access, projects []
 	if err != nil {
 		return nil, err
 	}
-	err = scan(c, `SELECT environment_id,count(*) FROM (`+visibleResources+`) r GROUP BY environment_id`, func(rows *sql.Rows) error {
+	err = webshell.Rows(c, `SELECT environment_id,count(*) FROM (`+visibleResources+`) r GROUP BY environment_id`, func(rows *sql.Rows) error {
 		var id, count int64
 		if err := rows.Scan(&id, &count); err != nil {
 			return err
@@ -148,20 +150,6 @@ func projectEnvironments(c *webauth.Context, access *webauth.Access, projects []
 		return nil
 	}, environments, access.WholeTeam(), granted, inEnvironments, resources)
 	return environments, err
-}
-
-func scan(c *webauth.Context, query string, each func(*sql.Rows) error, args ...any) error {
-	rows, err := c.App.DB.QueryContext(c, query, args...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		if err := each(rows); err != nil {
-			return err
-		}
-	}
-	return rows.Err()
 }
 
 // projectList is ProjectController::index().
@@ -183,7 +171,7 @@ func projectList(c *webauth.Context) (*webauth.Response, error) {
 	}
 	granted, inEnvironments, resources := access.Scope()
 	// Names of servers of other teams stay hidden.
-	err = scan(c, `WITH r AS (`+visibleResources+`), hosts AS (
+	err = webshell.Rows(c, `WITH r AS (`+visibleResources+`), hosts AS (
  SELECT r.environment_id,d.server_id FROM r JOIN standalone_dockers d ON r.destination_type='App\Models\StandaloneDocker' AND d.id=r.destination_id
  UNION SELECT r.environment_id,d.server_id FROM r JOIN swarm_dockers d ON r.destination_type='App\Models\SwarmDocker' AND d.id=r.destination_id
  UNION SELECT r.environment_id,a.server_id FROM r JOIN additional_destinations a ON a.application_id=r.application_id)
@@ -206,7 +194,7 @@ func projectList(c *webauth.Context) (*webauth.Response, error) {
 	}
 	items := []inertia.Props{}
 	for _, p := range projects {
-		slices.SortStableFunc(p.servers, compareNatural)
+		slices.SortStableFunc(p.servers, webshell.CompareNatural)
 		icon, err := c.ImageURL(p.icon, "project.icon", "project_uuid", p.uuid)
 		if err != nil {
 			return nil, err
@@ -280,7 +268,7 @@ func environmentsPage(c *webauth.Context, at *place) (*webauth.Response, error) 
 		edit, create = c.Path("project.edit", "project_uuid", p.uuid), c.Path("project.environment.store", "project_uuid", p.uuid)
 	}
 	return c.Render("Project/Show", inertia.P(
-		"title", limit(p.name, 10)+" > Environments | Coolify",
+		"title", webshell.Limit(p.name, 10)+" > Environments | Coolify",
 		"project", inertia.P("uuid", p.uuid, "name", p.name, "editUrl", edit, "listUrl", c.Path("project.show", "project_uuid", p.uuid),
 			"canvasUrl", c.Path("project.canvas", "project_uuid", p.uuid)),
 		"environments", rows, "viewMode", shownView(c, "project", "grid"), "createEnvironmentUrl", create, "listViewUrl", c.Path("shell.list-view", "page", "project"),
@@ -307,7 +295,7 @@ func compareEnvironments(a, b string) int {
 	if n := rank(a) - rank(b); n != 0 {
 		return n
 	}
-	return compareNatural(a, b)
+	return webshell.CompareNatural(a, b)
 }
 
 // syncState is the coolify.json badge of an environment, from ConfigSyncStatus and configSyncSummary().
@@ -323,7 +311,7 @@ func configLinks(c *webauth.Context, environments []int64) (map[int64]syncState,
 		progress, neutral        = "bg-coollabs dark:bg-brand-light animate-pulse", "bg-neutral-400 dark:bg-neutral-500"
 	)
 	out := map[int64]syncState{}
-	err := scan(c, `SELECT l.environment_id,l.suspended_at,l.mode,r.status,COALESCE(r.commit_sha,''),
+	err := webshell.Rows(c, `SELECT l.environment_id,l.suspended_at,l.mode,r.status,COALESCE(r.commit_sha,''),
  CASE WHEN jsonb_typeof(r.plan::jsonb->'changes') ='array' THEN jsonb_array_length(r.plan::jsonb->'changes') ELSE 0 END
  FROM environment_config_links l LEFT JOIN LATERAL (SELECT status,commit_sha,plan FROM environment_config_revisions
  WHERE link_id=l.id AND status NOT IN ('skipped','superseded') ORDER BY id DESC LIMIT 1) r ON TRUE WHERE l.environment_id=ANY($1)`, func(rows *sql.Rows) error {

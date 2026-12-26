@@ -19,10 +19,12 @@ import (
 	"app/internal/sitearchive"
 	"app/internal/webauth"
 	"app/internal/websession"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("project.resource.create.public", checkPublic)
 		app.Handle("project.resource.create.repositories", listRepositories)
 		app.Handle("project.resource.create.branches", listBranches)
@@ -54,12 +56,12 @@ type gitURL struct{ phpvalue.URL }
 func parseGitURL(text string) (gitURL, error) {
 	u, ok := phpvalue.ParseURL(text)
 	if !ok {
-		return gitURL{}, plainText("The string `" + text + "` is no valid url.")
+		return gitURL{}, webshell.PlainText("The string `" + text + "` is no valid url.")
 	}
 	switch scheme := apiwrite.Lower(u.Scheme); scheme {
 	case "", "http", "https", "mailto", "tel":
 	default:
-		return gitURL{}, plainText("The scheme `" + scheme + "` isn't valid. It should be either `http`, `https`, `mailto`, `tel`.")
+		return gitURL{}, webshell.PlainText("The scheme `" + scheme + "` isn't valid. It should be either `http`, `https`, `mailto`, `tel`.")
 	}
 	return gitURL{u}, nil
 }
@@ -78,7 +80,7 @@ func validRepository(text string) error {
 		in.Set("repository_url", nil)
 	}
 	if errs := in.Validate(nil, apiwrite.F("repository_url", "required", "string", apiwrite.GitRepositoryURL(false))); errs.Any() {
-		return plainText("Invalid repository URL: " + errs.First())
+		return webshell.PlainText("Invalid repository URL: " + errs.First())
 	}
 	return nil
 }
@@ -161,7 +163,7 @@ func (s *publicCheck) find() error {
 		return nil
 	}
 	if s.at.github == nil {
-		return plainText("The public GitHub source is missing.")
+		return webshell.PlainText("The public GitHub source is missing.")
 	}
 	client := gitClient(s.c)
 	source, err := client.Github(s.c, s.at.github.ID())
@@ -190,7 +192,7 @@ func (s *publicCheck) find() error {
 			branch = branch[:strings.LastIndexByte(branch, '/')]
 			continue
 		}
-		return plainText(err.Error())
+		return webshell.PlainText(err.Error())
 	}
 }
 
@@ -265,11 +267,11 @@ func failedToast(c *webauth.Context, err error, more inertia.Props) (*webauth.Re
 	if isMissing(err) {
 		return nil, webauth.NotFound
 	}
-	text, err := errorText(c, err)
+	text, err := webshell.ErrorText(c, err)
 	if err != nil {
 		return nil, err
 	}
-	return c.JSON(http.StatusUnprocessableEntity, more.With("toast", toast("error", text)))
+	return c.JSON(http.StatusUnprocessableEntity, more.With("toast", webshell.Toast("error", text)))
 }
 
 // sourceKinds are the models of the Git Apps.
@@ -371,7 +373,7 @@ func listRepositories(c *webauth.Context) (*webauth.Response, error) {
 		list, err = b.client.OAuthRepositories(c, b.oauth, b.groups)
 	}
 	if err != nil {
-		return failedToast(c, plainText(err.Error()), nil)
+		return failedToast(c, webshell.PlainText(err.Error()), nil)
 	}
 	out := []inertia.Props{}
 	for _, item := range list {
@@ -406,7 +408,7 @@ func listBranches(c *webauth.Context) (*webauth.Response, error) {
 	switch {
 	case b.github != nil && (apiwrite.Blank(in.Get("owner")) || apiwrite.Blank(in.Get("repository"))):
 		const text = "Select a repository first."
-		return c.JSON(http.StatusUnprocessableEntity, inertia.P("errors", inertia.P("selected_repository_id", []string{text}), "toast", toast("error", text)))
+		return c.JSON(http.StatusUnprocessableEntity, inertia.P("errors", inertia.P("selected_repository_id", []string{text}), "toast", webshell.Toast("error", text)))
 	case b.github != nil:
 		list, err = b.client.GithubBranches(c, b.github, in.Text("owner"), in.Text("repository"))
 	case b.oauth.Kind == "gitlab":
@@ -415,7 +417,7 @@ func listBranches(c *webauth.Context) (*webauth.Response, error) {
 		list, err = b.client.OAuthBranches(c, b.oauth, in.Text("path"))
 	}
 	if err != nil {
-		return failedToast(c, plainText(err.Error()), nil)
+		return failedToast(c, webshell.PlainText(err.Error()), nil)
 	}
 	standard := "main"
 	if in.Get("default_branch") != nil {

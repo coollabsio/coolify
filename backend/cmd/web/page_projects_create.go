@@ -20,10 +20,12 @@ import (
 	"app/internal/services"
 	"app/internal/webauth"
 	"app/internal/webresource"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("project.resource.create", createPage)
 		app.Handle("project.resource.create.store", createPending)
 		app.Handle("project.resource.create.choose", chooseResource)
@@ -270,7 +272,7 @@ func createProps(c *webauth.Context, p *place) (inertia.Props, error) {
 		{"https://gitea.com/sedlav/expressjs.git", "main"}, {"https://gitlab.com/andrasbacsai/nodejs-example.git", "main"}} {
 		examples = append(examples, inertia.P("url", example[0], "branch", example[1]))
 	}
-	return inertia.P("title", limit(p.project.name, 10)+" > New | Coolify", "breadcrumbs", breadcrumbs, "urls", urls,
+	return inertia.P("title", webshell.Limit(p.project.name, 10)+" > New | Coolify", "breadcrumbs", breadcrumbs, "urls", urls,
 		"texts", inertia.P("repositoryUrlHelper", inertia.P("labels", inertia.P("examples", "Examples", "public", "Public repository", "private", "Private repository",
 			"branch", "The URL selects the branch:"), "examples", examples), "nixpacksDeprecated", webresource.NixpacksDeprecated), "mode", "select"), nil
 }

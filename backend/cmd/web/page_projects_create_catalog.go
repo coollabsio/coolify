@@ -11,6 +11,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/internal/webshell"
 )
 
 const catalogTime = "Jan 2, 2006 15:04"
@@ -122,7 +123,7 @@ func categoriesOf(catalog []composestore.Entry) []string {
 			out[i] = strings.ToUpper(name)
 		}
 	}
-	slices.SortStableFunc(out, compareNatural)
+	slices.SortStableFunc(out, webshell.CompareNatural)
 	return out
 }
 

@@ -1,4 +1,4 @@
-package main
+package webshell
 
 import (
 	"app/internal/inertia"

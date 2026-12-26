@@ -12,10 +12,12 @@ import (
 	"app/internal/inertia"
 	"app/internal/webauth"
 	"app/internal/webservers"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		canvasRead(app, "servers/canvas", serversGraph)
 		canvasRead(app, "dashboard/canvas", dashboardGraph)
 		canvasRead(app, "servers/{uuid}/canvas", serverGraph)
@@ -37,7 +39,7 @@ type zoneServer struct {
 // servers lists the servers of the team, or the one with the UUID.
 func (c *canvasAPI) servers(uuid string) ([]*zoneServer, error) {
 	out := []*zoneServer{}
-	return out, scan(c.Context, `SELECT s.id,s.uuid,s.name,s.server_metadata,s.proxy,s.canvas_position,COALESCE(t.is_reachable AND t.is_metrics_enabled,false)
+	return out, webshell.Rows(c.Context, `SELECT s.id,s.uuid,s.name,s.server_metadata,s.proxy,s.canvas_position,COALESCE(t.is_reachable AND t.is_metrics_enabled,false)
  FROM servers s LEFT JOIN server_settings t ON t.server_id=s.id WHERE s.team_id=$1 AND s.deleted_at IS NULL AND ($2='' OR s.uuid=$2) ORDER BY s.name`, func(rows *sql.Rows) error {
 		s := &zoneServer{}
 		var metadata, proxy, saved []byte
@@ -195,7 +197,7 @@ func (c *canvasAPI) deployments(servers []int64, active bool) (rows []inertia.Pr
 	}
 	seen := map[string]bool{}
 	running = map[string]inertia.Props{}
-	err = scan(c.Context, `SELECT q.deployment_uuid,q.application_id::text,q.application_name,q.status,q.deployment_url,COALESCE(q.pull_request_id,0),q.server_name,q.created_at,q.finished_at,
+	err = webshell.Rows(c.Context, `SELECT q.deployment_uuid,q.application_id::text,q.application_name,q.status,q.deployment_url,COALESCE(q.pull_request_id,0),q.server_name,q.created_at,q.finished_at,
  a.uuid,p.uuid,e.uuid FROM application_deployment_queues q LEFT JOIN applications a ON a.id::text=q.application_id::text AND a.deleted_at IS NULL
  LEFT JOIN environments e ON e.id=a.environment_id LEFT JOIN projects p ON p.id=e.project_id
  WHERE q.server_id=ANY($1) AND q.status `+where+` ('in_progress','queued') ORDER BY `+order, func(found *sql.Rows) error {

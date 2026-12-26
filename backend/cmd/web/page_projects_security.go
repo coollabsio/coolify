@@ -16,10 +16,12 @@ import (
 	"app/internal/serverupdates"
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("security", securityPage)
 		app.Handle("security.data", securityData)
 	})
@@ -205,7 +207,7 @@ func publicDatabases(c *webauth.Context, resources []*teamResource) ([]finding, 
 		}
 		queries = append(queries, `SELECT '`+table+`' AS source,id,public_port::text FROM `+table+` WHERE is_public AND deleted_at IS NULL`)
 	}
-	if err := scan(c, strings.Join(queries, " UNION ALL "), func(rows *sql.Rows) error {
+	if err := webshell.Rows(c, strings.Join(queries, " UNION ALL "), func(rows *sql.Rows) error {
 		var table string
 		var id int64
 		var port *string
@@ -225,7 +227,7 @@ func publicDatabases(c *webauth.Context, resources []*teamResource) ([]finding, 
 			ids, services[r.id] = append(ids, r.id), r
 		}
 	}
-	return out, scan(c, `SELECT service_id,uuid,COALESCE(NULLIF(btrim(human_name),''),name),human_name,public_port::text FROM service_databases
+	return out, webshell.Rows(c, `SELECT service_id,uuid,COALESCE(NULLIF(btrim(human_name),''),name),human_name,public_port::text FROM service_databases
  WHERE is_public AND deleted_at IS NULL AND service_id=ANY($1) ORDER BY service_id,id`, func(rows *sql.Rows) error {
 		var service int64
 		var uuid, name string
@@ -244,7 +246,7 @@ func publicDatabases(c *webauth.Context, resources []*teamResource) ([]finding, 
 
 func riskyTokens(c *webauth.Context, now time.Time) ([]finding, error) {
 	var out []finding
-	return out, scan(c, `SELECT t.id,COALESCE(t.name,''),COALESCE(t.abilities,''),t.expires_at IS NULL,t.paused_at IS NOT NULL,u.id,u.name FROM personal_access_tokens t
+	return out, webshell.Rows(c, `SELECT t.id,COALESCE(t.name,''),COALESCE(t.abilities,''),t.expires_at IS NULL,t.paused_at IS NOT NULL,u.id,u.name FROM personal_access_tokens t
  LEFT JOIN users u ON u.id=t.tokenable_id AND t.tokenable_type='App\Models\User' WHERE t.team_id=$1 AND (t.expires_at IS NULL OR t.expires_at>$2) ORDER BY t.id`, func(rows *sql.Rows) error {
 		var id int64
 		var name, raw string
@@ -289,7 +291,7 @@ func riskyTokens(c *webauth.Context, now time.Time) ([]finding, error) {
 
 func membersWithoutTwoFactor(c *webauth.Context) ([]finding, error) {
 	var names []string
-	if err := scan(c, `SELECT u.name FROM users u JOIN team_user m ON m.user_id=u.id WHERE m.team_id=$1 AND u.two_factor_confirmed_at IS NULL ORDER BY u.name`, func(rows *sql.Rows) error {
+	if err := webshell.Rows(c, `SELECT u.name FROM users u JOIN team_user m ON m.user_id=u.id WHERE m.team_id=$1 AND u.two_factor_confirmed_at IS NULL ORDER BY u.name`, func(rows *sql.Rows) error {
 		var name string
 		err := rows.Scan(&name)
 		names = append(names, name)

@@ -16,11 +16,12 @@ import (
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/webauth"
+	"app/routes"
 )
 
 // The canvas calls routes of the REST API with the browser session: canvas/api/<path> is /api/v1/<path>.
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		for route, handler := range canvasReads {
 			app.Handle(route, func(c *webauth.Context) (*webauth.Response, error) {
 				return c.API(func(w http.ResponseWriter, r *http.Request, p access.Principal) { handler(c.App, w, r, p) }), nil

@@ -17,7 +17,7 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := bootstrap.Run(*port); err != nil {
+	if err := bootstrap.API(*port); err != nil {
 		log.Fatal(err)
 	}
 }

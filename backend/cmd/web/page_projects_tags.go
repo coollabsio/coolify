@@ -19,10 +19,12 @@ import (
 	"app/internal/serversetup"
 	"app/internal/webauth"
 	"app/internal/webplace"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("tags.show", tagsPage)
 		app.Handle("tags.store", storeTag)
 		app.Handle("tags.deployments", withTag(func(c *webauth.Context, t *tag) (*webauth.Response, error) {
@@ -52,7 +54,7 @@ func teamTags(c *webauth.Context) ([]*tag, error) {
 		return `(SELECT count(*) FROM ` + table + ` r JOIN taggables x ON x.taggable_id=r.id WHERE x.tag_id=t.id AND x.taggable_type='App\Models\` + class + `' AND r.deleted_at IS NULL)`
 	}
 	var out []*tag
-	err := scan(c, `SELECT t.id,t.uuid,t.name,`+count("applications", "Application")+`,`+count("services", "Service")+` FROM tags t WHERE t.team_id=$1 ORDER BY t.name`, func(rows *sql.Rows) error {
+	err := webshell.Rows(c, `SELECT t.id,t.uuid,t.name,`+count("applications", "Application")+`,`+count("services", "Service")+` FROM tags t WHERE t.team_id=$1 ORDER BY t.name`, func(rows *sql.Rows) error {
 		t := &tag{}
 		if err := rows.Scan(&t.id, &t.uuid, &t.name, &t.applications, &t.services); err != nil {
 			return err
@@ -153,7 +155,7 @@ func taggedResources(c *webauth.Context, t *tag, table string) ([]*tagged, error
 		columns, class = `'',false,false,'','',COALESCE(r.service_type,'')`, "Service"
 	}
 	var out []*tagged
-	err := scan(c, `SELECT r.id,r.uuid,COALESCE(r.name,''),r.description,p.uuid,p.name,e.uuid,e.name,`+columns+` FROM `+table+` r
+	err := webshell.Rows(c, `SELECT r.id,r.uuid,COALESCE(r.name,''),r.description,p.uuid,p.name,e.uuid,e.name,`+columns+` FROM `+table+` r
  JOIN taggables x ON r.id=x.taggable_id JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
  WHERE x.tag_id=$1 AND x.taggable_type=$2 AND r.deleted_at IS NULL ORDER BY r.id`, func(rows *sql.Rows) error {
 		r := &tagged{}
@@ -237,7 +239,7 @@ func tagWebhook(c *webauth.Context, name string) (webhook string, err error) {
 func tagDeployments(c *webauth.Context, t *tag) ([]inertia.Props, error) {
 	var servers []string
 	groups := map[string][]inertia.Props{}
-	err := scan(c, `SELECT q.id,q.application_name,q.server_name,q.status,q.deployment_url FROM application_deployment_queues q
+	err := webshell.Rows(c, `SELECT q.id,q.application_name,q.server_name,q.status,q.deployment_url FROM application_deployment_queues q
  WHERE q.status IN ('in_progress','queued') AND q.application_id IN (SELECT r.id::text FROM applications r JOIN taggables x ON x.taggable_id=r.id
  WHERE x.tag_id=$1 AND x.taggable_type='App\Models\Application' AND r.deleted_at IS NULL) ORDER BY q.id`, func(rows *sql.Rows) error {
 		var id int64
@@ -307,9 +309,9 @@ func tagFailure(c *webauth.Context, err error) (inertia.Props, error) {
 		}
 		return messages, nil
 	}
-	text, err := errorText(c, err)
+	text, err := webshell.ErrorText(c, err)
 	if err == nil {
-		flashToast(c, toast("error", text))
+		webshell.FlashToast(c, webshell.Toast("error", text))
 	}
 	return nil, err
 }
@@ -341,7 +343,7 @@ func tagResources(c *webauth.Context, t *tag) (*webauth.Response, error) {
 		return nil, err
 	}
 	has := map[string]bool{}
-	if err := scan(c, `SELECT taggable_type,taggable_id::text FROM taggables WHERE tag_id=$1`, func(rows *sql.Rows) error {
+	if err := webshell.Rows(c, `SELECT taggable_type,taggable_id::text FROM taggables WHERE tag_id=$1`, func(rows *sql.Rows) error {
 		var class, id string
 		err := rows.Scan(&class, &id)
 		has[class+"#"+id] = true
@@ -358,7 +360,7 @@ func tagResources(c *webauth.Context, t *tag) (*webauth.Response, error) {
 		}
 		groups[context] = append(groups[context], inertia.P("uuid", r.uuid, "name", r.name, "tagged", has[r.key()], "can_update", r.canUpdate(access)))
 	}
-	slices.SortStableFunc(contexts, compareNatural)
+	slices.SortStableFunc(contexts, webshell.CompareNatural)
 	out := []inertia.Props{}
 	for _, context := range contexts {
 		out = append(out, inertia.P("context", context, "resources", groups[context]))
@@ -399,7 +401,7 @@ func toggleTagResource(c *webauth.Context, t *tag) (*webauth.Response, error) {
 		if errors.As(err, &abort) && abort.Status == http.StatusForbidden {
 			status = http.StatusForbidden
 		}
-		text, err := errorText(c, err)
+		text, err := webshell.ErrorText(c, err)
 		if err != nil {
 			return nil, err
 		}
@@ -430,7 +432,7 @@ func destroyTag(c *webauth.Context, t *tag) (*webauth.Response, error) {
 		})
 	}
 	if err != nil {
-		text, err := errorText(c, err)
+		text, err := webshell.ErrorText(c, err)
 		if err != nil {
 			return nil, err
 		}
@@ -475,7 +477,7 @@ func redeployTag(c *webauth.Context, t *tag) (*webauth.Response, error) {
 		return nil
 	})
 	if err != nil {
-		text, err := errorText(c, err)
+		text, err := webshell.ErrorText(c, err)
 		if err != nil {
 			return nil, err
 		}

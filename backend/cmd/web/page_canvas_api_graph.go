@@ -13,6 +13,7 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
+	"app/internal/webshell"
 )
 
 // emptyZone is the zone of the placeholder cards of environments without resources.
@@ -102,7 +103,7 @@ func (c *canvasAPI) graph(resources []*teamResource) (*graph, error) {
 		}
 	}
 	saved := map[int64]*apiwrite.Map{}
-	if err := scan(c.Context, `SELECT id,canvas_positions FROM environments WHERE id=ANY($1)`, func(rows *sql.Rows) error {
+	if err := webshell.Rows(c.Context, `SELECT id,canvas_positions FROM environments WHERE id=ANY($1)`, func(rows *sql.Rows) error {
 		var id int64
 		var raw []byte
 		err := rows.Scan(&id, &raw)
@@ -162,7 +163,7 @@ func (c *canvasAPI) graph(resources []*teamResource) (*graph, error) {
 			"link", c.RouteURL(r.page("configuration"), r.params()...), "logo", pictures[r.key()], "security", security, "saved", positionIn(saved[r.environmentID], r.uuid))
 		out.cards = append(out.cards, node)
 	}
-	return out, scan(c.Context, `SELECT uuid,source_type,source_id,target_type,target_id,label FROM resource_links WHERE environment_id=ANY($1) ORDER BY id`, func(rows *sql.Rows) error {
+	return out, webshell.Rows(c.Context, `SELECT uuid,source_type,source_id,target_type,target_id,label FROM resource_links WHERE environment_id=ANY($1) ORDER BY id`, func(rows *sql.Rows) error {
 		var uuid, sourceType, targetType string
 		var source, target int64
 		var label *string
@@ -216,7 +217,7 @@ func (c *canvasAPI) details(table string, ids []int64, out map[string]*cardDetai
 		if err != nil {
 			return err
 		}
-		if err := scan(c.Context, `SELECT id,COALESCE(status,''),build_pack,COALESCE(docker_registry_image_name,''),COALESCE(docker_registry_image_tag,''),COALESCE(git_branch,''),COALESCE(fqdn,'')
+		if err := webshell.Rows(c.Context, `SELECT id,COALESCE(status,''),build_pack,COALESCE(docker_registry_image_name,''),COALESCE(docker_registry_image_tag,''),COALESCE(git_branch,''),COALESCE(fqdn,'')
  FROM applications WHERE id=ANY($1)`, func(rows *sql.Rows) error {
 			var id int64
 			var status, name, tag, branch, domains string
@@ -243,7 +244,7 @@ func (c *canvasAPI) details(table string, ids []int64, out map[string]*cardDetai
 		}, ids); err != nil {
 			return err
 		}
-		return scan(c.Context, `SELECT a.application_id,s.id FROM additional_destinations a JOIN servers s ON s.id=a.server_id AND s.deleted_at IS NULL WHERE a.application_id=ANY($1) ORDER BY a.id`, func(rows *sql.Rows) error {
+		return webshell.Rows(c.Context, `SELECT a.application_id,s.id FROM additional_destinations a JOIN servers s ON s.id=a.server_id AND s.deleted_at IS NULL WHERE a.application_id=ANY($1) ORDER BY a.id`, func(rows *sql.Rows) error {
 			var id, server int64
 			err := rows.Scan(&id, &server)
 			if d := out[key(id)]; d != nil {
@@ -259,7 +260,7 @@ func (c *canvasAPI) details(table string, ids []int64, out map[string]*cardDetai
 		for _, id := range ids {
 			add(id).status = statuses[id]
 		}
-		if err := scan(c.Context, `SELECT service_id,kind,COALESCE(name,''),COALESCE(status,''),fqdn FROM (
+		if err := webshell.Rows(c.Context, `SELECT service_id,kind,COALESCE(name,''),COALESCE(status,''),fqdn FROM (
  SELECT service_id,'application' AS kind,name,status,fqdn,id FROM service_applications WHERE service_id=ANY($1) AND deleted_at IS NULL
  UNION ALL SELECT service_id,'database',name,status,NULL,id FROM service_databases WHERE service_id=ANY($1) AND deleted_at IS NULL) p ORDER BY kind,id`, func(rows *sql.Rows) error {
 			var id int64
@@ -292,7 +293,7 @@ func (c *canvasAPI) details(table string, ids []int64, out map[string]*cardDetai
 		return nil
 	}
 	engine := cardEngines[table]
-	return scan(c.Context, `SELECT id,COALESCE(status,''),COALESCE(image,'') FROM `+table+` WHERE id=ANY($1)`, func(rows *sql.Rows) error {
+	return webshell.Rows(c.Context, `SELECT id,COALESCE(status,''),COALESCE(image,'') FROM `+table+` WHERE id=ANY($1)`, func(rows *sql.Rows) error {
 		var id int64
 		var status, image string
 		err := rows.Scan(&id, &status, &image)
@@ -305,7 +306,7 @@ func (c *canvasAPI) details(table string, ids []int64, out map[string]*cardDetai
 // zones are the servers by ID.
 func (c *canvasAPI) zones(ids []int64) (map[int64]inertia.Props, error) {
 	out := map[int64]inertia.Props{}
-	return out, scan(c.Context, `SELECT s.id,s.uuid,s.name,s.ip,COALESCE(t.is_reachable,false),COALESCE(t.is_usable,false) FROM servers s LEFT JOIN server_settings t ON t.server_id=s.id
+	return out, webshell.Rows(c.Context, `SELECT s.id,s.uuid,s.name,s.ip,COALESCE(t.is_reachable,false),COALESCE(t.is_usable,false) FROM servers s LEFT JOIN server_settings t ON t.server_id=s.id
  WHERE s.id=ANY($1) AND s.deleted_at IS NULL`, func(rows *sql.Rows) error {
 		var id int64
 		var uuid, name string
@@ -441,7 +442,7 @@ func emptyZoneCard() inertia.Props {
 
 func (c *canvasAPI) environments(projects []int64, order string) ([]environment, error) {
 	out := []environment{}
-	err := scan(c.Context, `SELECT e.id,e.project_id,e.uuid,e.name,e.description,p.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.id=ANY($1) ORDER BY `+order, func(rows *sql.Rows) error {
+	err := webshell.Rows(c.Context, `SELECT e.id,e.project_id,e.uuid,e.name,e.description,p.uuid FROM environments e JOIN projects p ON p.id=e.project_id WHERE p.id=ANY($1) ORDER BY `+order, func(rows *sql.Rows) error {
 		var e environment
 		var project string
 		err := rows.Scan(&e.id, &e.projectID, &e.uuid, &e.name, &e.description, &project)

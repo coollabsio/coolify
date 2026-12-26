@@ -6,6 +6,7 @@ import (
 
 	"app/internal/inertia"
 	"app/internal/webauth"
+	"app/internal/webshell"
 )
 
 // place is a project, and an environment of it when the route has one, with the access of the user in the team of the
@@ -45,7 +46,7 @@ func findPlace(c *webauth.Context, everyTeam bool) (*place, error) {
 		}
 	}
 	var out *place
-	err := scan(c, `SELECT id,uuid,name,description,COALESCE(icon_path,''),COALESCE(icon_storage_type,''),icon_s3_storage_id,updated_at,created_at,team_id
+	err := webshell.Rows(c, `SELECT id,uuid,name,description,COALESCE(icon_path,''),COALESCE(icon_storage_type,''),icon_s3_storage_id,updated_at,created_at,team_id
  FROM projects WHERE team_id=ANY($1) AND uuid=$2`, func(rows *sql.Rows) error {
 		p := &project{}
 		out = &place{project: p}
@@ -86,7 +87,7 @@ func findPlace(c *webauth.Context, everyTeam bool) (*place, error) {
 // openEnvironments has the order of a query without ORDER BY, as in PHP.
 func openEnvironments(c *webauth.Context, p *place) ([]environment, error) {
 	out := []environment{}
-	err := scan(c, `SELECT id,project_id,uuid,name,description FROM environments WHERE project_id=$1`, func(rows *sql.Rows) error {
+	err := webshell.Rows(c, `SELECT id,project_id,uuid,name,description FROM environments WHERE project_id=$1`, func(rows *sql.Rows) error {
 		var e environment
 		if err := rows.Scan(&e.id, &e.projectID, &e.uuid, &e.name, &e.description); err != nil {
 			return err

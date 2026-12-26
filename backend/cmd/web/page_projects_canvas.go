@@ -12,10 +12,12 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("deploy-canvas", deployCanvas)
 		app.Handle("tags.canvas", func(c *webauth.Context) (*webauth.Response, error) { return tagsCanvas(c, nil) })
 		app.Handle("tags.canvas.store", storeCanvasTag)
@@ -66,11 +68,11 @@ func failedCanvas(c *webauth.Context, failure error, fields bool, path string, p
 		}
 		return page(messages)
 	}
-	text, err := errorText(c, failure)
+	text, err := webshell.ErrorText(c, failure)
 	if err != nil {
 		return nil, err
 	}
-	flashToast(c, toast("error", text))
+	webshell.FlashToast(c, webshell.Toast("error", text))
 	return page(nil)
 }
 

@@ -3,8 +3,10 @@ package main
 import (
 	"app/internal/webauth"
 	"app/internal/webnotifications"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) { webnotifications.Register(app, jobs) })
+	routes.Pages = append(routes.Pages, func(app *webauth.App) { webnotifications.Register(app, webshell.Jobs) })
 }

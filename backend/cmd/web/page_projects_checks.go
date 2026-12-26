@@ -19,6 +19,7 @@ import (
 	"app/internal/serverstate"
 	"app/internal/vulnerabilities"
 	"app/internal/webauth"
+	"app/internal/webshell"
 )
 
 // dashboardChecks are App\Services\Dashboard\CheckProviders for one request: the tabs of the dashboard pages, and what
@@ -296,7 +297,7 @@ type fleetServer struct {
 func teamFleet(c *webauth.Context) ([]*fleetServer, error) {
 	var ids []int64
 	out := []*fleetServer{}
-	err := scan(c, `SELECT s.id,s.description,COALESCE(t.is_metrics_enabled,false),COALESCE(t.is_traffic_analytics_enabled,false),
+	err := webshell.Rows(c, `SELECT s.id,s.description,COALESCE(t.is_metrics_enabled,false),COALESCE(t.is_traffic_analytics_enabled,false),
  COALESCE(ltrim(s.detected_traefik_version,'v')<>'' AND ltrim(COALESCE(s.traefik_outdated_info->>'current',''),'v')=ltrim(s.detected_traefik_version,'v')
   AND s.traefik_outdated_info->>'type' IN ('patch_update','minor_upgrade'),false),
  COALESCE(t.is_auto_security_updates_enabled,false),COALESCE(t.is_image_scan_enabled,false),COALESCE(t.is_ssh_host_key_check_disabled,false),

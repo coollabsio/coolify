@@ -1,4 +1,4 @@
-package main
+package webshell
 
 import (
 	"errors"
@@ -15,16 +15,16 @@ import (
 
 const duplicateEntry = "Duplicate entry found. Please use a different name."
 
-// errorText is the text that handleError() gives for an exception. A missing record stays an error, as abort(404) does.
-func errorText(c *webauth.Context, err error) (string, error) {
+// ErrorText is the text that handleError() gives for an exception. A missing record stays an error, as abort(404) does.
+func ErrorText(c *webauth.Context, err error) (string, error) {
 	var invalid *webauth.Invalid
 	var abort *webauth.Abort
-	var plain plainText
+	var plain PlainText
 	switch {
 	case errors.As(err, &plain):
 		return string(plain), nil
 	case errors.As(err, &invalid):
-		return summary(invalid.Errors), nil
+		return Summary(invalid.Errors), nil
 	case errors.As(err, &abort) && abort.Status == http.StatusNotFound:
 		return "", err
 	case errors.As(err, &abort):
@@ -37,8 +37,8 @@ func errorText(c *webauth.Context, err error) (string, error) {
 	return "The action failed. See the logs of Coolify for the reason.", nil
 }
 
-// summary is the message of a ValidationException.
-func summary(messages []websession.FieldError) string {
+// Summary is the message of a ValidationException.
+func Summary(messages []websession.FieldError) string {
 	text := messages[0].Message
 	switch more := len(messages) - 1; {
 	case more == 1:
@@ -49,10 +49,10 @@ func summary(messages []websession.FieldError) string {
 	return text
 }
 
-// toast is the toast of a page. PHP escapes the text, because the page shows it as HTML.
-func toast(kind, text string) inertia.Props { return htmlToast(kind, serversetup.EscapeHTML(text)) }
+// Toast is the toast of a page. PHP escapes the text, because the page shows it as HTML.
+func Toast(kind, text string) inertia.Props { return HtmlToast(kind, serversetup.EscapeHTML(text)) }
 
-func htmlToast(kind, html string) inertia.Props {
+func HtmlToast(kind, html string) inertia.Props {
 	title := "Success"
 	if kind == "error" {
 		title = "Error"
@@ -60,11 +60,16 @@ func htmlToast(kind, html string) inertia.Props {
 	return inertia.P("type", kind, "title", title, "description", html)
 }
 
-// flashToast is Inertia::flash('toast', ...).
-func flashToast(c *webauth.Context, props inertia.Props) {
+// FlashToast is Inertia::flash('toast', ...).
+func FlashToast(c *webauth.Context, props inertia.Props) {
 	value := map[string]any{}
 	for _, prop := range props {
 		value[prop.Name] = prop.Value
 	}
 	c.Flash("toast", value)
 }
+
+// PlainText is an exception with a text for the user.
+type PlainText string
+
+func (t PlainText) Error() string { return string(t) }

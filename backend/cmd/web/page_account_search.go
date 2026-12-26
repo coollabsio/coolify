@@ -21,11 +21,13 @@ import (
 	"app/internal/webaccount"
 	"app/internal/webauth"
 	"app/internal/webcredentials"
+	"app/internal/webshell"
 	"app/internal/webstorage"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("shell.search.index", searchIndex)
 		app.Handle("shell.search.create-form", searchForm)
 		app.Handle("shell.search.servers", forWriters(targetServers))
@@ -205,7 +207,7 @@ func (l *located) link(c *webauth.Context, kind string) string {
 }
 
 func searchApplications(c *webauth.Context, access *webauth.Access, items *phpserialize.Value) error {
-	return scan(c, `SELECT `+locatedColumns+`,COALESCE(r.fqdn,''),COALESCE(r.build_pack,''),COALESCE(r.docker_compose_domains,''),
+	return webshell.Rows(c, `SELECT `+locatedColumns+`,COALESCE(r.fqdn,''),COALESCE(r.build_pack,''),COALESCE(r.docker_compose_domains,''),
  CASE WHEN r.build_pack<>'dockercompose' AND s.is_container_label_readonly_enabled=false THEN COALESCE(r.custom_labels,'') ELSE '' END
  FROM applications r LEFT JOIN application_settings s ON s.application_id=r.id`+inTeam, func(rows *sql.Rows) error {
 		var app located
@@ -270,7 +272,7 @@ func composeSearchDomains(stored string) []string {
 }
 
 func searchServices(c *webauth.Context, access *webauth.Access, items *phpserialize.Value) error {
-	return scan(c, `SELECT `+locatedColumns+`,
+	return webshell.Rows(c, `SELECT `+locatedColumns+`,
  ARRAY(SELECT COALESCE(a.fqdn,'') FROM service_applications a WHERE a.service_id=r.id AND a.deleted_at IS NULL ORDER BY a.id),
  ARRAY(SELECT a.name FROM service_applications a WHERE a.service_id=r.id AND a.deleted_at IS NULL ORDER BY a.id),
  ARRAY(SELECT d.name FROM service_databases d WHERE d.service_id=r.id AND d.deleted_at IS NULL ORDER BY d.id)
@@ -307,7 +309,7 @@ func searchDatabases(c *webauth.Context, access *webauth.Access, items *phpseria
 		if words == "redis" {
 			words = "redis valkey"
 		}
-		err := scan(c, `SELECT `+locatedColumns+` FROM `+engine[0]+` r`+inTeam, func(rows *sql.Rows) error {
+		err := webshell.Rows(c, `SELECT `+locatedColumns+` FROM `+engine[0]+` r`+inTeam, func(rows *sql.Rows) error {
 			var database located
 			if err := rows.Scan(database.into()...); err != nil {
 				return err
@@ -364,7 +366,7 @@ func searchPlaces(c *webauth.Context, access *webauth.Access, items *phpserializ
 		ids, byID[p.id] = append(ids, p.id), p
 	}
 	counts := map[int64]int64{}
-	err = scan(c, `SELECT r.environment_id,count(*) FROM (SELECT environment_id,uuid FROM applications WHERE deleted_at IS NULL
+	err = webshell.Rows(c, `SELECT r.environment_id,count(*) FROM (SELECT environment_id,uuid FROM applications WHERE deleted_at IS NULL
  UNION ALL SELECT environment_id,uuid FROM services WHERE deleted_at IS NULL) r JOIN environments e ON e.id=r.environment_id JOIN projects p ON p.id=e.project_id
  WHERE p.team_id=$1 AND ($2 OR p.uuid=ANY($3) OR e.uuid=ANY($4) OR r.uuid=ANY($5)) GROUP BY r.environment_id`, func(rows *sql.Rows) error {
 		var id, count int64
@@ -376,7 +378,7 @@ func searchPlaces(c *webauth.Context, access *webauth.Access, items *phpserializ
 		return err
 	}
 	environments := []*phpserialize.Value{}
-	err = scan(c, `SELECT id,project_id,uuid,name,description FROM environments WHERE project_id=ANY($1) ORDER BY name,id`, func(rows *sql.Rows) error {
+	err = webshell.Rows(c, `SELECT id,project_id,uuid,name,description FROM environments WHERE project_id=ANY($1) ORDER BY name,id`, func(rows *sql.Rows) error {
 		var e environment
 		if err := rows.Scan(&e.id, &e.projectID, &e.uuid, &e.name, &e.description); err != nil {
 			return err
@@ -438,7 +440,7 @@ func searchForm(c *webauth.Context) (*webauth.Response, error) {
 func searchCreated(c *webauth.Context, location string, err error) (*webauth.Response, error) {
 	var invalid *webauth.Invalid
 	if errors.As(err, &invalid) {
-		return c.JSON(http.StatusUnprocessableEntity, inertia.P("message", summary(invalid.Errors)))
+		return c.JSON(http.StatusUnprocessableEntity, inertia.P("message", webshell.Summary(invalid.Errors)))
 	}
 	if err != nil {
 		return nil, err

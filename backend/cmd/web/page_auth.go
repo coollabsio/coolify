@@ -8,10 +8,11 @@ import (
 	"app/internal/live"
 	"app/internal/notify"
 	"app/internal/webauth"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) { app.Mail = accountMail{app} })
+	routes.Pages = append(routes.Pages, func(app *webauth.App) { app.Mail = accountMail{app} })
 }
 
 // accountMail sends the emails of the sign-in pages through the settings of the instance.

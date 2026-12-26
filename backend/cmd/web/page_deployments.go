@@ -3,10 +3,11 @@ package main
 import (
 	"app/internal/webauth"
 	"app/internal/webdeployments"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		for _, routes := range []map[string]webauth.Handler{webdeployments.Pages(), webdeployments.Actions()} {
 			for route, handler := range routes {
 				app.Handle(route, handler)

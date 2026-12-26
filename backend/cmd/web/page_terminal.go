@@ -3,10 +3,11 @@ package main
 import (
 	"app/internal/webauth"
 	"app/internal/webterminal"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("terminal", webterminal.Index)
 		app.Handle("terminal.targets", webterminal.Targets)
 		app.Handle("terminal.connect", webterminal.Connect)

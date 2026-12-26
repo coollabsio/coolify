@@ -9,6 +9,8 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 // maxCoordinate and maxPositions limit what a canvas can save.
@@ -18,7 +20,7 @@ const (
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		canvasRead(app, "projects/canvas", projectsGraph)
 		canvasRead(app, "projects/{uuid}/canvas", projectGraph)
 		canvasRead(app, "projects/{uuid}/environments/{environment_name_or_uuid}/canvas", environmentGraph)
@@ -41,7 +43,7 @@ func projectsGraph(c *canvasAPI) (*webauth.Response, error) {
 	for _, p := range projects {
 		ids = append(ids, p.id)
 	}
-	if err := scan(c.Context, `SELECT id,canvas_position FROM projects WHERE id=ANY($1)`, func(rows *sql.Rows) error {
+	if err := webshell.Rows(c.Context, `SELECT id,canvas_position FROM projects WHERE id=ANY($1)`, func(rows *sql.Rows) error {
 		var id int64
 		var raw []byte
 		err := rows.Scan(&id, &raw)

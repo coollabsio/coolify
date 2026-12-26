@@ -18,10 +18,12 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/schedule"
 	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("backups", backupsPage)
 		app.Handle("backups.data", backupsData)
 	})
@@ -127,7 +129,7 @@ func runsOf(c *webauth.Context, table, foreign, nameColumn string, ids []int64) 
 	}
 	out := map[int64]*scheduleRuns{}
 	latest := map[int64]int64{}
-	err := scan(c, `WITH a AS (SELECT `+foreign+` AS schedule,`+name+` AS name,max(id) AS latest,max(id) FILTER (WHERE status IN ('success','failed')) AS finished,
+	err := webshell.Rows(c, `WITH a AS (SELECT `+foreign+` AS schedule,`+name+` AS name,max(id) AS latest,max(id) FILTER (WHERE status IN ('success','failed')) AS finished,
  max(created_at) FILTER (WHERE status='success') AS success FROM `+table+` WHERE `+foreign+`=ANY($1) GROUP BY 1,2)
  SELECT a.schedule,a.name,a.latest,COALESCE(a.finished,0),a.success,l.status,l.created_at,COALESCE(f.status,''),f.s3_uploaded
  FROM a JOIN `+table+` l ON l.id=a.latest LEFT JOIN `+table+` f ON f.id=a.finished ORDER BY a.schedule,a.latest DESC`, func(rows *sql.Rows) error {
@@ -362,7 +364,7 @@ func teamBackups(c *webauth.Context, resources []*teamResource) ([]*backupRow, e
 		return cmp.Or(slices.Index(canvasTables, a.table)-slices.Index(canvasTables, b.table), cmp.Compare(a.id, b.id))
 	})
 	servers := map[int64]*backupServer{}
-	if err := scan(c, `SELECT s.id,s.uuid,s.name,COALESCE(t.server_timezone,''),COALESCE(s.server_metadata->'transfer'->>'status','')='transferred'
+	if err := webshell.Rows(c, `SELECT s.id,s.uuid,s.name,COALESCE(t.server_timezone,''),COALESCE(s.server_metadata->'transfer'->>'status','')='transferred'
  FROM servers s LEFT JOIN server_settings t ON t.server_id=s.id WHERE s.deleted_at IS NULL AND s.id=ANY($1)`, func(rows *sql.Rows) error {
 		s := &backupServer{}
 		err := rows.Scan(&s.id, &s.uuid, &s.name, &s.timezone, &s.transferred)
@@ -379,7 +381,7 @@ func teamBackups(c *webauth.Context, resources []*teamResource) ([]*backupRow, e
 	}
 
 	sqlite := map[int64]*string{}
-	if err := scan(c, `SELECT id,sqlite_databases FROM standalone_sqlites WHERE deleted_at IS NULL`, func(rows *sql.Rows) error {
+	if err := webshell.Rows(c, `SELECT id,sqlite_databases FROM standalone_sqlites WHERE deleted_at IS NULL`, func(rows *sql.Rows) error {
 		var id int64
 		var databases *string
 		err := rows.Scan(&id, &databases)
@@ -398,7 +400,7 @@ func teamBackups(c *webauth.Context, resources []*teamResource) ([]*backupRow, e
 			serviceIDs = append(serviceIDs, r.id)
 		}
 	}
-	if err := scan(c, `SELECT id,service_id,uuid,name,COALESCE(human_name,''),COALESCE(custom_type,''),COALESCE(image,'') FROM service_databases
+	if err := webshell.Rows(c, `SELECT id,service_id,uuid,name,COALESCE(human_name,''),COALESCE(custom_type,''),COALESCE(image,'') FROM service_databases
  WHERE deleted_at IS NULL AND service_id=ANY($1) ORDER BY id`, func(rows *sql.Rows) error {
 		var m member
 		var service int64
@@ -434,7 +436,7 @@ func teamBackups(c *webauth.Context, resources []*teamResource) ([]*backupRow, e
 			}
 		}
 	}
-	if err := scan(c, `SELECT id,database_type,database_id,COALESCE(enabled,false),COALESCE(save_s3,false),COALESCE(dump_all,false),databases_to_backup,frequency,
+	if err := webshell.Rows(c, `SELECT id,database_type,database_id,COALESCE(enabled,false),COALESCE(save_s3,false),COALESCE(dump_all,false),databases_to_backup,frequency,
  COALESCE(missing_backup_notification_days,0),created_at FROM scheduled_database_backups WHERE database_id=ANY($1) AND database_type||'#'||database_id=ANY($2) ORDER BY id`, func(rows *sql.Rows) error {
 		s := &backupSchedule{database: true}
 		var kind string
@@ -480,7 +482,7 @@ func teamBackups(c *webauth.Context, resources []*teamResource) ([]*backupRow, e
 				backupTarget{schedules: schedules[modelOf(serviceDatabaseModel, m.id)], kind: m.database}})
 		}
 	}
-	if err := scan(c, `SELECT b.id,b.enabled,b.save_s3,b.frequency,COALESCE(b.missing_backup_notification_days,0),b.created_at,
+	if err := webshell.Rows(c, `SELECT b.id,b.enabled,b.save_s3,b.frequency,COALESCE(b.missing_backup_notification_days,0),b.created_at,
  CASE WHEN f.id IS NULL THEN 'Volume' ELSE 'Directory' END,COALESCE(f.fs_path,v.name),COALESCE(f.resource_type,v.resource_type),
  COALESCE(f.resource_id,v.resource_id),COALESCE(a.service_id,d.service_id,0) FROM scheduled_volume_backups b
  LEFT JOIN local_file_volumes f ON b.backupable_type='App\Models\LocalFileVolume' AND f.id=b.backupable_id

@@ -21,10 +21,12 @@ import (
 	"app/internal/phptime"
 	"app/internal/projectconfig"
 	"app/internal/webauth"
+	"app/internal/webshell"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("project.environment.configuration", configurationPage)
 		app.Handle(configRoute+"export", exportConfiguration)
 		app.Handle(configRoute+"connect.preview", previewConnect)
@@ -128,13 +130,13 @@ func configToast(c *webauth.Context, err error, success string) (inertia.Props, 
 		if success == "" {
 			return nil, nil
 		}
-		return inertia.P("toast", toast("success", success)), nil
+		return inertia.P("toast", webshell.Toast("success", success)), nil
 	}
 	if isMissing(err) {
 		return nil, err
 	}
 	text, err := messageOf(c, err)
-	return inertia.P("toast", toast("error", text)), err
+	return inertia.P("toast", webshell.Toast("error", text)), err
 }
 
 func answerToast(c *webauth.Context, err error, success string) (*webauth.Response, error) {
@@ -211,7 +213,7 @@ func approveRevision(c *webauth.Context) (*webauth.Response, error) {
 			return err
 		}
 		if revision.Raw("status") != projectconfig.WaitingApproval {
-			return plainText("This plan does not wait for approval.")
+			return webshell.PlainText("This plan does not wait for approval.")
 		}
 		removed, keys := configlinks.Removed(revision), []any{}
 		for _, value := range listOf(in.Get("delete_data")) {
@@ -735,7 +737,7 @@ func configurationPage(c *webauth.Context) (*webauth.Response, error) {
 	for _, name := range []string{"approve", "release", "retry"} {
 		urls = append(urls, inertia.Prop{Name: name, Value: c.Path(configRoute+name, append(p.params(), "revision_uuid", "__revision__")...)})
 	}
-	return c.Render("Project/EnvironmentConfiguration", inertia.P("title", limit(p.environment.name, 10)+" > Config as code | Coolify",
+	return c.Render("Project/EnvironmentConfiguration", inertia.P("title", webshell.Limit(p.environment.name, 10)+" > Config as code | Coolify",
 		"environment", inertia.P("uuid", p.environment.uuid, "name", p.environment.name), "link", shown, "status", status, "polls", polls, "latest", latest, "waiting", waiting,
 		"revisions", revisions, "isTeamAdmin", admin, "canApprove", p.allows("delete"), "webhook", webhook, "connectServers", servers, "connectSources", sources,
 		"urls", urls, "breadcrumbs", breadcrumbs))

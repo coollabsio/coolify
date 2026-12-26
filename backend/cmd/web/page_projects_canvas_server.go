@@ -4,10 +4,11 @@ import (
 	"app/internal/inertia"
 	"app/internal/webauth"
 	"app/internal/webservers"
+	"app/routes"
 )
 
 func init() {
-	pages = append(pages, func(app *webauth.App) { app.Handle("server.canvas", serverCanvas) })
+	routes.Pages = append(routes.Pages, func(app *webauth.App) { app.Handle("server.canvas", serverCanvas) })
 }
 
 func serverCanvas(c *webauth.Context) (*webauth.Response, error) {
