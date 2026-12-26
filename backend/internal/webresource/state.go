@@ -10,7 +10,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/databaseops"
-	"app/internal/metadata"
+	"app/internal/resourcestatus"
 	"app/internal/servicefiles"
 )
 
@@ -110,9 +110,9 @@ func (p *Page) status() (string, error) {
 		for _, h := range extra {
 			statuses = append(statuses, h.Status)
 		}
-		return metadata.DestinationStatus(p.Record.Text("status"), statuses), err
+		return resourcestatus.DestinationStatus(p.Record.Text("status"), statuses), err
 	case "database":
-		return metadata.DestinationStatus(p.Record.Text("status"), nil), nil
+		return resourcestatus.DestinationStatus(p.Record.Text("status"), nil), nil
 	}
 	if _, running, err := databaseops.RunningActivity(p.Unit, p.Record.UUID()); err != nil || running {
 		return "starting:unhealthy", err
@@ -132,7 +132,7 @@ func (p *Page) status() (string, error) {
 		}
 		parts = append(parts, part)
 	}
-	return metadata.ServiceStatus(parts), rows.Err()
+	return resourcestatus.ServiceStatus(parts), rows.Err()
 }
 
 func (p *Page) gitBased() bool {

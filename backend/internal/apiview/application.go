@@ -16,8 +16,8 @@ import (
 	"strings"
 
 	"app/internal/access"
-	"app/internal/metadata"
 	"app/internal/redaction"
+	"app/internal/resourcestatus"
 )
 
 type ApplicationReader struct {
@@ -311,6 +311,6 @@ func (q *ApplicationReader) attachServers(ctx context.Context, data map[string]a
 	data["additional_servers_count"] = len(additional)
 	data["additional_networks_count"] = len(additional)
 	status, _ := data["status"].(string)
-	data["status"] = metadata.DestinationStatus(status, replicas)
+	data["status"] = resourcestatus.DestinationStatus(status, replicas)
 	return nil
 }

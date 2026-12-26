@@ -10,7 +10,7 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/databaseops"
 	"app/internal/handoff"
-	"app/internal/metadata"
+	"app/internal/resourcestatus"
 	"app/internal/stopping"
 )
 
@@ -207,7 +207,7 @@ func (m *manager) serviceStatus(ctx context.Context, uuid string) (string, error
 	parts, err := column[string](ctx, m.Deps, `SELECT COALESCE(x.status, '') || CASE WHEN x.exclude_from_status THEN ':excluded' ELSE '' END FROM services s JOIN (
 			SELECT service_id, status, exclude_from_status, is_removed_from_compose, deleted_at FROM service_applications UNION ALL SELECT service_id, status, exclude_from_status, is_removed_from_compose, deleted_at FROM service_databases
 		) x ON x.service_id = s.id WHERE s.uuid = $1 AND x.deleted_at IS NULL AND NOT COALESCE(x.is_removed_from_compose, false)`, uuid)
-	return metadata.ServiceStatus(parts), err
+	return resourcestatus.ServiceStatus(parts), err
 }
 
 // recoverVolumeBackups starts the recovery of runs that left stopped containers or partial uploads.

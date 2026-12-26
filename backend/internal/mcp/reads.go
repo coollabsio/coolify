@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/apiview"
 	"app/internal/apiwrite"
-	"app/internal/metadata"
 )
 
 // query gives the rows of a statement in the order of its columns. A timestamp has the format of Carbon in JSON.
@@ -259,7 +259,7 @@ func getServerResources(c *call) (*response, error) {
 	if _, refused, err = c.server(uuid); refused != nil || err != nil {
 		return refused, err
 	}
-	found, err := metadata.ServerResources(c.ctx, c.s.DB, c.p, uuid)
+	found, err := apiview.ServerResources(c.ctx, c.s.DB, c.p, uuid)
 	if err != nil {
 		return nil, err
 	}

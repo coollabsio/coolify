@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"app/internal/access"
-	"app/internal/metadata"
 	"app/internal/redaction"
+	"app/internal/resourcestatus"
 )
 
 type ServiceItem = map[string]any
@@ -98,7 +98,7 @@ func combinedServiceStatus(starting bool, applications, databases []ServiceItem)
 			parts = append(parts, state)
 		}
 	}
-	return metadata.ServiceStatus(parts)
+	return resourcestatus.ServiceStatus(parts)
 }
 
 func serviceServerFunctional(server ServiceItem) bool {

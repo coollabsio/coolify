@@ -9,8 +9,8 @@ import (
 	"app/internal/compose/php"
 	"app/internal/databaseops"
 	"app/internal/dockerconf"
-	"app/internal/metadata"
 	"app/internal/remote"
+	"app/internal/resourcestatus"
 	"app/internal/stopping"
 )
 
@@ -185,7 +185,7 @@ func (p *Proxy) resourceNetworks(add func(running bool, names ...string)) error 
 		if err != nil {
 			return err
 		}
-		add(!starting && strings.Contains(metadata.ServiceStatus(states(s.states)), "running"), serviceNetworks(s.uuid, s.text)...)
+		add(!starting && strings.Contains(resourcestatus.ServiceStatus(states(s.states)), "running"), serviceNetworks(s.uuid, s.text)...)
 	}
 	const replicas = `(SELECT coalesce(json_agg(d.status), '[]') FROM additional_destinations d JOIN servers s ON s.id=d.server_id AND s.deleted_at IS NULL WHERE d.application_id=a.id)`
 	for _, place := range []string{onServer, additional} {
@@ -194,7 +194,7 @@ func (p *Proxy) resourceNetworks(add func(running bool, names ...string)) error 
 			return err
 		}
 		for _, a := range applications {
-			add(strings.HasPrefix(metadata.DestinationStatus(a.text, states(a.states)), "running"), a.uuid)
+			add(strings.HasPrefix(resourcestatus.DestinationStatus(a.text, states(a.states)), "running"), a.uuid)
 		}
 	}
 	previews, err := p.strings(`SELECT a.uuid || '-' || v.pull_request_id FROM applications a JOIN application_previews v ON v.application_id=a.id

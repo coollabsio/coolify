@@ -1,7 +1,7 @@
 package main
 
 import (
-	"app/internal/projects"
+	"app/handlers/api/projects"
 	"go.laravel.com/crypt"
 	"go.laravel.com/routing"
 )

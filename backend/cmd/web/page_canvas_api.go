@@ -9,12 +9,12 @@ import (
 	"app/handlers/api/databases"
 	"app/handlers/api/deployments"
 	"app/handlers/api/destinations"
+	"app/handlers/api/projects"
 	"app/handlers/api/servers"
 	"app/handlers/api/services"
+	"app/handlers/api/variables"
 	"app/internal/access"
 	"app/internal/apiwrite"
-	"app/internal/apiwriteenvs"
-	"app/internal/projects"
 	"app/internal/webauth"
 )
 
@@ -79,9 +79,9 @@ var canvasWrites = map[string]apiwrite.Handler{
 	"POST canvas/api/applications/dockerfile":                                         applications.Create(applications.Dockerfile),
 	"POST canvas/api/applications/dockerimage":                                        applications.Create(applications.Image),
 	"PATCH canvas/api/applications/{uuid}":                                            applications.Update,
-	"PATCH canvas/api/applications/{uuid}/envs/bulk":                                  apiwriteenvs.Bulk("application"),
+	"PATCH canvas/api/applications/{uuid}/envs/bulk":                                  variables.Bulk("application"),
 	"POST canvas/api/services":                                                        services.Create,
-	"PATCH canvas/api/services/{uuid}/envs/bulk":                                      apiwriteenvs.Bulk("service"),
+	"PATCH canvas/api/services/{uuid}/envs/bulk":                                      variables.Bulk("service"),
 	"POST canvas/api/databases/postgresql":                                            databases.Create("postgresql"),
 	"POST canvas/api/databases/mysql":                                                 databases.Create("mysql"),
 	"POST canvas/api/databases/mariadb":                                               databases.Create("mariadb"),

@@ -3,15 +3,15 @@ package main
 import (
 	"net/http"
 
+	"app/handlers/api/variables"
 	"app/internal/access"
-	"app/internal/apienvs"
 	"go.laravel.com/routing"
 )
 
 func (a *api) registerEnvs(routes *routing.Router) {
 	envs := func(kind string) http.HandlerFunc {
 		return a.protected(func(w http.ResponseWriter, r *http.Request, p access.Principal) {
-			apienvs.List(w, r, a.db, p, kind, a.effects, a.cloud)
+			variables.List(w, r, a.db, p, kind, a.effects, a.cloud)
 		})
 	}
 	routes.Handle("GET /api/v1/team/envs", envs("team"))

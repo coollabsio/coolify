@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/metadata"
+	"app/internal/resourcestatus"
 	"app/internal/scopes"
 )
 
@@ -74,7 +74,7 @@ func (r row) listState() string { return r.stateWith(true) }
 
 func (r row) stateWith(removed bool) string {
 	if r.kind != "service" {
-		return metadata.DestinationStatus(deref(r.status), r.replicas)
+		return resourcestatus.DestinationStatus(deref(r.status), r.replicas)
 	}
 	if r.starting {
 		return "starting:unhealthy"
@@ -90,7 +90,7 @@ func (r row) stateWith(removed bool) string {
 		}
 		parts = append(parts, status)
 	}
-	return metadata.ServiceStatus(parts)
+	return resourcestatus.ServiceStatus(parts)
 }
 
 // unhealthyStatus is scopeNotHealthyRunning(), for a stored status.

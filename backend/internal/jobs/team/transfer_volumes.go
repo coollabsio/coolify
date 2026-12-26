@@ -19,8 +19,8 @@ import (
 	"app/internal/jobs/deploydb"
 	"app/internal/jobs/deploysvc"
 	"app/internal/live"
-	"app/internal/metadata"
 	"app/internal/remote"
+	"app/internal/resourcestatus"
 	"app/internal/serverstate"
 	"app/internal/stopping"
 	"github.com/redis/go-redis/v9"
@@ -198,7 +198,7 @@ func (s *source) isRunning(ctx context.Context) (bool, error) {
 				return false, err
 			}
 		}
-		status = metadata.DestinationStatus(status, others)
+		status = resourcestatus.DestinationStatus(status, others)
 		return status != "" && !strings.HasPrefix(status, "exited"), nil
 	}
 	starting := false
@@ -211,7 +211,7 @@ func (s *source) isRunning(ctx context.Context) (bool, error) {
 	parts, err := s.texts(ctx, `SELECT coalesce(status,'')||CASE WHEN exclude_from_status THEN ':excluded' ELSE '' END FROM (
  SELECT 1 pos,id,status,exclude_from_status FROM service_applications WHERE service_id=$1 AND deleted_at IS NULL AND NOT is_removed_from_compose
  UNION ALL SELECT 2,id,status,exclude_from_status FROM service_databases WHERE service_id=$1 AND deleted_at IS NULL AND NOT is_removed_from_compose) parts ORDER BY pos,id`)
-	status := metadata.ServiceStatus(parts)
+	status := resourcestatus.ServiceStatus(parts)
 	return status != "" && !strings.Contains(status, "exited"), err
 }
 

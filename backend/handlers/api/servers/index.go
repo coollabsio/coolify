@@ -12,7 +12,6 @@ import (
 
 	"app/internal/access"
 	"app/internal/apiview"
-	"app/internal/metadata"
 )
 
 func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal, effects *access.Effects, cloud bool) {
@@ -31,7 +30,7 @@ func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principa
 			var server object
 			server, err = apiview.ReadServer(db.QueryRowContext(ctx, apiview.ServerProjection(p, false, false)+" AND s.uuid=$2", p.TeamID, uuid), p, false, false)
 			if v := r.URL.Query().Get("resources"); err == nil && v != "" && v != "0" {
-				server["resources"], err = metadata.ServerResources(ctx, db, p, uuid)
+				server["resources"], err = apiview.ServerResources(ctx, db, p, uuid)
 			}
 			result = server
 		case "domains":

@@ -8,9 +8,9 @@ import (
 
 	"app/internal/apiview"
 	"app/internal/apiwrite"
-	"app/internal/apiwritetags"
 	"app/internal/databases"
 	"app/internal/handoff"
+	tagspkg "app/internal/tags"
 )
 
 const missingDeploy = "Missing required permissions: deploy"
@@ -100,7 +100,7 @@ func create(c *apiwrite.Call, e databases.Engine) (*apiwrite.Response, error) {
 		c.Dispatch(handoff.Job{Class: startDatabase, Args: handoff.Args{"database": model(database)}})
 	}
 	if len(tags) > 0 {
-		if err := apiwritetags.AttachNames(c, &apiwrite.Resource{Record: database}, tags); err != nil {
+		if err := tagspkg.AttachNames(c, &apiwrite.Resource{Record: database}, tags); err != nil {
 			return nil, err
 		}
 	}
@@ -233,7 +233,7 @@ func tagNames(c *apiwrite.Call, in apiwrite.Input) ([]string, error) {
 	if in.Get("tags") == nil {
 		return nil, errors.New("PHP cannot normalize null tags")
 	}
-	names := apiwritetags.Normalize(in.Get("tags"), nil)
+	names := tagspkg.Normalize(in.Get("tags"), nil)
 	if slices.ContainsFunc(names, func(name string) bool { return utf8.RuneCountInString(name) < 2 }) {
 		return nil, apiwrite.InvalidField("tags", "Each tag name must be at least 2 characters after sanitization.")
 	}

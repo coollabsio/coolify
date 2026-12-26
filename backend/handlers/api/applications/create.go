@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwritetags"
 	"app/internal/application"
 	"app/internal/compose"
 	"app/internal/createapplication"
@@ -15,6 +14,7 @@ import (
 	"app/internal/gitsource"
 	"app/internal/handoff"
 	"app/internal/phpvalue"
+	"app/internal/tags"
 )
 
 // Kind is the $type of create_application().
@@ -170,7 +170,7 @@ func (r *creation) checkTags() error {
 	if r.in.Get("tags") == nil {
 		return errors.New("PHP cannot normalize null tags")
 	}
-	r.tags = apiwritetags.Normalize(r.in.Get("tags"), nil)
+	r.tags = tags.Normalize(r.in.Get("tags"), nil)
 	if slices.ContainsFunc(r.tags, func(name string) bool { return utf8.RuneCountInString(name) < 2 }) {
 		return apiwrite.InvalidField("tags", "Each tag name must be at least 2 characters after sanitization.")
 	}
@@ -571,7 +571,7 @@ func (r *creation) save(app *apiwrite.Record, request apiwrite.Input) (*apiwrite
 		}
 	}
 	if len(r.tags) > 0 {
-		if err := apiwritetags.AttachNames(c, &apiwrite.Resource{Record: app}, r.tags); err != nil {
+		if err := tags.AttachNames(c, &apiwrite.Resource{Record: app}, r.tags); err != nil {
 			return nil, err
 		}
 	}

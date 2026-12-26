@@ -11,14 +11,15 @@ import (
 	"strings"
 	"time"
 
+	"app/handlers/api/projects"
+	"app/handlers/api/servers"
+	"app/handlers/api/system"
+	"app/handlers/api/teams"
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/auditlog"
 	"app/internal/handoff"
 	"app/internal/mcp"
-	"app/internal/metadata"
-	"app/internal/other"
-	"app/internal/projects"
 	"go.laravel.com/crypt"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
@@ -45,7 +46,7 @@ func (a *api) router() (*routing.Router, error) {
 	routes.Handle("GET /api/health", http.HandlerFunc(a.health))
 	routes.Handle("GET /api/v1/health", http.HandlerFunc(a.health))
 	routes.Handle("GET /api/v1/version", a.protected(func(w http.ResponseWriter, r *http.Request, _ access.Principal) {
-		other.Version(w, a.version)
+		system.Version(w, a.version)
 	}))
 	project := a.protected(func(w http.ResponseWriter, r *http.Request, p access.Principal) {
 		projects.Serve(w, r, a.db, p, r.PathValue("uuid"))
@@ -56,10 +57,10 @@ func (a *api) router() (*routing.Router, error) {
 		projects.Environments(w, r, a.db, p, r.PathValue("uuid"))
 	}))
 	routes.Handle("GET /api/v1/servers/{uuid}/resources", a.protected(func(w http.ResponseWriter, r *http.Request, p access.Principal) {
-		metadata.Resources(w, r, a.db, p, r.PathValue("uuid"))
+		servers.Resources(w, r, a.db, p, r.PathValue("uuid"))
 	}))
 	team := a.protected(func(w http.ResponseWriter, r *http.Request, p access.Principal) {
-		metadata.Serve(w, r, a.db, p)
+		teams.Show(w, r, a.db, p)
 	})
 	for _, path := range []string{"tags", "teams", "teams/current", "team"} {
 		routes.Handle("GET /api/v1/"+path, team)
@@ -162,7 +163,7 @@ func (a *api) health(w http.ResponseWriter, r *http.Request) {
 		limit = 1000
 	}
 	if a.limits.allow(r.Context(), w, a.client(r), limit, time.Now().Unix()) {
-		other.Health(w, r, a.db, a.enabled, a.migrations)
+		system.Health(w, r, a.db, a.enabled, a.migrations)
 	}
 }
 

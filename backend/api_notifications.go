@@ -3,14 +3,14 @@ package main
 import (
 	"net/http"
 
+	"app/handlers/api/teams"
 	"app/internal/access"
-	"app/internal/apinotifications"
 	"go.laravel.com/routing"
 )
 
 func (a *api) registerNotifications(routes *routing.Router) {
 	show := func(w http.ResponseWriter, r *http.Request, p access.Principal) {
-		apinotifications.Serve(w, r, a.db, a.effects, a.cloud, p)
+		teams.Notifications(w, r, a.db, a.effects, a.cloud, p)
 	}
 	routes.Handle("GET /api/v1/notifications/email", a.protected(show))
 	routes.Handle("GET /api/v1/notifications/discord", a.protected(show))

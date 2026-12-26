@@ -16,8 +16,8 @@ import (
 	"app/internal/composestore"
 	"app/internal/dns"
 	"app/internal/inertia"
-	"app/internal/metadata"
 	"app/internal/phpvalue"
+	"app/internal/resourcestatus"
 	"app/internal/webauth"
 )
 
@@ -319,7 +319,7 @@ func serviceStatuses(c *webauth.Context, ids []int64) (map[int64]string, error) 
 		return nil, err
 	}
 	for _, id := range ids {
-		out[id] = metadata.ServiceStatus(parts[id])
+		out[id] = resourcestatus.ServiceStatus(parts[id])
 	}
 	return out, scan(c, `SELECT id FROM services r WHERE id=ANY($1) AND (SELECT properties->>'status' IN ('queued','in_progress') AND COALESCE(updated_at,created_at) >
  $2::timestamp - CASE WHEN properties->>'status'='queued' THEN interval '600 seconds' ELSE interval '900 seconds' END
