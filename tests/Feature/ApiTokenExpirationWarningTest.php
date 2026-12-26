@@ -53,6 +53,19 @@ describe('ApiTokenExpirationWarningJob', function () {
         expect($token->fresh()->api_token_expiration_warning_sent_at)->not->toBeNull();
     });
 
+    test('notifies the root team', function () {
+        $rootTeam = Team::find(0) ?? Team::factory()->create(['id' => 0]);
+        $rootTeam->members()->attach($this->user->id, ['role' => 'owner']);
+        $rootTeam->emailNotificationSettings()->update(['use_instance_email_settings' => true]);
+        $rootTeam->discordNotificationSettings()->update(['discord_enabled' => true, 'discord_webhook_url' => 'https://discord.com/api/webhooks/fake/fake']);
+        $token = createTokenExpiring($this->user, $rootTeam, Carbon::now()->addHours(23));
+
+        (new ApiTokenExpirationWarningJob)->handle();
+
+        Notification::assertSentTo($rootTeam, ApiTokenExpiringNotification::class);
+        expect($token->fresh()->api_token_expiration_warning_sent_at)->not->toBeNull();
+    });
+
     test('does not mark token as warned when notification fails', function () {
         $token = createTokenExpiring($this->user, $this->team, Carbon::now()->addHours(23));
         $dispatcher = Mockery::mock(Dispatcher::class);
