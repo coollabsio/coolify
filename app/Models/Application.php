@@ -2017,12 +2017,7 @@ class Application extends BaseModel
 
     public function pendingDeploymentConfigurationDiff(): ConfigurationDiff
     {
-        return $this->configurationDiffSince($this->get_last_successful_deployment());
-    }
-
-    private function configurationDiffSince(?ApplicationDeploymentQueue $deployment): ConfigurationDiff
-    {
-        $previousSnapshot = $deployment?->configuration_snapshot;
+        $previousSnapshot = $this->get_last_successful_deployment()?->configuration_snapshot;
 
         if (! $previousSnapshot) {
             return ConfigurationDiff::legacy();
@@ -2045,9 +2040,23 @@ class Application extends BaseModel
             ->orderByDesc('id')
             ->first();
 
-        return $deployment !== null
-            && ! $this->configurationDiffSince($deployment)->reachesBuilder()
+        return $deployment?->configuration_snapshot !== null
+            && $this->hasBuildSettingsOf($deployment->configuration_snapshot)
             && ! $this->previewBuildVariablesChangedSince($deployment);
+    }
+
+    /**
+     * Whether the application still has the build settings of a snapshot, for previews too: a production deployment also
+     * approves the settings of the next preview. An older snapshot without the preview variables approves nothing.
+     *
+     * @param  array<string, mixed>  $snapshot
+     */
+    public function hasBuildSettingsOf(array $snapshot): bool
+    {
+        $current = $this->deploymentConfigurationSnapshot();
+
+        return data_get($snapshot, 'preview_build_hash') === $current['preview_build_hash']
+            && ! app(ConfigurationDiffer::class)->diff(ApplicationConfigurationSnapshot::withoutPreviewVolumes($snapshot, $this), $current)->reachesBuilder();
     }
 
     /**
@@ -2063,15 +2072,11 @@ class Application extends BaseModel
 
     /**
      * A push checks the preview variables too: its deployment would be the last one, and hide the change from the next
-     * preview. The hash also finds removed variables. The times find a change while the deployment waited in the queue.
-     * A deployment without a hash did not record its preview variables, so it approves nothing.
+     * preview. The hash in the snapshot also finds removed variables. The times find a change while the deployment waited
+     * in the queue.
      */
     private function previewBuildVariablesChangedSince(ApplicationDeploymentQueue $deployment): bool
     {
-        if (data_get($deployment->configuration_snapshot, 'preview_build_hash') !== (new ApplicationConfigurationSnapshot($this))->previewBuildHash()) {
-            return true;
-        }
-
         $variables = $this->previewBuildVariables();
         if ($variables->contains(fn (EnvironmentVariable $variable): bool => $variable->updated_at >= $deployment->created_at)) {
             return true;

@@ -3,6 +3,7 @@
 namespace App\Services\Access;
 
 use App\Models\Application;
+use App\Models\ApplicationDeploymentQueue;
 use App\Models\Server;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -17,6 +18,8 @@ class BuildServerAccess
     public const DEPLOY_MESSAGE = 'This application builds on a build server of the team. You need write access on the whole team to deploy it.';
 
     public const UNAPPROVED_MESSAGE = 'This application builds on a build server of the team, and no deployment there has used its current build settings yet. A user with write access on the whole team must deploy it once.';
+
+    public const CHANGED_MESSAGE = 'This application builds on a build server of the team, and its build settings changed while the deployment waited in the queue. A user with write access on the whole team must deploy it again.';
 
     /** The fields of an application that decide whether it uses a build server, together with the build server setting. */
     public const APPLICATION_FIELDS = ['build_pack', 'docker_registry_image_name', 'destination_id', 'destination_type'];
@@ -73,9 +76,43 @@ class BuildServerAccess
      */
     public static function needsApproval(Application $application, Server $server): bool
     {
-        return $application->buildServerCandidates($server)->isNotEmpty()
-            && app(AccessResolver::class)->hasLimitedWriter($application)
-            && ! $application->builtOnBuildServerWithCurrentSettings();
+        return $application->buildServerCandidates($server)->isNotEmpty() && self::hasUnapprovedSettings($application);
+    }
+
+    private static function hasUnapprovedSettings(Application $application): bool
+    {
+        return app(AccessResolver::class)->hasLimitedWriter($application) && ! $application->builtOnBuildServerWithCurrentSettings();
+    }
+
+    /**
+     * The configuration that a user with write access on the whole team deploys on a build server. The deployment stores it
+     * for buildRefusal(), because a member can change the build settings while it waits in the queue. Null when no member
+     * has limited write access, when no build server is used, or without a user. authorizeDeployment() refuses other users.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function queuedConfiguration(Application $application, ?Server $server = null): ?array
+    {
+        $approves = auth()->user() instanceof User
+            && $application->buildServerCandidates($server ?? $application->destination->server, onlyUsable: false)->isNotEmpty()
+            && app(AccessResolver::class)->hasLimitedWriter($application);
+
+        // The job compares with the stored application, so unsaved or unread attributes must not count here.
+        return $approves ? $application->fresh()?->deploymentConfigurationSnapshot() : null;
+    }
+
+    /**
+     * Why a deployment must not start its build on a build server, or null.
+     */
+    public static function buildRefusal(Application $application, ApplicationDeploymentQueue $deployment): ?string
+    {
+        $queued = $deployment->configuration_snapshot;
+
+        return match (true) {
+            $queued !== null => $application->hasBuildSettingsOf($queued) ? null : self::CHANGED_MESSAGE,
+            $deployment->is_webhook && self::hasUnapprovedSettings($application) => self::UNAPPROVED_MESSAGE,
+            default => null,
+        };
     }
 
     private static function isLimited(Application $application): bool

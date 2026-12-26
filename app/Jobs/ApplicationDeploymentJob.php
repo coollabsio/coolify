@@ -660,12 +660,14 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
             return;
         }
 
+        // Before the check, so that a change between both does not count as deployed.
         if (app(AccessResolver::class)->hasLimitedWriter($this->application)) {
-            // The build settings can change while the deployment waits in the queue.
-            if ($this->application_deployment_queue->is_webhook && ! $this->application->builtOnBuildServerWithCurrentSettings()) {
-                throw new DeploymentException(BuildServerAccess::UNAPPROVED_MESSAGE);
-            }
             $this->configurationAtStart = $this->application->deploymentConfigurationSnapshot();
+        }
+        // The build settings can change while the deployment waits in the queue.
+        $refusal = BuildServerAccess::buildRefusal($this->application, $this->application_deployment_queue);
+        if ($refusal !== null) {
+            throw new DeploymentException($refusal);
         }
 
         // Admission reserved a build server with a free build slot. A forced start reserved none, and
