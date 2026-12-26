@@ -218,8 +218,8 @@ func (c *Context) ownInvitation() (*invitation, error) {
 	}
 	i := found[0]
 	var user int64
-	var created bool
-	err = c.App.DB.QueryRowContext(c, `SELECT id,COALESCE(created_by_invitation,false) FROM users WHERE email=$1`, i.email).Scan(&user, &created)
+	var created, verified bool
+	err = c.App.DB.QueryRowContext(c, `SELECT id,COALESCE(created_by_invitation,false),email_verified_at IS NOT NULL FROM users WHERE email=$1`, i.email).Scan(&user, &created, &verified)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, Missing("User")
 	}
@@ -229,23 +229,27 @@ func (c *Context) ownInvitation() (*invitation, error) {
 	refuse := func(message string) (*invitation, error) {
 		return nil, &Abort{Status: http.StatusBadRequest, Message: message}
 	}
-	token := c.Input.String("token")
+	needsLink := created || !verified
+	hasLink := needsLink && c.App.matches(i, c.Input.String("token"))
 	switch {
 	case user != c.User.ID:
 		return refuse("You are not allowed to accept this invitation.")
 	case c.User.ForcePasswordReset:
 		// A magic link session accepts only the invitation of its own link, until the user sets a password.
 		return refuse("Set your password before you accept another invitation.")
-	case created && (token == "" || !c.App.matches(i, token)):
+	case created && !hasLink:
 		// The admin who invited can know the password of this account, so the login does not prove who uses it.
 		return refuse("Open the invitation link that you received, or reset your password through email.")
+	case needsLink && !hasLink:
+		// Anybody can register with the address of somebody else.
+		return refuse("Verify your email address, or open the invitation link that you received.")
 	case c.App.expired(i):
 		if _, err := c.App.DB.ExecContext(c, `DELETE FROM team_invitations WHERE id=$1`, i.id); err != nil {
 			return nil, err
 		}
 		return refuse("Invitation expired.")
 	}
-	i.alreadyMember, i.withToken = c.User.Membership(i.team) != nil, created
+	i.alreadyMember, i.withToken = c.User.Membership(i.team) != nil, needsLink
 	return i, nil
 }
 

@@ -140,7 +140,7 @@ func starredCards(c *webauth.Context, checks *dashboardChecks, servers []*fleetS
 func pendingInvitations(c *webauth.Context) ([]inertia.Props, error) {
 	out := []inertia.Props{}
 	return out, scan(c, `SELECT i.uuid,t.name,i.role,i.created_at FROM team_invitations i JOIN teams t ON t.id=i.team_id JOIN users u ON u.id=$1
- WHERE i.email=lower(u.email) AND NOT COALESCE(u.created_by_invitation,false) AND NOT EXISTS(SELECT 1 FROM team_user m WHERE m.team_id=i.team_id AND m.user_id=u.id)
+ WHERE i.email=lower(u.email) AND NOT COALESCE(u.created_by_invitation,false) AND u.email_verified_at IS NOT NULL AND NOT EXISTS(SELECT 1 FROM team_user m WHERE m.team_id=i.team_id AND m.user_id=u.id)
  ORDER BY i.created_at,i.id`, func(rows *sql.Rows) error {
 		var uuid, team, role string
 		var created sql.NullTime
