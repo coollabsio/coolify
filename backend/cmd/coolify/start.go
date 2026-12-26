@@ -171,13 +171,19 @@ func awaitSettings(ctx context.Context, db *sql.DB, seeded <-chan struct{}) {
 	}
 }
 
-// supervise starts the service again when it ends, until ctx ends. Then the service has all the time that Docker gives.
+// supervise starts the service again when it ends, until ctx ends. It waits longer when the service cannot start. Then the service has all the time that Docker gives.
 func (s service) supervise(ctx context.Context, container []string) {
+	pause := time.Second
 	for ctx.Err() == nil {
+		started := time.Now()
 		err := s.run(ctx, container)
+		if time.Since(started) > 10*time.Second {
+			pause = time.Second
+		}
 		if ctx.Err() == nil {
 			fmt.Printf("   WARN  %s ended (%v). It starts again.\n", s.argv[0], err)
-			wait(ctx, time.Second)
+			wait(ctx, pause)
+			pause = min(2*pause, 30*time.Second)
 		}
 	}
 }

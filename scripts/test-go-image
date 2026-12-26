@@ -43,8 +43,8 @@ docker run --rm --network none --entrypoint sh -u root "$image" -ec '
     ssh -V; scp 2>&1 | grep -q usage; ssh-keygen --help 2>&1 | grep -q usage; cloudflared --version; pg_dump --version; openssl version; ps -ww -eo pid=,ppid=,etimes=,args= >/dev/null
 ' || fail 'The image has a file that it must not have, or a tool is missing'
 
-APP_KEY="base64:$(openssl rand -base64 32)" ROOT_USER_PASSWORD="Aa1-$(openssl rand -hex 16)"
-export APP_KEY ROOT_USER_PASSWORD
+APP_KEY="base64:$(openssl rand -base64 32)" ROOT_USER_PASSWORD="Aa1-$(openssl rand -hex 16)" PUSHER_APP_SECRET=$(openssl rand -hex 32)
+export APP_KEY ROOT_USER_PASSWORD PUSHER_APP_SECRET
 postgres=$(docker create --network none -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=coolify_testing postgres:15)
 docker start "$postgres" >/dev/null
 net=(--network "container:$postgres")
@@ -56,7 +56,7 @@ start() {
     if [[ -n "$app" ]]; then docker rm -fv "$app" >/dev/null; fi
     printf '%s\n' "$@" >"$work/.env"
     chmod 644 "$work/.env"
-    app=$(docker create --pull never "${net[@]}" -e APP_KEY -e ROOT_USER_PASSWORD -e ROOT_USERNAME=Root -e ROOT_USER_EMAIL=root@example.com \
+    app=$(docker create --pull never "${net[@]}" -e APP_KEY -e PUSHER_APP_SECRET -e ROOT_USER_PASSWORD -e ROOT_USERNAME=Root -e ROOT_USER_EMAIL=root@example.com \
         -e DB_HOST=127.0.0.1 -e DB_DATABASE=coolify_testing -e DB_USERNAME=postgres -e REDIS_HOST=127.0.0.1 "$image")
     docker cp -q "$work/.env" "$app:/var/www/html/.env"
     docker start "$app" >/dev/null
