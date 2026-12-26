@@ -140,8 +140,9 @@ func sign(until, secret string) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// Pass is the cookie that lets a browser in for twelve hours. path and domain are those of the session cookie.
-func (m *Mode) Pass(now time.Time, path, domain string) *http.Cookie {
+// Pass is the cookie that lets a browser in for twelve hours. path and domain are those of the session cookie. secure keeps
+// it on HTTPS.
+func (m *Mode) Pass(now time.Time, path, domain string, secure bool) *http.Cookie {
 	until := now.Add(bypassHours)
 	text := strconv.FormatInt(until.Unix(), 10)
 	raw, _ := json.Marshal(struct {
@@ -149,7 +150,7 @@ func (m *Mode) Pass(now time.Time, path, domain string) *http.Cookie {
 		MAC   string `json:"mac"`
 	}{until.Unix(), sign(text, m.Secret)})
 	return &http.Cookie{Name: cookieName, Value: url.QueryEscape(base64.StdEncoding.EncodeToString(raw)), Path: path, Domain: domain,
-		Expires: until, MaxAge: int(bypassHours / time.Second), HttpOnly: true, SameSite: http.SameSiteLaxMode}
+		Expires: until, MaxAge: int(bypassHours / time.Second), HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode}
 }
 
 // Target is the path that the request must go to, or "" when it is there or no redirect is set.

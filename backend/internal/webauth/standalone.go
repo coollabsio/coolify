@@ -124,7 +124,7 @@ func (c *Context) maintenance() *Response {
 	}
 	if mode.Enters(c.R) {
 		response := c.Redirect("/")
-		response.Header.Add("Set-Cookie", mode.Pass(c.App.Now(), c.App.Session.Path, c.App.Session.Domain).String())
+		response.Header.Add("Set-Cookie", mode.Pass(c.App.Now(), c.App.Session.Path, c.App.Session.Domain, c.scheme == "https").String())
 		return response
 	}
 	if mode.Bypassed(c.R, c.App.Now()) {
