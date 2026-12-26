@@ -18,6 +18,7 @@ use App\Models\EnvironmentVariable;
 use App\Models\Server;
 use App\Models\StandaloneDocker;
 use App\Notifications\Application\DeploymentFailed;
+use App\Services\Access\BuildServerAccess;
 use App\Services\Dns\ResourceDnsRecords;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -47,6 +48,7 @@ function queue_application_deployment(Application $application, string $deployme
     if ($destination) {
         $destination_id = $destination->id;
     }
+    BuildServerAccess::authorizeDeployment($application, $server);
 
     // MCP tools also call the REST API controllers through an internal request.
     $is_mcp = $is_mcp || request()->attributes->get('mcp_rest_bridge') === true;
@@ -570,6 +572,11 @@ function clone_application(Application $source, $destination, array $overrides =
     $environmentTeamId = Environment::query()->find($overrides['environment_id'] ?? $source->environment_id)?->project?->team_id;
     if ($sourceTeamId === null || $environmentTeamId === null || (int) $sourceTeamId !== (int) $teamId || (int) $environmentTeamId !== (int) $teamId) {
         throw new RuntimeException('The application, the target environment, and the destination must belong to the same team.');
+    }
+
+    // The copy of the volume data stops the source and deploys it again in a job, which has no user to check.
+    if ($cloneVolumeData) {
+        BuildServerAccess::authorizeDeployment($source);
     }
 
     // Prepare name and URL

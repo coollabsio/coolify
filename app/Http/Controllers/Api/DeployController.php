@@ -569,16 +569,20 @@ class DeployController extends Controller
                     return ['message' => 'docker_tag can only be used with Docker Image applications.', 'deployment_uuid' => null];
                 }
                 $deployment_uuid = new_public_id();
-                $result = queue_application_deployment(
-                    application: $resource,
-                    deployment_uuid: $deployment_uuid,
-                    force_rebuild: $force,
-                    pull_request_id: $pr,
-                    is_api: true,
-                    git_type: $gitType,
-                    docker_registry_image_tag: $dockerTag,
-                    cancel_previous: $cancelPrevious,
-                );
+                try {
+                    $result = queue_application_deployment(
+                        application: $resource,
+                        deployment_uuid: $deployment_uuid,
+                        force_rebuild: $force,
+                        pull_request_id: $pr,
+                        is_api: true,
+                        git_type: $gitType,
+                        docker_registry_image_tag: $dockerTag,
+                        cancel_previous: $cancelPrevious,
+                    );
+                } catch (AuthorizationException $e) {
+                    return ['message' => $e->getMessage(), 'deployment_uuid' => null];
+                }
                 if ($result['status'] === 'queue_full') {
                     return ['message' => $result['message'], 'deployment_uuid' => null, 'status' => 429];
                 } elseif ($result['status'] === 'skipped') {

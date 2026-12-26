@@ -1,7 +1,11 @@
 <?php
 
 use App\Livewire\Project\Application\Advanced;
+use App\Livewire\Project\Application\Heading;
+use App\Livewire\Project\Application\Previews;
+use App\Livewire\Project\Application\Rollback;
 use App\Models\Application;
+use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
 use App\Models\EnvironmentVariable;
 use App\Models\InstanceSettings;
@@ -234,3 +238,104 @@ test('image names resolve to their registry repository', function (string $image
     ['localhost:5000/shop', 'localhost:5000/shop'],
     ['acme/team/shop', 'docker.io/acme/team/shop'],
 ]);
+
+/** A server of the team that only builds. */
+function buildServerTestBuilder(Team $team, bool $reachable = true): Server
+{
+    $builder = Server::factory()->create(['team_id' => $team->id]);
+    $builder->settings()->update(['is_reachable' => $reachable, 'is_usable' => $reachable, 'server_role' => 'build', 'is_build_server' => true]);
+
+    return $builder;
+}
+
+const BUILD_SERVER_TEST_REFUSAL = 'This application builds on a build server of the team. You need write access on the whole team to deploy it.';
+
+test('a member with access to one project cannot deploy an application that builds on a build server', function (Closure $deploy, bool $reachable = true) {
+    buildServerTestBuilder($this->team, $reachable);
+    $this->shopApp->settings->update(['is_build_server_enabled' => true]);
+    $this->shopApp->update(['docker_registry_image_name' => 'acme/shop']);
+    $rolledBack = ApplicationDeploymentQueue::create(['application_id' => $this->shopApp->id, 'deployment_uuid' => 'deployed-before', 'status' => 'finished', 'commit' => str_repeat('a', 40), 'pull_request_id' => 0, 'server_id' => $this->destination->server_id, 'destination_id' => $this->destination->id]);
+    $deployments = fn (): int => ApplicationDeploymentQueue::whereKeyNot($rolledBack->id)->count();
+
+    expect($deploy($this, 'developer'))->toContain(BUILD_SERVER_TEST_REFUSAL)
+        ->and($deployments())->toBe(0);
+
+    expect($deploy($this, 'admin'))->not->toContain(BUILD_SERVER_TEST_REFUSAL)
+        ->and($deployments())->toBe(1);
+})->with(function () {
+    $api = fn (string $method, string $path, array $data = [], int $refused = 403): Closure => function ($test, string $user) use ($method, $path, $data, $refused): string {
+        app('auth')->forgetGuards();
+        $response = $test->withToken($test->{"{$user}Token"})->json($method, '/api/v1'.str_replace('{uuid}', $test->shopApp->uuid, $path), $data);
+        expect($response->status())->toBe($user === 'admin' ? 200 : $refused, $response->content());
+
+        return json_encode($response->json(), JSON_UNESCAPED_SLASHES);
+    };
+    $mcp = fn (string $tool, array $arguments): Closure => function ($test, string $user) use ($tool, $arguments): string {
+        app('auth')->forgetGuards();
+        InstanceSettings::query()->update(['is_mcp_server_enabled' => true]);
+        Once::flush();
+
+        return $test->withToken($test->{"{$user}Token"})
+            ->withHeaders(['Accept' => 'application/json, text/event-stream'])
+            ->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => $tool, 'arguments' => str_replace('{uuid}', $test->shopApp->uuid, $arguments)]])
+            ->assertOk()->content();
+    };
+    // The page stays open while the session is on a team that the user owns.
+    $page = fn (string $component, string $action, array $parameters = []): Closure => function ($test, string $user) use ($component, $action, $parameters): string {
+        $otherTeam = Team::factory()->create();
+        $otherTeam->members()->attach($test->{$user}->id, ['role' => 'owner']);
+        $test->actingAs($test->{$user}->fresh());
+        session(['currentTeam' => $otherTeam]);
+        $page = Livewire::test($component, ['application' => $test->shopApp->fresh()]);
+        $page->set('parameters', ['project_uuid' => $test->shop->uuid, 'environment_uuid' => $test->shopApp->environment->uuid, 'application_uuid' => $test->shopApp->uuid]);
+
+        return json_encode($page->call($action, ...$parameters)->effects['dispatches'] ?? [], JSON_UNESCAPED_SLASHES);
+    };
+
+    return [
+        'start through the API' => [$api('POST', '/applications/{uuid}/start')],
+        'start while the build server is not reachable' => [$api('POST', '/applications/{uuid}/start'), false],
+        'restart through the API' => [$api('POST', '/applications/{uuid}/restart')],
+        'rollback through the API' => [$api('POST', '/applications/{uuid}/rollback', ['commit' => str_repeat('a', 40)])],
+        'save and deploy through the API' => [$api('PATCH', '/applications/{uuid}', ['description' => 'x', 'instant_deploy' => true])],
+        'deploy several resources through the API' => [$api('POST', '/deploy?uuid={uuid}', refused: 200)],
+        'deploy through MCP' => [$mcp('deploy', ['uuid' => '{uuid}'])],
+        'restart through MCP' => [$mcp('control', ['resource' => 'application', 'action' => 'restart', 'uuid' => '{uuid}'])],
+        'deploy on the page' => [$page(Heading::class, 'deploy')],
+        'restart on the page' => [$page(Heading::class, 'restart')],
+        'rollback on the page' => [$page(Rollback::class, 'rollbackImage', [str_repeat('a', 40)])],
+        'preview on the page' => [$page(Previews::class, 'deploy', [7])],
+    ];
+});
+
+test('a member with access to one project can deploy an application that builds on its own server', function (array $settings, array $attributes, string $role) {
+    buildServerTestBuilder($this->team);
+    $this->shopApp->settings->update($settings);
+    $this->shopApp->update($attributes);
+    $this->destination->server->settings()->update(['server_role' => $role]);
+
+    $response = $this->withToken($this->developerToken)->postJson("/api/v1/applications/{$this->shopApp->uuid}/start");
+
+    $response->assertOk();
+    expect(ApplicationDeploymentQueue::count())->toBe(1);
+})->with([
+    'without the setting' => [['is_build_server_enabled' => false], [], 'both'],
+    'an image that needs no build' => [['is_build_server_enabled' => true], ['build_pack' => 'dockerimage', 'docker_registry_image_name' => 'nginx'], 'deployment'],
+]);
+
+test('a member with access to one project cannot deploy to a server that only runs applications built elsewhere', function () {
+    buildServerTestBuilder($this->team);
+    $this->destination->server->settings()->update(['server_role' => 'deployment']);
+
+    $this->withToken($this->developerToken)->postJson("/api/v1/applications/{$this->shopApp->uuid}/start")
+        ->assertForbidden()->assertJsonPath('message', BUILD_SERVER_TEST_REFUSAL);
+});
+
+test('a member with access to one project cannot copy the volumes of an application that builds on a build server', function () {
+    buildServerTestBuilder($this->team);
+    $this->shopApp->settings->update(['is_build_server_enabled' => true]);
+
+    $this->withToken($this->developerToken)->postJson("/api/v1/applications/{$this->shopApp->uuid}/clone", ['destination_uuid' => $this->destination->uuid, 'clone_volumes' => true])
+        ->assertForbidden()->assertJsonPath('message', BUILD_SERVER_TEST_REFUSAL);
+    expect(Application::where('name', 'like', 'clone-of-%')->exists())->toBeFalse();
+});

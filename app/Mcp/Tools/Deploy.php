@@ -8,6 +8,7 @@ use App\Mcp\Concerns\CallsRestApi;
 use App\Mcp\Concerns\ChecksTokenAbilities;
 use App\Mcp\Concerns\ResolvesTeam;
 use App\Models\Application;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -74,14 +75,18 @@ class Deploy extends Tool
         }
         $deploymentUuid = new_public_id();
 
-        $result = queue_application_deployment(
-            application: $application,
-            deployment_uuid: $deploymentUuid,
-            pull_request_id: $pullRequestId,
-            force_rebuild: $force,
-            is_mcp: true,
-            cancel_previous: $cancelPrevious,
-        );
+        try {
+            $result = queue_application_deployment(
+                application: $application,
+                deployment_uuid: $deploymentUuid,
+                pull_request_id: $pullRequestId,
+                force_rebuild: $force,
+                is_mcp: true,
+                cancel_previous: $cancelPrevious,
+            );
+        } catch (AuthorizationException $e) {
+            return $this->mcpError($request, $e->getMessage(), ['resource_uuid' => $uuid]);
+        }
 
         if (($result['status'] ?? null) === 'skipped' || ($result['status'] ?? null) === 'queue_full') {
             return $this->mcpSuccess($request, $this->respond([

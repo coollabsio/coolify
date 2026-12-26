@@ -1361,10 +1361,11 @@ class Application extends BaseModel
     /**
      * The build servers that can build a deployment of this application on $server. It is empty when
      * the deployment builds on $server, or when $server is an additional server that pulls the image.
+     * Without $onlyUsable, it also has the build servers that are not reachable now.
      *
      * @return Collection<int, Server>
      */
-    public function buildServerCandidates(Server $server): Collection
+    public function buildServerCandidates(Server $server, bool $onlyUsable = true): Collection
     {
         $pullsImage = str($this->docker_registry_image_name)->isNotEmpty()
             && $this->additional_servers()->wherePivot('server_id', $server->id)->exists();
@@ -1379,7 +1380,7 @@ class Application extends BaseModel
             return collect();
         }
 
-        return Server::buildServers($teamId)->whereKeyNot($server->id)->get();
+        return Server::buildServers($teamId, $onlyUsable)->whereKeyNot($server->id)->get();
     }
 
     /**

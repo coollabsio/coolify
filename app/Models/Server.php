@@ -1431,11 +1431,12 @@ $siteAddress {
      * host deployments, so they are never picked as build servers. Servers dedicated to
      * GitHub Actions runners are also left out.
      */
-    public static function buildServers($teamId): Builder
+    public static function buildServers($teamId, bool $onlyUsable = true): Builder
     {
         $query = Server::whereTeamId($teamId)
-            ->whereRelation('settings', 'is_reachable', true)
-            ->whereRelation('settings', 'is_usable', true)
+            ->when($onlyUsable, fn (Builder $query) => $query
+                ->whereRelation('settings', 'is_reachable', true)
+                ->whereRelation('settings', 'is_usable', true))
             ->whereRelation('settings', 'is_swarm_worker', false)
             ->whereRelation('settings', 'force_disabled', false)
             ->whereDoesntHave('githubRunnerConfig', fn (Builder $config) => $config->where('is_enabled', true)->where('is_dedicated', true));

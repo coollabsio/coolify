@@ -5,6 +5,7 @@ namespace App\Livewire\Project\Application;
 use App\Actions\Application\GetRollbackImages;
 use App\Models\Application;
 use App\Traits\AuditsApplicationSettings;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Attributes\Validate;
 use Livewire\Component;
@@ -61,13 +62,17 @@ class Rollback extends Component
 
         $deployment_uuid = new_public_id();
 
-        $result = queue_application_deployment(
-            application: $this->application,
-            deployment_uuid: $deployment_uuid,
-            commit: $commit,
-            rollback: true,
-            force_rebuild: false,
-        );
+        try {
+            $result = queue_application_deployment(
+                application: $this->application,
+                deployment_uuid: $deployment_uuid,
+                commit: $commit,
+                rollback: true,
+                force_rebuild: false,
+            );
+        } catch (AuthorizationException $e) {
+            return handleError($e, $this);
+        }
 
         if ($result['status'] === 'queue_full') {
             $this->dispatch('error', 'Deployment queue full', $result['message']);
