@@ -9,8 +9,8 @@ import (
 	"app/internal/live"
 )
 
-// RunStart is StartService::run() in the request.
-func RunStart(c *apiwrite.Call, service *apiwrite.Record, pull, stopFirst bool) (int64, error) {
+// Run is StartService::run() in the request. It commits the open transaction and returns the ID of the activity.
+func Run(c *apiwrite.Call, service *apiwrite.Record, pull, stopFirst bool) (int64, error) {
 	queue, ok := c.Queue.(*handoff.Queue)
 	if !ok {
 		return 0, errors.New("no queue")
@@ -25,13 +25,8 @@ func RunStart(c *apiwrite.Call, service *apiwrite.Record, pull, stopFirst bool) 
 	}, service.ID(), pull, stopFirst)
 }
 
-// Run is StartService::run() with its options. It commits the open transaction and returns the ID of the activity.
-func Run(c *apiwrite.Call, service *apiwrite.Record, pull, stopFirst bool) (int64, error) {
-	return RunStart(c, service, pull, stopFirst)
-}
-
 // StartNow is StartService::run() with pullLatestImages, for POST /deploy. It
 // commits the open transaction and returns the ID of the activity.
 func StartNow(c *apiwrite.Call, service *apiwrite.Record) (int64, error) {
-	return RunStart(c, service, true, false)
+	return Run(c, service, true, false)
 }

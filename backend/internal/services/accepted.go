@@ -1,3 +1,4 @@
+// Package services creates the services of a Compose file or a template, checks their file with Docker Compose and starts them.
 package services
 
 import (
@@ -12,11 +13,6 @@ import (
 	"app/internal/remote"
 )
 
-// EnsureAccepted is ensureDockerComposeAccepted() for a page.
-func EnsureAccepted(c *apiwrite.Call, service *apiwrite.Record) error {
-	return CheckAccepted(c, service)
-}
-
 // Rejected gives the message of Docker Compose that refused a file in EnsureAccepted.
 func Rejected(err error) (string, bool) {
 	var refused *ComposeRejected
@@ -26,9 +22,9 @@ func Rejected(err error) (string, bool) {
 	return "", false
 }
 
-// CheckAccepted is ensureDockerComposeAccepted(): Docker Compose on the server
+// EnsureAccepted is ensureDockerComposeAccepted(): Docker Compose on the server
 // reads the parsed file. A server that cannot answer does not block the save.
-func CheckAccepted(c *apiwrite.Call, service *apiwrite.Record) error {
+func EnsureAccepted(c *apiwrite.Call, service *apiwrite.Record) error {
 	server, err := remote.LoadServer(c.Ctx, c.Tx, apiwrite.Int(service.Raw("server_id")))
 	if errors.Is(err, remote.ErrServerNotFound) {
 		return nil

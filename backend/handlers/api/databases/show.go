@@ -1,3 +1,5 @@
+// Package databases handles the API routes of the standalone databases, their backups and imports, and reads the
+// backup schedules of storages.
 package databases
 
 import (

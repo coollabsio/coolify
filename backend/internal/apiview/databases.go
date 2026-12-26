@@ -1,4 +1,3 @@
-// Package apiview reads the ten standalone database models owned by a team.
 package apiview
 
 import (

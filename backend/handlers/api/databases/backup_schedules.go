@@ -1,4 +1,3 @@
-// Package databases reads backup schedules and history without accessing archives.
 package databases
 
 import (

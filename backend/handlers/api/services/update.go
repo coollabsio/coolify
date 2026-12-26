@@ -81,7 +81,7 @@ func Update(c *apiwrite.Call) (*apiwrite.Response, error) {
 		if _, err := composestore.ParseService(c.Unit, service.Record); err != nil || !changed {
 			return err
 		}
-		return services.CheckAccepted(c, service.Record)
+		return services.EnsureAccepted(c, service.Record)
 	})
 	if err != nil {
 		return rejection(c, err)

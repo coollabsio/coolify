@@ -1,5 +1,4 @@
-// Package databases ports the write actions of DatabasesController for
-// the standalone databases. One table describes the ten engines.
+// Package databases creates and checks the standalone databases. One table describes the ten engines.
 package databases
 
 import (
@@ -33,7 +32,7 @@ type Engine struct {
 	fields  []field
 	// Bare is a create reply with only the uuid.
 	Bare bool
-	// Backups is $database->isBackupSolutionAvailable(). databaseName is the
+	// Backups is $database->isBackupSolutionAvailable(). DatabaseName is the
 	// column with the database that a schedule backs up by default.
 	Backups      bool
 	DatabaseName string

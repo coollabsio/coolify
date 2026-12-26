@@ -26,7 +26,7 @@ func Start(c *apiwrite.Call) (*apiwrite.Response, error) {
 	if starting {
 		return nil, inProgress
 	}
-	activity, err := services.RunStart(c, service.Record, true, false)
+	activity, err := services.Run(c, service.Record, true, false)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +48,7 @@ func Restart(c *apiwrite.Call) (*apiwrite.Response, error) {
 		return nil, inProgress
 	}
 	pull := in.Boolean("latest", false)
-	activity, err := services.RunStart(c, service.Record, pull, true)
+	activity, err := services.Run(c, service.Record, pull, true)
 	if err != nil {
 		return nil, err
 	}

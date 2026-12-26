@@ -1,4 +1,4 @@
-// Package services reads services and their nested resources on PostgreSQL.
+// Package services handles the API routes of services and of their applications and databases.
 package services
 
 import (

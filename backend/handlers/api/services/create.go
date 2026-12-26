@@ -184,7 +184,7 @@ func createCustom(c *apiwrite.Call, in apiwrite.Input, at place) (*apiwrite.Reco
 	if _, err := composestore.ParseService(c.Unit, service); err != nil {
 		return nil, err
 	}
-	return service, services.CheckAccepted(c, service)
+	return service, services.EnsureAccepted(c, service)
 }
 
 // createFromTemplate creates the service of a request with a one-click template.

@@ -35,7 +35,7 @@ func validate(source string) error {
 	return err
 }
 
-// rejection rolls the rows back and gives the 422 for a composeRejected. PHP
+// rejection rolls the rows back and gives the 422 for a ComposeRejected. PHP
 // clears the search cache before the rollback.
 func rejection(c *apiwrite.Call, err error) (*apiwrite.Response, error) {
 	var refused *services.ComposeRejected

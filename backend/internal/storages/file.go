@@ -1,5 +1,6 @@
 // Package storages ports App\Models\LocalFileVolume: its model events, its place on the server, and the bind source
 // of the Compose file that it belongs to. Import it wherever a file storage is created, copied or deleted.
+// It also has the checks of storage paths and of shared volumes, and the backup schedules of storages.
 package storages
 
 import (

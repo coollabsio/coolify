@@ -278,10 +278,10 @@ func (t *target) newFile(in apiwrite.Input, owner *apiwrite.Record) (*apiwrite.M
 		if !apiwrite.Bool(in.Get("fs_path")) {
 			return nil, apiwrite.InvalidField("fs_path", "The fs_path field is required for directory mounts.")
 		}
-		host, err := storages.ResolveHostPath(directory, in.Text("fs_path"), "storage source path")
+		host, err := storages.HostPath(directory, in.Text("fs_path"), "storage source path")
 		var mount string
 		if err == nil {
-			mount, err = storages.CleanMountPath(in.Text("mount_path"), "storage destination path")
+			mount, err = storages.MountPath(in.Text("mount_path"), "storage destination path")
 		}
 		if err != nil {
 			return nil, apiwrite.InvalidField("fs_path", err.Error())
@@ -300,14 +300,14 @@ func (t *target) newFile(in apiwrite.Input, owner *apiwrite.Record) (*apiwrite.M
 		host, err := hostFilePath(in.Text("fs_path"), "host file source path")
 		var mount string
 		if err == nil {
-			mount, err = storages.CleanMountPath(in.Text("mount_path"), "host file destination path")
+			mount, err = storages.MountPath(in.Text("mount_path"), "host file destination path")
 		}
 		if err != nil {
 			return nil, apiwrite.InvalidField("mount_path", err.Error())
 		}
 		return attributes(host, mount, "content", nil, "is_directory", false, "is_host_file", true), nil
 	}
-	mount, err := storages.CleanMountPath(in.Text("mount_path"), "file storage path")
+	mount, err := storages.MountPath(in.Text("mount_path"), "file storage path")
 	if err != nil {
 		return nil, apiwrite.InvalidField("mount_path", err.Error())
 	}
@@ -317,7 +317,7 @@ func (t *target) newFile(in apiwrite.Input, owner *apiwrite.Record) (*apiwrite.M
 		host = directory
 	}
 	if in.Filled("fs_path") {
-		if host, err = storages.ResolveHostPath(directory, in.Text("fs_path"), "file storage source path"); err != nil {
+		if host, err = storages.HostPath(directory, in.Text("fs_path"), "file storage source path"); err != nil {
 			return nil, apiwrite.InvalidField("fs_path", err.Error())
 		}
 		if err := t.checkHostPath(attributes(host, ""), owner); err != nil {

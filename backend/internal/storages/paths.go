@@ -11,14 +11,6 @@ import (
 	"app/internal/dockerconf"
 )
 
-// MountPath is validateFileMountPath().
-func MountPath(input, context string) (string, error) { return CleanMountPath(input, context) }
-
-// HostPath is LocalFileVolume::resolveHostPath().
-func HostPath(directory, input, context string) (string, error) {
-	return ResolveHostPath(directory, input, context)
-}
-
 var slashes = regexp.MustCompile(`/+`)
 
 func safePath(input, context, nullByte string) error {
@@ -41,8 +33,8 @@ func withoutDots(path, context string) error {
 	return nil
 }
 
-// CleanMountPath is validateFileMountPath().
-func CleanMountPath(input, context string) (string, error) {
+// MountPath is validateFileMountPath().
+func MountPath(input, context string) (string, error) {
 	if err := safePath(input, context, " Null bytes are not allowed in file mount paths for security reasons."); err != nil {
 		return "", err
 	}
@@ -50,8 +42,8 @@ func CleanMountPath(input, context string) (string, error) {
 	return path, withoutDots(path, context)
 }
 
-// ResolveHostPath is LocalFileVolume::resolveHostPath().
-func ResolveHostPath(directory, input, context string) (string, error) {
+// HostPath is LocalFileVolume::resolveHostPath().
+func HostPath(directory, input, context string) (string, error) {
 	path, _, err := dockerconf.HostPath([]string{directory}, input)
 	if err != nil {
 		if rest, ok := strings.CutPrefix(err.Error(), "Invalid storage path: "); ok {

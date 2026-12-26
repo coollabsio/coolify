@@ -1,5 +1,3 @@
-// Package services ports the write actions of ServicesController,
-// ServiceApplicationsController and ServiceDatabasesController.
 package services
 
 import (
