@@ -88,10 +88,9 @@ func (e stripeEvent) handle(ctx context.Context) error {
 	return errors.New("Unhandled event type: " + e.kind)
 }
 
-// ofCustomer is the first subscription of the Stripe customer of the event. Like
-// PHP, a missing customer finds a subscription without a customer.
+// ofCustomer is the first subscription of the Stripe customer of the event. An event without a customer matches none.
 func (e stripeEvent) ofCustomer(ctx context.Context) (*apiwrite.Record, error) {
-	return e.find(ctx, "stripe_customer_id IS NOT DISTINCT FROM $1", e.get("customer"))
+	return e.find(ctx, "stripe_customer_id=$1", e.get("customer"))
 }
 
 // excluded reports a plan that Coolify does not manage.
@@ -336,7 +335,7 @@ func (e stripeEvent) subscriptionUpdated(ctx context.Context) error {
 	if excluded(plan) {
 		return nil
 	}
-	subscription, err := e.find(ctx, "stripe_customer_id IS NOT DISTINCT FROM $1 AND stripe_subscription_id IS NOT DISTINCT FROM $2", customer, id)
+	subscription, err := e.find(ctx, "stripe_customer_id=$1 AND stripe_subscription_id IS NOT DISTINCT FROM $2", customer, id)
 	if err == nil && subscription == nil {
 		subscription, err = e.ofCustomer(ctx)
 	}
@@ -411,7 +410,7 @@ func (e stripeEvent) follow(ctx context.Context, subscription, team *apiwrite.Re
 
 func (e stripeEvent) subscriptionDeleted(ctx context.Context) error {
 	customer := e.get("customer")
-	subscription, err := e.find(ctx, "stripe_customer_id IS NOT DISTINCT FROM $1 AND stripe_subscription_id IS NOT DISTINCT FROM $2", customer, e.get("id"))
+	subscription, err := e.find(ctx, "stripe_customer_id=$1 AND stripe_subscription_id IS NOT DISTINCT FROM $2", customer, e.get("id"))
 	if err != nil {
 		return err
 	}
@@ -480,7 +479,7 @@ func (e stripeEvent) fraudWarning(ctx context.Context) error {
 	}
 	var stored []*apiwrite.Record
 	err = e.Write.InTx(ctx, func(u *apiwrite.Unit) (err error) {
-		stored, err = u.List("subscription", "id", "stripe_customer_id IS NOT DISTINCT FROM $1 AND stripe_subscription_id IS NOT NULL", customer)
+		stored, err = u.List("subscription", "id", "stripe_customer_id=$1 AND stripe_subscription_id IS NOT NULL", customer)
 		return err
 	})
 	if err != nil {
@@ -528,7 +527,7 @@ func (e stripeEvent) unrelatedTeam(ctx context.Context, subscription *apiwrite.M
 	} else if team, err = strconv.ParseInt(apiwrite.String(member(subscription, "metadata", "team_id")), 10, 64); err != nil {
 		return false, nil
 	}
-	err = e.DB.QueryRowContext(ctx, `WITH charged AS (SELECT team_id FROM subscriptions WHERE stripe_customer_id IS NOT DISTINCT FROM $2)
+	err = e.DB.QueryRowContext(ctx, `WITH charged AS (SELECT team_id FROM subscriptions WHERE stripe_customer_id=$2)
  SELECT EXISTS (SELECT 1 FROM teams WHERE id=$1) AND $1 NOT IN (SELECT team_id FROM charged WHERE team_id IS NOT NULL) AND NOT EXISTS (
   SELECT 1 FROM team_user a JOIN team_user b ON b.user_id=a.user_id WHERE a.team_id=$1 AND a.role='owner' AND b.role='owner' AND b.team_id IN (SELECT team_id FROM charged))`,
 		team, customer).Scan(&unrelated)
