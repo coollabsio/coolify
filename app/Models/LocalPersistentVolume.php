@@ -121,8 +121,9 @@ class LocalPersistentVolume extends BaseModel
             ->where('name', $this->name)
             ->exists();
 
+        // The database is already soft deleted when DeleteResourceJob removes its volumes.
         return $isConnected
-            || ($this->resource instanceof StandaloneSqlite && $this->resource->composeApplicationsUsingDataVolume($this->name)->isNotEmpty());
+            || StandaloneSqlite::withTrashed()->find($this->resource_id)?->composeApplicationsUsingDataVolume($this->name)->isNotEmpty();
     }
 
     protected function customizeName($value)
