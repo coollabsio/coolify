@@ -23,6 +23,7 @@ use App\Models\StandalonePostgresql;
 use App\Models\StandaloneRedis;
 use App\Models\StandaloneSqlite;
 use App\Models\SwarmDocker;
+use App\Services\Access\BuildServerAccess;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Validation\ValidationException;
@@ -106,6 +107,13 @@ class MigrateResourceToDestination
                     'destination_id' => 'Source server is not functional. Cannot migrate volume data.',
                 ]);
             }
+        }
+
+        if ($resource instanceof Application) {
+            BuildServerAccess::authorizeChange((clone $resource)->fill([
+                'destination_id' => $destination->id,
+                'destination_type' => $destination->getMorphClass(),
+            ]));
         }
 
         $this->stopResource($resource);

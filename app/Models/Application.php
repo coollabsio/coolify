@@ -8,6 +8,7 @@ use App\Enums\HttpBasicAuthHashAlgorithm;
 use App\Enums\ProxyTypes;
 use App\Exceptions\DeploymentException;
 use App\Services\Access\AccessResolver;
+use App\Services\Access\BuildServerAccess;
 use App\Services\ComposeIncludeFlattener;
 use App\Services\ConfigurationGenerator;
 use App\Services\DeploymentConfiguration\ApplicationConfigurationSnapshot;
@@ -31,6 +32,7 @@ use App\Traits\HasStars;
 use App\Traits\ReleasesManagedDnsRecords;
 use App\Traits\ScopedByAccessGrants;
 use Database\Factories\ApplicationFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -383,6 +385,9 @@ class Application extends BaseModel
             ]);
         });
         static::saving(function ($application) {
+            if (! $application->exists || $application->isDirty(BuildServerAccess::APPLICATION_FIELDS)) {
+                BuildServerAccess::authorizeChange($application);
+            }
             if ($application->isDirty('docker_compose_raw')) {
                 EnvironmentVariable::authorizeAddedSharedVariableReferencesInCompose($application, $application->getOriginal('docker_compose_raw'), $application->docker_compose_raw);
             }
@@ -1361,16 +1366,25 @@ class Application extends BaseModel
     /**
      * The build servers that can build a deployment of this application on $server. It is empty when
      * the deployment builds on $server, or when $server is an additional server that pulls the image.
+     * Without $onlyUsable, it also has the build servers that are not reachable now.
      *
      * @return Collection<int, Server>
      */
-    public function buildServerCandidates(Server $server): Collection
+    public function buildServerCandidates(Server $server, bool $onlyUsable = true): Collection
     {
         $pullsImage = str($this->docker_registry_image_name)->isNotEmpty()
             && $this->additional_servers()->wherePivot('server_id', $server->id)->exists();
-        if ($pullsImage) {
-            return collect();
-        }
+
+        return $pullsImage ? collect() : $this->buildServersFor($server, $onlyUsable);
+    }
+
+    /**
+     * The build servers that can build this application when $server builds nothing itself, see buildServerCandidates().
+     *
+     * @return Collection<int, Server>
+     */
+    public function buildServersFor(Server $server, bool $onlyUsable = true): Collection
+    {
         if (! $this->mustBuildOnBuildServer($server) && ! $this->isBuildServerEnabled()) {
             return collect();
         }
@@ -1379,7 +1393,7 @@ class Application extends BaseModel
             return collect();
         }
 
-        return Server::buildServers($teamId)->whereKeyNot($server->id)->get();
+        return Server::buildServers($teamId, $onlyUsable)->whereKeyNot($server->id)->get();
     }
 
     /**
@@ -2013,6 +2027,70 @@ class Application extends BaseModel
     }
 
     /**
+     * Whether the last successful deployment that used a build server had the build settings of now.
+     */
+    public function builtOnBuildServerWithCurrentSettings(): bool
+    {
+        $deployment = $this->deployment_queue()
+            ->where('status', ApplicationDeploymentStatus::FINISHED->value)
+            ->where('pull_request_id', 0)
+            ->whereNotNull('build_server_id')
+            ->where('rollback', false)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->first();
+
+        return $deployment?->configuration_snapshot !== null
+            && $this->hasBuildSettingsOf($deployment->configuration_snapshot)
+            && ! $this->previewBuildVariablesChangedSince($deployment);
+    }
+
+    /**
+     * Whether the application still has the build settings of a snapshot, for previews too: a production deployment also
+     * approves the settings of the next preview. An older snapshot without the preview variables approves nothing.
+     *
+     * @param  array<string, mixed>  $snapshot
+     */
+    public function hasBuildSettingsOf(array $snapshot): bool
+    {
+        $current = $this->deploymentConfigurationSnapshot();
+
+        return data_get($snapshot, 'preview_build_hash') === $current['preview_build_hash']
+            && ! app(ConfigurationDiffer::class)->diff(ApplicationConfigurationSnapshot::withoutPreviewVolumes($snapshot, $this), $current)->reachesBuilder();
+    }
+
+    /**
+     * The preview variables that can have an effect on the server that builds.
+     *
+     * @return Collection<int, EnvironmentVariable>
+     */
+    public function previewBuildVariables(): Collection
+    {
+        return $this->environment_variables_preview()->whereNotIn('key', EnvironmentVariable::DEPLOYMENT_VARIABLES)->get()
+            ->filter(fn (EnvironmentVariable $variable): bool => $variable->is_buildtime || str($variable->key)->startsWith(['NIXPACKS', 'RAILPACK']));
+    }
+
+    /**
+     * A push checks the preview variables too: its deployment would be the last one, and hide the change from the next
+     * preview. The hash in the snapshot also finds removed variables. The times find a change while the deployment waited
+     * in the queue.
+     */
+    private function previewBuildVariablesChangedSince(ApplicationDeploymentQueue $deployment): bool
+    {
+        $variables = $this->previewBuildVariables();
+        if ($variables->contains(fn (EnvironmentVariable $variable): bool => $variable->updated_at >= $deployment->created_at)) {
+            return true;
+        }
+
+        // A member with access to a project or an environment can change its shared variables.
+        return $variables->contains(fn (EnvironmentVariable $variable): bool => preg_match(SHARED_VARIABLE_REFERENCE_PATTERN, (string) $variable->value) === 1)
+            && SharedEnvironmentVariable::query()
+                ->where(fn (Builder $query) => $query->where('project_id', $this->environment->project_id)->orWhere('environment_id', $this->environment_id))
+                ->where('updated_at', '>=', $deployment->created_at)
+                ->exists();
+    }
+
+    /**
      * The commit (or Docker image tag) that a restart deploys: the one of the last successful deployment,
      * so a restart keeps a rollback and does not deploy newer commits of the branch. Null when the
      * source changed since that deployment, or when it is unknown, so the restart uses the settings.
@@ -2048,7 +2126,11 @@ class Application extends BaseModel
         return ApplicationConfigurationSnapshot::hashSnapshot($this->deploymentConfigurationSnapshot());
     }
 
-    public function markDeploymentConfigurationApplied(?ApplicationDeploymentQueue $deployment = null): void
+    /**
+     * @param  array<string, mixed>|null  $snapshotAtStart  stored instead of the configuration of now when a user changed the
+     *                                                      build settings during the deployment
+     */
+    public function markDeploymentConfigurationApplied(?ApplicationDeploymentQueue $deployment = null, ?array $snapshotAtStart = null): void
     {
         $this->refresh();
 
@@ -2059,6 +2141,12 @@ class Application extends BaseModel
         }
 
         $snapshot = $this->deploymentConfigurationSnapshot();
+        if ($snapshotAtStart !== null) {
+            if (app(ConfigurationDiffer::class)->diff($snapshotAtStart, $snapshot)->reachesBuilder()) {
+                $snapshot = $snapshotAtStart;
+            }
+            $snapshot['preview_build_hash'] = data_get($snapshotAtStart, 'preview_build_hash');
+        }
         $hash = ApplicationConfigurationSnapshot::hashSnapshot($snapshot);
 
         $previousDeployment = ApplicationDeploymentQueue::query()

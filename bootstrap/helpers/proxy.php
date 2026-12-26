@@ -75,15 +75,15 @@ function proxyComposeMapsToArrays(mixed $value): mixed
 }
 
 /**
- * The value of a proxy Compose file without Docker Compose merge tags, for reading only.
+ * The value of a Compose file without Docker Compose merge tags, for reading only.
  */
-function withoutProxyComposeTags(mixed $value): mixed
+function withoutComposeTags(mixed $value): mixed
 {
     if ($value instanceof TaggedValue) {
-        return withoutProxyComposeTags($value->getValue());
+        return withoutComposeTags($value->getValue());
     }
 
-    return is_array($value) ? array_map(withoutProxyComposeTags(...), $value) : $value;
+    return is_array($value) ? array_map(withoutComposeTags(...), $value) : $value;
 }
 
 /**
@@ -511,7 +511,7 @@ function extractCustomProxyCommands(Server $server, string $existing_config): ar
     }
 
     try {
-        $yaml = withoutProxyComposeTags(Yaml::parse($existing_config, Yaml::PARSE_CUSTOM_TAGS));
+        $yaml = withoutComposeTags(Yaml::parse($existing_config, Yaml::PARSE_CUSTOM_TAGS));
         $existing_commands = data_get($yaml, 'services.traefik.command', []);
 
         if (empty($existing_commands) || ! is_array($existing_commands)) {
@@ -574,7 +574,7 @@ function removeLegacyTraefikDashboardLabels(string $configuration): string
 
     try {
         // Merge tags such as `!override` are kept in the text; the comparison below ignores them.
-        $yaml = withoutProxyComposeTags(Yaml::parse($configuration, Yaml::PARSE_CUSTOM_TAGS));
+        $yaml = withoutComposeTags(Yaml::parse($configuration, Yaml::PARSE_CUSTOM_TAGS));
     } catch (Throwable) {
         return $configuration;
     }
@@ -622,7 +622,7 @@ function removeLegacyTraefikDashboardLabels(string $configuration): string
 
     // Keep the original when the line edit also changed other parts of the file.
     try {
-        return withoutProxyComposeTags(Yaml::parse($fixed, Yaml::PARSE_CUSTOM_TAGS)) === $expected ? $fixed : $configuration;
+        return withoutComposeTags(Yaml::parse($fixed, Yaml::PARSE_CUSTOM_TAGS)) === $expected ? $fixed : $configuration;
     } catch (Throwable) {
         return $configuration;
     }

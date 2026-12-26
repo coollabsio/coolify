@@ -10,6 +10,7 @@ use App\Livewire\Project\Shared\EnvironmentVariable\All;
 use App\Models\Application;
 use App\Rules\ValidGitBranch;
 use App\Rules\ValidGitRepositoryUrl;
+use App\Services\Access\BuildServerAccess;
 use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Services\Dns\ResourceDnsRecords;
 use App\Support\ValidationPatterns;
@@ -478,6 +479,7 @@ class General extends Component
 
             if ($this->application->isDirty(['docker_registry_image_name', 'build_pack'])) {
                 $this->ensureImageNameIsNotShared();
+                BuildServerAccess::authorizeChange($this->application);
             }
 
             $this->saveApplicationSettingsWithAudit($this->application);

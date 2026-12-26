@@ -75,6 +75,11 @@ class EnvironmentVariable extends BaseModel
     ];
 
     /**
+     * Variables that a Nixpacks deployment of a PHP application adds itself. Only the start command of the image reads them.
+     */
+    public const DEPLOYMENT_VARIABLES = ['NIXPACKS_PHP_FALLBACK_PATH', 'NIXPACKS_PHP_ROOT_DIR'];
+
+    /**
      * Magic variable commands (SERVICE_<COMMAND>_<NAME>) whose value generateEnvValue() generates.
      */
     public const GENERATED_MAGIC_VARIABLE_COMMANDS = [
@@ -545,7 +550,7 @@ class EnvironmentVariable extends BaseModel
 
         // Build-time paths still write the old escaped form, so redact both forms.
         $value = $this->legacyEscapedValue($resolvedValue);
-        $values = [$value, $resolvedValue];
+        $values = [$value, $resolvedValue, ...self::shellQuotedForms($resolvedValue), ...self::shellQuotedForms($value)];
         if ($this->is_multiline || $this->is_literal) {
             $unquoted = str_starts_with($value, "'") && str_ends_with($value, "'")
                 ? substr($value, 1, -1)
@@ -584,7 +589,7 @@ class EnvironmentVariable extends BaseModel
         $values = [
             $value,
             escapeBashEnvValue($value),
-            str_replace("'", "'\\''", $value),
+            ...self::shellQuotedForms($value),
             str_replace(["\r\n", "\r", "\n"], ['\\n', '\\n', '\\n'], $value),
         ];
         if ($splitLines) {
@@ -592,6 +597,18 @@ class EnvironmentVariable extends BaseModel
         }
 
         return $values;
+    }
+
+    /**
+     * The value inside the quotes of a command, and inside the quotes of the command that runs it in the helper container.
+     *
+     * @return array<int, string>
+     */
+    private static function shellQuotedForms(string $value): array
+    {
+        $once = str_replace("'", "'\\''", $value);
+
+        return $once === $value ? [] : [$once, str_replace("'", "'\\''", $once)];
     }
 
     /**
