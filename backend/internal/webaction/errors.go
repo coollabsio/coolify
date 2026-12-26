@@ -1,3 +1,5 @@
+// Package webaction has what the actions of several web pages share: the errors that the user sees, the environment of the
+// server code, and the output of a remote command.
 package webaction
 
 import (

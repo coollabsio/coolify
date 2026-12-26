@@ -445,7 +445,7 @@ func (o *onboarding) chooseKey(form apiwrite.Input) (*webauth.Response, error) {
 func (o *onboarding) saveKey(form apiwrite.Input) (*webauth.Response, error) {
 	if errs := form.Validate(nil, apiwrite.F("privateKeyName", "required|string|max:255"), apiwrite.F("privateKeyDescription", "nullable|string|max:255"),
 		apiwrite.F("privateKey", "required|string")); errs.Any() {
-		return o.failed("", webaction.InvalidForm{errs}.First(), nil, true)
+		return o.failed("", webaction.InvalidForm{Errors: errs}.First(), nil, true)
 	}
 	key, err := privatekeys.Store(o.c, form.Get("privateKeyName"), form.Get("privateKeyDescription"), form.Get("privateKey"), o.c.Team.ID)
 	if err != nil {
@@ -473,7 +473,7 @@ func userRules() apiwrite.FieldRules {
 func (o *onboarding) saveServer(form apiwrite.Input) (*webauth.Response, error) {
 	if errs := form.Validate(onboardingMessages, apiwrite.F("remoteServerName", "required|string"), apiwrite.F("remoteServerHost", "required", "string", apiwrite.RuleFunc(apiwrite.ValidServerIP)),
 		portRules(), userRules()); errs.Any() {
-		return o.failed("", webaction.InvalidForm{errs}.First(), nil, false)
+		return o.failed("", webaction.InvalidForm{Errors: errs}.First(), nil, false)
 	}
 	ip, port := remote.NormalizeIP(form.Text("remoteServerHost")), apiwrite.Int(form.Get("remoteServerPort"))
 	description, _ := form.Get("remoteServerDescription").(string)
@@ -646,7 +646,7 @@ func (o *onboarding) checkAgain(form apiwrite.Input) (*webauth.Response, error) 
 		return nil, err
 	}
 	if errs := form.Validate(onboardingMessages, portRules(), userRules()); errs.Any() {
-		return o.failed("", webaction.InvalidForm{errs}.First(), connection(false, attemptsOf(form), nil), false)
+		return o.failed("", webaction.InvalidForm{Errors: errs}.First(), connection(false, attemptsOf(form), nil), false)
 	}
 	err = o.c.Write(func(u *apiwrite.Unit) error {
 		server, err := u.Load("server", "id=$1", s.ID)

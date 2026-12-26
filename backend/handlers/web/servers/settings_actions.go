@@ -303,7 +303,7 @@ func KeyStore(c *webauth.Context) (*webauth.Response, error) {
 	in := privatekeys.Input(c)
 	if errs := privatekeys.Check(in); errs.Any() {
 		RenderAs(c, s, "server.private-key")
-		return privateKeyPage(c, webaction.InvalidForm{errs}.First())
+		return privateKeyPage(c, webaction.InvalidForm{Errors: errs}.First())
 	}
 	if !c.Team.Admin() {
 		return keyFailure(c, s, webauth.Forbidden)
@@ -473,7 +473,7 @@ func TokenStore(c *webauth.Context) (*webauth.Response, error) {
 	form := c.Form()
 	in := apiwrite.Input{Map: apiwrite.M("provider", provider, "token", form.Get("token"), "name", form.Get("name"), "description", form.Get("description"))}
 	if errs := cloudtokens.Check(in); errs.Any() {
-		return tokenAnswer(c, s, webaction.InvalidForm{errs}.First())
+		return tokenAnswer(c, s, webaction.InvalidForm{Errors: errs}.First())
 	}
 	var token *apiwrite.Record
 	if err = openedForTeam(c); err == nil {

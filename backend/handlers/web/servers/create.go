@@ -208,7 +208,7 @@ func newKeyAnswer(c *webauth.Context, key *apiwrite.Record, err error) (*webauth
 }
 
 func fieldErrors(c *webauth.Context, errs *apiwrite.Errors) (*webauth.Response, error) {
-	return c.JSON(http.StatusUnprocessableEntity, inertia.P("errors", webaction.InvalidForm{errs}.First()))
+	return c.JSON(http.StatusUnprocessableEntity, inertia.P("errors", webaction.InvalidForm{Errors: errs}.First()))
 }
 
 var manualMessages = sync.OnceValue(func() apiwrite.Messages {
@@ -316,7 +316,7 @@ func CreateTokenStore(c *webauth.Context) (*webauth.Response, error) {
 	form := c.Form()
 	in := apiwrite.Input{Map: apiwrite.M("provider", kind.provider, "token", form.Get("token"), "name", form.Get("name"), "description", form.Get("description"))}
 	if errs := cloudtokens.Check(in); errs.Any() {
-		return again(webaction.InvalidForm{errs}.First())
+		return again(webaction.InvalidForm{Errors: errs}.First())
 	}
 	var token *apiwrite.Record
 	err := openedForTeam(c)

@@ -230,7 +230,7 @@ var (
 func invalidField(field, message string) error {
 	errs := apiwrite.NewErrors()
 	errs.Add(field, message)
-	return webaction.InvalidForm{errs}
+	return webaction.InvalidForm{Errors: errs}
 }
 
 // runnerLabels is SaveGithubRunnerConfig::parseLabels().

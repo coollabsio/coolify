@@ -116,7 +116,7 @@ func destinationRecord(u *apiwrite.Unit, d *destination) (*apiwrite.Record, erro
 	return record, err
 }
 
-// destinationContext is UpdateDestination::webservers.AuditContext().
+// destinationContext is UpdateDestination::auditContext().
 func destinationContext(c *webauth.Context, d *destination, record *apiwrite.Record) *apiwrite.Map {
 	_, label := destinationKind(d.swarm)
 	return apiwrite.M("team_id", c.Team.ID, "destination_uuid", d.uuid, "destination_name", record.Get("name"), "destination_type", label, "server_uuid", d.serverUUID)
