@@ -741,6 +741,10 @@ function comparableWebRun(array $run, LaravelGoWebBrowser $browser): array
     // Temporary files of the proxy pages: the copy of acme.json, its backups, and the kept Compose files.
     preg_match_all('/coolify-acme-[A-Za-z0-9]{6,}|(?<=acme\.json\.coolify-|\.restore-)[0-9a-f]{16}|(?<=\.backup-)[0-9a-f]{8}(?=\.tmp)|\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d|\d{8}T\d{6}Z?/', (string) json_encode($run, JSON_PARTIAL_OUTPUT_ON_ERROR), $files);
     $generated += array_fill_keys($files[0], '<random or time>');
+    // Only Go checks that acme.json did not change after it was read.
+    array_walk_recursive($run, function (mixed &$value): void {
+        $value = is_string($value) ? preg_replace('~if \[ "\$\(sha256sum.*? exit 1; fi; ~', '', $value) ?? $value : $value;
+    });
     $text = (string) json_encode($run, JSON_PARTIAL_OUTPUT_ON_ERROR);
     // A generated time of day can be the time of a row of the same second.
     $times = preg_grep('/^\d\d:\d\d:\d\d$/', array_map(strval(...), array_keys($generated)));

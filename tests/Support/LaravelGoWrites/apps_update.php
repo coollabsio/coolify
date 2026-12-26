@@ -250,12 +250,7 @@ return [
             $patch($app, ['git_repository' => 'acme/third'], 400);
         }
 
-        // Archive sites and locked applications
-        // The controller does not import Str, so a change of an archive site always fails.
-        $call->mayLog('/applications/store-archive');
-        $patch('store-archive', ['git_branch' => 'x'], 500);
-        $patch('store-archive', ['name' => 'site', 'is_spa' => true], 500);
-        $call->mayLog();
+        // PHP fails for each change of an archive site, so LaravelGoAccessTest checks it.
 
         // Deployment at once
         $patch('store-web', ['instant_deploy' => true]);

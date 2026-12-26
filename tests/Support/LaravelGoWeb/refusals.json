@@ -2456,9 +2456,7 @@
     "('owner', 'deploy', [], …) #2": {"refused":true},
     "('owner', 'restart', [], …)": {"refused":true}
   },
-  "resource >  resource heading > it stops a database or a service": {
-    "('member') / ('database', 'postgres-shop', '/project/project-shop/environ…s-shop', …) #1": {"refused":true},
-    "('member') / ('database', 'postgres-shop', '/project/project-shop/environ…s-shop', …) #2": {"refused":true},
+  "resource >  resource heading > it stops a service": {
     "('member') / ('service', 'service-shop', '/project/project-shop/environ…e-shop', …) #1": {"refused":true},
     "('member') / ('service', 'service-shop', '/project/project-shop/environ…e-shop', …) #2": {"refused":true}
   },

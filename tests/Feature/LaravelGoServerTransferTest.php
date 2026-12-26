@@ -4,9 +4,13 @@ use App\Models\Application;
 use App\Models\GithubApp;
 use App\Models\ImageScanIgnore;
 use App\Models\ImageScanPolicy;
+use App\Models\LocalPersistentVolume;
 use App\Models\ProxyConfigurationVersion;
 use App\Models\ResourceLink;
+use App\Models\S3Storage;
+use App\Models\ScheduledVolumeBackup;
 use App\Models\Server;
+use App\Models\ServiceDatabase;
 use App\Models\StandalonePostgresql;
 use App\Models\Team;
 use App\Services\ServerTransfer\ServerTransferCoverage;
@@ -88,6 +92,24 @@ it('exports the same bundle in Go as in PHP, with every transferred column', fun
         expect($records)->toBeGreaterThan(0, "Go exports no $class.")
             ->and(array_values(array_diff(Schema::getColumnListing((new $class)->getTable()), $keys, $left)))->toBe([], "Go does not export these columns of $class.");
     }
+})->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-transfer.');
+
+it('exports the volume backups of the databases of a Docker Compose application', function () {
+    $this->travelTo(TRANSFER_TIME);
+    $instances = Instances::start($this, function (): Server {
+        $server = transferSource();
+        $team = ['team_id' => $server->team_id];
+        $database = ServerTransferFixture::record(ServiceDatabase::class, ['uuid' => 'compose-db', 'application_id' => Application::query()->orderBy('id')->firstOrFail()->id, 'service_id' => null]);
+        $volume = ServerTransferFixture::record(LocalPersistentVolume::class, ['uuid' => 'compose-volume', 'resource_type' => $database->getMorphClass(), 'resource_id' => $database->id]);
+        $storage = ServerTransferFixture::record(S3Storage::class, [...$team, 'uuid' => 'compose-s3']);
+        ServerTransferFixture::record(ScheduledVolumeBackup::class, [...$team, 'uuid' => 'compose-backup', 'backupable_type' => $volume->getMorphClass(), 'backupable_id' => $volume->id, 's3_storage_id' => $storage->id]);
+
+        return $server;
+    });
+    $this->beforeApplicationDestroyed($instances->stop(...));
+    $bundle = $instances->export('go');
+    expect(array_column($bundle['volume_backups'], 'backupable_uuid', 'uuid'))->toHaveKey('compose-backup', 'compose-volume')
+        ->and(array_column($bundle['s3_storages'], 'uuid'))->toContain('compose-s3');
 })->skip(! getenv('LARAVEL_GO_WORKER'), 'Run scripts/test-laravel-go-transfer.');
 
 it('gives the target the same rows for each combination of PHP and Go', function () {

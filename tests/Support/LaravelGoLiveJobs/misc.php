@@ -259,6 +259,17 @@ return [
             'outcome' => 'done',
             'check' => fn (array $result) => expect($ssh($result))->not->toContain("volume rm -f 'standalone_sqlites-extra'"),
         ],
+        'keeps the volume of a SQLite database in the trash that a Compose application uses' => [
+            'job' => DeleteResourceJob::class,
+            'args' => $delete('StandaloneSqlite', 1),
+            'before' => function (): void {
+                DB::table('applications')->where('id', 6)->update(['docker_compose_raw' => "services: {web: {image: nginx}}\nvolumes:\n  lite:\n    name: standalone_sqlites-extra\n    external: true\n"]);
+                DB::table('standalone_sqlites')->where('id', 1)->update(['deleted_at' => now()]);
+            },
+            'runtimes' => ['go'],
+            'outcome' => 'done',
+            'check' => fn (array $result) => expect($ssh($result))->not->toContain("volume rm -f 'standalone_sqlites-extra'")->and($result['rows']['standalone_sqlites']['removed'])->toBe([1]),
+        ],
         'deletes a database again after a partial deletion' => [
             'job' => DeleteResourceJob::class,
             'args' => $delete('StandaloneMysql', 1, $everything),
@@ -410,6 +421,14 @@ return [
         ],
         'deletes a preview on a swarm' => ['job' => DeleteResourceJob::class, 'args' => $delete('ApplicationPreview', 507), 'outcome' => 'done', 'check' => fn (array $result) => expect($ssh($result))->toContain('docker stack rm')],
         'deletes a preview on a server that does not respond' => ['job' => DeleteResourceJob::class, 'args' => $delete('ApplicationPreview', 107), 'ssh' => [$unreachable], 'outcome' => 'failed'],
+        'keeps production when a preview has no pull request' => [
+            'job' => DeleteResourceJob::class,
+            'args' => $delete('ApplicationPreview', 107),
+            'before' => fn () => DB::table('application_previews')->where('id', 107)->update(['pull_request_id' => 0]),
+            'runtimes' => ['go'],
+            'outcome' => 'done',
+            'check' => fn (array $result) => expect($result['outside']['ssh'])->toBe([])->and($result['rows']['application_previews']['removed'])->toBe([107]),
+        ],
         'deletes a preview without an application' => [
             'job' => DeleteResourceJob::class,
             'args' => $delete('ApplicationPreview', 107),

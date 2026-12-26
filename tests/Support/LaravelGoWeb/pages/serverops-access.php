@@ -84,7 +84,7 @@ describe('server tunnel', function () {
         $moved = ['server_metadata' => json_encode(['transfer' => ['status' => 'transferred']])];
 
         return ['manual' => ['manual', []], 'manual of a moved server' => ['manual', [], $moved],
-            'disable' => ['disable', [], ['user' => 'ubuntu'], ['is_cloudflare_tunnel' => true]], 'disable with the previous address' => ['disable', [], ['ip_previous' => '10.9.8.7'], ['is_cloudflare_tunnel' => true]],
+            // LaravelGoAccessTest checks the removal of a tunnel that was set up by hand, which PHP leaves running.
             'disable of a moved server' => ['disable', [], $moved], 'update' => ['update', [], ['user' => 'ubuntu'], [], [['match' => 'for dir in', 'stdout' => "/data/coolify/cloudflared\n"]]],
             'update without a configuration' => ['update', []], 'update of a moved server' => ['update', [], $moved, [], [['match' => 'for dir in', 'stdout' => '/tmp/cloudflared']]],
             'automated' => ['automated', ['cloudflare_token' => "it's: <x>", 'ssh_domain' => ' https://SSH.example.com/ '], ['user' => 'ubuntu']], 'automated of a moved server' => ['automated', ['cloudflare_token' => 'x', 'ssh_domain' => 'x'], $moved],

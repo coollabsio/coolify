@@ -84,6 +84,10 @@ $refund = $stripe('refunds', ['id' => 're_1', 'object' => 'refund']);
 $owned = $stripe('customers/cus_1', ['id' => 'cus_1', 'object' => 'customer', 'email' => 'Owner@example.com']);
 $open = fn (string $id, string $customer, array $metadata = [], string $status = 'active'): array => ['id' => $id, 'object' => 'subscription', 'customer' => $customer, 'status' => $status, 'metadata' => (object) $metadata];
 
+// Subscription 4 has no customer. An event without a customer must not find it.
+$unknown = fn (string $type, array $data, Closure $check): array => $event($type, $data, ['runtimes' => ['go'], 'check' => $check,
+    'before' => fn () => DB::table('subscriptions')->where('id', 4)->update(['stripe_customer_id' => null])]);
+
 return [
     // These jobs must change nothing.
     'idle' => [
@@ -100,6 +104,8 @@ return [
         'keeps the paid subscription',
         'ignores a change of an excluded plan',
         'ignores the end of an unknown subscription',
+        'ignores a paid invoice without a customer',
+        'ignores a failed invoice without a customer',
         'changes no email for an admin',
         'changes no email without a subscription',
         'changes no email on a self-hosted instance',
@@ -185,6 +191,10 @@ return [
         'ends a subscription' => $event('customer.subscription.deleted', ['id' => 'sub_1', 'customer' => 'cus_1'], ['check' => $saves(['stripe_subscription_id' => 1, 'ended_at' => 1])]),
         'ends one of two subscriptions' => $event('customer.subscription.deleted', ['id' => 'sub_1', 'customer' => 'cus_1'], ['before' => $subscription(3, ['team_id' => 1]), 'check' => fn (array $result) => expect($result['rows'])->not->toHaveKey('servers')]),
         'verifies a paid row when a subscription ends' => $event('customer.subscription.deleted', ['id' => 'sub_9', 'customer' => 'cus_4'], ['before' => $subscription(4, ['stripe_invoice_paid' => true]), 'check' => $queues('VerifyStripeSubscriptionStatusJob')]),
+        'ignores a paid invoice without a customer' => $unknown('invoice.paid', ['amount_paid' => 500], $nothing),
+        'ignores a failed invoice without a customer' => $unknown('invoice.payment_failed', ['id' => 'in_1'], $nothing),
+        'refuses a changed subscription without a customer' => $unknown('customer.subscription.updated', $changed(['id' => 'sub_9', 'customer' => null, 'items' => ['data' => []], 'metadata' => []]),
+            fn (array $result) => expect($result['rows'])->toBe([])->and(json_encode($result['queued']))->toContain('No subscription and team id found')),
         'ignores the end of an unknown subscription' => $event('customer.subscription.deleted', ['id' => 'sub_9', 'customer' => 'cus_9'], ['check' => $nothing]),
 
         // Fraud warnings

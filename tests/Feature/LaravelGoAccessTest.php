@@ -1042,3 +1042,72 @@ it('shows a user with access to one project only the tags of its resources', fun
     $attach($store->of['tag']->id);
     expect($names())->toBe(['store-tag']);
 });
+
+it('removes cloudflared when a tunnel that was set up by hand is disabled', function () {
+    $instance = goAccessTeams();
+    DB::table('server_settings')->where('server_id', $instance->fixtures->sides['store']->of['server']->id)->update(['is_cloudflare_tunnel' => true]);
+    $reply = $instance->web('owner', 'POST', '/server/store-server/cloudflare-tunnel/disable', [], ['Accept' => 'application/json']);
+    expect($reply->getStatusCode())->toBeLessThan(400, $reply->getBody().$instance->errors())
+        ->and(json_encode($instance->world->transcript()['ssh']))->toContain('docker rm -f coolify-cloudflared')
+        ->and(DB::table('server_settings')->where('server_id', $instance->fixtures->sides['store']->of['server']->id)->value('is_cloudflare_tunnel'))->toBeFalse();
+});
+
+it('follows the choice for the Docker cleanup when a database stops', function (array $form, bool $cleanup) {
+    $instance = goAccessTeams();
+    $reply = $instance->web('owner', 'POST', '/resources/layout/database/store-database/actions/stop', $form, ['Accept' => 'application/json']);
+    expect($reply->getStatusCode())->toBe(200, $reply->getBody().$instance->errors())
+        ->and(json_decode($instance->written()['jobs'], true))->toHaveCount(1);
+    $job = json_decode(json_decode($instance->written()['jobs'], true)[0], true);
+    expect($job['class'])->toBe('App\Actions\Database\StopDatabase')
+        ->and(json_decode(Crypt::decryptString($job['args']), true))->toMatchArray(['dockerCleanup' => $cleanup])->not->toHaveKey('resetRestartCount');
+})->with(['chosen' => [['docker_cleanup' => true], true], 'not chosen' => [['docker_cleanup' => false], false]]);
+
+it('refuses pull request 0, which stands for production, for a preview', function (string $action, array $form, string $pack = 'nixpacks') {
+    $instance = goAccessTeams();
+    DB::table('applications')->where('uuid', 'store-application')->update(['build_pack' => $pack]);
+    $instance->world->rules([['match' => 'docker ps', 'optional' => true, 'stdout' => json_encode(['ID' => 'production', 'Names' => 'production', 'State' => 'running', 'Labels' => 'coolify.pullRequestId=0'])]], []);
+    $queued = DB::table('application_deployment_queues')->count();
+    $reply = $instance->web('owner', 'POST', "/project/store-project/environment/store-environment/application/store-application/preview-deployments/$action", $form, ['Accept' => 'application/json']);
+    expect((string) $reply->getBody())->toContain('The pull request number must be at least 1.')
+        ->and(json_encode($instance->world->transcript()['ssh']))->not->toContain('docker stop', 'docker rm')
+        ->and(DB::table('application_previews')->where('pull_request_id', '<', 1)->count())->toBe(0)
+        ->and(DB::table('application_deployment_queues')->count())->toBe($queued);
+})->with([
+    'stop' => ['stop', ['pullRequestId' => 0]], 'deploy' => ['deploy', ['pullRequestId' => 0]], 'a negative number' => ['deploy', ['pullRequestId' => -1]],
+    'add' => ['add', ['pullRequestId' => 0, 'htmlUrl' => 'https://github.com/shop/app/pull/7']],
+    'add an image and deploy' => ['add', ['pullRequestId' => 0, 'dockerTag' => 'v2', 'deploy' => true], 'dockerimage'],
+]);
+
+it('changes an archive site, but not the fields that it does not use', function () {
+    $instance = goAccessTeams();
+    DB::table('applications')->where('uuid', 'store-application')->update(['is_archive_source' => true, 'build_pack' => 'static']);
+    $patch = fn (array $body) => $instance->api($instance->fixtures->tokens['owner'], 'PATCH', '/api/v1/applications/store-application', $body);
+    $reply = $patch(['name' => 'renamed site', 'is_spa' => true]);
+    expect($reply->getStatusCode())->toBe(200, $reply->getBody().$instance->errors())->and(DB::table('applications')->where('uuid', 'store-application')->value('name'))->toBe('renamed site');
+    $reply = $patch(['name' => 'other', 'git_branch' => 'x', 'dockerfile_location' => '/Dockerfile', 'build_command' => 'make']);
+    expect($reply->getStatusCode())->toBe(422)->and(json_decode((string) $reply->getBody(), true))->toBe(['message' => 'Validation failed.', 'errors' => [
+        'git_branch' => ['Archive sites do not use this field.'], 'dockerfile_location' => ['Archive sites do not use this field.'], 'build_command' => ['Archive sites do not use this field.'],
+    ]])->and(DB::table('applications')->where('uuid', 'store-application')->value('name'))->toBe('renamed site');
+});
+
+it('clones a database that coolify.json manages', function () {
+    $instance = goAccessTeams();
+    DB::table('standalone_postgresqls')->where('uuid', 'store-database')->update(['config_key' => 'db']);
+    DB::table('environment_config_links')->where('uuid', 'store-config')->update(['suspended_at' => now()]);
+    $reply = $instance->api($instance->fixtures->tokens['owner'], 'POST', '/api/v1/databases/store-database/clone', ['destination_uuid' => 'store-destination']);
+    expect($reply->getStatusCode())->toBe(201, $reply->getBody().$instance->errors())
+        ->and(DB::table('standalone_postgresqls')->where('uuid', json_decode((string) $reply->getBody(), true)['uuid'])->value('config_key'))->toBeNull();
+});
+
+it('clones an application only for a user who can read its shared variables', function (bool $preview) {
+    $instance = goAccessTeams();
+    $application = $instance->fixtures->sides['store']->of['application'];
+    DB::table('environment_variables')->insert(['uuid' => 'shared-reference', 'key' => 'SHARED', 'value' => encrypt('x {{team.STORE_TEAM}}'), 'is_preview' => $preview, 'resourceable_type' => $application->getMorphClass(), 'resourceable_id' => $application->id]);
+    $clone = fn (string $user) => $instance->api($instance->fixtures->tokens[$user], 'POST', '/api/v1/applications/store-application/clone', ['destination_uuid' => 'store-destination']);
+    $count = DB::table('applications')->count();
+    $reply = $clone('writer');
+    expect($reply->getStatusCode())->toBe(422, $reply->getBody().$instance->errors())->and((string) $reply->getBody())->toContain('You cannot reference the shared variable team.STORE_TEAM')
+        ->and(DB::table('applications')->count())->toBe($count);
+    $reply = $clone('owner');
+    expect($reply->getStatusCode())->toBe(201, $reply->getBody().$instance->errors())->and(DB::table('environment_variables')->where('key', 'SHARED')->where('is_preview', $preview)->count())->toBe(2);
+})->with(['production' => [false], 'previews' => [true]]);

@@ -188,13 +188,13 @@ describe('resource heading', function () {
         ['owner', 'deploy', [], ['build_pack' => 'dockercompose']],
     ]);
 
-    it('stops a database or a service', function (string $user, string $type, string $uuid, string $page, array $body) {
+    // LaravelGoAccessTest checks the stop of a database, for which PHP ignores the choice for the cleanup.
+    it('stops a service', function (string $user, string $type, string $uuid, string $page, array $body) {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user, $type, $uuid, $page, $body) {
             resourceRequests($browser, $user, "$page/tags", [["/resources/layout/$type/$uuid/actions/stop", $body]]);
         });
     })->with(['owner', 'member'])->with([
         ['service', 'service-shop', RESOURCE_SERVICE, []], ['service', 'service-shop', RESOURCE_SERVICE, ['docker_cleanup' => false]],
-        ['database', 'postgres-shop', RESOURCE_DATABASE, []], ['database', 'postgres-shop', RESOURCE_DATABASE, ['docker_cleanup' => false]],
     ]);
 
     it('starts and restarts a service', function (string $action) {

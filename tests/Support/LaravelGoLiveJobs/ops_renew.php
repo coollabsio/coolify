@@ -26,6 +26,8 @@ $normalize = function (array $result): array {
     // The queue of a synchronous job writes its own failed job.
     unset($result['rows']['failed_jobs']);
     array_walk_recursive($result, function (mixed &$value): void {
+        // Only Go checks that acme.json did not change after it was read.
+        $value = is_string($value) ? preg_replace('~if \[ "\$\(sha256sum.*? exit 1; fi; ~', '', $value) : $value;
         $value = is_string($value) ? preg_replace(['~coolify-acme-[0-9a-f]{16}\.json~', '~\S*/coolify-acme-\w{6,}(?!\.json)~', '~(acme\.json\.coolify-)[0-9a-f]{16}~', '~(acme\.json\.backup-(?:\d{8}T\d{6}Z-)?)[0-9a-f]{8}~'], ['coolify-acme-<random>.json', '<tmp>/coolify-acme', '$1<random>', '$1<random>'], $value) : $value;
     });
 
@@ -67,6 +69,7 @@ return [
         'fails without a file' => $case([$read(null)], ['outcome' => 'failed', 'check' => $counts(0, 0)], 2),
         'fails with an invalid file' => $case([$read('{"letsencrypt":')], ['outcome' => 'failed', 'check' => $counts(0, 0)], 2),
         'fails with a large file' => $case([$read('__COOLIFY_ACME_FILE_TOO_LARGE__')], ['outcome' => 'failed', 'check' => $counts(0, 0)], 2),
+        'compares the file with the one that it read' => $case([$read($original, $renewed)], ['runtimes' => ['go'], 'normalize' => null, 'check' => fn (array $result) => expect(json_encode($result['outside']['ssh']))->toContain(hash('sha256', $original))], 2),
         'fails when it cannot save the file' => $case([$read($original), ['match' => 'umask 077', 'exit_code' => 1, 'stderr' => 'No space left on device']], ['outcome' => 'failed', 'check' => $counts(1, 0)], 2),
         'puts the certificate back after a failed restart' => $case([$read($original, $removed), ['match' => 'docker-compose.yml', 'exit_code' => 1, 'stderr' => 'read-only file system']], ['outcome' => 'failed', 'check' => fn (array $result) => expect($uploads($result)[1])->toContain('"www.example.com"')]),
         'puts the certificate back after a broken file' => $case([$read($original, '{', $store(null))], ['outcome' => 'failed', 'check' => $counts(2, 2)], 2),

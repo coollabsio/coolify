@@ -110,8 +110,7 @@ return [
         ], [2, 4]),
         'tokens: warns one time and not after the end' => $tokens([1 => ['api_token_expiration_warning_sent_at' => '2026-03-03 00:00:00'], 2 => ['expires_at' => '2026-03-04 05:06:07'], 3 => ['expires_at' => null]], []),
         'tokens: only for members of the team' => $tokens([1 => ['tokenable_id' => 901], 2 => ['team_id' => 99], 3 => ['tokenable_type' => 'App\Models\Team']], []),
-        // PHP reads the id of the root team as no team.
-        'tokens: not for the root team' => $tokens([1 => ['team_id' => 0]], []),
+        'tokens: also for the root team' => ['runtimes' => ['go']] + $tokens([1 => ['team_id' => 0]], [1]),
 
         'verification: sends a signed link' => $verify(['check' => fn (array $result) => expect(json_encode($result['outside']['http']))->toContain('user@team.net', 'expires=', 'signature=')]),
         'verification: uses the domain of the instance' => $verify(['settings' => ['fqdn' => 'https://coolify.customer.net/']]),
