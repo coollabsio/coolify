@@ -63,7 +63,7 @@ func renewTraefikCertificate(ctx context.Context, d *live.Deps, raw json.RawMess
 	if err != nil {
 		return err
 	}
-	if err := files.SaveAcme(ctx, contents); err != nil {
+	if err := files.SaveAcme(ctx, contents, original); err != nil {
 		return err
 	}
 	restart := func() error { return restartInside(ctx, d, env, server, raw) }
@@ -116,7 +116,7 @@ func putBack(ctx context.Context, files proxy.Files, original, id string) error 
 		return err
 	}
 	if !found {
-		return files.SaveAcme(ctx, original)
+		return files.SaveAcme(ctx, original, "")
 	}
 	current, err := proxy.ParseAcme(contents)
 	if err != nil {
@@ -126,10 +126,11 @@ func putBack(ctx context.Context, files proxy.Files, original, id string) error 
 	if err != nil {
 		return err
 	}
-	if contents, err = current.WithFrom(backup, id); err != nil {
+	restored, err := current.WithFrom(backup, id)
+	if err != nil {
 		return err
 	}
-	return files.SaveAcme(ctx, contents)
+	return files.SaveAcme(ctx, restored, contents)
 }
 
 // restartInside is RestartProxyJob::dispatchSync(): a restart that runs already makes this one unnecessary.

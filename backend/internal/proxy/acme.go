@@ -220,8 +220,9 @@ func randomHex(size int) string {
 }
 
 // SaveAcme is SaveTraefikAcmeFile: it replaces the file and keeps a copy of the old one. A certificate store can
-// exceed the size limit of a shell argument, so scp writes it.
-func (f Files) SaveAcme(ctx context.Context, contents string) error {
+// exceed the size limit of a shell argument, so scp writes it. basedOn is the file that contents was made from, or ""
+// without one. Traefik can store a certificate at any time, so a file that changed after it was read stays.
+func (f Files) SaveAcme(ctx context.Context, contents, basedOn string) error {
 	q := remote.Quote
 	directory, suffix := f.acmeDirectory(), randomHex(8)
 	path := directory + "/acme.json"
@@ -241,17 +242,19 @@ func (f Files) SaveAcme(ctx context.Context, contents string) error {
 	}
 
 	backup, copied := f.backupScript()
-	script := strings.Join([]string{
+	steps := []string{
 		"set -e",
 		"trap " + q("rm -f -- "+q(uploaded)+" "+q(temporary)+" "+q(copied)) + " EXIT",
 		"umask 077",
 		"cat -- " + q(uploaded) + " > " + q(temporary),
 		"chmod 600 " + q(temporary),
-		backup,
-		"mv -- " + q(temporary) + " " + q(path),
-		f.pruneScript(),
-	}, "; ")
-	return f.run(ctx, "sh -c "+q(script))
+	}
+	if basedOn != "" {
+		steps = append(steps, fmt.Sprintf(`if [ "$(sha256sum < %s | cut -c1-64)" != %x ]; then echo %s >&2; exit 1; fi`,
+			q(path), sha256.Sum256([]byte(basedOn)), q("Traefik changed acme.json in the meantime. Try again.")))
+	}
+	steps = append(steps, backup, "mv -- "+q(temporary)+" "+q(path), f.pruneScript())
+	return f.run(ctx, "sh -c "+q(strings.Join(steps, "; ")))
 }
 
 // RestartLock is the lock of RestartProxyJob, for a restart inside another job.

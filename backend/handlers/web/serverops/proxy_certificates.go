@@ -186,10 +186,11 @@ func deleteCertificates(c *webauth.Context, s *servers.Server, f proxy.Files, id
 		return 0, err
 	}
 	list = slices.DeleteFunc(list, func(item proxy.Certificate) bool { return !slices.Contains(ids, item.ID) })
-	if contents, err = store.Without(ids...); err != nil {
+	remaining, err := store.Without(ids...)
+	if err != nil {
 		return 0, err
 	}
-	if err := f.SaveAcme(c, contents); err != nil {
+	if err := f.SaveAcme(c, remaining, contents); err != nil {
 		return 0, err
 	}
 	return len(list), restartRequired(c, s, func(u *apiwrite.Unit, server *apiwrite.Record) error {
