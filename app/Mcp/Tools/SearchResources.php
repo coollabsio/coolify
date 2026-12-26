@@ -9,6 +9,7 @@ use App\Models\Environment;
 use App\Models\Project;
 use App\Models\Service;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Str;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Tool;
@@ -99,13 +100,20 @@ class SearchResources extends Tool
         }
 
         if (in_array('application', $typesList, true)) {
+            // The address can have credentials, which a search must not find.
+            $repositoryMatches = Application::ownedByCurrentTeamAPI($teamId)
+                ->whereRaw('LOWER(COALESCE(git_repository, \'\')) LIKE ?', [$like])
+                ->toBase()
+                ->pluck('git_repository', 'applications.id')
+                ->filter(fn (string $repository) => Str::contains((string) gitUrlWithoutCredentials($repository), $needle, ignoreCase: true))
+                ->keys();
             Application::ownedByCurrentTeamAPI($teamId)
                 ->with(['environment.project:id,uuid,name,team_id'])
-                ->where(function ($q) use ($like, $needle) {
+                ->where(function ($q) use ($like, $needle, $repositoryMatches) {
                     $q->whereRaw('LOWER(name) LIKE ?', [$like])
                         ->orWhere('uuid', $needle)
                         ->orWhereRaw('LOWER(COALESCE(fqdn, \'\')) LIKE ?', [$like])
-                        ->orWhereRaw('LOWER(COALESCE(git_repository, \'\')) LIKE ?', [$like]);
+                        ->orWhereIn('id', $repositoryMatches);
                 })
                 ->limit($limit)
                 ->get()

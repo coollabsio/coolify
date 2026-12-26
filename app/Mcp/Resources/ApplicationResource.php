@@ -57,7 +57,7 @@ class ApplicationResource extends Resource implements HasUriTemplate
             'name' => $application->name,
             'status' => $application->status,
             'fqdn' => $application->fqdn,
-            'git_repository' => $application->git_repository,
+            'git_repository' => gitUrlWithoutCredentials($application->git_repository),
             'git_branch' => $application->git_branch,
             'build_pack' => $application->build_pack,
             'project_uuid' => $application->environment?->project?->uuid,

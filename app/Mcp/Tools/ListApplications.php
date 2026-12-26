@@ -127,7 +127,7 @@ class ListApplications extends Tool
                 'name' => $app->name,
                 'status' => $app->status,
                 'fqdn' => $app->fqdn,
-                'git_repository' => $app->git_repository,
+                'git_repository' => gitUrlWithoutCredentials($app->git_repository),
                 'project_uuid' => $app->environment?->project?->uuid,
                 'project_name' => $app->environment?->project?->name,
                 'environment_name' => $app->environment?->name,
