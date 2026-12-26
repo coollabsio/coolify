@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"app/handlers/web/resourcepage"
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/backupschedules"
 	"app/internal/backupstorage"
@@ -30,7 +31,6 @@ import (
 	"app/internal/webauth"
 	"app/internal/webdownload"
 	"app/internal/webplace"
-	"app/internal/webresource"
 	"app/internal/webshell"
 )
 
@@ -39,7 +39,7 @@ const databaseBackupsPage = "project.database.backup.index"
 // DatabasePage is a database with backups on its page. The page of a database of a service or of a Compose application is that
 // of the service or application, and its policy decides.
 type DatabasePage struct {
-	*webresource.Page
+	*resources.Page
 	Database *apiwrite.Record
 }
 
@@ -48,7 +48,7 @@ func ofService(database *apiwrite.Record) bool { return database.Model.Type == "
 // openDatabase finds a database in a team of the user, so that the page works after the user changed the team in another tab.
 func openDatabase(c *webauth.Context, u *apiwrite.Unit, ability string) (*DatabasePage, error) {
 	uuid := c.Params["uuid"]
-	p, err := webresource.OpenUUID(c, u, "database", uuid)
+	p, err := resources.OpenUUID(c, u, "database", uuid)
 	if missing, ok := errors.AsType[*webauth.Abort](err); ok && missing.Status == http.StatusNotFound {
 		part, err := webplace.First(u, "service_database", "id", "uuid=$1 AND deleted_at IS NULL", uuid)
 		if err != nil {
@@ -77,7 +77,7 @@ func openPart(c *webauth.Context, u *apiwrite.Unit, part *apiwrite.Record, abili
 	if owner == nil {
 		return nil, webauth.NotFound
 	}
-	p, err := webresource.OpenUUID(c, u, kind, owner.UUID())
+	p, err := resources.OpenUUID(c, u, kind, owner.UUID())
 	if missing, ok := errors.AsType[*webauth.Abort](err); ok && missing.Status == http.StatusNotFound {
 		return nil, webauth.NotFound
 	}
@@ -200,7 +200,7 @@ func findSchedule(p *DatabasePage, uuid string) (*backupschedules.Schedule, erro
 // database without backups.
 func ShowDatabaseBackups(c *webauth.Context) (*webauth.Response, error) {
 	return inTransaction(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
-		p, err := webresource.Open(c, u)
+		p, err := resources.Open(c, u)
 		if missing, ok := errors.AsType[*webauth.Abort](err); ok && missing.Status == http.StatusNotFound {
 			if strings.Contains(missing.Message, `App\Models\Environment`) {
 				return nil, webauth.NotFound
@@ -226,9 +226,9 @@ func renderBackups(p *DatabasePage, selected string, problems inertia.Props) (*w
 	}
 	return p.Render("Resource/DatabaseBackups", inertia.P(
 		"title", resourcepage.Shortened(p.Database.Text("name"))+" > Backups | Coolify",
-		"layout", inertia.Lazy(func() (any, error) { return webresource.Layout(p.Page, databaseBackupsPage) }),
-		"navContext", webresource.NavContext(p.Page),
-		"breadcrumbs", inertia.Lazy(func() (any, error) { return webresource.Breadcrumbs(p.Page) }),
+		"layout", inertia.Lazy(func() (any, error) { return resources.Layout(p.Page, databaseBackupsPage) }),
+		"navContext", resources.NavContext(p.Page),
+		"breadcrumbs", inertia.Lazy(func() (any, error) { return resources.Breadcrumbs(p.Page) }),
 		"database", inertia.Lazy(func() (any, error) {
 			status, err := p.state()
 			return inertia.P("name", p.Database.Text("name"), "uuid", p.Database.UUID(), "isRunning", strings.HasPrefix(status, "running"),
@@ -250,7 +250,7 @@ func renderBackups(p *DatabasePage, selected string, problems inertia.Props) (*w
 	))
 }
 
-func abilities(p *webresource.Page, names ...string) (inertia.Props, error) {
+func abilities(p *resources.Page, names ...string) (inertia.Props, error) {
 	props := inertia.Props{}
 	for _, name := range names {
 		allowed, err := p.Can(name)
@@ -331,7 +331,7 @@ func scheduleRows(p *DatabasePage) ([]inertia.Props, error) {
 }
 
 // serverTimezone is the time zone of the server of the database.
-func serverTimezone(p *webresource.Page) (zone string, found bool, err error) {
+func serverTimezone(p *resources.Page) (zone string, found bool, err error) {
 	host, err := p.Host()
 	if err != nil || host == nil {
 		return "", false, err
@@ -586,7 +586,7 @@ func (e *execution) props(p *DatabasePage, zone string, readable bool, secrets r
 }
 
 func (s *scheduleCall) flash(kind, text string) {
-	s.Flash("toast", map[string]any{"type": kind, "title": strings.ToUpper(kind[:1]) + kind[1:], "description": webresource.E(text)})
+	s.Flash("toast", map[string]any{"type": kind, "title": strings.ToUpper(kind[:1]) + kind[1:], "description": resources.E(text)})
 }
 
 // answerSchedule shows the page again with a toast and the dialog of the schedule.
@@ -683,7 +683,7 @@ func BackupNow(s *scheduleCall) (*webauth.Response, error) {
 		kind, text = "error", refused
 	}
 	if s.R.Header.Get("X-Inertia") == "" {
-		return webresource.Toasts(s.Context, nil, resourcepage.Toast(kind, webresource.E(text)))
+		return resources.Toasts(s.Context, nil, resourcepage.Toast(kind, resources.E(text)))
 	}
 	if kind == "success" && s.Type != "database" {
 		s.flash(kind, text)
@@ -697,14 +697,14 @@ func CreateSchedule(p *DatabasePage) (*webauth.Response, error) {
 		return resourcepage.FieldError(p.Context, "selectedDatabaseUuid", "Select a database of this resource that supports scheduled backups.")
 	}
 	if !p.Supported() {
-		return webresource.Error(p.Context, "Scheduled backups are not supported for this database type.")
+		return resources.Error(p.Context, "Scheduled backups are not supported for this database type.")
 	}
 	frequency, ok := p.Form().Get("frequency").(string)
 	if !ok || strings.TrimSpace(frequency) == "" {
-		return webresource.Error(p.Context, "The frequency field is required.")
+		return resources.Error(p.Context, "The frequency field is required.")
 	}
 	if !apiwrite.ValidateCron(frequency) {
-		return webresource.Error(p.Context, "Invalid Cron / Human expression.")
+		return resources.Error(p.Context, "Invalid Cron / Human expression.")
 	}
 	s, err := backupschedules.Create(p.Unit, p.Database, p.TeamID, frequency, p.Type == "service" && p.Record.Text("service_type") == "odoo")
 	if err != nil {
@@ -723,7 +723,7 @@ func SaveCustomType(p *DatabasePage) (*webauth.Response, error) {
 	}
 	if !ofService(p.Database) {
 		// Only the databases of services have the column. PHP shows the SQL error.
-		return webresource.Error(p.Context, "Only a database of a service can have a custom type.")
+		return resources.Error(p.Context, "Only a database of a service can have a custom type.")
 	}
 	if err := p.Database.Set("custom_type", p.Form().Get("custom_type")); err != nil {
 		return nil, err
@@ -731,14 +731,14 @@ func SaveCustomType(p *DatabasePage) (*webauth.Response, error) {
 	if err := p.Unit.Save(p.Database); err != nil {
 		return nil, err
 	}
-	return webresource.Success(p.Context, "Database type set.")
+	return resources.Success(p.Context, "Database type set.")
 }
 
 func CleanFailed(p *DatabasePage) (*webauth.Response, error) {
 	if err := backupschedules.Clean(p.Unit, p.Database); err != nil {
 		return nil, err
 	}
-	return webresource.Success(p.Context, "Failed backups cleaned up.")
+	return resources.Success(p.Context, "Failed backups cleaned up.")
 }
 
 func plainToast(c *webauth.Context, kind, title, text string) (*webauth.Response, error) {
@@ -899,7 +899,7 @@ func prepareDownload(c *webauth.Context, server *remote.Server, file, link strin
 	if id == "" {
 		return response, err
 	}
-	return webresource.Toasts(c, inertia.P("downloadId", id), webresource.Toast{Type: "info", Title: "Info", Text: webresource.E("Preparing " + name + ". The download starts when it is ready.")})
+	return resources.Toasts(c, inertia.P("downloadId", id), resources.Toast{Type: "info", Title: "Info", Text: resources.E("Preparing " + name + ". The download starts when it is ready.")})
 }
 
 // startDownload is prepareDownload without the answer for a started copy: id is empty when it did not start one.

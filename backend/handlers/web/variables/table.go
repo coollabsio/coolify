@@ -8,13 +8,13 @@ import (
 	"strconv"
 	"strings"
 
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/composestore"
 	"app/internal/envvars"
 	"app/internal/redaction"
-	"app/internal/webresource"
 )
 
 var (
@@ -32,7 +32,7 @@ func hasPrefix(text string, prefixes []string) bool {
 
 // envTable is ResourceEnvironmentVariableTable: the variables of a resource for the current query string.
 type envTable struct {
-	*webresource.Page
+	*resources.Page
 	owner              *envvars.Owner
 	settings           *apiwrite.Record // Only an application has settings.
 	search, scope      string
@@ -47,7 +47,7 @@ type envTable struct {
 }
 
 // queryList is (array) $request->query($name).
-func queryList(p *webresource.Page, name string) []string {
+func queryList(p *resources.Page, name string) []string {
 	values := p.R.URL.Query()
 	list := slices.Clone(values[name+"[]"])
 	keys := []string{}
@@ -84,7 +84,7 @@ func only(allowed, given []string) []string {
 }
 
 // openEnvTable is EnvironmentVariablesSection::table().
-func openEnvTable(p *webresource.Page) (*envTable, error) {
+func openEnvTable(p *resources.Page) (*envTable, error) {
 	query := p.R.URL.Query()
 	t := &envTable{Page: p, search: php.StrTrim(query.Get("env_search")), scope: query.Get("env_scope"), sort: query.Get("env_sort"), filters: only(envFilters, queryList(p, "env_filters")),
 		page: max(1, queryInt(query, "env_page", 1)), perPage: max(1, min(100, queryInt(query, "env_per_page", 10))), hardcodedCache: map[bool][]compose.Assignment{}, canUpdate: p.CanIgnoringFile()}
@@ -503,7 +503,7 @@ func (t *envTable) defaultHint(variable *apiwrite.Record) (string, error) {
 }
 
 // containerNames is composeServiceNamesForEnvironmentScope().
-func containerNames(p *webresource.Page) []string {
+func containerNames(p *resources.Page) []string {
 	if p.Type != "service" && !(p.Type == "application" && p.Record.Text("build_pack") == "dockercompose") || php.Blank(p.Record.Raw("docker_compose_raw")) {
 		return []string{}
 	}

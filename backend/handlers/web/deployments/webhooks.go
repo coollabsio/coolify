@@ -3,6 +3,7 @@ package deployments
 import (
 	"crypto/rand"
 
+	"app/handlers/web/resources"
 	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
@@ -11,11 +12,10 @@ import (
 	"app/internal/notify"
 	"app/internal/webauth"
 	"app/internal/webplace"
-	"app/internal/webresource"
 )
 
 // Webhooks is the section with the deploy webhooks of a resource.
-var Webhooks = webresource.Section{Component: "Webhooks", Props: webhooksProps}
+var Webhooks = resources.Section{Component: "Webhooks", Props: webhooksProps}
 
 // webhookProvider is one row of SaveManualWebhookSecrets::SECRET_FIELDS with the texts of the page.
 type webhookProvider struct{ key, name, description, property, attribute, label string }
@@ -36,7 +36,7 @@ func baseURL(settings *apiwrite.Record) (string, error) {
 	return parsed.String(), nil
 }
 
-func webhooksProps(p *webresource.Page) (inertia.Props, error) {
+func webhooksProps(p *resources.Page) (inertia.Props, error) {
 	settings, err := webplace.First(p.Unit, "instance_settings", "id", "id=0")
 	if err != nil {
 		return nil, err
@@ -91,7 +91,7 @@ func webhooksProps(p *webresource.Page) (inertia.Props, error) {
 		"urls", inertia.P("save", p.Link("webhooks.save"), "generate", p.Link("webhooks.generate")))...), nil
 }
 
-func SaveWebhooks(p *webresource.Page) (*webauth.Response, error) {
+func SaveWebhooks(p *resources.Page) (*webauth.Response, error) {
 	in, messages := p.Form(), apiwrite.Messages{}
 	var rules []apiwrite.FieldRules
 	for _, provider := range webhookProviders {
@@ -114,10 +114,10 @@ func SaveWebhooks(p *webresource.Page) (*webauth.Response, error) {
 	if err := p.Unit.Save(p.Record); err != nil {
 		return nil, err
 	}
-	return webresource.Success(p.Context, "Webhook secrets saved.")
+	return resources.Success(p.Context, "Webhook secrets saved.")
 }
 
-func GenerateWebhook(p *webresource.Page) (*webauth.Response, error) {
+func GenerateWebhook(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("provider", "required|string|in:github,gitlab,bitbucket,gitea"))
 	if err != nil {
 		return nil, err

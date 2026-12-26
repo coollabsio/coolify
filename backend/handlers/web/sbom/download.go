@@ -16,13 +16,13 @@ import (
 	"unicode/utf16"
 
 	"app/handlers/web/resourcepage"
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/databaseops"
 	"app/internal/inertia"
 	"app/internal/webauth"
 	"app/internal/webplace"
-	"app/internal/webresource"
 )
 
 // softwarePackage is App\Services\ImageScan\Package.
@@ -32,7 +32,7 @@ type softwarePackage struct {
 }
 
 // viewed is ResourceScans::find() with the view policy: a resource in a team of the user, in the environment of the URL.
-func viewed(c *webauth.Context, u *apiwrite.Unit, kind string) (*webresource.Page, error) {
+func viewed(c *webauth.Context, u *apiwrite.Unit, kind string) (*resources.Page, error) {
 	models := []string{kind}
 	if kind == "database" {
 		models = apiwrite.Databases
@@ -55,7 +55,7 @@ func viewed(c *webauth.Context, u *apiwrite.Unit, kind string) (*webresource.Pag
 		if same, err := u.Exists("environments WHERE id=$1 AND uuid=$2", record.Raw("environment_id"), c.Params["environment_uuid"]); err != nil || !same {
 			return nil, cmp.Or(err, error(webauth.NotFound))
 		}
-		p, err := webresource.OpenModel(c, u, record.Model.Class, record.ID())
+		p, err := resources.OpenModel(c, u, record.Model.Class, record.ID())
 		if errors.Is(err, webauth.Forbidden) {
 			return nil, webauth.NotFound // The models of PHP hide a record without a grant.
 		}
@@ -68,7 +68,7 @@ const currentScan = ` FROM image_scans s WHERE s.resource_type=$1 AND s.resource
  AND (s.deployment_queue_id IS NULL OR EXISTS(SELECT 1 FROM application_deployment_queues q WHERE q.id=s.deployment_queue_id AND q.pull_request_id=0))`
 
 // currentSBOM reads the packages of a scan in ResourceScans::current(). found is false for an older scan.
-func currentSBOM(p *webresource.Page, uuid string) (image string, packages []softwarePackage, found bool, err error) {
+func currentSBOM(p *resources.Page, uuid string) (image string, packages []softwarePackage, found bool, err error) {
 	var raw []byte
 	err = p.Unit.Tx.QueryRowContext(p.Unit.Ctx, `SELECT s.image_ref,b.packages FROM image_scans s JOIN image_sboms b ON b.id=s.image_sbom_id AND b.server_id=s.server_id
  WHERE s.uuid=$3 AND s.id IN (SELECT current.id FROM (`+owners+`) o CROSS JOIN LATERAL (`+strings.NewReplacer("$1", "o.kind", "$2", "o.id").Replace(

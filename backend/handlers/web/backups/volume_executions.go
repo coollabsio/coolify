@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"app/handlers/web/resourcepage"
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/backupschedules"
 	"app/internal/backupstorage"
@@ -18,10 +19,9 @@ import (
 	"app/internal/remote"
 	"app/internal/webauth"
 	"app/internal/webdownload"
-	"app/internal/webresource"
 )
 
-func ListVolumeExecutions(p *webresource.Page) (*webauth.Response, error) {
+func ListVolumeExecutions(p *resources.Page) (*webauth.Response, error) {
 	v, err := findVolume(p, p.Params["backup_uuid"])
 	if err != nil {
 		return nil, err
@@ -34,7 +34,7 @@ func ListVolumeExecutions(p *webresource.Page) (*webauth.Response, error) {
 }
 
 // queryNumber is $request->integer().
-func queryNumber(p *webresource.Page, name string, missing int64) int64 {
+func queryNumber(p *resources.Page, name string, missing int64) int64 {
 	if !p.R.URL.Query().Has(name) {
 		return missing
 	}
@@ -257,7 +257,7 @@ type resourceRun struct {
 	copies                                       bool
 }
 
-func findRuns(p *webresource.Page, uuid, order string, limit, offset int64) (list []*resourceRun, err error) {
+func findRuns(p *resources.Page, uuid, order string, limit, offset int64) (list []*resourceRun, err error) {
 	rows, err := p.Unit.Tx.QueryContext(p, "SELECT kind,id,uuid,target,type,frequency,coalesce(status,''),created_at,updated_at,finished_at,size,message,filename,local_storage_deleted FROM ("+resourceRuns+
 		") runs WHERE $3='' OR uuid=$3 ORDER BY "+order+",created_at DESC,id DESC,kind LIMIT $4 OFFSET $5", p.Record.Model.Class, p.Record.ID(), uuid, limit, offset)
 	if err != nil {
@@ -274,7 +274,7 @@ func findRuns(p *webresource.Page, uuid, order string, limit, offset int64) (lis
 	return list, rows.Err()
 }
 
-func ListResourceExecutions(p *webresource.Page) (*webauth.Response, error) {
+func ListResourceExecutions(p *resources.Page) (*webauth.Response, error) {
 	sort := "started_desc"
 	if p.R.URL.Query().Has("sort") {
 		sort = p.Query("sort")
@@ -287,7 +287,7 @@ func ListResourceExecutions(p *webresource.Page) (*webauth.Response, error) {
 }
 
 // resourceExecutions is ServiceBackupExecutions::page().
-func resourceExecutions(p *webresource.Page, page, size int64, sort string) (inertia.Props, error) {
+func resourceExecutions(p *resources.Page, page, size int64, sort string) (inertia.Props, error) {
 	size = max(1, min(100, size))
 	column, direction, _ := strings.Cut(sort, "_")
 	if resourceOrders[column] == "" || direction != "asc" && direction != "desc" {
@@ -334,7 +334,7 @@ func resourceExecutions(p *webresource.Page, page, size int64, sort string) (ine
 }
 
 // loadCopies reads the storages of the executions of one kind.
-func loadCopies(p *webresource.Page, runs []*resourceRun, kind string) error {
+func loadCopies(p *resources.Page, runs []*resourceRun, kind string) error {
 	table := backupstorage.Database.Replicas
 	if kind == "storage" {
 		table = backupstorage.Volume.Replicas
@@ -368,7 +368,7 @@ func loadCopies(p *webresource.Page, runs []*resourceRun, kind string) error {
 	return rows.Err()
 }
 
-func (r *resourceRun) download(p *webresource.Page) string {
+func (r *resourceRun) download(p *resources.Page) string {
 	route := "download.backup"
 	if r.kind == "storage" {
 		route = "download.volume-backup"
@@ -376,7 +376,7 @@ func (r *resourceRun) download(p *webresource.Page) string {
 	return p.RouteURL(route, "executionId", strconv.FormatInt(r.id, 10))
 }
 
-func (r *resourceRun) props(p *webresource.Page, zone string, readable bool, secrets redaction.Secrets) inertia.Props {
+func (r *resourceRun) props(p *resources.Page, zone string, readable bool, secrets redaction.Secrets) inertia.Props {
 	now, running, finished := p.App.Now(), r.status == "running", r.updated
 	if r.finished.Valid {
 		finished = r.finished.Time
@@ -421,7 +421,7 @@ func DownloadResourceExecution(c *webauth.Context) (*webauth.Response, error) {
 	var run *resourceRun
 	var server *remote.Server
 	var link string
-	response, err := OnResource("manageBackups", func(p *webresource.Page) (*webauth.Response, error) {
+	response, err := OnResource("manageBackups", func(p *resources.Page) (*webauth.Response, error) {
 		if errs := p.Form().Validate(nil, apiwrite.F("uuid", "required|string")); errs.Any() {
 			return nil, webauth.Errors(errs)
 		}

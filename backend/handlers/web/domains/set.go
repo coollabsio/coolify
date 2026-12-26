@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"app/handlers/web/resources"
 	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose"
@@ -22,12 +23,11 @@ import (
 	"app/internal/inertia"
 	"app/internal/phpvalue"
 	"app/internal/webplace"
-	"app/internal/webresource"
 )
 
 // domainSet is ApplicationDomains or ServiceDomains: the domains of an application, or of the applications of a service.
 type domainSet struct {
-	*webresource.Page
+	*resources.Page
 	server    *apiwrite.Record
 	addresses dns.Addresses
 	address   *string // The address that DNS must point to.
@@ -91,7 +91,7 @@ func storedKey(url string, service *string) string {
 	return url
 }
 
-func openDomains(p *webresource.Page) (*domainSet, error) {
+func openDomains(p *resources.Page) (*domainSet, error) {
 	s := &domainSet{Page: p}
 	return s, s.load()
 }

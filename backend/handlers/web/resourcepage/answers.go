@@ -5,11 +5,11 @@ import (
 	"net/http"
 	"strings"
 
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/envvars"
 	"app/internal/inertia"
 	"app/internal/webauth"
-	"app/internal/webresource"
 )
 
 // Reason is the message of an exception that PHP shows to the user. It is false for a failure of Coolify itself.
@@ -35,17 +35,17 @@ func Reason(err error) (string, bool) {
 }
 
 // Caught is catch (\Throwable $e) { return SectionResponse::error(e($e->getMessage())); }
-func Caught(p *webresource.Page, err error, data ...any) (*webauth.Response, error) {
+func Caught(p *resources.Page, err error, data ...any) (*webauth.Response, error) {
 	message, ok := Reason(err)
 	if !ok {
 		return nil, err
 	}
-	return webresource.Toasts(p.Context, inertia.P(data...), webresource.Toast{Type: "error", Title: "Error", Text: webresource.E(message)})
+	return resources.Toasts(p.Context, inertia.P(data...), resources.Toast{Type: "error", Title: "Error", Text: resources.E(message)})
 }
 
 // Toast is a toast with the title Success or Error.
-func Toast(kind, text string) webresource.Toast {
-	return webresource.Toast{Type: kind, Title: strings.ToUpper(kind[:1]) + kind[1:], Text: text}
+func Toast(kind, text string) resources.Toast {
+	return resources.Toast{Type: kind, Title: strings.ToUpper(kind[:1]) + kind[1:], Text: text}
 }
 
 // FieldError is the answer of a form for one field that is wrong after the rules.

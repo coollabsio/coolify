@@ -5,13 +5,13 @@ import (
 	"errors"
 	"os"
 
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/containerstatus"
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"app/internal/webauth"
 	"app/internal/webplace"
-	"app/internal/webresource"
 )
 
 // Environment gives the shared server code the connections of the request. That code opens its own transactions, so commit
@@ -36,7 +36,7 @@ func RootDirectory() string { return cmp.Or(os.Getenv("COOLIFY_ROOT"), "..") }
 // ErrServerGone gives a 500, as the missing record does in PHP.
 var ErrServerGone = errors.New("the server of the resource is gone")
 
-func PrimaryNetwork(p *webresource.Page) (network, server *apiwrite.Record, err error) {
+func PrimaryNetwork(p *resources.Page) (network, server *apiwrite.Record, err error) {
 	kind := "standalone_docker"
 	if p.Record.Text("destination_type") == apiwrite.ModelOf("swarm_docker").Class {
 		kind = "swarm_docker"
@@ -54,7 +54,7 @@ func PrimaryNetwork(p *webresource.Page) (network, server *apiwrite.Record, err 
 }
 
 // RefreshPrimary is refreshServers(): it reads the containers of the primary server.
-func RefreshPrimary(p *webresource.Page, env *serverstate.Env) error {
+func RefreshPrimary(p *resources.Page, env *serverstate.Env) error {
 	_, primary, err := PrimaryNetwork(p)
 	if err != nil {
 		return err
@@ -69,6 +69,6 @@ func RefreshPrimary(p *webresource.Page, env *serverstate.Env) error {
 	return containerstatus.Update(p, env, server, nil)
 }
 
-func CallOf(p *webresource.Page) *apiwrite.Call {
+func CallOf(p *resources.Page) *apiwrite.Call {
 	return &apiwrite.Call{Unit: p.Unit, R: p.R, P: *p.Unit.Principal()}
 }

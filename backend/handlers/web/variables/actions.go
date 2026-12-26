@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"app/handlers/web/resourcepage"
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
@@ -15,19 +16,18 @@ import (
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/webauth"
-	"app/internal/webresource"
 )
 
 // envCall is a request for one variable of the resource, a production or a preview one.
 type envCall struct {
-	*webresource.Page
+	*resources.Page
 	owner    *envvars.Owner
 	variable *apiwrite.Record
 }
 
 // OnVariable checks an ability of EnvironmentVariablePolicy.
 func OnVariable(ability string, fn func(*envCall) (*webauth.Response, error)) webauth.Handler {
-	return webresource.Action("", func(p *webresource.Page) (*webauth.Response, error) {
+	return resources.Action("", func(p *resources.Page) (*webauth.Response, error) {
 		owner, err := envvars.OwnerOf(p.Unit, p.Record)
 		if err != nil {
 			return nil, err
@@ -60,7 +60,7 @@ func OnVariable(ability string, fn func(*envCall) (*webauth.Response, error)) we
 
 func (e *envCall) flag(field string) bool { return apiwrite.Bool(e.variable.Raw(field)) }
 
-func SaveSettings(p *webresource.Page) (*webauth.Response, error) {
+func SaveSettings(p *resources.Page) (*webauth.Response, error) {
 	if err := p.Authorize("update"); err != nil {
 		return nil, err
 	}
@@ -94,9 +94,9 @@ func SaveSettings(p *webresource.Page) (*webauth.Response, error) {
 		}
 	}
 	if setting == "redact_all_env_values_in_logs" {
-		return webresource.Success(p.Context, "Log redaction setting updated.")
+		return resources.Success(p.Context, "Log redaction setting updated.")
 	}
-	return webresource.Success(p.Context, "Environment variable settings updated.")
+	return resources.Success(p.Context, "Environment variable settings updated.")
 }
 
 func keyMessages(more apiwrite.Messages) apiwrite.Messages {
@@ -110,7 +110,7 @@ func keyMessages(more apiwrite.Messages) apiwrite.Messages {
 	return messages
 }
 
-func Add(p *webresource.Page) (*webauth.Response, error) {
+func Add(p *resources.Page) (*webauth.Response, error) {
 	in := p.Form()
 	in.Set("key", php.StrTrim(in.Text("key")))
 	messages := keyMessages(apiwrite.Messages{"attributes.is_multiline": "multiline", "attributes.is_literal": "literal", "attributes.is_runtime": "runtime", "attributes.is_buildtime": "buildtime"})
@@ -131,7 +131,7 @@ func Add(p *webresource.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	if taken {
-		return webresource.Toasts(p.Context, inertia.P("saved", false), resourcepage.Toast("error", "Environment variable already exists."))
+		return resources.Toasts(p.Context, inertia.P("saved", false), resourcepage.Toast("error", "Environment variable already exists."))
 	}
 	list, err := t.owner.List(false)
 	if err != nil {
@@ -160,10 +160,10 @@ func Add(p *webresource.Page) (*webauth.Response, error) {
 	if err := p.Unit.Save(variable); err != nil {
 		return resourcepage.Caught(p, err)
 	}
-	return webresource.Toasts(p.Context, inertia.P("saved", true), resourcepage.Toast("success", "Environment variable added."))
+	return resources.Toasts(p.Context, inertia.P("saved", true), resourcepage.Toast("success", "Environment variable added."))
 }
 
-func SaveAvailability(p *webresource.Page) (*webauth.Response, error) {
+func SaveAvailability(p *resources.Page) (*webauth.Response, error) {
 	in := p.Form()
 	if errs := in.Validate(nil, apiwrite.F("field", "required|string|in:is_buildtime,is_runtime"), apiwrite.F("value", "required|boolean"), apiwrite.F("ids", "required|array|max:500"), apiwrite.F("ids.*", "integer")); errs.Any() {
 		return nil, webauth.Errors(errs)
@@ -181,7 +181,7 @@ func SaveAvailability(p *webresource.Page) (*webauth.Response, error) {
 		}
 	}
 	answer := func(kind, text string, updated int) (*webauth.Response, error) {
-		return webresource.Toasts(p.Context, inertia.P("updated", updated), resourcepage.Toast(kind, text))
+		return resources.Toasts(p.Context, inertia.P("updated", updated), resourcepage.Toast(kind, text))
 	}
 	if len(ids) == 0 {
 		return answer("error", "Select at least one environment variable first.", 0)
@@ -260,7 +260,7 @@ func CopyValue(e *envCall) (*webauth.Response, error) {
 	return e.JSON(http.StatusOK, inertia.P("value", value))
 }
 
-func CopyHardcoded(p *webresource.Page) (*webauth.Response, error) {
+func CopyHardcoded(p *resources.Page) (*webauth.Response, error) {
 	in := p.Form()
 	if errs := in.Validate(nil, apiwrite.F("key", "required|string"), apiwrite.F("service", "nullable|string"), apiwrite.F("preview", "nullable|boolean")); errs.Any() {
 		return nil, webauth.Errors(errs)
@@ -336,7 +336,7 @@ func optional(text *string) any {
 }
 
 // composeText is $resource->docker_compose_raw ?? $resource->docker_compose.
-func composeText(p *webresource.Page) string {
+func composeText(p *resources.Page) string {
 	if p.Type == "database" {
 		return ""
 	}
@@ -352,7 +352,7 @@ func UseComposeDefault(e *envCall) (*webauth.Response, error) {
 		return nil, err
 	}
 	if e.flag("is_shown_once") || info == nil || info.Default == nil || info.Required {
-		return webresource.Toasts(e.Context, nil)
+		return resources.Toasts(e.Context, nil)
 	}
 	if err := e.variable.Set("preserve_compose_null", false); err != nil {
 		return nil, err
@@ -365,7 +365,7 @@ func UseComposeDefault(e *envCall) (*webauth.Response, error) {
 // save is UpdateEnvironmentVariable with the answer of saveVariable().
 func (e *envCall) save(in apiwrite.Input) (*webauth.Response, error) {
 	refused := func(message string, fields ...any) (*webauth.Response, error) {
-		return webresource.Toasts(e.Context, append(inertia.P("saved", false), inertia.P(fields...)...), resourcepage.Toast("error", message))
+		return resources.Toasts(e.Context, append(inertia.P("saved", false), inertia.P(fields...)...), resourcepage.Toast("error", message))
 	}
 	stored, key := e.variable.Text("key"), in.Text("key")
 	info, err := compose.VariableInfoOf(composeText(e.Page), stored)
@@ -450,7 +450,7 @@ func (e *envCall) save(in apiwrite.Input) (*webauth.Response, error) {
 	if required && e.Type == "service" {
 		e.Unit.Dispatch(handoff.Job{Class: `App\Events\ApplicationConfigurationChanged`, Args: handoff.Args{"teamId": e.TeamID}})
 	}
-	return webresource.Toasts(e.Context, inertia.P("saved", true), resourcepage.Toast("success", "Environment variable updated."))
+	return resources.Toasts(e.Context, inertia.P("saved", true), resourcepage.Toast("success", "Environment variable updated."))
 }
 
 // duplicate is sameKeyVariables()->exists(): another variable of the resource has the key.
@@ -466,10 +466,10 @@ func Lock(e *envCall) (*webauth.Response, error) {
 	if err := e.Unit.Save(e.variable); err != nil {
 		return nil, err
 	}
-	return webresource.Toasts(e.Context, nil)
+	return resources.Toasts(e.Context, nil)
 }
 
-func inUse(key string) webresource.Toast {
+func inUse(key string) resources.Toast {
 	return resourcepage.Toast("error", "Cannot delete environment variable '"+key+"' <br><br>Please remove it from the Docker Compose file first.")
 }
 
@@ -480,10 +480,10 @@ func Delete(e *envCall) (*webauth.Response, error) {
 		return nil, err
 	}
 	if !duplicate && e.Type != "database" && compose.UsesVariable(e.Record.Text("docker_compose"), key) {
-		return webresource.Toasts(e.Context, inertia.P("deleted", false), inUse(key))
+		return resources.Toasts(e.Context, inertia.P("deleted", false), inUse(key))
 	}
 	if err := e.Unit.Delete(e.variable); err != nil {
 		return resourcepage.Caught(e.Page, err)
 	}
-	return webresource.Toasts(e.Context, inertia.P("deleted", true), resourcepage.Toast("success", "Environment variable deleted successfully."))
+	return resources.Toasts(e.Context, inertia.P("deleted", true), resourcepage.Toast("success", "Environment variable deleted successfully."))
 }

@@ -4,11 +4,11 @@ import (
 	"app/handlers/web/deployments"
 	"app/handlers/web/domains"
 	"app/handlers/web/previews"
+	resources "app/handlers/web/resources"
 	"app/handlers/web/services"
 	"app/handlers/web/support"
 	"app/handlers/web/tasks"
 	"app/internal/webauth"
-	resources "app/internal/webresource"
 )
 
 func webDeploymentRoutes(app *webauth.App) {

@@ -8,6 +8,7 @@ import (
 
 	"app/handlers/web/backups"
 	"app/handlers/web/resourcepage"
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
@@ -16,7 +17,6 @@ import (
 	"app/internal/remote"
 	"app/internal/storages"
 	"app/internal/webplace"
-	"app/internal/webresource"
 )
 
 const (
@@ -32,14 +32,14 @@ const (
 )
 
 // PersistentStorage is PersistentStorageSection.
-var PersistentStorage = webresource.Section{
+var PersistentStorage = resources.Section{
 	Component: "PersistentStorage",
 	Props:     storageProps,
 }
 
 // mounts are the storages of one block: the resource of the page, or a part of its service.
 type mounts struct {
-	*webresource.Page
+	*resources.Page
 	// owner is the resource of the page or the part of the service.
 	owner *apiwrite.Record
 	// key is "self", "application:<id>" or "database:<id>".
@@ -72,7 +72,7 @@ type composeState struct {
 	service     *composestore.Service
 }
 
-func (p *composeState) load(page *webresource.Page) (err error) {
+func (p *composeState) load(page *resources.Page) (err error) {
 	switch page.Type {
 	case "application":
 		p.application, err = composestore.LoadApplication(page.Unit, page.Record)
@@ -121,7 +121,7 @@ func (p *composeState) readOnly(m *mounts, file *apiwrite.Record) bool {
 	return p.application.State.IsReadOnlyFile(from.Files[i])
 }
 
-func storageProps(p *webresource.Page) (inertia.Props, error) {
+func storageProps(p *resources.Page) (inertia.Props, error) {
 	blocks := []*mounts{{p, p.Record, "self"}}
 	if p.Type == "service" {
 		blocks = nil

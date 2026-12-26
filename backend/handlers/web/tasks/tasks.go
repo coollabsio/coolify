@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"app/handlers/web/resources"
 	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose"
@@ -16,11 +17,10 @@ import (
 	"app/internal/inertia"
 	"app/internal/phptime"
 	"app/internal/webauth"
-	"app/internal/webresource"
 )
 
 // ScheduledTasks is the section with the scheduled tasks of an application or a service.
-var ScheduledTasks = webresource.Section{Component: "ScheduledTasks", Props: tasksProps}
+var ScheduledTasks = resources.Section{Component: "ScheduledTasks", Props: tasksProps}
 
 // Open keeps the links to a task working, for example those in mails. The page checks the access.
 func Open(kind string) webauth.Handler {
@@ -37,8 +37,8 @@ const hiddenFromMembers = "Hidden (only admins can view)"
 
 // TaskAction finds the task of the route on the resource of the route, before it checks the ability on the resource. The
 // policy of a task asks for the same access.
-func TaskAction(ability string, run func(p *webresource.Page, task *apiwrite.Record) (*webauth.Response, error)) webauth.Handler {
-	return webresource.Action("", func(p *webresource.Page) (*webauth.Response, error) {
+func TaskAction(ability string, run func(p *resources.Page, task *apiwrite.Record) (*webauth.Response, error)) webauth.Handler {
+	return resources.Action("", func(p *resources.Page) (*webauth.Response, error) {
 		task, err := findTask(p, p.Params["task_uuid"])
 		if err != nil {
 			return nil, err
@@ -50,7 +50,7 @@ func TaskAction(ability string, run func(p *webresource.Page, task *apiwrite.Rec
 	})
 }
 
-func findTask(p *webresource.Page, uuid string) (*apiwrite.Record, error) {
+func findTask(p *resources.Page, uuid string) (*apiwrite.Record, error) {
 	list, err := p.Unit.List("scheduled_task", "name", p.Type+"_id=$1 AND uuid=$2", p.Record.ID(), uuid)
 	if err != nil {
 		return nil, err
@@ -61,7 +61,7 @@ func findTask(p *webresource.Page, uuid string) (*apiwrite.Record, error) {
 	return list[0], nil
 }
 
-func tasksProps(p *webresource.Page) (inertia.Props, error) {
+func tasksProps(p *resources.Page) (inertia.Props, error) {
 	update, err := p.Can("update")
 	if err != nil {
 		return nil, err
@@ -127,7 +127,7 @@ func tasksProps(p *webresource.Page) (inertia.Props, error) {
 }
 
 // serverZone is getServerTimezone() of the server of the resource.
-func serverZone(p *webresource.Page) (string, error) {
+func serverZone(p *resources.Page) (string, error) {
 	server, err := support.Of(p).Server(p.Unit)
 	if err != nil {
 		return "", err
@@ -140,7 +140,7 @@ func serverZone(p *webresource.Page) (string, error) {
 }
 
 // taskContainers are the containers that a task can run in, when the resource has more than one.
-func taskContainers(p *webresource.Page) ([]string, error) {
+func taskContainers(p *resources.Page) ([]string, error) {
 	names := []string{}
 	if p.Type == "application" {
 		if p.Record.Text("build_pack") != "dockercompose" {
@@ -170,16 +170,16 @@ func taskContainers(p *webresource.Page) ([]string, error) {
 	return names, nil
 }
 
-func invalidCron(p *webresource.Page) (*webauth.Response, error) {
-	return webresource.Error(p.Context, "Invalid Cron / Human expression.")
+func invalidCron(p *resources.Page) (*webauth.Response, error) {
+	return resources.Error(p.Context, "Invalid Cron / Human expression.")
 }
 
-func auditTask(p *webresource.Page, action string, task *apiwrite.Record, more ...any) error {
+func auditTask(p *resources.Page, action string, task *apiwrite.Record, more ...any) error {
 	return p.Unit.Audit("ui.scheduled_task."+action, apiwrite.M(append([]any{"team_id", p.TeamID, "scheduled_task_uuid", task.UUID(), "scheduled_task_name", task.Get("name"),
 		"resource_type", p.Type, "resource_uuid", p.Record.UUID(), "resource_name", p.Record.Get("name")}, more...)...))
 }
 
-func Store(p *webresource.Page) (*webauth.Response, error) {
+func Store(p *resources.Page) (*webauth.Response, error) {
 	in := p.Form()
 	if errs := in.Validate(apiwrite.Messages{"attributes.useShell": "run in a shell"}, apiwrite.F("name", "required|string"), apiwrite.F("command", "required|string"),
 		apiwrite.F("frequency", "required|string"), apiwrite.F("container", "nullable|string"), apiwrite.F("timeout", "required|integer|min:60|max:36000"), apiwrite.F("useShell", "boolean")); errs.Any() {
@@ -200,7 +200,7 @@ func Store(p *webresource.Page) (*webauth.Response, error) {
 }
 
 // saveTask is UpdateScheduledTask.
-func saveTask(p *webresource.Page, task *apiwrite.Record, values *apiwrite.Map) error {
+func saveTask(p *resources.Page, task *apiwrite.Record, values *apiwrite.Map) error {
 	for _, field := range values.Keys() {
 		if err := task.Set(field, values.Get(field)); err != nil {
 			return err
@@ -213,7 +213,7 @@ func saveTask(p *webresource.Page, task *apiwrite.Record, values *apiwrite.Map) 
 	return auditTask(p, "updated", task, "changed_fields", changed)
 }
 
-func Update(p *webresource.Page, task *apiwrite.Record) (*webauth.Response, error) {
+func Update(p *resources.Page, task *apiwrite.Record) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("isEnabled", "boolean"), apiwrite.F("name", "string|required"), apiwrite.F("command", "string|required"), apiwrite.F("frequency", "string|required"),
 		apiwrite.F("container", "string|nullable"), apiwrite.F("timeout", "integer|required|min:60|max:36000"), apiwrite.F("useShell", "boolean"))
 	if err != nil {
@@ -231,7 +231,7 @@ func Update(p *webresource.Page, task *apiwrite.Record) (*webauth.Response, erro
 	return support.Answer(p.Context, inertia.P("saved", true), support.Success("Scheduled task updated."))
 }
 
-func Toggle(p *webresource.Page, task *apiwrite.Record) (*webauth.Response, error) {
+func Toggle(p *resources.Page, task *apiwrite.Record) (*webauth.Response, error) {
 	enabled, text := !apiwrite.Bool(task.Get("enabled")), "Scheduled task disabled."
 	if enabled {
 		text = "Scheduled task enabled."
@@ -239,19 +239,19 @@ func Toggle(p *webresource.Page, task *apiwrite.Record) (*webauth.Response, erro
 	if err := saveTask(p, task, apiwrite.M("enabled", enabled)); err != nil {
 		return nil, err
 	}
-	return webresource.Success(p.Context, text)
+	return resources.Success(p.Context, text)
 }
 
-func Execute(p *webresource.Page, task *apiwrite.Record) (*webauth.Response, error) {
+func Execute(p *resources.Page, task *apiwrite.Record) (*webauth.Response, error) {
 	p.Unit.Dispatch(handoff.Job{Class: `App\Jobs\ScheduledTaskJob`, Args: handoff.Args{"task": handoff.Model("ScheduledTask", task.ID())}})
 	if err := p.Unit.Audit("ui.scheduled_task.executed", apiwrite.M("team_id", p.TeamID, "resource_uuid", p.Record.UUID(), "resource_name", p.Record.Get("name"),
 		"scheduled_task_uuid", task.UUID(), "scheduled_task_name", task.Get("name"))); err != nil {
 		return nil, err
 	}
-	return webresource.Success(p.Context, "Scheduled task executed.")
+	return resources.Success(p.Context, "Scheduled task executed.")
 }
 
-func Delete(p *webresource.Page, task *apiwrite.Record) (*webauth.Response, error) {
+func Delete(p *resources.Page, task *apiwrite.Record) (*webauth.Response, error) {
 	if err := p.Unit.Delete(task); err != nil {
 		return nil, err
 	}
@@ -262,11 +262,11 @@ func Delete(p *webresource.Page, task *apiwrite.Record) (*webauth.Response, erro
 }
 
 // lastExecutions are the executions that the page lists.
-func lastExecutions(p *webresource.Page, task *apiwrite.Record) ([]*apiwrite.Record, error) {
+func lastExecutions(p *resources.Page, task *apiwrite.Record) ([]*apiwrite.Record, error) {
 	return p.Unit.List("scheduled_task_execution", "created_at DESC LIMIT 20", "scheduled_task_id=$1", task.ID())
 }
 
-func Executions(p *webresource.Page, task *apiwrite.Record) (*webauth.Response, error) {
+func Executions(p *resources.Page, task *apiwrite.Record) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("selected", "nullable|integer"))
 	if err != nil {
 		return nil, err
@@ -317,7 +317,7 @@ func Executions(p *webresource.Page, task *apiwrite.Record) (*webauth.Response, 
 	return p.JSON(http.StatusOK, inertia.P("canReadOutput", update, "executions", executions, "selected", selected))
 }
 
-func DownloadLog(p *webresource.Page, task *apiwrite.Record) (*webauth.Response, error) {
+func DownloadLog(p *resources.Page, task *apiwrite.Record) (*webauth.Response, error) {
 	list, err := lastExecutions(p, task)
 	if err != nil {
 		return nil, err

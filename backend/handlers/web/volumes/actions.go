@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"app/handlers/web/resourcepage"
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/dockerconf"
@@ -20,14 +21,13 @@ import (
 	"app/internal/storages"
 	"app/internal/webauth"
 	"app/internal/webplace"
-	"app/internal/webresource"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // OnMounts finds the storage block of the field "target" in the resource of the route and checks an ability on it.
 func OnMounts(ability string, fn func(*mounts) (*webauth.Response, error)) webauth.Handler {
-	return webresource.Action("", func(p *webresource.Page) (*webauth.Response, error) {
+	return resources.Action("", func(p *resources.Page) (*webauth.Response, error) {
 		target := "self"
 		if value, sent := p.Input["target"]; sent {
 			target = apiwrite.String(value)
@@ -101,7 +101,7 @@ func (m *mounts) failed(err error, show func(string) (*webauth.Response, error))
 }
 
 func (m *mounts) error(message string) (*webauth.Response, error) {
-	return webresource.Error(m.Context, webresource.E(message))
+	return resources.Error(m.Context, resources.E(message))
 }
 
 // dialog is the answer of a confirmation: one toast in the field "toast".
@@ -110,14 +110,14 @@ func (m *mounts) dialog(kind, message string) (*webauth.Response, error) {
 }
 
 func (m *mounts) dialogError(message string) (*webauth.Response, error) {
-	return m.dialog("Error", webresource.E(message))
+	return m.dialog("Error", resources.E(message))
 }
 
 func (m *mounts) empty() (*webauth.Response, error) { return m.JSON(http.StatusOK, []any{}) }
 
 // added is the answer of an add form. tab is the tab with the new storage.
 func (m *mounts) added(message, tab string) (*webauth.Response, error) {
-	return webresource.Toasts(m.Context, inertia.P("tab", tab), resourcepage.Toast("success", message))
+	return resources.Toasts(m.Context, inertia.P("tab", tab), resourcepage.Toast("success", message))
 }
 
 // refused shows the first message of a form as a toast, or gives nil.
@@ -176,7 +176,7 @@ func ListServerVolumes(m *mounts) (*webauth.Response, error) {
 		return nil, err
 	}
 	if message != "" {
-		return webresource.Toasts(m.Context, inertia.P("volumes", []string{}), resourcepage.Toast("error", webresource.E(message)))
+		return resources.Toasts(m.Context, inertia.P("volumes", []string{}), resourcepage.Toast("error", resources.E(message)))
 	}
 	return m.JSON(http.StatusOK, inertia.P("volumes", names))
 }
@@ -215,7 +215,7 @@ func AddVolume(m *mounts) (*webauth.Response, error) {
 			return nil, err
 		}
 		if reason != "" {
-			return webresource.Toasts(m.Context, nil, webresource.Toast{Type: "error", Title: "Failed to add volume.", Text: webresource.E(reason)})
+			return resources.Toasts(m.Context, nil, resources.Toast{Type: "error", Title: "Failed to add volume.", Text: resources.E(reason)})
 		}
 	}
 	name := form.Text("existing_volume")
@@ -375,7 +375,7 @@ func UpdateVolumes(m *mounts) (*webauth.Response, error) {
 			return nil, webauth.Keep(err)
 		}
 		if m.isManaged() {
-			return webresource.Error(m.Context, "This volume is read-only.")
+			return resources.Error(m.Context, "This volume is read-only.")
 		}
 		shared, err := storages.IsShared(m.Unit, m.owner, volume, m.TeamID)
 		if err != nil {
@@ -393,7 +393,7 @@ func UpdateVolumes(m *mounts) (*webauth.Response, error) {
 			return nil, webauth.Keep(err)
 		}
 	}
-	return webresource.Success(m.Context, "Storage updated successfully")
+	return resources.Success(m.Context, "Storage updated successfully")
 }
 
 func SavePreviewSuffix(m *mounts) (*webauth.Response, error) {
@@ -408,7 +408,7 @@ func SavePreviewSuffix(m *mounts) (*webauth.Response, error) {
 	if err := m.saveVolume(volume, "is_preview_suffix_enabled", form.Boolean("isPreviewSuffixEnabled", false)); err != nil {
 		return nil, err
 	}
-	return webresource.Success(m.Context, "Storage updated successfully")
+	return resources.Success(m.Context, "Storage updated successfully")
 }
 
 // confirmed checks the choices and the password of a confirmation.
@@ -584,13 +584,13 @@ func SaveFile(f *fileCall) (*webauth.Response, error) {
 	volume := f.File.Record
 	switch {
 	case isDetached(volume):
-		return webresource.Error(f.Context, detachedEdit)
+		return resources.Error(f.Context, detachedEdit)
 	case f.isHostFile():
-		return webresource.Error(f.Context, hostFileEdit)
+		return resources.Error(f.Context, hostFileEdit)
 	case isTooLarge(volume):
-		return webresource.Error(f.Context, tooLargeEdit)
+		return resources.Error(f.Context, tooLargeEdit)
 	case isOld:
-		return webresource.Error(f.Context, changedElsewhere)
+		return resources.Error(f.Context, changedElsewhere)
 	}
 	content := f.Form().Get("content")
 	if apiwrite.Bool(volume.Raw("is_directory")) {
@@ -616,7 +616,7 @@ func SaveFile(f *fileCall) (*webauth.Response, error) {
 	if err := f.auditUpdate(changed, ""); err != nil {
 		return nil, err
 	}
-	return webresource.Success(f.Context, "File updated.")
+	return resources.Success(f.Context, "File updated.")
 }
 
 func SaveFileSettings(f *fileCall) (*webauth.Response, error) {
@@ -626,16 +626,16 @@ func SaveFileSettings(f *fileCall) (*webauth.Response, error) {
 	}
 	switch {
 	case f.isHostFile():
-		return webresource.Error(f.Context, hostFileEdit)
+		return resources.Error(f.Context, hostFileEdit)
 	case isTooLarge(f.File.Record):
-		return webresource.Error(f.Context, tooLargeEdit)
+		return resources.Error(f.Context, tooLargeEdit)
 	case isOld:
-		return webresource.Error(f.Context, changedElsewhere)
+		return resources.Error(f.Context, changedElsewhere)
 	}
 	if err := f.change("", f.fields(f.Form().Get("content"))...); err != nil {
 		return nil, err
 	}
-	return webresource.Success(f.Context, "File updated.")
+	return resources.Success(f.Context, "File updated.")
 }
 
 func ConvertFile(f *fileCall) (*webauth.Response, error) {
@@ -717,7 +717,7 @@ func LoadFile(f *fileCall) (*webauth.Response, error) {
 			return nil, err
 		}
 	}
-	return webresource.Success(f.Context, "File storage loaded from server.")
+	return resources.Success(f.Context, "File storage loaded from server.")
 }
 
 func DeleteFile(f *fileCall) (*webauth.Response, error) {

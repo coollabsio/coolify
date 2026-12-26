@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"app/handlers/web/resources"
 	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
@@ -20,13 +21,12 @@ import (
 	"app/internal/phpserialize"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
-	"app/internal/webresource"
 )
 
 var domainTypes = []string{"application", "service"}
 
 // changeable opens the domains for an action of a user who can update the resource.
-func changeable(p *webresource.Page) (*domainSet, error) {
+func changeable(p *resources.Page) (*domainSet, error) {
 	if err := p.Authorize("update"); err != nil {
 		return nil, err
 	}
@@ -124,7 +124,7 @@ func (s *domainSet) propose(r *domainResult) error {
 	return err
 }
 
-func ShowProposals(p *webresource.Page) (*webauth.Response, error) {
+func ShowProposals(p *resources.Page) (*webauth.Response, error) {
 	s, err := changeable(p)
 	if err != nil {
 		return nil, err
@@ -210,7 +210,7 @@ func (s *domainSet) change(r *domainResult, hostname string, zoneID int64, reque
 	return records, change, nil
 }
 
-func CreateRecord(p *webresource.Page) (*webauth.Response, error) {
+func CreateRecord(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("hostname", "required|string|max:253"), apiwrite.F("zoneId", "required|integer"), apiwrite.F("content", "nullable|string|max:64"))
 	if err != nil {
 		return nil, err
@@ -257,7 +257,7 @@ func (r *domainResult) providerError(err error) error {
 	return r.handled(err)
 }
 
-func ReplaceRecord(p *webresource.Page) (*webauth.Response, error) {
+func ReplaceRecord(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("hostname", "required|string|max:253"), apiwrite.F("zoneId", "required|integer"))
 	if err != nil {
 		return nil, err
@@ -310,7 +310,7 @@ func ReplaceRecord(p *webresource.Page) (*webauth.Response, error) {
 }
 
 // RecordFinished is ApplyDnsRecordConfigurationFinished: the browser passes on the event of the job.
-func RecordFinished(p *webresource.Page) (*webauth.Response, error) {
+func RecordFinished(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("event", "required|array"))
 	if err != nil {
 		return nil, err
@@ -374,7 +374,7 @@ func scalar(v *phpserialize.Value) (string, bool) {
 }
 
 // finishedEvent opens the sealed data of a team event. Data that Coolify did not seal comes from the browser as it is.
-func finishedEvent(p *webresource.Page, input any) (*phpserialize.Value, error) {
+func finishedEvent(p *resources.Page, input any) (*phpserialize.Value, error) {
 	event, ok := input.(*apiwrite.Map)
 	if !ok {
 		return phpserialize.List(), nil
@@ -400,7 +400,7 @@ func finishedEvent(p *webresource.Page, input any) (*phpserialize.Value, error) 
 	return value, nil
 }
 
-func candidates(p *webresource.Page) ([]string, error) {
+func candidates(p *resources.Page) ([]string, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("candidates", "nullable|array|max:2"), apiwrite.F("candidates.*", "nullable|string|max:2048"))
 	if err != nil {
 		return nil, err

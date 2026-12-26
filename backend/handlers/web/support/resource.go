@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/inertia"
@@ -16,21 +17,20 @@ import (
 	"app/internal/sitearchive"
 	"app/internal/webauth"
 	"app/internal/webplace"
-	"app/internal/webresource"
 )
 
 // Resource is the application, service or database of a request, with the fields of its place and its record.
 type Resource struct {
 	*webplace.Place
 	*apiwrite.Record
-	Page *webresource.Page
+	Page *resources.Page
 }
 
-func Of(p *webresource.Page) *Resource { return &Resource{p.Place, p.Record, p} }
+func Of(p *resources.Page) *Resource { return &Resource{p.Place, p.Record, p} }
 
 // ByUUID finds the resource of a poll or an action of an open page in every team of the user.
 func ByUUID(c *webauth.Context, u *apiwrite.Unit, kind, uuid string) (*Resource, error) {
-	p, err := webresource.OpenUUID(c, u, kind, uuid)
+	p, err := resources.OpenUUID(c, u, kind, uuid)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +77,7 @@ func Timezone(u *apiwrite.Unit, server *apiwrite.Record) (string, error) {
 	return settings.Text("server_timezone"), nil
 }
 
-type Toast = webresource.Toast
+type Toast = resources.Toast
 
 func Success(description string) Toast {
 	return Toast{Type: "success", Title: "Success", Text: description}
@@ -89,11 +89,11 @@ func Failure(description string) Toast {
 
 // Answer is SectionResponse::toasts($toasts, $data).
 func Answer(c *webauth.Context, data inertia.Props, toasts ...Toast) (*webauth.Response, error) {
-	return webresource.Toasts(c, slices.Clone(data), toasts...)
+	return resources.Toasts(c, slices.Clone(data), toasts...)
 }
 
 // E is e() of Laravel.
-func E(text string) string { return webresource.E(text) }
+func E(text string) string { return resources.E(text) }
 
 // Shown is the text of an exception that PHP shows to the user. Other errors are internal and give a 500.
 func Shown(err error) (string, bool) {
@@ -154,12 +154,12 @@ func InUnit(h handler) webauth.Handler {
 }
 
 // InTransaction is DB::transaction(): a failure undoes only its own writes, and its audit events keep the order of PHP.
-func InTransaction(p *webresource.Page, fn func() error) error {
+func InTransaction(p *resources.Page, fn func() error) error {
 	return p.Unit.Savepoint(func() error { return p.Unit.InTransaction(fn) })
 }
 
 // TeamWide is the gate useTeamCredentials: the user has write access on the whole team of the resource.
-func TeamWide(p *webresource.Page) bool { return p.Access.Allows("write", "", "", "") }
+func TeamWide(p *resources.Page) bool { return p.Access.Allows("write", "", "", "") }
 
 // SaveSettings is saveApplicationSettingsWithAudit().
 func SaveSettings(u *apiwrite.Unit, app *Resource, settings *apiwrite.Record) error {

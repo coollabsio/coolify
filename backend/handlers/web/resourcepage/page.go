@@ -4,13 +4,13 @@ package resourcepage
 import (
 	"errors"
 
+	"app/handlers/web/resources"
 	"app/internal/inertia"
 	"app/internal/remote"
-	"app/internal/webresource"
 )
 
 // ServerOfPage loads the server for commands, or nil when it is gone.
-func ServerOfPage(p *webresource.Page) (*remote.Server, error) {
+func ServerOfPage(p *resources.Page) (*remote.Server, error) {
 	host, err := p.Host()
 	if err != nil || host == nil {
 		return nil, err
@@ -23,7 +23,7 @@ func ServerOfPage(p *webresource.Page) (*remote.Server, error) {
 }
 
 // Links are the paths of actions of a resource, for the prop "urls".
-func Links(p *webresource.Page, prefix string, names map[string]string, order ...string) inertia.Props {
+func Links(p *resources.Page, prefix string, names map[string]string, order ...string) inertia.Props {
 	var props inertia.Props
 	for _, name := range order {
 		route := name
@@ -36,7 +36,7 @@ func Links(p *webresource.Page, prefix string, names map[string]string, order ..
 }
 
 // DestinationServer is $resource->destination->server.
-func DestinationServer(p *webresource.Page) (*int64, error) {
+func DestinationServer(p *resources.Page) (*int64, error) {
 	table := map[string]string{`App\Models\StandaloneDocker`: "standalone_dockers", `App\Models\SwarmDocker`: "swarm_dockers"}[p.Record.Text("destination_type")]
 	if table == "" {
 		return nil, nil
@@ -61,4 +61,4 @@ func DestinationServer(p *webresource.Page) (*int64, error) {
 }
 
 // UsesTeamCredentials is the policy useTeamCredentials: write access on the whole team of the resource.
-func UsesTeamCredentials(p *webresource.Page) bool { return p.Access.Allows("write", "", "", "") }
+func UsesTeamCredentials(p *resources.Page) bool { return p.Access.Allows("write", "", "", "") }

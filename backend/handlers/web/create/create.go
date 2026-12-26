@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/cloneresource"
 	composephp "app/internal/compose/php"
@@ -18,7 +19,6 @@ import (
 	"app/internal/newresource"
 	"app/internal/places"
 	"app/internal/webauth"
-	"app/internal/webresource"
 	"app/internal/webshell"
 )
 
@@ -175,7 +175,7 @@ func createProps(c *webauth.Context, p *places.Place) (inertia.Props, error) {
 	}
 	return inertia.P("title", webshell.Limit(p.Project.Name, 10)+" > New | Coolify", "breadcrumbs", breadcrumbs, "urls", urls,
 		"texts", inertia.P("repositoryUrlHelper", inertia.P("labels", inertia.P("examples", "Examples", "public", "Public repository", "private", "Private repository",
-			"branch", "The URL selects the branch:"), "examples", examples), "nixpacksDeprecated", webresource.NixpacksDeprecated), "mode", "select"), nil
+			"branch", "The URL selects the branch:"), "examples", examples), "nixpacksDeprecated", resources.NixpacksDeprecated), "mode", "select"), nil
 }
 
 func networksOf(u *apiwrite.Unit, server *apiwrite.Record) (standalone, swarm []*apiwrite.Record, err error) {

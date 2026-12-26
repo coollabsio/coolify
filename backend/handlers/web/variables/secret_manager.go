@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"app/handlers/web/resourcepage"
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/envvars"
@@ -21,7 +22,6 @@ import (
 	"app/internal/remote"
 	"app/internal/secretmanager"
 	"app/internal/webauth"
-	"app/internal/webresource"
 )
 
 const secretProviders = "provider IN ('doppler','infisical','vault')"
@@ -54,7 +54,7 @@ func hasSecrets(token *apiwrite.Record) bool {
 }
 
 // sources gives the sources of the resource by name, without the ones that lost their token.
-func sources(p *webresource.Page) (map[string]*secretmanager.Source, []string, error) {
+func sources(p *resources.Page) (map[string]*secretmanager.Source, []string, error) {
 	links, err := p.Unit.List("secret_manager_link", "name", "resourceable_type=$1 AND resourceable_id=$2", p.Record.Model.Class, p.Record.ID())
 	if err != nil {
 		return nil, nil, err
@@ -73,11 +73,11 @@ func sources(p *webresource.Page) (map[string]*secretmanager.Source, []string, e
 	return found, order, nil
 }
 
-func defaultSource(p *webresource.Page) (*secretmanager.Source, error) {
+func defaultSource(p *resources.Page) (*secretmanager.Source, error) {
 	return secretmanager.Find(p.Unit, p.Record, p.TeamID, secretmanager.Default)
 }
 
-func secretManagerProps(p *webresource.Page) (inertia.Props, error) {
+func secretManagerProps(p *resources.Page) (inertia.Props, error) {
 	update, err := p.Can("update")
 	if err != nil {
 		return nil, err
@@ -125,7 +125,7 @@ func secretManagerProps(p *webresource.Page) (inertia.Props, error) {
 	), nil
 }
 
-func auditSecrets(p *webresource.Page, action string, context ...any) error {
+func auditSecrets(p *resources.Page, action string, context ...any) error {
 	kind := p.Record.Model.Type
 	return p.Unit.Audit("ui."+kind+".secret_manager."+action, apiwrite.M(append([]any{"team_id", p.TeamID, kind + "_uuid", p.Record.UUID(), kind + "_name", p.Record.Get("name")}, context...)...))
 }
@@ -146,7 +146,7 @@ func filled(settings *apiwrite.Map) any {
 	return out
 }
 
-func LinkToken(p *webresource.Page) (*webauth.Response, error) {
+func LinkToken(p *resources.Page) (*webauth.Response, error) {
 	in := p.Form()
 	if errs := in.Validate(nil, apiwrite.F("integration_token_uuid", "required|string"), apiwrite.F("settings", "nullable|array")); errs.Any() {
 		return nil, webauth.Errors(errs)
@@ -156,7 +156,7 @@ func LinkToken(p *webresource.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	if len(found) == 0 || !hasSecrets(found[0]) {
-		return webresource.Toasts(p.Context, nil)
+		return resources.Toasts(p.Context, nil)
 	}
 	token := found[0]
 	source, err := defaultSource(p)
@@ -185,7 +185,7 @@ func LinkToken(p *webresource.Page) (*webauth.Response, error) {
 		return nil, webauth.Errors(errs)
 	}
 	if !resourcepage.UsesTeamCredentials(p) {
-		return webresource.Error(p.Context, "This action is unauthorized.")
+		return resources.Error(p.Context, "This action is unauthorized.")
 	}
 	attributes := apiwrite.M("integration_token_id", token.ID(), "settings", filled(allowed))
 	if source != nil {
@@ -205,10 +205,10 @@ func LinkToken(p *webresource.Page) (*webauth.Response, error) {
 	if err := auditSecrets(p, "source_updated", "source", secretmanager.Default, "integration_token_uuid", token.UUID(), "provider", token.Get("provider")); err != nil {
 		return nil, err
 	}
-	return webresource.Success(p.Context, "Secret manager source saved. References resolve at the next deployment.")
+	return resources.Success(p.Context, "Secret manager source saved. References resolve at the next deployment.")
 }
 
-func SaveSecretSettings(p *webresource.Page) (*webauth.Response, error) {
+func SaveSecretSettings(p *resources.Page) (*webauth.Response, error) {
 	if !resourcepage.UsesTeamCredentials(p) {
 		return nil, webauth.Forbidden
 	}
@@ -217,7 +217,7 @@ func SaveSecretSettings(p *webresource.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	if source == nil {
-		return webresource.Toasts(p.Context, nil)
+		return resources.Toasts(p.Context, nil)
 	}
 	in, rules := p.Form(), secretmanager.SettingRules(source.Token)
 	if errs := in.Validate(nil, append([]apiwrite.FieldRules{apiwrite.F("settings", "nullable|array")}, rules...)...); errs.Any() {
@@ -243,10 +243,10 @@ func SaveSecretSettings(p *webresource.Page) (*webauth.Response, error) {
 	if err := auditSecrets(p, "settings_updated"); err != nil {
 		return nil, err
 	}
-	return webresource.Success(p.Context, "Secret manager settings saved.")
+	return resources.Success(p.Context, "Secret manager settings saved.")
 }
 
-func RemoveSource(p *webresource.Page) (*webauth.Response, error) {
+func RemoveSource(p *resources.Page) (*webauth.Response, error) {
 	source, err := defaultSource(p)
 	if err != nil {
 		return nil, err
@@ -261,13 +261,13 @@ func RemoveSource(p *webresource.Page) (*webauth.Response, error) {
 	if err := auditSecrets(p, "source_removed", "source", secretmanager.Default, "integration_token_uuid", uuid, "provider", provider); err != nil {
 		return nil, err
 	}
-	return webresource.Success(p.Context, "Secret manager source removed. Existing {{vault.*}} references will fail the next deployment until they are removed too.")
+	return resources.Success(p.Context, "Secret manager source removed. Existing {{vault.*}} references will fail the next deployment until they are removed too.")
 }
 
 // fetchError is a failure at the provider. Its text goes to the user.
 type fetchError struct{ error }
 
-func fetch(p *webresource.Page, source *secretmanager.Source) ([]string, error) {
+func fetch(p *resources.Page, source *secretmanager.Source) ([]string, error) {
 	secrets, err := source.Fetch(p.RouteURL("settings.advanced"))
 	if err != nil {
 		return nil, fetchError{err}
@@ -276,22 +276,22 @@ func fetch(p *webresource.Page, source *secretmanager.Source) ([]string, error) 
 }
 
 // fetched is caught() for an error of fetch().
-func fetched(p *webresource.Page, prefix string, err error) (*webauth.Response, error) {
+func fetched(p *resources.Page, prefix string, err error) (*webauth.Response, error) {
 	if failure, ok := errors.AsType[fetchError](err); ok {
-		return webresource.Error(p.Context, prefix+webresource.E(failure.Error()))
+		return resources.Error(p.Context, prefix+resources.E(failure.Error()))
 	}
 	return resourcepage.Caught(p, err)
 }
 
-func values(p *webresource.Page) remote.RedisCache {
+func values(p *resources.Page) remote.RedisCache {
 	return remote.RedisCache{Values: p.App.Redis, Prefix: p.App.CachePrefix}
 }
 
-func browsedKey(p *webresource.Page, source *secretmanager.Source) string {
+func browsedKey(p *resources.Page, source *secretmanager.Source) string {
 	return "env-section:secret-manager-keys:" + strconv.FormatInt(p.User.ID, 10) + ":" + strconv.FormatInt(source.Link.ID(), 10) + ":" + apiwrite.String(source.Link.Raw("integration_token_id"))
 }
 
-func BrowseKeys(p *webresource.Page) (*webauth.Response, error) {
+func BrowseKeys(p *resources.Page) (*webauth.Response, error) {
 	source, err := defaultSource(p)
 	if err != nil {
 		return nil, err
@@ -328,7 +328,7 @@ func texts(list *phpserialize.Value) []string {
 	return out
 }
 
-func AddReference(p *webresource.Page) (*webauth.Response, error) {
+func AddReference(p *resources.Page) (*webauth.Response, error) {
 	in := p.Form()
 	if errs := in.Validate(nil, apiwrite.F("key", "required|string")); errs.Any() {
 		return nil, webauth.Errors(errs)
@@ -349,10 +349,10 @@ func AddReference(p *webresource.Page) (*webauth.Response, error) {
 		}
 	}
 	if !slices.Contains(known, key) {
-		return webresource.Toasts(p.Context, nil)
+		return resources.Toasts(p.Context, nil)
 	}
 	if !envvars.ValidKey(key) {
-		return webresource.Error(p.Context, webresource.E(key+" is not a valid variable name."))
+		return resources.Error(p.Context, resources.E(key+" is not a valid variable name."))
 	}
 	owner, err := envvars.OwnerOf(p.Unit, p.Record)
 	if err != nil {
@@ -361,7 +361,7 @@ func AddReference(p *webresource.Page) (*webauth.Response, error) {
 	if existing, err := owner.Find(key, false); err != nil {
 		return nil, err
 	} else if existing != nil {
-		return webresource.Error(p.Context, webresource.E("A variable with the key "+key+" already exists."))
+		return resources.Error(p.Context, resources.E("A variable with the key "+key+" already exists."))
 	}
 	if _, err := owner.Create(apiwrite.M("key", key, "value", secretmanager.Reference(secretmanager.Default, key))); err != nil {
 		return resourcepage.Caught(p, err)
@@ -369,16 +369,16 @@ func AddReference(p *webresource.Page) (*webauth.Response, error) {
 	if err := auditSecrets(p, "reference_created", "source", secretmanager.Default, "secret_key", key); err != nil {
 		return nil, err
 	}
-	return webresource.Success(p.Context, "Added "+webresource.E(key)+" as {{vault."+webresource.E(key)+"}}.")
+	return resources.Success(p.Context, "Added "+resources.E(key)+" as {{vault."+resources.E(key)+"}}.")
 }
 
-func ImportKeys(p *webresource.Page) (*webauth.Response, error) {
+func ImportKeys(p *resources.Page) (*webauth.Response, error) {
 	source, err := defaultSource(p)
 	if err != nil {
 		return nil, err
 	}
 	if source == nil {
-		return webresource.Toasts(p.Context, nil)
+		return resources.Toasts(p.Context, nil)
 	}
 	keys, err := fetch(p, source)
 	if err != nil {
@@ -409,7 +409,7 @@ func ImportKeys(p *webresource.Page) (*webauth.Response, error) {
 	if err := auditSecrets(p, "references_imported", "source", source.Name(), "key_count", len(imported), "secret_keys", imported, "skipped_key_count", len(skipped)); err != nil {
 		return nil, err
 	}
-	return webresource.Success(p.Context, importResult(imported, skipped))
+	return resources.Success(p.Context, importResult(imported, skipped))
 }
 
 func importResult(imported, skipped []string) string {
@@ -425,7 +425,7 @@ func importResult(imported, skipped []string) string {
 	}
 	var shown []string
 	for _, key := range skipped[:min(10, len(skipped))] {
-		shown = append(shown, webresource.E(key))
+		shown = append(shown, resources.E(key))
 	}
 	list := strings.Join(shown, ", ")
 	if more := len(skipped) - len(shown); more > 0 {
@@ -438,7 +438,7 @@ func importResult(imported, skipped []string) string {
 }
 
 // VaultKeys is fetchSecretManagerKeys(): the key names for the autocomplete, cached and rate limited.
-func VaultKeys(p *webresource.Page) (*webauth.Response, error) {
+func VaultKeys(p *resources.Page) (*webauth.Response, error) {
 	answer := func(keys []string) (*webauth.Response, error) { return p.JSON(http.StatusOK, inertia.P("keys", keys)) }
 	refuse := func(message string) (*webauth.Response, error) {
 		return p.JSON(http.StatusTooManyRequests, inertia.P("message", message))

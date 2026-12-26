@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"app/handlers/web/resources"
 	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
@@ -15,16 +16,15 @@ import (
 	"app/internal/stopping"
 	"app/internal/webauth"
 	"app/internal/webplace"
-	"app/internal/webresource"
 )
 
 // Servers is the section with the server of a database.
-var Servers = webresource.Section{Component: "Servers", Props: serversProps}
+var Servers = resources.Section{Component: "Servers", Props: serversProps}
 
 // ServerAction answers a failed operation with an error toast, whose text PHP does not escape. A missing record and a
 // denied policy keep their status.
-func ServerAction(ability string, run func(p *webresource.Page) (*webauth.Response, error)) webauth.Handler {
-	return webresource.Action(ability, func(p *webresource.Page) (*webauth.Response, error) {
+func ServerAction(ability string, run func(p *resources.Page) (*webauth.Response, error)) webauth.Handler {
+	return resources.Action(ability, func(p *resources.Page) (*webauth.Response, error) {
 		response, err := run(p)
 		if err == nil {
 			return response, nil
@@ -37,14 +37,14 @@ func ServerAction(ability string, run func(p *webresource.Page) (*webauth.Respon
 			return nil, err
 		}
 		if text, ok := support.Shown(err); ok {
-			return webresource.Error(p.Context, text)
+			return resources.Error(p.Context, text)
 		}
 		return nil, err
 	})
 }
 
 // restartLimit is the restart count when Coolify stopped the container, or nil.
-func restartLimit(p *webresource.Page, status string) any {
+func restartLimit(p *resources.Page, status string) any {
 	stopped := strings.HasPrefix(status, "exited") && p.Record.Raw("restart_limit_reached") == true
 	if p.Type == "application" {
 		stopped = stopped && p.Record.Raw("container_present") == true
@@ -61,7 +61,7 @@ type additional struct {
 	status          string
 }
 
-func additionalNetworks(p *webresource.Page) (list []additional, err error) {
+func additionalNetworks(p *resources.Page) (list []additional, err error) {
 	rows, err := p.Unit.Tx.QueryContext(p.Unit.Ctx, "SELECT standalone_docker_id,server_id,status FROM additional_destinations WHERE application_id=$1 ORDER BY id", p.Record.ID())
 	if err != nil {
 		return nil, err
@@ -77,11 +77,11 @@ func additionalNetworks(p *webresource.Page) (list []additional, err error) {
 	return list, rows.Err()
 }
 
-func serverProps(p *webresource.Page, server *apiwrite.Record) inertia.Props {
+func serverProps(p *resources.Page, server *apiwrite.Record) inertia.Props {
 	return inertia.P("serverName", server.Text("name"), "serverAddress", server.Text("ip"), "serverUrl", p.Path("server.show", "server_uuid", server.UUID()))
 }
 
-func serversProps(p *webresource.Page) (inertia.Props, error) {
+func serversProps(p *resources.Page) (inertia.Props, error) {
 	network, server, err := support.PrimaryNetwork(p)
 	if err != nil {
 		return nil, err
@@ -139,7 +139,7 @@ func serversProps(p *webresource.Page) (inertia.Props, error) {
 }
 
 // availableNetworks are the networks of other usable servers that the user may place the application on.
-func availableNetworks(p *webresource.Page, primary, primaryServer *apiwrite.Record, added []additional) ([]inertia.Props, error) {
+func availableNetworks(p *resources.Page, primary, primaryServer *apiwrite.Record, added []additional) ([]inertia.Props, error) {
 	networks, servers := map[int64]bool{primary.ID(): true}, map[int64]bool{primaryServer.ID(): true}
 	for _, a := range added {
 		networks[a.network], servers[a.server] = true, true
@@ -172,7 +172,7 @@ func availableNetworks(p *webresource.Page, primary, primaryServer *apiwrite.Rec
 }
 
 // usableBy tells whether the server hosts resources and the user may place resources on it.
-func usableBy(p *webresource.Page, server *apiwrite.Record) (bool, error) {
+func usableBy(p *resources.Page, server *apiwrite.Record) (bool, error) {
 	settings, err := p.Unit.ServerSettings(server.ID())
 	if err != nil || settings == nil || apiwrite.ServerRole(settings) == "build" {
 		return false, err
@@ -184,13 +184,13 @@ func usableBy(p *webresource.Page, server *apiwrite.Record) (bool, error) {
 	return err == nil, err
 }
 
-func placeOn(p *webresource.Page, server *apiwrite.Record) error {
+func placeOn(p *resources.Page, server *apiwrite.Record) error {
 	call := &apiwrite.Call{Unit: p.Unit, R: p.R, P: *p.Unit.Principal()}
 	return call.Authorize("placeResource", &apiwrite.Resource{Record: server})
 }
 
 // additionalUnavailable is Application::additionalServersUnavailableReason() without a server, "" without a reason.
-func additionalUnavailable(p *webresource.Page) (string, error) {
+func additionalUnavailable(p *resources.Page) (string, error) {
 	switch {
 	case p.Record.Text("destination_type") == apiwrite.ModelOf("swarm_docker").Class:
 		return "Applications on Docker Swarm cannot use multiple servers.", nil
@@ -221,7 +221,7 @@ func proxyMismatch(primary, other *apiwrite.Record) string {
 }
 
 // teamServer is a server of the team of the application.
-func teamServer(p *webresource.Page, id int64) (*apiwrite.Record, error) {
+func teamServer(p *resources.Page, id int64) (*apiwrite.Record, error) {
 	server, err := webplace.First(p.Unit, "server", "id", "id=$1 AND team_id=$2", id, p.TeamID)
 	if err == nil && server == nil {
 		return nil, support.MissingID("Server", id)
@@ -230,7 +230,7 @@ func teamServer(p *webresource.Page, id int64) (*apiwrite.Record, error) {
 }
 
 // usableServer is findUsableServer(): the server, or the error toast when it cannot take a deployment now.
-func usableServer(p *webresource.Page, id int64, title string) (*apiwrite.Record, *support.Toast, error) {
+func usableServer(p *resources.Page, id int64, title string) (*apiwrite.Record, *support.Toast, error) {
 	server, err := teamServer(p, id)
 	if err != nil {
 		return nil, nil, err
@@ -253,29 +253,29 @@ func usableServer(p *webresource.Page, id int64, title string) (*apiwrite.Record
 }
 
 // networkAndServer are the validated networkId and serverId.
-func networkAndServer(p *webresource.Page) (network, server int64, err error) {
+func networkAndServer(p *resources.Page) (network, server int64, err error) {
 	in, err := support.Validate(p.Context, apiwrite.F("networkId", "required|integer"), apiwrite.F("serverId", "required|integer"))
 	return apiwrite.Int(in.Get("networkId")), apiwrite.Int(in.Get("serverId")), err
 }
 
-func attachedNetwork(p *webresource.Page, network, server int64) (bool, error) {
+func attachedNetwork(p *resources.Page, network, server int64) (bool, error) {
 	return p.Unit.Exists("additional_destinations WHERE application_id=$1 AND server_id=$2 AND standalone_docker_id=$3", p.Record.ID(), server, network)
 }
 
 // stopContainers is StopApplicationOneServer.
-func stopContainers(p *webresource.Page, env *serverstate.Env, server *apiwrite.Record) error {
+func stopContainers(p *resources.Page, env *serverstate.Env, server *apiwrite.Record) error {
 	if err := p.Unit.Commit(); err != nil {
 		return err
 	}
 	return stopping.Deps{Env: env}.ApplicationOnServer(p, p.Record.ID(), server.ID())
 }
 
-func functional(p *webresource.Page, env *serverstate.Env, server *apiwrite.Record) (bool, error) {
+func functional(p *resources.Page, env *serverstate.Env, server *apiwrite.Record) (bool, error) {
 	loaded, err := serverstate.Load(p, p.Unit.Tx, server.ID())
 	return err == nil && loaded != nil && env.Functional(loaded), err
 }
 
-func StopOnServer(p *webresource.Page) (*webauth.Response, error) {
+func StopOnServer(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("serverId", "required|integer"))
 	if err != nil {
 		return nil, err
@@ -307,7 +307,7 @@ func StopOnServer(p *webresource.Page) (*webauth.Response, error) {
 	if ready, err := functional(p, env, server); err != nil {
 		return nil, err
 	} else if !ready && !swarm {
-		return webresource.Error(p.Context, "Server "+server.Text("name")+" is not functional.")
+		return resources.Error(p.Context, "Server "+server.Text("name")+" is not functional.")
 	}
 	if err := stopContainers(p, env, server); err != nil {
 		return nil, err
@@ -322,7 +322,7 @@ func StopOnServer(p *webresource.Page) (*webauth.Response, error) {
 	return support.Answer(p.Context, nil)
 }
 
-func RedeployOnServer(p *webresource.Page) (*webauth.Response, error) {
+func RedeployOnServer(p *resources.Page) (*webauth.Response, error) {
 	networkID, serverID, err := networkAndServer(p)
 	if err != nil {
 		return nil, err
@@ -347,7 +347,7 @@ func RedeployOnServer(p *webresource.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	if network == nil {
-		return webresource.Error(p.Context, "") // An ItemNotFoundException has no text.
+		return resources.Error(p.Context, "") // An ItemNotFoundException has no text.
 	}
 	if apiwrite.Int(p.Record.Raw("destination_id")) != network.ID() || p.Record.Text("destination_type") != network.Model.Class {
 		if found, err := attachedNetwork(p, network.ID(), server.ID()); err != nil {
@@ -373,7 +373,7 @@ func RedeployOnServer(p *webresource.Page) (*webauth.Response, error) {
 	return support.Answer(p.Context, inertia.P("redirect", support.DeploymentURL(p.Context, support.Of(p), uuid)))
 }
 
-func PromoteServer(p *webresource.Page) (*webauth.Response, error) {
+func PromoteServer(p *resources.Page) (*webauth.Response, error) {
 	networkID, serverID, err := networkAndServer(p)
 	if err != nil {
 		return nil, err
@@ -433,7 +433,7 @@ func PromoteServer(p *webresource.Page) (*webauth.Response, error) {
 }
 
 // authorizeServers checks a change of the servers of the application, the main one first.
-func authorizeServers(p *webresource.Page, change func([]int64) []int64) error {
+func authorizeServers(p *resources.Page, change func([]int64) []int64) error {
 	before, err := deployqueue.BuildPlanOf(p.Unit, p.Record)
 	if err != nil {
 		return err
@@ -443,12 +443,12 @@ func authorizeServers(p *webresource.Page, change func([]int64) []int64) error {
 	return deployqueue.AuthorizeBuildPlan(p.Unit, p.Unit.Principal(), p.Record.Raw("environment_id"), before, after)
 }
 
-func attachNetwork(p *webresource.Page, network, server int64) error {
+func attachNetwork(p *resources.Page, network, server int64) error {
 	_, err := p.Unit.Tx.ExecContext(p.Unit.Ctx, "INSERT INTO additional_destinations (application_id,standalone_docker_id,server_id) VALUES ($1,$2,$3)", p.Record.ID(), network, server)
 	return err
 }
 
-func AddServer(p *webresource.Page) (*webauth.Response, error) {
+func AddServer(p *resources.Page) (*webauth.Response, error) {
 	networkID, serverID, err := networkAndServer(p)
 	if err != nil {
 		return nil, err
@@ -502,7 +502,7 @@ func AddServer(p *webresource.Page) (*webauth.Response, error) {
 
 // RemoveServer stops the application on an additional server and removes the server. A server that does not respond is
 // removed too, with a warning.
-func RemoveServer(p *webresource.Page) (*webauth.Response, error) {
+func RemoveServer(p *resources.Page) (*webauth.Response, error) {
 	networkID, serverID, err := networkAndServer(p)
 	if err != nil {
 		return nil, err

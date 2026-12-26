@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"time"
 
+	"app/handlers/web/resources"
 	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/application"
@@ -13,13 +14,12 @@ import (
 	"app/internal/phptime"
 	"app/internal/webauth"
 	"app/internal/webplace"
-	"app/internal/webresource"
 )
 
 // Rollback is the section with the images that an application can go back to.
-var Rollback = webresource.Section{Component: "Rollback", Props: rollbackProps}
+var Rollback = resources.Section{Component: "Rollback", Props: rollbackProps}
 
-func rollbackProps(p *webresource.Page) (inertia.Props, error) {
+func rollbackProps(p *resources.Page) (inertia.Props, error) {
 	app := support.Of(p)
 	update, err := app.Can("update")
 	if err != nil {
@@ -52,7 +52,7 @@ func rollbackProps(p *webresource.Page) (inertia.Props, error) {
 var rollbackTag = regexp.MustCompile(`(?i)^[0-9a-f]{7,128}\n?$`)
 var pullRequestTag = regexp.MustCompile(`^pr-[0-9]+\n?$`)
 
-func RollbackImages(p *webresource.Page) (*webauth.Response, error) {
+func RollbackImages(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("showToast", "boolean"))
 	if err != nil {
 		return nil, err
@@ -99,7 +99,7 @@ func dockerTime(text string) (time.Time, bool) {
 	return t.UTC(), err == nil
 }
 
-func SaveRetention(p *webresource.Page) (*webauth.Response, error) {
+func SaveRetention(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("dockerImagesToKeep", "required|integer|min:0|max:100"))
 	if err != nil {
 		return nil, err
@@ -118,7 +118,7 @@ func SaveRetention(p *webresource.Page) (*webauth.Response, error) {
 	return support.Answer(p.Context, inertia.P("saved", true), support.Success("Settings saved."))
 }
 
-func DeployRollback(p *webresource.Page) (*webauth.Response, error) {
+func DeployRollback(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("commit", "required|string"))
 	if err != nil {
 		return nil, err

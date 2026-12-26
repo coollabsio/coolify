@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"app/handlers/web/resourcepage"
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/backupschedules"
 	"app/internal/handoff"
@@ -13,11 +14,10 @@ import (
 	"app/internal/remote"
 	"app/internal/webauth"
 	"app/internal/webdownload"
-	"app/internal/webresource"
 	"app/internal/webshell"
 )
 
-func CreateVolumeSchedule(p *webresource.Page) (*webauth.Response, error) {
+func CreateVolumeSchedule(p *resources.Page) (*webauth.Response, error) {
 	form := p.Form()
 	if errs := form.Validate(nil, apiwrite.F("targetKey", "required|string", "regex:/^(volume|directory):[1-9][0-9]*$/"), apiwrite.F("frequency", "required|string")); errs.Any() {
 		return nil, webauth.Errors(errs)
@@ -43,7 +43,7 @@ func CreateVolumeSchedule(p *webresource.Page) (*webauth.Response, error) {
 	if p.Type == "service" {
 		route = "project.service.volume-backups.show"
 	}
-	return webresource.Toasts(p.Context, inertia.P("redirect", p.Path(route, p.Place.Parameters("backup_uuid", v.UUID())...)), webresource.Toast{Type: "success", Title: "Success", Text: message})
+	return resources.Toasts(p.Context, inertia.P("redirect", p.Path(route, p.Place.Parameters("backup_uuid", v.UUID())...)), resources.Toast{Type: "success", Title: "Success", Text: message})
 }
 
 // submit checks and saves the form of a schedule. done gives the message.
@@ -66,7 +66,7 @@ func (v *volumeCall) submit(form apiwrite.Input, done func(*backupschedules.Volu
 	if err != nil {
 		return nil, err
 	}
-	return webresource.Success(v.Context, done(settings))
+	return resources.Success(v.Context, done(settings))
 }
 
 func SaveVolumeSchedule(v *volumeCall) (*webauth.Response, error) {
@@ -85,9 +85,9 @@ func ToggleVolumeSchedule(v *volumeCall) (*webauth.Response, error) {
 		return nil, err
 	}
 	if enabled {
-		return webresource.Success(v.Context, "Storage backups enabled.")
+		return resources.Success(v.Context, "Storage backups enabled.")
 	}
-	return webresource.Success(v.Context, "Storage backups disabled.")
+	return resources.Success(v.Context, "Storage backups disabled.")
 }
 
 // ToggleVolumeStorage turns S3 on or off and saves the other fields of the form with it.
@@ -100,7 +100,7 @@ func ToggleVolumeStorage(v *volumeCall) (*webauth.Response, error) {
 			return nil, err
 		}
 		if len(storages) == 0 {
-			return webresource.Error(v.Context, "Select a usable S3 storage before enabling S3 backups.")
+			return resources.Error(v.Context, "Select a usable S3 storage before enabling S3 backups.")
 		}
 	}
 	changed := apiwrite.M()
@@ -121,11 +121,11 @@ func RunVolumeBackup(v *volumeCall) (*webauth.Response, error) {
 	if err := v.Queue(v.Unit, true); err != nil {
 		return nil, err
 	}
-	return webresource.Toasts(v.Context, inertia.P("redirect", v.link("executions")), webresource.Toast{Type: "success", Title: "Success", Text: "Storage backup queued."})
+	return resources.Toasts(v.Context, inertia.P("redirect", v.link("executions")), resources.Toast{Type: "success", Title: "Success", Text: "Storage backup queued."})
 }
 
 // RunServiceSchedule is "Back up now" of a row on the page of a service.
-func RunServiceSchedule(p *webresource.Page) (*webauth.Response, error) {
+func RunServiceSchedule(p *resources.Page) (*webauth.Response, error) {
 	form := p.Form()
 	if errs := form.Validate(nil, apiwrite.F("type", "required|string|in:database,storage"), apiwrite.F("uuid", "required|string")); errs.Any() {
 		return nil, webauth.Errors(errs)
@@ -133,7 +133,7 @@ func RunServiceSchedule(p *webresource.Page) (*webauth.Response, error) {
 	if form.Text("type") == "storage" {
 		v, err := findVolume(p, form.Text("uuid"))
 		if missing, ok := errors.AsType[*webauth.Abort](err); ok {
-			return webresource.Error(p.Context, webresource.E(missing.Message))
+			return resources.Error(p.Context, resources.E(missing.Message))
 		}
 		if err != nil {
 			return nil, err
@@ -144,7 +144,7 @@ func RunServiceSchedule(p *webresource.Page) (*webauth.Response, error) {
 		if err := v.Queue(p.Unit, false); err != nil {
 			return nil, err
 		}
-		return webresource.Success(p.Context, "Backup queued.")
+		return resources.Success(p.Context, "Backup queued.")
 	}
 	databases, err := parts(p)
 	if err != nil {
@@ -162,10 +162,10 @@ func RunServiceSchedule(p *webresource.Page) (*webauth.Response, error) {
 			return nil, errors.Join(err, webauth.Forbidden)
 		}
 		if len(database.Text("status")) < 7 || database.Text("status")[:7] != "running" {
-			return webresource.Error(p.Context, "The database must be running to start a backup.")
+			return resources.Error(p.Context, "The database must be running to start a backup.")
 		}
 		p.Unit.Dispatch(handoff.Job{Class: `App\Jobs\DatabaseBackupJob`, Args: handoff.Args{"backup": handoff.Model("ScheduledDatabaseBackup", s.ID())}})
-		return webresource.Success(p.Context, "Backup queued.")
+		return resources.Success(p.Context, "Backup queued.")
 	}
 	return nil, webauth.NotFound
 }
@@ -176,9 +176,9 @@ func CleanVolumeFailed(v *volumeCall) (*webauth.Response, error) {
 		return nil, err
 	}
 	if count == 0 {
-		return webresource.Toasts(v.Context, nil, webresource.Toast{Type: "info", Title: "Info", Text: "No safely removable failed backup entries found."})
+		return resources.Toasts(v.Context, nil, resources.Toast{Type: "info", Title: "Info", Text: "No safely removable failed backup entries found."})
 	}
-	return webresource.Success(v.Context, "Failed backup entries cleaned up.")
+	return resources.Success(v.Context, "Failed backup entries cleaned up.")
 }
 
 func CleanVolumeDeleted(v *volumeCall) (*webauth.Response, error) {
@@ -205,9 +205,9 @@ func RetryVolumeRecovery(v *volumeCall) (*webauth.Response, error) {
 		return nil, err
 	}
 	if !queued {
-		return webresource.Error(v.Context, "No pending recovery found for this backup execution.")
+		return resources.Error(v.Context, "No pending recovery found for this backup execution.")
 	}
-	return webresource.Success(v.Context, "Backup recovery queued.")
+	return resources.Success(v.Context, "Backup recovery queued.")
 }
 
 func volumeFiles(c *webauth.Context, server *remote.Server) (*backupschedules.Files, error) {
@@ -299,7 +299,7 @@ func DeleteVolumeExecution(c *webauth.Context) (*webauth.Response, error) {
 func answerDownload(c *webauth.Context, server *remote.Server, file, link string) (*webauth.Response, error) {
 	response, err := prepareDownload(c, server, file, link)
 	if response == nil && err == nil {
-		return webresource.Error(c, tooManyDownloads)
+		return resources.Error(c, tooManyDownloads)
 	}
 	return response, err
 }

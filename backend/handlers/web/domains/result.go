@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"app/handlers/web/resources"
 	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/dns"
@@ -14,7 +15,6 @@ import (
 	"app/internal/phpserialize"
 	"app/internal/remote"
 	"app/internal/webauth"
-	"app/internal/webresource"
 )
 
 // domainResult is DomainResult: what a domain action tells the page.
@@ -73,7 +73,7 @@ func (r *domainResult) handled(err error) error {
 func (r *domainResult) setProposals(list []proposal) { r.proposals, r.loaded = list, true }
 
 // domainAnswer is AnswersDomainActions::answer(). It keeps the conflicts at the DNS provider for "Replace record".
-func domainAnswer(p *webresource.Page, r *domainResult, extra ...any) (*webauth.Response, error) {
+func domainAnswer(p *resources.Page, r *domainResult, extra ...any) (*webauth.Response, error) {
 	stored, err := dnsConflicts(p)
 	if err != nil {
 		return nil, err
@@ -123,7 +123,7 @@ func assoc(props inertia.Props) any {
 	return props
 }
 
-func pageCache(p *webresource.Page) (remote.RedisCache, error) {
+func pageCache(p *resources.Page) (remote.RedisCache, error) {
 	cache, err := p.Unit.Cache()
 	if err != nil {
 		return remote.RedisCache{}, err
@@ -135,12 +135,12 @@ func pageCache(p *webresource.Page) (remote.RedisCache, error) {
 	return redis, nil
 }
 
-func conflictsKey(p *webresource.Page) string {
+func conflictsKey(p *resources.Page) string {
 	return "domains:dns-conflicts:" + strconv.FormatInt(p.User.ID, 10) + ":" + p.Record.Model.Class + ":" + strconv.FormatInt(p.Record.ID(), 10)
 }
 
 // dnsConflicts reads the conflicts that an earlier action of the user found.
-func dnsConflicts(p *webresource.Page) (*phpserialize.Value, error) {
+func dnsConflicts(p *resources.Page) (*phpserialize.Value, error) {
 	cache, err := pageCache(p)
 	if err != nil {
 		return nil, err

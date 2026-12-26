@@ -10,11 +10,11 @@ import (
 	"regexp"
 	"strconv"
 
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/webauth"
 	"app/internal/webplace"
-	"app/internal/webresource"
 )
 
 var (
@@ -66,7 +66,7 @@ func listens(c *webauth.Context, channel string) (bool, error) {
 		if err != nil || deployment == nil {
 			return err
 		}
-		p, err := webresource.OpenModel(c, u, `App\Models\Application`, apiwrite.Int(deployment.Raw("application_id")))
+		p, err := resources.OpenModel(c, u, `App\Models\Application`, apiwrite.Int(deployment.Raw("application_id")))
 		if _, refused := errors.AsType[*webauth.Abort](err); refused {
 			return nil
 		}

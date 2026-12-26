@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"app/handlers/web/resources"
 	webservers "app/handlers/web/servers"
 	"app/internal/apiwrite"
 	"app/internal/dockerconf"
@@ -16,7 +17,6 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webresource"
 )
 
 const adminsOnly = "Access to terminal functionality is restricted to team administrators"
@@ -149,14 +149,14 @@ func ServerPage(c *webauth.Context) (*webauth.Response, error) {
 // ResourcePage is ContainerTerminalController::resource().
 func ResourcePage(c *webauth.Context) (response *webauth.Response, err error) {
 	err = c.Write(func(u *apiwrite.Unit) error {
-		p, err := webresource.Open(c, u)
+		p, err := resources.Open(c, u)
 		if err != nil {
 			return err
 		}
 		link := func(route string) string {
 			return c.Path("terminal.container."+route, "type", p.Type, "uuid", p.Record.UUID())
 		}
-		props, err := webresource.Frame(p, "Terminal", "terminal", inertia.P("config", config(), "urls", inertia.P(
+		props, err := resources.Frame(p, "Terminal", "terminal", inertia.P("config", config(), "urls", inertia.P(
 			"containers", link("containers"), "connect", link("connect"), "keepAlive", c.Path("terminal.auth"))))
 		if err != nil {
 			return err

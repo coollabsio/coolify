@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"app/handlers/web/resourcepage"
+	"app/handlers/web/resources"
 	"app/internal/access"
 	"app/internal/activity"
 	"app/internal/apiwrite"
@@ -18,7 +19,6 @@ import (
 	"app/internal/remote"
 	"app/internal/webauth"
 	"app/internal/webplace"
-	"app/internal/webresource"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -43,7 +43,7 @@ func OnImport(ability string, fn func(*importPage) (*webauth.Response, error)) w
 
 func openImport(c *webauth.Context, u *apiwrite.Unit, kind, uuid, ability string) (*importPage, error) {
 	if kind == "database" {
-		p, err := webresource.OpenUUID(c, u, "database", uuid)
+		p, err := resources.OpenUUID(c, u, "database", uuid)
 		if missing, ok := errors.AsType[*webauth.Abort](err); ok && missing.Status == http.StatusNotFound {
 			return nil, webauth.NotFound
 		}
@@ -117,7 +117,7 @@ func (p *importPage) fileOf(target databaseimport.Target, backup string) any {
 }
 
 func (p *importPage) refuse(message string) (*webauth.Response, error) {
-	return webresource.Error(p.Context, webresource.E(message))
+	return resources.Error(p.Context, resources.E(message))
 }
 
 // failed shows the message of an error. A missing record, a failure of the database and a request that ended stay errors.
@@ -282,7 +282,7 @@ func CheckServerFile(p *importPage) (*webauth.Response, error) {
 	if err := databaseimport.CheckServerFile(p.call(), target, path, resourcepage.UsesTeamCredentials(p.Page)); err != nil {
 		return p.failed(err)
 	}
-	return webresource.Toasts(p.Context, inertia.P("ok", true, "sqliteDatabase", p.fileOf(target, path)), resourcepage.Toast("success", "The file exists."))
+	return resources.Toasts(p.Context, inertia.P("ok", true, "sqliteDatabase", p.fileOf(target, path)), resourcepage.Toast("success", "The file exists."))
 }
 
 func SelectUpload(p *importPage) (*webauth.Response, error) {
@@ -319,8 +319,8 @@ func CheckStorageFile(p *importPage) (*webauth.Response, error) {
 	if err != nil {
 		return p.failed(err)
 	}
-	return webresource.Toasts(p.Context, inertia.P("ok", true, "path", path, "size", size, "sizeText", resourcepage.FormatBytes(size), "sqliteDatabase", p.fileOf(target, strings.TrimLeft(path, "/"))),
-		resourcepage.Toast("success", webresource.E("File found in the storage. Size: "+resourcepage.FormatBytes(size))))
+	return resources.Toasts(p.Context, inertia.P("ok", true, "path", path, "size", size, "sizeText", resourcepage.FormatBytes(size), "sqliteDatabase", p.fileOf(target, strings.TrimLeft(path, "/"))),
+		resourcepage.Toast("success", resources.E("File found in the storage. Size: "+resourcepage.FormatBytes(size))))
 }
 
 // RunImport is DatabaseImportController::run(): it starts the import after the password confirmation.
@@ -350,7 +350,7 @@ func RunImport(p *importPage) (*webauth.Response, error) {
 	}
 	if problem != "" {
 		// The selected file stays.
-		return webresource.Toasts(p.Context, inertia.P("keepFile", true), resourcepage.Toast("error", webresource.E(problem)))
+		return resources.Toasts(p.Context, inertia.P("keepFile", true), resourcepage.Toast("error", resources.E(problem)))
 	}
 	options, err := p.options()
 	if invalid, ok := errors.AsType[*webauth.Invalid](err); ok {
@@ -372,11 +372,11 @@ func RunImport(p *importPage) (*webauth.Response, error) {
 	if err != nil {
 		return p.failed(err)
 	}
-	toasts := []webresource.Toast{}
+	toasts := []resources.Toast{}
 	if kind == "s3" {
 		toasts = append(toasts, resourcepage.Toast("info", "Restoring database from the storage. Progress will be shown in the activity monitor..."))
 	}
-	return webresource.Toasts(p.Context, inertia.P("ok", true, "activityId", id), toasts...)
+	return resources.Toasts(p.Context, inertia.P("ok", true, "activityId", id), toasts...)
 }
 
 // MayUpload is the second check of s3UploadDatabase().

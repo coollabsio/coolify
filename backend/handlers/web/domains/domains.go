@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 
+	"app/handlers/web/resources"
 	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/application"
@@ -15,14 +16,13 @@ import (
 	"app/internal/dns"
 	"app/internal/inertia"
 	"app/internal/webauth"
-	"app/internal/webresource"
 )
 
 // ApplicationDomains is the section with the domains of an application.
-var ApplicationDomains = webresource.Section{Component: "Domains", Props: domainsProps}
+var ApplicationDomains = resources.Section{Component: "Domains", Props: domainsProps}
 
 // ServiceDomains is the section with the domains of a service.
-var ServiceDomains = webresource.Section{Component: "ServiceDomains", Props: domainsProps}
+var ServiceDomains = resources.Section{Component: "ServiceDomains", Props: domainsProps}
 
 // Poll is DomainsSection::poll(): the rows while a DNS check runs. It does not switch the team of the session.
 var Poll = support.InUnit(func(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
@@ -54,7 +54,7 @@ var Poll = support.InUnit(func(c *webauth.Context, u *apiwrite.Unit) (*webauth.R
 	return support.Answer(c, inertia.P("rows", s.rowProps()), toasts...)
 })
 
-func domainsProps(p *webresource.Page) (inertia.Props, error) {
+func domainsProps(p *resources.Page) (inertia.Props, error) {
 	s, err := openDomains(p)
 	if err != nil {
 		return nil, err
@@ -108,7 +108,7 @@ var typedDomain = []apiwrite.FieldRules{
 }
 
 // openForm validates the form, then opens the domains.
-func openForm(p *webresource.Page, rules ...apiwrite.FieldRules) (*domainSet, apiwrite.Input, error) {
+func openForm(p *resources.Page, rules ...apiwrite.FieldRules) (*domainSet, apiwrite.Input, error) {
 	in, err := support.Validate(p.Context, rules...)
 	if err != nil {
 		return nil, in, err
@@ -182,7 +182,7 @@ func contains(urls []string, url string) bool {
 	return slices.ContainsFunc(urls, func(one string) bool { return compose.DomainWithoutPort(one) == compose.DomainWithoutPort(url) })
 }
 
-func Add(p *webresource.Page) (*webauth.Response, error) {
+func Add(p *resources.Page) (*webauth.Response, error) {
 	rules := append(slices.Clone(typedDomain), apiwrite.F("service", "nullable|string|max:255"))
 	if p.Type == "service" {
 		rules = append(slices.Clone(typedDomain), apiwrite.F("serviceApplicationId", "nullable|integer"), apiwrite.F("endpoint", "nullable|string|max:64"))
@@ -492,7 +492,7 @@ func (s *domainSet) generatedURL(name string) (string, error) {
 	return server.GenerateURL(name), nil
 }
 
-func Generate(p *webresource.Page) (*webauth.Response, error) {
+func Generate(p *resources.Page) (*webauth.Response, error) {
 	rule := apiwrite.F("service", "nullable|string|max:255")
 	if p.Type == "service" {
 		rule = apiwrite.F("serviceApplicationId", "nullable|integer")
@@ -588,7 +588,7 @@ func (s *domainSet) pair(r *domainResult, service *string) ([]string, error) {
 	return slices.DeleteFunc(s.current(s.Record, service), func(url string) bool { return slices.Contains(current, url) }), nil
 }
 
-func Update(p *webresource.Page) (*webauth.Response, error) {
+func Update(p *resources.Page) (*webauth.Response, error) {
 	rules := append(slices.Clone(typedDomain), apiwrite.F("domainKey", "required|string|max:64"), apiwrite.F("indexing", "required|string|max:16"), apiwrite.F("redirect", "required|string|max:16"),
 		apiwrite.F("originalRedirect", "required|string|max:16"), apiwrite.F("wasRegenerated", "boolean"), apiwrite.F("generatedHost", "nullable|string|max:255"))
 	if p.Type == "service" {
@@ -781,7 +781,7 @@ func regeneratedHost(current, generated string) string {
 	return generated
 }
 
-func RegenerateHost(p *webresource.Page) (*webauth.Response, error) {
+func RegenerateHost(p *resources.Page) (*webauth.Response, error) {
 	s, in, err := openForm(p, apiwrite.F("domainKey", "required|string|max:64"), apiwrite.F("host", "nullable|string|max:2048"))
 	if err != nil {
 		return nil, err
@@ -808,7 +808,7 @@ func RegenerateHost(p *webresource.Page) (*webauth.Response, error) {
 	return domainAnswer(p, r, "generatedHost", host, "host", regeneratedHost(in.Text("host"), host))
 }
 
-func Remove(p *webresource.Page) (*webauth.Response, error) {
+func Remove(p *resources.Page) (*webauth.Response, error) {
 	s, in, err := openForm(p, apiwrite.F("domainKey", "required|string|max:64"), apiwrite.F("selectedActions", "nullable|array"), apiwrite.F("selectedActions.*", "string|max:64"))
 	if err != nil {
 		return nil, err
@@ -846,7 +846,7 @@ func (s *domainSet) remove(r *domainResult, row siteRow, record bool) error {
 	return s.persist()
 }
 
-func CheckDNS(p *webresource.Page) (*webauth.Response, error) {
+func CheckDNS(p *resources.Page) (*webauth.Response, error) {
 	s, in, err := openForm(p, apiwrite.F("domainKey", "nullable|string|max:64"))
 	if err != nil {
 		return nil, err
@@ -858,7 +858,7 @@ func CheckDNS(p *webresource.Page) (*webauth.Response, error) {
 	return domainAnswer(p, &domainResult{})
 }
 
-func SaveSetting(p *webresource.Page) (*webauth.Response, error) {
+func SaveSetting(p *resources.Page) (*webauth.Response, error) {
 	names := map[string]string{"isForceHttpsEnabled": "is_force_https_enabled", "isPermanentRedirectEnabled": "is_permanent_redirect_enabled"}
 	rules := []apiwrite.FieldRules{apiwrite.F("setting", "required|in:isForceHttpsEnabled,isPermanentRedirectEnabled"), apiwrite.F("enabled", "required|boolean")}
 	if p.Type == "service" {

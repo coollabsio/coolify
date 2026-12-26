@@ -5,10 +5,10 @@ import (
 	"slices"
 	"strings"
 
+	"app/handlers/web/resources"
 	"app/internal/dns"
 	"app/internal/domainconnect"
 	"app/internal/webauth"
-	"app/internal/webresource"
 )
 
 // Cloudflare Domain Connect works only on Coolify Cloud.
@@ -40,7 +40,7 @@ func (s *domainSet) connectKey() (string, error) {
 	return domainconnect.NormalizeKey(key), nil
 }
 
-func OpenCloudflare(p *webresource.Page) (*webauth.Response, error) {
+func OpenCloudflare(p *resources.Page) (*webauth.Response, error) {
 	typed, err := candidates(p)
 	if err != nil {
 		return nil, err
@@ -65,7 +65,7 @@ func OpenCloudflare(p *webresource.Page) (*webauth.Response, error) {
 	return domainAnswer(p, r, "cloudflareOpen", len(r.toasts) == 0, "cloudflareHosts", names)
 }
 
-func ApplyCloudflare(p *webresource.Page) (*webauth.Response, error) {
+func ApplyCloudflare(p *resources.Page) (*webauth.Response, error) {
 	typed, err := candidates(p)
 	if err != nil {
 		return nil, err

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"app/handlers/web/resources"
 	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose"
@@ -22,17 +23,16 @@ import (
 	"app/internal/previews"
 	"app/internal/webauth"
 	"app/internal/webplace"
-	"app/internal/webresource"
 )
 
 // PreviewDeployments is the section with the previews of an application.
-var PreviewDeployments = webresource.Section{Component: "PreviewDeployments", Props: previewsProps}
+var PreviewDeployments = resources.Section{Component: "PreviewDeployments", Props: previewsProps}
 
 func auditPreview(u *apiwrite.Unit, app *apiwrite.Record, team int64, event string, pullRequest any, more ...any) error {
 	return u.Audit(event, apiwrite.M(append([]any{"team_id", team, "application_uuid", app.UUID(), "application_name", app.Get("name"), "pull_request_id", pullRequest}, more...)...))
 }
 
-func previewsProps(p *webresource.Page) (inertia.Props, error) {
+func previewsProps(p *resources.Page) (inertia.Props, error) {
 	app := support.Of(p)
 	allowed := map[string]bool{}
 	for _, ability := range []string{"update", "deploy", "delete"} {
@@ -104,7 +104,7 @@ func httpURL(text string) bool {
 	return strings.HasPrefix(text, "https://") || strings.HasPrefix(text, "http://")
 }
 
-func previewProps(p *webresource.Page, settings, preview *apiwrite.Record) (inertia.Props, error) {
+func previewProps(p *resources.Page, settings, preview *apiwrite.Record) (inertia.Props, error) {
 	editor, err := newPreviewEditor(p, preview)
 	if err != nil {
 		return nil, err
@@ -146,7 +146,7 @@ func previewProps(p *webresource.Page, settings, preview *apiwrite.Record) (iner
 		"isCompose", editor.isCompose(), "composeServices", services, "domains", domains, "approval", approval), nil
 }
 
-func approvalProps(p *webresource.Page, settings, preview *apiwrite.Record) (any, error) {
+func approvalProps(p *resources.Page, settings, preview *apiwrite.Record) (any, error) {
 	required := !apiwrite.Bool(settings.Raw("is_pr_deployments_public_enabled")) || apiwrite.Bool(settings.Raw("is_pr_deployments_public_approval_required"))
 	switch pending := preview.Text("pending_approval_commit"); {
 	case !apiwrite.Blank(pending) && required:
@@ -181,7 +181,7 @@ func pendingURL(url, commit string) any {
 	return url
 }
 
-func changeSettings(p *webresource.Page, pairs ...any) (*webauth.Response, error) {
+func changeSettings(p *resources.Page, pairs ...any) (*webauth.Response, error) {
 	settings, err := support.Of(p).Settings(p.Unit)
 	if err != nil {
 		return nil, err
@@ -194,10 +194,10 @@ func changeSettings(p *webresource.Page, pairs ...any) (*webauth.Response, error
 	if err := support.SaveSettings(p.Unit, support.Of(p), settings); err != nil {
 		return nil, err
 	}
-	return webresource.Success(p.Context, "Settings saved.")
+	return resources.Success(p.Context, "Settings saved.")
 }
 
-func SaveSettings(p *webresource.Page) (*webauth.Response, error) {
+func SaveSettings(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("isPreviewDeploymentsEnabled", "required|boolean"), apiwrite.F("isPrDeploymentsPublicEnabled", "required|boolean"),
 		apiwrite.F("useProductionValuesInPreviews", "required|boolean"))
 	if err != nil {
@@ -207,7 +207,7 @@ func SaveSettings(p *webresource.Page) (*webauth.Response, error) {
 		"is_pr_deployments_public_enabled", in.Boolean("isPrDeploymentsPublicEnabled", false), "use_production_values_in_previews", in.Boolean("useProductionValuesInPreviews", false))
 }
 
-func SaveForkApproval(p *webresource.Page) (*webauth.Response, error) {
+func SaveForkApproval(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("isPrDeploymentsPublicApprovalRequired", "required|boolean"))
 	if err != nil {
 		return nil, err
@@ -215,16 +215,16 @@ func SaveForkApproval(p *webresource.Page) (*webauth.Response, error) {
 	return changeSettings(p, "is_pr_deployments_public_approval_required", in.Boolean("isPrDeploymentsPublicApprovalRequired", false))
 }
 
-func confirmation(p *webresource.Page, kind, title, description string) (*webauth.Response, error) {
+func confirmation(p *resources.Page, kind, title, description string) (*webauth.Response, error) {
 	return p.JSON(http.StatusOK, inertia.P("toast", inertia.P("type", kind, "title", title, "description", description)))
 }
 
 // findPreview gives the preview of this application, or nil.
-func findPreview(p *webresource.Page, id int64) (*apiwrite.Record, error) {
+func findPreview(p *resources.Page, id int64) (*apiwrite.Record, error) {
 	return webplace.First(p.Unit, "application_preview", "id", "id=$1 AND application_id=$2", id, p.Record.ID())
 }
 
-func ApproveCommit(p *webresource.Page) (*webauth.Response, error) {
+func ApproveCommit(p *resources.Page) (*webauth.Response, error) {
 	preview, err := findPreview(p, apiwrite.Int(p.Form().Get("previewId")))
 	if err != nil {
 		return nil, err
@@ -284,7 +284,7 @@ func ApproveCommit(p *webresource.Page) (*webauth.Response, error) {
 	return p.JSON(http.StatusOK, inertia.P("redirect", support.DeploymentURL(p.Context, support.Of(p), uuid)))
 }
 
-func queuePreview(p *webresource.Page, r deployqueue.Request) (deployqueue.Result, string, error) {
+func queuePreview(p *resources.Page, r deployqueue.Request) (deployqueue.Result, string, error) {
 	uuid, err := apiwrite.NewPublicID()
 	if err != nil {
 		return deployqueue.Result{}, "", err
@@ -294,7 +294,7 @@ func queuePreview(p *webresource.Page, r deployqueue.Request) (deployqueue.Resul
 	return result, uuid, err
 }
 
-func SaveTemplate(p *webresource.Page) (*webauth.Response, error) {
+func SaveTemplate(p *resources.Page) (*webauth.Response, error) {
 	template := "{{pr_id}}.{{domain}}"
 	if !p.Form().Boolean("reset", false) {
 		in, err := support.Validate(p.Context, apiwrite.F("previewUrlTemplate", "required|string"))
@@ -313,7 +313,7 @@ func SaveTemplate(p *webresource.Page) (*webauth.Response, error) {
 }
 
 // github calls the API of the GitHub App of the application. The open transaction ends first.
-func github(p *webresource.Page, endpoint string) (body any, remaining string, err error) {
+func github(p *resources.Page, endpoint string) (body any, remaining string, err error) {
 	if err := p.Unit.Commit(); err != nil {
 		return nil, "", err
 	}
@@ -346,7 +346,7 @@ func githubMessage(err error) (string, bool) {
 	return support.Shown(err)
 }
 
-func LoadPullRequests(p *webresource.Page) (*webauth.Response, error) {
+func LoadPullRequests(p *resources.Page) (*webauth.Response, error) {
 	refused := func(message string) (*webauth.Response, error) {
 		return support.Answer(p.Context, inertia.P("rateLimitRemaining", 0), support.Failure(support.E(message)))
 	}
@@ -390,7 +390,7 @@ func LoadPullRequests(p *webresource.Page) (*webauth.Response, error) {
 }
 
 // githubSource is isGithubAppSource(): the source exists.
-func githubSource(p *webresource.Page) (bool, error) {
+func githubSource(p *resources.Page) (bool, error) {
 	if !isGithubSource(p.Record) {
 		return false, nil
 	}
@@ -399,7 +399,7 @@ func githubSource(p *webresource.Page) (bool, error) {
 
 // fromRepository tells whether the branch of the pull request is in the repository of the application. It is false when
 // GitHub does not answer.
-func fromRepository(p *webresource.Page, number int64) (bool, error) {
+func fromRepository(p *resources.Page, number int64) (bool, error) {
 	if found, err := githubSource(p); err != nil || !found {
 		return false, err
 	}
@@ -434,7 +434,7 @@ func (in previewInput) check() error {
 
 func (in previewInput) hasTag() bool { return in.tag != nil && in.tag != "" }
 
-func Add(p *webresource.Page) (*webauth.Response, error) {
+func Add(p *resources.Page) (*webauth.Response, error) {
 	deploy := p.Form().Boolean("deploy", false)
 	if deploy {
 		if err := p.Authorize("deploy"); err != nil {
@@ -451,7 +451,7 @@ func Add(p *webresource.Page) (*webauth.Response, error) {
 	return addAndDeploy(p, previewInput{apiwrite.Int(in.Get("pullRequestId")), in.Get("htmlUrl"), in.Get("dockerTag")}, deploy)
 }
 
-func addAndDeploy(p *webresource.Page, in previewInput, deploy bool) (*webauth.Response, error) {
+func addAndDeploy(p *resources.Page, in previewInput, deploy bool) (*webauth.Response, error) {
 	var toasts []support.Toast
 	if err := createPreview(p, in); err != nil {
 		text, ok := githubMessage(err)
@@ -472,7 +472,7 @@ func addAndDeploy(p *webresource.Page, in previewInput, deploy bool) (*webauth.R
 }
 
 // createPreview is AddApplicationPreview.
-func createPreview(p *webresource.Page, in previewInput) error {
+func createPreview(p *resources.Page, in previewInput) error {
 	if err := in.check(); err != nil {
 		return err
 	}
@@ -518,7 +518,7 @@ func createPreview(p *webresource.Page, in previewInput) error {
 	return previews.GenerateDomain(p.Unit, p.Record, preview, options)
 }
 
-func openPreview(p *webresource.Page, in previewInput, withTag bool) (*apiwrite.Record, error) {
+func openPreview(p *resources.Page, in previewInput, withTag bool) (*apiwrite.Record, error) {
 	values := apiwrite.M("application_id", p.Record.ID(), "pull_request_id", in.number, "pull_request_html_url", apiwrite.String(in.url))
 	if withTag {
 		values.Set("docker_registry_image_tag", in.tag)
@@ -530,7 +530,7 @@ func openPreview(p *webresource.Page, in previewInput, withTag bool) (*apiwrite.
 	return preview, auditPreview(p.Unit, p.Record, p.TeamID, "ui.application.preview_created", in.number)
 }
 
-func saveTag(p *webresource.Page, preview *apiwrite.Record, tag any) error {
+func saveTag(p *resources.Page, preview *apiwrite.Record, tag any) error {
 	if err := preview.Set("docker_registry_image_tag", tag); err != nil {
 		return err
 	}
@@ -541,7 +541,7 @@ func saveTag(p *webresource.Page, preview *apiwrite.Record, tag any) error {
 	return auditPreview(p.Unit, p.Record, p.TeamID, "ui.application.preview_updated", preview.Get("pull_request_id"), "changed_fields", []any{"docker_registry_image_tag"})
 }
 
-func Deploy(p *webresource.Page) (*webauth.Response, error) {
+func Deploy(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("pullRequestId", "required|integer"), apiwrite.F("forceRebuild", "boolean"))
 	if err != nil {
 		return nil, err
@@ -550,7 +550,7 @@ func Deploy(p *webresource.Page) (*webauth.Response, error) {
 }
 
 // deployPullRequest is DeployApplicationPreview. The caller checked the ability update when in has a URL or a tag.
-func deployPullRequest(p *webresource.Page, in previewInput, force bool, toasts []support.Toast) (*webauth.Response, error) {
+func deployPullRequest(p *resources.Page, in previewInput, force bool, toasts []support.Toast) (*webauth.Response, error) {
 	refused := func(err error) (*webauth.Response, error) {
 		text, ok := githubMessage(err)
 		if !ok {
@@ -597,7 +597,7 @@ func deployPullRequest(p *webresource.Page, in previewInput, force bool, toasts 
 	return support.Answer(p.Context, inertia.P("redirect", support.DeploymentURL(p.Context, support.Of(p), uuid)), toasts...)
 }
 
-func DeployManually(p *webresource.Page) (*webauth.Response, error) {
+func DeployManually(p *resources.Page) (*webauth.Response, error) {
 	trimmed := func(field string) any {
 		if value := p.Form().Get(field); !apiwrite.Blank(value) {
 			return php.TrimSpace(apiwrite.String(value))
@@ -611,10 +611,10 @@ func DeployManually(p *webresource.Page) (*webauth.Response, error) {
 		return nil, webauth.Errors(errs)
 	}
 	if p.Record.Text("build_pack") != "dockerimage" {
-		return webresource.Error(p.Context, "Manual Docker Image previews are only available for Docker Image applications.")
+		return resources.Error(p.Context, "Manual Docker Image previews are only available for Docker Image applications.")
 	}
 	if number == nil || tag == nil {
-		return webresource.Error(p.Context, "Both pull request id and docker tag are required.")
+		return resources.Error(p.Context, "Both pull request id and docker tag are required.")
 	}
 	if err := p.Authorize("update"); err != nil {
 		return nil, err
@@ -622,7 +622,7 @@ func DeployManually(p *webresource.Page) (*webauth.Response, error) {
 	return addAndDeploy(p, previewInput{number: apiwrite.Int(number), tag: tag}, true)
 }
 
-func Stop(p *webresource.Page) (*webauth.Response, error) {
+func Stop(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("pullRequestId", "required|integer"))
 	if err != nil {
 		return nil, err
@@ -639,7 +639,7 @@ func Stop(p *webresource.Page) (*webauth.Response, error) {
 }
 
 // stopPullRequest is StopApplicationPreviewDeployment.
-func stopPullRequest(p *webresource.Page, number int64) error {
+func stopPullRequest(p *resources.Page, number int64) error {
 	env, err := support.Environment(p.Context)
 	if err != nil {
 		return err
@@ -661,7 +661,7 @@ func stopPullRequest(p *webresource.Page, number int64) error {
 	return support.RefreshPrimary(p, env)
 }
 
-func Delete(p *webresource.Page) (*webauth.Response, error) {
+func Delete(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("pullRequestId", "required|integer"))
 	if err != nil {
 		return nil, err
@@ -684,7 +684,7 @@ func Delete(p *webresource.Page) (*webauth.Response, error) {
 	return confirmation(p, "success", "Success", "Preview deletion started. It may take a few moments to complete.")
 }
 
-func SaveTag(p *webresource.Page) (*webauth.Response, error) {
+func SaveTag(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("previewId", "required|integer"), apiwrite.F("dockerTag", apiwrite.RulesOf("dockerImageTagRules()")...))
 	if err != nil {
 		return nil, err
@@ -694,10 +694,10 @@ func SaveTag(p *webresource.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	if preview == nil {
-		return webresource.Error(p.Context, "Preview not found")
+		return resources.Error(p.Context, "Preview not found")
 	}
 	if err := saveTag(p, preview, in.Get("dockerTag")); err != nil {
 		return nil, err
 	}
-	return webresource.Success(p.Context, "Preview saved.<br><br>Do not forget to redeploy the preview to apply the changes.")
+	return resources.Success(p.Context, "Preview saved.<br><br>Do not forget to redeploy the preview to apply the changes.")
 }

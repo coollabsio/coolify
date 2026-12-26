@@ -9,20 +9,20 @@ import (
 	"strconv"
 	"strings"
 
+	"app/handlers/web/resources"
 	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/inertia"
 	"app/internal/webauth"
 	"app/internal/webplace"
-	"app/internal/webresource"
 )
 
 // ApplicationPage opens the application of the route. A project outside the current team or a missing application goes to the
 // dashboard.
-func ApplicationPage(h func(p *webresource.Page) (*webauth.Response, error)) webauth.Handler {
+func ApplicationPage(h func(p *resources.Page) (*webauth.Response, error)) webauth.Handler {
 	return support.InUnit(func(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
-		p, err := webresource.Open(c, u)
+		p, err := resources.Open(c, u)
 		if missing, ok := errors.AsType[*webauth.Abort](err); ok && missing.Status == http.StatusNotFound {
 			if strings.Contains(missing.Message, `[App\Models\Environment]`) {
 				return nil, &webauth.Abort{Status: http.StatusNotFound}
@@ -36,8 +36,8 @@ func ApplicationPage(h func(p *webresource.Page) (*webauth.Response, error)) web
 	})
 }
 
-func frame(p *webresource.Page, title string, more ...any) (inertia.Props, error) {
-	return webresource.Frame(p, title, append([]any{"urls", inertia.P(
+func frame(p *resources.Page, title string, more ...any) (inertia.Props, error) {
+	return resources.Frame(p, title, append([]any{"urls", inertia.P(
 		"index", p.Link("deployment.index"),
 		"history", p.Path("resource.deployments.history", "uuid", p.Record.UUID()),
 		"deployment", p.Path("resource.deployments.state", "uuid", p.Record.UUID(), "deployment_uuid", "__deployment__"),
@@ -45,7 +45,7 @@ func frame(p *webresource.Page, title string, more ...any) (inertia.Props, error
 	)}, more...)...)
 }
 
-func Index(p *webresource.Page) (*webauth.Response, error) {
+func Index(p *resources.Page) (*webauth.Response, error) {
 	pullRequest, valid := pullRequestOf(p.Query("pull_request_id"))
 	if !valid {
 		p.Flash("toast", map[string]any{"type": "error", "title": "Error", "description": "Invalid Pull Request ID in URL. Filter cleared."})
@@ -69,7 +69,7 @@ func pullRequestOf(text string) (id string, valid bool) {
 	return strconv.FormatInt(int64(number), 10), true
 }
 
-func Show(p *webresource.Page) (*webauth.Response, error) {
+func Show(p *resources.Page) (*webauth.Response, error) {
 	app := support.Of(p)
 	deployment, err := webplace.First(p.Unit, deploymentKind, "id", "deployment_uuid=$1 AND application_id=$2", p.Params["deployment_uuid"], apiwrite.String(app.ID()))
 	if err != nil {

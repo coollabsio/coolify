@@ -10,11 +10,11 @@ import (
 	"strconv"
 
 	"app/handlers/web/resourcepage"
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/envvars"
 	"app/internal/inertia"
-	"app/internal/webresource"
 )
 
 // EnvironmentVariableAnalyzer::getProblematicVariablesForFrontend() as JSON.
@@ -23,12 +23,12 @@ import (
 var problematicVariables json.RawMessage
 
 // EnvironmentVariables is EnvironmentVariablesSection.
-var EnvironmentVariables = webresource.Section{
+var EnvironmentVariables = resources.Section{
 	Component: "EnvironmentVariables",
 	Props:     envProps,
 }
 
-func envProps(p *webresource.Page) (inertia.Props, error) {
+func envProps(p *resources.Page) (inertia.Props, error) {
 	t, err := openEnvTable(p)
 	if err != nil {
 		return nil, err
@@ -249,7 +249,7 @@ func (t *envTable) hardcodedProps(row envRow, scope string) inertia.Props {
 }
 
 // envAutocomplete has the names of the shared variables that the user can see.
-func envAutocomplete(p *webresource.Page) (inertia.Props, error) {
+func envAutocomplete(p *resources.Page) (inertia.Props, error) {
 	owner, err := envvars.OwnerOf(p.Unit, p.Record)
 	if err != nil {
 		return nil, err

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/canvasview"
 	"app/internal/envvars"
@@ -23,7 +24,6 @@ import (
 	"app/internal/sharedvariables"
 	"app/internal/teamresources"
 	"app/internal/webauth"
-	"app/internal/webresource"
 	"app/internal/webshell"
 )
 
@@ -307,9 +307,9 @@ func Store(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		return webresource.Error(c, webresource.E(text))
+		return resources.Error(c, resources.E(text))
 	}
-	return webresource.Toasts(c, inertia.P("saved", true))
+	return resources.Toasts(c, inertia.P("saved", true))
 }
 
 // SaveLines saves the developer view. A line that is not valid changes nothing.
@@ -342,12 +342,12 @@ func SaveLines(c *webauth.Context) (*webauth.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		return webresource.Toasts(c, inertia.P("saved", parsed), webresource.Toast{Type: "error", Title: "Error", Text: webresource.E(text)})
+		return resources.Toasts(c, inertia.P("saved", parsed), resources.Toast{Type: "error", Title: "Error", Text: resources.E(text)})
 	}
 	if !changed {
-		return webresource.Toasts(c, inertia.P("saved", true))
+		return resources.Toasts(c, inertia.P("saved", true))
 	}
-	return webresource.Toasts(c, inertia.P("saved", true), webresource.Toast{Type: "success", Title: "Success", Text: "Environment variables updated."})
+	return resources.Toasts(c, inertia.P("saved", true), resources.Toast{Type: "success", Title: "Success", Text: "Environment variables updated."})
 }
 
 // syncVariables is SaveSharedVariablesDevView. It leaves the variables that the developer view does not show.
@@ -486,7 +486,7 @@ func WithVariable(level string, handler func(*variablePage) (*webauth.Response, 
 			if err != nil {
 				return nil, err
 			}
-			return webresource.Toasts(c, inertia.P(reply.field, false), webresource.Toast{Type: "error", Title: "Error", Text: webresource.E(text)})
+			return resources.Toasts(c, inertia.P(reply.field, false), resources.Toast{Type: "error", Title: "Error", Text: resources.E(text)})
 		}
 		return response, err
 	}
@@ -536,7 +536,7 @@ func Update(v *variablePage) (*webauth.Response, error) {
 	if err != nil {
 		return nil, &variableReply{"saved", webauth.Translated(err)}
 	}
-	return webresource.Toasts(v.c, inertia.P("saved", true), webresource.Toast{Type: "success", Title: "Success", Text: "Environment variable updated."})
+	return resources.Toasts(v.c, inertia.P("saved", true), resources.Toast{Type: "success", Title: "Success", Text: "Environment variable updated."})
 }
 
 func Lock(v *variablePage) (*webauth.Response, error) {
@@ -546,14 +546,14 @@ func Lock(v *variablePage) (*webauth.Response, error) {
 	if err := v.u.Save(v.record); err != nil {
 		return nil, err
 	}
-	return webresource.Toasts(v.c, nil)
+	return resources.Toasts(v.c, nil)
 }
 
 func Delete(v *variablePage) (*webauth.Response, error) {
 	if err := v.u.Delete(v.record); err != nil {
 		return nil, &variableReply{"deleted", webauth.Translated(err)}
 	}
-	return webresource.Toasts(v.c, inertia.P("deleted", true), webresource.Toast{Type: "success", Title: "Success", Text: "Environment variable deleted successfully."})
+	return resources.Toasts(v.c, inertia.P("deleted", true), resources.Toast{Type: "success", Title: "Success", Text: "Environment variable deleted successfully."})
 }
 
 // overviewRow is a shared variable in the overview.

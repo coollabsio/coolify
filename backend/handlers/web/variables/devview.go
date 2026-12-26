@@ -5,16 +5,16 @@ import (
 	"strings"
 
 	"app/handlers/web/resourcepage"
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/envvars"
 	"app/internal/inertia"
 	"app/internal/webauth"
-	"app/internal/webresource"
 )
 
 // SaveDevView is SyncDevViewEnvironmentVariables. An invalid line changes nothing.
-func SaveDevView(p *webresource.Page) (*webauth.Response, error) {
+func SaveDevView(p *resources.Page) (*webauth.Response, error) {
 	in := p.Form()
 	if errs := in.Validate(nil, apiwrite.F("variables", "nullable|string"), apiwrite.F("variablesPreview", "nullable|string")); errs.Any() {
 		return nil, webauth.Errors(errs)
@@ -36,7 +36,7 @@ func SaveDevView(p *webresource.Page) (*webauth.Response, error) {
 			return resourcepage.Caught(p, err, "saved", false)
 		}
 	}
-	toasts, changed, failed := []webresource.Toast{}, false, false
+	toasts, changed, failed := []resources.Toast{}, false, false
 	for _, scope := range []struct {
 		preview bool
 		lines   []envvars.Line
@@ -72,7 +72,7 @@ func SaveDevView(p *webresource.Page) (*webauth.Response, error) {
 			return resourcepage.Caught(p, err, "saved", false)
 		}
 	}
-	return webresource.Toasts(p.Context, inertia.P("saved", true), toasts...)
+	return resources.Toasts(p.Context, inertia.P("saved", true), toasts...)
 }
 
 // parse also checks the names of a "containers=" flag. It can name a service that the variable already has, so that a

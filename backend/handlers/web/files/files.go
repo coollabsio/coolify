@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"app/handlers/web/resourcepage"
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/containerfiles"
 	"app/internal/databaseops"
@@ -25,7 +26,6 @@ import (
 	"app/internal/stopping"
 	"app/internal/webauth"
 	"app/internal/webdownload"
-	"app/internal/webresource"
 	"app/internal/websession"
 )
 
@@ -39,7 +39,7 @@ type files struct {
 	*webauth.Context
 	class     string
 	id        int64
-	page      *webresource.Page
+	page      *resources.Page
 	server    *stopping.Server
 	image     string
 	isRunning bool
@@ -49,7 +49,7 @@ type files struct {
 
 // openFiles is authorizeFileAccess(): the terminal gate and the view policy. The lookup finds only resources of the
 // session team.
-func openFiles(p *webresource.Page) (*files, error) {
+func openFiles(p *resources.Page) (*files, error) {
 	if !p.Context.Team.Admin() {
 		return nil, webauth.Forbidden
 	}
@@ -139,7 +139,7 @@ func (f *files) filesystem(container string, helper bool) *containerfiles.Filesy
 }
 
 // Show is FileBrowserController::show().
-func Show(p *webresource.Page) (*webauth.Response, error) {
+func Show(p *resources.Page) (*webauth.Response, error) {
 	f, err := openFiles(p)
 	if err != nil {
 		return nil, err
@@ -151,9 +151,9 @@ func Show(p *webresource.Page) (*webauth.Response, error) {
 	route := p.Context.Route.Name
 	return p.Render("Resource/Files", inertia.P(
 		"title", resourcepage.Shortened(p.Record.Text("name"))+" > Files | Coolify",
-		"layout", inertia.Lazy(func() (any, error) { return webresource.Layout(p, route) }),
-		"navContext", webresource.NavContext(p),
-		"breadcrumbs", inertia.Lazy(func() (any, error) { return webresource.Breadcrumbs(p) }),
+		"layout", inertia.Lazy(func() (any, error) { return resources.Layout(p, route) }),
+		"navContext", resources.NavContext(p),
+		"breadcrumbs", inertia.Lazy(func() (any, error) { return resources.Breadcrumbs(p) }),
 		"files", inertia.P("containerRunning", f.isRunning, "maxUploadKilobytes", MaxUpload, "urls", urls),
 	))
 }
@@ -189,7 +189,7 @@ func (f *files) failed(err error, data ...any) (*webauth.Response, error) {
 	if !ok {
 		return nil, err
 	}
-	return webresource.Toasts(f.Context, inertia.P(data...), resourcepage.Toast("error", webresource.E(message)))
+	return resources.Toasts(f.Context, inertia.P(data...), resourcepage.Toast("error", resources.E(message)))
 }
 
 // place is the folder that the client has open.
@@ -268,7 +268,7 @@ var fileFields = []apiwrite.FieldRules{
 // prepare finds the resource and checks the access, then the shared fields. Its transaction ends before a command runs.
 func prepare(c *webauth.Context, fields []apiwrite.FieldRules, load func(*files) error) (f *files, err error) {
 	err = c.Write(func(u *apiwrite.Unit) error {
-		p, err := webresource.Open(c, u)
+		p, err := resources.Open(c, u)
 		if err != nil {
 			return err
 		}
@@ -307,7 +307,7 @@ func fileAction(own []apiwrite.FieldRules, fn func(p *place) (answer *webauth.Re
 			return f.failed(err)
 		}
 		if !slices.Contains(p.containers, p.container) {
-			response, err := webresource.Toasts(c, inertia.P("state", stopped()), resourcepage.Toast("error", "Container is not running."))
+			response, err := resources.Toasts(c, inertia.P("state", stopped()), resourcepage.Toast("error", "Container is not running."))
 			if err == nil {
 				response.Status = http.StatusConflict
 			}
@@ -327,7 +327,7 @@ func fileAction(own []apiwrite.FieldRules, fn func(p *place) (answer *webauth.Re
 		if message == "" {
 			return c.JSON(http.StatusOK, inertia.P("state", state))
 		}
-		return webresource.Toasts(c, inertia.P("state", state), resourcepage.Toast("success", message))
+		return resources.Toasts(c, inertia.P("state", state), resourcepage.Toast("success", message))
 	}
 }
 
@@ -344,7 +344,7 @@ func (p *place) linkThroughHelper() (*webauth.Response, error) {
 	if !slices.ContainsFunc(listing.Entries, func(e containerfiles.Entry) bool { return e.Name == name && e.Type == "symlink" }) {
 		return nil, nil
 	}
-	return webresource.Error(p.Context, "Symlinks cannot be opened in a container without a shell. Open the target path instead.")
+	return resources.Error(p.Context, "Symlinks cannot be opened in a container without a shell. Open the target path instead.")
 }
 
 func listFiles(p *place) (*webauth.Response, string, error) {
@@ -421,11 +421,11 @@ func readFile(p *place) (*webauth.Response, string, error) {
 		if _, ok := fileReason(err); !ok {
 			return nil, "", err
 		}
-		response, err := webresource.Error(p.Context, "Can't edit this file - it's binary or larger than 5 MB. Download it instead.")
+		response, err := resources.Error(p.Context, "Can't edit this file - it's binary or larger than 5 MB. Download it instead.")
 		return response, "", err
 	}
 	if !utf8.ValidString(content) {
-		response, err := webresource.Error(p.Context, "Malformed UTF-8 characters, possibly incorrectly encoded")
+		response, err := resources.Error(p.Context, "Malformed UTF-8 characters, possibly incorrectly encoded")
 		return response, "", err
 	}
 	name := p.Input.String("name")
@@ -503,7 +503,7 @@ func (p *place) download(target, name string) (*webauth.Response, error) {
 		limit = webdownload.MaxCopy
 	}
 	if size > limit {
-		return webresource.Error(p.Context, what+" is larger than "+resourcepage.FormatBytes(limit)+" and cannot be downloaded here. Use the terminal or a volume backup instead.")
+		return resources.Error(p.Context, what+" is larger than "+resourcepage.FormatBytes(limit)+" and cannot be downloaded here. Use the terminal or a volume backup instead.")
 	}
 	cache, err := p.cache()
 	if err != nil {
@@ -514,15 +514,15 @@ func (p *place) download(target, name string) (*webauth.Response, error) {
 		if ok, err := webdownload.Reserve(p.Context, cache, id); err != nil {
 			return nil, err
 		} else if !ok {
-			return webresource.Error(p.Context, "Too many downloads are in progress. Wait for them to finish, then try again.")
+			return resources.Error(p.Context, "Too many downloads are in progress. Wait for them to finish, then try again.")
 		}
 		err := p.App.Write.Queue.Push(p, handoff.Job{Class: `App\Jobs\PrepareFileDownloadJob`, Args: handoff.Args{"downloadId": id, "userId": p.User.ID,
 			"serverId": p.server.ID, "container": p.container, "path": target, "isDir": directory, "downloadName": name, "s3StorageId": storage, "useHelper": p.helper}})
 		if err != nil {
 			return nil, err
 		}
-		return webresource.Toasts(p.Context, inertia.P("pending", id),
-			webresource.Toast{Type: "info", Title: "Info", Text: webresource.E("Preparing " + name + ". The download starts when it is ready.")})
+		return resources.Toasts(p.Context, inertia.P("pending", id),
+			resources.Toast{Type: "info", Title: "Info", Text: resources.E("Preparing " + name + ". The download starts when it is ready.")})
 	}
 	token := websession.Random(64)
 	err = cache.PutValue(p, "file-browser-download:"+token, map[string]any{"user_id": p.User.ID, "resource_type": p.class, "resource_id": p.id,
@@ -594,7 +594,7 @@ func Stream(c *webauth.Context) (*webauth.Response, error) {
 	class, _ := d.Get("resource_type").Str()
 	resource, _ := d.Get("resource_id").Integer()
 	if err := c.Write(func(u *apiwrite.Unit) error {
-		p, err := webresource.OpenModel(c, u, class, resource)
+		p, err := resources.OpenModel(c, u, class, resource)
 		if err != nil {
 			return err
 		}

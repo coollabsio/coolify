@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"app/handlers/web/resources"
 	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose"
@@ -17,7 +18,6 @@ import (
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/previews"
-	"app/internal/webresource"
 )
 
 // domainRow is one domain of a preview in PreviewDomainEditor. service is nil without Docker Compose.
@@ -50,7 +50,7 @@ type previewEditor struct {
 	manyServers  bool
 }
 
-func newPreviewEditor(p *webresource.Page, preview *apiwrite.Record) (*previewEditor, error) {
+func newPreviewEditor(p *resources.Page, preview *apiwrite.Record) (*previewEditor, error) {
 	settings, err := support.Of(p).Settings(p.Unit)
 	if err != nil {
 		return nil, err
@@ -284,7 +284,7 @@ func (e *previewEditor) persistStatuses(rows []domainRow, starting ...string) er
 }
 
 // queueCheck starts CheckDomainDnsJob for a domain.
-func (e *previewEditor) queueCheck(p *webresource.Page, r domainRow) error {
+func (e *previewEditor) queueCheck(p *resources.Page, r domainRow) error {
 	server, err := support.Of(p).Server(p.Unit)
 	if err != nil {
 		return err

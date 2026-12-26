@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"app/handlers/web/resourcepage"
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/backupstorage"
 	"app/internal/inertia"
@@ -26,7 +27,6 @@ import (
 	"app/internal/remote"
 	"app/internal/webauth"
 	"app/internal/webdownload"
-	"app/internal/webresource"
 )
 
 const (
@@ -104,7 +104,7 @@ func can(c *webauth.Context, u *apiwrite.Unit, class string, id int64, ability s
 	if class == `App\Models\StandalonePostgresql` && id == 0 {
 		return c.User.InstanceAdmin(), nil // DatabasePolicy::allows() for coolify-db.
 	}
-	p, err := webresource.OpenModel(c, u, class, id)
+	p, err := resources.OpenModel(c, u, class, id)
 	if _, denied := errors.AsType[*webauth.Abort](err); denied {
 		return false, nil
 	}

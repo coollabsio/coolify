@@ -4,11 +4,11 @@ import (
 	"app/handlers/web/backups"
 	"app/handlers/web/files"
 	"app/handlers/web/redirects"
+	resources "app/handlers/web/resources"
 	"app/handlers/web/sbom"
 	"app/handlers/web/variables"
 	"app/handlers/web/volumes"
 	"app/internal/webauth"
-	resources "app/internal/webresource"
 )
 
 // webDataRoutes are the pages for the data of a resource: variables, storages, files and backups.

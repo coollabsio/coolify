@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"app/handlers/web/resources"
 	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose"
@@ -13,7 +14,6 @@ import (
 	"app/internal/phptime"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
-	"app/internal/webresource"
 )
 
 const (
@@ -24,7 +24,7 @@ const (
 )
 
 // Template is the section that compares a service with its template.
-var Template = webresource.Section{Component: "ServiceTemplate", Props: templateProps}
+var Template = resources.Section{Component: "ServiceTemplate", Props: templateProps}
 
 // serviceTemplate is the entry of a service in the template catalog.
 type serviceTemplate struct {
@@ -36,7 +36,7 @@ type serviceTemplate struct {
 	hash any
 }
 
-func templateOf(p *webresource.Page) (t serviceTemplate, err error) {
+func templateOf(p *resources.Page) (t serviceTemplate, err error) {
 	entries, err := composestore.Catalog(p.Unit)
 	if err != nil {
 		return t, err
@@ -81,7 +81,7 @@ func (t serviceTemplate) merged(current string, accepted []int64) string {
 	return compose.ApplyHunks(current, *t.latest, accepted)
 }
 
-func templateProps(p *webresource.Page) (inertia.Props, error) {
+func templateProps(p *resources.Page) (inertia.Props, error) {
 	update, err := p.Can("update")
 	if err != nil {
 		return nil, err
@@ -117,7 +117,7 @@ func templateProps(p *webresource.Page) (inertia.Props, error) {
 	return props, nil
 }
 
-func DismissTemplate(p *webresource.Page) (*webauth.Response, error) {
+func DismissTemplate(p *resources.Page) (*webauth.Response, error) {
 	template, err := templateOf(p)
 	if err != nil {
 		return nil, err
@@ -128,7 +128,7 @@ func DismissTemplate(p *webresource.Page) (*webauth.Response, error) {
 	if err := p.Unit.Save(p.Record); err != nil {
 		return nil, err
 	}
-	return webresource.Success(p.Context, "Update dismissed. You will be notified when a newer version ships.")
+	return resources.Success(p.Context, "Update dismissed. You will be notified when a newer version ships.")
 }
 
 var acceptedRules = []apiwrite.FieldRules{apiwrite.F("accepted", "array"), apiwrite.F("accepted.*", "integer|min:0")}
@@ -140,7 +140,7 @@ func acceptedHunks(in apiwrite.Input) (accepted []int64) {
 	return accepted
 }
 
-func SeedTemplate(p *webresource.Page) (*webauth.Response, error) {
+func SeedTemplate(p *resources.Page) (*webauth.Response, error) {
 	if !p.CanIgnoringFile() {
 		return nil, webauth.Forbidden
 	}
@@ -163,7 +163,7 @@ func SeedTemplate(p *webresource.Page) (*webauth.Response, error) {
 
 // reviewed validates a form about the version of the template that the user saw. It gives the answer when another version
 // came out.
-func reviewed(p *webresource.Page, more ...apiwrite.FieldRules) (in apiwrite.Input, t serviceTemplate, stale *webauth.Response, err error) {
+func reviewed(p *resources.Page, more ...apiwrite.FieldRules) (in apiwrite.Input, t serviceTemplate, stale *webauth.Response, err error) {
 	if in, err = support.Validate(p.Context, append([]apiwrite.FieldRules{apiwrite.F("reviewedHash", "nullable|string|max:255")}, more...)...); err != nil {
 		return in, t, nil, err
 	}
@@ -176,7 +176,7 @@ func reviewed(p *webresource.Page, more ...apiwrite.FieldRules) (in apiwrite.Inp
 	return in, t, stale, err
 }
 
-func ApplyTemplate(p *webresource.Page) (*webauth.Response, error) {
+func ApplyTemplate(p *resources.Page) (*webauth.Response, error) {
 	in, template, stale, err := reviewed(p, acceptedRules...)
 	if err != nil || stale != nil {
 		return stale, err
@@ -188,7 +188,7 @@ func ApplyTemplate(p *webresource.Page) (*webauth.Response, error) {
 	return persistTemplate(p, template.merged(p.Record.Text("docker_compose_raw"), accepted), template.hash, nil, templateApplied)
 }
 
-func ReplaceTemplate(p *webresource.Page) (*webauth.Response, error) {
+func ReplaceTemplate(p *resources.Page) (*webauth.Response, error) {
 	_, template, stale, err := reviewed(p)
 	if err != nil || stale != nil {
 		return stale, err
@@ -204,7 +204,7 @@ func ReplaceTemplate(p *webresource.Page) (*webauth.Response, error) {
 	return persistTemplate(p, template.merged(current, all), template.hash, nil, templateApplied)
 }
 
-func ApplyTemplateEditor(p *webresource.Page) (*webauth.Response, error) {
+func ApplyTemplateEditor(p *resources.Page) (*webauth.Response, error) {
 	in, template, stale, err := reviewed(p, apiwrite.F("content", "nullable|string"))
 	if err != nil || stale != nil {
 		return stale, err
@@ -212,7 +212,7 @@ func ApplyTemplateEditor(p *webresource.Page) (*webauth.Response, error) {
 	return persistTemplate(p, in.Text("content"), template.hash, nil, templateApplied)
 }
 
-func RestoreRevision(p *webresource.Page) (*webauth.Response, error) {
+func RestoreRevision(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("revisionId", "required|integer"))
 	if err != nil {
 		return nil, err
@@ -222,16 +222,16 @@ func RestoreRevision(p *webresource.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	if len(list) == 0 {
-		return webresource.Error(p.Context, "The revision was not found.")
+		return resources.Error(p.Context, "The revision was not found.")
 	}
 	return persistTemplate(p, list[0].Text("docker_compose_raw"), list[0].Raw("template_reference_hash"), list[0], "Compose restored. Redeploy the service for it to take effect.")
 }
 
 // persistTemplate is ServiceTemplateUpdate::persist(): it saves the Compose file and keeps the previous one.
-func persistTemplate(p *webresource.Page, source string, hash any, restored *apiwrite.Record, message string) (*webauth.Response, error) {
+func persistTemplate(p *resources.Page, source string, hash any, restored *apiwrite.Record, message string) (*webauth.Response, error) {
 	if err := compose.Validate(source); err != nil {
 		if refused, ok := errors.AsType[*compose.Error](err); ok {
-			return webresource.Error(p.Context, support.E("The compose is not valid: "+refused.Message))
+			return resources.Error(p.Context, support.E("The compose is not valid: "+refused.Message))
 		}
 		return nil, err
 	}
@@ -264,7 +264,7 @@ func persistTemplate(p *webresource.Page, source string, hash any, restored *api
 		return err
 	})
 	if refused, ok := errors.AsType[*compose.Error](err); ok {
-		return webresource.Error(p.Context, support.E(refused.Message))
+		return resources.Error(p.Context, support.E(refused.Message))
 	}
 	if err != nil {
 		return nil, err

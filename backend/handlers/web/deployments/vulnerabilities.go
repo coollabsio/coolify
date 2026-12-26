@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"app/handlers/web/resources"
 	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
@@ -13,13 +14,12 @@ import (
 	"app/internal/postquantum"
 	"app/internal/scansettings"
 	"app/internal/webauth"
-	"app/internal/webresource"
 )
 
 // Vulnerabilities is the section with the image scans of a resource.
-var Vulnerabilities = webresource.Section{Component: "Vulnerabilities", Props: vulnerabilitiesProps}
+var Vulnerabilities = resources.Section{Component: "Vulnerabilities", Props: vulnerabilitiesProps}
 
-func vulnerabilitiesProps(p *webresource.Page) (inertia.Props, error) {
+func vulnerabilitiesProps(p *resources.Page) (inertia.Props, error) {
 	settings, err := scansettings.PropsIn(p.Context, p.Unit, p.Type, p.Record.UUID(), false)
 	if err != nil {
 		return nil, err
@@ -33,7 +33,7 @@ func vulnerabilitiesProps(p *webresource.Page) (inertia.Props, error) {
 	return inertia.P("resourceType", p.Type, "resourceUuid", p.Record.UUID(), "scanSettings", settings, "postQuantum", readiness), nil
 }
 
-func postQuantumProps(p *webresource.Page) (inertia.Props, error) {
+func postQuantumProps(p *resources.Page) (inertia.Props, error) {
 	server, err := support.Of(p).Server(p.Unit)
 	if err != nil {
 		return nil, err
@@ -69,7 +69,7 @@ func publicURLs(app *apiwrite.Record) []string {
 }
 
 // CheckPostQuantum checks the TLS connections of the first 10 domains.
-func CheckPostQuantum(p *webresource.Page) (*webauth.Response, error) {
+func CheckPostQuantum(p *resources.Page) (*webauth.Response, error) {
 	server, err := support.Of(p).Server(p.Unit)
 	if err != nil {
 		return nil, err

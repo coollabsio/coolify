@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"app/handlers/web/resources"
 	"app/handlers/web/support"
 	"app/internal/activity"
 	"app/internal/apiwrite"
@@ -25,12 +26,11 @@ import (
 	"app/internal/serverstate"
 	"app/internal/stopping"
 	"app/internal/webauth"
-	"app/internal/webresource"
 )
 
 // PartAction is the handler of an action on the part of the service in the route.
-func PartAction(run func(*webresource.Page, *apiwrite.Record) (*webauth.Response, error)) webauth.Handler {
-	return webresource.Action("", func(p *webresource.Page) (*webauth.Response, error) {
+func PartAction(run func(*resources.Page, *apiwrite.Record) (*webauth.Response, error)) webauth.Handler {
+	return resources.Action("", func(p *resources.Page) (*webauth.Response, error) {
 		part, err := partOf(p)
 		if err != nil {
 			return nil, err
@@ -40,7 +40,7 @@ func PartAction(run func(*webresource.Page, *apiwrite.Record) (*webauth.Response
 }
 
 // partOf finds the application or the database of the service in the route.
-func partOf(p *webresource.Page) (*apiwrite.Record, error) {
+func partOf(p *resources.Page) (*apiwrite.Record, error) {
 	for _, kind := range []string{"service_application", "service_database"} {
 		parts, err := p.Unit.List(kind, "id", "service_id=$1 AND uuid=$2", p.Record.ID(), p.Params["stack_service_uuid"])
 		if err != nil {
@@ -56,7 +56,7 @@ func partOf(p *webresource.Page) (*apiwrite.Record, error) {
 func isDatabase(part *apiwrite.Record) bool { return part.Model.Type == "service_database" }
 
 // authorizePart is the policy of a part. It drops the reason of the policy of the service.
-func authorizePart(p *webresource.Page, ability string) error {
+func authorizePart(p *resources.Page, ability string) error {
 	allowed, err := p.Can(ability)
 	if err == nil && !allowed {
 		return webauth.Forbidden
@@ -132,7 +132,7 @@ func partForm(part *apiwrite.Record) *apiwrite.Map {
 var specificServices = []string{"quay.io/minio/minio", "minio/minio", "ghcr.io/coollabsio/minio", "coollabsio/minio", "pgsty/silo", "docker.io/pgsty/silo", "svhd/logto", "dxflrs/garage"}
 
 // partsProps are the containers of the service, applications first, with their settings dialogs.
-func partsProps(p *webresource.Page) ([]inertia.Props, error) {
+func partsProps(p *resources.Page) ([]inertia.Props, error) {
 	applications, databases, err := serviceParts(p)
 	if err != nil {
 		return nil, err
@@ -243,7 +243,7 @@ func hasBackups(part *apiwrite.Record) bool {
 }
 
 // publicAddress is the host of getServiceDatabaseUrl().
-func publicAddress(p *webresource.Page, server *apiwrite.Record) (string, error) {
+func publicAddress(p *resources.Page, server *apiwrite.Record) (string, error) {
 	address := ""
 	if server != nil {
 		address = server.Text("ip")
@@ -262,7 +262,7 @@ func publicAddress(p *webresource.Page, server *apiwrite.Record) (string, error)
 	return address, nil
 }
 
-func RestartPart(p *webresource.Page, part *apiwrite.Record) (*webauth.Response, error) {
+func RestartPart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, error) {
 	if err := p.Authorize("update"); err != nil {
 		return nil, err
 	}
@@ -275,15 +275,15 @@ func RestartPart(p *webresource.Page, part *apiwrite.Record) (*webauth.Response,
 		if _, err := activity.Start(p.Unit, server, commands, activity.Options{}); err != nil {
 			return nil, err
 		}
-		return webresource.Success(p.Context, "Service database restarted successfully.")
+		return resources.Success(p.Context, "Service database restarted successfully.")
 	}
 	if _, err := p.Unit.Remote.Run(p.Unit.Ctx, server, commands, remote.Opts{}); err != nil {
 		if message, ok := support.Shown(err); ok {
-			return webresource.Error(p.Context, support.E(message))
+			return resources.Error(p.Context, support.E(message))
 		}
 		return nil, err
 	}
-	return webresource.Success(p.Context, "Service application restarted successfully.")
+	return resources.Success(p.Context, "Service application restarted successfully.")
 }
 
 func validatePart(data apiwrite.Input, imageRequired bool, only ...string) error {
@@ -313,7 +313,7 @@ func validatePart(data apiwrite.Input, imageRequired bool, only ...string) error
 	return nil
 }
 
-func SavePart(p *webresource.Page, part *apiwrite.Record) (*webauth.Response, error) {
+func SavePart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, error) {
 	data, in := partForm(part), p.Form()
 	for _, field := range data.Keys() {
 		if field != "fqdn" && in.Has(field) {
@@ -327,7 +327,7 @@ func SavePart(p *webresource.Page, part *apiwrite.Record) (*webauth.Response, er
 }
 
 // parsePart is generateDockerCompose(): the parse after a save. Its error is one more toast.
-func parsePart(p *webresource.Page) ([]support.Toast, error) {
+func parsePart(p *resources.Page) ([]support.Toast, error) {
 	if err := p.Authorize("update"); err != nil {
 		return refused(err)
 	}
@@ -354,7 +354,7 @@ func refused(err error) ([]support.Toast, error) {
 	return nil, err
 }
 
-func saveApplicationPart(p *webresource.Page, part *apiwrite.Record, data, in apiwrite.Input) (*webauth.Response, error) {
+func saveApplicationPart(p *resources.Page, part *apiwrite.Record, data, in apiwrite.Input) (*webauth.Response, error) {
 	imageRequired := !apiwrite.Blank(part.Get("image"))
 	records := dns.New(p.Unit).Resource(p.Record, p.TeamID, support.TeamWide(p))
 	own := dns.HostnamesOf(part)
@@ -452,7 +452,7 @@ func orNothing(value any) any {
 	return nil
 }
 
-func saveDatabasePart(p *webresource.Page, part *apiwrite.Record, data apiwrite.Input) (*webauth.Response, error) {
+func saveDatabasePart(p *resources.Page, part *apiwrite.Record, data apiwrite.Input) (*webauth.Response, error) {
 	err := authorizePart(p, "update")
 	if err == nil {
 		err = validatePart(data, !apiwrite.Blank(part.Get("image")))
@@ -485,7 +485,7 @@ func saveDatabasePart(p *webresource.Page, part *apiwrite.Record, data apiwrite.
 }
 
 // setPublic is UpdateServiceDatabasePublicAccess.
-func setPublic(p *webresource.Page, part *apiwrite.Record, public bool, port, timeout any) error {
+func setPublic(p *resources.Page, part *apiwrite.Record, public bool, port, timeout any) error {
 	if err := part.Fill(apiwrite.M("is_public", public, "public_port", orNothing(port), "public_port_timeout", orNothing(timeout))); err != nil {
 		return err
 	}
@@ -495,7 +495,7 @@ func setPublic(p *webresource.Page, part *apiwrite.Record, public bool, port, ti
 	return p.Unit.Commit()
 }
 
-func PublishPart(p *webresource.Page, part *apiwrite.Record) (*webauth.Response, error) {
+func PublishPart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, error) {
 	if !isDatabase(part) {
 		return nil, webauth.NotFound
 	}
@@ -509,10 +509,10 @@ func PublishPart(p *webresource.Page, part *apiwrite.Record) (*webauth.Response,
 	public, port, timeout := in.Boolean("isPublic", false), in.Get("publicPort"), part.Get("public_port_timeout")
 	if public {
 		if !apiwrite.Bool(port) {
-			return webresource.Error(p.Context, "Public port is required.")
+			return resources.Error(p.Context, "Public port is required.")
 		}
 		if !strings.HasPrefix(part.Text("status"), "running") {
-			return webresource.Error(p.Context, "Database must be started to be publicly accessible.")
+			return resources.Error(p.Context, "Database must be started to be publicly accessible.")
 		}
 	}
 	env, err := support.Environment(p.Context)
@@ -530,7 +530,7 @@ func PublishPart(p *webresource.Page, part *apiwrite.Record) (*webauth.Response,
 			return nil, loadErr
 		}
 		if err = (dbstart.Deps{Env: env}).StartProxy(p, proxy); err == nil && !apiwrite.Bool(proxy.Get("is_public")) {
-			return webresource.Error(p.Context, support.E("Public port "+apiwrite.String(port)+" is already in use on the server."))
+			return resources.Error(p.Context, support.E("Public port "+apiwrite.String(port)+" is already in use on the server."))
 		}
 	} else {
 		err = stopPartProxy(p, env, part)
@@ -543,13 +543,13 @@ func PublishPart(p *webresource.Page, part *apiwrite.Record) (*webauth.Response,
 		if err := setPublic(p, part, !public, port, timeout); err != nil {
 			return nil, err
 		}
-		return webresource.Error(p.Context, support.E(text))
+		return resources.Error(p.Context, support.E(text))
 	}
-	return webresource.Success(p.Context, message)
+	return resources.Success(p.Context, message)
 }
 
 // stopPartProxy is StopDatabaseProxy.
-func stopPartProxy(p *webresource.Page, env *serverstate.Env, part *apiwrite.Record) error {
+func stopPartProxy(p *resources.Page, env *serverstate.Env, part *apiwrite.Record) error {
 	server, err := stopping.LoadServer(p, env.DB, apiwrite.Int(p.Record.Raw("server_id")), false)
 	if err != nil {
 		return err
@@ -557,10 +557,10 @@ func stopPartProxy(p *webresource.Page, env *serverstate.Env, part *apiwrite.Rec
 	return stopping.Deps{Env: env}.DatabaseProxy(p, part.UUID(), server)
 }
 
-func servicePage(p *webresource.Page) string { return p.Link("configuration") }
+func servicePage(p *resources.Page) string { return p.Link("configuration") }
 
 // removePartContainer is DeleteService::removeSubresourceContainer(). It tells whether the container is gone.
-func removePartContainer(p *webresource.Page, part *apiwrite.Record) (bool, error) {
+func removePartContainer(p *resources.Page, part *apiwrite.Record) (bool, error) {
 	env, err := support.Environment(p.Context)
 	if err != nil {
 		return false, err
@@ -586,7 +586,7 @@ func removePartContainer(p *webresource.Page, part *apiwrite.Record) (bool, erro
 	return true, nil
 }
 
-func DeletePart(p *webresource.Page, part *apiwrite.Record) (*webauth.Response, error) {
+func DeletePart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, error) {
 	if err := authorizePart(p, "delete"); err != nil {
 		return nil, err
 	}
@@ -615,7 +615,7 @@ func DeletePart(p *webresource.Page, part *apiwrite.Record) (*webauth.Response, 
 	return p.JSON(http.StatusOK, inertia.P("toast", shown, "redirect", servicePage(p)))
 }
 
-func ConvertPart(p *webresource.Page, part *apiwrite.Record) (*webauth.Response, error) {
+func ConvertPart(p *resources.Page, part *apiwrite.Record) (*webauth.Response, error) {
 	if err := authorizePart(p, "update"); err != nil {
 		return nil, err
 	}
@@ -658,7 +658,7 @@ func ConvertPart(p *webresource.Page, part *apiwrite.Record) (*webauth.Response,
 }
 
 // logServer is the server of the proxy logs of a database. It is nil when it does not work.
-func logServer(p *webresource.Page, part *apiwrite.Record) (*serverstate.Server, error) {
+func logServer(p *resources.Page, part *apiwrite.Record) (*serverstate.Server, error) {
 	if !isDatabase(part) {
 		return nil, webauth.NotFound
 	}
@@ -680,7 +680,7 @@ func logServer(p *webresource.Page, part *apiwrite.Record) (*serverstate.Server,
 }
 
 // logLines is the line count of the log viewer: -1 is every line.
-func logLines(p *webresource.Page) int64 {
+func logLines(p *resources.Page) int64 {
 	lines, err := strconv.ParseInt(strings.TrimSpace(apiwrite.String(p.Form().Get("lines"))), 10, 64)
 	switch {
 	case err == nil && lines == -1:
@@ -691,7 +691,7 @@ func logLines(p *webresource.Page) int64 {
 	return min(lines, containerlogs.MaxViewerLines)
 }
 
-func PartLogs(p *webresource.Page, part *apiwrite.Record) (*webauth.Response, error) {
+func PartLogs(p *resources.Page, part *apiwrite.Record) (*webauth.Response, error) {
 	lines := logLines(p)
 	server, err := logServer(p, part)
 	if err != nil {
@@ -713,8 +713,8 @@ func PartLogs(p *webresource.Page, part *apiwrite.Record) (*webauth.Response, er
 }
 
 // PartLogsExport gives the text to copy or to download. Only a team admin can get it with the secrets of the service.
-func PartLogsExport(download bool) func(*webresource.Page, *apiwrite.Record) (*webauth.Response, error) {
-	return func(p *webresource.Page, part *apiwrite.Record) (*webauth.Response, error) {
+func PartLogsExport(download bool) func(*resources.Page, *apiwrite.Record) (*webauth.Response, error) {
+	return func(p *resources.Page, part *apiwrite.Record) (*webauth.Response, error) {
 		in, err := support.Validate(p.Context, apiwrite.F("hide_secrets", "nullable|boolean"))
 		if err != nil {
 			return nil, err
@@ -758,7 +758,7 @@ func PartLogsExport(download bool) func(*webresource.Page, *apiwrite.Record) (*w
 
 // OpenPart sends the old page of a stack part to the General section of the service, which opens the settings in a dialog.
 func OpenPart(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
-	p, err := webresource.Open(c, u)
+	p, err := resources.Open(c, u)
 	if err != nil {
 		return nil, err
 	}

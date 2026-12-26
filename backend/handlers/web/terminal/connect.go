@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"app/handlers/web/resources"
 	webservers "app/handlers/web/servers"
 	"app/internal/apiwrite"
 	"app/internal/inertia"
@@ -15,7 +16,6 @@ import (
 	"app/internal/stopping"
 	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/webresource"
 )
 
 // notAllowed is the text for denied and unknown targets, so that resources of other teams stay hidden.
@@ -149,7 +149,7 @@ func (o choice) target() string { return o.server.UUID + ":" + o.container }
 // resource is an application, database or service with the servers that run it.
 type resource struct {
 	kind, uuid string
-	hosts      []*webresource.Host
+	hosts      []*resources.Host
 	names      []string // the running containers of a database or service, from the saved status
 }
 
@@ -157,7 +157,7 @@ type resource struct {
 func openResource(c *webauth.Context, kind, uuid string) (r resource, err error) {
 	r.kind = kind
 	err = c.Write(func(u *apiwrite.Unit) error {
-		p, err := webresource.OpenUUID(c, u, kind, uuid)
+		p, err := resources.OpenUUID(c, u, kind, uuid)
 		if err != nil {
 			return err
 		}

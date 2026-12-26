@@ -3,16 +3,16 @@ package deployments
 import (
 	"encoding/base64"
 
+	"app/handlers/web/resources"
 	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/inertia"
 	"app/internal/webauth"
-	"app/internal/webresource"
 )
 
 // Scaling is the section with the servers, the replicas and the load balancer of an application.
-var Scaling = webresource.Section{Component: "Scaling", Props: scalingProps}
+var Scaling = resources.Section{Component: "Scaling", Props: scalingProps}
 
 func orNull(text string) any {
 	if text == "" {
@@ -21,7 +21,7 @@ func orNull(text string) any {
 	return text
 }
 
-func scalingProps(p *webresource.Page) (inertia.Props, error) {
+func scalingProps(p *resources.Page) (inertia.Props, error) {
 	servers, err := serversProps(p)
 	if err != nil {
 		return nil, err
@@ -72,7 +72,7 @@ func scalingProps(p *webresource.Page) (inertia.Props, error) {
 		"supportsStickySessionMaxAge", app.SupportsStickyMaxAge(), "url", p.Link("scaling.save"))), nil
 }
 
-func SaveScaling(p *webresource.Page) (*webauth.Response, error) {
+func SaveScaling(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("loadBalancerStrategy", "required|in:round_robin,least_connections,least_time,client_ip"),
 		apiwrite.F("isStickySessionEnabled", "required|boolean"), apiwrite.F("stickySessionCookieName", "nullable|string"))
 	if err != nil {

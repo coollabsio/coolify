@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 
+	"app/handlers/web/resources"
 	"app/handlers/web/support"
 	"app/internal/access"
 	"app/internal/apiwrite"
@@ -19,13 +20,12 @@ import (
 	"app/internal/servicefiles"
 	"app/internal/services"
 	"app/internal/webauth"
-	"app/internal/webresource"
 )
 
 // Configuration is the General section of a service.
-var Configuration = webresource.Section{Component: "ServiceConfiguration", Props: serviceConfigurationProps}
+var Configuration = resources.Section{Component: "ServiceConfiguration", Props: serviceConfigurationProps}
 
-func serviceConfigurationProps(p *webresource.Page) (inertia.Props, error) {
+func serviceConfigurationProps(p *resources.Page) (inertia.Props, error) {
 	update, err := p.Can("update")
 	if err != nil {
 		return nil, err
@@ -79,7 +79,7 @@ func serviceConfigurationProps(p *webresource.Page) (inertia.Props, error) {
 }
 
 // composeProps gives the Compose files to users who can change the service, without the locked values.
-func composeProps(p *webresource.Page) (any, error) {
+func composeProps(p *resources.Page) (any, error) {
 	if !p.CanIgnoringFile() {
 		return nil, nil
 	}
@@ -102,7 +102,7 @@ func composeProps(p *webresource.Page) (any, error) {
 		"canValidate", apiwrite.Blank(p.Record.Get("service_type"))), nil
 }
 
-func serviceParts(p *webresource.Page) (applications, databases []*apiwrite.Record, err error) {
+func serviceParts(p *resources.Page) (applications, databases []*apiwrite.Record, err error) {
 	if applications, err = p.Unit.List("service_application", "id", "service_id=$1", p.Record.ID()); err != nil {
 		return nil, nil, err
 	}
@@ -110,7 +110,7 @@ func serviceParts(p *webresource.Page) (applications, databases []*apiwrite.Reco
 	return applications, databases, err
 }
 
-func serviceDetails(p *webresource.Page) (inertia.Props, error) {
+func serviceDetails(p *resources.Page) (inertia.Props, error) {
 	server, err := support.Of(p).Server(p.Unit)
 	if err != nil {
 		return nil, err
@@ -139,7 +139,7 @@ func serviceDetails(p *webresource.Page) (inertia.Props, error) {
 }
 
 // documentationURL is Service::documentation().
-func documentationURL(p *webresource.Page) (any, error) {
+func documentationURL(p *resources.Page) (any, error) {
 	entries, err := composestore.Catalog(p.Unit)
 	if err != nil {
 		return nil, err
@@ -158,8 +158,8 @@ func documentationURL(p *webresource.Page) (any, error) {
 	return "https://coolify.io/docs", nil
 }
 
-func Switch(field, column, message string) func(*webresource.Page) (*webauth.Response, error) {
-	return func(p *webresource.Page) (*webauth.Response, error) {
+func Switch(field, column, message string) func(*resources.Page) (*webauth.Response, error) {
+	return func(p *resources.Page) (*webauth.Response, error) {
 		in, err := support.Validate(p.Context, apiwrite.F(field, "required|boolean"))
 		if err != nil {
 			return nil, err
@@ -170,16 +170,16 @@ func Switch(field, column, message string) func(*webresource.Page) (*webauth.Res
 		if err := p.Unit.Save(p.Record); err != nil {
 			return nil, err
 		}
-		return webresource.Success(p.Context, message)
+		return resources.Success(p.Context, message)
 	}
 }
 
 // serviceServer is $service->server.
-func serviceServer(p *webresource.Page) (*remote.Server, error) {
+func serviceServer(p *resources.Page) (*remote.Server, error) {
 	return remote.LoadServer(p.Unit.Ctx, p.Unit.Tx, apiwrite.Int(p.Record.Raw("server_id")))
 }
 
-func ValidateCompose(p *webresource.Page) (*webauth.Response, error) {
+func ValidateCompose(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("dockerComposeRaw", "nullable|string"))
 	if err != nil {
 		return nil, err
@@ -189,7 +189,7 @@ func ValidateCompose(p *webresource.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	refused := func(message string) (*webauth.Response, error) {
-		return webresource.Error(p.Context, "Invalid docker-compose file.\n"+support.E(message))
+		return resources.Error(p.Context, "Invalid docker-compose file.\n"+support.E(message))
 	}
 	// PHP answers the TypeError of a missing file, with the path of its source file.
 	if apiwrite.Blank(in.Get("dockerComposeRaw")) {
@@ -210,7 +210,7 @@ func ValidateCompose(p *webresource.Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return webresource.Success(p.Context, "Docker compose is valid.")
+	return resources.Success(p.Context, "Docker compose is valid.")
 }
 
 func scalarText(value any) *string {
@@ -222,7 +222,7 @@ func scalarText(value any) *string {
 }
 
 // Save saves the form, the settings of the known images and the Compose file of the service.
-func Save(p *webresource.Page) (*webauth.Response, error) {
+func Save(p *resources.Page) (*webauth.Response, error) {
 	fields, err := serviceFields(p.Unit, p.Record)
 	if err != nil {
 		return nil, err
@@ -248,12 +248,12 @@ func Save(p *webresource.Page) (*webauth.Response, error) {
 		}
 	}
 	if err != nil {
-		return webresource.Error(p.Context, support.E(message))
+		return resources.Error(p.Context, support.E(message))
 	}
-	return webresource.Success(p.Context, "Service saved.")
+	return resources.Success(p.Context, "Service saved.")
 }
 
-func submitService(p *webresource.Page, fields []serviceField, environment bool) error {
+func submitService(p *resources.Page, fields []serviceField, environment bool) error {
 	in := p.Form()
 	submitted, _ := in.Get("fields").(*apiwrite.Map)
 	values := apiwrite.M()
@@ -346,7 +346,7 @@ func booleanOrNull(value any) any {
 }
 
 // writeServiceFiles is saveComposeConfigs(). It commits first, because the saved form stays when the server refuses a file.
-func writeServiceFiles(p *webresource.Page) error {
+func writeServiceFiles(p *resources.Page) error {
 	if err := p.Unit.Commit(); err != nil {
 		return err
 	}

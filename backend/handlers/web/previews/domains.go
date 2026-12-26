@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 
+	"app/handlers/web/resources"
 	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose"
@@ -17,7 +18,6 @@ import (
 	"app/internal/serverstate"
 	"app/internal/stopping"
 	"app/internal/webauth"
-	"app/internal/webresource"
 )
 
 const unreadableCompose = "Compose configuration could not be parsed. Preview domains were not changed."
@@ -33,7 +33,7 @@ func invalidField(field, message string) error {
 	return webauth.Errors(errs)
 }
 
-func ChangeDomains(p *webresource.Page) (*webauth.Response, error) {
+func ChangeDomains(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, append([]apiwrite.FieldRules{apiwrite.F("previewId", "required|integer"),
 		apiwrite.F("action", "required|string|in:add,generate,update,regenerate,remove,check,poll"), apiwrite.F("key", "nullable|string|size:64"),
 		apiwrite.F("service", "nullable|string"), apiwrite.F("force", "boolean"), apiwrite.F("checking", "nullable|array"), apiwrite.F("checking.*", "string|size:64"),
@@ -59,13 +59,13 @@ func ChangeDomains(p *webresource.Page) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]func(*webresource.Page, *previewEditor, apiwrite.Input) (*webauth.Response, error){
+	return map[string]func(*resources.Page, *previewEditor, apiwrite.Input) (*webauth.Response, error){
 		"add": addPreviewDomain, "generate": generatePreviewDomain, "update": updatePreviewDomain, "regenerate": regeneratePreviewHost,
 		"remove": removePreviewDomain, "check": checkPreviewDomains, "poll": pollPreviewDomains,
 	}[action](p, editor, in)
 }
 
-func addPreviewDomain(p *webresource.Page, editor *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
+func addPreviewDomain(p *resources.Page, editor *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
 	var service *string
 	if editor.isCompose() {
 		services, err := editor.shownServices()
@@ -107,7 +107,7 @@ func addPreviewDomain(p *webresource.Page, editor *previewEditor, in apiwrite.In
 		return nil, err
 	}
 	if saved == nil {
-		return webresource.Error(p.Context, unreadableCompose)
+		return resources.Error(p.Context, unreadableCompose)
 	}
 	if err := editor.queueCheck(p, saved[len(saved)-1]); err != nil {
 		return nil, err
@@ -115,7 +115,7 @@ func addPreviewDomain(p *webresource.Page, editor *previewEditor, in apiwrite.In
 	return support.Answer(p.Context, inertia.P("saved", true), support.Success("Domain added. DNS check started."))
 }
 
-func generatePreviewDomain(p *webresource.Page, editor *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
+func generatePreviewDomain(p *resources.Page, editor *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
 	done := func() (*webauth.Response, error) {
 		return support.Answer(p.Context, inertia.P("saved", true), support.Success("Domain generated."))
 	}
@@ -155,7 +155,7 @@ func generatePreviewDomain(p *webresource.Page, editor *previewEditor, in apiwri
 		return nil, err
 	}
 	if saved == nil {
-		return webresource.Error(p.Context, unreadableCompose)
+		return resources.Error(p.Context, unreadableCompose)
 	}
 	return done()
 }
@@ -170,7 +170,7 @@ func find(rows []domainRow, key string) int {
 	return -1
 }
 
-func updatePreviewDomain(p *webresource.Page, editor *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
+func updatePreviewDomain(p *resources.Page, editor *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
 	rows, err := editor.rows()
 	if err != nil {
 		return nil, err
@@ -210,7 +210,7 @@ func updatePreviewDomain(p *webresource.Page, editor *previewEditor, in apiwrite
 		return nil, err
 	}
 	if saved == nil {
-		return webresource.Error(p.Context, unreadableCompose)
+		return resources.Error(p.Context, unreadableCompose)
 	}
 	if !moved {
 		return support.Answer(p.Context, inertia.P("saved", true), support.Success("Domain updated."))
@@ -221,13 +221,13 @@ func updatePreviewDomain(p *webresource.Page, editor *previewEditor, in apiwrite
 	return support.Answer(p.Context, inertia.P("saved", true), support.Success("Domain updated. DNS check started."))
 }
 
-func regeneratePreviewHost(p *webresource.Page, _ *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
+func regeneratePreviewHost(p *resources.Page, _ *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
 	server, err := support.Of(p).Server(p.Unit)
 	if err != nil {
 		return nil, err
 	}
 	if server == nil {
-		return webresource.Error(p.Context, "No server found for this preview.")
+		return resources.Error(p.Context, "No server found for this preview.")
 	}
 	host, err := randomHost(p, support.DomainParts(in).Host)
 	if err != nil {
@@ -237,7 +237,7 @@ func regeneratePreviewHost(p *webresource.Page, _ *previewEditor, in apiwrite.In
 }
 
 // randomHost is a new host on the wildcard domain of the server. It keeps a leading "www.".
-func randomHost(p *webresource.Page, current string) (string, error) {
+func randomHost(p *resources.Page, current string) (string, error) {
 	id, err := apiwrite.NewPublicID()
 	if err != nil {
 		return "", err
@@ -253,7 +253,7 @@ func randomHost(p *webresource.Page, current string) (string, error) {
 	return host, nil
 }
 
-func removePreviewDomain(p *webresource.Page, editor *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
+func removePreviewDomain(p *resources.Page, editor *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
 	rows, err := editor.rows()
 	if err != nil {
 		return nil, err
@@ -272,7 +272,7 @@ func removePreviewDomain(p *webresource.Page, editor *previewEditor, in apiwrite
 	return confirmation(p, "success", "Success", "Domain removed.")
 }
 
-func checkPreviewDomains(p *webresource.Page, editor *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
+func checkPreviewDomains(p *resources.Page, editor *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
 	rows, err := editor.rows()
 	if err != nil {
 		return nil, err
@@ -294,7 +294,7 @@ func checkPreviewDomains(p *webresource.Page, editor *previewEditor, in apiwrite
 	return support.Answer(p.Context, nil)
 }
 
-func pollPreviewDomains(p *webresource.Page, editor *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
+func pollPreviewDomains(p *resources.Page, editor *previewEditor, in apiwrite.Input) (*webauth.Response, error) {
 	checking := map[string]bool{}
 	switch list := in.Get("checking").(type) {
 	case []any:

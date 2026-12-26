@@ -3,17 +3,17 @@ package deployments
 import (
 	"net/http"
 
+	"app/handlers/web/resources"
 	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/inertia"
 	"app/internal/sitearchive"
 	"app/internal/webauth"
-	"app/internal/webresource"
 )
 
 // ArchiveAction opens the application for a user who can change and deploy it.
-func ArchiveAction(run func(p *webresource.Page) (*webauth.Response, error)) webauth.Handler {
-	handler := webresource.Action("update", func(p *webresource.Page) (*webauth.Response, error) {
+func ArchiveAction(run func(p *resources.Page) (*webauth.Response, error)) webauth.Handler {
+	handler := resources.Action("update", func(p *resources.Page) (*webauth.Response, error) {
 		if err := p.Authorize("deploy"); err != nil {
 			return nil, err
 		}
@@ -30,7 +30,7 @@ func ArchiveAction(run func(p *webresource.Page) (*webauth.Response, error)) web
 
 const notAnArchiveSite = "This application is not deployed from an uploaded archive."
 
-func PrepareArchive(p *webresource.Page) (*webauth.Response, error) {
+func PrepareArchive(p *resources.Page) (*webauth.Response, error) {
 	if !apiwrite.Bool(p.Record.Get("is_archive_source")) {
 		return support.Answer(p.Context, nil, support.Failure(notAnArchiveSite))
 	}
@@ -41,7 +41,7 @@ func PrepareArchive(p *webresource.Page) (*webauth.Response, error) {
 	return p.JSON(http.StatusOK, inertia.P("upload_id", upload.UploadID, "url", upload.URL, "headers", []any{}, "expires_at", upload.Expires.Format("2006-01-02T15:04:05-07:00")))
 }
 
-func DeployArchive(p *webresource.Page) (*webauth.Response, error) {
+func DeployArchive(p *resources.Page) (*webauth.Response, error) {
 	in, err := support.Validate(p.Context, apiwrite.F("uploadId", "required|string|max:255"))
 	if err != nil {
 		return nil, err

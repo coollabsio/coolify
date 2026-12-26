@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"app/handlers/web/resourcepage"
+	"app/handlers/web/resources"
 	"app/internal/apiwrite"
 	"app/internal/backupschedules"
 	"app/internal/backupstorage"
@@ -16,7 +17,6 @@ import (
 	"app/internal/webauth"
 	"app/internal/webdownload"
 	"app/internal/webplace"
-	"app/internal/webresource"
 )
 
 const (
@@ -25,7 +25,7 @@ const (
 )
 
 // ShowServiceBackups is the page with the backups of a service.
-func ShowServiceBackups(p *webresource.Page) (*webauth.Response, error) {
+func ShowServiceBackups(p *resources.Page) (*webauth.Response, error) {
 	return renderServiceBackups(p, p.Query("backup_uuid"), nil)
 }
 
@@ -35,15 +35,15 @@ func RedirectToServiceBackups(v *volumeCall) (*webauth.Response, error) {
 }
 
 // VolumeDownloadStatus answers the poll for a prepared download of a backup of an application or service.
-func VolumeDownloadStatus(p *webresource.Page) (*webauth.Response, error) {
+func VolumeDownloadStatus(p *resources.Page) (*webauth.Response, error) {
 	return preparedDownload(p.Context)
 }
 
 // OnResource opens the application or service of a polled route in any team of the user.
-func OnResource(ability string, fn func(*webresource.Page) (*webauth.Response, error)) webauth.Handler {
+func OnResource(ability string, fn func(*resources.Page) (*webauth.Response, error)) webauth.Handler {
 	return func(c *webauth.Context) (*webauth.Response, error) {
 		return inTransaction(c, func(u *apiwrite.Unit) (*webauth.Response, error) {
-			p, err := webresource.OpenUUID(c, u, c.Params["type"], c.Params["uuid"])
+			p, err := resources.OpenUUID(c, u, c.Params["type"], c.Params["uuid"])
 			if err != nil {
 				return nil, err
 			}
@@ -56,11 +56,11 @@ func OnResource(ability string, fn func(*webresource.Page) (*webauth.Response, e
 }
 
 type volumeCall struct {
-	*webresource.Page
+	*resources.Page
 	*backupschedules.Volume
 }
 
-func findVolume(p *webresource.Page, uuid string) (*volumeCall, error) {
+func findVolume(p *resources.Page, uuid string) (*volumeCall, error) {
 	v, err := backupschedules.FindVolume(p.Unit, p.Record, p.TeamID, uuid)
 	if err == nil && v == nil {
 		err = webauth.Missing("ScheduledVolumeBackup")
@@ -70,7 +70,7 @@ func findVolume(p *webresource.Page, uuid string) (*volumeCall, error) {
 
 // openVolume finds the schedule of the route after the policy view, and then checks the ability.
 func openVolume(c *webauth.Context, u *apiwrite.Unit, ability string) (*volumeCall, error) {
-	p, err := webresource.Open(c, u)
+	p, err := resources.Open(c, u)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +97,7 @@ func OnVolume(ability string, fn func(*volumeCall) (*webauth.Response, error)) w
 }
 
 // redirectService keeps ?ui=svelte, as PHP does.
-func redirectService(p *webresource.Page, route string, parameters ...string) *webauth.Response {
+func redirectService(p *resources.Page, route string, parameters ...string) *webauth.Response {
 	url := p.RouteURL(route, parameters...)
 	if p.Query("ui") == "svelte" {
 		url += "?ui=svelte"
@@ -110,7 +110,7 @@ func (v *volumeCall) redirectService(route string, parameters ...string) *webaut
 }
 
 // ShowServiceDatabase sends the old pages of a service database to the backups of the service.
-func ShowServiceDatabase(p *webresource.Page) (*webauth.Response, error) {
+func ShowServiceDatabase(p *resources.Page) (*webauth.Response, error) {
 	part, err := webplace.First(p.Unit, "service_database", "id", "service_id=$1 AND uuid=$2 AND deleted_at IS NULL", p.Record.ID(), p.Params["stack_service_uuid"])
 	if err != nil {
 		return nil, err
@@ -138,21 +138,21 @@ func missing(err error) error {
 }
 
 // backupsFrame are the props of the frame on each backups page.
-func backupsFrame(p *webresource.Page, route string) (inertia.Props, error) {
+func backupsFrame(p *resources.Page, route string) (inertia.Props, error) {
 	resource, err := p.ResourceProp()
 	return inertia.P("title", resourcepage.Shortened(p.Record.Text("name"))+" > Backups | Coolify", "resource", resource,
-		"layout", inertia.Lazy(func() (any, error) { return webresource.Layout(p, route) }), "navContext", webresource.NavContext(p),
-		"breadcrumbs", inertia.Lazy(func() (any, error) { return webresource.Breadcrumbs(p) })), err
+		"layout", inertia.Lazy(func() (any, error) { return resources.Layout(p, route) }), "navContext", resources.NavContext(p),
+		"breadcrumbs", inertia.Lazy(func() (any, error) { return resources.Breadcrumbs(p) })), err
 }
 
-func searchText(p *webresource.Page) string {
+func searchText(p *resources.Page) string {
 	if p.R.Method == http.MethodGet || p.R.Method == http.MethodHead {
 		return p.Query("search")
 	}
 	return p.Form().Text("search")
 }
 
-func ShowApplicationBackups(p *webresource.Page) (*webauth.Response, error) {
+func ShowApplicationBackups(p *resources.Page) (*webauth.Response, error) {
 	// An archive site has no backups page.
 	if apiwrite.Bool(p.Record.Raw("is_archive_source")) {
 		return p.Redirect(p.RouteURL("project.application.configuration", p.Place.Parameters()...)), nil
@@ -161,11 +161,11 @@ func ShowApplicationBackups(p *webresource.Page) (*webauth.Response, error) {
 }
 
 // parts are the service databases of a service or a Compose application.
-func parts(p *webresource.Page) ([]*apiwrite.Record, error) {
+func parts(p *resources.Page) ([]*apiwrite.Record, error) {
 	return p.Unit.List("service_database", "id", p.Type+"_id=$1 AND deleted_at IS NULL", p.Record.ID())
 }
 
-func partOptions(databases []*apiwrite.Record, keep func(*DatabasePage) bool, p *webresource.Page) []inertia.Props {
+func partOptions(databases []*apiwrite.Record, keep func(*DatabasePage) bool, p *resources.Page) []inertia.Props {
 	options := []inertia.Props{}
 	for _, database := range databases {
 		if keep(&DatabasePage{p, database}) {
@@ -176,7 +176,7 @@ func partOptions(databases []*apiwrite.Record, keep func(*DatabasePage) bool, p 
 }
 
 // createForms are the props of the dialogs for a new schedule, or nil for a user who cannot manage backups.
-func createForms(p *webresource.Page, databases []*apiwrite.Record, manage bool) (volume, database any, err error) {
+func createForms(p *resources.Page, databases []*apiwrite.Record, manage bool) (volume, database any, err error) {
 	if !manage {
 		return nil, nil, nil
 	}
@@ -190,7 +190,7 @@ func createForms(p *webresource.Page, databases []*apiwrite.Record, manage bool)
 	return volume, database, err
 }
 
-func executionLinks(p *webresource.Page) inertia.Props {
+func executionLinks(p *resources.Page) inertia.Props {
 	link := func(name string) string {
 		return p.Path("resource.volume-backups."+name, "type", p.Type, "uuid", p.Record.UUID())
 	}
@@ -198,7 +198,7 @@ func executionLinks(p *webresource.Page) inertia.Props {
 }
 
 // partSchedule is the dialog of a schedule of a database of the resource. found is false without such a schedule.
-func partSchedule(p *webresource.Page, databases []*apiwrite.Record, uuid string) (props any, found bool, err error) {
+func partSchedule(p *resources.Page, databases []*apiwrite.Record, uuid string) (props any, found bool, err error) {
 	for _, database := range databases {
 		d := &DatabasePage{p, database}
 		if s, err := findSchedule(d, uuid); err != nil {
@@ -215,7 +215,7 @@ func partSchedule(p *webresource.Page, databases []*apiwrite.Record, uuid string
 	return nil, false, nil
 }
 
-func renderApplicationBackups(p *webresource.Page, selected string, problems inertia.Props) (*webauth.Response, error) {
+func renderApplicationBackups(p *resources.Page, selected string, problems inertia.Props) (*webauth.Response, error) {
 	frame, err := backupsFrame(p, applicationBackupsPage)
 	if err != nil {
 		return nil, err
@@ -255,7 +255,7 @@ func renderApplicationBackups(p *webresource.Page, selected string, problems ine
 	)...))
 }
 
-func renderServiceBackups(p *webresource.Page, selected string, problems inertia.Props) (*webauth.Response, error) {
+func renderServiceBackups(p *resources.Page, selected string, problems inertia.Props) (*webauth.Response, error) {
 	frame, err := backupsFrame(p, serviceBackupsPage)
 	if err != nil {
 		return nil, err
@@ -386,7 +386,7 @@ func (v *volumeCall) props(section string) (inertia.Props, error) {
 }
 
 // VolumeForm is createProps(): the volumes and directories, and the schedules that some of them have.
-func VolumeForm(p *webresource.Page) (inertia.Props, error) {
+func VolumeForm(p *resources.Page) (inertia.Props, error) {
 	targets, err := backupschedules.Targets(p.Unit, p.Record)
 	if err != nil {
 		return nil, err
@@ -425,7 +425,7 @@ type backupRow struct {
 	bucket bool
 }
 
-func (r *backupRow) props(p *webresource.Page) (inertia.Props, error) {
+func (r *backupRow) props(p *resources.Page) (inertia.Props, error) {
 	executions, order := backupstorage.Volume.Executions, "id DESC"
 	if r.key == "database" {
 		executions, order = backupstorage.Database.Executions, "created_at DESC"
@@ -492,7 +492,7 @@ func latestStatus(status string, enabled bool, finished sql.NullTime, now time.T
 }
 
 // backupRows are the schedules of the databases and then of the volumes, the newest first.
-func backupRows(p *webresource.Page) ([]inertia.Props, error) {
+func backupRows(p *resources.Page) ([]inertia.Props, error) {
 	rows := []inertia.Props{}
 	schedules, err := p.Unit.List("scheduled_database_backup", "created_at DESC,id", "database_type=$1 AND database_id IN (SELECT id FROM service_databases WHERE "+p.Type+"_id=$2 AND deleted_at IS NULL)",
 		apiwrite.ModelOf("service_database").Class, p.Record.ID())
