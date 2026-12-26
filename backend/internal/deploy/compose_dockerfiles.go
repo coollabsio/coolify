@@ -1,13 +1,13 @@
 package deploy
 
 import (
+	slash "path"
 	"slices"
 	"strconv"
 	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
-	"app/internal/compose/yaml"
 	"app/internal/dockerconf"
 	"app/internal/remote"
 )
@@ -360,12 +360,7 @@ func (d *deployment) ensureForkBuildFilesInRepository() {
 	if !d.previewMayComeFromFork() {
 		return
 	}
-	parsed, err := yaml.ParseWith(d.application.Text("docker_compose_raw"), yaml.ParseOptions{Tags: true})
-	document, _ := yaml.WithoutTags(parsed).(*php.Array)
-	if err != nil || document == nil {
-		return
-	}
-	paths := buildFiles(document)
+	paths := buildFiles(d.loadedCompose())
 	if len(paths) == 0 {
 		return
 	}
@@ -389,9 +384,18 @@ func (d *deployment) ensureForkBuildFilesInRepository() {
 }
 
 // outsideScript prints "inside", or "outside" with the first path that leaves the checkout. Paths that do not exist fail
-// in the build.
+// in the build. Docker Compose removes ".." from the text of a path before it follows links, so each path is also checked
+// in that form.
 func outsideScript(checkout, directory string, paths []string) string {
-	return "root=$(realpath " + checkout + ") && cd " + directory + " && found=inside && for path in " + quotedWords(paths) + "; do " +
+	var words []string
+	for _, path := range paths {
+		for _, form := range []string{path, slash.Clean(directory + "/" + path)} {
+			if !slices.Contains(words, form) {
+				words = append(words, form)
+			}
+		}
+	}
+	return "root=$(realpath " + remote.Quote(checkout) + ") && cd " + remote.Quote(directory) + " && found=inside && for path in " + quotedWords(words) + "; do " +
 		`if [ -e "$path" ] || [ -L "$path" ]; then real=$(realpath "$path" 2>/dev/null); case "$real/" in "$root"/*) ;; *) found="outside $path"; break ;; esac; fi; ` +
 		`done && echo "$found"`
 }

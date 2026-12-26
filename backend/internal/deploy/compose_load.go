@@ -11,7 +11,6 @@ import (
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
-	"app/internal/compose/yaml"
 	"app/internal/envvars"
 	"app/internal/loadcompose"
 	"app/internal/remote"
@@ -57,15 +56,24 @@ func (d *deployment) loadComposeFile() {
 	}
 }
 
+// loadedCompose is loadedComposeFile(): the file for the checks of a preview that can come from a fork, as Docker Compose
+// reads it. A file that Coolify cannot read stops the deployment, because the checks would find nothing in it.
+func (d *deployment) loadedCompose() *php.Array {
+	parsed, err := compose.ParseWithoutTags(d.application.Text("docker_compose_raw"))
+	if err != nil {
+		d.stopCompose("Coolify cannot read the Docker Compose file, so it cannot check the files that a pull request from a fork supplies. "+err.Error(), nil)
+	}
+	document, _ := parsed.(*php.Array)
+	if document == nil {
+		d.stopCompose("the Docker Compose file has no content that Coolify can check. A pull request that can come from a fork needs this check.", nil)
+	}
+	return document
+}
+
 // ensureComposeReadsNoServiceFiles is ensureComposeFileReadsNoServiceFilesFromPullRequest(). Docker Compose reads the
 // extends.file and the label_file of a service from the checkout, so a fork could set the privileges, mounts or labels.
 func (d *deployment) ensureComposeReadsNoServiceFiles() {
-	parsed, err := yaml.ParseWith(d.application.Text("docker_compose_raw"), yaml.ParseOptions{Tags: true})
-	document, _ := yaml.WithoutTags(parsed).(*php.Array)
-	if err != nil || document == nil {
-		return
-	}
-	services := composeServices(document)
+	services := composeServices(d.loadedCompose())
 	for _, name := range services.Keys() {
 		service := services.Array(name)
 		if service == nil {

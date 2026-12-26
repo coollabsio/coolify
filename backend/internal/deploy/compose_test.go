@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -143,6 +144,8 @@ func TestForkBuildFilesStayInTheCheckout(t *testing.T) {
 		"build: {context: ./app, additional_contexts: ['shared=./link']}":                                                     "outside ./link",
 		"build: !override {context: !override ./link}":                                                                        "outside ./link",
 		"build: {context: ./app, dockerfile: ../link/Dockerfile}":                                                             "inside",
+		// The kernel follows inner first and finds nothing. Docker Compose removes the ".." first and finds link.
+		"build: ./inner/../link": "outside " + base + "/link",
 	} {
 		parsed, err := yaml.ParseWith("services:\n  web:\n    "+source+"\nsecrets:\n  key: {file: ./app}\n", yaml.ParseOptions{Tags: true})
 		if err != nil {
@@ -172,12 +175,21 @@ func TestAForkCannotSupplyServiceFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	unit := &apiwrite.Unit{Service: &apiwrite.Service{Crypt: encrypter}}
-	for service, want := range map[string]bool{
-		"image: nginx": false, "extends: {file: x.yml, service: a}": true, "label_file: x": true,
-		"extends: !override {file: x.yml, service: a}": true, "label_file: !override x": true,
+	service := func(text string) string { return "services:\n  web:\n    " + text + "\n" }
+	manyAliases := "x-base: &base {image: nginx}\nservices:\n"
+	for i := range 150 {
+		manyAliases += "  a" + strconv.Itoa(i) + ": *base\n"
+	}
+	for source, want := range map[string]bool{
+		service("image: nginx"): false, service("extends: {file: x.yml, service: a}"): true, service("label_file: x"): true,
+		service("extends: !override {file: x.yml, service: a}"): true, service("label_file: !override x"): true,
+		"x-web:\n  &web\n  label_file: x\nservices:\n  web:\n    <<: *web\n": true, "x-web:\n  &web\n  image: x\nservices:\n  web:\n    <<: *web\n": false,
+		"\uFEFF" + service("label_file: x"): true, manyAliases: false, manyAliases + "  web: {label_file: x}\n": true,
+		// The checks cannot read these.
+		"services: [": true, "": true, "text": true,
 	} {
 		d := &deployment{application: unit.New("application")}
-		if err := errors.Join(d.application.Set("docker_compose_raw", "services:\n  web:\n    "+service+"\n"), d.application.Set("git_branch", "main")); err != nil {
+		if err := errors.Join(d.application.Set("docker_compose_raw", source), d.application.Set("git_branch", "main")); err != nil {
 			t.Fatal(err)
 		}
 		stopped := func() (stopped bool) {
@@ -186,7 +198,7 @@ func TestAForkCannotSupplyServiceFiles(t *testing.T) {
 			return false
 		}()
 		if stopped != want {
-			t.Errorf("%s: stopped is %t", service, stopped)
+			t.Errorf("%.80q: stopped is %t", source, stopped)
 		}
 	}
 }

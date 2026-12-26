@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
 	"app/internal/phpvalue"
@@ -36,8 +37,8 @@ func refuse(format string, args ...any) error { return &Refused{fmt.Sprintf(form
 
 // HasIncludes tells if a Compose file has an include section.
 func HasIncludes(source string) bool {
-	document, err := yaml.ParseWith(source, yaml.ParseOptions{Tags: true})
-	file, _ := yaml.WithoutTags(document).(*php.Array)
+	document, err := compose.ParseWithoutTags(source)
+	file, _ := document.(*php.Array)
 	return err == nil && file != nil && file.Has("include")
 }
 
@@ -82,8 +83,8 @@ func (f flattener) flatten(ctx context.Context, file, directory string) (string,
 				return "", err
 			}
 		}
-		parsed, _ := yaml.ParseWith(contents[current.file], yaml.ParseOptions{Tags: true})
-		document, _ := yaml.WithoutTags(parsed).(*php.Array)
+		parsed, _ := compose.ParseWithoutTags(contents[current.file])
+		document, _ := parsed.(*php.Array)
 		if document == nil {
 			return "", refuse("%s is not a Docker Compose file.", current.file)
 		}

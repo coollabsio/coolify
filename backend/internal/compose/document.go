@@ -15,14 +15,23 @@ const maxAliases = 256
 var anchorOnNextLine = regexp.MustCompile(`(?m)^([ \t]*)((?:- )?[^\s\v#][^\n]*?:)[ \t]*(?:#[^\n]*)?\r?\n([ \t]+)(&[^\s\v#]+)[ \t]*(?:#[^\n]*)?\r?$`)
 
 // ParseDocument is parseDockerComposeYaml().
-func ParseDocument(text string) (any, error) {
+func ParseDocument(text string) (any, error) { return parseDocument(text, false) }
+
+// ParseWithoutTags reads a value with a tag like the value without it. Docker Compose accepts tags such as "!override".
+func ParseWithoutTags(text string) (any, error) {
+	document, err := parseDocument(text, true)
+	return yaml.WithoutTags(document), err
+}
+
+func parseDocument(text string, tags bool) (any, error) {
 	text = strings.TrimPrefix(text, "\uFEFF")
-	document, err := yaml.Parse(text, maxAliases)
+	options := yaml.ParseOptions{Tags: tags, MaxAliases: maxAliases}
+	document, err := yaml.ParseWith(text, options)
 	if err == nil {
 		return document, nil
 	}
 	if joined := joinAnchors(text); joined != text {
-		if document, retryErr := yaml.Parse(joined, maxAliases); retryErr == nil {
+		if document, retryErr := yaml.ParseWith(joined, options); retryErr == nil {
 			return document, nil
 		}
 	}
