@@ -520,9 +520,9 @@ class ProjectConfigController extends Controller
         return response()->json(self::serializeLink($link->fresh()));
     }
 
-    #[OA\Post(summary: 'Resume a link', description: 'Without confirm=1, returns the plan of the latest file. With confirm=1, resumes and applies, which needs the deploy ability.', path: '/config/links/{uuid}/resume', operationId: 'resume-config-link', security: [['bearerAuth' => []]], tags: ['Project config'],
+    #[OA\Post(summary: 'Resume a link', description: 'Without confirm=1, returns the plan of the latest file. With confirm=1, resumes and applies, which needs the deploy ability. When the stored file is not valid, confirm=1 still resumes the link, and the new revision has the status failed.', path: '/config/links/{uuid}/resume', operationId: 'resume-config-link', security: [['bearerAuth' => []]], tags: ['Project config'],
         parameters: [new OA\Parameter(name: 'uuid', in: 'path', required: true, schema: new OA\Schema(type: 'string')), new OA\Parameter(name: 'confirm', in: 'query', schema: new OA\Schema(type: 'boolean'))],
-        responses: [new OA\Response(response: 200, description: 'The plan, or the link and its new revision.'), new OA\Response(response: 403, description: 'Team admins only.'), new OA\Response(response: 422, description: 'The stored file is not valid.')]
+        responses: [new OA\Response(response: 200, description: 'The plan, or the link and its new revision.'), new OA\Response(response: 403, description: 'Team admins only.'), new OA\Response(response: 422, description: 'The stored file is not valid. Only without confirm=1.')]
     )]
     public function resume(Request $request, string $uuid, ConfigLinks $links): JsonResponse
     {

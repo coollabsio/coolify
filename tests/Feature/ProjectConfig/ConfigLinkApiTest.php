@@ -207,6 +207,17 @@ it('answers with the errors of an invalid stored file when a link resumes', func
         ->and($link->fresh()->isSuspended())->toBeTrue();
 });
 
+it('resumes a link with an invalid stored file when confirmed, and reports a failed revision', function () {
+    $uuid = linkApiCreate();
+    $link = EnvironmentConfigLink::where('uuid', $uuid)->first();
+    EnvironmentConfigRevision::factory()->create(['link_id' => $link->id, 'status' => ConfigRevisionStatus::Failed, 'file_contents' => '{']);
+    linkApi('POST', "/config/links/{$uuid}/suspend")->assertOk();
+
+    linkApi('POST', "/config/links/{$uuid}/resume?confirm=1")->assertOk()->assertJsonPath('revision.status', 'failed');
+
+    expect($link->fresh()->isSuspended())->toBeFalse();
+});
+
 it('lists revision plans without values for a token without read:sensitive', function () {
     $uuid = linkApiCreate();
     linkApi('POST', "/config/links/{$uuid}/apply", ['file' => linkApiFile(['api' => linkApiApp()])]);
