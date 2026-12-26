@@ -8,6 +8,7 @@ use App\Livewire\Project\Application\Rollback;
 use App\Livewire\Project\New\SimpleDockerfile;
 use App\Livewire\Project\Shared\Destination;
 use App\Livewire\Project\Shared\ResourceOperations;
+use App\Livewire\Tags\Show as TagPage;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\Environment;
@@ -21,6 +22,7 @@ use App\Models\ServiceDatabase;
 use App\Models\StandaloneDocker;
 use App\Models\StandaloneMysql;
 use App\Models\StandalonePostgresql;
+use App\Models\Tag;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -313,6 +315,28 @@ test('a member with access to one project cannot deploy an application that buil
         'preview on the page' => [$page(Previews::class, 'deploy', [7])],
     ];
 });
+
+test('a redeploy of a tag reports the refused applications and deploys the others', function (bool $withOtherApplication) {
+    buildServerTestBuilder($this->team);
+    $this->shopApp->settings->update(['is_build_server_enabled' => true]);
+    $this->shopApp->update(['name' => 'shop web', 'docker_registry_image_name' => 'acme/shop']);
+    $tag = Tag::create(['name' => 'shop', 'team_id' => $this->team->id]);
+    $this->shopApp->tags()->attach($tag->id);
+    $deployed = [];
+    if ($withOtherApplication) {
+        $other = ($this->newApplication)($this->shopApp->environment);
+        $other->tags()->attach($tag->id);
+        $deployed = [(string) $other->id];
+    }
+    $this->actingAs($this->developer);
+    session(['currentTeam' => $this->team]);
+
+    $page = Livewire::test(TagPage::class, ['tagName' => 'shop'])->call('redeployAll')
+        ->assertDispatched('error', 'Some applications were not deployed.', 'shop web: '.BUILD_SERVER_TEST_REFUSAL);
+    $withOtherApplication ? $page->assertDispatched('success') : $page->assertNotDispatched('success');
+
+    expect(ApplicationDeploymentQueue::pluck('application_id')->map(fn ($id) => (string) $id)->all())->toBe($deployed);
+})->with(['only a refused application' => [false], 'a refused and a permitted application' => [true]]);
 
 test('a member with access to one project can deploy an application that builds on its own server', function (array $settings, array $attributes, string $role) {
     buildServerTestBuilder($this->team);

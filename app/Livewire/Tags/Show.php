@@ -158,16 +158,25 @@ class Show extends Component
             $this->services->each(function ($resource) {
                 $this->authorize('deploy', $resource);
             });
-            $message = collect([]);
-            $this->applications->each(function ($resource) use ($message) {
-                $deploy = new DeployController;
-                $message->push($deploy->deploy_resource($resource));
-            });
-            $this->services->each(function ($resource) use ($message) {
-                $deploy = new DeployController;
-                $message->push($deploy->deploy_resource($resource));
-            });
-            $this->dispatch('success', 'Mass deployment started.');
+            $deploy = new DeployController;
+            $refused = collect();
+            $started = $this->services->count();
+            foreach ($this->applications as $application) {
+                $result = $deploy->deploy_resource($application);
+                if ($result['deployment_uuid'] === null) {
+                    $refused->push(e("{$application->name}: {$result['message']}"));
+                } else {
+                    $started++;
+                }
+            }
+            $this->services->each(fn ($service) => $deploy->deploy_resource($service));
+
+            if ($started > 0) {
+                $this->dispatch('success', 'Mass deployment started.');
+            }
+            if ($refused->isNotEmpty()) {
+                $this->dispatch('error', 'Some applications were not deployed.', $refused->implode('<br>'));
+            }
         } catch (\Exception $e) {
             return handleError($e, $this);
         }
