@@ -24,6 +24,7 @@ use App\Models\StandaloneDocker;
 use App\Models\SwarmDocker;
 use App\Notifications\Application\DeploymentFailed;
 use App\Notifications\Application\DeploymentSuccess;
+use App\Services\ComposeBuildPaths;
 use App\Services\ComposeIncludeFlattener;
 use App\Services\DeploymentConfiguration\ApplicationConfigurationSnapshot;
 use App\Services\ImageScan\DeploymentImageScan;
@@ -1137,6 +1138,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
     private function build_docker_compose_images(mixed $composeFile, ?Collection $buildEnvironment): void
     {
         $this->ensure_compose_build_contexts_inside_repository($composeFile);
+        $this->ensureForkBuildPathsInsideRepository();
         // Modify Dockerfiles for ARGs and build secrets
         $this->modify_dockerfiles_for_compose($composeFile);
         // Build new container to limit downtime.
@@ -2220,6 +2222,38 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
         }
 
         return is_array($compose) ? $compose : [];
+    }
+
+    /**
+     * Stops a preview that can come from a fork when a path of a build leaves the checkout, for example through a
+     * symbolic link. The build would read files of the deployment helper or of another repository.
+     *
+     * @throws DeploymentException
+     */
+    private function ensureForkBuildPathsInsideRepository(): void
+    {
+        if (! $this->previewMayComeFromFork()) {
+            return;
+        }
+        $paths = ComposeBuildPaths::of($this->loadedComposeFile());
+        if ($paths === []) {
+            return;
+        }
+        $outside = collect($paths)->first(fn (string $path): bool => str_contains($path, '$'));
+        if ($outside === null) {
+            $this->execute_remote_command([
+                executeInDocker($this->deployment_uuid, ComposeBuildPaths::outsideScript($this->basedir, $this->workdir, $paths)),
+                'hidden' => true,
+                'ignore_errors' => true,
+                'save' => 'build_paths_location',
+            ]);
+            $location = trim((string) $this->saved_outputs->get('build_paths_location'));
+            if ($location === 'inside') {
+                return;
+            }
+            $outside = str($location)->after('outside ')->after("{$this->basedir}/")->value() ?: 'of a service';
+        }
+        $this->stopComposeDeployment("the build path {$outside} in the Docker Compose file leads to a place outside of the repository, or it cannot be resolved. A pull request that can come from a fork builds only from paths inside the repository.");
     }
 
     /**
