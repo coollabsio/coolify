@@ -109,7 +109,4 @@ func webResourceRoutes(app *webauth.App) {
 	app.Handle("project.service.analytics", resources.Analytics.Show)
 	app.Handle("resource.insights.metrics", resources.MetricsData)
 	app.Handle("resource.insights.analytics", resources.AnalyticsData)
-
-	// Temporary: the sections and actions that other packages add with AddSection and AddAction.
-	resources.Register(app)
 }

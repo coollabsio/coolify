@@ -12,51 +12,10 @@ import (
 
 // Section is one part of the configuration pages: a class in Web\Resource\Sections.
 type Section struct {
-	// Routes are the names of the pages that show the section. Only AddSection reads them.
-	Routes []string
 	// Component is the Svelte component in components/resource/sections.
 	Component string
 	Props     func(*Page) (inertia.Props, error)
 }
-
-var sections = map[string]Section{}
-
-// AddSection registers a section. Call it from init(), before Register. A route without a section stays in PHP.
-func AddSection(s Section) {
-	for _, route := range s.Routes {
-		if _, taken := sections[route]; taken {
-			panic("webresource: " + route + " has two sections")
-		}
-		sections[route] = s
-	}
-}
-
-var actions = map[string]webauth.Handler{}
-
-// AddAction registers the handler of a mutation route for each given type, for example "tags.add".
-func AddAction(types []string, name string, handler webauth.Handler) {
-	for _, kind := range types {
-		actions["project."+kind+"."+name] = handler
-	}
-}
-
-// Every resource type, for AddAction.
-var Every = []string{"application", "database", "service"}
-
-var slowActions = map[string]bool{}
-
-// AddSlowAction is AddAction for an action that waits for a server, for example for a clone of a Git repository.
-func AddSlowAction(types []string, name string, handler webauth.Handler) {
-	AddAction(types, name, handler)
-	for _, kind := range types {
-		slowActions["project."+kind+"."+name] = true
-	}
-}
-
-var pages = map[string]webauth.Handler{}
-
-// AddPage registers a page with the frame of a resource outside the sections.
-func AddPage(route string, fn func(*Page) (*webauth.Response, error)) { pages[route] = Framed(fn) }
 
 // Framed is the handler of a page with the frame of a resource outside the sections. It opens the resource in one transaction.
 func Framed(fn func(*Page) (*webauth.Response, error)) webauth.Handler {
@@ -68,23 +27,6 @@ func Framed(fn func(*Page) (*webauth.Response, error)) webauth.Handler {
 			}
 			return fn(p)
 		})
-	}
-}
-
-// Register adds the sections, actions and pages of AddSection, AddAction, AddSlowAction and AddPage.
-func Register(app *webauth.App) {
-	for route, section := range sections {
-		app.Handle(route, section.Show)
-	}
-	for route, handler := range actions {
-		if slowActions[route] {
-			app.HandleSlow(route, handler)
-		} else {
-			app.Handle(route, handler)
-		}
-	}
-	for route, handler := range pages {
-		app.Handle(route, handler)
 	}
 }
 
