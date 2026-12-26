@@ -1,4 +1,4 @@
-package webdeployments
+package deployments
 
 import (
 	"database/sql"
@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/gitsource"
@@ -41,7 +42,7 @@ var (
 )
 
 // loadFilters is LoadDeploymentHistoryFilters.
-func loadFilters(u *apiwrite.Unit, app *resource, pullRequest string) (filterOptions, error) {
+func loadFilters(u *apiwrite.Unit, app *support.Resource, pullRequest string) (filterOptions, error) {
 	out := filterOptions{PullRequests: []option{{"", "All deployments"}}, Statuses: []option{}, Sources: []option{}, Servers: []option{}}
 	id := apiwrite.String(app.ID())
 	texts := func(query string, args ...any) (list []string, err error) {
@@ -198,7 +199,7 @@ func (s *search) where(app int64) string {
 
 // page is historyPage(): one page of deployments. Users who can only view the application see it too, so it has no logs
 // and no configuration.
-func historyPage(c *webauth.Context, u *apiwrite.Unit, app *resource, s search) (inertia.Props, error) {
+func historyPage(c *webauth.Context, u *apiwrite.Unit, app *support.Resource, s search) (inertia.Props, error) {
 	where := s.where(app.ID())
 	var count int64
 	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT count(*) FROM application_deployment_queues WHERE "+where, s.placeholders...).Scan(&count); err != nil {
@@ -212,11 +213,11 @@ func historyPage(c *webauth.Context, u *apiwrite.Unit, app *resource, s search) 
 	if err != nil {
 		return nil, err
 	}
-	server, err := app.server(u)
+	server, err := app.Server(u)
 	if err != nil {
 		return nil, err
 	}
-	zone, err := timezone(u, server)
+	zone, err := support.Timezone(u, server)
 	if err != nil {
 		return nil, err
 	}
@@ -253,17 +254,7 @@ func gitApp(u *apiwrite.Unit, app *apiwrite.Record) (*apiwrite.Record, error) {
 
 var commitSHA = regexp.MustCompile(`(?i)^[0-9a-f]{4,64}\n?$`)
 
-func timeOf(rec *apiwrite.Record, field string) (time.Time, bool) {
-	switch value := rec.Raw(field).(type) {
-	case time.Time:
-		return value.UTC(), true
-	case string:
-		return phptime.Parse(value)
-	}
-	return time.Time{}, false
-}
-
-func historyRow(c *webauth.Context, app *resource, d, server, source *apiwrite.Record, zone string, now time.Time) inertia.Props {
+func historyRow(c *webauth.Context, app *support.Resource, d, server, source *apiwrite.Record, zone string, now time.Time) inertia.Props {
 	status := d.Text("status")
 	label, kind := statusView(status)
 	switch status {
@@ -292,9 +283,9 @@ func historyRow(c *webauth.Context, app *resource, d, server, source *apiwrite.R
 	case pr > 0:
 		key, from = "pull-request", "Pull request #"+number
 	}
-	created, _ := timeOf(d, "created_at")
+	created, _ := support.TimeOf(d, "created_at")
 	duration := "-"
-	if finished, ok := timeOf(d, "finished_at"); ok {
+	if finished, ok := support.TimeOf(d, "finished_at"); ok {
 		duration = phptime.Duration(created, finished)
 	}
 	switch status {
@@ -325,13 +316,9 @@ func historyRow(c *webauth.Context, app *resource, d, server, source *apiwrite.R
 	if text := d.Text("commit_message"); text != "" && text != "0" {
 		message, _, _ = strings.Cut(text, "\n")
 	}
-	return inertia.P("uuid", d.Text("deployment_uuid"), "url", deploymentURL(c, app, d.Text("deployment_uuid")), "status", status, "statusLabel", label, "statusType", kind,
+	return inertia.P("uuid", d.Text("deployment_uuid"), "url", support.DeploymentURL(c, app, d.Text("deployment_uuid")), "status", status, "statusLabel", label, "statusType", kind,
 		"sourceLabel", from, "sourceKey", key, "serverId", serverID, "serverName", name, "duration", duration, "commit", commit, "commitUrl", commitURL, "commitMessage", message,
 		"startedTitle", phptime.InServerZone(created, zone), "startedHuman", phptime.Ago(created, now), "startedShort", phptime.Short(created, now))
-}
-
-func deploymentURL(c *webauth.Context, app *resource, uuid string) string {
-	return c.Path("project.application.deployment.show", app.Parameters("deployment_uuid", uuid)...)
 }
 
 // statusView is the badge of a deployment.
@@ -353,7 +340,7 @@ func statusView(status string) (label, kind string) {
 }
 
 // historyProps is the first page of the history with its filters, for the props of a page.
-func historyProps(c *webauth.Context, u *apiwrite.Unit, app *resource, pullRequest string, take int64) (inertia.Props, error) {
+func historyProps(c *webauth.Context, u *apiwrite.Unit, app *support.Resource, pullRequest string, take int64) (inertia.Props, error) {
 	page, err := historyPage(c, u, app, search{take: take, pullRequest: pullRequest})
 	if err != nil {
 		return nil, err
@@ -369,13 +356,13 @@ func historyProps(c *webauth.Context, u *apiwrite.Unit, app *resource, pullReque
 	return append(page, inertia.P("pullRequestId", shown, "options", options)...), nil
 }
 
-// history is the poll and the filters of the deployment history.
-func history(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
-	app, err := byUUID(c, u, "application", c.Params["uuid"])
+// History is the poll and the filters of the deployment history.
+func History(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
+	app, err := support.ByUUID(c, u, "application", c.Params["uuid"])
 	if err != nil {
 		return nil, err
 	}
-	in, err := validate(c, apiwrite.F("skip", "nullable|integer|min:0"), apiwrite.F("take", "nullable|integer"), apiwrite.F("pull_request_id", "nullable|integer|min:1"),
+	in, err := support.Validate(c, apiwrite.F("skip", "nullable|integer|min:0"), apiwrite.F("take", "nullable|integer"), apiwrite.F("pull_request_id", "nullable|integer|min:1"),
 		apiwrite.F("search", "nullable|string|max:255"), apiwrite.F("filters", "nullable|array"), apiwrite.F("filters.*", "string|max:255"), apiwrite.F("sort", "nullable|in:newest,oldest"))
 	if err != nil {
 		return nil, err
@@ -392,7 +379,7 @@ func history(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
 		s.pullRequest = in.Text("pull_request_id")
 	}
 	valid := slices.Concat(options.Statuses, options.Sources, options.Servers)
-	for _, value := range listOf(in.Get("filters")) {
+	for _, value := range support.ListOf(in.Get("filters")) {
 		filter := apiwrite.String(value)
 		if slices.ContainsFunc(valid, func(o option) bool { return o.Value == filter }) && !slices.Contains(s.filters, filter) {
 			s.filters = append(s.filters, filter)
@@ -403,19 +390,4 @@ func history(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
 		return nil, err
 	}
 	return c.JSON(200, page)
-}
-
-// listOf are the values of a list or an object of the input.
-func listOf(value any) []any {
-	switch v := value.(type) {
-	case []any:
-		return v
-	case *apiwrite.Map:
-		out := []any{}
-		for _, key := range v.Keys() {
-			out = append(out, v.Get(key))
-		}
-		return out
-	}
-	return nil
 }

@@ -1,4 +1,4 @@
-package webdeployments
+package domains
 
 import (
 	"crypto/sha256"
@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
@@ -107,7 +108,7 @@ func (s *domainSet) load() error {
 	if s.isService() {
 		s.server, err = webplace.First(s.Unit, "server", "id", "id=$1", s.Record.Raw("server_id"))
 	} else {
-		s.server, err = of(s.Page).server(s.Unit)
+		s.server, err = support.Of(s.Page).Server(s.Unit)
 	}
 	if err != nil {
 		return err
@@ -135,7 +136,7 @@ func (s *domainSet) isCompose() bool {
 }
 
 func (s *domainSet) loadApplication() (err error) {
-	if s.settings, err = of(s.Page).settings(s.Unit); err != nil {
+	if s.settings, err = support.Of(s.Page).Settings(s.Unit); err != nil {
 		return err
 	}
 	s.many, err = s.Unit.Exists("additional_destinations d JOIN servers s ON s.id=d.server_id WHERE d.application_id=$1 AND s.deleted_at IS NULL", s.Record.ID())
@@ -177,7 +178,7 @@ func (s *domainSet) build() error {
 	switch {
 	case s.isService():
 		for _, part := range s.parts {
-			for _, url := range splitDomains(textPointer(part.Record, "fqdn")) {
+			for _, url := range support.SplitDomains(support.TextPointer(part.Record, "fqdn")) {
 				s.rows = append(s.rows, s.row(part.Record, url, nil, part))
 			}
 		}
@@ -188,7 +189,7 @@ func (s *domainSet) build() error {
 			}
 		}
 	default:
-		urls := splitDomains(textPointer(s.Record, "fqdn"))
+		urls := support.SplitDomains(support.TextPointer(s.Record, "fqdn"))
 		if labels := s.Record.Text("custom_labels"); s.settings.Raw("is_container_label_readonly_enabled") == false && phpvalue.Filled(labels) {
 			if routed := dns.LabelURLs(labels); len(routed) > 0 {
 				urls = routed
@@ -207,7 +208,7 @@ func (s *domainSet) build() error {
 // serviceNames are the services of the Compose file, then those that only have stored domains.
 func (s *domainSet) serviceNames() []string {
 	names := slices.Clone(s.services)
-	for _, name := range decodedDomains(s.Record).StringKeys() {
+	for _, name := range support.DecodedDomains(s.Record).StringKeys() {
 		if !slices.Contains(names, name) {
 			names = append(names, name)
 		}
@@ -216,7 +217,7 @@ func (s *domainSet) serviceNames() []string {
 }
 
 func (s *domainSet) row(owner *apiwrite.Record, url string, service *string, part *servicePart) siteRow {
-	r := siteRow{url: url, service: service, part: part, status: "pending", message: "Not checked yet.", expected: pointed(s.address)}
+	r := siteRow{url: url, service: service, part: part, status: "pending", message: "Not checked yet.", expected: support.Pointed(s.address)}
 	canonical, legacy := compose.DomainWithoutPort(url), compose.SplitDomain(url).Port
 	if part != nil {
 		if part.port != nil && *part.port > 0 {
@@ -276,7 +277,7 @@ func (s *domainSet) inheritedPort(service *string) *int {
 // current are the saved domains of the application, of one of its Compose services, or of a part of a service.
 func (s *domainSet) current(owner *apiwrite.Record, service *string) []string {
 	if !s.isCompose() {
-		return splitDomains(textPointer(owner, "fqdn"))
+		return support.SplitDomains(support.TextPointer(owner, "fqdn"))
 	}
 	if service == nil {
 		return nil
@@ -285,12 +286,12 @@ func (s *domainSet) current(owner *apiwrite.Record, service *string) []string {
 	if !ok {
 		return nil
 	}
-	return splitDomains(&text)
+	return support.SplitDomains(&text)
 }
 
 // entryOf is the entry of a service in docker_compose_domains.
 func entryOf(rec *apiwrite.Record, service string) *php.Array {
-	if entry := decodedDomains(rec).Array(service); entry != nil {
+	if entry := support.DecodedDomains(rec).Array(service); entry != nil {
 		return entry
 	}
 	return php.NewArray()
@@ -353,7 +354,7 @@ func (s *domainSet) persist(starting ...string) error {
 			}
 			expected, checkedAt := r.expected, r.checkedAt
 			if expected == nil {
-				expected = pointed(s.address)
+				expected = support.Pointed(s.address)
 			}
 			if checkedAt == nil {
 				checkedAt = s.now()
@@ -412,7 +413,7 @@ func (s *domainSet) check(url string, service *string, part *servicePart) error 
 func (s *domainSet) mark(url string, service *string, part *servicePart, id string) {
 	for i := range s.rows {
 		r := &s.rows[i]
-		if r.url != url || service != nil && !sameService(r.service, service) || part != nil && r.part.ID() != part.ID() {
+		if r.url != url || service != nil && !support.SameService(r.service, service) || part != nil && r.part.ID() != part.ID() {
 			continue
 		}
 		r.status, r.message, r.checkID = "checking", "Checking DNS...", id
@@ -433,7 +434,7 @@ func (s *domainSet) queue(url string, service *string, part *servicePart, id str
 		kind = "ServiceApplication"
 	}
 	s.Unit.Dispatch(handoff.Job{Class: `App\Jobs\CheckDomainDnsJob`, Args: handoff.Args{"resource": handoff.Model(kind, owner.ID()), "statusKey": storedKey(url, service), "url": url,
-		"server": server, "expectedIp": pointed(s.address), "checkId": id, "skipForMultipleServers": many}})
+		"server": server, "expectedIp": support.Pointed(s.address), "checkId": id, "skipForMultipleServers": many}})
 }
 
 // checkNew starts the checks of the domains that an action added.
@@ -474,7 +475,7 @@ func (s *domainSet) checkNow(urls []string, service *string) error {
 	started := time.Now()
 	for i := range s.rows {
 		r := &s.rows[i]
-		if !slices.Contains(urls, r.url) || service != nil && !sameService(r.service, service) {
+		if !slices.Contains(urls, r.url) || service != nil && !support.SameService(r.service, service) {
 			continue
 		}
 		reason := ""
@@ -487,7 +488,7 @@ func (s *domainSet) checkNow(urls []string, service *string) error {
 			reason = "No server available for DNS validation."
 		}
 		if reason != "" {
-			r.status, r.message, r.checkedAt, r.expected = "skipped", reason, s.now(), pointed(s.address)
+			r.status, r.message, r.checkedAt, r.expected = "skipped", reason, s.now(), support.Pointed(s.address)
 			continue
 		}
 		found, err := dns.New(s.Unit).CheckDomain(dns.Check{URL: r.url, Server: &dns.Target{ID: s.server.ID(), Team: s.server.Raw("team_id").(int64), IP: s.server.Text("ip")},
@@ -535,13 +536,13 @@ func noindex(rec *apiwrite.Record) []string {
 func (s *domainSet) conflicts(rec *apiwrite.Record) ([]any, error) {
 	var wanted []string
 	if s.isCompose() {
-		for _, service := range decodedDomains(rec).StringKeys() {
-			wanted = append(wanted, splitDomains(compose.DomainText(decodedDomains(rec).Get(service)))...)
+		for _, service := range support.DecodedDomains(rec).StringKeys() {
+			wanted = append(wanted, support.SplitDomains(compose.DomainText(support.DecodedDomains(rec).Get(service)))...)
 		}
 	} else {
-		wanted = splitDomains(textPointer(rec, "fqdn"))
+		wanted = support.SplitDomains(support.TextPointer(rec, "fqdn"))
 	}
-	return domains.ResourceConflicts(s.Unit, wanted, rec, s.TeamID, conflictViewer{s.Context})
+	return domains.ResourceConflicts(s.Unit, wanted, rec, s.TeamID, support.ConflictViewer{s.Context})
 }
 
 // validList gives the normalized text of the domains, or the message of the first rule that refuses them.
@@ -563,16 +564,9 @@ func validList(urls []string) (text *string, refused string) {
 	return text, ""
 }
 
-// sslipWarned is sslipDomainWarning().
-func sslipWarned(domains string) bool {
-	return slices.ContainsFunc(strings.Split(domains, ","), func(domain string) bool {
-		return strings.Contains(domain, "https") && strings.Contains(domain, "sslip")
-	})
-}
-
 // counterpart is DomainUrls::wwwCounterpartUrl(), or "". Generated hosts have one only for a redirect.
 func counterpart(url string, redirect bool) string {
-	host := hostOf(url)
+	host := support.HostOf(url)
 	lower := php.Lower(host)
 	if host == "" || net.ParseIP(strings.Trim(host, "[]")) != nil || lower == "localhost" {
 		return ""
@@ -604,7 +598,7 @@ func merged(list []string, more ...string) []string {
 func hosts(urls []string) []string {
 	list := []string{}
 	for _, url := range urls {
-		if host := php.Lower(hostOf(url)); host != "" && !slices.Contains(list, host) {
+		if host := php.Lower(support.HostOf(url)); host != "" && !slices.Contains(list, host) {
 			list = append(list, host)
 		}
 	}
@@ -688,7 +682,7 @@ func (s *domainSet) props(r siteRow) inertia.Props {
 	} else {
 		row = append(row, inertia.P("inheritedPort", r.inherited)...)
 	}
-	return append(row, inertia.P("isNoindexed", noindexed(owner, r.url), "domainKey", r.key(), "editingParts", partsProp(parts), "direction", s.direction(r),
+	return append(row, inertia.P("isNoindexed", noindexed(owner, r.url), "domainKey", r.key(), "editingParts", support.PartsProp(parts), "direction", s.direction(r),
 		"forceHttps", apiwrite.Bool(https.Raw("is_force_https_enabled")))...)
 }
 

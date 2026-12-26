@@ -1,4 +1,4 @@
-package webdeployments
+package domains
 
 import (
 	"errors"
@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/dns"
 	"app/internal/inertia"
@@ -18,7 +19,7 @@ import (
 
 // domainResult is DomainResult: what a domain action tells the page.
 type domainResult struct {
-	toasts    []toast
+	toasts    []support.Toast
 	events    []string
 	invalid   inertia.Props // The field errors.
 	conflicts []any
@@ -42,7 +43,7 @@ type proposal struct {
 }
 
 func (r *domainResult) toast(kind, message string) {
-	r.toasts = append(r.toasts, toast{Type: kind, Title: strings.ToUpper(kind[:1]) + kind[1:], Text: message})
+	r.toasts = append(r.toasts, support.Toast{Type: kind, Title: strings.ToUpper(kind[:1]) + kind[1:], Text: message})
 }
 
 func (r *domainResult) event(name string) {
@@ -58,7 +59,7 @@ func (r *domainResult) handled(err error) error {
 	if err == nil {
 		return nil
 	}
-	message, ok := refusal(err)
+	message, ok := support.Refusal(err)
 	if provider, is := errors.AsType[*dns.Error](err); is {
 		message, ok = provider.Message, true
 	}
@@ -111,7 +112,7 @@ func domainAnswer(p *webresource.Page, r *domainResult, extra ...any) (*webauth.
 	}
 	data := inertia.P("events", append([]string{}, r.events...), "errors", assoc(r.invalid), "saved", r.saved, "conflicts", claims,
 		"dnsProvider", inertia.P("open", r.open, "proposals", proposals, "conflicts", assoc(conflicts)), "openUrls", append([]string{}, r.urls...))
-	return answer(p.Context, append(data, inertia.P(extra...)...), r.toasts...)
+	return support.Answer(p.Context, append(data, inertia.P(extra...)...), r.toasts...)
 }
 
 // assoc is a PHP array with text keys: the empty one is a list in JSON.

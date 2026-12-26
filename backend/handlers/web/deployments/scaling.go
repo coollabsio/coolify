@@ -1,8 +1,9 @@
-package webdeployments
+package deployments
 
 import (
 	"encoding/base64"
 
+	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/inertia"
@@ -12,7 +13,7 @@ import (
 
 func init() {
 	webresource.AddSection(webresource.Section{Routes: []string{"project.application.scaling"}, Component: "Scaling", Props: scalingProps})
-	webresource.AddAction(onlyApplication, "scaling.save", webresource.Action("update", saveScaling))
+	webresource.AddAction(support.OnlyApplication, "scaling.save", webresource.Action("update", SaveScaling))
 }
 
 func orNull(text string) any {
@@ -73,8 +74,8 @@ func scalingProps(p *webresource.Page) (inertia.Props, error) {
 		"supportsStickySessionMaxAge", app.SupportsStickyMaxAge(), "url", p.Link("scaling.save"))), nil
 }
 
-func saveScaling(p *webresource.Page) (*webauth.Response, error) {
-	in, err := validate(p.Context, apiwrite.F("loadBalancerStrategy", "required|in:round_robin,least_connections,least_time,client_ip"),
+func SaveScaling(p *webresource.Page) (*webauth.Response, error) {
+	in, err := support.Validate(p.Context, apiwrite.F("loadBalancerStrategy", "required|in:round_robin,least_connections,least_time,client_ip"),
 		apiwrite.F("isStickySessionEnabled", "required|boolean"), apiwrite.F("stickySessionCookieName", "nullable|string"))
 	if err != nil {
 		return nil, err
@@ -100,12 +101,12 @@ func saveScaling(p *webresource.Page) (*webauth.Response, error) {
 		if reason, err := app.ReplicasUnavailable(); err != nil {
 			return nil, err
 		} else if reason != "" {
-			return answer(p.Context, nil, toast{Type: "error", Title: "Failed to save replicas.", Text: e(reason)})
+			return support.Answer(p.Context, nil, support.Toast{Type: "error", Title: "Failed to save replicas.", Text: support.E(reason)})
 		}
 	}
 	if strategy != app.Text("load_balancer_strategy") {
 		if reason := app.StrategyUnavailable(strategy); reason != "" {
-			return answer(p.Context, nil, toast{Type: "error", Title: "Failed to save the load balancer.", Text: e(reason)})
+			return support.Answer(p.Context, nil, support.Toast{Type: "error", Title: "Failed to save the load balancer.", Text: support.E(reason)})
 		}
 	}
 	var maxAge any
@@ -135,5 +136,5 @@ func saveScaling(p *webresource.Page) (*webauth.Response, error) {
 			return nil, err
 		}
 	}
-	return answer(p.Context, nil, toast{Type: "success", Title: "Scaling updated.", Text: "Redeploy to apply the change."})
+	return support.Answer(p.Context, nil, support.Toast{Type: "success", Title: "Scaling updated.", Text: "Redeploy to apply the change."})
 }

@@ -1,10 +1,11 @@
-package webdeployments
+package services
 
 import (
 	"encoding/base64"
 	"errors"
 	"time"
 
+	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/composestore"
@@ -26,12 +27,12 @@ const (
 
 func init() {
 	webresource.AddSection(webresource.Section{Routes: []string{"project.service.template"}, Component: "ServiceTemplate", Props: templateProps})
-	webresource.AddAction(onlyService, "template.dismiss", webresource.Action("update", dismissTemplate))
-	webresource.AddAction(onlyService, "template.seed", webresource.Action("view", seedTemplate))
-	webresource.AddAction(onlyService, "template.apply", webresource.Action("update", applyTemplate))
-	webresource.AddAction(onlyService, "template.replace-all", webresource.Action("update", replaceTemplate))
-	webresource.AddAction(onlyService, "template.apply-editor", webresource.Action("update", applyTemplateEditor))
-	webresource.AddAction(onlyService, "template.restore", webresource.Action("update", restoreRevision))
+	webresource.AddAction(onlyService, "template.dismiss", webresource.Action("update", DismissTemplate))
+	webresource.AddAction(onlyService, "template.seed", webresource.Action("view", SeedTemplate))
+	webresource.AddAction(onlyService, "template.apply", webresource.Action("update", ApplyTemplate))
+	webresource.AddAction(onlyService, "template.replace-all", webresource.Action("update", ReplaceTemplate))
+	webresource.AddAction(onlyService, "template.apply-editor", webresource.Action("update", ApplyTemplateEditor))
+	webresource.AddAction(onlyService, "template.restore", webresource.Action("update", RestoreRevision))
 }
 
 // serviceTemplate is the entry of a service in the template catalog.
@@ -110,7 +111,7 @@ func templateProps(p *webresource.Page) (inertia.Props, error) {
 			return nil, err
 		}
 		for _, revision := range list {
-			created, _ := timeOf(revision, "created_at")
+			created, _ := support.TimeOf(revision, "created_at")
 			revisions = append(revisions, inertia.P("id", revision.ID(), "createdAt", created.Format(time.DateTime), "createdAtHuman", phptime.Ago(created, p.App.Now()), "compose", revision.Text("docker_compose_raw")))
 		}
 	}
@@ -125,7 +126,7 @@ func templateProps(p *webresource.Page) (inertia.Props, error) {
 	return props, nil
 }
 
-func dismissTemplate(p *webresource.Page) (*webauth.Response, error) {
+func DismissTemplate(p *webresource.Page) (*webauth.Response, error) {
 	template, err := templateOf(p)
 	if err != nil {
 		return nil, err
@@ -142,17 +143,17 @@ func dismissTemplate(p *webresource.Page) (*webauth.Response, error) {
 var acceptedRules = []apiwrite.FieldRules{apiwrite.F("accepted", "array"), apiwrite.F("accepted.*", "integer|min:0")}
 
 func acceptedHunks(in apiwrite.Input) (accepted []int64) {
-	for _, index := range listOf(in.Get("accepted")) {
+	for _, index := range support.ListOf(in.Get("accepted")) {
 		accepted = append(accepted, apiwrite.Int(index))
 	}
 	return accepted
 }
 
-func seedTemplate(p *webresource.Page) (*webauth.Response, error) {
+func SeedTemplate(p *webresource.Page) (*webauth.Response, error) {
 	if !p.CanIgnoringFile() {
 		return nil, webauth.Forbidden
 	}
-	in, err := validate(p.Context, acceptedRules...)
+	in, err := support.Validate(p.Context, acceptedRules...)
 	if err != nil {
 		return nil, err
 	}
@@ -172,31 +173,31 @@ func seedTemplate(p *webresource.Page) (*webauth.Response, error) {
 // reviewed validates a form about the version of the template that the user saw. It gives the answer when another version
 // came out.
 func reviewed(p *webresource.Page, more ...apiwrite.FieldRules) (in apiwrite.Input, t serviceTemplate, stale *webauth.Response, err error) {
-	if in, err = validate(p.Context, append([]apiwrite.FieldRules{apiwrite.F("reviewedHash", "nullable|string|max:255")}, more...)...); err != nil {
+	if in, err = support.Validate(p.Context, append([]apiwrite.FieldRules{apiwrite.F("reviewedHash", "nullable|string|max:255")}, more...)...); err != nil {
 		return in, t, nil, err
 	}
 	if t, err = templateOf(p); err != nil {
 		return in, t, nil, err
 	}
 	if t.hash != in.Get("reviewedHash") {
-		stale, err = answer(p.Context, inertia.P("reset", true), failure(templateChanged))
+		stale, err = support.Answer(p.Context, inertia.P("reset", true), support.Failure(templateChanged))
 	}
 	return in, t, stale, err
 }
 
-func applyTemplate(p *webresource.Page) (*webauth.Response, error) {
+func ApplyTemplate(p *webresource.Page) (*webauth.Response, error) {
 	in, template, stale, err := reviewed(p, acceptedRules...)
 	if err != nil || stale != nil {
 		return stale, err
 	}
 	accepted := acceptedHunks(in)
 	if len(accepted) == 0 || template.latest == nil {
-		return answer(p.Context, nil)
+		return support.Answer(p.Context, nil)
 	}
 	return persistTemplate(p, template.merged(p.Record.Text("docker_compose_raw"), accepted), template.hash, nil, templateApplied)
 }
 
-func replaceTemplate(p *webresource.Page) (*webauth.Response, error) {
+func ReplaceTemplate(p *webresource.Page) (*webauth.Response, error) {
 	_, template, stale, err := reviewed(p)
 	if err != nil || stale != nil {
 		return stale, err
@@ -207,12 +208,12 @@ func replaceTemplate(p *webresource.Page) (*webauth.Response, error) {
 		all = append(all, int64(hunk.Index))
 	}
 	if len(all) == 0 {
-		return answer(p.Context, nil)
+		return support.Answer(p.Context, nil)
 	}
 	return persistTemplate(p, template.merged(current, all), template.hash, nil, templateApplied)
 }
 
-func applyTemplateEditor(p *webresource.Page) (*webauth.Response, error) {
+func ApplyTemplateEditor(p *webresource.Page) (*webauth.Response, error) {
 	in, template, stale, err := reviewed(p, apiwrite.F("content", "nullable|string"))
 	if err != nil || stale != nil {
 		return stale, err
@@ -220,8 +221,8 @@ func applyTemplateEditor(p *webresource.Page) (*webauth.Response, error) {
 	return persistTemplate(p, in.Text("content"), template.hash, nil, templateApplied)
 }
 
-func restoreRevision(p *webresource.Page) (*webauth.Response, error) {
-	in, err := validate(p.Context, apiwrite.F("revisionId", "required|integer"))
+func RestoreRevision(p *webresource.Page) (*webauth.Response, error) {
+	in, err := support.Validate(p.Context, apiwrite.F("revisionId", "required|integer"))
 	if err != nil {
 		return nil, err
 	}
@@ -239,11 +240,11 @@ func restoreRevision(p *webresource.Page) (*webauth.Response, error) {
 func persistTemplate(p *webresource.Page, source string, hash any, restored *apiwrite.Record, message string) (*webauth.Response, error) {
 	if err := compose.Validate(source); err != nil {
 		if refused, ok := errors.AsType[*compose.Error](err); ok {
-			return webresource.Error(p.Context, e("The compose is not valid: "+refused.Message))
+			return webresource.Error(p.Context, support.E("The compose is not valid: "+refused.Message))
 		}
 		return nil, err
 	}
-	err := inTransaction(p, func() error {
+	err := support.InTransaction(p, func() error {
 		_, err := p.Unit.Create(revisionKind, apiwrite.M("docker_compose_raw", p.Record.Text("docker_compose_raw"), "template_reference_hash", p.Record.Raw("template_reference_hash"), "service_id", p.Record.ID()))
 		if err != nil {
 			return err
@@ -272,10 +273,10 @@ func persistTemplate(p *webresource.Page, source string, hash any, restored *api
 		return err
 	})
 	if refused, ok := errors.AsType[*compose.Error](err); ok {
-		return webresource.Error(p.Context, e(refused.Message))
+		return webresource.Error(p.Context, support.E(refused.Message))
 	}
 	if err != nil {
 		return nil, err
 	}
-	return answer(p.Context, inertia.P("reset", true), success(message))
+	return support.Answer(p.Context, inertia.P("reset", true), support.Success(message))
 }

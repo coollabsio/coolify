@@ -1,4 +1,4 @@
-package webdeployments
+package services
 
 import (
 	_ "embed"

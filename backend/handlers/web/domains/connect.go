@@ -1,4 +1,4 @@
-package webdeployments
+package domains
 
 import (
 	"net"
@@ -40,7 +40,7 @@ func (s *domainSet) connectKey() (string, error) {
 	return domainconnect.NormalizeKey(key), nil
 }
 
-func openCloudflare(p *webresource.Page) (*webauth.Response, error) {
+func OpenCloudflare(p *webresource.Page) (*webauth.Response, error) {
 	typed, err := candidates(p)
 	if err != nil {
 		return nil, err
@@ -65,7 +65,7 @@ func openCloudflare(p *webresource.Page) (*webauth.Response, error) {
 	return domainAnswer(p, r, "cloudflareOpen", len(r.toasts) == 0, "cloudflareHosts", names)
 }
 
-func applyCloudflare(p *webresource.Page) (*webauth.Response, error) {
+func ApplyCloudflare(p *webresource.Page) (*webauth.Response, error) {
 	typed, err := candidates(p)
 	if err != nil {
 		return nil, err

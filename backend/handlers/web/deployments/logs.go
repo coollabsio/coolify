@@ -1,10 +1,11 @@
-package webdeployments
+package deployments
 
 import (
 	"regexp"
 	"slices"
 	"strings"
 
+	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/deployqueue"
 	"app/internal/inertia"
@@ -20,7 +21,7 @@ import (
 // known: a failure to read them ends the request.
 type logReader struct {
 	u          *apiwrite.Unit
-	app        *resource
+	app        *support.Resource
 	deployment *apiwrite.Record
 	debug      bool // is_debug_enabled of the application.
 	canUpdate  bool // can('update'), which is false for an application that coolify.json manages.
@@ -220,17 +221,17 @@ func done(deployment *apiwrite.Record) bool {
 }
 
 // reader opens the log of a deployment for the user of the request.
-func reader(u *apiwrite.Unit, app *resource, deployment *apiwrite.Record) (*logReader, error) {
-	settings, err := app.settings(u)
+func reader(u *apiwrite.Unit, app *support.Resource, deployment *apiwrite.Record) (*logReader, error) {
+	settings, err := app.Settings(u)
 	if err != nil {
 		return nil, err
 	}
-	server, err := app.server(u)
+	server, err := app.Server(u)
 	if err != nil {
 		return nil, err
 	}
 	r := &logReader{u: u, app: app, deployment: deployment, debug: apiwrite.Bool(settings.Get("is_debug_enabled"))}
-	if r.zone, err = timezone(u, server); err != nil {
+	if r.zone, err = support.Timezone(u, server); err != nil {
 		return nil, err
 	}
 	r.canUpdate, err = app.Can("update")
@@ -238,7 +239,7 @@ func reader(u *apiwrite.Unit, app *resource, deployment *apiwrite.Record) (*logR
 }
 
 // scanGate is ReadDeploymentLogs::imageScanGate().
-func scanGate(u *apiwrite.Unit, app *resource, deployment *apiwrite.Record) (gate any, blocked bool, err error) {
+func scanGate(u *apiwrite.Unit, app *support.Resource, deployment *apiwrite.Record) (gate any, blocked bool, err error) {
 	result, _ := deployment.Get("scan_gate_result").(*apiwrite.Map)
 	if result == nil {
 		return nil, false, nil

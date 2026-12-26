@@ -1,10 +1,11 @@
-package webdeployments
+package deployments
 
 import (
 	"net/http"
 	"os"
 	"path/filepath"
 
+	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/createapplication"
 	"app/internal/databaseimport"
@@ -16,7 +17,7 @@ import (
 
 // UploadArchive is UploadController::uploadStaticArchive(): a file for an archive site, or for a new application of the
 // current team.
-var UploadArchive = inUnit(uploadArchive)
+var UploadArchive = support.InUnit(uploadArchive)
 
 func uploadArchive(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
 	in := c.Form()

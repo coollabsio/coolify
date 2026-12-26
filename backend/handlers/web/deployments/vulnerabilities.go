@@ -1,10 +1,11 @@
-package webdeployments
+package deployments
 
 import (
 	"net/http"
 	"slices"
 	"strings"
 
+	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/inertia"
@@ -18,7 +19,7 @@ import (
 func init() {
 	webresource.AddSection(webresource.Section{Routes: []string{"project.application.vulnerabilities", "project.database.vulnerabilities", "project.service.vulnerabilities"},
 		Component: "Vulnerabilities", Props: vulnerabilitiesProps})
-	webresource.AddAction(onlyApplication, "vulnerabilities.post-quantum", webresource.Action("view", checkPostQuantum))
+	webresource.AddAction(support.OnlyApplication, "vulnerabilities.post-quantum", webresource.Action("view", CheckPostQuantum))
 }
 
 func vulnerabilitiesProps(p *webresource.Page) (inertia.Props, error) {
@@ -36,7 +37,7 @@ func vulnerabilitiesProps(p *webresource.Page) (inertia.Props, error) {
 }
 
 func postQuantumProps(p *webresource.Page) (inertia.Props, error) {
-	server, err := of(p).server(p.Unit)
+	server, err := support.Of(p).Server(p.Unit)
 	if err != nil {
 		return nil, err
 	}
@@ -59,20 +60,20 @@ func postQuantumProps(p *webresource.Page) (inertia.Props, error) {
 // publicURLs are the URLs of Application::maintenanceDomains().
 func publicURLs(app *apiwrite.Record) []string {
 	if app.Text("build_pack") != "dockercompose" {
-		return splitDomains(textPointer(app, "fqdn"))
+		return support.SplitDomains(support.TextPointer(app, "fqdn"))
 	}
 	var urls []string
-	for _, entry := range decodedDomains(app).Values() {
+	for _, entry := range support.DecodedDomains(app).Values() {
 		if service, ok := entry.(*php.Array); ok {
-			urls = append(urls, splitDomains(new(php.String(service.Get("domain"))))...)
+			urls = append(urls, support.SplitDomains(new(php.String(service.Get("domain"))))...)
 		}
 	}
 	return urls
 }
 
-// checkPostQuantum checks the TLS connections of the first 10 domains.
-func checkPostQuantum(p *webresource.Page) (*webauth.Response, error) {
-	server, err := of(p).server(p.Unit)
+// CheckPostQuantum checks the TLS connections of the first 10 domains.
+func CheckPostQuantum(p *webresource.Page) (*webauth.Response, error) {
+	server, err := support.Of(p).Server(p.Unit)
 	if err != nil {
 		return nil, err
 	}

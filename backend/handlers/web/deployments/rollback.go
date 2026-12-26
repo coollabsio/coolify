@@ -1,10 +1,11 @@
-package webdeployments
+package deployments
 
 import (
 	"fmt"
 	"regexp"
 	"time"
 
+	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/application"
 	"app/internal/deployqueue"
@@ -15,22 +16,20 @@ import (
 	"app/internal/webresource"
 )
 
-var onlyApplication = []string{"application"}
-
 func init() {
 	webresource.AddSection(webresource.Section{Routes: []string{"project.application.rollback"}, Component: "Rollback", Props: rollbackProps})
-	webresource.AddAction(onlyApplication, "rollback.images", webresource.Action("view", rollbackImages))
-	webresource.AddAction(onlyApplication, "rollback.settings", webresource.Action("update", saveRetention))
-	webresource.AddAction(onlyApplication, "rollback.deploy", webresource.Action("deploy", rollback))
+	webresource.AddAction(support.OnlyApplication, "rollback.images", webresource.Action("view", RollbackImages))
+	webresource.AddAction(support.OnlyApplication, "rollback.settings", webresource.Action("update", SaveRetention))
+	webresource.AddAction(support.OnlyApplication, "rollback.deploy", webresource.Action("deploy", DeployRollback))
 }
 
 func rollbackProps(p *webresource.Page) (inertia.Props, error) {
-	app := of(p)
+	app := support.Of(p)
 	update, err := app.Can("update")
 	if err != nil {
 		return nil, err
 	}
-	settings, err := app.settings(p.Unit)
+	settings, err := app.Settings(p.Unit)
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +38,7 @@ func rollbackProps(p *webresource.Page) (inertia.Props, error) {
 		keep = apiwrite.Int(settings.Raw("docker_images_to_keep"))
 	}
 	disabled := false
-	server, err := app.server(p.Unit)
+	server, err := app.Server(p.Unit)
 	if err != nil {
 		return nil, err
 	}
@@ -57,16 +56,16 @@ func rollbackProps(p *webresource.Page) (inertia.Props, error) {
 var rollbackTag = regexp.MustCompile(`(?i)^[0-9a-f]{7,128}\n?$`)
 var pullRequestTag = regexp.MustCompile(`^pr-[0-9]+\n?$`)
 
-func rollbackImages(p *webresource.Page) (*webauth.Response, error) {
-	in, err := validate(p.Context, apiwrite.F("showToast", "boolean"))
+func RollbackImages(p *webresource.Page) (*webauth.Response, error) {
+	in, err := support.Validate(p.Context, apiwrite.F("showToast", "boolean"))
 	if err != nil {
 		return nil, err
 	}
 	rows := []inertia.Props{}
 	_, images, err := application.RollbackImages(p.Unit, p.Record)
 	if err != nil {
-		if text, ok := shown(err); ok {
-			return answer(p.Context, inertia.P("images", rows), failure(e(text)))
+		if text, ok := support.Shown(err); ok {
+			return support.Answer(p.Context, inertia.P("images", rows), support.Failure(support.E(text)))
 		}
 		return nil, err
 	}
@@ -84,11 +83,11 @@ func rollbackImages(p *webresource.Page) (*webauth.Response, error) {
 		rows = append(rows, inertia.P("tag", tag, "date", date, "ago", phptime.Ago(created, now), "isCurrent", image.Get("is_current"),
 			"isRollbackable", rollbackTag.MatchString(tag) || pullRequestTag.MatchString(tag), "isRegistry", image.Get("source") == "registry"))
 	}
-	var toasts []toast
+	var toasts []support.Toast
 	if in.Boolean("showToast", false) {
-		toasts = append(toasts, success("Images loaded."))
+		toasts = append(toasts, support.Success("Images loaded."))
 	}
-	return answer(p.Context, inertia.P("images", rows), toasts...)
+	return support.Answer(p.Context, inertia.P("images", rows), toasts...)
 }
 
 // dockerTime reads CreatedAt of docker images, for example "2026-05-01 10:00:00 +0200 CEST", or a time of the database.
@@ -104,40 +103,40 @@ func dockerTime(text string) (time.Time, bool) {
 	return t.UTC(), err == nil
 }
 
-func saveRetention(p *webresource.Page) (*webauth.Response, error) {
-	in, err := validate(p.Context, apiwrite.F("dockerImagesToKeep", "required|integer|min:0|max:100"))
+func SaveRetention(p *webresource.Page) (*webauth.Response, error) {
+	in, err := support.Validate(p.Context, apiwrite.F("dockerImagesToKeep", "required|integer|min:0|max:100"))
 	if err != nil {
 		return nil, err
 	}
-	app := of(p)
-	settings, err := app.settings(p.Unit)
+	app := support.Of(p)
+	settings, err := app.Settings(p.Unit)
 	if err != nil {
 		return nil, err
 	}
 	if err := settings.Set("docker_images_to_keep", apiwrite.Int(in.Get("dockerImagesToKeep"))); err != nil {
 		return nil, err
 	}
-	if err := saveSettings(p.Unit, app, settings); err != nil {
+	if err := support.SaveSettings(p.Unit, app, settings); err != nil {
 		return nil, err
 	}
-	return answer(p.Context, inertia.P("saved", true), success("Settings saved."))
+	return support.Answer(p.Context, inertia.P("saved", true), support.Success("Settings saved."))
 }
 
-func rollback(p *webresource.Page) (*webauth.Response, error) {
-	in, err := validate(p.Context, apiwrite.F("commit", "required|string"))
+func DeployRollback(p *webresource.Page) (*webauth.Response, error) {
+	in, err := support.Validate(p.Context, apiwrite.F("commit", "required|string"))
 	if err != nil {
 		return nil, err
 	}
 	commit, err := deployqueue.GitRef(in.Text("commit"), "rollback commit")
 	if err != nil {
-		return answer(p.Context, nil, failure(e(err.Error())))
+		return support.Answer(p.Context, nil, support.Failure(support.E(err.Error())))
 	}
 	allowed, err := application.AllowsRollbackTo(p.Unit, p.Record, commit)
 	if err != nil {
 		return toastOf(p.Context, err)
 	}
 	if !allowed {
-		return answer(p.Context, nil, toast{Type: "error", Title: "Rollback did not start.", Text: "The commit is not a rollback image or a successful deployment of this application."})
+		return support.Answer(p.Context, nil, support.Toast{Type: "error", Title: "Rollback did not start.", Text: "The commit is not a rollback image or a successful deployment of this application."})
 	}
 	uuid, err := apiwrite.NewPublicID()
 	if err != nil {
@@ -148,7 +147,7 @@ func rollback(p *webresource.Page) (*webauth.Response, error) {
 		return toastOf(p.Context, err)
 	}
 	if result.Status == deployqueue.StatusFull {
-		return answer(p.Context, nil, toast{Type: "error", Title: "Deployment queue full", Text: e(result.Message)})
+		return support.Answer(p.Context, nil, support.Toast{Type: "error", Title: "Deployment queue full", Text: support.E(result.Message)})
 	}
-	return p.JSON(200, inertia.P("redirect", deploymentURL(p.Context, of(p), uuid)))
+	return p.JSON(200, inertia.P("redirect", support.DeploymentURL(p.Context, support.Of(p), uuid)))
 }

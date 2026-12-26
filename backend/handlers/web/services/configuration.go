@@ -1,10 +1,11 @@
-package webdeployments
+package services
 
 import (
 	"context"
 	"errors"
 	"strings"
 
+	"app/handlers/web/support"
 	"app/internal/access"
 	"app/internal/apiwrite"
 	"app/internal/compose"
@@ -21,10 +22,10 @@ import (
 
 func init() {
 	webresource.AddSection(webresource.Section{Routes: []string{"project.service.configuration"}, Component: "ServiceConfiguration", Props: serviceConfigurationProps})
-	webresource.AddAction(onlyService, "configuration.save", webresource.Action("update", saveService))
-	webresource.AddAction(onlyService, "configuration.network", webresource.Action("update", serviceSwitch("connectToDockerNetwork", "connect_to_docker_network", "Service settings saved.")))
-	webresource.AddAction(onlyService, "configuration.label-escape", webresource.Action("update", serviceSwitch("isContainerLabelEscapeEnabled", "is_container_label_escape_enabled", "Service updated successfully")))
-	webresource.AddAction(onlyService, "configuration.compose.validate", webresource.Action("update", validateCompose))
+	webresource.AddAction(onlyService, "configuration.save", webresource.Action("update", Save))
+	webresource.AddAction(onlyService, "configuration.network", webresource.Action("update", Switch("connectToDockerNetwork", "connect_to_docker_network", "Service settings saved.")))
+	webresource.AddAction(onlyService, "configuration.label-escape", webresource.Action("update", Switch("isContainerLabelEscapeEnabled", "is_container_label_escape_enabled", "Service updated successfully")))
+	webresource.AddAction(onlyService, "configuration.compose.validate", webresource.Action("update", ValidateCompose))
 }
 
 func serviceConfigurationProps(p *webresource.Page) (inertia.Props, error) {
@@ -113,7 +114,7 @@ func serviceParts(p *webresource.Page) (applications, databases []*apiwrite.Reco
 }
 
 func serviceDetails(p *webresource.Page) (inertia.Props, error) {
-	server, err := of(p).server(p.Unit)
+	server, err := support.Of(p).Server(p.Unit)
 	if err != nil {
 		return nil, err
 	}
@@ -160,9 +161,9 @@ func documentationURL(p *webresource.Page) (any, error) {
 	return "https://coolify.io/docs", nil
 }
 
-func serviceSwitch(field, column, message string) func(*webresource.Page) (*webauth.Response, error) {
+func Switch(field, column, message string) func(*webresource.Page) (*webauth.Response, error) {
 	return func(p *webresource.Page) (*webauth.Response, error) {
-		in, err := validate(p.Context, apiwrite.F(field, "required|boolean"))
+		in, err := support.Validate(p.Context, apiwrite.F(field, "required|boolean"))
 		if err != nil {
 			return nil, err
 		}
@@ -181,8 +182,8 @@ func serviceServer(p *webresource.Page) (*remote.Server, error) {
 	return remote.LoadServer(p.Unit.Ctx, p.Unit.Tx, apiwrite.Int(p.Record.Raw("server_id")))
 }
 
-func validateCompose(p *webresource.Page) (*webauth.Response, error) {
-	in, err := validate(p.Context, apiwrite.F("dockerComposeRaw", "nullable|string"))
+func ValidateCompose(p *webresource.Page) (*webauth.Response, error) {
+	in, err := support.Validate(p.Context, apiwrite.F("dockerComposeRaw", "nullable|string"))
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +192,7 @@ func validateCompose(p *webresource.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	refused := func(message string) (*webauth.Response, error) {
-		return webresource.Error(p.Context, "Invalid docker-compose file.\n"+e(message))
+		return webresource.Error(p.Context, "Invalid docker-compose file.\n"+support.E(message))
 	}
 	// PHP answers the TypeError of a missing file, with the path of its source file.
 	if apiwrite.Blank(in.Get("dockerComposeRaw")) {
@@ -215,21 +216,6 @@ func validateCompose(p *webresource.Page) (*webauth.Response, error) {
 	return webresource.Success(p.Context, "Docker compose is valid.")
 }
 
-// refusal is the text of an exception that a page of a service shows in a toast. Other errors are internal.
-func refusal(err error) (string, bool) {
-	if refused, ok := errors.AsType[*compose.Error](err); ok {
-		return refused.Message, true
-	}
-	if message, ok := services.Rejected(err); ok {
-		return message, true
-	}
-	// The queue refuses a preview that does not exist.
-	if message := `No query results for model [App\Models\ApplicationPreview].`; err.Error() == message {
-		return message, true
-	}
-	return shown(err)
-}
-
 func scalarText(value any) *string {
 	switch value.(type) {
 	case nil, []any, *apiwrite.Map:
@@ -238,8 +224,8 @@ func scalarText(value any) *string {
 	return new(apiwrite.String(value))
 }
 
-// saveService saves the form, the settings of the known images and the Compose file of the service.
-func saveService(p *webresource.Page) (*webauth.Response, error) {
+// Save saves the form, the settings of the known images and the Compose file of the service.
+func Save(p *webresource.Page) (*webauth.Response, error) {
 	fields, err := serviceFields(p.Unit, p.Record)
 	if err != nil {
 		return nil, err
@@ -251,7 +237,7 @@ func saveService(p *webresource.Page) (*webauth.Response, error) {
 	err = submitService(p, fields, environment)
 	message, known := "", true
 	if err != nil {
-		if message, known = refusal(err); !known {
+		if message, known = support.Refusal(err); !known {
 			return nil, err
 		}
 		// The hash below saves the record, and must not save the refused form with it.
@@ -265,7 +251,7 @@ func saveService(p *webresource.Page) (*webauth.Response, error) {
 		}
 	}
 	if err != nil {
-		return webresource.Error(p.Context, e(message))
+		return webresource.Error(p.Context, support.E(message))
 	}
 	return webresource.Success(p.Context, "Service saved.")
 }
@@ -323,7 +309,7 @@ func submitService(p *webresource.Page, fields []serviceField, environment bool)
 			editable = append(editable, field)
 		}
 	}
-	err := inTransaction(p, func() error {
+	err := support.InTransaction(p, func() error {
 		if err := p.Unit.Save(p.Record); err != nil {
 			return err
 		}
@@ -335,7 +321,7 @@ func submitService(p *webresource.Page, fields []serviceField, environment bool)
 		if _, err := composestore.ParseService(p.Unit, p.Record); err != nil || !changed {
 			return err
 		}
-		return services.EnsureAccepted(callOf(p), p.Record)
+		return services.EnsureAccepted(support.CallOf(p), p.Record)
 	})
 	if err != nil {
 		return err

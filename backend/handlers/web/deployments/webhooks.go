@@ -1,8 +1,9 @@
-package webdeployments
+package deployments
 
 import (
 	"crypto/rand"
 
+	"app/handlers/web/support"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/gitsource"
@@ -15,8 +16,8 @@ import (
 
 func init() {
 	webresource.AddSection(webresource.Section{Routes: []string{"project.application.webhooks", "project.database.webhooks", "project.service.webhooks"}, Component: "Webhooks", Props: webhooksProps})
-	webresource.AddAction(onlyApplication, "webhooks.save", webresource.Action("update", saveWebhooks))
-	webresource.AddAction(onlyApplication, "webhooks.generate", webresource.Action("update", generateWebhook))
+	webresource.AddAction(support.OnlyApplication, "webhooks.save", webresource.Action("update", SaveWebhooks))
+	webresource.AddAction(support.OnlyApplication, "webhooks.generate", webresource.Action("update", GenerateWebhook))
 }
 
 // webhookProvider is one row of SaveManualWebhookSecrets::SECRET_FIELDS with the texts of the page.
@@ -93,7 +94,7 @@ func webhooksProps(p *webresource.Page) (inertia.Props, error) {
 		"urls", inertia.P("save", p.Link("webhooks.save"), "generate", p.Link("webhooks.generate")))...), nil
 }
 
-func saveWebhooks(p *webresource.Page) (*webauth.Response, error) {
+func SaveWebhooks(p *webresource.Page) (*webauth.Response, error) {
 	in, messages := p.Form(), apiwrite.Messages{}
 	var rules []apiwrite.FieldRules
 	for _, provider := range webhookProviders {
@@ -119,8 +120,8 @@ func saveWebhooks(p *webresource.Page) (*webauth.Response, error) {
 	return webresource.Success(p.Context, "Webhook secrets saved.")
 }
 
-func generateWebhook(p *webresource.Page) (*webauth.Response, error) {
-	in, err := validate(p.Context, apiwrite.F("provider", "required|string|in:github,gitlab,bitbucket,gitea"))
+func GenerateWebhook(p *webresource.Page) (*webauth.Response, error) {
+	in, err := support.Validate(p.Context, apiwrite.F("provider", "required|string|in:github,gitlab,bitbucket,gitea"))
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +136,7 @@ func generateWebhook(p *webresource.Page) (*webauth.Response, error) {
 		if err := p.Unit.Save(p.Record); err != nil {
 			return nil, err
 		}
-		return answer(p.Context, inertia.P("property", provider.property, "secret", secret), success("New "+provider.label+" generated and saved."))
+		return support.Answer(p.Context, inertia.P("property", provider.property, "secret", secret), support.Success("New "+provider.label+" generated and saved."))
 	}
 	return nil, webauth.Missing("Application")
 }

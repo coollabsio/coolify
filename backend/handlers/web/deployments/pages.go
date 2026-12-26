@@ -1,4 +1,4 @@
-package webdeployments
+package deployments
 
 import (
 	"errors"
@@ -7,6 +7,9 @@ import (
 	"strconv"
 	"strings"
 
+	"app/handlers/web/services"
+	"app/handlers/web/support"
+	"app/handlers/web/tasks"
 	"app/internal/apiwrite"
 	"app/internal/compose/php"
 	"app/internal/inertia"
@@ -18,19 +21,19 @@ import (
 // Pages are the pages of the deployments of an application, by route name.
 func Pages() map[string]webauth.Handler {
 	return map[string]webauth.Handler{
-		"project.application.deployment.index": page(index),
-		"project.application.deployment.show":  page(show),
-		"project.application.scheduled-tasks":  openTask("application"),
-		"project.service.scheduled-tasks":      openTask("service"),
-		"project.service.index":                inUnit(openPart),
-		"project.service.index.advanced":       inUnit(openPart),
+		"project.application.deployment.index": ApplicationPage(Index),
+		"project.application.deployment.show":  ApplicationPage(Show),
+		"project.application.scheduled-tasks":  tasks.Open("application"),
+		"project.service.scheduled-tasks":      tasks.Open("service"),
+		"project.service.index":                support.InUnit(services.OpenPart),
+		"project.service.index.advanced":       support.InUnit(services.OpenPart),
 	}
 }
 
-// page opens the application of the route. A project outside the current team or a missing application goes to the
+// ApplicationPage opens the application of the route. A project outside the current team or a missing application goes to the
 // dashboard.
-func page(h func(p *webresource.Page) (*webauth.Response, error)) webauth.Handler {
-	return inUnit(func(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
+func ApplicationPage(h func(p *webresource.Page) (*webauth.Response, error)) webauth.Handler {
+	return support.InUnit(func(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
 		p, err := webresource.Open(c, u)
 		if missing, ok := errors.AsType[*webauth.Abort](err); ok && missing.Status == http.StatusNotFound {
 			if strings.Contains(missing.Message, `[App\Models\Environment]`) {
@@ -54,12 +57,12 @@ func frame(p *webresource.Page, title string, more ...any) (inertia.Props, error
 	)}, more...)...)
 }
 
-func index(p *webresource.Page) (*webauth.Response, error) {
+func Index(p *webresource.Page) (*webauth.Response, error) {
 	pullRequest, valid := pullRequestOf(p.Query("pull_request_id"))
 	if !valid {
 		p.Flash("toast", map[string]any{"type": "error", "title": "Error", "description": "Invalid Pull Request ID in URL. Filter cleared."})
 	}
-	props, err := frame(p, "Deployments", "history", inertia.Lazy(func() (any, error) { return historyProps(p.Context, p.Unit, of(p), pullRequest, 10) }))
+	props, err := frame(p, "Deployments", "history", inertia.Lazy(func() (any, error) { return historyProps(p.Context, p.Unit, support.Of(p), pullRequest, 10) }))
 	if err != nil {
 		return nil, err
 	}
@@ -78,8 +81,8 @@ func pullRequestOf(text string) (id string, valid bool) {
 	return strconv.FormatInt(int64(number), 10), true
 }
 
-func show(p *webresource.Page) (*webauth.Response, error) {
-	app := of(p)
+func Show(p *webresource.Page) (*webauth.Response, error) {
+	app := support.Of(p)
 	deployment, err := webplace.First(p.Unit, deploymentKind, "id", "deployment_uuid=$1 AND application_id=$2", p.Params["deployment_uuid"], apiwrite.String(app.ID()))
 	if err != nil {
 		return nil, err
@@ -94,21 +97,4 @@ func show(p *webresource.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	return p.Render("Resource/Deployment", props)
-}
-
-// openPart sends the old page of a stack part to the General section of the service, which opens the settings in a dialog.
-func openPart(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, error) {
-	p, err := webresource.Open(c, u)
-	if err != nil {
-		return nil, err
-	}
-	if err := p.Authorize("view"); err != nil {
-		return nil, err
-	}
-	parameters := []string{"project_uuid", p.Params["project_uuid"], "environment_uuid", p.Params["environment_uuid"], "service_uuid", p.Params["service_uuid"]}
-	target := c.Path("project.service.configuration", parameters...)
-	if c.Query("ui") == "svelte" {
-		target += "?ui=svelte"
-	}
-	return c.Redirect(target), nil
 }
