@@ -22,12 +22,13 @@ import (
 	"app/internal/webauth"
 )
 
-func init() {
-	layoutRoutes["resource.logs.targets"] = layoutEndpoint(logTargets)
-	layoutRoutes["resource.logs.read"] = readLogs((*logReader).read)
-	layoutRoutes["resource.logs.copy"] = readLogs(func(l *logReader) (*webauth.Response, error) { return l.export(false) })
-	layoutRoutes["resource.logs.download"] = readLogs(func(l *logReader) (*webauth.Response, error) { return l.export(true) })
-}
+// The endpoints of the log viewer.
+var (
+	LogTargets   = layoutEndpoint(logTargets)
+	ReadLogs     = readLogs((*logReader).read)
+	CopyLogs     = readLogs(func(l *logReader) (*webauth.Response, error) { return l.export(false) })
+	DownloadLogs = readLogs(func(l *logReader) (*webauth.Response, error) { return l.export(true) })
+)
 
 // logServer is a server of the resource with the containers that it lists.
 type logServer struct {

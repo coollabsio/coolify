@@ -13,14 +13,12 @@ import (
 	"app/internal/webauth"
 )
 
-func init() {
-	AddSection(Section{Routes: []string{"project.application.maintenance", "project.service.maintenance"}, Component: "Maintenance", Props: maintenanceProps})
-	kinds := []string{"application", "service"}
-	AddAction(kinds, "maintenance.toggle", Action("update", ToggleMaintenance))
-	AddAction(kinds, "maintenance.save", Action("update", SaveMaintenancePage))
-	AddAction(kinds, "maintenance.reset", Action("update", func(p *Page) (*webauth.Response, error) {
-		return p.maintenancePage(nil, "Default maintenance page restored.")
-	}))
+// Maintenance is the section "Maintenance Mode".
+var Maintenance = Section{Component: "Maintenance", Props: maintenanceProps}
+
+// ResetMaintenancePage restores the default page.
+func ResetMaintenancePage(p *Page) (*webauth.Response, error) {
+	return p.maintenancePage(nil, "Default maintenance page restored.")
 }
 
 const maxPageBytes = 1 << 20

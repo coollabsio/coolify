@@ -12,7 +12,7 @@ import (
 
 // Section is one part of the configuration pages: a class in Web\Resource\Sections.
 type Section struct {
-	// Routes are the names of the pages that show the section.
+	// Routes are the names of the pages that show the section. Only AddSection reads them.
 	Routes []string
 	// Component is the Svelte component in components/resource/sections.
 	Component string
@@ -71,7 +71,7 @@ func Framed(fn func(*Page) (*webauth.Response, error)) webauth.Handler {
 	}
 }
 
-// Register adds the pages of all sections, their actions and the endpoints of the frame.
+// Register adds the sections, actions and pages of AddSection, AddAction, AddSlowAction and AddPage.
 func Register(app *webauth.App) {
 	for route, section := range sections {
 		app.Handle(route, section.Show)
@@ -85,13 +85,6 @@ func Register(app *webauth.App) {
 	}
 	for route, handler := range pages {
 		app.Handle(route, handler)
-	}
-	for route, handler := range layoutRoutes {
-		if route == "resource.layout.action" { // It also loads a Compose file.
-			app.HandleSlow(route, handler)
-		} else {
-			app.Handle(route, handler)
-		}
 	}
 }
 

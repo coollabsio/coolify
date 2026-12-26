@@ -20,12 +20,6 @@ import (
 	"app/internal/webauth"
 )
 
-func init() {
-	layoutRoutes["resource.layout.activity"] = LayoutActivity
-	layoutRoutes["resource.insights.metrics"] = MetricsData
-	layoutRoutes["resource.insights.analytics"] = AnalyticsData
-}
-
 // LayoutActivity is ResourceLayoutController::activity(): the log of a start. The activity can belong to any resource that
 // the user can change.
 func LayoutActivity(c *webauth.Context) (*webauth.Response, error) {

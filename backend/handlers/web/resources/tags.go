@@ -13,12 +13,8 @@ import (
 	"app/internal/webplace"
 )
 
-func init() {
-	AddSection(Section{Routes: []string{"project.application.tags", "project.database.tags", "project.service.tags"}, Component: "Tags", Props: tagsProps})
-	AddAction(Every, "tags.add", Action("update", AddTags))
-	AddAction(Every, "tags.attach", Action("update", AttachTag))
-	AddAction(Every, "tags.detach", Action("update", DetachTag))
-}
+// Tags is the section "Tags".
+var Tags = Section{Component: "Tags", Props: tagsProps}
 
 // tags uses the join of the relation. It has no order, so both runtimes show the order that PostgreSQL gives.
 func (p *Page) tags() ([]*apiwrite.Record, error) {

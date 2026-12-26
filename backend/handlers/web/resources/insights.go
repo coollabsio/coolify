@@ -8,10 +8,11 @@ import (
 	"app/internal/inertia"
 )
 
-func init() {
-	AddSection(Section{Routes: []string{"project.application.metrics", "project.database.metrics"}, Component: "Metrics", Props: metricsProps})
-	AddSection(Section{Routes: []string{"project.application.analytics", "project.service.analytics"}, Component: "Analytics", Props: analyticsProps})
-}
+// Metrics and Analytics are the sections of the same names.
+var (
+	Metrics   = Section{Component: "Metrics", Props: metricsProps}
+	Analytics = Section{Component: "Analytics", Props: analyticsProps}
+)
 
 // hostFlag reads a switch of a server and its uuid.
 func (p *Page) hostFlag(id int64, column string) (enabled bool, uuid string, err error) {

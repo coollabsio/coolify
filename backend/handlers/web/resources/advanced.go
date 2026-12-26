@@ -22,10 +22,8 @@ import (
 	"app/internal/webplace"
 )
 
-func init() {
-	AddSection(Section{Routes: []string{"project.application.advanced"}, Component: "Advanced", Props: advancedProps})
-	AddSlowAction([]string{"application"}, "advanced.save", Action("", SaveAdvanced))
-}
+// Advanced is the section "Advanced".
+var Advanced = Section{Component: "Advanced", Props: advancedProps}
 
 // Fields of SaveApplicationAdvancedSettings::SETTINGS_COLUMNS. The ones in advancedTexts are not booleans.
 var advancedColumns = [][2]string{

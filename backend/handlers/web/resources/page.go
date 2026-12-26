@@ -1,5 +1,5 @@
 // Package resources serves the configuration pages of applications, databases and services: the frame around every
-// section (App\Http\Controllers\Web\Resource\ResourceLayout), and the registry of the sections.
+// section (App\Http\Controllers\Web\Resource\ResourceLayout), and the sections.
 package resources
 
 import (

@@ -16,14 +16,8 @@ import (
 	"app/internal/webplace"
 )
 
-func init() {
-	AddSection(Section{Routes: []string{"project.application.resource-operations", "project.database.resource-operations", "project.service.resource-operations"},
-		Component: "ResourceOperations", Props: operationsProps})
-	AddAction(Every, "resource-operations.move", Action("update", MoveResource))
-	AddAction(Every, "resource-operations.clone", Action("update", CloneResource))
-	AddAction(Every, "resource-operations.migrate", Action("update", MigrateResource))
-	AddAction(Every, "resource-operations.export", Action("view", ExportResource))
-}
+// ResourceOperations is the section "Resource Operations".
+var ResourceOperations = Section{Component: "ResourceOperations", Props: operationsProps}
 
 func (p *Page) call() *apiwrite.Call {
 	return &apiwrite.Call{Unit: p.Unit, R: p.R, P: *p.Unit.Principal()}

@@ -11,12 +11,8 @@ import (
 	"app/internal/webplace"
 )
 
-func init() {
-	for _, kind := range Every {
-		AddPage("project."+kind+".logs", LogsPage)
-	}
-	layoutRoutes["resource.logs.timestamps"] = openLayout(saveLogTimestamps)
-}
+// SaveLogTimestamps is the endpoint of the timestamps switch.
+var SaveLogTimestamps = openLayout(saveLogTimestamps)
 
 const maxLogLines = 50000
 

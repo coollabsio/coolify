@@ -17,16 +17,16 @@ import (
 	"app/internal/webplace"
 )
 
-func init() {
-	kinds := []string{"database"}
-	AddAction(kinds, "general.init-scripts.add", Action("", databaseAction(ofType("postgresql", (*databaseEditor).addScript))))
-	AddAction(kinds, "general.init-scripts.save", Action("", databaseAction(ofType("postgresql", (*databaseEditor).saveScript))))
-	AddAction(kinds, "general.init-scripts.delete", Action("", databaseAction(ofType("postgresql", (*databaseEditor).deleteScript))))
-	AddAction(kinds, "general.keep-data-volume", Action("", databaseAction(ofType("clickhouse", (*databaseEditor).keepVolume))))
-	AddAction(kinds, "general.proxy-logs", Action("", databaseAction((*databaseEditor).proxyLogs)))
-	AddAction(kinds, "general.proxy-logs.copy", Action("", databaseAction(func(e *databaseEditor) (*webauth.Response, error) { return e.exportProxyLogs(false) })))
-	AddAction(kinds, "general.proxy-logs.download", Action("", databaseAction(func(e *databaseEditor) (*webauth.Response, error) { return e.exportProxyLogs(true) })))
-}
+// The actions of the parts of the general form that not every database has, and of the logs of its proxy.
+var (
+	AddInitScript             = databaseAction(ofType("postgresql", (*databaseEditor).addScript))
+	SaveInitScript            = databaseAction(ofType("postgresql", (*databaseEditor).saveScript))
+	DeleteInitScript          = databaseAction(ofType("postgresql", (*databaseEditor).deleteScript))
+	KeepClickhouseVolume      = databaseAction(ofType("clickhouse", (*databaseEditor).keepVolume))
+	ReadDatabaseProxyLogs     = databaseAction((*databaseEditor).proxyLogs)
+	CopyDatabaseProxyLogs     = databaseAction(func(e *databaseEditor) (*webauth.Response, error) { return e.exportProxyLogs(false) })
+	DownloadDatabaseProxyLogs = databaseAction(func(e *databaseEditor) (*webauth.Response, error) { return e.exportProxyLogs(true) })
+)
 
 // ofType is a 404 for another engine, before the policy.
 func ofType(kind string, fn func(*databaseEditor) (*webauth.Response, error)) func(*databaseEditor) (*webauth.Response, error) {

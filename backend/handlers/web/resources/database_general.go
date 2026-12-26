@@ -19,9 +19,8 @@ import (
 	"app/internal/webauth"
 )
 
-func init() {
-	AddSection(Section{Routes: []string{"project.database.configuration"}, Component: "DatabaseGeneral", Props: databaseGeneralProps})
-}
+// DatabaseGeneral is the section "General" of a database.
+var DatabaseGeneral = Section{Component: "DatabaseGeneral", Props: databaseGeneralProps}
 
 // formField is one field of the form and its column. Its rule and its names in messages are for database_form.go.
 type formField struct {

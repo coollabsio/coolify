@@ -19,12 +19,8 @@ import (
 	"app/internal/webplace"
 )
 
-func init() {
-	AddSection(Section{Routes: []string{"project.application.configuration"}, Component: "ApplicationGeneral", Props: applicationGeneralProps})
-	application := []string{"application"}
-	AddAction(application, "general.recommendations.dismiss", Action("update", DismissRecommendation(true)))
-	AddAction(application, "general.recommendations.restore", Action("update", DismissRecommendation(false)))
-}
+// ApplicationGeneral is the section "General" of an application.
+var ApplicationGeneral = Section{Component: "ApplicationGeneral", Props: applicationGeneralProps}
 
 func applicationGeneralProps(p *Page) (inertia.Props, error) {
 	app := p.Record

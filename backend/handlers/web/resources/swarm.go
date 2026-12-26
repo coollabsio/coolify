@@ -12,10 +12,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-func init() {
-	AddSection(Section{Routes: []string{"project.application.swarm"}, Component: "Swarm", Props: swarmProps})
-	AddAction([]string{"application"}, "swarm.save", Action("", SaveSwarm))
-}
+// Swarm is the section "Swarm".
+var Swarm = Section{Component: "Swarm", Props: swarmProps}
 
 const swarmDeprecated = "Docker Swarm is deprecated and will be removed in Coolify v5. Coolify v5 will be replacing Swarm with native Docker Compose replicas and our own scaling solution. Existing Swarm deployments will continue to work on v4 as-is. We do not recommend setting up new Swarm deployments for the time being."
 

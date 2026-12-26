@@ -6,11 +6,8 @@ import (
 	"app/internal/webauth"
 )
 
-func init() {
-	kinds := []string{"application", "database"}
-	AddSection(Section{Routes: []string{"project.application.resource-limits", "project.database.resource-limits"}, Component: "ResourceLimits", Props: limitsProps})
-	AddAction(kinds, "resource-limits.save", Action("update", SaveLimits))
-}
+// ResourceLimits is the section "Resource Limits".
+var ResourceLimits = Section{Component: "ResourceLimits", Props: limitsProps}
 
 // Fields of the form, in the order of SaveResourceLimits::fields().
 var limitFields = [][2]string{

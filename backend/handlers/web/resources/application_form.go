@@ -21,16 +21,16 @@ import (
 	"app/internal/webauth"
 )
 
-func init() {
-	kinds := []string{"application"}
-	AddSlowAction(kinds, "general.save", Action("update", applicationAction(func(e *applicationEditor) error {
+// The actions of the general form of an application.
+var (
+	SaveApplication = applicationAction(func(e *applicationEditor) error {
 		return e.submit(e.Form().Boolean("forceSaveDomains", false))
-	})))
-	AddAction(kinds, "general.instant-save", Action("update", applicationAction(func(e *applicationEditor) error {
+	})
+	InstantSaveApplication = applicationAction(func(e *applicationEditor) error {
 		return e.instantSave(e.Form().Boolean("confirmManagedLabels", false))
-	})))
-	AddSlowAction(kinds, "general.build-pack", Action("update", applicationAction((*applicationEditor).changeBuildPack)))
-	AddAction(kinds, "general.nginx", Action("update", applicationAction(func(e *applicationEditor) error {
+	})
+	ChangeBuildPack = applicationAction((*applicationEditor).changeBuildPack)
+	GenerateNginx   = applicationAction(func(e *applicationEditor) error {
 		in := e.Form()
 		if err := invalid(in.Validate(nil, apiwrite.F("type", "required|string|in:static,spa"))); err != nil {
 			return err
@@ -39,15 +39,13 @@ func init() {
 			return err
 		}
 		return e.generateNginx(in.Get("type") == "spa")
-	})))
-	AddAction(kinds, "general.reset-labels", Action("update", applicationAction(func(e *applicationEditor) error { return e.resetLabels(true) })))
-	AddSlowAction(kinds, "general.load-compose", Action("update", applicationAction(func(e *applicationEditor) error {
+	})
+	ResetLabels     = applicationAction(func(e *applicationEditor) error { return e.resetLabels(true) })
+	LoadComposeFile = applicationAction(func(e *applicationEditor) error {
 		_, err := e.loadCompose(true, nil, nil)
 		return err
-	})))
-	AddAction(kinds, "general.internal-hostname", Action("view", InternalHostname))
-	AddAction(kinds, "general.recommendations.apply", Action("update", ApplyRecommendation))
-}
+	})
+)
 
 // The fields of the form in the order of the checks, with the column that each one changes.
 var (

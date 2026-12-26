@@ -16,11 +16,11 @@ import (
 	"app/internal/webplace"
 )
 
-func init() {
-	kinds := []string{"database"}
-	AddAction(kinds, "general.sqlite.connect", Action("", databaseAction(ofType("sqlite", (*databaseEditor).connectApplication))))
-	AddAction(kinds, "general.sqlite.unlink", Action("", databaseAction((*databaseEditor).unlinkApplication)))
-}
+// The actions for the application that uses a SQLite database.
+var (
+	ConnectSQLiteApplication = databaseAction(ofType("sqlite", (*databaseEditor).connectApplication))
+	UnlinkSQLiteApplication  = databaseAction((*databaseEditor).unlinkApplication)
+)
 
 const (
 	volumeKind      = "local_persistent_volume"

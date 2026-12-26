@@ -20,14 +20,14 @@ import (
 	"app/internal/webplace"
 )
 
-func init() {
-	kinds := []string{"database"}
-	AddAction(kinds, "general.save", Action("", databaseAction((*databaseEditor).save)))
-	AddAction(kinds, "general.public", Action("update", databaseAction((*databaseEditor).public)))
-	AddAction(kinds, "general.log-drain", Action("update", databaseAction((*databaseEditor).logDrain)))
-	AddAction(kinds, "general.ssl", Action("update", databaseAction((*databaseEditor).saveSSL)))
-	AddAction(kinds, "general.ssl.regenerate", Action("update", databaseAction((*databaseEditor).regenerateSSL)))
-}
+// The actions of the general form of a database.
+var (
+	SaveDatabase             = databaseAction((*databaseEditor).save)
+	SaveDatabasePublicAccess = databaseAction((*databaseEditor).public)
+	SaveDatabaseLogDrain     = databaseAction((*databaseEditor).logDrain)
+	SaveDatabaseSSL          = databaseAction((*databaseEditor).saveSSL)
+	RegenerateDatabaseSSL    = databaseAction((*databaseEditor).regenerateSSL)
+)
 
 // databaseEditor changes the settings of a database with the rules of DatabaseGeneralSettings.
 type databaseEditor struct {

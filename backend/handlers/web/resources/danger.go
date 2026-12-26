@@ -13,11 +13,8 @@ import (
 	"app/internal/webauth"
 )
 
-func init() {
-	AddSection(Section{Routes: []string{"project.application.danger", "project.database.danger", "project.service.danger"}, Component: "Danger", Props: dangerProps})
-	AddAction(Every, "danger.delete", Action("delete", DeleteResource))
-	AddAction(Every, "danger.flush", Action("", Flush))
-}
+// Danger is the section "Danger Zone".
+var Danger = Section{Component: "Danger", Props: dangerProps}
 
 var flushable = []string{"standalone_redis", "standalone_keydb", "standalone_dragonfly"}
 

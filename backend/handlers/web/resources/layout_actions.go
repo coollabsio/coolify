@@ -25,19 +25,19 @@ import (
 	"app/internal/webauth"
 )
 
-// layoutRoutes are the endpoints of components/resource/ResourceLayout.svelte: ResourceLayoutController.
-var layoutRoutes = map[string]webauth.Handler{
-	"resource.layout.status": layoutEndpoint(func(p *Page) (*webauth.Response, error) {
+// The endpoints of components/resource/ResourceLayout.svelte: ResourceLayoutController.
+var (
+	LayoutStatus = layoutEndpoint(func(p *Page) (*webauth.Response, error) {
 		live, err := Live(p)
 		if err != nil {
 			return nil, err
 		}
 		return p.JSON(http.StatusOK, live)
-	}),
-	"resource.layout.check":  layoutEndpoint(checkContainers),
-	"resource.layout.star":   layoutEndpoint(toggleStar),
-	"resource.layout.action": openLayout(headingAction),
-}
+	})
+	CheckLayout  = layoutEndpoint(checkContainers)
+	ToggleStar   = layoutEndpoint(toggleStar)
+	LayoutAction = openLayout(headingAction)
+)
 
 // openLayout opens the resource in any team of the user, because the page can stay open after a team switch.
 func openLayout(fn func(*Page) (*webauth.Response, error)) webauth.Handler {

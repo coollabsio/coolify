@@ -9,13 +9,26 @@ import (
 	"app/internal/webauth"
 )
 
-func init() {
-	AddSection(Section{Routes: []string{"project.application.healthcheck"}, Component: "HealthCheck", Props: healthCheckProps})
-	AddSection(Section{Routes: []string{"project.database.healthcheck"}, Component: "DatabaseHealthCheck", Props: databaseHealthCheckProps})
-	for name, toggle := range map[string]bool{"healthcheck.save": false, "healthcheck.toggle": true} {
-		AddAction([]string{"application"}, name, Action("update", func(p *Page) (*webauth.Response, error) { return saveHealthCheck(p, toggle) }))
-		AddAction([]string{"database"}, name, Action("update", func(p *Page) (*webauth.Response, error) { return saveDatabaseHealthCheck(p, toggle) }))
-	}
+// HealthCheck is the section "Healthcheck" of an application, and DatabaseHealthCheck that of a database.
+var (
+	HealthCheck         = Section{Component: "HealthCheck", Props: healthCheckProps}
+	DatabaseHealthCheck = Section{Component: "DatabaseHealthCheck", Props: databaseHealthCheckProps}
+)
+
+// SaveHealthCheck saves the form of an application.
+func SaveHealthCheck(p *Page) (*webauth.Response, error) { return saveHealthCheck(p, false) }
+
+// ToggleHealthCheck turns the healthcheck of an application on or off.
+func ToggleHealthCheck(p *Page) (*webauth.Response, error) { return saveHealthCheck(p, true) }
+
+// SaveDatabaseHealthCheck saves the form of a database.
+func SaveDatabaseHealthCheck(p *Page) (*webauth.Response, error) {
+	return saveDatabaseHealthCheck(p, false)
+}
+
+// ToggleDatabaseHealthCheck turns the healthcheck of a database on or off.
+func ToggleDatabaseHealthCheck(p *Page) (*webauth.Response, error) {
+	return saveDatabaseHealthCheck(p, true)
 }
 
 // checkField is one field of a health check form: its column and its rules.
