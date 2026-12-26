@@ -100,9 +100,10 @@ class SearchResources extends Tool
         }
 
         if (in_array('application', $typesList, true)) {
-            // The address can have credentials, which a search must not find.
+            // The address can have credentials, which a search must not find. They come right after a slash, so the
+            // query part after the last slash finds each candidate, and the filter compares the shown address.
             $repositoryMatches = Application::ownedByCurrentTeamAPI($teamId)
-                ->whereRaw('LOWER(COALESCE(git_repository, \'\')) LIKE ?', [$like])
+                ->whereRaw('LOWER(COALESCE(git_repository, \'\')) LIKE ?', ['%'.strtolower(Str::afterLast($needle, '/')).'%'])
                 ->toBase()
                 ->pluck('git_repository', 'applications.id')
                 ->filter(fn (string $repository) => Str::contains((string) gitUrlWithoutCredentials($repository), $needle, ignoreCase: true))

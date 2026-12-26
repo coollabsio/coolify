@@ -2870,6 +2870,8 @@ it('finds an application by its repository address, not by the credentials in it
     expect(data_get($result, 'data.count', data_get($result, 'count')))->toBe($count);
 })->with([
     'address' => ['git.example.com/acme', 1],
+    'complete address without credentials' => ['https://git.example.com/acme/shop', 1],
+    'complete address of another repository' => ['https://git.example.com/other/shop', 0],
     'credentials' => ['canary-tok', 0],
     'wildcard' => ['ci:canary%', 0],
 ]);
