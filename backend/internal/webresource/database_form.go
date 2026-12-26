@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/apiwritedatabases"
 	"app/internal/dbstart"
 	"app/internal/dbstart/certs"
 	"app/internal/envvars"
@@ -462,11 +463,7 @@ func (e *databaseEditor) saveSSL() (*webauth.Response, error) {
 	}
 	mode := apiwrite.F("sslMode", "nullable")
 	if e.form.modes != nil {
-		names := make([]string, len(e.form.modes))
-		for i, option := range e.form.modes {
-			names[i] = option[0]
-		}
-		mode = apiwrite.F("sslMode", "nullable|string|in:"+strings.Join(names, ","))
+		mode = apiwrite.F("sslMode", apiwritedatabases.SSLModeRule(e.form.modes))
 	}
 	if err := invalid(e.in.Validate(nil, apiwrite.F("enableSsl", "required|boolean"), mode)); err != nil {
 		return nil, err

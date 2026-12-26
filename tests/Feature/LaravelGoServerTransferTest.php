@@ -178,7 +178,7 @@ it('refuses imported values that the forms and the API refuse', function () {
         "$application.previews.0.docker_registry_image_tag" => '1;id', "$application.previews.0.approved_commit" => 'a;id', "$application.persistent_storages.0.name" => 'a;id',
         "$service.attributes.docker_compose_raw" => "services:\n  a:\n    image: a\n    volumes: ['/\$(id):/a']\n", "$service.applications.0.attributes.redirect" => 'x',
         $database('StandaloneRedis').'.attributes.image' => 'a;id', $database('StandaloneRedis').'.attributes.limits_cpuset' => 'x', $database('StandaloneSqlite').'.attributes.sqlite_databases' => '../a.db',
-        $database('StandalonePostgresql').'.attributes.init_scripts.0.filename' => '../a.sql',
+        $database('StandalonePostgresql').'.attributes.init_scripts.0.filename' => '../a.sql', $database('StandalonePostgresql').'.attributes.ssl_mode' => 'none',
         'server.settings.wildcard_domain' => 'x', 'server.settings.server_timezone' => 'x;id', 'server.settings.traefik_certificate_resolver' => 'a`b', 'server.settings.logdrain_config.axiom.api_key' => "a\nb", 'server.proxy.type' => 'x', 'github_apps.0.custom_port' => 'x',
     ];
     foreach ($cases as $path => $value) {

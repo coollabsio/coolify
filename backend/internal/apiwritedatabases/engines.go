@@ -167,6 +167,21 @@ func sharedRules(port string) []apiwrite.FieldRules {
 	}
 }
 
+// SSLModes are the SSL modes of each engine that has them, with their labels.
+var SSLModes = map[string][][2]string{
+	"postgresql": {{"allow", "allow (insecure)"}, {"prefer", "prefer (secure)"}, {"require", "require (secure)"}, {"verify-ca", "verify-ca (secure)"}, {"verify-full", "verify-full (secure)"}},
+	"mysql":      {{"PREFERRED", "Prefer (secure)"}, {"REQUIRED", "Require (secure)"}, {"VERIFY_CA", "Verify CA (secure)"}, {"VERIFY_IDENTITY", "Verify Full (secure)"}},
+	"mongodb":    {{"allow", "allow (insecure)"}, {"prefer", "prefer (secure)"}, {"require", "require (secure)"}, {"verify-full", "verify-full (secure)"}},
+}
+
+func SSLModeRule(modes [][2]string) string {
+	names := make([]string, len(modes))
+	for i, mode := range modes {
+		names[i] = mode[0]
+	}
+	return "nullable|string|in:" + strings.Join(names, ",")
+}
+
 // StoredRules are the rules for the stored columns of a database that reach its Compose file or a file path. An older database
 // can have other credentials: the forms keep them, and Go quotes them where it uses them.
 func StoredRules(kind string) []apiwrite.FieldRules {
@@ -175,6 +190,9 @@ func StoredRules(kind string) []apiwrite.FieldRules {
 		if f.rules == fileNames {
 			rules = append(rules, e.rules()[i])
 		}
+	}
+	if modes := SSLModes[e.name]; modes != nil {
+		rules = append(rules, apiwrite.F("ssl_mode", SSLModeRule(modes)))
 	}
 	return slices.DeleteFunc(rules, func(rule apiwrite.FieldRules) bool { return slices.Contains([]string{"name", "description", "public_port"}, rule.Name) })
 }
