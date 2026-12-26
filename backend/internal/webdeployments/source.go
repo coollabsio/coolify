@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwriteapps"
+	"app/internal/application"
 	"app/internal/deployqueue"
 	"app/internal/dockerconf"
 	"app/internal/gitclone"
@@ -132,7 +132,7 @@ func installURL(p *webresource.Page, source *apiwrite.Record) (string, error) {
 		saved.Set(pair[0].(string), phpserialize.From(pair[1]))
 	}
 	err = env.Cache.PutValue(p, "github-app-setup-state:"+hex.EncodeToString(sum[:]), saved, time.Hour)
-	return gitsource.InstallURL(source, apiwriteapps.Kebab(source.Text("name")), state), err
+	return gitsource.InstallURL(source, application.Kebab(source.Text("name")), state), err
 }
 
 func lineID(line string) string {

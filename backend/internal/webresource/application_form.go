@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwriteapps"
 	"app/internal/application"
 	"app/internal/compose"
 	"app/internal/compose/php"
@@ -583,7 +582,7 @@ func (e *applicationEditor) afterSave(ports, escaped any, force bool) error {
 		}
 	}
 	if dockerfile := e.values.Text("dockerfile"); apiwrite.Bool(dockerfile) && !apiwrite.Bool(e.values.Get("portsExposes")) && strings.Contains(dockerfile, "EXPOSE") {
-		if port := apiwriteapps.ExposedPort(dockerfile); port != "0" {
+		if port := application.ExposedPort(dockerfile); port != "0" {
 			e.values.Set("portsExposes", port)
 			if err := e.set(e.Record, "ports_exposes", port); err != nil {
 				return err

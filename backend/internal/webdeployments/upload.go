@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwriteapps"
+	"app/internal/createapplication"
 	"app/internal/databaseimport"
 	"app/internal/inertia"
 	"app/internal/sitearchive"
@@ -46,7 +46,7 @@ func uploadArchive(c *webauth.Context, u *apiwrite.Unit) (*webauth.Response, err
 		}
 		defer os.Remove(file.Path)
 	}
-	reply, err := apiwriteapps.ReceiveArchive(call, in, file, ok)
+	reply, err := createapplication.ReceiveArchive(call, in, file, ok)
 	if refused, known := apiwrite.Failure(err); known {
 		reply, err = refused, nil
 	}

@@ -9,8 +9,8 @@ import (
 	"sync"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwriteapps"
 	"app/internal/apiwritedatabases"
+	"app/internal/application"
 	"app/internal/compose"
 	"app/internal/dbstart/certs"
 	"app/internal/dockerconf"
@@ -281,7 +281,7 @@ var serverRules = []apiwrite.FieldRules{
 // applicationRules are the rules of the API, for the columns of applications and application_settings.
 var applicationRules = sync.OnceValue(func() []apiwrite.FieldRules {
 	var rules []apiwrite.FieldRules
-	for _, rule := range apiwriteapps.SharedRules() {
+	for _, rule := range application.SharedRules() {
 		switch rule.Name {
 		case "install_command", "build_command", "start_command":
 			// The form keeps a stored command, and a deployment quotes it.
@@ -308,7 +308,7 @@ var applicationRules = sync.OnceValue(func() []apiwrite.FieldRules {
 // previewRules are the rules of an application for the same values of a preview.
 var previewRules = sync.OnceValue(func() []apiwrite.FieldRules {
 	var rules []apiwrite.FieldRules
-	for _, rule := range apiwriteapps.SharedRules() {
+	for _, rule := range application.SharedRules() {
 		switch rule.Name {
 		case "docker_registry_image_tag":
 			rules = append(rules, rule)

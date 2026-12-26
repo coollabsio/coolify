@@ -8,9 +8,9 @@ import (
 	"net/http"
 
 	"app/internal/access"
-	"app/internal/apiapps"
 	"app/internal/apidatabases"
 	"app/internal/apiservices"
+	"app/internal/apiview"
 )
 
 func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principal) {
@@ -26,7 +26,7 @@ func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principa
 }
 
 func resources(ctx context.Context, db *sql.DB, p access.Principal) ([]map[string]any, error) {
-	apps, err := apiapps.Resources(ctx, db, p)
+	apps, err := apiview.ApplicationResources(ctx, db, p)
 	if err != nil {
 		return nil, err
 	}

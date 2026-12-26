@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwriteapps"
+	"app/internal/application"
 	"app/internal/gitsource"
 	"app/internal/inertia"
 	"app/internal/phptime"
@@ -66,7 +66,7 @@ func missingForRunners(organization, runners, actions string, events []byte) []s
 }
 
 func (a runnerApp) permissionsURL() string {
-	return gitsource.SettingsURL(a.page, a.organization, apiwriteapps.Kebab(a.name)) + "/permissions"
+	return gitsource.SettingsURL(a.page, a.organization, application.Kebab(a.name)) + "/permissions"
 }
 
 const runnerImage = "ghcr.io/actions/actions-runner:latest"

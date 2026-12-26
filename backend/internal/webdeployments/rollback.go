@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwritelife"
+	"app/internal/application"
 	"app/internal/deployqueue"
 	"app/internal/inertia"
 	"app/internal/phptime"
@@ -63,7 +63,7 @@ func rollbackImages(p *webresource.Page) (*webauth.Response, error) {
 		return nil, err
 	}
 	rows := []inertia.Props{}
-	_, images, err := apiwritelife.ImagesOf(p.Unit, p.Record)
+	_, images, err := application.RollbackImages(p.Unit, p.Record)
 	if err != nil {
 		if text, ok := shown(err); ok {
 			return answer(p.Context, inertia.P("images", rows), failure(e(text)))
@@ -132,7 +132,7 @@ func rollback(p *webresource.Page) (*webauth.Response, error) {
 	if err != nil {
 		return answer(p.Context, nil, failure(e(err.Error())))
 	}
-	allowed, err := apiwritelife.AllowsRollbackTo(p.Unit, p.Record, commit)
+	allowed, err := application.AllowsRollbackTo(p.Unit, p.Record, commit)
 	if err != nil {
 		return toastOf(p.Context, err)
 	}

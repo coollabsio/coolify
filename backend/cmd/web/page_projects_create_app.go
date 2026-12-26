@@ -6,11 +6,13 @@ import (
 	"strconv"
 	"strings"
 
+	"app/handlers/api/applications"
 	"app/internal/apiwrite"
-	"app/internal/apiwriteapps"
 	"app/internal/apiwriteservices"
+	"app/internal/application"
 	"app/internal/compose"
 	composephp "app/internal/compose/php"
+	"app/internal/createapplication"
 	"app/internal/envvars"
 	"app/internal/gitsource"
 	"app/internal/inertia"
@@ -77,18 +79,18 @@ func (f *applicationForm) failed(errs any, values inertia.Props) (*webauth.Respo
 }
 
 // target finds the destination and the environment, and checks that the user can create an application in it.
-func (f *applicationForm) target(u *apiwrite.Unit) (apiwriteapps.Place, error) {
+func (f *applicationForm) target(u *apiwrite.Unit) (createapplication.Place, error) {
 	at, err := findPlacement(callIn(f.c, u), f.destination())
 	if err != nil {
-		return apiwriteapps.Place{}, err
+		return createapplication.Place{}, err
 	}
 	if at == nil {
-		return apiwriteapps.Place{}, plainText("Destination not found.")
+		return createapplication.Place{}, plainText("Destination not found.")
 	}
 	if f.place, err = creating(f.c); err != nil {
-		return apiwriteapps.Place{}, err
+		return createapplication.Place{}, err
 	}
-	return apiwriteapps.Place{Environment: f.place.environment.id, Server: at.Server.ID(), Destination: at.Record}, nil
+	return createapplication.Place{Environment: f.place.environment.id, Server: at.Server.ID(), Destination: at.Record}, nil
 }
 
 func (f *applicationForm) destination() string { return textOf(f.in, "destination") }
@@ -111,12 +113,12 @@ func (f *applicationForm) dockerfile() (*webauth.Response, error) {
 	if errs := in.Validate(nil, apiwrite.F("dockerfile", "required")); errs.Any() {
 		return f.failed(errs, nil)
 	}
-	return f.create(func(c *apiwrite.Call, at apiwriteapps.Place) (*apiwrite.Record, error) {
-		return apiwriteapps.CreateDockerfile(c, at, source)
+	return f.create(func(c *apiwrite.Call, at createapplication.Place) (*apiwrite.Record, error) {
+		return createapplication.CreateDockerfile(c, at, source)
 	})
 }
 
-func (f *applicationForm) create(make func(*apiwrite.Call, apiwriteapps.Place) (*apiwrite.Record, error)) (*webauth.Response, error) {
+func (f *applicationForm) create(make func(*apiwrite.Call, createapplication.Place) (*apiwrite.Record, error)) (*webauth.Response, error) {
 	err := f.c.Write(func(u *apiwrite.Unit) error {
 		at, err := f.target(u)
 		if err != nil {
@@ -135,7 +137,7 @@ func (f *applicationForm) create(make func(*apiwrite.Call, apiwriteapps.Place) (
 }
 
 func (f *applicationForm) image() (*webauth.Response, error) {
-	name, tag, digest := apiwriteapps.SplitReference(textOf(f.in, "imageName"), textOf(f.in, "imageTag"), textOf(f.in, "imageSha256"))
+	name, tag, digest := createapplication.SplitReference(textOf(f.in, "imageName"), textOf(f.in, "imageTag"), textOf(f.in, "imageSha256"))
 	values := inertia.P("imageName", name, "imageTag", tag, "imageSha256", digest)
 	in := apiwrite.Input{Map: apiwrite.M("imageName", name, "imageTag", tag, "imageSha256", digest)}
 	errs := in.Validate(nil, apiwrite.F("imageName", append([]any{"required"}, apiwrite.RulesOf("dockerImageNameRules()")[1:]...)...),
@@ -148,8 +150,8 @@ func (f *applicationForm) image() (*webauth.Response, error) {
 	if errs.Any() {
 		return f.failed(errs, values)
 	}
-	return f.create(func(c *apiwrite.Call, at apiwriteapps.Place) (*apiwrite.Record, error) {
-		return apiwriteapps.CreateImage(c, at, name, tag, digest)
+	return f.create(func(c *apiwrite.Call, at createapplication.Place) (*apiwrite.Record, error) {
+		return createapplication.CreateImage(c, at, name, tag, digest)
 	})
 }
 
@@ -228,7 +230,7 @@ func (f *applicationForm) publish() error {
 		if err := sitearchive.New(u).Verify(c.Team.ID, id); err != nil {
 			return err
 		}
-		app, err = apiwriteapps.CreateArchive(call, apiwriteapps.Place{Environment: f.place.environment.id, Server: at.Server.ID(), Destination: at.Record})
+		app, err = applications.CreateArchive(call, createapplication.Place{Environment: f.place.environment.id, Server: at.Server.ID(), Destination: at.Record})
 		return err
 	})
 	if err != nil {
@@ -255,7 +257,7 @@ func (f *applicationForm) publish() error {
 }
 
 func archiveError(err error) error {
-	if text, ok := apiwriteapps.Refused(err); ok {
+	if text, ok := createapplication.Refused(err); ok {
 		return plainText(text)
 	}
 	return err
@@ -344,7 +346,7 @@ func sourceAttributes(attributes *apiwrite.Map, source *apiwrite.Record) {
 }
 
 // persist saves the application, and then the variables of the example file that the user imports.
-func (f *applicationForm) persist(static string, plan func(u *apiwrite.Unit, at apiwriteapps.Place) (attributes *apiwrite.Map, rename func(string) (string, error), err error)) error {
+func (f *applicationForm) persist(static string, plan func(u *apiwrite.Unit, at createapplication.Place) (attributes *apiwrite.Map, rename func(string) (string, error), err error)) error {
 	var app *apiwrite.Record
 	err := f.c.Write(func(u *apiwrite.Unit) error {
 		at, err := f.target(u)
@@ -355,7 +357,7 @@ func (f *applicationForm) persist(static string, plan func(u *apiwrite.Unit, at 
 		if err != nil {
 			return err
 		}
-		app, err = apiwriteapps.Persist(callIn(f.c, u), at, attributes, apiwrite.Bool(f.in.Get(static)), rename)
+		app, err = createapplication.Persist(callIn(f.c, u), at, attributes, apiwrite.Bool(f.in.Get(static)), rename)
 		return err
 	})
 	if err != nil {
@@ -426,12 +428,12 @@ func (f *applicationForm) public() error {
 	if err != nil {
 		return err
 	}
-	return f.persist("isStatic", func(u *apiwrite.Unit, _ apiwriteapps.Place) (*apiwrite.Map, func(string) (string, error), error) {
+	return f.persist("isStatic", func(u *apiwrite.Unit, _ createapplication.Place) (*apiwrite.Map, func(string) (string, error), error) {
 		name, err := apiwrite.RandomName()
 		if at.isGithub() {
 			id, failed := apiwrite.NewPublicID()
 			if err = failed; err == nil {
-				name, err = apiwriteapps.NameOf(at.repository, g.Text("git_branch"), id)
+				name, err = application.NameOf(at.repository, g.Text("git_branch"), id)
 			}
 		}
 		if err != nil {
@@ -454,7 +456,7 @@ func (f *applicationForm) github() error {
 		return plainText("Invalid repository data: " + errs.First())
 	}
 	owner, repository, branch := g.Text("owner"), g.Text("repository"), g.Text("git_branch")
-	return f.persist("is_static", func(u *apiwrite.Unit, _ apiwriteapps.Place) (*apiwrite.Map, func(string) (string, error), error) {
+	return f.persist("is_static", func(u *apiwrite.Unit, _ createapplication.Place) (*apiwrite.Map, func(string) (string, error), error) {
 		source, err := findSource(f.c, u, "github", apiwrite.Int(f.in.Get("app_id")))
 		if err != nil {
 			return nil, nil, err
@@ -469,7 +471,7 @@ func (g gitForm) ofApp(source *apiwrite.Record, named, repository, branch string
 	if err != nil {
 		return nil, nil, err
 	}
-	rename := func(uuid string) (string, error) { return apiwriteapps.NameOf(named, branch, uuid) }
+	rename := func(uuid string) (string, error) { return application.NameOf(named, branch, uuid) }
 	name, err := rename(first)
 	if err != nil {
 		return nil, nil, err
@@ -498,7 +500,7 @@ func (f *applicationForm) provider(provider string) error {
 		return plainText("Invalid repository data: " + errs.First())
 	}
 	path, branch := g.Text("path"), g.Text("git_branch")
-	return f.persist("is_static", func(u *apiwrite.Unit, _ apiwriteapps.Place) (*apiwrite.Map, func(string) (string, error), error) {
+	return f.persist("is_static", func(u *apiwrite.Unit, _ createapplication.Place) (*apiwrite.Map, func(string) (string, error), error) {
 		source, err := findSource(f.c, u, provider, apiwrite.Int(f.in.Get("app_id")))
 		if err != nil {
 			return nil, nil, err
@@ -525,16 +527,16 @@ func (f *applicationForm) deployKey() (*webauth.Response, error) {
 	if errs.Any() {
 		return f.failed(errs, nil)
 	}
-	return f.answer(f.persist("is_static", func(u *apiwrite.Unit, _ apiwriteapps.Place) (*apiwrite.Map, func(string) (string, error), error) {
+	return f.answer(f.persist("is_static", func(u *apiwrite.Unit, _ createapplication.Place) (*apiwrite.Map, func(string) (string, error), error) {
 		at, err := parseWithKey(u, g.Text("repository_url"))
 		if err != nil {
 			return nil, nil, err
 		}
 		call := callIn(c, u)
-		if err := apiwriteapps.UseTeamCredentials(call); err != nil {
+		if err := application.UseTeamCredentials(call); err != nil {
 			return nil, nil, err
 		}
-		if err := apiwriteapps.UseDeployKey(call, id); err != nil {
+		if err := application.UseDeployKey(call, id); err != nil {
 			return nil, nil, err
 		}
 		name, err := apiwrite.RandomName()
@@ -544,7 +546,7 @@ func (f *applicationForm) deployKey() (*webauth.Response, error) {
 		attributes := g.attributes(name, at.repository, g.Get("branch"))
 		attributes.Set("private_key_id", id)
 		sourceAttributes(attributes, at.github)
-		return attributes, apiwriteapps.RandomNameOf, g.buildPack(attributes, true)
+		return attributes, application.RandomNameOf, g.buildPack(attributes, true)
 	}))
 }
 

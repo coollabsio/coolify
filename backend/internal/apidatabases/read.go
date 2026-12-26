@@ -10,9 +10,9 @@ import (
 	"unicode/utf8"
 
 	"app/internal/access"
-	"app/internal/apiapps"
 	"app/internal/apibackups"
 	"app/internal/apipage"
+	"app/internal/apiview"
 	"app/internal/apiwrite"
 	"app/internal/redaction"
 )
@@ -139,7 +139,7 @@ func Storages(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Princ
 	if !ok {
 		return
 	}
-	data, err := apiapps.Storages(r.Context(), db, rec.morph(), rec.id, rec.sensitive)
+	data, err := apiview.ApplicationStorages(r.Context(), db, rec.morph(), rec.id, rec.sensitive)
 	result(w, data, err)
 }
 

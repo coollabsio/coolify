@@ -9,9 +9,9 @@ import (
 	"net/http"
 
 	"app/internal/access"
-	"app/internal/apiapps"
 	"app/internal/apidatabases"
 	"app/internal/apiservices"
+	"app/internal/apiview"
 	"app/internal/projects"
 )
 
@@ -81,7 +81,7 @@ func Serve(w http.ResponseWriter, r *http.Request, db *sql.DB, p access.Principa
 }
 
 func load(ctx context.Context, db *sql.DB, p access.Principal, env projects.Environment) (*details, error) {
-	apps, err := apiapps.List(ctx, db, p, env.UUID)
+	apps, err := apiview.ApplicationList(ctx, db, p, env.UUID)
 	if err != nil {
 		return nil, err
 	}

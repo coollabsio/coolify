@@ -8,7 +8,6 @@ import (
 
 	"app/internal/apiexport"
 	"app/internal/apiwrite"
-	"app/internal/apiwriteapps"
 	"app/internal/apiwritestorages"
 	"app/internal/application"
 	"app/internal/compose"
@@ -353,7 +352,7 @@ func (v *checker) columns(destination *apiwrite.Record) error {
 		values.Set("domains", strings.Join(wanted, ","))
 	}
 	var rules []apiwrite.FieldRules
-	for _, rule := range apiwriteapps.SharedRules() {
+	for _, rule := range application.SharedRules() {
 		if !values.Has(rule.Name) || slices.Contains(secretRules, rule.Name) {
 			continue
 		}

@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwriteapps"
+	"app/internal/application"
 	"app/internal/inertia"
 	"app/internal/webauth"
 )
@@ -55,7 +55,7 @@ var applicationChecks = []checkField{
 var applicationCheckOrder = []int{0, 1, 2, 7, 6, 5, 3, 8, 4, 9, 10, 11, 12, 13, 14}
 
 func checkHost(_ *apiwrite.Validation, _ string, value any) []string {
-	if apiwriteapps.ValidHealthCheckHost(value) {
+	if application.ValidHealthCheckHost(value) {
 		return nil
 	}
 	return []string{"The health check host must be a hostname, an IPv4 address, or an IPv6 address."}

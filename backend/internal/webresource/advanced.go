@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwriteapps"
 	"app/internal/application"
 	"app/internal/compose/php"
 	"app/internal/deployqueue"
@@ -477,7 +476,7 @@ func saveGPU(p *Page) (string, error) {
 		return "", refusal("trim(): Argument #1 ($string) must be of type string, array given")
 	case changed(count, "gpu_count") && !apiwrite.Blank(count) && !apiwrite.Regex(`/^(all|\d+)$/`).Match(php.StrTrim(apiwrite.String(count))):
 		return "", refusal(`GPU count must be a number or "all".`)
-	case changed(options, "gpu_options") && options != nil && !isArray(options) && !apiwriteapps.ValidGPUOptions(apiwrite.String(options)):
+	case changed(options, "gpu_options") && options != nil && !isArray(options) && !application.ValidGPUOptions(apiwrite.String(options)):
 		return "", refusal("GPU options must be key=value pairs (one per line) or a YAML mapping.")
 	}
 	if values, err = p.advancedValues(true); err != nil {

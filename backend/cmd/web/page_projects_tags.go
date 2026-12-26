@@ -11,8 +11,8 @@ import (
 	"unicode/utf8"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwritelife"
 	composephp "app/internal/compose/php"
+	"app/internal/deployresource"
 	"app/internal/inertia"
 	"app/internal/notify"
 	"app/internal/phpvalue"
@@ -462,7 +462,7 @@ func redeployTag(c *webauth.Context, t *tag) (*webauth.Response, error) {
 		}
 		call := &apiwrite.Call{Unit: u, R: c.R, P: *u.Principal()}
 		for _, place := range targets {
-			refusal, err := apiwritelife.Redeploy(call, &apiwrite.Resource{Record: place.Resource, Project: place.Project.UUID, Environment: place.Environment.UUID})
+			refusal, err := deployresource.Redeploy(call, &apiwrite.Resource{Record: place.Resource, Project: place.Project.UUID, Environment: place.Environment.UUID})
 			if err != nil {
 				return err
 			}

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwriteapps"
+	"app/internal/application"
 	"app/internal/gitsource"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
@@ -287,7 +287,7 @@ func appSources(c *webauth.Context, u *apiwrite.Unit, provider, where string, ar
 
 // findSource is gitApp(): an App that the current team can use, for a user who can use the credentials of the team.
 func findSource(c *webauth.Context, u *apiwrite.Unit, provider string, id int64) (*apiwrite.Record, error) {
-	if err := apiwriteapps.UseTeamCredentials(callIn(c, u)); err != nil {
+	if err := application.UseTeamCredentials(callIn(c, u)); err != nil {
 		return nil, err
 	}
 	found, err := appSources(c, u, provider, " AND id=$2", id)
@@ -484,7 +484,7 @@ func installationURL(c *webauth.Context, u *apiwrite.Unit, app *apiwrite.Record)
 	state := websession.Random(64)
 	err = redis.PutValue(c, fmt.Sprintf("github-app-setup-state:%x", sha256.Sum256([]byte(state))),
 		apiwrite.M("action", "install", "github_app_id", app.ID(), "team_id", app.Get("team_id"), "user_id", c.User.ID), time.Hour)
-	return gitsource.InstallURL(app, apiwriteapps.Kebab(app.Text("name")), state), err
+	return gitsource.InstallURL(app, application.Kebab(app.Text("name")), state), err
 }
 
 // sourceForm is SourceController::createForms() for one provider.
@@ -520,7 +520,7 @@ func sourceForm(c *webauth.Context, provider string) (inertia.Props, error) {
 // deployKeyOptions are the keys that the user can use for a repository.
 func deployKeyOptions(c *webauth.Context, u *apiwrite.Unit) ([]inertia.Props, error) {
 	out, call := []inertia.Props{}, callIn(c, u)
-	if err := apiwriteapps.UseTeamCredentials(call); apiwrite.IsDenied(err) {
+	if err := application.UseTeamCredentials(call); apiwrite.IsDenied(err) {
 		return out, nil
 	} else if err != nil {
 		return nil, err
@@ -534,7 +534,7 @@ func deployKeyOptions(c *webauth.Context, u *apiwrite.Unit) ([]inertia.Props, er
 		return nil, err
 	}
 	for _, key := range keys {
-		if err := apiwriteapps.UseDeployKey(call, key.ID()); apiwrite.IsDenied(err) {
+		if err := application.UseDeployKey(call, key.ID()); apiwrite.IsDenied(err) {
 			continue
 		} else if err != nil {
 			return nil, err

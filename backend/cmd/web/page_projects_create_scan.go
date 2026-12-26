@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwriteapps"
+	"app/internal/application"
 	"app/internal/configlinks"
 	"app/internal/inertia"
 	"app/internal/loadcompose"
@@ -50,13 +50,13 @@ func newScan(c *webauth.Context, more ...apiwrite.FieldRules) (*scanTarget, erro
 	}
 	return t, c.Write(func(u *apiwrite.Unit) error {
 		call := callIn(c, u)
-		if err := apiwriteapps.UseTeamCredentials(call); err != nil {
+		if err := application.UseTeamCredentials(call); err != nil {
 			return err
 		}
 		if key, err := teamKey(c, u, t.key()); key == nil || err != nil {
 			return ignoreMissing(err)
 		}
-		return apiwriteapps.UseDeployKey(call, t.key())
+		return application.UseDeployKey(call, t.key())
 	})
 }
 

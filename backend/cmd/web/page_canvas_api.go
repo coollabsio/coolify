@@ -3,18 +3,16 @@ package main
 import (
 	"net/http"
 
+	"app/handlers/api/applications"
 	"app/handlers/api/cloudproviders"
 	"app/handlers/api/credentials"
+	"app/handlers/api/deployments"
 	"app/handlers/api/destinations"
 	"app/handlers/api/servers"
 	"app/internal/access"
-	"app/internal/apiapps"
-	"app/internal/apideploys"
 	"app/internal/apiwrite"
-	"app/internal/apiwriteapps"
 	"app/internal/apiwritedatabases"
 	"app/internal/apiwriteenvs"
-	"app/internal/apiwritelife"
 	"app/internal/apiwriteservices"
 	"app/internal/projects"
 	"app/internal/webauth"
@@ -61,10 +59,10 @@ var canvasReads = map[string]func(*webauth.App, http.ResponseWriter, *http.Reque
 		credentials.Keys{DB: a.DB, Effects: a.Write.Effects}.Serve(w, r, p)
 	},
 	"GET canvas/api/applications/{uuid}": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
-		apiapps.Serve(w, r, a.DB, p, "detail")
+		applications.Serve(w, r, a.DB, p, "detail")
 	},
 	"GET canvas/api/deployments/{uuid}": func(a *webauth.App, w http.ResponseWriter, r *http.Request, p access.Principal) {
-		apideploys.Detail(w, r, a.DB, p)
+		deployments.Detail(w, r, a.DB, p)
 	},
 }
 
@@ -75,12 +73,12 @@ func projectWriter(a *webauth.App) projects.Writer {
 var canvasWrites = map[string]apiwrite.Handler{
 	"GET canvas/api/github-apps/{github_app_id}/repositories":                         credentials.Repositories,
 	"GET canvas/api/github-apps/{github_app_id}/repositories/{owner}/{repo}/branches": credentials.Branches,
-	"POST canvas/api/applications/public":                                             apiwriteapps.Create(apiwriteapps.Public),
-	"POST canvas/api/applications/private-github-app":                                 apiwriteapps.Create(apiwriteapps.GithubApp),
-	"POST canvas/api/applications/private-deploy-key":                                 apiwriteapps.Create(apiwriteapps.DeployKey),
-	"POST canvas/api/applications/dockerfile":                                         apiwriteapps.Create(apiwriteapps.Dockerfile),
-	"POST canvas/api/applications/dockerimage":                                        apiwriteapps.Create(apiwriteapps.Image),
-	"PATCH canvas/api/applications/{uuid}":                                            apiwriteapps.Update,
+	"POST canvas/api/applications/public":                                             applications.Create(applications.Public),
+	"POST canvas/api/applications/private-github-app":                                 applications.Create(applications.GithubApp),
+	"POST canvas/api/applications/private-deploy-key":                                 applications.Create(applications.DeployKey),
+	"POST canvas/api/applications/dockerfile":                                         applications.Create(applications.Dockerfile),
+	"POST canvas/api/applications/dockerimage":                                        applications.Create(applications.Image),
+	"PATCH canvas/api/applications/{uuid}":                                            applications.Update,
 	"PATCH canvas/api/applications/{uuid}/envs/bulk":                                  apiwriteenvs.Bulk("application"),
 	"POST canvas/api/services":                                                        apiwriteservices.Create,
 	"PATCH canvas/api/services/{uuid}/envs/bulk":                                      apiwriteenvs.Bulk("service"),
@@ -93,5 +91,5 @@ var canvasWrites = map[string]apiwrite.Handler{
 	"POST canvas/api/databases/influxdb":                                              apiwritedatabases.Create("influxdb"),
 	"POST canvas/api/databases/dragonfly":                                             apiwritedatabases.Create("dragonfly"),
 	"POST canvas/api/databases/keydb":                                                 apiwritedatabases.Create("keydb"),
-	"POST canvas/api/deploy":                                                          apiwritelife.Deploy,
+	"POST canvas/api/deploy":                                                          deployments.Deploy,
 }

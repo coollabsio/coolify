@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
-	"app/internal/apiwriteapps"
+	"app/internal/application"
 	"app/internal/cryptreader"
 	"app/internal/gitsource"
 	"app/internal/inertia"
@@ -79,7 +79,7 @@ func githubPage(c *webauth.Context, tab string) (*webauth.Response, error) {
 		tab = "general"
 	}
 	updates, name, page := managesSource(c, app), app.Text("name"), app.Text("html_url")
-	shown, uuid, registered := apiwriteapps.Kebab(name), app.UUID(), filled(app.Get("app_id"))
+	shown, uuid, registered := application.Kebab(name), app.UUID(), filled(app.Get("app_id"))
 	settings := gitsource.SettingsURL(page, app.Text("organization"), shown) + "/permissions"
 	var installation, rename, derived any
 	if updates {
@@ -414,7 +414,7 @@ func syncGithub(c *webauth.Context) (*webauth.Response, error) {
 	case slug == "":
 		return answer("info", "Could not find App Name (slug) in GitHub response.", nil)
 	}
-	return answer("success", "GitHub App name and private key name synchronized successfully.", apiwriteapps.Kebab(slug))
+	return answer("success", "GitHub App name and private key name synchronized successfully.", application.Kebab(slug))
 }
 
 // registerManually gives the app placeholder IDs, so that the page shows the form.
