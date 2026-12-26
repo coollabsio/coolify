@@ -12,7 +12,7 @@ import (
 	"app/internal/webreply"
 )
 
-func (p provider) callback() string { return "/webhooks/source/" + p.Kind + "/redirect" }
+func (p provider) callback() string { return "/webhooks/source/" + p.kind + "/redirect" }
 
 // redirectURI is the callback URL below the custom or the selected endpoint.
 func (p provider) redirectURI(form apiwrite.Input) string {
@@ -33,7 +33,7 @@ func (p provider) Show(c *webauth.Context) (*webauth.Response, error) {
 	var source *apiwrite.Record
 	var hookToken any
 	err := c.Write(func(u *apiwrite.Unit) (err error) {
-		if source, err = p.source(c, u); err == nil && p.Kind == "gitlab" {
+		if source, err = p.source(c, u); err == nil && p.kind == "gitlab" {
 			hookToken, err = u.Attribute(source, "webhook_token")
 		}
 		return err
@@ -43,7 +43,7 @@ func (p provider) Show(c *webauth.Context) (*webauth.Response, error) {
 	}
 	updates, uuid := managesSource(c, source), source.UUID()
 	flashSessionMessages(c)
-	addresses, err := readEndpoints(c, p.Kind == "gitlab")
+	addresses, err := readEndpoints(c, p.kind == "gitlab")
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +64,7 @@ func (p provider) Show(c *webauth.Context) (*webauth.Response, error) {
 	}
 	form := inertia.P("name", source.Get("name"), "apiUrl", source.Get("api_url"), "htmlUrl", source.Get("html_url"), "customUser", source.Get("custom_user"), "customPort", source.Get("custom_port"),
 		"clientId", source.Get("client_id"), "clientSecretInput", secret, "isSystemWide", apiwrite.Bool(source.Get("is_system_wide")), "privateKeyId", source.Get("private_key_id"))
-	if p.Kind == "gitlab" {
+	if p.kind == "gitlab" {
 		if !updates {
 			hookToken = nil
 		}
@@ -75,7 +75,7 @@ func (p provider) Show(c *webauth.Context) (*webauth.Response, error) {
 		}
 		form = append(form, inertia.P("webhookSecret", hookToken, "organization", source.Get("organization"))...)
 	}
-	state, err := setupState(c, p.Kind+"-app-oauth-state", p.Kind+"_app_id", source.ID(), "team_id", c.Team.ID)
+	state, err := setupState(c, p.kind+"-app-oauth-state", p.kind+"_app_id", source.ID(), "team_id", c.Team.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +101,7 @@ func (p provider) Show(c *webauth.Context) (*webauth.Response, error) {
 			choices = append(choices, address)
 		}
 	}
-	return c.Render("Source/GitOAuth", inertia.P("title", title+" | Sources | Coolify", "kind", p.Kind,
+	return c.Render("Source/GitOAuth", inertia.P("title", title+" | Sources | Coolify", "kind", p.kind,
 		"source", inertia.P("uuid", uuid, "name", source.Text("name"), "isConnected", oauthConnected(source), "hasClientSecret", filled(source.Get("client_secret"))),
 		"form", form, "endpoint", inertia.P("webhook_endpoint", endpoint, "use_custom_webhook_endpoint", custom != "", "custom_webhook_endpoint", custom),
 		"endpointOptions", endpointOptions(choices), "redirectUri", p.redirectURI(apiwrite.Input{Map: selected}), "oauthState", state,
@@ -114,7 +114,7 @@ func (p provider) Show(c *webauth.Context) (*webauth.Response, error) {
 func (p provider) Update(c *webauth.Context) (*webauth.Response, error) {
 	form, values := c.Form(), apiwrite.Input{Map: apiwrite.M()}
 	secret, owner := "webhookToken", "groupName"
-	if p.Kind == "gitea" {
+	if p.kind == "gitea" {
 		secret, owner = "webhookSecret", "organization"
 	}
 	for _, field := range []string{"name", "apiUrl", "htmlUrl", "customUser", "clientId", "clientSecretInput", secret, owner} {
@@ -148,7 +148,7 @@ func (p provider) Update(c *webauth.Context) (*webauth.Response, error) {
 			pairs = append(pairs, "client_secret", "clientSecretInput")
 		}
 		if notEmpty(values.Get(secret)) {
-			pairs = append(pairs, map[string]string{"gitlab": "webhook_token", "gitea": "webhook_secret"}[p.Kind], secret)
+			pairs = append(pairs, map[string]string{"gitlab": "webhook_token", "gitea": "webhook_secret"}[p.kind], secret)
 		}
 		return saveSource(u, source, values, append(pairs, p.owner, owner, "is_system_wide", "isSystemWide", "private_key_id", "privateKeyId", "redirect_uri", "redirectUri")...)
 	})
@@ -160,7 +160,7 @@ func (p provider) Update(c *webauth.Context) (*webauth.Response, error) {
 
 // UpdateSystemWide saves only the checkbox for GitLab and the whole form for Gitea.
 func (p provider) UpdateSystemWide(c *webauth.Context) (*webauth.Response, error) {
-	if p.Kind == "gitea" {
+	if p.kind == "gitea" {
 		return p.Update(c)
 	}
 	on := boolValue(c.Form(), "isSystemWide")
@@ -218,7 +218,7 @@ func (p provider) TestConnection(c *webauth.Context) (*webauth.Response, error) 
 	git := client(c)
 	open := map[string]func() (*gitsource.OAuth, error){
 		"gitlab": func() (*gitsource.OAuth, error) { return git.Gitlab(c, id) }, "gitea": func() (*gitsource.OAuth, error) { return git.Gitea(c, id) }}
-	source, err := open[p.Kind]()
+	source, err := open[p.kind]()
 	if err != nil {
 		return answerProvider(c, err)
 	}

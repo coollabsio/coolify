@@ -12,6 +12,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/webauth"
 	"app/internal/webreply"
+	"app/internal/webshell"
 )
 
 // level is App\Enums\AccessLevel.
@@ -174,7 +175,7 @@ func scopeOptions(c *webauth.Context, team int64) ([]scopeOption, error) {
 		uuid, name string
 	}
 	read := func(query string, arg any) (list []record, err error) {
-		err = webreply.RowsTemp(c, query, func(rows *sql.Rows) error {
+		err = webshell.Rows(c, query, func(rows *sql.Rows) error {
 			var r record
 			err := rows.Scan(&r.id, &r.parent, &r.uuid, &r.name)
 			list = append(list, r)

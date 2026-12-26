@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"app/internal/apiwrite"
+	"app/internal/identity"
 )
 
 // SwitchTeam is App\Actions\Team\SwitchCurrentTeam. It is false for a team that the user is not a member of.
@@ -32,7 +33,7 @@ func (c *Context) LeaveDeletedTeam(id int64) error {
 	if err != nil || fresh == nil {
 		return err
 	}
-	c.User.TeamsTemp, c.User.currentTeam = fresh.TeamsTemp, fresh.currentTeam
+	c.User.teams, c.User.currentTeam = fresh.teams, fresh.currentTeam
 	user := strconv.FormatInt(c.User.ID, 10)
 	if err := c.App.Forget(c, "user:"+user+":team:"+strconv.FormatInt(id, 10)); err != nil {
 		return err
@@ -74,7 +75,7 @@ func (c *Context) CreateTeam() error {
 			return err
 		}
 		id = team.ID()
-		return Join(u, c.User.ID, id, "owner", nil)
+		return identity.JoinTeam(u, c.User.ID, id, "owner", nil)
 	})
 	if err != nil {
 		return err
@@ -83,10 +84,10 @@ func (c *Context) CreateTeam() error {
 	if err != nil {
 		return err
 	}
-	c.User.TeamsTemp = fresh.TeamsTemp
+	c.User.teams = fresh.teams
 	_, err = c.SwitchTeam(id)
 	return err
 }
 
 // RenderAt sets the address of the page that a form action shows. It ignores the query of the page before.
-func (c *Context) RenderAt(address string) { c.ShownAsTemp = address }
+func (c *Context) RenderAt(address string) { c.shownAs = address }

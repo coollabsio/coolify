@@ -28,17 +28,17 @@ const (
 
 // User is a row of the users table.
 type User struct {
-	ID                   int64
-	Name, Email          string
-	Avatar               Image
-	TwoFactor            bool // enabled and confirmed
-	ForcePasswordReset   bool
-	Verified             bool // the user proved the email address
-	currentTeam          *int64
-	PasswordTemp         string
-	rememberToken        string
-	SecretTemp, recovery string
-	TeamsTemp            []*Team
+	ID                 int64
+	Name, Email        string
+	Avatar             Image
+	TwoFactor          bool // enabled and confirmed
+	ForcePasswordReset bool
+	Verified           bool // the user proved the email address
+	currentTeam        *int64
+	password           string
+	rememberToken      string
+	secret, recovery   string
+	teams              []*Team
 }
 
 // Team is a membership of the user.
@@ -97,7 +97,7 @@ func LoadUser(ctx context.Context, db Queryer, where string, arg any) (*User, er
 	err := db.QueryRowContext(ctx, `SELECT id,name,email,COALESCE(avatar_path,''),COALESCE(avatar_storage_type,''),avatar_s3_storage_id,updated_at,COALESCE(force_password_reset,false),current_team_id,
  COALESCE(password,''),COALESCE(remember_token,''),COALESCE(two_factor_secret,''),COALESCE(two_factor_recovery_codes,''),two_factor_confirmed_at IS NOT NULL,email_verified_at IS NOT NULL
  FROM users WHERE `+where, arg).Scan(&u.ID, &u.Name, &u.Email, &u.Avatar.Path, &u.Avatar.Storage, &u.Avatar.StorageID, &updated, &u.ForcePasswordReset, &u.currentTeam,
-		&u.PasswordTemp, &u.rememberToken, &u.SecretTemp, &u.recovery, &u.TwoFactor, &u.Verified)
+		&u.password, &u.rememberToken, &u.secret, &u.recovery, &u.TwoFactor, &u.Verified)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -118,17 +118,17 @@ func LoadUser(ctx context.Context, db Queryer, where string, arg any) (*User, er
 			return nil, err
 		}
 		t.Avatar.Version = updated.Time.Unix()
-		u.TeamsTemp = append(u.TeamsTemp, t)
+		u.teams = append(u.teams, t)
 	}
 	return u, rows.Err()
 }
 
 // Teams are all memberships, for lists. Look for records in OpenTeams.
-func (u *User) Teams() []*Team { return u.TeamsTemp }
+func (u *User) Teams() []*Team { return u.teams }
 
 // OpenTeams are the teams whose records the user can work with.
 func (u *User) OpenTeams() []*Team {
-	return slices.DeleteFunc(slices.Clone(u.TeamsTemp), func(t *Team) bool { return t.closed })
+	return slices.DeleteFunc(slices.Clone(u.teams), func(t *Team) bool { return t.closed })
 }
 
 // TeamByID returns one of OpenTeams, or nil.
@@ -141,7 +141,7 @@ func (u *User) TeamByID(id int64) *Team {
 
 // Membership returns a membership or nil, also when the team requires a two-factor authentication that the user lacks.
 func (u *User) Membership(id int64) *Team {
-	for _, t := range u.TeamsTemp {
+	for _, t := range u.teams {
 		if t.ID == id {
 			return t
 		}
@@ -161,15 +161,18 @@ func (u *User) ResolveStoredTeam() *Team {
 			return t
 		}
 	}
-	if len(u.TeamsTemp) == 1 {
-		return u.TeamsTemp[0]
+	if len(u.teams) == 1 {
+		return u.teams[0]
 	}
 	return nil
 }
 
+// HasPassword tells whether the user can sign in with a password.
+func (u *User) HasPassword() bool { return u.password != "" }
+
 // Check compares a password in constant time.
 func (u *User) Check(password string) bool {
-	return u.PasswordTemp != "" && hash.Check(password, u.PasswordTemp)
+	return u.password != "" && hash.Check(password, u.password)
 }
 
 // cookieHash binds a remember-me cookie and a pending 2FA challenge to the password. The key is the text of APP_KEY.
@@ -201,7 +204,7 @@ func (c *Context) authenticate() error {
 	if err != nil || user == nil || user.rememberToken == "" || !Same(user.rememberToken, parts[1]) {
 		return err
 	}
-	if !Same(c.App.cookieHash(user.PasswordTemp), parts[2]) && (user.PasswordTemp == "" || !Same(user.PasswordTemp, parts[2])) {
+	if !Same(c.App.cookieHash(user.password), parts[2]) && (user.password == "" || !Same(user.password, parts[2])) {
 		return nil
 	}
 	c.Session.Put(loginKey, user.ID)
@@ -215,8 +218,8 @@ func (c *Context) authenticate() error {
 func (c *Context) Login(user *User, remember bool) error {
 	c.Session.Put(loginKey, user.ID)
 	c.Session.Regenerate()
-	if user.PasswordTemp != "" {
-		c.Session.Put(passwordKey, c.App.cookieHash(user.PasswordTemp))
+	if user.password != "" {
+		c.Session.Put(passwordKey, c.App.cookieHash(user.password))
 	} else {
 		c.Session.Forget(passwordKey)
 	}
@@ -230,7 +233,7 @@ func (c *Context) Login(user *User, remember bool) error {
 				return err
 			}
 		}
-		c.Cookies.Forever(rememberKey, strconv.FormatInt(user.ID, 10)+"|"+user.rememberToken+"|"+c.App.cookieHash(user.PasswordTemp))
+		c.Cookies.Forever(rememberKey, strconv.FormatInt(user.ID, 10)+"|"+user.rememberToken+"|"+c.App.cookieHash(user.password))
 	}
 	if !c.left {
 		c.User = user

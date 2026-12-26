@@ -6,14 +6,47 @@ import (
 	"strings"
 
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 )
 
 const twoFactorBag = "confirmTwoFactorAuthentication"
 
+func EnableTwoFactor(c *webauth.Context) (*webauth.Response, error) {
+	if err := c.EnableTwoFactor(c.Input.Bool("force")); err != nil {
+		return nil, err
+	}
+	if !c.User.TwoFactor {
+		c.Session.Forget("two_factor_confirming_at")
+	}
+	return fortified(c, http.StatusOK, "two-factor-authentication-enabled"), nil
+}
+
+func DisableTwoFactor(c *webauth.Context) (*webauth.Response, error) {
+	if err := c.DisableTwoFactor(); err != nil {
+		return nil, err
+	}
+	return fortified(c, http.StatusOK, "two-factor-authentication-disabled"), nil
+}
+
+func StoreRecoveryCodes(c *webauth.Context) (*webauth.Response, error) {
+	if err := c.NewRecoveryCodes(); err != nil {
+		return nil, err
+	}
+	return fortified(c, http.StatusOK, "recovery-codes-generated"), nil
+}
+
+func RecoveryCodes(c *webauth.Context) (*webauth.Response, error) {
+	codes, err := c.RecoveryCodes()
+	if err != nil {
+		return nil, err
+	}
+	return c.JSON(http.StatusOK, codes)
+}
+
 func ConfirmTwoFactor(c *webauth.Context) (*webauth.Response, error) {
 	code, valid := c.Input.String("code"), false
-	if c.User.SecretTemp != "" && code != "" {
+	if c.User.HasSecret() && code != "" {
 		var err error
 		if valid, err = c.UseCode(c.User, code); err != nil {
 			return nil, err
@@ -27,7 +60,7 @@ func ConfirmTwoFactor(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	c.AuditLogin("auth.user.two_factor_confirmed", "info", c.User)
-	return Fortified(c, http.StatusOK, "two-factor-authentication-confirmed"), nil
+	return fortified(c, http.StatusOK, "two-factor-authentication-confirmed"), nil
 }
 
 func QRCode(c *webauth.Context) (*webauth.Response, error) {
@@ -74,7 +107,7 @@ func RequiredTwoFactor(c *webauth.Context) (*webauth.Response, error) {
 		if parts != nil {
 			setup = inertia.P("qrCodeSvg", parts.SVG, "secret", parts.Secret, "url", parts.URL)
 		}
-		for _, team := range c.User.TeamsTemp {
+		for _, team := range c.User.Teams() {
 			if !team.TwoFactorRequired {
 				teams = append(teams, inertia.P("id", team.ID, "name", team.Name))
 			}
@@ -94,7 +127,7 @@ func RequiredTwoFactor(c *webauth.Context) (*webauth.Response, error) {
 }
 
 func LeaveForTeam(c *webauth.Context) (*webauth.Response, error) {
-	team := c.User.TeamByID(webauth.Atoi(c.Input.String("team_id")))
+	team := c.User.TeamByID(phpvalue.ScanInt(c.Input.String("team_id")))
 	if c.Input.String("team_id") == "" || team == nil || team.TwoFactorRequired {
 		return c.Redirect(c.Path("two-factor.required")), nil
 	}
@@ -133,7 +166,7 @@ func ChangeTwoFactor(c *webauth.Context) (*webauth.Response, error) {
 	}
 	c.Session.Flash("status", change.status)
 	page := c.Path("profile")
-	if sender, err := url.Parse(c.R.Header.Get("Referer")); err == nil && strings.EqualFold(sender.Hostname(), webauth.Hostname(c.HostTemp)) && sender.RawQuery != "" {
+	if sender, err := url.Parse(c.R.Header.Get("Referer")); err == nil && strings.EqualFold(sender.Hostname(), webauth.Hostname(c.Host())) && sender.RawQuery != "" {
 		page += "?" + sender.RawQuery
 	}
 	return c.JSON(http.StatusOK, inertia.P("redirect", page))

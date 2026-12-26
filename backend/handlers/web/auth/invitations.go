@@ -12,11 +12,10 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/cryptreader"
+	"app/internal/identity"
 	"app/internal/inertia"
 	"app/internal/webauth"
 	"app/internal/websession"
-
-	"go.laravel.com/hash"
 )
 
 const (
@@ -74,7 +73,7 @@ func (i *invitation) join(u *apiwrite.Unit, user int64) error {
 	if i.role == "member" && len(i.access) > 0 {
 		access = string(i.access)
 	}
-	return webauth.Join(u, user, i.team, i.role, access)
+	return identity.JoinTeam(u, user, i.team, i.role, access)
 }
 
 func (i *invitation) auditAccepted(c *webauth.Context, user *webauth.User) {
@@ -113,7 +112,7 @@ func magicLink(c *webauth.Context, db webauth.Queryer, token, lock string) (*web
 		if !matches(c.App, i, token) {
 			continue
 		}
-		if expired(c.App, i) || user.PasswordTemp == "" || !hash.Check(password, user.PasswordTemp) {
+		if expired(c.App, i) || !user.Check(password) {
 			return nil, nil, nil
 		}
 		i.alreadyMember = user.Membership(i.team) != nil
@@ -152,7 +151,7 @@ func AcceptMagicLink(c *webauth.Context) (*webauth.Response, error) {
 	token := c.Input.String("token")
 	var user *webauth.User
 	var i *invitation
-	hashed, err := webauth.HashPasswordTemp(webauth.UnusablePassword())
+	hashed, err := identity.HashPassword(identity.UnusablePassword())
 	if err != nil {
 		return nil, err
 	}

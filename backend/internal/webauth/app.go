@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/cryptreader"
+	"app/internal/identity"
 	"app/internal/inertia"
 	"app/internal/nophp"
 	"app/internal/websession"
@@ -136,8 +138,8 @@ type App struct {
 	// Mail sends the emails of the sign-in pages.
 	Mail Mailer
 
-	HandlersTemp map[string]Handler
-	uploads      map[string]int64 // The size limit of each route of HandleUpload.
+	handlers map[string]Handler
+	uploads  map[string]int64 // The size limit of each route of HandleUpload.
 }
 
 // Mailer sends emails through the settings of the instance.
@@ -151,6 +153,18 @@ type Mailer interface {
 // Handler serves one route. It returns an *Abort or a *Invalid as error to stop with a PHP-equal error response.
 type Handler func(*Context) (*Response, error)
 
+// New connects the parts. Register the routes before the server starts.
+func New(config Config, db *sql.DB, client *redis.Client, table *Table) (*App, error) {
+	e, err := cryptreader.New()
+	if err != nil {
+		return nil, err
+	}
+	a := &App{Config: config, DB: db, Redis: client, Crypt: e, Table: table, Now: time.Now, handlers: map[string]Handler{}}
+	a.Sessions = &websession.Store{DB: db, Crypt: e, Lifetime: config.Session.Lifetime, Now: func() time.Time { return a.Now() }}
+	go identity.AbsentPassword()
+	return a, nil
+}
+
 // Handle registers the handler of a PHP route name. The method, the path and the middleware come from the PHP route
 // table. A route with a middleware that Go does not have cannot be registered. A route without a name is registered with
 // its method and path, for example "GET security".
@@ -162,17 +176,17 @@ func (a *App) Handle(name string, h Handler) {
 	if missing := route.unsupported(); missing != "" {
 		panic("webauth: " + name + " needs the middleware " + missing)
 	}
-	if a.HandlersTemp[name] != nil {
+	if a.handlers[name] != nil {
 		panic("webauth: " + name + " is registered twice")
 	}
-	a.HandlersTemp[name] = h
+	a.handlers[name] = h
 }
 
 // Missing lists the routes of the pages that only PHP serves.
 func (a *App) Missing() []string {
 	var missing []string
 	for _, route := range a.Table.Routes {
-		if !route.PHP && a.HandlersTemp[route.key()] == nil {
+		if !route.PHP && a.handlers[route.key()] == nil {
 			missing = append(missing, route.key())
 		}
 	}

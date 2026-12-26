@@ -20,6 +20,7 @@ import (
 	"app/internal/webauth"
 	"app/internal/webreply"
 	"app/internal/websession"
+	"app/internal/webshell"
 )
 
 // ranks is App\Enums\Role::rank().
@@ -29,7 +30,7 @@ const roles = "member,admin,owner"
 
 func Members(c *webauth.Context) (*webauth.Response, error) {
 	team, admin := c.Team, c.Team.Admin()
-	layout, err := Layout(c, team)
+	layout, err := teamLayout(c, team)
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +42,7 @@ func Members(c *webauth.Context) (*webauth.Response, error) {
 		access            []byte
 	}
 	list := []member{}
-	err = webreply.RowsTemp(c, `SELECT users.id,users.name,users.email,COALESCE(team_user.role,''),COALESCE(users.avatar_path,''),COALESCE(users.avatar_storage_type,''),users.avatar_s3_storage_id,
+	err = webshell.Rows(c, `SELECT users.id,users.name,users.email,COALESCE(team_user.role,''),COALESCE(users.avatar_path,''),COALESCE(users.avatar_storage_type,''),users.avatar_s3_storage_id,
  users.updated_at,users.two_factor_confirmed_at IS NOT NULL,team_user.access FROM users INNER JOIN team_user ON users.id=team_user.user_id WHERE team_user.team_id=$1`, func(rows *sql.Rows) error {
 		var m member
 		var updated sql.NullTime
@@ -124,7 +125,7 @@ func inviteForm(c *webauth.Context, team *webauth.Team) (inertia.Props, error) {
 
 func pendingInvitations(c *webauth.Context, team int64) ([]inertia.Props, error) {
 	out := []inertia.Props{}
-	return out, webreply.RowsTemp(c, `SELECT id,email,via,role,access,link FROM team_invitations WHERE team_id=$1`, func(rows *sql.Rows) error {
+	return out, webshell.Rows(c, `SELECT id,email,via,role,access,link FROM team_invitations WHERE team_id=$1`, func(rows *sql.Rows) error {
 		var id int64
 		var email, via, role, sealed string
 		var access []byte
@@ -345,7 +346,7 @@ func Invite(c *webauth.Context) (*webauth.Response, error) {
 	}
 	form, mailed := c.Form(), c.Input["via"] == "email"
 	var link, message string
-	email := webreply.AsciiLower(form.Text("email"))
+	email := apiwrite.Lower(form.Text("email"))
 	switch {
 	case !team.Admin():
 		err = webauth.Forbidden
@@ -396,7 +397,7 @@ func createInvitation(c *webauth.Context, team *webauth.Team, email, role string
 		}
 		access = grantsJSON(grants)
 	}
-	settings, err := notify.InstanceSettings(c, webreply.Jobs(c))
+	settings, err := notify.InstanceSettings(c, webshell.Jobs(c))
 	if err != nil {
 		return "", "", err
 	}
@@ -445,7 +446,7 @@ func createInvitation(c *webauth.Context, team *webauth.Team, email, role string
 			if err != nil {
 				return err
 			}
-			if err := InviteAccount(c, u, email, password); err != nil {
+			if err := inviteAccount(c, u, email, password); err != nil {
 				return err
 			}
 			link = base + c.Path("auth.link") + "?token=" + url.QueryEscape(c.App.Crypt.EncryptString(email+"@@@"+uuid+"@@@"+password))
@@ -466,7 +467,7 @@ func createInvitation(c *webauth.Context, team *webauth.Team, email, role string
 }
 
 func mailInvitation(c *webauth.Context, team *webauth.Team, email, link string) error {
-	d := webreply.Jobs(c)
+	d := webshell.Jobs(c)
 	settings, err := notify.InstanceSettings(c, d)
 	if err != nil {
 		return err

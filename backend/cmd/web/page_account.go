@@ -7,14 +7,12 @@ import (
 	"app/internal/handoff"
 	"app/internal/inertia"
 	"app/internal/webauth"
-	"app/internal/webreply"
 	"app/internal/webshell"
 	"app/routes"
 )
 
 func init() {
-	webreply.Jobs = webshell.Jobs
-	routes.Pages = append(routes.Pages, routes.RegisterAccountTemp, func(app *webauth.App) {
+	routes.Pages = append(routes.Pages, func(app *webauth.App) {
 		app.Handle("shell.whats-new.index", whatsNew)
 		app.Handle("shell.whats-new.read", readChange)
 		app.Handle("shell.whats-new.read-all", readAllChanges)

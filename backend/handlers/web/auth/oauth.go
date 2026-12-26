@@ -169,7 +169,7 @@ func StartOAuth(c *webauth.Context) (*webauth.Response, error) {
 	} else {
 		target, err = p.authorizeURL(state)
 	}
-	if e, ok := errors.AsType[*oauthError](err); ok && !c.ExpectsJSONTemp() {
+	if e, ok := errors.AsType[*oauthError](err); ok && !c.ExpectsJSON() {
 		// The error page names what is wrong with the settings of the provider.
 		webauth.LogError("start OAuth sign-in", err)
 		return nil, &webauth.Abort{Status: http.StatusInternalServerError, Message: e.reason}

@@ -100,7 +100,7 @@ func (c *Context) decideWhatToDo() (*Response, error) {
 	if c.User == nil {
 		return nil, nil
 	}
-	if len(c.User.TeamsTemp) == 0 {
+	if len(c.User.teams) == 0 {
 		if err := c.RecreatePersonalTeam(c.User); err != nil {
 			return nil, err
 		}
@@ -156,7 +156,7 @@ func (c *Context) requireTeamTwoFactor() (*Response, error) {
 	if c.User == nil || c.User.TwoFactor || c.User.ForcePasswordReset {
 		return nil, nil
 	}
-	for _, team := range c.User.TeamsTemp {
+	for _, team := range c.User.teams {
 		team.closed = team.TwoFactorRequired
 	}
 	if c.Team == nil || !c.Team.TwoFactorRequired {
@@ -167,7 +167,7 @@ func (c *Context) requireTeamTwoFactor() (*Response, error) {
 			return nil, nil
 		}
 	}
-	if c.ExpectsJSONTemp() {
+	if c.expectsJSON() {
 		return c.fail(&Abort{Status: http.StatusForbidden, Message: twoFactorMessage})
 	}
 	return c.Redirect(c.Path("two-factor.required")), nil

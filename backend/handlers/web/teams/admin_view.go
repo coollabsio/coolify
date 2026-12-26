@@ -10,6 +10,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/webauth"
 	"app/internal/webreply"
+	"app/internal/webshell"
 )
 
 // AdminView lists the users of the instance.
@@ -29,7 +30,7 @@ func AdminView(c *webauth.Context) (*webauth.Response, error) {
 	}
 	users := []inertia.Props{}
 	field, direction, _ := strings.Cut(sort, "_")
-	err := webreply.RowsTemp(c, `SELECT id,name,email`+chosen+` ORDER BY `+field+` `+direction+`,id LIMIT $5 OFFSET $6`, func(rows *sql.Rows) error {
+	err := webshell.Rows(c, `SELECT id,name,email`+chosen+` ORDER BY `+field+` `+direction+`,id LIMIT $5 OFFSET $6`, func(rows *sql.Rows) error {
 		var id int64
 		var name, email string
 		err := rows.Scan(&id, &name, &email)
@@ -39,7 +40,7 @@ func AdminView(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	layout, err := Layout(c, c.Team)
+	layout, err := teamLayout(c, c.Team)
 	if err != nil {
 		return nil, err
 	}

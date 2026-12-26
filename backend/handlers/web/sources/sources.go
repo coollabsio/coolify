@@ -1,3 +1,4 @@
+// Package sources serves the pages of the Git sources.
 package sources
 
 import (
@@ -23,11 +24,12 @@ import (
 	"app/internal/webauth"
 	"app/internal/webform"
 	"app/internal/webreply"
+	"app/internal/webshell"
 )
 
 // provider is a kind of git source.
 type provider struct {
-	Kind, label string
+	kind, label string
 	// path of the API below the HTML URL. It is empty for GitHub.
 	api string
 	// owner is the column with the organization or the group.
@@ -35,15 +37,14 @@ type provider struct {
 	fields []string
 }
 
-var Providers = []provider{
+var providers = []provider{
 	{"github", "GitHub App", "", "organization", []string{"name", "organization", "api_url", "html_url", "custom_user", "custom_port", "is_system_wide", "use_for_pull_request_previews", "use_for_github_runners"}},
 	{"gitlab", "GitLab App", "/api/v4", "group_name", []string{"name", "html_url", "api_url", "custom_user", "custom_port", "is_system_wide", "group_name"}},
 	{"gitea", "Gitea / Forgejo App", "/api/v1", "organization", []string{"name", "html_url", "api_url", "custom_user", "custom_port", "is_system_wide", "organization"}},
 }
 
-func ProviderOf(kind string) provider {
-	return Providers[slices.IndexFunc(Providers, func(p provider) bool { return p.Kind == kind })]
-}
+// The kinds of git source for the routes.
+var Github, Gitlab, Gitea = providers[0], providers[1], providers[2]
 
 func (p provider) apiURL(html string) string {
 	if p.api != "" {
@@ -54,17 +55,17 @@ func (p provider) apiURL(html string) string {
 }
 
 func (p provider) path(c *webauth.Context, name, uuid string) string {
-	return c.Path("source."+p.Kind+"."+name, p.Kind+"_app_uuid", uuid)
+	return c.Path("source."+p.kind+"."+name, p.kind+"_app_uuid", uuid)
 }
 
 // source finds a git source of the session team or one of the whole instance, else 404.
 func (p provider) source(c *webauth.Context, u *apiwrite.Unit) (*apiwrite.Record, error) {
-	list, err := u.List(p.Kind+"_app", "id", "uuid=$1 AND (team_id=$2 OR is_system_wide)", c.Params[p.Kind+"_app_uuid"], c.Team.ID)
+	list, err := u.List(p.kind+"_app", "id", "uuid=$1 AND (team_id=$2 OR is_system_wide)", c.Params[p.kind+"_app_uuid"], c.Team.ID)
 	if err != nil {
 		return nil, err
 	}
 	if len(list) == 0 {
-		return nil, webauth.Missing(strings.ToUpper(p.Kind[:1]) + p.Kind[1:] + "App")
+		return nil, webauth.Missing(strings.ToUpper(p.kind[:1]) + p.kind[1:] + "App")
 	}
 	return list[0], nil
 }
@@ -115,14 +116,14 @@ func Index(c *webauth.Context) (*webauth.Response, error) {
 	flashSessionMessages(c)
 	rows := []inertia.Props{}
 	err := c.Write(func(u *apiwrite.Unit) error {
-		for _, p := range Providers {
-			list, err := u.List(p.Kind+"_app", "id", "(team_id=$1 OR is_system_wide) AND NOT is_public", c.Team.ID)
+		for _, p := range providers {
+			list, err := u.List(p.kind+"_app", "id", "(team_id=$1 OR is_system_wide) AND NOT is_public", c.Team.ID)
 			if err != nil {
 				return err
 			}
 			for _, source := range list {
 				owner, connected := source.Get(p.owner), false
-				if p.Kind == "github" {
+				if p.kind == "github" {
 					connected = githubConnected(source)
 					if account := source.Get("installation_account"); notEmpty(account) {
 						owner = account
@@ -132,7 +133,7 @@ func Index(c *webauth.Context) (*webauth.Response, error) {
 				} else {
 					connected = oauthConnected(source)
 				}
-				rows = append(rows, inertia.P("key", fmt.Sprintf("%s-%d", p.Kind, source.ID()), "provider", p.Kind, "name", source.Text("name"), "organization", owner,
+				rows = append(rows, inertia.P("key", fmt.Sprintf("%s-%d", p.kind, source.ID()), "provider", p.kind, "name", source.Text("name"), "organization", owner,
 					"isConnected", connected, "url", p.path(c, "show", source.UUID())))
 			}
 		}
@@ -205,7 +206,7 @@ func same(a, b any) bool {
 
 func (p provider) normalize(values apiwrite.Input) error {
 	html, isText := values.Get("html_url").(string)
-	if p.Kind == "github" {
+	if p.kind == "github" {
 		organization := values.Get("organization")
 		if _, ok := organization.(string); ok || organization == nil {
 			organization, err := gitsource.NormalizeOrganization(organization)
@@ -239,7 +240,7 @@ func (p provider) createRules(c *webauth.Context, values apiwrite.Input) []apiwr
 	f, safe := apiwrite.F, gitURL(c)
 	name, htmlURL, apiURL := f("name", "required|string"), f("html_url", "required", "string", "url", safe), f("api_url", "required", "string", "url", safe)
 	rest := []apiwrite.FieldRules{f("custom_user", "required|string"), f("custom_port", "required|integer"), f("is_system_wide", "required|boolean")}
-	if p.Kind != "github" {
+	if p.kind != "github" {
 		return append(append([]apiwrite.FieldRules{name, htmlURL, apiURL}, rest...), f(p.owner, "nullable|string"))
 	}
 	presence := "nullable"
@@ -259,11 +260,11 @@ func gitURL(c *webauth.Context) apiwrite.RuleFunc {
 const switchedTeam = "You switched to another team after this page was opened. Nothing was created. Reload the page and try again."
 
 func Store(c *webauth.Context) (*webauth.Response, error) {
-	at := slices.IndexFunc(Providers, func(p provider) bool { return p.Kind == c.Params["provider"] })
+	at := slices.IndexFunc(providers, func(p provider) bool { return p.kind == c.Params["provider"] })
 	if at < 0 {
 		return nil, webauth.NotFound
 	}
-	p, form := Providers[at], c.Form()
+	p, form := providers[at], c.Form()
 	refuse := func(status int, text string) (*webauth.Response, error) {
 		return c.JSON(status, inertia.P("toast", webreply.Toast("error", text)))
 	}
@@ -282,7 +283,7 @@ func Store(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	messages := apiwrite.Messages{}
-	if p.Kind == "github" {
+	if p.kind == "github" {
 		messages["organization.required"] = "GitHub Actions runners are registered at organization level. Enter the organization."
 	}
 	if errs := values.Validate(messages, p.createRules(c, values)...); errs.Any() {
@@ -300,7 +301,7 @@ func Store(c *webauth.Context) (*webauth.Response, error) {
 	}
 	fields := apiwrite.M("name", values.Get("name"), "api_url", values.Get("api_url"), "html_url", values.Get("html_url"), "custom_user", values.Get("custom_user"),
 		"custom_port", apiwrite.Int(values.Get("custom_port")), "is_system_wide", shared, p.owner, values.Get(p.owner), "team_id", c.Team.ID)
-	switch p.Kind {
+	switch p.kind {
 	case "gitlab":
 		fields.Set("webhook_token", apitokens.RandomToken(32))
 	case "gitea":
@@ -308,7 +309,7 @@ func Store(c *webauth.Context) (*webauth.Response, error) {
 	}
 	var source *apiwrite.Record
 	err := c.Write(func(u *apiwrite.Unit) (err error) {
-		source, err = u.Create(p.Kind+"_app", fields)
+		source, err = u.Create(p.kind+"_app", fields)
 		return err
 	})
 	if err != nil {
@@ -322,7 +323,7 @@ func Store(c *webauth.Context) (*webauth.Response, error) {
 		c.Session.Put("from", from)
 	}
 	target := p.path(c, "show", source.UUID())
-	if p.Kind == "github" {
+	if p.kind == "github" {
 		flag := map[bool]string{true: "1", false: "0"}
 		target += "?previews=" + flag[apiwrite.Bool(values.Get("use_for_pull_request_previews"))] + "&runners=" + flag[apiwrite.Bool(values.Get("use_for_github_runners"))]
 	}
@@ -418,7 +419,7 @@ func (e endpoints) public() bool {
 
 func teamKeys(c *webauth.Context) ([]inertia.Props, error) {
 	out := []inertia.Props{}
-	err := webreply.RowsTemp(c, `SELECT id,name FROM private_keys WHERE team_id=$1 ORDER BY id`, func(rows *sql.Rows) error {
+	err := webshell.Rows(c, `SELECT id,name FROM private_keys WHERE team_id=$1 ORDER BY id`, func(rows *sql.Rows) error {
 		var id int64
 		var name string
 		err := rows.Scan(&id, &name)
@@ -470,7 +471,7 @@ func (p provider) Destroy(c *webauth.Context) (*webauth.Response, error) {
 		} else if count > 0 {
 			return webreply.Refusal("This source is being used by an application. Please delete all applications first.")
 		}
-		if p.Kind == "github" {
+		if p.kind == "github" {
 			if runners, err := u.Exists(`github_runner_configs WHERE github_app_id=$1 AND is_enabled UNION ALL
  SELECT 1 FROM github_runner_executions WHERE github_app_id=$1 AND status IN ('provisioning','idle','running')`, source.ID()); err != nil {
 				return err
@@ -521,7 +522,7 @@ func answerProvider(c *webauth.Context, err error) (*webauth.Response, error) {
 }
 
 func client(c *webauth.Context) *gitsource.Client {
-	d := webreply.Jobs(c)
+	d := webshell.Jobs(c)
 	return gitsource.ForJob(d.Write, d.HTTP, d.Remote.Cache)
 }
 

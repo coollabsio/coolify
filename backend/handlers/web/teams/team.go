@@ -1,3 +1,4 @@
+// Package teams serves the pages of a team: settings, members, audit log, instance users and danger zone.
 package teams
 
 import (
@@ -16,8 +17,8 @@ func navigates(c *webauth.Context) (on bool, err error) {
 	return on, err
 }
 
-// Layout is App\Support\TeamLayout::props().
-func Layout(c *webauth.Context, team *webauth.Team) (inertia.Props, error) {
+// teamLayout is App\Support\TeamLayout::props().
+func teamLayout(c *webauth.Context, team *webauth.Team) (inertia.Props, error) {
 	on, err := navigates(c)
 	if err != nil {
 		return nil, err
@@ -51,7 +52,9 @@ func formTeam(c *webauth.Context) (*webauth.Team, error) {
 
 var teamToggles = []string{"is_mcp_server_enabled", "is_build_server_fallback_enabled", "is_two_factor_required", "is_terminal_api_enabled"}
 
-func Page(c *webauth.Context, team *webauth.Team, failed, values inertia.Props) (*webauth.Response, error) {
+func Index(c *webauth.Context) (*webauth.Response, error) { return teamPage(c, c.Team, nil, nil) }
+
+func teamPage(c *webauth.Context, team *webauth.Team, failed, values inertia.Props) (*webauth.Response, error) {
 	var name string
 	var description *string
 	var picture webauth.Image
@@ -68,7 +71,7 @@ func Page(c *webauth.Context, team *webauth.Team, failed, values inertia.Props) 
 	if err != nil {
 		return nil, err
 	}
-	layout, err := Layout(c, team)
+	layout, err := teamLayout(c, team)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +94,7 @@ func answerTeam(c *webauth.Context, team *webauth.Team, kind, text string, faile
 		webreply.Flash(c, webreply.Toast(kind, text))
 	}
 	c.RenderAs(c.Path("team.index"))
-	return Page(c, team, failed, values)
+	return teamPage(c, team, failed, values)
 }
 
 func answerTeamError(c *webauth.Context, team *webauth.Team, err error, values inertia.Props) (*webauth.Response, error) {

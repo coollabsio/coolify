@@ -13,6 +13,7 @@ import (
 	"app/internal/phptime"
 	"app/internal/webauth"
 	"app/internal/webreply"
+	"app/internal/webshell"
 )
 
 func text(c *webauth.Context, name, fallback string) string {
@@ -67,7 +68,7 @@ func AuditLog(c *webauth.Context) (*webauth.Response, error) {
 	const visible = `(team_id=$1 OR ($2::boolean AND team_id IS NULL))`
 	instance := team.ID == 0 && c.User.InstanceAdmin()
 	actions := []inertia.Props{inertia.P("value", "all", "label", "All actions")}
-	err := webreply.RowsTemp(c, `SELECT DISTINCT action FROM audit_events WHERE `+visible+` ORDER BY action`, func(rows *sql.Rows) error {
+	err := webshell.Rows(c, `SELECT DISTINCT action FROM audit_events WHERE `+visible+` ORDER BY action`, func(rows *sql.Rows) error {
 		var name string
 		err := rows.Scan(&name)
 		actions = append(actions, inertia.P("value", name, "label", apiwrite.Headline(name)))
@@ -83,7 +84,7 @@ func AuditLog(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	events := []inertia.Props{}
-	err = webreply.RowsTemp(c, `SELECT id,actor_name,actor_type,actor_email,actor_token_name,description,event,source,action,created_at,changes`+filtered+` ORDER BY `+order+` LIMIT $6 OFFSET $7`, func(rows *sql.Rows) error {
+	err = webshell.Rows(c, `SELECT id,actor_name,actor_type,actor_email,actor_token_name,description,event,source,action,created_at,changes`+filtered+` ORDER BY `+order+` LIMIT $6 OFFSET $7`, func(rows *sql.Rows) error {
 		var id int64
 		var actor, email, token, description, sealed *string
 		var kind, event, source, action string
@@ -104,7 +105,7 @@ func AuditLog(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	layout, err := Layout(c, team)
+	layout, err := teamLayout(c, team)
 	if err != nil {
 		return nil, err
 	}

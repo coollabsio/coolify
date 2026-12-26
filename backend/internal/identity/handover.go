@@ -1,10 +1,11 @@
-package webauth
+package identity
 
 import (
 	"strconv"
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/phpvalue"
 )
 
 // RemovedAccess is what HandOverAccountToEmailOwner does after its transaction.
@@ -13,7 +14,7 @@ type RemovedAccess struct {
 	Forget []string
 }
 
-// HandOver does the same outside a request, and ends the sessions of the user.
+// HandOver is RemoveAccess outside a request. It also writes the audit log and ends the sessions of the user.
 func HandOver(u *apiwrite.Unit, user int64, reason string) error {
 	out, err := RemoveAccess(u, user, reason, u.Now().UTC().Format(time.DateTime))
 	if err != nil {
@@ -31,6 +32,8 @@ func HandOver(u *apiwrite.Unit, user int64, reason string) error {
 	return err
 }
 
+// RemoveAccess removes every way into an account that an earlier holder could have set up: passkeys, two-factor
+// authentication, remember-me cookies, API tokens, and the invitations and other members of the personal team.
 func RemoveAccess(u *apiwrite.Unit, user int64, reason, now string) (*RemovedAccess, error) {
 	out := &RemovedAccess{}
 	if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM passkeys WHERE user_id=$1`, user); err != nil {
@@ -44,7 +47,7 @@ func RemoveAccess(u *apiwrite.Unit, user int64, reason, now string) (*RemovedAcc
 		return nil, err
 	}
 	// The root team is a personal team too, but it belongs to the instance.
-	teams, err := Ids(u, `SELECT teams.id FROM teams JOIN team_user ON team_user.team_id=teams.id WHERE team_user.user_id=$1 AND teams.personal_team
+	teams, err := IDs(u, `SELECT teams.id FROM teams JOIN team_user ON team_user.team_id=teams.id WHERE team_user.user_id=$1 AND teams.personal_team
  AND teams.id<>0 AND team_user.role='owner'`, user)
 	if err != nil {
 		return nil, err
@@ -53,7 +56,7 @@ func RemoveAccess(u *apiwrite.Unit, user int64, reason, now string) (*RemovedAcc
 		if _, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM team_invitations WHERE team_id=$1`, team); err != nil {
 			return nil, err
 		}
-		members, err := Ids(u, `SELECT user_id FROM team_user WHERE team_id=$1 AND user_id<>$2 ORDER BY user_id`, team, user)
+		members, err := IDs(u, `SELECT user_id FROM team_user WHERE team_id=$1 AND user_id<>$2 ORDER BY user_id`, team, user)
 		if err != nil {
 			return nil, err
 		}
@@ -74,7 +77,8 @@ func RemoveAccess(u *apiwrite.Unit, user int64, reason, now string) (*RemovedAcc
 	return out, nil
 }
 
-func Ids(u *apiwrite.Unit, query string, args ...any) ([]int64, error) {
+// IDs returns the only column of a query.
+func IDs(u *apiwrite.Unit, query string, args ...any) ([]int64, error) {
 	rows, err := u.Tx.QueryContext(u.Ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -107,7 +111,7 @@ func (h *RemovedAccess) revoke(u *apiwrite.Unit, reason, where string, args ...a
 		}
 		var teamID any
 		if team != nil {
-			teamID = Atoi(*team)
+			teamID = phpvalue.ScanInt(*team)
 		}
 		h.Audits = append(h.Audits, apiwrite.M("team_id", teamID, "api_token_name", name, "token_owner_id", owner, "reason", reason))
 	}

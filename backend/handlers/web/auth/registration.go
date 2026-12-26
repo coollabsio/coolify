@@ -6,28 +6,35 @@ import (
 	"net/http"
 
 	"app/internal/apiwrite"
+	"app/internal/identity"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 )
+
+type registrationLimit struct {
+	key          string
+	max, seconds int64
+}
 
 // limitRegistration checks both limits before it counts, so that a refused address does not use up the limit of a client.
 func limitRegistration(c *webauth.Context) error {
 	refused := &webauth.Abort{Status: http.StatusTooManyRequests, Message: "Too many registration attempts. Please try again later."}
-	limits := []webauth.Limit{{fmt.Sprintf("registration:ip:%x", sha1.Sum([]byte(c.ClientIP()))), 3, 600}}
+	limits := []registrationLimit{{fmt.Sprintf("registration:ip:%x", sha1.Sum([]byte(c.ClientIP()))), 3, 600}}
 	if identity := webauth.EmailIdentity(c.Input.String("email")); identity != "" {
-		limits = append(limits, webauth.Limit{fmt.Sprintf("registration:email-identity:%x", sha1.Sum([]byte(identity))), 3, 3600})
+		limits = append(limits, registrationLimit{fmt.Sprintf("registration:email-identity:%x", sha1.Sum([]byte(identity))), 3, 3600})
 	}
 	for _, l := range limits {
-		key := c.App.CachePrefix + l.Key
+		key := c.App.CachePrefix + l.key
 		values, err := c.App.Redis.MGet(c, key, key+":timer").Result()
 		if err != nil {
 			return err
 		}
-		if count, ok := values[0].(string); ok && values[1] != nil && webauth.Atoi(count) >= l.Max {
+		if count, ok := values[0].(string); ok && values[1] != nil && phpvalue.ScanInt(count) >= l.max {
 			return refused
 		}
 	}
 	for _, l := range limits {
-		allowed, _, _, err := c.AttemptIn(l.Key, l.Max, l.Seconds)
+		allowed, _, _, err := c.AttemptIn(l.key, l.max, l.seconds)
 		if err != nil {
 			return err
 		}
@@ -71,7 +78,7 @@ func StoreRegistration(c *webauth.Context) (*webauth.Response, error) {
 	if email := c.Input.String("email"); !invalid.Has("email") {
 		// The column has only lower-case addresses. PHP compares the address as it was typed.
 		var taken bool
-		if failed = c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM users WHERE email=$1)`, webauth.AsciiLower(email)).Scan(&taken); failed != nil {
+		if failed = c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM users WHERE email=$1)`, apiwrite.Lower(email)).Scan(&taken); failed != nil {
 			return nil, failed
 		}
 		if taken {
@@ -88,7 +95,7 @@ func StoreRegistration(c *webauth.Context) (*webauth.Response, error) {
 	err = c.App.Write.InTx(c, func(u *apiwrite.Unit) (err error) {
 		id, team, err = c.CreateUser(u, c.Input.String("name"), c.Input.String("email"), c.Input.String("password"), !users)
 		if err == nil {
-			webauth.VerifyNewAccount(u, id)
+			identity.VerifyNewAccount(u, id)
 		}
 		return err
 	})

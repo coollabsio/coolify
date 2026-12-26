@@ -1,7 +1,7 @@
+// Package webreply has the answers and the form values that the pages of the account, the team and the Git sources share.
 package webreply
 
 import (
-	"database/sql"
 	"errors"
 	"log"
 	"net/http"
@@ -11,7 +11,6 @@ import (
 	"app/internal/accounts"
 	"app/internal/apiwrite"
 	"app/internal/inertia"
-	"app/internal/live"
 	"app/internal/pictures"
 	"app/internal/serversetup"
 	"app/internal/webauth"
@@ -123,16 +122,6 @@ func Initial(name, instead string) string {
 	return ""
 }
 
-// AsciiLower is strtolower().
-func AsciiLower(text string) string {
-	return strings.Map(func(r rune) rune {
-		if 'A' <= r && r <= 'Z' {
-			return r + 'a' - 'A'
-		}
-		return r
-	}, text)
-}
-
 // Elements returns the values of a PHP array.
 func Elements(value any) []any {
 	switch v := value.(type) {
@@ -151,23 +140,6 @@ func Elements(value any) []any {
 // HTMLToast is a toast whose text is HTML of Coolify itself.
 func HTMLToast(kind, html string) inertia.Props {
 	return Toast(kind, "").With("description", html)
-}
-
-// Jobs are the parts of the program that shared code for background work needs. The program sets it.
-var Jobs func(*webauth.Context) *live.Deps
-
-func RowsTemp(c *webauth.Context, query string, each func(*sql.Rows) error, args ...any) error {
-	rows, err := c.App.DB.QueryContext(c, query, args...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		if err := each(rows); err != nil {
-			return err
-		}
-	}
-	return rows.Err()
 }
 
 // Refused is abort(403).

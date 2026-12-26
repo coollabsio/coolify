@@ -105,8 +105,8 @@ func sendOptions(c *webauth.Context, key string, options *apiwrite.Map) (*webaut
 	return c.JSON(http.StatusOK, inertia.P("options", options))
 }
 
-// AskForPasskey starts a login, or the confirmation of the signed-in user.
-func AskForPasskey(c *webauth.Context, user *webauth.User) (*webauth.Response, error) {
+// askForPasskey starts a login, or the confirmation of the signed-in user.
+func askForPasskey(c *webauth.Context, user *webauth.User) (*webauth.Response, error) {
 	party, err := c.RelyingParty()
 	if err != nil {
 		return nil, err
@@ -123,7 +123,13 @@ func AskForPasskey(c *webauth.Context, user *webauth.User) (*webauth.Response, e
 	return sendOptions(c, verificationOptions, options)
 }
 
-func AskForNewPasskey(c *webauth.Context) (*webauth.Response, error) {
+func PasskeyLoginOptions(c *webauth.Context) (*webauth.Response, error) { return askForPasskey(c, nil) }
+
+func PasskeyConfirmOptions(c *webauth.Context) (*webauth.Response, error) {
+	return askForPasskey(c, c.User)
+}
+
+func PasskeyRegistrationOptions(c *webauth.Context) (*webauth.Response, error) {
 	party, err := c.RelyingParty()
 	if err != nil {
 		return nil, err
@@ -295,7 +301,7 @@ func (k *passkey) check(answer *protocol.ParsedCredentialAssertionData, options 
 
 func passkeyRedirect(c *webauth.Context) (*webauth.Response, error) {
 	response := c.Intended()
-	if !c.WantsJSONTemp() {
+	if !c.WantsJSON() {
 		return response, nil
 	}
 	return c.JSON(http.StatusOK, map[string]string{"redirect": response.Header.Get("Location")})
@@ -378,7 +384,7 @@ func StorePasskey(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	c.AuditLogin("auth.user.passkey_registered", "info", c.User)
-	if c.WantsJSONTemp() {
+	if c.WantsJSON() {
 		return c.JSON(http.StatusOK, inertia.P("status", "passkey-registered", "id", strconv.FormatInt(row, 10), "name", name))
 	}
 	c.Session.Flash("status", "passkey-registered")
@@ -403,7 +409,7 @@ func DestroyPasskey(c *webauth.Context) (*webauth.Response, error) {
 	if err := deletePasskey(c, id); err != nil {
 		return nil, err
 	}
-	if c.WantsJSONTemp() {
+	if c.WantsJSON() {
 		return c.JSON(http.StatusOK, map[string]string{"status": "passkey-deleted"})
 	}
 	c.Session.Flash("status", "passkey-deleted")
@@ -436,6 +442,17 @@ func ownPasskey(c *webauth.Context, given string) (int64, error) {
 		return 0, webauth.MissingPasskey(given)
 	}
 	return id, nil
+}
+
+// AddPasskey opens the form for a new passkey on the profile page.
+func AddPasskey(c *webauth.Context) (*webauth.Response, error) {
+	// RequirePassword ran before this handler.
+	c.Session.Flash("status", "passkey-add")
+	page := c.Path("profile")
+	if ui := c.Query("ui"); ui == "livewire" || ui == "svelte" {
+		page += "?ui=" + ui
+	}
+	return c.Redirect(page), nil
 }
 
 // RemovePasskey is the delete dialog of the profile page.

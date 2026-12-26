@@ -1,3 +1,4 @@
+// Package auth serves the sign-in, the registration, the reset of a password, two-factor authentication, passkeys, OAuth and invitations.
 package auth
 
 import (
@@ -8,7 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/apiwrite"
 	"app/internal/cryptreader"
+	"app/internal/identity"
 	"app/internal/phpserialize"
 	"app/internal/webauth"
 	"app/internal/websession"
@@ -49,17 +52,17 @@ func StoreLogin(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	started := time.Now()
-	email := webauth.AsciiLower(c.Input.String("email"))
+	email := apiwrite.Lower(c.Input.String("email"))
 	user, err := webauth.LoadUser(c, c.App.DB, "email=$1", email)
 	if err != nil {
 		return nil, err
 	}
 	password := c.Input.String("password")
 	valid := false
-	if user != nil && user.PasswordTemp != "" {
+	if user != nil && user.HasPassword() {
 		valid = user.Check(password)
 	} else {
-		hash.Check(password, webauth.AbsentPassword())
+		hash.Check(password, identity.AbsentPassword())
 	}
 	if !valid {
 		c.AuditFailedLogin(c.Input.String("email"))
@@ -72,7 +75,7 @@ func StoreLogin(c *webauth.Context) (*webauth.Response, error) {
 	if _, err := c.App.DB.ExecContext(c, `UPDATE users SET updated_at=$2 WHERE id=$1`, user.ID, c.App.Timestamp()); err != nil {
 		return nil, err
 	}
-	if len(user.TeamsTemp) == 0 {
+	if len(user.Teams()) == 0 {
 		if err := c.RecreatePersonalTeam(user); err != nil {
 			return nil, err
 		}
@@ -83,7 +86,7 @@ func StoreLogin(c *webauth.Context) (*webauth.Response, error) {
 	remember := c.Input.Bool("remember")
 	if user.NeedsCode() {
 		c.Challenge(user, remember)
-		if c.WantsJSONTemp() {
+		if c.WantsJSON() {
 			return c.JSON(http.StatusOK, map[string]bool{"two_factor": true})
 		}
 		return c.Redirect(c.Path("two-factor.login")), nil
@@ -91,7 +94,7 @@ func StoreLogin(c *webauth.Context) (*webauth.Response, error) {
 	if err := c.Login(user, remember); err != nil {
 		return nil, err
 	}
-	if c.WantsJSONTemp() {
+	if c.WantsJSON() {
 		return c.JSON(http.StatusOK, map[string]bool{"two_factor": false})
 	}
 	return c.Intended(), nil
@@ -101,7 +104,7 @@ func DestroyLogin(c *webauth.Context) (*webauth.Response, error) {
 	if err := c.Logout(); err != nil {
 		return nil, err
 	}
-	if c.WantsJSONTemp() {
+	if c.WantsJSON() {
 		return c.Empty(http.StatusNoContent), nil
 	}
 	return c.Redirect("/"), nil
@@ -112,7 +115,7 @@ func refuseTwoFactor(c *webauth.Context) (*webauth.Response, error) {
 	if value := c.Input["recovery_code"]; value != nil {
 		field, message = "recovery_code", recoveryCodeRefused
 	}
-	if c.WantsJSONTemp() {
+	if c.WantsJSON() {
 		return nil, webauth.Fail(field, message)
 	}
 	c.Session.FlashErrors("", websession.FieldError{Field: field, Message: message})
@@ -149,7 +152,7 @@ func StoreTwoFactor(c *webauth.Context) (*webauth.Response, error) {
 	if err := c.Login(user, remember); err != nil {
 		return nil, err
 	}
-	if c.WantsJSONTemp() {
+	if c.WantsJSON() {
 		return c.Empty(http.StatusNoContent), nil
 	}
 	return c.Intended(), nil
@@ -204,7 +207,7 @@ func StoreConfirmation(c *webauth.Context) (*webauth.Response, error) {
 	}
 	err := c.ConfirmPassword(c.Input.String("password"))
 	var invalid *webauth.Invalid
-	if errors.As(err, &invalid) && invalid.Status == 0 && !c.WantsJSONTemp() {
+	if errors.As(err, &invalid) && invalid.Status == 0 && !c.WantsJSON() {
 		c.Session.FlashErrors("", invalid.Errors...)
 		return c.Back(), nil
 	}
@@ -212,7 +215,7 @@ func StoreConfirmation(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	c.Session.Put("auth.password_confirmed_at", c.App.Now().Unix())
-	if c.WantsJSONTemp() {
+	if c.WantsJSON() {
 		return c.Empty(http.StatusCreated), nil
 	}
 	return c.Intended(), nil

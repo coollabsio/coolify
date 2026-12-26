@@ -1,3 +1,4 @@
+// Package account serves the profile, the switch of the team, the deletion of the own account and the actions of the page shell.
 package account
 
 import (
@@ -24,6 +25,7 @@ import (
 	"app/internal/pictures"
 	"app/internal/webauth"
 	"app/internal/webreply"
+	"app/internal/webshell"
 )
 
 // authenticators are the names in laravel/passkeys/resources/aaguids.php.
@@ -45,7 +47,7 @@ func passkeys(c *webauth.Context) (any, error) {
 		return nil, err
 	}
 	items, now := []inertia.Props{}, c.App.Now()
-	err = webreply.RowsTemp(c, `SELECT id,name,credential->>'aaguid',created_at,last_used_at FROM passkeys WHERE user_id=$1 ORDER BY created_at DESC`, func(rows *sql.Rows) error {
+	err = webshell.Rows(c, `SELECT id,name,credential->>'aaguid',created_at,last_used_at FROM passkeys WHERE user_id=$1 ORDER BY created_at DESC`, func(rows *sql.Rows) error {
 		var id int64
 		var name string
 		var aaguid *string
@@ -101,8 +103,15 @@ func (p pendingEmail) open(now time.Time) bool {
 	return p.address != nil && p.code != nil && p.expires != nil && now.Before(*p.expires)
 }
 
-// ProfilePage shows the email dialog that an email step leaves open: "verification", "closed", or "" for the usual one.
-func ProfilePage(c *webauth.Context, failed inertia.Props, dialog string) (*webauth.Response, error) {
+// Profile is the page without a dialog.
+func Profile(c *webauth.Context) (*webauth.Response, error) { return profilePage(c, nil, "") }
+
+func Avatar(c *webauth.Context) (*webauth.Response, error) {
+	return webreply.Picture(c, "user", "avatar", c.User.ID)
+}
+
+// profilePage shows the email dialog that an email step leaves open: "verification", "closed", or "" for the usual one.
+func profilePage(c *webauth.Context, failed inertia.Props, dialog string) (*webauth.Response, error) {
 	var picture webauth.Image
 	var updated sql.NullTime
 	var confirmed bool
@@ -176,7 +185,7 @@ func answerProfile(c *webauth.Context, toasts []inertia.Props, failed inertia.Pr
 		webreply.Flash(c, toasts[0])
 	}
 	c.RenderAs(c.Path("profile"))
-	return ProfilePage(c, failed, dialog)
+	return profilePage(c, failed, dialog)
 }
 
 func profileToast(c *webauth.Context, kind, text string) (*webauth.Response, error) {
@@ -324,7 +333,7 @@ func RequestEmail(c *webauth.Context) (step, error) {
 	if taken {
 		return step{}, webauth.Fail("new_email", "The new email has already been taken.")
 	}
-	address := webreply.AsciiLower(form.Text("new_email"))
+	address := apiwrite.Lower(form.Text("new_email"))
 	if c.App.Env != "local" {
 		if allowed, wait, err := c.Limit("email-change:user:"+strconv.FormatInt(c.User.ID, 10), 1, 120); err != nil {
 			return step{}, err
@@ -350,7 +359,7 @@ func RequestEmail(c *webauth.Context) (step, error) {
 }
 
 func limitAddress(c *webauth.Context, address string) (step, bool, error) {
-	allowed, _, err := c.Limit(fmt.Sprintf("email-change:email:%x", md5.Sum([]byte(webreply.AsciiLower(address)))), 3, 3600)
+	allowed, _, err := c.Limit(fmt.Sprintf("email-change:email:%x", md5.Sum([]byte(apiwrite.Lower(address)))), 3, 3600)
 	return step{kind: "error", text: "This email address has received too many verification requests. Please try again later."}, !allowed, err
 }
 

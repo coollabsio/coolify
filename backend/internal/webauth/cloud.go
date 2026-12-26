@@ -121,8 +121,8 @@ func (u *User) firstTeam() *Team {
 	if team := u.ResolveStoredTeam(); team != nil {
 		return team
 	}
-	if len(u.TeamsTemp) > 0 {
-		return u.TeamsTemp[0]
+	if len(u.teams) > 0 {
+		return u.teams[0]
 	}
 	return nil
 }

@@ -8,13 +8,13 @@ import (
 	"strconv"
 	"strings"
 
-	"app/handlers/web/auth"
 	"app/internal/apiwrite"
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/compose/yaml"
 	"app/internal/composestore"
 	"app/internal/handoff"
+	"app/internal/identity"
 	"app/internal/phpserialize"
 	"app/internal/phpvalue"
 	"app/internal/proxy"
@@ -307,7 +307,7 @@ func rekeyIdentities(r *run) error {
 	}
 	for _, setting := range settings {
 		provider := setting.text("provider")
-		issuer := auth.IdentityIssuer(provider, setting["base_url"], setting["tenant"])
+		issuer := identity.IdentityIssuer(provider, setting["base_url"], setting["tenant"])
 		if issuer == "" || issuer == provider {
 			continue
 		}
@@ -724,6 +724,6 @@ func renamePersonalTeams(r *run) error {
 		if !old {
 			return nil
 		}
-		return changes{"name": auth.PersonalTeamName(user), "updated_at": touch}
+		return changes{"name": identity.PersonalTeamName(user), "updated_at": touch}
 	})
 }

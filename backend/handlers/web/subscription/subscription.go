@@ -1,3 +1,4 @@
+// Package subscription serves the pages of the Coolify Cloud subscription.
 package subscription
 
 import (

@@ -6,9 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"app/handlers/web/auth"
 	"app/internal/apiwrite"
-	"app/internal/webauth"
+	"app/internal/identity"
 )
 
 func init() {
@@ -75,7 +74,7 @@ func resetPassword(c *Console) error {
 		return c.Fail("Passwords do not match.")
 	}
 	c.Line("Updating root password...")
-	hashed, err := webauth.HashPassword(password)
+	hashed, err := identity.HashPassword(password)
 	if err != nil {
 		return err
 	}
@@ -152,7 +151,7 @@ func allowSSOLink(c *Console) error {
 		if err := u.Save(user); err != nil {
 			return err
 		}
-		if err := webauth.HandOver(u, id, "sso_link_allowed"); err != nil {
+		if err := identity.HandOver(u, id, "sso_link_allowed"); err != nil {
 			return err
 		}
 		return u.Audit("cli.user.sso_link_allowed", apiwrite.M("resource", "user", "target_user_id", id, "target_user_email", email))
@@ -221,7 +220,7 @@ func rekeyOAuth(c *Console) error {
 			return value
 		}
 		stored := sql.NullString{String: value, Valid: true}
-		return auth.IdentityIssuer(provider, stored, stored)
+		return identity.IdentityIssuer(provider, stored, stored)
 	}
 	from, to := key(c.Text("from")), key(c.Text("to"))
 	if strings.TrimSpace(c.Text("to")) == "" && provider != "oidc" {
@@ -231,7 +230,7 @@ func rekeyOAuth(c *Console) error {
 			return err
 		}
 		if err == nil {
-			to = auth.IdentityIssuer(provider, base, tenant)
+			to = identity.IdentityIssuer(provider, base, tenant)
 		}
 	}
 	if from == "" || to == "" {

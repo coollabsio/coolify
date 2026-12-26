@@ -1,12 +1,11 @@
 package auth
 
 import (
-	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
 	"app/internal/apiwrite"
+	identitypkg "app/internal/identity"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 )
@@ -18,13 +17,13 @@ type oauthIdentity struct{ provider, issuer, subject string }
 type oauthResult struct {
 	user            int64
 	created, linked bool
-	handover        *webauth.RemovedAccess
+	handover        *identitypkg.RemovedAccess
 	auditTeam       any
 }
 
 // signInWith is OauthLoginService::login().
 func signInWith(c *webauth.Context, p *oauthProvider, profile *oauthProfile) (*webauth.User, error) {
-	email := webauth.AsciiLower(strings.Trim(apiwrite.String(profile.email), " \t\n\r\x00\x0b"))
+	email := apiwrite.Lower(strings.Trim(apiwrite.String(profile.email), " \t\n\r\x00\x0b"))
 	if !webauth.ValidEmail(email) {
 		return nil, denyOAuth("OAuth provider did not return a valid email address")
 	}
@@ -67,7 +66,7 @@ func signInWith(c *webauth.Context, p *oauthProvider, profile *oauthProfile) (*w
 	if done.linked {
 		c.Audit("auth.user.oauth_identity_linked", "info", about("provider", p.name, "issuer", identity.issuer))
 	}
-	if len(user.TeamsTemp) == 0 {
+	if len(user.Teams()) == 0 {
 		if err := c.RecreatePersonalTeam(user); err != nil {
 			return nil, err
 		}
@@ -126,52 +125,17 @@ func (p *oauthProvider) identity(profile *oauthProfile) (oauthIdentity, error) {
 }
 
 func inWorkspace(configured string, claim any) bool {
-	configured = webauth.AsciiLower(phpvalue.Trim(configured))
+	configured = apiwrite.Lower(phpvalue.Trim(configured))
 	if configured == "" {
 		return true
 	}
 	domain, _ := claim.(string)
-	domain = webauth.AsciiLower(phpvalue.Trim(domain))
+	domain = apiwrite.Lower(phpvalue.Trim(domain))
 	return domain != "" && (configured == "*" || domain == configured)
 }
 
-// issuer is OauthIdentityIssuer: the same user id at another instance of a provider is another user.
 func (p *oauthProvider) issuer() string {
-	switch p.name {
-	case "gitlab":
-		if phpvalue.Trim(p.base.String) == "" {
-			return "https://gitlab.com"
-		}
-		return normalizeBaseURL(p.base.String)
-	case "authentik", "clerk", "zitadel":
-		return normalizeBaseURL(p.base.String)
-	case "azure":
-		tenant := webauth.AsciiLower(phpvalue.Trim(p.tenant.String))
-		if tenant == "" || slices.Contains([]string{"common", "organizations", "consumers"}, tenant) {
-			return "azure"
-		}
-		return tenant
-	}
-	return p.name
-}
-
-func normalizeBaseURL(address string) string {
-	address = phpvalue.Trim(address)
-	if address == "" {
-		return ""
-	}
-	if !strings.Contains(address, "://") {
-		address = "https://" + address
-	}
-	u, ok := phpvalue.ParseURL(address)
-	if !ok || !phpvalue.Filled(u.Host) || !phpvalue.Filled(u.Scheme) {
-		return ""
-	}
-	scheme, port := webauth.AsciiLower(u.Scheme), ""
-	if u.Port != 0 && !(scheme == "https" && u.Port == 443) && !(scheme == "http" && u.Port == 80) {
-		port = fmt.Sprintf(":%d", u.Port)
-	}
-	return scheme + "://" + webauth.AsciiLower(u.Host) + port + strings.TrimRight(u.Path, "/")
+	return identitypkg.Issuer(p.name, p.base.String, p.tenant.String)
 }
 
 // provesEmail tells whether the provider checked that the user owns the address.
@@ -184,7 +148,7 @@ func (p *oauthProvider) provesEmail(profile *oauthProfile, email string) bool {
 	case "discord":
 		return profile.raw.Get("verified") == true
 	case "azure":
-		return webauth.AsciiLower(apiwrite.String(profile.raw.Get("userPrincipalName"))) == email
+		return apiwrite.Lower(apiwrite.String(profile.raw.Get("userPrincipalName"))) == email
 	case "gitlab":
 		return !apiwrite.Blank(profile.raw.Get("confirmed_at"))
 	}
@@ -199,7 +163,7 @@ func resolveIdentity(c *webauth.Context, u *apiwrite.Unit, p *oauthProvider, pro
 		return nil, err
 	}
 	now := c.App.Timestamp()
-	rows, err := webauth.Ids(u, `UPDATE oauth_identities SET email=$4,raw_claims=$5::json,last_login_at=$6,updated_at=$6 WHERE provider=$1 AND issuer=$2 AND provider_user_id=$3 RETURNING user_id`,
+	rows, err := identitypkg.IDs(u, `UPDATE oauth_identities SET email=$4,raw_claims=$5::json,last_login_at=$6,updated_at=$6 WHERE provider=$1 AND issuer=$2 AND provider_user_id=$3 RETURNING user_id`,
 		identity.provider, identity.issuer, identity.subject, email, string(claims), now)
 	if err != nil {
 		return nil, err
@@ -225,7 +189,7 @@ func resolveIdentity(c *webauth.Context, u *apiwrite.Unit, p *oauthProvider, pro
 	needsProof := !p.verified.Valid || p.verified.Bool
 	if user != nil {
 		// Only the owner of the address may take over an account. A user from before the identities has no other way in.
-		needsProof = p.name == "oidc" || !before || user.PasswordTemp != ""
+		needsProof = p.name == "oidc" || !before || user.HasPassword()
 	}
 	switch {
 	case needsProof && !proven && (p.name != "oidc" || user != nil):
@@ -238,7 +202,7 @@ func resolveIdentity(c *webauth.Context, u *apiwrite.Unit, p *oauthProvider, pro
 		if invited && !neverUsed {
 			return nil, refuseOAuth("OAuth identity cannot be linked to a used invitation account", oauthUsedInvitation)
 		}
-		if invited || user.ID != 0 && user.PasswordTemp != "" && !verified {
+		if invited || user.ID != 0 && user.HasPassword() && !verified {
 			// Somebody else can have made this account with the address of the user.
 			if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET password=NULL,force_password_reset=false,email_verified_at=$2,created_by_invitation=false,updated_at=$2 WHERE id=$1`, user.ID, now); err != nil {
 				return nil, err
@@ -249,8 +213,8 @@ func resolveIdentity(c *webauth.Context, u *apiwrite.Unit, p *oauthProvider, pro
 		}
 		if team := user.ResolveStoredTeam(); team != nil {
 			out.auditTeam = team.ID
-		} else if len(user.TeamsTemp) > 0 {
-			out.auditTeam = user.TeamsTemp[0].ID
+		} else if len(user.Teams()) > 0 {
+			out.auditTeam = user.Teams()[0].ID
 		}
 	} else {
 		if err := provision(c, u, p, profile, email, out); err != nil {
@@ -293,7 +257,7 @@ func provision(c *webauth.Context, u *apiwrite.Unit, p *oauthProvider, profile *
 		if !root {
 			return denyOAuth("Root team is not available for OAuth user provisioning")
 		}
-		hashed, err := webauth.HashPasswordTemp(webauth.UnusablePassword())
+		hashed, err := identitypkg.HashPassword(identitypkg.UnusablePassword())
 		if err != nil {
 			return err
 		}
@@ -302,12 +266,12 @@ func provision(c *webauth.Context, u *apiwrite.Unit, p *oauthProvider, profile *
 			return err
 		}
 		out.auditTeam = int64(0)
-		webauth.VerifyNewAccount(u, out.user)
-		return webauth.Join(u, out.user, 0, "member", nil)
+		identitypkg.VerifyNewAccount(u, out.user)
+		return identitypkg.JoinTeam(u, out.user, 0, "member", nil)
 	}
 	var team int64
-	if out.user, team, err = c.CreateUser(u, name, email, webauth.UnusablePassword(), !users); err == nil {
-		webauth.VerifyNewAccount(u, out.user)
+	if out.user, team, err = c.CreateUser(u, name, email, identitypkg.UnusablePassword(), !users); err == nil {
+		identitypkg.VerifyNewAccount(u, out.user)
 	}
 	out.auditTeam = team
 	return err

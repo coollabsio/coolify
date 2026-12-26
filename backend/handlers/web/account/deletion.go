@@ -15,10 +15,10 @@ import (
 	"app/internal/phpserialize"
 	"app/internal/stripe"
 	"app/internal/webauth"
-	"app/internal/webreply"
+	"app/internal/webshell"
 )
 
-func BillingOf(c *webauth.Context) hooks.Billing { return hooks.NewBilling(webreply.Jobs(c)) }
+func BillingOf(c *webauth.Context) hooks.Billing { return hooks.NewBilling(webshell.Jobs(c)) }
 
 // endingPlan is a Stripe subscription that ends with the account. The team is 0 when no team has it.
 type endingPlan struct {
@@ -41,7 +41,7 @@ func endingPlans(c *webauth.Context) ([]endingPlan, error) {
 			continue
 		}
 		owned = append(owned, team.ID)
-		err := webreply.RowsTemp(c, `SELECT COALESCE(stripe_subscription_id,''),COALESCE(stripe_customer_id,'') FROM subscriptions WHERE team_id=$1 ORDER BY id`, func(rows *sql.Rows) error {
+		err := webshell.Rows(c, `SELECT COALESCE(stripe_subscription_id,''),COALESCE(stripe_customer_id,'') FROM subscriptions WHERE team_id=$1 ORDER BY id`, func(rows *sql.Rows) error {
 			var id, customer string
 			err := rows.Scan(&id, &customer)
 			if id != "" {

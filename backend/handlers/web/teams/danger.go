@@ -11,6 +11,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/webauth"
 	"app/internal/webreply"
+	"app/internal/webshell"
 )
 
 func DangerZone(c *webauth.Context) (*webauth.Response, error) {
@@ -76,7 +77,7 @@ func dangerPage(c *webauth.Context) (*webauth.Response, error) {
 		state = "deletable"
 	}
 	resources := []inertia.Props{}
-	err := webreply.RowsTemp(c, `SELECT 'Project',name,uuid FROM projects WHERE team_id=$1 UNION ALL SELECT 'Server',name,uuid FROM servers WHERE team_id=$1 AND deleted_at IS NULL`, func(rows *sql.Rows) error {
+	err := webshell.Rows(c, `SELECT 'Project',name,uuid FROM projects WHERE team_id=$1 UNION ALL SELECT 'Server',name,uuid FROM servers WHERE team_id=$1 AND deleted_at IS NULL`, func(rows *sql.Rows) error {
 		var kind, name, uuid string
 		err := rows.Scan(&kind, &name, &uuid)
 		route := strings.ToLower(kind)
@@ -90,7 +91,7 @@ func dangerPage(c *webauth.Context) (*webauth.Response, error) {
 	if team.ID != 0 && !subscribed && len(resources) > 0 {
 		shown = resources
 	}
-	layout, err := Layout(c, team)
+	layout, err := teamLayout(c, team)
 	if err != nil {
 		return nil, err
 	}

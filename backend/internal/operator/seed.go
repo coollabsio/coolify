@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"app/internal/apiwrite"
+	"app/internal/identity"
 	"app/internal/proxy"
 	"app/internal/serverstate"
 	"app/internal/webauth"
@@ -375,7 +376,7 @@ func seedRootUser(c *Console) error {
 	var problems []string
 	errs := in.Validate(nil, apiwrite.F("email", "required", "email", "max:255"), apiwrite.F("username", "required", "string", "min:3", "max:255", `regex:/^[\w\s-]+$/`))
 	errs.All(func(_, message string) { problems = append(problems, message) })
-	if problems = append(problems, webauth.WeakPassword(c, c.HTTP, "password", password, true)...); len(problems) > 0 {
+	if problems = append(problems, identity.WeakPassword(c, c.HTTP, "password", password, true)...); len(problems) > 0 {
 		c.Line("\n  ERROR  Invalid Root User Environment Variables")
 		for _, problem := range problems {
 			c.Line("  → %s", problem)
@@ -390,7 +391,7 @@ func seedRootUser(c *Console) error {
 		if err := ensure(u, "instance_settings", apiwrite.M()); err != nil {
 			return err
 		}
-		return webauth.CreateRoot(u, name, email, password, c.Instance.Version)
+		return identity.CreateRoot(u, name, email, password, c.Instance.Version)
 	}); err != nil {
 		if c.Err() != nil {
 			return err

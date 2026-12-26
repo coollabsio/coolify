@@ -312,12 +312,12 @@ func (p provider) Redirect(c *webauth.Context) (*webauth.Response, error) {
 		c.Session.Flash("error", text)
 		return c.Redirect(c.Path("source.all")), nil
 	}
-	name := map[string]string{"gitlab": "GitLab", "gitea": "Gitea"}[p.Kind]
+	name := map[string]string{"gitlab": "GitLab", "gitea": "Gitea"}[p.kind]
 	code, state := c.Input.String("code"), c.Input.String("state")
 	if !notEmpty(code) || !notEmpty(state) {
 		return refuse("Invalid " + name + " OAuth callback. Missing code or state.")
 	}
-	entry, err := pullState(c, p.Kind+"-app-oauth-state", state)
+	entry, err := pullState(c, p.kind+"-app-oauth-state", state)
 	if err != nil {
 		return nil, err
 	}
@@ -327,16 +327,16 @@ func (p provider) Redirect(c *webauth.Context) (*webauth.Response, error) {
 	if !ok || user != c.User.ID || team != c.Team.ID {
 		return refuse("Invalid or expired " + name + " OAuth state. Please start the authorization again.")
 	}
-	id, _ := entry.Get(p.Kind + "_app_id").Integer()
+	id, _ := entry.Get(p.kind + "_app_id").Integer()
 	var record *apiwrite.Record
 	if err := c.Write(func(u *apiwrite.Unit) (err error) {
-		record, err = u.Load(p.Kind+"_app", "id=$1", id)
+		record, err = u.Load(p.kind+"_app", "id=$1", id)
 		return err
 	}); err != nil {
 		return nil, err
 	}
 	if record == nil {
-		return refuse(webauth.Missing(strings.ToUpper(p.Kind[:1]) + p.Kind[1:] + "App").Message)
+		return refuse(webauth.Missing(strings.ToUpper(p.kind[:1]) + p.kind[1:] + "App").Message)
 	}
 	if !managesSource(c, record) {
 		return refuse("You are not authorized to connect this " + p.label + ".")
@@ -344,7 +344,7 @@ func (p provider) Redirect(c *webauth.Context) (*webauth.Response, error) {
 	git := client(c)
 	open := map[string]func() (*gitsource.OAuth, error){
 		"gitlab": func() (*gitsource.OAuth, error) { return git.Gitlab(c, id) }, "gitea": func() (*gitsource.OAuth, error) { return git.Gitea(c, id) }}
-	source, err := open[p.Kind]()
+	source, err := open[p.kind]()
 	if err != nil {
 		return refuse(err.Error())
 	}
@@ -357,7 +357,7 @@ func (p provider) Redirect(c *webauth.Context) (*webauth.Response, error) {
 		return p.show(c, record), nil
 	}
 	err = c.Write(func(u *apiwrite.Unit) error {
-		fresh, err := u.Load(p.Kind+"_app", "id=$1", id)
+		fresh, err := u.Load(p.kind+"_app", "id=$1", id)
 		if err != nil || fresh == nil {
 			return errors.Join(err, webauth.NotFound)
 		}

@@ -71,15 +71,15 @@ func (c *Context) render(component string, shared, props inertia.Props, inside b
 // RenderAs makes the next Render answer a failed form with the page at path. The browser keeps the query of the page that
 // sent the form. PHP does this with Inertia::resolveUrlUsing().
 func (c *Context) RenderAs(path string) {
-	c.ShownAsTemp = path
-	if sender, err := url.Parse(c.R.Header.Get("Referer")); err == nil && strings.EqualFold(sender.Hostname(), Hostname(c.HostTemp)) && sender.RawQuery != "" {
-		c.ShownAsTemp += "?" + sender.RawQuery
+	c.shownAs = path
+	if sender, err := url.Parse(c.R.Header.Get("Referer")); err == nil && strings.EqualFold(sender.Hostname(), Hostname(c.host)) && sender.RawQuery != "" {
+		c.shownAs += "?" + sender.RawQuery
 	}
 }
 
 func (c *Context) pageURL() string {
-	if c.ShownAsTemp != "" {
-		return c.ShownAsTemp
+	if c.shownAs != "" {
+		return c.shownAs
 	}
 	full := strings.TrimPrefix(c.FullURL(), c.Root())
 	if !strings.HasPrefix(full, "/") {

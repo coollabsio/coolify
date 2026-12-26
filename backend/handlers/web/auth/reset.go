@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/identity"
 	"app/internal/inertia"
+	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/websession"
 
@@ -44,7 +46,7 @@ func SendResetLink(c *webauth.Context) (*webauth.Response, error) {
 		return nil, webauth.Errors(invalid)
 	}
 	// The answer comes first. Its time and an error of the email do not tell whether the account exists.
-	background, email := context.WithoutCancel(c), webauth.AsciiLower(c.Input.String("email"))
+	background, email := context.WithoutCancel(c), apiwrite.Lower(c.Input.String("email"))
 	webauth.Background("send a password reset link", func() {
 		ctx, cancel := context.WithTimeout(background, 2*time.Minute)
 		defer cancel()
@@ -52,7 +54,7 @@ func SendResetLink(c *webauth.Context) (*webauth.Response, error) {
 			webauth.LogError("send a password reset link", err)
 		}
 	})
-	if c.WantsJSONTemp() {
+	if c.WantsJSON() {
 		return c.JSON(http.StatusOK, map[string]string{"message": resetSent})
 	}
 	c.Session.Flash("status", resetSent)
@@ -68,7 +70,7 @@ func sendResetLink(a *webauth.App, ctx context.Context, email string) error {
 	secret := make([]byte, 32)
 	_, _ = rand.Read(secret)
 	token := hex.EncodeToString(secret)
-	hashed, err := webauth.HashPasswordTemp(token)
+	hashed, err := identity.HashPassword(token)
 	if err != nil {
 		return err
 	}
@@ -91,7 +93,7 @@ func refuseReset(c *webauth.Context, started time.Time) (*webauth.Response, erro
 	case <-time.After(loginTime - time.Since(started)):
 	case <-c.Done():
 	}
-	if c.WantsJSONTemp() {
+	if c.WantsJSON() {
 		return nil, webauth.Fail("email", resetRefused)
 	}
 	c.Session.FlashInput(map[string]any{"email": c.Input["email"]})
@@ -118,7 +120,7 @@ func StoreReset(c *webauth.Context) (*webauth.Response, error) {
 		}
 	}
 	if stored == "" {
-		hash.Check(token, webauth.AbsentPassword())
+		hash.Check(token, identity.AbsentPassword())
 		return refuseReset(c, started)
 	}
 	if !hash.Check(token, stored) {
@@ -128,12 +130,12 @@ func StoreReset(c *webauth.Context) (*webauth.Response, error) {
 	if messages := c.NewPassword("password", c.Input["password"], c.Input["password_confirmation"]); len(messages) > 0 {
 		return nil, webauth.FieldMessages("password", messages)
 	}
-	hashed, err := webauth.HashPasswordTemp(c.Input.String("password"))
+	hashed, err := identity.HashPassword(c.Input.String("password"))
 	if err != nil {
 		return nil, err
 	}
 	used, verifies := false, false
-	var taken *webauth.RemovedAccess
+	var taken *identity.RemovedAccess
 	err = c.App.Write.InTx(c, func(u *apiwrite.Unit) error {
 		result, err := u.Tx.ExecContext(u.Ctx, `DELETE FROM password_reset_tokens WHERE email=$1 AND token=$2`, user.Email, stored)
 		if err != nil {
@@ -151,7 +153,7 @@ func StoreReset(c *webauth.Context) (*webauth.Response, error) {
 		// The hand-over removes every other way into the account of an invitation, so only the owner of the address uses it now.
 		if _, err := u.Tx.ExecContext(u.Ctx, `UPDATE users SET password=$2,force_password_reset=false,created_by_invitation=false,remember_token=$3,updated_at=$4,
  email_verified_at=CASE WHEN $5 THEN $4 ELSE email_verified_at END WHERE id=$1`,
-			user.ID, hashed, webauth.NewRememberToken(), c.App.Timestamp(), verifies); err != nil {
+			user.ID, hashed, identity.NewRememberToken(), c.App.Timestamp(), verifies); err != nil {
 			return err
 		}
 		if invited {
@@ -175,7 +177,7 @@ func StoreReset(c *webauth.Context) (*webauth.Response, error) {
 		return nil, err
 	}
 	c.AuditLogin("auth.user.password_reset", "info", user)
-	if c.WantsJSONTemp() {
+	if c.WantsJSON() {
 		return c.JSON(http.StatusOK, map[string]string{"message": resetDone})
 	}
 	c.Session.Flash("status", resetDone)
@@ -215,12 +217,12 @@ func UpdatePassword(c *webauth.Context) (*webauth.Response, error) {
 	if _, err := c.App.DB.ExecContext(c, `DELETE FROM password_reset_tokens WHERE email=$1`, email); err != nil {
 		return nil, err
 	}
-	return Fortified(c, http.StatusOK, "password-updated"), nil
+	return fortified(c, http.StatusOK, "password-updated"), nil
 }
 
-// Fortified is the answer of the Fortify actions: an empty JSON body, or the page of the form with a status.
-func Fortified(c *webauth.Context, status int, flash string) *webauth.Response {
-	if c.WantsJSONTemp() {
+// fortified is the answer of the Fortify actions: an empty JSON body, or the page of the form with a status.
+func fortified(c *webauth.Context, status int, flash string) *webauth.Response {
+	if c.WantsJSON() {
 		return c.Empty(status)
 	}
 	c.Session.Flash("status", flash)
@@ -258,10 +260,11 @@ func StoreForcedReset(c *webauth.Context) (*webauth.Response, error) {
 		}
 	}
 	c.Flash("toast", map[string]any{"type": "error", "title": "Error", "description": strings.ReplaceAll(html.EscapeString(message), "&#34;", "&quot;")})
-	c.ShownAsTemp = c.Path("auth.force-password-reset")
+	page := c.Path("auth.force-password-reset")
 	if ui := c.Query("ui"); ui != "" && ui != "0" {
-		c.ShownAsTemp += "?ui=" + ui
+		page += "?ui=" + ui
 	}
+	c.RenderAt(page)
 	return ForcedReset(c)
 }
 
@@ -277,8 +280,8 @@ func ResendVerification(c *webauth.Context) (*webauth.Response, error) {
 			return nil, err
 		}
 		count, _ := values[0].(string)
-		if reset, ok := values[1].(string); ok && webauth.Atoi(count) >= 1 {
-			return toast(http.StatusTooManyRequests, "error", fmt.Sprintf("Too many requests. Please try again in %d seconds.", max(0, webauth.Atoi(reset)-c.App.Now().Unix())))
+		if reset, ok := values[1].(string); ok && phpvalue.ScanInt(count) >= 1 {
+			return toast(http.StatusTooManyRequests, "error", fmt.Sprintf("Too many requests. Please try again in %d seconds.", max(0, phpvalue.ScanInt(reset)-c.App.Now().Unix())))
 		}
 	}
 	for _, key := range keys {
@@ -329,5 +332,5 @@ func validSignature(c *webauth.Context) bool {
 		return false
 	}
 	expires := c.Query("expires")
-	return expires == "" || c.App.Now().Unix() <= webauth.Atoi(expires)
+	return expires == "" || c.App.Now().Unix() <= phpvalue.ScanInt(expires)
 }

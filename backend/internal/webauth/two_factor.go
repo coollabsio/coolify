@@ -19,6 +19,7 @@ import (
 	"app/internal/phpserialize"
 	"app/internal/qrcode"
 	"app/internal/websession"
+
 	"github.com/redis/go-redis/v9"
 )
 
@@ -38,7 +39,7 @@ func (a *App) recoveryCodes() (string, error) {
 
 // EnableTwoFactor makes a secret. The login asks for a code only after the user confirmed the secret with one.
 func (c *Context) EnableTwoFactor(force bool) error {
-	if c.User.SecretTemp != "" && !force {
+	if c.User.secret != "" && !force {
 		return nil
 	}
 	random := make([]byte, 10)
@@ -52,7 +53,7 @@ func (c *Context) EnableTwoFactor(force bool) error {
 		c.User.ID, secret, codes, c.App.Timestamp()); err != nil {
 		return err
 	}
-	c.User.SecretTemp, c.User.recovery = secret, codes
+	c.User.secret, c.User.recovery = secret, codes
 	c.AuditLogin("auth.user.two_factor_enabled", "info", c.User)
 	return nil
 }
@@ -63,7 +64,7 @@ func (c *Context) DisableTwoFactor() error {
 	if err != nil {
 		return err
 	}
-	c.User.SecretTemp, c.User.recovery, c.User.TwoFactor = "", "", false
+	c.User.secret, c.User.recovery, c.User.TwoFactor = "", "", false
 	if changed, err := result.RowsAffected(); err != nil || changed == 0 {
 		return err
 	}
@@ -89,10 +90,10 @@ type TwoFactorSetup struct{ SVG, Secret, URL string }
 
 // TwoFactorSetup returns nil for a user without a secret.
 func (c *Context) TwoFactorSetup() (*TwoFactorSetup, error) {
-	if c.User.SecretTemp == "" {
+	if c.User.secret == "" {
 		return nil, nil
 	}
-	secret, err := cryptreader.SerializedString(c.App.Crypt, c.User.SecretTemp)
+	secret, err := cryptreader.SerializedString(c.App.Crypt, c.User.secret)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +106,7 @@ func (c *Context) TwoFactorSetup() (*TwoFactorSetup, error) {
 // RecoveryCodes returns an empty list for a user without 2FA.
 func (c *Context) RecoveryCodes() ([]string, error) {
 	codes := []string{}
-	if c.User.SecretTemp == "" || c.User.recovery == "" {
+	if c.User.secret == "" || c.User.recovery == "" {
 		return codes, nil
 	}
 	text, err := cryptreader.SerializedString(c.App.Crypt, c.User.recovery)
@@ -170,14 +171,17 @@ func (c *Context) ChangeOwnPassword(current, password, confirmation any) (messag
 	return "", c.ChangePassword(password.(string), "")
 }
 
+// HasSecret tells whether the user started the setup of an authenticator app.
+func (u *User) HasSecret() bool { return u.secret != "" }
+
 // NeedsCode tells whether the login of the user needs a second factor.
-func (u *User) NeedsCode() bool { return u.SecretTemp != "" && u.TwoFactor }
+func (u *User) NeedsCode() bool { return u.secret != "" && u.TwoFactor }
 
 // Challenge keeps the user for the page that asks for the second factor. Nobody is signed in yet.
 func (c *Context) Challenge(user *User, remember bool) {
 	c.Session.Put("login.id", user.ID)
 	c.Session.Put("login.remember", remember)
-	c.Session.Put("login.password_hash", c.App.cookieHash(user.PasswordTemp))
+	c.Session.Put("login.password_hash", c.App.cookieHash(user.password))
 }
 
 // forgetStaleChallenge ends a pending 2FA challenge after a password change. The right old password must not be enough.
@@ -189,7 +193,7 @@ func (c *Context) forgetStaleChallenge() error {
 	if err != nil {
 		return err
 	}
-	if user == nil || !Same(c.App.cookieHash(user.PasswordTemp), c.Session.String("login.password_hash")) {
+	if user == nil || !Same(c.App.cookieHash(user.password), c.Session.String("login.password_hash")) {
 		c.Session.Forget("login")
 	}
 	return nil
@@ -213,7 +217,7 @@ return 1
 `)
 
 func (c *Context) UseCode(user *User, code string) (bool, error) {
-	secret, err := cryptreader.SerializedString(c.App.Crypt, user.SecretTemp)
+	secret, err := cryptreader.SerializedString(c.App.Crypt, user.secret)
 	if err != nil {
 		return false, err
 	}

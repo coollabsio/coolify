@@ -13,12 +13,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"app/internal/cryptreader"
 	"app/internal/inertia"
 	"app/internal/ingress"
 	"app/internal/latetx"
 	"app/internal/webauth"
-	"app/internal/websession"
 	"app/internal/webshell"
 	"app/routes"
 	"github.com/redis/go-redis/v9"
@@ -104,7 +102,7 @@ func NewWeb(config webauth.Config, db *sql.DB, client *redis.Client, dirs webshe
 	if err != nil {
 		return nil, err
 	}
-	app, err := New(config, db, client, table)
+	app, err := webauth.New(config, db, client, table)
 	if err != nil {
 		return nil, err
 	}
@@ -124,23 +122,4 @@ func NewWeb(config webauth.Config, db *sql.DB, client *redis.Client, dirs webshe
 	webshell.Directories = dirs
 	routes.Web(app)
 	return app, nil
-}
-
-// New connects the parts. Register the routes before the server starts.
-func New(config webauth.Config, db *sql.DB, client *redis.Client, table *webauth.Table) (*webauth.App, error) {
-	e, err := cryptreader.New()
-	if err != nil {
-		return nil, err
-	}
-	a := &webauth.App{Config: config, DB: db, Redis: client, Crypt: e, Table: table, Now: time.Now, HandlersTemp: map[string]webauth.Handler{}}
-	a.Sessions = &websession.Store{DB: db, Crypt: e, Lifetime: config.Session.Lifetime, Now: func() time.Time { return a.Now() }}
-	go webauth.AbsentPassword()
-	routes.RegisterSignIn(a)
-	routes.RegisterGuestPages(a)
-	routes.RegisterAccounts(a)
-	routes.RegisterTwoFactor(a)
-	routes.RegisterInvitations(a)
-	routes.RegisterOAuth(a)
-	routes.RegisterPasskeys(a)
-	return a, nil
 }

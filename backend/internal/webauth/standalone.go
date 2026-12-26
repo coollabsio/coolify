@@ -56,7 +56,7 @@ func (a *App) standalone(abort *Abort) *Response {
 
 // broken answers an error of Go itself that comes before or after the page.
 func (c *Context) broken() *Response {
-	if c.ExpectsJSONTemp() {
+	if c.expectsJSON() {
 		return Respond(http.StatusInternalServerError, "application/json", []byte(`{"message":"Server Error"}`))
 	}
 	return c.App.standalone(&Abort{Status: http.StatusInternalServerError})
@@ -96,7 +96,7 @@ func (c *Context) absent() *Response {
 
 // refused is an answer without a session.
 func (c *Context) refused(abort *Abort) (*Response, error) {
-	if c.ExpectsJSONTemp() && !c.inertia() {
+	if c.expectsJSON() && !c.inertia() {
 		response, err := c.JSON(abort.Status, map[string]string{"message": abort.Message})
 		if err == nil {
 			maps.Copy(response.Header, abort.Header)
@@ -139,7 +139,7 @@ func (c *Context) maintenance() *Response {
 		maps.Copy(response.Header, abort.Header)
 		return response
 	}
-	if c.uiStack("") != "svelte" && !c.ExpectsJSONTemp() {
+	if c.uiStack("") != "svelte" && !c.expectsJSON() {
 		return Unported("maintenance mode of the classic UI")
 	}
 	response, err := c.refused(abort)
@@ -147,7 +147,7 @@ func (c *Context) maintenance() *Response {
 		LogError("render error page", err)
 		return c.App.standalone(abort)
 	}
-	if !c.inertia() && !c.ExpectsJSONTemp() {
+	if !c.inertia() && !c.expectsJSON() {
 		response.Header.Set("Content-Type", "text/html; charset=UTF-8")
 	}
 	maps.Copy(response.Header, abort.Header)

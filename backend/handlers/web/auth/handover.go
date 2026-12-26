@@ -2,16 +2,16 @@ package auth
 
 import (
 	"app/internal/apiwrite"
+	"app/internal/identity"
 	"app/internal/webauth"
 )
 
-// handOver removes every way into an account that an earlier holder could have set up: passkeys, two-factor
-// authentication, remember-me cookies, API tokens, and the invitations and other members of the personal team.
-func handOver(c *webauth.Context, u *apiwrite.Unit, user int64, reason string) (*webauth.RemovedAccess, error) {
-	return webauth.RemoveAccess(u, user, reason, c.App.Timestamp())
+func handOver(c *webauth.Context, u *apiwrite.Unit, user int64, reason string) (*identity.RemovedAccess, error) {
+	return identity.RemoveAccess(u, user, reason, c.App.Timestamp())
 }
 
-func finishHandover(c *webauth.Context, h *webauth.RemovedAccess) error {
+// finishHandover does what RemoveAccess leaves for the time after its transaction.
+func finishHandover(c *webauth.Context, h *identity.RemovedAccess) error {
 	if h == nil {
 		return nil
 	}

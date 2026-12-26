@@ -1,3 +1,4 @@
+// Package admin serves the page of the root user of Coolify Cloud, which signs in as another user.
 package admin
 
 import (
@@ -8,6 +9,7 @@ import (
 	"app/internal/inertia"
 	"app/internal/webauth"
 	"app/internal/webreply"
+	"app/internal/webshell"
 )
 
 // RootOnly serves the instance admin page. It exists only on Coolify Cloud and in development, and only for the root user,
@@ -38,7 +40,7 @@ func Search(c *webauth.Context) (*webauth.Response, error) {
 	if search == "" {
 		return c.JSON(http.StatusOK, inertia.P("users", users))
 	}
-	err := webreply.RowsTemp(c, `SELECT id,name,email,EXISTS(SELECT 1 FROM team_user m JOIN subscriptions s ON s.team_id=m.team_id AND s.stripe_invoice_paid WHERE m.user_id=users.id)
+	err := webshell.Rows(c, `SELECT id,name,email,EXISTS(SELECT 1 FROM team_user m JOIN subscriptions s ON s.team_id=m.team_id AND s.stripe_invoice_paid WHERE m.user_id=users.id)
  FROM users WHERE name LIKE '%'||$1||'%' OR email LIKE '%'||$1||'%' ORDER BY id`, func(rows *sql.Rows) error {
 		var id int64
 		var name, email string

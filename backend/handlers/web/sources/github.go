@@ -16,9 +16,8 @@ import (
 	"app/internal/webauth"
 	"app/internal/webform"
 	"app/internal/webreply"
+	"app/internal/webshell"
 )
-
-var Github = Providers[0]
 
 // resume sends the user back to the page of the new resource that started the setup of the app.
 func resume(c *webauth.Context, app *apiwrite.Record) *webauth.Response {
@@ -51,7 +50,12 @@ var githubTabs = []struct{ label, route, key, icon string }{
 	{"Danger Zone", "source.github.danger", "danger", "danger"},
 }
 
-func GithubPage(c *webauth.Context, tab string) (*webauth.Response, error) {
+// GithubPage serves a tab of the page of a GitHub App.
+func GithubPage(tab string) webauth.Handler {
+	return func(c *webauth.Context) (*webauth.Response, error) { return githubPage(c, tab) }
+}
+
+func githubPage(c *webauth.Context, tab string) (*webauth.Response, error) {
 	var app *apiwrite.Record
 	err := c.Write(func(u *apiwrite.Unit) (err error) {
 		app, err = Github.source(c, u)
@@ -292,7 +296,7 @@ func CheckGithubPermissions(c *webauth.Context) (*webauth.Response, error) {
 	}
 	// The name is only a label: a failure does not stop the check.
 	_, _ = syncGithubName(c, app, app.Get("app_id"), app.Get("private_key_id"))
-	if err := basic.RefreshGithubPermissions(c, webreply.Jobs(c), app.ID()); err != nil {
+	if err := basic.RefreshGithubPermissions(c, webshell.Jobs(c), app.ID()); err != nil {
 		return answerGithub(c, err)
 	}
 	return webreply.AnswerToast(c, "success", "Github App permissions updated.")

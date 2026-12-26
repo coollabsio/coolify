@@ -16,6 +16,7 @@ import (
 	"app/internal/serversetup"
 	"app/internal/webauth"
 	"app/internal/webreply"
+	"app/internal/webshell"
 )
 
 // askedTeam is the switch to the team of a form. It is false for a team that the user is not a member of.
@@ -83,7 +84,7 @@ func RunningDeployments(c *webauth.Context) (*webauth.Response, error) {
 	}
 	projects, environments, resources := access.Scope()
 	list := []inertia.Props{}
-	err = webreply.RowsTemp(c, `SELECT q.application_name,CASE WHEN a.deleted_at IS NULL THEN a.uuid END,q.deployment_url,q.status,q.server_name,NULLIF(q.pull_request_id,0)
+	err = webshell.Rows(c, `SELECT q.application_name,CASE WHEN a.deleted_at IS NULL THEN a.uuid END,q.deployment_url,q.status,q.server_name,NULLIF(q.pull_request_id,0)
  FROM application_deployment_queues q JOIN applications a ON a.id::text=q.application_id JOIN environments e ON e.id=a.environment_id JOIN projects p ON p.id=e.project_id
  WHERE p.team_id=$1 AND q.status IN ('in_progress','queued')
  AND ($2 OR a.deleted_at IS NULL AND (p.uuid=ANY($3) OR e.uuid=ANY($4) OR a.uuid=ANY($5))) ORDER BY q.id`, func(rows *sql.Rows) error {
@@ -120,7 +121,7 @@ func Feedback(c *webauth.Context) (*webauth.Response, error) {
 		return answer(http.StatusTooManyRequests, "error", "Error", message)
 	}
 	const sent = "We will get in touch with you as soon as possible."
-	d := webreply.Jobs(c)
+	d := webshell.Jobs(c)
 	settings, err := notify.InstanceSettings(c, d)
 	if err != nil {
 		return nil, err
