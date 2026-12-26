@@ -65,8 +65,7 @@ type target struct {
 	app *stopping.Application // Only for an application.
 	// own is the server_id of a service. PHP uses it for the containers and the volumes, and the server of the
 	// destination for the rest.
-	own *stopping.Server
-	// Only for SQLite. PHP finds no owner of the volume when the database is in the trash.
+	own         *stopping.Server
 	trashed     bool
 	maintenance bool
 }
@@ -326,7 +325,7 @@ func (t *target) removeVolumes(ctx context.Context, d *live.Deps, s *stopping.Se
 // usedByOthers reports whether an application uses a volume of this SQLite database.
 func (t *target) usedByOthers(ctx context.Context, d *live.Deps, name string) (found bool, err error) {
 	err = d.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM local_persistent_volumes WHERE standalone_sqlite_id=$1 AND name=$2)`, t.ID, name).Scan(&found)
-	if err != nil || found || t.trashed || t.Server == nil || t.TeamID == nil {
+	if err != nil || found || t.Server == nil || t.TeamID == nil {
 		return found, err
 	}
 	files, err := column[string](ctx, d.DB, `SELECT coalesce(a.docker_compose_raw, '') FROM applications a JOIN environments e ON e.id=a.environment_id
