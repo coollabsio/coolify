@@ -9,6 +9,8 @@ import (
 	"app/internal/projectconfig"
 )
 
+const autoApplyMessage = "A link with auto_apply needs the deploy ability. Send auto_apply=false to approve each change."
+
 const sources = "public,github_app,gitlab_app,gitea_app,deploy_key"
 
 // CreateLink connects an environment to coolify.json. It creates a missing project or environment.
@@ -32,6 +34,9 @@ func CreateLink(c *apiwrite.Call) (*apiwrite.Response, error) {
 	)
 	if errs.Any() {
 		return nil, apiwrite.Invalid(errs)
+	}
+	if in.Boolean("auto_apply", true) && !c.P.HasAbility("deploy") {
+		return nil, apiwrite.FailMessage(403, autoApplyMessage)
 	}
 	record, err := Link(c, in)
 	if err != nil {

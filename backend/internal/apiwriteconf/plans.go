@@ -190,6 +190,9 @@ var UpdateLink = links(func(r *linkRequest) (*apiwrite.Response, error) {
 	if err := r.admin(linkAdminMessage); err != nil {
 		return nil, err
 	}
+	if in.Boolean("auto_apply", false) && !apiwrite.Bool(r.link.Get("auto_apply")) && !r.P.HasAbility("deploy") {
+		return nil, apiwrite.FailMessage(403, autoApplyMessage)
+	}
 	if in.Has("auto_apply") {
 		if err := r.link.Set("auto_apply", in.Boolean("auto_apply", false)); err != nil {
 			return nil, err

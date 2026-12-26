@@ -74,7 +74,8 @@ return [
             $call('POST', '/api/v1/config/links', $place + $body, 422);
         }
         $call('POST', '/api/v1/config/links', ['project' => 'Store', 'environment' => 'production'] + $api, 409);
-        $call('POST', '/api/v1/config/links', $api, 201, 'write');
+        // An intended difference: in Go, auto_apply needs the deploy ability. LaravelGoAccessTest checks it.
+        $call('POST', '/api/v1/config/links', ['auto_apply' => false] + $api, 201, 'write');
         $call('POST', '/api/v1/config/links', $api, 409);
         $call('POST', '/api/v1/config/links', ['project' => 'Api <b>two</b>', 'environment' => 'Stage', 'server_uuid' => 'store-server', 'destination_uuid' => 'store-second', 'auto_apply' => '0', 'repository' => 'ignored'] + $api, 201);
         $call('POST', '/api/v1/config/links', $git, 201);

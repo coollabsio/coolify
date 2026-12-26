@@ -265,7 +265,9 @@ return [
             $call('PATCH', $link, $body, 422);
         }
         $call('PATCH', $link, ['server_uuid' => 'store-second-server'], 403, 'write');
-        $call('PATCH', $link, ['auto_apply' => '1'], 200, 'write');
+        // An intended difference: in Go, auto_apply needs the deploy ability. LaravelGoAccessTest checks it.
+        $call('PATCH', $link, ['auto_apply' => '0'], 200, 'write');
+        $call('PATCH', $link, ['auto_apply' => '1'], 200);
         $call('PATCH', $link, ['server_uuid' => 'store-second-server', 'destination_uuid' => 'store-second-a', 'auto_apply' => 0], 200);
         $call('PATCH', '/api/v1/config/links/store-git', ['server_uuid' => 'store-second-server'], 200);
         $call('PATCH', '/api/v1/config/links/store-empty-link', ['server_uuid' => 'store-server', 'destination_uuid' => ''], 200);
