@@ -149,17 +149,14 @@ func Contents(u *apiwrite.Unit, owner *apiwrite.Record, field string) ([]byte, e
 	return d.get(path)
 }
 
-// uncompressed is the message of PHP for a picture that the browser did not make small. The Coolify image has no ImageMagick
-// and no GD, so PHP cannot compress it.
-const uncompressed = Text("ImageMagick or GD is required to process profile pictures that were not compressed by the browser.")
-
 const (
-	largest    = 5120 << 10
-	mostPixels = 6000
-	keptAsItIs = 256
+	largest     = 5120 << 10
+	mostPixels  = 6000
+	pictureSize = 256
 )
 
-// Check applies AvatarStorageService::UPLOAD_RULES to an upload, or to nil when the form has no file.
+// Check applies AvatarStorageService::UPLOAD_RULES to an upload, or to nil when the form has no file, and returns the
+// picture in the size and the format that Store saves.
 func Check(field string, upload *apiwrite.File) (contents []byte, errs *apiwrite.Errors, err error) {
 	errs = apiwrite.NewErrors()
 	if upload == nil {
@@ -182,14 +179,11 @@ func Check(field string, upload *apiwrite.File) (contents []byte, errs *apiwrite
 	if width, height, ok := dimensions(kind, contents); !ok || width > mostPixels || height > mostPixels {
 		errs.Add(field, "The "+field+" field has invalid image dimensions.")
 	}
-	return contents, errs, nil
-}
-
-// small tells whether PHP stores the picture as it is. The browser sends such a picture.
-func small(contents []byte) bool {
-	kind := formatOf(contents)
-	width, height, ok := dimensions(kind, contents)
-	return ok && kind == jpeg && width <= keptAsItIs && height <= keptAsItIs
+	if errs.Any() {
+		return nil, errs, nil
+	}
+	contents, err = compress(contents)
+	return contents, errs, err
 }
 
 // Store saves a picture that Check returned, in the storage that the instance uses for pictures. label is the name of the
@@ -199,10 +193,6 @@ func Store(u *apiwrite.Unit, owner *apiwrite.Record, field, path, label string, 
 	if err != nil {
 		return err
 	}
-	usable := small(contents)
-	if field == "icon" && !usable { // PHP compresses an icon before it opens the storage.
-		return uncompressed
-	}
 	kind, storage := "local", any(nil)
 	if len(settings) > 0 && settings[0].Text("avatar_storage_type") == "s3" && apiwrite.Bool(settings[0].Raw("avatar_s3_storage_id")) {
 		kind, storage = "s3", settings[0].Raw("avatar_s3_storage_id")
@@ -210,9 +200,6 @@ func Store(u *apiwrite.Unit, owner *apiwrite.Record, field, path, label string, 
 	target, err := open(u, kind, storage)
 	if err != nil {
 		return err
-	}
-	if !usable {
-		return uncompressed
 	}
 	if target.put(path, contents) != nil {
 		return Text("Unable to store the " + label + ".")

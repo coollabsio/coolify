@@ -80,9 +80,8 @@ function gapsPicture(string $format, int $width, int $height): string
     };
 }
 
-const GAPS_UNCOMPRESSED = 'ImageMagick or GD is required to process profile pictures that were not compressed by the browser.';
-
 describe('gaps of pictures', function () {
+    // Go also accepts a picture that is not a small JPEG: backend/internal/pictures/compress_test.go. PHP needs ImageMagick or GD for it.
     it('answers a picture that the browser did not make small', function (string $path, string $answer, string $format, int $width = 0, int $height = 0) {
         $seen = inBothRuntimes(function (LaravelGoWebBrowser $browser, LaravelGoWebLab $lab) use ($format, $width, $height, $path): array {
             $browser->login();
@@ -93,9 +92,6 @@ describe('gaps of pictures', function () {
         });
         expect($seen[0])->toContain($answer)->and($seen[1])->toBe($answer === 'updated.' ? 1 : 0);
     })->with(['/profile/avatar', '/team/avatar', '/project/project-shop/icon'])->with([
-        'png' => [GAPS_UNCOMPRESSED, 'png', 100, 100],
-        'webp' => [GAPS_UNCOMPRESSED, 'webp', 300, 200],
-        'large jpeg' => [GAPS_UNCOMPRESSED, 'jpeg', 257, 10],
         'small jpeg' => ['updated.', 'jpeg', 256, 256],
         'gif' => ['must be a file of type: jpg, jpeg, png, webp.', 'gif', 10, 10],
         'bmp' => ['must be a file of type: jpg, jpeg, png, webp.', 'bmp', 10, 10],
