@@ -13,6 +13,9 @@ final class LaravelGoDeployments
      */
     public static function normalize(array $result): array
     {
+        // An intended difference: Go checks the build paths of a preview that can come from a fork.
+        $isPathCheck = fn (string $command): bool => str_contains($command, 'found=inside');
+        $result['outside']['ssh'] = array_values(array_filter($result['outside']['ssh'], fn (array $call): bool => ! $isPathCheck($call['stdin'] ?? '')));
         foreach (['added', 'changed'] as $change) {
             foreach ($result['rows']['application_deployment_queues'][$change] ?? [] as $id => $row) {
                 $current = &$result['rows']['application_deployment_queues'][$change][$id];
@@ -23,7 +26,11 @@ final class LaravelGoDeployments
                 if (! is_array($logs)) {
                     continue;
                 }
-                foreach ($logs as &$entry) {
+                $checks = array_unique(array_column(array_filter($logs, fn (array $entry): bool => $isPathCheck($entry['command'] ?? '')), 'batch'));
+                $logs = array_values(array_filter($logs, fn (array $entry): bool => ! $isPathCheck($entry['command'] ?? '')));
+                foreach ($logs as $index => &$entry) {
+                    $entry['order'] = $index + 1;
+                    $entry['batch'] -= count(array_filter($checks, fn (int $batch): bool => $batch < $entry['batch']));
                     // PHP logs the file and line of its exception.
                     $entry['output'] = preg_replace('/^(Location:|at) .*$/', '$1 <code>', $entry['output']);
                 }

@@ -56,6 +56,7 @@ return (function (): array {
         ['match' => 'echo $HOME', 'stdout' => '/root'],
         ['match' => '__COOLIFY_COMPOSE_SYMLINK__', 'stdout' => $compose],
         ['match' => 'cat-file blob', 'stdout' => $compose],
+        ['match' => 'found=inside', 'stdout' => 'inside', 'optional' => true],
     ];
     $fixture = [
         'versions' => ['coolify' => '4.0.0-golden', 'helper' => '1.0.0-golden'],
@@ -141,7 +142,11 @@ return (function (): array {
         }];
     };
 
-    $cases = [];
+    $cases = ['stops a preview whose build path leaves the repository' => $deploy($preview, $stack('4'), [['match' => 'found=inside', 'stdout' => 'outside ./link', 'optional' => true]], ['outcome' => 'failed', 'runtimes' => ['go'], 'check' => function (array $result) use ($status) {
+        $status('failed')($result);
+        expect(json_encode($result['rows'], JSON_UNESCAPED_SLASHES))->toContain('the build path ./link in the Docker Compose file')
+            ->and(json_encode($result['outside']['ssh']))->not->toContain('docker compose --project-name');
+    }])];
     foreach (['1', '2', '3', '4'] as $version) {
         $cases += [
             "deploys an application of version $version" => $deploy($fixture, $stack($version), more: ['check' => $finished]),

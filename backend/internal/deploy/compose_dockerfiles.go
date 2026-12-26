@@ -370,7 +370,10 @@ func (d *deployment) ensureForkBuildFilesInRepository() {
 		return
 	}
 	stop := func(path string) {
-		message := "Deployment stopped: the build path " + path + " of the Docker Compose file is a symbolic link to a place outside of the repository, or it cannot be resolved. A pull request that can come from a fork builds only from paths inside the repository."
+		if path == "" {
+			path = "of a service"
+		}
+		message := "Deployment stopped: the build path " + path + " in the Docker Compose file leads to a place outside of the repository, or it cannot be resolved. A pull request that can come from a fork builds only from paths inside the repository."
 		d.warn("%s", message)
 		throw(loggedFailure(message))
 	}

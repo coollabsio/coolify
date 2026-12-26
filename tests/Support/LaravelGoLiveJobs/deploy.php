@@ -216,7 +216,11 @@ return (function (): array {
         'sets limits and Docker options' => $case($nginx + ['ports_mappings' => '8080:80,53:53/udp', 'limits_memory' => '512m', 'limits_cpus' => '1.5', 'limits_cpuset' => '0,1', 'custom_docker_run_options' => '--cap-add=NET_ADMIN --ulimit nofile=1024:2048 --hostname live --shm-size=1g --add-host a.example.com:10.0.0.9']),
         'protects the app with a password' => $case($nginx + ['is_http_basic_auth_enabled' => true, 'http_basic_auth_username' => 'user', 'http_basic_auth_password' => 'secret-password', 'redirect' => 'www'], more: ['normalize' => function (array $result): array {
             // bcrypt salts are random, and the Compose file with the labels is encoded.
-            array_walk_recursive($result, function (mixed &$value): void {
+            // An intended difference: Go does not store the password in the history of the configuration.
+            array_walk_recursive($result, function (mixed &$value, int|string $key): void {
+                if ($key === 'display_value' && $value === 'secret-password') {
+                    $value = 'Hidden';
+                }
                 if (is_string($value)) {
                     $value = preg_replace_callback('/[A-Za-z0-9+\/]{80,}={0,2}/', fn (array $match): string => str_contains($text = (string) base64_decode($match[0]), '$2y$') ? $text : $match[0], $value);
                     $value = preg_replace('/\$+2y\$+\d+\$+[.\/A-Za-z0-9]{53}/', '<hash>', $value);
