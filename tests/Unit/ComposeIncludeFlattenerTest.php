@@ -75,6 +75,35 @@ it('rejects extends files that Coolify cannot read safely', function (string $fi
     'variable' => ['${BASE}/compose.yml', 'cannot use variables'],
 ]);
 
+it('rejects files outside the repository also when the value has a Compose merge tag', function (string $compose) {
+    $flattener = new class(Mockery::mock(Server::class), '/checkout', '/flat', $compose) extends ComposeIncludeFlattener
+    {
+        public function __construct(Server $server, string $checkoutDirectory, string $flatDirectory, private string $compose)
+        {
+            parent::__construct($server, $checkoutDirectory, $flatDirectory);
+        }
+
+        protected function ensureComposeVersion(): void {}
+
+        protected function copyFile(string $file): string
+        {
+            return $this->compose;
+        }
+
+        protected function runComposeConfig(string $composeFile, string $projectDirectory, array $envFiles): string
+        {
+            return "services: {}\n";
+        }
+    };
+
+    expect(fn () => $flattener->flatten('compose.yml', ''))->toThrow(DeploymentException::class, 'must stay inside the repository');
+})->with([
+    'extends' => ["services:\n  a:\n    extends: !override {file: ../x.yml}\n"],
+    'every level' => ["services: !override\n  a: !override\n    extends: {file: !override ../x.yml}\n"],
+    'include' => ["include: !override [../x.yml]\n"],
+    'include path' => ["include:\n  - path: !override ../x.yml\n"],
+]);
+
 it('stages the nested includes of a shared file for each project directory that reaches it', function () {
     $repository = [
         'compose.yml' => "include:\n  - path: [a/base.yml, shared/override.yml]\n  - path: [b/base.yml, shared/override.yml]\n",

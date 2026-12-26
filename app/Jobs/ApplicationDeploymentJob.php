@@ -2192,11 +2192,7 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
      */
     private function ensureComposeFileReadsNoServiceFilesFromPullRequest(): void
     {
-        try {
-            $compose = Yaml::parse((string) $this->application->docker_compose_raw, Yaml::PARSE_CUSTOM_TAGS);
-        } catch (Throwable) {
-            return;
-        }
+        $compose = $this->loadedComposeFile();
         foreach (is_array($compose['services'] ?? null) ? $compose['services'] : [] as $name => $service) {
             $key = match (true) {
                 ! is_array($service) => null,
@@ -2208,6 +2204,22 @@ class ApplicationDeploymentJob implements ShouldBeEncrypted, ShouldQueue
                 $this->stopComposeDeployment("the service {$name} in the Docker Compose file of the {$this->application->git_branch} branch uses {$key}. Docker Compose would read that file from the pull request, which can come from a fork. Define the service and its labels in the Docker Compose file itself.");
             }
         }
+    }
+
+    /**
+     * The Compose file that this deployment loaded, as Docker Compose reads it.
+     *
+     * @return array<mixed>
+     */
+    private function loadedComposeFile(): array
+    {
+        try {
+            $compose = withoutComposeTags(Yaml::parse((string) $this->application->docker_compose_raw, Yaml::PARSE_CUSTOM_TAGS, Application::MAX_DOCKER_COMPOSE_COLLECTION_ALIASES));
+        } catch (Throwable) {
+            return [];
+        }
+
+        return is_array($compose) ? $compose : [];
     }
 
     /**
