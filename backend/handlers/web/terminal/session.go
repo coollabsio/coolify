@@ -210,7 +210,7 @@ func End(c *webauth.Context) (*webauth.Response, error) {
 	}
 	redis, ok := cache.(remote.RedisCache)
 	if !ok {
-		return nil, errors.New("webterminal: no Redis cache")
+		return nil, errors.New("terminal: no Redis cache")
 	}
 	live, err := redis.PullValue(c, sessionKey(text(c, "session_id")))
 	if err != nil {

@@ -76,7 +76,7 @@ func object(raw []byte) (*apiwrite.Map, error) {
 	}
 	m, ok := value.(*apiwrite.Map)
 	if !ok {
-		return nil, errors.New("webservers: a row is not an object")
+		return nil, errors.New("servers: a row is not an object")
 	}
 	return m, nil
 }

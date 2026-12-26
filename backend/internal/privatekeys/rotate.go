@@ -34,7 +34,7 @@ func Rotate(c *webauth.Context, key *apiwrite.Record, kind string) error {
 	}
 	cache, ok := store.(remote.RedisCache)
 	if !ok {
-		return errors.New("webcredentials: no Redis cache")
+		return errors.New("privatekeys: no Redis cache")
 	}
 	var used bool
 	if err := c.App.DB.QueryRowContext(c, `SELECT EXISTS(SELECT 1 FROM servers WHERE team_id=$1 AND private_key_id=$2 AND deleted_at IS NULL)`, key.Raw("team_id"), key.ID()).Scan(&used); err != nil {

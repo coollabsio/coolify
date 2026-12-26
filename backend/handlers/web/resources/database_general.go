@@ -342,7 +342,7 @@ func (p *Page) connection(kind string, form databaseForm, host *Host, reveal boo
 			return nil, err
 		}
 		if urls == nil {
-			return nil, errors.New("webresource: no access to the connection URLs")
+			return nil, errors.New("resources: no access to the connection URLs")
 		}
 		internal, public = urls.Internal, urls.External
 		if kind == "redis" || kind == "keydb" || kind == "dragonfly" {

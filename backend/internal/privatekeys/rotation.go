@@ -19,7 +19,7 @@ func Rotation(c *webauth.Context, key *apiwrite.Record) (inertia.Props, error) {
 	}
 	redis, ok := cache.(remote.RedisCache)
 	if !ok {
-		return nil, errors.New("webcredentials: no Redis cache")
+		return nil, errors.New("privatekeys: no Redis cache")
 	}
 	state, err := redis.GetValue(c, "private-key-rotation:"+key.UUID())
 	if err != nil {

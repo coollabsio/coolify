@@ -20,7 +20,7 @@ func Environment(c *webauth.Context) (*serverstate.Env, error) {
 	}
 	redis, ok := cache.(remote.RedisCache)
 	if !ok {
-		return nil, errors.New("webservers: no Redis cache")
+		return nil, errors.New("webaction: no Redis cache")
 	}
 	return &serverstate.Env{DB: c.App.DB, Cache: redis, Remote: service.Remote, Queue: service.Queue, Write: service, Now: UTCNow(c), Cloud: service.Cloud,
 		Version: c.App.Version, Root: cmp.Or(os.Getenv("COOLIFY_ROOT"), ".."), Storage: remote.ConfigFromEnv().StorageDir}, nil

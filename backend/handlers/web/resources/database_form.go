@@ -327,7 +327,7 @@ func (p *Page) env() (*serverstate.Env, error) {
 	}
 	redis, ok := cache.(remote.RedisCache)
 	if !ok {
-		return nil, errors.New("webresource: no Redis cache")
+		return nil, errors.New("resources: no Redis cache")
 	}
 	return &serverstate.Env{DB: p.App.DB, Cache: redis, Remote: service.Remote, Queue: service.Queue, Write: service, Now: p.App.Now, Cloud: service.Cloud}, nil
 }

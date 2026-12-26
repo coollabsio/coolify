@@ -129,7 +129,7 @@ func pageCache(p *resources.Page) (remote.RedisCache, error) {
 	}
 	redis, ok := cache.(remote.RedisCache)
 	if !ok {
-		return redis, errors.New("webdeployments: no Redis cache")
+		return redis, errors.New("domains: no Redis cache")
 	}
 	return redis, nil
 }
