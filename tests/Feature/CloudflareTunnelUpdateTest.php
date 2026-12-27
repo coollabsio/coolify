@@ -57,6 +57,21 @@ test('update pulls and recreates cloudflared from the compose file that older ve
         ->toContain('nohup setsid sh -c');
 });
 
+test('update recreates cloudflared detached for a non-root ssh user on a server without bash', function () {
+    actingAsCloudflareTunnelUpdateUser($this->team, 'owner');
+    $this->server->update(['user' => 'ubuntu']);
+    Process::fake(['*' => Process::result(output: '/data/coolify/cloudflared')]);
+
+    Livewire::test(CloudflareTunnel::class, ['server_uuid' => $this->server->uuid])
+        ->call('updateCloudflareTunnel')
+        ->assertDispatched('cloudflare-tunnel-update-started');
+
+    $command = RemoteProcessCommand::read(Activity::query()->latest('id')->firstOrFail());
+    expect($command)->toContain("cd /data/coolify/cloudflared\n")
+        ->toContain("\nsudo docker compose pull\n")
+        ->toContain("\nsudo sh -c 'nohup setsid sh -c \"sleep 2; docker compose up -d --force-recreate --remove-orphans\" > /dev/null 2>&1 < /dev/null &'");
+});
+
 test('update stops with an error when the cloudflared compose file is missing', function () {
     actingAsCloudflareTunnelUpdateUser($this->team, 'owner');
     Process::fake(['*' => Process::result(output: '')]);
