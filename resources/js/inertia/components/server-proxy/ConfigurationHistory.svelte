@@ -127,7 +127,7 @@
 </SettingsSection>
 
 {#if diff}
-    <Modal title="Compare configuration" subtitle={`Left: version ${diff.label}. Right: current configuration.`} isFullWidth bind:open={diffOpen}>
+    <Modal title="Compare configuration" subtitle={`Left: version ${diff.label}. Right: current configuration.`} isScreenWidth bind:open={diffOpen}>
         <!-- The editor is disposed when the dialog closes (closeEditor()). -->
         {#if diffOpen}
             {#key diff}
