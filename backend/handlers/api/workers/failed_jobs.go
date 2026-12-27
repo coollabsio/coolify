@@ -12,17 +12,29 @@ import (
 )
 
 // Status returns the state of the workers. Only the effects need the queue, so a server that only reads has none.
-func Status(ctx context.Context, a *api.App) (any, error) {
-	if a.Queue == nil {
+func Status(c *api.Context) (any, error) {
+	if c.Queue == nil {
 		return nil, errors.New("no queue")
 	}
-	return live.Status(ctx, a.Queue)
+	return live.Status(c.R.Context(), c.Queue)
 }
 
 // FailedJobs lists the latest failed jobs.
-func FailedJobs(ctx context.Context, a *api.App) (any, error) {
-	jobs, err := horizon.FailedJobs(ctx, a.DB, horizon.FailedLimit)
+func FailedJobs(c *api.Context) (any, error) {
+	jobs, err := horizon.FailedJobs(c.R.Context(), c.DB, horizon.FailedLimit)
 	return map[string]any{"failed_jobs": jobs}, err
+}
+
+// FailedJob is WorkersController::failedJob().
+func FailedJob(c *api.Context) (any, error) {
+	job, err := horizon.FindFailed(c.R.Context(), c.DB, c.R.PathValue("uuid"))
+	if errors.Is(err, horizon.ErrNotFailed) {
+		return nil, api.NotFound("Failed job")
+	}
+	if !c.P.HasAbility("read:sensitive") {
+		job.Exception = nil
+	}
+	return job, err
 }
 
 // RetryFailedJob is WorkersController::retryFailedJob().

@@ -22,10 +22,11 @@ import (
 //	go-workers:paused:<host> exists while the workers of this host must not start a job
 //	go-workers:since         when the Go workers started after a time without any, see sinceKey
 const (
-	reportEvery = 5 * time.Second
-	reportFor   = 45 * time.Second
-	pausedFor   = 7 * 24 * time.Hour
-	sinceFor    = time.Hour
+	reportEvery   = time.Second // The Workers page shows a job as soon as its node reports it.
+	reportTimeout = 5 * time.Second
+	reportFor     = 45 * time.Second
+	pausedFor     = 7 * 24 * time.Hour
+	sinceFor      = time.Hour
 )
 
 // States of a node.
@@ -177,7 +178,7 @@ return redis.call('exists', KEYS[3])
 
 // report writes the node and reads whether it is paused. Without Redis the node keeps its state and its jobs.
 func (w *Worker) report(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, reportEvery)
+	ctx, cancel := context.WithTimeout(ctx, reportTimeout)
 	defer cancel()
 	n := w.node()
 	value, err := json.Marshal(n)

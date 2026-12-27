@@ -50,6 +50,24 @@ describe('workers page', function () {
         });
     })->with(['owner of another team' => ['owner'], 'admin of another team' => ['guarded'], 'member' => ['member'], 'member of the root team' => ['member', 'member'], 'guest' => ['guest']]);
 
+    it('gives the details of a failed job only to an instance admin', function () {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) {
+            LaravelGoWorkers::fail();
+            $path = '/settings/workers/failed-jobs';
+            $browser->login('root');
+            foreach (LaravelGoWorkers::details() as $uuid => $details) {
+                expect(json_decode($browser->get("$path/$uuid", ['Accept' => 'application/json'])->body, true))->toBe($details);
+            }
+            expect($browser->get("$path/missing", ['Accept' => 'application/json'])->status)->toBe(404);
+        });
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) {
+            [$php] = LaravelGoWorkers::fail();
+            $browser->onlyRefusals()->login('owner');
+            $reply = $browser->get("/settings/workers/failed-jobs/$php", ['Accept' => 'application/json']);
+            expect($reply->status)->toBe(403)->and($reply->body)->not->toContain('RuntimeException');
+        });
+    });
+
     it('retries and deletes failed jobs', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) {
             [$php, $go, $broken] = LaravelGoWorkers::fail();

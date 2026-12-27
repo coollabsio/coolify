@@ -19,6 +19,12 @@ return static function (object $f, Closure $get): void {
         $get("$path/failed-jobs", 200, 'instance', $go, true)->assertExactJson(['failed_jobs' => []]);
         LaravelGoWorkers::fail();
         $get("$path/failed-jobs", 200, 'instance', $go, true)->assertExactJson(['failed_jobs' => LaravelGoWorkers::failed()]);
+        foreach (LaravelGoWorkers::details() as $uuid => $details) {
+            $get("$path/failed-jobs/$uuid", 200, 'instanceSensitive', $go, true)->assertExactJson($details);
+            $get("$path/failed-jobs/$uuid", 200, 'instance', $go, true)->assertExactJson(array_diff_key($details, ['exception' => null]));
+            $get("$path/failed-jobs/$uuid", 403, $rootMember, $go)->assertJsonMissingPath('uuid');
+        }
+        $get("$path/failed-jobs/missing", 404, 'instance', $go)->assertExactJson(['message' => 'Failed job not found.']);
         foreach (['anonymous' => 401, 'read' => 403, 'root' => 403, $rootMember => 403] as $role => $status) {
             $get("$path/failed-jobs", $status, $role, $go)->assertJsonMissingPath('failed_jobs');
         }

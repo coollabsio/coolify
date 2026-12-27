@@ -97,7 +97,7 @@ test('the page shows an instance admin the nodes, running jobs and queues', func
     Livewire::test(Workers::class)
         ->assertOk()
         ->assertSeeInOrder([
-            'coolify-a', '4.9.0', 'Running', 'Yes', '2026-12-24 10:00:00 UTC', '3s ago', 'deployments: 1 / 4',
+            'coolify-a', '4.9.0', 'Running', 'Yes', '2026-12-24 10:00:00 UTC', '3s ago', 'deployments', '1 / 4',
             'ApplicationDeploymentJob', 'deployments', '2', '1m 5s', 'coolify-a',
             'inbox', '7', 'maintenance',
         ]);
@@ -171,6 +171,8 @@ test('an instance admin sees, retries and deletes failed jobs on the Classic pag
     Livewire::test(Workers::class)
         ->assertSeeInOrder(['DeletedJob', 'It failed.', 'RetriedJob'])
         ->assertDontSee('#0 trace')
+        ->call('showFailedJob', 'second')->assertSee('#0 trace')
+        ->set('failedJobOpen', false)->assertDontSee('#0 trace')
         ->call('retryFailedJob', 'first')->assertDispatched('success')
         ->call('deleteFailedJob', 'second')->assertDispatched('success')
         ->call('retryFailedJob', 'second')->assertDispatched('error');

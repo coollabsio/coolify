@@ -15,7 +15,7 @@ import (
 	"app/internal/webform"
 )
 
-// Workers shows the Go worker nodes. The page reads the workers prop again every few seconds.
+// Workers shows the Go worker nodes. The page reads the workers prop again every second.
 func Workers(c *webauth.Context) (*webauth.Response, error) {
 	if !c.User.InstanceAdmin() {
 		return dashboard(c)
@@ -38,6 +38,21 @@ func Workers(c *webauth.Context) (*webauth.Response, error) {
 		props = props.With("withoutHorizon", true)
 	}
 	return c.Render("Settings/Workers", props)
+}
+
+// FailedJob gives the details of one failed job, which the page shows after a click on it.
+func FailedJob(c *webauth.Context) (*webauth.Response, error) {
+	if !c.User.InstanceAdmin() {
+		return nil, webauth.Forbidden
+	}
+	job, err := horizon.FindFailed(c, c.App.DB, c.Params["uuid"])
+	if errors.Is(err, horizon.ErrNotFailed) {
+		return nil, &webauth.Abort{Status: http.StatusNotFound, Message: "Failed job not found."}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return c.JSON(http.StatusOK, job)
 }
 
 func RetryFailedJob(c *webauth.Context) (*webauth.Response, error) {

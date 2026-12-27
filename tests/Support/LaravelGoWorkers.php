@@ -59,7 +59,7 @@ final class LaravelGoWorkers
         LaravelGoQueue::clear();
         $rows = [
             '00000000-0000-4000-8000-000000000001' => [$queue, $payload, "RuntimeException: Größe unknown in /app/x.php:1\nStack trace:\n#0 secret"],
-            '00000000-0000-4000-8000-000000000002' => ['high', json_encode(['displayName' => 'App\\Queue\\GoHandoff', 'data' => ['class' => 'App\\Jobs\\DatabaseBackupJob', 'args' => 'secret']]), str_repeat('ß', 600)],
+            '00000000-0000-4000-8000-000000000002' => ['high', json_encode(['displayName' => 'App\\Queue\\GoHandoff', 'data' => ['class' => 'App\\Jobs\\DatabaseBackupJob', 'args' => 'secret'], 'tags' => ['App\\Models\\Server:1']]), str_repeat('ß', 600)],
             '00000000-0000-4000-8000-000000000003' => ['default', 'broken', ''],
         ];
         foreach ($rows as $uuid => [$queue, $payload, $exception]) {
@@ -77,6 +77,18 @@ final class LaravelGoWorkers
             ['uuid' => '00000000-0000-4000-8000-000000000002', 'class' => 'App\\Jobs\\DatabaseBackupJob', 'error' => str_repeat('ß', 500), 'failed_at' => 1_767_323_045],
             ['uuid' => '00000000-0000-4000-8000-000000000001', 'class' => 'App\\Jobs\\RemoveContainerJob', 'error' => 'RuntimeException: Größe unknown in /app/x.php:1', 'failed_at' => 1_767_323_045],
         ];
+    }
+
+    /** @return array<string, array<string, mixed>> what the page shows for each failed job after fail(), by UUID */
+    public static function details(): array
+    {
+        [$broken, $go, $php] = self::failed();
+
+        return array_column([
+            [...$broken, 'queue' => 'default', 'tags' => [], 'exception' => ''],
+            [...$go, 'queue' => null, 'tags' => ['App\\Models\\Server:1'], 'exception' => str_repeat('ß', 600)],
+            [...$php, 'queue' => 'default', 'tags' => [], 'exception' => "RuntimeException: Größe unknown in /app/x.php:1\nStack trace:\n#0 secret"],
+        ], null, 'uuid');
     }
 
     /** Makes each read of the queues fail. */

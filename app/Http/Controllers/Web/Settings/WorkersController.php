@@ -28,6 +28,13 @@ class WorkersController extends Controller
         ]);
     }
 
+    public function failedJob(string $uuid, FailedJobs $failedJobs): JsonResponse
+    {
+        $this->authorize('view', instanceSettings());
+
+        return response()->json($failedJobs->find($uuid) ?? abort(404, 'Failed job not found.'));
+    }
+
     public function retryFailedJob(string $uuid, FailedJobs $failedJobs): JsonResponse
     {
         $this->authorize('update', instanceSettings());

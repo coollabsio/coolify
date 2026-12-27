@@ -1,10 +1,10 @@
-<div wire:poll.5s>
+<div wire:poll.1s>
     <x-slot:title>
         Workers | Coolify
     </x-slot>
 
     @php
-        $nodeGrid = 'grid-cols-[minmax(12rem,1fr)_7rem_6rem_6rem_12rem_7rem_9rem]';
+        $nodeGrid = 'grid-cols-[minmax(9rem,1fr)_5rem_6rem_5rem_11rem_6rem_5rem]';
         $jobGrid = 'grid-cols-[minmax(12rem,1fr)_8rem_5rem_7rem_minmax(12rem,1fr)]';
         $queueGrid = 'grid-cols-[minmax(10rem,1fr)_6rem_6rem_6rem]';
         $failedGrid = 'grid-cols-[minmax(12rem,16rem)_minmax(16rem,1fr)_12rem_8rem]';
@@ -13,6 +13,27 @@
         $states = ['running' => ['Running', 'success'], 'paused' => ['Paused', 'warning'], 'stopping' => ['Stopping', 'warning']];
         $hasJobs = collect($nodes)->contains(fn (array $node): bool => $node['jobs'] !== []);
     @endphp
+
+    @if ($selected)
+        <x-modal-input title="Failed job" wireOpen="failedJobOpen" :wireIgnore="false" :closeEvent="false" isLarge>
+            <x-slot:content><span></span></x-slot:content>
+            <div class="flex flex-col gap-5">
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <div class="min-w-0"><p class="text-xs text-neutral-500 dark:text-fg-dim">Job</p><p class="mt-1 text-sm font-medium break-all">{{ $selected['class'] }}</p></div>
+                    <div class="min-w-0"><p class="text-xs text-neutral-500 dark:text-fg-dim">Failed</p><p class="mt-1 text-sm font-medium">{{ gmdate('Y-m-d H:i:s', $selected['failed_at']) }} UTC</p></div>
+                    <div class="min-w-0"><p class="text-xs text-neutral-500 dark:text-fg-dim">Queue</p><p class="mt-1 text-sm font-medium">{{ $selected['queue'] ?? '-' }}</p></div>
+                    <div class="min-w-0"><p class="text-xs text-neutral-500 dark:text-fg-dim">UUID</p><p class="mt-1 text-sm font-medium break-all">{{ $selected['uuid'] }}</p></div>
+                    @if ($selected['tags'] !== [])
+                        <div class="min-w-0 sm:col-span-2"><p class="text-xs text-neutral-500 dark:text-fg-dim">Related records</p><p class="mt-1 text-sm font-medium break-all">{{ implode(', ', $selected['tags']) }}</p></div>
+                    @endif
+                </div>
+                <div>
+                    <div class="flex items-center justify-between"><p class="text-xs text-neutral-500 dark:text-fg-dim">Error</p><x-copy-button :value="$selected['exception']" label="Copy error" /></div>
+                    <pre class="mt-1 max-h-[60vh] overflow-auto rounded-md bg-neutral-100 p-3 font-mono text-xs whitespace-pre-wrap break-words dark:bg-black/20">{{ $selected['exception'] ?: 'The job has no error text.' }}</pre>
+                </div>
+            </div>
+        </x-modal-input>
+    @endif
 
     <x-settings.layout>
         <div class="application-settings-form flex min-w-0 flex-col gap-6">
@@ -26,7 +47,7 @@
                         icon-name="servers" />
                 @else
                     <div class="overflow-x-auto">
-                        <div class="data-table min-w-[68rem]">
+                        <div class="data-table min-w-[56rem]">
                             <div class="data-table-header {{ $nodeGrid }}">
                                 <span>Host</span>
                                 <span>Version</span>
@@ -37,19 +58,30 @@
                                 <span>Busy slots</span>
                             </div>
                             @foreach ($nodes as $node)
-                                <div wire:key="worker-node-{{ $node['id'] }}" class="{{ $row }} {{ $nodeGrid }}">
-                                    <span class="{{ $strong }}" title="{{ $node['host'] }}">{{ $node['host'] }}</span>
-                                    <span class="min-w-0 truncate" title="{{ $node['version'] }}">{{ $node['version'] }}</span>
-                                    <span><x-status-badge :status="$states[$node['state']][0] ?? $node['state']"
-                                            :type="$states[$node['state']][1] ?? 'neutral'" /></span>
-                                    <span>{{ $node['scheduler'] ? 'Yes' : 'No' }}</span>
-                                    <span class="tabular-nums">{{ gmdate('Y-m-d H:i:s', $node['started_at']) }} UTC</span>
-                                    <span class="tabular-nums">{{ $this->formatDuration(now()->timestamp - $node['seen_at']) }} ago</span>
-                                    <span class="flex min-w-0 flex-col">
+                                <div wire:key="worker-node-{{ $node['id'] }}" class="border-b border-neutral-200 last:border-b-0 dark:border-white/[0.07]">
+                                    <div class="{{ $row }} {{ $nodeGrid }} border-b-0">
+                                        <span class="{{ $strong }}" title="{{ $node['host'] }}">{{ $node['host'] }}</span>
+                                        <span class="min-w-0 truncate" title="{{ $node['version'] }}">{{ $node['version'] }}</span>
+                                        <span><x-status-badge :status="$states[$node['state']][0] ?? $node['state']"
+                                                :type="$states[$node['state']][1] ?? 'neutral'" /></span>
+                                        <span>{{ $node['scheduler'] ? 'Yes' : 'No' }}</span>
+                                        <span class="tabular-nums">{{ gmdate('Y-m-d H:i:s', $node['started_at']) }} UTC</span>
+                                        <span class="tabular-nums">{{ $this->formatDuration(now()->timestamp - $node['seen_at']) }} ago</span>
+                                        <span class="tabular-nums">{{ array_sum(array_column($node['pools'], 'busy')) }} / {{ array_sum(array_column($node['pools'], 'slots')) }}</span>
+                                    </div>
+                                    <div class="grid grid-cols-[repeat(auto-fit,minmax(6.75rem,1fr))] gap-x-4 gap-y-3 px-4 pt-1 pb-4">
                                         @foreach ($node['pools'] as $pool)
-                                            <span class="truncate tabular-nums" title="{{ implode(', ', $pool['queues'] ?? []) }}">{{ $pool['name'] }}: {{ $pool['busy'] }} / {{ $pool['slots'] }}</span>
+                                            <div class="min-w-0 text-xs" title="Queues: {{ implode(', ', $pool['queues'] ?? []) }}">
+                                                <div class="truncate text-neutral-500 dark:text-fg-dim">{{ $pool['name'] }}</div>
+                                                <div @class(['tabular-nums', 'font-medium text-neutral-950 dark:text-fg' => $pool['busy'] > 0, 'text-neutral-500 dark:text-fg-dim' => $pool['busy'] === 0])>{{ $pool['busy'] }} / {{ $pool['slots'] }}</div>
+                                                <div role="meter" aria-label="Busy slots of {{ $pool['name'] }}" aria-valuemin="0" aria-valuemax="{{ $pool['slots'] }}" aria-valuenow="{{ $pool['busy'] }}" class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-neutral-200 dark:bg-white/10">
+                                                    @if ($pool['busy'] > 0)
+                                                        <div @class(['h-full min-w-1.5 rounded-full transition-[width] duration-300', 'bg-orange-400 dark:bg-warning' => $pool['busy'] >= $pool['slots'], 'bg-accent' => $pool['busy'] < $pool['slots']]) style="width: {{ min(100, $pool['busy'] / $pool['slots'] * 100) }}%"></div>
+                                                    @endif
+                                                </div>
+                                            </div>
                                         @endforeach
-                                    </span>
+                                    </div>
                                 </div>
                             @endforeach
                         </div>
@@ -126,9 +158,12 @@
                             </div>
                             @foreach ($failedJobs as $job)
                                 <div wire:key="failed-job-{{ $job['uuid'] }}" class="{{ $row }} {{ $failedGrid }}">
-                                    <span class="{{ $strong }}" title="{{ $job['class'] }}">{{ class_basename($job['class']) }}</span>
-                                    <span class="min-w-0 truncate" title="{{ $job['error'] }}">{{ $job['error'] }}</span>
-                                    <span class="tabular-nums">{{ gmdate('Y-m-d H:i:s', $job['failed_at']) }} UTC</span>
+                                    <button type="button" wire:click="showFailedJob('{{ $job['uuid'] }}')" aria-label="Show details of {{ class_basename($job['class']) }}"
+                                        class="col-span-3 grid cursor-pointer grid-cols-subgrid items-center rounded-sm text-left outline-0 focus-visible:ring-1 focus-visible:ring-accent">
+                                        <span class="{{ $strong }}" title="{{ $job['class'] }}">{{ class_basename($job['class']) }}</span>
+                                        <span class="min-w-0 truncate" title="{{ $job['error'] }}">{{ $job['error'] }}</span>
+                                        <span class="tabular-nums">{{ gmdate('Y-m-d H:i:s', $job['failed_at']) }} UTC</span>
+                                    </button>
                                     <span class="flex items-center justify-end gap-1">
                                         <x-forms.button wire:click="retryFailedJob('{{ $job['uuid'] }}')"
                                             aria-label="Retry {{ class_basename($job['class']) }}">Retry</x-forms.button>

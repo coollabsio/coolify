@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Services\FailedJobs;
 use App\Services\GoWorkers;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use OpenApi\Attributes as OA;
 
 class WorkersController extends Controller
@@ -33,7 +34,7 @@ class WorkersController extends Controller
                                 new OA\Property(property: 'state', type: 'string', enum: ['running', 'paused', 'stopping']),
                                 new OA\Property(property: 'scheduler', type: 'boolean', description: 'Whether this process has the scheduler.'),
                                 new OA\Property(property: 'started_at', type: 'integer'),
-                                new OA\Property(property: 'seen_at', type: 'integer', description: 'Time of the last report. A node reports every 5 seconds.'),
+                                new OA\Property(property: 'seen_at', type: 'integer', description: 'Time of the last report. A node reports every second.'),
                                 new OA\Property(property: 'pools', type: 'array', items: new OA\Items(
                                     type: 'object',
                                     required: ['name', 'queues', 'slots', 'busy'],
@@ -114,6 +115,48 @@ class WorkersController extends Controller
         $this->authorizeInstance('view');
 
         return response()->json(['failed_jobs' => $failedJobs->latest()]);
+    }
+
+    #[OA\Get(
+        summary: 'Get a failed job',
+        description: 'Get one failed background job with its full error. The arguments of the job are not returned, because they can hold secrets. Requires a root-team token belonging to a root-team admin or owner.',
+        path: '/workers/failed-jobs/{uuid}', operationId: 'get-failed-job',
+        security: [['bearerAuth' => []]], tags: ['Settings'],
+        parameters: [new OA\Parameter(name: 'uuid', in: 'path', required: true, description: 'UUID of the failed job.', schema: new OA\Schema(type: 'string'))],
+        responses: [
+            new OA\Response(
+                response: 200,
+                description: 'The failed job.',
+                content: new OA\JsonContent(
+                    type: 'object',
+                    required: ['uuid', 'class', 'error', 'failed_at', 'queue', 'tags'],
+                    properties: [
+                        new OA\Property(property: 'uuid', type: 'string'),
+                        new OA\Property(property: 'class', type: 'string'),
+                        new OA\Property(property: 'error', type: 'string', description: 'The first line of the error.'),
+                        new OA\Property(property: 'failed_at', type: 'integer', description: 'Unix seconds.'),
+                        new OA\Property(property: 'queue', type: 'string', nullable: true, description: 'Null when the job did not record its queue.'),
+                        new OA\Property(property: 'tags', type: 'array', items: new OA\Items(type: 'string'), description: 'The records of the job, for example `App\Models\Server:0` or `teamId:0`.'),
+                        new OA\Property(property: 'exception', type: 'string', description: 'The full error with its stack trace. Only with the `read:sensitive` ability.'),
+                    ],
+                )),
+            new OA\Response(response: 401, ref: '#/components/responses/401'),
+            new OA\Response(response: 403, description: 'Forbidden.'),
+            new OA\Response(response: 404, ref: '#/components/responses/404'),
+        ]
+    )]
+    public function failedJob(Request $request, string $uuid, FailedJobs $failedJobs): JsonResponse
+    {
+        $this->authorizeInstance('view');
+        $job = $failedJobs->find($uuid);
+        if ($job === null) {
+            return response()->json(['message' => 'Failed job not found.'], 404);
+        }
+        if (! $request->attributes->get('can_read_sensitive', false)) {
+            unset($job['exception']);
+        }
+
+        return response()->json($job);
     }
 
     #[OA\Post(

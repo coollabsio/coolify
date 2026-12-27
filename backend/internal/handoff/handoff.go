@@ -256,13 +256,14 @@ type payload struct {
 }
 
 // Payload returns the uuid and the exact payload that Horizon's RedisQueue
-// writes for a string job. A failed_jobs row with it can use queue:retry.
-func (q *Queue) Payload(e Envelope) (string, []byte, error) {
+// writes for a string job. A failed_jobs row with it can use queue:retry. The
+// tags name the records of the job.
+func (q *Queue) Payload(e Envelope, tags ...string) (string, []byte, error) {
 	now, id := q.Now(), uuid()
 	e.ID, e.CreatedAt, e.Lock, e.Copy, e.FromPHP, e.Before = "", 0, "", "", false, 0
 	data, err := json.Marshal(payload{
 		UUID: id, DisplayName: handler, Job: handler + "@handle", Data: e, CreatedAt: now.Unix(),
-		ID: id, Type: "job", Tags: []string{}, PushedAt: microtime(now),
+		ID: id, Type: "job", Tags: append([]string{}, tags...), PushedAt: microtime(now),
 	})
 	return id, data, err
 }

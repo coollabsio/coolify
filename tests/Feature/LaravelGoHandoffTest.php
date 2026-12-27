@@ -192,10 +192,11 @@ it('retries a job in PHP that failed in the Go worker', function () {
         }
     }
     $failed = DB::table('failed_jobs')->sole();
-    expect($failed->payload)->toContain('RemoveContainerJob')->not->toContain('containerName');
+    expect($failed->payload)->toContain('RemoveContainerJob')->not->toContain('containerName')
+        ->and(json_decode($failed->payload, true)['data']['queue'])->toBe('default');
 
     DB::table('failed_jobs')->update(['payload' => json_encode(['data' => [
-        'class' => RemoveContainerJob::class, 'args' => Crypt::encryptString(json_encode(['serverId' => 0, 'containerName' => 'web'])),
+        'class' => RemoveContainerJob::class, 'args' => Crypt::encryptString(json_encode(['serverId' => 0, 'containerName' => 'web'])), 'queue' => 'default',
     ]] + json_decode($failed->payload, true))]);
     Artisan::call('queue:retry', ['id' => [$failed->uuid]]);
     Artisan::call('queue:work', ['--once' => true, '--queue' => 'high', '--tries' => 1]);

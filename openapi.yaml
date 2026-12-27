@@ -19710,7 +19710,7 @@ paths:
                   - nodes
                   - queues
                 properties:
-                  nodes: { type: array, items: { required: [id, host, version, state, scheduler, started_at, seen_at, pools, jobs], properties: { id: { description: 'Random for each worker process.', type: string }, host: { type: string }, version: { type: string }, state: { type: string, enum: [running, paused, stopping] }, scheduler: { description: 'Whether this process has the scheduler.', type: boolean }, started_at: { type: integer }, seen_at: { description: 'Time of the last report. A node reports every 5 seconds.', type: integer }, pools: { type: array, items: { required: [name, queues, slots, busy], properties: { name: { type: string }, queues: { type: array, items: { type: string } }, slots: { type: integer }, busy: { type: integer } }, type: object } }, jobs: { type: array, items: { required: [id, class, queue, attempt, started_at], properties: { id: { type: string }, class: { type: string }, queue: { type: string }, attempt: { type: integer }, started_at: { type: integer } }, type: object } } }, type: object } }
+                  nodes: { type: array, items: { required: [id, host, version, state, scheduler, started_at, seen_at, pools, jobs], properties: { id: { description: 'Random for each worker process.', type: string }, host: { type: string }, version: { type: string }, state: { type: string, enum: [running, paused, stopping] }, scheduler: { description: 'Whether this process has the scheduler.', type: boolean }, started_at: { type: integer }, seen_at: { description: 'Time of the last report. A node reports every second.', type: integer }, pools: { type: array, items: { required: [name, queues, slots, busy], properties: { name: { type: string }, queues: { type: array, items: { type: string } }, slots: { type: integer }, busy: { type: integer } }, type: object } }, jobs: { type: array, items: { required: [id, class, queue, attempt, started_at], properties: { id: { type: string }, class: { type: string }, queue: { type: string }, attempt: { type: integer }, started_at: { type: integer } }, type: object } } }, type: object } }
                   queues: { type: array, items: { required: [name, waiting, delayed, running], properties: { name: { type: string }, waiting: { type: integer }, delayed: { type: integer }, running: { type: integer } }, type: object } }
                 type: object
         '401':
@@ -19742,6 +19742,84 @@ paths:
           $ref: '#/components/responses/401'
         '403':
           description: Forbidden.
+      security:
+        -
+          bearerAuth: []
+  '/workers/failed-jobs/{uuid}':
+    get:
+      tags:
+        - Settings
+      summary: 'Get a failed job'
+      description: 'Get one failed background job with its full error. The arguments of the job are not returned, because they can hold secrets. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: get-failed-job
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the failed job.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The failed job.'
+          content:
+            application/json:
+              schema:
+                required:
+                  - uuid
+                  - class
+                  - error
+                  - failed_at
+                  - queue
+                  - tags
+                properties:
+                  uuid: { type: string }
+                  class: { type: string }
+                  error: { description: 'The first line of the error.', type: string }
+                  failed_at: { description: 'Unix seconds.', type: integer }
+                  queue: { description: 'Null when the job did not record its queue.', type: [string, 'null'] }
+                  tags: { description: 'The records of the job, for example `App\Models\Server:0` or `teamId:0`.', type: array, items: { type: string } }
+                  exception: { description: 'The full error with its stack trace. Only with the `read:sensitive` ability.', type: string }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+    delete:
+      tags:
+        - Settings
+      summary: 'Delete a failed job'
+      description: 'Remove a job from the list of failed jobs. It does not run again. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: delete-failed-job
+      parameters:
+        -
+          name: uuid
+          in: path
+          description: 'UUID of the failed job.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The job was deleted.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
       security:
         -
           bearerAuth: []
@@ -19777,39 +19855,6 @@ paths:
           $ref: '#/components/responses/404'
         '422':
           description: 'The job cannot run again.'
-      security:
-        -
-          bearerAuth: []
-  '/workers/failed-jobs/{uuid}':
-    delete:
-      tags:
-        - Settings
-      summary: 'Delete a failed job'
-      description: 'Remove a job from the list of failed jobs. It does not run again. Requires a root-team token belonging to a root-team admin or owner.'
-      operationId: delete-failed-job
-      parameters:
-        -
-          name: uuid
-          in: path
-          description: 'UUID of the failed job.'
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: 'The job was deleted.'
-          content:
-            application/json:
-              schema:
-                properties:
-                  message: { type: string }
-                type: object
-        '401':
-          $ref: '#/components/responses/401'
-        '403':
-          description: Forbidden.
-        '404':
-          $ref: '#/components/responses/404'
       security:
         -
           bearerAuth: []

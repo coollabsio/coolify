@@ -15,6 +15,10 @@ class Workers extends Component
 
     public int $perPage = 10;
 
+    public ?string $selectedFailedJob = null;
+
+    public bool $failedJobOpen = false;
+
     public function mount()
     {
         if (! isInstanceAdmin()) {
@@ -45,10 +49,20 @@ class Workers extends Component
             $this->setPage($page);
         }
 
+        $selected = $this->failedJobOpen && $this->selectedFailedJob !== null ? $failedJobs->find($this->selectedFailedJob) : null;
+        $this->failedJobOpen = $selected !== null;
+
         return view('livewire.settings.workers', [
+            'selected' => $selected,
             ...$workers->status(),
             'failedJobs' => new LengthAwarePaginator(array_slice($jobs, ($page - 1) * $this->perPage, $this->perPage), count($jobs), $this->perPage, $page),
         ]);
+    }
+
+    public function showFailedJob(string $uuid): void
+    {
+        $this->selectedFailedJob = $uuid;
+        $this->failedJobOpen = true;
     }
 
     public function retryFailedJob(string $uuid, FailedJobs $failedJobs): void

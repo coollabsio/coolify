@@ -39,15 +39,55 @@ func FailedJobs(ctx context.Context, db *sql.DB, limit int) ([]FailedJob, error)
 		if err := rows.Scan(&job.UUID, &at, &payload, &cause); err != nil {
 			return nil, err
 		}
-		cause, _, _ = strings.Cut(cause, "\n")
-		if letters := []rune(cause); len(letters) > 500 {
-			cause = string(letters[:500])
-		}
-		job.Class, job.Error = failedClass(payload), cause
-		job.FailedAt = time.Date(at.Year(), at.Month(), at.Day(), at.Hour(), at.Minute(), at.Second(), 0, time.UTC).Unix()
+		job.summarize(at, payload, cause)
 		jobs = append(jobs, job)
 	}
 	return jobs, rows.Err()
+}
+
+// FailedJobDetails is a failed job with its full exception. The tags name the records of the job.
+type FailedJobDetails struct {
+	FailedJob
+	Queue     *string  `json:"queue"` // Null for a job of Go from before it recorded the queue.
+	Tags      []string `json:"tags"`
+	Exception *string  `json:"exception,omitempty"` // It can hold secrets, so the API gives it only with read:sensitive.
+}
+
+// FindFailed returns one failed job, or ErrNotFailed.
+func FindFailed(ctx context.Context, db *sql.DB, uuid string) (FailedJobDetails, error) {
+	job := FailedJobDetails{Tags: []string{}}
+	var at time.Time
+	var payload, queue, cause string
+	err := db.QueryRowContext(ctx, `SELECT uuid,failed_at,payload,exception,queue FROM failed_jobs WHERE uuid=$1`, uuid).
+		Scan(&job.UUID, &at, &payload, &cause, &queue)
+	if errors.Is(err, sql.ErrNoRows) {
+		return job, ErrNotFailed
+	}
+	if err != nil {
+		return job, err
+	}
+	job.summarize(at, payload, cause)
+	job.Exception = &cause
+	var data struct{ Data struct{ Class, Queue string } }
+	var tags struct{ Tags []string }
+	_, _ = json.Unmarshal([]byte(payload), &data), json.Unmarshal([]byte(payload), &tags)
+	// Go writes each of its jobs with the queue "high", and the real one in the data. Older rows have none there.
+	if data.Data.Queue != "" {
+		job.Queue = &data.Data.Queue
+	} else if data.Data.Class == "" {
+		job.Queue = &queue
+	}
+	job.Tags = append(job.Tags, tags.Tags...)
+	return job, nil
+}
+
+func (job *FailedJob) summarize(at time.Time, payload, cause string) {
+	cause, _, _ = strings.Cut(cause, "\n")
+	if letters := []rune(cause); len(letters) > 500 {
+		cause = string(letters[:500])
+	}
+	job.Class, job.Error = failedClass(payload), cause
+	job.FailedAt = time.Date(at.Year(), at.Month(), at.Day(), at.Hour(), at.Minute(), at.Second(), 0, time.UTC).Unix()
 }
 
 // failedClass finds the class of a job that Go gave to PHP in the data.

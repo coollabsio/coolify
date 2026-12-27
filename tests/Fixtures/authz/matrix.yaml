@@ -1963,6 +1963,18 @@ operations:
       guest: login
       token_read: 403
       token_scoped_server: 403
+  - operation: GET /api/v1/workers/failed-jobs/{failed_job}
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+      grant_env_root: 403
+      other_team: 403
+      guest: login
+      token_read: 403
+      token_scoped_server: 403
   - operation: POST /api/v1/workers/failed-jobs/{failed_job}/retry
     expect:
       instance_admin: allow
@@ -1987,6 +1999,16 @@ operations:
       guest: login
       token_read: 403
       token_scoped_server: 403
+  - operation: GET /settings/workers/failed-jobs/{failed_job}
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+      grant_env_root: 403
+      other_team: 403
+      guest: login
   - operation: POST /settings/workers/failed-jobs/{failed_job}/retry
     expect:
       instance_admin: allow

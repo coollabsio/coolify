@@ -36,7 +36,7 @@ The layout follows [Laravel for Go](https://laravel.com/go/docs/structure.md).
 - `SESSION_DRIVER`, `SESSION_ENCRYPT`, `SESSION_SERIALIZATION` and `ASSET_URL` have no effect. Go writes a line to the log when one has another value than the default.
 - Work that needs PHP is a defect. The program logs a line that starts with `no php:`, answers 500 or fails the job, and never answers 501.
 
-`Settings` > `Workers`, `/api/v1/workers/failed-jobs` and the MCP tool `manage_failed_jobs` show the failed jobs, retry them and delete them. The same work from the shell is `coolify queue:failed`, `queue:retry` and `queue:forget`.
+`Settings` > `Workers`, `/api/v1/workers/failed-jobs` and the MCP tool `manage_failed_jobs` show the failed jobs and the full error of each one, retry them and delete them. The same work from the shell is `coolify queue:failed`, `queue:retry` and `queue:forget`.
 
 ## The image without PHP
 

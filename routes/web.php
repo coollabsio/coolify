@@ -515,6 +515,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/settings/updates/instant-save', [SettingsUpdatesController::class, 'instantSave'])->name('settings.updates.instant-save');
         Route::post('/settings/updates/check', [SettingsUpdatesController::class, 'check'])->name('settings.updates.check');
         Route::ui('/settings/workers', SettingsWorkers::class, [SettingsWorkersController::class, 'show'])->name('settings.workers');
+        Route::get('/settings/workers/failed-jobs/{uuid}', [SettingsWorkersController::class, 'failedJob'])->name('settings.workers.failed-jobs.show');
         Route::post('/settings/workers/failed-jobs/{uuid}/retry', [SettingsWorkersController::class, 'retryFailedJob'])->name('settings.workers.failed-jobs.retry');
         Route::delete('/settings/workers/failed-jobs/{uuid}', [SettingsWorkersController::class, 'deleteFailedJob'])->name('settings.workers.failed-jobs.delete');
         Route::ui('/settings/image-scanning', InstanceImageScanning::class, [ImageScanningSettingsController::class, 'instance'])->name('settings.image-scanning');

@@ -3,7 +3,6 @@
 package api
 
 import (
-	"context"
 	"net/http"
 	"time"
 
@@ -66,7 +65,7 @@ func (r *Router) Get(path string, h Handler) {
 }
 
 // Instance registers a GET route behind COOLIFY_EXTENDED_API that only an instance admin with a token of the root team reads.
-func (r *Router) Instance(path string, read func(context.Context, *App) (any, error)) {
+func (r *Router) Instance(path string, read func(*Context) (any, error)) {
 	if r.Extended {
 		r.routes.Handle("GET "+prefix+path, r.instance(read))
 	}

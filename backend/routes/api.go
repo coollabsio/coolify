@@ -554,6 +554,7 @@ func vulnerabilityRoutes(r *api.Router) {
 func workerRoutes(r *api.Router) {
 	r.Instance("/workers", workers.Status)
 	r.Instance("/workers/failed-jobs", workers.FailedJobs)
+	r.Instance("/workers/failed-jobs/{uuid}", workers.FailedJob)
 	r.Write("POST /workers/failed-jobs/{uuid}/retry", workers.RetryFailedJob)
 	r.Write("DELETE /workers/failed-jobs/{uuid}", workers.DeleteFailedJob)
 }

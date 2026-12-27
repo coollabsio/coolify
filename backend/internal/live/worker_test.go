@@ -162,7 +162,7 @@ func TestFailuresAreRetriedThenRecorded(t *testing.T) {
 	if err := f.DB.QueryRow(`SELECT payload FROM failed_jobs`).Scan(&raw); err != nil || json.Unmarshal([]byte(raw), &payload) != nil {
 		t.Fatal(err)
 	}
-	if args, err := f.Queue.Open(payload.Data); err != nil || payload.Job != `App\Queue\GoHandoff@handle` || payload.Data.Class != `App\Jobs\ExampleJob` || string(args) != `{"id":0}` {
+	if args, err := f.Queue.Open(payload.Data); err != nil || payload.Job != `App\Queue\GoHandoff@handle` || payload.Data.Class != `App\Jobs\ExampleJob` || payload.Data.Queue != "default" || string(args) != `{"id":0}` {
 		t.Fatal(payload, err)
 	}
 }

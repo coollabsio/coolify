@@ -506,7 +506,9 @@ func (w *Worker) missing(ctx context.Context, d *delivery) {
 // `php artisan queue:retry` runs it in PHP.
 func (w *Worker) fail(ctx context.Context, d *delivery, cause error) {
 	log.Printf("live: %s failed%s", d.name, w.detail(cause))
-	id, payload, err := w.Queue.Payload(d.Envelope)
+	e := d.Envelope
+	e.Queue = w.queueOf(d) // The list of failed jobs shows it, and a retry uses it.
+	id, payload, err := w.Queue.Payload(e, recordTags(d.args)...)
 	if err == nil {
 		_, err = w.DB.ExecContext(ctx, `INSERT INTO failed_jobs (uuid, connection, queue, payload, exception, failed_at) VALUES ($1, 'redis', 'high', $2, $3, $4)`,
 			id, string(payload), cause.Error(), w.Now().UTC().Format(time.DateTime))
