@@ -1,9 +1,12 @@
 @php
     use App\Actions\CoolifyTask\RunRemoteProcess;
+    use App\Enums\ProcessStatus;
 
     $exitCode = data_get($activity, 'properties.exitCode');
+    $failedWithoutExitCode = $exitCode === null && data_get($activity, 'properties.status') === ProcessStatus::ERROR->value;
     $activityStatus = match (true) {
         ! $activity => null,
+        $failedWithoutExitCode => 'failed',
         $isPollingActive || $exitCode === null => 'running',
         (int) $exitCode === 0 => 'finished',
         default => 'failed',
@@ -63,6 +66,9 @@
                 'max-h-96' => !$fullHeight,
             ])>
             <pre class="font-logs min-w-0 max-w-full whitespace-pre-wrap wrap-anywhere" @if ($isPollingActive) wire:poll.1000ms="polling" @endif>{{ RunRemoteProcess::decodeOutput($activity) }}</pre>
+            @if ($failedWithoutExitCode)
+                <div class="font-logs text-error">{{ data_get($activity, 'properties.error') ?: 'The task failed.' }}</div>
+            @endif
         </div>
     @else
         @if ($showWaiting)
