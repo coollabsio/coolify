@@ -178,3 +178,17 @@ test('an instance admin sees, retries and deletes failed jobs on the Classic pag
     expect(DB::table('failed_jobs')->count())->toBe(0)
         ->and(AuditEvent::query()->pluck('event')->all())->toContain('ui.failed_job.retried', 'ui.failed_job.deleted');
 });
+
+test('the Classic page shows 10 failed jobs on each page', function () {
+    FakeGoWorkersRedis::use();
+    goWorkersUser('instance admin');
+    foreach (range(1, 11) as $number) {
+        DB::table('failed_jobs')->insert(['uuid' => "job-{$number}", 'connection' => 'sync', 'queue' => 'default', 'payload' => json_encode(['displayName' => sprintf('App\\Jobs\\Failed%02dJob', $number)]), 'exception' => 'It failed.', 'failed_at' => now()]);
+    }
+
+    Livewire::test(Workers::class)
+        ->assertSeeInOrder(['Failed11Job', 'Failed02Job'])->assertDontSee('Failed01Job')
+        ->call('nextPage')->assertSee('Failed01Job')->assertDontSee('Failed02Job')
+        // The last job of the page goes away, so the page before it opens.
+        ->call('deleteFailedJob', 'job-1')->assertSeeInOrder(['Failed11Job', 'Failed02Job']);
+});

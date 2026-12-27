@@ -5,10 +5,16 @@ namespace App\Livewire\Settings;
 use App\Services\FailedJobs;
 use App\Services\GoWorkers;
 use Illuminate\Contracts\View\View;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Livewire\Component;
+use Livewire\WithPagination;
 
 class Workers extends Component
 {
+    use WithPagination;
+
+    public int $perPage = 10;
+
     public function mount()
     {
         if (! isInstanceAdmin()) {
@@ -24,9 +30,25 @@ class Workers extends Component
         abort_unless(isInstanceAdmin(), 403);
     }
 
+    public function updatedPerPage(): void
+    {
+        $this->resetPage();
+    }
+
     public function render(GoWorkers $workers, FailedJobs $failedJobs): View
     {
-        return view('livewire.settings.workers', [...$workers->status(), 'failedJobs' => $failedJobs->latest()]);
+        $jobs = $failedJobs->latest();
+        $this->perPage = max(1, min(100, $this->perPage));
+        // The list can get shorter while the page is open.
+        $page = max(1, min((int) $this->getPage(), (int) ceil(count($jobs) / $this->perPage)));
+        if ($page !== $this->getPage()) {
+            $this->setPage($page);
+        }
+
+        return view('livewire.settings.workers', [
+            ...$workers->status(),
+            'failedJobs' => new LengthAwarePaginator(array_slice($jobs, ($page - 1) * $this->perPage, $this->perPage), count($jobs), $this->perPage, $page),
+        ]);
     }
 
     public function retryFailedJob(string $uuid, FailedJobs $failedJobs): void

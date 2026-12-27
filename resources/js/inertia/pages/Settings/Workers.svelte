@@ -42,6 +42,7 @@
     import { router } from '@inertiajs/svelte';
     import SettingsLayout from '@/components/settings/SettingsLayout.svelte';
     import Button from '@/components/ui/Button.svelte';
+    import ClientPagination from '@/components/ui/ClientPagination.svelte';
     import Empty from '@/components/ui/Empty.svelte';
     import ExperimentalBadge from '@/components/ui/ExperimentalBadge.svelte';
     import ModalConfirmation from '@/components/ui/ModalConfirmation.svelte';
@@ -64,6 +65,14 @@
     const jobs = $derived(workers.nodes.flatMap((node) => node.jobs.map((job) => ({ ...job, node }))));
     // The time of the last load, so "Last report" changes with the data.
     const loadedAt = $derived((void workers, Date.now() / 1000));
+
+    let perPage = $state(10);
+    let selectedPage = $state(1);
+    const lastPage = $derived(Math.max(1, Math.ceil(failedJobs.length / perPage)));
+    // The list can get shorter while the page is open.
+    const page = $derived(Math.min(selectedPage, lastPage));
+    const firstRow = $derived((page - 1) * perPage);
+    const shownFailedJobs = $derived(failedJobs.slice(firstRow, firstRow + perPage));
 
     let retrying = $state<string | null>(null);
 
@@ -196,7 +205,7 @@
                             <span>Failed</span>
                             <span class="text-right">Actions</span>
                         </div>
-                        {#each failedJobs as job (job.uuid)}
+                        {#each shownFailedJobs as job (job.uuid)}
                             {@const name = job.class.split('\\').pop()}
                             <div class="{row} {failedGrid}">
                                 <span class={strong} title={job.class}>{name}</span>
@@ -219,6 +228,9 @@
                         {/each}
                     </div>
                 </div>
+                <ClientPagination total={failedJobs.length} summary="{firstRow + 1}-{firstRow + shownFailedJobs.length} of {failedJobs.length}"
+                    bind:page={() => page, (value) => (selectedPage = value)} totalPages={lastPage}
+                    storageKey="coolify.page-size.failed-jobs" onpagesize={(size) => { perPage = size; selectedPage = 1; }} />
             {/if}
         </SettingsSection>
     </div>

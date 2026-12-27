@@ -111,9 +111,9 @@
                 </div>
             </x-application.settings-section>
 
-            <x-application.settings-section title="Failed jobs" :flush="$failedJobs !== []"
+            <x-application.settings-section title="Failed jobs" :flush="$failedJobs->isNotEmpty()"
                 helper="The newest 100 jobs that failed. Coolify deletes a failed job after one day.">
-                @if ($failedJobs === [])
+                @if ($failedJobs->isEmpty())
                     <x-empty size="sm" title="No failed jobs" />
                 @else
                     <div class="overflow-x-auto">
@@ -148,6 +148,14 @@
                             @endforeach
                         </div>
                     </div>
+                    <x-table-pagination :from="$failedJobs->firstItem()" :to="$failedJobs->lastItem()"
+                        :total="$failedJobs->total()" :current-page="$failedJobs->currentPage()"
+                        :last-page="$failedJobs->lastPage()" wire-target="previousPage,nextPage,perPage"
+                        previous-action="previousPage" next-action="nextPage">
+                        <x-slot:pageSize>
+                            <x-page-size-select model="perPage" livewire storage-key="coolify.page-size.failed-jobs" />
+                        </x-slot:pageSize>
+                    </x-table-pagination>
                 @endif
             </x-application.settings-section>
         </div>
