@@ -12,16 +12,20 @@ import (
 
 var errUnreadable = errors.New("cannot read encrypted value")
 
-// New uses the current key and the comma-separated previous keys in rotation order.
-func New() (*crypt.Encrypter, error) {
-	var previous []string
+// PreviousKeys returns the comma-separated APP_PREVIOUS_KEYS in rotation order.
+func PreviousKeys() (previous []string) {
 	// Match Laravel's empty-entry filtering without modifying raw keys.
 	for key := range strings.SplitSeq(os.Getenv("APP_PREVIOUS_KEYS"), ",") {
 		if key != "" {
 			previous = append(previous, key)
 		}
 	}
-	e, err := crypt.New(os.Getenv("APP_KEY"), crypt.AES256CBC, previous...)
+	return previous
+}
+
+// New uses the current key and the previous keys.
+func New() (*crypt.Encrypter, error) {
+	e, err := crypt.New(os.Getenv("APP_KEY"), crypt.AES256CBC, PreviousKeys()...)
 	if err != nil {
 		return nil, errors.New("invalid application encryption configuration")
 	}

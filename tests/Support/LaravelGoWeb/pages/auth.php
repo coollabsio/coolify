@@ -374,11 +374,11 @@ describe('sign-in password change', function () {
 });
 
 describe('sign-in email verification', function () {
-    $link = function (int $id, string $email, int $expires = 3600, string $change = ''): string {
+    $link = function (int $id, string $email, int $expires = 3600, string $change = '', ?string $key = null): string {
         static $now = null;
         $path = "/email/verify/$id/".hash('sha256', $email).'?expires='.(($now ??= time()) + $expires);
 
-        return $path.'&signature='.hash_hmac('sha256', LaravelGoWebLab::ORIGIN.$path.$change, config('app.key'));
+        return $path.'&signature='.hash_hmac('sha256', LaravelGoWebLab::ORIGIN.$path.$change, $key ?? config('app.key'));
     };
 
     it('accepts only a signed link for the signed-in user', function (Closure $path, int $status) use ($link) {
@@ -394,6 +394,8 @@ describe('sign-in email verification', function () {
         'valid' => [fn ($link, $ids) => $link($ids['owner'], 'owner@coolify.test'), 302], 'expired' => [fn ($link, $ids) => $link($ids['owner'], 'owner@coolify.test', -5), 403],
         'other user' => [fn ($link, $ids) => $link($ids['member'], 'member@coolify.test'), 403], 'old address' => [fn ($link, $ids) => $link($ids['owner'], 'old@coolify.test'), 403],
         'wrong signature' => [fn ($link, $ids) => $link($ids['owner'], 'owner@coolify.test', 3600, 'x'), 403], 'more input' => [fn ($link, $ids) => $link($ids['owner'], 'owner@coolify.test').'&a=b', 403],
+        'key before a rotation' => [fn ($link, $ids) => $link($ids['owner'], 'owner@coolify.test', key: LaravelGoWebLab::PREVIOUS_KEY), 302], 'expired with that key' => [fn ($link, $ids) => $link($ids['owner'], 'owner@coolify.test', -5, key: LaravelGoWebLab::PREVIOUS_KEY), 403],
+        'unknown key' => [fn ($link, $ids) => $link($ids['owner'], 'owner@coolify.test', key: 'base64:other'), 403],
         'no signature' => [fn ($link, $ids) => strtok($link($ids['owner'], 'owner@coolify.test'), '?'), 403],
     ]);
 

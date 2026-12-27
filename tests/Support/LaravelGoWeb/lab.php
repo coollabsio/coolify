@@ -31,6 +31,9 @@ final class LaravelGoWebLab
 
     public const string ORIGIN = 'http://'.self::HOST;
 
+    /** The key of the instance before a rotation of APP_KEY. */
+    public const string PREVIOUS_KEY = 'base64:cHJldmlvdXMta2V5LW9mLXRoZS1pbnN0YW5jZS0zMmI=';
+
     private const string BUILD = '{"resources/css/app.css":{"file":"assets/app-B5n6M7k8.css","src":"resources/css/app.css","isEntry":true},"_vendor-A1b2C3d4.js":{"file":"assets/vendor-A1b2C3d4.js","name":"vendor","css":["assets/vendor-Q9w8E7r6.css"]},"_shared-Z9y8X7w6.js":{"file":"assets/shared-Z9y8X7w6.js","name":"shared","imports":["_vendor-A1b2C3d4.js"]},"resources/js/inertia/app.ts":{"file":"assets/app-H1j2K3l4.js","name":"app","src":"resources/js/inertia/app.ts","isEntry":true,"imports":["_vendor-A1b2C3d4.js","_shared-Z9y8X7w6.js"],"css":["assets/app-P0o9I8u7.css"]}}';
 
     private static ?self $lab = null;
@@ -90,7 +93,7 @@ final class LaravelGoWebLab
         // LARAVEL_GO_WEB_APP_ENV=local compares the features of a development instance, for example the migration of a resource.
         $environment = getenv('LARAVEL_GO_WEB_APP_ENV');
         $common = [
-            'APP_ENV' => $environment ?: 'production', 'APP_DEBUG' => 'false', 'APP_NAME' => 'Coolify', 'APP_KEY' => config('app.key'), 'APP_URL' => self::ORIGIN,
+            'APP_ENV' => $environment ?: 'production', 'APP_DEBUG' => 'false', 'APP_NAME' => 'Coolify', 'APP_KEY' => config('app.key'), 'APP_PREVIOUS_KEYS' => ','.self::PREVIOUS_KEY, 'APP_URL' => self::ORIGIN,
             // LARAVEL_GO_WEB_CLOUD=1 compares an instance of Coolify Cloud.
             'SELF_HOSTED' => getenv('LARAVEL_GO_WEB_CLOUD') ? 'false' : 'true', 'COOLIFY_VERSION' => '4.7.13', 'BCRYPT_ROUNDS' => '4', 'PUSHER_APP_KEY' => 'realtime-key', 'PUSHER_HOST' => '', 'PUSHER_PORT' => '',
             'CACHE_PREFIX' => 'pilot_cache_', 'REDIS_PREFIX' => 'pilot_database_', 'HORIZON_PREFIX' => 'pilot_horizon:', 'SESSION_DRIVER' => 'database', 'UI_STACK' => getenv('COOLIFY_GO_ONLY') === 'true' ? 'svelte' : '', 'DATABASE_URL' => false,

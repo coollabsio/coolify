@@ -411,11 +411,13 @@
     "dataset \"no admin\"": {"refused":true}
   },
   "auth >  sign in email verification > it accepts only a signed link for the signed in user": {
+    "dataset \"expired with that key\"": {"refused":true},
     "dataset \"expired\"": {"refused":true},
     "dataset \"more input\"": {"refused":true},
     "dataset \"no signature\"": {"refused":true},
     "dataset \"old address\"": {"refused":true},
     "dataset \"other user\"": {"refused":true},
+    "dataset \"unknown key\"": {"refused":true},
     "dataset \"wrong signature\"": {"refused":true}
   },
   "auth >  sign in email verification > it tells that no email can be sent": {

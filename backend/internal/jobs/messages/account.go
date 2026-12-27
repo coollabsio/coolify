@@ -2,14 +2,11 @@ package messages
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"app/internal/apiwrite"
@@ -20,6 +17,7 @@ import (
 	"app/internal/remote"
 	"app/internal/serverstate"
 	"github.com/redis/go-redis/v9"
+	"go.laravel.com/urls"
 )
 
 func init() {
@@ -57,11 +55,12 @@ func SendVerificationEmail(ctx context.Context, d *live.Deps, id int64) error {
 		return errors.New("No email settings found.")
 	}
 	email := user.Text("email")
-	link := strings.TrimRight(notify.BaseURL(settings), "/") + fmt.Sprintf("/email/verify/%d/%x?expires=%d", user.ID(), sha256.Sum256([]byte(email)), d.Now().Add(time.Hour).Unix())
-	// Laravel signs with the text of APP_KEY, not with the decoded key.
-	mac := hmac.New(sha256.New, []byte(os.Getenv("APP_KEY")))
-	mac.Write([]byte(link))
-	return notify.SendInstance(ctx, d, settings, notify.VerifyEmail(link+"&signature="+hex.EncodeToString(mac.Sum(nil))), false, email, "")
+	links := urls.Generator{Root: notify.BaseURL(settings), Key: os.Getenv("APP_KEY")}
+	link, err := links.TemporarySignedURLUntil(fmt.Sprintf("/email/verify/%d/%x", user.ID(), sha256.Sum256([]byte(email))), d.Now().Add(time.Hour), nil)
+	if err != nil {
+		return err
+	}
+	return notify.SendInstance(ctx, d, settings, notify.VerifyEmail(link), false, email, "")
 }
 
 const warningDays = 7 * 24 * time.Hour

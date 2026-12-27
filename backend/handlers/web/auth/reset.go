@@ -2,10 +2,8 @@ package auth
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
 	"errors"
@@ -17,6 +15,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/cryptreader"
 	"app/internal/identity"
 	"app/internal/inertia"
 	"app/internal/phpvalue"
@@ -24,6 +23,7 @@ import (
 	"app/internal/websession"
 
 	"go.laravel.com/hash"
+	"go.laravel.com/urls"
 )
 
 const (
@@ -302,7 +302,8 @@ func ResendVerification(c *webauth.Context) (*webauth.Response, error) {
 
 func ConfirmEmail(c *webauth.Context) (*webauth.Response, error) {
 	digest := sha256.Sum256([]byte(c.User.Email))
-	if !validSignature(c) || !webauth.Same(c.Params["id"], strconv.FormatInt(c.User.ID, 10)) || !webauth.Same(c.Params["hash"], hex.EncodeToString(digest[:])) {
+	links := urls.Generator{Root: c.Root(), Key: c.App.Key, PreviousKeys: cryptreader.PreviousKeys(), Now: c.App.Now}
+	if links.Verify(c.R.URL) != nil || !webauth.Same(c.Params["id"], strconv.FormatInt(c.User.ID, 10)) || !webauth.Same(c.Params["hash"], hex.EncodeToString(digest[:])) {
 		return nil, &webauth.Abort{Status: http.StatusForbidden}
 	}
 	result, err := c.App.DB.ExecContext(c, `UPDATE users SET email_verified_at=$2,updated_at=$2 WHERE id=$1 AND email=$3 AND email_verified_at IS NULL`,
@@ -314,23 +315,4 @@ func ConfirmEmail(c *webauth.Context) (*webauth.Response, error) {
 		c.AuditLogin("auth.user.email_verified", "info", c.User)
 	}
 	return c.Redirect("/"), nil
-}
-
-// validSignature is $request->hasValidSignature(). The query stays as the browser sent it.
-func validSignature(c *webauth.Context) bool {
-	var kept []string
-	for _, part := range strings.Split(c.R.URL.RawQuery, "&") {
-		if part != "" && !strings.HasPrefix(part, "signature=") {
-			kept = append(kept, part)
-		}
-	}
-	signed := strings.TrimRight(c.Root()+strings.TrimRight(c.R.URL.EscapedPath(), "/")+"?"+strings.Join(kept, "&"), "?")
-	mac := hmac.New(sha256.New, []byte(c.App.Key))
-	mac.Write([]byte(signed))
-	given, err := hex.DecodeString(c.Query("signature"))
-	if err != nil || subtle.ConstantTimeCompare(mac.Sum(nil), given) != 1 {
-		return false
-	}
-	expires := c.Query("expires")
-	return expires == "" || c.App.Now().Unix() <= phpvalue.ScanInt(expires)
 }
