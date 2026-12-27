@@ -33,6 +33,8 @@ Go and PHP use the same master connections in `/var/www/html/storage/app/ssh/mux
 - `RedisCache` takes the lock `ssh_mux_lock_<host>_<uuid>` of PHP. `Values` is the Redis cache connection and `Locks` is the default Redis connection. `Prefix` is `REDIS_PREFIX` followed by `CACHE_PREFIX`.
 - Without a cache, each command opens its own connection.
 
+Before a command uses a master, the runner checks it with two short `ssh` processes, as PHP does. Unlike PHP, it then uses the same socket file for 10 seconds without a new check. After a failed command, or when the socket file is gone or another one, it checks again.
+
 `MemoryCache` is for unit tests. It cannot coordinate with PHP, so do not use it in a process that runs next to PHP.
 
 ## Providers

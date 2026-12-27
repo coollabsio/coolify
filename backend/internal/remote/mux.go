@@ -12,8 +12,18 @@ import (
 	"time"
 )
 
-// muxDir is fixed in SshMultiplexingHelper::muxSocket(), and Go must use the same sockets.
-const muxDir = "/var/www/html/storage/app/ssh/mux/"
+// muxDir is fixed in SshMultiplexingHelper::muxSocket(), and Go must use the same sockets. Only tests change it.
+var muxDir = "/var/www/html/storage/app/ssh/mux/"
+
+// checkedFor is the time in which commands reuse a master without a new check. Each check starts two ssh processes, and
+// a deployment runs many short commands.
+const checkedFor = 10 * time.Second
+
+// checkedMaster is the socket file of a master that passed the check.
+type checkedMaster struct {
+	socket os.FileInfo
+	at     time.Time
+}
 
 func muxSocket(s *Server) string { return fmt.Sprintf("%smux_%s_%d", muxDir, s.UUID, s.ID) }
 
@@ -73,12 +83,27 @@ func (r *Runner) openMaster(ctx context.Context, s *Server, key privateKey) (boo
 	return result.Code == 0, nil
 }
 
+// masterReusable checks the master, unless it passed the check a moment ago. A master that any process stopped or replaced
+// has no socket file or another one, so it is checked again. Retry forgets the check after a failure.
 func (r *Runner) masterReusable(ctx context.Context, s *Server, key privateKey) bool {
+	path := muxSocket(s)
+	// Read the file before the check, so that the result cannot count for a master that replaces this one meanwhile.
+	socket, statErr := os.Stat(path)
+	if last, ok := r.checked.Load(path); ok && statErr == nil {
+		last := last.(checkedMaster)
+		if time.Since(last.at) < checkedFor && os.SameFile(last.socket, socket) && last.socket.ModTime().Equal(socket.ModTime()) {
+			return true
+		}
+	}
 	check, answered := r.muxControl(ctx, s, "check")
-	if !answered || check.Code != 0 {
+	if !answered || check.Code != 0 || r.config.MuxHealthCheckEnabled && !r.masterHealthy(ctx, s, key) {
+		r.checked.Delete(path)
 		return false
 	}
-	return !r.config.MuxHealthCheckEnabled || r.masterHealthy(ctx, s, key)
+	if statErr == nil {
+		r.checked.Store(path, checkedMaster{socket, time.Now()})
+	}
+	return true
 }
 
 // masterHealthy makes a round trip through the master. A master that refuses new sessions prints a

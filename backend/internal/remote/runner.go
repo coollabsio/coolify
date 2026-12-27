@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -40,7 +41,8 @@ type Options struct {
 // Runner is safe for concurrent use.
 type Runner struct {
 	Options
-	config Config
+	config  Config
+	checked sync.Map // The checkedMaster of each socket path.
 }
 
 func New(o Options) *Runner {
@@ -312,6 +314,7 @@ func (r *Runner) Retry(ctx context.Context, s *Server, o Opts, onRetry func(Retr
 		if err == nil {
 			return nil
 		}
+		r.checked.Delete(muxSocket(s))
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
