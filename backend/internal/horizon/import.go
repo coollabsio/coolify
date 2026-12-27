@@ -21,9 +21,9 @@ const importEvery = 15 * time.Second
 func Follow(ctx context.Context, d *live.Deps) {
 	for ctx.Err() == nil {
 		if n, err := Import(ctx, d); err != nil && ctx.Err() == nil {
-			log.Print("horizon: cannot read the queues of Horizon, trying again")
+			log.Print("worker: cannot read the old PHP queues, trying again")
 		} else if n > 0 {
-			log.Printf("horizon: took %d jobs that PHP had queued", n)
+			log.Printf("worker: jobs moved from the old PHP queues: %d", n)
 		}
 		select {
 		case <-ctx.Done():
@@ -110,7 +110,7 @@ func move(ctx context.Context, d *live.Deps, queue, payload string, delay time.D
 		return reason
 	}
 	if reason != nil {
-		log.Printf("horizon: a job of the queue %s failed: %v", queue, reason)
+		log.Printf("worker: cannot run a job from the old PHP queue %s: %v", queue, reason)
 		_, err := d.DB.ExecContext(ctx, `INSERT INTO failed_jobs (uuid, connection, queue, payload, exception, failed_at) VALUES ($1, 'redis', $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
 			cmp.Or(e.ID, rand.Text()), queue, payload, "Go cannot run this job of PHP: "+reason.Error(), d.Now().UTC().Format(time.DateTime))
 		return err
