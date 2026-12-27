@@ -3,6 +3,7 @@
 namespace App\Actions\Team;
 
 use App\Actions\Service\DeleteService;
+use App\Actions\User\EndUserSessions;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use App\Models\ApplicationPreview;
@@ -83,7 +84,7 @@ class DeleteTeamData
 
             foreach ($team->members()->get() as $member) {
                 $member->clearStoredTeamIfMatches($team->id);
-                DB::table('sessions')->where('user_id', $member->id)->delete();
+                EndUserSessions::run($member->id);
             }
             $team->members()->detach();
             foreach (self::NOTIFICATION_SETTINGS_MODELS as $model) {
