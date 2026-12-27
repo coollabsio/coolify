@@ -13,7 +13,7 @@ class WorkersController extends Controller
 {
     #[OA\Get(
         summary: 'List Go workers',
-        description: 'List the Go worker nodes of this Coolify instance with their pools and running jobs, and the sizes of the Go queues. Without a Go worker, `nodes` is empty and Horizon runs all jobs. Experimental. Requires a root-team token belonging to a root-team admin or owner.',
+        description: 'List the Go worker nodes of this Coolify instance with their pools and running jobs, the sizes of the Go queues, and the next 50 queued jobs of each queue. Without a Go worker, `nodes` is empty and Horizon runs all jobs. Experimental. Requires a root-team token belonging to a root-team admin or owner.',
         path: '/workers', operationId: 'list-workers',
         security: [['bearerAuth' => []]], tags: ['Settings'],
         responses: [
@@ -22,7 +22,7 @@ class WorkersController extends Controller
                 description: 'Go worker nodes and queues. All times are Unix seconds.',
                 content: new OA\JsonContent(
                     type: 'object',
-                    required: ['nodes', 'queues'],
+                    required: ['nodes', 'queues', 'queued_jobs'],
                     properties: [
                         new OA\Property(property: 'nodes', type: 'array', items: new OA\Items(
                             type: 'object',
@@ -68,6 +68,17 @@ class WorkersController extends Controller
                                 new OA\Property(property: 'running', type: 'integer'),
                             ],
                         )),
+                        new OA\Property(property: 'queued_jobs', type: 'array', description: 'The next 50 jobs of each queue that no worker runs now, in the order in which the workers take them.', items: new OA\Items(
+                            type: 'object',
+                            required: ['id', 'class', 'queue', 'queued_at', 'available_at'],
+                            properties: [
+                                new OA\Property(property: 'id', type: 'string'),
+                                new OA\Property(property: 'class', type: 'string'),
+                                new OA\Property(property: 'queue', type: 'string'),
+                                new OA\Property(property: 'queued_at', type: 'integer', nullable: true, description: 'Null when the job cannot be read.'),
+                                new OA\Property(property: 'available_at', type: 'integer', nullable: true, description: 'When a delayed job can start. Null when the job waits for a worker.'),
+                            ],
+                        )),
                     ],
                 )),
             new OA\Response(response: 401, ref: '#/components/responses/401'),
@@ -79,6 +90,52 @@ class WorkersController extends Controller
         $this->authorizeInstance('view');
 
         return response()->json($workers->status());
+    }
+
+    #[OA\Post(
+        summary: 'Pause a Go worker',
+        description: 'The workers of the host finish their running jobs and take no new one. The worker reports the state `paused` in a few seconds. It is safe to restart when it is paused and has no running jobs. The pause ends with `continue`, after a restart of the worker, or after 7 days. When no other worker runs, all jobs wait. Requires a root-team token belonging to a root-team admin or owner.',
+        path: '/workers/{host}/pause', operationId: 'pause-worker',
+        security: [['bearerAuth' => []]], tags: ['Settings'],
+        parameters: [new OA\Parameter(name: 'host', in: 'path', required: true, description: 'Host of the worker, as in `GET /workers`.', schema: new OA\Schema(type: 'string'))],
+        responses: [
+            new OA\Response(response: 200, description: 'The worker pauses.', content: new OA\JsonContent(type: 'object', properties: [new OA\Property(property: 'message', type: 'string')])),
+            new OA\Response(response: 401, ref: '#/components/responses/401'),
+            new OA\Response(response: 403, description: 'Forbidden.'),
+            new OA\Response(response: 404, ref: '#/components/responses/404'),
+        ]
+    )]
+    public function pause(string $host, GoWorkers $workers): JsonResponse
+    {
+        $this->authorizeInstance('update');
+        if (! $workers->setPaused($host, true, 'api')) {
+            return response()->json(['message' => 'Worker not found.'], 404);
+        }
+
+        return response()->json(['message' => 'The worker finishes its running jobs and takes no new one.']);
+    }
+
+    #[OA\Post(
+        summary: 'Continue a Go worker',
+        description: 'The workers of the host take new jobs again. Requires a root-team token belonging to a root-team admin or owner.',
+        path: '/workers/{host}/continue', operationId: 'continue-worker',
+        security: [['bearerAuth' => []]], tags: ['Settings'],
+        parameters: [new OA\Parameter(name: 'host', in: 'path', required: true, description: 'Host of the worker, as in `GET /workers`.', schema: new OA\Schema(type: 'string'))],
+        responses: [
+            new OA\Response(response: 200, description: 'The worker continues.', content: new OA\JsonContent(type: 'object', properties: [new OA\Property(property: 'message', type: 'string')])),
+            new OA\Response(response: 401, ref: '#/components/responses/401'),
+            new OA\Response(response: 403, description: 'Forbidden.'),
+            new OA\Response(response: 404, ref: '#/components/responses/404'),
+        ]
+    )]
+    public function continue(string $host, GoWorkers $workers): JsonResponse
+    {
+        $this->authorizeInstance('update');
+        if (! $workers->setPaused($host, false, 'api')) {
+            return response()->json(['message' => 'Worker not found.'], 404);
+        }
+
+        return response()->json(['message' => 'The worker takes new jobs again.']);
     }
 
     #[OA\Get(

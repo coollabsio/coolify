@@ -4,13 +4,17 @@
     </x-slot>
 
     @php
-        $nodeGrid = 'grid-cols-[minmax(9rem,1fr)_5rem_6rem_5rem_11rem_6rem_5rem]';
+        $nodeGrid = 'grid-cols-[minmax(9rem,1fr)_5rem_6rem_5rem_10rem_6rem_5rem_5.5rem]';
         $jobGrid = 'grid-cols-[minmax(12rem,1fr)_8rem_5rem_7rem_minmax(12rem,1fr)]';
+        $queuedGrid = 'grid-cols-[minmax(12rem,1fr)_8rem_12rem_10rem]';
         $queueGrid = 'grid-cols-[minmax(10rem,1fr)_6rem_6rem_6rem]';
         $failedGrid = 'grid-cols-[minmax(12rem,16rem)_minmax(16rem,1fr)_12rem_8rem]';
         $row = 'data-table-row border-b border-neutral-200 text-[13px] text-neutral-700 last:border-b-0 dark:border-white/[0.07] dark:text-fg-dim';
         $strong = 'min-w-0 truncate font-medium text-neutral-950 dark:text-fg';
         $states = ['running' => ['Running', 'success'], 'paused' => ['Paused', 'warning'], 'stopping' => ['Stopping', 'warning']];
+        // A host can have two processes for a short time during a restart.
+        $safeToRestart = fn (string $host): bool => collect($nodes)->where('host', $host)
+            ->every(fn (array $node): bool => $node['state'] === 'paused' && $node['jobs'] === []);
         $hasJobs = collect($nodes)->contains(fn (array $node): bool => $node['jobs'] !== []);
     @endphp
 
@@ -47,7 +51,7 @@
                         icon-name="servers" />
                 @else
                     <div class="overflow-x-auto">
-                        <div class="data-table min-w-[56rem]">
+                        <div class="data-table min-w-[58rem]">
                             <div class="data-table-header {{ $nodeGrid }}">
                                 <span>Host</span>
                                 <span>Version</span>
@@ -56,6 +60,7 @@
                                 <span>Started</span>
                                 <span>Last report</span>
                                 <span>Busy slots</span>
+                                <span class="text-right">Actions</span>
                             </div>
                             @foreach ($nodes as $node)
                                 <div wire:key="worker-node-{{ $node['id'] }}" class="border-b border-neutral-200 last:border-b-0 dark:border-white/[0.07]">
@@ -63,11 +68,31 @@
                                         <span class="{{ $strong }}" title="{{ $node['host'] }}">{{ $node['host'] }}</span>
                                         <span class="min-w-0 truncate" title="{{ $node['version'] }}">{{ $node['version'] }}</span>
                                         <span><x-status-badge :status="$states[$node['state']][0] ?? $node['state']"
-                                                :type="$states[$node['state']][1] ?? 'neutral'" /></span>
+                                                :type="$states[$node['state']][1] ?? 'neutral'" />
+                                            @if ($safeToRestart($node['host']))
+                                                <span class="block text-xs text-emerald-700 dark:text-emerald-400">Safe to restart</span>
+                                            @endif
+                                        </span>
                                         <span>{{ $node['scheduler'] ? 'Yes' : 'No' }}</span>
                                         <span class="tabular-nums">{{ gmdate('Y-m-d H:i:s', $node['started_at']) }} UTC</span>
                                         <span class="tabular-nums">{{ $this->formatDuration(now()->timestamp - $node['seen_at']) }} ago</span>
                                         <span class="tabular-nums">{{ array_sum(array_column($node['pools'], 'busy')) }} / {{ array_sum(array_column($node['pools'], 'slots')) }}</span>
+                                        <span class="flex justify-end">
+                                            @if ($node['state'] === 'paused')
+                                                <x-forms.button wire:key="continue-{{ $node['id'] }}" wire:click="continueWorker({{ Js::from($node['host']) }})"
+                                                    aria-label="Continue {{ $node['host'] }}">Continue</x-forms.button>
+                                            @elseif ($node['state'] === 'running')
+                                                <x-modal-confirmation wire:key="pause-{{ $node['id'] }}" title="Pause worker?"
+                                                    warningMessage="You can continue this worker at any time. A pause ends after 7 days or when the worker restarts."
+                                                    submitAction="pauseWorker({{ Js::from($node['host']) }})"
+                                                    :actions="['The worker ' . $node['host'] . ' finishes its running jobs and takes no new one.', 'When no other worker runs, all jobs wait until you continue this worker.']"
+                                                    :confirmWithText="false" :confirmWithPassword="false" step2ButtonText="Pause worker">
+                                                    <x-slot:trigger>
+                                                        <x-forms.button aria-label="Pause {{ $node['host'] }}">Pause</x-forms.button>
+                                                    </x-slot:trigger>
+                                                </x-modal-confirmation>
+                                            @endif
+                                        </span>
                                     </div>
                                     <div class="grid grid-cols-[repeat(auto-fit,minmax(6.75rem,1fr))] gap-x-4 gap-y-3 px-4 pt-1 pb-4">
                                         @foreach ($node['pools'] as $pool)
@@ -120,6 +145,44 @@
                     @endif
                 </x-application.settings-section>
             @endif
+
+            <x-application.settings-section title="Queued jobs" :flush="$queuedJobs->isNotEmpty()" helper="The next 50 jobs of each queue that no worker runs now. A new job is in the inbox until a worker moves it to its queue.">
+                @if ($queuedJobs->isEmpty())
+                    <x-empty size="sm" title="No queued jobs" />
+                @else
+                    <div class="overflow-x-auto">
+                        <div class="data-table min-w-[44rem]">
+                            <div class="data-table-header {{ $queuedGrid }}">
+                                <span>Job</span>
+                                <span>Queue</span>
+                                <span>Queued</span>
+                                <span>Status</span>
+                            </div>
+                            {{-- No wire:key: a job can be in two queues for a moment. --}}
+                            @foreach ($queuedJobs as $job)
+                                <div class="{{ $row }} {{ $queuedGrid }}">
+                                    <span class="{{ $strong }}" title="{{ $job['class'] }}">{{ class_basename($job['class']) }}</span>
+                                    <span>{{ $job['queue'] }}</span>
+                                    <span class="tabular-nums">{{ $job['queued_at'] === null ? '-' : gmdate('Y-m-d H:i:s', $job['queued_at']) . ' UTC' }}</span>
+                                    <span class="tabular-nums">{{ match (true) {
+                                        $job['available_at'] !== null => 'Starts in ' . $this->formatDuration($job['available_at'] - now()->timestamp),
+                                        $job['queued_at'] !== null => 'Waiting ' . $this->formatDuration(now()->timestamp - $job['queued_at']),
+                                        default => 'Waiting',
+                                    } }}</span>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                    <x-table-pagination :from="$queuedJobs->firstItem()" :to="$queuedJobs->lastItem()"
+                        :total="$queuedJobs->total()" :current-page="$queuedJobs->currentPage()"
+                        :last-page="$queuedJobs->lastPage()" wire-target="previousPage,nextPage,queuedPerPage"
+                        previous-action="previousPage('queuedPage')" next-action="nextPage('queuedPage')">
+                        <x-slot:pageSize>
+                            <x-page-size-select model="queuedPerPage" livewire storage-key="coolify.page-size.queued-jobs" />
+                        </x-slot:pageSize>
+                    </x-table-pagination>
+                @endif
+            </x-application.settings-section>
 
             <x-application.settings-section title="Queues" flush
                 helper="The jobs that wait for a Go worker. The queues of Horizon are not in this list.">

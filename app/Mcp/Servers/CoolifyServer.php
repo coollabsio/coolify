@@ -91,6 +91,7 @@ use App\Mcp\Tools\ManageService;
 use App\Mcp\Tools\ManageSharedEnv;
 use App\Mcp\Tools\ManageStorage;
 use App\Mcp\Tools\ManageTags;
+use App\Mcp\Tools\ManageWorkers;
 use App\Mcp\Tools\RollbackApplication;
 use App\Mcp\Tools\SearchResources;
 use App\Services\Access\AccessResolver;
@@ -226,6 +227,7 @@ MD;
         ManageNotifications::class,
         ListAuditEvents::class,
         ListWorkers::class,
+        ManageWorkers::class,
         ManageFailedJobs::class,
         GetServerMetrics::class,
         GetResourceMetrics::class,
@@ -256,6 +258,7 @@ MD;
         ListGithubBranches::class,
         ListAuditEvents::class,
         ListWorkers::class,
+        ManageWorkers::class,
         ManageFailedJobs::class,
         ManageTags::class,
         ManageServer::class,

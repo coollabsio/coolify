@@ -561,6 +561,8 @@ Route::group([
     Route::post('/workers/failed-jobs/{uuid}/retry', [WorkersController::class, 'retryFailedJob'])->middleware(['api.ability:write']);
     Route::delete('/workers/failed-jobs/{uuid}', [WorkersController::class, 'deleteFailedJob'])->middleware(['api.ability:delete']);
     Route::get('/workers/failed-jobs/{uuid}', [WorkersController::class, 'failedJob'])->middleware(['api.ability:read']);
+    Route::post('/workers/{host}/pause', [WorkersController::class, 'pause'])->middleware(['api.ability:write']);
+    Route::post('/workers/{host}/continue', [WorkersController::class, 'continue'])->middleware(['api.ability:write']);
 });
 
 Route::group([

@@ -40,6 +40,9 @@ final class LaravelGoWorkers
         foreach (['a', 'b', 'c'] as $id) {
             $redis->zAdd(self::queue('deployments').':delayed', $future, $id);
         }
+        $redis->hSet(self::queue('high').':payloads', 'waiting-1', json_encode(['class' => 'App\\Jobs\\ServerCheckJob', 'args' => 'secret', 'id' => 'job-2', 'created_at' => 1_790_000_010]));
+        $redis->hSet(self::queue('high').':payloads', 'waiting-2', 'broken');
+        $redis->hSet(self::queue('deployments').':payloads', 'b', json_encode(['class' => 'App\\Jobs\\ApplicationDeploymentJob', 'args' => 'secret', 'id' => 'job-3', 'created_at' => 1_790_000_020]));
         // A due job and the job of a dead worker wait again.
         foreach (['delayed', 'reserved'] as $set) {
             $redis->zAdd(self::queue('crons').":$set", $past, 'old', $future, 'new');
@@ -98,6 +101,20 @@ final class LaravelGoWorkers
         self::redis()->set(self::queue('inbox'), 'no list');
     }
 
+    /** @return list<string> the hosts that must not start a job */
+    public static function paused(): array
+    {
+        $hosts = [];
+        foreach (self::redis()->keys(self::key('go-workers:paused:*')) as $key) {
+            // The worker reads any value. A pause without an end would stay after the node is gone.
+            expect(self::redis()->ttl($key))->toBeGreaterThan(6 * 86400)->toBeLessThanOrEqual(7 * 86400);
+            $hosts[] = substr($key, strlen(self::key('go-workers:paused:')));
+        }
+        sort($hosts);
+
+        return $hosts;
+    }
+
     public static function clear(): void
     {
         $redis = self::redis();
@@ -106,18 +123,26 @@ final class LaravelGoWorkers
         }
     }
 
-    /** @return array{nodes: list<array<string, mixed>>, queues: list<array<string, mixed>>} */
+    /** @return array{nodes: list<array<string, mixed>>, queues: list<array<string, mixed>>, queued_jobs: list<array<string, mixed>>} */
     public static function expected(): array
     {
         [$second, $paused, $first] = self::nodes();
 
-        return ['nodes' => [$paused, $first, $second], 'queues' => self::queues(self::QUEUES)];
+        $job = fn (string $queue, string $id, string $class = 'Unknown', ?int $queuedAt = null, ?int $availableAt = null): array => ['id' => $id, 'class' => $class, 'queue' => $queue, 'queued_at' => $queuedAt, 'available_at' => $availableAt];
+        $future = 4_102_444_800;
+
+        return ['nodes' => [$paused, $first, $second], 'queues' => self::queues(self::QUEUES), 'queued_jobs' => [
+            $job('inbox', 'waiting-1'),
+            $job('high', 'job-2', 'App\\Jobs\\ServerCheckJob', 1_790_000_010), $job('high', 'waiting-2'),
+            $job('deployments', 'a', availableAt: $future), $job('deployments', 'job-3', 'App\\Jobs\\ApplicationDeploymentJob', 1_790_000_020, $future), $job('deployments', 'c', availableAt: $future),
+            $job('crons', 'old'), $job('crons', 'old'), $job('crons', 'new', availableAt: $future),
+        ]];
     }
 
-    /** @return array{nodes: list<array<string, mixed>>, queues: list<array<string, mixed>>} */
+    /** @return array{nodes: list<array<string, mixed>>, queues: list<array<string, mixed>>, queued_jobs: list<array<string, mixed>>} */
     public static function nothing(): array
     {
-        return ['nodes' => [], 'queues' => self::queues(array_map(fn (): array => [0, 0, 0], self::QUEUES))];
+        return ['nodes' => [], 'queues' => self::queues(array_map(fn (): array => [0, 0, 0], self::QUEUES)), 'queued_jobs' => []];
     }
 
     /**

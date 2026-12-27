@@ -15,6 +15,7 @@
     type Workers = {
         nodes: WorkerNode[];
         queues: { name: string; waiting: number; delayed: number; running: number }[];
+        queued_jobs: { id: string; class: string; queue: string; queued_at: number | null; available_at: number | null }[];
     };
 
     /** App\Services\FailedJobs::latest(). */
@@ -60,8 +61,9 @@
     // An installation without PHP has no Horizon.
     let { workers, failedJobs, withoutHorizon = false }: { workers: Workers; failedJobs: FailedJob[]; withoutHorizon?: boolean } = $props();
 
-    const nodeGrid = 'grid-cols-[minmax(9rem,1fr)_5rem_6rem_5rem_11rem_6rem_5rem]';
+    const nodeGrid = 'grid-cols-[minmax(9rem,1fr)_5rem_6rem_5rem_10rem_6rem_5rem_5.5rem]';
     const jobGrid = 'grid-cols-[minmax(12rem,1fr)_8rem_5rem_7rem_minmax(12rem,1fr)]';
+    const queuedGrid = 'grid-cols-[minmax(12rem,1fr)_8rem_12rem_10rem]';
     const queueGrid = 'grid-cols-[minmax(10rem,1fr)_6rem_6rem_6rem]';
     const failedGrid = 'grid-cols-[minmax(12rem,16rem)_minmax(16rem,1fr)_12rem_8rem]';
     const row = 'data-table-row border-b border-neutral-200 text-[13px] text-neutral-700 last:border-b-0 dark:border-white/[0.07] dark:text-fg-dim';
@@ -72,6 +74,13 @@
     const jobs = $derived(workers.nodes.flatMap((node) => node.jobs.map((job) => ({ ...job, node }))));
     // The time of the last load, so "Last report" changes with the data.
     const loadedAt = $derived((void workers, Date.now() / 1000));
+
+    let queuedPerPage = $state(10);
+    let selectedQueuedPage = $state(1);
+    const lastQueuedPage = $derived(Math.max(1, Math.ceil(workers.queued_jobs.length / queuedPerPage)));
+    const queuedPage = $derived(Math.min(selectedQueuedPage, lastQueuedPage));
+    const firstQueuedRow = $derived((queuedPage - 1) * queuedPerPage);
+    const shownQueuedJobs = $derived(workers.queued_jobs.slice(firstQueuedRow, firstQueuedRow + queuedPerPage));
 
     let perPage = $state(10);
     let selectedPage = $state(1);
@@ -90,6 +99,22 @@
         if (job) {
             selected = job;
             detailsOpen = true;
+        }
+    }
+
+    /** A host can have two processes for a short time during a restart. */
+    const safeToRestart = (host: string): boolean => workers.nodes.every((node) => node.host !== host || (node.state === 'paused' && node.jobs.length === 0));
+    const workerUrl = (host: string, action: 'pause' | 'continue'): string => `/settings/workers/${encodeURIComponent(host)}/${action}`;
+    let continuing = $state<string | null>(null);
+
+    async function continueWorker(host: string): Promise<void> {
+        continuing = host;
+        try {
+            await submitConfirmation(workerUrl(host, 'continue'), { password: '', selectedActions: [] }, { only: ['workers'] });
+        } catch {
+            // submitConfirmation() shows the reason.
+        } finally {
+            continuing = null;
         }
     }
 
@@ -157,7 +182,7 @@
                 <Empty size="sm" title="No Go worker is active" description={withoutHorizon ? 'No job runs until a worker starts.' : 'Horizon runs all jobs.'} iconName="servers" />
             {:else}
                 <div class="overflow-x-auto">
-                    <div class="data-table min-w-[56rem]">
+                    <div class="data-table min-w-[58rem]">
                         <div class="data-table-header {nodeGrid}">
                             <span>Host</span>
                             <span>Version</span>
@@ -166,17 +191,33 @@
                             <span>Started</span>
                             <span>Last report</span>
                             <span>Busy slots</span>
+                            <span class="text-right">Actions</span>
                         </div>
                         {#each workers.nodes as node (node.id)}
                             <div class="border-b border-neutral-200 last:border-b-0 dark:border-white/[0.07]">
                                 <div class="{row} {nodeGrid} border-b-0">
                                     <span class={strong} title={node.host}>{node.host}</span>
                                     <span class="min-w-0 truncate" title={node.version}>{node.version}</span>
-                                    <span><StatusBadge status={states[node.state]?.[0] ?? node.state} type={states[node.state]?.[1] ?? 'neutral'} /></span>
+                                    <span><StatusBadge status={states[node.state]?.[0] ?? node.state} type={states[node.state]?.[1] ?? 'neutral'} />
+                                        {#if safeToRestart(node.host)}<span class="block text-xs text-emerald-700 dark:text-emerald-400">Safe to restart</span>{/if}</span>
                                     <span>{node.scheduler ? 'Yes' : 'No'}</span>
                                     <span class="tabular-nums">{formatTime(node.started_at)} UTC</span>
                                     <span class="tabular-nums">{formatDuration(loadedAt - node.seen_at)} ago</span>
                                     <span class="tabular-nums">{sum(node.pools, 'busy')} / {sum(node.pools, 'slots')}</span>
+                                    <span class="flex justify-end">
+                                        {#if node.state === 'paused'}
+                                            <Button onclick={() => continueWorker(node.host)} loading={continuing === node.host} disabled={continuing !== null} aria-label="Continue {node.host}">Continue</Button>
+                                        {:else if node.state === 'running'}
+                                            <ModalConfirmation title="Pause worker?" confirmWithText={false} confirmWithPassword={false} step2ButtonText="Pause worker"
+                                                warningMessage="You can continue this worker at any time. A pause ends after 7 days or when the worker restarts."
+                                                actions={[`The worker ${node.host} finishes its running jobs and takes no new one.`, 'When no other worker runs, all jobs wait until you continue this worker.']}
+                                                onsubmit={(payload) => submitConfirmation(workerUrl(node.host, 'pause'), payload, { only: ['workers'] })}>
+                                                {#snippet trigger()}
+                                                    <Button aria-label="Pause {node.host}">Pause</Button>
+                                                {/snippet}
+                                            </ModalConfirmation>
+                                        {/if}
+                                    </span>
                                 </div>
                                 <div class="grid grid-cols-[repeat(auto-fit,minmax(6.75rem,1fr))] gap-x-4 gap-y-3 px-4 pt-1 pb-4">
                                     {#each node.pools as pool (pool.name)}
@@ -227,6 +268,37 @@
                 {/if}
             </SettingsSection>
         {/if}
+
+        <SettingsSection title="Queued jobs" flush={workers.queued_jobs.length > 0} helper="The next 50 jobs of each queue that no worker runs now. A new job is in the inbox until a worker moves it to its queue.">
+            {#if workers.queued_jobs.length === 0}
+                <Empty size="sm" title="No queued jobs" />
+            {:else}
+                <div class="overflow-x-auto">
+                    <div class="data-table min-w-[44rem]">
+                        <div class="data-table-header {queuedGrid}">
+                            <span>Job</span>
+                            <span>Queue</span>
+                            <span>Queued</span>
+                            <span>Status</span>
+                        </div>
+                        <!-- No key: a job can be in two queues for a moment. -->
+                        {#each shownQueuedJobs as job}
+                            <div class="{row} {queuedGrid}">
+                                <span class={strong} title={job.class}>{job.class.split('\\').pop()}</span>
+                                <span>{job.queue}</span>
+                                <span class="tabular-nums">{job.queued_at === null ? '-' : `${formatTime(job.queued_at)} UTC`}</span>
+                                <span class="tabular-nums">
+                                    {#if job.available_at !== null}Starts in {formatDuration(job.available_at - loadedAt)}{:else if job.queued_at !== null}Waiting {formatDuration(loadedAt - job.queued_at)}{:else}Waiting{/if}
+                                </span>
+                            </div>
+                        {/each}
+                    </div>
+                </div>
+                <ClientPagination total={workers.queued_jobs.length} summary="{firstQueuedRow + 1}-{firstQueuedRow + shownQueuedJobs.length} of {workers.queued_jobs.length}"
+                    bind:page={() => queuedPage, (value) => (selectedQueuedPage = value)} totalPages={lastQueuedPage}
+                    storageKey="coolify.page-size.queued-jobs" onpagesize={(size) => { queuedPerPage = size; selectedQueuedPage = 1; }} />
+            {/if}
+        </SettingsSection>
 
         <SettingsSection title="Queues" flush
             helper={withoutHorizon ? 'The jobs that wait for a worker.' : 'The jobs that wait for a Go worker. The queues of Horizon are not in this list.'}>

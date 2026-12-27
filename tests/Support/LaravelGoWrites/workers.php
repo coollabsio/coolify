@@ -5,7 +5,7 @@ use Illuminate\Support\Facades\DB;
 use Tests\Support\LaravelGoWorkers;
 use Tests\Support\LaravelGoWrites\Support\Calls;
 
-/** The failed jobs of the instance: retry and delete. */
+/** The failed jobs of the instance: retry and delete. The workers: pause and continue. */
 return [
     'fixtures' => function (object $f): void {
         $member = User::factory()->create();
@@ -33,5 +33,23 @@ return [
         $call('DELETE', "$path/$go", null, 404, 'instance');
         $call('POST', "$path/missing/retry", null, 404, 'instance');
         expect(DB::table('failed_jobs')->pluck('uuid')->all())->toBe([$broken]);
+
+        LaravelGoWorkers::clear();
+        LaravelGoWorkers::fill();
+        try {
+            foreach (['pause', 'continue'] as $action) {
+                foreach (['anonymous' => 401, 'root' => 403, 'member' => 403, 'foreign' => 403, 'scoped' => 403, 'rootMember' => 403, 'instance read' => 403] as $role => $status) {
+                    $call('POST', "/api/v1/workers/node-b/$action", null, $status, $role);
+                }
+                $call('POST', "/api/v1/workers/missing/$action", null, 404, 'instance');
+            }
+            expect(LaravelGoWorkers::paused())->toBe([]);
+            $call('POST', '/api/v1/workers/node-b/pause', null, 200, 'instance write');
+            expect(LaravelGoWorkers::paused())->toBe(['node-b']);
+            $call('POST', '/api/v1/workers/node-b/continue', null, 200, 'instance write');
+            expect(LaravelGoWorkers::paused())->toBe([]);
+        } finally {
+            LaravelGoWorkers::clear();
+        }
     },
 ];

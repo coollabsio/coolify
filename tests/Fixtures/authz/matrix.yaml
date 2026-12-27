@@ -57,6 +57,7 @@ fixture:
     service_database: {type: service_database, service: service, uuid: mxservicedb00000000000001, status: exited}
     service_volume: {type: volume, resource: service_application, uuid: mxvolume00000000000000002, backup_schedule: true}
     failed_job: {type: failed_job, uuid: 00000000-0000-4000-8000-00000000fa11}
+    worker_host: {type: route_value, value: matrix-worker}
     service_hostname: {type: route_value, value: app.matrix.example.com}
     production_variable: {type: shared_variable, environment: production, key: id, name: MATRIX_ENV_VAR}
     server_variable: {type: shared_variable, server: server, key: id, name: MATRIX_SERVER_VAR}
@@ -2020,6 +2021,50 @@ operations:
       other_team: 403
       guest: login
   - operation: DELETE /settings/workers/failed-jobs/{failed_job}
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+      grant_env_root: 403
+      other_team: 403
+      guest: login
+  - operation: POST /api/v1/workers/{worker_host}/pause
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+      grant_env_root: 403
+      other_team: 403
+      guest: login
+      token_read: 403
+      token_scoped_server: 403
+  - operation: POST /settings/workers/{worker_host}/pause
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+      grant_env_root: 403
+      other_team: 403
+      guest: login
+  - operation: POST /api/v1/workers/{worker_host}/continue
+    expect:
+      instance_admin: allow
+      instance_member: 403
+      owner: 403
+      admin: 403
+      member: 403
+      grant_env_root: 403
+      other_team: 403
+      guest: login
+      token_read: 403
+      token_scoped_server: 403
+  - operation: POST /settings/workers/{worker_host}/continue
     expect:
       instance_admin: allow
       instance_member: 403

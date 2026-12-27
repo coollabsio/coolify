@@ -8,7 +8,7 @@ Coolify has two images. The published image has only PHP. The [`go` image](../ba
 
 | Part | In Go | Only in PHP |
 | --- | --- | --- |
-| [REST API](laravel-go-api.csv) | 396 of 396 operations | |
+| [REST API](laravel-go-api.csv) | 398 of 398 operations | |
 | Jobs | 92 of 95. Three cleanups (`CleanupLivewireTemporaryUploads`, `CleanupStaleMultiplexedConnections`, `CleanupUnusedSshKeys`) run in the Go schedule, and nothing queues them. | |
 | Schedule | All events except `horizon:snapshot`, which only stores metrics of Horizon | |
 | Webhooks and MCP | The deliveries of Git providers, GitHub runners and Stripe, and all MCP tools and prompts | `resend/webhook`, a package route that does nothing in Coolify |

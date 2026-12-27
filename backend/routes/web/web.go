@@ -1092,6 +1092,8 @@ func webSettingRoutes(app *webauth.App) {
 	app.Handle("settings.updates.instant-save", settings.InstantSaveUpdates)
 	app.Handle("settings.updates.check", settings.CheckForUpdates)
 	app.Handle("settings.workers", settings.Workers)
+	app.Handle("settings.workers.pause", settings.PauseWorker)
+	app.Handle("settings.workers.continue", settings.ContinueWorker)
 	app.Handle("settings.workers.failed-jobs.show", settings.FailedJob)
 	app.Handle("settings.workers.failed-jobs.retry", settings.RetryFailedJob)
 	app.Handle("settings.workers.failed-jobs.delete", settings.DeleteFailedJob)

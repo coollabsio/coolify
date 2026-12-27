@@ -190,7 +190,9 @@ it moves the deployments, scheduled tasks, and backups.
   one, because Horizon cannot read the Go queues.
 - The other jobs of the node finish. Look at the running jobs first if you
   want to wait for them.
-- End the pause with `coolify worker:continue`, or restart the worker.
+- To pause a node without moving its work, click `Pause` in `Settings` >
+  `Workers`. The node is ready when the page shows `Safe to restart`.
+- End the pause with `Continue` on that page or `coolify worker:continue`, or restart the worker.
   The pause also ends after 7 days.
 
 ## Rollout

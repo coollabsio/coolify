@@ -194,3 +194,39 @@ test('the Classic page shows 10 failed jobs on each page', function () {
         // The last job of the page goes away, so the page before it opens.
         ->call('deleteFailedJob', 'job-1')->assertSeeInOrder(['Failed11Job', 'Failed02Job']);
 });
+
+test('an instance admin pauses and continues a worker on the Classic page', function () {
+    FakeGoWorkersRedis::use([GO_WORKER_NODE]);
+    goWorkersUser('instance admin');
+
+    $page = Livewire::test(Workers::class)->call('pauseWorker', 'coolify-a')->assertDispatched('success');
+    expect(FakeGoWorkersRedis::$pauses)->toBe(['go-workers:paused:coolify-a' => 604800]);
+
+    $page->call('continueWorker', 'coolify-a')->assertDispatched('success')
+        ->call('pauseWorker', 'missing')->assertDispatched('error');
+    expect(FakeGoWorkersRedis::$pauses)->toBe([])
+        ->and(AuditEvent::query()->pluck('event')->all())->toContain('ui.worker.paused', 'ui.worker.continued');
+});
+
+test('a worker is safe to restart only when each process of its host is paused without jobs', function (array $nodes, bool $safe) {
+    FakeGoWorkersRedis::use(array_map(fn (array $node, int $id): array => [...GO_WORKER_NODE, 'id' => "n{$id}", ...$node], $nodes, array_keys($nodes)));
+    goWorkersUser('instance admin');
+
+    $page = Livewire::test(Workers::class);
+    $safe ? $page->assertSee('Safe to restart') : $page->assertDontSee('Safe to restart');
+})->with([
+    'running without jobs' => [[['jobs' => []]], false],
+    'paused with a job' => [[['state' => 'paused']], false],
+    'paused without jobs' => [[['state' => 'paused', 'jobs' => []]], true],
+    'second process with a job' => [[['state' => 'paused', 'jobs' => []], ['state' => 'stopping']], false],
+]);
+
+test('the Classic page shows the queued jobs in pages of 10', function () {
+    $jobs = array_map(fn (int $number): array => ["q{$number}", sprintf('App\\Jobs\\Queued%02dJob', $number), 1798110003, $number === 11 ? 1798110098 : 0], range(1, 11));
+    FakeGoWorkersRedis::use([], [10, 1, 0], $jobs);
+    goWorkersUser('instance admin');
+
+    Livewire::test(Workers::class)
+        ->assertSeeInOrder(['Queued01Job', 'inbox', '2026-12-24 11:00:03 UTC', 'Waiting 1m 5s', 'Queued10Job'])->assertDontSee('Queued11Job')
+        ->call('nextPage', 'queuedPage')->assertSeeInOrder(['Queued11Job', 'Starts in 30s'])->assertDontSee('Queued01Job');
+});

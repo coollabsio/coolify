@@ -11,20 +11,25 @@ use Illuminate\Support\Facades\Redis;
  */
 final class FakeGoWorkersRedis extends PhpRedisConnection
 {
+    /** @var array<string, int> the seconds of each pause, by key */
+    public static array $pauses = [];
+
     /**
      * @param  array<string, string>  $values  Node JSON by node ID; the order is the order of the last reports.
      * @param  list<int>  $sizes  waiting, delayed and running of each queue
+     * @param  list<array{string, string, int, int}>  $queued  ID, class, time and start of the jobs in the inbox
      */
-    private function __construct(private array $values, private array $sizes) {}
+    private function __construct(private array $values, private array $sizes, private array $queued) {}
 
     /**
      * @param  list<array<string, mixed>>  $nodes
      * @param  list<int>  $sizes
      */
-    public static function use(array $nodes = [], array $sizes = [0, 0, 0]): void
+    public static function use(array $nodes = [], array $sizes = [0, 0, 0], array $queued = []): void
     {
+        self::$pauses = [];
         $values = array_column(array_map(fn (array $node): array => [$node['id'], json_encode($node)], $nodes), 1, 0);
-        Redis::shouldReceive('connection')->andReturn(new self($values, $sizes));
+        Redis::shouldReceive('connection')->andReturn(new self($values, $sizes, $queued));
     }
 
     public function zrange($key, $start, $stop, $options = []): array
@@ -37,8 +42,29 @@ final class FakeGoWorkersRedis extends PhpRedisConnection
         return array_map(fn (string $key): ?string => $this->values[str_replace('go-workers:node:', '', $key)] ?? null, $keys);
     }
 
+    /** Keeps only the pauses: the worker, which is not here, reports the new state. */
+    public function setex($key, $seconds, $value): bool
+    {
+        self::$pauses[$key] = $seconds;
+
+        return true;
+    }
+
+    public function del(...$keys): int
+    {
+        $count = count(array_intersect_key(self::$pauses, array_flip($keys)));
+        self::$pauses = array_diff_key(self::$pauses, array_flip($keys));
+
+        return $count;
+    }
+
     public function command($method, array $parameters = []): array
     {
-        return $this->sizes;
+        // The script for the queued jobs has four keys, and the one for the sizes has three.
+        return match (true) {
+            $parameters[2] === 3 => $this->sizes,
+            str_ends_with($parameters[3], 'inbox}') => $this->queued,
+            default => [],
+        };
     }
 }

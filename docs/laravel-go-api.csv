@@ -384,6 +384,8 @@ GET,/api/v1/workers/failed-jobs,WorkersController::failedJobs,560,yes,PHP,domain
 POST,/api/v1/workers/failed-jobs/{uuid}/retry,WorkersController::retryFailedJob,561,yes,PHP,domain review,write
 DELETE,/api/v1/workers/failed-jobs/{uuid},WorkersController::deleteFailedJob,562,yes,PHP,domain review,delete
 GET,/api/v1/workers/failed-jobs/{uuid},WorkersController::failedJob,563,yes,PHP,domain review,read
+POST,/api/v1/workers/{host}/pause,WorkersController::pause,564,yes,PHP,domain review,write
+POST,/api/v1/workers/{host}/continue,WorkersController::continue,565,yes,PHP,domain review,write
 GET,/api/v1/vulnerabilities,VulnerabilitiesController::index,273,yes,PHP,domain review,read
 GET,/api/v1/vultr/os,VultrController::operatingSystems,255,yes,PHP,domain review,read
 GET,/api/v1/vultr/plans,VultrController::plans,254,yes,PHP,domain review,read

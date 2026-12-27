@@ -19698,7 +19698,7 @@ paths:
       tags:
         - Settings
       summary: 'List Go workers'
-      description: 'List the Go worker nodes of this Coolify instance with their pools and running jobs, and the sizes of the Go queues. Without a Go worker, `nodes` is empty and Horizon runs all jobs. Experimental. Requires a root-team token belonging to a root-team admin or owner.'
+      description: 'List the Go worker nodes of this Coolify instance with their pools and running jobs, the sizes of the Go queues, and the next 50 queued jobs of each queue. Without a Go worker, `nodes` is empty and Horizon runs all jobs. Experimental. Requires a root-team token belonging to a root-team admin or owner.'
       operationId: list-workers
       responses:
         '200':
@@ -19709,14 +19709,82 @@ paths:
                 required:
                   - nodes
                   - queues
+                  - queued_jobs
                 properties:
                   nodes: { type: array, items: { required: [id, host, version, state, scheduler, started_at, seen_at, pools, jobs], properties: { id: { description: 'Random for each worker process.', type: string }, host: { type: string }, version: { type: string }, state: { type: string, enum: [running, paused, stopping] }, scheduler: { description: 'Whether this process has the scheduler.', type: boolean }, started_at: { type: integer }, seen_at: { description: 'Time of the last report. A node reports every second.', type: integer }, pools: { type: array, items: { required: [name, queues, slots, busy], properties: { name: { type: string }, queues: { type: array, items: { type: string } }, slots: { type: integer }, busy: { type: integer } }, type: object } }, jobs: { type: array, items: { required: [id, class, queue, attempt, started_at], properties: { id: { type: string }, class: { type: string }, queue: { type: string }, attempt: { type: integer }, started_at: { type: integer } }, type: object } } }, type: object } }
                   queues: { type: array, items: { required: [name, waiting, delayed, running], properties: { name: { type: string }, waiting: { type: integer }, delayed: { type: integer }, running: { type: integer } }, type: object } }
+                  queued_jobs: { description: 'The next 50 jobs of each queue that no worker runs now, in the order in which the workers take them.', type: array, items: { required: [id, class, queue, queued_at, available_at], properties: { id: { type: string }, class: { type: string }, queue: { type: string }, queued_at: { description: 'Null when the job cannot be read.', type: [integer, 'null'] }, available_at: { description: 'When a delayed job can start. Null when the job waits for a worker.', type: [integer, 'null'] } }, type: object } }
                 type: object
         '401':
           $ref: '#/components/responses/401'
         '403':
           description: Forbidden.
+      security:
+        -
+          bearerAuth: []
+  '/workers/{host}/pause':
+    post:
+      tags:
+        - Settings
+      summary: 'Pause a Go worker'
+      description: 'The workers of the host finish their running jobs and take no new one. The worker reports the state `paused` in a few seconds. It is safe to restart when it is paused and has no running jobs. The pause ends with `continue`, after a restart of the worker, or after 7 days. When no other worker runs, all jobs wait. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: pause-worker
+      parameters:
+        -
+          name: host
+          in: path
+          description: 'Host of the worker, as in `GET /workers`.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The worker pauses.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
+      security:
+        -
+          bearerAuth: []
+  '/workers/{host}/continue':
+    post:
+      tags:
+        - Settings
+      summary: 'Continue a Go worker'
+      description: 'The workers of the host take new jobs again. Requires a root-team token belonging to a root-team admin or owner.'
+      operationId: continue-worker
+      parameters:
+        -
+          name: host
+          in: path
+          description: 'Host of the worker, as in `GET /workers`.'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'The worker continues.'
+          content:
+            application/json:
+              schema:
+                properties:
+                  message: { type: string }
+                type: object
+        '401':
+          $ref: '#/components/responses/401'
+        '403':
+          description: Forbidden.
+        '404':
+          $ref: '#/components/responses/404'
       security:
         -
           bearerAuth: []

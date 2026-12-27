@@ -40,14 +40,32 @@ test('it counts a due job and an expired lease as waiting', function () {
     $now = now()->getTimestampMs();
     $key = "queues:{go-queues:{$this->prefix}ready:crons}";
     $this->raw->rPush($key, 'one', 'two');
+    $this->raw->hSet("{$key}:payloads", 'two', json_encode(['id' => 'uuid', 'class' => 'App\\Jobs\\ScheduledTaskJob', 'created_at' => 5]));
     $this->raw->zAdd("{$key}:delayed", $now, 'due', $now + 1, 'later', $now + 2, 'much-later');
     $this->raw->zAdd("{$key}:reserved", $now - 1, 'expired', $now + 1000, 'running');
     $this->raw->rPush("queues:{go-queues:{$this->prefix}inbox}", 'one');
 
+    $job = fn (string $queue, string $id, ?int $availableAt = null): array => ['id' => $id, 'class' => 'Unknown', 'queue' => $queue, 'queued_at' => null, 'available_at' => $availableAt];
     $empty = fn (string $name): array => ['name' => $name, 'waiting' => 0, 'delayed' => 0, 'running' => 0];
     expect(app(GoWorkers::class)->status())->toBe(['nodes' => [], 'queues' => [
         ['name' => 'inbox', 'waiting' => 1, 'delayed' => 0, 'running' => 0], $empty('high'), $empty('deployments'),
         ['name' => 'crons', 'waiting' => 4, 'delayed' => 2, 'running' => 1],
         $empty('webhooks'), $empty('sentinel'), $empty('default'), $empty('maintenance'),
+    ], 'queued_jobs' => [
+        $job('inbox', 'one'), $job('crons', 'expired'), $job('crons', 'one'),
+        [...$job('crons', 'uuid'), 'class' => 'App\\Jobs\\ScheduledTaskJob', 'queued_at' => 5],
+        // A part of a second counts as a whole one, so a job never seems to be late.
+        $job('crons', 'due'), $job('crons', 'later', now()->timestamp + 1), $job('crons', 'much-later', now()->timestamp + 1),
     ]]);
+});
+
+test('it lists the first 50 jobs of each queue', function () {
+    foreach (['crons', 'default'] as $queue) {
+        $this->raw->rPush("queues:{go-queues:{$this->prefix}ready:{$queue}}", ...array_map(strval(...), range(1, 51)));
+    }
+
+    $jobs = collect(app(GoWorkers::class)->status()['queued_jobs']);
+
+    expect($jobs->countBy('queue')->all())->toBe(['crons' => 50, 'default' => 50])
+        ->and($jobs->first()['id'])->toBe('1')->and($jobs->last()['id'])->toBe('50');
 });

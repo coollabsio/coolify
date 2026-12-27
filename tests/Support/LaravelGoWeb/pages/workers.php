@@ -91,6 +91,28 @@ describe('workers page', function () {
         });
     })->with(['owner', 'member']);
 
+    it('pauses and continues a worker', function () {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) {
+            LaravelGoWorkers::fill();
+            $browser->login('root');
+            expect(changeFailedJob($browser, 'POST', '/settings/workers/node-b/pause')->status)->toBe(200)
+                ->and(LaravelGoWorkers::paused())->toBe(['node-b'])
+                ->and(changeFailedJob($browser, 'POST', '/settings/workers/node-b/continue')->status)->toBe(200)
+                ->and(LaravelGoWorkers::paused())->toBe([])
+                ->and(changeFailedJob($browser, 'POST', '/settings/workers/missing/pause')->status)->toBe(404)
+                ->and(LaravelGoWorkers::paused())->toBe([]);
+        });
+    });
+
+    it('lets nobody else pause a worker', function (string $user) {
+        inBothRuntimes(function (LaravelGoWebBrowser $browser) use ($user) {
+            LaravelGoWorkers::fill();
+            $browser->login($user);
+            expect(changeFailedJob($browser, 'POST', '/settings/workers/node-b/pause')->status)->toBe(403)
+                ->and(LaravelGoWorkers::paused())->toBe([]);
+        });
+    })->with(['owner', 'member']);
+
     it('fails when Redis cannot give the queues', function () {
         inBothRuntimes(function (LaravelGoWebBrowser $browser) {
             $browser->onlyRefusals()->login('root');

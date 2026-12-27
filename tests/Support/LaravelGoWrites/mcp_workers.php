@@ -38,6 +38,14 @@ return [
             $mcp->rpc('tools/call', ['name' => 'list_workers', 'arguments' => ['action' => 'list']], 400, $role);
         }
         $mcp->error('list_workers', ['action' => 'other'], 'action must be one of', 'instance');
+        $mcp->error('manage_workers', ['action' => 'pause', 'host' => 'missing'], 'Worker not found.', 'instance');
+        $mcp->ok('manage_workers', ['action' => 'pause', 'host' => 'node-b'], 'instanceWriter');
+        expect(LaravelGoWorkers::paused())->toBe(['node-b']);
+        $mcp->ok('manage_workers', ['action' => 'continue', 'host' => 'node-b'], 'instanceWriter');
+        expect(LaravelGoWorkers::paused())->toBe([]);
+        foreach (['instanceReader', 'rootMember', 'root'] as $role) {
+            $mcp->rpc('tools/call', ['name' => 'manage_workers', 'arguments' => ['action' => 'pause', 'host' => 'node-b']], 400, $role);
+        }
         LaravelGoWorkers::clear();
 
         // The failed jobs

@@ -12,7 +12,7 @@ class ListWorkers extends RestActionTool
 
     protected string $name = 'list_workers';
 
-    protected string $description = 'List the Go worker nodes of this Coolify instance with their pools and running jobs, and the sizes of the Go queues. Only instance admins with a root-team token. Requires read ability.';
+    protected string $description = 'List the Go worker nodes of this Coolify instance with their pools and running jobs, the sizes of the Go queues, and the next 50 queued jobs of each queue. Only instance admins with a root-team token. Requires read ability.';
 
     protected function actions(): array
     {

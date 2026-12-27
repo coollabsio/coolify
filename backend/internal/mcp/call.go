@@ -91,7 +91,7 @@ func (c *call) actorTools() []*definition {
 
 // visible is Tool::shouldRegister().
 func (c *call) visible(t *definition) bool {
-	if (t.name == "list_workers" || t.name == "manage_failed_jobs") && (c.p.TeamID != 0 || !c.p.Admin) {
+	if slices.Contains([]string{"list_workers", "manage_workers", "manage_failed_jobs"}, t.name) && (c.p.TeamID != 0 || !c.p.Admin) {
 		return false
 	}
 	if t.rest != nil {

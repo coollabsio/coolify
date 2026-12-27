@@ -28,6 +28,22 @@ class WorkersController extends Controller
         ]);
     }
 
+    public function pause(string $host, GoWorkers $workers): JsonResponse
+    {
+        $this->authorize('update', instanceSettings());
+        abort_unless($workers->setPaused($host, true, 'ui'), 404, 'Worker not found.');
+
+        return $this->done('The worker finishes its running jobs and takes no new one.');
+    }
+
+    public function continue(string $host, GoWorkers $workers): JsonResponse
+    {
+        $this->authorize('update', instanceSettings());
+        abort_unless($workers->setPaused($host, false, 'ui'), 404, 'Worker not found.');
+
+        return $this->done('The worker takes new jobs again.');
+    }
+
     public function failedJob(string $uuid, FailedJobs $failedJobs): JsonResponse
     {
         $this->authorize('view', instanceSettings());

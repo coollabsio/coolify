@@ -15,6 +15,8 @@ class Workers extends Component
 
     public int $perPage = 10;
 
+    public int $queuedPerPage = 10;
+
     public ?string $selectedFailedJob = null;
 
     public bool $failedJobOpen = false;
@@ -39,24 +41,54 @@ class Workers extends Component
         $this->resetPage();
     }
 
+    public function updatedQueuedPerPage(): void
+    {
+        $this->resetPage('queuedPage');
+    }
+
     public function render(GoWorkers $workers, FailedJobs $failedJobs): View
     {
-        $jobs = $failedJobs->latest();
+        $status = $workers->status();
         $this->perPage = max(1, min(100, $this->perPage));
-        // The list can get shorter while the page is open.
-        $page = max(1, min((int) $this->getPage(), (int) ceil(count($jobs) / $this->perPage)));
-        if ($page !== $this->getPage()) {
-            $this->setPage($page);
-        }
+        $this->queuedPerPage = max(1, min(100, $this->queuedPerPage));
 
         $selected = $this->failedJobOpen && $this->selectedFailedJob !== null ? $failedJobs->find($this->selectedFailedJob) : null;
         $this->failedJobOpen = $selected !== null;
 
         return view('livewire.settings.workers', [
             'selected' => $selected,
-            ...$workers->status(),
-            'failedJobs' => new LengthAwarePaginator(array_slice($jobs, ($page - 1) * $this->perPage, $this->perPage), count($jobs), $this->perPage, $page),
+            ...$status,
+            'queuedJobs' => $this->paginated($status['queued_jobs'], $this->queuedPerPage, 'queuedPage'),
+            'failedJobs' => $this->paginated($failedJobs->latest(), $this->perPage, 'page'),
         ]);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $jobs
+     */
+    private function paginated(array $jobs, int $perPage, string $pageName): LengthAwarePaginator
+    {
+        // The list can get shorter while the page is open.
+        $page = max(1, min((int) $this->getPage($pageName), (int) ceil(count($jobs) / $perPage)));
+        if ($page !== $this->getPage($pageName)) {
+            $this->setPage($page, $pageName);
+        }
+
+        return new LengthAwarePaginator(array_slice($jobs, ($page - 1) * $perPage, $perPage), count($jobs), $perPage, $page);
+    }
+
+    public function pauseWorker(string $host, GoWorkers $workers): void
+    {
+        $workers->setPaused($host, true, 'ui')
+            ? $this->dispatch('success', 'The worker finishes its running jobs and takes no new one.')
+            : $this->dispatch('error', 'Worker not found.');
+    }
+
+    public function continueWorker(string $host, GoWorkers $workers): void
+    {
+        $workers->setPaused($host, false, 'ui')
+            ? $this->dispatch('success', 'The worker takes new jobs again.')
+            : $this->dispatch('error', 'Worker not found.');
     }
 
     public function showFailedJob(string $uuid): void

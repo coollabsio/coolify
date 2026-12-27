@@ -7,6 +7,7 @@ import (
 
 	"app/internal/api"
 	"app/internal/apiwrite"
+	"app/internal/handoff"
 	"app/internal/horizon"
 	"app/internal/live"
 )
@@ -17,6 +18,43 @@ func Status(c *api.Context) (any, error) {
 		return nil, errors.New("no queue")
 	}
 	return live.Status(c.R.Context(), c.Queue)
+}
+
+// Pause is WorkersController::pause().
+func Pause(c *apiwrite.Call) (*apiwrite.Response, error) {
+	return setPaused(c, true, "paused", "The worker finishes its running jobs and takes no new one.")
+}
+
+// Continue is WorkersController::continue().
+func Continue(c *apiwrite.Call) (*apiwrite.Response, error) {
+	return setPaused(c, false, "continued", "The worker takes new jobs again.")
+}
+
+func setPaused(c *apiwrite.Call, paused bool, event, done string) (*apiwrite.Response, error) {
+	if err := authorize(c); err != nil {
+		return nil, err
+	}
+	queue, ok := c.Queue.(*handoff.Queue)
+	if !ok {
+		return nil, errors.New("no queue")
+	}
+	host := c.R.PathValue("host")
+	if err := live.SetPaused(c.Ctx, queue, host, paused); errors.Is(err, live.ErrNoNode) {
+		return nil, apiwrite.NotFound("Worker")
+	} else if err != nil {
+		return nil, err
+	}
+	if err := c.Audit("api.worker."+event, apiwrite.M("team_id", nil, "resource", "instance", "host", host)); err != nil {
+		return nil, err
+	}
+	return apiwrite.Message(200, done)
+}
+
+func authorize(c *apiwrite.Call) error {
+	if c.P.TeamID != 0 {
+		return apiwrite.FailMessage(403, "Workers require a root-team API token.")
+	}
+	return c.AuthorizeAdmin("")
 }
 
 // FailedJobs lists the latest failed jobs.
@@ -52,10 +90,7 @@ func DeleteFailedJob(c *apiwrite.Call) (*apiwrite.Response, error) {
 }
 
 func failedJob(c *apiwrite.Call, event, done string, change func(ctx context.Context, id string) (string, error)) (*apiwrite.Response, error) {
-	if c.P.TeamID != 0 {
-		return nil, apiwrite.FailMessage(403, "Workers require a root-team API token.")
-	}
-	if err := c.AuthorizeAdmin(""); err != nil {
+	if err := authorize(c); err != nil {
 		return nil, err
 	}
 	id := c.R.PathValue("uuid")

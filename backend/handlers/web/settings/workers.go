@@ -55,6 +55,39 @@ func FailedJob(c *webauth.Context) (*webauth.Response, error) {
 	return c.JSON(http.StatusOK, job)
 }
 
+func PauseWorker(c *webauth.Context) (*webauth.Response, error) {
+	return setPaused(c, true, "paused", "The worker finishes its running jobs and takes no new one.")
+}
+
+func ContinueWorker(c *webauth.Context) (*webauth.Response, error) {
+	return setPaused(c, false, "continued", "The worker takes new jobs again.")
+}
+
+// setPaused changes one worker node. The node reports its new state in a few seconds.
+func setPaused(c *webauth.Context, paused bool, event, done string) (*webauth.Response, error) {
+	if !c.User.InstanceAdmin() {
+		return nil, webauth.Forbidden
+	}
+	queue, ok := c.Acting().Queue.(*handoff.Queue)
+	if !ok {
+		return nil, errors.New("the workers page needs the job queue")
+	}
+	host := c.Params["host"]
+	err := c.Write(func(u *apiwrite.Unit) error {
+		if err := live.SetPaused(u.Ctx, queue, host, paused); err != nil {
+			return err
+		}
+		return u.Audit("ui.worker."+event, apiwrite.M("team_id", nil, "resource", "instance", "host", host))
+	})
+	if errors.Is(err, live.ErrNoNode) {
+		return nil, &webauth.Abort{Status: http.StatusNotFound, Message: "Worker not found."}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return c.JSON(http.StatusOK, inertia.P("toast", webform.Notice("success", done)))
+}
+
 func RetryFailedJob(c *webauth.Context) (*webauth.Response, error) {
 	return failedJob(c, "retried", "The job is in the queue again.", func(u *apiwrite.Unit, id string) (string, error) {
 		return horizon.Retry(u.Ctx, u.Tx, u.DB, u.Queue, id)

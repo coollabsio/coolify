@@ -59,7 +59,7 @@ beforeEach(function () {
     Mail::fake();
     Http::fake();
     fakeRemoteProcesses([]);
-    FakeGoWorkersRedis::use();
+    FakeGoWorkersRedis::use([['id' => 'matrix', 'host' => 'matrix-worker', 'version' => '1', 'state' => 'running', 'scheduler' => false, 'started_at' => 1, 'seen_at' => 1, 'pools' => [], 'jobs' => []]]);
 });
 
 it('gives the expected result', function (int $index, string $actorName, string $expected) {

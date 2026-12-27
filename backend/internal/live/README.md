@@ -81,8 +81,9 @@ These variables of Horizon have a meaning in Go. A `WORKER_*` variable wins, and
 
 ## Run several nodes
 
-All nodes share the queues in Redis. Each worker reports itself every second (`nodes.go`), and `Settings` > `Workers`, `GET /api/v1/workers` and the MCP tool `list_workers` show the nodes and the queues. `App\Services\GoWorkers` reads the same keys, so change both together.
+All nodes share the queues in Redis. Each worker reports itself every second (`nodes.go`), and `Settings` > `Workers`, `GET /api/v1/workers` and the MCP tool `list_workers` show the nodes, the queues and the next 50 jobs of each queue. `App\Services\GoWorkers` reads the same keys, so change both together.
 
+- The page, `POST /api/v1/workers/{host}/pause` and the MCP tool `manage_workers` pause any node, because the pause is a key in Redis.
 - `php artisan horizon:drain` also pauses the Go worker of the node, and `horizon:continue` ends both pauses. See [the Cloud guide](../../../docs/cloud-horizon-workers.md).
 - PHP does not read the Go queues. After an hour without a Go worker, the next one moves the older jobs to the failed jobs (`go-workers:since` in `nodes.go`).
 - `scripts/test-laravel-go-nodes` proves this with real processes.

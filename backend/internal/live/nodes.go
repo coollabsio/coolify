@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"slices"
 	"strconv"
@@ -131,6 +132,24 @@ func Pause(ctx context.Context, q *handoff.Queue, host string) error {
 
 func Continue(ctx context.Context, q *handoff.Queue, host string) error {
 	return q.Redis.Del(ctx, pauseKey(q, host)).Err()
+}
+
+// ErrNoNode tells that no worker of the host reported.
+var ErrNoNode = errors.New("no worker runs on this host")
+
+// SetPaused is Pause or Continue for a host that an administrator names. Any node can do it for each other node.
+func SetPaused(ctx context.Context, q *handoff.Queue, host string, paused bool) error {
+	nodes, err := Nodes(ctx, q)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(nodes, func(n Node) bool { return n.Host == host }) {
+		return ErrNoNode
+	}
+	if paused {
+		return Pause(ctx, q, host)
+	}
+	return Continue(ctx, q, host)
 }
 
 // node describes this process now.

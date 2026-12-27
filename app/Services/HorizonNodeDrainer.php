@@ -19,7 +19,6 @@ use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Redis;
 use Laravel\Horizon\Contracts\MasterSupervisorRepository;
 use Laravel\Horizon\MasterSupervisor;
 use Throwable;
@@ -47,9 +46,6 @@ class HorizonNodeDrainer
 
     /** The report of a Go worker that crashed stays for 45 seconds. */
     private const GO_PAUSE_WAIT_SECONDS = 60;
-
-    /** Must be equal to pausedFor in backend/internal/live/nodes.go. */
-    private const GO_PAUSE_SECONDS = 7 * 24 * 60 * 60;
 
     /** The commands of these Go jobs are stopped. The other commands of the Go worker continue. */
     private const GO_CRON_JOBS = [ScheduledTaskJob::class, DatabaseBackupJob::class, VolumeBackupJob::class];
@@ -98,12 +94,7 @@ class HorizonNodeDrainer
      */
     public static function continueGo(): bool
     {
-        return (bool) Redis::connection()->del(self::goPauseKey());
-    }
-
-    private static function goPauseKey(): string
-    {
-        return 'go-workers:paused:'.gethostname();
+        return GoWorkers::continue(gethostname());
     }
 
     /**
@@ -132,7 +123,7 @@ class HorizonNodeDrainer
 
         $runsGo = $this->runsGo();
         if ($runsGo) {
-            Redis::connection()->setex(self::goPauseKey(), self::GO_PAUSE_SECONDS, time());
+            GoWorkers::pause(gethostname());
         }
 
         $deadline = time() + ($runsGo ? self::GO_PAUSE_WAIT_SECONDS : self::PAUSE_WAIT_SECONDS);

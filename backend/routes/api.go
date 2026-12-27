@@ -557,4 +557,6 @@ func workerRoutes(r *api.Router) {
 	r.Instance("/workers/failed-jobs/{uuid}", workers.FailedJob)
 	r.Write("POST /workers/failed-jobs/{uuid}/retry", workers.RetryFailedJob)
 	r.Write("DELETE /workers/failed-jobs/{uuid}", workers.DeleteFailedJob)
+	r.Write("POST /workers/{host}/pause", workers.Pause)
+	r.Write("POST /workers/{host}/continue", workers.Continue)
 }
