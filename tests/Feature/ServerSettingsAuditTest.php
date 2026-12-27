@@ -408,6 +408,6 @@ test('disabling a manual cloudflare tunnel removes its container after the SSH s
 
     Livewire::test(CloudflareTunnel::class, ['server_uuid' => $this->server->uuid])->call('toggleCloudflareTunnels');
 
-    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "nohup setsid sh -c 'sleep 2; docker rm -f coolify-cloudflared' > /dev/null 2>&1 < /dev/null &"));
+    Process::assertRan(fn ($process) => str_contains(remoteProcessScript($process), "sh -c 'nohup setsid sh -c \"sleep 2; docker rm -f coolify-cloudflared\" > /dev/null 2>&1 < /dev/null &'"));
     expect($this->server->settings->fresh()->is_cloudflare_tunnel)->toBeFalsy();
 });
