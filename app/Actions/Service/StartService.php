@@ -4,6 +4,7 @@ namespace App\Actions\Service;
 
 use App\Actions\Shared\EnsureContentFilesOnServer;
 use App\Events\ServiceStartFinished;
+use App\Jobs\CoolifyTask;
 use App\Jobs\NotifyResourceStoppedJob;
 use App\Jobs\ScanResourceImagesJob;
 use App\Jobs\ServerFilesFromServerJob;
@@ -97,7 +98,7 @@ class StartService
             }
         }
 
-        $activity = remote_process($commands, $service->server, type_uuid: $service->uuid, callEventOnFinish: 'ServiceStartFinished', callEventData: ServiceStartFinished::dataFor($service), queue: deployment_queue());
+        $activity = remote_process($commands, $service->server, type_uuid: $service->uuid, callEventOnFinish: 'ServiceStartFinished', callEventData: ServiceStartFinished::dataFor($service), timeout: CoolifyTask::longRunningTimeoutSeconds(), queue: deployment_queue());
         ScanResourceImagesJob::dispatchAfterStart($service);
 
         return $activity;
