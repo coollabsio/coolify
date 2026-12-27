@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Service\StartService;
+use App\Jobs\CoolifyTask;
 use App\Models\Environment;
 use App\Models\InstanceSettings;
 use App\Models\PrivateKey;
@@ -126,3 +127,11 @@ it('stops the containers of a service only after the image check of a restart', 
             "docker rm -f oneshot-{$service->uuid} web-{$service->uuid}",
         ], true)))->toBeTrue();
 })->with(['root' => 'root', 'non-root' => 'deploy']);
+
+test('an image pull of a service start can run until the SSH command timeout', function () {
+    config(['constants.ssh.command_timeout' => 3600]);
+
+    StartService::run(serviceRestartImageCheckService('root'), pullLatestImages: true);
+
+    Bus::assertDispatched(CoolifyTask::class, fn (CoolifyTask $job): bool => $job->timeout > 3600);
+});
