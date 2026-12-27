@@ -2,9 +2,13 @@
 
 use App\Enums\ProcessStatus;
 use App\Jobs\CoolifyTask;
+use App\Livewire\ActivityMonitor;
 use App\Models\Server;
 use App\Models\Team;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Queue\TimeoutExceededException;
+use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
 
@@ -62,4 +66,21 @@ test('marks activity as error with default message when exception is null', func
 
     expect($properties['status'])->toBe(ProcessStatus::ERROR->value)
         ->and($properties['error'])->toBe('Job permanently failed');
+});
+
+test('a task that timed out shows its error and stops the log polling', function () {
+    $server = Server::first();
+    $user = User::factory()->create();
+    $server->team->members()->attach($user->id, ['role' => 'owner']);
+    $this->activity->properties = $this->activity->properties->merge(['team_id' => $server->team_id]);
+    $this->activity->save();
+    $this->actingAs($user);
+    session(['currentTeam' => $server->team]);
+
+    $monitor = Livewire::test(ActivityMonitor::class)->call('newMonitorActivity', $this->activity->id);
+    $this->job->failed(new TimeoutExceededException('App\Jobs\CoolifyTask has timed out.'));
+
+    $monitor->call('polling')
+        ->assertSet('isPollingActive', false)
+        ->assertSee('The command on the server timed out after 600 seconds.');
 });
