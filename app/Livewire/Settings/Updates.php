@@ -6,6 +6,7 @@ use App\Actions\Settings\SaveUpdateSettings;
 use App\Jobs\CheckForUpdatesJob;
 use App\Models\InstanceSettings;
 use App\Models\Server;
+use App\Support\InstancePostgres;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Validate;
@@ -150,6 +151,8 @@ class Updates extends Component
 
     public function render()
     {
-        return view('livewire.settings.updates');
+        return view('livewire.settings.updates', [
+            'postgres' => InstancePostgres::current()?->toArray(),
+        ]);
     }
 }

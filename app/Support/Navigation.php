@@ -142,7 +142,7 @@ final class Navigation
                 ['label' => 'Settings', 'icon' => 'settings', 'visible' => $teamWide && isInstanceAdmin(), 'children' => [
                     ['label' => 'General', 'icon' => 'settings', 'href' => route('settings.index'), 'active' => $request->is('settings')],
                     ['label' => 'Advanced', 'icon' => 'grid', 'href' => route('settings.advanced'), 'active' => $request->is('settings/advanced')],
-                    ['label' => 'Updates', 'icon' => 'refresh3', 'href' => route('settings.updates'), 'active' => $request->is('settings/updates')],
+                    ['label' => 'Updates', 'icon' => 'refresh3', 'href' => route('settings.updates'), 'active' => $request->is('settings/updates'), 'warning' => $teamWide && isInstanceAdmin() && InstancePostgres::current()?->needsUpgrade()],
                     ['label' => 'Image Scanning', 'icon' => 'shield-alert', 'href' => route('settings.image-scanning'), 'active' => $request->is('settings/image-scanning')],
                     ['label' => 'Workers', 'icon' => 'servers', 'href' => route('settings.workers'), 'active' => $request->is('settings/workers'), 'experimental' => true],
                     ['label' => 'Authentication', 'icon' => 'keys', 'href' => route('settings.oauth'), 'active' => $request->is('settings/oauth*'), 'sectionStart' => true],
