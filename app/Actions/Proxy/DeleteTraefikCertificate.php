@@ -39,7 +39,7 @@ class DeleteTraefikCertificate
             ->values()
             ->all();
 
-        SaveTraefikAcmeFile::run($server, $this->acmeService->deleteCertificates($contents, $certificateIds));
+        SaveTraefikAcmeFile::run($server, $this->acmeService->deleteCertificates($contents, $certificateIds), $contents);
 
         // Traefik keeps loaded certificates in memory until it restarts.
         $server->proxy->certificates_restart_required = true;

@@ -2,6 +2,7 @@
 
 use App\Exceptions\RateLimitException;
 use App\Services\VultrService;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -30,7 +31,7 @@ it('maps final Vultr API error responses', function (int $status, string $messag
         ->and($exception->getMessage())->toBe('Vultr API error: '.$message)
         ->and($exception->getCode())->toBe($status);
 
-    Http::assertSentCount(3);
+    Http::assertSentCount(1);
 })->with([
     'unauthorized' => [401, 'Unauthorized'],
     'unprocessable entity' => [422, 'Invalid instance parameters'],
@@ -39,8 +40,8 @@ it('maps final Vultr API error responses', function (int $status, string $messag
 it('maps a final Vultr rate-limit response with Retry-After', function () {
     Http::fake([
         'https://api.vultr.com/v2/instances' => Http::sequence()
-            ->push(['error' => 'Temporary provider error'], 500)
-            ->push(['error' => 'Temporary provider error'], 500)
+            ->push(['error' => 'Too many requests'], 429)
+            ->push(['error' => 'Too many requests'], 429)
             ->push(['error' => 'Too many requests'], 429, ['Retry-After' => '30']),
     ]);
 
@@ -211,4 +212,29 @@ it('encodes instance IDs in request paths', function () {
     expect($service->getInstance('instance/1')['id'])->toBe('instance/1');
 
     Http::assertSent(fn ($request) => $request->url() === 'https://api.vultr.com/v2/instances/instance%2F1');
+});
+
+it('orders a Vultr server only once when the result of the order is unknown', function (Closure $reply) {
+    $orders = 0;
+    Http::fake(['https://api.vultr.com/v2/instances' => function () use (&$orders, $reply) {
+        $orders++;
+
+        return $reply();
+    }]);
+
+    expect(fn () => (new VultrService('test-token'))->createInstance([]))->toThrow(Exception::class);
+
+    expect($orders)->toBe(1);
+})->with([
+    'server error' => [fn () => Http::response(['error' => 'Temporary provider error'], 502)],
+    'timeout' => [fn () => throw new ConnectionException('Operation timed out')],
+]);
+
+it('sends a Vultr request that changes nothing again after a server error', function () {
+    Http::fake(['https://api.vultr.com/v2/*' => Http::sequence()
+        ->push(['error' => 'Temporary provider error'], 502)
+        ->push(['regions' => [['id' => 'ams']]]),
+    ]);
+
+    expect((new VultrService('test-token'))->getRegions())->toHaveCount(1);
 });
