@@ -12,11 +12,12 @@ import (
 	"time"
 
 	"app/internal/access"
-	"app/internal/apitokens"
 	"app/internal/apiwrite"
 	"app/internal/idtoken"
 	"app/internal/outbound"
 	"app/internal/phpvalue"
+
+	"go.laravel.com/str"
 )
 
 const (
@@ -359,7 +360,7 @@ func issue(c *apiwrite.Call, p publisher, issuer string, claims *apiwrite.Map) (
 		return "", 0, &refusedToken{"The owner of the trusted publisher no longer has this access.", "owner_lacks_access", issuer, nil}
 	}
 
-	entropy := apitokens.RandomToken(40)
+	entropy := str.Random(40)
 	secret := fmt.Sprintf("%s%08x", entropy, crc32.ChecksumIEEE([]byte(entropy)))
 	now := c.Now().Truncate(time.Second)
 	expires := now.Add(time.Duration(p.minutes) * time.Minute)

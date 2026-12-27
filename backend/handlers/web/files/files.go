@@ -26,7 +26,8 @@ import (
 	"app/internal/stopping"
 	"app/internal/webauth"
 	"app/internal/webdownload"
-	"app/internal/websession"
+
+	"go.laravel.com/str"
 )
 
 // MaxUpload is ResourceFileBrowser::MAX_UPLOAD_KILOBYTES.
@@ -524,7 +525,7 @@ func (p *place) download(target, name string) (*webauth.Response, error) {
 		return resources.Toasts(p.Context, inertia.P("pending", id),
 			resources.Toast{Type: "info", Title: "Info", Text: resources.E("Preparing " + name + ". The download starts when it is ready.")})
 	}
-	token := websession.Random(64)
+	token := str.Random(64)
 	err = cache.PutValue(p, "file-browser-download:"+token, map[string]any{"user_id": p.User.ID, "resource_type": p.class, "resource_id": p.id,
 		"server_id": p.server.ID, "container": p.container, "path": target, "name": name, "is_dir": directory, "use_helper": p.helper}, webdownload.LinkTime)
 	if err != nil {

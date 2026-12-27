@@ -17,7 +17,8 @@ import (
 	"app/internal/outbound"
 	"app/internal/phpserialize"
 	"app/internal/remote"
-	"app/internal/websession"
+
+	"go.laravel.com/str"
 )
 
 // The times of FileDownloadStorageService. S3 checks a link when the download starts, so a download that has started
@@ -97,7 +98,7 @@ func (a fileDownload) upload(ctx context.Context, d *live.Deps) (link string, er
 	if err != nil {
 		return "", err
 	}
-	key := downloadsPrefix + websession.Random(48)
+	key := downloadsPrefix + str.Random(48)
 	// Queue the delete first, so a partial upload is removed as well.
 	if err := d.Queue.Push(ctx, handoff.Job{Class: `App\Jobs\DeleteFileDownloadJob`, Args: handoff.Args{"s3StorageId": a.Storage, "key": key}, Delay: objectKept}); err != nil {
 		return "", err

@@ -3,12 +3,12 @@
 package websession
 
 import (
-	"crypto/rand"
-	"math/big"
 	"slices"
 	"strings"
 
 	"app/internal/phpserialize"
+
+	"go.laravel.com/str"
 )
 
 const (
@@ -27,20 +27,6 @@ type Session struct {
 	drop []string
 }
 
-// Random returns n characters of the alphabet of Str::random.
-func Random(n int) string {
-	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-	out, limit := make([]byte, n), big.NewInt(int64(len(alphabet)))
-	for i := range out {
-		index, err := rand.Int(rand.Reader, limit)
-		if err != nil {
-			panic(err)
-		}
-		out[i] = alphabet[index.Int64()]
-	}
-	return string(out)
-}
-
 func validID(id string) bool {
 	if len(id) != 40 {
 		return false
@@ -55,7 +41,7 @@ func validID(id string) bool {
 
 func newSession(id string) *Session {
 	if !validID(id) {
-		id = Random(40)
+		id = str.Random(40)
 	}
 	return &Session{id: id, data: List()}
 }
@@ -63,7 +49,7 @@ func newSession(id string) *Session {
 func (s *Session) ID() string    { return s.id }
 func (s *Session) Token() string { return s.String("_token") }
 
-func (s *Session) RegenerateToken() { s.Put("_token", Random(40)) }
+func (s *Session) RegenerateToken() { s.Put("_token", str.Random(40)) }
 
 // Get reads a key as session()->get() does: the exact key, then the path of a dotted key.
 func (s *Session) Get(key string) *Value {
@@ -254,7 +240,7 @@ func (s *Session) SetTeamID(id int64) {
 // privileges, or an attacker who planted the old id keeps the session.
 func (s *Session) Regenerate() {
 	s.drop = append(s.drop, s.id)
-	s.id, s.exists = Random(40), false
+	s.id, s.exists = str.Random(40), false
 	s.RegenerateToken()
 }
 

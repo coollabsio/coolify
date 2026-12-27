@@ -15,6 +15,7 @@ import (
 	"app/internal/phpserialize"
 	"go.laravel.com/cookie"
 	"go.laravel.com/crypt"
+	"go.laravel.com/str"
 )
 
 const testKey = "base64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
@@ -150,12 +151,12 @@ func TestCSRFToken(t *testing.T) {
 		"read":               {"GET", nil, nil, true},
 		"missing":            {"POST", nil, nil, false},
 		"input":              {"POST", Input{"_token": s.Token()}, nil, true},
-		"wrong input":        {"DELETE", Input{"_token": Random(40)}, header("X-Csrf-Token", s.Token()), false},
+		"wrong input":        {"DELETE", Input{"_token": str.Random(40)}, header("X-Csrf-Token", s.Token()), false},
 		"array input":        {"POST", Input{"_token": []any{s.Token()}}, header("X-Csrf-Token", s.Token()), false},
 		"header":             {"PATCH", nil, header("X-Csrf-Token", s.Token()), true},
 		"encrypted header":   {"POST", nil, header("X-Xsrf-Token", cookie.Encrypt(e, "XSRF-TOKEN", s.Token())), true},
 		"plain xsrf":         {"POST", nil, header("X-Xsrf-Token", s.Token()), false},
-		"other session":      {"POST", nil, header("X-Xsrf-Token", cookie.Encrypt(e, "XSRF-TOKEN", Random(40))), false},
+		"other session":      {"POST", nil, header("X-Xsrf-Token", cookie.Encrypt(e, "XSRF-TOKEN", str.Random(40))), false},
 		"empty":              {"POST", Input{"_token": nil}, header("X-Csrf-Token", ""), false},
 		"token without data": {"POST", nil, header("X-Xsrf-Token", e.EncryptString("")), false},
 	} {
@@ -236,7 +237,7 @@ func TestInputWithLongNamesNeedsLittleMemory(t *testing.T) {
 }
 
 func TestRegenerateReplacesIDAndToken(t *testing.T) {
-	s := newSession(Random(40))
+	s := newSession(str.Random(40))
 	s.RegenerateToken()
 	s.Put("kept", 1)
 	id, token := s.ID(), s.Token()

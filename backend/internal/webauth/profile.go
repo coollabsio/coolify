@@ -1,6 +1,6 @@
 package webauth
 
-import "app/internal/websession"
+import "go.laravel.com/str"
 
 // PasskeysAvailable tells whether the instance has passkeys, and whether this address can have them.
 func (c *Context) PasskeysAvailable() (enabled, available bool, err error) {
@@ -20,7 +20,7 @@ func (c *Context) SignOut() error {
 	if err := c.Logout(); err != nil {
 		return err
 	}
-	c.Session.Put("_token", websession.Random(40))
+	c.Session.Put("_token", str.Random(40))
 	return nil
 }
 

@@ -21,6 +21,7 @@ import (
 	"app/internal/websession"
 
 	"github.com/redis/go-redis/v9"
+	"go.laravel.com/str"
 )
 
 // sealed is encrypt($text), which PHP reads with decrypt().
@@ -31,7 +32,7 @@ func (a *App) sealed(text string) string {
 func (a *App) recoveryCodes() (string, error) {
 	codes := make([]string, 8)
 	for i := range codes {
-		codes[i] = websession.Random(10) + "-" + websession.Random(10)
+		codes[i] = str.Random(10) + "-" + str.Random(10)
 	}
 	raw, err := json.Marshal(codes)
 	return a.sealed(string(raw)), err

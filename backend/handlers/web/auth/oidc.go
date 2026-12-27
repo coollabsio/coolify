@@ -17,7 +17,8 @@ import (
 	"app/internal/phpserialize"
 	"app/internal/phpvalue"
 	"app/internal/webauth"
-	"app/internal/websession"
+
+	"go.laravel.com/str"
 )
 
 const (
@@ -160,7 +161,7 @@ func pullFlowValue(c *webauth.Context, key string) string {
 }
 
 func startOIDC(c *webauth.Context, p *oauthProvider, state string) (string, error) {
-	nonce := websession.Random(40)
+	nonce := str.Random(40)
 	c.Session.Forget("oidc.nonce", "oidc.code_verifier")
 	putFlowValue(c, "oidc.nonce."+state, nonce)
 	query := append(p.authorization(scopeList(p.scopes), state), [2]string{"nonce", nonce})

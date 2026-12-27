@@ -1,30 +1,12 @@
 package databases
 
 import (
-	"crypto/rand"
 	"regexp"
 
 	"app/internal/apiwrite"
+
+	"go.laravel.com/str"
 )
-
-// NewPassword is Str::password($length, symbols: false).
-func NewPassword(length int) string {
-	const letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-	out := make([]byte, 0, length)
-	for len(out) < length {
-		var random [96]byte
-		rand.Read(random[:])
-		for _, b := range random {
-			// The limit keeps every letter equally likely.
-			if len(out) < length && int(b) < 256/len(letters)*len(letters) {
-				out = append(out, letters[int(b)%len(letters)])
-			}
-		}
-	}
-	return string(out)
-}
-
-func newPassword() string { return NewPassword(64) }
 
 var supabaseImage = regexp.MustCompile(`(^|/)supabase/postgres(:|@|$)`)
 
@@ -39,7 +21,7 @@ func (e Engine) Create(u *apiwrite.Unit, environment int64, destination *apiwrit
 		attributes.Set("image", e.image)
 	}
 	for _, column := range e.secrets {
-		attributes.Set(column, newPassword())
+		attributes.Set(column, str.Random(64))
 	}
 	attributes.Set("environment_id", environment)
 	attributes.Set("destination_id", destination.ID())
@@ -67,7 +49,7 @@ func (e Engine) Create(u *apiwrite.Unit, environment int64, destination *apiwrit
 		return database, nil
 	}
 	if redisPassword == nil {
-		redisPassword = newPassword()
+		redisPassword = str.Random(64)
 	}
 	for _, variable := range [][2]any{{"REDIS_PASSWORD", redisPassword}, {"REDIS_USERNAME", "default"}} {
 		if _, err := u.Create("environment_variable", apiwrite.M("key", variable[0], "value", variable[1],

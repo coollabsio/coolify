@@ -1,7 +1,6 @@
 package services
 
 import (
-	"crypto/rand"
 	"slices"
 	"strings"
 
@@ -9,6 +8,8 @@ import (
 	"app/internal/compose"
 	"app/internal/composestore"
 	"app/internal/envvars"
+
+	"go.laravel.com/str"
 )
 
 // NewService is a service to create from a Compose file.
@@ -32,7 +33,7 @@ func CreateFromCompose(u *apiwrite.Unit, n NewService) (*apiwrite.Record, error)
 		attributes.Set("service_type", prefix)
 		attributes.Set("template_reference_hash", compose.Fingerprint(n.Template.Compose))
 	}
-	attributes.Set("name", prefix+"-"+RandomText(10))
+	attributes.Set("name", prefix+"-"+str.Random(10))
 	if n.Connect || n.Template != nil && slices.Contains(needsPredefinedNetwork, prefix) {
 		attributes.Set("connect_to_docker_network", true)
 	}
@@ -134,20 +135,4 @@ func applyPrerequisites(c *apiwrite.Unit, service *apiwrite.Record) error {
 		}
 	}
 	return nil
-}
-
-// RandomText is str()->random($length).
-func RandomText(length int) string {
-	const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-	var out []byte
-	for len(out) < length {
-		var random [32]byte
-		rand.Read(random[:])
-		for _, b := range random {
-			if len(out) < length && int(b) < 256/len(letters)*len(letters) {
-				out = append(out, letters[int(b)%len(letters)])
-			}
-		}
-	}
-	return string(out)
 }

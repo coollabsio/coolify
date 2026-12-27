@@ -8,7 +8,8 @@ import (
 	"app/internal/downtime"
 	"app/internal/instancesettings"
 	"app/internal/live"
-	"app/internal/websession"
+
+	"go.laravel.com/str"
 )
 
 func init() {
@@ -105,7 +106,7 @@ func down(c *Console) error {
 	}
 	mode := downtime.Mode{Redirect: redirect, Retry: c.Text("retry"), Refresh: c.Text("refresh"), Secret: c.Text("secret"), Status: c.Number("status")}
 	if c.Flag("with-secret") {
-		mode.Secret = websession.Random(16)
+		mode.Secret = str.Random(16)
 	}
 	if err := downtime.Start(c, c.Redis, c.CachePrefix, mode); err != nil {
 		return err

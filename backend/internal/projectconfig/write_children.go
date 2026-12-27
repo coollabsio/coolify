@@ -10,11 +10,12 @@ import (
 
 	"app/internal/apiwrite"
 	"app/internal/databaseops"
-	"app/internal/databases"
 	"app/internal/export"
 	"app/internal/handoff"
 	"app/internal/remote"
 	storagespkg "app/internal/storages"
+
+	"go.laravel.com/str"
 )
 
 // writer writes the resources of a file. refs are the values of the resource.<key>.<property> references.
@@ -558,5 +559,5 @@ func generate(kind string, length any) string {
 		rand.Read(random)
 		return base64.StdEncoding.EncodeToString(random)[:size]
 	}
-	return databases.NewPassword(int(apiwrite.Int(or(length, int64(64)))))
+	return str.Random(int(apiwrite.Int(or(length, int64(64)))))
 }

@@ -17,6 +17,7 @@ import (
 	"app/internal/websession"
 
 	"go.laravel.com/hash"
+	"go.laravel.com/str"
 )
 
 // Answers of the Fortify controllers.
@@ -189,7 +190,7 @@ func useRecoveryCode(c *webauth.Context, user *webauth.User, given string) (bool
 	if used < 0 {
 		return false, nil
 	}
-	codes[used] = websession.Random(10) + "-" + websession.Random(10)
+	codes[used] = str.Random(10) + "-" + str.Random(10)
 	raw, err := json.Marshal(codes)
 	if err != nil {
 		return false, err

@@ -15,8 +15,8 @@ import (
 	"unicode/utf8"
 
 	"app/internal/outbound"
-	"app/internal/websession"
 	"go.laravel.com/hash"
+	"go.laravel.com/str"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -26,11 +26,11 @@ func HashPassword(password string) (string, error) {
 }
 
 // UnusablePassword is a password that nobody knows.
-func UnusablePassword() string { return websession.Random(64) }
+func UnusablePassword() string { return str.Random(64) }
 
 // AbsentPassword is a password hash for accounts that do not exist. Its check takes as long as a real one.
 var AbsentPassword = sync.OnceValue(func() string {
-	made, err := bcrypt.GenerateFromPassword([]byte(websession.Random(40)), bcryptRounds())
+	made, err := bcrypt.GenerateFromPassword([]byte(str.Random(40)), bcryptRounds())
 	if err != nil {
 		panic(err)
 	}
@@ -45,7 +45,7 @@ func bcryptRounds() int {
 }
 
 // NewRememberToken ends the remember-me cookies of a user.
-func NewRememberToken() string { return websession.Random(60) }
+func NewRememberToken() string { return str.Random(60) }
 
 var (
 	mixedCase  = regexp.MustCompile(`\p{Ll}.*\p{Lu}|\p{Lu}.*\p{Ll}`)

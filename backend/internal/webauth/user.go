@@ -12,9 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"app/internal/websession"
-
 	"go.laravel.com/hash"
+	"go.laravel.com/str"
 )
 
 // sha1("Illuminate\Auth\SessionGuard") names the login in the session and the remember-me cookie.
@@ -225,7 +224,7 @@ func (c *Context) Login(user *User, remember bool) error {
 	}
 	if remember {
 		if user.rememberToken == "" {
-			token := websession.Random(60)
+			token := str.Random(60)
 			// Another request can set the token first. Use the stored one.
 			err := c.App.DB.QueryRowContext(c, `UPDATE users SET remember_token=CASE WHEN COALESCE(remember_token,'')='' THEN $2 ELSE remember_token END
  WHERE id=$1 RETURNING remember_token`, user.ID, token).Scan(&user.rememberToken)
@@ -259,7 +258,7 @@ func (c *Context) Leave() error {
 		c.Cookies.Forget(rememberKey)
 	}
 	if user != nil && user.rememberToken != "" {
-		if _, err := c.App.DB.ExecContext(c, `UPDATE users SET remember_token=$2 WHERE id=$1`, user.ID, websession.Random(60)); err != nil {
+		if _, err := c.App.DB.ExecContext(c, `UPDATE users SET remember_token=$2 WHERE id=$1`, user.ID, str.Random(60)); err != nil {
 			return err
 		}
 	}

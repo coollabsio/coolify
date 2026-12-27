@@ -1,8 +1,6 @@
 package deployments
 
 import (
-	"crypto/rand"
-
 	"app/handlers/web/resourcepage"
 	"app/handlers/web/resources"
 	"app/internal/apiwrite"
@@ -12,6 +10,8 @@ import (
 	"app/internal/notify"
 	"app/internal/webauth"
 	"app/internal/webplace"
+
+	"go.laravel.com/str"
 )
 
 // Webhooks is the section with the deploy webhooks of a resource.
@@ -126,7 +126,7 @@ func GenerateWebhook(p *resources.Page) (*webauth.Response, error) {
 		if provider.key != in.Text("provider") {
 			continue
 		}
-		secret := randomText(40)
+		secret := str.Random(40)
 		if err := p.Record.Set(provider.attribute, secret); err != nil {
 			return nil, err
 		}
@@ -136,17 +136,4 @@ func GenerateWebhook(p *resources.Page) (*webauth.Response, error) {
 		return resourcepage.Answer(p.Context, inertia.P("property", provider.property, "secret", secret), resourcepage.Success("New "+provider.label+" generated and saved."))
 	}
 	return nil, webauth.Missing("Application")
-}
-
-// randomText is Str::random(): letters and digits from the system random source.
-func randomText(length int) string {
-	const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-	out, one := make([]byte, 0, length), make([]byte, 1)
-	for len(out) < length {
-		_, _ = rand.Read(one) // It never fails.
-		if n := int(one[0]) & 63; n < len(letters) {
-			out = append(out, letters[n])
-		}
-	}
-	return string(out)
 }

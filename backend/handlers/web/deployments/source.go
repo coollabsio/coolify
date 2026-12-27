@@ -25,6 +25,8 @@ import (
 	"app/internal/remote"
 	"app/internal/webauth"
 	"app/internal/webplace"
+
+	"go.laravel.com/str"
 )
 
 // Source is the section with the Git repository of an application.
@@ -110,7 +112,7 @@ func installURL(p *resources.Page, source *apiwrite.Record) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	state := randomText(64)
+	state := str.Random(64)
 	sum := sha256.Sum256([]byte(state))
 	saved := phpserialize.List()
 	for _, pair := range [][2]any{{"action", "install"}, {"github_app_id", source.ID()}, {"team_id", source.Raw("team_id")}, {"user_id", p.User.ID}} {

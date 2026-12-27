@@ -1,10 +1,8 @@
 package teams
 
 import (
-	"crypto/rand"
 	"database/sql"
 	"errors"
-	"math/big"
 	"net/http"
 	"net/url"
 	"slices"
@@ -19,8 +17,9 @@ import (
 	"app/internal/notify"
 	"app/internal/webaction"
 	"app/internal/webauth"
-	"app/internal/websession"
 	"app/internal/webshell"
+
+	"go.laravel.com/str"
 )
 
 // ranks is App\Enums\Role::rank().
@@ -314,31 +313,6 @@ func CheckInvitationAccess(c *webauth.Context) (*webauth.Response, error) {
 	return c.JSON(http.StatusOK, inertia.P("access", grantsJSON(grants), "summary", accessSummary(grants, false), "rows", accessRows(grants)))
 }
 
-// randomPassword is Str::password(): 32 letters, numbers and symbols.
-func randomPassword() (string, error) {
-	const letters, numbers, symbols = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789", "~!#$%^&*()-_.,<>?/\\{}[]|:;"
-	out := []byte{}
-	for i := range 32 {
-		set := letters + numbers + symbols
-		if i < 3 {
-			set = []string{letters, numbers, symbols}[i]
-		}
-		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(set))))
-		if err != nil {
-			return "", err
-		}
-		out = append(out, set[n.Int64()])
-	}
-	for i := len(out) - 1; i > 0; i-- {
-		n, err := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
-		if err != nil {
-			return "", err
-		}
-		out[i], out[n.Int64()] = out[n.Int64()], out[i]
-	}
-	return string(out), nil
-}
-
 func Invite(c *webauth.Context) (*webauth.Response, error) {
 	team, err := formTeam(c)
 	if err != nil {
@@ -428,7 +402,7 @@ func createInvitation(c *webauth.Context, team *webauth.Team, email, role string
 			}
 		}
 		// The account is read after the expired invitation is gone, because that can delete an unused account.
-		uuid := strings.ToLower(websession.Random(32))
+		uuid := strings.ToLower(str.Random(32))
 		link = base + c.Path("team.invitation.show", "uuid", uuid)
 		user, err := u.Load("user", "email=$1", email)
 		if err != nil {
@@ -442,17 +416,14 @@ func createInvitation(c *webauth.Context, team *webauth.Team, email, role string
 		}
 		switch {
 		case fresh:
-			password, err := randomPassword()
-			if err != nil {
-				return err
-			}
+			password := str.Password(32)
 			if err := inviteAccount(c, u, email, password); err != nil {
 				return err
 			}
 			link = base + c.Path("auth.link") + "?token=" + url.QueryEscape(c.App.Crypt.EncryptString(email+"@@@"+uuid+"@@@"+password))
 		case apiwrite.Bool(user.Get("created_by_invitation")) || user.Raw("email_verified_at") == nil:
 			// The login does not prove who uses this account, so it accepts only with the token of this link.
-			link += "?token=" + websession.Random(64)
+			link += "?token=" + str.Random(64)
 		}
 		via := "link"
 		if mailed {

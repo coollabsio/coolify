@@ -3,9 +3,10 @@ package credentials
 import (
 	"strings"
 
-	"app/internal/apitokens"
 	"app/internal/apiwrite"
 	"app/internal/outbound"
+
+	"go.laravel.com/str"
 )
 
 var gitlabFields = []string{"name", "html_url", "api_url", "custom_user", "custom_port", "group_name", "client_id",
@@ -52,7 +53,7 @@ func CreateGitlab(c *apiwrite.Call) (*apiwrite.Response, error) {
 	}
 	webhook := in.Get("webhook_token")
 	if !apiwrite.Bool(webhook) {
-		webhook = apitokens.RandomToken(32)
+		webhook = str.Random(32)
 	}
 	fields := apiwrite.M(
 		"name", in.Get("name"), "html_url", html, "api_url", api,

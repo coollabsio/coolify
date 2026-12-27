@@ -16,6 +16,8 @@ import (
 	"app/internal/phpvalue"
 	"app/internal/webauth"
 	"app/internal/websession"
+
+	"go.laravel.com/str"
 )
 
 // Messages of a refused sign-in. Every other reason gives callbackFailed.
@@ -161,7 +163,7 @@ func StartOAuth(c *webauth.Context) (*webauth.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	state := websession.Random(40)
+	state := str.Random(40)
 	c.Session.Put("state", state)
 	var target string
 	if p.name == "oidc" {

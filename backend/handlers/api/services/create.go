@@ -10,6 +10,8 @@ import (
 	"app/internal/composestore"
 	"app/internal/services"
 	tagspkg "app/internal/tags"
+
+	"go.laravel.com/str"
 )
 
 func Create(c *apiwrite.Call) (*apiwrite.Response, error) {
@@ -159,7 +161,7 @@ func createCustom(c *apiwrite.Call, in apiwrite.Input, at place) (*apiwrite.Reco
 	}
 	name := in.Get("name")
 	if name == nil {
-		name = "service-" + services.RandomText(10)
+		name = "service-" + str.Random(10)
 	}
 	service := c.New("service")
 	attributes := at.attributes(source)

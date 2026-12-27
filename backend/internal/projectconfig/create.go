@@ -2,7 +2,8 @@ package projectconfig
 
 import (
 	"app/internal/apiwrite"
-	"app/internal/websession"
+
+	"go.laravel.com/str"
 )
 
 // GitAttributes is ConfigLinks::gitAttributes(): the source, repository and server of a git link. Each record belongs to the team.
@@ -20,7 +21,7 @@ func GitAttributes(c *apiwrite.Call, data apiwrite.Input) (*apiwrite.Map, error)
 	if path == nil {
 		path = "coolify.json"
 	}
-	attributes := apiwrite.M("repository", data.Get("repository"), "branch", data.Get("branch"), "file_path", path, "webhook_secret", websession.Random(40))
+	attributes := apiwrite.M("repository", data.Get("repository"), "branch", data.Get("branch"), "file_path", path, "webhook_secret", str.Random(40))
 	placement, err := Placement(c, data)
 	if err != nil {
 		return nil, err

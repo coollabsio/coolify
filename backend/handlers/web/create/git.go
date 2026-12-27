@@ -20,8 +20,9 @@ import (
 	"app/internal/remote"
 	"app/internal/sitearchive"
 	"app/internal/webauth"
-	"app/internal/websession"
 	"app/internal/webshell"
+
+	"go.laravel.com/str"
 )
 
 // maxBranchLookups limits the splits of the path after /tree/, because each one costs a request to GitHub.
@@ -476,7 +477,7 @@ func installationURL(c *webauth.Context, u *apiwrite.Unit, app *apiwrite.Record)
 	if !ok {
 		return "", errors.New("the page needs the Redis cache")
 	}
-	state := websession.Random(64)
+	state := str.Random(64)
 	err = redis.PutValue(c, fmt.Sprintf("github-app-setup-state:%x", sha256.Sum256([]byte(state))),
 		apiwrite.M("action", "install", "github_app_id", app.ID(), "team_id", app.Get("team_id"), "user_id", c.User.ID), time.Hour)
 	return gitsource.InstallURL(app, application.Kebab(app.Text("name")), state), err

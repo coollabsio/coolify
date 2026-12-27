@@ -4,9 +4,7 @@
 package application
 
 import (
-	"crypto/rand"
 	"encoding/base64"
-	"math/big"
 	"slices"
 	"strings"
 	"time"
@@ -15,6 +13,8 @@ import (
 	"app/internal/compose"
 	"app/internal/compose/php"
 	"app/internal/envvars"
+
+	"go.laravel.com/str"
 )
 
 func init() {
@@ -79,11 +79,7 @@ func init() {
 			if app.Get(field) != nil {
 				continue
 			}
-			secret, err := randomString(40)
-			if err == nil {
-				err = app.Set(field, secret)
-			}
-			if err != nil {
+			if err := app.Set(field, str.Random(40)); err != nil {
 				return err
 			}
 		}
@@ -359,21 +355,6 @@ func networkAliases(value any) any {
 		return nil
 	}
 	return string(raw)
-}
-
-// randomString is Str::random().
-func randomString(length int) (string, error) {
-	const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-	limit := big.NewInt(int64(len(letters)))
-	out := make([]byte, length)
-	for i := range out {
-		n, err := rand.Int(rand.Reader, limit)
-		if err != nil {
-			return "", err
-		}
-		out[i] = letters[n.Int64()]
-	}
-	return string(out), nil
 }
 
 func authorizeReferences(u *apiwrite.Unit, app *apiwrite.Record) error {
