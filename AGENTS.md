@@ -49,7 +49,7 @@ scripts/upgrade-test snapshot  # Save the stable installation for repeat runs
 scripts/upgrade-test run local # Build or reuse the production image, upgrade and verify
 ```
 
-For the Laravel Go pilot, replace the last command with `scripts/upgrade-test run mixed`. After it passes, run `scripts/upgrade-test rollback` to test the PHP image from the same revision against the upgraded database. Both commands verify the installation after a VM restart.
+For the image without PHP, replace the last command with `scripts/upgrade-test run go`. After it passes, run `scripts/upgrade-test rollback` to test the PHP image from the same revision against the upgraded database. Both commands verify the installation after a VM restart.
 
 For a published PR image, replace the last command with `scripts/upgrade-test run pr-12345` using the actual PR number. Local mode checks the Git revision. PR mode checks the tag, which can change.
 

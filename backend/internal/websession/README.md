@@ -1,6 +1,6 @@
 # Signed-in web pages in Go
 
-`backend/cmd/web` serves Svelte (Inertia) pages with the sessions, cookies and rate limits of the PHP application. It is off by default and listens on loopback only. The mixed image routes requests to it with `COOLIFY_GO_ROUTES=web`. A user can move between PHP and Go with each request.
+`backend/cmd/web` serves Svelte (Inertia) pages with the sessions, cookies and rate limits of the PHP application. It listens on loopback only, behind Nginx. PHP and Go read the same sessions, so users stay signed in when the image changes.
 
 | Package | Contents |
 | --- | --- |
@@ -12,7 +12,7 @@
 | `handlers/web/<resource>` | The pages and form actions |
 | `bootstrap/web/web.go` | Connects the parts and starts the server |
 
-Go answers `501` with `X-Coolify-Runtime: unported` and changes nothing when PHP must serve the request: a route without a handler, the classic interface, maintenance mode, a file upload to a route without `HandleUpload`, a user without a team, or a session with a value that Go cannot keep.
+Without `COOLIFY_GO_ONLY=true`, as in the comparisons, Go answers `501` with `X-Coolify-Runtime: unported` and changes nothing when PHP must serve the request: a route without a handler, the classic interface, maintenance mode, a file upload to a route without `HandleUpload`, a user without a team, or a session with a value that Go cannot keep.
 
 ## Port a page
 

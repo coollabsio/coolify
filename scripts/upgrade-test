@@ -189,8 +189,6 @@ reset() {
     stop_vm
     qemu-img snapshot -a seeded "$work/disk.qcow2"
     if [[ -f $work/target ]]; then unlink "$work/target"; fi
-    if [[ -f $work/mixed ]]; then unlink "$work/mixed"; fi
-    if [[ -f $work/routes ]]; then unlink "$work/routes"; fi
     if [[ -f $work/go ]]; then unlink "$work/go"; fi
     boot
     healthy
@@ -202,9 +200,7 @@ reset() {
 load_local() {
     local revision=$1 image=$2
     local -a target=()
-    if [[ $image =~ ^coolify-upgrade-test:(mixed|go)- ]]; then
-        target=(--target "${BASH_REMATCH[1]}")
-    fi
+    if [[ $image == coolify-upgrade-test:go-* ]]; then target=(--target go); fi
     if ! docker image inspect "$image" >/dev/null 2>&1; then
         git archive "$revision" | docker build "${target[@]}" -f docker/production/Dockerfile \
             --build-arg COOLIFY_VERSION=4.99.0-test --build-arg "GIT_SHA=$revision" \
@@ -246,19 +242,19 @@ run_upgrade() {
     before=$(workload)
     [[ $before == *" /$(jq -r .app "$work/data.json")-"* ]] || fail 'Fixture container is missing'
     case $1 in
-        local|mixed|go)
+        local|go)
             revision=$(git rev-parse --verify "${UPGRADE_TEST_REVISION:-HEAD}^{commit}")
             registry=127.0.0.1:5000
             tag=sha-$revision
             stage_local "$revision" "$helper" "$1"
-            if [[ $1 != local ]]; then touch "$work/$1"; fi
+            if [[ $1 == go ]]; then touch "$work/go"; fi
             ;;
         pr-*)
             [[ $1 =~ ^pr-[1-9][0-9]*$ ]] || fail 'Expected pr-<number>'
             registry=ghcr.io
             tag=$1
             ;;
-        *) fail 'Expected local, mixed, go or pr-<number>' ;;
+        *) fail 'Expected local, go or pr-<number>' ;;
     esac
     echo "$registry/coollabsio/coolify:$tag" >"$work/target"
     # These jobs wait in Horizon while its container goes away.
@@ -285,7 +281,10 @@ GUEST
     journeys queued
     verify
     restart
-    if [[ $1 == go ]]; then serve_browser svelte; fi
+    case $1 in
+        go) serve_browser svelte ;;
+        local) serve_browser livewire ;;
+    esac
 }
 
 # Asks for the health check and the sign-in page four times each second.
@@ -325,65 +324,25 @@ check_go() {
     echo 'Go serves everything. The container has no PHP and no Node.'
 }
 
-# Which runtime answered comes from the route log of Nginx, never from a working page alone: PHP can serve each route.
 check_runtime() {
     if [[ -e $work/go ]]; then check_go; fi
-    [[ -e $work/mixed ]] || return 0
-    local groups=''
-    if [[ -s $work/routes ]]; then groups=$(cat "$work/routes"); fi
-    if [[ -z $groups ]]; then
-        # After Go was on, the worker first gives its waiting jobs to Horizon, and a delayed job when it is due. An image
-        # without Go cannot read them, so a rollback waits for that.
-        for _ in {1..250}; do
-            guest 'docker exec coolify pgrep -f "^/usr/local/bin/coolify-go-worker -hand-back"' >/dev/null || break
-            sleep 3
-        done
-        guest 'docker exec coolify sh -c "! pgrep -f ^/usr/local/bin/coolify-go && ! ls /etc/nginx/conf.d | grep coolify-go"' >/dev/null ||
-            fail 'Go must be off by default'
-        echo 'PHP serves all routes'
-        return
-    fi
-    guest 'docker exec coolify curl -fsS --retry 30 --retry-connrefused --retry-delay 2 --max-time 5 http://127.0.0.1:8081/api/v1/health' | grep -qx OK || fail 'The Go API is not ready'
-    guest 'docker exec coolify curl -sS --retry 30 --retry-connrefused --retry-delay 2 --max-time 5 -o /dev/null http://127.0.0.1:8082/login' || fail 'The Go web server is not ready'
-    # Feed the synthetic authorization header through stdin, never argv or logs.
-    jq -er '"Authorization: Bearer " + .token' "$work/data.json" |
-        guest 'docker exec -i coolify curl -fsS --max-time 10 --header @- http://127.0.0.1:8080/api/v1/projects' |
-        jq -e --arg uuid "$(jq -r .project_uuid "$work/data.json")" 'any(.[]; .uuid == $uuid and .name == "Upgrade fixture")' >/dev/null ||
-        fail 'Go could not read the project with the original API token'
-    guest 'docker logs --since 1m coolify 2>&1' | grep -F 'route GET /api/v1/projects 200' | grep -F 'via=[127.0.0.1:8081]' >/dev/null || fail 'PHP answered for Go'
-    echo "Go serves $groups"
 }
 
-# routes <all|api,web,...|off> [livewire|svelte]: recreate the Coolify container with other runtimes. "off" lets PHP do
-# all the work. The browser reaches the realtime and terminal servers through the web port, the only one that QEMU forwards.
-routes() {
-    [[ -s $work/target && -f $work/mixed ]] || fail 'Run a mixed upgrade first'
-    serve "$@"
-}
-
-# The end-to-end suite needs the port of the WebSocket servers and a high limit of the API.
-serve_browser() { serve off "$1"; }
-
-serve() {
-    local groups=$1 ui=${2:-livewire} before image tag
-    [[ $ui == livewire || $ui == svelte ]] || fail 'Expected livewire or svelte'
-    [[ $groups =~ ^[a-z,]+$ ]] || fail 'Expected all, off or a list of groups'
-    if [[ $groups == off ]]; then groups=''; fi
+# The end-to-end suite needs the interface, the port of the WebSocket servers and a high limit of the API. The browser
+# reaches the realtime and terminal servers through the web port, the only one that QEMU forwards.
+serve_browser() {
+    local ui=$1 before image tag
     image=$(cat "$work/target")
     tag=${image##*:}
     before=$(workload)
-    guest "bash -se -- $tag $ui $web_port $groups" <<'GUEST'
+    guest "bash -se -- $tag $ui $web_port" <<'GUEST'
 cd /data/coolify/source
-sed -i -E '/^(COOLIFY_GO_|UI_STACK=|PUSHER_PORT=|TERMINAL_PORT=|API_RATE_LIMIT=)/d' .env
+sed -i -E '/^(UI_STACK=|PUSHER_PORT=|TERMINAL_PORT=|API_RATE_LIMIT=)/d' .env
 [[ -z $(tail -c1 .env) ]] || echo >>.env
 printf 'UI_STACK=%s\nPUSHER_PORT=%s\nTERMINAL_PORT=%s\nAPI_RATE_LIMIT=100000000\n' "$2" "$3" "$3" >>.env
-if [[ -n ${4:-} ]]; then
-    printf 'COOLIFY_GO_ROUTES=%s\nCOOLIFY_GO_JOBS=all\nCOOLIFY_GO_SCHEDULER=true\nCOOLIFY_GO_ROUTE_LOG=true\n' "$4" >>.env
-fi
 REGISTRY_URL=127.0.0.1:5000 LATEST_IMAGE=$1 docker compose --env-file .env \
     -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps --pull never --wait --wait-timeout 180 coolify
 GUEST
-    echo "$groups" >"$work/routes"
     [[ $(workload) == "$before" ]] || fail 'The change replaced or stopped the fixture container'
     healthy
     check_runtime
@@ -436,24 +395,19 @@ verify() {
 # Horizon gets its jobs first.
 rollback() {
     local target revision
-    [[ -s $work/target && ( -f $work/mixed || -f $work/go ) ]] || fail 'Run a mixed or go upgrade first'
+    [[ -s $work/target && -f $work/go ]] || fail 'Run a go upgrade first'
     target=$(cat "$work/target")
     [[ $target =~ ^127\.0\.0\.1:5000/coollabsio/coolify:sha-([0-9a-f]{40})$ ]] || fail 'Expected a local image'
     revision=${BASH_REMATCH[1]}
     [[ $(guest 'docker inspect -f "{{.Config.Image}}" coolify') == "$target" ]] || fail 'Wrong rollback source'
-    if [[ -f $work/mixed ]]; then routes off; fi
     load_local "$revision" "coolify-upgrade-test:$revision"
     guest "docker tag coolify-upgrade-test:$revision 127.0.0.1:5000/coollabsio/coolify:php-$revision && docker rmi coolify-upgrade-test:$revision" >/dev/null
-    if [[ -f $work/go ]]; then
-        journeys queue
-        guest "docker stop coolify && $(compose "sha-$revision") run --rm --no-deps -T coolify coolify queue:hand-back"
-        unlink "$work/go"
-        touch "$work/was-go"
-    else
-        unlink "$work/mixed"
-    fi
+    journeys queue
+    guest "docker stop coolify && $(compose "sha-$revision") run --rm --no-deps -T coolify coolify queue:hand-back"
+    unlink "$work/go"
+    touch "$work/was-go"
     replace "php-$revision"
-    if [[ -f $work/was-go ]]; then journeys queued; fi
+    journeys queued
     guest 'docker exec coolify sh -c "! ls /usr/local/bin | grep coolify-go"'
     verify
     restart
@@ -499,14 +453,11 @@ case ${1:-} in
     run) run_upgrade "${2:-local}" ;;
     rollback) rollback ;;
     forward) forward ;;
-    routes) routes "${2:?Expected all, off or a list of groups}" "${3:-}" ;;
     journeys) journeys "${@:2}" ;;
     e2e) run_e2e "${@:2}" ;;
-    bench) node scripts/upgrade-test-support/bench.mjs "$work" "$web_port" "$ssh_port" "${2:?Expected php or go}" "${3:-1}" ;;
-    report) guest 'docker logs coolify 2>&1' | node scripts/upgrade-test-support/routes.mjs ;;
     verify) verify ;;
     restart) restart ;;
     reset) reset ;;
     destroy) destroy ;;
-    *) fail 'Usage: scripts/upgrade-test create [stable|go]|seed|snapshot|run [local|mixed|go|pr-N]|routes <groups|off> [livewire|svelte]|journeys [name...]|e2e [argument...]|report|bench <php or go> [round]|rollback|forward|verify|restart|reset|destroy' ;;
+    *) fail 'Usage: scripts/upgrade-test create [stable|go]|seed|snapshot|run [local|go|pr-N]|journeys [name...]|e2e [argument...]|rollback|forward|verify|restart|reset|destroy' ;;
 esac

@@ -15,8 +15,8 @@ import (
 	"go.laravel.com/routing"
 )
 
-// Front is what Nginx reaches. In the mixed image it gives PHP each request for a route that is not registered. Without PHP
-// it answers all requests itself.
+// Front is what Nginx reaches. Without PHP it answers all requests itself. Next to PHP, as in the comparisons, it gives back
+// each request for a route that is not registered.
 func (a *App) Front(rt *routing.Router, next http.Handler) http.Handler {
 	known := http.NewServeMux()
 	seen := map[string]bool{}

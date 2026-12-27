@@ -1,5 +1,5 @@
-// Package nophp knows if this installation has no PHP. In the mixed image, Go gives PHP the work that it cannot do. Without
-// PHP that is a defect: the program logs the reason and fails.
+// Package nophp knows if this installation has no PHP. Next to PHP, as in the comparisons, Go gives back the work that it
+// cannot do. Without PHP that is a defect: the program logs the reason and fails.
 package nophp
 
 import (

@@ -44,7 +44,7 @@ class DrainHorizonNode extends Command
         }
         $this->info($runsGo ? 'Horizon and the Go worker on this node are paused.' : 'Horizon on this node is paused.');
         if ($drainer->hasTheOnlyGoWorker()) {
-            $this->warn('No other node runs the Go worker. Another node with the mixed image gives the waiting Go jobs to Horizon. Without such a node, they wait until the Go worker continues.');
+            $this->warn('No other node runs the Go worker. The waiting Go jobs stay in Redis until a Go worker runs.');
         }
 
         $items = $drainer->drain(max(1, (int) $this->option('timeout')));

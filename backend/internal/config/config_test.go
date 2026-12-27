@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// environments.json has the results of docker/production/mixed/lib/run.php. With COOLIFY_TEST_PHP=1 the test runs PHP
+// environments.json has the results of testdata/laravel.php, which asks Laravel. With COOLIFY_TEST_PHP=1 the test runs PHP
 // too, and with COOLIFY_TEST_PHP=update it writes the file.
 type example struct {
 	Name       string
@@ -109,7 +109,7 @@ func write(t *testing.T, root, name, content string) {
 	}
 }
 
-// fromPHP returns the environment that run.php gives to a Go program.
+// fromPHP returns the environment that laravel.php gives to a Go program.
 func fromPHP(t *testing.T, root string, x *example) (map[string]string, bool) {
 	t.Helper()
 	repository, err := filepath.Abs("../../..")
@@ -129,7 +129,7 @@ func fromPHP(t *testing.T, root string, x *example) (map[string]string, bool) {
 	added := map[string]string{"PATH": os.Getenv("PATH"), "APP_BASE_PATH": root, "COOLIFY_ROOT": root,
 		"APP_CONFIG_CACHE": root + "/none.php", "APP_ROUTES_CACHE": root + "/none.php", "APP_EVENTS_CACHE": root + "/none.php",
 		"APP_SERVICES_CACHE": root + "/services.php", "APP_PACKAGES_CACHE": root + "/packages.php"}
-	command := exec.Command("php", "-d", "variables_order=EGPCS", filepath.Join(repository, "docker/production/mixed/lib/run.php"), "/usr/bin/env", "-0")
+	command := exec.Command("php", "-d", "variables_order=EGPCS", filepath.Join(repository, "backend/internal/config/testdata/laravel.php"), "/usr/bin/env", "-0")
 	for _, variables := range []map[string]string{added, x.Container} {
 		for name, value := range variables {
 			command.Env = append(command.Env, name+"="+value)

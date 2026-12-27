@@ -83,10 +83,10 @@ policy deletes queued jobs without an error.
 - Do not lower `retry_after` below the worker timeout. A running job would
   then be given to a second worker.
 
-### The Go worker (mixed image)
+### The Go worker (image without PHP)
 
-The mixed image can run the Go worker next to Horizon. It has its own commands
-and its own time limit:
+The [image without PHP](../backend/README.md#the-image-without-php) runs the Go
+worker in place of Horizon. It has its own command and its own time limit:
 
 - **Graceful**: run this command in the container of the node:
 
@@ -95,22 +95,20 @@ and its own time limit:
   ```
 
   The worker takes no new job, waits for its running jobs without a time
-  limit, and exits. s6 then starts it again. The command returns at once and
+  limit, and exits. `coolify start` then starts it again. The command returns at once and
   needs no settings. The report of the node shows the state `stopping` during
   the wait. While the worker waits, new Go jobs of this node run only on the
   Go worker of another node. The restart also ends a pause.
-- The new worker reads the Laravel configuration again, so run `config:cache`
-  first when you use it. The `COOLIFY_GO_*` variables come from the
-  environment of the container. Docker Compose sets it when it creates the
-  container, so a change of them needs a new container.
+- The new worker reads `.env` again. The variables of the container win over
+  `.env`. Docker Compose sets them when it creates the container, so a change
+  of them needs a new container.
 - **SIGTERM (`docker stop`, an upgrade, a new container)**: the running jobs
   have `COOLIFY_GO_WORKER_GRACE` seconds, 5 by default. Then the worker stops
   them and stores their results. A deployment with one try fails then. A
   second SIGTERM changes nothing. A SIGTERM during the graceful wait starts
   this limit.
 - Docker kills the container 10 seconds after `docker stop`, because the
-  Compose files and `upgrade.sh` set no other limit. s6 adds no limit of its
-  own. A killed job is not lost: its lease ends after one minute, and another
+  Compose files and `upgrade.sh` set no other limit. A killed job is not lost: its lease ends after one minute, and another
   Go worker takes it. A job without another try is then recorded as failed
   once, and does not run again.
 
@@ -144,7 +142,7 @@ Use `horizon:drain` before you stop or restart one node and do not want to
 wait for its long deployments and backups. Run it on the node to drain. The
 other node must run Horizon and must not be paused. The command refuses to
 run if it is not. See [Drain a node with the Go worker](#drain-a-node-with-the-go-worker)
-for the mixed image.
+for a node with the image without PHP.
 
 ```bash
 docker exec coolify php artisan horizon:drain --dry-run
@@ -180,43 +178,16 @@ database dump can also finish on the server, but its file is not used.
 
 ### Drain a node with the Go worker
 
-The same command drains Horizon and the Go worker of the node. Without a Go
-worker on the node, nothing in this section applies.
+The same command works in the image without PHP. It pauses the Go worker of
+the node and waits up to 60 seconds until the worker reports `paused`. Then
+it moves the deployments, scheduled tasks, and backups.
 
-1. Look at the running work, and then drain:
-
-   ```bash
-   docker exec coolify php artisan horizon:drain --dry-run
-   docker exec coolify php artisan horizon:drain --timeout=120
-   ```
-
-   The command pauses both and waits until both report `paused`, which takes
-   up to 60 seconds. Then it moves the work of both. In the Go worker it stops
-   only the SSH commands of scheduled tasks and backups. Its other jobs
-   finish.
-2. Restart or replace the node. Other jobs of the node can still run. Look at
-   the running jobs of the node first if you want to wait for them.
-3. If the node did not restart, end both pauses with one command:
-
-   ```bash
-   docker exec coolify php artisan horizon:continue
-   ```
-
-   A restart of Horizon or of the Go worker ends only its own pause. The pause
-   of the Go worker also ends after 7 days.
-
-Which node can take the work:
-
-- Another node must run Horizon and must not be paused, also when it runs the
-  Go worker. `COOLIFY_GO_JOBS` selects only jobs that Go code starts. The
-  drain runs in PHP, so the new deployments, tasks, and backups always go to
-  Horizon.
-- If other nodes run the Go worker, at least one of them must not be paused or
-  stopping. It takes the jobs that wait in the Go queues.
-- If no other node runs the Go worker, the command continues with a warning.
-  A node with the mixed image and without `COOLIFY_GO_JOBS` and
-  `COOLIFY_GO_SCHEDULER` gives the waiting Go jobs to Horizon. If there is no
-  such node, they wait in Redis until the Go worker continues.
+- A Go worker of another node must run. The command refuses to start without
+  one, because Horizon cannot read the Go queues.
+- The other jobs of the node finish. Look at the running jobs first if you
+  want to wait for them.
+- End the pause with `php artisan horizon:continue`, or restart the worker.
+  The pause also ends after 7 days.
 
 ## Rollout
 
@@ -244,7 +215,7 @@ Do these steps on one node at a time. Do not flush Redis or clear queues.
    docker exec coolify php artisan horizon:terminate
    ```
 
-   If the node runs the Go worker, restart it too:
+   On a node with the image without PHP, restart the Go worker instead:
 
    ```bash
    docker exec coolify coolify-go-worker -terminate

@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Replaces this process with a Go service: php run.php <program> [argument...]
+ * Runs a program with the environment that Laravel gives to a Go service: php laravel.php <program> [argument...]
  *
  * The Go service gets the values that PHP uses, from the configuration of Laravel. No password is in an argument or a
  * file, and an error shows no value.

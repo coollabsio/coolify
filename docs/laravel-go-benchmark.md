@@ -137,9 +137,9 @@ At 1,000 projects and eight clients, Go p95 latency fell from 1,103.31 ms to 23.
 
 ## Real installation
 
-`scripts/upgrade-test bench php` and `scripts/upgrade-test bench go` measure the two runtimes in the [disposable VM of the upgrade test](upgrade-test.md), with one image, one database and one set of limits. In the Go runs, Go serves the API, the pages, the webhooks and MCP, and it runs the jobs and the schedule.
+These numbers compare the two runtimes in the [disposable VM of the upgrade test](upgrade-test.md), with one database and one set of limits. They come from an image that had both runtimes, which Coolify does not build anymore. The tools are in the Git history up to commit `de38fd45b8`. In the Go runs, Go served the API, the pages, the webhooks and MCP, and it ran the jobs and the schedule.
 
-**Go answers API requests, pages and short jobs faster and with less CPU time. Jobs that wait for SSH and Docker have the same throughput. The mixed image needs about 40 MiB more memory, because the PHP processes keep running.**
+**Go answers API requests, pages and short jobs faster and with less CPU time. Jobs that wait for SSH and Docker have the same throughput. The image with both runtimes needed about 40 MiB more memory, because the PHP processes kept running.**
 
 ### Method
 
@@ -150,6 +150,8 @@ At 1,000 projects and eight clients, Go p95 latency fell from 1,103.31 ms to 23.
 - **Checks:** a wrong status or body stops the run. The writes are read back, each webhook must arrive, and each task must end with its output. No run stopped.
 - **PHP settings:** as shipped, with OPcache and cached config, routes, events and views. PHP-FPM can start 20 processes. Horizon and the Go worker both run 4 jobs at a time.
 - **Raw numbers:** [all workloads](benchmarks/laravel-go-installation.csv) and [the application page](benchmarks/laravel-go-installation-application-page.csv).
+
+At that commit, these commands ran the measurement:
 
 ```bash
 UPGRADE_TEST_CPUS=3 UPGRADE_TEST_MEMORY=5120 scripts/upgrade-test reset

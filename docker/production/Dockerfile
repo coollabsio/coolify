@@ -260,8 +260,11 @@ LABEL org.opencontainers.image.title="Coolify" \
 # Switch to non-root user
 USER www-data
 
-# BuildKit skips both Go stages unless the caller selects --target mixed.
-FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go-pilot
+# =================================================================
+# Coolify without PHP, Composer packages and Node.js: docker build --target go
+# =================================================================
+# BuildKit skips these stages for the PHP image.
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS go-programs
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
@@ -271,24 +274,8 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     export CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" && \
     go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/coolify-go . && \
     go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/coolify-go-web ./cmd/web && \
-    go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/coolify-go-worker ./cmd/worker
-
-# PHP and Go in one image. PHP does all the work until COOLIFY_GO_ROUTES, COOLIFY_GO_JOBS or COOLIFY_GO_SCHEDULER is set.
-FROM runtime AS mixed
-COPY --from=go-pilot /out/ /usr/local/bin/
-COPY docker/production/mixed/lib/ /usr/local/lib/coolify-go/
-COPY docker/production/mixed/nginx/ /usr/local/share/coolify-go/nginx/
-COPY docker/production/mixed/nginx/proxy.conf /etc/nginx/coolify-go-proxy.conf
-COPY --chmod=755 docker/production/mixed/entrypoint.d/ /etc/entrypoint.d/
-COPY --chmod=755 docker/production/mixed/s6-overlay/ /etc/s6-overlay/
-LABEL io.coolify.image.variant="mixed"
-
-# =================================================================
-# Coolify without PHP, Composer packages and Node.js: docker build --target go
-# =================================================================
-FROM go-pilot AS go-programs
-RUN --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/coolify ./cmd/coolify
+    go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/coolify-go-worker ./cmd/worker && \
+    go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/coolify ./cmd/coolify
 
 FROM ${ALPINE_IMAGE} AS go
 ARG USER_ID

@@ -169,7 +169,7 @@ func TestOldSessionSettingsStopTheServerOnlyWhilePHPReadsTheSessions(t *testing.
 			t.Setenv(name, value)
 			t.Setenv("COOLIFY_GO_ONLY", "false")
 			if _, err := LoadConfig(); err == nil {
-				t.Error("the mixed image must refuse the setting")
+				t.Error("Go must refuse the setting while PHP reads the sessions")
 			}
 			t.Setenv("COOLIFY_GO_ONLY", "true")
 			if _, err := LoadConfig(); err != nil {

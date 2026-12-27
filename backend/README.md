@@ -2,7 +2,7 @@
 
 This module is a Go port of Coolify's PHP backend. It uses the [Laravel for Go](https://github.com/laravel/go-framework/tree/v0.5.0) router and HTTP kernel, and reads PostgreSQL through pgx. PHP is the reference: Go must give the same answers, rows, jobs, commands and requests.
 
-PHP serves all traffic in the published image. Go runs in two other targets of the Dockerfile: `mixed`, where a setting turns each part on, and [`go`](#the-image-without-php), which has no PHP. The [roadmap](../docs/laravel-go-roadmap.md#pilot-status) has the coverage and the open work.
+The Dockerfile builds two images: the published PHP image, which has no Go, and [the image without PHP](#the-image-without-php), which has no PHP and only the Svelte interface. Users who need the Classic interface stay on the PHP image. The [roadmap](../docs/laravel-go-roadmap.md#pilot-status) has the coverage and the open work.
 
 | Program | Work | Guide |
 | --- | --- | --- |
@@ -27,22 +27,6 @@ The layout follows [Laravel for Go](https://laravel.com/go/docs/structure.md).
 
 `internal/` does not import `handlers/`, `routes/` or `bootstrap/`, and `handlers/` does not import `routes/` or `bootstrap/`. `TestLayers` checks this. A handler package has no `init()`.
 
-## Turn Go on in the mixed image
-
-The `mixed` target of `docker/production/Dockerfile` has PHP and all Go programs. It starts Go only with these settings. Restart the container after a change.
-
-| Setting | Value |
-| --- | --- |
-| `COOLIFY_GO_ROUTES` | Requests that Nginx sends to Go: `api`, `web`, `webhooks`, `mcp` (comma-separated) or `all` |
-| `COOLIFY_GO_JOBS` | Jobs that the Go worker runs: class names, `Notifications`, `Events` or `all`. The other jobs go to Horizon. |
-| `COOLIFY_GO_SCHEDULER` | `true` starts the schedule in Go |
-| `COOLIFY_GO_ROUTE_LOG` | `true` logs the runtime of each request |
-| `COOLIFY_GO_MEMORY_LIMIT` | Soft memory limit of each program. The default is `512MiB` for the worker and `256MiB` for the others. |
-
-The [guide of the worker](internal/live/README.md#run-the-worker) has the settings for its slots, its connections and its stop.
-
-When Go has no handler for a request, it changes nothing and PHP serves the request. To go back to PHP, remove the settings and restart the container. The worker then gives its waiting jobs to Horizon, and a delayed job when it is due, which can take minutes. Do this before you change to an image without Go, which cannot read these jobs. Change the image when `docker exec coolify pgrep -f 'coolify-go-worker -hand-back'` prints nothing. The data needs no change, because both runtimes use the same tables, sessions, cache keys and locks.
-
 ## Run without PHP
 
 `COOLIFY_GO_ONLY=true` says that the installation has no PHP. Set it for all Go programs. They then never give work back:
@@ -66,13 +50,14 @@ The `go` target of `docker/production/Dockerfile` replaces the production image:
 4. Run `coolify app:init`, then start the worker, which also has the schedule.
 
 - A service that ends starts again after one second. It reads `.env` again, so `docker exec coolify coolify-go-worker -terminate` applies a change for the worker after its running jobs. The variables of the container win over `.env`.
+- `COOLIFY_GO_MEMORY_LIMIT` is the soft memory limit of each program. The default is `512MiB` for the worker and `256MiB` for the others. The [guide of the worker](internal/live/README.md#run-the-worker) has the settings for its slots, its connections and its stop.
 - `HORIZON_ENABLED=false` and `SCHEDULER_ENABLED=false` set the role of a Cloud node, as in the PHP image. With both, no worker starts. With only the first, the worker runs the schedule and no jobs.
 - `docker stop` ends the servers after 7 seconds at most and gives running jobs `COOLIFY_GO_WORKER_GRACE` seconds (5).
 - Nginx serves the static files, compresses, sets the security headers, limits the body to 2 GiB and keeps uploads in a file until Go reads them. The Go servers have short read timeouts and rely on that.
 - `/usr/local/bin/php` is a shell script, so that `docker exec coolify php artisan <command>` in existing scripts runs the same command of `coolify`.
 - Before a change back to the PHP image, stop the container and run `coolify queue:hand-back` in a new one with the same settings. It gives the waiting jobs to Horizon. PHP cannot read them otherwise.
 
-`scripts/test-go-image [image]` builds and checks this image. `scripts/test-laravel-go-image` checks the mixed image. The [upgrade test](../docs/upgrade-test.md#test-the-image-without-php) runs an upgrade, a rollback and a new installation in a VM.
+`scripts/test-go-image [image]` builds and checks this image. The [upgrade test](../docs/upgrade-test.md#test-the-image-without-php) runs an upgrade, a rollback and a new installation in a VM.
 
 ## Compare Go with PHP
 

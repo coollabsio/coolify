@@ -25,31 +25,6 @@ scripts/upgrade-test run local
 3. **Snapshot** shuts down the guest, saves the seeded disk state, then boots the VM again.
 4. **Run** builds or reuses the local production image tagged with the full Git SHA. It loads the image and helper into a registry on the guest loopback interface. The updater pulls them from there. The build uses the test version `4.99.0-test`. The check uses the Git revision label to identify the running build. Nothing is published externally.
 
-### Test the Laravel Go pilot and recover the PHP image
-
-After the seeded snapshot, use these commands in place of `run local`.
-
-```bash
-scripts/upgrade-test run mixed         # upgrade to the image with the Go services, all of them off
-scripts/upgrade-test routes all        # Go serves the API, pages, webhooks, MCP, jobs and the schedule
-scripts/upgrade-test journeys          # real operations, see below
-scripts/upgrade-test e2e --project=api # the suites of e2e/, more arguments go to Playwright
-scripts/upgrade-test report            # what PHP served while Go was on
-scripts/upgrade-test restart
-scripts/upgrade-test routes off        # PHP serves everything again
-scripts/upgrade-test rollback          # the default PHP image from the same revision
-```
-
-- `run mixed` builds the optional `mixed` target. It checks that no Go process runs before you turn it on.
-- `routes` writes the [settings of the mixed image](../backend/README.md#turn-go-on-in-the-mixed-image) to the `.env` file of the guest and recreates only the Coolify container. It accepts `all`, `off`, or a list of `api`, `web`, `webhooks` and `mcp`. All jobs and the schedule go to Go, except with `off`. The check reads the route log of Nginx, because a correct answer alone can come from PHP.
-- `journeys [name...]` deploys Nginx, starts and stops a Compose service, starts a database, restores its backup after a data loss, runs a scheduled task, sends a signed GitHub push, calls an MCP tool, and changes a project. Each one checks the result on the server and deletes what it created. It needs access to `github.com`.
-- `e2e` starts an SSH server in the guest for the server tests. The Classic UI is always PHP. To send the pages to Go, run `scripts/upgrade-test routes all svelte` first.
-- `rollback` first turns the Go groups off, so that the worker gives its waiting jobs to Horizon. A PHP-only image cannot read them. It waits until Horizon has them, which takes up to 10 minutes when a delayed job is among them. Then it replaces the Coolify container, checks that the Go binaries are absent, and repeats the verification and the reboot. The upgraded database and volumes stay in place.
-
-`journeys` and `e2e` also run against a PHP image, for a comparison. `bench php` and `bench go` measure the selected runtime. They run after `routes`, which also raises the API request limit. See the [results and their limits](laravel-go-benchmark.md#real-installation).
-
-To return to the stable release, use `scripts/upgrade-test reset`, which restores the whole snapshot.
-
 ### Test the image without PHP
 
 The `go` target of `docker/production/Dockerfile` has no PHP and no Node. See [the guide of the image](../backend/README.md#the-image-without-php). After the seeded snapshot, use these commands.
@@ -64,6 +39,8 @@ scripts/upgrade-test forward           # the image without PHP again
 ```
 
 - Before each change of the image, the journey `queue` pauses the worker and leaves jobs in the queue: the stop of a database, a Docker cleanup and, with PHP, two webhook messages, one of them delayed. The journey `queued` then checks on the server that the new image ran them.
+- `journeys [name...]` deploys Nginx, starts and stops a Compose service, starts a database, restores its backup after a data loss, runs a scheduled task, sends a signed GitHub push, calls an MCP tool, and changes a project. Each one checks the result on the server and deletes what it created. It needs access to `github.com`.
+- `e2e` starts an SSH server in the guest for the server tests. More arguments go to Playwright. `journeys` and `e2e` also run after `run local`, for a comparison with PHP.
 - `run` prints the time in which `/api/health` and `/login` gave no `200`. Compare it with `run local` after a `reset`.
 - Each verification fails when the container has a process or a program of PHP or Node, when a Go service does not run, or when the log has a `no php:` line. Chromium opens only the Svelte interface.
 - `rollback` stops the container, gives the waiting jobs to Horizon with `coolify queue:hand-back`, and then starts the PHP image.
