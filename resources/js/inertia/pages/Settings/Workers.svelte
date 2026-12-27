@@ -15,7 +15,9 @@
     type Workers = {
         nodes: WorkerNode[];
         queues: { name: string; waiting: number; delayed: number; running: number }[];
-        queued_jobs: { id: string; class: string; queue: string; queued_at: number | null; available_at: number | null }[];
+        queued_jobs: { id: string; class: string; queue: string; queued_at: number | null }[];
+        delayed_jobs: { id: string; class: string; queue: string; queued_at: number | null; available_at: number }[];
+        schedule: { name: string; cron: string; timezone: string; next_run_at: number | null }[];
     };
 
     /** App\Services\FailedJobs::latest(). */
@@ -37,12 +39,15 @@
         return parts.slice(0, 2).join(' ');
     }
 
+    const TABS = ['running', 'queued', 'delayed', 'failed', 'schedule', 'queues'] as const;
+    type Tab = (typeof TABS)[number];
+
     /** gmdate('Y-m-d H:i:s') */
     const formatTime = (seconds: number): string => new Date(seconds * 1000).toISOString().slice(0, 19).replace('T', ' ');
 </script>
 
 <script lang="ts">
-    // livewire/settings/workers.blade.php: the Go worker nodes, their running jobs, and the Go queues.
+    // livewire/settings/workers.blade.php: the Go worker nodes, and one tab for each list of jobs, the schedule and the Go queues.
     import { router } from '@inertiajs/svelte';
     import { requestJson } from '@/components/server/api';
     import SettingsLayout from '@/components/settings/SettingsLayout.svelte';
@@ -64,6 +69,7 @@
     const nodeGrid = 'grid-cols-[minmax(9rem,1fr)_5rem_6rem_5rem_10rem_6rem_5rem_5.5rem]';
     const jobGrid = 'grid-cols-[minmax(12rem,1fr)_8rem_5rem_7rem_minmax(12rem,1fr)]';
     const queuedGrid = 'grid-cols-[minmax(12rem,1fr)_8rem_12rem_10rem]';
+    const scheduleGrid = 'grid-cols-[minmax(16rem,1fr)_8rem_10rem_12rem_10rem]';
     const queueGrid = 'grid-cols-[minmax(10rem,1fr)_6rem_6rem_6rem]';
     const failedGrid = 'grid-cols-[minmax(12rem,16rem)_minmax(16rem,1fr)_12rem_8rem]';
     const row = 'data-table-row border-b border-neutral-200 text-[13px] text-neutral-700 last:border-b-0 dark:border-white/[0.07] dark:text-fg-dim';
@@ -75,20 +81,68 @@
     // The time of the last load, so "Last report" changes with the data.
     const loadedAt = $derived((void workers, Date.now() / 1000));
 
-    let queuedPerPage = $state(10);
-    let selectedQueuedPage = $state(1);
-    const lastQueuedPage = $derived(Math.max(1, Math.ceil(workers.queued_jobs.length / queuedPerPage)));
-    const queuedPage = $derived(Math.min(selectedQueuedPage, lastQueuedPage));
-    const firstQueuedRow = $derived((queuedPage - 1) * queuedPerPage);
-    const shownQueuedJobs = $derived(workers.queued_jobs.slice(firstQueuedRow, firstQueuedRow + queuedPerPage));
+    /** The pages of a list. The list can get shorter while the page is open. */
+    function paged<T>(all: () => T[]) {
+        let perPage = $state(10);
+        let selectedPage = $state(1);
+        const totalPages = $derived(Math.max(1, Math.ceil(all().length / perPage)));
+        const page = $derived(Math.min(selectedPage, totalPages));
+        const first = $derived((page - 1) * perPage);
+        const shown = $derived(all().slice(first, first + perPage));
+        return {
+            get shown() { return shown; },
+            get total() { return all().length; },
+            get totalPages() { return totalPages; },
+            get summary() { return `${first + 1}-${first + shown.length} of ${all().length}`; },
+            get page() { return page; },
+            set page(value: number) { selectedPage = value; },
+            resize(size: number) { perPage = size; selectedPage = 1; },
+        };
+    }
 
-    let perPage = $state(10);
-    let selectedPage = $state(1);
-    const lastPage = $derived(Math.max(1, Math.ceil(failedJobs.length / perPage)));
-    // The list can get shorter while the page is open.
-    const page = $derived(Math.min(selectedPage, lastPage));
-    const firstRow = $derived((page - 1) * perPage);
-    const shownFailedJobs = $derived(failedJobs.slice(firstRow, firstRow + perPage));
+    const queued = paged(() => workers.queued_jobs);
+    const delayed = paged(() => workers.delayed_jobs);
+    const schedule = paged(() => workers.schedule);
+    const failed = paged(() => failedJobs);
+
+    const waiting = (key: 'waiting' | 'delayed'): number => workers.queues.reduce((total, queue) => total + queue[key], 0);
+    // The queued and the delayed list have at most 50 jobs of each queue, so their counts come from the sizes of the queues.
+    const lists: Record<Tab, { label: string; title: string; helper?: string; flush: boolean; count?: number }> = $derived({
+        running: { label: 'Running', title: 'Running jobs', flush: jobs.length > 0, count: jobs.length },
+        queued: {
+            label: 'Queued', title: 'Queued jobs', flush: queued.total > 0, count: waiting('waiting'),
+            helper: 'The next 50 jobs of each queue that wait for a worker. A new job is in the inbox until a worker moves it to its queue.',
+        },
+        delayed: {
+            label: 'Delayed', title: 'Delayed jobs', flush: delayed.total > 0, count: waiting('delayed'),
+            helper: 'The next 50 jobs of each queue that no worker can start yet, for example scheduled jobs with a delay and retries. The one that starts first is at the top.',
+        },
+        failed: {
+            label: 'Failed', title: 'Failed jobs', flush: failed.total > 0, count: failed.total,
+            helper: 'The newest 100 jobs that failed. Coolify deletes a failed job after one day.',
+        },
+        schedule: {
+            label: 'Schedule', title: 'Schedule', flush: schedule.total > 0,
+            helper: 'The recurring events that Coolify starts itself. Your backups and scheduled tasks start through scheduled:dispatch.',
+        },
+        queues: {
+            label: 'Queues', title: 'Queues', flush: true,
+            helper: withoutHorizon ? 'The jobs that wait for a worker.' : 'The jobs that wait for a Go worker. The queues of Horizon are not in this list.',
+        },
+    });
+
+    let tab = $state<Tab>(TABS.find((key) => key === new URLSearchParams(window.location.search).get('tab')) ?? 'running');
+
+    function open(key: Tab): void {
+        tab = key;
+        const url = new URL(window.location.href);
+        if (key === 'running') {
+            url.searchParams.delete('tab');
+        } else {
+            url.searchParams.set('tab', key);
+        }
+        router.replace({ url: url.pathname + url.search, preserveScroll: true, preserveState: true });
+    }
 
     let selected = $state<FailedJobDetails | null>(null);
     let detailsOpen = $state(false);
@@ -239,8 +293,21 @@
             {/if}
         </SettingsSection>
 
-        {#if workers.nodes.length > 0}
-            <SettingsSection title="Running jobs" flush={jobs.length > 0}>
+        <SettingsSection title={lists[tab].title} helper={lists[tab].helper} flush={lists[tab].flush}>
+            {#snippet actions()}
+                <div role="group" aria-label="Lists" class="flex max-w-full min-w-0 items-center gap-0.5 overflow-x-auto rounded-[10px] border border-neutral-200 bg-neutral-100 p-1 dark:border-white/[0.07] dark:bg-white/[0.035]">
+                    {#each TABS as key (key)}
+                        {@const { label, count = 0 } = lists[key]}
+                        <button type="button" onclick={() => open(key)} aria-pressed={key === tab} class={['app-tab shrink-0 cursor-pointer', key === tab && 'app-tab-active']}>
+                            {label}
+                            {#if count > 0}
+                                <span class={['tabular-nums', key === 'failed' ? 'text-red-600 dark:text-red-400' : 'opacity-60']}>{count}</span>
+                            {/if}
+                        </button>
+                    {/each}
+                </div>
+            {/snippet}
+            {#if tab === 'running'}
                 {#if jobs.length === 0}
                     <Empty size="sm" title="No running jobs" description="No Go worker runs a job now." />
                 {:else}
@@ -266,104 +333,148 @@
                         </div>
                     </div>
                 {/if}
-            </SettingsSection>
-        {/if}
-
-        <SettingsSection title="Queued jobs" flush={workers.queued_jobs.length > 0} helper="The next 50 jobs of each queue that no worker runs now. A new job is in the inbox until a worker moves it to its queue.">
-            {#if workers.queued_jobs.length === 0}
-                <Empty size="sm" title="No queued jobs" />
+            {:else if tab === 'queued'}
+                {#if workers.queued_jobs.length === 0}
+                    <Empty size="sm" title="No queued jobs" />
+                {:else}
+                    <div class="overflow-x-auto">
+                        <div class="data-table min-w-[44rem]">
+                            <div class="data-table-header {queuedGrid}">
+                                <span>Job</span>
+                                <span>Queue</span>
+                                <span>Queued</span>
+                                <span>Status</span>
+                            </div>
+                            <!-- No key: a job can be in two queues for a moment. -->
+                            {#each queued.shown as job}
+                                <div class="{row} {queuedGrid}">
+                                    <span class={strong} title={job.class}>{job.class.split('\\').pop()}</span>
+                                    <span>{job.queue}</span>
+                                    <span class="tabular-nums">{job.queued_at === null ? '-' : `${formatTime(job.queued_at)} UTC`}</span>
+                                    <span class="tabular-nums">
+                                        {#if job.queued_at !== null}Waiting {formatDuration(loadedAt - job.queued_at)}{:else}Waiting{/if}
+                                    </span>
+                                </div>
+                            {/each}
+                        </div>
+                    </div>
+                    <ClientPagination total={queued.total} summary={queued.summary} bind:page={queued.page} totalPages={queued.totalPages}
+                        storageKey="coolify.page-size.queued-jobs" onpagesize={queued.resize} />
+                {/if}
+            {:else if tab === 'delayed'}
+                {#if delayed.total === 0}
+                    <Empty size="sm" title="No delayed jobs" />
+                {:else}
+                    <div class="overflow-x-auto">
+                        <div class="data-table min-w-[44rem]">
+                            <div class="data-table-header {queuedGrid}">
+                                <span>Job</span>
+                                <span>Queue</span>
+                                <span>Starts</span>
+                                <span>Status</span>
+                            </div>
+                            <!-- No key: a job can be in two queues for a moment. -->
+                            {#each delayed.shown as job}
+                                <div class="{row} {queuedGrid}">
+                                    <span class={strong} title={job.class}>{job.class.split('\\').pop()}</span>
+                                    <span>{job.queue}</span>
+                                    <span class="tabular-nums">{formatTime(job.available_at)} UTC</span>
+                                    <span class="tabular-nums">Starts in {formatDuration(job.available_at - loadedAt)}</span>
+                                </div>
+                            {/each}
+                        </div>
+                    </div>
+                    <ClientPagination total={delayed.total} summary={delayed.summary} bind:page={delayed.page} totalPages={delayed.totalPages}
+                        storageKey="coolify.page-size.delayed-jobs" onpagesize={delayed.resize} />
+                {/if}
+            {:else if tab === 'failed'}
+                {#if failedJobs.length === 0}
+                    <Empty size="sm" title="No failed jobs" />
+                {:else}
+                    <div class="overflow-x-auto">
+                        <div class="data-table min-w-[56rem]">
+                            <div class="data-table-header {failedGrid}">
+                                <span>Job</span>
+                                <span>Error</span>
+                                <span>Failed</span>
+                                <span class="text-right">Actions</span>
+                            </div>
+                            {#each failed.shown as job (job.uuid)}
+                                {@const name = job.class.split('\\').pop()}
+                                <div class="{row} {failedGrid}">
+                                    <button type="button" onclick={() => show(job.uuid)} aria-label="Show details of {name}"
+                                        class="col-span-3 grid cursor-pointer grid-cols-subgrid items-center rounded-sm text-left outline-0 focus-visible:ring-1 focus-visible:ring-accent">
+                                        <span class={strong} title={job.class}>{name}</span>
+                                        <span class="min-w-0 truncate" title={job.error}>{job.error}</span>
+                                        <span class="tabular-nums">{formatTime(job.failed_at)} UTC</span>
+                                    </button>
+                                    <span class="flex items-center justify-end gap-1">
+                                        <Button onclick={() => retry(job.uuid)} loading={retrying === job.uuid} disabled={retrying !== null} aria-label="Retry {name}">Retry</Button>
+                                        <ModalConfirmation title="Delete failed job?" confirmWithText={false} confirmWithPassword={false} step2ButtonText="Delete job"
+                                            actions={[`The failed job ${name} is removed from this list. It does not run again.`]}
+                                            onsubmit={(payload) => submitConfirmation(`/settings/workers/failed-jobs/${job.uuid}`, payload, { method: 'DELETE', only: ['failedJobs'] })}>
+                                            {#snippet trigger()}
+                                                <button type="button" title="Delete" aria-label="Delete {name}"
+                                                    class="icon-button text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300">
+                                                    <Reicon name="trash" class="size-3.5" />
+                                                </button>
+                                            {/snippet}
+                                        </ModalConfirmation>
+                                    </span>
+                                </div>
+                            {/each}
+                        </div>
+                    </div>
+                    <ClientPagination total={failed.total} summary={failed.summary} bind:page={failed.page} totalPages={failed.totalPages}
+                        storageKey="coolify.page-size.failed-jobs" onpagesize={failed.resize} />
+                {/if}
+            {:else if tab === 'schedule'}
+                {#if schedule.total === 0}
+                    <Empty size="sm" title="No schedule" description={withoutHorizon ? 'No worker runs the schedule now.' : 'No Go worker runs the schedule now, so PHP runs it.'} />
+                {:else}
+                    <div class="overflow-x-auto">
+                        <div class="data-table min-w-[52rem]">
+                            <div class="data-table-header {scheduleGrid}">
+                                <span>Event</span>
+                                <span>Cron</span>
+                                <span>Time zone</span>
+                                <span>Next run</span>
+                                <span>Status</span>
+                            </div>
+                            <!-- No key: two events can have the same name. -->
+                            {#each schedule.shown as event}
+                                <div class="{row} {scheduleGrid}">
+                                    <span class={strong} title={event.name}>{event.name.split('\\').pop()}</span>
+                                    <span class="font-mono text-xs">{event.cron}</span>
+                                    <span class="min-w-0 truncate" title={event.timezone}>{event.timezone}</span>
+                                    <span class="tabular-nums">{event.next_run_at === null ? '-' : `${formatTime(event.next_run_at)} UTC`}</span>
+                                    <span class="tabular-nums">{event.next_run_at === null ? 'Never' : `Starts in ${formatDuration(event.next_run_at - loadedAt)}`}</span>
+                                </div>
+                            {/each}
+                        </div>
+                    </div>
+                    <ClientPagination total={schedule.total} summary={schedule.summary} bind:page={schedule.page} totalPages={schedule.totalPages}
+                        storageKey="coolify.page-size.schedule" onpagesize={schedule.resize} />
+                {/if}
             {:else}
                 <div class="overflow-x-auto">
-                    <div class="data-table min-w-[44rem]">
-                        <div class="data-table-header {queuedGrid}">
-                            <span>Job</span>
+                    <div class="data-table min-w-[34rem]">
+                        <div class="data-table-header {queueGrid}">
                             <span>Queue</span>
-                            <span>Queued</span>
-                            <span>Status</span>
+                            <span class="text-right">Waiting</span>
+                            <span class="text-right">Delayed</span>
+                            <span class="text-right">Running</span>
                         </div>
-                        <!-- No key: a job can be in two queues for a moment. -->
-                        {#each shownQueuedJobs as job}
-                            <div class="{row} {queuedGrid}">
-                                <span class={strong} title={job.class}>{job.class.split('\\').pop()}</span>
-                                <span>{job.queue}</span>
-                                <span class="tabular-nums">{job.queued_at === null ? '-' : `${formatTime(job.queued_at)} UTC`}</span>
-                                <span class="tabular-nums">
-                                    {#if job.available_at !== null}Starts in {formatDuration(job.available_at - loadedAt)}{:else if job.queued_at !== null}Waiting {formatDuration(loadedAt - job.queued_at)}{:else}Waiting{/if}
-                                </span>
+                        {#each workers.queues as queue (queue.name)}
+                            <div class="{row} {queueGrid}">
+                                <span class={strong}>{queue.name}</span>
+                                <span class="text-right tabular-nums">{queue.waiting}</span>
+                                <span class="text-right tabular-nums">{queue.delayed}</span>
+                                <span class="text-right tabular-nums">{queue.running}</span>
                             </div>
                         {/each}
                     </div>
                 </div>
-                <ClientPagination total={workers.queued_jobs.length} summary="{firstQueuedRow + 1}-{firstQueuedRow + shownQueuedJobs.length} of {workers.queued_jobs.length}"
-                    bind:page={() => queuedPage, (value) => (selectedQueuedPage = value)} totalPages={lastQueuedPage}
-                    storageKey="coolify.page-size.queued-jobs" onpagesize={(size) => { queuedPerPage = size; selectedQueuedPage = 1; }} />
-            {/if}
-        </SettingsSection>
-
-        <SettingsSection title="Queues" flush
-            helper={withoutHorizon ? 'The jobs that wait for a worker.' : 'The jobs that wait for a Go worker. The queues of Horizon are not in this list.'}>
-            <div class="overflow-x-auto">
-                <div class="data-table min-w-[34rem]">
-                    <div class="data-table-header {queueGrid}">
-                        <span>Queue</span>
-                        <span class="text-right">Waiting</span>
-                        <span class="text-right">Delayed</span>
-                        <span class="text-right">Running</span>
-                    </div>
-                    {#each workers.queues as queue (queue.name)}
-                        <div class="{row} {queueGrid}">
-                            <span class={strong}>{queue.name}</span>
-                            <span class="text-right tabular-nums">{queue.waiting}</span>
-                            <span class="text-right tabular-nums">{queue.delayed}</span>
-                            <span class="text-right tabular-nums">{queue.running}</span>
-                        </div>
-                    {/each}
-                </div>
-            </div>
-        </SettingsSection>
-
-        <SettingsSection title="Failed jobs" flush={failedJobs.length > 0}
-            helper="The newest 100 jobs that failed. Coolify deletes a failed job after one day.">
-            {#if failedJobs.length === 0}
-                <Empty size="sm" title="No failed jobs" />
-            {:else}
-                <div class="overflow-x-auto">
-                    <div class="data-table min-w-[56rem]">
-                        <div class="data-table-header {failedGrid}">
-                            <span>Job</span>
-                            <span>Error</span>
-                            <span>Failed</span>
-                            <span class="text-right">Actions</span>
-                        </div>
-                        {#each shownFailedJobs as job (job.uuid)}
-                            {@const name = job.class.split('\\').pop()}
-                            <div class="{row} {failedGrid}">
-                                <button type="button" onclick={() => show(job.uuid)} aria-label="Show details of {name}"
-                                    class="col-span-3 grid cursor-pointer grid-cols-subgrid items-center rounded-sm text-left outline-0 focus-visible:ring-1 focus-visible:ring-accent">
-                                    <span class={strong} title={job.class}>{name}</span>
-                                    <span class="min-w-0 truncate" title={job.error}>{job.error}</span>
-                                    <span class="tabular-nums">{formatTime(job.failed_at)} UTC</span>
-                                </button>
-                                <span class="flex items-center justify-end gap-1">
-                                    <Button onclick={() => retry(job.uuid)} loading={retrying === job.uuid} disabled={retrying !== null} aria-label="Retry {name}">Retry</Button>
-                                    <ModalConfirmation title="Delete failed job?" confirmWithText={false} confirmWithPassword={false} step2ButtonText="Delete job"
-                                        actions={[`The failed job ${name} is removed from this list. It does not run again.`]}
-                                        onsubmit={(payload) => submitConfirmation(`/settings/workers/failed-jobs/${job.uuid}`, payload, { method: 'DELETE', only: ['failedJobs'] })}>
-                                        {#snippet trigger()}
-                                            <button type="button" title="Delete" aria-label="Delete {name}"
-                                                class="icon-button text-red-500 hover:text-red-600 dark:text-red-400 dark:hover:text-red-300">
-                                                <Reicon name="trash" class="size-3.5" />
-                                            </button>
-                                        {/snippet}
-                                    </ModalConfirmation>
-                                </span>
-                            </div>
-                        {/each}
-                    </div>
-                </div>
-                <ClientPagination total={failedJobs.length} summary="{firstRow + 1}-{firstRow + shownFailedJobs.length} of {failedJobs.length}"
-                    bind:page={() => page, (value) => (selectedPage = value)} totalPages={lastPage}
-                    storageKey="coolify.page-size.failed-jobs" onpagesize={(size) => { perPage = size; selectedPage = 1; }} />
             {/if}
         </SettingsSection>
     </div>

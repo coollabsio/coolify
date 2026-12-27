@@ -18,9 +18,15 @@ final class LaravelGoWorkers
         'inbox' => [1, 0, 0], 'high' => [2, 0, 1], 'deployments' => [0, 3, 0], 'crons' => [2, 1, 1], 'webhooks' => [0, 0, 0], 'sentinel' => [0, 0, 0], 'default' => [0, 0, 0], 'maintenance' => [0, 0, 0],
     ];
 
+    private const array SCHEDULE = [
+        ['name' => 'App\\Jobs\\PullChangelog', 'cron' => '0 * * * *', 'timezone' => 'Europe/Budapest', 'next_run_at' => 4_102_444_800],
+        ['name' => 'uploads:clear', 'cron' => 'never', 'timezone' => 'UTC', 'next_run_at' => null],
+    ];
+
     public static function fill(): void
     {
         $redis = self::redis();
+        $redis->set(self::key('go-scheduler:schedule'), json_encode(self::SCHEDULE, JSON_THROW_ON_ERROR));
         // The order of the scores differs from the order of the page, and one ID has no report anymore.
         foreach (self::nodes() as $at => $node) {
             $redis->zAdd(self::key('go-workers:nodes'), time() - $at, $node['id']);
@@ -118,31 +124,31 @@ final class LaravelGoWorkers
     public static function clear(): void
     {
         $redis = self::redis();
-        foreach ([...$redis->keys(self::key('go-workers:*')), ...$redis->keys('queues:{go-queues:*')] as $key) {
+        foreach ([...$redis->keys(self::key('go-workers:*')), ...$redis->keys('queues:{go-queues:*'), self::key('go-scheduler:schedule')] as $key) {
             $redis->del($key);
         }
     }
 
-    /** @return array{nodes: list<array<string, mixed>>, queues: list<array<string, mixed>>, queued_jobs: list<array<string, mixed>>} */
+    /** @return array{nodes: list<array<string, mixed>>, queues: list<array<string, mixed>>, queued_jobs: list<array<string, mixed>>, delayed_jobs: list<array<string, mixed>>, schedule: list<array<string, mixed>>} */
     public static function expected(): array
     {
         [$second, $paused, $first] = self::nodes();
 
-        $job = fn (string $queue, string $id, string $class = 'Unknown', ?int $queuedAt = null, ?int $availableAt = null): array => ['id' => $id, 'class' => $class, 'queue' => $queue, 'queued_at' => $queuedAt, 'available_at' => $availableAt];
-        $future = 4_102_444_800;
+        $job = fn (string $queue, string $id, string $class = 'Unknown', ?int $queuedAt = null): array => ['id' => $id, 'class' => $class, 'queue' => $queue, 'queued_at' => $queuedAt];
 
         return ['nodes' => [$paused, $first, $second], 'queues' => self::queues(self::QUEUES), 'queued_jobs' => [
             $job('inbox', 'waiting-1'),
             $job('high', 'job-2', 'App\\Jobs\\ServerCheckJob', 1_790_000_010), $job('high', 'waiting-2'),
-            $job('deployments', 'a', availableAt: $future), $job('deployments', 'job-3', 'App\\Jobs\\ApplicationDeploymentJob', 1_790_000_020, $future), $job('deployments', 'c', availableAt: $future),
-            $job('crons', 'old'), $job('crons', 'old'), $job('crons', 'new', availableAt: $future),
-        ]];
+            $job('crons', 'old'), $job('crons', 'old'),
+        ], 'delayed_jobs' => array_map(fn (array $job): array => [...$job, 'available_at' => 4_102_444_800], [
+            $job('deployments', 'a'), $job('deployments', 'job-3', 'App\\Jobs\\ApplicationDeploymentJob', 1_790_000_020), $job('deployments', 'c'), $job('crons', 'new'),
+        ]), 'schedule' => self::SCHEDULE];
     }
 
-    /** @return array{nodes: list<array<string, mixed>>, queues: list<array<string, mixed>>, queued_jobs: list<array<string, mixed>>} */
+    /** @return array{nodes: list<array<string, mixed>>, queues: list<array<string, mixed>>, queued_jobs: list<array<string, mixed>>, delayed_jobs: list<array<string, mixed>>, schedule: list<array<string, mixed>>} */
     public static function nothing(): array
     {
-        return ['nodes' => [], 'queues' => self::queues(array_map(fn (): array => [0, 0, 0], self::QUEUES)), 'queued_jobs' => []];
+        return ['nodes' => [], 'queues' => self::queues(array_map(fn (): array => [0, 0, 0], self::QUEUES)), 'queued_jobs' => [], 'delayed_jobs' => [], 'schedule' => []];
     }
 
     /**

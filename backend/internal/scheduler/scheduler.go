@@ -48,6 +48,9 @@ func (s *Scheduler) Run(ctx context.Context) {
 	ctx, running, release := live.Lifetimes(ctx, s.Finish, s.Grace)
 	defer release()
 	s.beat(ctx)
+	if _, err := s.load(ctx); err != nil {
+		log.Print("scheduler: cannot read the instance settings")
+	}
 	var ticks sync.WaitGroup
 	for {
 		next := time.Now().Truncate(time.Minute).Add(time.Minute)
@@ -58,6 +61,9 @@ func (s *Scheduler) Run(ctx context.Context) {
 			defer cancel()
 			if s.cache().Forget(clearing, heartbeat) != nil {
 				log.Print("scheduler: cannot give the schedule back to PHP")
+			}
+			if live.ForgetSchedule(clearing, s.Queue) != nil {
+				log.Print("scheduler: cannot remove the schedule from the Workers page")
 			}
 			ticks.Wait()
 			return
@@ -73,6 +79,19 @@ func (s *Scheduler) beat(ctx context.Context) {
 	}
 }
 
+// load returns the events for the current settings, and shows them on the Workers page.
+func (s *Scheduler) load(ctx context.Context) ([]event, error) {
+	settings, err := loadSettings(ctx, s.Deps)
+	if err != nil {
+		return nil, err
+	}
+	list := events(s.Deps, settings)
+	if live.PublishSchedule(ctx, s.Queue, describeAll(list, s.Now()), heartbeatFor) != nil {
+		log.Print("scheduler: cannot show the schedule on the Workers page")
+	}
+	return list, nil
+}
+
 // Tick runs the events that are due now. PHP and Go use the same locks, so an event for one server runs once for each
 // minute, also while both start it.
 func (s *Scheduler) Tick(ctx context.Context) {
@@ -81,14 +100,14 @@ func (s *Scheduler) Tick(ctx context.Context) {
 	if n, err := s.Redis.Exists(ctx, s.CachePrefix+downtime.Key).Result(); err != nil || n > 0 {
 		return
 	}
-	settings, err := loadSettings(ctx, s.Deps)
+	list, err := s.load(ctx)
 	if err != nil {
 		log.Print("scheduler: cannot read the instance settings")
 		return
 	}
 	var background sync.WaitGroup
 	defer background.Wait()
-	for _, e := range due(events(s.Deps, settings), now) {
+	for _, e := range due(list, now) {
 		if e.background {
 			background.Go(func() { s.start(ctx, e, now) })
 		} else {

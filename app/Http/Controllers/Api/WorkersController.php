@@ -13,7 +13,7 @@ class WorkersController extends Controller
 {
     #[OA\Get(
         summary: 'List Go workers',
-        description: 'List the Go worker nodes of this Coolify instance with their pools and running jobs, the sizes of the Go queues, and the next 50 queued jobs of each queue. Without a Go worker, `nodes` is empty and Horizon runs all jobs. Experimental. Requires a root-team token belonging to a root-team admin or owner.',
+        description: 'List the Go worker nodes of this Coolify instance with their pools and running jobs, the sizes of the Go queues, the next 50 queued and delayed jobs of each queue, and the recurring schedule of the Go scheduler. Without a Go worker, `nodes` is empty and Horizon runs all jobs. Experimental. Requires a root-team token belonging to a root-team admin or owner.',
         path: '/workers', operationId: 'list-workers',
         security: [['bearerAuth' => []]], tags: ['Settings'],
         responses: [
@@ -22,7 +22,7 @@ class WorkersController extends Controller
                 description: 'Go worker nodes and queues. All times are Unix seconds.',
                 content: new OA\JsonContent(
                     type: 'object',
-                    required: ['nodes', 'queues', 'queued_jobs'],
+                    required: ['nodes', 'queues', 'queued_jobs', 'delayed_jobs', 'schedule'],
                     properties: [
                         new OA\Property(property: 'nodes', type: 'array', items: new OA\Items(
                             type: 'object',
@@ -68,7 +68,17 @@ class WorkersController extends Controller
                                 new OA\Property(property: 'running', type: 'integer'),
                             ],
                         )),
-                        new OA\Property(property: 'queued_jobs', type: 'array', description: 'The next 50 jobs of each queue that no worker runs now, in the order in which the workers take them.', items: new OA\Items(
+                        new OA\Property(property: 'queued_jobs', type: 'array', description: 'The next 50 jobs of each queue that wait for a worker, in the order in which the workers take them. `delayed_jobs` has the jobs that start later.', items: new OA\Items(
+                            type: 'object',
+                            required: ['id', 'class', 'queue', 'queued_at'],
+                            properties: [
+                                new OA\Property(property: 'id', type: 'string'),
+                                new OA\Property(property: 'class', type: 'string'),
+                                new OA\Property(property: 'queue', type: 'string'),
+                                new OA\Property(property: 'queued_at', type: 'integer', nullable: true, description: 'Null when the job cannot be read.'),
+                            ],
+                        )),
+                        new OA\Property(property: 'delayed_jobs', type: 'array', description: 'The next 50 jobs of each queue that no worker can start yet, for example scheduled jobs with a delay and retries. The job that starts first is the first one.', items: new OA\Items(
                             type: 'object',
                             required: ['id', 'class', 'queue', 'queued_at', 'available_at'],
                             properties: [
@@ -76,7 +86,17 @@ class WorkersController extends Controller
                                 new OA\Property(property: 'class', type: 'string'),
                                 new OA\Property(property: 'queue', type: 'string'),
                                 new OA\Property(property: 'queued_at', type: 'integer', nullable: true, description: 'Null when the job cannot be read.'),
-                                new OA\Property(property: 'available_at', type: 'integer', nullable: true, description: 'When a delayed job can start. Null when the job waits for a worker.'),
+                                new OA\Property(property: 'available_at', type: 'integer', description: 'When a worker can start the job.'),
+                            ],
+                        )),
+                        new OA\Property(property: 'schedule', type: 'array', description: 'The recurring events of the Go scheduler, the next one first. Empty when no Go scheduler runs.', items: new OA\Items(
+                            type: 'object',
+                            required: ['name', 'cron', 'timezone', 'next_run_at'],
+                            properties: [
+                                new OA\Property(property: 'name', type: 'string', description: 'The class of a job, or a command with its options.'),
+                                new OA\Property(property: 'cron', type: 'string'),
+                                new OA\Property(property: 'timezone', type: 'string'),
+                                new OA\Property(property: 'next_run_at', type: 'integer', nullable: true, description: 'Null when the cron expression has no next run.'),
                             ],
                         )),
                     ],

@@ -99,6 +99,8 @@ test('the page shows an instance admin the nodes, running jobs and queues', func
         ->assertSeeInOrder([
             'coolify-a', '4.9.0', 'Running', 'Yes', '2026-12-24 10:00:00 UTC', '3s ago', 'deployments', '1 / 4',
             'ApplicationDeploymentJob', 'deployments', '2', '1m 5s', 'coolify-a',
+        ])
+        ->set('tab', 'queues')->assertDontSee('ApplicationDeploymentJob')->assertSeeInOrder([
             'inbox', '7', 'maintenance',
         ]);
 });
@@ -107,7 +109,7 @@ test('the page says that Horizon runs all jobs when no Go worker is active', fun
     FakeGoWorkersRedis::use();
     goWorkersUser('instance admin');
 
-    Livewire::test(Workers::class)->assertSee('No Go worker is active')->assertSee('Horizon runs all jobs.')->assertDontSee('Running jobs');
+    Livewire::test(Workers::class)->assertSee('No Go worker is active')->assertSee('Horizon runs all jobs.')->assertSee('No running jobs');
 });
 
 test('the Svelte page gets the same data as the API', function () {
@@ -168,7 +170,7 @@ test('an instance admin sees, retries and deletes failed jobs on the Classic pag
         DB::table('failed_jobs')->insert(['uuid' => $uuid, 'connection' => 'sync', 'queue' => 'default', 'payload' => json_encode(['displayName' => "App\\Jobs\\{$class}"]), 'exception' => "It failed.\n#0 trace", 'failed_at' => now()]);
     }
 
-    Livewire::test(Workers::class)
+    Livewire::withQueryParams(['tab' => 'failed'])->test(Workers::class)
         ->assertSeeInOrder(['DeletedJob', 'It failed.', 'RetriedJob'])
         ->assertDontSee('#0 trace')
         ->call('showFailedJob', 'second')->assertSee('#0 trace')
@@ -188,7 +190,7 @@ test('the Classic page shows 10 failed jobs on each page', function () {
         DB::table('failed_jobs')->insert(['uuid' => "job-{$number}", 'connection' => 'sync', 'queue' => 'default', 'payload' => json_encode(['displayName' => sprintf('App\\Jobs\\Failed%02dJob', $number)]), 'exception' => 'It failed.', 'failed_at' => now()]);
     }
 
-    Livewire::test(Workers::class)
+    Livewire::withQueryParams(['tab' => 'failed'])->test(Workers::class)
         ->assertSeeInOrder(['Failed11Job', 'Failed02Job'])->assertDontSee('Failed01Job')
         ->call('nextPage')->assertSee('Failed01Job')->assertDontSee('Failed02Job')
         // The last job of the page goes away, so the page before it opens.
@@ -222,11 +224,31 @@ test('a worker is safe to restart only when each process of its host is paused w
 ]);
 
 test('the Classic page shows the queued jobs in pages of 10', function () {
-    $jobs = array_map(fn (int $number): array => ["q{$number}", sprintf('App\\Jobs\\Queued%02dJob', $number), 1798110003, $number === 11 ? 1798110098 : 0], range(1, 11));
-    FakeGoWorkersRedis::use([], [10, 1, 0], $jobs);
+    $jobs = array_map(fn (int $number): array => ["q{$number}", sprintf('App\\Jobs\\Queued%02dJob', $number), 1798110003, 0], range(1, 11));
+    FakeGoWorkersRedis::use([], [11, 0, 0], $jobs);
     goWorkersUser('instance admin');
 
-    Livewire::test(Workers::class)
+    Livewire::withQueryParams(['tab' => 'queued'])->test(Workers::class)
         ->assertSeeInOrder(['Queued01Job', 'inbox', '2026-12-24 11:00:03 UTC', 'Waiting 1m 5s', 'Queued10Job'])->assertDontSee('Queued11Job')
-        ->call('nextPage', 'queuedPage')->assertSeeInOrder(['Queued11Job', 'Starts in 30s'])->assertDontSee('Queued01Job');
+        ->call('nextPage', 'queuedPage')->assertSeeInOrder(['Queued11Job', 'Waiting 1m 5s'])->assertDontSee('Queued01Job');
+});
+
+test('the Classic page shows the delayed jobs and the schedule', function () {
+    $event = fn (string $name, ?int $nextRunAt): array => ['name' => $name, 'cron' => '0 * * * *', 'timezone' => 'Europe/Budapest', 'next_run_at' => $nextRunAt];
+    FakeGoWorkersRedis::use([], [0, 1, 0], [['d1', 'App\\Jobs\\PullChangelog', 1798110003, 1798110098]], [$event('App\\Jobs\\CheckForUpdatesJob', 1798110128), $event('uploads:clear', null)]);
+    goWorkersUser('instance admin');
+
+    Livewire::withQueryParams(['tab' => 'delayed'])->test(Workers::class)->assertSeeInOrder([
+        'PullChangelog', 'inbox', '2026-12-24 11:01:38 UTC', 'Starts in 30s',
+    ])->assertDontSee('CheckForUpdatesJob');
+    Livewire::withQueryParams(['tab' => 'schedule'])->test(Workers::class)->assertDontSee('PullChangelog')->assertSeeInOrder([
+        'CheckForUpdatesJob', '0 * * * *', 'Europe/Budapest', '2026-12-24 11:02:08 UTC', 'Starts in 1m 0s', 'uploads:clear', 'Never',
+    ]);
+});
+
+test('the Classic page opens the running jobs for an unknown list', function () {
+    FakeGoWorkersRedis::use([GO_WORKER_NODE]);
+    goWorkersUser('instance admin');
+
+    Livewire::withQueryParams(['tab' => 'missing'])->test(Workers::class)->assertSee('ApplicationDeploymentJob');
 });

@@ -45,7 +45,7 @@ test('it counts a due job and an expired lease as waiting', function () {
     $this->raw->zAdd("{$key}:reserved", $now - 1, 'expired', $now + 1000, 'running');
     $this->raw->rPush("queues:{go-queues:{$this->prefix}inbox}", 'one');
 
-    $job = fn (string $queue, string $id, ?int $availableAt = null): array => ['id' => $id, 'class' => 'Unknown', 'queue' => $queue, 'queued_at' => null, 'available_at' => $availableAt];
+    $job = fn (string $queue, string $id): array => ['id' => $id, 'class' => 'Unknown', 'queue' => $queue, 'queued_at' => null];
     $empty = fn (string $name): array => ['name' => $name, 'waiting' => 0, 'delayed' => 0, 'running' => 0];
     expect(app(GoWorkers::class)->status())->toBe(['nodes' => [], 'queues' => [
         ['name' => 'inbox', 'waiting' => 1, 'delayed' => 0, 'running' => 0], $empty('high'), $empty('deployments'),
@@ -54,9 +54,19 @@ test('it counts a due job and an expired lease as waiting', function () {
     ], 'queued_jobs' => [
         $job('inbox', 'one'), $job('crons', 'expired'), $job('crons', 'one'),
         [...$job('crons', 'uuid'), 'class' => 'App\\Jobs\\ScheduledTaskJob', 'queued_at' => 5],
+        $job('crons', 'due'),
+    ], 'delayed_jobs' => [
         // A part of a second counts as a whole one, so a job never seems to be late.
-        $job('crons', 'due'), $job('crons', 'later', now()->timestamp + 1), $job('crons', 'much-later', now()->timestamp + 1),
-    ]]);
+        [...$job('crons', 'later'), 'available_at' => now()->timestamp + 1], [...$job('crons', 'much-later'), 'available_at' => now()->timestamp + 1],
+    ], 'schedule' => []]);
+});
+
+test('it lists the delayed job that starts first at the top, also from another queue', function () {
+    foreach (['high' => 3, 'crons' => 1, 'maintenance' => 2] as $queue => $seconds) {
+        $this->raw->zAdd("queues:{go-queues:{$this->prefix}ready:{$queue}}:delayed", now()->addSeconds($seconds)->getTimestampMs(), $queue);
+    }
+
+    expect(array_column(app(GoWorkers::class)->status()['delayed_jobs'], 'id'))->toBe(['crons', 'maintenance', 'high']);
 });
 
 test('it lists the first 50 jobs of each queue', function () {

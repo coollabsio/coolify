@@ -156,7 +156,7 @@ it('starts the same work in Go as in PHP', function (string $time, array $settin
 })->with('minutes');
 
 /** All files below storage/app, and the directories. */
-function storedFiles(string $directory): array
+function storedPaths(string $directory): array
 {
     $paths = array_map(fn (SplFileInfo $file): string => $file->getRelativePathname(), iterator_to_array(Finder::create()->in($directory)->notPath('ssh/known_hosts')->ignoreDotFiles(false), false));
     sort($paths);
@@ -192,7 +192,7 @@ it('runs the Artisan commands in Go as in PHP', function (string $name) use ($co
         }
         $before = LaravelGoState::snapshot();
         $runtime === 'php' ? runInPhpSchedule() : $log = LaravelGoWorker::tick(($case['env'] ?? []) + $this->world->goEnvironment());
-        $files = storedFiles($directory);
+        $files = storedPaths($directory);
         $contents = is_file("$directory/versions.json") ? json_decode(file_get_contents("$directory/versions.json"), true) : null;
         $deleted = array_map(fn (array $table): int => count($table['removed'] ?? []), LaravelGoState::diff($before, LaravelGoState::snapshot()));
         $results[$runtime] = scheduleResult($before) + ['files' => $files, 'versions' => $contents, 'outside' => $this->world->transcript()];

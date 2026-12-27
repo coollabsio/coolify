@@ -6,6 +6,7 @@ use App\Services\FailedJobs;
 use App\Services\GoWorkers;
 use Illuminate\Contracts\View\View;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -13,9 +14,17 @@ class Workers extends Component
 {
     use WithPagination;
 
+    /** The open list. The view opens the running jobs for an unknown one. */
+    #[Url(except: 'running')]
+    public string $tab = 'running';
+
     public int $perPage = 10;
 
     public int $queuedPerPage = 10;
+
+    public int $delayedPerPage = 10;
+
+    public int $schedulePerPage = 10;
 
     public ?string $selectedFailedJob = null;
 
@@ -46,11 +55,22 @@ class Workers extends Component
         $this->resetPage('queuedPage');
     }
 
+    public function updatedDelayedPerPage(): void
+    {
+        $this->resetPage('delayedPage');
+    }
+
+    public function updatedSchedulePerPage(): void
+    {
+        $this->resetPage('schedulePage');
+    }
+
     public function render(GoWorkers $workers, FailedJobs $failedJobs): View
     {
         $status = $workers->status();
-        $this->perPage = max(1, min(100, $this->perPage));
-        $this->queuedPerPage = max(1, min(100, $this->queuedPerPage));
+        foreach (['perPage', 'queuedPerPage', 'delayedPerPage', 'schedulePerPage'] as $size) {
+            $this->{$size} = max(1, min(100, $this->{$size}));
+        }
 
         $selected = $this->failedJobOpen && $this->selectedFailedJob !== null ? $failedJobs->find($this->selectedFailedJob) : null;
         $this->failedJobOpen = $selected !== null;
@@ -59,6 +79,8 @@ class Workers extends Component
             'selected' => $selected,
             ...$status,
             'queuedJobs' => $this->paginated($status['queued_jobs'], $this->queuedPerPage, 'queuedPage'),
+            'delayedJobs' => $this->paginated($status['delayed_jobs'], $this->delayedPerPage, 'delayedPage'),
+            'scheduledEvents' => $this->paginated($status['schedule'], $this->schedulePerPage, 'schedulePage'),
             'failedJobs' => $this->paginated($failedJobs->latest(), $this->perPage, 'page'),
         ]);
     }

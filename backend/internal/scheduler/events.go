@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"hash/crc32"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -164,10 +165,46 @@ func (e event) due(now time.Time) bool {
 	if err != nil {
 		return false
 	}
-	if e.zone != nil {
-		// Laravel compares the local time without its zone, so a clock change moves no run.
-		local := now.In(e.zone)
-		now = time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), 0, 0, time.UTC)
+	return expression.Due(e.wall(now))
+}
+
+// wall is the local time as if it were UTC. Laravel compares the local time without its zone, so a clock change moves no run.
+func (e event) wall(now time.Time) time.Time {
+	if e.zone == nil {
+		return now.UTC()
 	}
-	return expression.Due(now.UTC())
+	local := now.In(e.zone)
+	return time.Date(local.Year(), local.Month(), local.Day(), local.Hour(), local.Minute(), 0, 0, time.UTC)
+}
+
+// describe tells the admin page when the event starts next. A delayed job waits in its queue after that.
+func (e event) describe(now time.Time) live.ScheduledEvent {
+	zone := e.zone
+	if zone == nil {
+		zone = time.UTC
+	}
+	out := live.ScheduledEvent{Name: strings.TrimPrefix(strings.TrimPrefix(e.name, e.cron), "php artisan "), Cron: e.cron, Timezone: zone.String()}
+	if expression, err := schedule.Parse(e.cron); err == nil {
+		if next, err := expression.Next(e.wall(now)); err == nil {
+			at := time.Date(next.Year(), next.Month(), next.Day(), next.Hour(), next.Minute(), 0, 0, zone).Unix()
+			out.NextRunAt = &at
+		}
+	}
+	return out
+}
+
+// describeAll puts the event that starts first at the top, and one that never starts at the end.
+func describeAll(list []event, now time.Time) []live.ScheduledEvent {
+	out := make([]live.ScheduledEvent, len(list))
+	for i, e := range list {
+		out[i] = e.describe(now)
+	}
+	start := func(e live.ScheduledEvent) int64 {
+		if e.NextRunAt == nil {
+			return math.MaxInt64
+		}
+		return *e.NextRunAt
+	}
+	slices.SortStableFunc(out, func(a, b live.ScheduledEvent) int { return cmp.Compare(start(a), start(b)) })
+	return out
 }

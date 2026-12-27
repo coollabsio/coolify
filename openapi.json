@@ -31243,7 +31243,7 @@
                     "Settings"
                 ],
                 "summary": "List Go workers",
-                "description": "List the Go worker nodes of this Coolify instance with their pools and running jobs, the sizes of the Go queues, and the next 50 queued jobs of each queue. Without a Go worker, `nodes` is empty and Horizon runs all jobs. Experimental. Requires a root-team token belonging to a root-team admin or owner.",
+                "description": "List the Go worker nodes of this Coolify instance with their pools and running jobs, the sizes of the Go queues, the next 50 queued and delayed jobs of each queue, and the recurring schedule of the Go scheduler. Without a Go worker, `nodes` is empty and Horizon runs all jobs. Experimental. Requires a root-team token belonging to a root-team admin or owner.",
                 "operationId": "list-workers",
                 "responses": {
                     "200": {
@@ -31254,7 +31254,9 @@
                                     "required": [
                                         "nodes",
                                         "queues",
-                                        "queued_jobs"
+                                        "queued_jobs",
+                                        "delayed_jobs",
+                                        "schedule"
                                     ],
                                     "properties": {
                                         "nodes": {
@@ -31391,7 +31393,38 @@
                                             }
                                         },
                                         "queued_jobs": {
-                                            "description": "The next 50 jobs of each queue that no worker runs now, in the order in which the workers take them.",
+                                            "description": "The next 50 jobs of each queue that wait for a worker, in the order in which the workers take them. `delayed_jobs` has the jobs that start later.",
+                                            "type": "array",
+                                            "items": {
+                                                "required": [
+                                                    "id",
+                                                    "class",
+                                                    "queue",
+                                                    "queued_at"
+                                                ],
+                                                "properties": {
+                                                    "id": {
+                                                        "type": "string"
+                                                    },
+                                                    "class": {
+                                                        "type": "string"
+                                                    },
+                                                    "queue": {
+                                                        "type": "string"
+                                                    },
+                                                    "queued_at": {
+                                                        "description": "Null when the job cannot be read.",
+                                                        "type": [
+                                                            "integer",
+                                                            "null"
+                                                        ]
+                                                    }
+                                                },
+                                                "type": "object"
+                                            }
+                                        },
+                                        "delayed_jobs": {
+                                            "description": "The next 50 jobs of each queue that no worker can start yet, for example scheduled jobs with a delay and retries. The job that starts first is the first one.",
                                             "type": "array",
                                             "items": {
                                                 "required": [
@@ -31419,7 +31452,36 @@
                                                         ]
                                                     },
                                                     "available_at": {
-                                                        "description": "When a delayed job can start. Null when the job waits for a worker.",
+                                                        "description": "When a worker can start the job.",
+                                                        "type": "integer"
+                                                    }
+                                                },
+                                                "type": "object"
+                                            }
+                                        },
+                                        "schedule": {
+                                            "description": "The recurring events of the Go scheduler, the next one first. Empty when no Go scheduler runs.",
+                                            "type": "array",
+                                            "items": {
+                                                "required": [
+                                                    "name",
+                                                    "cron",
+                                                    "timezone",
+                                                    "next_run_at"
+                                                ],
+                                                "properties": {
+                                                    "name": {
+                                                        "description": "The class of a job, or a command with its options.",
+                                                        "type": "string"
+                                                    },
+                                                    "cron": {
+                                                        "type": "string"
+                                                    },
+                                                    "timezone": {
+                                                        "type": "string"
+                                                    },
+                                                    "next_run_at": {
+                                                        "description": "Null when the cron expression has no next run.",
                                                         "type": [
                                                             "integer",
                                                             "null"
