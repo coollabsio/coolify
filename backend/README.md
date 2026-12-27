@@ -73,6 +73,7 @@ You need Go 1.27.5 with a C compiler, PHP with the PostgreSQL and Redis extensio
 | `scripts/test-laravel-go-writes [area...]` | API routes that change something, webhooks and MCP tools |
 | `scripts/test-laravel-go-live-jobs [area...]` | Jobs and actions. Also `handoff`, `scheduler`, `notifications` and `drain`, one for each run. |
 | `scripts/test-laravel-go-commands [area...]` | The artisan commands that the program `coolify` has, and the generator of the service templates |
+| `scripts/test-laravel-go-schema [release...]` | The migrations, on an empty database and on filled databases of older releases |
 | `scripts/test-laravel-go-web [--core]` | Web pages and forms, and with `--core` only the sign-in and the session |
 | `scripts/test-laravel-go-access` | The access rules of all routes without PHP: the authorization matrix, records of another team or outside a grant, no login, read-only access, the MCP server, and a team that requires 2FA |
 | `scripts/test-laravel-go-remote` | SSH, SCP and HTTP calls |
@@ -116,7 +117,7 @@ go run . --port 8081
 | `COOLIFY_PROJECT_WRITES`, `COOLIFY_API_WRITES` | The routes that change something. They need the two settings above. |
 | `COOLIFY_GO_WEBHOOKS`, `COOLIFY_GO_MCP` | The webhooks and the MCP server |
 
-`scripts/seed-laravel-go-dev --all` [checks the reads](../scripts/laravel-go-dev-support/README.md) against the development database of the branch. `scripts/benchmark-laravel-go` runs the [benchmark](../docs/laravel-go-benchmark.md).
+`scripts/seed-laravel-go-dev --all` [checks the reads](../scripts/laravel-go-dev-support/README.md) against the development database of the branch. The [benchmark results](../docs/laravel-go-benchmark.md) compare the speed of both runtimes.
 
 ## Intended differences
 

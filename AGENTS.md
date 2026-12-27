@@ -129,7 +129,7 @@ A test states behavior that a user, an API client, or a server can observe. Cool
 | REST API (`/api/v1`) | An HTTP request with a real token (`withToken()` or a `Bearer` header) | The status, the JSON fields, and the state read back. Also 401 without a token, 403 for a missing ability, 404 for a resource of another team, and the 422 error body |
 | Inbound webhook | An HTTP request with a realistic payload and its signature headers | The queued deployment or preview. Also the rejection of a wrong signature |
 | Commands or files that Coolify sends to a server | `fakeRemoteProcesses()` in `tests/Support/RemoteProcessTestHelpers.php` | The commands in order and the full content of each written file. A substring check misses a changed flag or a doubled command. Add a case with a non-root user |
-| A whole server operation (golden) | A fixture in `tests/Fixtures/golden/<area>/<case>.yaml` (state in API field names, fixed ids, time and versions, scripted server replies), run by `tests/Golden/<Area>GoldenTest.php`. Operations: `database.start`, and `application.deploy` (runs the real deployment job). The format is in the docblock of `tests/Golden/Support/GoldenHarness.php` | The whole transcript in `expected/<case>.yaml`: the calls in order, every written file (`helper:<path>` for a file in the deployment helper container), the HTTP calls, and the error. Add a non-root variant. Accept an intended change with `UPDATE_GOLDEN_SNAPSHOTS=1` and review the diff. Compare a code change with `scripts/golden-snapshot-diff` |
+| A whole server operation (golden) | A fixture in `tests/Fixtures/golden/<area>/<case>.yaml` (state in API field names, fixed ids, time and versions, scripted server replies), run by `tests/Golden/<Area>GoldenTest.php`. Operations: `database.start`, and `application.deploy` (runs the real deployment job). The format is in the docblock of `tests/Golden/Support/GoldenHarness.php` | The whole transcript in `expected/<case>.yaml`: the calls in order, every written file (`helper:<path>` for a file in the deployment helper container), the HTTP calls, and the error. Add a non-root variant. Accept an intended change with `UPDATE_GOLDEN_SNAPSHOTS=1` and review the diff. Compare a code change with `scripts/snapshot-diff golden` |
 | Compose parser | A case in `service-reference.yaml` or `application-reference.yaml` | The golden output (see [Testing the Service Parser](#testing-the-service-parser)) |
 | Livewire action | `Livewire::test()` | The result that stays after the request: database state, a dispatched job or event, a redirect, or an authorization error. `assertSet()` alone and HTML checks do not count |
 | Authorization | A row for each actor in `tests/Fixtures/authz/matrix.yaml` (run by `tests/Feature/AuthorizationMatrixTest.php`). Add the rows when you add a protected API route, page, or UI action. A UI action without a route gets a key in the adapter of the runner | The result for each actor: `allow`, `403`, `404`, or `login`. Derive it from the access rules at the top of the file, not from a run. Also add a test through the real route or action for a rule that the matrix cannot show (see [Authorization](#authorization)) |
@@ -191,15 +191,15 @@ A guard test that checks a project-wide rule over every model or file is allowed
 `tests/Feature/ServiceParserReferenceTest.php` is a golden test for both compose parsers (`serviceParser` with `updateCompose`, and `applicationParser`) and the proxy label and magic-variable helpers. It parses `tests/Fixtures/parser/service-reference.yaml` and `application-reference.yaml` (one service per parser feature, with setting variations and error fixtures) and every template in `templates/compose`, then compares the output with `tests/Fixtures/parser/expected/`. Only the reference expected files are committed. Template expected files are gitignored, so CI checks only that each template parses.
 
 ```bash
-./scripts/parser-snapshot-diff save       # before a parser change: save the output of all cases (~90 s)
-./scripts/parser-snapshot-diff baseline   # after the change: one line per changed case, full diff in storage/framework/testing/parser-snapshot-diff.diff
+./scripts/snapshot-diff parser save       # before a parser change: save the output of all cases (~90 s)
+./scripts/snapshot-diff parser baseline   # after the change: one line per changed case, full diff in storage/framework/testing/parser-snapshot-diff.diff
 php artisan test --compact tests/Feature/ServiceParserReferenceTest.php    # before you commit
 UPDATE_PARSER_SNAPSHOTS=1 php artisan test --compact tests/Feature/ServiceParserReferenceTest.php   # accept an intended change, then review git diff tests/Fixtures/parser/
 ```
 
 - A refactor must give "No differences". For an intended change, check every changed line in the diff file.
 - When you add a parser feature, add a small service that uses it to `service-reference.yaml` or `application-reference.yaml` and regenerate the expected files.
-- `./scripts/parser-snapshot-diff <git-ref>` compares with a commit instead of a saved baseline.
+- `./scripts/snapshot-diff parser <git-ref>` compares with a commit instead of a saved baseline.
 - It covers only the latest compose parsing version. Older parsing versions are not covered.
 
 ## Browser Tests (Pest Browser Plugin)

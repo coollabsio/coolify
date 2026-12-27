@@ -10,7 +10,7 @@
  * Format: the docblock of GoldenHarness.
  *
  * Accept an intended change: UPDATE_GOLDEN_SNAPSHOTS=1 php artisan test --compact tests/Golden, then review
- * the diff of tests/Fixtures/golden/. Before/after check of a code change: scripts/golden-snapshot-diff.
+ * the diff of tests/Fixtures/golden/. Before/after check of a code change: scripts/snapshot-diff golden.
  */
 
 use App\Models\Application;

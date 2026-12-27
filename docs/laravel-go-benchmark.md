@@ -1,37 +1,13 @@
 # PHP-FPM and Laravel Go API benchmark
 
-Use [scripts/benchmark-laravel-go](../scripts/benchmark-laravel-go) to compare the current PHP API with the [Go pilot](../backend/README.md). Nothing is sent to a running Coolify installation. Both backends come from the same **committed HEAD**. The measurement tools come from the working tree. Commit backend changes before measuring them.
-
-## Run
-
-Use a local Linux Docker daemon with cgroup v2, Python 3, Git, tar, Go 1.27.5 and Composer with PHP compatible with composer.lock. The first run downloads images and dependencies. Docker Desktop and remote daemons do not expose the required local container counters. The test can saturate the host. Use an idle machine for comparisons.
-
-From the repository root, run the default matrix and save stdout.
-
-```bash
-scripts/benchmark-laravel-go > results.csv
-```
-
-A short check exercises both dataset sizes at one concurrency level.
-
-```bash
-scripts/benchmark-laravel-go -concurrency 1 -warmup 1s -duration 2s
-```
-
-For a release decision, use longer measurements and independent repetitions.
-
-```bash
-scripts/benchmark-laravel-go -concurrency 1,10,50,100 -warmup 3s -duration 15s -runs 3 > repeated.csv
-```
-
-Progress and the measured revision go to stderr. Keep results only on exit code zero. Expect 48 data rows per full run. Each pair alternates which runtime starts first across concurrency levels. Repetitions reverse the initial order. Compare matching rows across repetitions and report the spread. Do not average percentiles or combine unrelated routes into a single speedup.
+These are the results of the comparison of the PHP API with the [Go backend](../backend/README.md). The tool of the first three comparisons is not in the repository anymore. Its last version is [scripts/benchmark-laravel-go](https://github.com/coollabsio/coolify/blob/3c45a3dcfd6075ace969d9578157f386042d66c4/scripts/benchmark-laravel-go) at commit `3c45a3dcfd`. It built both backends from the same commit and sent nothing to a running Coolify installation.
 
 ## Workload and isolation
 
-- The runner exports the application to a private temporary directory and installs production dependencies without development packages. It builds the pilot and a separate [Go load generator](../backend/benchmark/main.go).
+- The runner exports the application to a private temporary directory and installs production dependencies without development packages. It builds the pilot and a separate [Go load generator](https://github.com/coollabsio/coolify/blob/3c45a3dcfd6075ace969d9578157f386042d66c4/backend/benchmark/main.go).
 - PostgreSQL 15 starts in a new network namespace with only loopback. Redis, PHP-FPM, Go, Nginx, setup and load clients join that namespace. No host ports, Docker socket mounts, production environment files, agents or SSH targets are needed. Normal exit removes the containers, database and temporary files.
-- PHP migrates an empty database. [The seed script](../backend/benchmark/seed.php) creates two teams with 10 and 1,000 projects, distinct users and read tokens. One project in each team uses the normal model hooks and production environment. The other rows supply list data only. This tests team size in one installation. It does not simulate thousands of running workloads.
-- Both runtimes use the same [Nginx instance](../backend/benchmark/nginx.conf) and HTTP keep-alive without TLS or compression. Nginx uses FastCGI for PHP and HTTP for Go. Neither runtime receives traffic while measuring the other. Container health probes are disabled.
+- PHP migrates an empty database. [The seed script](https://github.com/coollabsio/coolify/blob/3c45a3dcfd6075ace969d9578157f386042d66c4/backend/benchmark/seed.php) creates two teams with 10 and 1,000 projects, distinct users and read tokens. One project in each team uses the normal model hooks and production environment. The other rows supply list data only. This tests team size in one installation. It does not simulate thousands of running workloads.
+- Both runtimes use the same [Nginx instance](https://github.com/coollabsio/coolify/blob/3c45a3dcfd6075ace969d9578157f386042d66c4/backend/benchmark/nginx.conf) and HTTP keep-alive without TLS or compression. Nginx uses FastCGI for PHP and HTTP for Go. Neither runtime receives traffic while measuring the other. Container health probes are disabled.
 - PHP uses the production Dockerfile's pinned PHP base, production mode, cached routes and config, Redis and the production OPcache settings. The runner verifies the FPM SAPI and that PHP cached public/index.php. This is an API-only deployment without the production worker fleet. Go uses a read-only PostgreSQL pool and a second pool for token and audit writes, each limited to eight connections. In the default matrix, the benchmark role can update only the two token timestamps and insert audit events. Both runtimes use the same Redis cache and raised request limit.
 - Before PHP uses the first token, the runner verifies that Go changes its usage timestamp from null and that PHP consumes the next request in the same rate window.
 - For reads, the two servers must agree on each response before timing starts. JSON object key order is ignored. The client also checks the expected project count or UUID. Every timed request must return HTTP 200 and the same body as its own preflight. A timeout, mismatch or non-200 stops the run. The separate [compatibility test](../tests/Feature/LaravelGoApiParityTest.php) covers denied requests and response headers.
@@ -45,13 +21,9 @@ Progress and the measured revision go to stderr. Keep results only on exit code 
 
 ### Phase 2 metadata and project updates
 
-```bash
-scripts/benchmark-laravel-go --phase2 > phase2-results.csv
-```
+The option `--phase2` ran a separate matrix. It uses 1, 2, 4 and 8 clients by default. It checks `team`, `teams`, `teams/current` and `tags` for the small team. Both teams exercise project environments, server resource summaries and project PATCH. Two runtimes give 80 rows per repetition. The team size is the number of projects, independent of the number of resources on the server.
 
-This separate matrix uses 1, 2, 4 and 8 clients by default. It checks `team`, `teams`, `teams/current` and `tags` for the small team. Both teams exercise project environments, server resource summaries and project PATCH. Two runtimes give 80 rows per repetition. The team size is the number of projects, independent of the number of resources on the server.
-
-The write test enables project updates on synthetic records and supplies a write token. Each client alternates names on its own project. After warmup and measurement, the runner checks the stored names, timestamps, audit counts and cache eviction. The Go writer uses Laravel Go crypt with the same disposable application key as PHP. Use `scripts/benchmark-laravel-go --phase2 --patch-only` for the 16 write measurements alone. The matrix checks successful updates. Denials and decrypted audit contents have separate compatibility tests.
+The write test enables project updates on synthetic records and supplies a write token. Each client alternates names on its own project. After warmup and measurement, the runner checks the stored names, timestamps, audit counts and cache eviction. The Go writer uses Laravel Go crypt with the same disposable application key as PHP. The matrix checks successful updates. Denials and decrypted audit contents have separate compatibility tests.
 
 ## Read the measurements
 
@@ -118,7 +90,7 @@ At eight clients with 1,000 projects, the server summary read completed about ni
 
 ## Project writes with native Laravel Go encryption
 
-Run `scripts/benchmark-laravel-go --phase2 --patch-only` for the focused comparison. The same load generator measured [the original writer](https://github.com/coollabsio/coolify/commit/a8ef0b32e950d3fe5449b4e92d9990b272f144a9) and [the native writer](https://github.com/coollabsio/coolify/commit/8184ec1b453f788547f9d226e00405edb6cee782) in separate disposable environments on the same host. The original started PHP CLI for each audit entry. The new writer uses Laravel Go crypt in process. The PHP implementation also gained redaction on audit names and descriptions. The benchmark alternates two ordinary project names.
+The options `--phase2 --patch-only` ran only the 16 write measurements. The same load generator measured [the original writer](https://github.com/coollabsio/coolify/commit/a8ef0b32e950d3fe5449b4e92d9990b272f144a9) and [the native writer](https://github.com/coollabsio/coolify/commit/8184ec1b453f788547f9d226e00405edb6cee782) in separate disposable environments on the same host. The original started PHP CLI for each audit entry. The new writer uses Laravel Go crypt in process. The PHP implementation also gained redaction on audit names and descriptions. The benchmark alternates two ordinary project names.
 
 Each revision had one run with one second of warmup and five seconds of measurement per row, plus drain time. The [before CSV](benchmarks/laravel-go-patch-before.csv) and [after CSV](benchmarks/laravel-go-patch-after.csv) include PHP-FPM measurements from both runs. The table shows requests per second and uses the PHP results from the second run.
 
