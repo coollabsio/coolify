@@ -1,6 +1,6 @@
 # Coolify in Go
 
-This module is a Go port of Coolify's PHP backend. It uses the [Laravel for Go](https://github.com/laravel/go-framework/tree/v0.5.0) router and HTTP kernel, and reads PostgreSQL through pgx. PHP is the reference: Go must give the same answers, rows, jobs, commands and requests.
+This module is a Go port of Coolify's PHP backend. It uses the [Laravel for Go](https://github.com/laravel/go-framework/tree/v0.7.0) router and HTTP kernel, and reads PostgreSQL through pgx. PHP is the reference: Go must give the same answers, rows, jobs, commands and requests.
 
 The Dockerfile builds two images: the published PHP image, which has no Go, and [the image without PHP](#the-image-without-php), which has no PHP and only the Svelte interface. Users who need the Classic interface stay on the PHP image. The [roadmap](../docs/laravel-go-roadmap.md#pilot-status) has the coverage and the open work.
 
