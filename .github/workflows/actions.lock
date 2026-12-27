@@ -15,6 +15,9 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/download-artifact@v8.0.2'
         - 'actions/upload-artifact@v7.0.2'
+    '.github/workflows/go-image.yaml':
+        - 'actions/download-artifact@v8.0.2'
+        - 'docker/login-action@v4.8.0'
     '.github/workflows/laravel-go.yaml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
