@@ -8,6 +8,7 @@
     import type { UpgradeState } from '@/components/shell/Upgrade/upgradeFlow.svelte';
     import Button from '@/components/ui/Button.svelte';
     import Callout from '@/components/ui/Callout.svelte';
+    import CopyInput from '@/components/ui/CopyInput.svelte';
     import Input from '@/components/ui/Input.svelte';
     import Listbox, { type ListboxValue } from '@/components/ui/Listbox.svelte';
     import Reicon from '@/components/ui/Reicon.svelte';
@@ -23,10 +24,18 @@
         update_custom_tag: string | null;
     };
 
-    let { settings, autoUpdateLocked, fullUpgrade, urls, fieldValues, errors = {} }: {
+    type Postgres = {
+        version: string;
+        supportedUntil: string | null;
+        isSupportEnding: boolean;
+        upgrade: { major: number; command: string } | null;
+    };
+
+    let { settings, autoUpdateLocked, fullUpgrade, postgres, urls, fieldValues, errors = {} }: {
         settings: Settings;
         autoUpdateLocked: boolean;
         fullUpgrade: UpgradeState;
+        postgres: Postgres | null;
         urls: { save: string; instantSave: string; check: string };
         fieldValues: Partial<Pick<Settings, 'auto_update_frequency' | 'update_check_frequency'>>;
         errors?: Record<string, string>;
@@ -202,5 +211,35 @@
                 {/if}
             </div>
         </SettingsSection>
+
+        {#if postgres}
+            <SettingsSection title="Instance database"
+                helper="The PostgreSQL database that stores the data of this Coolify instance.">
+                <div class="flex flex-col gap-4">
+                    <div class="grid gap-4 lg:grid-cols-2">
+                        <Input label="PostgreSQL version" readonly value={postgres.version} />
+                        {#if postgres.supportedUntil}
+                            <Input label="Supported until" readonly value={postgres.supportedUntil} />
+                        {/if}
+                    </div>
+                    {#if postgres.upgrade}
+                        <Callout type={postgres.isSupportEnding ? 'warning' : 'info'}
+                            title={`PostgreSQL ${postgres.upgrade.major} is available`}>
+                            {#if postgres.isSupportEnding}
+                                Your version gets no security fixes after {postgres.supportedUntil}.
+                            {:else}
+                                The upgrade is optional.
+                            {/if}
+                            The upgrade runs in the terminal of the Coolify server. The dashboard is
+                            unavailable during the upgrade, but your applications keep running. Let active deployments
+                            finish first and read the
+                            <a href="https://coolify.io/docs/core/instance-management/update-coolify-database"
+                                class="font-medium underline" target="_blank" rel="noopener noreferrer">upgrade guide</a>.
+                        </Callout>
+                        <CopyInput label="Run as root on the Coolify server" text={postgres.upgrade.command} />
+                    {/if}
+                </div>
+            </SettingsSection>
+        {/if}
     </form>
 </SettingsLayout>

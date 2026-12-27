@@ -1,5 +1,7 @@
 <?php
 
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 
 function runPostgresUpgradeScriptCommand(string $script): array
@@ -15,6 +17,13 @@ function runPostgresUpgradeScriptCommand(string $script): array
 if [ "$1" = "inspect" ]; then
     printf '%s\n' "${MOCK_DOCKER_IMAGE}"
     exit 0
+fi
+
+if [ "$1" = "exec" ]; then
+    case "$*" in
+        *PGPASSWORD=*) exit "${MOCK_PASSWORD_LOGIN_EXIT_CODE}" ;;
+        *) exit "${MOCK_PASSWORDLESS_LOGIN_EXIT_CODE}" ;;
+    esac
 fi
 
 if [ "$1" = "compose" ]; then
@@ -54,6 +63,21 @@ it('detects the current Coolify image tag from the running container image', fun
     'scripts digest suffix' => ['scripts/upgrade-postgres.sh', 'ghcr.io/coollabsio/coolify:4.0.2@sha256:abcdef', '4.0.2'],
 ]);
 
+it('accepts the upgraded database only when network connections need the password', function (int $passwordLogin, int $passwordlessLogin, int $expectedExitCode, string $expectedOutput) {
+    [$exitCode, $output] = runPostgresUpgradeScriptCommand(sprintf(
+        'export MOCK_PASSWORD_LOGIN_EXIT_CODE=%d MOCK_PASSWORDLESS_LOGIN_EXIT_CODE=%d; source scripts/upgrade-postgres.sh; LOGFILE=/dev/null; DB_USERNAME=coolify; DB_DATABASE=coolify; verify_network_authentication',
+        $passwordLogin,
+        $passwordlessLogin,
+    ));
+
+    expect($exitCode)->toBe($expectedExitCode)
+        ->and($output)->toContain($expectedOutput);
+})->with([
+    'password required' => [0, 2, 0, ''],
+    'passwordless login accepted' => [0, 0, 1, 'accepts network connections without a password'],
+    'password rejected' => [2, 2, 1, 'does not accept the DB_PASSWORD'],
+]);
+
 it('passes the preserved Coolify image tag to docker compose when starting the stack', function (string $scriptPath) {
     [$exitCode, $output, $latestImage] = runPostgresUpgradeScriptCommand(
         sprintf('source %s; start_stack 4.0.0-beta.420', escapeshellarg($scriptPath)),
@@ -64,4 +88,110 @@ it('passes the preserved Coolify image tag to docker compose when starting the s
         ->and($latestImage)->toBe('4.0.0-beta.420');
 })->with([
     'release script' => 'scripts/upgrade-postgres.sh',
+]);
+
+/**
+ * Runs a whole upgrade or rollback against a mocked Docker CLI.
+ *
+ * @return array{exitCode: int, output: string, changes: list<string>} "changes" lists the Docker calls that change containers, volumes, or the stack
+ */
+function runPostgresMigration(string $function, bool $composeAvailable): array
+{
+    $workingDirectory = sys_get_temp_dir().'/coolify-postgres-upgrade-test-'.Str::random(12);
+    $binDirectory = $workingDirectory.'/bin';
+    $callsFile = $workingDirectory.'/docker-calls.txt';
+
+    File::makeDirectory($binDirectory, 0755, true);
+    File::put($callsFile, '');
+    File::put($workingDirectory.'/.env', "DB_USERNAME=coolify\nDB_PASSWORD=secret\nDB_DATABASE=coolify\n");
+    File::put($workingDirectory.'/postgres-upgrade-rollback.env', <<<'ENV'
+PREVIOUS_IMAGE='postgres:15-alpine'
+PREVIOUS_VOLUME='coolify-db'
+PREVIOUS_MOUNT_PATH='/var/lib/postgresql/data'
+PREVIOUS_OVERRIDE_PRESENT='false'
+UPGRADED_VOLUME='coolify-db-pg18'
+ENV);
+    File::put($binDirectory.'/docker', <<<'BASH'
+#!/bin/bash
+printf '%s\n' "$*" >> "$MOCK_DOCKER_CALLS"
+
+case "$*" in
+    'compose version') exit "$MOCK_COMPOSE_EXIT_CODE" ;;
+    'volume inspect coolify-db-pg18') exit 1 ;;
+    'ps '*) echo 'coolify-db' ;;
+    'inspect coolify '*) echo 'ghcr.io/coollabsio/coolify:4.5.0' ;;
+    'inspect coolify-db '*.Config.Image*) echo 'postgres:15-alpine' ;;
+    'inspect coolify-db '*.Name*) echo 'coolify-db' ;;
+    'inspect coolify-db '*.Destination*) echo '/var/lib/postgresql/data' ;;
+    *'SHOW server_version_num;') echo '150004' ;;
+    'exec coolify-db psql -w -h coolify-db '*) exit 2 ;;
+    *'SELECT 1;') echo '1' ;;
+    *pg_dumpall*) echo '-- dump' ;;
+    'exec -i '*) cat >/dev/null ;;
+esac
+BASH);
+    File::chmod($binDirectory.'/docker', 0755);
+
+    $script = <<<'BASH'
+source scripts/upgrade-postgres.sh
+SOURCE_DIR="$MOCK_SOURCE_DIR"
+ENV_FILE="$SOURCE_DIR/.env"
+BACKUP_DIR="$SOURCE_DIR/backups"
+OVERRIDE_FILE="$SOURCE_DIR/docker-compose.postgres-upgrade.yml"
+ROLLBACK_FILE="$SOURCE_DIR/postgres-upgrade-rollback.env"
+LOGFILE="$SOURCE_DIR/upgrade.log"
+DUMP_FILE="$BACKUP_DIR/dump.sql.gz"
+TEMP_CONTAINER='temporary-restore'
+BASH;
+
+    try {
+        $result = Process::path(base_path())
+            ->env([
+                'PATH' => $binDirectory.':'.getenv('PATH'),
+                'COOLIFY_POSTGRES_UPGRADE_SOURCE_ONLY' => 'true',
+                'COOLIFY_POSTGRES_TARGET_IMAGE' => 'postgres:18-alpine',
+                'COOLIFY_POSTGRES_TARGET_VOLUME' => 'coolify-db-pg18',
+                'MOCK_SOURCE_DIR' => $workingDirectory,
+                'MOCK_DOCKER_CALLS' => $callsFile,
+                'MOCK_COMPOSE_EXIT_CODE' => $composeAvailable ? '0' : '1',
+            ])
+            ->run(['bash', '-c', $script."\n".$function]);
+
+        $changes = collect(explode("\n", trim(File::get($callsFile))))
+            ->filter(fn (string $call): bool => preg_match('/^(start|stop|rm|run|volume create|compose .* up) ?/', $call) === 1)
+            // The exit trap always removes the temporary restore container.
+            ->reject(fn (string $call): bool => $call === 'rm -f temporary-restore')
+            ->values()
+            ->all();
+
+        return [
+            'exitCode' => $result->exitCode(),
+            'output' => $result->output().$result->errorOutput(),
+            'changes' => $changes,
+        ];
+    } finally {
+        File::deleteDirectory($workingDirectory);
+    }
+}
+
+it('changes no container or volume when the Docker Compose plugin is missing', function (string $function) {
+    $result = runPostgresMigration($function, composeAvailable: false);
+
+    expect($result['exitCode'])->toBe(1)
+        ->and($result['output'])->toContain('ERROR: The Docker Compose plugin is required.')
+        ->and($result['changes'])->toBe([]);
+})->with([
+    'upgrade' => 'upgrade_postgres',
+    'rollback' => 'rollback_postgres',
+]);
+
+it('replaces the database container when the Docker Compose plugin is available', function (string $function, array $expectedChanges, string $expectedOutput) {
+    $result = runPostgresMigration($function, composeAvailable: true);
+
+    expect($result['exitCode'])->toBe(0, $result['output'])
+        ->and($result['output'])->toContain($expectedOutput)
+        ->and($result['changes'])->toContain(...$expectedChanges);
+})->with([
+    'upgrade' => ['upgrade_postgres', ['stop coolify', 'volume create coolify-db-pg18', 'rm -f coolify-db'], 'upgrade completed successfully'],
+    'rollback' => ['rollback_postgres', ['stop coolify', 'rm -f coolify-db'], 'Rollback completed successfully'],
 ]);
