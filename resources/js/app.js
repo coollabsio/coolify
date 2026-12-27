@@ -8,6 +8,7 @@ import { initializeTerminalComponent } from './terminal.js';
 import { parseItermColors } from './iterm-colors.js';
 import { mountTrafficGlobe } from './traffic-globe.js';
 import './traffic-table.js';
+import { callLivewire } from './livewire-call.js';
 import { registerLivewireRequestFailureHandler } from './livewire-request-failure.js';
 import { registerLivewireUpdateDedupe } from './livewire-update-dedupe.js';
 import { parseSubmitAction } from './modal-confirmation.js';
@@ -56,6 +57,9 @@ window.uploadPartsToS3 = uploadPartsToS3;
 
 // Used by the modal-confirmation Blade component to call its submitAction.
 window.parseModalSubmitAction = parseSubmitAction;
+
+// Used by Alpine code that must handle a failed Livewire request.
+window.callLivewire = callLivewire;
 
 // Used by the log viewers to copy logs that a Livewire call still loads.
 window.copyTextToClipboard = copyTextToClipboard;

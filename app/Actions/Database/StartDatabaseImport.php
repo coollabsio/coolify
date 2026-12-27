@@ -4,6 +4,7 @@ namespace App\Actions\Database;
 
 use App\Helpers\SshMultiplexingHelper;
 use App\Helpers\SshRetryHandler;
+use App\Jobs\CoolifyTask;
 use App\Models\S3Storage;
 use App\Models\Server;
 use App\Models\ServiceDatabase;
@@ -41,26 +42,7 @@ class StartDatabaseImport
 
     public const OWN_BACKUPS_ONLY_MESSAGE = 'You can import only backups of this database. Importing other files needs write access on the whole team.';
 
-    /**
-     * Added to the SSH command timeout, so the remote restore ends (or times out) before the job.
-     * The job stays this far below the Horizon worker timeout too.
-     */
-    public const JOB_TIMEOUT_MARGIN_SECONDS = 300;
-
     public function __construct(private readonly DatabaseImportCommandBuilder $commands) {}
-
-    /**
-     * The CoolifyTask timeout of an import. A restore can run until the SSH command timeout, so the
-     * job must not time out before it. It stays below the Horizon worker timeout, which is below the
-     * queue retry_after, so the worker does not kill or run the job again while it runs.
-     */
-    public static function jobTimeoutSeconds(): int
-    {
-        $timeout = (int) config('constants.ssh.command_timeout') + self::JOB_TIMEOUT_MARGIN_SECONDS;
-        $workerTimeout = (int) config('horizon.worker_timeout');
-
-        return $workerTimeout > 0 ? min($timeout, $workerTimeout - self::JOB_TIMEOUT_MARGIN_SECONDS) : $timeout;
-    }
 
     public static function lockKey(string $resourceUuid): string
     {
@@ -247,7 +229,7 @@ class StartDatabaseImport
         // load and save the activity before a later update, which would drop them again.
         // The cleanup data (names and paths only, no credentials) lets Coolify stop and clean up
         // an import that it fails after a restart or because it is stale.
-        return remote_process($commandList, $server, type_uuid: $resource->uuid, model: $resource, callEventOnFinish: 'DatabaseImportFinished', callEventData: $cleanup, timeout: self::jobTimeoutSeconds(), properties: [
+        return remote_process($commandList, $server, type_uuid: $resource->uuid, model: $resource, callEventOnFinish: 'DatabaseImportFinished', callEventData: $cleanup, timeout: CoolifyTask::longRunningTimeoutSeconds(), properties: [
             'operation' => ResourceStartActivity::DATABASE_IMPORT_OPERATION,
             'resource_kind' => $resource instanceof ServiceDatabase ? 'service_database' : 'standalone_database',
             'operation_uuid' => $operation,
