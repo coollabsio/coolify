@@ -137,11 +137,9 @@ func (d *deployment) execute(c command, text string) {
 	}
 	// The callbacks cannot stop the process, and they run in other goroutines, so execute panics for them at the end.
 	var broken any
+	written := &outputLog{write: d.writeOutput}
 	report := func(stream, output string) {
-		if broken != nil {
-			return
-		}
-		entry := deployqueue.Entry{Text: trim(remote.SanitizeUTF8(output)), Error: stream == remote.Stderr, Hidden: c.hidden, Batch: d.batch, Sensitive: c.sensitive}
+		entry := deployqueue.Entry{Text: trim(remote.SanitizeUTF8(output)), Error: stream == remote.Stderr, Hidden: c.hidden, Batch: d.batch, Sensitive: c.sensitive, At: d.Now()}
 		if c.logType != "" {
 			entry.Error = c.logType == "stderr"
 		}
@@ -150,7 +148,7 @@ func (d *deployment) execute(c command, text string) {
 		} else if !c.commandHidden {
 			entry.Command = text
 		}
-		broken = capture(func() { d.entry(entry) })
+		written.add(entry)
 	}
 	pending := map[string]*string{}
 	var streams []string
@@ -179,9 +177,11 @@ func (d *deployment) execute(c command, text string) {
 			report(stream, rest)
 		}
 	}
+	failedWrite := written.close()
 	if broken != nil {
 		panic(broken)
 	}
+	d.check(failedWrite)
 	d.check(err)
 	if result.Code == 0 || c.ignoreErrors {
 		return

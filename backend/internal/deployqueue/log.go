@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"strings"
+	"time"
 
 	"app/internal/apiwrite"
 	"app/internal/redaction"
@@ -35,39 +36,15 @@ type Entry struct {
 	Error     bool
 	Kind      string // Another type than stdout and stderr: info or warning.
 	Hidden    bool
-	Batch     int64 // 0 is batch 1.
-	Sensitive bool  // Output of the application, which only its editors can read.
+	Batch     int64     // 0 is batch 1.
+	Sensitive bool      // Output of the application, which only its editors can read.
+	At        time.Time // Now when zero.
 }
 
-// Add is addLogEntry(). It redacts the text and locks the row, so that another
-// writer cannot lose the line.
-func (l *Log) Add(u *apiwrite.Unit, e Entry) error {
+// Add is addLogEntry() for each entry. It redacts the texts and locks the row, so that another
+// writer cannot lose a line. Each call rewrites the whole log.
+func (l *Log) Add(u *apiwrite.Unit, added ...Entry) error {
 	l.load(u)
-	text := apiwrite.Trim(e.Text)
-	if strings.HasPrefix(text, "╔") {
-		text = "\n" + text
-	}
-	kind := "stdout"
-	if e.Error {
-		kind = "stderr"
-	}
-	if e.Kind != "" {
-		kind = e.Kind
-	}
-	command := e.Command
-	if e.Command != nil {
-		command = l.redact(apiwrite.String(e.Command))
-	}
-	entry := func(command any, text, kind string, hidden bool, order int) *apiwrite.Map {
-		m := apiwrite.M("command", command, "output", text, "type", kind, "timestamp", u.Now().Format("2006-01-02T15:04:05.000000Z"), "hidden", hidden, "batch", max(1, e.Batch))
-		if e.Sensitive {
-			m.Set("sensitive", true)
-		}
-		m.Set("order", order)
-		return m
-	}
-	hint := !l.hinted && l.hidesUnlocked(text+" "+apiwrite.String(e.Command))
-
 	var stored *string
 	if err := u.Tx.QueryRowContext(u.Ctx, "SELECT logs FROM application_deployment_queues WHERE id=$1 FOR UPDATE", l.deployment.ID()).Scan(&stored); errors.Is(err, sql.ErrNoRows) {
 		return nil // The deployment was deleted. The job still has to clean up on the server.
@@ -93,13 +70,8 @@ func (l *Log) Add(u *apiwrite.Unit, e Entry) error {
 			return nil
 		}
 	}
-	order := len(entries) + 1
-	entries = append(entries, entry(command, l.redact(text), kind, e.Hidden, order))
-	if hint {
-		l.hinted = true
-		if !hasHint(entries) {
-			entries = append(entries, entry(nil, hiddenValuesHint, "stdout", false, order+1))
-		}
+	for _, e := range added {
+		entries = l.append(entries, e, u.Now())
 	}
 	raw, err := apiwrite.Encode(entries)
 	if err != nil {
@@ -110,6 +82,44 @@ func (l *Log) Add(u *apiwrite.Unit, e Entry) error {
 	}
 	logHint(u, l.deployment.Text("deployment_uuid"))
 	return nil
+}
+
+// append adds an entry, and once the hint that the log hides values.
+func (l *Log) append(entries []any, e Entry, now time.Time) []any {
+	text := apiwrite.Trim(e.Text)
+	if strings.HasPrefix(text, "╔") {
+		text = "\n" + text
+	}
+	kind := "stdout"
+	if e.Error {
+		kind = "stderr"
+	}
+	if e.Kind != "" {
+		kind = e.Kind
+	}
+	command := e.Command
+	if e.Command != nil {
+		command = l.redact(apiwrite.String(e.Command))
+	}
+	if !e.At.IsZero() {
+		now = e.At.UTC()
+	}
+	entry := func(command any, text, kind string, hidden bool) *apiwrite.Map {
+		m := apiwrite.M("command", command, "output", text, "type", kind, "timestamp", now.Format("2006-01-02T15:04:05.000000Z"), "hidden", hidden, "batch", max(1, e.Batch))
+		if e.Sensitive {
+			m.Set("sensitive", true)
+		}
+		m.Set("order", len(entries)+1)
+		return m
+	}
+	entries = append(entries, entry(command, l.redact(text), kind, e.Hidden))
+	if !l.hinted && l.hidesUnlocked(text+" "+apiwrite.String(e.Command)) {
+		l.hinted = true
+		if !hasHint(entries) {
+			entries = append(entries, entry(nil, hiddenValuesHint, "stdout", false))
+		}
+	}
+	return entries
 }
 
 type logError string
