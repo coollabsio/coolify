@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
 	"go.laravel.com/crypt"
+	"go.laravel.com/queue"
 	"go.laravel.com/queue/redisqueue"
 )
 
@@ -47,7 +48,7 @@ func start(t *testing.T, jobs ...string) fixture {
 		db.Close()
 		client.Close()
 	})
-	if _, err := db.Exec(`CREATE SCHEMA ` + name + `; CREATE TABLE failed_jobs (id bigserial, uuid text, connection text, queue text, payload text, exception text, failed_at timestamp(0))`); err != nil {
+	if _, err := db.Exec(`CREATE SCHEMA ` + name + `; CREATE TABLE failed_jobs (id bigserial, uuid text UNIQUE, connection text, queue text, payload text, exception text, failed_at timestamp(0))`); err != nil {
 		t.Fatal(err)
 	}
 	key, err := crypt.New(crypt.GenerateKey(crypt.AES256CBC), crypt.AES256CBC)
@@ -232,6 +233,49 @@ func TestCrashedWorker(t *testing.T) {
 		}
 		delete(registry, "ExampleJob")
 	}
+}
+
+// The worker records a failure in PostgreSQL and then removes the job from Redis. Without the second step the job
+// comes back, although its attempts are not used up.
+func TestAFailureThatStaysInRedisIsRecordedOnce(t *testing.T) {
+	f := start(t, "ExampleJob")
+	runs, hooks := 0, 0
+	define(t, "ExampleJob", func(context.Context, *Deps, json.RawMessage) error { runs++; return Fail(errors.New("broken")) }, Options{
+		Tries: 3,
+		Failed: func(context.Context, *Deps, json.RawMessage, error) error {
+			hooks++
+			return nil
+		},
+	})
+	f.push("ExampleJob")
+	driver := redisqueue.New(f.Queue.Redis, 0)
+	inbox, err := driver.Reserve(t.Context(), []string{f.Queue.InboxName()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.admit(t.Context(), driver, inbox)
+	job, err := driver.Reserve(t.Context(), []string{f.Queue.ReadyName("default")})
+	if err != nil || job == nil {
+		t.Fatal(job, err)
+	}
+	f.process(t.Context(), driver, undeletable{job})
+	if runs != 1 || hooks != 1 || len(f.failures()) != 1 || f.left() != 1 {
+		t.Fatal(runs, hooks, f.failures(), f.left())
+	}
+	reserved := "queues:{" + f.Queue.ReadyName("default") + "}:reserved"
+	id := f.Queue.Redis.ZRange(t.Context(), reserved, 0, 0).Val()[0]
+	f.Queue.Redis.ZAdd(t.Context(), reserved, redis.Z{Score: 1, Member: id})
+	f.drain()
+	if runs != 1 || hooks != 1 || len(f.failures()) != 1 || f.left() != 0 {
+		t.Fatal(runs, hooks, f.failures(), f.left())
+	}
+}
+
+// undeletable is a job whose connection to Redis breaks before the worker removes it.
+type undeletable struct{ queue.Reserved }
+
+func (undeletable) Delete(context.Context) (bool, error) {
+	return false, errors.New("connection reset")
 }
 
 // A worker can stop between the two steps of an admission, and the next one admits the job again.

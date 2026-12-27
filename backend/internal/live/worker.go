@@ -228,6 +228,19 @@ func (w *Worker) open(ctx context.Context, r queue.Reserved) (*delivery, bool) {
 		return nil, false
 	}
 	d.name = nameOf(d.Class)
+	if r.Attempts() > 1 {
+		var failed bool
+		if err := w.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM failed_jobs WHERE uuid=$1)`, d.ID).Scan(&failed); err != nil {
+			log.Printf("live: cannot read the earlier attempts of %s", d.name)
+			return nil, false // The lease ends and the job comes back.
+		}
+		if failed {
+			log.Printf("live: dropped %s, which already failed", d.name)
+			w.unlockUnique(ctx, d)
+			w.check(r.Delete(ctx))
+			return nil, false
+		}
+	}
 	var found bool
 	if d.registration, found = registry[d.name]; !found || d.Class != d.class {
 		if nophp.On() {
@@ -503,25 +516,29 @@ func (w *Worker) missing(ctx context.Context, d *delivery) {
 }
 
 // fail records the job in failed_jobs with the payload of the PHP handoff, so
-// `php artisan queue:retry` runs it in PHP.
+// `php artisan queue:retry` runs it in PHP. The row has the ID of the job, so open
+// recognizes a job that comes back because it could not be removed from Redis.
 func (w *Worker) fail(ctx context.Context, d *delivery, cause error) {
 	log.Printf("live: %s failed%s", d.name, w.detail(cause))
+	// The hook comes first. A worker that stops before the row exists runs it again, and never loses it.
+	if d.Failed != nil && d.args != nil {
+		if err := caught(func() error { return d.Failed(d.context(ctx), w.Deps, d.args, cause) }); err != nil {
+			log.Printf("live: the failed hook of %s returned an error", d.name)
+		}
+	}
+	ctx, cancel := settling(ctx) // The hook can use up its time.
+	defer cancel()
 	e := d.Envelope
 	e.Queue = w.queueOf(d) // The list of failed jobs shows it, and a retry uses it.
-	id, payload, err := w.Queue.Payload(e, recordTags(d.args)...)
+	_, payload, err := w.Queue.Payload(e, recordTags(d.args)...)
 	if err == nil {
-		_, err = w.DB.ExecContext(ctx, `INSERT INTO failed_jobs (uuid, connection, queue, payload, exception, failed_at) VALUES ($1, 'redis', 'high', $2, $3, $4)`,
-			id, string(payload), cause.Error(), w.Now().UTC().Format(time.DateTime))
+		_, err = w.DB.ExecContext(ctx, `INSERT INTO failed_jobs (uuid, connection, queue, payload, exception, failed_at) VALUES ($1, 'redis', 'high', $2, $3, $4) ON CONFLICT (uuid) DO NOTHING`,
+			d.ID, string(payload), cause.Error(), w.Now().UTC().Format(time.DateTime))
 	}
 	if err != nil {
 		// Keep the lease. The job comes back when it ends and is recorded then.
 		log.Printf("live: cannot record the failure of %s", d.name)
 		return
-	}
-	if d.Failed != nil && d.args != nil {
-		if err := caught(func() error { return d.Failed(d.context(ctx), w.Deps, d.args, cause) }); err != nil {
-			log.Printf("live: the failed hook of %s returned an error", d.name)
-		}
 	}
 	w.unlockUnique(ctx, d)
 	w.check(d.Delete(ctx))

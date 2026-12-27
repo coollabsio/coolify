@@ -103,7 +103,7 @@ func newCluster(t *testing.T) *cluster {
 		client.Close()
 	})
 	if _, err := db.Exec(`CREATE SCHEMA ` + name + `;
-		CREATE TABLE failed_jobs (id bigserial, uuid text, connection text, queue text, payload text, exception text, failed_at timestamp(0));
+		CREATE TABLE failed_jobs (id bigserial, uuid text UNIQUE, connection text, queue text, payload text, exception text, failed_at timestamp(0));
 		CREATE TABLE runs (job int, host text, attempt int, done boolean NOT NULL DEFAULT false);
 		CREATE TABLE instance_settings (id int, update_check_frequency text, auto_update_frequency text, is_auto_update_enabled boolean, instance_timezone text);
 		INSERT INTO instance_settings VALUES (0, '0 0 1 1 *', '0 0 1 1 *', false, 'UTC')`); err != nil {

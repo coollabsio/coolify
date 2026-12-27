@@ -63,7 +63,7 @@ type Options struct {
 	Limits func(ctx context.Context, d *Deps, args json.RawMessage) (timeout, lock time.Duration, err error)
 	// DeleteWhenMissingModels applies to ErrMissingModel.
 	DeleteWhenMissingModels bool
-	// Failed is failed(). It runs once, after the last attempt.
+	// Failed is failed(). It runs after the last attempt, and again only when the worker stops before it recorded the failure.
 	Failed func(ctx context.Context, d *Deps, args json.RawMessage, cause error) error
 }
 
