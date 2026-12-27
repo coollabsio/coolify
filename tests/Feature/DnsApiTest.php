@@ -673,3 +673,14 @@ describe('automatic dns on api domain changes', function () {
         Queue::assertNotPushed(ConfigureDnsRecordJob::class);
     });
 });
+
+test('a database error while a record is created shows no query', function () {
+    dnsApiFakeCloudflare();
+    ManagedDnsRecord::creating(fn () => ManagedDnsRecord::query()->from('missing_table')->where('name', 'private-value')->get());
+
+    $response = $this->withToken(dnsApiToken($this->user, $this->team))
+        ->postJson("/api/v1/applications/{$this->application->uuid}/dns", ['hostname' => 'app.example.com'])
+        ->assertBadRequest();
+
+    expect($response->getContent())->toContain('A database error occurred')->not->toContain('missing_table')->not->toContain('private-value');
+});

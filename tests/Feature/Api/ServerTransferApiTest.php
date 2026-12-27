@@ -767,3 +767,17 @@ test('the import check lists the system-wide git sources that this instance does
 
     fclose($listener);
 });
+
+test('a database error during an import shows no query', function () {
+    $export = transferExportForApiTest($this->server);
+    $this->application->forceDelete();
+    $this->server->forceDelete();
+    $this->privateKey->delete();
+    Server::creating(fn () => Server::query()->from('missing_table')->where('name', 'private-value')->get());
+
+    $response = $this->withHeaders(transferHeaders($this->sensitiveToken))
+        ->postJson('/api/v1/servers/import', ['bundle' => $export, 'dry_run' => false, 'preserve_uuids' => true, 'adopt_mode' => true])
+        ->assertUnprocessable();
+
+    expect($response->getContent())->toContain('A database error occurred')->not->toContain('missing_table')->not->toContain('private-value');
+});

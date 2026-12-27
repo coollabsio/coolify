@@ -223,7 +223,7 @@ class ServersController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid(request()->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (is_null($server)) {
             return response()->json(['message' => 'Server not found.'], 404);
         }
@@ -305,7 +305,7 @@ class ServersController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid(request()->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (is_null($server)) {
             return response()->json(['message' => 'Server not found.'], 404);
         }
@@ -821,7 +821,7 @@ class ServersController extends Controller
                 'errors' => $errors,
             ], 422);
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
         }
@@ -1038,10 +1038,10 @@ class ServersController extends Controller
             return invalidTokenResponse();
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'Uuid is required.'], 422);
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
 
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
@@ -1221,10 +1221,10 @@ class ServersController extends Controller
             return invalidTokenResponse();
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'Uuid is required.'], 422);
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
 
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
@@ -1338,7 +1338,7 @@ class ServersController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $server = ModelsServer::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (! $server) {
             return response()->json(['message' => 'Server not found.'], 404);
         }

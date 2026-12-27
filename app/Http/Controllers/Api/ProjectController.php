@@ -94,7 +94,7 @@ class ProjectController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        $project = Project::whereTeamId($teamId)->whereUuid(request()->uuid)->first();
+        $project = Project::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (! $project) {
             return response()->json(['message' => 'Project not found.'], 404);
         }
@@ -149,22 +149,22 @@ class ProjectController extends Controller
         if (is_null($teamId)) {
             return invalidTokenResponse();
         }
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 422);
         }
-        if (! $request->environment_name_or_uuid) {
+        if (! $request->route('environment_name_or_uuid')) {
             return response()->json(['message' => 'Environment name or UUID is required.'], 422);
         }
-        $project = Project::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $project = Project::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (! $project) {
             return response()->json(['message' => 'Project not found.'], 404);
         }
         $this->authorize('view', $project);
 
         // UUID first: a user can name an environment after the UUID of another one.
-        $environment = $project->environments()->whereUuid($request->environment_name_or_uuid)->first();
+        $environment = $project->environments()->whereUuid($request->route('environment_name_or_uuid'))->first();
         if (! $environment) {
-            $environment = $project->environments()->whereName($request->environment_name_or_uuid)->first();
+            $environment = $project->environments()->whereName($request->route('environment_name_or_uuid'))->first();
         }
         if (! $environment) {
             return response()->json(['message' => 'Environment not found.'], 404);
@@ -384,7 +384,7 @@ class ProjectController extends Controller
                 'errors' => $errors,
             ], 422);
         }
-        $uuid = $request->uuid;
+        $uuid = $request->route('uuid');
         if (! $uuid) {
             return response()->json(['message' => 'UUID is required.'], 422);
         }
@@ -464,10 +464,10 @@ class ProjectController extends Controller
             return invalidTokenResponse();
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'UUID is required.'], 422);
         }
-        $project = Project::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $project = Project::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (! $project) {
             return response()->json(['message' => 'Project not found.'], 404);
         }
@@ -531,11 +531,11 @@ class ProjectController extends Controller
             return invalidTokenResponse();
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'Project UUID is required.'], 422);
         }
 
-        $project = Project::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $project = Project::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (! $project) {
             return response()->json(['message' => 'Project not found.'], 404);
         }
@@ -639,11 +639,11 @@ class ProjectController extends Controller
             ], 422);
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'Project UUID is required.'], 422);
         }
 
-        $project = Project::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $project = Project::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (! $project) {
             return response()->json(['message' => 'Project not found.'], 404);
         }
@@ -770,22 +770,22 @@ class ProjectController extends Controller
             ], 422);
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'Project UUID is required.'], 422);
         }
-        if (! $request->environment_name_or_uuid) {
+        if (! $request->route('environment_name_or_uuid')) {
             return response()->json(['message' => 'Environment name or UUID is required.'], 422);
         }
 
-        $project = Project::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $project = Project::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (! $project) {
             return response()->json(['message' => 'Project not found.'], 404);
         }
 
         // UUID first: a user can name an environment after the UUID of another one.
-        $environment = $project->environments()->whereUuid($request->environment_name_or_uuid)->first();
+        $environment = $project->environments()->whereUuid($request->route('environment_name_or_uuid'))->first();
         if (! $environment) {
-            $environment = $project->environments()->whereName($request->environment_name_or_uuid)->first();
+            $environment = $project->environments()->whereName($request->route('environment_name_or_uuid'))->first();
         }
         if (! $environment) {
             return response()->json(['message' => 'Environment not found.'], 404);
@@ -873,22 +873,22 @@ class ProjectController extends Controller
             return invalidTokenResponse();
         }
 
-        if (! $request->uuid) {
+        if (! $request->route('uuid')) {
             return response()->json(['message' => 'Project UUID is required.'], 422);
         }
-        if (! $request->environment_name_or_uuid) {
+        if (! $request->route('environment_name_or_uuid')) {
             return response()->json(['message' => 'Environment name or UUID is required.'], 422);
         }
 
-        $project = Project::whereTeamId($teamId)->whereUuid($request->uuid)->first();
+        $project = Project::whereTeamId($teamId)->whereUuid($request->route('uuid'))->first();
         if (! $project) {
             return response()->json(['message' => 'Project not found.'], 404);
         }
 
         // UUID first: a user can name an environment after the UUID of another one.
-        $environment = $project->environments()->whereUuid($request->environment_name_or_uuid)->first();
+        $environment = $project->environments()->whereUuid($request->route('environment_name_or_uuid'))->first();
         if (! $environment) {
-            $environment = $project->environments()->whereName($request->environment_name_or_uuid)->first();
+            $environment = $project->environments()->whereName($request->route('environment_name_or_uuid'))->first();
         }
         if (! $environment) {
             return response()->json(['message' => 'Environment not found.'], 404);

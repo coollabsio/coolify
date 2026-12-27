@@ -87,7 +87,7 @@ trait InteractsWithDnsProviders
         } catch (LockTimeoutException) {
             $this->dispatch('error', $this->dnsHostnameBusyMessage($hostname));
         } catch (\Throwable $e) {
-            $this->dispatch('error', $e->getMessage());
+            $this->dispatch('error', userErrorMessage($e));
         }
     }
 
@@ -236,7 +236,7 @@ trait InteractsWithDnsProviders
             $this->dispatch('error', $this->dnsHostnameBusyMessage($hostname));
         } catch (\Throwable $e) {
             unset($this->dnsProviderConflicts[$key]);
-            $this->dispatch('error', $e->getMessage());
+            $this->dispatch('error', userErrorMessage($e));
         }
     }
 

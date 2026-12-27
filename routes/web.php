@@ -633,10 +633,11 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/download/backup/{executionId}', function () {
         try {
             $exeuctionId = request()->route('executionId');
-            $execution = ScheduledDatabaseBackupExecution::where('id', $exeuctionId)->firstOrFail();
-            $execution_team_id = $execution->scheduledDatabaseBackup->database->team()?->id;
-            if (is_null($execution_team_id)) {
-                return response()->json(['message' => 'Team not found.'], 404);
+            $execution = ScheduledDatabaseBackupExecution::where('id', $exeuctionId)->first();
+            $execution_team_id = $execution?->scheduledDatabaseBackup?->database?->team()?->id;
+            // The same answer for a backup of another team, so that the numbers of the backups stay private.
+            if (is_null($execution_team_id) || ! auth()->user()->teams()->whereKey($execution_team_id)->exists()) {
+                return response()->json(['message' => 'Backup not found.'], 404);
             }
             if (RequireTeamTwoFactor::blocks(auth()->user(), [$execution_team_id])) {
                 return response()->json(['message' => RequireTeamTwoFactor::MESSAGE], 403);
@@ -681,10 +682,10 @@ Route::middleware(['auth'])->group(function () {
         try {
             $execution = ScheduledVolumeBackupExecution::query()
                 ->with('scheduledVolumeBackup.backupable.resource')
-                ->findOrFail(request()->route('executionId'));
-            $execution_team_id = $execution->scheduledVolumeBackup->team_id;
-            if (is_null($execution_team_id)) {
-                return response()->json(['message' => 'Team not found.'], 404);
+                ->find(request()->route('executionId'));
+            $execution_team_id = $execution?->scheduledVolumeBackup?->team_id;
+            if (is_null($execution_team_id) || ! auth()->user()->teams()->whereKey($execution_team_id)->exists()) {
+                return response()->json(['message' => 'Backup not found.'], 404);
             }
             if (RequireTeamTwoFactor::blocks(auth()->user(), [$execution_team_id])) {
                 return response()->json(['message' => RequireTeamTwoFactor::MESSAGE], 403);

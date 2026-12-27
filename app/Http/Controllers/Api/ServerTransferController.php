@@ -107,7 +107,7 @@ class ServerTransferController extends Controller
         } catch (ThrottleRequestsException $e) {
             throw $e;
         } catch (Throwable $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
+            return response()->json(['message' => userErrorMessage($e)], 422);
         }
 
         $server->refresh();
@@ -347,7 +347,7 @@ class ServerTransferController extends Controller
         } catch (ThrottleRequestsException $e) {
             throw $e;
         } catch (Throwable $e) {
-            $payload = ['message' => $e->getMessage()];
+            $payload = ['message' => userErrorMessage($e)];
             if ($e instanceof ValidationException) {
                 $payload['errors'] = $e->errors();
             }
@@ -432,7 +432,7 @@ class ServerTransferController extends Controller
                 targetInstanceUrl: filled($targetInstanceUrl) ? $targetInstanceUrl : null,
             );
         } catch (Throwable $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
+            return response()->json(['message' => userErrorMessage($e)], 422);
         }
 
         auditLog('api.server.transfer_complete', [
