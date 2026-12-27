@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
-	"strings"
 
 	"app/internal/apiwrite"
 	"app/internal/application"
@@ -142,64 +141,12 @@ func (p *Page) gitBased() bool {
 // filled is a value that is true for PHP.
 func filled(value any) bool { return apiwrite.Bool(value) }
 
-// Columns that each database type adds to the hash of its configuration.
-var hashColumns = map[string][]string{
-	"standalone_postgresql": {"image", "ports_mappings", "postgres_initdb_args", "postgres_host_auth_method"},
-	"standalone_redis":      {"image", "ports_mappings", "redis_conf"},
-	"standalone_mongodb":    {"image", "ports_mappings", "mongo_conf"},
-	"standalone_mysql":      {"image", "ports_mappings", "mysql_conf"},
-	"standalone_mariadb":    {"image", "ports_mappings", "mariadb_conf"},
-	"standalone_keydb":      {"image", "ports_mappings", "keydb_conf"},
-	"standalone_dragonfly":  {"image", "ports_mappings"},
-	"standalone_clickhouse": {"image", "ports_mappings"},
-	"standalone_influxdb":   {"image", "ports_mappings"},
-	"standalone_sqlite":     {"image", "sqlite_databases"},
-}
-
 // configurationChanged is isConfigurationChanged($save) of a database or a service.
 func (p *Page) configurationChanged(save bool) (bool, error) {
 	if p.Type == "service" {
 		return servicefiles.Changed(p.Unit, p.Record, save)
 	}
-	columns := hashColumns[p.Record.Model.Type]
-	if columns == nil {
-		return false, errors.New("no configuration hash for " + p.Record.Model.Type)
-	}
-	var b strings.Builder
-	for _, column := range columns {
-		b.WriteString(p.Record.Text(column))
-	}
-	enabled := "1"
-	if value := p.Record.Raw("health_check_enabled"); value != nil && !apiwrite.Bool(value) {
-		enabled = "0"
-	}
-	check := []string{enabled}
-	for _, field := range [][2]string{{"interval", "15"}, {"timeout", "5"}, {"retries", "5"}, {"start_period", "5"}} {
-		value := field[1]
-		if p.Record.Raw("health_check_"+field[0]) != nil {
-			value = p.Record.Text("health_check_" + field[0])
-		}
-		check = append(check, value)
-	}
-	b.WriteString(strings.Join(check, "|"))
-	variables, err := servicefiles.VariablesJSON(p.Unit, p.Record)
-	if err != nil {
-		return false, err
-	}
-	b.WriteString(variables)
-	if p.Record.Model.Type != "standalone_influxdb" {
-		return servicefiles.UpdateHash(p.Unit, p.Record, b.String(), save)
-	}
-	// InfluxDB still has the plain hash.
-	hash := md5Text(b.String())
-	if p.Record.Raw("config_hash") == any(hash) {
-		return false, nil
-	}
-	if save {
-		p.Record.SetRaw("config_hash", hash)
-		return true, p.Unit.Save(p.Record)
-	}
-	return true, nil
+	return servicefiles.DatabaseChanged(p.Unit, p.Record, save)
 }
 
 func md5Text(text string) string {

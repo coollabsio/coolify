@@ -18,6 +18,8 @@
         navOnly?: boolean;
         /** The application configuration checker (pages without livewire:project.shared.configuration-checker hide it). */
         checker?: boolean;
+        /** Page props that depend on the container status: they reload together with `layout` after a status check. */
+        statusProps?: string[];
     };
 </script>
 
@@ -51,6 +53,7 @@
     import ResourceMenu from './ResourceMenu.svelte';
     import ServiceMissingEnvActions from './ServiceMissingEnvActions.svelte';
     import type { ResourceLive } from './types';
+    import { onPropReload } from '@/lib/propReload';
 
     let {
         layout,
@@ -61,6 +64,7 @@
         gridClass = 'grid min-w-0 gap-8 xl:grid-cols-[210px_minmax(0,1fr)] xl:gap-8',
         navOnly = false,
         checker = true,
+        statusProps = [],
     }: ResourceLayoutProps = $props();
 
     type ActionAnswer = {
@@ -72,7 +76,7 @@
         reload?: boolean;
     };
 
-    // The live state; a new `layout` prop (page visit or partial reload) replaces it.
+    // The live state; a new `layout` prop from the server (page visit or partial reload) replaces it.
     let liveOverride = $state<ResourceLive | null>(null);
     let starred = $state(untrack(() => layout.live.starred));
     // Alpine `busy` (database) and `deploying` (service) of the headings.
@@ -96,12 +100,9 @@
     const restartReasons = $derived(restartPlan.reasons.slice(0, 3).join(', ') + (restartPlan.reasons.length > 3 ? ` and ${restartPlan.reasons.length - 3} more` : ''));
     const dockerCleanup = $derived([{ id: 'docker_cleanup', label: layout.texts.dockerCleanup, checked: true }]);
 
-    $effect(() => {
-        void layout;
-        untrack(() => {
-            liveOverride = null;
-            starred = layout.live.starred;
-        });
+    onPropReload('layout', () => {
+        liveOverride = null;
+        starred = layout.live.starred;
     });
 
     function actionUrl(action: string): string {
@@ -183,11 +184,12 @@
         }, 10000);
         const stops = [
             listenTeamEvent(id, 'ServiceStatusChanged', () => checkStatus()),
-            listenTeamEvent(id, 'ServiceChecked', async () => {
-                // Database\Heading::activityFinished() and Service\Heading::serviceChecked().
-                if (untrack(() => layout.type) !== 'application') {
-                    await requestJson(actionUrl('checked'), { method: 'POST' }).then((body) => body && (liveOverride = (body as ActionAnswer).live ?? liveOverride));
+            listenTeamEvent(id, 'ServiceChecked', () => {
+                const props = untrack(() => statusProps);
+                if (props.length) {
+                    router.reload({ only: ['layout', ...props] });
                 } else {
+                    // Not a page request: SwitchToResourceTeam must not switch the session team on a poll.
                     refreshLive();
                 }
             }),

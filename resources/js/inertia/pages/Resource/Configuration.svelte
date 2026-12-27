@@ -24,6 +24,9 @@
         return key ? modules[key] : undefined;
     }
 
+    // The sections that show the state of the containers.
+    const statusProps = $derived(['DatabaseGeneral', 'Servers', 'ServiceConfiguration'].includes(section.component ?? '') ? ['sectionProps'] : []);
+
     // The component of the current route. It renders only with the props of its own route.
     let loaded = $state<{ routeName: string; component: SectionComponent } | null>(null);
 
@@ -46,7 +49,7 @@
     });
 </script>
 
-<ResourceLayout {layout} banner={layout.templateUpdate ? templateBanner : undefined}>
+<ResourceLayout {layout} {statusProps} banner={layout.templateUpdate ? templateBanner : undefined}>
     <div class="min-w-0">
         {#if loaded && loaded.routeName === section.routeName}
             {#key loaded.routeName}

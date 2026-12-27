@@ -137,6 +137,14 @@ return (function (): array {
         $walk = function (mixed $value) use (&$walk, $text): mixed {
             return is_string($value) ? $text($value) : (is_array($value) ? array_map($walk, $value) : $value);
         };
+        // PHP sorts the variables by the encrypted values, which are new in each run. One variable has only one order.
+        if (EnvironmentVariable::query()->count() > 1) {
+            foreach ($result['rows'] as $table => $rows) {
+                if (str_starts_with($table, 'standalone_') && isset($rows['changed'][5]['config_hash'])) {
+                    $result['rows'][$table]['changed'][5]['config_hash'][1] = '<hash>';
+                }
+            }
+        }
 
         return $walk($result);
     };

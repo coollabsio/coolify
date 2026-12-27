@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"log"
+	"strings"
 	"time"
 
 	"app/internal/activity"
+	"app/internal/apiwrite"
 	"app/internal/secretmanager"
+	"app/internal/servicefiles"
 )
 
 const (
@@ -55,13 +58,36 @@ func (d Deps) RunQueued(ctx context.Context, r Request) error {
 	if err := d.Run(ctx, r.Database, run); err != nil {
 		return err
 	}
+	// The container runs this configuration now, so "configuration changed" compares with it.
+	if err := d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+		_, err := servicefiles.DatabaseChanged(u, r.Database.Record, true)
+		return err
+	}); err != nil {
+		return err
+	}
 	if err := d.Refresh(ctx, r.Database); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		log.Printf("could not refresh the status of the started database %s", uuid)
 	}
+	if err := d.markStarted(ctx, r.Database); err != nil {
+		return err
+	}
 	return d.StatusChanged(ctx, r.User)
+}
+
+// markStarted stores when the database ran for the first time.
+func (d Deps) markStarted(ctx context.Context, db *Database) error {
+	if db.Raw("started_at") != nil || !strings.Contains(db.Text("status"), "running") {
+		return nil
+	}
+	return d.Write.InTx(ctx, func(u *apiwrite.Unit) error {
+		if err := db.Set("started_at", u.Now().Format(time.DateTime)); err != nil {
+			return err
+		}
+		return u.Save(db.Record)
+	})
 }
 
 // Failed is DatabaseStartJob::failed().

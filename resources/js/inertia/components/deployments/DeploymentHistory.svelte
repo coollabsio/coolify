@@ -4,7 +4,7 @@
     // deployment page: its links select a deployment (onselect) instead of opening it. The search, the filters, the
     // sort, and the page are client state; each change and the live refresh of the first page (DeploymentQueueChanged
     // of the team, or every 5 s without Reverb) read DeploymentController::history().
-    import { onDestroy, onMount, untrack } from 'svelte';
+    import { onDestroy, onMount } from 'svelte';
     import { page } from '@inertiajs/svelte';
     import { listenTeamEvent } from '@/components/server/api';
     import { livePoll } from '@/lib/livePoll';
@@ -22,6 +22,7 @@
     import SortHeader from '@/components/ui/table/SortHeader.svelte';
     import TableToolbar from '@/components/ui/table/Toolbar.svelte';
     import type { DeploymentUrls, FilterOption, HistoryPage, HistoryProps } from './types';
+    import { onPropReload } from '@/lib/propReload';
 
     let {
         history,
@@ -181,8 +182,8 @@
     }
 
     // The live refresh of the first page (wire:poll.5000ms only while skip is 0): DeploymentQueueChanged of the team
-    // (it names no deployment, so members without access to an application learn nothing about it) and the
-    // ServiceChecked team event, or every 5 s without Reverb.
+    // (it names no deployment, so members without access to an application learn nothing about it), or every 5 s
+    // without Reverb.
     let stopPolling: () => void = () => {};
     onMount(() => {
         const teamId = (page.props.auth as { team?: { id: number } | null } | undefined)?.team?.id;
@@ -195,10 +196,7 @@
             interval: 5000,
             // The duration of a running deployment comes from the server, so it needs the 5 s poll also with Reverb.
             keepPolling: () => current.rows.some((deployment) => deployment.status === 'in_progress'),
-            listen: (refresh) => [
-                listenTeamEvent(teamId, 'DeploymentQueueChanged', refresh),
-                listenTeamEvent(teamId, 'ServiceChecked', () => void load('poll')),
-            ],
+            listen: (refresh) => [listenTeamEvent(teamId, 'DeploymentQueueChanged', refresh)],
         });
     });
     onDestroy(() => {
@@ -207,12 +205,7 @@
     });
 
     // Livewire Index::mount(): an invalid ?pull_request_id= was cleared on the server (the toast is a flash).
-    $effect(() => {
-        void history;
-        untrack(() => {
-            current = history;
-        });
-    });
+    onPropReload('history', () => (current = history));
 
     // The embedded history fits as many rows as the column has room for on 2xl screens, else 3 (fit() of the Blade).
     let root = $state<HTMLDivElement>();

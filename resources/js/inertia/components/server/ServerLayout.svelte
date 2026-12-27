@@ -39,6 +39,7 @@
     import ServerStatusSummary from './ServerStatusSummary.svelte';
     import { listenTeamEvent, requestJson, teleport } from './api';
     import type { ServerLayoutStatus } from './types';
+    import { onPropReload } from '@/lib/propReload';
 
     let { serverLayout: layout, activeMenu, activeSubMenu = null, children, canvas = false }: ServerLayoutProps = $props();
 
@@ -69,12 +70,9 @@
     const filteredServers = $derived(layout.switcher.filter((item) => item.name.toLowerCase().includes(switcherSearch.toLowerCase())));
     const showDesktopActions = $derived(layout.showProxyActions && status.proxySet && (layout.canManageProxy || status.traefikDashboardUrl !== null));
 
-    $effect(() => {
-        void layout;
-        untrack(() => {
-            liveStatus = null;
-            starred = layout.starred;
-        });
+    onPropReload('serverLayout', () => {
+        liveStatus = null;
+        starred = layout.starred;
     });
 
     // components/server/sidebar.blade.php: Sentinel becomes out of sync when no report arrives before the timeout.

@@ -136,8 +136,8 @@
         }
     });
 
-    // StatusInfo (HasDatabaseStatusInfo::getListeners()): DatabaseStatusChanged on the user channel and ServiceChecked on
-    // the team channel reload the status-dependent state (SSL and connection). General::databaseProxyStopped(): the
+    // StatusInfo (HasDatabaseStatusInfo::getListeners()): DatabaseStatusChanged on the user channel reloads the
+    // status-dependent state (SSL and connection), and ResourceLayout reloads it on ServiceChecked. General::databaseProxyStopped(): the
     // stopped TCP proxy brings back the saved public access fields.
     $effect(() => {
         const echo = getEcho();
@@ -161,11 +161,9 @@
         const userChannel = auth.user ? echo.private(`user.${auth.user.id}`) : null;
         const teamChannel = teamId !== undefined ? echo.private(`team.${teamId}`) : null;
         userChannel?.listen('DatabaseStatusChanged', refresh);
-        teamChannel?.listen('ServiceChecked', refresh);
         teamChannel?.listen('DatabaseProxyStopped', proxyStopped);
         return () => {
             userChannel?.stopListening('DatabaseStatusChanged', refresh);
-            teamChannel?.stopListening('ServiceChecked', refresh);
             teamChannel?.stopListening('DatabaseProxyStopped', proxyStopped);
         };
     });

@@ -135,11 +135,17 @@ class DatabaseStartJob implements ShouldBeEncrypted, ShouldQueue
             throw DatabaseStartException::startCommandsDidNotRun();
         }
 
+        // The container runs this configuration now, so "configuration changed" compares with it.
+        $database->isConfigurationChanged(save: true);
+
         // Store the new status now; the regular status check can wait behind other jobs.
         try {
             app(ResourceStatusRefresher::class)->refreshDatabase($database);
         } catch (Throwable $e) {
             Log::warning('Could not refresh the status of a started database.', ['database' => $database->uuid, 'error' => $e->getMessage()]);
+        }
+        if ($database->started_at === null && $database->isRunning()) {
+            $database->update(['started_at' => now()]);
         }
 
         event(new DatabaseStatusChanged($this->userId));

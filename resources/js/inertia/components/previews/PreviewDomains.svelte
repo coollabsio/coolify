@@ -18,6 +18,7 @@
     import { trapFocus } from '@/lib/focusTrap';
     import { portal } from '@/lib/portal';
     import type { Preview, PreviewDeploymentsProps, PreviewDomainRow } from './types';
+    import { onPropReload } from '@/lib/propReload';
 
     let { preview, sectionProps }: { preview: Preview; sectionProps: PreviewDeploymentsProps } = $props();
 
@@ -25,10 +26,7 @@
 
     // The rows of the last DNS poll; the props win again after each reload of sectionProps.
     let polledRows = $state<PreviewDomainRow[] | null>(null);
-    $effect(() => {
-        void preview.domains;
-        polledRows = null;
-    });
+    onPropReload('sectionProps', () => (polledRows = null));
     const rows = $derived(polledRows ?? preview.domains);
 
     let domainSearch = $state('');

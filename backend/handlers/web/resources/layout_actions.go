@@ -142,7 +142,6 @@ var headingActions = map[string]func(*Page) (outcome, error){
 	"application.restart":                    restartApplication,
 	"application.stop":                       stopApplication,
 	"application.restart-plan":               restartPlan,
-	"application.checked":                    func(*Page) (outcome, error) { return outcome{}, nil },
 	"application.load-compose":               loadCompose,
 	"database.start":                         func(p *Page) (outcome, error) { return startDatabase(p, dbstart.Deps.StartNow, "started") },
 	"database.restart": func(p *Page) (outcome, error) {
@@ -150,14 +149,12 @@ var headingActions = map[string]func(*Page) (outcome, error){
 	},
 	"database.stop":            stopDatabase,
 	"database.reopen":          reopen,
-	"database.checked":         databaseChecked,
 	"service.start":            startService,
 	"service.force-deploy":     forceDeployService,
 	"service.restart":          func(p *Page) (outcome, error) { return restartService(p, false) },
 	"service.pull-and-restart": func(p *Page) (outcome, error) { return restartService(p, true) },
 	"service.stop":             stopService,
 	"service.reopen":           reopen,
-	"service.checked":          serviceChecked,
 }
 
 func headingAction(p *Page) (*webauth.Response, error) {
@@ -451,48 +448,6 @@ func reopen(p *Page) (outcome, error) {
 		noun = "deployment"
 	}
 	return say("info", "Info", "No "+noun+" is currently running.")
-}
-
-func databaseChecked(p *Page) (outcome, error) {
-	if err := p.Authorize("view"); err != nil {
-		return outcome{}, err
-	}
-	if can, err := p.Can("update"); err != nil || !can {
-		return outcome{}, err
-	}
-	status, err := p.status()
-	if err != nil {
-		return outcome{}, err
-	}
-	if strings.HasPrefix(status, "running") && p.Record.Raw("started_at") == nil {
-		if err := p.Record.Fill(apiwrite.M("started_at", p.Unit.Now())); err != nil {
-			return outcome{}, err
-		}
-		if err := p.Unit.Save(p.Record); err != nil {
-			return outcome{}, err
-		}
-	}
-	changed := p.Record.Raw("config_hash") == nil
-	if !changed {
-		if changed, err = p.configurationChanged(false); err != nil {
-			return outcome{}, err
-		}
-	}
-	if changed {
-		_, err = p.configurationChanged(true)
-	}
-	return outcome{}, err
-}
-
-func serviceChecked(p *Page) (outcome, error) {
-	if err := p.Authorize("view"); err != nil {
-		return outcome{}, err
-	}
-	if p.Record.Raw("config_hash") != nil {
-		return outcome{}, nil
-	}
-	_, err := p.configurationChanged(true)
-	return outcome{}, err
 }
 
 // runService is StartService::run().

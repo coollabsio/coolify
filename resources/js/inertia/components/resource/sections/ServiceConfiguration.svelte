@@ -53,9 +53,9 @@
         };
     } = $props();
 
-    // Livewire Configuration listens to these to refresh the list; ResourceCard to refresh its status.
+    // Livewire Configuration listens to these to refresh the list; ResourceCard to refresh its status. ResourceLayout
+    // reloads the section on ServiceChecked.
     onTeamEvent('ServiceStatusChanged', ['sectionProps']);
-    onTeamEvent('ServiceChecked', ['sectionProps']);
     onTeamEvent('ApplicationConfigurationChanged', ['sectionProps']);
     // ResourceCard listens to serviceResourceStatusesChanged of the heading's 10 s poll (ResourceLayout checkStatus).
     $effect(() => {

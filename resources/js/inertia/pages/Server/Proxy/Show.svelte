@@ -55,6 +55,7 @@
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { onTeamEvent } from '@/lib/realtime';
     import { toast } from '@/lib/toast';
+    import { onPropReload } from '@/lib/propReload';
 
     type Proxy = {
         type: string | null;
@@ -98,12 +99,9 @@
     let loadingConfiguration = $state(false);
     let saving = $state(false);
 
-    $effect.pre(() => {
-        const next = serverForm;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
+    onPropReload('form', () => {
+        form = { ...serverForm };
+        snapshot = { ...serverForm };
     });
 
     const warnings = $derived(loadedWarnings ?? proxy.warnings);

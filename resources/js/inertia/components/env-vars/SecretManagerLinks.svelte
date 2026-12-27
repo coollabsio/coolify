@@ -54,8 +54,10 @@
     let keySearch = $state('');
     let busy = $state<string | null>(null);
 
+    // The saved settings as text: a reload of the variable list must not drop unsaved settings.
+    const savedSettings = $derived(JSON.stringify(secretManager.link?.settings ?? {}));
     $effect.pre(() => {
-        settings = { ...(secretManager.link?.settings ?? {}) };
+        settings = JSON.parse(savedSettings);
     });
 
     const filteredKeys = $derived(keySearch.trim() === '' ? keys : keys.filter((key) => key.toLowerCase().includes(keySearch.toLowerCase())));

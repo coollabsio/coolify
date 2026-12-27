@@ -46,7 +46,6 @@
     } = $props();
 
     onTeamEvent('BackupCreated', ['backups']);
-    onTeamEvent('ServiceChecked', ['backups']);
     onTeamEvent('ServiceStatusChanged', ['backups']);
 
     let dropdownOpen = $state(false);
@@ -54,8 +53,11 @@
     let activeSection = $state<'general' | 'danger'>('general');
     let scheduleOpen = $state(false);
     let opening = $state(false);
+    // Booleans: a reload of the rows must not open a dialog again that the user just closed.
+    const hasSchedule = $derived(schedule !== null);
+    const hasBackup = $derived(backup !== null);
     $effect(() => {
-        scheduleOpen = schedule !== null;
+        scheduleOpen = hasSchedule;
     });
     // The dialog of a database schedule; a dialog of ?backup_uuid= on page load keeps the focus on the close button.
     // svelte-ignore state_referenced_locally
@@ -63,7 +65,7 @@
     // svelte-ignore state_referenced_locally
     let backupOpenedOnLoad = $state(backup !== null);
     $effect(() => {
-        backupOpen = backup !== null;
+        backupOpen = hasBackup;
     });
 
     const enabledCount = $derived(backups.filter((backup) => backup.enabled).length);
@@ -113,7 +115,7 @@
     </div>
 {/snippet}
 
-<ResourceLayout {layout}>
+<ResourceLayout {layout} statusProps={['backups']}>
     <!-- The dialogs render into body (portal); the triggers are the table rows and the "Add backup" menu. -->
     <div class="hidden">
     {#if create}

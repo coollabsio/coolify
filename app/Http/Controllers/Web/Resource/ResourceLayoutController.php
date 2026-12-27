@@ -19,7 +19,6 @@ use App\Support\StopProgress;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Gate;
 use Spatie\Activitylog\Models\Activity;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -161,9 +160,6 @@ class ResourceLayoutController extends Controller
             'database.restart' => $this->restartDatabase($resource),
             'database.stop' => $this->stopDatabase($resource, $request->boolean('docker_cleanup', true)),
             'database.reopen', 'service.reopen' => $this->reopen($resource),
-            'database.checked' => $this->databaseChecked($resource),
-            'service.checked' => $this->serviceChecked($resource),
-            'application.checked' => [],
             'service.start' => $this->startService($resource),
             'service.force-deploy' => $this->forceDeployService($resource),
             'service.restart' => $this->restartService($resource, pullLatestImages: false),
@@ -370,44 +366,6 @@ class ResourceLayoutController extends Controller
         $noun = $resource instanceof Service ? 'deployment' : 'operation';
 
         return ['toasts' => [['info', 'Info', "No {$noun} is currently running."]]];
-    }
-
-    /**
-     * Database\Heading::activityFinished() (ServiceChecked): records the start time and the configuration state.
-     *
-     * @return array<string, mixed>
-     */
-    private function databaseChecked($database): array
-    {
-        $this->authorize('view', $database);
-        if (Gate::denies('update', $database)) {
-            return [];
-        }
-
-        if ($database->isRunning()) {
-            $database->started_at ??= now();
-        }
-        $database->save();
-        if (is_null($database->config_hash) || $database->isConfigurationChanged()) {
-            $database->isConfigurationChanged(true);
-        }
-
-        return [];
-    }
-
-    /**
-     * Service\Heading::serviceChecked() (ServiceChecked).
-     *
-     * @return array<string, mixed>
-     */
-    private function serviceChecked(Service $service): array
-    {
-        $this->authorize('view', $service);
-        if (is_null($service->config_hash)) {
-            $service->isConfigurationChanged(true);
-        }
-
-        return [];
     }
 
     /**

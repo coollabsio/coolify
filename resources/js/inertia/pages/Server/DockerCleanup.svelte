@@ -15,7 +15,6 @@
     // each listbox posts it at once (instantSave()). The server answers with the page, whose `form` prop is the form
     // after the request, like the Livewire properties. The executions list is DockerCleanupExecutions.svelte.
     import { router } from '@inertiajs/svelte';
-    import { untrack } from 'svelte';
     import DockerCleanupExecutions, { type DockerCleanupExecutionRow } from '@/components/server/maintenance/DockerCleanupExecutions.svelte';
     import ServerLayout from '@/components/server/ServerLayout.svelte';
     import type { ServerLayoutData } from '@/components/server/types';
@@ -28,6 +27,7 @@
     import SettingsSubsection from '@/components/ui/SettingsSubsection.svelte';
     import UnsavedBar from '@/components/ui/UnsavedBar.svelte';
     import { submitConfirmation } from '@/lib/confirmation';
+    import { onPropReload } from '@/lib/propReload';
 
     let { serverLayout, canUpdate, isCloud, cleanupStatus, form: serverForm, executions, urls, errors = {} }: {
         serverLayout: ServerLayoutData;
@@ -47,12 +47,9 @@
     let snapshot = $state<DockerCleanupForm>({ ...serverForm });
     let saving = $state(false);
 
-    $effect.pre(() => {
-        const next = serverForm;
-        untrack(() => {
-            form = { ...next };
-            snapshot = { ...next };
-        });
+    onPropReload('form', () => {
+        form = { ...serverForm };
+        snapshot = { ...serverForm };
     });
 
     const isDirty = (field: keyof DockerCleanupForm): boolean => String(form[field] ?? '') !== String(snapshot[field] ?? '');

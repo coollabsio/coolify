@@ -167,7 +167,7 @@ describe('resource heading', function () {
             $browser->login($user);
             $browser->visit("$page/tags");
             $browser->get("/resources/layout/$type/$uuid/status", RESOURCE_JSON);
-            foreach (['check', 'star', 'star', 'actions/checked', 'actions/reopen', 'actions/restart-plan', 'actions/none'] as $action) {
+            foreach (['check', 'star', 'star', 'actions/reopen', 'actions/restart-plan', 'actions/none'] as $action) {
                 resourcePost($browser, "/resources/layout/$type/$uuid/$action");
             }
             $browser->get("/resources/layout/$type/none/status", RESOURCE_JSON);
