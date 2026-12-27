@@ -5610,6 +5610,7 @@ class DatabasesController extends Controller
                 'id',
                 'created_at',
                 'updated_at',
+                'config_meta',
             ])->fill([
                 'resourceable_id' => $newDatabase->id,
                 'resourceable_type' => $newDatabase->getMorphClass(),
