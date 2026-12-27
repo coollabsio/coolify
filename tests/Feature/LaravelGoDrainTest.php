@@ -120,7 +120,7 @@ it('moves the work of the Go worker of this node to the other node', function (s
     ($this->masters)(here: 'paused', other: 'running');
     ($this->goNode)('other-node', 'running');
 
-    $env = ['COOLIFY_GO_WORKER_GRACE' => '1'] + $world->goEnvironment();
+    $env = ['WORKER_GRACE' => '1'] + $world->goEnvironment();
     $worker = LaravelGoWorker::start($binary, $env);
     $this->beforeApplicationDestroyed(function () use ($worker, $world) {
         $worker->stop(20);

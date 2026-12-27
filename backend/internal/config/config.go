@@ -105,6 +105,16 @@ func Bool(name string, fallback bool) bool {
 	return fallback
 }
 
+// WorkerKey is the variable that sets an option of the worker that Horizon has too: WORKER_<option>, or HORIZON_<option> of
+// an installation that had PHP. An empty WORKER_ variable counts as not set. Only these options have a meaning in Go:
+// ENABLED, TIMEOUT, MAX_PROCESSES, and <QUEUE>_PROCESSES.
+func WorkerKey(option string) string {
+	if os.Getenv("WORKER_"+option) != "" {
+		return "WORKER_" + option
+	}
+	return "HORIZON_" + option
+}
+
 type environment map[string]string
 
 func read(root string, container []string) (environment, error) {

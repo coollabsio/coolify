@@ -19,7 +19,7 @@ import (
 )
 
 func init() {
-	add(Command{Name: "horizon:drain", Input: "{--dry-run : List the running work of this node and change nothing} {--timeout=120 : Seconds to wait until each stopped cron job has ended}",
+	add(Command{Name: "worker:drain", Aliases: []string{"horizon:drain"}, Input: "{--dry-run : List the running work of this node and change nothing} {--timeout=120 : Seconds to wait until each stopped cron job has ended}",
 		Help: "Pause the worker of this Cloud node and move its running deployments, scheduled tasks, and backups to the other node", Run: drainNode})
 }
 
@@ -33,7 +33,7 @@ type moved struct{ kind, resource, old, new, problem string }
 func drainNode(c *Console) error {
 	host := hostname()
 	if !c.Instance.Cloud {
-		return c.Fail("horizon:drain runs only on Coolify Cloud.")
+		return c.Fail("worker:drain runs only on Coolify Cloud.")
 	}
 	nodes, err := live.Nodes(c, c.Queue)
 	if err != nil {
@@ -72,7 +72,7 @@ func drainNode(c *Console) error {
 	if paused, err := c.pauseNode(host); err != nil {
 		return err
 	} else if !paused {
-		return c.Fail("The worker of this node did not report paused. Nothing was moved. Run this command again, or run horizon:continue.")
+		return c.Fail("The worker of this node did not report paused. Nothing was moved. Run this command again, or run worker:continue.")
 	}
 	c.Line("The worker of this node is paused.")
 	// A job can have started before the pause.
@@ -109,7 +109,7 @@ func drainNode(c *Console) error {
 	} else {
 		c.Table([]string{"Kind", "Resource", "Old", "New", "Problem"}, table)
 	}
-	c.Line("This node stays paused until you run horizon:continue.")
+	c.Line("This node stays paused until you run worker:continue.")
 	if left {
 		return Failed
 	}

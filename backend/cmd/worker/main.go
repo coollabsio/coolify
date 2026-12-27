@@ -49,7 +49,7 @@ func run(drain, once, push, tick, take, only bool) error {
 	if enabled, err := strconv.ParseBool(os.Getenv("COOLIFY_GO_WORKER")); err != nil || !enabled {
 		return errors.New("the Go worker is off; set COOLIFY_GO_WORKER=true")
 	}
-	grace, err := live.Positive("COOLIFY_GO_WORKER_GRACE", 60)
+	grace, err := live.Positive("WORKER_GRACE", 60)
 	if err != nil {
 		return err
 	}

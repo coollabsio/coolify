@@ -14,31 +14,26 @@ import (
 )
 
 func init() {
-	for _, name := range []string{"horizon:terminate", "queue:restart"} {
-		add(Command{Name: name, Input: "{--wait : Not used}", Offline: true, Help: "Let the worker finish its running jobs without a time limit and restart", Run: func(*Console) error { return live.Terminate() }})
-	}
-	add(Command{Name: "horizon:pause", Help: "Pause the worker of this node", Run: func(c *Console) error {
+	add(Command{Name: "worker:terminate", Aliases: []string{"horizon:terminate", "queue:restart"}, Input: "{--wait : Not used}", Offline: true,
+		Help: "Let the worker finish its running jobs without a time limit and restart", Run: func(*Console) error { return live.Terminate() }})
+	add(Command{Name: "worker:pause", Aliases: []string{"horizon:pause"}, Help: "Pause the worker of this node", Run: func(c *Console) error {
 		if err := live.Pause(c, c.Queue, hostname()); err != nil {
 			return err
 		}
 		c.Line("The worker of this node finishes its jobs and takes no new one.")
 		return nil
 	}})
-	add(Command{Name: "horizon:continue", Help: "Continue the worker of this node", Run: func(c *Console) error {
+	add(Command{Name: "worker:continue", Aliases: []string{"horizon:continue"}, Help: "Continue the worker of this node", Run: func(c *Console) error {
 		if err := live.Continue(c, c.Queue, hostname()); err != nil {
 			return err
 		}
 		c.Line("The worker of this node continues in a few seconds.")
 		return nil
 	}})
-	add(Command{Name: "horizon:status", Help: "Get the current status of the workers", Run: workerStatus})
-	for _, name := range []string{"horizon:supervisors", "horizon:list", "horizon:manage"} {
-		input := ""
-		if name == "horizon:manage" {
-			input = "{--can-i-restart-this-worker : Exit with 1 while this node runs a deployment} {--job-status= : Print the status of the job with this id}"
-		}
-		add(Command{Name: name, Input: input, Help: "List the workers, their queues, and their running jobs", Run: manageWorkers})
-	}
+	add(Command{Name: "worker:status", Aliases: []string{"horizon:status"}, Help: "Get the current status of the workers", Run: workerStatus})
+	add(Command{Name: "worker:list", Aliases: []string{"horizon:list", "horizon:manage", "horizon:supervisors"},
+		Input: "{--can-i-restart-this-worker : Exit with 1 while this node runs a deployment} {--job-status= : Print the status of the job with this id}",
+		Help:  "List the workers, their queues, and their running jobs", Run: manageWorkers})
 	add(Command{Name: "deployments:running", Input: "{--all : Also list the deployments}", Help: "Exit with 1 while this node runs a deployment, a scheduled task, or a backup", Run: runningWork})
 	add(Command{Name: "queue:failed", Help: "List all of the failed queue jobs", Run: failedJobs})
 	add(Command{Name: "queue:retry", Input: `{id : The id of the failed job, or "all"}`, Help: "Retry a failed queue job", Run: retryJobs})

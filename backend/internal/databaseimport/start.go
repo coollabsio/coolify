@@ -20,6 +20,7 @@ import (
 	"app/internal/activity"
 	"app/internal/apiwrite"
 	"app/internal/backupstorage"
+	"app/internal/config"
 	"app/internal/databaseops"
 	"app/internal/dockerconf"
 	"app/internal/live"
@@ -231,9 +232,9 @@ func (i *run) start() (id int64, err error) {
 	return id, i.Commit() // Before the reservation ends.
 }
 
-// jobTimeout is jobTimeoutSeconds(): the remote restore ends before the job, and the job before the Horizon worker.
+// jobTimeout is jobTimeoutSeconds(): the remote restore ends before the job, and the job before the limit of the worker.
 func jobTimeout() time.Duration {
-	worker, err := strconv.Atoi(os.Getenv("HORIZON_TIMEOUT"))
+	worker, err := strconv.Atoi(os.Getenv(config.WorkerKey("TIMEOUT")))
 	if err != nil {
 		worker = 39600
 	}

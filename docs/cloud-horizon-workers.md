@@ -86,12 +86,15 @@ policy deletes queued jobs without an error.
 ### The Go worker (image without PHP)
 
 The [image without PHP](../backend/README.md#the-image-without-php) runs the Go
-worker in place of Horizon. It has its own command and its own time limit:
+worker in place of Horizon. It reads `WORKER_*` variables, for example
+`WORKER_DEPLOYMENTS_PROCESSES`. When one is not set, the worker uses
+`HORIZON_ENABLED`, `HORIZON_TIMEOUT` and `HORIZON_*_PROCESSES`. Its commands are `worker:*`, and the `horizon:*`
+names still work. It has its own time limit:
 
 - **Graceful**: run this command in the container of the node:
 
   ```bash
-  docker exec coolify coolify-go-worker -terminate
+  docker exec coolify coolify worker:terminate
   ```
 
   The worker takes no new job, waits for its running jobs without a time
@@ -103,7 +106,7 @@ worker in place of Horizon. It has its own command and its own time limit:
   `.env`. Docker Compose sets them when it creates the container, so a change
   of them needs a new container.
 - **SIGTERM (`docker stop`, an upgrade, a new container)**: the running jobs
-  have `COOLIFY_GO_WORKER_GRACE` seconds, 5 by default. Then the worker stops
+  have `WORKER_GRACE` seconds, 5 by default. Then the worker stops
   them and stores their results. A deployment with one try fails then. A
   second SIGTERM changes nothing. A SIGTERM during the graceful wait starts
   this limit.
@@ -123,7 +126,7 @@ services:
   coolify:
     stop_grace_period: 1h
     environment:
-      - COOLIFY_GO_WORKER_GRACE=3500
+      - WORKER_GRACE=3500
 ```
 
 ### Which settings need new workers
@@ -178,7 +181,8 @@ database dump can also finish on the server, but its file is not used.
 
 ### Drain a node with the Go worker
 
-The same command works in the image without PHP. It pauses the Go worker of
+In the image without PHP, the command is `coolify worker:drain`, and
+`php artisan horizon:drain` still works. It pauses the Go worker of
 the node and waits up to 60 seconds until the worker reports `paused`. Then
 it moves the deployments, scheduled tasks, and backups.
 
@@ -186,7 +190,7 @@ it moves the deployments, scheduled tasks, and backups.
   one, because Horizon cannot read the Go queues.
 - The other jobs of the node finish. Look at the running jobs first if you
   want to wait for them.
-- End the pause with `php artisan horizon:continue`, or restart the worker.
+- End the pause with `coolify worker:continue`, or restart the worker.
   The pause also ends after 7 days.
 
 ## Rollout
@@ -218,7 +222,7 @@ Do these steps on one node at a time. Do not flush Redis or clear queues.
    On a node with the image without PHP, restart the Go worker instead:
 
    ```bash
-   docker exec coolify coolify-go-worker -terminate
+   docker exec coolify coolify worker:terminate
    ```
 
 5. Make sure the seven supervisors are running on this node:

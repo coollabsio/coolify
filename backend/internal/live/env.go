@@ -108,9 +108,9 @@ func databaseConnections(cloud bool) (int, error) {
 	if cloud {
 		fallback = 64
 	}
-	n, err := Positive("COOLIFY_GO_WORKER_DB_CONNECTIONS", fallback)
+	n, err := Positive("WORKER_DB_CONNECTIONS", fallback)
 	if err == nil && n < 2 {
-		err = errors.New("COOLIFY_GO_WORKER_DB_CONNECTIONS must be at least 2: one for transactions and one for single queries")
+		err = errors.New("WORKER_DB_CONNECTIONS must be at least 2: one for transactions and one for single queries")
 	}
 	return n, err
 }

@@ -51,20 +51,22 @@ func TestPoolSizesComeFromTheEnvironment(t *testing.T) {
 		}
 		return out.String()
 	}
-	t.Setenv("COOLIFY_GO_WORKER_CONCURRENCY", "2")
+	t.Setenv("HORIZON_MAX_PROCESSES", "2") // The name in installations that had PHP.
 	for _, name := range handoff.Queues {
-		t.Setenv("COOLIFY_GO_WORKER_"+strings.ToUpper(name), "1")
+		t.Setenv("HORIZON_"+strings.ToUpper(name)+"_PROCESSES", "1")
 	}
-	t.Setenv("COOLIFY_GO_WORKER_CRONS", "3")
+	t.Setenv("WORKER_CRONS_PROCESSES", "3") // It wins.
+	t.Setenv("HORIZON_SENTINEL_PROCESSES", "many")
+	t.Setenv("WORKER_HIGH_PROCESSES", "")
 	if got := slots(false); got != "default=|| " {
 		t.Errorf("self-hosted: %s", got)
 	}
-	if got := slots(true); got != "high=| deployments=| crons=||| webhooks=| sentinel=| default=| maintenance=| " {
+	if got := slots(true); got != "high=| deployments=| crons=||| webhooks=| sentinel=|||||||||||||||||||| default=| maintenance=| " {
 		t.Errorf("Cloud: %s", got)
 	}
 	for _, invalid := range []string{"0", "-1", "many", "1.5"} {
-		t.Setenv("COOLIFY_GO_WORKER_CRONS", invalid)
-		if got := slots(true); got != "COOLIFY_GO_WORKER_CRONS must be a positive number" {
+		t.Setenv("WORKER_CRONS_PROCESSES", invalid)
+		if got := slots(true); got != "WORKER_CRONS_PROCESSES must be a positive number" {
 			t.Errorf("%q: %s", invalid, got)
 		}
 	}
@@ -190,7 +192,7 @@ func TestDatabaseConnections(t *testing.T) {
 		value string
 		want  int
 	}{{false, "", 16}, {true, "", 64}, {false, "30", 30}, {true, "2", 2}, {true, "1", 0}, {false, "x", 0}} {
-		t.Setenv("COOLIFY_GO_WORKER_DB_CONNECTIONS", c.value)
+		t.Setenv("WORKER_DB_CONNECTIONS", c.value)
 		got, err := databaseConnections(c.cloud)
 		if err == nil != (c.want > 0) || err == nil && got != c.want {
 			t.Errorf("cloud=%v, %q: %d, %v", c.cloud, c.value, got, err)

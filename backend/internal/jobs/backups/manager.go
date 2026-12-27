@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"app/internal/apiwrite"
+	"app/internal/config"
 	"app/internal/handoff"
 	"app/internal/live"
 	"app/internal/schedule"
@@ -158,8 +159,9 @@ func (m *manager) includes(kind string) bool { return m.kind == "" || m.kind == 
 
 // workerTimeout is horizon.worker_timeout.
 func workerTimeout() time.Duration {
-	n, err := strconv.Atoi(os.Getenv("HORIZON_TIMEOUT"))
-	if err != nil && os.Getenv("HORIZON_TIMEOUT") == "" {
+	raw := os.Getenv(config.WorkerKey("TIMEOUT"))
+	n, err := strconv.Atoi(raw)
+	if err != nil && raw == "" {
 		n = 39600
 	}
 	return seconds(int64(min(max(n, defaultVolumeTimeout+600), 85800)))

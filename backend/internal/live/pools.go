@@ -4,12 +4,14 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"log"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 
 	"app/internal/activity"
+	"app/internal/config"
 	"app/internal/handoff"
 )
 
@@ -22,17 +24,13 @@ type Pool struct {
 }
 
 // PoolsFromEnv returns the pools of this node. Cloud has one pool for each queue, so a busy queue cannot delay the others.
-// The numbers of config/horizon.php are the defaults, and COOLIFY_GO_WORKER_<QUEUE> changes one, for example
-// COOLIFY_GO_WORKER_DEPLOYMENTS.
+// The numbers of config/horizon.php are the defaults, and WORKER_<QUEUE>_PROCESSES changes one, for example
+// WORKER_DEPLOYMENTS_PROCESSES.
 //
-// Self-hosted instances have one pool of COOLIFY_GO_WORKER_CONCURRENCY slots that works on all queues, so no job stays
-// behind.
-//
-// An invalid number is an error, although Horizon uses its default then: a worker that silently runs with another number of
-// slots than the one that was set is found only when a queue is late.
+// Self-hosted instances have one pool of WORKER_MAX_PROCESSES slots that works on all queues, so no job stays behind.
 func PoolsFromEnv(cloud bool) ([]Pool, error) {
 	if !cloud {
-		slots, err := Positive("COOLIFY_GO_WORKER_CONCURRENCY", 4)
+		slots, err := Positive(config.WorkerKey("MAX_PROCESSES"), 4)
 		if err != nil {
 			return nil, err
 		}
@@ -40,7 +38,7 @@ func PoolsFromEnv(cloud bool) ([]Pool, error) {
 	}
 	var pools []Pool
 	for _, name := range handoff.Queues {
-		slots, err := Positive("COOLIFY_GO_WORKER_"+strings.ToUpper(name), queues.CloudPools[name])
+		slots, err := Positive(config.WorkerKey(strings.ToUpper(name)+"_PROCESSES"), queues.CloudPools[name])
 		if err != nil {
 			return nil, err
 		}
@@ -50,6 +48,10 @@ func PoolsFromEnv(cloud bool) ([]Pool, error) {
 }
 
 // Positive reads a whole number above zero from the environment.
+//
+// An invalid number is an error: a worker that silently runs with another number of slots than the one that was set is found
+// only when a queue is late. In a HORIZON_ variable it gives the fallback, as in Horizon, so that an upgrade does not stop
+// the worker.
 func Positive(key string, fallback int) (int, error) {
 	raw := os.Getenv(key)
 	if raw == "" {
@@ -57,6 +59,10 @@ func Positive(key string, fallback int) (int, error) {
 	}
 	n, err := strconv.Atoi(raw)
 	if err != nil || n < 1 {
+		if strings.HasPrefix(key, "HORIZON_") {
+			log.Printf("live: %s is not a positive number, so the worker uses %d", key, fallback)
+			return fallback, nil
+		}
 		return 0, errors.New(key + " must be a positive number")
 	}
 	return n, nil

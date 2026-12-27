@@ -14,7 +14,14 @@ import (
 
 var commands []Command
 
-func add(command Command) { commands = append(commands, command) }
+func add(command Command) {
+	commands = append(commands, command)
+	for _, alias := range command.Aliases {
+		other := command
+		other.Name, other.Help = alias, "The same as "+command.Name
+		commands = append(commands, other)
+	}
+}
 
 // Commands are all commands of this package by name.
 func Commands() []Command {

@@ -144,7 +144,7 @@ for service in '/usr/local/bin/coolify-go --port 8081' /usr/local/bin/coolify-go
 done
 wait_ready
 old=$(pid /usr/local/bin/coolify-go-worker)
-inside 'php artisan horizon:terminate' >/dev/null
+inside 'php artisan worker:terminate' >/dev/null
 until_true 'the worker starts again' inside "new=\$(pgrep -fx /usr/local/bin/coolify-go-worker) && test \"\$new\" != '$old'"
 if docker logs "$app" 2>&1 | grep -F -e "${APP_KEY#base64:}" -e "$ROOT_USER_PASSWORD"; then fail 'The log has a secret'; fi
 if docker logs "$app" 2>&1 | grep 'no php:'; then fail 'Go needed PHP'; fi
@@ -171,5 +171,5 @@ node() {
 node /usr/local/bin/coolify-go-worker SCHEDULER_ENABLED=false
 if docker logs "$app" 2>&1 | grep 'Go scheduler started'; then fail 'The scheduler runs'; fi
 node '/usr/local/bin/coolify-go-worker -schedule' HORIZON_ENABLED=false
-node '' HORIZON_ENABLED=false SCHEDULER_ENABLED=false
+node '' WORKER_ENABLED=false SCHEDULER_ENABLED=false
 echo 'The Go image passed the files, start, requests, supervision, nodes and shutdown checks.'

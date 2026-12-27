@@ -49,12 +49,13 @@ The `go` target of `docker/production/Dockerfile` replaces the production image:
 3. Run `coolify start:seeder`. When the instance settings exist, start the API (8081), the web server (8082), the realtime server (6001) and the terminal server (6002) at the same time.
 4. Run `coolify app:init`, then start the worker, which also has the schedule.
 
-- A service that ends starts again after one second. It reads `.env` again, so `docker exec coolify coolify-go-worker -terminate` applies a change for the worker after its running jobs. The variables of the container win over `.env`.
+- A service that ends starts again after one second. It reads `.env` again, so `docker exec coolify coolify worker:terminate` applies a change for the worker after its running jobs. The variables of the container win over `.env`.
 - `COOLIFY_GO_MEMORY_LIMIT` is the soft memory limit of each program. The default is `512MiB` for the worker and `256MiB` for the others. The [guide of the worker](internal/live/README.md#run-the-worker) has the settings for its slots, its connections and its stop.
-- `HORIZON_ENABLED=false` and `SCHEDULER_ENABLED=false` set the role of a Cloud node, as in the PHP image. With both, no worker starts. With only the first, the worker runs the schedule and no jobs.
-- `docker stop` ends the servers after 7 seconds at most and gives running jobs `COOLIFY_GO_WORKER_GRACE` seconds (5).
+- `WORKER_ENABLED=false` and `SCHEDULER_ENABLED=false` set the role of a Cloud node, as in the PHP image. With both, no worker starts. With only the first, the worker runs the schedule and no jobs.
+- `docker stop` ends the servers after 7 seconds at most and gives running jobs `WORKER_GRACE` seconds (5).
 - Nginx serves the static files, compresses, sets the security headers, limits the body to 2 GiB and keeps uploads in a file until Go reads them. The Go servers have short read timeouts and rely on that.
 - `/usr/local/bin/php` is a shell script, so that `docker exec coolify php artisan <command>` in existing scripts runs the same command of `coolify`.
+- The worker replaces Horizon, so its commands are `worker:status`, `worker:list`, `worker:pause`, `worker:continue`, `worker:drain` and `worker:terminate`, and its variables start with `WORKER_`. The `horizon:*` names still work, and so do the [`HORIZON_*` variables that have a meaning in Go](internal/live/README.md#run-the-worker). `HORIZON_PREFIX` keeps its name, because it locates the queues of the real Horizon.
 - A change back to the PHP image needs no other step, but PHP does not run the jobs that wait in the Go queues. Change the image when `Settings` > `Workers` shows no waiting jobs. If no Go worker runs for more than an hour, the next one moves the jobs that were left to the failed jobs, and does not run them.
 
 `scripts/test-go-image [image]` builds and checks this image. The [upgrade test](../docs/upgrade-test.md#test-the-image-without-php) runs an upgrade, a rollback and a new installation in a VM.

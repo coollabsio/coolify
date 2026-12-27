@@ -48,14 +48,14 @@ func servers() []service {
 	}
 }
 
-// worker runs the jobs and the schedule. HORIZON_ENABLED and SCHEDULER_ENABLED give the nodes of Coolify Cloud different
+// worker runs the jobs and the schedule. WORKER_ENABLED and SCHEDULER_ENABLED give the nodes of Coolify Cloud different
 // work. It reports false for a node with neither.
 func worker() (service, bool) {
-	jobs, schedule := config.Bool("HORIZON_ENABLED", true), config.Bool("SCHEDULER_ENABLED", true)
+	jobs, schedule := config.Bool(config.WorkerKey("ENABLED"), true), config.Bool("SCHEDULER_ENABLED", true)
 	s := service{[]string{binaries + "coolify-go-worker"}, map[string]string{
 		"COOLIFY_GO_WORKER": "true", "COOLIFY_GO_SCHEDULER": strconv.FormatBool(schedule), "GOMEMLIMIT": memoryLimit("512MiB"),
 		// "docker stop" kills the container after 10 seconds, and a stopped job needs time to store its result.
-		"COOLIFY_GO_WORKER_GRACE": cmp.Or(os.Getenv("COOLIFY_GO_WORKER_GRACE"), "5"),
+		"WORKER_GRACE": cmp.Or(os.Getenv("WORKER_GRACE"), "5"),
 	}}
 	if !jobs {
 		fmt.Println("   INFO  The worker is disabled.")

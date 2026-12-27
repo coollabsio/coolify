@@ -1,5 +1,6 @@
 // Package operator has the commands that people, install.sh, and the start of the container run: what "php artisan" does in
-// the PHP image. The commands keep their names, arguments, options, messages, and exit codes.
+// the PHP image. The commands keep their names, arguments, options, messages, and exit codes. Only the commands of Horizon
+// have a new name, worker:*, and their old names are aliases.
 package operator
 
 import (
@@ -22,6 +23,7 @@ import (
 // Command is one command. Input has its arguments and options in the notation of $signature.
 type Command struct {
 	Name, Input, Help string
+	Aliases           []string // Other names, for example the one of Horizon in the PHP image.
 	// Offline commands connect to no database and no Redis.
 	Offline bool
 	Run     func(c *Console) error

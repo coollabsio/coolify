@@ -121,8 +121,8 @@ func newCluster(t *testing.T) *cluster {
 	return &cluster{t, db, q, append(os.Environ(),
 		"APP_ENV=testing", "APP_KEY="+secret, "DATABASE_URL="+address.String(),
 		"COOLIFY_QUEUE_URL="+cache, "COOLIFY_CACHE_URL="+cache, "REDIS_PREFIX="+name+":", "CACHE_PREFIX=cache:", "HORIZON_PREFIX="+name+":horizon:",
-		"COOLIFY_VERSION=0.0.0", "COOLIFY_CLOUD=false", "COOLIFY_ROOT="+t.TempDir(), "COOLIFY_GO_WORKER=true", "COOLIFY_GO_WORKER_GRACE=5",
-		"COOLIFY_GO_WORKER_CONCURRENCY=2", "COOLIFY_GO_JOBS=NodesOneTryJob,NodesTwoTriesJob", "COOLIFY_GO_SCHEDULER=false")}
+		"COOLIFY_VERSION=0.0.0", "COOLIFY_CLOUD=false", "COOLIFY_ROOT="+t.TempDir(), "COOLIFY_GO_WORKER=true", "WORKER_GRACE=5",
+		"WORKER_MAX_PROCESSES=2", "COOLIFY_GO_JOBS=NodesOneTryJob,NodesTwoTriesJob", "COOLIFY_GO_SCHEDULER=false")}
 }
 
 type process struct {

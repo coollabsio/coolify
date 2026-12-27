@@ -10,15 +10,19 @@ import (
 )
 
 func TestWorkerOfEachNode(t *testing.T) {
-	for _, test := range []struct{ jobs, schedule, argv, scheduler string }{
-		{"", "", "/usr/local/bin/coolify-go-worker", "true"},
-		{"true", "false", "/usr/local/bin/coolify-go-worker", "false"},
-		{"false", "true", "/usr/local/bin/coolify-go-worker -schedule", "true"},
-		{"false", "false", "", ""},
+	for _, test := range []struct{ horizon, worker, schedule, argv, scheduler string }{
+		{"", "", "", "/usr/local/bin/coolify-go-worker", "true"},
+		{"true", "", "false", "/usr/local/bin/coolify-go-worker", "false"},
+		{"false", "", "true", "/usr/local/bin/coolify-go-worker -schedule", "true"},
+		{"false", "", "false", "", ""},
+		{"", "false", "true", "/usr/local/bin/coolify-go-worker -schedule", "true"},
+		{"false", "true", "true", "/usr/local/bin/coolify-go-worker", "true"},
 	} {
-		if test.jobs != "" {
-			t.Setenv("HORIZON_ENABLED", test.jobs)
-			t.Setenv("SCHEDULER_ENABLED", test.schedule)
+		for name, value := range map[string]string{"HORIZON_ENABLED": test.horizon, "WORKER_ENABLED": test.worker, "SCHEDULER_ENABLED": test.schedule} {
+			t.Setenv(name, value)
+			if value == "" {
+				os.Unsetenv(name)
+			}
 		}
 		s, runs := worker()
 		if runs != (test.argv != "") {

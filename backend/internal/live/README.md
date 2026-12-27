@@ -57,7 +57,7 @@ Set `LARAVEL_GO_DUMP` to a directory to write both results of each case as JSON,
 
 ## Run the worker
 
-Set `COOLIFY_GO_WORKER=true`, `COOLIFY_GO_JOBS`, `DATABASE_URL`, `COOLIFY_QUEUE_URL` (Laravel's queue database), `COOLIFY_CACHE_URL` (Laravel's cache database), `REDIS_PREFIX`, `CACHE_PREFIX`, `HORIZON_PREFIX`, `APP_KEY` and `COOLIFY_ROOT`, then run `go run ./cmd/worker` in `backend`. After SIGTERM, running jobs have `COOLIFY_GO_WORKER_GRACE` seconds to finish: 60 by default, 5 in the image, because Docker kills the container after 10 seconds. Then their contexts end. `coolify-go-worker -terminate` in the container lets them finish without a limit, and then `coolify start` starts the worker again.
+Set `COOLIFY_GO_WORKER=true`, `COOLIFY_GO_JOBS`, `DATABASE_URL`, `COOLIFY_QUEUE_URL` (Laravel's queue database), `COOLIFY_CACHE_URL` (Laravel's cache database), `REDIS_PREFIX`, `CACHE_PREFIX`, `HORIZON_PREFIX`, `APP_KEY` and `COOLIFY_ROOT`, then run `go run ./cmd/worker` in `backend`. After SIGTERM, running jobs have `WORKER_GRACE` seconds to finish: 60 by default, 5 in the image, because Docker kills the container after 10 seconds. Then their contexts end. `coolify worker:terminate` in the container lets them finish without a limit, and then `coolify start` starts the worker again.
 
 A running job holds a lease of one minute, which the worker renews. Failed jobs go to `failed_jobs`, and `php artisan queue:retry` runs them in PHP. The log has no error texts, because they can hold secrets.
 
@@ -65,10 +65,19 @@ Each job waits on the queue that PHP uses for its class (`queues.json`). After y
 
 | Installation | Slots |
 | --- | --- |
-| Self-hosted | One pool with `COOLIFY_GO_WORKER_CONCURRENCY` slots, 4 by default. `high` starts before `default`. |
-| Cloud | One pool for each queue: `COOLIFY_GO_WORKER_DEPLOYMENTS` (60), `_CRONS` (60), `_HIGH` (60), `_DEFAULT` (40), `_MAINTENANCE` (60), `_WEBHOOKS` (10) and `_SENTINEL` (20), for each node |
+| Self-hosted | One pool with `WORKER_MAX_PROCESSES` slots, 4 by default. `high` starts before `default`. |
+| Cloud | One pool for each queue: `WORKER_<QUEUE>_PROCESSES`, for each node. The defaults are 60 for `DEPLOYMENTS`, `CRONS`, `HIGH` and `MAINTENANCE`, 40 for `DEFAULT`, 10 for `WEBHOOKS` and 20 for `SENTINEL` |
 
-`COOLIFY_GO_WORKER_DB_CONNECTIONS` limits the PostgreSQL connections: 16, or 64 on Cloud. An invalid number stops the worker.
+`WORKER_DB_CONNECTIONS` limits the PostgreSQL connections: 16, or 64 on Cloud. An invalid number stops the worker.
+
+These variables of Horizon have a meaning in Go. A `WORKER_*` variable wins, and an invalid number in a `HORIZON_*` variable gives the default. All other `HORIZON_*` settings of Horizon have no effect.
+
+| Variable | In place of | Sets |
+| --- | --- | --- |
+| `WORKER_ENABLED` | `HORIZON_ENABLED` | Whether this node runs jobs |
+| `WORKER_MAX_PROCESSES` | `HORIZON_MAX_PROCESSES` | The slots, self-hosted |
+| `WORKER_<QUEUE>_PROCESSES` | `HORIZON_<QUEUE>_PROCESSES` | The slots of a queue, Cloud |
+| `WORKER_TIMEOUT` | `HORIZON_TIMEOUT` | The longest database import, and when an interrupted scheduled run counts as failed |
 
 ## Run several nodes
 
