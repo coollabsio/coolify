@@ -184,7 +184,7 @@ Thank you for your support!
 | [VPSDime](https://vpsdime.com/) | Cheap VPS Hosting - 4GB for $5/month |
 | [ISHosting](https://ishosting.com/) | Hosting and VPS solutions |
 | [NodePlus.ai](https://nodeplus.ai/) | AI that reads every system your business runs on |
-| [Groundmail](https://groundmail.dev/lp/coolify/?utm_source=github&utm_medium=readme&utm_campaign=coollabsio-coolify) | Email API and SMTP relay for the apps you deploy |
+| [Groundbox](https://groundbox.dev/?utm_source=github&utm_medium=readme&utm_campaign=coollabsio-coolify) | GitHub Actions runners and sandboxes for coding agents |
 
 <br />
 
