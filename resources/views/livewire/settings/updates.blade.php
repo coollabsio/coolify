@@ -93,6 +93,37 @@
                     @endif
                 </div>
             </x-application.settings-section>
+
+            @if ($postgres)
+                <x-application.settings-section title="Instance database"
+                    helper="The PostgreSQL database that stores the data of this Coolify instance.">
+                    <div class="flex flex-col gap-4">
+                        <div class="grid gap-4 lg:grid-cols-2">
+                            <x-forms.input label="PostgreSQL version" readonly :value="$postgres['version']" />
+                            @if ($postgres['supportedUntil'])
+                                <x-forms.input label="Supported until" readonly :value="$postgres['supportedUntil']" />
+                            @endif
+                        </div>
+                        @if ($postgres['upgrade'])
+                            <x-callout :type="$postgres['isSupportEnding'] ? 'warning' : 'info'"
+                                title="PostgreSQL {{ $postgres['upgrade']['major'] }} is available">
+                                @if ($postgres['isSupportEnding'])
+                                    Your version gets no security fixes after {{ $postgres['supportedUntil'] }}.
+                                @else
+                                    The upgrade is optional.
+                                @endif
+                                The upgrade runs in the terminal of the Coolify server. The dashboard is
+                                unavailable during the upgrade, but your applications keep running. Let active deployments
+                                finish first and read the
+                                <a href="https://coolify.io/docs/core/instance-management/update-coolify-database"
+                                    class="font-medium underline" target="_blank" rel="noopener noreferrer">upgrade guide</a>.
+                            </x-callout>
+                            <x-forms.copy-input label="Run as root on the Coolify server"
+                                :text="$postgres['upgrade']['command']" />
+                        @endif
+                    </div>
+                </x-application.settings-section>
+            @endif
         </form>
     </x-settings.layout>
 </div>
