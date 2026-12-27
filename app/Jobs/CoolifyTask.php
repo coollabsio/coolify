@@ -12,12 +12,19 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Support\Facades\Log;
 use Spatie\Activitylog\Models\Activity;
 
 class CoolifyTask implements ShouldBeEncrypted, ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    /**
+     * Added to the SSH command timeout, so the remote command ends (or times out) before the job.
+     * The job stays this far below the Horizon worker timeout too.
+     */
+    public const TIMEOUT_MARGIN_SECONDS = 300;
 
     /**
      * The number of times the job may be attempted.
@@ -53,6 +60,19 @@ class CoolifyTask implements ShouldBeEncrypted, ShouldQueue
         }
 
         $this->onQueue($queue);
+    }
+
+    /**
+     * The job timeout for a command that can run until the SSH command timeout, such as an image
+     * pull or a database restore. It stays below the Horizon worker timeout, which is below the
+     * queue retry_after, so the worker does not kill or run the job again while it runs.
+     */
+    public static function longRunningTimeoutSeconds(): int
+    {
+        $timeout = (int) config('constants.ssh.command_timeout') + self::TIMEOUT_MARGIN_SECONDS;
+        $workerTimeout = (int) config('horizon.worker_timeout');
+
+        return $workerTimeout > 0 ? min($timeout, $workerTimeout - self::TIMEOUT_MARGIN_SECONDS) : $timeout;
     }
 
     /**
@@ -107,7 +127,11 @@ class CoolifyTask implements ShouldBeEncrypted, ShouldQueue
         // A database import whose restore can still run in the database container stays in progress
         // until its stop has run, so it keeps blocking other operations on the database.
         // The message can contain command output or the SSH command, so store only a redacted copy.
-        $message = filled($exception?->getMessage()) ? remove_iip($exception->getMessage()) : null;
+        $message = match (true) {
+            $exception instanceof TimeoutExceededException => "The command on the server timed out after {$this->timeout} seconds.",
+            filled($exception?->getMessage()) => remove_iip($exception->getMessage()),
+            default => null,
+        };
 
         if (DatabaseImportCleanup::stopAfterTaskFailure($this->activity, $message ?: 'Job permanently failed')) {
             RemoteProcessCommand::forget($this->activity);

@@ -4,6 +4,7 @@ namespace App\Actions\Service;
 
 use App\Actions\Shared\EnsureContentFilesOnServer;
 use App\Events\ServiceStartFinished;
+use App\Jobs\CoolifyTask;
 use App\Jobs\NotifyResourceStoppedJob;
 use App\Jobs\ScanResourceImagesJob;
 use App\Models\ServiceApplication;
@@ -81,7 +82,7 @@ class DeployServiceApplication
 
         $commands->push(dockerProxyNetworkConnectCommand($service->uuid));
 
-        $activity = remote_process($commands->toArray(), $service->server, type_uuid: $service->uuid, callEventOnFinish: 'ServiceStartFinished', callEventData: ServiceStartFinished::dataFor($service), queue: deployment_queue());
+        $activity = remote_process($commands->toArray(), $service->server, type_uuid: $service->uuid, callEventOnFinish: 'ServiceStartFinished', callEventData: ServiceStartFinished::dataFor($service), timeout: CoolifyTask::longRunningTimeoutSeconds(), queue: deployment_queue());
         ScanResourceImagesJob::dispatchAfterStart($service);
 
         return $activity;
