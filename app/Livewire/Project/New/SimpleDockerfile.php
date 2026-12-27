@@ -6,6 +6,7 @@ use App\Models\Application;
 use App\Models\GithubApp;
 use App\Models\Project;
 use App\Services\Dns\ResourceDnsRecords;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
 
@@ -66,7 +67,11 @@ CMD ["nginx", "-g", "daemon off;"]
             'source_id' => 0,
             'source_type' => GithubApp::class,
         ]);
-        $application->save();
+        try {
+            $application->save();
+        } catch (AuthorizationException $e) {
+            return handleError($e, $this);
+        }
 
         $fqdn = generateUrl(server: $destination->server, random: $application->uuid);
         $application->update([

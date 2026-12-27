@@ -53,7 +53,8 @@ class ConfigurationChecker extends Component
     }
 
     /**
-     * Members must never see environment variable values, Compose content, commands, or configuration, so redact
+     * Members must never see environment variable values, Compose content, commands, configuration, or the credentials in
+     * a repository address, so redact
      * those changes before they are serialized to the browser.
      *
      * @param  array<int, array<string, mixed>>  $changes
@@ -69,7 +70,7 @@ class ConfigurationChecker extends Component
             ->map(function (array $change): array {
                 $key = str((string) data_get($change, 'key'))->afterLast('.')->value();
                 $isHidden = data_get($change, 'section') === 'environment'
-                    || in_array($key, [...Application::COMMAND_AND_CONFIGURATION_ATTRIBUTES, 'docker_compose_raw', 'dockerfile', 'custom_labels'], true);
+                    || in_array($key, [...Application::COMMAND_AND_CONFIGURATION_ATTRIBUTES, 'docker_compose_raw', 'dockerfile', 'custom_labels', 'git_repository'], true);
                 if (! $isHidden) {
                     return $change;
                 }

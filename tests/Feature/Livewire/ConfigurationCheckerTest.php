@@ -328,6 +328,22 @@ it('redacts compose content for team members in the change list', function () {
         ->not->toContain('new-compose-value');
 });
 
+it('redacts the repository address for team members in the change list', function () {
+    $member = User::factory()->create();
+    $this->team->members()->attach($member->id, ['role' => 'member']);
+    $this->actingAs($member);
+    session(['currentTeam' => $this->team]);
+    $application = configurationCheckerApplication($this->environment, ['git_repository' => 'https://ci:old-canary@git.example.com/shop']);
+    markConfigurationCheckerApplicationDeployed($application->refresh());
+    $application->update(['git_repository' => 'https://ci:new-canary@git.example.com/shop']);
+
+    $component = Livewire::test(ConfigurationChecker::class, ['resource' => $application->refresh()]);
+
+    $change = collect(data_get($component->get('configurationDiff'), 'changes', []))->firstWhere('key', 'source.git_repository');
+    expect($change)->not->toBeNull()
+        ->and(json_encode($component->get('configurationDiff')))->not->toContain('canary');
+});
+
 it('keeps compose changes visible to an owner in the change list', function () {
     $application = configurationCheckerApplication($this->environment, [
         'build_pack' => 'dockercompose',

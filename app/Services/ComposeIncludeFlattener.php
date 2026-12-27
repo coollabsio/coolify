@@ -47,7 +47,7 @@ class ComposeIncludeFlattener
     public static function hasIncludes(string $compose): bool
     {
         try {
-            $parsed = Yaml::parse($compose, Yaml::PARSE_CUSTOM_TAGS);
+            $parsed = withoutComposeTags(parseDockerComposeYaml($compose, Yaml::PARSE_CUSTOM_TAGS));
         } catch (\Throwable) {
             return false;
         }
@@ -86,9 +86,9 @@ class ComposeIncludeFlattener
         while ($pending !== []) {
             [$file, $directory] = array_shift($pending);
             $content = $contents[$file] ??= $this->copyFile($file);
-            // Compose merge tags such as `!reset` and `!override` stay as tagged values; Compose applies them.
+            // The checks read a value with a merge tag such as `!override` like the value without it; Compose applies the tag.
             try {
-                $compose = Yaml::parse($content, Yaml::PARSE_CUSTOM_TAGS);
+                $compose = withoutComposeTags(parseDockerComposeYaml($content, Yaml::PARSE_CUSTOM_TAGS));
             } catch (\Throwable) {
                 $compose = null;
             }

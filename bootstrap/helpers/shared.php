@@ -6961,7 +6961,7 @@ function updateResourceConfigurationHash(Model $resource, string $configuration,
  */
 function gitUrlWithoutCredentials(?string $url): ?string
 {
-    if (! is_string($url) || preg_match('#^(https?://)[^/@\s]*@#i', $url, $matches) !== 1) {
+    if (! is_string($url) || preg_match('#^(https?://)[^/?\#\s]*@#i', $url, $matches) !== 1) {
         return $url;
     }
 

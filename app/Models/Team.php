@@ -304,7 +304,7 @@ class Team extends Model implements SendsDiscord, SendsEmail, SendsPushover, Sen
             default => $resource,
         };
 
-        $members = $this->members()->get();
+        $members = $this->members()->orderBy('users.id')->get();
         if ($notification instanceof CustomEmailNotification && $resource !== null) {
             $resolver = app(AccessResolver::class);
             $members = $members->filter(fn (User $member): bool => $resource instanceof Team

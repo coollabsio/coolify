@@ -28,6 +28,7 @@ use App\Models\SwarmDocker;
 use App\Rules\DockerImageFormat;
 use App\Rules\ValidGitBranch;
 use App\Rules\ValidGitRepositoryUrl;
+use App\Services\Access\BuildServerAccess;
 use App\Services\Dns\ManagedDnsRecordCleanup;
 use App\Services\Dns\ResourceDnsRecords;
 use App\Services\DockerImageParser;
@@ -6820,6 +6821,7 @@ class ApplicationsController extends Controller
         if ($reason = $application->additionalServersUnavailableReason($destination->server)) {
             return response()->json(['message' => $reason], 422);
         }
+        BuildServerAccess::authorizeAdditionalServer($application, $destination->server);
 
         $application->additional_networks()->attach($destination->id, ['server_id' => $destination->server_id]);
 

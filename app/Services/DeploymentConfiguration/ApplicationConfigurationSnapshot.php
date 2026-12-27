@@ -29,6 +29,8 @@ class ApplicationConfigurationSnapshot
             'schema_version' => self::SCHEMA_VERSION,
             'resource_type' => Application::class,
             'resource_id' => $this->application->id,
+            // Not in a section: a change of the preview variables is no pending change of the application.
+            'preview_build_hash' => $this->previewBuildHash(),
             'sections' => [
                 'source' => [
                     'label' => 'Source',
@@ -65,6 +67,22 @@ class ApplicationConfigurationSnapshot
     public function hash(): string
     {
         return self::hashSnapshot($this->toArray());
+    }
+
+    /**
+     * The preview variables that can have an effect on the server that builds, with the resolved values of shared variables.
+     */
+    public function previewBuildHash(): string
+    {
+        return $this->sensitiveHash($this->application->previewBuildVariables()
+            ->sortBy('key', SORT_STRING)
+            ->map(fn (EnvironmentVariable $variable): array => [
+                $variable->key,
+                $this->environmentItem($variable)['compare_value'],
+                $variable->getResolvedValueWithServer(),
+            ])
+            ->values()
+            ->all());
     }
 
     /**
