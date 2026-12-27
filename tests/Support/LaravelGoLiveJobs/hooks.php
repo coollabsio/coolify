@@ -16,6 +16,7 @@ use App\Models\Server;
 use App\Models\StandaloneDocker;
 use App\Models\Team;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Tests\Support\LaravelGoWrites\Support\Webhooks;
 
 $model = fn (string $class, int $id): array => ['model' => $class, 'id' => $id];
@@ -165,6 +166,10 @@ return [
         'skips an application without preview deployments' => $pull('opened', [], ['before' => fn () => DB::table('application_settings')->update(['is_preview_deployments_enabled' => false])]),
         'skips other actions' => $pull('edited'),
         'skips a missing application' => $pull('opened', ['applicationId' => 404]),
+        'keeps the pending approval of the same commit' => $pull('synchronize', ['pullRequestId' => 60], [
+            'http' => [...$token, $message('Change')], 'before' => fn () => DB::table('application_previews')->where('id', 1)->update(['pending_approval_commit' => Webhooks::COMMIT]),
+            'check' => fn (array $result) => expect($result['rows']['application_previews']['changed'][1] ?? [])->not->toHaveKey('pending_approval_commit'),
+        ]),
         'closes a preview' => $pull('closed', ['pullRequestId' => 60], [
             'http' => [...$token, ['match' => '/comments/', 'status' => 204]], 'before' => fn () => DB::table('application_previews')->where('id', 1)->update(['pull_request_issue_comment_id' => 9001]),
             'ssh' => [['match' => 'docker ps', 'stdout' => json_encode(['Names' => 'app-pr-60', 'Labels' => 'coolify.pullRequestId=60'])]],
@@ -199,6 +204,10 @@ return [
         'reports a deployment' => $sync(1, ['check' => fn (array $result) => expect($requests($result))->toContain('environment_url', 'https://shop.example.com')]),
         'reports the head branch of a pull request' => $sync(2, ['check' => fn (array $result) => expect($requests($result))->toContain('shop (preview)', 'Coolify preview for PR #60')]),
         'reports the commit of an older deployment of a pull request' => $sync(2, ['before' => $deployment(2, ['commit' => Webhooks::BEFORE, 'status' => 'finished'])]),
+        'reports the deployed commit of a fork' => $sync(2, [
+            'http' => [...$token, ['match' => '/pulls/60', 'body' => ['head' => ['ref' => 'page', 'sha' => Webhooks::COMMIT, 'repo' => ['full_name' => 'another/shop']]]], ['match' => '/statuses', 'status' => 201, 'body' => []], ['match' => '/deployments', 'status' => 201, 'body' => ['id' => 7001]]],
+            'before' => $deployment(2, ['commit' => Webhooks::BEFORE]), 'check' => fn (array $result) => expect($requests($result))->toContain(Webhooks::BEFORE),
+        ]),
         'reports the head commit of a fork' => $sync(2, [
             'http' => [...$token, ['match' => '/pulls/60', 'body' => ['head' => ['ref' => 'page', 'sha' => Webhooks::COMMIT, 'repo' => null]]], ['match' => '/statuses', 'status' => 201, 'body' => []], ['match' => '/deployments', 'status' => 201, 'body' => ['id' => 7001]]],
             'before' => $deployment(2, ['commit' => 'HEAD']),
@@ -231,6 +240,17 @@ return [
 
         // Server limit
         'disables the newest servers' => $limit(1, ['check' => fn (array $result) => expect($result['rows']['server_settings']['changed'])->toHaveCount(2)->and(json_encode($result['queued']))->toContain('ForceDisabled')]),
+        'deletes the old key files of the disabled servers' => $limit(1, [
+            'before' => function () {
+                config(['constants.coolify.self_hosted' => false]);
+                DB::table('teams')->where('id', 5)->update(['custom_server_limit' => 1]);
+                foreach ([1, 2, 3] as $id) {
+                    Storage::disk('ssh-keys')->put("id.root@server-$id", 'key');
+                }
+            },
+            'normalize' => fn (array $result): array => $result + ['keys' => Storage::disk('ssh-keys')->files()],
+            'check' => fn (array $result) => expect($result['keys'])->toBe(['id.root@server-1']),
+        ]),
         'uses the default limit' => $limit(null, ['check' => fn (array $result) => expect($result['rows']['server_settings']['changed'])->toHaveCount(1)]),
         'enables the servers again' => $limit(3, ['before' => function () {
             config(['constants.coolify.self_hosted' => false]);

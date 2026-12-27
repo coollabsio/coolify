@@ -82,6 +82,7 @@ return [
         'check: not on Coolify Cloud',
         'helper: keeps a newer version',
         'templates: a custom image has no channel',
+        'templates: a version with a wrong date has no channel',
     ],
     'seed' => (require __DIR__.'/backups_database.php')['seed'],
 
@@ -137,6 +138,8 @@ return [
         'templates: follows the preview channel' => $templates([['match' => '/coolify/preview/service-templates-latest.json', 'body' => $catalog]], true, version: '4.9.0-rc.2', path: 'preview/'),
         'templates: follows the nightly channel' => $templates([['match' => '/coolify/nightly/service-templates-latest.json', 'body' => $catalog]], true, version: '4.9.0-beta.1.20260304.1', path: 'nightly/'),
         'templates: a custom image has no channel' => $templates([], false, version: 'pr-44'),
+        'templates: an alpha follows the nightly channel' => $templates([['match' => '/coolify/nightly/service-templates-latest.json', 'body' => $catalog]], true, version: '4.9.0-alpha.1', path: 'nightly/'),
+        'templates: a version with a wrong date has no channel' => $templates([], false, version: '4.9.0-beta.1.2026030.1'),
         'templates: tries again' => $templates([['match' => 'service-templates', 'sequence' => [['status' => 500], ['body' => $catalog]]]], true),
         'templates: the CDN has no file' => $templates([], false),
         'templates: the CDN sends an error page' => $templates([['match' => 'service-templates', 'body' => '<html>']], false),

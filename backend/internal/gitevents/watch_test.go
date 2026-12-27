@@ -24,6 +24,10 @@ func TestMatchPaths(t *testing.T) {
 		{"src/[ab].go", "src/b.go", true},
 		{"src/[!ab].go", "src/b.go", false},
 		{"0", "0", false},
+		{"**/*.go", "root.go", true},
+		{"src/[!ab]?.go", "src/c1.go", true},
+		{"docs/[z-a]", "docs/a", false},
+		{"docs/[unclosed", "docs/[unclosed", true},
 	} {
 		if got := matchPaths([]string{c.file}, strings.Split(parseWatchPaths(c.patterns), "\n")); got != c.want {
 			t.Errorf("%q with %q: %v", c.patterns, c.file, got)
@@ -31,5 +35,13 @@ func TestMatchPaths(t *testing.T) {
 	}
 	if got := parseWatchPaths(" /api/** \n\n! /docs/** "); got != "api/**\n!docs/**" {
 		t.Errorf("normalized to %q", got)
+	}
+}
+
+func TestSkipMarkers(t *testing.T) {
+	for message, want := range map[string]bool{"[SKIP ci] refactor": true, "More detail [skip CD]": true, "skip cd": false} {
+		if got := SkipsDeployAny(nil, message); got != want {
+			t.Errorf("%q: %v", message, got)
+		}
 	}
 }

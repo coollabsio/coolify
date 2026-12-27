@@ -78,6 +78,8 @@ $resend = ['match' => 'api.resend.com', 'body' => ['id' => 'mail-1']];
 $email = fn (array $args, array $http, array $more = []): array => $case(UpdateStripeCustomerEmailJob::class, $args + ['team' => $model('Team', 1), 'userId' => 1, 'newEmail' => 'new+1@example.com', 'oldEmail' => 'Owner@example.com'], ['http' => $http] + $more);
 $customer = $stripe('customers/cus_1', ['id' => 'cus_1', 'object' => 'customer', 'email' => 'owner@example.com']);
 
+$now = strtotime('2026-03-04 05:06:07 UTC');
+
 $fraud = ['id' => 'issfr_1', 'charge' => 'ch_1', 'payment_intent' => 'pi_1'];
 $intent = $stripe('payment_intents/pi_1', ['id' => 'pi_1', 'object' => 'payment_intent', 'customer' => 'cus_1', 'status' => 'requires_payment_method']);
 $refund = $stripe('refunds', ['id' => 're_1', 'object' => 'refund']);
@@ -97,11 +99,14 @@ return [
         'reminds one time in 7 days',
         'does not remind a paying team',
         'does not remind a member',
+        'does not remind a stranger',
         'ignores an excluded plan',
         'ignores an unknown customer',
         'does not warn a paying team',
         'ignores a failed payment',
         'keeps the paid subscription',
+        'keeps the paid subscription when an older one ends',
+        'keeps the recorded subscription',
         'ignores a change of an excluded plan',
         'ignores the end of an unknown subscription',
         'ignores a paid invoice without a customer',
@@ -145,10 +150,11 @@ return [
         'ignores a checkout without a reference' => $event('checkout.session.completed', $checkout(['client_reference_id' => null]), ['check' => $nothing]),
         'reminds of an expired checkout' => $event('checkout.session.expired', $checkout(['client_reference_id' => '4:4', 'after_expiration' => ['recovery' => ['url' => 'https://checkout.stripe.com/r/1']]]), ['check' => $queues('SubscriptionCheckoutReminderJob', 'checkout.stripe.com')]),
         'reminds with the subscription page' => $event('checkout.session.expired', $checkout(['client_reference_id' => '4:4']), ['check' => $queues('/subscription/new')]),
-        'reminds one time in 7 days' => $event('checkout.session.expired', $checkout(['client_reference_id' => '4:4']), ['before' => $subscription(4, ['stripe_checkout_reminder_sent_at' => '2026-02-26 00:00:00']), 'check' => $nothing]),
-        'reminds again after 7 days' => $event('checkout.session.expired', $checkout(['client_reference_id' => '4:4']), ['before' => $subscription(4, ['stripe_checkout_reminder_sent_at' => '2026-02-20 00:00:00']), 'check' => $queues('SubscriptionCheckoutReminderJob')]),
+        'reminds one time in 7 days' => $event('checkout.session.expired', $checkout(['client_reference_id' => '4:4']), ['before' => $subscription(4, ['stripe_checkout_reminder_sent_at' => '2026-02-25 05:06:07']), 'check' => $nothing]),
+        'reminds again after 7 days' => $event('checkout.session.expired', $checkout(['client_reference_id' => '4:4']), ['before' => $subscription(4, ['stripe_checkout_reminder_sent_at' => '2026-02-25 05:06:06']), 'check' => $queues('SubscriptionCheckoutReminderJob')]),
         'does not remind a paying team' => $event('checkout.session.expired', $checkout(['client_reference_id' => '1:1']), ['check' => $nothing]),
         'does not remind a member' => $event('checkout.session.expired', $checkout(['client_reference_id' => '3:1']), ['check' => $nothing]),
+        'does not remind a stranger' => $event('checkout.session.expired', $checkout(['client_reference_id' => '1:4']), ['check' => $nothing]),
 
         // Invoices
         ...collect(['active', 'past_due', 'canceled', 'incomplete_expired', 'unpaid', 'trialing'])->mapWithKeys(fn (string $name): array => [
@@ -162,8 +168,8 @@ return [
         'warns about a failed invoice' => $event('invoice.payment_failed', ['id' => 'in_1', 'customer' => 'cus_4'], ['check' => $queues('SubscriptionInvoiceFailedJob')]),
         'does not warn a paying team' => $event('invoice.payment_failed', ['id' => 'in_1', 'customer' => 'cus_1'], ['check' => $nothing]),
         'does not warn while the payment runs' => $event('invoice.payment_failed', ['customer' => 'cus_4', 'payment_intent' => 'pi_1'], ['http' => [$stripe('payment_intents/pi_1', ['id' => 'pi_1', 'object' => 'payment_intent', 'status' => 'processing'])], 'check' => $nothing]),
-        'warns a new customer later' => $event('invoice.payment_failed', ['customer' => 'cus_4', 'payment_intent' => 'pi_1'], ['http' => [$intent], 'before' => $subscription(4, ['created_at' => '2026-03-04 05:02:00']), 'check' => $queues('SubscriptionInvoiceFailedJob')]),
-        'warns an older customer at once' => $event('invoice.payment_failed', ['customer' => 'cus_4', 'payment_intent' => 'pi_1'], ['http' => [$intent], 'check' => $queues('SubscriptionInvoiceFailedJob')]),
+        'warns a new customer later' => $event('invoice.payment_failed', ['customer' => 'cus_4', 'payment_intent' => 'pi_1'], ['http' => [$intent], 'before' => $subscription(4, ['created_at' => '2026-03-04 05:01:08']), 'check' => $queues('SubscriptionInvoiceFailedJob')]),
+        'warns an older customer at once' => $event('invoice.payment_failed', ['customer' => 'cus_4', 'payment_intent' => 'pi_1'], ['http' => [$intent], 'before' => $subscription(4, ['created_at' => '2026-03-04 05:01:07']), 'check' => $queues('SubscriptionInvoiceFailedJob')]),
         'warns when Stripe fails' => $event('invoice.payment_failed', ['customer' => 'cus_4', 'payment_intent' => 'pi_1'], ['http' => [$error('payment_intents')], 'check' => $queues('SubscriptionInvoiceFailedJob')]),
         'ignores a failed payment' => $event('payment_intent.payment_failed', ['customer' => 'cus_4'], ['check' => $nothing]),
         'reports an unknown event' => $event('charge.updated', ['id' => 'ch_1'], ['check' => $queues('Unhandled event type: charge.updated')]),
@@ -188,6 +194,8 @@ return [
         'refuses a changed subscription without a team' => $event('customer.subscription.updated', $changed(['customer' => 'cus_9', 'metadata' => []]), ['check' => $queues('No subscription and team id found')]),
         'ignores a change of an excluded plan' => $event('customer.subscription.updated', $changed(['items' => ['data' => [['plan' => ['id' => 'plan_other']]]]]), ['check' => $nothing]),
         'verifies a paid row without a subscription' => $event('customer.subscription.updated', $changed(['status' => 'trialing']), ['before' => $subscription(1, ['stripe_subscription_id' => null]), 'check' => $queues('VerifyStripeSubscriptionStatusJob')]),
+        'keeps the paid subscription when an older one ends' => $event('customer.subscription.deleted', ['id' => 'sub_old', 'customer' => 'cus_1'], ['check' => $nothing]),
+        'keeps the recorded subscription' => $event('customer.subscription.created', ['id' => 'sub_old', 'customer' => 'cus_1', 'metadata' => ['team_id' => '1', 'user_id' => '1']], ['check' => $nothing]),
         'ends a subscription' => $event('customer.subscription.deleted', ['id' => 'sub_1', 'customer' => 'cus_1'], ['check' => $saves(['stripe_subscription_id' => 1, 'ended_at' => 1])]),
         'ends one of two subscriptions' => $event('customer.subscription.deleted', ['id' => 'sub_1', 'customer' => 'cus_1'], ['before' => $subscription(3, ['team_id' => 1]), 'check' => fn (array $result) => expect($result['rows'])->not->toHaveKey('servers')]),
         'verifies a paid row when a subscription ends' => $event('customer.subscription.deleted', ['id' => 'sub_9', 'customer' => 'cus_4'], ['before' => $subscription(4, ['stripe_invoice_paid' => true]), 'check' => $queues('VerifyStripeSubscriptionStatusJob')]),
@@ -224,6 +232,12 @@ return [
         'sends a warning to the admins' => $invoice(4, [$portal, $resend], ['check' => fn (array $result) => expect($calls($result))->toContain('other@example.com', 'billing.stripe.com', 'return_url=')]),
         'sends a warning to each admin' => $invoice(1, [$status('past_due'), $list('invoices?', [['id' => 'in_1', 'object' => 'invoice', 'paid' => true, 'created' => 1]]), $portal, $resend], ['check' => fn (array $result) => expect($calls($result))->toContain('owner@example.com', 'admin@example.com')->not->toContain('member@example.com')]),
         'sends no warning for a paid invoice' => $invoice(1, [$status('past_due'), $list('invoices?', [['id' => 'in_1', 'object' => 'invoice', 'paid' => true, 'created' => 4102444800]])], ['before' => $subscription(1, ['stripe_invoice_paid' => false]), 'check' => $saves(['stripe_invoice_paid' => 1])]),
+        // PHP compares with time(), which the tests cannot freeze.
+        'accepts a payment of the last hour' => $invoice(1, [$status('past_due'), $list('invoices?', [
+            ['id' => 'in_2', 'object' => 'invoice', 'paid' => false, 'created' => $now], ['id' => 'in_1', 'object' => 'invoice', 'paid' => true, 'created' => $now - 3599],
+        ])], ['runtimes' => ['go'], 'before' => $subscription(1, ['stripe_invoice_paid' => false]), 'check' => $saves(['stripe_invoice_paid' => 1])]),
+        'warns when the payment is an hour old' => $invoice(1, [$status('past_due'), $list('invoices?', [['id' => 'in_1', 'object' => 'invoice', 'paid' => true, 'created' => $now - 3600]]), $portal, $resend],
+            ['runtimes' => ['go'], 'before' => $subscription(1, ['stripe_invoice_paid' => false]), 'check' => fn (array $result) => expect($calls($result))->toContain('owner@example.com')]),
         'sends no warning for an active subscription' => $invoice(1, [$status('active')], ['before' => $subscription(1, ['stripe_invoice_paid' => false, 'stripe_past_due' => true]), 'check' => $saves(['stripe_invoice_paid' => 1])]),
         'fails without a portal' => $invoice(1, [$error('')], ['outcome' => 'failed', 'check' => $queues('SubscriptionInvoiceFailedJob failed with: Stripe says no')]),
         'fails without a subscription' => $invoice(2, [], ['outcome' => 'failed', 'check' => $queues('on null')]),
@@ -233,6 +247,7 @@ return [
         // Email of the customer
         'changes the email' => $email([], [$customer], ['check' => fn (array $result) => expect($calls($result))->toContain('POST https://api.stripe.com/v1/customers/cus_1 email=new%2B1%40example.com')]),
         'keeps another email' => $email(['oldEmail' => 'x@example.com'], [$customer], ['check' => fn (array $result) => expect($calls($result))->not->toContain('POST')]),
+        'keeps an email that differs in a non-ASCII letter' => $email(['oldEmail' => 'jörg@example.com'], [$stripe('customers/cus_1', ['id' => 'cus_1', 'object' => 'customer', 'email' => 'JÖRG@example.com'])], ['check' => fn (array $result) => expect($calls($result))->not->toContain('POST')]),
         'changes no email for an admin' => $email(['userId' => 2], [], ['check' => $nothing]),
         'changes no email without a subscription' => $email(['team' => $model('Team', 2)], [], ['check' => $nothing]),
         'changes no email on a self-hosted instance' => $email([], [], ['env' => ['COOLIFY_CLOUD' => 'false'] + $env, 'before' => fn () => config(['constants.coolify.self_hosted' => true]), 'check' => $nothing]),

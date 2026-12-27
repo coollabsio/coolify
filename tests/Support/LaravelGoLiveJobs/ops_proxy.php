@@ -192,6 +192,10 @@ return [
         'restarts Caddy on the testing host' => $restart('done', 1, $local(fn () => [$settings(1, ['is_traffic_analytics_enabled' => true])(), $testing(1)]) + ['check' => fn (array $result) => expect($written($result))->toContain('/var/lib/docker/volumes/')]),
 
         'refreshes the catch-all of Traefik' => $refresh('done', 0, ['before' => fn () => Cache::put('default-redirect-refresh:server-0:abc', true, 600), 'cache' => ['default-redirect-refresh:server-0:abc']], ['claimedHash' => 'abc']),
+        'keeps the newer claim of a refresh' => $refresh('done', 0, ['before' => function () {
+            Cache::put('default-redirect-refresh:server-0:abc', true, 600);
+            Cache::put('default-redirect-refresh:server-0:new', true, 600);
+        }, 'cache' => ['default-redirect-refresh:server-0:abc', 'default-redirect-refresh:server-0:new'], 'check' => fn (array $result) => expect($result['cache']['default-redirect-refresh:server-0:new'][0])->toBeTrue()], ['claimedHash' => 'abc']),
         'refreshes the catch-all of Caddy' => $refresh('done', 1),
         'keeps the claim after a failure' => $refresh('failed', 1, ['before' => fn () => Cache::put('default-redirect-refresh:server-1:abc', true, 600), 'cache' => ['default-redirect-refresh:server-1:abc'], 'ssh' => [['match' => 'caddy reload', 'exit_code' => 1, 'stderr' => 'invalid']]], ['claimedHash' => 'abc']),
         'does not refresh a stopped proxy' => $refresh('done', 0, ['before' => $proxy(0, ['status' => 'exited'])]),

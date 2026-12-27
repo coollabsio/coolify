@@ -350,6 +350,15 @@ return [
             'check' => fn (array $result) => expect($result['rows']['application_deployment_queues']['changed'][1])->not->toHaveKey('logs')
                 ->and($result['rows']['application_deployment_queues']['changed'][2])->toHaveKey('status'),
         ],
+        'removes the helper when the build server refuses' => [
+            'job' => CancelSupersededDeploymentJob::class,
+            'args' => $cancel,
+            'before' => $superseded(0, 1),
+            'ssh' => [$helper, ['match' => 'docker rm', 'sequence' => [$refused, []]]],
+            'outcome' => 'done',
+            'check' => fn (array $result) => expect(json_encode($result['rows']['application_deployment_queues']['changed'][1]))->toContain('Deployment container stopped.')
+                ->and($result['rows']['application_deployment_queues']['changed'][2])->toHaveKey('status'),
+        ],
         'does not touch the server of another team' => [
             'job' => CancelSupersededDeploymentJob::class,
             'args' => [...$cancel, 'teamId' => 9],

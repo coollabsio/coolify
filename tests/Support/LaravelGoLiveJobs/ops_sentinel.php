@@ -94,6 +94,7 @@ return [
         'check: starts a stopped Sentinel' => $check(0, $running('', '', 'exited Exited (1) 2 hours ago'), ['check' => $starts]),
         'check: restarts an unhealthy Sentinel' => $check(1, $running('99.0.0', '', 'running Up 2 hours (unhealthy)'), ['check' => $starts]),
         'check: updates an old Sentinel' => $check(1, $running('0.0.1'), ['check' => $starts]),
+        'check: updates an old Sentinel during the pause of restarts' => $check(1, $running('0.0.1', '{"consecutive_failures":3,"last_error":"refused"}'), ['before' => fn () => Cache::put('sentinel:stall-restart:1', true, 600), 'check' => $starts]),
         'check: keeps a current Sentinel' => $check(1, $running('99.0.0', '{"consecutive_failures":0,"last_error":"old"}'), ['check' => $silent]),
         'check: keeps a Sentinel that starts' => $check(1, $running(''), ['check' => $silent]),
         'check: remembers the push error' => $check(1, $running('99.0.0', '{"consecutive_failures":3,"last_error":"dial tcp: '.str_repeat('é', 600).'"}'), ['check' => $silent]),

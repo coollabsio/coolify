@@ -11,7 +11,7 @@ The Dockerfile builds two images: the published PHP image, which has no Go, and 
 | `cmd/worker` | Queued jobs and the schedule | [live](internal/live/README.md) |
 | `cmd/coolify` | Schema, start, realtime server, terminal server and the operator commands (`coolify list`) | |
 | `cmd/web-projects` | Reads the Svelte project list for PHP (`COOLIFY_GO_WEB_PROJECTS`) | |
-| `cmd/maintenance`, `cmd/jobs` | Synthetic checks that never run on an installation | [jobs](cmd/jobs/README.md) |
+| `cmd/maintenance` | Synthetic checks that never run on an installation | |
 
 ## Find the code
 
