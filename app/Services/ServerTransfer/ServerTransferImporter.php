@@ -485,7 +485,7 @@ class ServerTransferImporter
                 } catch (Throwable $e) {
                     $result['claimed'] = false;
                     $result['claim'] = null;
-                    $result['warnings'][] = 'Server imported, but automatic claim failed: '.$e->getMessage();
+                    $result['warnings'][] = 'Server imported, but automatic claim failed: '.userErrorMessage($e);
                 }
             }
         }

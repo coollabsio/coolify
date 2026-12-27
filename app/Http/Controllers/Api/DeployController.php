@@ -316,7 +316,7 @@ class DeployController extends Controller
             ]);
         } catch (\Throwable $e) {
             return response()->json([
-                'message' => 'Failed to cancel deployment: '.$e->getMessage(),
+                'message' => 'Failed to cancel deployment: '.userErrorMessage($e),
             ], 500);
         } finally {
             if ($cancelled) {

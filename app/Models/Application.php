@@ -2918,8 +2918,11 @@ class Application extends BaseModel
             }
             $gitCommand = $gitConfigOption ? "git {$gitConfigOption}" : 'git';
             $otherSshCommand = gitSshCommand($deployment_uuid, $customPort, '/root/.ssh/id_rsa', identitiesOnly: false);
-            // The clone checks the host key like the ls-remote before it.
-            $cloneCommand = $this->gitUsesSsh() ? "GIT_SSH_COMMAND=\"{$otherSshCommand}\" {$gitCommand}" : $gitCommand;
+            // The clone checks the host key like the ls-remote before it. It also fetches the submodules, and a port here
+            // would replace their ports, so it is set only when customRepository() removed it from the address.
+            $clonePort = $customRepository === $this->git_repository ? null : $customPort;
+            $cloneSshCommand = gitSshCommand($deployment_uuid, $clonePort, '/root/.ssh/id_rsa', identitiesOnly: false);
+            $cloneCommand = $this->gitUsesSsh() ? "GIT_SSH_COMMAND=\"{$cloneSshCommand}\" {$gitCommand}" : $gitCommand;
             $git_clone_command = str_replace('git clone', "{$cloneCommand} clone", $git_clone_command);
             $git_clone_command = "{$git_clone_command} {$escapedCustomRepository} {$escapedBaseDir}";
             $git_clone_command = $this->setGitImportSettings($deployment_uuid, $git_clone_command, public: true, commit: $commit, gitConfigOptions: $gitConfigOption, baseDir: $baseDir, onlyCheckout: $only_checkout, untrustedSshCommand: $untrustedSshCommand);

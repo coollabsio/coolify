@@ -209,15 +209,25 @@ test('git ls-remote over https sets no ssh command', function () {
     expect($commands)->not->toContain('GIT_SSH_COMMAND');
 });
 
-test('the clone over ssh without a deploy key uses the ssh config of the deployment', function (string $repository, bool $usesSsh) {
+test('the clone over ssh without a deploy key uses the ssh config of the deployment', function (string $repository, ?string $port) {
     $this->application->update(['git_repository' => $repository]);
+    $this->application->settings->update(['is_git_submodules_enabled' => true]);
 
-    $checkout = serverGitCheckoutForNonRootUser($this->application->fresh(), $this->server);
-    $clone = substr($checkout, 0, strpos($checkout, ' clone '));
+    ['commands' => $commands] = $this->application->fresh()->generateGitImportCommands('test-uuid', exec_in_docker: false);
 
-    expect(str_contains($clone, 'GIT_SSH_COMMAND="ssh -F /root/.ssh/coolify_git_test-uuid.config'))->toBe($usesSsh);
+    // SSH uses its first port, so a port here would also replace the port of each submodule.
+    expect(preg_match('/GIT_SSH_COMMAND="ssh -F \/root\/\.ssh\/coolify_git_test-uuid\.config([^"]*)" git clone /', $commands, $match))->toBe(1)
+        ->and(preg_match('/-p (\d+)/', $match[1], $portMatch) === 1 ? $portMatch[1] : null)->toBe($port);
 })->with([
-    'scp style' => ['git@git.example.com:org/repo.git', true],
-    'ssh url' => ['ssh://git@git.example.com:2222/org/repo.git', true],
-    'https' => ['https://git.example.com/org/repo.git', false],
+    'scp style' => ['git@git.example.com:org/repo.git', null],
+    'ssh url with a port' => ['ssh://git@git.example.com:2222/org/repo.git', null],
+    'scp style with a port, which git cannot read from the address' => ['git@git.example.com:2222/org/repo.git', '2222'],
 ]);
+
+test('the clone over https sets no ssh command', function () {
+    $this->application->update(['git_repository' => 'https://git.example.com/org/repo.git']);
+
+    ['commands' => $commands] = $this->application->fresh()->generateGitImportCommands('test-uuid', exec_in_docker: false);
+
+    expect($commands)->toStartWith('git clone ');
+});
