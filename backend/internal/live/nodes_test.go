@@ -142,3 +142,40 @@ func TestTwoAttemptsOfOneJobAreListedApart(t *testing.T) {
 		t.Fatalf("%+v", n)
 	}
 }
+
+// After a time with the PHP image, the Go queues can hold jobs that nobody wants any more.
+func TestAJobFromBeforeATimeWithoutGoWorkersFails(t *testing.T) {
+	for name, test := range map[string]struct {
+		since time.Duration // How long the Go workers run already. Zero is the first worker after a time without any.
+		age   time.Duration
+		ran   bool
+	}{
+		"old job, first worker":          {0, 2 * time.Hour, false},
+		"new job, first worker":          {0, 0, true},
+		"after a short stop":             {0, 50 * time.Minute, true},
+		"old job, workers never stopped": {3 * time.Hour, 2 * time.Hour, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := start(t, "all")
+			ran := make(chan struct{}, 1)
+			define(t, "ExampleJob", func(context.Context, *Deps, json.RawMessage) error { ran <- struct{}{}; return nil }, Options{})
+			if test.since > 0 {
+				f.Queue.Redis.Set(t.Context(), f.Queue.Prefix+"go-workers:since", time.Now().Add(-test.since).Unix(), time.Minute)
+			}
+			f.Queue.Now = func() time.Time { return time.Now().Add(-test.age) }
+			f.push("ExampleJob")
+			ctx, stop := context.WithCancel(t.Context())
+			ended := make(chan struct{})
+			go func() { defer close(ended); f.Run(ctx) }()
+			until(t, "the job is settled", func() bool { return f.left() == 0 })
+			if ttl := f.Queue.Redis.TTL(t.Context(), f.Queue.Prefix+"go-workers:since").Val(); ttl < 50*time.Minute {
+				t.Errorf("the start of the workers is forgotten in %s", ttl)
+			}
+			stop()
+			<-ended
+			if (len(ran) == 1) != test.ran || (len(f.failures()) == 0) != test.ran {
+				t.Errorf("ran %d times, failures %q", len(ran), f.failures())
+			}
+		})
+	}
+}

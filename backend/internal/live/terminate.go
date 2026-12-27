@@ -25,7 +25,7 @@ func Terminate() error {
 	return nil
 }
 
-// workerPID finds the worker by its program. With an argument, the program does another task, for example "-hand-back".
+// workerPID finds the worker by its program. With an argument, the program does another task, for example "-import".
 func workerPID(proc string) (int, error) {
 	links, _ := filepath.Glob(filepath.Join(proc, "[0-9]*", "exe"))
 	for _, link := range links {

@@ -22,7 +22,7 @@ func TestWorkerPIDFindsOnlyTheWorker(t *testing.T) {
 	}
 	add("1", "/sbin/tini", "tini\x00--\x00coolify\x00start\x00")
 	add("20", "/usr/local/bin/coolify-go-web", "/usr/local/bin/coolify-go-web\x00")
-	add("21", "/usr/local/bin/coolify-go-worker", "/usr/local/bin/coolify-go-worker\x00-hand-back\x00")
+	add("21", "/usr/local/bin/coolify-go-worker", "/usr/local/bin/coolify-go-worker\x00-import\x00")
 	if pid, err := workerPID(proc); err == nil {
 		t.Errorf("found %d without a worker", pid)
 	}

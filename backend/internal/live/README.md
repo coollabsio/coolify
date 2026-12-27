@@ -75,7 +75,7 @@ Each job waits on the queue that PHP uses for its class (`queues.json`). After y
 All nodes share the queues in Redis. Each worker reports itself every 5 seconds (`nodes.go`), and `Settings` > `Workers`, `GET /api/v1/workers` and the MCP tool `list_workers` show the nodes and the queues. `App\Services\GoWorkers` reads the same keys, so change both together.
 
 - `php artisan horizon:drain` also pauses the Go worker of the node, and `horizon:continue` ends both pauses. See [the Cloud guide](../../../docs/cloud-horizon-workers.md).
-- While the Go jobs are off on a node, `coolify-go-worker -hand-back` gives the jobs of the Go queues to Horizon, but only while no other node has a running Go worker.
+- PHP does not read the Go queues. After an hour without a Go worker, the next one moves the older jobs to the failed jobs (`go-workers:since` in `nodes.go`).
 - `scripts/test-laravel-go-nodes` proves this with real processes.
 
 ## Run the schedule

@@ -55,7 +55,7 @@ The `go` target of `docker/production/Dockerfile` replaces the production image:
 - `docker stop` ends the servers after 7 seconds at most and gives running jobs `COOLIFY_GO_WORKER_GRACE` seconds (5).
 - Nginx serves the static files, compresses, sets the security headers, limits the body to 2 GiB and keeps uploads in a file until Go reads them. The Go servers have short read timeouts and rely on that.
 - `/usr/local/bin/php` is a shell script, so that `docker exec coolify php artisan <command>` in existing scripts runs the same command of `coolify`.
-- Before a change back to the PHP image, stop the container and run `coolify queue:hand-back` in a new one with the same settings. It gives the waiting jobs to Horizon. PHP cannot read them otherwise.
+- A change back to the PHP image needs no other step, but PHP does not run the jobs that wait in the Go queues. Change the image when `Settings` > `Workers` shows no waiting jobs. If no Go worker runs for more than an hour, the next one moves the jobs that were left to the failed jobs, and does not run them.
 
 `scripts/test-go-image [image]` builds and checks this image. The [upgrade test](../docs/upgrade-test.md#test-the-image-without-php) runs an upgrade, a rollback and a new installation in a VM.
 

@@ -27,7 +27,6 @@ func main() {
 	take := flag.Bool("import", false, "take the jobs that PHP left in the queues of Horizon, then exit")
 	push := flag.Bool("push", false, "queue one JSON job from stdin, then exit")
 	tick := flag.Bool("tick", false, "start the events of the schedule that are due now, then exit")
-	back := flag.Bool("hand-back", false, "give the jobs of the Go queues to PHP while no other Go worker runs; on Cloud this does not exit")
 	only := flag.Bool("schedule", false, "run only the schedule, for a node whose jobs run on other nodes")
 	end := flag.Bool("terminate", false, "tell the worker of this container to finish its running jobs without a time limit and restart, then exit")
 	flag.Parse()
@@ -37,17 +36,17 @@ func main() {
 		}
 		return
 	}
-	if err := run(*drain, *once, *push, *tick, *back, *take, *only); err != nil {
+	if err := run(*drain, *once, *push, *tick, *take, *only); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(drain, once, push, tick, back, take, only bool) error {
+func run(drain, once, push, tick, take, only bool) error {
 	if push {
 		return pushJob()
 	}
 	finish := onFinish()
-	if enabled, err := strconv.ParseBool(os.Getenv("COOLIFY_GO_WORKER")); !back && (err != nil || !enabled) {
+	if enabled, err := strconv.ParseBool(os.Getenv("COOLIFY_GO_WORKER")); err != nil || !enabled {
 		return errors.New("the Go worker is off; set COOLIFY_GO_WORKER=true")
 	}
 	grace, err := live.Positive("COOLIFY_GO_WORKER_GRACE", 60)
@@ -80,12 +79,6 @@ func run(drain, once, push, tick, back, take, only bool) error {
 		return err
 	}
 	w := live.Worker{Deps: deps, Pools: pools, Scheduler: scheduler.Enabled(), Grace: time.Duration(grace) * time.Second, Finish: finish, Debug: os.Getenv("APP_ENV") == "testing"}
-	if back {
-		if nophp.On() {
-			return errors.New("this installation has no PHP to give the jobs to")
-		}
-		return w.Return(ctx)
-	}
 	if once {
 		return w.Drain(ctx, 1)
 	}

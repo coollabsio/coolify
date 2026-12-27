@@ -29,13 +29,13 @@ type Worker struct {
 	Pools     []Pool
 	Grace     time.Duration // How long running jobs may continue after shutdown starts.
 	Debug     bool          // Log the errors of jobs. Only for tests.
-	HandBack  bool          // Give each job to PHP when it is due, instead of running it.
 	Scheduler bool          // This process also runs the schedule. Only for the report of the node.
 	// Finish ends the worker without a time limit when it is closed: no new job starts, and all running jobs end. Nil never does.
 	Finish <-chan struct{}
 
 	id, host         string
 	startedAt        time.Time
+	since            int64 // See sinceKey. Zero runs each job, however old it is.
 	paused, stopping atomic.Bool
 	mu               sync.Mutex
 	jobs             map[string]NodeJob // The jobs that run now, by ID and attempt.
@@ -72,18 +72,19 @@ func (w *Worker) Run(ctx context.Context) {
 	defer context.AfterFunc(ctx, func() { w.stopping.Store(true) })()
 	w.id, w.startedAt = rand.Text(), time.Now()
 	w.host, _ = os.Hostname()
-	if !w.HandBack {
-		// A restart ends a pause, as in Horizon.
-		if Continue(ctx, w.Queue, w.host) != nil {
-			log.Print("live: cannot end the pause of this node")
-		}
-		// The jobs still store their results after running ended, so the reports do not depend on it.
-		reporting, end := context.WithCancel(context.WithoutCancel(ctx))
-		var report sync.WaitGroup
-		report.Go(func() { w.announce(reporting) })
-		defer report.Wait()
-		defer end()
+	if !w.join(ctx) {
+		return
 	}
+	// A restart ends a pause, as in Horizon.
+	if Continue(ctx, w.Queue, w.host) != nil {
+		log.Print("live: cannot end the pause of this node")
+	}
+	// The jobs still store their results after running ended, so the reports do not depend on it.
+	reporting, end := context.WithCancel(context.WithoutCancel(ctx))
+	var report sync.WaitGroup
+	report.Go(func() { w.announce(reporting) })
+	defer report.Wait()
+	defer end()
 	driver := redisqueue.New(w.Queue.Redis, time.Second)
 	var group sync.WaitGroup
 	group.Go(func() { w.serve(ctx, running, driver, []string{w.Queue.InboxName()}, 1, w.admit) })
@@ -325,8 +326,8 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 		w.fail(ctx, d, fmt.Errorf(`%s has been attempted too many times.`, d.Class))
 		return
 	}
-	if w.HandBack {
-		w.toPHP(ctx, d)
+	if w.leftover(d) {
+		w.fail(ctx, d, fmt.Errorf("%s was left in the queue while no Go worker ran. Retry it if you still need it.", d.Class))
 		return
 	}
 	defer w.track(d)()
@@ -393,15 +394,6 @@ func (w *Worker) process(ctx context.Context, _ *redisqueue.Driver, r queue.Rese
 		}
 		log.Printf("live: %s failed attempt %d and runs again in %.0f seconds%s", d.name, d.Attempts(), backoff.Seconds(), w.detail(err))
 		w.check(r.Release(ctx, backoff))
-	}
-}
-
-// toPHP gives Horizon a job that is due. PHP takes the unique lock itself.
-func (w *Worker) toPHP(ctx context.Context, d *delivery) {
-	w.unlockUnique(ctx, d)
-	d.Envelope.Delay = 0
-	if w.Queue.PushPHP(ctx, d.Envelope) == nil {
-		w.check(d.Delete(ctx))
 	}
 }
 

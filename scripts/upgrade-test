@@ -391,8 +391,7 @@ verify() {
     echo "Verified $actual"
 }
 
-# Change only the application image. Keep the upgraded database and volumes. PHP cannot read the queue of the Go worker, so
-# Horizon gets its jobs first.
+# Change only the application image. Keep the upgraded database and volumes.
 rollback() {
     local target revision
     [[ -s $work/target && -f $work/go ]] || fail 'Run a go upgrade first'
@@ -402,12 +401,9 @@ rollback() {
     [[ $(guest 'docker inspect -f "{{.Config.Image}}" coolify') == "$target" ]] || fail 'Wrong rollback source'
     load_local "$revision" "coolify-upgrade-test:$revision"
     guest "docker tag coolify-upgrade-test:$revision 127.0.0.1:5000/coollabsio/coolify:php-$revision && docker rmi coolify-upgrade-test:$revision" >/dev/null
-    journeys queue
-    guest "docker stop coolify && $(compose "sha-$revision") run --rm --no-deps -T coolify coolify queue:hand-back"
     unlink "$work/go"
     touch "$work/was-go"
     replace "php-$revision"
-    journeys queued
     guest 'docker exec coolify sh -c "! ls /usr/local/bin | grep coolify-go"'
     verify
     restart

@@ -20,10 +20,12 @@ import (
 //	go-workers:node:<id>     Node as JSON, which expires when the process stops without a goodbye. Only this key tells
 //	                         whether the node is alive, because the clocks of the nodes can differ
 //	go-workers:paused:<host> exists while the workers of this host must not start a job
+//	go-workers:since         when the Go workers started after a time without any, see sinceKey
 const (
 	reportEvery = 5 * time.Second
 	reportFor   = 45 * time.Second
 	pausedFor   = 7 * 24 * time.Hour
+	sinceFor    = time.Hour
 )
 
 // States of a node.
@@ -64,6 +66,35 @@ type NodeJob struct {
 func nodesKey(q *handoff.Queue) string              { return q.Prefix + "go-workers:nodes" }
 func nodeKey(q *handoff.Queue, id string) string    { return q.Prefix + "go-workers:node:" + id }
 func pauseKey(q *handoff.Queue, host string) string { return q.Prefix + "go-workers:paused:" + host }
+
+// sinceKey holds the time at which the first Go worker started. It expires when no Go worker reported for an hour, for
+// example because the installation went back to the PHP image. PHP does not read the Go queues, so a job from before that
+// time can be weeks old, and must not stop a database now.
+func sinceKey(q *handoff.Queue) string { return q.Prefix + "go-workers:since" }
+
+// join reads or sets that time for all nodes. It returns false when ctx ended first.
+func (w *Worker) join(ctx context.Context) bool {
+	for ctx.Err() == nil {
+		err := w.Queue.Redis.SetNX(ctx, sinceKey(w.Queue), w.Now().Unix(), sinceFor).Err()
+		if err == nil {
+			w.since, err = w.Queue.Redis.Get(ctx, sinceKey(w.Queue)).Int64()
+		}
+		if err == nil {
+			return true
+		}
+		if ctx.Err() == nil {
+			log.Print("live: cannot read the Go queue")
+		}
+		pause(ctx, time.Second)
+	}
+	return false
+}
+
+// leftover reports whether the job was due more than an hour before the Go workers started. A job that Go took from
+// Horizon did not wait in the Go queues.
+func (w *Worker) leftover(d *delivery) bool {
+	return w.since > 0 && !d.FromPHP && d.CreatedAt+d.Delay < w.since-int64(sinceFor.Seconds())
+}
 
 // Nodes returns the workers that reported in the last 45 seconds, by host and start.
 func Nodes(ctx context.Context, q *handoff.Queue) ([]Node, error) {
@@ -140,6 +171,7 @@ redis.call('zadd', KEYS[2], ARGV[3], ARGV[4])
 for _, id in ipairs(redis.call('zrange', KEYS[2], 0, -1)) do
     if redis.call('exists', ARGV[5] .. id) == 0 then redis.call('zrem', KEYS[2], id) end
 end
+redis.call('expire', KEYS[4], ARGV[6])
 return redis.call('exists', KEYS[3])
 `)
 
@@ -152,8 +184,8 @@ func (w *Worker) report(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	paused, err := reportNode.Run(ctx, w.Queue.Redis, []string{nodeKey(w.Queue, w.id), nodesKey(w.Queue), pauseKey(w.Queue, w.host)},
-		value, int(reportFor.Seconds()), n.SeenAt, w.id, nodeKey(w.Queue, "")).Bool()
+	paused, err := reportNode.Run(ctx, w.Queue.Redis, []string{nodeKey(w.Queue, w.id), nodesKey(w.Queue), pauseKey(w.Queue, w.host), sinceKey(w.Queue)},
+		value, int(reportFor.Seconds()), n.SeenAt, w.id, nodeKey(w.Queue, ""), int(sinceFor.Seconds())).Bool()
 	if err != nil {
 		log.Print("live: cannot report this node")
 		return

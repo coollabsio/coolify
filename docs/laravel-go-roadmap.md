@@ -43,7 +43,7 @@ A registered route only shows that Go can answer. The comparisons show that the 
 | PostgreSQL | PHP migrates the schema, and `coolify migrate` does it in the image without PHP. Go writes the same rows, with the same audit events and encryption. Never renumber the rows with the ID 0. |
 | Requests | One runtime serves a request. Never send a write to PHP after Go returned an unknown result. |
 | Sessions, tokens, limits, locks, cache keys | Both runtimes read and write the same values, so users stay signed in when the image changes. |
-| Queues | Horizon and the Go worker have separate queues. A job runs in one of them. The Go worker takes the jobs of Horizon at its start, and `coolify queue:hand-back` gives them to Horizon before a change to the PHP image. |
+| Queues | Horizon and the Go worker have separate queues. A job runs in one of them. The Go worker takes the jobs of Horizon at its start. After a change to the PHP image, the waiting Go jobs do not run. |
 | Schedule | One lock for each event and minute |
 
 ## Before Go serves customers

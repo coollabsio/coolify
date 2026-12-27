@@ -38,12 +38,12 @@ scripts/upgrade-test rollback          # the PHP image from the same revision
 scripts/upgrade-test forward           # the image without PHP again
 ```
 
-- Before each change of the image, the journey `queue` pauses the worker and leaves jobs in the queue: the stop of a database, a Docker cleanup and, with PHP, two webhook messages, one of them delayed. The journey `queued` then checks on the server that the new image ran them.
+- Before each change from PHP to another image, the journey `queue` pauses the worker and leaves jobs in the queue: the stop of a database, a Docker cleanup and two webhook messages, one of them delayed. The journey `queued` then checks on the server that the new image ran them.
 - `journeys [name...]` deploys Nginx, starts and stops a Compose service, starts a database, restores its backup after a data loss, runs a scheduled task, sends a signed GitHub push, calls an MCP tool, and changes a project. Each one checks the result on the server and deletes what it created. It needs access to `github.com`.
 - `e2e` starts an SSH server in the guest for the server tests. More arguments go to Playwright. `journeys` and `e2e` also run after `run local`, for a comparison with PHP.
 - `run` prints the time in which `/api/health` and `/login` gave no `200`. Compare it with `run local` after a `reset`.
 - Each verification fails when the container has a process or a program of PHP or Node, when a Go service does not run, or when the log has a `no php:` line. Chromium opens only the Svelte interface.
-- `rollback` stops the container, gives the waiting jobs to Horizon with `coolify queue:hand-back`, and then starts the PHP image.
+- `rollback` starts the PHP image on the upgraded database. PHP does not run jobs that wait in the Go queues, so this step leaves none.
 
 To test a new installation in place of an upgrade, destroy the VM and run `scripts/upgrade-test create go`. It runs `scripts/install.sh` of the checkout with the image, and registers the root user in the browser. `e2e` works after that. The other steps need the seeded data, and the seed needs PHP.
 
