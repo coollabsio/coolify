@@ -79,7 +79,7 @@ RUN apk add --no-cache \
 
 # Install PHP extensions
 # uv: Reverb uses an ext-uv event loop instead of stream_select(), which fails at 1024 open files (FD_SETSIZE)
-RUN install-php-extensions sockets uv-${PHP_UV_VERSION}
+RUN install-php-extensions gd sockets uv-${PHP_UV_VERSION}
 
 # Configure shell aliases
 RUN echo "alias ll='ls -al'" >> /etc/profile && \

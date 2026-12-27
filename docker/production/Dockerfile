@@ -152,8 +152,9 @@ RUN --mount=type=cache,target=/var/cache/apk \
     vim
 
 # Install PHP extensions
+# gd: resizes profile pictures and icons that the browser did not compress
 # uv: Reverb uses an ext-uv event loop instead of stream_select(), which fails at 1024 open files (FD_SETSIZE)
-RUN install-php-extensions uv-${PHP_UV_VERSION}
+RUN install-php-extensions gd uv-${PHP_UV_VERSION}
 
 # Configure shell aliases
 RUN echo "alias ll='ls -al'" >> /etc/profile && \

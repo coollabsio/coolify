@@ -53,6 +53,19 @@ describe('ApiTokenExpirationWarningJob', function () {
         expect($token->fresh()->api_token_expiration_warning_sent_at)->not->toBeNull();
     });
 
+    test('notifies the root team', function () {
+        $rootTeam = Team::find(0) ?? Team::factory()->create(['id' => 0]);
+        $rootTeam->members()->attach($this->user->id, ['role' => 'owner']);
+        $rootTeam->emailNotificationSettings()->update(['use_instance_email_settings' => true]);
+        $rootTeam->discordNotificationSettings()->update(['discord_enabled' => true, 'discord_webhook_url' => 'https://discord.com/api/webhooks/fake/fake']);
+        $token = createTokenExpiring($this->user, $rootTeam, Carbon::now()->addHours(23));
+
+        (new ApiTokenExpirationWarningJob)->handle();
+
+        Notification::assertSentTo($rootTeam, ApiTokenExpiringNotification::class);
+        expect($token->fresh()->api_token_expiration_warning_sent_at)->not->toBeNull();
+    });
+
     test('does not mark token as warned when notification fails', function () {
         $token = createTokenExpiring($this->user, $this->team, Carbon::now()->addHours(23));
         $dispatcher = Mockery::mock(Dispatcher::class);
@@ -66,6 +79,24 @@ describe('ApiTokenExpirationWarningJob', function () {
             ->toThrow(RuntimeException::class, 'Notification failed');
 
         expect($token->fresh()->api_token_expiration_warning_sent_at)->toBeNull();
+    });
+
+    test('warns after a channel is enabled when no channel was enabled before', function () {
+        $this->team->emailNotificationSettings()->update(['use_instance_email_settings' => false]);
+        $this->team->discordNotificationSettings()->update(['discord_enabled' => false]);
+        $token = createTokenExpiring($this->user, $this->team, Carbon::now()->addHours(23));
+
+        (new ApiTokenExpirationWarningJob)->handle();
+
+        Notification::assertNothingSent();
+        expect($token->fresh()->api_token_expiration_warning_sent_at)->toBeNull();
+
+        $this->team->discordNotificationSettings()->update(['discord_enabled' => true]);
+
+        (new ApiTokenExpirationWarningJob)->handle();
+
+        Notification::assertSentToTimes($this->team, ApiTokenExpiringNotification::class, 1);
+        expect($token->fresh()->api_token_expiration_warning_sent_at)->not->toBeNull();
     });
 
     test('database marker prevents duplicate warnings on repeat runs', function () {
