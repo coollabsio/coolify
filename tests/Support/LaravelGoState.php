@@ -50,7 +50,7 @@ final class LaravelGoState
         $applications = array_column($snapshot['applications'] ?? [], 'id', 'uuid');
         foreach ($snapshot['servers'] ?? [] as $id => $server) {
             if (isset($server['server_metadata']['transfer']['finish']['items'])) {
-                usort($snapshot['servers'][$id]['server_metadata']['transfer']['finish']['items'], fn (array $a, array $b): int => ($applications[$a['subject']] ?? 0) <=> ($applications[$b['subject']] ?? 0));
+                usort($snapshot['servers'][$id]['server_metadata']['transfer']['finish']['items'], fn (array $a, array $b): int => ($applications[$a['subject']] ?? PHP_INT_MAX) <=> ($applications[$b['subject']] ?? PHP_INT_MAX));
             }
         }
         ksort($snapshot);
